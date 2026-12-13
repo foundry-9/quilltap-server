@@ -12,6 +12,9 @@
  *     carried, kept in `sillyTavernData` since card import.
  *   - {@link exportAtlasLorebook}: a tier's entries (optionally one folder and
  *     those under it) as a World Info file.
+ *   - {@link characterCardAtlasEntries}: the entries a character's exported
+ *     card writes into its `character_book` — the character's own vault tier,
+ *     archived included.
  *
  * Server-only.
  *
@@ -21,7 +24,8 @@
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import type { AtlasRecord } from '@/lib/schemas/atlas.types';
-import type { AtlasLocation } from '@/lib/atlas/location';
+import { resolveAtlasLocation, type AtlasLocation } from '@/lib/atlas/location';
+import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { createAtlasEntries } from '@/lib/atlas/item-mutations';
 import { AtlasNameTakenError } from '@/lib/atlas/errors';
 import { normalizeAtlasFolderPathOrRoot } from '@/lib/atlas/folders';
@@ -163,4 +167,28 @@ export async function exportAtlasLorebook(
     context: 'atlas',
   });
   return { fileName, lorebook, count: records.length };
+}
+
+/**
+ * The entries a character's SillyTavern card export writes into its
+ * `character_book`: the character's own vault tier only (project, group and
+ * General entries belong to other characters too), archived included (they
+ * go out disabled), by name. `[]` when the tier is empty or cannot be read,
+ * so the card keeps the book it was imported with.
+ */
+export async function characterCardAtlasEntries(repos: RepositoryContainer, characterId: string): Promise<AtlasRecord[]> {
+  try {
+    const location = await resolveAtlasLocation('character', characterId, repos);
+    if (!location) return [];
+    const entries = (await location.readEntries(true)).sort((a, b) => compareTitles(a.name, b.name));
+    logger.debug('[AtlasLorebook] Character Atlas entries for the card', { characterId, count: entries.length, context: 'atlas' });
+    return entries;
+  } catch (error) {
+    logger.warn('[AtlasLorebook] Could not read the character\'s Atlas for the card; the stored lorebook is kept', {
+      characterId,
+      error: getErrorMessage(error),
+      context: 'atlas',
+    });
+    return [];
+  }
 }

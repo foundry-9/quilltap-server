@@ -51,11 +51,21 @@ This is a quick, single-character download in a format SillyTavern reads. There 
 
 The file downloads at once. There are no options to choose.
 
-What the card contains: name, title, description, personality, scenario, first message, example dialogues, the default system prompt, tags, talkativeness, and the first alias as the card's nickname. If the character has more than one scenario, they are joined into one scenario text, each under its own heading. Memories, wardrobe and photos are not included.
+What the card contains: name, title, description, personality, scenario, first message, example dialogues, the default system prompt, tags, talkativeness, the first alias as the card's nickname, and the character's lorebook (described below). If the character has more than one scenario, they are joined into one scenario text, each under its own heading. Memories, wardrobe and photos are not included.
 
 The JSON file is a version 2 card, the format SillyTavern itself exports. The PNG card holds both a version 2 and a version 3 card, as SillyTavern writes them, so older and newer programs can both read it.
 
-If the character was originally imported from SillyTavern, Quilltap keeps the original card data and writes your current values over it. Extra SillyTavern fields, such as alternate greetings, creator notes and an embedded lorebook, survive the round trip.
+If the character was originally imported from SillyTavern, Quilltap keeps the original card data and writes your current values over it. Extra SillyTavern fields, such as alternate greetings and creator notes, survive the round trip.
+
+## The lorebook in an exported card
+
+A SillyTavern card can carry a lorebook (a list of places and things that SillyTavern adds to the conversation). Quilltap writes the card's lorebook from the character's own Atlas entries, the ones on the character's own shelf. The Atlas is Quilltap's list of named places and things; see [The Atlas](atlas.md). Entries on a project's, a group's or Quilltap General's shelf are not included, because other characters share them.
+
+- If the character's own shelf has no Atlas entries, the card keeps the lorebook it was imported with, unchanged, or has none.
+- Otherwise each Atlas entry becomes a lorebook entry. Its name becomes the title and a key, its aliases become the other keys, and its knowledge becomes the text. An archived entry goes out turned off, and an **Always on** entry goes out as "constant".
+- The Atlas wins over the lorebook the card was imported with. A lorebook entry with the same name as an Atlas entry is written from the Atlas entry, so your edits are what go out. A lorebook entry with no Atlas entry of that name is kept as it was. For example, if you brought in only some of a card's lorebook, the rest still goes out unchanged.
+- To leave an entry out of the card's lorebook, archive it rather than deleting it: an archived entry goes out turned off. Deleting an entry that the imported lorebook also had brings back the original lorebook entry.
+- An entry that came from a SillyTavern lorebook keeps the settings it came with, such as insertion order, position and secondary keys.
 
 ## Import a .qtap file
 

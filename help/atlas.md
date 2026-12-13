@@ -158,7 +158,7 @@ A SillyTavern character card can carry its own lorebook. When you import such a 
 2. Click **Bring In the Card's Lorebook** at the foot of the Atlas. The number in brackets is how many of its entries are not yet on the shelf. The button is hidden when the character's card had no lorebook, or when every entry is already filed.
 3. Check the folder name, and click **Import**.
 
-The entries go on the character's own shelf, so only that character is told about them. Move them to a project or to Quilltap General afterwards with **Move to another atlas…** if others should know them too. The same import rules and changes described in the two sections above apply.
+The entries go on the character's own shelf, so only that character is told about them. When you export the character as a SillyTavern card, the card's lorebook is written from the entries on this shelf, so edits you make here go out with the card. See the **The lorebook in an exported card** section of [Importing and Exporting Characters](character-import-export.md). Move them to a project or to Quilltap General afterwards with **Move to another atlas…** if others should know them too. The same import rules and changes described in the two sections above apply.
 
 ## Exporting the Atlas as a SillyTavern lorebook
 

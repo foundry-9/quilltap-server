@@ -24,12 +24,13 @@ jest.mock('@/lib/atlas/item-images', () => ({ cleanupAtlasEntryImages: jest.fn(a
 
 import worldInfo from '@/__tests__/fixtures/sillytavern/world-info-gloamreach.json'
 import card from '@/__tests__/fixtures/sillytavern/card-with-lorebook.json'
-import { GENERAL_MP, getFakeRepos, pathsIn, resetStore } from '@/__tests__/helpers/inventory-fake-store'
+import { GENERAL_MP, addCharacter, getFakeRepos, pathsIn, resetStore } from '@/__tests__/helpers/inventory-fake-store'
+import { exportSTCharacter } from '@/lib/sillytavern/character'
 import { publishRealtime } from '@/lib/realtime/bus'
 import { resolveAtlasLocation, type AtlasLocation } from '@/lib/atlas/location'
 import { createAtlasEntries, createAtlasEntry } from '@/lib/atlas/item-mutations'
 import { AtlasNameTakenError } from '@/lib/atlas/errors'
-import { cardLorebookOf, exportAtlasLorebook, importLorebookIntoAtlas } from '@/lib/atlas/lorebook-import'
+import { cardLorebookOf, characterCardAtlasEntries, exportAtlasLorebook, importLorebookIntoAtlas } from '@/lib/atlas/lorebook-import'
 import { parseLorebook } from '@/lib/sillytavern/lorebook'
 
 let general: AtlasLocation
@@ -146,5 +147,35 @@ describe('exportAtlasLorebook', () => {
     const live = await exportAtlasLorebook(general)
     expect(live.count).toBe(6)
     expect(live.fileName).toBe('Quilltap General.json')
+  })
+})
+
+describe('characterCardAtlasEntries and the card export', () => {
+  it('rebuilds the card book from the character\'s own tier only', async () => {
+    addCharacter('c-m', 'Mirabel Quayle')
+    const own = (await resolveAtlasLocation('character', 'c-m', getFakeRepos() as never, { ensure: true })) as AtlasLocation
+    await importLorebookIntoAtlas(own, cardLorebookOf({ name: 'Mirabel Quayle', sillyTavernData: card.data })!)
+    // An entry on General is not the character's lorebook.
+    await createAtlasEntry(general, { name: 'Lighthouse', aliases: [], knowledge: 'Shared.', metadata: {} } as never)
+    const tide = (await own.readEntries()).find((e) => e.name === 'Tide Tables')!
+    await own.update(tide.id, { knowledge: 'Corrected this spring.' })
+
+    const entries = await characterCardAtlasEntries(getFakeRepos() as never, 'c-m')
+    expect(entries.map((e) => e.name)).toEqual(['harbour bell', 'Province', 'Tide Tables'])
+
+    const exported = exportSTCharacter({ name: 'Mirabel Quayle', sillyTavernData: card.data }, { atlasEntries: entries })
+    const book = exported.data.character_book!
+    expect(book.entries.map((e) => [e.comment, e.content, e.enabled, e.constant])).toEqual([
+      ['Tide Tables', 'Corrected this spring.', true, false],
+      ['harbour bell', 'The harbour bell is rung in fog, twice a minute.', false, false],
+      ['Province', 'Mirabel was born in Gloamreach and has never left it.', true, true],
+    ])
+  })
+
+  it('answers no entries for a character with an empty tier, so the stored book stays', async () => {
+    addCharacter('c-n', 'Nobody')
+    expect(await characterCardAtlasEntries(getFakeRepos() as never, 'c-n')).toEqual([])
+    const exported = exportSTCharacter({ name: 'Mirabel Quayle', sillyTavernData: card.data }, { atlasEntries: [] })
+    expect(exported.data.character_book).toEqual(card.data.character_book)
   })
 })

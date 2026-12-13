@@ -12,6 +12,7 @@ import card from '@/__tests__/fixtures/sillytavern/card-with-lorebook.json'
 import {
   LorebookFormatError,
   SILLYTAVERN_METADATA_KEY,
+  buildCharacterBookFromAtlas,
   buildWorldInfoFromAtlas,
   isRegexLorebookKey,
   lorebookFolderName,
@@ -203,5 +204,52 @@ describe('buildWorldInfoFromAtlas', () => {
     expect(again.items.map((i) => [i.name, i.aliases, i.knowledge, i.archived, i.alwaysOn])).toEqual(
       first.items.map((i) => [i.name, i.aliases, i.knowledge, i.archived, i.alwaysOn]),
     )
+  })
+})
+
+describe('buildCharacterBookFromAtlas', () => {
+  const book = card.data.character_book
+  const fromPlan = (plan: ReturnType<typeof planLorebookImport>) =>
+    plan.items.map((i) => ({ name: i.name, aliases: i.aliases, knowledge: i.knowledge, alwaysOn: i.alwaysOn, metadata: i.metadata, archivedAt: i.archived ? 'x' : null }))
+
+  it('keeps the stored book when the character has no Atlas entries', () => {
+    expect(buildCharacterBookFromAtlas(book, [], 'Mirabel Quayle')).toBe(book)
+    expect(buildCharacterBookFromAtlas(undefined, [], 'Mirabel Quayle')).toBeUndefined()
+  })
+
+  it('writes the book back from its own imported entries, with every field it came with', () => {
+    const entries = fromPlan(planLorebookImport(parseLorebook(card)))
+    const out = buildCharacterBookFromAtlas(book, entries, 'Mirabel Quayle') as { name: string; entries: Array<Record<string, unknown>> }
+    expect(out.name).toBe("Mirabel's Harbour")
+    expect(out.entries.map((e) => [e.id, e.comment, e.enabled, e.constant])).toEqual([
+      [0, 'Tide Tables', true, false],
+      [1, 'harbour bell', false, false],
+      [2, 'Province', true, true],
+    ])
+    expect(out.entries[0]).toMatchObject({ keys: ['Tide Tables', 'tides'], insertion_order: 100, position: 'after_char' })
+    expect(out.entries[1]).toMatchObject({ secondary_keys: ['fog'], extensions: expect.objectContaining({ selectiveLogic: 3 }) })
+  })
+
+  it('the Atlas wins by name; stored entries it does not hold are kept; new Atlas entries are added', () => {
+    const entries = fromPlan(planLorebookImport(parseLorebook(card)))
+    const tide = { ...entries[0], knowledge: 'Revised tide tables.', alwaysOn: true }
+    const kettle = { name: 'Copper Kettle', aliases: ['kettle'], knowledge: 'It whistles.', alwaysOn: false, metadata: {}, archivedAt: null }
+    const out = buildCharacterBookFromAtlas(book, [tide, kettle], 'Mirabel Quayle') as { entries: Array<Record<string, unknown>> }
+    expect(out.entries.map((e) => e.comment)).toEqual(['Tide Tables', '', 'Province', 'Copper Kettle'])
+    expect(out.entries[0]).toMatchObject({ content: 'Revised tide tables.', constant: true })
+    // Kept verbatim (not in the Atlas): the original card fields, renumbered.
+    expect(out.entries[1]).toMatchObject({ id: 1, keys: ['harbour bell'], enabled: false })
+    expect(out.entries[3]).toMatchObject({ keys: ['Copper Kettle', 'kettle'], enabled: true, position: 'before_char', use_regex: true })
+  })
+
+  it('makes a new book, named after the character, from World Info entries', () => {
+    const entries = fromPlan(planLorebookImport(parseLorebook(worldInfo)))
+    const out = buildCharacterBookFromAtlas(undefined, entries, 'Mirabel Quayle') as { name: string; entries: Array<Record<string, unknown>> }
+    expect(out.name).toBe('Mirabel Quayle')
+    const bell = out.entries.find((e) => e.comment === 'The Hollow Bell')!
+    expect(bell).toMatchObject({ keys: ['Hollow Bell', '/hollow\\s+bell/i'], position: 'after_char', extensions: expect.objectContaining({ position: 4, depth: 2 }) })
+    // And it reads back as the same entries.
+    const again = planLorebookImport(parseLorebook({ entries: out.entries }))
+    expect(again.items.map((i) => [i.name, i.knowledge, i.alwaysOn, i.archived])).toEqual(entries.map((e) => [e.name, e.knowledge, e.alwaysOn, !!e.archivedAt]))
   })
 })

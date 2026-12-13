@@ -21,6 +21,7 @@ import { logger } from '@/lib/logger'
 import { toError } from '@/lib/error-utils'
 import { assemblePng, isPng, readCardFromPng, writeCardToPng } from './png-card-chunks'
 import { isZip, readCharX } from './charx'
+import { buildCharacterBookFromAtlas, type ExportableAtlasEntry } from './lorebook'
 
 /** One entry in an embedded lorebook (`character_book.entries`). */
 export interface STCharacterBookEntry {
@@ -277,6 +278,12 @@ export function importSTCharacter(stData: unknown) {
 export interface ExportSTOptions {
   /** The character's tag names (Quilltap stores tag ids). */
   tagNames?: string[]
+  /**
+   * The character's own Atlas entries (their vault tier, archived included).
+   * When given and not empty, the card's `character_book` is rebuilt from them
+   * over the stored one (`buildCharacterBookFromAtlas`).
+   */
+  atlasEntries?: readonly ExportableAtlasEntry[]
 }
 
 /** Build the card `data` from a Quilltap character. */
@@ -325,6 +332,11 @@ function buildCardData(character: any, options: ExportSTOptions = {}): STCharact
     extensions,
   }
   if (nickname) data.nickname = nickname
+  const book = options.atlasEntries
+    ? buildCharacterBookFromAtlas(original.character_book, options.atlasEntries, character.name)
+    : original.character_book
+  if (book) data.character_book = book as STCharacterBook
+  else delete data.character_book
   if (character.title) data.title = character.title
   else delete data.title
   return data

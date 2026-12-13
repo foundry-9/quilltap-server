@@ -530,3 +530,140 @@ export function buildWorldInfoFromAtlas(entries: readonly ExportableAtlasEntry[]
   })
   return { entries: out }
 }
+
+// ============================================================================
+// Writing a card's character book
+// ============================================================================
+
+/** World Info field → the name a card book entry's `extensions` carries it under (SillyTavern's own card export). */
+const BOOK_EXTENSION_NAMES: Record<string, string> = {
+  position: 'position',
+  excludeRecursion: 'exclude_recursion',
+  displayIndex: 'display_index',
+  probability: 'probability',
+  useProbability: 'useProbability',
+  depth: 'depth',
+  selectiveLogic: 'selectiveLogic',
+  outletName: 'outlet_name',
+  group: 'group',
+  groupOverride: 'group_override',
+  groupWeight: 'group_weight',
+  preventRecursion: 'prevent_recursion',
+  delayUntilRecursion: 'delay_until_recursion',
+  scanDepth: 'scan_depth',
+  matchWholeWords: 'match_whole_words',
+  useGroupScoring: 'use_group_scoring',
+  caseSensitive: 'case_sensitive',
+  automationId: 'automation_id',
+  role: 'role',
+  vectorized: 'vectorized',
+  sticky: 'sticky',
+  cooldown: 'cooldown',
+  delay: 'delay',
+  ignoreBudget: 'ignore_budget',
+  matchPersonaDescription: 'match_persona_description',
+  matchCharacterDescription: 'match_character_description',
+  matchCharacterPersonality: 'match_character_personality',
+  matchCharacterDepthPrompt: 'match_character_depth_prompt',
+  matchScenario: 'match_scenario',
+  matchCreatorNotes: 'match_creator_notes',
+  triggers: 'triggers',
+}
+
+/** A World Info entry as a card book entry, the way SillyTavern writes one into a card. */
+function bookEntryOfWorldInfo(entry: WorldInfoEntry, id: number): Json {
+  const extensions: Json = {}
+  for (const [field, name] of Object.entries(BOOK_EXTENSION_NAMES)) {
+    if (field in entry) extensions[name] = entry[field]
+  }
+  return {
+    id,
+    keys: entry.key,
+    secondary_keys: entry.keysecondary,
+    comment: entry.comment,
+    content: entry.content,
+    constant: entry.constant,
+    selective: entry.selective,
+    insertion_order: entry.order,
+    enabled: !entry.disable,
+    position: entry.position === 0 ? 'before_char' : 'after_char',
+    use_regex: true,
+    extensions,
+  }
+}
+
+/** An Atlas entry as a card book entry: one that came from a card book keeps every field it came with. */
+function bookEntryOfAtlas(entry: ExportableAtlasEntry, id: number): Json {
+  const worldInfo = buildWorldInfoFromAtlas([entry]).entries['0']
+  const stash = entry.metadata?.[SILLYTAVERN_METADATA_KEY]
+  if (isObject(stash) && stash.format === 'character-book' && isObject(stash.entry)) {
+    const original = stash.entry
+    const { name: _name, ...rest } = original
+    return {
+      ...rest,
+      id,
+      keys: worldInfo.key,
+      comment: entry.name,
+      content: worldInfo.content,
+      constant: worldInfo.constant,
+      enabled: !worldInfo.disable,
+    }
+  }
+  return bookEntryOfWorldInfo(worldInfo, id)
+}
+
+/**
+ * A card's `character_book` with a character's own Atlas entries written in.
+ *
+ *   - No Atlas entries: the stored book unchanged (undefined when there is none).
+ *   - Otherwise the Atlas wins by name: a stored entry whose imported name
+ *     (the name `planLorebookImport` gives it) is an Atlas entry's name, live
+ *     or archived, is written from the Atlas entry; a stored entry the Atlas
+ *     does not hold is kept as it was; then the Atlas entries the stored book
+ *     never had. An archived entry is written disabled, an always-on one
+ *     `constant`. Entries are numbered afresh. The book's own fields (name,
+ *     description, scan depth, budget, extensions) are kept; a new book is
+ *     named after the character.
+ *
+ * Pure.
+ */
+export function buildCharacterBookFromAtlas(
+  stored: unknown,
+  entries: readonly ExportableAtlasEntry[],
+  fallbackName: string,
+): Json | undefined {
+  const storedBook = isObject(stored) ? stored : null
+  if (entries.length === 0) return storedBook ?? undefined
+
+  const atlasByName = new Map(entries.map((entry) => [foldName(entry.name), entry]))
+  const storedEntries = storedBook ? entriesOf(storedBook.entries) : []
+  const plannedName = new Map<string, string>()
+  if (storedEntries.length > 0) {
+    const parsed = readBook({ entries: storedEntries }, 'character-book', null)
+    for (const item of planLorebookImport(parsed).items) plannedName.set(item.sourceId, item.name)
+  }
+
+  const out: Json[] = []
+  const written = new Set<string>()
+  storedEntries.forEach((raw, index) => {
+    const parsed = readEntry(raw, index, 'character-book')
+    const name = plannedName.get(parsed.sourceId)
+    const atlas = name ? atlasByName.get(foldName(name)) : undefined
+    if (atlas && !written.has(foldName(atlas.name))) {
+      written.add(foldName(atlas.name))
+      out.push(bookEntryOfAtlas(atlas, out.length))
+    } else if (!atlas) {
+      out.push({ ...raw, id: out.length })
+    }
+  })
+  for (const entry of entries) {
+    if (written.has(foldName(entry.name))) continue
+    written.add(foldName(entry.name))
+    out.push(bookEntryOfAtlas(entry, out.length))
+  }
+
+  return {
+    ...(storedBook ?? { name: fallbackName, extensions: {} }),
+    entries: out,
+  }
+}

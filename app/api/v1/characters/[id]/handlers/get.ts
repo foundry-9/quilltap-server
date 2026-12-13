@@ -15,6 +15,7 @@ import { exists, enrichWithDefaultImage, resolveEditorTags } from '@/lib/api/mid
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { getCascadeDeletePreview } from '@/lib/cascade-delete';
 import { exportSTCharacter, createSTCharacterPNG } from '@/lib/sillytavern/character';
+import { characterCardAtlasEntries } from '@/lib/atlas/lorebook-import';
 import {
   readStoredFileBytes,
   resolveStoredFile,
@@ -138,7 +139,14 @@ function hydratedGetHandlers(
         // Cards carry tag names; Quilltap stores tag ids.
         const tagIds = Array.isArray(character.tags) ? character.tags : [];
         const tagNames = tagIds.length > 0 ? (await repos.tags.findByIds(tagIds)).map((tag) => tag.name) : [];
-        logger.debug('[Characters v1] Exporting SillyTavern card', { characterId: id, format, tagCount: tagNames.length });
+        // The card's lorebook is rebuilt from the character's own Atlas tier.
+        const atlasEntries = await characterCardAtlasEntries(repos, id);
+        logger.debug('[Characters v1] Exporting SillyTavern card', {
+          characterId: id,
+          format,
+          tagCount: tagNames.length,
+          atlasEntries: atlasEntries.length,
+        });
 
         if (format === 'png') {
           let avatarBuffer: Buffer | undefined;
@@ -155,7 +163,7 @@ function hydratedGetHandlers(
             }
           }
 
-          const pngBuffer = await createSTCharacterPNG(character, avatarBuffer, { tagNames });
+          const pngBuffer = await createSTCharacterPNG(character, avatarBuffer, { tagNames, atlasEntries });
 
           return new NextResponse(new Uint8Array(pngBuffer), {
             headers: {
@@ -165,7 +173,7 @@ function hydratedGetHandlers(
           });
         }
 
-        const stCharacter = exportSTCharacter(character, { tagNames });
+        const stCharacter = exportSTCharacter(character, { tagNames, atlasEntries });
         return new NextResponse(JSON.stringify(stCharacter, null, 2), {
           headers: {
             'Content-Type': 'application/json',
