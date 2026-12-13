@@ -257,8 +257,13 @@ const WITHHELD_TABLE_REFUSAL =
 
 /** Opcodes whose P2 is a b-tree root page the statement opens. */
 const TABLE_OPEN_OPCODES = new Set(['OpenRead', 'OpenWrite', 'ReopenIdx']);
-/** P5 flag meaning an open's P2 is a register, not a root page. */
-const OPFLAG_P2ISREG = 0x02;
+/**
+ * P5 flag meaning an open's P2 is a register, not a root page: SQLite's
+ * `OPFLAG_P2ISREG`, `0x10` in `sqliteInt.h`. Not `0x02`, which on an open is
+ * `OPFLAG_SEEKEQ` (the cursor only does equality seeks) and is set on every
+ * `=` lookup through an index (#658).
+ */
+const OPFLAG_P2ISREG = 0x10;
 
 /**
  * Layer 4: which tables a prepared statement actually opens, read from its
@@ -283,8 +288,20 @@ function withheldTableRejection(db: DatabaseType, sql: string, database: SqlData
     const program = db.prepare(`EXPLAIN ${sql}`).all() as Array<{ opcode: string; p2: number; p3: number; p5: number }>;
     for (const op of program) {
       if (!TABLE_OPEN_OPCODES.has(op.opcode)) continue;
-      if ((Number(op.p5) & OPFLAG_P2ISREG) !== 0) return WITHHELD_TABLE_REFUSAL;
-      if (Number(op.p3) === 0 && withheldRoots.has(Number(op.p2))) return WITHHELD_TABLE_REFUSAL;
+      if ((Number(op.p5) & OPFLAG_P2ISREG) !== 0) {
+        sqlLogger.debug('run_sql refused: an open takes its root page from a register', {
+          opcode: op.opcode,
+          p5: Number(op.p5),
+        });
+        return WITHHELD_TABLE_REFUSAL;
+      }
+      if (Number(op.p3) === 0 && withheldRoots.has(Number(op.p2))) {
+        sqlLogger.debug('run_sql refused: the statement opens a withheld table', {
+          opcode: op.opcode,
+          rootPage: Number(op.p2),
+        });
+        return WITHHELD_TABLE_REFUSAL;
+      }
     }
     return null;
   } catch (error) {

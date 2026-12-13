@@ -243,6 +243,55 @@ describe('executeRunSqlTool — withheld tables', () => {
     expect(master.success).toBe(true);
   });
 
+  it('refuses an equality lookup on a withheld table by its primary key (#658)', async () => {
+    const result = await executeRunSqlTool({ sql: "SELECT * FROM api_keys WHERE id = 'k1'" }, CTX);
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error).toMatch(/does not expose/);
+  });
+
+  describe('equality lookups on exposed tables (#658)', () => {
+    beforeEach(() => {
+      mainDb.exec(`
+        CREATE TABLE things (id TEXT PRIMARY KEY, body TEXT, kind TEXT);
+        CREATE INDEX idx_things_kind ON things (kind);
+        CREATE TABLE parts (id TEXT PRIMARY KEY, thingId TEXT, label TEXT);
+        CREATE INDEX idx_parts_thing ON parts (thingId);
+        INSERT INTO things VALUES ('a', 'body-a', 'gear'), ('b', 'body-b', 'spring');
+        INSERT INTO parts VALUES ('p1', 'a', 'cog'), ('p2', 'b', 'coil');
+      `);
+    });
+
+    it('marks an index equality seek with SQLite\'s OPFLAG_SEEKEQ (0x02), the case the guard must allow', () => {
+      const program = mainDb.prepare("EXPLAIN SELECT body FROM things WHERE id = 'a'").all() as Array<{
+        opcode: string;
+        p5: number;
+      }>;
+      const opens = program.filter((op) => op.opcode === 'OpenRead');
+      expect(opens.some((op) => (Number(op.p5) & 0x02) !== 0)).toBe(true);
+    });
+
+    it('reads a row by its text primary key', async () => {
+      const result = await executeRunSqlTool({ sql: "SELECT body FROM things WHERE id = 'a'" }, CTX);
+      expect(result.success).toBe(true);
+      if (result.success) expect(result.rows).toEqual([{ body: 'body-a' }]);
+    });
+
+    it('reads rows through a secondary index', async () => {
+      const result = await executeRunSqlTool({ sql: "SELECT id FROM things WHERE kind = 'spring'" }, CTX);
+      expect(result.success).toBe(true);
+      if (result.success) expect(result.rows).toEqual([{ id: 'b' }]);
+    });
+
+    it('joins two exposed tables on an indexed key', async () => {
+      const result = await executeRunSqlTool(
+        { sql: "SELECT t.body, p.label FROM things t JOIN parts p ON p.thingId = t.id WHERE t.id = 'a'" },
+        CTX
+      );
+      expect(result.success).toBe(true);
+      if (result.success) expect(result.rows).toEqual([{ body: 'body-a', label: 'cog' }]);
+    });
+  });
+
   it('leaves the other databases alone', async () => {
     llmLogsDb.exec("CREATE TABLE api_keys (id TEXT); INSERT INTO api_keys VALUES ('x')");
     const result = await executeRunSqlTool({ sql: 'SELECT id FROM api_keys', database: 'llm-logs' }, CTX);
