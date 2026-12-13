@@ -136,7 +136,7 @@ beforeEach(() => {
       : [],
   )
   mockByLinkIds.mockImplementation(async (ids: string[]) =>
-    ids.flatMap((id) => {
+    ids.flatMap((id): Array<{ linkId: string; link: ReturnType<typeof link>; meta: ReturnType<typeof meta> | null }> => {
       if (id === 'pic-album') return [{ linkId: id, link: ALBUM_LINK, meta: meta(id, { tags: ['tag-sea'], createdAt: '2026-03-04T10:00:00.000Z' }) }]
       if (id === 'roll-1') return [{ linkId: id, link: ROLL_LINK, meta: ROLL_META }]
       if (id === 'mine-1') return [{ linkId: id, link: link(id, { mountPointId: UPLOADS }), meta: null }]
