@@ -469,6 +469,7 @@ quilltap stores tree <mount> [path]               # ASCII tree of a folder hiera
 quilltap stores read [--rendered] <mount> <path>  # File contents → stdout
 quilltap stores export <mount> <outputDir>        # Mount → directory
 quilltap stores find <pattern>                    # Substring match on file names (--mount, --ext, --type, --limit)
+quilltap stores which <file|sha256>              # Where these exact bytes are already stored (every store; --uri)
 quilltap stores grep <pattern>                    # Substring match on extracted text (--mount, --ignore-case, -l, --max, --context)
 quilltap stores status                            # One row per store: extraction + embedding counts (--mount or --top for the oldest pending/failed files)
 quilltap stores docker-mounts                     # Bind mounts filesystem stores need under Docker (--format args, or --json)

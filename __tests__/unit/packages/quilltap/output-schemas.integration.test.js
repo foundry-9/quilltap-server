@@ -50,6 +50,7 @@ const READ_LINES = [
   ['docs', 'tree', 'Notes'],
   ['docs', 'read', 'Notes', 'today.md'],
   ['docs', 'find', 'today'],
+  ['docs', 'which', 'a'.repeat(64)],
   ['docs', 'grep', 'brass'],
   ['docs', 'status'],
   ['docs', 'status', '--mount', 'Notes'],

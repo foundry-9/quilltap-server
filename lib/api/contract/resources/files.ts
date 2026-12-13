@@ -3,14 +3,21 @@
  * Part of the API contract (`lib/api/contract/`); see `../define.ts`.
  */
 import { defineResource, destructive, read, write } from '../define';
-import { deleteFileQuery, downloadFileQuery, listFilesQuery, relinkFromBackupBody, thumbnailQuery } from '../schemas/files';
+import { deleteFileQuery, downloadFileQuery, findBySha256Query, listFilesQuery, relinkFromBackupBody, thumbnailQuery } from '../schemas/files';
 
 export const files = defineResource({
   name: 'files',
   summary: 'Stored files by link id: uploads, project files, archive bundles and their bytes by id',
   routes: {
     '/api/v1/files': {
-      GET: { default: read('List stored files (every link with meta, in any store) and archive bundles (from their `bundle.json` sidecars), newest first, filtered by category, project (its own store), folder (in its store; `/archives/` for a bundle) or `filter=general` (no project\'s store); `id` and `fileId` are the link id (an archive bundle answers its id, `characters.archiveFileId`). `category=ARCHIVE` lists only the bundles; `category=BACKUP` is accepted and lists nothing (backups are downloads and `data/backups/`, never stored files)', { query: listFilesQuery }) },
+      GET: { default: read('List stored files (every link with meta, in any store) and archive bundles (from their `bundle.json` sidecars), newest first, filtered by category, project (its own store), folder (in its store; `/archives/` for a bundle) or `filter=general` (no project\'s store); `id` and `fileId` are the link id (an archive bundle answers its id, `characters.archiveFileId`). `category=ARCHIVE` lists only the bundles; `category=BACKUP` is accepted and lists nothing (backups are downloads and `data/backups/`, never stored files)', { query: listFilesQuery }),
+        actions: {
+          'find-by-sha256': read('Where content with this SHA-256 is already stored: every live link to those bytes, in any store, oldest first, with its store, path, size and whether Quilltap filed it (has meta); an empty list when nothing holds it. Hash a file before uploading it to learn whether it is already here. Reads only', {
+            query: findBySha256Query,
+            response: 'StoredContentMatchesResponse',
+          }),
+        },
+      },
       POST: {
         actions: {
           upload: write('Upload a file (multipart) to a project or the Uploads store; a same-named file filed in the same place is replaced; answers with the stored file\'s link id', {

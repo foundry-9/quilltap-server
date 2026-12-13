@@ -223,6 +223,32 @@ module.exports = {
     required: ['pattern', 'type', 'results'],
     properties: { pattern: str, type: { enum: ['file', 'folder'] }, results: { type: 'array', items: findRow } },
   },
+  StoreWhich: {
+    type: 'object',
+    required: ['sha256', 'source', 'matches'],
+    properties: {
+      sha256: str,
+      source: { enum: ['file', 'hash'] },
+      matches: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['linkId', 'mount', 'relativePath', 'uri', 'size', 'filed'],
+          properties: {
+            linkId: str,
+            mount: storeRef,
+            relativePath: str,
+            uri: str,
+            size: int,
+            fileType: strOrNull,
+            filed: { type: 'boolean' },
+            category: strOrNull,
+            createdAt: strOrNull,
+          },
+        },
+      },
+    },
+  },
   StoreGrep: { anyOf: [grepText, grepSemantic] },
   StoreStatus: {
     type: 'object',

@@ -2069,6 +2069,84 @@ function resolveSearchMounts(db, mountSpec) {
   return [requireMount(db, mountSpec)];
 }
 
+// ----------------------------------------------------------------------------
+// which — where these bytes are already stored (#659)
+// ----------------------------------------------------------------------------
+
+const SHA256_RE = /^[0-9a-f]{64}$/i;
+
+/**
+ * `stores which <file|sha256>`: every live link, in any store, to content with
+ * this SHA-256 (the hash given, or the hash of a local file), oldest first,
+ * with whether Quilltap filed it (has meta) — the CLI's form of `GET
+ * /api/v1/files?action=find-by-sha256`. Reads the mount index; never the
+ * server. `data` is `{ sha256, source, matches }`.
+ */
+async function handleWhich(flags, positional) {
+  const target = positional[0];
+  if (!target) {
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap stores which <file|sha256>');
+  }
+  let sha256;
+  let source;
+  if (SHA256_RE.test(target) && !fs.existsSync(target)) {
+    sha256 = target.toLowerCase();
+    source = 'hash';
+  } else {
+    require('./cli/input').requireHostFileAccess('The local file to hash', 'Pass its SHA-256 instead.');
+    const file = target.startsWith('~') ? path.join(require('os').homedir(), target.slice(1)) : target;
+    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) {
+      throw new CliUsageError('BAD_VALUE', `Not a file or a SHA-256 (64 hex digits): ${target}`);
+    }
+    sha256 = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+    source = 'file';
+  }
+
+  const { db } = await openDb(flags);
+  try {
+    const ambiguousNames = loadAmbiguousMountNames(db);
+    const hasMeta = Boolean(db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'doc_mount_link_meta'`).get());
+    const rows = db.prepare(`
+      SELECT l.id AS linkId, l.mountPointId, mp.name AS mountName, l.relativePath, l.createdAt,
+             f.fileSizeBytes, f.fileType
+             ${hasMeta ? ', (SELECT m.category FROM doc_mount_link_meta m WHERE m.linkId = l.id) AS category, EXISTS (SELECT 1 FROM doc_mount_link_meta m WHERE m.linkId = l.id) AS filed' : ', NULL AS category, 0 AS filed'}
+      FROM doc_mount_file_links l
+      JOIN doc_mount_files f ON f.id = l.fileId
+      LEFT JOIN doc_mount_points mp ON mp.id = l.mountPointId
+      WHERE f.sha256 = ?
+      ORDER BY l.createdAt, l.id
+    `).all(sha256);
+    const matches = rows.map((r) => ({
+      linkId: r.linkId,
+      mount: { id: r.mountPointId, name: r.mountName || r.mountPointId },
+      relativePath: r.relativePath,
+      uri: rowQtapUri(r.mountName || r.mountPointId, r.mountPointId, r.relativePath, ambiguousNames),
+      size: r.fileSizeBytes,
+      fileType: r.fileType,
+      filed: Boolean(r.filed),
+      category: r.category || null,
+      createdAt: r.createdAt,
+    }));
+    const data = { sha256, source, matches };
+    if (out().json) return result(data);
+    out().line(`sha256 ${sha256}`);
+    if (matches.length === 0) {
+      out().line('(not stored here)');
+      return result(data);
+    }
+    printColumnar(
+      flags.uri ? ['uri', 'size', 'filed'] : ['mount', 'path', 'size', 'filed'],
+      matches.map((m) => {
+        const filed = m.filed ? (m.category || 'yes') : 'no';
+        return flags.uri ? [m.uri, formatBytes(m.size), filed] : [m.mount.name, m.relativePath, formatBytes(m.size), filed];
+      }),
+    );
+    return result(data);
+  } finally {
+    db.close();
+  }
+}
+
 /**
  * `docs find`: a list (§5.4). Every match is collected, then one page of them
  * is returned, so `page.total` is exact. `data` is `{ pattern, type, results }`
@@ -2725,6 +2803,7 @@ async function runVerb(verb, input, ctx) {
     case 'status': return handleStatus(flags);
     case 'docker-mounts': return handleDockerMounts(flags);
     case 'find': return handleFind(flags, positional);
+    case 'which': return handleWhich(flags, positional);
     case 'grep': return handleGrep(flags, positional);
     case 'reindex': return handleReindex(flags, positional);
     case 'embed': return handleEmbed(flags, positional);
@@ -2735,7 +2814,7 @@ async function runVerb(verb, input, ctx) {
 
 const VERB_NAMES = [
   'list', 'show', 'files', 'ls', 'tree', 'read', 'export', 'scan', 'write', 'delete', 'mkdir',
-  'move', 'copy', 'link', 'rmdir', 'mvdir', 'status', 'docker-mounts', 'find', 'grep', 'reindex', 'embed',
+  'move', 'copy', 'link', 'rmdir', 'mvdir', 'status', 'docker-mounts', 'find', 'which', 'grep', 'reindex', 'embed',
 ];
 
 /** One handler per verb; `docker-mounts` is `dockerMounts`. */
