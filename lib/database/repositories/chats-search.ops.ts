@@ -63,6 +63,20 @@ export interface GlobalMessageSearchFilters {
   window?: { from: string; to: string };
   /** Only messages spoken from these seats (`participantId`). An empty list matches nothing. */
   participantIds?: readonly string[];
+  /**
+   * Which end of the matches the limit keeps, and the order they come back
+   * in (#638): `'newest'` (the default) or `'oldest'`, so "the first time X
+   * was said" is one query. The window and seats still apply first.
+   */
+  order?: GlobalMessageSearchOrder;
+}
+
+/** The order a global message search returns its hits in. */
+export type GlobalMessageSearchOrder = 'newest' | 'oldest';
+
+/** The SQL sort direction for an order. */
+function sortDirection(order: GlobalMessageSearchOrder | undefined): 'ASC' | 'DESC' {
+  return order === 'oldest' ? 'ASC' : 'DESC';
 }
 
 /** The filters as `AND …` clauses on the message alias `mm`, with their parameters. */
@@ -94,14 +108,14 @@ function buildFilterSql(filters: GlobalMessageSearchFilters): { sql: string; par
  *
  * The inner query therefore carries nothing but the id and the sort key.
  */
-function deferTextDecode(matchingIdsSql: string): string {
+function deferTextDecode(matchingIdsSql: string, direction: 'ASC' | 'DESC'): string {
   return `
     SELECT m."id" AS id, m."chatId" AS chatId, m."role" AS role,
            m."participantId" AS participantId,
            s."ca" AS createdAt, qt_text(m."content") AS content
       FROM (${matchingIdsSql}) s
       JOIN "chat_messages" m ON m."id" = s."mid"
-     ORDER BY s."ca" DESC
+     ORDER BY s."ca" ${direction}
   `;
 }
 
@@ -117,7 +131,7 @@ function deferTextDecode(matchingIdsSql: string): string {
  * a short list, and one JSON parameter for a long one, so a caller's list of
  * every chat in the instance never runs into SQLite's bound-variable cap.
  */
-function buildFtsSearchSql(chatIdList: string, filterSql: string): string {
+function buildFtsSearchSql(chatIdList: string, filterSql: string, direction: 'ASC' | 'DESC'): string {
   return deferTextDecode(`
       SELECT x."messageId" AS mid, mm."createdAt" AS ca
         FROM "chat_messages_fts" f
@@ -126,9 +140,9 @@ function buildFtsSearchSql(chatIdList: string, filterSql: string): string {
        WHERE "chat_messages_fts" MATCH ?
          AND ${chatMessageFtsEligibilitySql('mm')}
          AND mm."chatId" IN ${chatIdList}${filterSql}
-       ORDER BY mm."createdAt" DESC
+       ORDER BY mm."createdAt" ${direction}
        LIMIT ?
-  `);
+  `, direction);
 }
 
 /**
@@ -143,7 +157,12 @@ function buildFtsSearchSql(chatIdList: string, filterSql: string): string {
  * `$contains` filter because the content column is compressed and must be
  * read through `qt_text()`, which the filter layer does not do.
  */
-function buildLikeSearchSql(chatIdList: string, filterSql: string, patternCount = 1): string {
+function buildLikeSearchSql(
+  chatIdList: string,
+  filterSql: string,
+  direction: 'ASC' | 'DESC',
+  patternCount = 1
+): string {
   // Several patterns are ANDed: a message must hold every one (#637).
   const likes = Array.from({ length: patternCount }, () => `qt_text(mm."content") LIKE ? ESCAPE '\\'`).join(' AND ');
   return deferTextDecode(`
@@ -152,9 +171,9 @@ function buildLikeSearchSql(chatIdList: string, filterSql: string, patternCount 
        WHERE ${chatMessageFtsEligibilitySql('mm')}
          AND mm."chatId" IN ${chatIdList}${filterSql}
          AND ${likes}
-       ORDER BY mm."createdAt" DESC
+       ORDER BY mm."createdAt" ${direction}
        LIMIT ?
-  `);
+  `, direction);
 }
 
 /** Narrows {@link ChatSearchReplaceOps.findChatIdsWithMessageText}. */
@@ -261,7 +280,7 @@ export class ChatSearchReplaceOps {
    * @param searchText Text to search for (case-insensitive)
    * @param limit Maximum number of results to return (default 100)
    * @param filters A time window and a set of seats, applied in the query
-   *   before the limit (#596)
+   *   before the limit (#596), and which end of the matches to keep (#638)
    * @returns Array of matching messages with their metadata
    */
   async searchMessagesGlobal(
@@ -343,18 +362,20 @@ export class ChatSearchReplaceOps {
 
       const chatIdList = sqlInList(chatIds);
       const filter = buildFilterSql(filters);
+      const direction = sortDirection(filters.order);
       logger.debug('Global message search plan', {
         ...query.describe,
         chatCount: chatIds.length,
         windowed: !!filters.window,
         seatCount: filters.participantIds?.length,
+        order: filters.order ?? 'newest',
       });
 
       let rows: GlobalSearchRow[] | null = null;
 
       if (query.match !== null) {
         try {
-          rows = await rawQuery<GlobalSearchRow[]>(buildFtsSearchSql(chatIdList.sql, filter.sql), [
+          rows = await rawQuery<GlobalSearchRow[]>(buildFtsSearchSql(chatIdList.sql, filter.sql, direction), [
             query.match,
             ...chatIdList.params,
             ...filter.params,
@@ -373,7 +394,7 @@ export class ChatSearchReplaceOps {
 
       if (rows === null) {
         rows = await rawQuery<GlobalSearchRow[]>(
-          buildLikeSearchSql(chatIdList.sql, filter.sql, query.likePatterns.length),
+          buildLikeSearchSql(chatIdList.sql, filter.sql, direction, query.likePatterns.length),
           [...chatIdList.params, ...filter.params, ...query.likePatterns, limit]
         );
       }

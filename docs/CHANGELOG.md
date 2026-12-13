@@ -4,6 +4,10 @@
 
 ### 4.19-dev
 
+#### Features
+
+- `lookup_messages` takes an `order` parameter, `"newest"` (default) or `"oldest"`. It goes to the message search's `ORDER BY` on both the full-text and the exact-scan paths (`GlobalMessageSearchFilters.order` in `chats-search.ops.ts`), after the date window and speaker, so the cap of 200 keeps the oldest matches and "the first time X was said" takes one call. Grouping by conversation breaks ties by the earliest hit, and the note says "these are the oldest N". The global search bar is unchanged. Fixes #638.
+
 #### Fixes
 
 - Calliope: when her model cannot read images, an attached picture goes only to a describer her composer names before Send, with one describe attempt per Send (`generateImageDescription` `singleAttempt`, order from `resolveDescriberOrder`; gate in `lib/services/console-engine/picture-gate.ts`). On failure nothing is sent, the draft and picture stay, and the next describer is named. A stale name is refused (409 `PICTURE_ROUTE_CHANGED`) and the new one shown. New `GET /api/v1/calliope?action=picture-route`. Pictures from earlier messages are not described again. With no vision model the composer says so and the message goes without the picture. Her prompt works from a picture's description. The Salon's describer keeps its full retry chain. Fixes #657.
