@@ -83,11 +83,11 @@ describe('POST /api/v1/images?action=generate', () => {
     consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
 
     // Setup getRepositories and getRepositoriesSafe to return mockRepos
-    mockGetRepositories.mockReturnValue(mockRepos)
-    mockGetRepositoriesSafe.mockResolvedValue(mockRepos)
+    mockGetRepositories.mockReturnValue(mockRepos as never)
+    mockGetRepositoriesSafe.mockResolvedValue(mockRepos as never)
 
     // Setup auth mocks with the user ID used by these tests
-    setupAuthMocks(mockGetServerSession as jest.Mock, mockRepos, {
+    setupAuthMocks(mockGetServerSession as unknown as Parameters<typeof setupAuthMocks>[0], mockRepos, {
       id: 'test-user-id',
       email: 'test@example.com',
       name: 'Test User',
@@ -123,6 +123,7 @@ describe('POST /api/v1/images?action=generate', () => {
       storageKey: 'mount-blob:mock-lantern:mock-blob',
       mountPointId: 'mock-lantern',
       blobId: 'mock-blob',
+      linkId: 'mock-link',
       relativePath: 'tool/mock.webp',
       storedMimeType: 'image/webp',
       sizeBytes: 1024,

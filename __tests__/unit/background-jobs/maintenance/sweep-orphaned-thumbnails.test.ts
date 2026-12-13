@@ -15,7 +15,7 @@
 /** Repositories where these ids are rows and these are links. */
 function repos(rowIds: string[], linkIds: string[] = []) {
   return {
-    files: { findByIds: jest.fn(async () => rowIds.map((id) => ({ id }))) },
+    files: { findByIds: jest.fn(async (_ids: string[]) => rowIds.map((id) => ({ id }))) },
     docMountFileLinks: { findByIdsWithContent: jest.fn(async () => linkIds.map((id) => ({ id }))) },
   };
 }
@@ -94,7 +94,7 @@ describe('sweepOrphanedThumbnails', () => {
 
     expect(r.files.findByIds).toHaveBeenCalledTimes(1);
     expect(r.files.findByIds).toHaveBeenCalledWith(expect.arrayContaining([LIVE, ORPHAN]));
-    expect((r.files.findByIds.mock.calls[0][0] as string[]).length).toBe(2);
+    expect(r.files.findByIds.mock.calls[0][0].length).toBe(2);
     expect(r.docMountFileLinks.findByIdsWithContent).toHaveBeenCalledTimes(1);
   });
 

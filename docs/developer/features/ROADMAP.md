@@ -86,7 +86,7 @@ New planned work is filed as a GitHub issue with the Enhancement form, which fol
   - [x] shared utilities — complete 2026-12-11
   - [x] workspace navigation: titles, address bar, search, narrow screens, shortcuts — complete 2026-12-10
   - [x] dialogs, feedback and wording — complete 2026-12-10
-  - [ ] gates and tooling
+  - [x] gates and tooling — complete 2026-12-12
 - [x] Refactor 4.12 — seven deep-refactor specs for what the 4.12-dev cycle touched, ranked and with the things examined and left alone — complete 2026-11-29
   - [x] one document core for the operator routes and the `doc_*` tools
   - [X] one image transport budget on the way to a provider

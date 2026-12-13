@@ -25,6 +25,9 @@ const OK_RESPONSE = { data: [{ b64_json: 'aGVsbG8=', revised_prompt: 'a revised 
  * Run one generation and hand back the request body the SDK was called with,
  * alongside the provider's mapped response.
  */
+// A quality value the provider does not know; the test checks it is forwarded untouched.
+const UNRECOGNISED_QUALITY = 'ludicrous' as unknown as ImageGenParams['quality'];
+
 async function generate(params: Partial<ImageGenParams>) {
   const generateMock = jest.fn().mockResolvedValue(OK_RESPONSE);
   (OpenAI as unknown as jest.Mock).mockImplementation(() => ({
@@ -257,7 +260,7 @@ describe('family-specific parameters', () => {
     const { request } = await generate({
       model: 'gpt-image-3-supernova',
       size: '4096x4096',
-      quality: 'ludicrous',
+      quality: UNRECOGNISED_QUALITY,
     });
 
     expect(request.size).toBe('4096x4096');

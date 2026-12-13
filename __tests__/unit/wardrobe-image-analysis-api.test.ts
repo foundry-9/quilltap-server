@@ -33,7 +33,7 @@ function createMockRequest(body: unknown): NextRequest {
 describe('POST /api/v1/wardrobe?action=analyze-image', () => {
   beforeEach(() => {
     jest.clearAllMocks()
-    mockGetRepositories.mockReturnValue(mockRepos)
+    mockGetRepositories.mockReturnValue(mockRepos as never)
     mockGetRepositoriesSafe.mockResolvedValue(mockRepos)
     setupAuthMocks(mockGetServerSession as jest.Mock, mockRepos)
   })

@@ -78,7 +78,7 @@ describe('useDialogState', () => {
     })
 
     it('should update single field with setField', () => {
-      const initialState = { step: 'start', error: null }
+      const initialState: { step: string; error: string | null } = { step: 'start', error: null }
 
       const { result } = renderHook(() =>
         useDialogState({
@@ -152,7 +152,7 @@ describe('useDialogState', () => {
 
   describe('reset functionality', () => {
     it('should reset to initial state when reset is called', () => {
-      const initialState = { step: 'start', error: null }
+      const initialState: { step: string; error: string | null } = { step: 'start', error: null }
 
       const { result } = renderHook(() =>
         useDialogState({
@@ -193,7 +193,7 @@ describe('useDialogState', () => {
     })
 
     it('should reset state when dialog closes', () => {
-      const initialState = { step: 'start', error: null }
+      const initialState: { step: string; error: string | null } = { step: 'start', error: null }
 
       const { result, rerender } = renderHook(
         ({ isOpen }) =>

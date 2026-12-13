@@ -17,9 +17,9 @@ import type { ChatSettings } from '@/components/settings/chat-settings/types'
 
 const initialSettings = { composerSpellcheck: false } as unknown as ChatSettings
 
-function countSettingsGets(mock: jest.Mock): number {
+function countSettingsGets(mock: jest.MockedFunction<typeof fetch>): number {
   return mock.mock.calls.filter(
-    ([url, init]: [string, RequestInit | undefined]) =>
+    ([url, init]) =>
       url === '/api/v1/settings/chat' && (!init || init.method === undefined)
   ).length
 }
@@ -84,7 +84,7 @@ describe('useChatSettings — optimistic update', () => {
     })
 
     const put = mockFetch.mock.calls.find(
-      ([url, init]: [string, RequestInit | undefined]) =>
+      ([url, init]) =>
         url === '/api/v1/settings/chat' && init?.method === 'PUT'
     )
     expect(put).toBeDefined()
@@ -100,7 +100,7 @@ describe('useChatSettings — optimistic update', () => {
 
     const putBodies = () =>
       mockFetch.mock.calls
-        .filter(([url, init]: [string, RequestInit | undefined]) => url === '/api/v1/settings/chat' && init?.method === 'PUT')
+        .filter(([url, init]) => url === '/api/v1/settings/chat' && init?.method === 'PUT')
         .map(([, init]) => JSON.parse(String((init as RequestInit).body)))
 
     await act(async () => {
@@ -127,7 +127,7 @@ describe('useChatSettings — optimistic update', () => {
 
     const putBodies = () =>
       mockFetch.mock.calls
-        .filter(([url, init]: [string, RequestInit | undefined]) => url === '/api/v1/settings/chat' && init?.method === 'PUT')
+        .filter(([url, init]) => url === '/api/v1/settings/chat' && init?.method === 'PUT')
         .map(([, init]) => JSON.parse(String((init as RequestInit).body)))
 
     await act(async () => {
@@ -160,7 +160,7 @@ describe('useChatSettings — optimistic update', () => {
     await waitFor(() =>
       expect(result.current.settings?.wardrobeImageSettings).toEqual({ imageProfileId: 'profile-1', generateFromTools: true }))
     const lastPut = mockFetch.mock.calls
-      .filter(([url, init]: [string, RequestInit | undefined]) => url === '/api/v1/settings/chat' && init?.method === 'PUT')
+      .filter(([url, init]) => url === '/api/v1/settings/chat' && init?.method === 'PUT')
       .map(([, init]) => JSON.parse(String((init as RequestInit).body)))
       .pop()
     expect(lastPut).toEqual({ wardrobeImageSettings: { imageProfileId: 'profile-1', generateFromTools: true } })

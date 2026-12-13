@@ -10,6 +10,11 @@ import {
   WebSearchToolInput,
 } from '@/lib/tools/web-search-tool'
 
+// The derived JSON Schema types its `properties` as unknown; each one is a plain object.
+function parameterProperties(): Record<string, Record<string, unknown>> {
+  return webSearchToolDefinition.function.parameters.properties as Record<string, Record<string, unknown>>
+}
+
 describe('Web Search Tool Definitions', () => {
   describe('webSearchToolDefinition', () => {
     it('should have correct structure for OpenAI format', () => {
@@ -43,14 +48,14 @@ describe('Web Search Tool Definitions', () => {
     })
 
     it('should have query property defined', () => {
-      const props = webSearchToolDefinition.function.parameters.properties
+      const props = parameterProperties()
       expect(props).toHaveProperty('query')
       expect(props.query).toHaveProperty('type')
       expect(props.query.type).toBe('string')
     })
 
     it('should have maxResults property defined', () => {
-      const props = webSearchToolDefinition.function.parameters.properties
+      const props = parameterProperties()
       expect(props).toHaveProperty('maxResults')
       expect(props.maxResults).toHaveProperty('type')
       expect(props.maxResults.type).toBe('integer')
@@ -68,7 +73,7 @@ describe('Web Search Tool Definitions', () => {
     })
 
     it('should have query with proper constraints', () => {
-      const query = webSearchToolDefinition.function.parameters.properties.query
+      const query = parameterProperties().query
       expect(query).toHaveProperty('minLength')
       expect(query).toHaveProperty('maxLength')
       expect(query.minLength).toBe(1)
@@ -76,7 +81,7 @@ describe('Web Search Tool Definitions', () => {
     })
 
     it('should have maxResults with proper constraints', () => {
-      const maxResults = webSearchToolDefinition.function.parameters.properties.maxResults
+      const maxResults = parameterProperties().maxResults
       expect(maxResults).toHaveProperty('minimum')
       expect(maxResults).toHaveProperty('maximum')
       expect(maxResults).toHaveProperty('default')
@@ -286,9 +291,10 @@ describe('validateWebSearchInput()', () => {
   describe('Type guard behavior', () => {
     it('should return true for valid input and allow type narrowing', () => {
       const input: unknown = { query: 'test', maxResults: 5 }
-      if (validateWebSearchInput(input)) {
+      const validated = validateWebSearchInput(input)
+      if (validated) {
         // TypeScript should recognize input as WebSearchToolInput
-        const validInput: WebSearchToolInput = input
+        const validInput: WebSearchToolInput = validated
         expect(validInput.query).toBe('test')
         expect(validInput.maxResults).toBe(5)
       }

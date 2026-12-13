@@ -24,6 +24,7 @@ jest.mock('@/lib/memory/index-store', () => ({
 
 import { getRepositories } from '@/lib/repositories/factory'
 import type { ChatMetadata, FileEntry } from '@/lib/schemas/types'
+import { createMockChat as createChatFixture } from '@/__tests__/unit/lib/fixtures/test-factories'
 
 // Mock dependencies - these are already set up in jest.setup.ts
 // We just need to get the mocked versions for setting return values
@@ -82,14 +83,16 @@ describe('Cascade Delete Utilities', () => {
     characterId: string = 'char-1',
     messageCount: number = 5
   ): ChatMetadata {
-    return {
+    return createChatFixture({
       id,
-      userId: 'user-1',
       title: 'Test Chat',
       participants: [
         {
           id: 'participant-1',
           type: 'CHARACTER',
+          controlledBy: 'llm',
+          status: 'active',
+          hasHistoryAccess: false,
           characterId,
           connectionProfileId: 'profile-1',
           displayOrder: 0,
@@ -102,7 +105,7 @@ describe('Cascade Delete Utilities', () => {
       tags: [],
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-    }
+    })
   }
 
   // Helper function to create mock file
@@ -184,14 +187,16 @@ describe('Cascade Delete Utilities', () => {
     })
 
     it('should exclude chats with multiple character participants', async () => {
-      const mockChat: ChatMetadata = {
+      const mockChat: ChatMetadata = createChatFixture({
         id: 'chat-2',
-        userId: 'user-1',
         title: 'Multi-character Chat',
         participants: [
           {
             id: 'participant-1',
             type: 'CHARACTER',
+            controlledBy: 'llm',
+            status: 'active',
+            hasHistoryAccess: false,
             characterId: 'char-1',
             connectionProfileId: 'profile-1',
             displayOrder: 0,
@@ -202,6 +207,9 @@ describe('Cascade Delete Utilities', () => {
           {
             id: 'participant-2',
             type: 'CHARACTER',
+            controlledBy: 'llm',
+            status: 'active',
+            hasHistoryAccess: false,
             characterId: 'char-2',
             connectionProfileId: 'profile-2',
             displayOrder: 1,
@@ -214,7 +222,7 @@ describe('Cascade Delete Utilities', () => {
         tags: [],
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
-      }
+      })
 
       const chatsRepo = {
         findByCharacterId: jest.fn().mockResolvedValue([mockChat]),
@@ -230,14 +238,16 @@ describe('Cascade Delete Utilities', () => {
     })
 
     it('should include chats with persona participants (persona does not affect exclusivity)', async () => {
-      const mockChat: ChatMetadata = {
+      const mockChat: ChatMetadata = createChatFixture({
         id: 'chat-3',
-        userId: 'user-1',
         title: 'Character with Persona Chat',
         participants: [
           {
             id: 'participant-1',
             type: 'CHARACTER',
+            controlledBy: 'llm',
+            status: 'active',
+            hasHistoryAccess: false,
             characterId: 'char-1',
             connectionProfileId: 'profile-1',
             displayOrder: 0,
@@ -248,6 +258,8 @@ describe('Cascade Delete Utilities', () => {
           {
             id: 'participant-2',
             type: 'CHARACTER',
+            status: 'active',
+            hasHistoryAccess: false,
             controlledBy: 'user',
             characterId: 'partner-char-1',
             displayOrder: 1,
@@ -260,7 +272,7 @@ describe('Cascade Delete Utilities', () => {
         tags: [],
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
-      }
+      })
 
       const chatsRepo = {
         findByCharacterId: jest.fn().mockResolvedValue([mockChat]),

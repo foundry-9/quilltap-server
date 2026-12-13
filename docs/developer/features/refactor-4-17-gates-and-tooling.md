@@ -1,6 +1,6 @@
 # Refactor 4.17 — Gates and tooling
 
-**Status:** In progress (Phases 1–6 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Puts every test suite and both type-checks into the gates that are supposed to run them, makes one script the only stamp for the three version fields, gives the grep-tests one file walker, and removes scripts and dependencies nothing uses. Fixes #525, #526, #527 and #529, and wires the check that [the first-party plugins spec](refactor-4-17-first-party-plugins.md) designs for #528.
+**Status:** Complete 2026-12-12 (Phases 1–6 landed 2026-12-07; Phase 7, the burn-down, 2026-12-12, in ten parts). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Puts every test suite and both type-checks into the gates that are supposed to run them, makes one script the only stamp for the three version fields, gives the grep-tests one file walker, and removes scripts and dependencies nothing uses. Fixes #525, #526, #527 and #529, and wires the check that [the first-party plugins spec](refactor-4-17-first-party-plugins.md) designs for #528.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -516,3 +516,16 @@ Departures:
 - `chat-utils.test.ts` iterated four Concierge states of which three are gone; it now uses the current three and keeps `'uncensored'` as a named legacy fourth case, which the transforms pass through.
 - Fixtures moved onto current shapes where no assertion reads the field (physical descriptions, wardrobe items, atlas views, help contexts, conversation matches, fold results, recall inputs, memory makers, a disguise seat). `photos/chat-gallery.test.ts` uses `'UPLOADED'` for the retired `'UPLOAD'` source; the gallery treats every non-generated source alike. `operator-doc-view-targets.test.ts` calls `writeDocumentFile` with its real two arguments.
 - Left as found: `logging/create-logger.test.ts` guards its child-logger check with `if (typeof logger.child === 'function')`, and the mocked logger has no `child`, so the check's body probably never runs; the call inside it now uses the real signature.
+
+### Phase 7 (S14.P7), part 10, 2026-12-12
+
+The rest (143 errors, 35 files: the top-level `__tests__/unit/*.test.ts` files, `hooks/`, `services/`, `plugins/`, `image-gen/`, `background-jobs/`, `api/`, `mount-index/` and `__tests__/eval/`) is clean. **The baseline is empty**: `scripts/typecheck-tests.baseline.json` is `{}`, every test file type-checks, and any new error fails the check. The whole unit suite (34,218 passed, 2 skipped) and the integration suites (567) were the same before and after. No application source and no shared fixture changed. The eval test (`memory-consent`) was type-checked only; it skips itself without `MEMORY_CONSENT_EVAL_MODEL`.
+
+Departures:
+
+- Fixtures moved onto the shared factories where they had drifted (`cascade-delete`, `context-management`, the cheap-LLM and attachment-support profile helpers) or gained their single missing field (danger-category labels, plugin-manifest `keywords`, `markdownAsterisks`, `formerNames`, `allowCheapFallback`, a stored blob's `linkId`).
+- `context-management.test.ts` passed `maxMemories: 1` to `buildContext` in six tests about other things (inter-character memories, disguises, the established-fact reminder, digests, persona seating, trailing sections); the option no longer exists and was ignored, so it was removed. No test there claims to cap memories.
+- Three values the types forbid, kept on purpose and typed once with a comment: a profile with no parameters blob (`llm-cheap-llm.test.ts`), an unrecognised image quality forwarded untouched (`openai-image-provider-params.test.ts`), and a free-text style outside the SDK's union (`openrouter-image-provider.test.ts`).
+- Left as found: `web-search-tool.test.ts`'s "type guard behavior" test narrows through `validateWebSearchInput`'s return value and still skips its assertions if it returns `null`.
+
+Outcome of Phase 7: 1,323 errors in 245 files on 2026-12-12 (about 1,394 when §5.2 was written) to none, in ten commits on `main`, each with the same tests passing. Findings filed: #662 (two restore suites run under a removed mode). The shared repository-mock kit (§3) remains a follow-up; the factories in `__tests__/unit/lib/fixtures/` now match the domain types, so it can start from them.

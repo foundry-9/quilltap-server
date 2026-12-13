@@ -41,7 +41,7 @@ const buildChat = (overrides: AnyChat = {}): AnyChat => ({
 
 function wireRepos(chat: AnyChat | null) {
   const findById = jest.fn(async () => chat);
-  const update = jest.fn(async () => undefined);
+  const update = jest.fn(async (_id: string, _patch: AnyChat) => undefined);
   jest.mocked(getRepositories).mockReturnValue({
     chats: { findById, update },
   } as unknown as ReturnType<typeof getRepositories>);
@@ -58,7 +58,7 @@ describe('reconcileFailedAutonomousTurn', () => {
     );
 
     expect(update).toHaveBeenCalledTimes(1);
-    const [chatId, patch] = update.mock.calls[0] as [string, AnyChat];
+    const [chatId, patch] = update.mock.calls[0];
     expect(chatId).toBe('chat-1');
     expect(patch.runState).toBe('paused');
     expect(String(patch.runStateMessage)).toMatch(/^turn_failed:/);

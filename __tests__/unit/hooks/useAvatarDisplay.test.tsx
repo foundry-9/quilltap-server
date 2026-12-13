@@ -64,9 +64,9 @@ describe('useAvatarDisplay', () => {
   })
 
   it('updates avatar style via PUT request', async () => {
-    const fetchMock = jest.spyOn(global as any, 'fetch')
+    const fetchMock = jest.spyOn(global, 'fetch')
     // Use mockImplementation to handle multiple calls by URL
-    fetchMock.mockImplementation((url: string, options?: RequestInit) => {
+    fetchMock.mockImplementation((url: RequestInfo | URL, options?: RequestInit) => {
       if (url === '/api/v1/settings/chat') {
         if (options?.method === 'PUT') {
           return jsonResponse({ avatarDisplayStyle: 'RECTANGULAR' })

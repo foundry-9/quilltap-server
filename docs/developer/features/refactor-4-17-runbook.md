@@ -1,6 +1,6 @@
 # Refactor 4.17: the runbook
 
-**Status:** In progress (stages 1 to 13 done for 4.17.0; S14.P7 and stage 14 go on in later releases). Written 2026-12-07 against `HEAD` = db061c67a (4.17.0-dev.0).
+**Status:** In progress (stages 1 to 13 done for 4.17.0; S14.P7 done 2026-12-12; stage 14 goes on, S7.P11 after 4.18.0 ships). Written 2026-12-07 against `HEAD` = db061c67a (4.17.0-dev.0).
 
 This is the order in which the [4.17 refactor set](refactor-4-17.md) is carried out. The fourteen specs hold 134 phases; here they are one queue, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, when it stops and asks) is in the [`/refactor-4-17`](../../../.claude/commands/refactor-4-17.md) command.
 
@@ -331,7 +331,7 @@ S11.P12 touches most files in `lib/`, `app/` and `components/`, so it runs after
 | Row | Phase | Needs | Flags | Closes | Done |
 |---|---|---|---|---|---|
 | S11.P12 | The error-message codemod, batches 12a to 12e *(parts)* | S11.P11 | n | | 2026-12-11 (12a: database, start-up, backup, import, export; 12b: services, memory, tools, background jobs; 12c: the rest of `lib/`; 12d: `app/`, `first-startup/`; 12e: `components/`, `hooks/`, the ESLint rule) |
-| S14.P7 | The test type-error burn-down, a directory at a time *(parts)* | S14.P4 | n | | part 1 (`app/`, `lib/api/`) 2026-12-12; part 2 (`lib/mount-index/`) 2026-12-12; part 3 (`lib/backup/`) 2026-12-12; part 4 (`lib/services/`) 2026-12-12; part 5 (`lib/wardrobe/`) 2026-12-12; part 6 (`components/`, `lib/tools/`) 2026-12-12; part 7 (`lib/chat/`, `lib/background-jobs/`) 2026-12-12; part 8 (`lib/pascal/`, `lib/import/`, `lib/workspace/`) 2026-12-12; part 9 (the rest of `lib/`, shared fixtures) 2026-12-12 |
+| S14.P7 | The test type-error burn-down, a directory at a time *(parts)* | S14.P4 | n | | part 1 (`app/`, `lib/api/`) 2026-12-12; part 2 (`lib/mount-index/`) 2026-12-12; part 3 (`lib/backup/`) 2026-12-12; part 4 (`lib/services/`) 2026-12-12; part 5 (`lib/wardrobe/`) 2026-12-12; part 6 (`components/`, `lib/tools/`) 2026-12-12; part 7 (`lib/chat/`, `lib/background-jobs/`) 2026-12-12; part 8 (`lib/pascal/`, `lib/import/`, `lib/workspace/`) 2026-12-12; part 9 (the rest of `lib/`, shared fixtures) 2026-12-12; part 10 (the rest) 2026-12-12 — done, baseline empty |
 
 ### Stage 13a: open bugs, for 4.18
 
@@ -496,6 +496,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-12 — S14.P7 part 10 (the top-level tests, `hooks/`, `services/`, `plugins/`, `image-gen/`, `background-jobs/`, `api/`, `mount-index/`, the eval) landed: baseline 143 → 0. S14.P7 is done: `scripts/typecheck-tests.baseline.json` is `{}`, so every test file type-checks and any new error fails `npm run typecheck:tests`. Spec 14 (gates and tooling) is complete.
 - 2026-12-12 — S14.P7 part 9 (the rest of `__tests__/unit/lib/`, with the shared fixtures) landed: baseline 320 → 143, same tests. One part left: the top-level tests, `hooks/`, `services/`, `plugins/`, `image-gen/` and the eval.
 - 2026-12-12 — S14.P7 part 8 (`__tests__/unit/lib/pascal/`, `lib/import/`, `lib/workspace/`) landed: baseline 425 → 320, same tests.
 - 2026-12-12 — S14.P7 part 7 (`__tests__/unit/lib/chat/`, `__tests__/unit/lib/background-jobs/`) landed: baseline 518 → 425, same tests.

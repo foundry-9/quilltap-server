@@ -35,6 +35,7 @@
 
 #### Tooling
 
+- Every test file now type-checks: the last 143 test type errors are fixed (S14.P7 part 10), and `scripts/typecheck-tests.baseline.json` is empty, so any type error in a test fails `npm run typecheck:tests`. Test-only; the same tests run and pass.
 - Test type errors in the rest of `__tests__/unit/lib/` fixed, the shared test factories and mock repositories included (S14.P7 part 9): the `typecheck:tests` baseline falls from 320 errors in 89 files to 143 in 35. The unused persona factories went with the `Persona` type. Test-only; the same tests run and pass.
 - Test type errors in `__tests__/unit/lib/pascal/`, `lib/import/` and `lib/workspace/` fixed (S14.P7 part 8): the `typecheck:tests` baseline falls from 425 errors in 98 files to 320 in 89. Test-only; the same tests run and pass.
 - Test type errors in `__tests__/unit/lib/chat/` and `__tests__/unit/lib/background-jobs/` fixed (S14.P7 part 7): the `typecheck:tests` baseline falls from 518 errors in 118 files to 425 in 98. Test-only; the same tests run and pass.

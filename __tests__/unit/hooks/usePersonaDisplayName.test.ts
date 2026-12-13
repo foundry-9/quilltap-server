@@ -9,7 +9,7 @@ import { useUserCharacterDisplayName } from '@/hooks/usePersonaDisplayName'
 import { createQueryWrapper } from '../../helpers/renderWithQuery'
 
 // Mock fetch
-global.fetch = jest.fn()
+global.fetch = jest.fn<typeof fetch>()
 
 describe('useUserCharacterDisplayName', () => {
   const mockFetch = global.fetch as jest.MockedFunction<typeof fetch>

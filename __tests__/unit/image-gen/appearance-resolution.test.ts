@@ -596,7 +596,7 @@ describe('Appearance Resolution Module', () => {
         mockClassifyContent.mockResolvedValue({
           isDangerous: true,
           score: 0.9,
-          categories: [{ category: 'sexual', score: 0.9 }],
+          categories: [{ category: 'sexual', score: 0.9, label: 'Sexual content' }],
         })
 
         const sanitizedResult = [
@@ -646,7 +646,7 @@ describe('Appearance Resolution Module', () => {
         mockClassifyContent.mockResolvedValue({
           isDangerous: true,
           score: 0.9,
-          categories: [{ category: 'violence', score: 0.9 }],
+          categories: [{ category: 'violence', score: 0.9, label: 'Violence' }],
         })
         mockSanitizeAppearance.mockResolvedValue({
           success: true,
@@ -673,7 +673,7 @@ describe('Appearance Resolution Module', () => {
         mockClassifyContent.mockResolvedValue({
           isDangerous: true,
           score: 0.9,
-          categories: [{ category: 'sexual', score: 0.9 }],
+          categories: [{ category: 'sexual', score: 0.9, label: 'Sexual content' }],
         })
         mockSanitizeAppearance.mockResolvedValue({
           success: true,
@@ -703,7 +703,7 @@ describe('Appearance Resolution Module', () => {
         mockClassifyContent.mockResolvedValue({
           isDangerous: true,
           score: 0.9,
-          categories: [{ category: 'sexual', score: 0.9 }],
+          categories: [{ category: 'sexual', score: 0.9, label: 'Sexual content' }],
         })
         mockSanitizeAppearance.mockResolvedValue({
           success: true,
@@ -771,7 +771,7 @@ describe('Appearance Resolution Module', () => {
         mockClassifyContent.mockResolvedValue({
           isDangerous: true,
           score: 0.9,
-          categories: [{ category: 'sexual', score: 0.9 }],
+          categories: [{ category: 'sexual', score: 0.9, label: 'Sexual content' }],
         })
 
         mockSanitizeAppearance.mockResolvedValue({
@@ -820,7 +820,7 @@ describe('Appearance Resolution Module', () => {
         mockClassifyContent.mockResolvedValue({
           isDangerous: true,
           score: 0.9,
-          categories: [{ category: 'sexual', score: 0.9 }],
+          categories: [{ category: 'sexual', score: 0.9, label: 'Sexual content' }],
         })
 
         // Only char-1 gets sanitized
@@ -875,7 +875,7 @@ describe('Appearance Resolution Module', () => {
         mockClassifyContent.mockResolvedValue({
           isDangerous: true,
           score: 0.9,
-          categories: [{ category: 'sexual', score: 0.9 }],
+          categories: [{ category: 'sexual', score: 0.9, label: 'Sexual content' }],
         })
 
         mockSanitizeAppearance.mockResolvedValue({
@@ -899,7 +899,7 @@ describe('Appearance Resolution Module', () => {
         mockClassifyContent.mockResolvedValue({
           isDangerous: true,
           score: 0.9,
-          categories: [{ category: 'sexual', score: 0.9 }],
+          categories: [{ category: 'sexual', score: 0.9, label: 'Sexual content' }],
         })
 
         mockSanitizeAppearance.mockResolvedValue({

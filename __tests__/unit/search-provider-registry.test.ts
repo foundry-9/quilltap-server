@@ -476,8 +476,10 @@ describe('SearchProviderRegistry', () => {
       const testProvider = state.providers.find(p => p.name === 'TEST_SEARCH');
       expect(testProvider?.displayName).toBe('Test Search Provider');
       expect(testProvider?.description).toBe('A test search provider');
-      expect(testProvider?.configRequirements.requiresApiKey).toBe(true);
-      expect(testProvider?.configRequirements.requiresBaseUrl).toBe(false);
+      // exportState types configRequirements as unknown; it carries these two flags.
+      const requirements = testProvider?.configRequirements as { requiresApiKey: boolean; requiresBaseUrl: boolean } | undefined;
+      expect(requirements?.requiresApiKey).toBe(true);
+      expect(requirements?.requiresBaseUrl).toBe(false);
     });
 
     it('should include errors in exported state', async () => {
