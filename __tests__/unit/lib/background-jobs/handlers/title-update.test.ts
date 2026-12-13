@@ -80,7 +80,7 @@ const createMockRepos = (chatOverrides: Record<string, unknown> = {}) => ({
   chats: {
     findById: jest.fn(async () => baseChat(chatOverrides)),
     getMessages: jest.fn(async () => []),
-    update: jest.fn(async () => undefined),
+    update: jest.fn(async (..._args: unknown[]) => undefined),
   },
   connections: {
     findById: jest.fn(async () => ({

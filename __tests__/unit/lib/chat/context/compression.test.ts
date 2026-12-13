@@ -64,7 +64,7 @@ const makeOptions = (overrides: Partial<ContextCompressionOptions> = {}): Contex
   windowSize: 5,
   compressionTargetTokens: 2000,
   systemPromptTargetTokens: 1000,
-  selection: { strategy: 'PROVIDER_CHEAPEST', fallbackToLocal: true },
+  selection: { provider: 'OPENAI', modelName: 'gpt-4o-mini', isLocal: false },
   userId: 'user-123',
   characterName: 'Luna',
   userName: 'John',

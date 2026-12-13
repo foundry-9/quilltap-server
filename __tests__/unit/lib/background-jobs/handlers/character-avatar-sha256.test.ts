@@ -34,7 +34,7 @@ import { deriveAvatarCacheKey, lookupCachedAvatar } from '@/lib/image-gen/avatar
 import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer'
 
 jest.mock('@/lib/logger', () => {
-  const makeLogger = () => ({
+  const makeLogger = (): Record<string, jest.Mock> => ({
     debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(),
     child: jest.fn(() => makeLogger()),
   })

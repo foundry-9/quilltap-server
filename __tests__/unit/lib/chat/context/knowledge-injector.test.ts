@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals'
 
 const mockGenerateEmbeddingForUser = jest.fn()
-const mockSearchDocumentChunks = jest.fn()
-const mockFindMountPointById = jest.fn()
-const mockFindFileByPath = jest.fn()
-const mockFindDocumentByPath = jest.fn()
+const mockSearchDocumentChunks = jest.fn<(...args: never[]) => Promise<unknown>>()
+const mockFindMountPointById = jest.fn<(...args: never[]) => Promise<unknown>>()
+const mockFindFileByPath = jest.fn<(...args: never[]) => Promise<unknown>>()
+const mockFindDocumentByPath = jest.fn<(...args: never[]) => Promise<unknown>>()
 const mockGetRepositories = jest.fn()
 const mockLogger = {
   warn: jest.fn(),
@@ -18,7 +18,7 @@ jest.mock('@/lib/embedding/embedding-service', () => ({
 }))
 
 jest.mock('@/lib/mount-index/document-search', () => ({
-  searchDocumentChunks: (...args: unknown[]) => mockSearchDocumentChunks(...args),
+  searchDocumentChunks: (...args: unknown[]) => mockSearchDocumentChunks(...(args as never[])),
 }))
 
 jest.mock('@/lib/repositories/factory', () => ({
@@ -355,7 +355,7 @@ describe('retrieveKnowledgeForTurn', () => {
 
     // Confirm tier-specific boost fractions were passed through to the
     // search call for each mount.
-    const callArgs = mockSearchDocumentChunks.mock.calls as Array<[Float32Array, Record<string, unknown>]>
+    const callArgs = mockSearchDocumentChunks.mock.calls as unknown as Array<[Float32Array, Record<string, unknown>]>
     const byMount = new Map<string, Record<string, unknown>>()
     for (const [, opts] of callArgs) {
       const mountIds = opts.mountPointIds as string[]

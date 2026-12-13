@@ -35,7 +35,7 @@ import { writeLanternBackgroundToMountStore } from '@/lib/file-storage/lantern-s
 import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer'
 
 jest.mock('@/lib/logger', () => {
-  const makeLogger = () => ({
+  const makeLogger = (): Record<string, jest.Mock> => ({
     debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(),
     child: jest.fn(() => makeLogger()),
   })

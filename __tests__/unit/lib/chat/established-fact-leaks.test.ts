@@ -156,17 +156,12 @@ describe('buildMessageContext history path (frame → normalise → conversation
       const marked = messagesWithParticipants!.map(m =>
         m.id === 'm-seat' || m.id === 'm-fact' ? { ...m, isEstablishedFact: true } : m,
       )
-      const participants = [
-        { id: P_ALICE, characterId: 'c-alice', type: 'CHARACTER', controlledBy: 'llm', status: 'active' },
-        { id: P_BOB, characterId: 'c-bob', type: 'CHARACTER', controlledBy: 'llm', status: 'active' },
-        { id: P_USER, characterId: 'c-user', type: 'CHARACTER', controlledBy: 'user', status: 'active' },
-      ]
-      const characters = new Map([
-        ['c-alice', { id: 'c-alice', name: 'Alice' }],
-        ['c-bob', { id: 'c-bob', name: 'Bob' }],
-        ['c-user', { id: 'c-user', name: 'Captain' }],
+      const names = new Map([
+        [P_ALICE, 'Alice'],
+        [P_BOB, 'Bob'],
+        [P_USER, 'Captain'],
       ])
-      const attributed = attributeMessagesForCharacter(marked, P_BOB, characters as never, participants as never)
+      const attributed = attributeMessagesForCharacter(marked, P_BOB, names)
       const text = JSON.stringify(attributed)
       expectFactsFramed(text, voice)
     })

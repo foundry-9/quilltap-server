@@ -69,38 +69,6 @@
     "TS2345": 2,
     "TS2741": 4
   },
-  "__tests__/unit/lib/background-jobs/handlers/character-avatar-sha256.test.ts": {
-    "TS7023": 1,
-    "TS7024": 1
-  },
-  "__tests__/unit/lib/background-jobs/handlers/embedding-generate-extended.test.ts": {
-    "TS2345": 3,
-    "TS2352": 15
-  },
-  "__tests__/unit/lib/background-jobs/handlers/scene-state-tracking.test.ts": {
-    "TS2345": 1
-  },
-  "__tests__/unit/lib/background-jobs/handlers/story-background-backfill-absent.test.ts": {
-    "TS7023": 1,
-    "TS7024": 1
-  },
-  "__tests__/unit/lib/background-jobs/handlers/story-background-sha256.test.ts": {
-    "TS7023": 1,
-    "TS7024": 1
-  },
-  "__tests__/unit/lib/background-jobs/handlers/story-background-uncensored-target.test.ts": {
-    "TS2345": 6,
-    "TS7023": 1,
-    "TS7024": 1
-  },
-  "__tests__/unit/lib/background-jobs/handlers/title-update.test.ts": {
-    "TS2352": 5,
-    "TS2493": 5
-  },
-  "__tests__/unit/lib/background-jobs/handlers/wardrobe-item-image.test.ts": {
-    "TS2554": 1,
-    "TS2743": 2
-  },
   "__tests__/unit/lib/characters/vault-hydrate-write.test.ts": {
     "TS2345": 1,
     "TS2353": 2,
@@ -111,46 +79,6 @@
   },
   "__tests__/unit/lib/chat-utils.test.ts": {
     "TS2322": 8
-  },
-  "__tests__/unit/lib/chat/auto-title.test.ts": {
-    "TS2493": 2
-  },
-  "__tests__/unit/lib/chat/context/compression.test.ts": {
-    "TS2353": 1
-  },
-  "__tests__/unit/lib/chat/context/inform-block.test.ts": {
-    "TS2339": 1
-  },
-  "__tests__/unit/lib/chat/context/knowledge-injector.test.ts": {
-    "TS2345": 6
-  },
-  "__tests__/unit/lib/chat/established-fact-leaks.test.ts": {
-    "TS2554": 1
-  },
-  "__tests__/unit/lib/chat/file-attachment-fallback.test.ts": {
-    "TS2740": 1
-  },
-  "__tests__/unit/lib/chat/timestamp-utils.test.ts": {
-    "TS2339": 1,
-    "TS2719": 1,
-    "TS2741": 24
-  },
-  "__tests__/unit/lib/chat/turn-manager.test.ts": {
-    "TS2561": 1
-  },
-  "__tests__/unit/lib/chat/turn-manager/cycle-order.test.ts": {
-    "TS2561": 1
-  },
-  "__tests__/unit/lib/chat/turn-manager/room-characters.test.ts": {
-    "TS2322": 3,
-    "TS2561": 1
-  },
-  "__tests__/unit/lib/chat/turn-manager/skip-signal.test.ts": {
-    "TS2561": 1
-  },
-  "__tests__/unit/lib/chat/turn-manager/turn-order.test.ts": {
-    "TS2353": 1,
-    "TS2741": 1
   },
   "__tests__/unit/lib/database/config.test.ts": {
     "TS2339": 2

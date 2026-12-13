@@ -76,7 +76,7 @@ function makeJob(entityType: string, entityId: string = 'entity-1'): BackgroundJ
   } as unknown as BackgroundJob
 }
 
-const fakeEmbedding = [0.1, 0.2, 0.3]
+const fakeEmbedding = new Float32Array([0.1, 0.2, 0.3])
 const embeddingResult = {
   embedding: fakeEmbedding,
   model: 'test-model',
@@ -135,7 +135,7 @@ describe('handleEmbeddingGenerate — HELP_DOC entity type', () => {
       {},
       { findByDocId: jest.fn().mockResolvedValue([chunkRow('c0', 0), chunkRow('c1', 1)]) }
     )
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
     mockGenerateEmbeddingForUser
       .mockResolvedValueOnce({ ...embeddingResult, embedding: new Float32Array([1, 0]) })
       .mockResolvedValueOnce({ ...embeddingResult, embedding: new Float32Array([0, 1]) })
@@ -169,7 +169,7 @@ describe('handleEmbeddingGenerate — HELP_DOC entity type', () => {
     ).join('\n\n')
     const doc = { id: 'doc-1', title: 'Chat Settings', content: huge }
     const repos = makeRepos({ findById: jest.fn().mockResolvedValue(doc) })
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
     mockGenerateEmbeddingForUser.mockResolvedValue({ ...embeddingResult, embedding: new Float32Array([0.6, 0.8]) })
 
     await handleEmbeddingGenerate(makeJob('HELP_DOC', 'doc-1'))
@@ -197,7 +197,7 @@ describe('handleEmbeddingGenerate — HELP_DOC entity type', () => {
         ]),
       }
     )
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
     mockGenerateEmbeddingForUser.mockResolvedValue({ ...embeddingResult, embedding: new Float32Array([0, 1]) })
 
     await handleEmbeddingGenerate(makeJob('HELP_DOC', 'doc-1'))
@@ -217,7 +217,7 @@ describe('handleEmbeddingGenerate — HELP_DOC entity type', () => {
       {},
       { findByDocId: jest.fn().mockResolvedValue([chunkRow('c0', 0), chunkRow('c1', 1)]) }
     )
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
     return repos
   }
 
@@ -263,7 +263,7 @@ describe('handleEmbeddingGenerate — HELP_DOC entity type', () => {
 
   it('marks status as failed and returns when HELP_DOC is not found', async () => {
     const repos = makeRepos({ findById: jest.fn().mockResolvedValue(null) })
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     await handleEmbeddingGenerate(makeJob('HELP_DOC', 'missing-doc'))
 
@@ -279,7 +279,7 @@ describe('handleEmbeddingGenerate — HELP_DOC entity type', () => {
   it('marks status as failed and rethrows when embedding generation fails for HELP_DOC', async () => {
     const doc = { id: 'doc-1', title: 'Welcome', content: 'Hello.' }
     const repos = makeRepos({ findById: jest.fn().mockResolvedValue(doc) })
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     const embeddingError = new Error('Embedding API unavailable')
     mockGenerateEmbeddingForUser.mockRejectedValue(embeddingError)
@@ -314,7 +314,7 @@ describe('handleEmbeddingGenerate — MOUNT_CHUNK entity type', () => {
       content: 'Chapter content here.',
     }
     const repos = makeRepos({}, { findById: jest.fn().mockResolvedValue(chunk) })
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     await handleEmbeddingGenerate(makeJob('MOUNT_CHUNK', 'chunk-1'))
 
@@ -333,7 +333,7 @@ describe('handleEmbeddingGenerate — MOUNT_CHUNK entity type', () => {
 
   it('marks status as failed and returns when MOUNT_CHUNK is not found', async () => {
     const repos = makeRepos({}, { findById: jest.fn().mockResolvedValue(null) })
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     await handleEmbeddingGenerate(makeJob('MOUNT_CHUNK', 'missing-chunk'))
 
@@ -354,7 +354,7 @@ describe('handleEmbeddingGenerate — MOUNT_CHUNK entity type', () => {
       throw new Error('Mount index database not initialized')
     })
     const repos = makeRepos({}, { findById: jest.fn().mockResolvedValue(null) })
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     await expect(handleEmbeddingGenerate(makeJob('MOUNT_CHUNK', 'chunk-1'))).rejects.toThrow(
       'Mount index database not initialized'
@@ -366,7 +366,7 @@ describe('handleEmbeddingGenerate — MOUNT_CHUNK entity type', () => {
   it('skips an empty/whitespace MOUNT_CHUNK without calling the provider or retrying', async () => {
     const chunk = { id: 'chunk-empty', mountPointId: 'mp-1', content: '   \n  \t ' }
     const repos = makeRepos({}, { findById: jest.fn().mockResolvedValue(chunk) })
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     // Empty input is deterministically unembeddable (and triggers NaN on some
     // models) — it must be marked failed and skipped, never sent to the
@@ -388,7 +388,7 @@ describe('handleEmbeddingGenerate — MOUNT_CHUNK entity type', () => {
   it('marks failed but does NOT rethrow on a deterministic (NaN) error for MOUNT_CHUNK', async () => {
     const chunk = { id: 'chunk-1', mountPointId: 'mp-1', content: 'Some content.' }
     const repos = makeRepos({}, { findById: jest.fn().mockResolvedValue(chunk) })
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     // A NaN/over-context error will recur on every retry, so it must be marked
     // failed and dropped — not rethrown (which would retry it to DEAD).
@@ -411,7 +411,7 @@ describe('handleEmbeddingGenerate — MOUNT_CHUNK entity type', () => {
   it('marks status as failed and rethrows when embedding generation fails for MOUNT_CHUNK', async () => {
     const chunk = { id: 'chunk-1', mountPointId: 'mp-1', content: 'Some content.' }
     const repos = makeRepos({}, { findById: jest.fn().mockResolvedValue(chunk) })
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     const embeddingError = new Error('Provider timeout')
     mockGenerateEmbeddingForUser.mockRejectedValue(embeddingError)
@@ -442,7 +442,7 @@ describe('handleEmbeddingGenerate — entity type routing', () => {
   it('routes HELP_DOC to the help doc handler (uses helpDocs repository)', async () => {
     const doc = { id: 'doc-1', title: 'T', content: 'C' }
     const repos = makeRepos({ findById: jest.fn().mockResolvedValue(doc) })
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     await handleEmbeddingGenerate(makeJob('HELP_DOC', 'doc-1'))
 
@@ -453,7 +453,7 @@ describe('handleEmbeddingGenerate — entity type routing', () => {
   it('routes MOUNT_CHUNK to the mount chunk handler (uses docMountChunks repository)', async () => {
     const chunk = { id: 'chunk-1', mountPointId: 'mp-1', content: 'C' }
     const repos = makeRepos({}, { findById: jest.fn().mockResolvedValue(chunk) })
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     await handleEmbeddingGenerate(makeJob('MOUNT_CHUNK', 'chunk-1'))
 
@@ -463,7 +463,7 @@ describe('handleEmbeddingGenerate — entity type routing', () => {
 
   it('throws for an unsupported entity type', async () => {
     const repos = makeRepos()
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     await expect(handleEmbeddingGenerate(makeJob('UNSUPPORTED_TYPE', 'entity-1'))).rejects.toThrow(
       /unsupported entity type/i

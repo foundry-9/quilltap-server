@@ -32,7 +32,6 @@ function createCharacter(id: string, name: string, talkativeness = 0.5, isActive
       talkativeness,
       defaultImage: null,
     },
-    persona: null,
     connectionProfile: null,
   }
 }
@@ -49,9 +48,9 @@ function createPersona(id: string, name: string, isActive = true): ParticipantDa
     character: {
       id: `char-${id}`,
       name,
+      talkativeness: 0.5,
       defaultImage: null,
     },
-    persona: null,
     connectionProfile: null,
   }
 }
