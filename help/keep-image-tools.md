@@ -33,7 +33,12 @@ Because the album holds a link to the file, the file stays as long as any link t
 
 ## describe_image
 
-Parameter: `uuid`, the ID of the picture. The picture does not need to be in the character's album. Any of these IDs works:
+Parameters:
+
+- `uuid`, the ID of the picture. The picture does not need to be in the character's album.
+- `look`, optional. Set to `true` to have the picture actually looked at instead of being told the prompt that made it. See "Looking at a generated picture" below.
+
+Any of these IDs works for `uuid`:
 
 - the ID in a Librarian announcement of an uploaded picture,
 - the ID returned by `generate_image`,
@@ -49,6 +54,19 @@ The answer comes from the first of these that exists:
 Step 3 needs an image description profile (a vision-capable model that can read pictures). Set one under **Settings**, **Images** group, **Image Description** card. Without one, the tool reports that it could not describe the picture.
 
 A character whose own model can see images, and who was handed the picture with a message, does not strictly need this tool. It is still useful when the character wants the details written out.
+
+### Looking at a generated picture
+
+The prompt says what was asked for, not what the image model drew. Image models drift from their prompts: a different ring, an extra figure, a different garment, misspelled lettering. When the question is what a generated picture really shows ("Is she wearing the right ring?", "Does the card have writing on it?"), the character can call `describe_image` with `look: true`.
+
+With `look: true`:
+
+- If the picture already has a stored description, that is used and no vision call is made. This covers a description from an earlier look, one saved at upload, and a caption you wrote yourself. The only exception is an old placeholder label such as "Story background for: …" or "… — wardrobe portrait"; a label is not a description, so it is looked past.
+- Otherwise Quilltap sends the picture to the image description profile. This costs one vision call.
+- The answer gives what was seen and, separately, the prompt that made the picture, marked "Requested". The two are never merged, so the character can compare them.
+- When the picture had no stored description, the result is saved as its description, so looking again is free. An existing description, including a placeholder label, is never overwritten; a picture with a label is looked at again each time.
+
+Without `look`, the tool works as described above and costs nothing for a generated picture. Models are told about `look` in the tool's own description and decide for themselves when to use it.
 
 ## keep_image
 
@@ -102,7 +120,7 @@ The album tools act on behalf of a character, so they need a character to be spe
 The character needs a document vault. New characters get one automatically. For an older character, open the character and save any change once.
 
 **describe_image could not describe the picture.**
-No stored description or prompt exists and the image description profile could not read it. Check the **Image Description** card in the **Images** group of Settings.
+No stored description or prompt exists (or `look: true` was asked for) and the image description profile could not read it. Check the **Image Description** card in the **Images** group of Settings.
 
 **keep_image says the picture is already kept.**
 Delete the old copy with `doc_delete_file` and keep it again with the new caption.

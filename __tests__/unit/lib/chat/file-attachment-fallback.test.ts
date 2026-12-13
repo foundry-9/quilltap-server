@@ -381,6 +381,28 @@ describe('lib/chat/file-attachment-fallback', () => {
     expect(result.imageDescription).toBe('A lighthouse at dusk, gulls overhead.')
   })
 
+  it('with freshLook, sends a generated picture to the vision model despite its prompt (#661)', async () => {
+    setStoredFile({ meta: { generationPrompt: 'A woman with a plain gold band.' } })
+    jest.mocked(getInstanceSettings).mockResolvedValue({ imageDescriptionProfileId: baseProfile.id } as never)
+    mockRepos.connections.findById.mockResolvedValue(baseProfile)
+    mockRepos.connections.findApiKeyById.mockResolvedValue({ key_value: 'sk-test' })
+    mockProfileSupportsMimeType.mockReturnValue(true)
+    const sendMessage = jest.fn().mockResolvedValue({
+      content: 'A woman wearing a ring set with a green stone.',
+      finishReason: 'stop',
+      usage: visionUsage(20),
+    })
+    mockCreateLLMProvider.mockReturnValue({ sendMessage } as any)
+
+    const result = await generateImageDescription(mockFileAttachment, mockRepos, TEST_USER_ID, { freshLook: true })
+
+    expect(mockLinksFind).not.toHaveBeenCalled()
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+    expect(result.type).toBe('image_description')
+    expect(result.imageDescription).toContain('green stone')
+    expect(result.processingMetadata?.reusedPersistedDescription).toBeUndefined()
+  })
+
   it('falls through to the vision call when persisted-description lookup throws', async () => {
     mockLinksFind.mockRejectedValue(new Error('db unavailable'))
     jest.mocked(getInstanceSettings).mockResolvedValue({ imageDescriptionProfileId: baseProfile.id } as never)

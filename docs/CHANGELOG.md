@@ -4,6 +4,10 @@
 
 ### 4.19-dev
 
+#### Features
+
+- `describe_image` takes an optional `look: true`, which answers what a picture actually shows instead of the prompt that generated it. A stored description is reused unless it is a label (new `isDescriptionLabel` in `lib/files/description-label.ts`: `Story background for: …`, `… — wardrobe portrait`); otherwise the picture goes to the image description profile through `autoDescribeChatImageAttachment` with `freshLook` (new `ImageDescriptionOptions.freshLook` skips the persisted-description reuse). The result is `source: 'vision-call'` with the prompt beside it as `generation_prompt`; the formatted text gives "Seen:" then "Requested". A look at a picture with no stored description is saved, so the next look makes no vision call; a label is never overwritten (`save: false`). Without `look` nothing changes. Fixes #661.
+
 #### Fixes
 
 - Calliope: when her model cannot read images, an attached picture goes only to a describer her composer names before Send, with one describe attempt per Send (`generateImageDescription` `singleAttempt`, order from `resolveDescriberOrder`; gate in `lib/services/console-engine/picture-gate.ts`). On failure nothing is sent, the draft and picture stay, and the next describer is named. A stale name is refused (409 `PICTURE_ROUTE_CHANGED`) and the new one shown. New `GET /api/v1/calliope?action=picture-route`. Pictures from earlier messages are not described again. With no vision model the composer says so and the message goes without the picture. Her prompt works from a picture's description. The Salon's describer keeps its full retry chain. Fixes #657.

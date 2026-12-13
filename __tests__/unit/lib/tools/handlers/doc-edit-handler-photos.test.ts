@@ -248,6 +248,7 @@ jest.mock('@/lib/repositories/factory', () => ({
 import { executeDocEditTool, DOC_EDIT_TOOL_NAMES } from '@/lib/tools/handlers/doc-edit-handler';
 import { getCharacterVaultStore } from '@/lib/file-storage/character-vault-bridge';
 import { autoDescribeChatImageAttachment } from '@/lib/photos/auto-describe-attachment';
+import { readSourceFiles, stripComments } from '../../../../helpers/source-tree';
 import { chunkAndInsertExtractedText } from '@/lib/photos/chunk-extracted-text';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
 import { searchDocumentChunks } from '@/lib/mount-index/document-search';
@@ -839,6 +840,130 @@ describe('photo album handlers', () => {
       expect(mockAutoDescribe).toHaveBeenCalledWith(expect.objectContaining({ linkId: 'link-of-file-1' }));
       expect(result.success).toBe(true);
       expect(result.formattedText).toContain('Set by the other writer.');
+    });
+
+    // -----------------------------------------------------------------------
+    // look: true — what the picture actually shows (#661)
+    // -----------------------------------------------------------------------
+    describe('look: true', () => {
+      it('looks at a generated picture and keeps what was seen apart from what was requested', async () => {
+        mockGetImageById.mockResolvedValue({ ...imageEntry, generationPrompt: 'A woman with a plain gold band.' } as never);
+        mockAutoDescribe.mockResolvedValue({ linksUpdated: 1, description: 'A woman wearing a ring set with a green stone.' } as never);
+
+        const result = await executeDocEditTool('describe_image', { uuid: 'file-1', look: true }, baseContext);
+
+        expect(mockAutoDescribe).toHaveBeenCalledTimes(1);
+        expect(mockAutoDescribe).toHaveBeenCalledWith(expect.objectContaining({
+          linkId: 'link-of-file-1',
+          freshLook: true,
+          save: true,
+        }));
+        expect(result.success).toBe(true);
+        const out = result.result as { source: string; description: string; generation_prompt?: string };
+        expect(out.source).toBe('vision-call');
+        expect(out.description).toBe('A woman wearing a ring set with a green stone.');
+        expect(out.generation_prompt).toBe('A woman with a plain gold band.');
+        expect(result.formattedText).toMatch(/Seen: A woman wearing a ring[\s\S]*Requested[^\n]*: A woman with a plain gold band\./);
+      });
+
+      it('without look, a generated picture still answers with its prompt and no vision call', async () => {
+        mockGetImageById.mockResolvedValue({ ...imageEntry, generationPrompt: 'A woman with a plain gold band.' } as never);
+
+        const result = await executeDocEditTool('describe_image', { uuid: 'file-1' }, baseContext);
+
+        expect(mockAutoDescribe).not.toHaveBeenCalled();
+        const out = result.result as { source: string; generation_prompt?: string };
+        expect(out.source).toBe('generation-prompt');
+        expect(out.generation_prompt).toBeUndefined();
+      });
+
+      it('on a picture with no prompt and nothing on file, behaves like the plain vision path', async () => {
+        mockGetImageById.mockResolvedValue({ ...imageEntry } as never);
+        mockAutoDescribe.mockResolvedValue({ linksUpdated: 1, description: 'A kettle on a windowsill.' } as never);
+
+        const result = await executeDocEditTool('describe_image', { uuid: 'file-1', look: true }, baseContext);
+
+        expect(mockAutoDescribe).toHaveBeenCalledWith(expect.objectContaining({ save: true }));
+        const out = result.result as { source: string; generation_prompt?: string };
+        expect(out.source).toBe('vision-call');
+        expect(out.generation_prompt).toBeUndefined();
+        expect(result.formattedText).toBe('generated_1787445517192.webp:\n\nA kettle on a windowsill.');
+      });
+
+      it('saves the first look, so a second look makes no vision call', async () => {
+        mockGetImageById.mockResolvedValue({ ...imageEntry, generationPrompt: 'A red umbrella.' } as never);
+        mockAutoDescribe.mockImplementation(async () => {
+          // The save: the link now carries the description.
+          mockGetImageById.mockResolvedValue({
+            ...imageEntry,
+            generationPrompt: 'A red umbrella.',
+            description: 'A blue umbrella in the rain.',
+          } as never);
+          return { linksUpdated: 1, description: 'A blue umbrella in the rain.' };
+        });
+
+        const first = await executeDocEditTool('describe_image', { uuid: 'file-1', look: true }, baseContext);
+        const second = await executeDocEditTool('describe_image', { uuid: 'file-1', look: true }, baseContext);
+
+        expect(mockAutoDescribe).toHaveBeenCalledTimes(1);
+        expect((first.result as { source: string }).source).toBe('vision-call');
+        const out = second.result as { source: string; description: string; generation_prompt?: string };
+        expect(out.source).toBe('stored-description');
+        expect(out.description).toBe('A blue umbrella in the rain.');
+        expect(out.generation_prompt).toBe('A red umbrella.');
+      });
+
+      it('reuses an operator caption or upload description with no vision call', async () => {
+        mockGetImageById.mockResolvedValue({
+          ...imageEntry,
+          generationPrompt: 'A garden at dusk.',
+          description: 'Mabel Thorncastle by the sundial, holding a lantern.',
+        } as never);
+
+        const result = await executeDocEditTool('describe_image', { uuid: 'file-1', look: true }, baseContext);
+
+        expect(mockAutoDescribe).not.toHaveBeenCalled();
+        const out = result.result as { source: string; description: string; generation_prompt?: string };
+        expect(out.source).toBe('stored-description');
+        expect(out.description).toBe('Mabel Thorncastle by the sundial, holding a lantern.');
+        expect(out.generation_prompt).toBe('A garden at dusk.');
+      });
+
+      it('looks past a label, returns what was seen, and leaves the label in place', async () => {
+        mockGetImageById.mockResolvedValue({
+          ...imageEntry,
+          generationPrompt: 'A candlelit dining room.',
+          description: 'Story background for: Supper at the Lodge',
+        } as never);
+        mockAutoDescribe.mockResolvedValue({ linksUpdated: 0, description: 'A dim dining room with three candles.' } as never);
+
+        const result = await executeDocEditTool('describe_image', { uuid: 'file-1', look: true }, baseContext);
+
+        expect(mockAutoDescribe).toHaveBeenCalledTimes(1);
+        // Never overwrite an existing description: the look is not saved.
+        expect(mockAutoDescribe).toHaveBeenCalledWith(expect.objectContaining({ freshLook: true, save: false }));
+        const out = result.result as { source: string; description: string; generation_prompt?: string };
+        expect(out.source).toBe('vision-call');
+        expect(out.description).toBe('A dim dining room with three candles.');
+        expect(out.generation_prompt).toBe('A candlelit dining room.');
+      });
+
+      it('reports a describer that produced nothing', async () => {
+        mockGetImageById.mockResolvedValue({ ...imageEntry, generationPrompt: 'A lighthouse.' } as never);
+        mockAutoDescribe.mockResolvedValue({ linksUpdated: 0, description: null, skipReason: 'describe-failed' } as never);
+
+        const result = await executeDocEditTool('describe_image', { uuid: 'file-1', look: true }, baseContext);
+
+        expect(result.success).toBe(false);
+        expect(result.error).toMatch(/describe-failed/);
+      });
+    });
+
+    it('makes no provider call of its own: the vision call goes through the shared describer', () => {
+      const [handlers] = readSourceFiles({ roots: ['lib/tools/handlers/doc-edit/photo-handlers.ts'] });
+      const code = stripComments(handlers.text);
+      expect(code).not.toMatch(/generateImageDescription|describeImageWithProfile|createLLMProvider|getProvider\(/);
+      expect(code).toMatch(/autoDescribeChatImageAttachment/);
     });
 
     it('describes nothing for a legacy files row no store holds (Phase 5: no row fallback)', async () => {
