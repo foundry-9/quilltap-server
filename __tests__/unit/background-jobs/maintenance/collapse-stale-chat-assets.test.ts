@@ -1,6 +1,6 @@
 import { collapseStaleChatAssets } from '@/lib/background-jobs/maintenance/collapse-stale-chat-assets';
 import { getRepositories } from '@/lib/repositories/factory';
-import { findFileRowForId, resolveStoredFileImage } from '@/lib/files/stored-file-ref';
+import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
 import { findStoredFilesBySubject } from '@/lib/files/stored-file-records';
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
 import { deleteFile } from '@/lib/mount-index/file-ops';
@@ -16,7 +16,7 @@ jest.mock('@/lib/logger', () => ({
 }));
 
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }));
-jest.mock('@/lib/files/stored-file-ref', () => ({ resolveStoredFileImage: jest.fn(), findFileRowForId: jest.fn() }));
+jest.mock('@/lib/files/stored-file-ref', () => ({ resolveStoredFileImage: jest.fn() }));
 jest.mock('@/lib/files/stored-file-records', () => ({ findStoredFilesBySubject: jest.fn() }));
 jest.mock('@/lib/photos/photo-link-summary', () => ({ getPhotoLinkSummaryBySha256: jest.fn() }));
 jest.mock('@/lib/mount-index/file-ops', () => ({ deleteFile: jest.fn() }));
@@ -24,7 +24,6 @@ jest.mock('@/lib/mount-index/file-ops', () => ({ deleteFile: jest.fn() }));
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>;
 const mockResolveAvatar = resolveStoredFileImage as jest.MockedFunction<typeof resolveStoredFileImage>;
 const mockLinkSummary = getPhotoLinkSummaryBySha256 as jest.MockedFunction<typeof getPhotoLinkSummaryBySha256>;
-const mockFindRow = findFileRowForId as jest.MockedFunction<typeof findFileRowForId>;
 const mockFiled = findStoredFilesBySubject as jest.MockedFunction<typeof findStoredFilesBySubject>;
 const mockStoreDelete = deleteFile as jest.MockedFunction<typeof deleteFile>;
 
@@ -34,8 +33,8 @@ const isoDaysAgo = (d: number) => new Date(NOW - d * DAY).toISOString();
 
 /**
  * A picture filed for the stale chat: its link (id `id`, content `sha256`)
- * and its link meta (source/category), plus the `files` row behind it, which
- * here shares the link's id. Only the fields the sweep reads.
+ * and its link meta (source/category). Only the fields the sweep reads; no
+ * `files` row stands behind it (refactor 4.17 Phase 11).
  */
 interface Picture {
   id: string;
@@ -43,8 +42,6 @@ interface Picture {
   source?: string;
   category?: string;
   relativePath?: string;
-  /** The row behind the link; `null` for a link no row describes. */
-  row?: { id: string; sha256: string; storageKey?: string; mountLinkId?: string | null } | null;
 }
 
 function genFile(id: string, sha256: string): Picture {
@@ -69,10 +66,6 @@ function record(p: Picture) {
 let filed: Record<string, Picture[]>;
 let characters: { findByDefaultImageId: jest.Mock; findByAvatarOverrideImageId: jest.Mock };
 let chats: { findAll: jest.Mock; getLastPlayedMessageAt: jest.Mock };
-let docMountBlobs: { findById: jest.Mock };
-let docMountFileLinks: { findByFileId: jest.Mock };
-/** The `files` row delete: a candidate's row from before 4.18 goes after its link. */
-const mockRowDelete = jest.fn(async () => true);
 
 /**
  * The link ids the sweep deleted (refactor 4.17 Phase 8 part 2: every
@@ -131,12 +124,6 @@ beforeEach(() => {
     ],
   };
   mockFiled.mockImplementation(async (chatId: string) => (filed[chatId] ?? []).map(record) as any);
-  // The row behind each link (by its id, or its alias); `row: null` has none.
-  mockFindRow.mockImplementation(async (id: string) => {
-    const picture = Object.values(filed).flat().find((p) => p.id === id);
-    if (!picture || picture.row === null) return null;
-    return (picture.row ?? { id: picture.id, sha256: picture.sha256 }) as any;
-  });
   mockStoreDelete.mockImplementation(async (input) => ({ deleted: true, mountPointId: input.mountPointId, path: input.relativePath }));
 
   characters = {
@@ -151,16 +138,12 @@ beforeEach(() => {
     ),
   };
 
-  // No file in the base fixture has a mount-blob key, so these see no links.
-  docMountBlobs = { findById: jest.fn(async () => null) };
-  docMountFileLinks = { findByFileId: jest.fn(async () => []) };
+  mockGetRepositories.mockReturnValue({ characters, chats } as any);
 
-  mockGetRepositories.mockReturnValue({ characters, chats, docMountBlobs, docMountFileLinks, files: { delete: mockRowDelete } } as any);
-
-  // Keep-set ids resolve to their content hashes (legacy files.id shape here).
+  // Keep-set ids resolve to their content hashes.
   const shaById: Record<string, string> = { 'bg-current': 'sha-current', 'av-current': 'sha-avc' };
   mockResolveAvatar.mockImplementation(async (id) =>
-    id && shaById[id] ? ({ id, via: 'legacy-row', sha256: shaById[id] } as any) : null,
+    id && shaById[id] ? ({ id, linkId: id, via: 'link', sha256: shaById[id] } as any) : null,
   );
 
   // Only the album-saved bytes surface a keep-worthy link.
@@ -180,8 +163,6 @@ describe('collapseStaleChatAssets', () => {
     expect(mockStoreDelete).toHaveBeenCalledTimes(3);
     const deletedIds = deletedLinkIds().sort();
     expect(deletedIds).toEqual(['av-old', 'bg-old1', 'bg-old2']);
-    // Each by its link, where it is; the row behind it goes after.
-    expect(mockRowDelete.mock.calls.map((c) => (c as unknown[])[0]).sort()).toEqual(['av-old', 'bg-old1', 'bg-old2']);
 
     expect(summary.chatsScanned).toBe(2);
     expect(summary.staleChats).toBe(1);
@@ -267,33 +248,11 @@ describe('collapseStaleChatAssets', () => {
     expect(summary.chatsCollapsed).toBe(1);
   });
 
-  describe('judging the vault links a delete would take', () => {
-    // A generated avatar whose bytes live in a character vault. Its files.sha256
-    // disagrees with the vault's hash, so the sha-based album check sees nothing
-    // — the shape that let Friday's Laura lose her default avatar.
-    const vaultAvatar: Picture = {
-      ...genFile('vault-av', 'sha-vault'),
-      relativePath: 'images/history/avatar_Laura_0.webp',
-      row: { id: 'vault-av', sha256: 'sha-stale-row', storageKey: 'mount-blob:vault-mp:blob-1' },
-    };
-
-    function withVaultLinks(links: Array<{ id: string; relativePath: string }>) {
-      filed = { 'chat-stale': [vaultAvatar] };
-      docMountBlobs.findById.mockImplementation(async (id: string) =>
-        id === 'blob-1' ? { id: 'blob-1', fileId: 'mount-file-1' } : null,
-      );
-      docMountFileLinks.findByFileId.mockImplementation(async (id: string) =>
-        id === 'mount-file-1' ? links : [],
-      );
-    }
-
-    it('keeps an image whose vault link is a character default (link id, not files.id)', async () => {
-      withVaultLinks([
-        { id: 'link-history', relativePath: 'images/history/avatar_Laura_1.webp' },
-        { id: 'link-photo', relativePath: 'photos/avatar_Laura_1.webp' },
-      ]);
+  describe('judging the link a delete would take', () => {
+    it('keeps an image whose link is a character default', async () => {
+      filed = { 'chat-stale': [genFile('link-default', 'sha-vault')] };
       characters.findByDefaultImageId.mockImplementation(async (id: string) =>
-        id === 'link-photo' ? [{ id: 'laura' }] : [],
+        id === 'link-default' ? [{ id: 'char-y' }] : [],
       );
 
       await collapseStaleChatAssets(NOW);
@@ -301,29 +260,22 @@ describe('collapseStaleChatAssets', () => {
       expect(mockStoreDelete).not.toHaveBeenCalled();
     });
 
-    it('keeps an image with a photos/ link even when no character points at it', async () => {
-      withVaultLinks([{ id: 'link-photo', relativePath: 'photos/kept.webp' }]);
-      await collapseStaleChatAssets(NOW);
-      expect(mockStoreDelete).not.toHaveBeenCalled();
-    });
-
-    it('keeps an image whose vault link id is the chat\'s current avatar', async () => {
-      withVaultLinks([{ id: 'av-current', relativePath: 'images/history/current.webp' }]);
+    it('keeps an image whose own link is in photos/, even when no character points at it', async () => {
+      filed = { 'chat-stale': [{ ...genFile('link-photo', 'sha-photo'), relativePath: 'photos/kept.webp' }] };
       await collapseStaleChatAssets(NOW);
       expect(mockStoreDelete).not.toHaveBeenCalled();
     });
 
     it('still reaps a superseded avatar whose only link is its history copy', async () => {
-      withVaultLinks([{ id: 'link-history', relativePath: 'images/history/old.webp' }]);
+      filed = { 'chat-stale': [{ ...genFile('vault-av', 'sha-vault'), relativePath: 'images/history/avatar_old_0.webp' }] };
       await collapseStaleChatAssets(NOW);
       expect(deletedLinkIds()).toEqual(['vault-av']);
-      expect(mockStoreDelete).toHaveBeenCalledWith({ mountPointId: 'mp-lantern', relativePath: 'images/history/avatar_Laura_0.webp' });
-      expect(mockRowDelete).toHaveBeenCalledWith('vault-av');
+      expect(mockStoreDelete).toHaveBeenCalledWith({ mountPointId: 'mp-lantern', relativePath: 'images/history/avatar_old_0.webp' });
     });
 
-    it('skips the chat (deletes nothing) when the blob lookup fails', async () => {
-      withVaultLinks([]);
-      docMountBlobs.findById.mockRejectedValue(new Error('mount index not initialized'));
+    it('skips the chat (deletes nothing) when the album lookup fails', async () => {
+      filed = { 'chat-stale': [genFile('vault-av', 'sha-vault')] };
+      mockLinkSummary.mockRejectedValue(new Error('mount index not initialized'));
 
       const summary = await collapseStaleChatAssets(NOW);
 
@@ -340,64 +292,31 @@ describe('collapseStaleChatAssets', () => {
   });
 
   describe('pictures read from the chat\'s filed links (refactor 4.17 Phase 8)', () => {
-    it('deletes an alias-only row\'s link where it is, then the row', async () => {
-      filed = {
-        'chat-stale': [{ ...genFile('link-old', 'sha-old'), row: { id: 'row-old', sha256: 'sha-old', mountLinkId: null } }],
-      };
-
-      await collapseStaleChatAssets(NOW);
-
-      expect(mockFindRow).toHaveBeenCalledWith('link-old', expect.anything());
-      expect(mockStoreDelete).toHaveBeenCalledTimes(1);
-      expect(mockStoreDelete).toHaveBeenCalledWith({ mountPointId: 'mp-lantern', relativePath: 'generated/link-old.webp' });
-      expect(mockRowDelete).toHaveBeenCalledTimes(1);
-      expect(mockRowDelete).toHaveBeenCalledWith('row-old');
-    });
-
-    it('deletes a moved link in the store it is in now, not the one its row\'s key names', async () => {
-      filed = {
-        'chat-stale': [{
-          ...genFile('link-moved', 'sha-moved'),
-          relativePath: 'generated/link-moved.webp',
-          row: { id: 'row-moved', sha256: 'sha-moved', storageKey: 'mount-blob:mp-old-store:blob-9', mountLinkId: 'link-moved' },
-        }],
-      };
-
-      await collapseStaleChatAssets(NOW);
-
-      // The record's link is in mp-lantern now; the row's key still names mp-old-store.
-      expect(mockStoreDelete).toHaveBeenCalledWith({ mountPointId: 'mp-lantern', relativePath: 'generated/link-moved.webp' });
-      expect(mockRowDelete).toHaveBeenCalledWith('row-moved');
-    });
-
-    it('keeps an alias-only row a character still names by its row id', async () => {
-      filed = {
-        'chat-stale': [{ ...genFile('link-old', 'sha-old'), row: { id: 'row-old', sha256: 'sha-old', mountLinkId: null } }],
-      };
+    it('a retired row id a character still names does not protect the link (Phase 11)', async () => {
+      filed = { 'chat-stale': [genFile('link-old', 'sha-old')] };
       characters.findByAvatarOverrideImageId.mockImplementation(async (id: string) =>
         id === 'row-old' ? [{ id: 'char-y' }] : [],
       );
 
       await collapseStaleChatAssets(NOW);
 
-      expect(mockStoreDelete).not.toHaveBeenCalled();
+      expect(mockStoreDelete).toHaveBeenCalledWith({ mountPointId: 'mp-lantern', relativePath: 'generated/link-old.webp' });
     });
 
-    it('deletes a link with no row through its store\'s delete door', async () => {
+    it('deletes a link through its store\'s delete door', async () => {
       filed = {
-        'chat-stale': [{ ...genFile('link-bare', 'sha-bare'), relativePath: 'generated/bare.webp', row: null }],
+        'chat-stale': [{ ...genFile('link-bare', 'sha-bare'), relativePath: 'generated/bare.webp' }],
       };
 
       const summary = await collapseStaleChatAssets(NOW);
 
       expect(mockStoreDelete).toHaveBeenCalledWith({ mountPointId: 'mp-lantern', relativePath: 'generated/bare.webp' });
-      expect(mockRowDelete).not.toHaveBeenCalled();
       expect(summary.filesDeleted).toBe(1);
       expect(summary.bytesReleasedEstimate).toBe(100);
     });
 
-    it('keeps a link with no row when its store refuses the delete', async () => {
-      filed = { 'chat-stale': [{ ...genFile('link-bare', 'sha-bare'), row: null }] };
+    it('keeps a link when its store refuses the delete', async () => {
+      filed = { 'chat-stale': [genFile('link-bare', 'sha-bare')] };
       mockStoreDelete.mockRejectedValue(new Error('store is read-only'));
 
       const summary = await collapseStaleChatAssets(NOW);

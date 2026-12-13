@@ -222,11 +222,9 @@ async function preflightPreserveIds(
       exists: async (id) => Boolean(await globalRepos.docMountPoints.findById(id)),
       skippable: async (id) => isTargetVault(id),
     },
-    {
-      kind: 'file',
-      ids: (data.files ?? []).map((file) => file.id),
-      exists: async (id) => Boolean(await repos.files.findById(id)),
-    },
+    // No `file` entry: an older bundle's `file` record names a retired
+    // `files` row, which this instance no longer has (refactor 4.17 Phase
+    // 11); its id maps to the link the import writes (`idMaps.storedFiles`).
     {
       kind: 'document store folder',
       ids: carriedFolderIds,

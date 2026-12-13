@@ -52,7 +52,7 @@ import {
   storedMimeTypeOf,
 } from '@/lib/files/stored-file-records';
 import { filedFolderPaths, folderPathOfLink } from '@/lib/files/refiled-folder';
-import type { GenerationModeration } from '@/lib/schemas/file.types';
+import type { GenerationModeration } from '@/lib/schemas/mount-index.types';
 import { withGenerationModeration } from './uncensored-images';
 import { isAvatarFile, isStoryBackgroundFile } from './generated-image-kind';
 import { getErrorMessage } from '@/lib/error-utils';

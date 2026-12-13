@@ -139,7 +139,7 @@ export function locationFileType(relativePath: string, contentFileType: ContentF
 /**
  * Whether a blob at this path has text worth extracting: a PDF, a DOCX, or a
  * native-text file (.md, .txt, .json …) that was stored as a blob — every chat
- * upload is, so its `files` row can address it by `mount-blob:` key (bug 260).
+ * upload is, since the storage bridges write whole blobs (bug 260).
  */
 export function isExtractableBlobPath(relativePath: string): boolean {
   return EXTRACTABLE_BLOB_EXTENSIONS.includes(path.extname(relativePath).toLowerCase());

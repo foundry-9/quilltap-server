@@ -37,6 +37,7 @@ jest.mock('@/lib/file-storage/user-uploads-bridge', () => ({
 
 jest.mock('@/lib/paths', () => ({
   getNpmPluginsDir: jest.fn(() => '/tmp/qt-restore-keys-test-absent-plugins'),
+  getFilesDir: jest.fn(() => '/tmp/qt-backup-test-absent-files'),
   getThemesDir: jest.fn(() => '/tmp/qt-restore-keys-test-absent-themes'),
 }));
 

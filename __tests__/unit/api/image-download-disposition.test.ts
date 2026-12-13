@@ -7,10 +7,12 @@
  * to disk instead of buffering it into renderer memory.
  */
 
-// No link holds these bytes, so the route serves them from the row's key.
+// The `[id]` route serves a link: the name it gives is the link's stored leaf.
+const mockResolveStoredFile = jest.fn();
+const mockReadStoredFileBytes = jest.fn();
 jest.mock('@/lib/files/stored-file-ref', () => ({
-  resolveStoredFile: jest.fn(async () => null),
-  readStoredFileBytes: jest.fn(),
+  resolveStoredFile: (...args: unknown[]) => mockResolveStoredFile(...args),
+  readStoredFileBytes: (...args: unknown[]) => mockReadStoredFileBytes(...args),
 }));
 
 import { describe, it, expect, beforeEach } from '@jest/globals';
@@ -50,20 +52,11 @@ import type { RequestContext } from '@/lib/api/middleware';
 const ASCII_NAME = 'a-backdrop.webp';
 const NON_ASCII_NAME = 'Étude n° 3 — l’orangerie.webp';
 
-function ctx(originalFilename: string): RequestContext {
-  return {
-    user: { id: 'user-1' },
-    repos: {
-      files: {
-        findByIdOrMountLinkId: jest.fn().mockResolvedValue({
-          id: 'file-1',
-          originalFilename,
-          mimeType: 'image/webp',
-          storageKey: 'mount-blob:m:b',
-        }),
-      },
-    },
-  } as unknown as RequestContext;
+function ctx(fileName: string): RequestContext {
+  const link = { id: 'file-1', mountPointId: 'm', relativePath: `images/${fileName}`, fileName, sha256: 'a'.repeat(64), fileSizeBytes: 3 };
+  mockResolveStoredFile.mockResolvedValue({ linkId: link.id, via: 'link', link });
+  mockReadStoredFileBytes.mockResolvedValue({ bytes: Buffer.from([1, 2, 3]), mimeType: 'image/webp', sha256: link.sha256, sizeBytes: 3 });
+  return { user: { id: 'user-1' }, repos: {} } as unknown as RequestContext;
 }
 
 function request(query = ''): NextRequest {

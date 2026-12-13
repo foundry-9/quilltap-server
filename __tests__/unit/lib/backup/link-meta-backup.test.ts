@@ -34,6 +34,7 @@ jest.mock('@/lib/file-storage/manager', () => ({
 jest.mock('@/lib/file-storage/user-uploads-bridge', () => ({ writeUserUploadToMountStore: jest.fn() }));
 jest.mock('@/lib/paths', () => ({
   getNpmPluginsDir: jest.fn(() => '/tmp/qt-link-meta-test-absent-plugins'),
+  getFilesDir: jest.fn(() => '/tmp/qt-backup-test-absent-files'),
   getThemesDir: jest.fn(() => '/tmp/qt-link-meta-test-absent-themes'),
 }));
 jest.mock('@/lib/database/backends/sqlite/client', () => ({ getRawDatabase: jest.fn(() => null) }));
@@ -146,7 +147,10 @@ describe('createBackup — link meta and subjects', () => {
     stagedRowsByRun.length = 0;
     mountDb = new Database(':memory:');
     ensureDocMountLinkMetaTables(mountDb);
-    mountDb.prepare(`INSERT INTO doc_mount_link_meta VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    mountDb.prepare(`INSERT INTO doc_mount_link_meta (
+      linkId, category, source, width, height, generationPrompt, generationModel,
+      generationRevisedPrompt, generationKey, generationModeration, tags, createdAt, updatedAt
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
       META.linkId, META.category, META.source, META.width, META.height, META.generationPrompt, META.generationModel,
       META.generationRevisedPrompt, META.generationKey, META.generationModeration, JSON.stringify(META.tags), STAMP, STAMP,
     );
@@ -173,7 +177,7 @@ describe('createBackup — link meta and subjects', () => {
 
     const [metaRows, subjectRows] = stagedRowsByRun[stagedRowsByRun.length - 1] as [unknown[], unknown[]];
     // `tags` is the JSON text SQLite holds.
-    expect(metaRows).toEqual([{ ...META, tags: JSON.stringify(META.tags) }]);
+    expect(metaRows).toEqual([{ ...META, tags: JSON.stringify(META.tags), refiledFromFolder: null }]);
     expect(subjectRows).toEqual([SUBJECT]);
     expect(manifest.counts.docMountLinkMeta).toBe(1);
     expect(manifest.counts.docMountLinkSubjects).toBe(1);

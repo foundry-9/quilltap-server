@@ -6,7 +6,7 @@
  */
 
 import { filterForCollage } from '@/lib/dynamic-backgrounds/eligibility'
-import type { GenerationModeration } from '@/lib/schemas/file.types'
+import type { GenerationModeration } from '@/lib/schemas/mount-index.types'
 
 const sha = (c: string) => c.repeat(64)
 

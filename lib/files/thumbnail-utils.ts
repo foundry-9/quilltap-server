@@ -43,33 +43,33 @@ export const THUMBNAIL_KEY_PREFIX = '_thumbnails';
  * Build the canonical storage key for a cached thumbnail.
  *
  * Format: `_thumbnails/{id}_{size}.webp`, where `id` is the id the thumbnail
- * was requested by (a stored file's link id, or an older `files.id`)
+ * was cached under: a stored file's link id.
  *
  * This MUST be the single source of truth for thumbnail cache keys.
  * Both cache reads and cache writes must use this function.
  *
- * @param fileId - File UUID
+ * @param id - The stored file's link id
  * @param size - Thumbnail size in pixels
  */
-export function buildThumbnailStorageKey(fileId: string, size: number): string {
-  return `${THUMBNAIL_KEY_PREFIX}/${fileId}_${size}.webp`;
+export function buildThumbnailStorageKey(id: string, size: number): string {
+  return `${THUMBNAIL_KEY_PREFIX}/${id}_${size}.webp`;
 }
 
 /**
- * Inverse of {@link buildThumbnailStorageKey}: pull the source `fileId` back out
- * of a thumbnail storage key. Returns null for anything that doesn't match the
+ * Inverse of {@link buildThumbnailStorageKey}: pull the link id back out of a
+ * thumbnail storage key. Returns null for anything that doesn't match the
  * canonical `_thumbnails/{uuid}_{size}.webp` shape, so the orphan sweep can skip
  * (rather than blindly delete) unexpected entries. The UUID carries hyphens but
  * never underscores, so the last underscore reliably separates it from the size.
  */
 export function parseThumbnailStorageKey(
   storageKey: string,
-): { fileId: string; size: number } | null {
+): { linkId: string; size: number } | null {
   const match = /^_thumbnails\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})_(\d+)\.webp$/.exec(
     storageKey,
   );
   if (!match) return null;
-  return { fileId: match[1], size: Number(match[2]) };
+  return { linkId: match[1], size: Number(match[2]) };
 }
 
 // ============================================================================
@@ -95,9 +95,8 @@ export interface ThumbnailResult {
 }
 
 /**
- * What a thumbnail is made from: the id it is cached under (the id the
- * request named — a stored file's link id, or a `files.id` an older reference
- * holds), and how to read the full-size bytes on a cache miss.
+ * What a thumbnail is made from: the id it is cached under (the stored
+ * file's link id), and how to read the full-size bytes on a cache miss.
  */
 export interface ThumbnailSource {
   id: string;
@@ -164,21 +163,20 @@ export async function generateThumbnail(
 // ============================================================================
 
 /**
- * Delete cached thumbnails for the given ids across all common sizes (a
- * `files` row's id and the link it records each have their own cache).
+ * Delete a stored file's cached thumbnails, by its link id, across all common
+ * sizes.
  *
- * Called during file deletion to clean up thumbnail cache entries.
- * Failures are logged but do not throw.
+ * Called during file deletion to clean up thumbnail cache entries. A size
+ * never cached is no failure; a real failure is logged and does not throw.
  */
-export async function cleanupThumbnails(...ids: Array<string | null | undefined>): Promise<void> {
-  for (const id of new Set(ids.filter((v): v is string => !!v))) {
-    for (const size of COMMON_THUMBNAIL_SIZES) {
-      const key = buildThumbnailStorageKey(id, size);
-      try {
-        await fileStorageManager.deleteRaw(key);
-      } catch {
-        // Silently ignore — thumbnail may not exist for this size
-      }
+export async function cleanupThumbnails(linkId: string): Promise<void> {
+  for (const size of COMMON_THUMBNAIL_SIZES) {
+    const key = buildThumbnailStorageKey(linkId, size);
+    try {
+      await fileStorageManager.deleteRaw(key);
+    } catch (error) {
+      logger.warn('Failed to remove a cached thumbnail', { linkId, size, error: getErrorMessage(error) });
     }
   }
+  logger.debug('Cleaned up cached thumbnails', { linkId });
 }

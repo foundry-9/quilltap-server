@@ -37,10 +37,9 @@
 
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { logger } from '@/lib/logger';
-import { parseMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
+import { parseLegacyMountBlobKey } from '@/lib/files/legacy-file-row';
 import { likelyLinkOf, matchLegacyRowsToLinks } from '@/lib/file-storage/legacy-row-link';
 import { isPhotosRelativePath } from '@/lib/photos/photos-paths';
-import { sqlInList } from '@/lib/database/backends/sqlite/in-list';
 
 const LOG_CONTEXT = 'files.legacy-row-aliases';
 
@@ -100,10 +99,6 @@ function tableExists(db: DatabaseType, table: string): boolean {
   return !!db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(table);
 }
 
-function columnExists(db: DatabaseType, table: string, column: string): boolean {
-  return (db.prepare(`PRAGMA table_info("${table}")`).all() as Array<{ name: string }>).some(c => c.name === column);
-}
-
 /**
  * Index links by id and by content, and each content's oldest link. Pure:
  * the migration and the boot step index the mount index's links
@@ -149,32 +144,6 @@ export function readAliases(mountDb: DatabaseType | null): Map<string, string> {
     linkId: string;
   }>;
   return new Map(rows.map(row => [row.legacyFileId, row.linkId]));
-}
-
-/**
- * The `files` rows with a `mount-blob:` key: every one, or only those whose
- * ids are in `ids`, or only those keyed to one store (`mountPointId`).
- */
-export function readMountBlobFileRows(
-  db: DatabaseType,
-  ids?: ReadonlySet<string>,
-  opts: { mountPointId?: string } = {},
-): MountBlobFileRow[] {
-  if (!tableExists(db, 'files')) return [];
-  const mountLinkId = columnExists(db, 'files', 'mountLinkId') ? '"mountLinkId"' : 'NULL';
-  const select = `SELECT id, storageKey, ${mountLinkId} AS mountLinkId, originalFilename, createdAt
-                    FROM files WHERE storageKey LIKE 'mount-blob:%'`;
-  if (opts.mountPointId) {
-    // `instr` rather than LIKE: a store id is matched literally.
-    const inStore = db
-      .prepare(`${select} AND instr(storageKey, ?) = 1`)
-      .all(`mount-blob:${opts.mountPointId}:`) as MountBlobFileRow[];
-    return ids ? inStore.filter(row => ids.has(row.id)) : inStore;
-  }
-  if (!ids) return db.prepare(select).all() as MountBlobFileRow[];
-  if (ids.size === 0) return [];
-  const inList = sqlInList([...ids]);
-  return db.prepare(`${select} AND id IN ${inList.sql}`).all(...inList.params) as MountBlobFileRow[];
 }
 
 /** The content a blob holds, or null when the blob is gone. */
@@ -236,7 +205,7 @@ export function planLegacyRowAliases(
       result.alreadyAliased++;
       continue;
     }
-    const key = parseMountBlobStorageKey(row.storageKey);
+    const key = parseLegacyMountBlobKey(row.storageKey);
     const contentId = key ? contentOf(key.blobId) : null;
     if (!key || !contentId) {
       result.noBytes++;

@@ -7,7 +7,8 @@
  * browser's Move door (`moveFile`), keeping its relative path; `remove-file`
  * moves a link in the project's store out to Quilltap Uploads. A link in any
  * other store is refused; a collision at the destination is a 409 naming the
- * path. The `files` row's `projectId` follows.
+ * path. `remove-file` also takes the project off the link's subjects
+ * (refactor 4.17 Phase 11), so a file filed for it by subject stops counting.
  */
 
 jest.mock('@/lib/logger', () => {
@@ -47,7 +48,6 @@ const PROJECT_STORE = 'mp-project'
 const OTHER_PROJECT_STORE = 'mp-other-project'
 const UPLOADS = 'mock-uploads-mount'
 const PATH = 'images/map.webp'
-const ROW = { id: 'row-1', projectId: null as string | null }
 
 const STORES: Record<string, { id: string; name: string; mountType: string }> = {
   [PROJECT_STORE]: { id: PROJECT_STORE, name: 'The Estate Files', mountType: 'database' },
@@ -58,20 +58,16 @@ const STORES: Record<string, { id: string; name: string; mountType: string }> = 
   'mp-folder': { id: 'mp-folder', name: 'Notes Folder', mountType: 'filesystem' },
 }
 
-function makeCtx(linkStore: string, row: { id: string; projectId: string | null } | null = { ...ROW }) {
+function makeCtx(linkStore: string) {
   return {
     user: { id: 'user-1' },
     repos: {
       projects: { findById: jest.fn(async () => ({ id: PROJECT_ID })) },
-      files: {
-        findByIdOrMountLinkId: jest.fn(async (id: string) => (row && id === 'link-1' ? row : null)),
-        update: jest.fn(async () => row),
-      },
       docMountFileLinks: {
         findByIdWithContent: jest.fn(async (id: string) =>
           (id === 'link-1' ? { id, mountPointId: linkStore, relativePath: PATH } : null)),
+        removeSubjects: jest.fn(async () => 0),
       },
-      docMountLinkAliases: { findLegacyFileIdsByLinkId: jest.fn(async () => []) },
       docMountPoints: { findById: jest.fn(async (id: string) => STORES[id] ?? null) },
     },
   }
@@ -124,7 +120,8 @@ describe('add-file', () => {
       destMountPointId: PROJECT_STORE,
       destPath: PATH,
     })
-    expect(ctx.repos.files.update).toHaveBeenCalledWith('row-1', { projectId: PROJECT_ID })
+    // Adding files nothing by subject: the store holds it.
+    expect(ctx.repos.docMountFileLinks.removeSubjects).not.toHaveBeenCalled()
   })
 
   it("moves a file out of another project's own store", async () => {
@@ -145,7 +142,6 @@ describe('add-file', () => {
     const ctx = makeCtx(PROJECT_STORE)
     expect((await handleAddFile(jsonReq('POST'), PROJECT_ID, ctx as never)).status).toBe(200)
     expect(moveFile).not.toHaveBeenCalled()
-    expect(ctx.repos.files.update).toHaveBeenCalledWith('row-1', { projectId: PROJECT_ID })
   })
 
   it.each([
@@ -159,7 +155,6 @@ describe('add-file', () => {
     expect(error).toContain(named)
     expect(error).toContain('pull it out from under its owner')
     expect(moveFile).not.toHaveBeenCalled()
-    expect(ctx.repos.files.update).not.toHaveBeenCalled()
   })
 
   it('refuses Quilltap General and a group store', async () => {
@@ -203,20 +198,12 @@ describe('add-file', () => {
     const body = await res.json()
     expect(body).toMatchObject({ code: 'DEST_EXISTS', path: PATH })
     expect(body.error).toContain(PATH)
-    expect(ctx.repos.files.update).not.toHaveBeenCalled()
-  })
-
-  it('moves a link no files row stands behind', async () => {
-    const ctx = makeCtx(UPLOADS, null)
-    expect((await handleAddFile(jsonReq('POST'), PROJECT_ID, ctx as never)).status).toBe(200)
-    expect(moveFile).toHaveBeenCalled()
-    expect(ctx.repos.files.update).not.toHaveBeenCalled()
   })
 })
 
 describe('remove-file', () => {
-  it('moves a file in the project store out to Quilltap Uploads at the same path', async () => {
-    const ctx = makeCtx(PROJECT_STORE, { id: 'row-1', projectId: PROJECT_ID })
+  it('moves a file in the project store out to Quilltap Uploads at the same path, and unfiles it', async () => {
+    const ctx = makeCtx(PROJECT_STORE)
     const res = await handleRemoveFile(jsonReq('DELETE'), PROJECT_ID, ctx as never)
     expect(res.status).toBe(200)
     expect(moveFile).toHaveBeenCalledWith({
@@ -225,23 +212,23 @@ describe('remove-file', () => {
       destMountPointId: UPLOADS,
       destPath: PATH,
     })
-    expect(ctx.repos.files.update).toHaveBeenCalledWith('row-1', { projectId: null })
+    expect(ctx.repos.docMountFileLinks.removeSubjects).toHaveBeenCalledWith('link-1', [PROJECT_ID])
   })
 
-  it('succeeds with nothing moved for a file not in the project store', async () => {
-    const ctx = makeCtx(OTHER_PROJECT_STORE, { id: 'row-1', projectId: 'project-2' })
+  it('moves nothing for a file not in the project store; only this project\'s subject goes', async () => {
+    const ctx = makeCtx(OTHER_PROJECT_STORE)
     expect((await handleRemoveFile(jsonReq('DELETE'), PROJECT_ID, ctx as never)).status).toBe(200)
     expect(moveFile).not.toHaveBeenCalled()
-    // Another project's row is left as it is.
-    expect(ctx.repos.files.update).not.toHaveBeenCalled()
+    expect(ctx.repos.docMountFileLinks.removeSubjects).toHaveBeenCalledWith('link-1', [PROJECT_ID])
   })
 
   it('answers 409 with the path when Uploads already holds that path', async () => {
     jest.mocked(moveFile).mockRejectedValue(new FileOpError(`Destination already exists: ${PATH}. Move will not overwrite.`, 'DEST_EXISTS'))
-    const ctx = makeCtx(PROJECT_STORE, { id: 'row-1', projectId: PROJECT_ID })
+    const ctx = makeCtx(PROJECT_STORE)
     const res = await handleRemoveFile(jsonReq('DELETE'), PROJECT_ID, ctx as never)
     expect(res.status).toBe(409)
     expect(await res.json()).toMatchObject({ code: 'DEST_EXISTS', path: PATH })
-    expect(ctx.repos.files.update).not.toHaveBeenCalled()
+    // A refused move leaves the file filed as it was.
+    expect(ctx.repos.docMountFileLinks.removeSubjects).not.toHaveBeenCalled()
   })
 })

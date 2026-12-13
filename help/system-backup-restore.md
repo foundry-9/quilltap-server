@@ -19,6 +19,7 @@ A full backup includes:
 - Memories (a character's long-term memory) with their search data.
 - Every uploaded file and folder.
 - Projects, and your document stores in the Scriptorium (the stores themselves, their folders, files, document text, and attached images and PDFs).
+- The files of a project that has no document store of its own yet, which Quilltap keeps in the project's folder inside the instance's `files` folder. A restore puts them into the project's document store, at the same paths, because every restored project has a store. A name already taken there gets a number added, so nothing is overwritten.
 - Connection, image and embedding profiles, with the API keys left out (see below).
 - Chat and display settings, text replacement rules, plugin settings and your instance-wide settings.
 - Your own prompt templates, roleplay templates and tags.
@@ -96,7 +97,7 @@ Archives that contain symbolic links, or an unreasonable number of entries or am
 
 An archived character is stored as an encrypted `.qtap` bundle. Replace mode normally wipes your current data first. Under the mode choices there is a checkbox, **Leave any archived-character bundles on the shelf**, ticked by default, that spares those bundle files from the wipe.
 
-Only the bundle files survive. The archived characters' records are replaced by the backup's contents, so you cannot wake a spared bundle with Rehydrate. It becomes a loose file you can import with the normal character import. Bundles are sealed with your passphrase, so they still open after the restore. Untick the box if you want them deleted with everything else.
+Only the bundle files (each with the small `bundle.json` note that describes it) survive. The archived characters' records are replaced by the backup's contents, so you cannot wake a spared bundle with Rehydrate. It becomes a loose file you can import with the normal character import. Bundles are sealed with your passphrase, so they still open after the restore. Untick the box if you want them deleted with everything else.
 
 ## What happens after a restore
 
@@ -117,6 +118,8 @@ Backups from older Quilltap versions generally restore on a current version, and
 - Backups made before the built-in roleplay templates received fixed identities cannot say which built-in template a chat used. Such chats fall back to the default template, and you can pick another by hand.
 - If you restored an old backup on an earlier Quilltap build and found character vaults unreachable or uploaded files missing, restore the same file again on a current build. The backup was intact. Earlier builds unpacked it incorrectly.
 - Backups made before Quilltap 4.17 point to pictures and attachments in an older way. At the end of the restore, Quilltap matches each restored file to its copy in a document store and updates every portrait, chat attachment, story background and item picture to use that copy, so they keep showing the same picture. A file that the backup did not contain still shows as missing, as it did before.
+- Backups made before Quilltap 4.19 also carry an older list of files. Quilltap folds that list into the files it restores: each file keeps its caption, the project it was filed for, and the folder it was filed under. Some entries on that list cannot come back: a file whose contents are neither in the backup nor already on this computer, and a file that had already been deleted from its document store when the backup was made. Those are left out, and the summary gives one warning with the number of each. A file filed for a project that is not in the backup or on this computer is put in Quilltap Uploads, under `restored/`, and the summary says how many.
+- A backup made by Quilltap 4.19 or later does not contain that older list (`data/files.json`). An earlier Quilltap version cannot restore it. Restore it on 4.19 or later.
 
 ## When to make backups
 

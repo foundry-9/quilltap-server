@@ -2,30 +2,20 @@
  * @jest-environment node
  *
  * Passphrase-change re-encryption of archive bundles (§4.2c). Uses the real
- * crypto module so the sweep is proven against actual bundles, with mocked
- * repositories and file storage.
+ * crypto module and real bundles with `bundle.json` sidecars in a temp
+ * `files/` directory, so the sweep is proven against what is on disk.
  */
 
-import { describe, expect, it, beforeEach } from '@jest/globals';
+import { afterAll, beforeEach, describe, expect, it } from '@jest/globals';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 
-const mockFindByCategory = jest.fn();
-const mockFilesUpdate = jest.fn();
-const mockDownloadFile = jest.fn();
-const mockUploadRaw = jest.fn();
+let mockFilesDir = '';
 
-jest.mock('@/lib/repositories/factory', () => ({
-  getRepositories: () => ({
-    files: { findByCategory: mockFindByCategory, update: mockFilesUpdate },
-  }),
-}));
-
-jest.mock('@/lib/file-storage/manager', () => ({
-  fileStorageManager: {
-    // Deferred through arrows so the hoisted factory doesn't hit the consts
-    // before initialization.
-    downloadFile: (...args: unknown[]) => mockDownloadFile(...(args as [never])),
-    uploadRaw: (...args: unknown[]) => mockUploadRaw(...(args as [never])),
-  },
+jest.mock('@/lib/paths', () => ({
+  ...jest.requireActual('@/lib/paths'),
+  getFilesDir: () => mockFilesDir,
 }));
 
 jest.mock('@/lib/startup/dbkey', () => ({
@@ -39,35 +29,57 @@ import { encryptArchive, decryptArchive } from '@/lib/characters/archive-crypto'
 const OLD = 'old-passphrase';
 const NEW = 'new-passphrase';
 
-interface FixtureFile {
+const ID_A = '00000000-0000-4000-8000-00000000000a';
+const ID_B = '00000000-0000-4000-8000-00000000000b';
+const ID_LEGACY = '00000000-0000-4000-8000-00000000000c';
+const ID_STALE = '00000000-0000-4000-8000-00000000000d';
+const ID_NOBYTES = '00000000-0000-4000-8000-00000000000e';
+const ID_GOOD = '00000000-0000-4000-8000-00000000000f';
+
+const tempDirs: string[] = [];
+
+interface FixtureBundle {
   id: string;
   originalFilename: string;
-  storageKey: string | null;
-  mimeType: string;
-  bytes: Buffer;
+  /** null: a sidecar whose bytes are gone. */
+  bytes: Buffer | null;
 }
 
-let store: Map<string, Buffer>;
+function installFixtures(bundles: FixtureBundle[]) {
+  for (const bundle of bundles) {
+    const dir = path.join(mockFilesDir, bundle.id);
+    fs.mkdirSync(dir, { recursive: true });
+    if (bundle.bytes) fs.writeFileSync(path.join(dir, 'character-archive.qtap'), bundle.bytes);
+    fs.writeFileSync(
+      path.join(dir, 'bundle.json'),
+      JSON.stringify({
+        id: bundle.id,
+        sha256: 'a'.repeat(64),
+        size: bundle.bytes?.length ?? 0,
+        originalFilename: bundle.originalFilename,
+        mimeType: 'application/octet-stream',
+        createdAt: '2026-08-10T00:00:00.000Z',
+        updatedAt: '2026-08-10T00:00:00.000Z',
+      })
+    );
+  }
+}
 
-function installFixtures(files: FixtureFile[]) {
-  store = new Map(files.filter((f) => f.storageKey).map((f) => [f.storageKey!, f.bytes]));
-  mockFindByCategory.mockResolvedValue(
-    files.map(({ bytes: _bytes, ...row }) => row) as never
-  );
-  mockDownloadFile.mockImplementation((file: { storageKey: string }) => {
-    const bytes = store.get(file.storageKey);
-    if (!bytes) return Promise.reject(new Error('no bytes at storageKey'));
-    return Promise.resolve(bytes);
-  });
-  mockUploadRaw.mockImplementation(({ storageKey, content }: { storageKey: string; content: Buffer }) => {
-    store.set(storageKey, content);
-    return Promise.resolve();
-  });
-  mockFilesUpdate.mockResolvedValue({} as never);
+function bytesOf(id: string): Buffer {
+  return fs.readFileSync(path.join(mockFilesDir, id, 'character-archive.qtap'));
+}
+
+function sidecarOf(id: string): Record<string, unknown> {
+  return JSON.parse(fs.readFileSync(path.join(mockFilesDir, id, 'bundle.json'), 'utf8'));
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  mockFilesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qt-archive-reencrypt-'));
+  tempDirs.push(mockFilesDir);
+});
+
+afterAll(() => {
+  for (const dir of tempDirs) fs.rmSync(dir, { recursive: true, force: true });
 });
 
 describe('reencryptArchiveBundles', () => {
@@ -76,32 +88,41 @@ describe('reencryptArchiveBundles', () => {
     const contentB = Buffer.from('bundle B ndjson');
     const contentLegacy = Buffer.from('{"kind":"manifest"}\n');
     installFixtures([
-      { id: 'f-a', originalFilename: 'a.qtap', storageKey: 'f-a/a.qtap', mimeType: 'application/octet-stream', bytes: encryptArchive(contentA, OLD) },
-      { id: 'f-b', originalFilename: 'b.qtap', storageKey: 'f-b/b.qtap', mimeType: 'application/octet-stream', bytes: encryptArchive(contentB, OLD) },
+      { id: ID_A, originalFilename: 'a.qtap', bytes: encryptArchive(contentA, OLD) },
+      { id: ID_B, originalFilename: 'b.qtap', bytes: encryptArchive(contentB, OLD) },
       // A bundle written before archive encryption existed: plaintext NDJSON.
-      { id: 'f-legacy', originalFilename: 'legacy.qtap', storageKey: 'f-legacy/legacy.qtap', mimeType: 'application/octet-stream', bytes: contentLegacy },
+      { id: ID_LEGACY, originalFilename: 'legacy.qtap', bytes: contentLegacy },
     ]);
+    // A directory that is not a bundle (no sidecar) is not swept.
+    fs.mkdirSync(path.join(mockFilesDir, '00000000-0000-4000-8000-000000000099'));
 
     const result = await reencryptArchiveBundles(OLD, NEW);
 
     expect(result).toMatchObject({ total: 3, reencrypted: 3, failures: [] });
-    expect(decryptArchive(store.get('f-a/a.qtap')!, NEW).equals(contentA)).toBe(true);
-    expect(decryptArchive(store.get('f-b/b.qtap')!, NEW).equals(contentB)).toBe(true);
-    expect(decryptArchive(store.get('f-legacy/legacy.qtap')!, NEW).equals(contentLegacy)).toBe(true);
+    expect(decryptArchive(bytesOf(ID_A), NEW).equals(contentA)).toBe(true);
+    expect(decryptArchive(bytesOf(ID_B), NEW).equals(contentB)).toBe(true);
+    expect(decryptArchive(bytesOf(ID_LEGACY), NEW).equals(contentLegacy)).toBe(true);
     // The old passphrase no longer opens anything.
-    expect(() => decryptArchive(store.get('f-a/a.qtap')!, OLD)).toThrow(/predates/);
-    // Row sizes track the rewritten bytes.
-    expect(mockFilesUpdate).toHaveBeenCalledWith('f-a', { size: store.get('f-a/a.qtap')!.length });
+    expect(() => decryptArchive(bytesOf(ID_A), OLD)).toThrow(/predates/);
+    // The sidecar's size tracks the rewritten bytes; the plaintext digest and
+    // the rest of the record stand.
+    const sidecar = sidecarOf(ID_A);
+    expect(sidecar.size).toBe(bytesOf(ID_A).length);
+    expect(sidecar.sha256).toBe('a'.repeat(64));
+    expect(sidecar.originalFilename).toBe('a.qtap');
+    expect(sidecar.createdAt).toBe('2026-08-10T00:00:00.000Z');
+    expect(sidecar.updatedAt).not.toBe('2026-08-10T00:00:00.000Z');
   });
 
   it('names the bundles left behind and keeps sweeping past them', async () => {
     const good = Buffer.from('good bundle');
+    const stale = encryptArchive(Buffer.from('stale'), 'even-older-passphrase');
     installFixtures([
       // Sealed under some third passphrase — an earlier change that failed
       // partway. It must be *named*, not silently skipped.
-      { id: 'f-stale', originalFilename: 'stale.qtap', storageKey: 'f-stale/stale.qtap', mimeType: 'application/octet-stream', bytes: encryptArchive(Buffer.from('stale'), 'even-older-passphrase') },
-      { id: 'f-nokey', originalFilename: 'nokey.qtap', storageKey: null, mimeType: 'application/octet-stream', bytes: Buffer.alloc(0) },
-      { id: 'f-good', originalFilename: 'good.qtap', storageKey: 'f-good/good.qtap', mimeType: 'application/octet-stream', bytes: encryptArchive(good, OLD) },
+      { id: ID_STALE, originalFilename: 'stale.qtap', bytes: stale },
+      { id: ID_NOBYTES, originalFilename: 'nobytes.qtap', bytes: null },
+      { id: ID_GOOD, originalFilename: 'good.qtap', bytes: encryptArchive(good, OLD) },
     ]);
 
     const result = await reencryptArchiveBundles(OLD, NEW);
@@ -109,22 +130,22 @@ describe('reencryptArchiveBundles', () => {
     expect(result.total).toBe(3);
     expect(result.reencrypted).toBe(1);
     expect(result.failures).toHaveLength(2);
-    const staleFailure = result.failures.find((f) => f.fileId === 'f-stale')!;
+    const staleFailure = result.failures.find((f) => f.fileId === ID_STALE)!;
     expect(staleFailure.filename).toBe('stale.qtap');
     expect(staleFailure.reason).toMatch(/does not open with the old passphrase/);
+    const missing = result.failures.find((f) => f.fileId === ID_NOBYTES)!;
+    expect(missing.reason).toMatch(/bytes are missing/);
     // The failure did not abort the sweep: the good bundle was still rewritten.
-    expect(decryptArchive(store.get('f-good/good.qtap')!, NEW).equals(good)).toBe(true);
+    expect(decryptArchive(bytesOf(ID_GOOD), NEW).equals(good)).toBe(true);
     // The stale bundle is untouched, still under its original passphrase.
-    expect(decryptArchive(store.get('f-stale/stale.qtap')!, 'even-older-passphrase').toString()).toBe('stale');
+    expect(decryptArchive(bytesOf(ID_STALE), 'even-older-passphrase').toString()).toBe('stale');
+    expect(sidecarOf(ID_STALE).size).toBe(stale.length);
   });
 
   it('is a quiet no-op on an empty archive library', async () => {
-    installFixtures([]);
-
     const result = await reencryptArchiveBundles(OLD, NEW);
 
     expect(result).toEqual({ total: 0, reencrypted: 0, failures: [] });
-    expect(mockDownloadFile).not.toHaveBeenCalled();
-    expect(mockUploadRaw).not.toHaveBeenCalled();
+    expect(fs.readdirSync(mockFilesDir)).toEqual([]);
   });
 });

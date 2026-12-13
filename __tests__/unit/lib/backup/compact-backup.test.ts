@@ -42,6 +42,7 @@ jest.mock('@/lib/file-storage/manager', () => ({
 
 jest.mock('@/lib/paths', () => ({
   getNpmPluginsDir: jest.fn(() => '/tmp/qt-compact-test-absent-plugins'),
+  getFilesDir: jest.fn(() => '/tmp/qt-backup-test-absent-files'),
   getThemesDir: jest.fn(() => '/tmp/qt-compact-test-absent-themes'),
 }));
 
@@ -196,7 +197,9 @@ describe('createBackup — compact mode', () => {
     expect(staged).toContain('memories.json');
     expect(staged).toContain('characters.json');
     expect(staged).toContain('chats.json');
-    expect(staged).toContain('files.json');
+    // A stored file is its link (4.19): no files.json, compact or not.
+    expect(staged).toContain('doc-mount-file-links.json');
+    expect(staged).not.toContain('files.json');
   });
 
   it('keeps memory content but nulls the embedding when compact', async () => {

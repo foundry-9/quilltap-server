@@ -53,7 +53,7 @@ const transfer = createItemTransfer<AtlasRecord, AtlasLocation, AtlasEntryWithOr
   plannedOverrides: { fileStem: undefined },
   images: {
     carry: (repos, args) => carryAtlasEntryImages(repos, args),
-    commitMoved: (repos, itemId, pending) => commitMovedAtlasEntryImages(repos, itemId, pending),
+    commitMoved: (itemId, pending) => commitMovedAtlasEntryImages(itemId, pending),
     discardMoved: (itemId, pending) => discardMovedAtlasEntryImages(itemId, pending),
     cleanup: (repos, itemId, logTag, meta) => cleanupAtlasEntryImages(repos, itemId, logTag, meta),
   },

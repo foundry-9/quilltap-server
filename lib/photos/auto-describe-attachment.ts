@@ -88,7 +88,7 @@ export async function autoDescribeChatImageAttachment(
   if (!link.sha256) {
     return { ...EMPTY_RESULT, skipReason: 'no-sha' };
   }
-  const caption = await storedFileCaption(link, repos);
+  const caption = storedFileCaption(link);
   if (caption && caption.trim().length > 0) {
     logger.debug('auto-describe: the stored file already has a caption', { linkId });
     return { ...EMPTY_RESULT, skipReason: 'already-described' };

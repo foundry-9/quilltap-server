@@ -35,7 +35,6 @@ const CONTAINMENT_SITES = [
 
 const STORED_BYTES_SITES = [
   'app/api/v1/files/[id]/actions/download.ts',
-  'app/api/v1/files/proxy/[...key]/route.ts',
   'app/api/v1/mount-points/[id]/blobs/[...path]/route.ts',
   'app/api/v1/mount-points/[id]/files/[...path]/route.ts',
   'app/api/v1/chats/[id]/qtap-target/route.ts',

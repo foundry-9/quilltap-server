@@ -7,8 +7,8 @@
  * is known only through `doc_mount_link_aliases`, and Phase 4 rewrote each
  * item's `imageFileId` to that alias's link. From Phase 8 a picture is its
  * link, listed from the links filed for the item and their meta, so it is
- * listed, chosen, compared and promoted by that link; the row is found
- * through its alias only to delete it. A row with neither a recorded link nor
+ * listed, chosen, compared, promoted and deleted by that link (refactor 4.17
+ * Phase 11: no row is left to delete beside it). A row with neither a recorded link nor
  * an alias (its bytes are gone) has no link and so no meta: it is not listed
  * and can never be chosen.
  *
@@ -196,9 +196,8 @@ describe.each([
     // Refactor 4.17 Phase 8: `row-gone` (no link, so no meta) is no longer listed.
     expect(body.images.map((i: { fileId: string }) => i.fileId)).toEqual(['link-new', 'link-mid'])
     expect(body.current).toBe('link-mid')
-    // Listed from the links and their meta: no alias is read, no row.
+    // Listed from the links and their meta: no alias is read.
     expect(repos.docMountLinkAliases.findLinkIdsByLegacyFileIds).not.toHaveBeenCalled()
-    expect(repos.files.findByIdOrMountLinkId).not.toHaveBeenCalled()
   })
 
   it("reports an item that still holds a retired row id as current by that row's alias link", async () => {
@@ -245,7 +244,6 @@ describe.each([
     const pictures = make('link-mid')
     expect(await pictures.remove(repos, 'link-new')).toBe('link-mid')
     expect(pictures.writes()).toEqual([])
-    expect(repos.files.delete).toHaveBeenCalledWith('row-new')
   })
 
   it("deleting the current picture moves imageFileId to the next picture's link id", async () => {

@@ -3,15 +3,15 @@
  *
  * GET /api/v1/projects/[id]?action=list-files - List project files
  * POST /api/v1/projects/[id]?action=add-file - Move a file into the project's store
- * DELETE /api/v1/projects/[id]?action=remove-file - Move a file out to Quilltap Uploads
+ * DELETE /api/v1/projects/[id]?action=remove-file - Move a file out to Quilltap Uploads, and unfile it from the project
  */
 
-import { findFileRowForId, linkIdsForFileRows } from '@/lib/files/stored-file-ref';
+import { findStoredFilesBySubject, storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
+import { folderPathOfLink } from '@/lib/files/refiled-folder';
 import { NextRequest, NextResponse } from 'next/server';
 import { exists } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { badRequest, errorResponse, notFound, serverError, successResponse } from '@/lib/api/responses';
-import { resolveEffectiveFolderPath } from '@/lib/files/folder-utils';
 import { getProjectDocumentStore } from '@/lib/file-storage/project-store-bridge';
 import { classifyMount, projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reach';
 import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
@@ -99,28 +99,30 @@ export async function handleListFiles(
       });
     }
 
-    const allFiles = await repos.files.findAll();
-    const projectRows = allFiles.filter(f => f.projectId === projectId);
-    // Each file by its link id (recorded, or through its row's alias), the id
-    // `add-file` / `remove-file` take; a row no link holds keeps its own id.
-    const linkIds = await linkIdsForFileRows(projectRows, repos);
-    logger.debug('Listing project files from rows', { projectId, count: projectRows.length, linked: linkIds.size });
-    const files = projectRows
-      .map(f => ({
-        id: linkIds.get(f.id) ?? f.id,
-        originalFilename: f.originalFilename,
-        filename: f.originalFilename,
-        mimeType: f.mimeType,
-        size: f.size,
-        category: f.category,
-        description: f.description,
-        projectId: f.projectId,
-        folderPath: resolveEffectiveFolderPath(f.folderPath, f.storageKey),
-        width: f.width,
-        height: f.height,
-        createdAt: f.createdAt,
-        updatedAt: f.updatedAt,
-      }));
+    // No store of its own: the files filed for the project by subject (what
+    // an older `files` row's `projectId` named; refactor 4.17 Phase 11 moved
+    // it onto the link), each by its link id, the id `add-file` /
+    // `remove-file` take.
+    const filed = await findStoredFilesBySubject(projectId, repos);
+    logger.debug('Listing project files filed for it by subject', { projectId, count: filed.length });
+    const files = filed.map(({ linkId, link, meta }) => {
+      const mimeType = storedMimeTypeOf(link);
+      return {
+        id: linkId,
+        originalFilename: storedFileNameOf(link),
+        filename: storedFileNameOf(link),
+        mimeType,
+        size: link.fileSizeBytes,
+        category: meta?.category ?? (mimeType.startsWith('image/') ? 'IMAGE' : 'DOCUMENT'),
+        description: link.description || null,
+        projectId,
+        folderPath: folderPathOfLink(link.relativePath),
+        width: meta?.width ?? null,
+        height: meta?.height ?? null,
+        createdAt: link.createdAt,
+        updatedAt: link.updatedAt,
+      };
+    });
 
     return successResponse({
       files,
@@ -301,19 +303,12 @@ export async function handleAddFile(
     moved = true;
   }
 
-  // The `files` row (still read by other doors until it retires) follows.
-  const file = await findFileRowForId(linkId, repos);
-  if (file) {
-    await repos.files.update(file.id, { projectId });
-  }
-
   logger.info('[Projects v1] File added to project', {
     projectId,
     linkId,
     moved,
     fromMountPointId: link.mountPointId,
     toMountPointId: store.mountPointId,
-    fileRowId: file?.id ?? null,
   });
 
   return successResponse({ success: true });
@@ -322,7 +317,10 @@ export async function handleAddFile(
 /**
  * Remove a file from the project: move its link out of the project's own
  * store into Quilltap Uploads at the same relative path (refactor 4.17
- * Phase 8). A file not in the project's store is left where it is.
+ * Phase 8), and take the project off the link's subjects, so a file filed for
+ * the project by subject (what an older `files` row's `projectId` named;
+ * refactor 4.17 Phase 11) stops counting as the project's. A file outside the
+ * project's store is left where it is: only its project subject goes.
  */
 export async function handleRemoveFile(
   req: NextRequest,
@@ -364,13 +362,10 @@ export async function handleRemoveFile(
     });
   }
 
-  // The `files` row (still read by other doors until it retires) follows.
-  const file = await findFileRowForId(linkId, repos);
-  if (file && file.projectId === projectId) {
-    await repos.files.update(file.id, { projectId: null });
-  }
+  // Unfiled from the project wherever it now is.
+  const subjectsRemoved = await repos.docMountFileLinks.removeSubjects(linkId, [projectId]);
 
-  logger.info('[Projects v1] File removed from project', { projectId, linkId, moved, fileRowId: file?.id ?? null });
+  logger.info('[Projects v1] File removed from project', { projectId, linkId, moved, subjectsRemoved });
 
   return successResponse({ success: true });
 }

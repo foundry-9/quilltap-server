@@ -55,6 +55,8 @@ interface StoredFixture {
   mountPointId?: string;
   /** False for a link Quilltap wrote no meta for. */
   hasMeta?: boolean;
+  /** The folder a re-filed link was filed under before (its meta's `refiledFromFolder`). */
+  refiledFromFolder?: string | null;
 }
 
 function file(overrides: Partial<StoredFixture> & { id: string }): StoredFixture {
@@ -160,6 +162,7 @@ function metaOf(stored: StoredFixture) {
     width: stored.width ?? null,
     height: stored.height ?? null,
     tags: stored.tags,
+    refiledFromFolder: stored.refiledFromFolder ?? null,
     createdAt: stored.createdAt,
     updatedAt: stored.createdAt,
   };
@@ -179,12 +182,6 @@ function makeRepos(world: FakeWorld): RepositoryContainer {
         world.chat === undefined ? chat() : world.chat && world.chat.id === id ? world.chat : null,
       ),
       getMessages: jest.fn(async () => world.events ?? []),
-    },
-    // The gallery reads no `files` row; every call here is a regression.
-    files: {
-      findByLinkedTo: jest.fn(async () => { throw new Error('files.findByLinkedTo read'); }),
-      findById: jest.fn(async () => { throw new Error('files.findById read'); }),
-      findByIdOrMountLinkId: jest.fn(async () => { throw new Error('files.findByIdOrMountLinkId read'); }),
     },
     characters: {
       findByIds: jest.fn(async (ids: string[]) => characters.filter((c) => ids.includes(c.id))),
@@ -651,8 +648,6 @@ describe('listChatGallery — read from links, meta and subjects (refactor 4.17 
         deletable: true,
       }),
     ]);
-    expect(repos.files.findByLinkedTo).not.toHaveBeenCalled();
-    expect(repos.files.findByIdOrMountLinkId).not.toHaveBeenCalled();
   });
 
   it('attributes a superseded repaint to the character it is also filed for', async () => {
@@ -672,30 +667,26 @@ describe('listChatGallery — read from links, meta and subjects (refactor 4.17 
     expect(entry).toMatchObject({ id: 'link-av-old', source: 'avatar', characterId: CHAR_B, isCurrent: false, deletable: true });
   });
 
-  it('knows a pre-4.17 project-less backdrop re-filed under recovered/ by the folder its row recorded', async () => {
-    // The start-up step filed the disk-keyed row into Uploads `recovered/`
-    // (its link's folder); the row still records `/story-backgrounds/`.
+  it('knows a pre-4.17 project-less backdrop re-filed under recovered/ by the folder its meta records', async () => {
+    // The start-up step filed the disk-keyed file into Uploads `recovered/`
+    // (its link's folder) and recorded `/story-backgrounds/` on its meta.
     const repos = makeRepos({
-      files: [file({ id: 'link-old-bg', source: 'GENERATED', folderPath: '/recovered/' })],
+      files: [file({ id: 'link-old-bg', source: 'GENERATED', folderPath: '/recovered/', refiledFromFolder: '/story-backgrounds/' })],
     });
-    const findByIdsOrMountLinkIds = jest.fn(async (ids: readonly string[]) =>
-      ids.includes('link-old-bg') ? [{ id: 'row-old-bg', mountLinkId: 'link-old-bg', folderPath: '/story-backgrounds/' }] : []);
-    (repos.files as unknown as Record<string, unknown>).findByIdsOrMountLinkIds = findByIdsOrMountLinkIds;
 
     const [entry] = await listChatGallery(CHAT_ID, repos);
 
     expect(entry).toMatchObject({ id: 'link-old-bg', source: 'story-background', isCurrent: false });
-    expect(findByIdsOrMountLinkIds).toHaveBeenCalledWith(['link-old-bg']);
   });
 
-  it('reads no row for a picture outside the re-filing folders', async () => {
-    const repos = makeRepos({ files: [file({ id: 'link-gen', source: 'GENERATED', folderPath: '/generated/' })] });
-    const findByIdsOrMountLinkIds = jest.fn(async () => []);
-    (repos.files as unknown as Record<string, unknown>).findByIdsOrMountLinkIds = findByIdsOrMountLinkIds;
+  it('ignores a recorded re-filed folder for a picture outside the re-filing folders', async () => {
+    const repos = makeRepos({
+      files: [file({ id: 'link-gen', source: 'GENERATED', folderPath: '/pictures/', refiledFromFolder: '/story-backgrounds/' })],
+    });
 
-    await listChatGallery(CHAT_ID, repos);
+    const [entry] = await listChatGallery(CHAT_ID, repos);
 
-    expect(findByIdsOrMountLinkIds).not.toHaveBeenCalled();
+    expect(entry).toMatchObject({ id: 'link-gen', source: 'generated' });
   });
 
   it('takes a picture with no meta for an attachment', async () => {

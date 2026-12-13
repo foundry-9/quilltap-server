@@ -152,7 +152,7 @@ describe('Inventory in a new-account restore', () => {
     const remapper = new UuidRemapper()
     const result = remapBackupData(backup(), remapper)
     const mapping = remapper.getMapping()
-    const picture = result.files[0]
+    const picture = result.files![0]
 
     expect(picture.id).toBe(mapping[PICTURE_ID])
     expect(picture.linkedTo).toEqual([INSTANCE_ID, mapping[CHAT_ID]])
@@ -170,7 +170,7 @@ describe('Inventory in a new-account restore', () => {
         mountPointId: remapper.getMapping()['vault-old'],
         sourceMountPointId: 'vault-old',
         itemId: INSTANCE_ID,
-        imageFileId: result.files[0].id,
+        imageFileId: result.files![0].id,
       },
     ])
   })

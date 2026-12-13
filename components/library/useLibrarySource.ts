@@ -38,7 +38,7 @@ import { buildMountFileItemUrl } from '@/components/files/mountBlobUrl'
 import { folderName, isUnderFolder, joinFolder, parentFolder, rebaseFolder } from '@/lib/mount-index/item-folders'
 import type { BrowserStore, StoreCapabilities } from '@/lib/folder-browser/document-actions'
 import type { DocMountBrowserEntry, DocMountLinkLocation, LinkMetaSummary } from '@/lib/schemas/mount-index.types'
-import type { GenerationModeration } from '@/lib/schemas/file.types'
+import type { GenerationModeration } from '@/lib/schemas/mount-index.types'
 import { PHOTOS_FOLDER, type LibrarySource, type LibraryView, type StoreRef } from '@/lib/library/views'
 import { useStoreRefId } from './store-ids'
 

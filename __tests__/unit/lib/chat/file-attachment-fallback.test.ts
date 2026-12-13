@@ -79,28 +79,24 @@ const baseProfile: ConnectionProfile = {
 }
 
 /**
- * The stored file behind the attachment id: its link, its meta and (for a
- * file stored before refactor 4.17 Phase 8 part 2) the `files` row behind
- * it, read by the persisted-description reuse through the real helpers.
+ * The stored file behind the attachment id: its link (whose caption holds an
+ * older file's row description since refactor 4.17 Phase 11) and its meta,
+ * read by the persisted-description reuse through the real helpers.
  */
 const mockLinksFind = jest.fn()
 const mockMetaFind = jest.fn()
-const mockRowsFind = jest.fn()
 
 function setStoredFile(file: {
   description?: string | null
   meta?: Record<string, unknown> | null
-  rowDescription?: string | null
 } | null) {
   if (!file) {
     mockLinksFind.mockResolvedValue([])
     mockMetaFind.mockResolvedValue(new Map())
-    mockRowsFind.mockResolvedValue([])
     return
   }
   mockLinksFind.mockResolvedValue([{ id: 'file-1', fileName: 'image.webp', relativePath: 'chat/image.webp', description: file.description ?? null }])
   mockMetaFind.mockResolvedValue(file.meta ? new Map([['file-1', { linkId: 'file-1', category: 'IMAGE', source: 'GENERATED', ...file.meta }]]) : new Map())
-  mockRowsFind.mockResolvedValue(file.rowDescription ? [{ id: 'row-1', mountLinkId: 'file-1', description: file.rowDescription }] : [])
 }
 
 const mockRepos = {
@@ -112,7 +108,6 @@ const mockRepos = {
   docMountFileLinks: { findByIdsWithContent: mockLinksFind },
   docMountLinkMeta: { findByLinkIds: mockMetaFind },
   docMountLinkAliases: { findLegacyFileIdsByLinkId: jest.fn(async () => []) },
-  files: { findByIdsOrMountLinkIds: mockRowsFind },
   chats: {
     findById: jest.fn(),
   },
@@ -377,22 +372,6 @@ describe('lib/chat/file-attachment-fallback', () => {
     expect(sendMessage).not.toHaveBeenCalled()
     expect(result.type).toBe('image_description')
     expect(result.imageDescription).toContain('copper kettle')
-    expect(result.processingMetadata?.reusedPersistedDescription).toBe(true)
-  })
-
-  it('reuses the description an older upload holds only on its files row', async () => {
-    setStoredFile({
-      meta: { source: 'UPLOADED', generationPrompt: null },
-      description: null,
-      rowDescription: 'A brass telescope on a tripod.',
-    })
-    const sendMessage = jest.fn()
-    mockCreateLLMProvider.mockReturnValue({ sendMessage } as any)
-
-    const result = await generateImageDescription(mockFileAttachment, mockRepos, TEST_USER_ID)
-
-    expect(sendMessage).not.toHaveBeenCalled()
-    expect(result.imageDescription).toBe('A brass telescope on a tripod.')
     expect(result.processingMetadata?.reusedPersistedDescription).toBe(true)
   })
 

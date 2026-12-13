@@ -46,7 +46,7 @@ import {
 import { chunkAndInsertExtractedText } from './chunk-extracted-text';
 import { buildPhotosRelativePath, PHOTOS_FOLDER, isPhotosRelativePath } from './photos-paths';
 import { getPhotoLinkSummaryBySha256, type PhotoLinkSummary } from './photo-link-summary';
-import type { GenerationModeration } from '@/lib/schemas/file.types';
+import type { GenerationModeration } from '@/lib/schemas/mount-index.types';
 import { findUncensoredImages, withGenerationModeration } from './uncensored-images';
 import { SceneStateSchema } from '@/lib/schemas/chat.types';
 import { getErrorMessage } from '@/lib/error-utils'
@@ -148,10 +148,10 @@ export interface ListUserGalleryOutput {
 const DEFAULT_LIMIT = 24;
 
 /**
- * Save (hard-link) an image-v2 FileEntry into the user's photo gallery.
+ * Save (hard-link) a stored image, by its link, into the user's photo gallery.
  * Mirrors the character-vault `keep_image` flow: writes a Markdown context
  * document into `extractedText`, chunks and embeds it, and dedupes by sha256
- * so two saves of the same image share the same underlying file row.
+ * so two saves of the same image share the same underlying content row.
  */
 export async function saveToUserGallery(
   input: SaveToUserGalleryInput

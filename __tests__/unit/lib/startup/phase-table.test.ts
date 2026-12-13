@@ -61,7 +61,6 @@ const FROZEN_SERVER_ORDER = [
   'verify-structural-tables',
   'settle-interrupted-store-work',
   'seed-initial-data',
-  'reconcile-filesystem',
   'character-vault-backfill',
   'mount-point-scan',
   'reap-orphaned-store-children',

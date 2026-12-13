@@ -1,6 +1,6 @@
 # Refactor 4.17: the runbook
 
-**Status:** In progress (stages 1 to 13 done for 4.17.0; S14.P7 done 2026-12-12; stage 14 goes on, S7.P11 after 4.18.0 ships). Written 2026-12-07 against `HEAD` = db061c67a (4.17.0-dev.0).
+**Status:** Complete 2026-12-13: every row has landed (stages 1 to 13 for 4.17.0; stage 13a, S6.P7, S7.P7 to S7.P10 and S14.P7 for 4.18.0; S7.P11 for 4.19.0). The CLI's hidden aliases from S4.P4 go in 4.19.0 (spec 4, §8). Written 2026-12-07 against `HEAD` = db061c67a (4.17.0-dev.0).
 
 This is the order in which the [4.17 refactor set](refactor-4-17.md) is carried out. The fourteen specs hold 134 phases; here they are one queue, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, when it stops and asks) is in the [`/refactor-4-17`](../../../.claude/commands/refactor-4-17.md) command.
 
@@ -358,7 +358,7 @@ Each of these waits for a release to be out ([§7](#7-releases)).
 | S7.P8 | Readers on the metadata; writers stop writing `files` rows *(parts)*: part 1 readers; part 2 writers stop, after S7.P9 and S7.P10 | S7.P7 (part 2: S7.P9, S7.P10) | n | | 2026-12-12 (part 1: readers; part 2: writers stop) |
 | S7.P9 | Library views for pictures | S7.P6, S7.P8 (part 1) | B | | 2026-12-12 |
 | S7.P10 | Export, import, backup and restore on the new shape | S7.P8 (part 1) | B ! | | 2026-12-12 |
-| S7.P11 | The `files` table is retired | S7.P8 shipped, S7.P10 shipped | M R ! | | |
+| S7.P11 | The `files` table is retired | S7.P8 shipped, S7.P10 shipped | M R ! | | 2026-12-13 |
 
 One commitment is not a row: the CLI's hidden aliases from S4.P4 stay through 4.18.x and are removed in 4.19.0 (spec 4, §8).
 
@@ -489,13 +489,14 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 - **S3.P3 hand check, after a release.** Start two published CLI versions that both contain S3.P3 on V4test one after the other; both version folders stay under `cli-standalone/`, and the desktop app's `standalone/` is unchanged.
 - **S12.P4 chord check on real keyboards.** §5.4's manual matrix was not run: each first chord in `help/keyboard-shortcuts.md`, in Chrome, Firefox and Safari on macOS, in Chrome and Firefox on Windows or Linux, and in the desktop app. The coordinator proved the door's logic on V4test with events shaped like a Mac's; the pane's own key synthesis sends punctuation keys with an empty `code`, so it cannot stand in for a keyboard. A chord that does not reach the page moves to `desktopOnlyChords` and gets a replacement (a follow-up row). The subagent's guess at the riskiest: Cmd+Option+W in Safari; Cmd/Ctrl+Shift+D, F and L where a browser binds them; Ctrl+\` on layouts where that key is a dead key; Ctrl+Alt+brackets where Ctrl+Alt is AltGr.
-- **4.18.0, then S7.P11** (owner, 2026-12-10; 4.17.0 is out): 4.18.0 carries stage 13a, S6.P7 and S7.P7 to S7.P10; S7.P11 follows 4.18.0. The release itself is the owner's (`/release-checklist`, then `/tag-for-release`).
 
 
 ## 10. Log
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-13 — S7.P11 landed, the last row: every row of the queue is done. A second review found ten problems in the first build (the drop could wait forever, rehydrate after the drop, a missing mount index, strictly-read rows, store-less project files left out of backups, old `.qtap` re-import, restore edge cases, transcoded originals counted as copies, the stray tool before the start-up filing, the stray survey's cost); all fixed in one round. Departures (spec 7 §9): "accounted for" means a row's facts moved once (`factsMovedAt`); an archived vault's unlinked rows travel in its `bundle.json`; a store-less project's legacy files restore into the project's store. V4test, from a backup taken before the first build's run: 40 linked rows moved (2 captions, 21 project subjects), 43 rows dropped, meta 44 and aliases 30 unchanged, the project still lists 21 files. Open for the owner: a terminal's working files under `files/` are strays, as before this row; a 4.19 backup cannot be restored by 4.18 or earlier.
+- 2026-12-13 — S7.P11 checkpoint (4.18.0 is out, so its needs are met) answered: go ahead, migration `drop-files-table-v1` approved by name. Two choices the spec had not made, taken as recommended (spec 7 §8): older rows' project, caption and `restored/` folder move onto their links before the drop and count toward "accounted for"; a pre-4.18 backup restores by folding its rows into links, meta and aliases with no `files` row written. The stage 14 standing instruction to commit holds; a push of `main` waits for the owner's word in the session.
 - 2026-12-12 — S14.P7 part 10 (the top-level tests, `hooks/`, `services/`, `plugins/`, `image-gen/`, `background-jobs/`, `api/`, `mount-index/`, the eval) landed: baseline 143 → 0. S14.P7 is done: `scripts/typecheck-tests.baseline.json` is `{}`, so every test file type-checks and any new error fails `npm run typecheck:tests`. Spec 14 (gates and tooling) is complete.
 - 2026-12-12 — S14.P7 part 9 (the rest of `__tests__/unit/lib/`, with the shared fixtures) landed: baseline 320 → 143, same tests. One part left: the top-level tests, `hooks/`, `services/`, `plugins/`, `image-gen/` and the eval.
 - 2026-12-12 — S14.P7 part 8 (`__tests__/unit/lib/pascal/`, `lib/import/`, `lib/workspace/`) landed: baseline 425 → 320, same tests.

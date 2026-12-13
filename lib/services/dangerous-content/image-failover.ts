@@ -41,7 +41,7 @@ import { getErrorMessage } from '@/lib/error-utils'
 import { classifyFallbackTrigger } from '@/lib/llm/fallback'
 import type { RouteAttempt, RouteAttemptVia } from '@/lib/schemas/chat.types'
 import type { ImageProfile } from '@/lib/schemas/types'
-import type { GenerationModeration } from '@/lib/schemas/file.types'
+import type { GenerationModeration } from '@/lib/schemas/mount-index.types'
 import type { ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 import {
   postConciergeRefusalAnnouncement,

@@ -487,7 +487,7 @@ export interface ExportedProjectDocMountLink {
  */
 export interface ExportedLinkMeta {
   category: import('@/lib/schemas/mount-index.types').LinkMetaCategory;
-  source: import('@/lib/schemas/file.types').FileSource;
+  source: import('@/lib/schemas/mount-index.types').FileSource;
   width?: number | null;
   height?: number | null;
   generationPrompt?: string | null;
@@ -495,8 +495,14 @@ export interface ExportedLinkMeta {
   generationRevisedPrompt?: string | null;
   /** The avatar cache key (`lib/image-gen/avatar-cache.ts`). */
   generationKey?: string | null;
-  generationModeration?: import('@/lib/schemas/file.types').GenerationModeration | null;
+  generationModeration?: import('@/lib/schemas/mount-index.types').GenerationModeration | null;
   tags: string[];
+  /**
+   * For a file Quilltap re-filed under `recovered/`, `restored/` or
+   * `imported/`: the folder it was filed under before (4.19 on). Absent from
+   * older bundles.
+   */
+  refiledFromFolder?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -576,7 +582,7 @@ export interface ExportedFolder {
  * the same reason; the importer records the link its own write created.
  */
 export interface ExportedFile
-  extends Omit<import('@/lib/schemas/file.types').FileEntry, 'userId' | 'storageKey' | 'mountLinkId'> {
+  extends Omit<import('@/lib/files/legacy-file-row').LegacyFileRow, 'storageKey' | 'mountLinkId'> {
   /** Where the bytes lived on the exporting instance. Provenance only. */
   _sourceStorageKey?: string | null;
   /** Set when the bytes could not be read at export time; metadata still travels. */

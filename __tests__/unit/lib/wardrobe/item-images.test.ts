@@ -5,8 +5,9 @@
  *
  * The history is read from the links filed for the item and their meta
  * (refactor 4.17 Phase 8), over the in-memory fake in
- * `__tests__/helpers/item-picture-repos.ts`; the `files` rows behind the
- * pictures are still deleted, repointed and copied beside the links.
+ * `__tests__/helpers/item-picture-repos.ts`. No `files` row is read or
+ * written (refactor 4.17 Phase 11); a retired row id reaches its picture
+ * only through its alias.
  */
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals'
@@ -139,8 +140,6 @@ describe('history', () => {
     const images = await listWardrobeItemImages(repos, ITEM_ID)
     expect(images.map((f) => f.linkId)).toEqual(['link-c', 'link-b', 'link-a'])
     expect(images[0].meta.generationPrompt).toBe('prompt for file-c')
-    // No `files` row is read to list them.
-    expect(repos.files.findByIdOrMountLinkId).not.toHaveBeenCalled()
   })
 
   it('assertItemImageChoice accepts null and an own link id, refuses a foreign file and a row id that is not a link (Phase 5)', async () => {
@@ -164,21 +163,13 @@ describe('history from link meta (refactor 4.17 Phase 8)', () => {
     expect((await listWardrobeItemImages(repos, ITEM_ID)).map((p) => p.linkId)).toEqual(['link-a'])
   })
 
-  it('lists a picture whose files row is gone (its link and meta stand), and removes its link without one', async () => {
+  it('lists a picture with no retired row id behind it, and removes its link', async () => {
     useFake([{ ...oldest, row: null }])
     const images = await listWardrobeItemImages(repos, ITEM_ID)
     expect(images.map((p) => p.linkId)).toEqual(['link-a'])
     const home = makeHome('link-a')
     expect(await deleteWardrobeItemImage(repos, home as any, 'link-a')).toBeNull()
     expect(mockDeleteLink).toHaveBeenCalledWith('vault-src', ITEM_ID, 'file-a.webp')
-    expect(repos.files.delete).not.toHaveBeenCalled()
-  })
-
-  it("finds a picture's alias-only row before its link goes", async () => {
-    useFake([oldest])
-    await deleteWardrobeItemImage(repos, makeHome(null) as any, 'link-a')
-    expect(repos.docMountLinkAliases.findLegacyFileIdsByLinkId).toHaveBeenCalledWith('link-a')
-    expect(repos.files.delete).toHaveBeenCalledWith('file-a')
   })
 })
 
@@ -200,7 +191,6 @@ describe('addWardrobeItemImage', () => {
       meta: expect.objectContaining({ category: 'IMAGE', source: 'GENERATED', generationPrompt: 'the prompt', generationModel: 'gpt-image-1' }),
       subjects: [ITEM_ID],
     }))
-    expect(repos.files.create).not.toHaveBeenCalled()
     // The item binds the bridge's link id (refactor 4.17, Phase 3), and the
     // answer is the picture as written.
     expect(home.update).toHaveBeenCalledWith({ imageFileId: 'link-new' })
@@ -230,7 +220,6 @@ describe('pictures named by either id (refactor 4.17, Phase 3)', () => {
   it('deleting the current picture named by its old row id promotes the next by its link id', async () => {
     const home = makeHome('file-b')
     expect(await deleteWardrobeItemImage(repos, home as any, 'link-b')).toBe('link-a')
-    expect(repos.files.delete).toHaveBeenCalledWith('file-b')
     expect(home.update).toHaveBeenCalledWith({ imageFileId: 'link-a' })
   })
 
@@ -274,14 +263,13 @@ describe('setCurrentWardrobeItemImage', () => {
 
 describe('deleteWardrobeItemImage', () => {
   it('deleting the current picture promotes the next-newest, by its link', async () => {
-    // Rows that record their link (written from 4.17).
-    useFake([newest, middle, oldest].map((p) => ({ ...p, row: { id: p.row!.id, via: 'recorded' as const } })))
+    // Pictures no retired id is aliased to (stored from 4.17).
+    useFake([newest, middle, oldest].map((p) => ({ ...p, row: null })))
     const home = makeHome('link-c')
     const current = await deleteWardrobeItemImage(repos, home as any, 'link-c')
 
     expect(current).toBe('link-b')
     expect(mockDeleteLink).toHaveBeenCalledWith('vault-src', ITEM_ID, 'file-c.webp')
-    expect(repos.files.delete).toHaveBeenCalledWith('file-c')
     expect(home.update).toHaveBeenCalledWith({ imageFileId: 'link-b' })
   })
 
@@ -302,7 +290,6 @@ describe('deleteWardrobeItemImage', () => {
   it('refuses a foreign file without deleting anything', async () => {
     const home = makeHome('file-c')
     await expect(deleteWardrobeItemImage(repos, home as any, 'file-foreign')).rejects.toBeInstanceOf(ForeignWardrobeImageError)
-    expect(repos.files.delete).not.toHaveBeenCalled()
     expect(mockDeleteLink).not.toHaveBeenCalled()
   })
 
@@ -311,23 +298,19 @@ describe('deleteWardrobeItemImage', () => {
     const archived = new Error('archived')
     home.resolveMount.mockRejectedValue(archived)
     await expect(deleteWardrobeItemImage(repos, home as any, 'file-c')).rejects.toBe(archived)
-    expect(repos.files.delete).not.toHaveBeenCalled()
     expect(mockDeleteLink).not.toHaveBeenCalled()
   })
 })
 
 describe('cleanupItemImages', () => {
-  it('drops each picture\'s link and files row', async () => {
+  it('drops each picture\'s link', async () => {
     await cleanupItemImages(repos, ITEM_ID, '[Test]', {})
 
     expect(mockDeleteLink).toHaveBeenCalledTimes(3)
     for (const f of [oldest, middle, newest]) {
       expect(mockDeleteLink).toHaveBeenCalledWith('vault-src', ITEM_ID, f.fileName)
-      expect(repos.files.delete).toHaveBeenCalledWith(f.row!.id)
     }
-    expect(repos.files.delete).not.toHaveBeenCalledWith('file-doc')
-    // A chat avatar filed for the item keeps its row: old bubbles keep their face.
-    expect(repos.files.delete).not.toHaveBeenCalledWith('file-avatar')
+    // A non-image file and a chat avatar filed for the item stay: old bubbles keep their face.
     expect(fake.state.pictures.map((p) => p.linkId)).toEqual(['link-doc', 'link-avatar'])
   })
 
@@ -335,8 +318,8 @@ describe('cleanupItemImages', () => {
     mockDeleteLink.mockRejectedValueOnce(new Error('locked'))
     await expect(cleanupItemImages(repos, ITEM_ID, '[Test]', {})).resolves.toBeUndefined()
     expect(mockDeleteLink).toHaveBeenCalledTimes(3)
-    // The first picture's row stays (its link could not go); the others are removed.
-    expect(repos.files.delete).toHaveBeenCalledTimes(2)
+    // The first picture's link stays (it could not go); the others are removed.
+    expect(fake.state.pictures.filter((p) => !['link-doc', 'link-avatar'].includes(p.linkId))).toHaveLength(1)
   })
 
   it('logs rather than throws when the clean-up fails', async () => {
@@ -346,7 +329,7 @@ describe('cleanupItemImages', () => {
 })
 
 describe('carryItemImages', () => {
-  it('move: re-links each picture in the destination and defers the row repoints and source drops', async () => {
+  it('move: re-links each picture in the destination and defers the source drops', async () => {
     const { fileIdMap, pendingMove } = await carryItemImages(repos, {
       mode: 'move',
       sourceItemId: ITEM_ID,
@@ -363,18 +346,14 @@ describe('carryItemImages', () => {
       content: Buffer.from('bytes:vault-src:Wardrobe/images/item-1/file-a.webp'),
     }))
     // Nothing at the source changes yet: a transfer failing later leaves it whole.
-    expect(repos.files.update).not.toHaveBeenCalled()
     expect(mockDeleteLink).not.toHaveBeenCalled()
-    expect(repos.files.create).not.toHaveBeenCalled()
     // The landed item names each picture by its destination link (4.17).
     expect([...fileIdMap.entries()]).toEqual(
       expect.arrayContaining([['file-a', 'link-file-a.webp'], ['file-b', 'link-file-b.webp'], ['file-c', 'link-file-c.webp']]),
     )
     expect(pendingMove.repoints).toEqual(expect.arrayContaining([
       {
-        fileId: 'file-a',
-        storageKey: 'mount-blob:vault-dest:blob-dest-file-a.webp',
-        // The destination link the row will own once it is repointed (#401).
+        // The destination link the picture now lives at.
         linkId: 'link-file-a.webp',
         // Where that link is, so an unfinished move can drop it.
         destinationLink: { mountPointId: 'vault-dest', leafName: 'file-a.webp' },
@@ -395,7 +374,7 @@ describe('carryItemImages', () => {
     expect(pendingMove.repoints.every((r) => r.sourceLink === null)).toBe(true)
   })
 
-  it('copy: writes new links for the new id, no files rows, and returns the id map', async () => {
+  it('copy: writes new links for the new id and returns the id map', async () => {
     const { fileIdMap, pendingMove } = await carryItemImages(repos, {
       mode: 'copy',
       sourceItemId: ITEM_ID,
@@ -404,9 +383,7 @@ describe('carryItemImages', () => {
       userId: 'user-1',
     })
 
-    expect(repos.files.update).not.toHaveBeenCalled()
     // A copy is its link and the meta it carries (refactor 4.17 Phase 8 part 2).
-    expect(repos.files.create).not.toHaveBeenCalled()
     expect(mockWriteImage).toHaveBeenCalledTimes(3)
     for (const call of mockWriteImage.mock.calls) {
       const [arg] = call as [{ itemId: string; mountPointId: string; meta: { tags: string[]; category: string }; subjects: string[] }]
@@ -443,33 +420,17 @@ describe('carryItemImages', () => {
 })
 
 describe('commitMovedImages', () => {
-  it('repoints each row, then drops only the source links whose row moved', async () => {
-    repos.files.update.mockImplementation(async (id: string) => {
-      if (id === 'file-b') throw new Error('busy')
-      return null
-    })
-    await commitMovedImages(repos, ITEM_ID, {
+  it('drops each moved picture\'s source link, and none for a move within one mount', async () => {
+    await commitMovedImages(ITEM_ID, {
       repoints: [
-        { fileId: 'file-a', storageKey: 'mount-blob:vault-dest:a', linkId: 'link-a', destinationLink: { mountPointId: 'vault-dest', leafName: 'a.webp' }, sourceLink: { mountPointId: 'vault-src', leafName: 'a.webp' } },
-        { fileId: 'file-b', storageKey: 'mount-blob:vault-dest:b', linkId: 'link-b', destinationLink: { mountPointId: 'vault-dest', leafName: 'b.webp' }, sourceLink: { mountPointId: 'vault-src', leafName: 'b.webp' } },
-        { fileId: 'file-c', storageKey: 'mount-blob:vault-src:c', linkId: 'link-c', destinationLink: { mountPointId: 'vault-src', leafName: 'c.webp' }, sourceLink: null },
+        { linkId: 'link-a', destinationLink: { mountPointId: 'vault-dest', leafName: 'a.webp' }, sourceLink: { mountPointId: 'vault-src', leafName: 'a.webp' } },
+        { linkId: 'link-b', destinationLink: { mountPointId: 'vault-dest', leafName: 'b.webp' }, sourceLink: { mountPointId: 'vault-src', leafName: 'b.webp' } },
+        { linkId: 'link-c', destinationLink: { mountPointId: 'vault-src', leafName: 'c.webp' }, sourceLink: null },
       ],
     })
-    expect(repos.files.update).toHaveBeenCalledWith('file-a', { storageKey: 'mount-blob:vault-dest:a', mountLinkId: 'link-a' })
     expect(mockDeleteLink).toHaveBeenCalledWith('vault-src', ITEM_ID, 'a.webp')
-    // file-b failed to repoint, so its source link — still its only home — stays.
-    expect(mockDeleteLink).not.toHaveBeenCalledWith('vault-src', ITEM_ID, 'b.webp')
-    expect(mockDeleteLink).toHaveBeenCalledTimes(1)
-  })
-
-  it('drops the source link of a moved picture with no files row behind it', async () => {
-    await commitMovedImages(repos, ITEM_ID, {
-      repoints: [
-        { fileId: null, storageKey: 'mount-blob:vault-dest:a', linkId: 'link-a', destinationLink: { mountPointId: 'vault-dest', leafName: 'a.webp' }, sourceLink: { mountPointId: 'vault-src', leafName: 'a.webp' } },
-      ],
-    })
-    expect(repos.files.update).not.toHaveBeenCalled()
-    expect(mockDeleteLink).toHaveBeenCalledWith('vault-src', ITEM_ID, 'a.webp')
+    expect(mockDeleteLink).toHaveBeenCalledWith('vault-src', ITEM_ID, 'b.webp')
+    expect(mockDeleteLink).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -479,23 +440,21 @@ describe('discardMovedImages', () => {
   it('drops the links a move carried to another mount, and never a link the source still uses', async () => {
     await discardMovedImages(ITEM_ID, {
       repoints: [
-        { fileId: 'file-a', storageKey: 'mount-blob:vault-dest:a', linkId: 'link-a', destinationLink: { mountPointId: 'vault-dest', leafName: 'a.webp' }, sourceLink: { mountPointId: 'vault-src', leafName: 'a.webp' } },
+        { linkId: 'link-a', destinationLink: { mountPointId: 'vault-dest', leafName: 'a.webp' }, sourceLink: { mountPointId: 'vault-src', leafName: 'a.webp' } },
         // Same mount: the "destination link" is the source's own.
-        { fileId: 'file-c', storageKey: 'mount-blob:vault-src:c', linkId: 'link-c', destinationLink: { mountPointId: 'vault-src', leafName: 'c.webp' }, sourceLink: null },
+        { linkId: 'link-c', destinationLink: { mountPointId: 'vault-src', leafName: 'c.webp' }, sourceLink: null },
       ],
     })
     expect(mockDeleteLink).toHaveBeenCalledTimes(1)
     expect(mockDeleteLink).toHaveBeenCalledWith('vault-dest', ITEM_ID, 'a.webp')
-    expect(repos.files.update).not.toHaveBeenCalled()
-    expect(repos.files.delete).not.toHaveBeenCalled()
   })
 
   it('carries on past a link that fails to go, and does not throw', async () => {
     mockDeleteLink.mockRejectedValueOnce(new Error('locked'))
     await expect(discardMovedImages(ITEM_ID, {
       repoints: [
-        { fileId: 'file-a', storageKey: 'k', linkId: 'l', destinationLink: { mountPointId: 'vault-dest', leafName: 'a.webp' }, sourceLink: { mountPointId: 'vault-src', leafName: 'a.webp' } },
-        { fileId: 'file-b', storageKey: 'k', linkId: 'l', destinationLink: { mountPointId: 'vault-dest', leafName: 'b.webp' }, sourceLink: { mountPointId: 'vault-src', leafName: 'b.webp' } },
+        { linkId: 'l', destinationLink: { mountPointId: 'vault-dest', leafName: 'a.webp' }, sourceLink: { mountPointId: 'vault-src', leafName: 'a.webp' } },
+        { linkId: 'l', destinationLink: { mountPointId: 'vault-dest', leafName: 'b.webp' }, sourceLink: { mountPointId: 'vault-src', leafName: 'b.webp' } },
       ],
     })).resolves.toBeUndefined()
     expect(mockDeleteLink).toHaveBeenCalledTimes(2)
@@ -606,7 +565,6 @@ describe('link meta beside the link (refactor 4.17 Phase 7)', () => {
     })
 
     const arg = mockWriteImage.mock.calls[0][0] as { meta: Record<string, unknown>; subjects: string[] }
-    expect(repos.files.create).not.toHaveBeenCalled()
     expect(arg.meta.source).toBe('UPLOADED')
     expect(arg.subjects).toEqual([ITEM_ID])
   })

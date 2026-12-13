@@ -122,16 +122,12 @@ jest.mock('@/lib/photos/auto-describe-attachment', () => ({
 // becomes a link outside any album (`link-of-<id>`) and its meta (refactor
 // 4.17 Phase 8 part 2: the tools read the link and its meta, never a row).
 const mockGetImageById = jest.fn();
-/** Captions a test keeps only on an older file's row (link id → description). */
-const mockRowCaptions = new Map<string, string>();
 
 // The stored-file door, over this file's fixtures: a link by its id, else (a
 // tool's uuid is text) a retired picture id through its alias to its link.
 jest.mock('@/lib/files/stored-file-ref', () => ({
   resolveStoredFile: jest.fn(),
   readStoredFileBytes: jest.fn(),
-  findFileRowsForIds: jest.fn(async (ids: string[]) =>
-    new Map(ids.filter((id) => mockRowCaptions.has(id)).map((id) => [id, { id: `row-${id}`, description: mockRowCaptions.get(id) }]))),
 }));
 
 jest.mock('@/lib/photos/chunk-extracted-text', () => ({
@@ -198,12 +194,6 @@ function metaOf(row: Record<string, unknown>) {
 const mockExtraMeta = new Map<string, Record<string, unknown>>();
 
 const mockRepos = {
-  files: {
-    create: jest.fn(),
-    findById: jest.fn(),
-    findByIdOrMountLinkId: jest.fn(),
-    findBySha256: jest.fn().mockResolvedValue([]),
-  },
   docMountLinkMeta: {
     findByLinkIds: jest.fn(async (ids: string[]) => {
       const out = new Map<string, unknown>();
@@ -240,7 +230,6 @@ const mockRepos = {
     // Every link to some bytes: the picture's held link, and any album link a test sets.
     findBySha256: jest.fn(async (): Promise<unknown[]> => []),
   },
-  docMountLinkAliases: { findLegacyFileIdsByLinkId: jest.fn(async () => []) },
   docMountChunks: { deleteByLinkId: jest.fn(), bulkInsert: jest.fn() },
   projectDocMountLinks: { findByProjectId: jest.fn().mockResolvedValue([]) },
 };
@@ -351,7 +340,6 @@ describe('photo album handlers', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockGetImageById.mockReset();
-    mockRowCaptions.clear();
     mockExtraMeta.clear();
     mockRepos.docMountFileLinks.findBySha256.mockResolvedValue([]);
     // No link by id unless a test sets one (clearAllMocks keeps implementations).
@@ -423,9 +411,6 @@ describe('photo album handlers', () => {
       expect(out.relative_path).toMatch(/^photos\//);
       // The provenance came from the link's meta; no files row read or written.
       expect(linkArgs.extractedText).toContain('A glass-roofed sunroom at dusk');
-      expect(mockRepos.files.findByIdOrMountLinkId).not.toHaveBeenCalled();
-      expect(mockRepos.files.findBySha256).not.toHaveBeenCalled();
-      expect(mockRepos.files.create).not.toHaveBeenCalled();
     });
 
     it('rejects when image is not found', async () => {
@@ -652,7 +637,6 @@ describe('photo album handlers', () => {
       const result = await executeDocEditTool('show_image', { uuid: 'link-1' }, baseContext);
       const descriptors = result.result as Array<Record<string, unknown>>;
       expect(descriptors[0]).toMatchObject({ width: 832, height: 1216 });
-      expect(mockRepos.files.findBySha256).not.toHaveBeenCalled();
     });
 
     it('falls back to image-v2 uuid when no link by that id exists', async () => {
@@ -833,18 +817,6 @@ describe('photo album handlers', () => {
       expect((result.result as { file_id: string }).file_id).toBe('link-1');
     });
 
-    it('serves an older picture\'s description held only on its files row', async () => {
-      mockGetImageById.mockResolvedValue({ ...imageEntry } as never);
-      mockRowCaptions.set('link-of-file-1', 'Described on the row before links carried captions.');
-
-      const result = await executeDocEditTool('describe_image', { uuid: 'file-1' }, baseContext);
-
-      expect(result.success).toBe(true);
-      expect((result.result as { source: string }).source).toBe('stored-description');
-      expect(result.formattedText).toContain('Described on the row before links carried captions.');
-      expect(mockAutoDescribe).not.toHaveBeenCalled();
-    });
-
     it('reads a picture with no files row from its link and meta, with its dimensions', async () => {
       mockGetImageById.mockResolvedValue({ ...imageEntry, generationPrompt: 'A lighthouse in fog.' } as never);
 
@@ -854,8 +826,6 @@ describe('photo album handlers', () => {
       expect(out.file_id).toBe('link-of-file-1');
       expect(out.width).toBe(1024);
       expect(out.filename).toBe('generated_1787445517192.webp');
-      expect(mockRepos.files.findById).not.toHaveBeenCalled();
-      expect(mockRepos.files.findBySha256).not.toHaveBeenCalled();
     });
 
     it('asks auto-describe by link id and re-reads the caption another writer set', async () => {

@@ -13,7 +13,8 @@
  * An older main-database backup still has the deleted rows, and each row's
  * `sha256`. This repair reads them, and for every id that
  *
- *   - is no `files` row, link or alias in the live instance,
+ *   - is no link or alias in the live instance (the live instance has no
+ *     `files` table since refactor 4.17 Phase 11; only the backup's is read),
  *   - is named by a main-database reference holder (the retarget holders), and
  *   - has a row in the backup with a content hash
  *
@@ -88,14 +89,10 @@ function readBackupFileRows(backupDb: DatabaseType): BackupFileRow[] {
     .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'files'`)
     .get();
   if (!hasTable) return [];
+  // Reads the backup's own `files` table, never the live instance's.
   return backupDb
     .prepare(`SELECT id, sha256 FROM files WHERE sha256 IS NOT NULL AND sha256 != ''`)
     .all() as BackupFileRow[];
-}
-
-/** The ids of `files` rows the live main database still has. */
-function readLiveFileIds(db: DatabaseType): Set<string> {
-  return new Set((db.prepare(`SELECT id FROM files`).all() as Array<{ id: string }>).map(r => r.id));
 }
 
 /** Content ids (`doc_mount_blobs.fileId`, the links' `fileId`) for each hash asked about. */
@@ -159,12 +156,12 @@ export async function relinkFromBackup(
 
   const index = readLinkIndex(mountDb);
   const aliases = readAliases(mountDb);
-  const liveFileIds = readLiveFileIds(db);
   const gone = new Map<string, string>();
   for (const row of backupRows) {
-    if (liveFileIds.has(row.id) || index.linkIds.has(row.id) || aliases.has(row.id)) continue;
+    if (index.linkIds.has(row.id) || aliases.has(row.id)) continue;
     gone.set(row.id, row.sha256);
   }
+  logger.debug('Backup rows no live link or alias names', { backup, backupRows: backupRows.length, gone: gone.size });
   const referenced = collectReferencedIds(db, new Set(gone.keys()));
 
   const contentIdsBySha = readContentIdsBySha(mountDb, [...new Set([...referenced].map(id => gone.get(id)!))]);

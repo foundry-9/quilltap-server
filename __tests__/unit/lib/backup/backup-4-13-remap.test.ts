@@ -134,7 +134,7 @@ describe('Atlas entries in a new-account restore', () => {
   it("keeps a picture's link to its entry while renaming the picture", () => {
     const remapper = new UuidRemapper()
     const result = remapBackupData(backup(), remapper)
-    const picture = result.files[0]
+    const picture = result.files![0]
 
     expect(picture.id).toBe(remapper.getMapping()[PICTURE_ID])
     expect(picture.linkedTo).toEqual([ENTRY_ID])
@@ -152,7 +152,7 @@ describe('Atlas entries in a new-account restore', () => {
         mountPointId: remapper.getMapping()['store-old'],
         sourceMountPointId: 'store-old',
         itemId: ENTRY_ID,
-        imageFileId: result.files[0].id,
+        imageFileId: result.files![0].id,
       },
     ])
   })

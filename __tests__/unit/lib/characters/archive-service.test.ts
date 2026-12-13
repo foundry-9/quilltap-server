@@ -5,8 +5,11 @@
  * the real better-sqlite3 binding; under jsdom that binding segfaults at
  * worker teardown (established convention: real-binding suites run in node).
  */
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { afterAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { createHash } from 'crypto';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 
 if (typeof globalThis.ReadableStream === 'undefined') {
@@ -41,15 +44,11 @@ const CHATS_SET_PARTICIPANT_STATUS = realChatsMethod(realChats, 'setParticipantS
 const mockFindById = jest.fn();
 const mockFindByIdRaw = jest.fn();
 const mockUpdate = jest.fn();
-const mockFilesCreate = jest.fn();
-const mockFilesUpdate = jest.fn();
-const mockFilesDelete = jest.fn();
 const mockMemoriesFindByCharacterId = jest.fn();
 const mockFindChatsByCharacterId = jest.fn();
 const mockSetParticipantStatus = jest.fn();
 const mockCreateNdjsonStream = jest.fn();
 const mockAssembleExportFromStream = jest.fn();
-const mockUploadRaw = jest.fn();
 const mockResolveArchivePassphrase = jest.fn();
 const mockEncryptArchive = jest.fn();
 const mockDecryptArchive = jest.fn();
@@ -63,8 +62,6 @@ const mockChunksByLinkId = jest.fn();
 const mockFoldersByMountPoint = jest.fn();
 const mockFolderDelete = jest.fn();
 const mockEmbeddingStatusDeleteByEntity = jest.fn();
-const mockFilesFindById = jest.fn();
-const mockDownloadFile = jest.fn();
 const mockIsEncryptedArchive = jest.fn();
 const mockExecuteImport = jest.fn();
 const mockReindexLinks = jest.fn();
@@ -78,6 +75,19 @@ const CHARACTER_ID = 'character-1';
 const MOUNT_ID = 'mount-1';
 const AVATAR_LINK_ID = 'link-avatar';
 const OVERRIDE_LINK_ID = 'link-avatar-override';
+/** The archived fixture character's bundle id (a bundle directory is a UUID). */
+const ARCHIVE_ID = '00000000-0000-4000-8000-0000000000a1';
+
+/**
+ * The instance's `files/` directory for one test: a real temp dir, so the
+ * bundle and its `bundle.json` sidecar are written and read for real.
+ */
+let filesDir = '';
+const tempDirs: string[] = [];
+
+afterAll(() => {
+  for (const dir of tempDirs) fs.rmSync(dir, { recursive: true, force: true });
+});
 
 interface FixtureLink {
   id: string;
@@ -131,9 +141,12 @@ function installMocks() {
     assembleExportFromStream: mockAssembleExportFromStream,
   }));
 
-  jest.doMock('@/lib/file-storage/manager', () => ({
+  filesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qt-archive-service-'));
+  tempDirs.push(filesDir);
+  jest.doMock('@/lib/paths', () => ({
     __esModule: true,
-    fileStorageManager: { uploadRaw: mockUploadRaw, downloadFile: mockDownloadFile },
+    ...(jest.requireActual('@/lib/paths') as object),
+    getFilesDir: () => filesDir,
   }));
 
   jest.doMock('@/lib/import/quilltap-import/execute', () => ({
@@ -178,14 +191,41 @@ const BUNDLE_PLAINTEXT = Buffer.from('{"kind":"__envelope__","format":"qtap-ndjs
 const BUNDLE_SHA = createHash('sha256').update(BUNDLE_PLAINTEXT).digest('hex');
 const ENCRYPTED_BUNDLE = Buffer.concat([ENC_PREFIX, BUNDLE_PLAINTEXT]);
 
-function archiveFileRow(overrides: Record<string, unknown> = {}) {
-  return {
-    id: 'archive-file',
-    sha256: BUNDLE_SHA,
-    storageKey: 'archive-file/character-archive.qtap',
-    category: 'ARCHIVE',
-    ...overrides,
-  };
+/**
+ * Put the fixture character's bundle on disk: its bytes and its `bundle.json`
+ * sidecar (`null` writes no sidecar), written directly so the test does not
+ * lean on the module it exercises.
+ */
+function placeBundle(bytes: Buffer = ENCRYPTED_BUNDLE, sidecar: Record<string, unknown> | null = {}) {
+  const dir = path.join(filesDir, ARCHIVE_ID);
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'character-archive.qtap'), bytes);
+  if (sidecar) {
+    fs.writeFileSync(
+      path.join(dir, 'bundle.json'),
+      JSON.stringify({
+        id: ARCHIVE_ID,
+        sha256: BUNDLE_SHA,
+        size: bytes.length,
+        originalFilename: '2026-08-10T00-00-00-000Z-character-archive.qtap',
+        mimeType: 'application/octet-stream',
+        createdAt: '2026-08-10T00:00:00.000Z',
+        updatedAt: '2026-08-10T00:00:00.000Z',
+        ...sidecar,
+      })
+    );
+  }
+}
+
+/** The sidecar on disk for a bundle id. */
+function sidecarOnDisk(id: string): Record<string, unknown> {
+  return JSON.parse(fs.readFileSync(path.join(filesDir, id, 'bundle.json'), 'utf8'));
+}
+
+/** Bundle directories the test run wrote (the rehydrate fixture's excluded). */
+function writtenBundleIds(): string[] {
+  return fs.readdirSync(filesDir).filter((name) => name !== ARCHIVE_ID);
 }
 
 /**
@@ -283,12 +323,6 @@ function setCharacter(overrides: Record<string, unknown> = {}) {
 function createDefaultMocks(mockGetRepositories: jest.Mock) {
   const userRepos = {
     characters: { findById: mockFindById, update: mockUpdate },
-    files: {
-      create: mockFilesCreate,
-      update: mockFilesUpdate,
-      delete: mockFilesDelete,
-      findById: mockFilesFindById,
-    },
     memories: { findByCharacterId: mockMemoriesFindByCharacterId },
     chats: {
       // Keys mirror the real repository surface — see the
@@ -351,9 +385,6 @@ function createDefaultMocks(mockGetRepositories: jest.Mock) {
   mockUpdate.mockResolvedValue({ id: CHARACTER_ID } as never);
   mockMemoriesFindByCharacterId.mockResolvedValue([{ id: 'memory-1' }] as never);
 
-  mockFilesCreate.mockImplementation((data: any) => Promise.resolve({ id: 'archive-file', ...data }));
-  mockFilesUpdate.mockResolvedValue({ id: 'archive-file' } as never);
-  mockFilesDelete.mockResolvedValue(true as never);
   mockFindChatsByCharacterId.mockResolvedValue([] as never);
   mockSetParticipantStatus.mockResolvedValue({ id: 'chat-1' } as never);
   mockCreateNdjsonStream.mockReturnValue(
@@ -365,7 +396,6 @@ function createDefaultMocks(mockGetRepositories: jest.Mock) {
     })
   );
   mockAssembleExportFromStream.mockResolvedValue(consistentBundle() as never);
-  mockUploadRaw.mockResolvedValue(undefined as never);
   mockResolveArchivePassphrase.mockReturnValue('test-passphrase' as never);
   mockEncryptArchive.mockImplementation((plaintext: unknown) =>
     Buffer.concat([ENC_PREFIX, plaintext as Buffer])
@@ -377,9 +407,8 @@ function createDefaultMocks(mockGetRepositories: jest.Mock) {
   mockMemoryIndexReload.mockReset();
 
   // Rehydrate fixtures: an encrypted bundle on the shelf whose decrypted
-  // plaintext matches the file row's recorded digest.
-  mockFilesFindById.mockResolvedValue(archiveFileRow() as never);
-  mockDownloadFile.mockResolvedValue(ENCRYPTED_BUNDLE as never);
+  // plaintext matches the sidecar's recorded digest.
+  placeBundle();
   mockIsEncryptedArchive.mockImplementation((data: unknown) =>
     (data as Buffer).subarray(0, ENC_PREFIX.length).equals(ENC_PREFIX)
   );
@@ -406,7 +435,7 @@ function setup() {
 function markArchived(overrides: Record<string, unknown> = {}) {
   setCharacter({
     archivedAt: '2026-08-10T00:00:00.000Z',
-    archiveFileId: 'archive-file',
+    archiveFileId: ARCHIVE_ID,
     ...overrides,
   });
 }
@@ -491,8 +520,9 @@ describe('archiveCharacter — bundle verification', () => {
 
     await expect(archiveCharacter('user-1', CHARACTER_ID)).rejects.toThrow('main DB locked');
 
-    // The bundle file must not survive as an orphan in the library.
-    expect(mockFilesDelete).toHaveBeenCalledWith('archive-file');
+    // The bundle must not survive as an orphan on disk: bytes, sidecar and
+    // directory all go.
+    expect(writtenBundleIds()).toEqual([]);
     expect(mockDeleteWithGC).not.toHaveBeenCalled();
   });
 });
@@ -505,21 +535,26 @@ describe('archiveCharacter — the commit', () => {
     const result = await archiveCharacter('user-1', CHARACTER_ID);
 
     expect(result.archived).toBe(true);
-    expect(mockFilesCreate).toHaveBeenCalledTimes(1);
-    const archiveCall = mockFilesCreate.mock.calls[0] as any[];
-    expect(archiveCall[0].category).toBe('ARCHIVE');
+    // One bundle directory, named by the id the tombstone records.
+    const written = writtenBundleIds();
+    expect(written).toEqual([result.archiveFileId]);
+    const id = written[0];
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    const sidecar = sidecarOnDisk(id);
+    expect(sidecar).toMatchObject({ id, mimeType: 'application/octet-stream' });
+    expect(sidecar.originalFilename).toMatch(/-character-archive\.qtap$/);
 
     // The sha256 is the PLAINTEXT digest (§4.2d step 1): it is what
     // rehydration verifies after decrypting, and a ciphertext digest would
     // change on every passphrase-change re-encryption while verifying nothing.
-    const expectedSha = require('crypto').createHash('sha256').update(plaintext).digest('hex');
-    expect(archiveCall[0].sha256).toBe(expectedSha);
-    expect(archiveCall[0].folderPath).toBe('/archives');
+    const expectedSha = createHash('sha256').update(plaintext).digest('hex');
+    expect(sidecar.sha256).toBe(expectedSha);
 
     // What lands on disk is the ciphertext (§4.2c), and `size` tracks it.
-    const uploaded = mockUploadRaw.mock.calls[0][0] as { content: Buffer };
-    expect(uploaded.content.subarray(0, ENC_PREFIX.length).equals(ENC_PREFIX)).toBe(true);
-    expect(archiveCall[0].size).toBe(plaintext.length + ENC_PREFIX.length);
+    const onDisk = fs.readFileSync(path.join(filesDir, id, 'character-archive.qtap'));
+    expect(onDisk.subarray(0, ENC_PREFIX.length).equals(ENC_PREFIX)).toBe(true);
+    expect(sidecar.size).toBe(plaintext.length + ENC_PREFIX.length);
+    expect(onDisk.length).toBe(sidecar.size);
     expect(mockEncryptArchive).toHaveBeenCalledWith(expect.any(Buffer), 'test-passphrase');
     // Verification parsed the decrypted ciphertext, not the pre-encryption
     // buffer — the round trip is part of the hard gate.
@@ -529,14 +564,14 @@ describe('archiveCharacter — the commit', () => {
   it('keeps the vault pointer and the avatar fields through the commit', async () => {
     const { archiveCharacter } = setup();
 
-    await archiveCharacter('user-1', CHARACTER_ID);
+    const result = await archiveCharacter('user-1', CHARACTER_ID);
 
     // One write, the commit — the prune never touches the character row.
     expect(mockUpdate).toHaveBeenCalledTimes(1);
     const commit = mockUpdate.mock.calls[0][1] as Record<string, unknown>;
     expect(commit).toMatchObject({
       archivedAt: expect.any(String),
-      archiveFileId: 'archive-file',
+      archiveFileId: result.archiveFileId,
       defaultPartnerId: null,
       defaultConnectionProfileId: null,
       defaultImageProfileId: null,
@@ -735,9 +770,9 @@ describe('archiveCharacter — re-running after a failed prune', () => {
     expect(mockDeleteWithGC).toHaveBeenCalledWith('link-mail');
     // The bundle is never rewritten and the character row is never touched —
     // the prune has no finalization patch to apply.
-    expect(mockFilesCreate).not.toHaveBeenCalled();
+    expect(writtenBundleIds()).toEqual([]);
     expect(mockUpdate).not.toHaveBeenCalled();
-    expect(result.archiveFileId).toBe('archive-file');
+    expect(result.archiveFileId).toBe(ARCHIVE_ID);
   });
 
   it('is idempotent once the prune has already finished', async () => {
@@ -808,7 +843,7 @@ describe('rehydrateCharacter — the restore (§6)', () => {
     expect(result).toEqual({
       rehydrated: true,
       archived: false,
-      archiveBundleFileId: 'archive-file',
+      archiveBundleFileId: ARCHIVE_ID,
       restored: { memories: 1, documents: 2, blobs: 1 },
       warnings: [],
     });
@@ -856,7 +891,7 @@ describe('rehydrateCharacter — the restore (§6)', () => {
 
   it('passes a plaintext pre-encryption bundle straight through', async () => {
     const { rehydrateCharacter } = setupRehydrate();
-    mockDownloadFile.mockResolvedValue(BUNDLE_PLAINTEXT as never);
+    placeBundle(BUNDLE_PLAINTEXT);
 
     const result = await rehydrateCharacter('user-1', CHARACTER_ID);
 
@@ -864,7 +899,7 @@ describe('rehydrateCharacter — the restore (§6)', () => {
     expect(result.rehydrated).toBe(true);
   });
 
-  it('deletes a pre-revision avatar thumbnail and nulls the column', async () => {
+  it('nulls a pre-revision avatar thumbnail column (its file is a stray since 4.17)', async () => {
     const { rehydrateCharacter } = setupRehydrate();
     markArchived({ archivedAvatarFileId: 'thumb-1' });
 
@@ -874,7 +909,6 @@ describe('rehydrateCharacter — the restore (§6)', () => {
       archiveFileId: null,
       archivedAvatarFileId: null,
     });
-    expect(mockFilesDelete).toHaveBeenCalledWith('thumb-1');
   });
 
   it('clears the flag on a tombstone that has no bundle, without importing', async () => {
@@ -930,9 +964,9 @@ describe('archive then rehydrate — chat seats round-trip', () => {
 });
 
 describe('rehydrateCharacter — failure leaves the character archived', () => {
-  it('refuses when the bundle file is missing from the library', async () => {
+  it('refuses when the bundle is missing from disk', async () => {
     const { rehydrateCharacter, CharacterRehydrationError } = setupRehydrate();
-    mockFilesFindById.mockResolvedValue(null as never);
+    fs.rmSync(path.join(filesDir, ARCHIVE_ID), { recursive: true, force: true });
 
     await expect(rehydrateCharacter('user-1', CHARACTER_ID)).rejects.toBeInstanceOf(
       CharacterRehydrationError
@@ -940,9 +974,18 @@ describe('rehydrateCharacter — failure leaves the character archived', () => {
     expect(mockUpdate).not.toHaveBeenCalled();
   });
 
+  it('refuses when the bundle has no bundle.json sidecar', async () => {
+    const { rehydrateCharacter } = setupRehydrate();
+    placeBundle(ENCRYPTED_BUNDLE, null);
+
+    await expect(rehydrateCharacter('user-1', CHARACTER_ID)).rejects.toThrow(/bundle\.json/);
+    expect(mockExecuteImport).not.toHaveBeenCalled();
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
   it('refuses when the decrypted plaintext does not match the recorded digest', async () => {
     const { rehydrateCharacter } = setupRehydrate();
-    mockFilesFindById.mockResolvedValue(archiveFileRow({ sha256: 'f'.repeat(64) }) as never);
+    placeBundle(ENCRYPTED_BUNDLE, { sha256: 'f'.repeat(64) });
 
     await expect(rehydrateCharacter('user-1', CHARACTER_ID)).rejects.toThrow(/digest/);
     expect(mockExecuteImport).not.toHaveBeenCalled();
@@ -954,16 +997,16 @@ describe('rehydrateCharacter — failure leaves the character archived', () => {
   // which made every later rehydrate refuse the bundle as corrupt. When the
   // recorded digest is EXACTLY the digest of the file as stored, the bundle is
   // intact and the row is the damaged part — repair it and carry on.
-  it('rehydrates and repairs a row whose digest was overwritten with the ciphertext digest', async () => {
+  it('rehydrates and repairs a sidecar whose digest was overwritten with the ciphertext digest', async () => {
     const { rehydrateCharacter } = setupRehydrate();
     const ciphertextSha = createHash('sha256').update(ENCRYPTED_BUNDLE).digest('hex');
-    mockFilesFindById.mockResolvedValue(archiveFileRow({ sha256: ciphertextSha }) as never);
+    placeBundle(ENCRYPTED_BUNDLE, { sha256: ciphertextSha });
 
     const result = await rehydrateCharacter('user-1', CHARACTER_ID);
 
     expect(result.rehydrated).toBe(true);
     expect(mockExecuteImport).toHaveBeenCalled();
-    expect(mockFilesUpdate).toHaveBeenCalledWith('archive-file', { sha256: BUNDLE_SHA });
+    expect(sidecarOnDisk(ARCHIVE_ID).sha256).toBe(BUNDLE_SHA);
     expect(result.warnings.join(' ')).toMatch(/recorded digest/);
   });
 

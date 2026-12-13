@@ -1,9 +1,9 @@
 /**
  * An in-memory fake of what an item's picture history reads and writes
  * (refactor 4.17 Phase 8): the links (`docMountFileLinks`), their meta and
- * subjects (`docMountLinkMeta`), the aliases of retired `files.id`s
- * (`docMountLinkAliases`) and the `files` rows still written beside the
- * links (`files`). Enough for `lib/wardrobe/item-images.ts`, the family
+ * subjects (`docMountLinkMeta`) and the aliases of retired `files.id`s
+ * (`docMountLinkAliases`). No `files` row is read or written (refactor 4.17
+ * Phase 11 retired the table). Enough for `lib/wardrobe/item-images.ts`, the family
  * kernel and the Wardrobe gallery to run their real reads.
  *
  * A picture is described once ({@link FakePicture}); the repositories answer
@@ -14,7 +14,7 @@
 
 import type { DocMountFileLinkWithContent, DocMountLinkMeta } from '@/lib/schemas/mount-index.types'
 
-/** One stored picture: a link filed for one or more subjects, with its meta and (optionally) the row behind it. */
+/** One stored picture: a link filed for one or more subjects, with its meta and (optionally) the retired row id aliased to it. */
 export interface FakePicture {
   linkId: string
   /** The subjects (items) the link is filed for. */
@@ -29,8 +29,12 @@ export interface FakePicture {
   sha256?: string
   /** Meta fields over the defaults (IMAGE, GENERATED); `null` for a link with no meta. */
   meta?: Partial<DocMountLinkMeta> | null
-  /** The `files` row behind it: recording the link (`recorded`), known only by alias (`alias`), or none. */
-  row?: { id: string; via: 'recorded' | 'alias'; extra?: Record<string, unknown> } | null
+  /**
+   * The retired `files.id` it was stored under before 4.17: aliased to the
+   * link (`alias`, so a retired id from an item still names it), or recorded
+   * on the old row only (`recorded`: no alias), or none.
+   */
+  row?: { id: string; via: 'recorded' | 'alias' } | null
 }
 
 export function makeLink(p: FakePicture): DocMountFileLinkWithContent {
@@ -74,34 +78,6 @@ export function makeMeta(p: FakePicture): DocMountLinkMeta | null {
   } as DocMountLinkMeta
 }
 
-/** The `files` row behind a picture, as `files.findByIdOrMountLinkId` answers it. */
-export function makeRow(p: FakePicture): Record<string, unknown> | null {
-  if (!p.row) return null
-  const meta = makeMeta(p)
-  const link = makeLink(p)
-  return {
-    id: p.row.id,
-    userId: 'user-1',
-    sha256: link.sha256,
-    originalFilename: link.fileName,
-    mimeType: 'image/webp',
-    size: 10,
-    linkedTo: [...p.subjects],
-    source: meta?.source ?? 'GENERATED',
-    category: meta?.category ?? 'IMAGE',
-    generationPrompt: meta?.generationPrompt ?? null,
-    description: null,
-    tags: [...p.subjects],
-    storageKey: `mount-blob:${link.mountPointId}:blob-${p.linkId}`,
-    mountLinkId: p.row.via === 'recorded' ? p.linkId : null,
-    projectId: null,
-    folderPath: null,
-    createdAt: p.createdAt,
-    updatedAt: p.createdAt,
-    ...(p.row.extra ?? {}),
-  }
-}
-
 /**
  * The fake repositories over `pictures` (mutable: `state.pictures` may be
  * edited by a test). `dropLinkAt` is what a mocked
@@ -109,11 +85,7 @@ export function makeRow(p: FakePicture): Record<string, unknown> | null {
  * list.
  */
 export function makeItemPictureRepos(initial: FakePicture[], opts: { extraAliases?: Record<string, string> } = {}) {
-  const state = { pictures: [...initial], rows: new Map<string, Record<string, unknown>>() }
-  for (const p of state.pictures) {
-    const row = makeRow(p)
-    if (row) state.rows.set(row.id as string, row)
-  }
+  const state = { pictures: [...initial] }
   const live = () => state.pictures
   const byLink = (id: string) => live().find((p) => p.linkId === id)
 
@@ -177,21 +149,6 @@ export function makeItemPictureRepos(initial: FakePicture[], opts: { extraAliase
         const fromExtra = Object.entries(opts.extraAliases ?? {}).filter(([, l]) => l === linkId).map(([r]) => r)
         return [...fromPictures, ...fromExtra]
       }),
-    },
-    files: {
-      findByIdOrMountLinkId: jest.fn(async (id: string) => {
-        for (const row of state.rows.values()) {
-          if (row.id === id || (row.mountLinkId && row.mountLinkId === id)) return row
-        }
-        return null
-      }),
-      create: jest.fn(async (data: Record<string, unknown>, options: { id: string }) => {
-        const row = { ...data, id: options.id, createdAt: 'now', updatedAt: 'now' }
-        state.rows.set(options.id, row)
-        return row
-      }),
-      update: jest.fn(async () => null),
-      delete: jest.fn(async (id: string) => state.rows.delete(id)),
     },
   }
 

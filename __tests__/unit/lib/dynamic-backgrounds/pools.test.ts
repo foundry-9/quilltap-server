@@ -147,18 +147,12 @@ describe('loadCollagePool — home', () => {
     expect(ids(pool)).toEqual([lantern.linkId])
   })
 
-  it('takes a pre-4.17 project-less backdrop re-filed under recovered/ by the folder its row recorded', async () => {
-    const recovered = pic({ mountPointId: 'uploads-mp', relativePath: 'recovered/old-scene.webp' })
-    const recoveredOther = pic({ mountPointId: 'uploads-mp', relativePath: 'recovered/old-portrait.webp' })
-    const repos = makeRepos({ pictures: [recovered, recoveredOther] }) as unknown as Record<string, unknown>
-    const findByIdsOrMountLinkIds = jest.fn(async () => [
-      { id: 'row-scene', mountLinkId: recovered.linkId, folderPath: '/story-backgrounds/' },
-      { id: 'row-portrait', mountLinkId: recoveredOther.linkId, folderPath: '/character-avatars/' },
-    ])
-    repos.files = { findByIdsOrMountLinkIds }
-    const pool = await loadCollagePool({ scope: 'home', id: null, userId: USER }, allow, repos as never)
+  it('takes a pre-4.17 project-less backdrop re-filed under recovered/ by the folder its meta records', async () => {
+    const recovered = pic({ mountPointId: 'uploads-mp', relativePath: 'recovered/old-scene.webp', meta: { refiledFromFolder: '/story-backgrounds/' } })
+    const recoveredOther = pic({ mountPointId: 'uploads-mp', relativePath: 'recovered/old-portrait.webp', meta: { refiledFromFolder: '/character-avatars/' } })
+    const repos = makeRepos({ pictures: [recovered, recoveredOther] })
+    const pool = await loadCollagePool({ scope: 'home', id: null, userId: USER }, allow, repos)
     expect(ids(pool)).toEqual([recovered.linkId])
-    expect(findByIdsOrMountLinkIds).toHaveBeenCalledWith([recovered.linkId, recoveredOther.linkId])
   })
 
   it('never takes avatar rolls or non-images, and dedupes by sha256', async () => {

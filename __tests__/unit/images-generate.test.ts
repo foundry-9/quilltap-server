@@ -116,7 +116,6 @@ describe('POST /api/v1/images?action=generate', () => {
     mockRepos.connections = mockConnectionsRepo as any
     mockRepos.imageProfiles = mockImageProfilesRepo as any
     mockRepos.images = mockImagesRepo as any
-    mockRepos.files = mockImagesRepo as any
 
     // Setup file storage and tag inheritance mocks (base mocks are in jest.setup.ts, but reset here)
     mockWriteLanternBackground.mockResolvedValue({
@@ -258,8 +257,8 @@ describe('POST /api/v1/images?action=generate', () => {
     expect(mockProvider.generateImage).toHaveBeenCalled()
     expect(mockWriteLanternBackground).toHaveBeenCalled()
 
-    // The picture's record is its link meta, written with its bytes; no
-    // `files` row (refactor 4.17 Phase 8 part 2).
+    // The picture's record is its link meta, written with its bytes (no
+    // `files` row since refactor 4.17 Phase 8 part 2).
     expect(mockWriteLanternBackground).toHaveBeenCalledWith(expect.objectContaining({
       meta: expect.objectContaining({
         source: 'GENERATED',
@@ -267,7 +266,6 @@ describe('POST /api/v1/images?action=generate', () => {
         generationModel: 'dall-e-3',
       }),
     }))
-    expect(mockRepos.files.create).not.toHaveBeenCalled()
   })
 
   it('should handle image generation with tags', async () => {
@@ -418,7 +416,6 @@ describe('POST /api/v1/images?action=generate', () => {
       meta?: Record<string, unknown>
       subjects?: string[]
     }
-    expect(mockRepos.files.create).not.toHaveBeenCalled()
     expect(input.meta).toEqual(expect.objectContaining({
       category: 'IMAGE',
       source: 'GENERATED',
@@ -442,6 +439,5 @@ describe('POST /api/v1/images?action=generate', () => {
 
     expect(response.status).toBe(502)
     expect((await response.json()).error).toBe('Image generation failed: The model dall-e-0 has been retired')
-    expect(mockRepos.files.create).not.toHaveBeenCalled()
   })
 })

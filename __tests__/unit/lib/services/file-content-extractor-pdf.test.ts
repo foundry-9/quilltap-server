@@ -13,7 +13,6 @@
 import { extractFileContent } from '@/lib/services/file-content-extractor'
 import { readStoredFileBytes } from '@/lib/files/stored-file-ref'
 import type { StoredFileRecord } from '@/lib/files/stored-file-records'
-import type { StoredFileCaptionRepos } from '@/lib/files/stored-file-caption'
 
 // ============================================================================
 // Mocks
@@ -71,8 +70,6 @@ function pdfFile(): StoredFileRecord {
   } as unknown as StoredFileRecord
 }
 
-const repos = {} as unknown as StoredFileCaptionRepos
-
 const mockRead = readStoredFileBytes as jest.Mock
 
 // ============================================================================
@@ -89,7 +86,7 @@ describe('extractFileContent — PDF', () => {
   it('returns the text the PDF reader extracts', async () => {
     mockConvert.mockResolvedValue('Grandma keeps bees on the roof.')
 
-    const result = await extractFileContent(pdfFile(), repos)
+    const result = await extractFileContent(pdfFile())
 
     expect(result.success).toBe(true)
     expect(result.contentType).toBe('text')
@@ -100,7 +97,7 @@ describe('extractFileContent — PDF', () => {
     mockConvert.mockResolvedValue('   ')
     mockRead.mockResolvedValue({ bytes: Buffer.from('BT (Fallback lore line) Tj ET', 'latin1') })
 
-    const result = await extractFileContent(pdfFile(), repos)
+    const result = await extractFileContent(pdfFile())
 
     expect(result.success).toBe(true)
     expect(result.content).toContain('Fallback lore line')
@@ -111,7 +108,7 @@ describe('extractFileContent — PDF', () => {
     mockConvert.mockResolvedValue('')
     mockRead.mockResolvedValue({ bytes: Buffer.from('BT (Recovered text) Tj ET', 'latin1') })
 
-    const result = await extractFileContent(pdfFile(), repos)
+    const result = await extractFileContent(pdfFile())
 
     expect(result.success).toBe(true)
     expect(result.content).toContain('Recovered text')
@@ -120,7 +117,7 @@ describe('extractFileContent — PDF', () => {
   it('reports failure when neither reader finds text', async () => {
     mockConvert.mockResolvedValue('')
 
-    const result = await extractFileContent(pdfFile(), repos)
+    const result = await extractFileContent(pdfFile())
 
     expect(result.success).toBe(false)
     expect(result.contentType).toBe('error')
@@ -129,7 +126,7 @@ describe('extractFileContent — PDF', () => {
   it('truncates very long PDF text', async () => {
     mockConvert.mockResolvedValue('x'.repeat(60000))
 
-    const result = await extractFileContent(pdfFile(), repos)
+    const result = await extractFileContent(pdfFile())
 
     expect(result.success).toBe(true)
     expect(result.truncated).toBe(true)

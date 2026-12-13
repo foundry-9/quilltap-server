@@ -81,8 +81,6 @@ describe('listWardrobeGalleryImages', () => {
 
     expect(mockLoadPool).toHaveBeenCalledWith(repos, CHAR, [])
     expect(repos.docMountLinkMeta.findLinksBySubjects).toHaveBeenCalledWith(['i-own', 'i-grp', 'i-gen'])
-    // No `files` row is read.
-    expect(repos.files.findByIdOrMountLinkId).not.toHaveBeenCalled()
     expect(result.total).toBe(3)
     expect(result.entries.map((e) => e.fileId)).toEqual(['f-grp', 'f-gen', 'f-own'])
 

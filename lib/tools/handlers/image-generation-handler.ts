@@ -17,7 +17,7 @@ import { resolveProfileLoras } from '@/lib/image-gen/params-builder';
 import { decodeProviderImage, makeLoggedImageAttempt, type DecodedProviderImage } from '@/lib/image-gen/image-attempt';
 import { linkMetaForGenerated, type GeneratedPicture } from '@/lib/files/generated-file-row';
 import { storedFileUrl } from '@/lib/files/stored-file-ref';
-import type { GenerationModeration } from '@/lib/schemas/file.types';
+import type { GenerationModeration } from '@/lib/schemas/mount-index.types';
 import type { ImageGenParams, ImageOrientation } from '@quilltap/plugin-sdk';
 import {
   ImageGenerationToolInput,

@@ -11,10 +11,11 @@ export const listFilesQuery = z.object({
   projectId: z.string().optional(),
   folderPath: z.string().optional(),
   filter: z.string().optional(),
+  /** A link meta category, or `ARCHIVE` (archive bundles only), or `BACKUP` (accepted; lists nothing). */
   category: z.string().optional(),
 });
 
-/** Describes what `GET /api/v1/files/[id]` and `GET /api/v1/files/proxy/[...key]` read; the handlers do not parse with it. */
+/** Describes what `GET /api/v1/files/[id]` reads; the handler does not parse with it. */
 export const downloadFileQuery = z.object({
   download: z.string().optional(),
 });

@@ -18,6 +18,7 @@ import { isBuiltInRoleplayTemplateId } from '@/lib/roleplay-templates/built-in-i
 import type { InstanceSettingValueRemapper } from '@/lib/instance-settings/restore-rows';
 import type {
   BackupData,
+  BackupLegacyProjectFile,
   ChatWithMessages,
   SerializedVectorEntry,
   SerializedConversationChunk,
@@ -30,7 +31,6 @@ import type {
   ConnectionProfile,
   ImageProfile,
   EmbeddingProfile,
-  FileEntry,
   ChatParticipantBase,
   PhysicalDescription,
   PromptTemplate,
@@ -401,10 +401,30 @@ function issueBackupRowIds(data: BackupData, remapper: UuidRemapper): void {
       if (typeof row.id === 'string' && row.id) remapper.remap(row.id);
     }
   }
+  // Archive bundles take new ids too: a new-account restore lands beside the
+  // instance's own bundles, and one restored under the id a bundle here holds
+  // would overwrite it. `characters.archiveFileId` follows the new id.
+  for (const bundle of data.archiveBundles ?? []) remapper.remap(bundle.sidecar.id);
   for (const chat of data.chats) {
     for (const participant of chat.participants ?? []) if (participant.id) remapper.remap(participant.id);
     for (const message of chat.messages ?? []) if (message.id) remapper.remap(message.id);
   }
+}
+
+/** Legacy project files under new-account remapping: each follows its project, or is dropped. */
+function remapLegacyProjectFiles(
+  files: readonly BackupLegacyProjectFile[],
+  remapper: UuidRemapper,
+): BackupLegacyProjectFile[] {
+  const out: BackupLegacyProjectFile[] = [];
+  for (const file of files) {
+    const projectId = remapper.lookup(file.projectId);
+    if (projectId) out.push({ ...file, projectId });
+  }
+  if (out.length < files.length) {
+    moduleLogger.debug('Dropped legacy project files whose project the backup does not carry', { dropped: files.length - out.length });
+  }
+  return out;
 }
 
 /** Link aliases under new-account remapping: each kept only while its link resolves. */
@@ -494,7 +514,7 @@ export function remapBackupData(
   const remappedLinkSubjects = remapKeyedRows<DocMountLinkSubject>('docMountLinkSubject', data.docMountLinkSubjects)
     .map((subject) => ({ ...subject, subjectId: remapLinkId(subject.subjectId) }));
 
-  const remappedFiles = remapRowsInPlace('file', data.files).map((file) => ({
+  const remappedFiles = remapRowsInPlace('file', data.files ?? []).map((file) => ({
     ...file,
     ...(Array.isArray(file.linkedTo) ? { linkedTo: file.linkedTo.map(remapLinkId) } : {}),
     ...(Array.isArray(file.tags) ? { tags: file.tags.map(remapLinkId) } : {}),
@@ -691,7 +711,17 @@ export function remapBackupData(
     imageProfiles: remappedImageProfiles as ImageProfile[],
     embeddingProfiles: remappedEmbeddingProfiles as EmbeddingProfile[],
     memories: remappedMemories,
-    files: remappedFiles as FileEntry[],
+    ...(data.files ? { files: remappedFiles } : {}),
+    // The bundle's directory name is its id: the sidecar follows the remap,
+    // the bytes are read from the backup's own keys.
+    archiveBundles: (data.archiveBundles ?? []).map((bundle) => ({
+      ...bundle,
+      sidecar: { ...bundle.sidecar, id: remapper.remap(bundle.sidecar.id) },
+    })),
+    // A legacy project file follows its project; its bytes are read from the
+    // backup's own path. One whose project the backup does not carry (never
+    // written that way) would name nothing here and is dropped.
+    ...(data.legacyProjectFiles ? { legacyProjectFiles: remapLegacyProjectFiles(data.legacyProjectFiles, remapper) } : {}),
     promptTemplates: remappedPromptTemplates as PromptTemplate[],
     roleplayTemplates: remappedRoleplayTemplates as RoleplayTemplate[],
     providerModels: remappedProviderModels,

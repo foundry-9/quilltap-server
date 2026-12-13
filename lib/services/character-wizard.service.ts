@@ -1043,7 +1043,7 @@ export async function runCharacterWizardStreaming(
         throw new Error('Document not found');
       }
 
-      const extractResult = await extractFileContent(documentFile, repos);
+      const extractResult = await extractFileContent(documentFile);
       if (!extractResult.success || !extractResult.content) {
         throw new Error(extractResult.error || 'Failed to extract document content');
       }

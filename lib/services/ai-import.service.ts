@@ -423,7 +423,7 @@ async function buildSourceContext(
     const filename = storedFileNameOf(file.link);
     logger.debug('[AIImport] Extracting source file from its link', { fileId, filename, hasMeta: !!file.meta });
 
-    const result = await extractFileContent(file, repos);
+    const result = await extractFileContent(file);
     if (result.success && result.content) {
       parts.push(`=== Source File: ${filename} ===\n${result.content}`);
     } else {

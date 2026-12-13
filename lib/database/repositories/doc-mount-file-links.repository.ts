@@ -36,9 +36,9 @@ import {
   DocMountFileLinkSchema,
   DocMountFileLinkWithContent,
   EDITABLE_TEXT_FILE_TYPES,
+  GenerationModerationEnum,
   type LinkMetaSummary,
 } from '@/lib/schemas/mount-index.types';
-import { GenerationModerationEnum } from '@/lib/schemas/file.types';
 import { parseJsonOr } from '@/lib/utils/safe-json';
 import { CreateOptions } from './base.repository';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
@@ -990,6 +990,33 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       'rethrow'
     );
     logger.debug('Removed link subjects', { linkId, asked: subjectIds?.length ?? 'all', removed });
+    return removed;
+  }
+
+  /**
+   * Take one subject off every link that carries it. Refactor 4.17 Phase 11:
+   * a deleted project's id leaves the files filed for it (what clearing an
+   * old `files` row's `projectId` did), since raw deletes from the mount index
+   * stay in this repository. Tolerates a mount index with no subjects table
+   * yet. Returns how many (link, subject) rows went.
+   */
+  async removeSubjectFromAllLinks(subjectId: string): Promise<number> {
+    if (!subjectId) return 0;
+    const removed = await this.withRawDb(
+      0,
+      async (db) => {
+        try {
+          return db.prepare('DELETE FROM doc_mount_link_subjects WHERE subjectId = ?').run(subjectId).changes;
+        } catch (err) {
+          if (!/no such table/i.test(getErrorMessage(err))) throw err;
+          return 0;
+        }
+      },
+      'Error removing a subject from every link',
+      { subjectId },
+      'rethrow'
+    );
+    logger.debug('Removed a subject from every link', { subjectId, removed });
     return removed;
   }
 

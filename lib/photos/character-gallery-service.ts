@@ -10,7 +10,7 @@
  * scoped to a character vault instead of the global Uploads mount.
  *
  * The save path here writes a fresh upload directly into the vault
- * (no `lib/images.ts` FileEntry involved). The list path returns every
+ * (no `files` row involved). The list path returns every
  * link in the vault's `photos/` folder. The remove path goes through
  * `deleteStoredFile`, the one delete door: what uses the photo is asked
  * first, and the last reference to the bytes drops the content row and its
@@ -45,7 +45,7 @@ import {
   isCharacterAlbumRelativePath,
 } from './photos-paths';
 import { getPhotoLinkSummaryBySha256, type PhotoLinkSummary } from './photo-link-summary';
-import type { GenerationModeration } from '@/lib/schemas/file.types';
+import type { GenerationModeration } from '@/lib/schemas/mount-index.types';
 import { withGenerationModeration } from './uncensored-images';
 import { buildMountFileUrl, readStoredFileBytes } from '@/lib/files/stored-file-ref';
 import { findStoredFilesByLinkIds, storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
@@ -423,9 +423,8 @@ export interface SaveLinkToCharacterGalleryInput {
  * link's blob and delegates to {@link saveToCharacterGallery}, which
  * dedup-guards against re-uploading into the same vault.
  *
- * This is the gallery-to-gallery path: post-Phase-3 photos live as
- * `doc_mount_file_links` (no `lib/images.ts` FileEntry), so the legacy
- * `saveFileToCharacterGallery` lookup by `fileId` would miss them.
+ * This is the gallery-to-gallery path: photos live as
+ * `doc_mount_file_links`, addressed by their link id.
  */
 export async function saveLinkToCharacterGallery(
   input: SaveLinkToCharacterGalleryInput

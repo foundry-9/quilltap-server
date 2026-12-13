@@ -30,7 +30,7 @@
  * @module files/generated-file-row
  */
 
-import type { FileSource, GenerationModeration } from '@/lib/schemas/file.types';
+import type { FileSource, GenerationModeration } from '@/lib/schemas/mount-index.types';
 import type { LinkMetaInput } from '@/lib/schemas/mount-index.types';
 
 /** What a storage bridge reports having written. */

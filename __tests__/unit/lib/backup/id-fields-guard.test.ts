@@ -23,6 +23,7 @@ import { CharacterPluginDataSchema } from '@/lib/schemas/character-plugin-data.t
 import { LogEntrySchema } from '@/lib/schemas/log-entry.types'
 import { ConversationAnnotationSchema, ConversationChunkSchema } from '@/lib/schemas/scriptorium.types'
 import { TfidfVocabularySchema, EmbeddingStatusSchema } from '@/lib/schemas/embedding-job.types'
+import { LegacyFileRowSchema } from '@/lib/files/legacy-file-row'
 import { ID_FIELDS, ID_FIELD_EXEMPTIONS, type IdEntity } from '@/lib/backup/id-fields'
 import { INSTANCE_SETTING_KEYS, type InstanceSettingKey } from '@/lib/instance-settings/keys'
 
@@ -49,7 +50,7 @@ const SCHEMAS: Record<IdEntity, z.ZodType> = {
   project: S.ProjectSchema,
   group: S.GroupSchema,
   memory: S.MemorySchema,
-  file: S.FileEntrySchema,
+  file: LegacyFileRowSchema,
   instanceSetting: InstanceSettingRowSchema,
   llmLog: S.LLMLogSchema,
   logEntry: LogEntrySchema,

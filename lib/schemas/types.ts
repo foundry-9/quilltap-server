@@ -202,17 +202,17 @@ export type {
 // ============================================================================
 // FILE TYPES
 // ============================================================================
+// The stored-file enums live with the link-meta types (refactor 4.17
+// Phase 11 retired the `files` table and its row schema).
 export {
   FileSourceEnum,
   FileCategoryEnum,
-  FileEntrySchema,
-} from './file.types';
+} from './mount-index.types';
 
 export type {
   FileSource,
   FileCategory,
-  FileEntry,
-} from './file.types';
+} from './mount-index.types';
 
 // ============================================================================
 // TAG TYPES

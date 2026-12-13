@@ -29,10 +29,15 @@
  *   2. Aliases (`INSERT OR IGNORE`): the fold's, and for each replayed row one
  *      under its archived id (what the backup's text quotes) and, when it
  *      differs, one under its id here, so an old prose URL or a quoted uuid
- *      in a restored chat still opens through the alias doors and the
- *      row-in-hand reads (`linkIdsForFileRows`, `findFileRowForId`) find the
- *      row's link. `files.mountLinkId` is never written from an inferred
- *      match.
+ *      in a restored chat still opens through the alias doors.
+ *   2b. What only a carried row knew (refactor 4.17 Phase 11, owner
+ *      2026-12-13), planned by `planFileRowFacts` against the link each row
+ *      landed on: its caption on an uncaptioned link, its project (when that
+ *      project is here) as a subject, and for a link under `recovered/`,
+ *      `restored/` or `imported/` the folder it recorded as the meta's
+ *      `refiledFromFolder`. Restore writes no `files` row, so these are the
+ *      only place the facts survive. (A replayed row's facts ride with its
+ *      write.)
  *   3. Every main-database holder rewritten through the map
  *      (`rewriteMainDbReferences`); a content id in `attachments` becomes the
  *      content's oldest link, as the migration does.
@@ -54,6 +59,8 @@ import { getRawMountIndexDatabase, isMountIndexDegraded } from '@/lib/database/b
 import { contentOfBlob, readLinkIndex } from '@/lib/files/legacy-row-aliases';
 import { buildReferenceRetargeter, rewriteMainDbReferences } from '@/lib/files/retarget-references';
 import type { NewDocMountLinkAlias } from '@/lib/database/repositories/doc-mount-link-aliases.repository';
+import { planFileRowFacts, type FileRowFactsLink, type FileRowFactsSource } from '@/lib/files/file-row-facts';
+import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { refoldOntoLandedLinks, type LegacyFileFold } from './legacy-migrations';
 
 const LOG_CONTEXT = 'backup.restore.stored-file-map';
@@ -82,6 +89,12 @@ export interface RestoredFileReferenceResult {
   linkMetaWritten: number;
   /** Aliases written. */
   aliasesWritten: number;
+  /** Carried rows' captions written on uncaptioned links. */
+  captionsWritten: number;
+  /** Carried rows' projects added as link subjects. */
+  projectSubjectsWritten: number;
+  /** Carried rows' recorded folders written as `refiledFromFolder`. */
+  refiledFoldersWritten: number;
   /** Main-database rows whose references were rewritten. */
   rowsRewritten: number;
   projectsUpdated: number;
@@ -99,7 +112,8 @@ export async function applyRestoredFileFold(
 ): Promise<RestoredFileReferenceResult> {
   const result: RestoredFileReferenceResult = {
     mapped: 0, replayed: 0, notLanded: 0, rematched: 0, linkMetaWritten: 0,
-    aliasesWritten: 0, rowsRewritten: 0, projectsUpdated: 0, itemsUpdated: 0, warnings: [],
+    aliasesWritten: 0, captionsWritten: 0, projectSubjectsWritten: 0, refiledFoldersWritten: 0,
+    rowsRewritten: 0, projectsUpdated: 0, itemsUpdated: 0, warnings: [],
   };
   result.replayed = replayed.length;
 
@@ -165,6 +179,17 @@ export async function applyRestoredFileFold(
     logger.warn('Failed to record aliases for restored files', { context: LOG_CONTEXT, error: getErrorMessage(error) });
   }
 
+  // 2b. What only the carried rows knew, onto the links they landed on.
+  try {
+    const facts = await applyCarriedRowFacts(refold.fold, getRepositories());
+    result.captionsWritten = facts.captions;
+    result.projectSubjectsWritten = facts.projectSubjects;
+    result.refiledFoldersWritten = facts.refiledFolders;
+  } catch (error) {
+    result.warnings.push(`Failed to record the captions and projects of restored files: ${getErrorMessage(error)}`);
+    logger.warn('Failed to move restored file rows\' facts onto their links', { context: LOG_CONTEXT, error: getErrorMessage(error) });
+  }
+
   // 3 and 4. Every holder, through the map. Whether an id is a link, and each
   // content's oldest link, are read from the instance as restored. The main
   // database is read even with an empty map: an older chat's attachment may
@@ -201,9 +226,76 @@ export async function applyRestoredFileFold(
     rematched: result.rematched,
     linkMetaWritten: result.linkMetaWritten,
     aliasesWritten: result.aliasesWritten,
+    captionsWritten: result.captionsWritten,
+    projectSubjectsWritten: result.projectSubjectsWritten,
+    refiledFoldersWritten: result.refiledFoldersWritten,
     rowsRewritten: result.rowsRewritten,
     projectsUpdated: result.projectsUpdated,
     itemsUpdated: result.itemsUpdated,
   });
   return result;
+}
+
+/**
+ * Plan and write what only the fold's mapped carried rows knew
+ * (`planFileRowFacts`) on the links they landed on, read from the instance as
+ * restored (captions, meta). A row's project becomes a subject only when the
+ * project is here (restored, or already present): a subject naming nothing
+ * would only mislead `findProjectFileStats`. Idempotent; throws on a failed
+ * read or write (the caller warns).
+ */
+async function applyCarriedRowFacts(
+  fold: LegacyFileFold,
+  repos: Pick<RepositoryContainer, 'docMountFileLinks' | 'docMountLinkMeta' | 'projects'>,
+): Promise<{ captions: number; projectSubjects: number; refiledFolders: number }> {
+  const rows = fold.carried.filter((row) => fold.storedFiles.has(row.plan.id));
+  if (rows.length === 0) return { captions: 0, projectSubjects: 0, refiledFolders: 0 };
+
+  const linkIds = Array.from(new Set(rows.map((row) => fold.storedFiles.get(row.plan.id) as string)));
+  const links = new Map((await repos.docMountFileLinks.findByIdsWithContent(linkIds)).map((link) => [link.id, link] as const));
+  const metas = await repos.docMountLinkMeta.findByLinkIds(linkIds);
+  const projectIds = Array.from(new Set(rows.map((row) => row.facts.projectId).filter((id): id is string => !!id)));
+  const projectsHere = new Set<string>();
+  for (const projectId of projectIds) {
+    if (await repos.projects.findById(projectId)) projectsHere.add(projectId);
+  }
+
+  const sources: FileRowFactsSource[] = rows.map((row) => ({
+    ...row.facts,
+    projectId: row.facts.projectId && projectsHere.has(row.facts.projectId) ? row.facts.projectId : null,
+  }));
+  const plan = planFileRowFacts(sources, (row): FileRowFactsLink | null => {
+    const linkId = fold.storedFiles.get(row.id);
+    const link = linkId ? links.get(linkId) : undefined;
+    if (!link) return null;
+    const meta = metas.get(link.id);
+    return {
+      linkId: link.id,
+      relativePath: link.relativePath,
+      description: link.description ?? null,
+      hasMeta: !!meta,
+      refiledFromFolder: meta?.refiledFromFolder ?? null,
+    };
+  });
+
+  const now = new Date().toISOString();
+  for (const [linkId, caption] of plan.captions) {
+    await repos.docMountFileLinks.update(linkId, { description: caption, descriptionUpdatedAt: now });
+  }
+  let projectSubjects = 0;
+  for (const subject of plan.projectSubjects) {
+    if (await repos.docMountLinkMeta.addSubject(subject.linkId, subject.subjectId)) projectSubjects++;
+  }
+  let refiledFolders = 0;
+  for (const [linkId, folder] of plan.refiledFolders) {
+    if (await repos.docMountLinkMeta.setRefiledFromFolder(linkId, folder)) refiledFolders++;
+  }
+  logger.debug('Moved restored file rows\' facts onto their links', {
+    context: LOG_CONTEXT,
+    ...plan.result,
+    projectsAbsent: projectIds.length - projectsHere.size,
+    projectSubjectsWritten: projectSubjects,
+    refiledFoldersWritten: refiledFolders,
+  });
+  return { captions: plan.captions.size, projectSubjects, refiledFolders };
 }

@@ -2,8 +2,10 @@
  * @jest-environment node
  *
  * The boot step `settleLegacyFileReferences` (refactor 4.17 file identity
- * spec §5.4, Phase 4): files each disk-keyed `files` row into a store and
- * records its alias, rewrites the main database's references through the
+ * spec §5.4, Phase 4): files each disk-keyed retired `files` row (read through
+ * `migrations/lib/legacy-file-rows.ts`, never written) into a store, records
+ * its alias and moves the facts only the row held onto the link (refactor
+ * 4.17 Phase 11), rewrites the main database's references through the
  * aliases (real SQLite), then a project's background pointers through the
  * project repository and item pictures through the families' own doors (the
  * Inventory here, whose `updateMany` runs the step's guard inside the folder's
@@ -50,12 +52,22 @@ jest.mock('@/lib/database/backends/sqlite/mount-index-client', () => ({
 }));
 jest.mock('@/lib/database/repositories/main-db', () => ({ requireMainDb: jest.fn() }));
 jest.mock('@/lib/mount-index/reach', () => ({ classifyMount: jest.fn() }));
-jest.mock('@/lib/file-storage/manager', () => ({ fileStorageManager: { downloadFile: jest.fn() } }));
+jest.mock('@/lib/file-storage/manager', () => ({ fileStorageManager: { readRaw: jest.fn() } }));
+// The retired rows, read on the server's main connection: the test's rows
+// here, and the rehydrate's `mount-blob:` rows from the test's main database.
+jest.mock('@/migrations/lib/legacy-file-rows', () => ({
+  ...jest.requireActual('@/migrations/lib/legacy-file-rows'),
+  readLiveLegacyFileRows: jest.fn(),
+  readLiveMountBlobFileRows: jest.fn(),
+}));
 jest.mock('@/lib/file-storage/library-file-writer', () => ({ writeLibraryFileBytes: jest.fn() }));
 // The stray module's own writers; only its `isLoose` is used here.
 jest.mock('@/lib/file-storage/user-uploads-bridge', () => ({
   writeUserUploadToMountStore: jest.fn(),
   getUserUploadsStore: jest.fn(async () => ({ mountPointId: 'mp-uploads', mountPointName: 'Quilltap Uploads' })),
+}));
+jest.mock('@/lib/characters/archive-bundles', () => ({
+  readArchiveSidecar: jest.fn(async () => (global as Record<string, unknown>).__testSidecar ?? null),
 }));
 jest.mock('@/lib/files/thumbnail-utils', () => ({ canGenerateThumbnail: jest.fn(), cleanupThumbnails: jest.fn() }));
 jest.mock('@/lib/wardrobe/vault-writes', () => ({ readMountItems: jest.fn(async () => []), updateManyInMount: jest.fn(async () => []) }));
@@ -69,7 +81,7 @@ import { requireMainDb } from '@/lib/database/repositories/main-db';
 import { classifyMount } from '@/lib/mount-index/reach';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
-import { FileContentMissingError } from '@/lib/file-storage/errors';
+import { readLiveLegacyFileRows, readLiveMountBlobFileRows, readMountBlobFileRows } from '@/migrations/lib/legacy-file-rows';
 import { readMountInventory, updateInventoryManyInMount } from '@/lib/inventory/vault-writes';
 import { readMountDisguises, updateDisguisesManyInMount } from '@/lib/disguises/vault-writes';
 import { ensureDocMountLinkAliasesTable } from '@/lib/database/backends/sqlite/doc-mount-link-aliases-ddl';
@@ -93,22 +105,21 @@ let liveLinks: Set<string>;
 let projects: Array<{ id: string; storyBackgroundImageId: string | null; staticBackgroundImageId: string | null }>;
 let inventory: Map<string, Item[]>;
 let fileRows: Array<Record<string, unknown>>;
+/** The rows as they were before the pass: the step never writes one. */
+let fileRowsBefore: Array<Record<string, unknown>>;
+/** Each link's meta, as the step's writes leave it. */
+let metaStore: Map<string, { refiledFromFolder: string | null }>;
 /** Links each store already holds, by content hash (the by-hash lookup). */
 let storeHashes: Array<{ id: string; mountPointId: string; sha256: string; relativePath: string; fileName: string }>;
 let repos: any;
 
 function makeRepos() {
   return {
-    files: {
-      findAllOrThrow: jest.fn(async () => fileRows.map(row => ({ ...row }))),
-      update: jest.fn(async (id: string, patch: Record<string, unknown>) => {
-        const row = fileRows.find(r => r.id === id)!;
-        Object.assign(row, patch);
-        return row;
-      }),
-    },
     docMountFileLinks: {
-      findByIdWithContent: jest.fn(async (id: string) => (liveLinks.has(id) ? { id, fileId: `content-of-${id}`, mountPointId: 'mp-uploads' } : null)),
+      findByIdWithContent: jest.fn(async (id: string) => (liveLinks.has(id)
+        ? { id, fileId: `content-of-${id}`, mountPointId: 'mp-uploads', relativePath: `recovered/${id}.webp`, description: '' }
+        : null)),
+      update: jest.fn(async (id: string, patch: Record<string, unknown>) => ({ id, ...patch })),
       findInStoreBySha256: jest.fn(async (mountPointId: string, hashes: string[]) =>
         storeHashes
           .filter(l => l.mountPointId === mountPointId && hashes.includes(l.sha256))
@@ -119,7 +130,19 @@ function makeRepos() {
     },
     // A filed row's meta beside its link (refactor 4.17 Phase 7).
     docMountLinkMeta: {
-      addLinkMeta: jest.fn(async () => ({ meta: 1, subjects: 0 })),
+      addLinkMeta: jest.fn(async (linkId: string) => {
+        if (metaStore.has(linkId)) return { meta: 0, subjects: 0 };
+        metaStore.set(linkId, { refiledFromFolder: null });
+        return { meta: 1, subjects: 0 };
+      }),
+      findByLinkIds: jest.fn(async (ids: string[]) =>
+        new Map(ids.filter(id => metaStore.has(id)).map(id => [id, { linkId: id, ...metaStore.get(id)! }]))),
+      addSubject: jest.fn(async () => true),
+      setRefiledFromFolder: jest.fn(async (linkId: string, folder: string) => {
+        const meta = metaStore.get(linkId);
+        if (meta) meta.refiledFromFolder = folder;
+        return !!meta;
+      }),
     },
     docMountLinkAliases: {
       findAllWithLiveLink: jest.fn(async () =>
@@ -159,6 +182,7 @@ beforeEach(() => {
   inventory = new Map([[STORE, [{ id: 'item-1', imageFileId: 'file-old' }, { id: 'item-2', imageFileId: 'link-x' }, { id: 'item-3', imageFileId: null }]]]);
 
   storeHashes = [];
+  metaStore = new Map();
   jest.mocked(isMigrationRecordedIn).mockReturnValue(true);
   jest.mocked(resolveProjectUploadTarget).mockResolvedValue({ ok: true, target: { mountPointId: STORE, mountPointName: 'Project Files' } });
   fileRows = [
@@ -169,6 +193,8 @@ beforeEach(() => {
     { id: 'file-archive', storageKey: 'file-archive/character-archive.qtap', category: 'ARCHIVE', originalFilename: 'a.qtap', mimeType: 'application/octet-stream' },
     { id: 'file-stored', storageKey: 'mount-blob:mp-uploads:blob-1', category: 'IMAGE', originalFilename: 'x.webp', mimeType: 'image/webp' },
   ];
+  fileRowsBefore = fileRows.map(row => ({ ...row }));
+  jest.mocked(readLiveLegacyFileRows).mockImplementation(() => ({ rows: fileRows.map(row => ({ ...row })) as never, malformed: 0 }));
 
   mainDb = new Database(':memory:');
   mainDb.exec(`CREATE TABLE chats ("id" TEXT PRIMARY KEY, "storyBackgroundImageId" TEXT)`);
@@ -176,6 +202,7 @@ beforeEach(() => {
   mainDb.prepare('INSERT INTO chats VALUES (?, ?)').run('chat-1', 'file-disk');
   mainDb.prepare('INSERT INTO chats VALUES (?, ?)').run('chat-2', 'file-disk-gone');
   jest.mocked(requireMainDb).mockReturnValue(mainDb);
+  jest.mocked(readLiveMountBlobFileRows).mockImplementation((opts = {}) => readMountBlobFileRows(mainDb, undefined, opts));
 
   repos = makeRepos();
   jest.mocked(getRepositories).mockReturnValue(repos);
@@ -185,8 +212,10 @@ beforeEach(() => {
       ? { scope: 'character', ownerId: 'char-archived', ownerName: 'Tomb', archived: true } as never
       : { scope: 'project', ownerId: 'project-1', ownerName: 'Project', archived: false } as never);
 
-  jest.mocked(fileStorageManager.downloadFile).mockImplementation(async (row: { id: string; storageKey?: string | null }) => {
-    if (row.id === 'file-disk-gone') throw new FileContentMissingError(row.storageKey ?? '');
+  // Loose bytes by storage key; `file-disk-gone`'s are gone.
+  jest.mocked(fileStorageManager.readRaw).mockImplementation(async (storageKey: string) => {
+    const row = fileRows.find(r => r.storageKey === storageKey);
+    if (!row || row.id === 'file-disk-gone') return null;
     return Buffer.from(`bytes of ${row.id}`);
   });
   jest.mocked(writeLibraryFileBytes).mockImplementation(async () => {
@@ -235,20 +264,24 @@ describe('settleLegacyFileReferences', () => {
     expect(result).toMatchObject({ filed: 1, noBytes: 1, errors: 0, done: true });
   });
 
-  it('points the filed row at the store\'s copy (a fact: Quilltap wrote that link), and leaves a stray to the stray-file tool', async () => {
+  it('writes no row, and leaves a stray to the stray-file tool (refactor 4.17 Phase 11)', async () => {
     await settleLegacyFileReferences();
-    expect(fileRows[0]).toMatchObject({
-      storageKey: 'mount-blob:mp-uploads:blob-new',
-      mountLinkId: 'link-recovered',
-      mimeType: 'image/webp',
-      size: 10,
-      sha256: 'a'.repeat(64),
-      projectId: null,
-    });
-    // The row whose bytes are gone, the stray, the archive bundle and the stored row are untouched.
-    expect(repos.files.update).toHaveBeenCalledTimes(1);
-    expect(fileStorageManager.downloadFile).not.toHaveBeenCalledWith(expect.objectContaining({ id: 'file-stray' }));
+    // The alias is the memo; the rows are read, never written.
+    expect(fileRows).toEqual(fileRowsBefore);
+    expect(fileStorageManager.readRaw).not.toHaveBeenCalledWith('dropped/by-hand.png');
     expect(aliasStore.has('file-stray')).toBe(false);
+  });
+
+  it('moves the facts only the row held onto the link: caption and the folder a recovered/ file was filed under', async () => {
+    Object.assign(fileRows[0], { source: 'GENERATED', description: 'a scan of the ship\'s manifest', folderPath: '/story-backgrounds/' });
+
+    await settleLegacyFileReferences();
+
+    expect(repos.docMountFileLinks.update).toHaveBeenCalledWith('link-recovered', expect.objectContaining({ description: 'a scan of the ship\'s manifest' }));
+    expect(repos.docMountLinkMeta.setRefiledFromFolder).toHaveBeenCalledWith('link-recovered', '/story-backgrounds/');
+    expect(metaStore.get('link-recovered')).toEqual({ refiledFromFolder: '/story-backgrounds/' });
+    // Filed into Uploads: the row named no project, so no project subject.
+    expect(repos.docMountLinkMeta.addSubject).not.toHaveBeenCalled();
   });
 
   it('gives the filed link the row\'s meta and subjects, keeping meta the link has (refactor 4.17 Phase 7)', async () => {
@@ -264,19 +297,18 @@ describe('settleLegacyFileReferences', () => {
     });
   });
 
-  it('a pass cut off between the alias and the repoint repoints from the alias next boot, without filing a second copy', async () => {
+  it('a pass cut off after the alias gives the link what it lacks next boot, without filing a second copy', async () => {
     aliasStore.set('file-disk', 'link-recovered');
     liveLinks.add('link-recovered');
+    Object.assign(fileRows[0], { source: 'UPLOADED', description: 'a caption the cut-off pass never moved' });
 
     const result = await settleLegacyFileReferences();
 
     expect(writeLibraryFileBytes).not.toHaveBeenCalled();
-    expect(result).toMatchObject({ filed: 0, repointed: 1, errors: 0, done: true });
-    expect(fileRows[0]).toMatchObject({ projectId: null });
-    expect(fileRows[0]).toMatchObject({
-      storageKey: 'mount-blob:mp-uploads:blob-of-content-of-link-recovered',
-      mountLinkId: 'link-recovered',
-    });
+    expect(result).toMatchObject({ filed: 0, alreadyFiled: 1, errors: 0, done: true });
+    expect(repos.docMountLinkMeta.addLinkMeta).toHaveBeenCalledWith('link-recovered', expect.anything());
+    expect(repos.docMountFileLinks.update).toHaveBeenCalledWith('link-recovered', expect.objectContaining({ description: 'a caption the cut-off pass never moved' }));
+    expect(fileRows[0]).toMatchObject({ projectId: null, storageKey: 'file-disk/scan.png' });
     expect(mainDb.prepare('SELECT storyBackgroundImageId AS v FROM chats WHERE id = ?').get('chat-1')).toEqual({ v: 'link-recovered' });
   });
 
@@ -309,7 +341,7 @@ describe('settleLegacyFileReferences', () => {
 
     expect(second).toMatchObject({ alreadyDone: true, done: false });
     expect(getRepositories).not.toHaveBeenCalled();
-    expect(repos.files.findAllOrThrow).not.toHaveBeenCalled();
+    expect(readLiveLegacyFileRows).not.toHaveBeenCalled();
     expect(markFileReferenceRetargetDone).not.toHaveBeenCalled();
   });
 
@@ -355,7 +387,8 @@ describe('settleLegacyFileReferences', () => {
     const result = await settleLegacyFileReferences();
 
     expect(writeLibraryFileBytes).toHaveBeenCalledWith(expect.objectContaining({ projectId: null, folderPath: null, subfolder: 'recovered' }));
-    expect(fileRows[0]).toMatchObject({ mountLinkId: 'link-recovered', projectId: null });
+    // Filed into Uploads, the project is dropped: no project subject.
+    expect(repos.docMountLinkMeta.addSubject).not.toHaveBeenCalled();
     expect(result).toMatchObject({ filed: 1, projectFallbacks: 1, errors: 0, done: true });
   });
 
@@ -372,7 +405,9 @@ describe('settleLegacyFileReferences', () => {
     Object.assign(fileRows[0], { projectId: 'project-1', folderPath: '/scans' });
     await settleLegacyFileReferences();
     expect(writeLibraryFileBytes).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'project-1', folderPath: '/scans' }));
-    expect(fileRows[0]).toMatchObject({ projectId: 'project-1' });
+    // The row's project becomes a subject of the link; a project's store keeps its folder, so no re-filed folder.
+    expect(repos.docMountLinkMeta.addSubject).toHaveBeenCalledWith('link-recovered', 'project-1');
+    expect(repos.docMountLinkMeta.setRefiledFromFolder).not.toHaveBeenCalled();
   });
 
   it('a write that throws (a cure a retry could bring) leaves the step unfinished', async () => {
@@ -385,7 +420,7 @@ describe('settleLegacyFileReferences', () => {
   });
 
   it('a row whose bytes are missing from disk names nothing and does not hold the step open', async () => {
-    jest.mocked(fileStorageManager.downloadFile).mockRejectedValue(new FileContentMissingError('gone'));
+    jest.mocked(fileStorageManager.readRaw).mockResolvedValue(null);
 
     const result = await settleLegacyFileReferences();
 
@@ -406,7 +441,7 @@ describe('settleLegacyFileReferences', () => {
 
     expect(writeLibraryFileBytes).not.toHaveBeenCalled();
     expect(aliasStore.get('file-disk')).toBe('link-earlier');
-    expect(fileRows[0]).toMatchObject({ mountLinkId: 'link-earlier', storageKey: 'mount-blob:mp-uploads:blob-of-content-of-link-earlier' });
+    expect(fileRows).toEqual(fileRowsBefore);
     expect(mainDb.prepare('SELECT storyBackgroundImageId AS v FROM chats WHERE id = ?').get('chat-1')).toEqual({ v: 'link-earlier' });
     expect(result).toMatchObject({ foundInStore: 1, filed: 0, done: true });
   });
@@ -424,8 +459,8 @@ describe('settleLegacyFileReferences', () => {
 
     const result = await settleLegacyFileReferences();
 
-    expect(fileStorageManager.downloadFile).toHaveBeenCalledWith(expect.objectContaining({ id: 'file-stray' }));
-    expect(fileStorageManager.downloadFile).not.toHaveBeenCalledWith(expect.objectContaining({ id: 'file-stray-unused' }));
+    expect(fileStorageManager.readRaw).toHaveBeenCalledWith('dropped/by-hand.png');
+    expect(fileStorageManager.readRaw).not.toHaveBeenCalledWith('dropped/other.png');
     expect(mainDb.prepare('SELECT defaultImageId AS v FROM characters').get()).toEqual({ v: 'link-recovered' });
     expect(result).toMatchObject({ straysLeft: 1, done: true });
   });
@@ -433,7 +468,7 @@ describe('settleLegacyFileReferences', () => {
   it('a stray an item picture names is filed too', async () => {
     inventory.get(STORE)!.push({ id: 'item-4', imageFileId: 'file-stray' });
     const result = await settleLegacyFileReferences();
-    expect(fileStorageManager.downloadFile).toHaveBeenCalledWith(expect.objectContaining({ id: 'file-stray' }));
+    expect(fileStorageManager.readRaw).toHaveBeenCalledWith('dropped/by-hand.png');
     expect(result).toMatchObject({ straysLeft: 0, done: true });
   });
 
@@ -594,5 +629,84 @@ describe('readdressRehydratedVault: a Disguises portrait pruned at an archive ma
     expect(JSON.parse(mainDb.prepare('SELECT snapshot FROM chat_disguise_timeline').get().snapshot).portraitImageId).toBe('link-dg');
     // The match is a guess: the row records nothing.
     expect(mainDb.prepare('SELECT mountLinkId FROM files WHERE id = ?').get('file-dg').mountLinkId).toBeNull();
+  });
+});
+
+describe('readdressRehydratedVault after the files table is gone (refactor 4.17 Phase 11)', () => {
+  let mountDb: any;
+
+  beforeEach(() => {
+    // The prune took the vault's `Atlas/` link; the bundle import put it back.
+    // No `files` table any more: the row travels in the bundle's sidecar.
+    mountDb = new Database(':memory:');
+    mountDb.exec(`
+      CREATE TABLE "doc_mount_blobs" ("id" TEXT PRIMARY KEY, "fileId" TEXT NOT NULL);
+      CREATE TABLE "doc_mount_file_links" (
+        "id" TEXT PRIMARY KEY, "fileId" TEXT NOT NULL, "mountPointId" TEXT NOT NULL, "relativePath" TEXT NOT NULL,
+        "fileName" TEXT NOT NULL, "originalFileName" TEXT, "createdAt" TEXT NOT NULL
+      );
+    `);
+    ensureDocMountLinkAliasesTable(mountDb);
+    mountDb.prepare('INSERT INTO doc_mount_blobs VALUES (?, ?)').run('blob-map', 'content-map');
+    mountDb.prepare('INSERT INTO doc_mount_file_links VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+      'link-map', 'content-map', VAULT_ARCHIVED, 'Atlas/images/at-1/map.webp', 'map.webp', 'map.webp', '2026-03-01T00:00:00.000Z');
+    (global as Record<string, unknown>).__testMountDb = mountDb;
+    liveLinks.add('link-map');
+    liveLinks.add('link-recorded');
+    // A `recorded` alias the drop wrote for a link the bundle has put back.
+    aliasStore.set('file-recorded', 'link-recorded');
+    mainDb.prepare('INSERT INTO characters VALUES (?, ?)').run('char-archived', 'file-recorded');
+
+    (global as Record<string, unknown>).__testSidecar = {
+      id: 'bundle-1',
+      legacyFileRows: [
+        { id: 'file-map', storageKey: `mount-blob:${VAULT_ARCHIVED}:blob-map`, mountLinkId: null, originalFilename: 'map.webp',
+          createdAt: '2026-03-01T00:00:00.000Z', category: 'IMAGE', source: 'UPLOADED', description: 'the old coast road' },
+        // Another store's row is not this vault's.
+        { id: 'file-elsewhere', storageKey: 'mount-blob:mp-elsewhere:blob-map', originalFilename: 'x.webp', createdAt: '2026-03-01T00:00:00.000Z' },
+      ],
+    };
+    mainDb.exec(`CREATE TABLE chat_disguise_timeline ("id" TEXT PRIMARY KEY, "snapshot" TEXT)`);
+    repos.docMountLinkAliases.addAliases.mockImplementation(async (rows: Array<{ legacyFileId: string; linkId: string; matchedBy: string }>) => {
+      let added = 0;
+      for (const row of rows) {
+        added += mountDb.prepare('INSERT OR IGNORE INTO doc_mount_link_aliases VALUES (?, ?, ?, ?)')
+          .run(row.legacyFileId, row.linkId, row.matchedBy, '2026-12-13T00:00:00.000Z').changes;
+        aliasStore.set(row.legacyFileId, row.linkId);
+      }
+      return added;
+    });
+    jest.mocked(readMountInventory).mockResolvedValue([] as never);
+    repos.characters = {
+      findById: jest.fn(async () => ({ id: 'char-archived', characterDocumentMountPointId: VAULT_ARCHIVED })),
+    };
+    repos.projects.findById = jest.fn(async () => null);
+  });
+
+  afterEach(() => {
+    (global as Record<string, unknown>).__testMountDb = undefined;
+    (global as Record<string, unknown>).__testSidecar = undefined;
+    mountDb.close();
+  });
+
+  it('plans a carried row\'s alias from the sidecar and moves its caption onto the link', async () => {
+    const result = await readdressRehydratedVault('char-archived', repos, { archiveBundleFileId: 'bundle-1' });
+    expect(result.warning).toBeNull();
+    expect(repos.docMountLinkAliases.addAliases).toHaveBeenCalledWith([
+      { legacyFileId: 'file-map', linkId: 'link-map', matchedBy: 'inferred' },
+    ]);
+    expect(repos.docMountFileLinks.update).toHaveBeenCalledWith('link-map', expect.objectContaining({ description: 'the old coast road' }));
+  });
+
+  it('rewrites the main database through every live alias, the drop\'s recorded ones included', async () => {
+    await readdressRehydratedVault('char-archived', repos, { archiveBundleFileId: 'bundle-1' });
+    expect(mainDb.prepare('SELECT defaultImageId FROM characters WHERE id = ?').get('char-archived').defaultImageId).toBe('link-recorded');
+  });
+
+  it('does nothing with the sidecar when no bundle id is given', async () => {
+    await readdressRehydratedVault('char-archived', repos);
+    expect(repos.docMountLinkAliases.addAliases).not.toHaveBeenCalled();
+    // The live aliases still apply.
+    expect(mainDb.prepare('SELECT defaultImageId FROM characters WHERE id = ?').get('char-archived').defaultImageId).toBe('link-recorded');
   });
 });

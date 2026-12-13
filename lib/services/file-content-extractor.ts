@@ -19,7 +19,7 @@ import { convertPdfBufferToText } from '@/lib/mount-index/converters/pdf-convert
 import { getErrorMessage } from '@/lib/error-utils'
 import { readStoredFileBytes } from '@/lib/files/stored-file-ref'
 import { storedFileNameOf, storedMimeTypeOf, type StoredFileRecord } from '@/lib/files/stored-file-records'
-import { storedFileCaption, type StoredFileCaptionRepos } from '@/lib/files/stored-file-caption'
+import { storedFileCaption } from '@/lib/files/stored-file-caption'
 
 /**
  * Result of content extraction
@@ -287,16 +287,13 @@ function handleImageContent(name: string, caption: string | null, width: number 
 /**
  * Extract text content from a stored file: its link (name, type, size, bytes)
  * and its meta (an image's dimensions). An image answers its caption (the
- * link's, else the description its `files` row holds, for a file stored
- * before refactor 4.17 Phase 8 part 2) rather than its bytes.
+ * link's description) rather than its bytes.
  *
  * @param file The stored file (link with content, and its meta or null)
- * @param repos What a caption read needs
  * @returns Extracted content result
  */
 export async function extractFileContent(
   file: StoredFileRecord,
-  repos: StoredFileCaptionRepos,
 ): Promise<ExtractedContent> {
   const log = logger.child({ module: 'file-content-extractor', linkId: file.linkId })
   const { link, meta } = file
@@ -307,7 +304,7 @@ export async function extractFileContent(
 
   // Handle images - return description
   if (isImageMimeType(mimeType)) {
-    const caption = await storedFileCaption(link, repos)
+    const caption = storedFileCaption(link)
     return handleImageContent(name, caption, meta?.width ?? null, meta?.height ?? null)
   }
 

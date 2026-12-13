@@ -20,7 +20,6 @@
  * @module lib/disguises/item-images
  */
 
-import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { DisguiseRecord } from '@/lib/schemas/disguise.types';
 import type { ItemPictureRepos, PendingImageMove } from '@/lib/wardrobe/item-images';
 import { figureGenderPrefix } from '@/lib/characters/pronoun-gender';
@@ -105,7 +104,6 @@ export const cleanupDisguiseImages = disguiseImages.cleanup;
 export const carryDisguiseImages = disguiseImages.carry;
 /** Finish a move's portraits once the disguise has landed. */
 export const commitMovedDisguiseImages: (
-  repos: Pick<RepositoryContainer, 'files'>,
   disguiseId: string,
   pending: PendingImageMove,
 ) => Promise<void> = disguiseImages.commitMoved;

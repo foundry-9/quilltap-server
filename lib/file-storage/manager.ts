@@ -1,34 +1,30 @@
 /**
  * File Storage Manager Singleton
  *
- * The door for the bytes behind a `files` row. A row's `storageKey` is one of
- * two kinds:
+ * The door for the instance's `files/` directory, and for a project upload's
+ * write into its document store.
  *
- *   mount-blob:{mountPointId}:{blobId}   — bytes in a document store (every
- *                                          upload since the store cutover)
- *   {anything else}                      — a path under the instance's
- *                                          `files/` directory (thumbnails,
- *                                          archive bundles, legacy uploads)
+ * A stored file is a document-store link (refactor 4.17); its bytes are read
+ * and deleted by link id (`lib/files/stored-file-ref.ts`, `deleteStoredFile`),
+ * never here. What is left under `files/` is derived or outside any store:
+ * cached thumbnails (`_thumbnails/{linkId}_{size}.webp`), archived characters'
+ * bundles, and stray files somebody left in the directory. The `*Raw` methods
+ * read, write, list and delete there at an explicit key (a path relative to
+ * `files/`).
  *
  * `uploadFile` writes only into a project's document store; a project-less
- * upload goes through one of the dedicated bridges beside this module. The
- * `*Raw` methods read and write the `files/` directory at an explicit key,
- * for derived data such as `_thumbnails/{fileId}_{size}.webp`.
+ * upload goes through one of the dedicated bridges beside this module.
  *
  * @module file-storage/manager
  */
 
 import { LocalFileStorageBackend } from './backends/local';
-import type { FileEntry } from '@/lib/schemas/file.types';
 import type { LinkMetaWrite } from '@/lib/schemas/mount-index.types';
 import { createLogger } from '@/lib/logging/create-logger';
-import { FileContentMissingError } from './errors';
 import { getFilesDir } from '@/lib/paths';
 import { writeProjectFileToMountStore } from './project-store-bridge';
 import { linkMetaWriteOf } from './link-meta-write';
-import { isMountBlobStorageKey } from './mount-blob-key';
 import { getErrorMessage } from '@/lib/error-utils';
-import { readMountBlob, mountBlobExists, deleteMountBlob } from './store-blob';
 import { isJobChild } from '@/lib/process/runtime';
 
 const logger = createLogger('file-storage:manager');
@@ -47,7 +43,7 @@ interface UploadRawParams {
   /** File content */
   content: Buffer;
 
-  /** MIME type (recorded by the caller on its `files` row, not on disk) */
+  /** MIME type (not recorded on disk) */
   contentType: string;
 }
 
@@ -78,15 +74,15 @@ interface UploadFileParams extends LinkMetaWrite {
  * Result of file upload operation
  */
 interface UploadResult {
-  /** Storage key where file was stored */
+  /** The blob's `mount-blob:` key */
   storageKey: string;
   /**
    * MIME type of the bytes actually persisted. May differ from the caller's
    * input `contentType` when the storage bridge transcoded the bytes (e.g.
-   * `transcodeToWebP` re-encodes bitmaps to `image/webp`). Callers creating a
-   * `files` row must record this rather than the input mimeType, otherwise
+   * `transcodeToWebP` re-encodes bitmaps to `image/webp`). Callers describing
+   * the stored file must report this rather than the input mimeType, otherwise
    * downstream readers (vision providers, HTTP Content-Type) will lie about
-   * what's on disk.
+   * what is stored.
    */
   storedMimeType: string;
   /** Length in bytes of the bytes actually persisted (post-transcode). */
@@ -97,11 +93,7 @@ interface UploadResult {
    * the stored bytes, which may have been transcoded.
    */
   sha256: string;
-  /**
-   * The document-store link the write created. A caller creating a `files`
-   * row records it as `mountLinkId`, so deleting the row deletes this path
-   * and no other holder of the same bytes (#401).
-   */
+  /** The document-store link the write created: the stored file's id. */
   linkId: string;
 }
 
@@ -265,108 +257,6 @@ class FileStorageManager {
   }
 
   /**
-   * Download a file from storage
-   *
-   * @param file - The file entry containing storage information
-   * @returns File content as Buffer
-   * @throws {Error} If download fails
-   */
-  async downloadFile(file: FileEntry): Promise<Buffer> {
-    const storageKey = file.storageKey;
-    try {
-      if (!storageKey) {
-        throw new Error('File has no storage key. Cannot download.');
-      }
-
-      if (isMountBlobStorageKey(storageKey)) {
-        const bytes = await readMountBlob(storageKey);
-        if (!bytes) {
-          throw new FileContentMissingError(
-            storageKey,
-            `Mount-blob not found for storageKey: ${storageKey}`
-          );
-        }
-        return bytes;
-      }
-
-      const backend = await this.getBackend();
-      const content = await backend.download(storageKey);
-
-      return content;
-    } catch (error) {
-      const errorMsg =
-        getErrorMessage(error, 'Unknown download error');
-
-      // A row that outlived its bytes is a "gone" condition, not a fault:
-      // pass the typed error through un-wrapped so the HTTP layer can answer
-      // 404, and log it as a warning rather than crying error on every render
-      // of a dangling avatar.
-      if (error instanceof FileContentMissingError) {
-        logger.warn('File content is missing; the row outlived its bytes', {
-          fileId: file.id,
-          storageKey: error.storageKey,
-        });
-        throw error;
-      }
-
-      logger.error('File download failed', {
-        fileId: file.id,
-        error: errorMsg,
-      });
-
-      throw new Error(
-        `Failed to download file '${file.originalFilename}': ${errorMsg}`
-      );
-    }
-  }
-
-  /**
-   * Delete a file from storage
-   *
-   * @param file - The file entry containing storage information
-   * @throws {Error} If deletion fails
-   */
-  async deleteFile(file: FileEntry): Promise<void> {
-    const storageKey = file.storageKey;
-    try {
-      if (!storageKey) {
-        logger.warn('File has no storage key. Skipping deletion.', {
-          fileId: file.id,
-        });
-        return;
-      }
-
-      if (isMountBlobStorageKey(storageKey)) {
-        await deleteMountBlob(storageKey, file);
-        logger.info('Mount-blob deleted successfully', {
-          fileId: file.id,
-          storageKey,
-        });
-        return;
-      }
-
-      const backend = await this.getBackend();
-      await backend.delete(storageKey);
-
-      logger.info('File deleted successfully', {
-        fileId: file.id,
-      });
-    } catch (error) {
-      const errorMsg =
-        getErrorMessage(error, 'Unknown deletion error');
-
-      logger.error('File deletion failed', {
-        fileId: file.id,
-        error: errorMsg,
-      });
-
-      throw new Error(
-        `Failed to delete file '${file.originalFilename}': ${errorMsg}`
-      );
-    }
-  }
-
-  /**
    * Upload content at an explicit storage key
    *
    * Unlike uploadFile(), this writes under the `files/` directory at the key
@@ -468,42 +358,6 @@ class FileStorageManager {
     }
   }
 
-  /**
-   * Check if a file exists in storage
-   *
-   * @param file - The file entry
-   * @returns True if file exists, false otherwise
-   * @throws {Error} If check fails
-   */
-  async fileExists(file: FileEntry): Promise<boolean> {
-    const storageKey = file.storageKey;
-    try {
-      if (!storageKey) {
-        logger.warn('File has no storage key. Assuming does not exist.', {
-          fileId: file.id,
-        });
-        return false;
-      }
-
-      if (isMountBlobStorageKey(storageKey)) {
-        return await mountBlobExists(storageKey);
-      }
-
-      const backend = await this.getBackend();
-      const exists = await backend.exists(storageKey);
-      return exists;
-    } catch (error) {
-      const errorMsg =
-        getErrorMessage(error, 'Unknown existence check error');
-
-      logger.error('Failed to check if file exists', {
-        fileId: file.id,
-        error: errorMsg,
-      });
-
-      throw new Error(`Failed to check if file exists: ${errorMsg}`);
-    }
-  }
 }
 
 // ============================================================================
@@ -530,11 +384,9 @@ class FileStorageManager {
  *   projectId: 'project-789',
  * });
  *
- * // Download a file
- * const content = await fileStorageManager.downloadFile(fileEntry);
- *
- * // Delete a file
- * await fileStorageManager.deleteFile(fileEntry);
+ * // Read and delete derived data at a key under files/
+ * const thumbnail = await fileStorageManager.readRaw('_thumbnails/<linkId>_150.webp');
+ * await fileStorageManager.deleteRaw('_thumbnails/<linkId>_150.webp');
  * ```
  */
 export const fileStorageManager = new FileStorageManager();

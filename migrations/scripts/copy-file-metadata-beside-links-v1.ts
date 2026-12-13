@@ -54,11 +54,8 @@ import {
   openMountIndexDbIfPresent,
 } from '../lib/database-utils';
 import { readAliases, readLinkIndex } from '../../lib/files/legacy-row-aliases';
-import {
-  planLinkMetaForFileRows,
-  readFileRowsForLinkMeta,
-  writeLinkMetaRows,
-} from '../../lib/files/link-meta-backfill';
+import { planLinkMetaForFileRows, writeLinkMetaRows } from '../../lib/files/link-meta-backfill';
+import { readFileRowsForLinkMeta } from '../lib/legacy-file-rows';
 
 const MIGRATION_ID = 'copy-file-metadata-beside-links-v1';
 const LOG_CONTEXT = `migration.${MIGRATION_ID}`;

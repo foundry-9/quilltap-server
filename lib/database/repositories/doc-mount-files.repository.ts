@@ -11,6 +11,7 @@
  */
 
 import type { Database as DatabaseType } from 'better-sqlite3';
+import { logger } from '@/lib/logger';
 import {
   DocMountFile,
   DocMountFileLinkWithContent,
@@ -51,6 +52,24 @@ export class DocMountFilesRepository extends AbstractDedicatedDbRepository<DocMo
       'Error finding file by sha256',
       { sha256 },
       null
+    );
+  }
+
+  /**
+   * The distinct byte sizes of the content some link holds — one cheap read
+   * for a caller that only needs to know whether bytes of a given size could
+   * be in a store at all (the stray-file survey hashes a loose file only when
+   * its size is here). Empty when the mount index cannot be read.
+   */
+  async listLinkedContentSizes(): Promise<number[]> {
+    return this.withRawDb(
+      [] as number[],
+      (db) => {
+        const rows = db.prepare(`SELECT DISTINCT f.fileSizeBytes AS size ${LINK_FILE_FROM}`).all() as Array<{ size: number }>;
+        logger.debug('[DocMountFiles] Listed the distinct sizes of linked content', { sizes: rows.length });
+        return rows.map((row) => row.size);
+      },
+      'Error listing the sizes of linked content',
     );
   }
 

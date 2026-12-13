@@ -1,32 +1,28 @@
 # File Storage Implementation
 
-How Quilltap stores the bytes of a stored file: where they live, which module is allowed to write, read and delete them, and what keeps the `files/` directory and the database in step.
+How Quilltap stores the bytes of a stored file: where they live, and which module is allowed to write, read and delete them.
 
-This page covers the **file library** (`lib/file-storage/`, `lib/files/`, and the legacy `files` table). The document stores themselves — links, content rows, chunks, scanning, conversion — are in [rules/document-stores.md](rules/document-stores.md) and [DDL.md](DDL.md). The routes are in [API.md](API.md).
+This page covers the **file library** (`lib/file-storage/`, `lib/files/`). The document stores themselves — links, content rows, chunks, scanning, conversion — are in [rules/document-stores.md](rules/document-stores.md) and [DDL.md](DDL.md). The routes are in [API.md](API.md).
 
 ## What a stored file is
 
-From 4.18 (refactor 4.17 Phase 8 part 2) a stored file is its **document-store link**: the link (name, stored MIME type, size, SHA-256, caption), the link's `doc_mount_link_meta` row (category, source, dimensions, generation record, tags, moderation) and its `doc_mount_link_subjects` (the ids the file is for). Its id is the link id. No writer creates a `files` row for a file it stores; rows are still created only by the character archive service (archive bundles), the `files/` watcher and start-up reconciliation, and restore (a backup's own rows, and the replay of a pre-4.18 backup's rows). `__tests__/unit/lib/files/files-row-writers-fence.test.ts` lists those writers and fails on another. Reading a stored file's record, finding one by content (`findStoredFilesBySha256`), identity (`resolveStoredFile`) and the alias table for retired `files.id`s are in [rules/document-stores.md](rules/document-stores.md). The `files` table goes in Phase 11.
+From 4.18 (refactor 4.17 Phase 8 part 2) a stored file is its **document-store link**: the link (name, stored MIME type, size, SHA-256, caption), the link's `doc_mount_link_meta` row (category, source, dimensions, generation record, tags, moderation, and for a re-filed file `refiledFromFolder`) and its `doc_mount_link_subjects` (the ids the file is for, a project's among them). Its id is the link id. From 4.19 (Phase 11) there is no `files` table (`drop-files-table-v1`; `__tests__/unit/lib/files/files-table-retired.test.ts` keeps it out of `lib/`, `app/`, `components/` and the CLI). Reading a stored file's record, finding one by content (`findStoredFilesBySha256`), identity (`resolveStoredFile`) and the alias table for retired `files.id`s are in [rules/document-stores.md](rules/document-stores.md).
 
 ## The two places bytes live
 
-A `files` row (`FileEntry`, `lib/schemas/file.types.ts`) that still exists describes one file: name, MIME type, size, SHA-256, source, category, what it is linked to, and a `storageKey`. The key is one of two kinds:
+| Where | What |
+|---|---|
+| A blob in a database-backed document store (the mount-index database) | Every stored file: uploads, generated images, avatars, wardrobe pictures, reports |
+| A path under the instance's `files/` directory | Derived data (`_thumbnails/<linkId>_<size>.webp`), archive bundles (`<archiveFileId>/character-archive.qtap` with its `bundle.json` sidecar, `lib/characters/archive-bundles.ts`), and strays (below) |
 
-| `storageKey` | Where the bytes are | What uses it |
-|---|---|---|
-| `mount-blob:<mountPointId>:<blobId>` | A blob in a database-backed document store (the mount-index database) | Rows for uploads, generated images, avatars and wardrobe pictures written between the store cutover and 4.18, and restored rows |
-| anything else | A path under the instance's `files/` directory | Derived data (`_thumbnails/`), archive bundles (`character-archive.qtap`), and uploads that predate the cutover |
-
-`lib/file-storage/mount-blob-key.ts` builds, parses and recognises the first kind. It has no imports, so startup code can classify a key without loading the repository layer.
-
-Nothing new is written to `files/` as a user's file. A project-less upload goes to the Quilltap Uploads store, never to the old `_general/` folder on disk.
+Nothing new is written to `files/` as a user's file. A project-less upload goes to the Quilltap Uploads store. A bridge's result still carries a `mount-blob:<mountPointId>:<blobId>` key (`StoredBlob.storageKey`, `lib/file-storage/mount-blob-key.ts`); nothing records or reads it back. A retired row's key is parsed only by `parseLegacyMountBlobKey` (`lib/files/legacy-file-row.ts`), for restoring an older backup.
 
 ## Modules
 
 | Module | What it owns |
 |---|---|
-| `lib/file-storage/manager.ts` | `fileStorageManager`: the door for the bytes behind a legacy `files` row. `uploadFile` (into a project's store), `downloadFile`, `deleteFile`, `fileExists`, and the `*Raw` methods for an explicit key under `files/` |
-| `lib/file-storage/store-blob.ts` | The one writer of a blob for the bridges (`writeStoreBlob`), `resolveInstanceStore`, and read / exists / delete by `mount-blob:` key |
+| `lib/file-storage/manager.ts` | `fileStorageManager`: `uploadFile` (into a project's store) and the `*Raw` methods for an explicit key under `files/` |
+| `lib/file-storage/store-blob.ts` | The one writer of a blob for the bridges (`writeStoreBlob`) and `resolveInstanceStore` |
 | `lib/file-storage/library-file-writer.ts` | `writeLibraryFileBytes`: the routing rule for a stored file's bytes (project store, or Quilltap Uploads under a subfolder, and under the file's folder there when the caller passes one) |
 | `lib/file-storage/link-meta-write.ts` | `writeLinkMeta`: writes a link's meta and subjects in the parent, right after the bridge writes the link |
 | `lib/files/stored-file-records.ts`, `stored-file-ref.ts` | Reading a stored file's record by subject, link id or content, resolving an id, and `readStoredFileBytes` |
@@ -34,10 +30,10 @@ Nothing new is written to `files/` as a user's file. A project-less upload goes 
 | `lib/file-storage/*-bridge.ts` | One per destination. Each finds its store and names the path; the write is `writeStoreBlob` |
 | `lib/file-storage/bridge-path-helpers.ts` | `sanitizeLeafName` and `resolveUniqueRelativePath` (the ` (2)` rule) |
 | `lib/file-storage/backends/local/` | `LocalFileStorageBackend`: read, write, list and delete under `files/` by key, with path containment and retry |
-| `lib/file-storage/scanner.ts`, `reconciliation.ts`, `watcher.ts` | Keeping the `files` table in step with the `files/` directory |
-| `lib/file-storage/record-references.ts` | The one rule for "something still points at this row" (a character's avatar, override, archive bundle or archived avatar; a `linkedTo` entry), asked by both reconciliation and the watcher |
-| `lib/file-storage/errors.ts` | `FileContentMissingError`: the row outlived its bytes (a 404, not a 500) |
-| `lib/files/stray-files.ts` | Surveying and settling files found loose in `files/` |
+| `lib/file-storage/scanner.ts` | `scanDirectory`: the walk over `files/` the stray survey reads (skips `_thumbnails/` and the migration archive directories) |
+| `lib/characters/archive-bundles.ts` | Archive bundles and their `bundle.json` sidecars: the one module that names their paths |
+| `lib/file-storage/errors.ts` | `FileContentMissingError`: a link whose bytes are gone (a 404, not a 500) |
+| `lib/files/stray-files.ts` | Surveying and settling files found loose in `files/`, read from the directory itself |
 | `lib/mount-index/store-file.ts` | `storeMountFile`, the ingest pipeline beneath `writeStoreBlob` (transcode, extract text, dedupe by content, link) |
 
 There is no pluggable storage-backend interface. The manager holds a `LocalFileStorageBackend` directly.
@@ -77,28 +73,15 @@ Rules every caller follows:
 
 A stored file's bytes are read from its link with `readStoredFileBytes`. A stored file is deleted by its link with `deleteStoredFile(linkId, { dissociate })` (`lib/files/delete-stored-file.ts`), which every delete route uses; it refuses a file in use (`400` `FILE_HAS_ASSOCIATIONS`) unless `dissociate` is set, and the store's write guard applies. See [rules/document-stores.md](rules/document-stores.md).
 
-`fileStorageManager.downloadFile(file)`, `fileExists(file)` and `deleteFile(file)` take a legacy `files` row and branch on the key; `deleteFile` is reached only for a row no link holds (an archive bundle, bytes outside any store). A missing blob or path raises `FileContentMissingError`, which the HTTP layer answers with 404.
-
-Deleting by `mount-blob:` key is `deleteMountBlob(storageKey, ownerRow)`. The key names a blob, and a blob is content: the store keeps one copy of identical bytes however many places hold them. So three kinds of other holder survive the row's deletion:
-
-- **Another store.** The same bytes linked into a different store belong to that store. Only links in the store the key names are considered.
-- **A photo album.** A picture the user kept is a second link under `photos/` in the same vault.
-- **Another `files` row.** The same bytes uploaded twice into one store share one blob, so two rows carry one key. While another row still uses the key, nothing is removed.
-
-The content row is collected only when its last link goes (`deleteWithGC`).
+An archive bundle is not a stored file: its bytes and sidecar are read, rewritten and deleted through `lib/characters/archive-bundles.ts` (`DELETE /api/v1/files/[id]` takes a bundle id, with `force` while an archived character still holds it). There is no delete by `mount-blob:` key: the content row is collected only when its last link goes (`deleteWithGC`).
 
 ## The `files/` directory
 
 `_thumbnails/{fileId}_{size}.webp` and other derived data are written with `fileStorageManager.uploadRaw`, listed with `listRaw` and removed with `deleteRaw`. `LocalFileStorageBackend` resolves every key inside the directory and refuses one that escapes it.
 
-Three things keep the `files` table and the directory in step:
+Nothing keeps a table in step with the directory any more: the `files/` watcher and the start-up reconciliation went with the `files` table (refactor 4.17 Phase 11). The thumbnail sweep (`sweep-orphaned-thumbnails.ts`, a maintenance job) removes a thumbnail whose link is gone, and does nothing when the links cannot be read.
 
-- **Reconciliation at startup** (`reconciliation.ts`, the `reconcile-filesystem` start-up phase). It scans the directory (not `_thumbnails`), matches files to rows by key, treats a SHA-256 match between an unmatched file and an unmatched row as a move, and removes rows whose file is gone unless something still references them (`record-references.ts`). If the characters cannot be read, it removes none. Rows with a `mount-blob:` key are not on disk and are left out.
-- **The watcher** (`watcher.ts`, started by `startWatcher()`, stopped by `lib/startup/watcher-shutdown.ts` before the database closes). It runs on the shared recursive watcher core, `createRecursiveWatcher` (`lib/files/recursive-watcher.ts`), which the document-store watcher (`lib/mount-index/watcher.ts`) also uses. The core owns the native recursive `fs.watch`, the 750 ms per-path debounce, resolving each event with `lstat` (symlinks skipped, evicted iCloud / OneDrive placeholders left unread), and polling — forced by `QUILLTAP_WATCHER_POLLING=1`, or automatic when `fs.watch` refuses a recursive watch. The running watcher and its pending deletes are one `processSingleton` (`file-storage.watcher`), so a stop through any bundle copy of the module stops the one start-up began. The `files/` watcher supplies only the domain:
-  - a file that changed or appeared → refresh its record, or create an orphaned one; a SHA-256 match against a pending delete, or against a record whose own file is gone from `files/`, is a move. A record with a `mount-blob:` key, or one whose file is still there, is never matched: the new file is a copy
-  - a path that vanished → defer-delete its record for 3 s so a move can cancel it, unless something still references it (the same `record-references.ts` rule; the record is also kept when the characters cannot be read); after a rename of a path with no record of its own, every record beneath it too (a folder that left)
-  - a folder that arrived by rename → folder records and orphan file records for everything in it
-- **Stray files** (`lib/files/stray-files.ts`). A file found loose in `files/` with no prior record gets a row marked `orphaned`. The Files page shows a notice (`app/files/StrayFilesNotice.tsx`) offering to file them into the Uploads store under `recovered/` or discard them. A stray that a character's avatar or override uses, or that has `linkedTo` entries (or the same bytes as one that has), is never removed.
+**Stray files** (`lib/files/stray-files.ts`). A file under `files/` that is not a thumbnail, a migration archive directory, an archive bundle's directory or the old `files/<projectId>/` folder of a project that names no store is a stray. The survey reads the directory itself. A stray whose bytes a store already holds (as read, or as the store would keep a bitmap, WebP), or that repeats an earlier stray, is a copy; the rest are unique. The Files page shows a notice (`app/files/StrayFilesNotice.tsx`) offering to file the unique ones into the Uploads store under `recovered/` or discard them; copies are removed either way.
 
 Recursive directory walks in the storage layer (`scanDirectory` here, `walkDirectory` / `listFilesystemFolders` in the mount scanner, the sync engine's `walkDisk`) share one skeleton, `walkTree` (`lib/files/walk.ts`), each with its own filter rules.
 
@@ -106,15 +89,14 @@ Recursive directory walks in the storage layer (`scanDirectory` here, `walkDirec
 
 The full reference is [API.md](API.md). The routes that touch the file library:
 
-- `GET /api/v1/files` (every link with meta, plus archive and backup rows; ids are link ids), `POST /api/v1/files?action=upload` (a project-less upload with `folderPath` lands in that folder of Quilltap Uploads)
+- `GET /api/v1/files` (every link with meta, plus archive bundles from their sidecars; ids are link ids, a bundle's its bundle id), `POST /api/v1/files?action=upload` (a project-less upload with `folderPath` lands in that folder of Quilltap Uploads)
 - `GET /api/v1/files/[id]` (download), `GET /api/v1/files/[id]?action=thumbnail`, `DELETE /api/v1/files/[id]`
-- `GET /api/v1/files/proxy/[...key]` — serve by storage key
 - `GET` / `POST /api/v1/images`, `POST /api/v1/images?action=generate`, `GET` / `DELETE /api/v1/images/[id]`, `POST /api/v1/images/[id]?action=add-tag|remove-tag`
 - `GET` / `POST /api/v1/chats/[id]/files`, `DELETE /api/v1/chat-files/[id]`, `POST /api/v1/chat-files/[id]?action=tag`
 - `GET /api/v1/mount-points?action=stray-files`, `POST /api/v1/mount-points?action=settle-stray-files` (body `{ mode: 'file' | 'discard' }`)
 
 ## Troubleshooting
 
-- **A legacy file row exists but it will not open.** The blob or path is gone; the read raises `FileContentMissingError` and the route answers 404. Startup reconciliation removes such a row for a path under `files/` unless something still references it.
+- **A stored file will not open.** Its blob is gone; the read raises `FileContentMissingError` and the route answers 404.
 - **An upload took a different name or type.** A bitmap is stored as WebP, and a taken name gets a ` (2)` suffix (a Files page upload replaces a same-named file in the same folder instead). The link records what was stored.
 - **Files appear on the Files page under a notice.** They were found loose in `files/`. See "Stray files" above.

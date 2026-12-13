@@ -120,7 +120,7 @@ export interface ItemTransferConfig<R extends TransferableItem, L extends ItemTr
       repos: RepositoryContainer,
       args: { mode: ItemTransferAction; sourceItemId: string; destinationItemId: string; destinationMountPointId: string; userId: string },
     ): Promise<{ fileIdMap: Map<string, string>; pendingMove: PendingImageMove }>;
-    commitMoved(repos: RepositoryContainer, itemId: string, pending: PendingImageMove): Promise<void>;
+    commitMoved(itemId: string, pending: PendingImageMove): Promise<void>;
     /** Drop the destination links a move's carry wrote, when the move does not finish. Logs, never throws. */
     discardMoved(itemId: string, pending: PendingImageMove): Promise<void>;
     /** Drop every picture linked to an item id (a refused copy's carried pictures). */
@@ -270,7 +270,7 @@ export function createItemTransfer<R extends TransferableItem, L extends ItemTra
         await refuseLostRace(repos, source, destination, travellers, landed, carried, removed, meta);
       }
       for (const { traveller, pendingMove } of carried) {
-        if (traveller.mode === 'move') await config.images.commitMoved(repos, traveller.original.id, pendingMove);
+        if (traveller.mode === 'move') await config.images.commitMoved(traveller.original.id, pendingMove);
       }
     }
 
@@ -345,7 +345,7 @@ export function createItemTransfer<R extends TransferableItem, L extends ItemTra
     );
     for (const { traveller, pendingMove } of carried) {
       if (stranded.has(traveller.original.id)) {
-        await config.images.commitMoved(repos, traveller.original.id, pendingMove);
+        await config.images.commitMoved(traveller.original.id, pendingMove);
       }
     }
     throw new ItemMovedElsewhereError(missing, noun.short);

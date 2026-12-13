@@ -350,7 +350,7 @@ SQLite columns are **camelCase**, mirroring the Zod/TypeScript types — `create
 
 ### Character Archive
 
-Archiving prunes a character down to a tombstone and packs everything else into an encrypted `ARCHIVE` bundle in the file library; rehydrating puts it all back at its original ids.
+Archiving prunes a character down to a tombstone and packs everything else into an encrypted bundle at `files/<archiveFileId>/character-archive.qtap`, described by a `bundle.json` record beside it; rehydrating puts it all back at its original ids.
 
 ```bash
 quilltap characters archives                     # Archived characters + the bundles on the shelf
@@ -360,11 +360,11 @@ quilltap characters rehydrate Lorian --write     # Wake him again
 quilltap characters export Lorian --out /tmp     # Plaintext .qtap, archived or live
 ```
 
-`archives` is read-only, and flags **loose** bundles — survivors of a "keep archived bundles" wipe, which are importable but not rehydratable.
+`archives` is read-only and reads each bundle's `bundle.json` record. It flags **loose** bundles — survivors of a "keep archived bundles" wipe, which are importable but not rehydratable — and archived characters whose bundle has no readable record (`missingBundles` under `--json`).
 
-`archive` and `rehydrate` run **through the running server's API** (found and checked as in [Finding the server](#finding-the-server)), because the export pipeline and the unlocked passphrase live only in the server process; the server, not the CLI, holds the instance lock for the duration. Both need `--write`: without it the command finds the character offline, says what would happen and changes nothing (exit 2 off a terminal, `Apply?` on one, 0 with `--dry-run`). A rehydrate restores the pruned material at its original ids (skip-if-present), clears the tombstone, and queues re-embedding; the bundle stays in the file library afterwards as a spare copy. On failure — wrong-era passphrase, missing bundle, import refusal — the character stays archived and re-running is safe.
+`archive` and `rehydrate` run **through the running server's API** (found and checked as in [Finding the server](#finding-the-server)), because the export pipeline and the unlocked passphrase live only in the server process; the server, not the CLI, holds the instance lock for the duration. Both need `--write`: without it the command finds the character offline, says what would happen and changes nothing (exit 2 off a terminal, `Apply?` on one, 0 with `--dry-run`). A rehydrate restores the pruned material at its original ids (skip-if-present), clears the tombstone, and queues re-embedding; the bundle stays on disk afterwards as a spare copy. On failure — wrong-era passphrase, missing bundle, import refusal — the character stays archived and re-running is safe.
 
-`export` writes a **plaintext** `.qtap` and needs no `--write` (it is a `write`: `--read-only` refuses it). For an **archived** character it decrypts the bundle straight off the disk, offline (it tries the internal no-passphrase key, then `QUILLTAP_DB_PASSPHRASE`, then prompts) — the only way to reach packed-away mail, photographs, and summaries without rehydrating. For a **live** character it runs the server's export pipeline, so the server must be up (found as for `archive`).
+`export` writes a **plaintext** `.qtap` and needs no `--write` (it is a `write`: `--read-only` refuses it). For an **archived** character it decrypts the bundle straight off the disk, offline, found through its `bundle.json` record (a bundle with no record is refused with a message naming the missing file) (it tries the internal no-passphrase key, then `QUILLTAP_DB_PASSPHRASE`, then prompts) — the only way to reach packed-away mail, photographs, and summaries without rehydrating. For a **live** character it runs the server's export pipeline, so the server must be up (found as for `archive`).
 
 **Pre-emptive, not recovery:** exporting an archive needs an instance that can still decrypt it. It is no help to someone holding only a restored backup and a forgotten passphrase — which is also why changing an instance's passphrase rewrites every archive bundle. A bundle reported left behind by a partial rewrite still wants the old one.
 

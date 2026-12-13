@@ -6,7 +6,7 @@ import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { showErrorToast } from '@/lib/toast'
 import { triggerDownload } from '@/lib/download-utils'
-import type { GenerationModeration } from '@/lib/schemas/file.types'
+import type { GenerationModeration } from '@/lib/schemas/mount-index.types'
 import type { WardrobeGalleryImage } from '../types'
 import { getErrorMessage } from '@/lib/error-utils'
 

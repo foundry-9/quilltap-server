@@ -540,11 +540,10 @@ async function resolveDescribableImage(uuid: string): Promise<DescribableImage |
     logger.debug('describe_image found the picture but no meta describing it', { uuid, linkId: resolved.linkId });
     return null;
   }
-  // What is on file is the provenance link's caption (else, for a file
-  // stored before part 2, its row's), as it was the provenance row's
-  // description; an album copy's own caption is a keeper's note, not a
-  // description.
-  const storedDescription = (await storedFileCaption(provenanceLink, repos))?.trim() || undefined;
+  // What is on file is the provenance link's caption, as it was the
+  // provenance row's description; an album copy's own caption is a keeper's
+  // note, not a description.
+  const storedDescription = storedFileCaption(provenanceLink)?.trim() || undefined;
   logger.debug('describe_image resolved the picture', {
     uuid,
     linkId: resolved.linkId,
@@ -649,7 +648,7 @@ export async function handleDescribeImage(
   // and this call — re-read rather than reporting a failure.
   if (result.skipReason === 'already-described') {
     const [again] = await findStoredFilesByLinkIds([found.linkId], repos);
-    const fresh = again ? (await storedFileCaption(again.link, repos))?.trim() : undefined;
+    const fresh = again ? storedFileCaption(again.link)?.trim() : undefined;
     logger.debug('describe_image re-read the caption another writer set', { linkId: found.linkId, found: !!fresh });
     if (fresh) return respond(fresh, 'stored-description');
   }

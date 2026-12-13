@@ -17,11 +17,18 @@
  *      store already holds the same bytes (by SHA-256, as given or as the
  *      store would transcode them), the row is aliased to that link and
  *      nothing is written. The link is recorded as the row's alias
- *      (`recorded`), and the row is pointed at the store's copy, as the
- *      stray-file tool does when it files a stray. The loose original is not
- *      deleted: a bitmap is stored transcoded, so the original may be the
- *      only lossless copy; the next boot's reconciliation lists it as a stray.
- *      A row whose bytes are gone is left; it names nothing.
+ *      (`recorded`), which is the memo: a row with a live alias is not filed
+ *      again. The link gets the row's meta and subjects, and the facts only
+ *      the row held (refactor 4.17 Phase 11, `lib/files/file-row-facts.ts`):
+ *      its caption, its project as a subject, and, for a file filed under
+ *      `recovered/`, the folder it was filed under (`refiledFromFolder`).
+ *      The row itself is never written: from Phase 11 the rows are read
+ *      through `migrations/lib/legacy-file-rows.ts` until
+ *      `drop-files-table-v1` drops the table, which waits while a referenced
+ *      loose file is still unfiled. The loose original is not deleted: a
+ *      bitmap is stored transcoded, so the original may be the only lossless
+ *      copy; the Files page's stray-file tool lists it as a copy of stored
+ *      bytes. A row whose bytes are gone is left; it names nothing.
  *   2. **Main-database references**, rewritten again through every live alias
  *      (`rewriteMainDbReferences`): this picks up the rows step 1 filed, and
  *      any reference a concurrent writer put back.
@@ -41,10 +48,10 @@
  * project store or folder are settled as they are. When a full pass ends with
  * no such failure it records `fileReferenceRetarget: "done"` in
  * `instance_settings`, and later boots return at once. Everything it does is
- * idempotent: a filed row is no longer disk-keyed, one cut off between its
- * alias and its repoint is repointed from the alias, bytes already in the
- * target store are aliased rather than written again, and a value that is
- * already a link id is left. Parent only.
+ * idempotent: a row with a live alias is not filed again (its link is given
+ * any meta or fact a cut-off pass left out), bytes already in the target
+ * store are aliased rather than written again, and a value that is already a
+ * link id is left. Parent only.
  *
  * @module startup/settle-legacy-file-references
  */
@@ -55,10 +62,12 @@ import { getRepositories, type RepositoryContainer } from '@/lib/repositories/fa
 import { getErrorMessage } from '@/lib/error-utils';
 import { isFileReferenceRetargetDone, markFileReferenceRetargetDone } from '@/lib/instance-settings';
 import { requireMainDb } from '@/lib/database/repositories/main-db';
-import { buildMountBlobStorageKey, isMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
-import { FileContentMissingError } from '@/lib/file-storage/errors';
 import { likelyLinkOf } from '@/lib/file-storage/legacy-row-link';
 import { addLinkMetaForFileRow } from '@/lib/files/row-link-meta';
+import { isLegacyMountBlobKey, type LegacyFileRow } from '@/lib/files/legacy-file-row';
+import { normalizeFolderPath } from '@/lib/files/folder-utils';
+import { planFileRowFacts, type FileRowFactsSource } from '@/lib/files/file-row-facts';
+import { LegacyFileRowSchema } from '@/lib/files/legacy-file-row';
 import { isPhotosRelativePath } from '@/lib/photos/photos-paths';
 import {
   buildReferenceRetargeter,
@@ -74,13 +83,18 @@ import {
   planLegacyRowAliases,
   readAliases,
   readLinkIndex,
-  readMountBlobFileRows,
 } from '@/lib/files/legacy-row-aliases';
 import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import type { VaultFolderMount } from '@/lib/mount-index/item-folder-ops';
-import type { FileEntry } from '@/lib/schemas/file.types';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
 import { isMigrationRecordedIn } from '@/migrations/lib/ledger-read';
+import {
+  markLiveLegacyFileRowsFactsMoved,
+  readLiveLegacyFileRows,
+  readLiveMountBlobFileRows,
+} from '@/migrations/lib/legacy-file-rows';
+import { readArchiveSidecar } from '@/lib/characters/archive-bundles';
+import type { MountBlobFileRow } from '@/lib/files/legacy-row-aliases';
 
 const logger = createServiceLogger('Startup:SettleLegacyFileReferences');
 
@@ -93,12 +107,12 @@ export interface SettleLegacyFileReferencesResult {
   alreadyDone: boolean;
   /** The migration is not in the ledger yet; nothing was read. */
   waitingForMigration: boolean;
-  /** Disk-keyed rows whose bytes were written into a store, aliased and repointed. */
+  /** Disk-keyed rows whose bytes were written into a store and aliased. */
   filed: number;
   /** Disk-keyed rows aliased to bytes the target store already held (nothing written). */
   foundInStore: number;
-  /** Disk-keyed rows a pass was cut off from repointing after their alias; repointed now. */
-  repointed: number;
+  /** Disk-keyed rows an earlier pass filed (they have a live alias); their links' meta and facts checked. */
+  alreadyFiled: number;
   /** Disk-keyed rows whose bytes are gone: left, no alias. Not a failure. */
   noBytes: number;
   /** Rows filed into Uploads because their project's store or folder refused them. */
@@ -119,18 +133,34 @@ export interface SettleLegacyFileReferencesResult {
 
 function emptyResult(): SettleLegacyFileReferencesResult {
   return {
-    alreadyDone: false, waitingForMigration: false, filed: 0, foundInStore: 0, repointed: 0, noBytes: 0,
+    alreadyDone: false, waitingForMigration: false, filed: 0, foundInStore: 0, alreadyFiled: 0, noBytes: 0,
     projectFallbacks: 0, straysLeft: 0, holders: [], projectsUpdated: 0, itemsUpdated: 0,
     archivedVaultsSkipped: 0, folderStoresSkipped: 0, errors: 0, done: false,
   };
 }
 
 /** A row whose bytes are on disk under `files/`, not in a store, and not a bundle or a backup. */
-function isDiskKeyedRow(row: FileEntry): boolean {
+function isDiskKeyedRow(row: LegacyFileRow): boolean {
   return !!row.storageKey
-    && !isMountBlobStorageKey(row.storageKey)
+    && !isLegacyMountBlobKey(row.storageKey)
     && row.category !== 'ARCHIVE'
     && row.category !== 'BACKUP';
+}
+
+/** Where the retired clean-up's "move" left a file: a virtual folder, the bytes still loose. */
+const SET_ASIDE_FOLDER = '/orphans/';
+
+/**
+ * Whether a disk-keyed row was a stray: loose bytes under `files/` that
+ * Quilltap did not file (the retired watcher marked them `orphaned`, or the
+ * old clean-up set them aside in `/orphans/`). Filed here only when a stored
+ * reference names it; otherwise its bytes are left for the Files page's
+ * stray-file tool, which reads the `files/` directory itself.
+ */
+export function isLoose(file: LegacyFileRow): boolean {
+  if (!file.storageKey || isLegacyMountBlobKey(file.storageKey)) return false;
+  if (file.fileStatus === 'orphaned') return true;
+  return !file.projectId && normalizeFolderPath(file.folderPath) === SET_ASIDE_FOLDER;
 }
 
 // ============================================================================
@@ -287,15 +317,6 @@ async function itemFolderMounts(
 // 1. Disk-keyed rows
 // ============================================================================
 
-/** Where a filed row's bytes now are: what its row records. */
-interface StoredAt {
-  storageKey: string;
-  linkId: string;
-  mimeType: string;
-  size: number;
-  sha256: string;
-}
-
 /** Where a row is filed. */
 interface FilingTarget {
   mountPointId: string;
@@ -306,33 +327,35 @@ interface FilingTarget {
 }
 
 /**
- * Point a filed row at the store's copy of its bytes. A fact, not a guess:
- * Quilltap wrote (or found by hash) that link for this row. The type, size
- * and hash describe the bytes as stored, which a transcode may have changed.
+ * Give a link the facts only a retired row held (refactor 4.17 Phase 11): its
+ * caption when the link has none, its project as a subject, and the folder a
+ * file re-filed under `recovered/` was filed under. Idempotent. `projectId`
+ * is the project the row is filed for (null when it fell back to Uploads,
+ * which drops the project as the row's repoint used to).
  */
-async function repointRow(repos: RepositoryContainer, row: FileEntry, at: StoredAt, projectId: string | null): Promise<void> {
-  await repos.files.update(row.id, {
-    storageKey: at.storageKey,
-    mountLinkId: at.linkId,
-    mimeType: at.mimeType,
-    size: at.size,
-    sha256: at.sha256,
-    projectId,
-  });
-  logger.debug('Pointed a filed row at the store\'s copy of its bytes', { fileId: row.id, linkId: at.linkId, storageKey: at.storageKey });
-}
-
-/** Where a link keeps its bytes, read back from the store; null when they are not a blob. */
-async function storedAtLink(repos: RepositoryContainer, link: Pick<DocMountFileLinkWithContent, 'id' | 'fileId' | 'mountPointId'>): Promise<StoredAt | null> {
-  const blob = await repos.docMountBlobs.findByFileId(link.fileId);
-  if (!blob) return null;
-  return {
-    storageKey: buildMountBlobStorageKey(link.mountPointId, blob.id),
+async function moveRowFactsOntoLink(
+  repos: RepositoryContainer,
+  row: FileRowFactsSource,
+  link: Pick<DocMountFileLinkWithContent, 'id' | 'relativePath' | 'description'>,
+  projectId: string | null,
+): Promise<void> {
+  const meta = (await repos.docMountLinkMeta.findByLinkIds([link.id])).get(link.id) ?? null;
+  const plan = planFileRowFacts([{ ...row, projectId }], () => ({
     linkId: link.id,
-    mimeType: blob.storedMimeType,
-    size: blob.sizeBytes,
-    sha256: blob.sha256,
-  };
+    relativePath: link.relativePath,
+    description: link.description,
+    hasMeta: !!meta,
+    refiledFromFolder: meta?.refiledFromFolder ?? null,
+  }));
+  const caption = plan.captions.get(link.id);
+  if (caption) await repos.docMountFileLinks.update(link.id, { description: caption, descriptionUpdatedAt: new Date().toISOString() });
+  for (const subject of plan.projectSubjects) await repos.docMountLinkMeta.addSubject(subject.linkId, subject.subjectId);
+  const folder = plan.refiledFolders.get(link.id);
+  if (folder) await repos.docMountLinkMeta.setRefiledFromFolder(link.id, folder);
+  // Marked, so the drop's last pass does not move them again (it would put
+  // back a project the fallback to Uploads dropped, or a caption cleared since).
+  markLiveLegacyFileRowsFactsMoved([row.id]);
+  logger.debug('Moved a row\'s facts onto its link', { fileId: row.id, linkId: link.id, ...plan.result });
 }
 
 /** A folder path the project bridge would take, or null when it would be refused. */
@@ -353,7 +376,7 @@ function acceptedFolderPath(folderPath: string | null | undefined): string | nul
  * Uploads not provisioned, is a failure the next boot retries.
  */
 async function filingTargetFor(
-  row: FileEntry,
+  row: LegacyFileRow,
   projectIds: ReadonlySet<string>,
   result: SettleLegacyFileReferencesResult,
 ): Promise<FilingTarget> {
@@ -386,7 +409,7 @@ async function filingTargetFor(
  */
 async function linkHoldingBytes(
   repos: RepositoryContainer,
-  row: FileEntry,
+  row: LegacyFileRow,
   target: FilingTarget,
   content: Buffer,
   claimed: ReadonlySet<string>,
@@ -424,7 +447,7 @@ type FilingOutcome = 'filed' | 'found-in-store' | 'no-bytes';
  */
 async function fileDiskKeyedRow(
   repos: RepositoryContainer,
-  row: FileEntry,
+  row: LegacyFileRow,
   projectIds: ReadonlySet<string>,
   claimed: Set<string>,
   result: SettleLegacyFileReferencesResult,
@@ -434,22 +457,17 @@ async function fileDiskKeyedRow(
   const { fileStorageManager } = await import('@/lib/file-storage/manager');
   const { writeLibraryFileBytes } = await import('@/lib/file-storage/library-file-writer');
 
-  let content: Buffer;
-  try {
-    content = await fileStorageManager.downloadFile(row);
-  } catch (error) {
-    if (error instanceof FileContentMissingError) {
-      logger.info('Disk-keyed file row has no bytes; it names nothing and is left as it is', { fileId: row.id, storageKey: row.storageKey });
-      return 'no-bytes';
-    }
-    throw error;
+  const content = row.storageKey ? await fileStorageManager.readRaw(row.storageKey) : null;
+  if (!content) {
+    logger.info('Disk-keyed file row has no bytes; it names nothing and is left as it is', { fileId: row.id, storageKey: row.storageKey });
+    return 'no-bytes';
   }
 
   const target = await filingTargetFor(row, projectIds, result);
   const existing = await linkHoldingBytes(repos, row, target, content, claimed);
-  let at: StoredAt | null;
+  let link: Pick<DocMountFileLinkWithContent, 'id' | 'relativePath' | 'description'>;
   if (existing) {
-    at = await storedAtLink(repos, existing);
+    link = existing;
     logger.debug('The target store already holds a disk-keyed row\'s bytes; aliasing to that link', {
       fileId: row.id,
       linkId: existing.id,
@@ -464,25 +482,24 @@ async function fileDiskKeyedRow(
       folderPath: target.folderPath,
       subfolder: 'recovered',
     });
-    at = {
-      storageKey: written.storageKey,
-      linkId: written.linkId,
-      mimeType: written.storedMimeType,
-      size: written.sizeBytes,
-      sha256: written.sha256,
+    // The writer answers no path; what the facts need of it is whether the
+    // file went under Uploads `recovered/` (a project's store keeps its folder).
+    link = {
+      id: written.linkId,
+      relativePath: target.projectId ? `${(target.folderPath ?? '').replace(/^\/+/, '')}${row.originalFilename}` : `recovered/${row.originalFilename}`,
+      description: '',
     };
   }
-  const linkId = existing?.id ?? at!.linkId;
-  // The alias first: it is the memo. A pass cut off before the repoint finds
-  // the alias next time and repoints from it.
+  const linkId = link.id;
+  // The alias first: it is the memo. A pass cut off after it finds the
+  // alias next time and only gives the link what it still lacks.
   await repos.docMountLinkAliases.addAliases([{ legacyFileId: row.id, linkId, matchedBy: 'recorded' }]);
   claimed.add(linkId);
   // The row's meta and subjects beside its link (refactor 4.17 Phase 7): the
   // backfill migration ran before this step, when the row had no link. Meta a
-  // link found by hash already has stands.
+  // link found by hash already has stands. Then the facts only the row held.
   await addLinkMetaForFileRow(row, linkId, repos);
-  if (at) await repointRow(repos, row, at, target.projectId);
-  else logger.warn('A disk-keyed row was aliased to a link that holds no blob; the row is left as it is', { fileId: row.id, linkId });
+  await moveRowFactsOntoLink(repos, row, link, target.projectId);
   logger.debug('Filed a disk-keyed file row into a store', { fileId: row.id, linkId, mountPointId: target.mountPointId, written: !existing });
   return existing ? 'found-in-store' : 'filed';
 }
@@ -491,7 +508,7 @@ async function fileDiskKeyedRow(
  * The project a row filed by an earlier, cut-off pass belongs to: its own
  * while that project exists and the copy is not in Quilltap Uploads.
  */
-async function projectOfFiledLink(row: FileEntry, projectIds: ReadonlySet<string>, mountPointId: string): Promise<string | null> {
+async function projectOfFiledLink(row: LegacyFileRow, projectIds: ReadonlySet<string>, mountPointId: string): Promise<string | null> {
   if (!row.projectId || !projectIds.has(row.projectId)) return null;
   const { getUserUploadsStore } = await import('@/lib/file-storage/user-uploads-bridge');
   return (await getUserUploadsStore())?.mountPointId === mountPointId ? null : row.projectId;
@@ -523,8 +540,8 @@ async function storedReferencesAmong(
 }
 
 /**
- * Step 1: every disk-keyed row — repointed from its alias when it has one,
- * else filed. A stray (`isLoose`, `lib/files/stray-files.ts`) is filed only
+ * Step 1: every disk-keyed row — given what its link lacks when it already
+ * has a live alias, else filed. A stray ({@link isLoose}) is filed only
  * when a stored reference names it, so the reference can be rewritten; a
  * stray nothing references is the Files page's stray tool's to decide.
  */
@@ -533,9 +550,7 @@ async function fileDiskKeyedRows(
   mounts: readonly VaultFolderMount[],
   result: SettleLegacyFileReferencesResult,
 ): Promise<void> {
-  // Loaded on use, like the writers: the stray module brings the store write pipeline with it.
-  const { isLoose } = await import('@/lib/files/stray-files');
-  const diskKeyed = (await repos.files.findAllOrThrow()).filter(isDiskKeyedRow);
+  const diskKeyed = readLiveLegacyFileRows().rows.filter(isDiskKeyedRow);
   if (diskKeyed.length === 0) return;
 
   const aliases = await repos.docMountLinkAliases.findAllWithLiveLink();
@@ -560,18 +575,16 @@ async function fileDiskKeyedRows(
       const aliasedTo = aliasOf.get(row.id);
       if (aliasedTo) {
         const link = await repos.docMountFileLinks.findByIdWithContent(aliasedTo);
-        const at = link ? await storedAtLink(repos, link) : null;
-        if (link && at) {
+        if (link) {
           // A pass cut off after the alias may not have given the link the
-          // row's meta yet (refactor 4.17 Phase 7); meta already there stands.
+          // row's meta or facts yet; what is already there stands, and facts
+          // already moved (the row is marked) are not moved again.
           await addLinkMetaForFileRow(row, link.id, repos);
-          await repointRow(repos, row, at, await projectOfFiledLink(row, projectIds, link.mountPointId));
-          result.repointed++;
-        } else {
-          // Its link no longer holds a blob: the alias still answers, so the
-          // references are settled; the row stays as it is.
-          logger.warn('A filed row\'s link holds no blob any more; left the row as it is', { fileId: row.id, linkId: aliasedTo });
+          if (!row.factsMovedAt) {
+            await moveRowFactsOntoLink(repos, row, link, await projectOfFiledLink(row, projectIds, link.mountPointId));
+          }
         }
+        result.alreadyFiled++;
         continue;
       }
       const outcome = await fileDiskKeyedRow(repos, row, projectIds, claimed, result);
@@ -757,20 +770,28 @@ export async function rewriteStoreHeldReferences(
 async function aliasRehydratedVaultRows(
   mountPointId: string,
   repos: RepositoryContainer,
-): Promise<{ aliasesWritten: number; rowsRewritten: number }> {
+  archiveBundleFileId: string | null,
+): Promise<{ aliasesWritten: number; rowsRewritten: number; carriedRowsMatched: number }> {
+  const none = { aliasesWritten: 0, rowsRewritten: 0, carriedRowsMatched: 0 };
   if (isMountIndexDegraded()) {
     logger.warn('Rehydrated vault rows not aliased: the mount index is degraded', { mountPointId });
-    return { aliasesWritten: 0, rowsRewritten: 0 };
+    return none;
   }
   const mountDb = getRawMountIndexDatabase();
   const db = requireMainDb('Aliasing a rehydrated vault\'s file rows');
-  const rows = readMountBlobFileRows(db, undefined, { mountPointId });
-  if (rows.length === 0) return { aliasesWritten: 0, rowsRewritten: 0 };
+  // The rows: from the retired table while it is there, and from the
+  // bundle's sidecar, where `drop-files-table-v1` carried the rows of this
+  // vault that no live link held when it dropped the table.
+  const carried = await carriedVaultRows(archiveBundleFileId, mountPointId);
+  const fromTable = readLiveMountBlobFileRows({ mountPointId });
+  const seen = new Set(fromTable.map(row => row.id));
+  const rows: MountBlobFileRow[] = [...fromTable, ...carried.rows.filter(row => !seen.has(row.id))];
+  if (rows.length === 0) return none;
   const index = readLinkIndex(mountDb);
   const plan = planLegacyRowAliases(rows, readAliases(mountDb), index, contentOfBlob(mountDb));
   if (plan.aliases.length === 0) {
     logger.debug('Every file row of the rehydrated vault already has an alias, or no link', { mountPointId, ...plan.result });
-    return { aliasesWritten: 0, rowsRewritten: 0 };
+    return none;
   }
   const aliasesWritten = await repos.docMountLinkAliases.addAliases(plan.aliases);
   const retargeter = buildReferenceRetargeter({
@@ -778,8 +799,65 @@ async function aliasRehydratedVaultRows(
     aliases: new Map(plan.aliases.map(alias => [alias.legacyFileId, alias.linkId])),
   });
   const rowsRewritten = rewriteMainDbReferences(db, retargeter).reduce((sum, h) => sum + h.rewritten, 0);
-  logger.debug('Aliased the rehydrated vault\'s file rows', { mountPointId, ...plan.result, aliasesWritten, rowsRewritten });
-  return { aliasesWritten, rowsRewritten };
+
+  // A carried row's meta and facts, on the link it matched (the table's rows
+  // got theirs from the migrations; these had no link then).
+  let carriedRowsMatched = 0;
+  for (const alias of plan.aliases) {
+    const raw = carried.byId.get(alias.legacyFileId);
+    if (!raw) continue;
+    const link = await repos.docMountFileLinks.findByIdWithContent(alias.linkId);
+    if (!link) continue;
+    const parsed = LegacyFileRowSchema.safeParse(raw);
+    if (parsed.success) await addLinkMetaForFileRow(parsed.data, link.id, repos);
+    const projectId = typeof raw.projectId === 'string' && (await repos.projects.findById(raw.projectId)) ? raw.projectId : null;
+    await moveRowFactsOntoLink(repos, {
+      id: alias.legacyFileId,
+      category: typeof raw.category === 'string' ? raw.category : null,
+      description: typeof raw.description === 'string' ? raw.description : null,
+      folderPath: typeof raw.folderPath === 'string' ? raw.folderPath : null,
+      createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : null,
+    }, link, projectId);
+    carriedRowsMatched++;
+  }
+  logger.debug('Aliased the rehydrated vault\'s file rows', {
+    mountPointId,
+    ...plan.result,
+    aliasesWritten,
+    rowsRewritten,
+    carriedRows: carried.rows.length,
+    carriedRowsMatched,
+  });
+  return { aliasesWritten, rowsRewritten, carriedRowsMatched };
+}
+
+/** The retired rows the bundle's sidecar carries for this vault, as the alias planner takes them and as held. */
+async function carriedVaultRows(
+  archiveBundleFileId: string | null,
+  mountPointId: string,
+): Promise<{ rows: MountBlobFileRow[]; byId: Map<string, Record<string, unknown>> }> {
+  const out = { rows: [] as MountBlobFileRow[], byId: new Map<string, Record<string, unknown>>() };
+  if (!archiveBundleFileId) return out;
+  const sidecar = await readArchiveSidecar(archiveBundleFileId).catch((error: unknown) => {
+    logger.warn('Could not read the archive sidecar for its carried file rows', { archiveBundleFileId, error: getErrorMessage(error) });
+    return null;
+  });
+  const prefix = `mount-blob:${mountPointId}:`;
+  for (const raw of sidecar?.legacyFileRows ?? []) {
+    const id = typeof raw.id === 'string' ? raw.id : null;
+    const storageKey = typeof raw.storageKey === 'string' ? raw.storageKey : null;
+    if (!id || !storageKey?.startsWith(prefix)) continue;
+    out.byId.set(id, raw);
+    out.rows.push({
+      id,
+      storageKey,
+      mountLinkId: typeof raw.mountLinkId === 'string' ? raw.mountLinkId : null,
+      originalFilename: typeof raw.originalFilename === 'string' ? raw.originalFilename : '',
+      createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : '',
+    });
+  }
+  logger.debug('Read the file rows an archive sidecar carries', { archiveBundleFileId, mountPointId, rows: out.rows.length });
+  return out;
 }
 
 /** What {@link readdressRehydratedVault} did. */
@@ -803,6 +881,7 @@ export interface RehydratedVaultReaddressResult {
 export async function readdressRehydratedVault(
   characterId: string,
   repos: RepositoryContainer = getRepositories(),
+  opts: { archiveBundleFileId?: string | null } = {},
 ): Promise<RehydratedVaultReaddressResult> {
   try {
     const character = await repos.characters.findById(characterId);
@@ -811,8 +890,13 @@ export async function readdressRehydratedVault(
       logger.debug('Rehydrated character has no vault; no item pictures to re-address', { characterId });
       return { itemsUpdated: 0, warning: null };
     }
-    const planned = await aliasRehydratedVaultRows(mountPointId, repos);
+    const planned = await aliasRehydratedVaultRows(mountPointId, repos, opts.archiveBundleFileId ?? null);
     const retargeter = await liveAliasRetargeter(repos);
+    // The main database through every live alias too: the `recorded` aliases
+    // `drop-files-table-v1` wrote for links the archive prune took are live
+    // again now the bundle has put those links back (refactor 4.17 Phase 11).
+    const mainDbRewritten = rewriteMainDbReferences(requireMainDb('Re-addressing a rehydrated character'), retargeter)
+      .reduce((sum, h) => sum + h.rewritten, 0);
     const result = await rewriteStoreHeldReferences(retargeter, repos, {
       characterVault: { characterId, mountPointId },
     });
@@ -820,7 +904,8 @@ export async function readdressRehydratedVault(
       characterId,
       mountPointId,
       aliasesPlanned: planned.aliasesWritten,
-      mainDbRowsRewritten: planned.rowsRewritten,
+      mainDbRowsRewritten: planned.rowsRewritten + mainDbRewritten,
+      carriedRowsMatched: planned.carriedRowsMatched,
       itemsUpdated: result.itemsUpdated,
       errors: result.errors,
     });
@@ -918,7 +1003,7 @@ export async function settleLegacyFileReferences(): Promise<SettleLegacyFileRefe
   logger.info('Stored-file references settled', {
     filed: result.filed,
     foundInStore: result.foundInStore,
-    repointed: result.repointed,
+    alreadyFiled: result.alreadyFiled,
     noBytes: result.noBytes,
     projectFallbacks: result.projectFallbacks,
     straysLeft: result.straysLeft,

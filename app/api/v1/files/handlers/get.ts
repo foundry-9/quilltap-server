@@ -1,26 +1,32 @@
 import { NextRequest, NextResponse } from 'next/server';
 import type { RequestContext } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
-import { normalizeFolderPath, resolveEffectiveFolderPath } from '@/lib/files/folder-utils';
+import { normalizeFolderPath } from '@/lib/files/folder-utils';
 import { folderPathOfLink } from '@/lib/files/refiled-folder';
 import { successResponse, serverError } from '@/lib/api/responses';
-import { serializeFileEntry, serializeStoredFile } from '../shared';
+import { ARCHIVE_BUNDLE_FOLDER, serializeArchiveBundle, serializeStoredFile } from '../shared';
 import { listExportableLibraryFiles, loadLibraryFileContext } from '@/lib/export/library-files';
 import type { StoredFileEntry } from '@/lib/api/contract/responses/files';
-import type { FileEntry } from '@/lib/schemas/file.types';
+import { listArchiveBundles } from '@/lib/characters/archive-bundles';
 import { toError } from '@/lib/error-utils';
 
-/** The categories whose files are `files` rows, never links: archive bundles and backups (until Phase 11). */
-const ROW_CATEGORIES = ['ARCHIVE', 'BACKUP'] as const;
+/**
+ * The categories that are never a link's meta: archive bundles (listed from
+ * their `bundle.json` sidecars) and backups (nothing has filed a backup since
+ * backups became downloads and `data/backups/`, so `BACKUP` lists nothing; the
+ * value is still accepted).
+ */
+const NON_LINK_CATEGORIES = ['ARCHIVE', 'BACKUP'] as const;
 
 /**
  * `GET /api/v1/files`: the stored files, newest first (refactor 4.17 Phase 8
- * part 2). A stored file is a live link with meta (what Quilltap filed: what
- * a `files` row recorded before), in any store, answered by its link id; an
- * archive bundle or backup is its `files` row, as before. Filters: `category`
- * (the meta's, or the row's for `ARCHIVE` / `BACKUP`); `projectId` (files in
- * that project's own store); `filter=general` (files in no project's own
- * store); `folderPath` (the file's folder in its store).
+ * part 2). A stored file is a live link with meta (what Quilltap filed), in
+ * any store, answered by its link id; an archive bundle is answered from its
+ * `bundle.json` sidecar by its id (`characters.archiveFileId`; Phase 11, §5.7).
+ * Filters: `category` (the meta's; `ARCHIVE` lists only the bundles, `BACKUP`
+ * nothing); `projectId` (files in that project's own store; never a bundle);
+ * `filter=general` (files in no project's own store, bundles included);
+ * `folderPath` (the file's folder in its store; a bundle's is `/archives/`).
  */
 export async function handleGet(
   request: NextRequest,
@@ -34,8 +40,8 @@ export async function handleGet(
     const category = searchParams.get('category');
     const normalizedFolder = folderPath ? normalizeFolderPath(folderPath) : null;
 
-    const wantsRows = !category || (ROW_CATEGORIES as readonly string[]).includes(category);
-    const wantsLinks = !category || !(ROW_CATEGORIES as readonly string[]).includes(category);
+    const wantsLinks = !category || !(NON_LINK_CATEGORIES as readonly string[]).includes(category);
+    const wantsArchives = (!category || category === 'ARCHIVE') && !projectId;
 
     const listed: Array<{ entry: StoredFileEntry; createdAt: string }> = [];
 
@@ -48,7 +54,7 @@ export async function handleGet(
         if (filter === 'general' ? owner !== null : projectId ? owner !== projectId : false) continue;
         const folder = folderPathOfLink(link.relativePath);
         if (normalizedFolder && folder !== normalizedFolder) continue;
-        const description = link.description?.trim() ? link.description : context.rowDescriptions.get(link.id) ?? null;
+        const description = link.description?.trim() ? link.description : null;
         listed.push({
           entry: serializeStoredFile({ linkId: link.id, link, meta }, { projectId: owner, folderPath: folder, description }),
           createdAt: link.createdAt,
@@ -56,17 +62,12 @@ export async function handleGet(
       }
     }
 
-    if (wantsRows) {
-      const rows: FileEntry[] = [];
-      for (const rowCategory of ROW_CATEGORIES) {
-        if (category && category !== rowCategory) continue;
-        rows.push(...await ctx.repos.files.findByCategory(rowCategory));
+    if (wantsArchives && (!normalizedFolder || normalizedFolder === ARCHIVE_BUNDLE_FOLDER)) {
+      const bundles = await listArchiveBundles();
+      for (const bundle of bundles) {
+        listed.push({ entry: serializeArchiveBundle(bundle), createdAt: bundle.createdAt });
       }
-      for (const row of rows) {
-        if (filter === 'general' ? !!row.projectId : projectId ? row.projectId !== projectId : false) continue;
-        if (normalizedFolder && resolveEffectiveFolderPath(row.folderPath, row.storageKey) !== normalizedFolder) continue;
-        listed.push({ entry: serializeFileEntry(row), createdAt: row.createdAt });
-      }
+      logger.debug('[Files v1] Listed archive bundles', { count: bundles.length });
     }
 
     listed.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());

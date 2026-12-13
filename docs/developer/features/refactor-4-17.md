@@ -1,6 +1,6 @@
 # Refactor 4.17 — Specs from the deep-refactor audit
 
-**Status:** Proposed 2026-12-07. Written against `HEAD` = db061c67a (4.17.0-dev.0). Fourteen specs, none started. This page is the inventory, the decisions, the order, the bug list, and what was examined and left alone. It follows the shape of the 4.13 set (`git show 4.15.0:docs/developer/features/complete/refactor-4-13.md`).
+**Status:** Complete 2026-12-13: all fourteen specs have landed (ledger: [the runbook](refactor-4-17-runbook.md)). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). This page is the inventory, the decisions, the order, the bug list, and what was examined and left alone. It follows the shape of the 4.13 set (`git show 4.15.0:docs/developer/features/complete/refactor-4-13.md`).
 
 The brief had six parts: find what can move into shared libraries; say whether `@quilltap/plugin-types` and `@quilltap/plugin-utils` are the right way to enable plugins; review the CLI as a tool for LLM agents and for casual use by people; file every bug found; say whether the app looks and acts the way people expect; and point out kinds of data that are nearly the same thing. The owner's questions were to be asked before the specs were written, so that nobody implementing one has to stop and ask.
 

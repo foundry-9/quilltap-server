@@ -1,9 +1,10 @@
 /**
  * `findProjectFileStats` (`lib/projects/project-file-stats.ts`, refactor 4.17
- * Phase 8): the files filed under a project are its `files` rows (by
- * `projectId`) and the links with meta in its own store, one file once. Home
- * data's file activity and project info's file count read it, so a project
- * whose store is disabled or folder-backed keeps its count and activity.
+ * Phase 8, Phase 11): the files filed under a project are the links whose
+ * subjects name it and the links with meta in its own store, one file once.
+ * No `files` row is read. Home data's file activity and project info's file
+ * count read it, so a project whose store is disabled or folder-backed keeps
+ * its count and activity.
  */
 
 import { findProjectFileStats } from '@/lib/projects/project-file-stats'
@@ -13,21 +14,27 @@ import { getProjectDocumentStore } from '@/lib/file-storage/project-store-bridge
 jest.mock('@/lib/mount-index/reach', () => ({ resolveProjectStore: jest.fn() }))
 jest.mock('@/lib/file-storage/project-store-bridge', () => ({ getProjectDocumentStore: jest.fn() }))
 
-type Row = { id: string; projectId: string | null; updatedAt: string; mountLinkId?: string | null }
+/** A link filed for a project by subject; `meta: false` for a link with no meta. */
+type Filed = { linkId: string; projectId: string; updatedAt: string; meta?: boolean }
 type Meta = { mountPointId: string; linkId: string; updatedAt: string }
 
-function repos(rows: Row[], metas: Meta[], aliases: Record<string, string> = {}) {
+function repos(filed: Filed[], metas: Meta[]) {
   return {
-    files: { findAll: jest.fn(async () => rows) },
     docMountFileLinks: {
-      // Every recorded link in these fixtures exists.
-      findByIdsWithContent: jest.fn(async (ids: string[]) => ids.map((id) => ({ id }))),
-    },
-    docMountLinkAliases: {
-      findLinkIdsByLegacyFileIds: jest.fn(async (ids: readonly string[]) =>
-        new Map(ids.filter((id) => aliases[id]).map((id) => [id, aliases[id]]))),
+      findByIdsWithContent: jest.fn(async (ids: string[]) =>
+        ids.map((id) => filed.find((f) => f.linkId === id)).filter(Boolean).map((f) => ({ id: f!.linkId, updatedAt: f!.updatedAt }))),
     },
     docMountLinkMeta: {
+      findLinksBySubjects: jest.fn(async (subjectIds: readonly string[]) => {
+        const out = new Map<string, string[]>()
+        for (const subjectId of subjectIds) {
+          const ids = filed.filter((f) => f.projectId === subjectId).map((f) => f.linkId)
+          if (ids.length > 0) out.set(subjectId, ids)
+        }
+        return out
+      }),
+      findByLinkIds: jest.fn(async (ids: readonly string[]) =>
+        new Map(filed.filter((f) => ids.includes(f.linkId) && f.meta !== false).map((f) => [f.linkId, { linkId: f.linkId, updatedAt: f.updatedAt }]))),
       findInMountPoints: jest.fn(async (storeIds: readonly string[]) =>
         metas.filter((m) => storeIds.includes(m.mountPointId)).map((m) => ({ mountPointId: m.mountPointId, meta: { linkId: m.linkId, updatedAt: m.updatedAt } }))),
     },
@@ -51,20 +58,19 @@ beforeEach(() => {
 })
 
 describe('findProjectFileStats', () => {
-  it('counts a file that is both a row and meta in the store once, and takes the newest activity', async () => {
+  it('counts a file that is both filed by subject and meta in the store once, and takes the newest activity', async () => {
     stores({ p1: { id: 'store-1' } })
     const r = repos(
       [
-        { id: 'row-a', projectId: 'p1', updatedAt: '2026-01-01T00:00:00.000Z', mountLinkId: 'link-a' },
-        { id: 'row-b', projectId: 'p1', updatedAt: '2026-02-01T00:00:00.000Z' }, // known by its alias
-        { id: 'row-other', projectId: 'p2', updatedAt: '2026-09-01T00:00:00.000Z' },
+        { linkId: 'link-a', projectId: 'p1', updatedAt: '2026-01-01T00:00:00.000Z' },
+        { linkId: 'link-b', projectId: 'p1', updatedAt: '2026-02-01T00:00:00.000Z' },
+        { linkId: 'link-other', projectId: 'p2', updatedAt: '2026-09-01T00:00:00.000Z' },
       ],
       [
         { mountPointId: 'store-1', linkId: 'link-a', updatedAt: '2026-01-02T00:00:00.000Z' },
         { mountPointId: 'store-1', linkId: 'link-b', updatedAt: '2026-02-01T00:00:00.000Z' },
         { mountPointId: 'store-1', linkId: 'link-moved-in', updatedAt: '2026-03-01T00:00:00.000Z' },
       ],
-      { 'row-b': 'link-b' },
     )
     const stats = await findProjectFileStats(['p1'], r)
     expect(stats.get('p1')).toEqual({ count: 3, lastFileActivity: new Date('2026-03-01T00:00:00.000Z') })
@@ -79,13 +85,14 @@ describe('findProjectFileStats', () => {
     expect(stats.get('p1')).toEqual({ count: 1, lastFileActivity: new Date('2026-04-01T00:00:00.000Z') })
   })
 
-  it('a project whose store is folder-backed keeps its count and activity from its rows', async () => {
+  it('a project whose store is folder-backed keeps its count and activity from the links filed for it by subject', async () => {
     stores({ p1: { id: 'store-folder', mountType: 'filesystem' } })
-    // A folder store's links are indexed from disk and carry no meta.
+    // A folder store's links are indexed from disk and carry no meta; the
+    // project subject the retired rows' projectId became still names them.
     const r = repos(
       [
-        { id: 'row-1', projectId: 'p1', updatedAt: '2026-05-01T00:00:00.000Z' },
-        { id: 'row-2', projectId: 'p1', updatedAt: '2026-05-03T00:00:00.000Z' },
+        { linkId: 'link-1', projectId: 'p1', updatedAt: '2026-05-01T00:00:00.000Z' },
+        { linkId: 'link-2', projectId: 'p1', updatedAt: '2026-05-03T00:00:00.000Z', meta: false },
       ],
       [],
     )
@@ -100,9 +107,9 @@ describe('findProjectFileStats', () => {
     expect((await findProjectFileStats(['p1'], r)).get('p1')?.count).toBe(1)
   })
 
-  it('answers zero for a project with nothing filed, and still counts rows when the store lookup fails', async () => {
+  it('answers zero for a project with nothing filed, and still counts subjects when the store lookup fails', async () => {
     jest.mocked(resolveProjectStore).mockRejectedValue(new Error('mount index gone'))
-    const r = repos([{ id: 'row-1', projectId: 'p2', updatedAt: '2026-07-01T00:00:00.000Z' }], [])
+    const r = repos([{ linkId: 'link-1', projectId: 'p2', updatedAt: '2026-07-01T00:00:00.000Z' }], [])
     const stats = await findProjectFileStats(['p1', 'p2'], r)
     expect(stats.get('p1')).toEqual({ count: 0, lastFileActivity: null })
     expect(stats.get('p2')?.count).toBe(1)
@@ -111,6 +118,8 @@ describe('findProjectFileStats', () => {
   it('reads nothing for no projects', async () => {
     const r = repos([], [])
     expect((await findProjectFileStats([], r)).size).toBe(0)
-    expect((r as never as { files: { findAll: jest.Mock } }).files.findAll).not.toHaveBeenCalled()
+    const meta = (r as never as { docMountLinkMeta: Record<string, jest.Mock> }).docMountLinkMeta
+    expect(meta.findLinksBySubjects).not.toHaveBeenCalled()
+    expect(meta.findInMountPoints).not.toHaveBeenCalled()
   })
 })

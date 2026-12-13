@@ -2,14 +2,15 @@ import type { RequestContext } from '@/lib/api/middleware';
 import { storedFileUrl } from '@/lib/files/stored-file-ref';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { writeUserUploadToMountStore } from '@/lib/file-storage/user-uploads-bridge';
-import { resolveEffectiveFolderPath, normalizeFolderPath, validateFolderPath } from '@/lib/files/folder-utils';
+import { normalizeFolderPath, validateFolderPath } from '@/lib/files/folder-utils';
 import { findAndPrepareOverwrite } from '@/lib/files/overwrite-utils';
 import { linkMetaFromFileRow } from '@/lib/files/link-meta-from-row';
 import { folderPathOfLink } from '@/lib/files/refiled-folder';
 import { storedFileNameOf, storedMimeTypeOf, type StoredFileRecord } from '@/lib/files/stored-file-records';
 import { logger } from '@/lib/logger';
-import type { FileCategory } from '@/lib/schemas/file.types';
+import type { FileCategory } from '@/lib/schemas/mount-index.types';
 import type { StoredFileEntry } from '@/lib/api/contract/responses/files';
+import type { ArchiveBundleSidecar } from '@/lib/characters/archive-bundles';
 
 /**
  * A stored file as the Files API answers with it (refactor 4.17 Phase 8 part
@@ -44,34 +45,33 @@ export function serializeStoredFile(
   };
 }
 
+/** The folder an archive bundle is listed under (where its `files` row was filed before 4.18). */
+export const ARCHIVE_BUNDLE_FOLDER = '/archives/';
+
 /**
- * A `files` row as the Files API answers with it (an archive bundle's row,
- * which keeps its row until Phase 11). `id` is the stored file's
- * link id and `fileId` the row's own id. The link is the one the row records
- * (`mountLinkId`, which every write since 4.17's Phase 3 records), else
- * `linkId` when the caller resolved it (`linkIdsForFileRows`: a row written
- * before then, through its alias). A row no link holds answers with its row
- * id in both.
+ * An archive bundle as the Files API answers with it, from its `bundle.json`
+ * sidecar (refactor 4.17 file identity spec §5.7): `id` and `fileId` are the
+ * bundle's id (`characters.archiveFileId`), its bytes are served at
+ * `/api/v1/files/<id>`, `size` is the encrypted size on disk.
  */
-export function serializeFileEntry(file: any, linkId?: string | null): StoredFileEntry {
-  const id: string = file.mountLinkId || linkId || file.id;
+export function serializeArchiveBundle(bundle: ArchiveBundleSidecar): StoredFileEntry {
   return {
-    id,
-    fileId: file.id,
-    originalFilename: file.originalFilename,
-    filename: file.originalFilename,
-    filepath: storedFileUrl(id),
-    mimeType: file.mimeType,
-    size: file.size,
-    category: file.category,
-    description: file.description,
-    projectId: file.projectId,
-    folderPath: resolveEffectiveFolderPath(file.folderPath, file.storageKey),
-    width: file.width,
-    height: file.height,
-    fileStatus: file.fileStatus || 'ok',
-    createdAt: file.createdAt,
-    updatedAt: file.updatedAt,
+    id: bundle.id,
+    fileId: bundle.id,
+    originalFilename: bundle.originalFilename,
+    filename: bundle.originalFilename,
+    filepath: storedFileUrl(bundle.id),
+    mimeType: bundle.mimeType,
+    size: bundle.size,
+    category: 'ARCHIVE',
+    description: null,
+    projectId: null,
+    folderPath: ARCHIVE_BUNDLE_FOLDER,
+    width: null,
+    height: null,
+    fileStatus: 'ok',
+    createdAt: bundle.createdAt,
+    updatedAt: bundle.updatedAt,
   };
 }
 

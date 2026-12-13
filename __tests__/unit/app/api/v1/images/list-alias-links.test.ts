@@ -54,8 +54,7 @@ describe('GET /api/v1/images', () => {
       entry('link-url', '2026-02-01T00:00:00.000Z', { source: 'IMPORTED' }),
       entry('link-doc', '2026-04-01T00:00:00.000Z', { category: 'DOCUMENT' }),
     ] as never)
-    jest.mocked(storedFileCaptions).mockResolvedValue(new Map([['link-url', 'Imported from https://example.com/kettle.png']]) as never)
-    ;(mockRepos as any).files = { ...(mockRepos as any).files, findByCategory: jest.fn(), findAll: jest.fn() }
+    jest.mocked(storedFileCaptions).mockReturnValue(new Map([['link-url', 'Imported from https://example.com/kettle.png']]) as never)
     ;(mockRepos as any).characters = {
       ...(mockRepos as any).characters,
       findAll: jest.fn(async () => [
@@ -93,8 +92,6 @@ describe('GET /api/v1/images', () => {
     })
     // An imported picture's `url` is its caption, as the row's description was.
     expect(byId['link-url']).toMatchObject({ source: 'import', url: 'Imported from https://example.com/kettle.png' })
-    expect((mockRepos as any).files.findByCategory).not.toHaveBeenCalled()
-    expect((mockRepos as any).files.findAll).not.toHaveBeenCalled()
   })
 
   it('filters by a tag in the meta', async () => {

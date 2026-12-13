@@ -23,7 +23,7 @@ jest.mock('@/lib/memory/index-store', () => ({
 }))
 
 import { getRepositories } from '@/lib/repositories/factory'
-import type { ChatMetadata, FileEntry } from '@/lib/schemas/types'
+import type { ChatMetadata } from '@/lib/schemas/types'
 import { createMockChat as createChatFixture } from '@/__tests__/unit/lib/fixtures/test-factories'
 
 // Mock dependencies - these are already set up in jest.setup.ts
@@ -106,29 +106,6 @@ describe('Cascade Delete Utilities', () => {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     })
-  }
-
-  // Helper function to create mock file
-  function createMockFile(
-    id: string = 'img-1',
-    linkedTo: string[] = [],
-    category: 'IMAGE' | 'AVATAR' = 'IMAGE'
-  ): FileEntry {
-    return {
-      id,
-      sha256: 'abc123def456' + id.slice(-4).padStart(4, '0'),
-      originalFilename: `file-${id}.jpg`,
-      mimeType: 'image/jpeg',
-      size: 1024,
-      width: 100,
-      height: 100,
-      linkedTo,
-      source: 'UPLOADED',
-      category,
-      tags: [],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    }
   }
 
   // Helper function to create mock message
@@ -349,13 +326,8 @@ describe('Cascade Delete Utilities', () => {
         findByAvatarOverrideImageId: jest.fn().mockResolvedValue([]),
       }
 
-      const filesRepo = {
-        findByIds: jest.fn().mockResolvedValue([]),
-      }
-
       mockGetRepositories.mockReturnValue({
         characters: charsRepo as any,
-        files: filesRepo as any,
       } as any)
 
       const result = await findExclusiveImagesForCharacter('char-1')
@@ -376,11 +348,6 @@ describe('Cascade Delete Utilities', () => {
         findByDefaultImageId: jest.fn().mockResolvedValue([]),
       }
 
-      const filesRepo = {
-        findById: jest.fn().mockResolvedValue(null),
-        findByIds: jest.fn().mockResolvedValue([]),
-      }
-
       const docMountFileLinksRepo = {
         findByIdWithContent: jest.fn().mockResolvedValue(null),
       }
@@ -388,7 +355,6 @@ describe('Cascade Delete Utilities', () => {
       mockGetRepositories.mockReturnValue({
         characters: charsRepo as any,
         personas: personasRepo as any,
-        files: filesRepo as any,
         docMountFileLinks: docMountFileLinksRepo as any,
       } as any)
 
@@ -399,19 +365,14 @@ describe('Cascade Delete Utilities', () => {
   })
 
   describe('findExclusiveImagesForCharacter with a reference that names no link (Phase 5)', () => {
-    it('lists nothing for an avatar no store holds: its reference names nothing, and no row is read', async () => {
+    it('lists nothing for an avatar no store holds: its reference names nothing', async () => {
       const character = { ...createMockCharacter('char-1'), defaultImageId: 'disk-img', avatarOverrides: [] }
-      const diskRow = { ...createMockFile('disk-img', ['char-1']), storageKey: 'disk-img/portrait.jpg' }
-      const sharedRow = { ...createMockFile('disk-shared', ['char-1', 'chat-9']), storageKey: 'disk-shared/x.jpg' }
 
       mockGetRepositories.mockReturnValue({
         characters: {
           findByIdRaw: jest.fn().mockResolvedValue({ ...character, avatarOverrides: [{ chatId: 'chat-9', imageId: 'disk-shared' }] }),
           findByDefaultImageId: jest.fn().mockResolvedValue([]),
           findByAvatarOverrideImageId: jest.fn().mockResolvedValue([]),
-        },
-        files: {
-          findById: jest.fn(async (id: string) => (id === 'disk-img' ? diskRow : id === 'disk-shared' ? sharedRow : null)),
         },
         docMountFileLinks: { findByIdWithContent: jest.fn().mockResolvedValue(null) },
         docMountBlobs: { findById: jest.fn().mockResolvedValue(null) },
@@ -446,73 +407,30 @@ describe('Cascade Delete Utilities', () => {
       expect(result).toEqual([])
     })
 
-    describe('an attachment written before 4.17, named by its alias link (#599)', () => {
-      // What each picture is filed for is its link's subjects (refactor 4.17
-      // Phase 8); the rows' own `linkedTo` is left empty so only subjects count.
-      const LEGACY = { ...createMockFile('row-old', []), mountLinkId: null } as FileEntry
-      const OTHER = { ...createMockFile('row-other', []), mountLinkId: 'link-other' } as FileEntry
-      const SUBJECTS: Record<string, string[]> = {
-        'link-old': ['chat-1'],
-        'link-other': ['chat-1', 'chat-elsewhere'],
-      }
+    it('lists nothing for an attachment holding a retired files.id: it names no link (Phase 11)', async () => {
+      const findSubjectsByLinkIds = jest.fn(async (_ids: readonly string[]) => new Map())
+      mockGetRepositories.mockReturnValue({
+        chats: { getMessages: jest.fn().mockResolvedValue([createMockMessage('msg-1', ['row-old'])]) },
+        docMountFileLinks: { findByIdsWithContent: jest.fn(async () => []) },
+        docMountLinkMeta: { findSubjectsByLinkIds },
+        characters: {
+          findByDefaultImageId: jest.fn().mockResolvedValue([]),
+          findByAvatarOverrideImageId: jest.fn().mockResolvedValue([]),
+        },
+      } as any)
 
-      function install(characterRefs: { defaultImageIds?: string[] } = {}) {
-        const findByIdsOrMountLinkIds = jest.fn(async (ids: readonly string[]) =>
-          [LEGACY, OTHER].filter((row) => ids.includes(row.id)))
-        const findByDefaultImageId = jest.fn(async (id: string) =>
-          (characterRefs.defaultImageIds ?? []).includes(id) ? [createMockCharacter()] : [])
-        mockGetRepositories.mockReturnValue({
-          chats: {
-            getMessages: jest.fn().mockResolvedValue([createMockMessage('msg-1', ['link-old', 'row-other'])]),
-          },
-          files: { findByIdsOrMountLinkIds },
-          docMountLinkAliases: {
-            findLegacyFileIdsByLinkId: jest.fn(async (linkId: string) => (linkId === 'link-old' ? ['row-old'] : [])),
-            findLinkIdsByLegacyFileIds: jest.fn(async (ids: readonly string[]) =>
-              new Map(ids.includes('row-old') ? [['row-old', 'link-old']] : [])),
-          },
-          docMountFileLinks: {
-            findByIdsWithContent: jest.fn(async (ids: string[]) => ids.filter((id) => id === 'link-other').map((id) => ({ id }))),
-          },
-          docMountLinkMeta: {
-            findSubjectsByLinkIds: jest.fn(async (ids: readonly string[]) =>
-              new Map(ids.filter((id) => SUBJECTS[id]).map((id) => [id, SUBJECTS[id]]))),
-          },
-          characters: {
-            findByDefaultImageId,
-            findByAvatarOverrideImageId: jest.fn().mockResolvedValue([]),
-          },
-        } as any)
-        return { findByDefaultImageId }
-      }
+      const result = await findExclusiveImagesForChats(['chat-1'])
 
-      it('finds the row through the alias and lists its stored file by link, and only it', async () => {
-        install()
-        const result = await findExclusiveImagesForChats(['chat-1'])
-        // Addressed by the link (refactor 4.17 Phase 8 part 2: the delete goes
-        // through the door by link id), with the row that describes it.
-        expect(result.map((f) => [f.id, f.linkId, f.file?.id])).toEqual([['link-old', 'link-old', 'row-old']])
-      })
-
-      it('keeps the row when a character holds it by the alias link', async () => {
-        const { findByDefaultImageId } = install({ defaultImageIds: ['link-old'] })
-        const result = await findExclusiveImagesForChats(['chat-1'])
-        expect(result).toEqual([])
-        expect(findByDefaultImageId).toHaveBeenCalledWith('link-old')
-      })
+      expect(result).toEqual([])
+      expect(findSubjectsByLinkIds).toHaveBeenCalledWith([])
     })
   })
 
-  describe('findExclusiveImagesForChats with attachments that have no files row (refactor 4.17 Phase 8 part 2)', () => {
+  describe('findExclusiveImagesForChats by link (refactor 4.17 Phase 8 part 2)', () => {
     function install(subjects: Record<string, string[]>, defaultImageIds: string[] = []) {
       mockGetRepositories.mockReturnValue({
         chats: {
           getMessages: jest.fn().mockResolvedValue([createMockMessage('msg-1', ['link-new', 'link-shared'])]),
-        },
-        files: { findByIdsOrMountLinkIds: jest.fn(async () => []) },
-        docMountLinkAliases: {
-          findLegacyFileIdsByLinkId: jest.fn(async () => []),
-          findLinkIdsByLegacyFileIds: jest.fn(async () => new Map()),
         },
         docMountFileLinks: {
           findByIdsWithContent: jest.fn(async (ids: string[]) => ids.map((id) => ({ id, mountPointId: 'uploads', relativePath: `chat/${id}.webp` }))),
@@ -531,7 +449,7 @@ describe('Cascade Delete Utilities', () => {
     it('lists an attachment filed only for the chat, by its link', async () => {
       install({ 'link-new': ['chat-1'], 'link-shared': ['chat-1', 'chat-elsewhere'] })
       const result = await findExclusiveImagesForChats(['chat-1'])
-      expect(result).toEqual([{ id: 'link-new', linkId: 'link-new', file: null }])
+      expect(result).toEqual([{ id: 'link-new', linkId: 'link-new' }])
     })
 
     it('keeps one a character uses', async () => {
@@ -578,11 +496,6 @@ describe('Cascade Delete Utilities', () => {
         countByCharacterId: jest.fn().mockResolvedValue(0),
       }
 
-      const filesRepo = {
-        findById: jest.fn().mockResolvedValue(null),
-        findByIds: jest.fn().mockResolvedValue([]),
-      }
-
       const docMountFileLinksRepo = {
         findByIdWithContent: jest.fn().mockResolvedValue(null),
       }
@@ -592,7 +505,6 @@ describe('Cascade Delete Utilities', () => {
         chats: chatsRepo as any,
         personas: personasRepo as any,
         memories: memoriesRepo as any,
-        files: filesRepo as any,
         docMountFileLinks: docMountFileLinksRepo as any,
       } as any)
 
@@ -627,11 +539,6 @@ describe('Cascade Delete Utilities', () => {
         countByCharacterId: jest.fn().mockResolvedValue(25),
       }
 
-      const filesRepo = {
-        findById: jest.fn().mockResolvedValue(null),
-        findByIds: jest.fn().mockResolvedValue([]),
-      }
-
       const docMountFileLinksRepo = {
         findByIdWithContent: jest.fn().mockResolvedValue(null),
       }
@@ -641,7 +548,6 @@ describe('Cascade Delete Utilities', () => {
         chats: chatsRepo as any,
         personas: personasRepo as any,
         memories: memoriesRepo as any,
-        files: filesRepo as any,
         docMountFileLinks: docMountFileLinksRepo as any,
       } as any)
 
@@ -700,12 +606,6 @@ describe('Cascade Delete Utilities', () => {
         findByCharacterId: jest.fn().mockResolvedValue(memories),
       }
 
-      const filesRepo = {
-        findById: jest.fn().mockResolvedValue(null),
-        findByIds: jest.fn().mockResolvedValue([]),
-        delete: jest.fn().mockResolvedValue(true),
-      }
-
       const docMountFileLinksRepo = {
         findByIdWithContent: jest.fn().mockResolvedValue(null),
       }
@@ -715,7 +615,6 @@ describe('Cascade Delete Utilities', () => {
         chats: chatsRepo as any,
         personas: personasRepo as any,
         memories: memoriesRepo as any,
-        files: filesRepo as any,
         docMountFileLinks: docMountFileLinksRepo as any,
       } as any)
 
@@ -758,12 +657,6 @@ describe('Cascade Delete Utilities', () => {
         findByCharacterId: jest.fn().mockResolvedValue([]),
       }
 
-      const filesRepo = {
-        findById: jest.fn().mockResolvedValue(null),
-        findByIds: jest.fn().mockResolvedValue([]),
-        delete: jest.fn().mockResolvedValue(true),
-      }
-
       const docMountFileLinksRepo = {
         findByIdWithContent: jest.fn().mockResolvedValue(null),
       }
@@ -773,7 +666,6 @@ describe('Cascade Delete Utilities', () => {
         chats: chatsRepo as any,
         personas: personasRepo as any,
         memories: memoriesRepo as any,
-        files: filesRepo as any,
         docMountFileLinks: docMountFileLinksRepo as any,
       } as any)
 
@@ -803,11 +695,6 @@ describe('Cascade Delete Utilities', () => {
         memories: {
           countByCharacterId: jest.fn().mockResolvedValue(0),
           findByCharacterId: jest.fn().mockResolvedValue([]),
-        },
-        files: {
-          findById: jest.fn().mockResolvedValue(null),
-          findByIds: jest.fn().mockResolvedValue([]),
-          delete: jest.fn().mockResolvedValue(true),
         },
         docMountFileLinks: { findByIdWithContent: jest.fn().mockResolvedValue(null) },
         characterPluginData: { deleteByCharacterId: jest.fn().mockResolvedValue(0) },

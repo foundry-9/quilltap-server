@@ -3,8 +3,8 @@
  *
  * The description on file for a stored image (refactor 4.17 Phase 8 part 2):
  * the generation's revised prompt, then its prompt (both from the link's
- * meta), then the caption (the link's, else an older file's row's). Read the
- * same whether or not a `files` row describes the picture. The blind-model
+ * meta), then the link's caption. From Phase 11 no `files` row is read (the
+ * migration copied older rows' descriptions onto their links). The blind-model
  * fallback and the context builder's budget probe both ask it.
  */
 
@@ -17,9 +17,7 @@ jest.mock('@/lib/logger', () => ({
 function reposFor(file: {
   description?: string | null
   meta?: Record<string, unknown> | null
-  row?: { description: string | null } | null
 } | null) {
-  const findByIdsOrMountLinkIds = jest.fn(async () => (file?.row ? [{ id: 'row-1', mountLinkId: 'link-1', ...file.row }] : []))
   const repos = {
     docMountFileLinks: {
       findByIdsWithContent: jest.fn(async () => (file ? [{ id: 'link-1', fileName: 'p.webp', relativePath: 'p.webp', description: file.description ?? null }] : [])),
@@ -27,15 +25,13 @@ function reposFor(file: {
     docMountLinkMeta: {
       findByLinkIds: jest.fn(async () => (file?.meta ? new Map([['link-1', { linkId: 'link-1', category: 'IMAGE', source: 'GENERATED', ...file.meta }]]) : new Map())),
     },
-    docMountLinkAliases: { findLegacyFileIdsByLinkId: jest.fn(async () => []) },
-    files: { findByIdsOrMountLinkIds },
   } as unknown as PersistedImageDescriptionRepos
-  return { repos, findByIdsOrMountLinkIds }
+  return { repos }
 }
 
 describe('findPersistedImageDescription', () => {
   it('answers the revised prompt first, from the meta of a picture with no row', async () => {
-    const { repos, findByIdsOrMountLinkIds } = reposFor({
+    const { repos } = reposFor({
       meta: { generationPrompt: 'a harbour', generationRevisedPrompt: 'A harbour at dawn, fishing boats.' },
       description: 'A caption',
     })
@@ -43,7 +39,6 @@ describe('findPersistedImageDescription', () => {
       text: 'A harbour at dawn, fishing boats.',
       source: 'generation-revised-prompt',
     })
-    expect(findByIdsOrMountLinkIds).not.toHaveBeenCalled()
   })
 
   it('answers the prompt when there is no revision', async () => {
@@ -56,12 +51,9 @@ describe('findPersistedImageDescription', () => {
     await expect(findPersistedImageDescription('link-1', repos)).resolves.toEqual({ text: 'A copper kettle.', source: 'stored-description' })
   })
 
-  it('answers an older file\'s row description when its link has no caption', async () => {
-    const { repos } = reposFor({ meta: { source: 'UPLOADED' }, row: { description: 'Described on the row only.' } })
-    await expect(findPersistedImageDescription('link-1', repos)).resolves.toEqual({
-      text: 'Described on the row only.',
-      source: 'stored-description',
-    })
+  it('answers null for a link whose caption is only whitespace', async () => {
+    const { repos } = reposFor({ meta: { source: 'UPLOADED' }, description: '   ' })
+    await expect(findPersistedImageDescription('link-1', repos)).resolves.toBeNull()
   })
 
   it('answers null when nothing is on file, or the id names no link', async () => {

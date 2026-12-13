@@ -444,6 +444,10 @@ import { convertHeldAvatarJobsToHeldStatusMigration } from './convert-held-avata
 import { dropChatSettingsTableMigration } from './drop-chat-settings-table-v1';
 // Files: copy each files row's metadata beside its document-store link (link meta and subjects)
 import { copyFileMetadataBesideLinksMigration } from './copy-file-metadata-beside-links-v1';
+// Files: move each files row's caption, project and re-filed folder onto its link; archive bundles get sidecars
+import { moveFileRowFactsOntoLinksMigration } from './move-file-row-facts-onto-links-v1';
+// Files: drop the retired files table once every row is accounted for
+import { dropFilesTableMigration } from './drop-files-table-v1';
 // Message route trail: routeTrail column on chat_messages (every model tried, in order)
 import { addRouteTrailMessageColumnMigration } from './add-route-trail-message-column-v1';
 // Fixed rotation: cycleOrderParticipantIds column on chats (the cycle's drawn speaking order)
@@ -1110,6 +1114,10 @@ export const migrations: Migration[] = [
   dropChatSettingsTableMigration,
   // Files: each row's metadata copied beside its link (link meta and subjects)
   copyFileMetadataBesideLinksMigration,
+  // Files: each row's caption, project and re-filed folder onto its link; archive sidecars
+  moveFileRowFactsOntoLinksMigration,
+  // Files: the retired files table goes, once every row is accounted for
+  dropFilesTableMigration,
 ];
 
 export {
@@ -1618,5 +1626,7 @@ export {
   convertHeldAvatarJobsToHeldStatusMigration,
   dropChatSettingsTableMigration,
   copyFileMetadataBesideLinksMigration,
+  moveFileRowFactsOntoLinksMigration,
+  dropFilesTableMigration,
 };
 

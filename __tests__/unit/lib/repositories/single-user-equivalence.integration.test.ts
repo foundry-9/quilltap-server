@@ -145,7 +145,6 @@ const seeded = {
   imageProfile: '',
   embeddingProfile: '',
   apiKey: '',
-  file: '',
   project: '',
   group: '',
   llmLogs: [] as string[],
@@ -264,28 +263,8 @@ async function seed(): Promise<void> {
     } as never);
   }
 
-  // A file entry and a folder (the folder table is the file-identity spec's,
-  // but its `userId` lookups are read here all the same).
-  seeded.file = (await repos.files.create({
-    userId: U,
-    sha256: 'b'.repeat(64),
-    originalFilename: 'chart-of-the-point.png',
-    mimeType: 'image/png',
-    size: 2048,
-    width: 64,
-    height: 64,
-    linkedTo: [seeded.characters[0]],
-    source: 'UPLOADED',
-    category: 'IMAGE',
-    tags: [],
-    projectId: seeded.project,
-    folderPath: '/charts/',
-    storageKey: `files/${fixedId(70)}.png`,
-  } as never, opts(70))).id;
-
   // A stored file (refactor 4.17 Phase 10): a link with meta in Quilltap
-  // Uploads, which is what a files export carries. The row above has bytes in
-  // no store, so it is not one.
+  // Uploads, which is what a files export carries.
   // The real Uploads bridge (jest.setup.ts stands one in for every suite).
   // The blob table is made on first use, and the bridge writes it with raw SQL.
   await repos.docMountBlobs.verifyStructure();
@@ -379,8 +358,6 @@ async function readEverything(): Promise<Record<string, unknown>> {
   await record('scoped.embeddingProfiles.findById', () => scoped.embeddingProfiles.findById(seeded.embeddingProfile));
   await record('scoped.memories.findByCharacterId', () => scoped.memories.findByCharacterId(seeded.characters[0]));
   for (const [i, id] of seeded.memories.entries()) await record(`scoped.memories.findById[${i}]`, () => scoped.memories.findById(id));
-  await record('scoped.files.findAll', () => scoped.files.findAll());
-  await record('scoped.files.findById', () => scoped.files.findById(seeded.file));
   await record('scoped.projects.findAll', () => scoped.projects.findAll());
   await record('scoped.groups.findAll', () => scoped.groups.findAll());
   await record('scoped.llmLogs.findAll', () => scoped.llmLogs.findRecent(50));
@@ -416,12 +393,6 @@ async function readEverything(): Promise<Record<string, unknown>> {
   await record('embeddingProfiles.findByUserId', () => repos.embeddingProfiles.findAll());
   await record('embeddingProfiles.findDefault', () => repos.embeddingProfiles.findDefault());
   await record('embeddingProfiles.findByName', () => repos.embeddingProfiles.findByName('Card Catalogue'));
-  await record('files.findByUserId', () => repos.files.findAll());
-  await record('files.findByProjectId', () => repos.files.findByProjectId(seeded.project));
-  await record('files.findByFilenameInProject', () =>
-    repos.files.findByFilenameInProject(seeded.project, 'chart-of-the-point.png'));
-  await record('files.findByFilenameInScope', () =>
-    repos.files.findByFilenameInScope(seeded.project, '/charts/', 'chart-of-the-point.png'));
   await record('roleplayTemplates.findByUserId', () => repos.roleplayTemplates.findUserCreated());
   await record('roleplayTemplates.findAllForUser', () => repos.roleplayTemplates.findAll());
   await record('roleplayTemplates.findByName', () => repos.roleplayTemplates.findUserCreatedByName('Harbour Ballad'));

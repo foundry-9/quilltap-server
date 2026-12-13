@@ -127,7 +127,7 @@ function hydratedGetHandlers(
     export: async () => {
       try {
         // A tombstone export would be a pruned shell, and the full bundle
-        // already sits in the library as an ARCHIVE file (spec §4.1).
+        // already sits on disk as its archive bundle (spec §4.1).
         if (character.archivedAt) {
           return badRequest('This character is archived; rehydrate them to export, or use their archive bundle.');
         }

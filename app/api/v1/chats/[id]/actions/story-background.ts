@@ -8,7 +8,8 @@
 import { NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
-import { findFileRowForId, resolveStoredFile, storedFileUrl } from '@/lib/files/stored-file-ref';
+import { resolveStoredFile, storedFileUrl } from '@/lib/files/stored-file-ref';
+import { storedFileNameOf } from '@/lib/files/stored-file-records';
 import { enqueueStoryBackgroundGeneration } from '@/lib/background-jobs/queue-service';
 import { resolveImageProfileForChat } from '@/lib/image-gen/profile-resolution';
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
@@ -50,7 +51,6 @@ export async function handleGetStoryBackground(
     }
 
     const { link } = resolved;
-    const file = await findFileRowForId(chat.storyBackgroundImageId, repos);
     const backgroundUrl = storedFileUrl(resolved.linkId);
     const linkSummary = link.sha256
       ? await getPhotoLinkSummaryBySha256(link.sha256, repos)
@@ -59,7 +59,7 @@ export async function handleGetStoryBackground(
     return successResponse({
       backgroundUrl,
       fileId: resolved.linkId,
-      filename: file?.originalFilename ?? link.originalFileName ?? link.fileName,
+      filename: storedFileNameOf(link),
       sha256: link.sha256,
       linkSummary,
     });

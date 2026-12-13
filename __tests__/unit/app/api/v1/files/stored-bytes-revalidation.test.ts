@@ -1,11 +1,11 @@
 /**
- * The bytes under one fileId (and one storage key) can change: an overwrite
- * upload reuses the fileId (`findAndPrepareOverwrite`) and an edit on disk
- * keeps the storage key (the file watcher updates the row's sha256 and size).
- * The three file byte routes used to send `public, max-age=31536000,
+ * The bytes under one id can change: an overwrite upload replaces a file in
+ * place. The file byte routes used to send `public, max-age=31536000,
  * immutable`, so a browser kept the old picture for a year. They now send
- * `private, no-cache` with an `ETag` built from the row's sha256 and size and
- * answer a matching `If-None-Match` with 304.
+ * `private, no-cache` with an `ETag` built from the content's sha256 and size
+ * and answer a matching `If-None-Match` with 304. (The by-storage-key proxy,
+ * `/api/v1/files/proxy/[...key]`, went with the `files` table in refactor
+ * 4.17 Phase 11.)
  */
 
 import { NextRequest } from 'next/server';
@@ -21,9 +21,16 @@ jest.mock('@/lib/logger', () => {
   return { logger: noop };
 });
 
+/** The stored bytes a read answers. */
 const mockDownloadFile = jest.fn()
-jest.mock('@/lib/file-storage/manager', () => ({
-  fileStorageManager: { downloadFile: (...args: unknown[]) => mockDownloadFile(...args) },
+
+// The `[id]` routes serve a link (refactor 4.17 Phase 11: no `files` row).
+const mockResolveStoredFile = jest.fn()
+const mockReadStoredFileBytes = jest.fn()
+jest.mock('@/lib/files/stored-file-ref', () => ({
+  ...jest.requireActual('@/lib/files/stored-file-ref'),
+  resolveStoredFile: (...args: unknown[]) => mockResolveStoredFile(...args),
+  readStoredFileBytes: (...args: unknown[]) => mockReadStoredFileBytes(...args),
 }));
 
 const mockGenerateThumbnail = jest.fn()
@@ -36,13 +43,6 @@ jest.mock('@/lib/files/thumbnail-utils', () => ({
 
 import { handleDownloadFile } from '@/app/api/v1/files/[id]/actions/download';
 import { handleGetThumbnail } from '@/app/api/v1/files/[id]/actions/thumbnail';
-import { GET as proxyGet } from '@/app/api/v1/files/proxy/[...key]/route';
-import { getServerSession } from '@/lib/auth/session';
-import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory';
-import {
-  createMockRepositoryContainer,
-  setupAuthMocks,
-} from '@/__tests__/unit/lib/fixtures/mock-repositories';
 import type { RequestContext } from '@/lib/api/middleware';
 import { ifNoneMatchHits, storedBytesETag } from '@/lib/api/serve-stored-bytes';
 
@@ -61,17 +61,23 @@ function row(sha256: string, size: number) {
   };
 }
 
+/** A context whose id names a link holding `entry`'s content. */
 function ctxFor(entry: ReturnType<typeof row>): RequestContext {
-  return {
-    user: { id: 'user-1' },
-    repos: {
-      files: { findById: jest.fn().mockResolvedValue(entry), findByIdOrMountLinkId: jest.fn().mockResolvedValue(entry) },
-      // No link holds these bytes: the row is disk-keyed, served from its key.
-      docMountFileLinks: { findByIdWithContent: jest.fn().mockResolvedValue(null) },
-      // The byte route resolves ids from text, so it asks for an alias first; none here.
-      docMountLinkAliases: { findLinkIdByLegacyFileId: jest.fn().mockResolvedValue(null) },
-    },
-  } as unknown as RequestContext;
+  const link = {
+    id: entry.id,
+    mountPointId: 'mp-1',
+    relativePath: entry.storageKey,
+    fileName: entry.originalFilename,
+    originalMimeType: entry.mimeType,
+    sha256: entry.sha256,
+    fileSizeBytes: entry.size,
+  };
+  mockResolveStoredFile.mockResolvedValue({ linkId: link.id, via: 'link', link });
+  mockReadStoredFileBytes.mockImplementation(async () => {
+    const bytes: Buffer = await mockDownloadFile();
+    return { bytes, mimeType: entry.mimeType, sha256: entry.sha256, sizeBytes: bytes.length };
+  });
+  return { user: { id: 'user-1' }, repos: {} } as unknown as RequestContext;
 }
 
 function req(url: string, ifNoneMatch?: string): NextRequest {
@@ -164,38 +170,5 @@ describe('GET /api/v1/files/[id]?action=thumbnail', () => {
     );
     expect(response.status).toBe(200);
     expect(mockGenerateThumbnail).toHaveBeenCalled();
-  });
-});
-
-describe('GET /api/v1/files/proxy/[...key]', () => {
-  const url = 'http://localhost:3000/api/v1/files/proxy/uploads/portrait.webp';
-  const params = { params: Promise.resolve({ key: ['uploads', 'portrait.webp'] }) };
-
-  function wireRepos(entry: ReturnType<typeof row>) {
-    const repos = createMockRepositoryContainer();
-    (repos.files as unknown as Record<string, unknown>).findByStorageKey = jest.fn().mockResolvedValue(entry);
-    jest.mocked(getRepositories).mockReturnValue(repos as never);
-    jest.mocked(getRepositoriesSafe).mockResolvedValue(repos as never);
-    setupAuthMocks(jest.mocked(getServerSession) as never, repos);
-  }
-
-  it('is never immutable and answers 304 for an unchanged file', async () => {
-    wireRepos(row(SHA_A, 3));
-    const first = await proxyGet(req(url), params);
-    expect(first.status).toBe(200);
-    expect(first.headers.get('Cache-Control')).toBe('private, no-cache');
-    expect(first.headers.get('ETag')).toBe(storedBytesETag(SHA_A, 3));
-
-    mockDownloadFile.mockClear();
-    const second = await proxyGet(req(url, storedBytesETag(SHA_A, 3)), params);
-    expect(second.status).toBe(304);
-    expect(mockDownloadFile).not.toHaveBeenCalled();
-  });
-
-  it('serves the new bytes after an edit on disk', async () => {
-    wireRepos(row(SHA_B, 4));
-    const response = await proxyGet(req(url, storedBytesETag(SHA_A, 3)), params);
-    expect(response.status).toBe(200);
-    expect(response.headers.get('ETag')).toBe(storedBytesETag(SHA_B, 4));
   });
 });

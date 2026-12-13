@@ -16,6 +16,7 @@ import { promisify } from 'util';
 import { logger } from '@/lib/logger';
 import type {
   BackupManifest,
+  BackupArchiveBundle,
   BackupData,
   ChatWithMessages,
   InstanceSettingRow,
@@ -30,7 +31,6 @@ import type {
   ConnectionProfile,
   ImageProfile,
   EmbeddingProfile,
-  FileEntry,
   PromptTemplate,
   RoleplayTemplate,
   ProviderModel,
@@ -88,6 +88,16 @@ import {
 } from './legacy-migrations';
 import { getErrorMessage } from '@/lib/error-utils';
 import { coerceDocMountLinkMetaRow } from './mount-index-coercion';
+import { LEGACY_PROJECT_FILES_JSON, parseLegacyProjectFileEntry } from '../legacy-project-files';
+import type { LegacyFileRow } from '@/lib/files/legacy-file-row';
+import {
+  ARCHIVE_BUNDLE_FILENAME,
+  ARCHIVE_SIDECAR_FILENAME,
+  archiveBundleKey,
+  archiveSidecarFromLegacyRow,
+  isArchiveBundleId,
+  parseArchiveSidecar,
+} from '@/lib/characters/archive-bundles';
 
 const execFileAsync = promisify(execFile);
 
@@ -221,7 +231,24 @@ export async function parseBackupZip(zipPath: string): Promise<{ data: BackupDat
     const imageProfiles = await readJsonArrayFile<ImageProfile>(rootPath, 'data/image-profiles.json');
     const embeddingProfiles = await readJsonArrayFile<EmbeddingProfile>(rootPath, 'data/embedding-profiles.json');
     const memories = await readJsonArrayFile<SerializedMemory>(rootPath, 'data/memories.json');
-    const files = await readJsonArrayFile<FileEntry>(rootPath, 'data/files.json');
+    // files.json: the rows of the retired `files` table, written by backups
+    // made before 4.19 only (refactor 4.17 Phase 11). Read permanently; its
+    // ARCHIVE rows become archive bundles and its BACKUP rows are ignored.
+    const legacyFileRows = await readJsonArrayFileOptional<LegacyFileRow>(rootPath, 'data/files.json', []);
+    const { files, archiveBundles } = await readFilesAndArchiveBundles(rootPath, legacyFileRows, manifest.backupFormat);
+    // The legacy files/<projectId>/ directories of store-less projects (4.19
+    // on); an older backup carried them as files.json rows. Entries that do
+    // not describe a file under a project's directory are dropped.
+    const legacyProjectFileEntries = await readJsonArrayFileOptional<unknown>(rootPath, `data/${LEGACY_PROJECT_FILES_JSON}`, []);
+    const legacyProjectFiles = legacyProjectFileEntries
+      .map(parseLegacyProjectFileEntry)
+      .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+    if (legacyProjectFiles.length < legacyProjectFileEntries.length) {
+      moduleLogger.warn('Ignoring malformed legacy project file entries in the backup', {
+        entries: legacyProjectFileEntries.length,
+        kept: legacyProjectFiles.length,
+      });
+    }
     // Templates are optional for backwards compatibility with older backups
     const promptTemplates = await readJsonArrayFileOptional<PromptTemplate>(rootPath, 'data/prompt-templates.json', []);
     const roleplayTemplates = await readJsonArrayFileOptional<RoleplayTemplate>(rootPath, 'data/roleplay-templates.json', []);
@@ -340,7 +367,9 @@ export async function parseBackupZip(zipPath: string): Promise<{ data: BackupDat
       imageProfiles,
       embeddingProfiles,
       memories,
-      files,
+      ...(files.length > 0 ? { files } : {}),
+      archiveBundles,
+      ...(legacyProjectFiles.length > 0 ? { legacyProjectFiles } : {}),
       promptTemplates,
       roleplayTemplates,
       providerModels,
@@ -390,13 +419,123 @@ export async function parseBackupZip(zipPath: string): Promise<{ data: BackupDat
 }
 
 /**
+ * Split an older backup's `files.json` rows into the stored files restore
+ * folds into links (every row but `ARCHIVE` and `BACKUP`) and the character
+ * archive bundles; and add the bundles a 4.19 backup stages under
+ * `files/<id>/` with their `bundle.json` sidecars. A sidecar wins over an
+ * `ARCHIVE` row for the same id. `BACKUP` rows (a backup inside a backup)
+ * are dropped with a debug count, as the backup service always left them out.
+ */
+async function readFilesAndArchiveBundles(
+  rootPath: string,
+  rows: LegacyFileRow[],
+  backupFormat: number | undefined,
+): Promise<{ files: LegacyFileRow[]; archiveBundles: BackupArchiveBundle[] }> {
+  const bundles = new Map<string, BackupArchiveBundle>();
+  const filesRoot = path.join(rootPath, 'files');
+
+  // A 4.19 backup's bundles: files/<uuid>/bundle.json beside the bundle.
+  let entries: fs.Dirent[] = [];
+  try {
+    entries = await fs.promises.readdir(filesRoot, { withFileTypes: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+  let unreadableSidecars = 0;
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !isArchiveBundleId(entry.name)) continue;
+    let text: string;
+    try {
+      text = (await readArchiveFile(filesRoot, path.join(entry.name, ARCHIVE_SIDECAR_FILENAME))).toString('utf8');
+    } catch {
+      continue; // No sidecar: a directory of an older backup's ARCHIVE row, read below.
+    }
+    const sidecar = parseArchiveSidecar(text, `backup files/${entry.name}/${ARCHIVE_SIDECAR_FILENAME}`);
+    if (!sidecar || sidecar.id !== entry.name) {
+      unreadableSidecars++;
+      continue;
+    }
+    bundles.set(sidecar.id, { sidecar, bytesKeys: [archiveBundleKey(sidecar.id)] });
+  }
+
+  const files: LegacyFileRow[] = [];
+  let archiveRows = 0;
+  let backupRows = 0;
+  let malformedArchiveRows = 0;
+  for (const row of rows) {
+    if (row.category === 'BACKUP') {
+      backupRows++;
+      continue;
+    }
+    if (row.category !== 'ARCHIVE') {
+      files.push(row);
+      continue;
+    }
+    archiveRows++;
+    if (bundles.has(row.id)) continue;
+    try {
+      const sidecar = archiveSidecarFromLegacyRow(row);
+      // Where getFileFromExtractedBackup would look: the row's key (format 2
+      // on), else the format-1 layout; then the bundle's own key.
+      const bytesKeys = [
+        ...((backupFormat ?? 1) >= 2 && row.storageKey ? [row.storageKey] : []),
+        path.join(row.category, `${row.id}_${row.originalFilename}`),
+        `${row.id}/${ARCHIVE_BUNDLE_FILENAME}`,
+      ];
+      bundles.set(row.id, { sidecar, bytesKeys: Array.from(new Set(bytesKeys)) });
+    } catch (error) {
+      malformedArchiveRows++;
+      moduleLogger.warn('An ARCHIVE row in the backup does not describe a bundle; ignoring it', {
+        fileId: row.id,
+        error: getErrorMessage(error),
+      });
+    }
+  }
+
+  moduleLogger.debug('Read the backup\'s stored-file rows and archive bundles', {
+    fileRows: rows.length,
+    storedFileRows: files.length,
+    archiveRows,
+    malformedArchiveRows,
+    backupRowsIgnored: backupRows,
+    archiveBundles: bundles.size,
+    unreadableSidecars,
+  });
+  return { files, archiveBundles: Array.from(bundles.values()) };
+}
+
+/**
+ * The bytes of one archive bundle a backup carries: the first of its
+ * `bytesKeys` that is a regular file inside the backup's `files/`. Null when
+ * none is (or a key would leave the archive).
+ */
+export async function getArchiveBundleFromExtractedBackup(
+  rootPath: string,
+  bundle: BackupArchiveBundle,
+): Promise<Buffer | null> {
+  const filesRoot = path.join(rootPath, 'files');
+  for (const key of bundle.bytesKeys) {
+    try {
+      return await readArchiveFile(filesRoot, key);
+    } catch (error) {
+      if (isPathOutsideBaseError(error)) {
+        moduleLogger.warn('Refusing backup archive bundle path outside the archive', { archiveFileId: bundle.sidecar.id });
+        return null;
+      }
+    }
+  }
+  moduleLogger.debug('Archive bundle bytes not found in the backup', { archiveFileId: bundle.sidecar.id, tried: bundle.bytesKeys });
+  return null;
+}
+
+/**
  * Gets a file from the extracted backup directory by its metadata.
  * Returns the file contents as a Buffer, or null if not found.
  * Only one file is in memory at a time.
  */
 export async function getFileFromExtractedBackup(
   rootPath: string,
-  file: FileEntry,
+  file: Pick<LegacyFileRow, 'id' | 'category' | 'originalFilename' | 'storageKey'>,
   backupFormat?: number
 ): Promise<Buffer | null> {
   // New format (backupFormat 2 and up): files stored by storageKey path.

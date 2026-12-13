@@ -41,7 +41,7 @@ import type { getRepositories } from '@/lib/database/repositories';
 import type { DocMountLinkMeta } from '@/lib/schemas/mount-index.types';
 import { getPhotoLinkSummaryBySha256 } from './photo-link-summary';
 import { isPhotosRelativePath } from './photos-paths';
-import { buildMountFileUrl, findFileRowForId, readStoredFileBytes } from '@/lib/files/stored-file-ref';
+import { buildMountFileUrl, readStoredFileBytes } from '@/lib/files/stored-file-ref';
 import {
   findStoredFilesByLinkIds,
   storedFileNameOf,
@@ -49,7 +49,7 @@ import {
   type StoredFileRecord,
 } from '@/lib/files/stored-file-records';
 import { saveToCharacterGallery } from './character-gallery-service';
-import type { GenerationModeration } from '@/lib/schemas/file.types';
+import type { GenerationModeration } from '@/lib/schemas/mount-index.types';
 import { withGenerationModeration } from './uncensored-images';
 import { deleteStoredFile } from '@/lib/files/delete-stored-file';
 import type { FileAssociation } from '@/lib/files/get-file-associations';
@@ -305,15 +305,13 @@ export interface DeleteAvatarRollOutput {
  * route answers `FILE_HAS_ASSOCIATIONS`). Otherwise, once those uses are
  * cleared, the chats whose seat shows the roll (`chats.characterAvatars`,
  * where the avatar job binds a roll) are unbound, and only then does the link
- * go, its meta with it; the bytes go when no other link holds them, and the
- * `files` row that described the roll goes with its link.
+ * go, its meta with it; the bytes go when no other link holds them.
  *
  * An album copy is never a casualty. If the operator kept this plate in the
  * character's `photos/` folder, that link stays and the bytes stay with it.
  * A roll whose own link *is* the album copy (see the module note) keeps that
- * link, which simply stops being a roll: its meta loses the key, and only the
- * pointers and the row that named the roll by its row id are cleared. Either
- * way the picture is still in the album where they put it.
+ * link, which simply stops being a roll: its meta loses the key. Either way
+ * the picture is still in the album where they put it.
  *
  * The cache reads live links only, so the next time this configuration comes
  * round the house simply draws it again.
@@ -330,19 +328,15 @@ export async function deleteAvatarRoll(
 
   const vault = await getCharacterVaultStore(characterId);
   const { rollLink, albumLink } = await classifyRollLinks(roll, vault?.mountPointId ?? null, repos);
-  const row = await findFileRowForId(roll.linkId, repos);
 
   if (rollLink) {
-    // The ids a chat seat may bind the roll by: its link, and its row (a
-    // pointer written before 4.17 and missed by the reference rewrite).
-    const seatIds = [rollLink.linkId, row?.id].filter((id): id is string => !!id);
     let chatsScrubbed = 0;
     const result = await deleteStoredFile(
       rollLink.linkId,
       {
         dissociate: input.dissociate,
         beforeRemove: async () => {
-          chatsScrubbed = await scrubChatAvatars(characterId, seatIds, repos);
+          chatsScrubbed = await scrubChatAvatars(characterId, [rollLink.linkId], repos);
         },
       },
       repos,
@@ -366,7 +360,6 @@ export async function deleteAvatarRoll(
       context: LOG_CONTEXT,
       characterId,
       linkId: roll.linkId,
-      rowsDeleted: result.rowsDeleted,
       keptInAlbum: !!albumLink,
       blobRemoved,
       chatsScrubbed,
@@ -375,37 +368,15 @@ export async function deleteAvatarRoll(
     return { deleted: true, blobRemoved, chatsScrubbed, keptInAlbum: !!albumLink };
   }
 
-  // The roll is its album copy: the link stays and stops being a roll. Only
-  // what named the roll by its row id stops naming anything.
-  const rowIds = row ? [row.id] : [];
-  const chatsScrubbed = await scrubChatAvatars(characterId, rowIds, repos);
-  const character = await repos.characters.findById(characterId);
-  if (character && rowIds.length > 0) {
-    const updates: { defaultImageId?: string | null; avatarOverrides?: typeof character.avatarOverrides } = {};
-    if (character.defaultImageId && rowIds.includes(character.defaultImageId)) {
-      updates.defaultImageId = null;
-    }
-    const remainingOverrides = (character.avatarOverrides ?? []).filter(o => !rowIds.includes(o.imageId));
-    if (remainingOverrides.length !== (character.avatarOverrides ?? []).length) {
-      updates.avatarOverrides = remainingOverrides;
-    }
-    if (Object.keys(updates).length > 0) {
-      await repos.characters.update(characterId, updates);
-    }
-  }
+  // The roll is its album copy: the link stays and stops being a roll.
   const { linkId: _linkId, createdAt: _createdAt, updatedAt: _updatedAt, ...descriptive } = roll.meta;
   await repos.docMountLinkMeta.upsertLinkMeta(roll.linkId, { meta: { ...descriptive, generationKey: null } });
-  if (row) {
-    await repos.files.delete(row.id);
-  }
   logger.info('[AvatarRolls] Album copy that was the roll keeps its link and loses the key', {
     context: LOG_CONTEXT,
     characterId,
     linkId: roll.linkId,
-    fileId: row?.id ?? null,
-    chatsScrubbed,
   });
-  return { deleted: true, blobRemoved: false, chatsScrubbed, keptInAlbum: !!albumLink };
+  return { deleted: true, blobRemoved: false, chatsScrubbed: 0, keptInAlbum: !!albumLink };
 }
 
 // ---------------------------------------------------------------------------

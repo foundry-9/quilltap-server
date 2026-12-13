@@ -14,7 +14,7 @@ import { Icon } from '@/components/ui/icon'
 import {
   isUncensoredGeneration,
   type GenerationModeration,
-} from '@/lib/schemas/file.types'
+} from '@/lib/schemas/mount-index.types'
 
 const DETAIL: Record<Exclude<GenerationModeration, 'moderated'>, string> = {
   'uncensored-profile': 'Painted by an uncensored studio of your own choosing',

@@ -37,33 +37,22 @@ const FILES_ROW_READ = /\bfiles\.findById\(/
  * id, each with the phase that rewrites it. A file leaves the list when it
  * stops reading a row that way (the last test keeps the list from going stale).
  */
-const ROW_READ_RETIREMENT_LIST: Record<string, string> = {
-  'lib/import/quilltap-import/execute.ts': "preserveIds collision check on an older bundle's row id against this instance's rows from before 4.18 (Phase 11)",
-  'lib/import/quilltap-import/preview.ts': "import preview collision check on an older bundle's row id against this instance's rows from before 4.18 (Phase 11)",
-  'lib/import/quilltap-import/import-files.ts': "insert-policy collision check on an older bundle's file record id against this instance's rows (from before 4.18, and the re-filed imports' folder rows; Phase 11)",
-  'lib/characters/archive-service.ts': 'an archive bundle row (sidecar, Phase 11)',
-  'lib/files/delete-stored-file.ts': "deletes the rows an alias ties to the link it deletes, by their own ids, while writers still write rows (the rest of Phase 8; Phase 11)",
-}
+const ROW_READ_RETIREMENT_LIST: Record<string, string> = {}
 
 /**
  * A `files` row read by "its id or the link it records", which misses a row
  * known only by alias: the single read, or its batch form
- * (`findByIdsOrMountLinkIds`, whose door is `findFileRowsForIds`; #599).
+ * (`findByIdsOrMountLinkIds`; #599).
  */
 const ROW_OR_RECORDED_LINK_READ = /\bfiles\.(?:findByIdOrMountLinkId|findByIdsOrMountLinkIds)\(/
 
 /**
- * Refactor 4.17 Phase 5: a door handed an id that may be a link id finds the
- * row behind it with `findFileRowForId` (`lib/files/stored-file-ref.ts`),
- * which also reads the row's alias (most rows written before 4.17 record no
- * link). `files.findByIdOrMountLinkId` misses those rows; these files still
- * call it, each for a reason. A file leaves the list when it stops.
+ * Refactor 4.17 Phase 5: `files.findByIdOrMountLinkId` misses a row known
+ * only by alias; these files still call it, each for a reason. A file leaves
+ * the list when it stops. Refactor 4.17 Phase 11 emptied it: the row helpers
+ * (`findFileRowForId`, `findFileRowsForIds`) are gone with the table.
  */
-const ROW_OR_RECORDED_LINK_LIST: Record<string, string> = {
-  'lib/files/stored-file-ref.ts': 'the door itself (findFileRowForId, findFileRowsForIds)',
-  'app/api/v1/files/[id]/actions/thumbnail.ts': 'byte route fallback for bytes outside every store, by row id (Phase 11)',
-  'app/api/v1/files/[id]/actions/download.ts': 'byte route fallback for bytes outside every store, by row id (Phase 11)',
-}
+const ROW_OR_RECORDED_LINK_LIST: Record<string, string> = {}
 
 /**
  * Split source into its top-level functions (and other top-level statements),
@@ -138,7 +127,7 @@ describe('stored-file reference chokepoint', () => {
     expect(stale).toEqual([])
   })
 
-  it('finds the row behind a link with findFileRowForId outside the named list (Phase 5)', () => {
+  it('reads no row by its id or recorded link outside the named list (Phase 5)', () => {
     const offenders = files
       .filter((f) => ROW_OR_RECORDED_LINK_READ.test(f.code))
       .map((f) => f.rel)

@@ -115,11 +115,6 @@ const WRITERS: Record<string, () => Promise<string>> = {
     if (!row) throw new Error('embedding status row not written');
     return row.id;
   },
-  files: async () => (await getRepositories().files.create({
-    userId: RETIRED_USER_ID, sha256: 'c'.repeat(64), originalFilename: 'calling-card.png', mimeType: 'image/png',
-    size: 512, width: 8, height: 8, linkedTo: [], source: 'UPLOADED', category: 'IMAGE', tags: [],
-    projectId: null, folderPath: '/', storageKey: 'files/calling-card.png',
-  } as never)).id,
   image_profiles: async () => (await getRepositories().imageProfiles.create({
     userId: RETIRED_USER_ID, name: 'Magic Lantern', provider: 'OPENAI', apiKeyId: null, baseUrl: null,
     modelName: 'gpt-image-1', parameters: {}, isDefault: false, tags: [],
@@ -136,12 +131,19 @@ const WRITERS: Record<string, () => Promise<string>> = {
   } as never)).id,
 };
 
+/**
+ * The registered tables a repository still writes. The retired `files` table
+ * stays registered until `drop-files-table-v1` drops it, but no repository
+ * writes it any more (refactor 4.17 Phase 11).
+ */
+const WRITTEN_TABLES = [...LEGACY_OWNER_COLUMN_TABLES].filter((table) => table !== 'files').sort();
+
 describe('the insert fills the legacy owner column (U3)', () => {
-  it('has a writer for every registered table', () => {
-    expect(Object.keys(WRITERS).sort()).toEqual([...LEGACY_OWNER_COLUMN_TABLES].sort());
+  it('has a writer for every registered table a repository writes', () => {
+    expect(Object.keys(WRITERS).sort()).toEqual(WRITTEN_TABLES);
   });
 
-  it.each([...LEGACY_OWNER_COLUMN_TABLES].sort())('%s: a row written through its repository carries the single user', async (table) => {
+  it.each(WRITTEN_TABLES)('%s: a row written through its repository carries the single user', async (table) => {
     expect(hasOwnerColumn(table)).toBe(true);
     const id = await WRITERS[table]();
     expect(ownerOf(table, id)).toBe(SINGLE_USER_ID);

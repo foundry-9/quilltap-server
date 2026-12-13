@@ -77,22 +77,24 @@ The Librarian (the part of Quilltap that reports document activity) posts a note
 
 ## Stray Files
 
-Quilltap watches the `files/` folder inside your [data directory](data-directory.md). Quilltap no longer stores anything there itself. If you drop a file in by hand, Quilltap records it as a stray, meaning a file in the folder that belongs to no store. It takes the same inventory each time Quilltap starts.
+Quilltap no longer stores anything loose in the `files/` folder inside your [data directory](data-directory.md). That folder holds only thumbnails, the bundles of archived characters, and some leftovers from older versions. Any other file in it is a stray: a file that belongs to no store, such as one you dropped in by hand. A chat terminal starts in this folder, so a file you create there without changing folders is a stray too. Move it somewhere else before you choose **Discard them** if you want to keep it.
+
+Quilltap looks for strays when you open the Files page. It reads the folder itself each time, so a file you add or remove there shows up the next time the page loads. Thumbnails, archived-character bundles, and the old folder of a project that has no document store of its own are never counted.
 
 When strays exist, a notice at the top of the Files page says how many there are and how big they are. It offers two choices:
 
 - **File them** copies each stray that exists nowhere else into this store under `recovered/`, then removes the loose original.
 - **Discard them** deletes the strays after a confirmation whose button reads **Discard files**. The confirmation tells you how many exist nowhere else and will be gone for good.
 
-Two rules apply either way. A stray that is only a copy of a file Quilltap already tracks is removed. A stray that something still uses, such as a character's portrait, is never removed.
+Either way, a stray that is an exact copy of a file a store already holds is removed. Two identical strays count as one file and its copy. A picture is only a copy when the store holds the very same file. Quilltap saves pictures as WebP, so an original PNG or JPEG is not a match for the WebP copy in a store, and it counts as a stray that exists nowhere else.
 
-If your data directory is on a network share and Quilltap does not notice changes, set the environment variable `QUILLTAP_WATCHER_POLLING=1`. Quilltap then checks the directory every couple of seconds instead of waiting for change events.
+The notice does not appear until Quilltap has finished moving older files into stores when it starts (see the next section). Until then, some loose files may still be the only copy of a picture something uses, so Quilltap does not offer to file or discard anything yet.
 
 ### Older files moved in by the 4.17 update
 
 Before Quilltap 4.17, some uploads and generated pictures were kept as loose files in the `files/` folder instead of in a store. The first time Quilltap 4.17 starts, it copies each of those files into a store: the file's project store if it belonged to a project and that store can take uploads, and otherwise this store under `recovered/`. If the store already holds the same file, Quilltap uses that one instead of making a copy. Portraits, chat attachments, story backgrounds and item pictures that used one of those files now use the copy, so they keep showing the same picture. Loose files that you dropped into the folder yourself, and that nothing uses, are left for you to file or discard as strays.
 
-The loose original stays in the `files/` folder. The next time Quilltap starts, it is listed as a stray on this page (see "Stray Files" above). The store already has a copy, so discarding it is the usual choice. For a picture, choosing **File them** makes a second copy: the store's copy was saved as WebP, so the original no longer matches it and counts as a different file. If you want to keep the original image file, copy it out of the folder before you discard it.
+The loose original stays in the `files/` folder, and the Files page lists it as a stray (see "Stray Files" above). For most files the store's copy is identical, so Quilltap counts the original as a copy and removes it whichever choice you make. A picture is different: the store saved it as WebP, so its original is not a match for the store's copy, and it counts as a stray that exists nowhere else. **File them** would keep a second copy of that picture under `recovered/`, so **Discard them** is usually the better choice. If you want to keep an original image file, copy it out of the folder before you discard the strays.
 
 If you delete one of these copies while something still uses it, Quilltap lists those uses and asks again before it deletes, as with any other file.
 

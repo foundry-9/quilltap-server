@@ -144,7 +144,7 @@ export async function handleExportEntities(req: NextRequest, context: RequestCon
       case 'characters': {
         // Archived characters don't appear in the export picker: a tombstone
         // export would carry the pruned vault only, and the full bundle
-        // already exists as an ARCHIVE file (spec §4.1 — "block it").
+        // already exists as its archive bundle (spec §4.1 — "block it").
         const characters = (await repos.characters.findAll()).filter((c) => !c.archivedAt);
         for (const char of characters) {
           const memories = await repos.memories.findByCharacterId(char.id);

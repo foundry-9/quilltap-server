@@ -1,11 +1,10 @@
 /**
- * The one rule for "something still points at this `files` row", shared by
- * startup reconciliation and the `files/` watcher.
+ * The one rule for "something still points at this `files` row", which the
+ * migration `move-general-doc-files-to-store-v1` asks.
  */
 
 import {
   hasOwnerLinks,
-  isFileRecordReferenced,
   loadCharacterFileReferences,
 } from '@/lib/file-storage/record-references';
 
@@ -41,20 +40,12 @@ describe('loadCharacterFileReferences', () => {
   });
 });
 
-describe('isFileRecordReferenced', () => {
-  const refs = new Set(['avatar-1']);
-
-  it('is true for a row a character names', () => {
-    expect(isFileRecordReferenced({ id: 'avatar-1', linkedTo: [] }, refs)).toBe(true);
-  });
-
+describe('hasOwnerLinks', () => {
   it('is true for a row linked to an owner', () => {
-    expect(isFileRecordReferenced({ id: 'other', linkedTo: ['message-1'] }, refs)).toBe(true);
     expect(hasOwnerLinks({ linkedTo: ['message-1'] })).toBe(true);
   });
 
-  it.each([[[]], [null], [undefined]])('is false for an unnamed row whose linkedTo is %j', (linkedTo) => {
-    expect(isFileRecordReferenced({ id: 'other', linkedTo }, refs)).toBe(false);
+  it.each([[[]], [null], [undefined]])('is false for a row whose linkedTo is %j', (linkedTo) => {
     expect(hasOwnerLinks({ linkedTo })).toBe(false);
   });
 });

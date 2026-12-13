@@ -46,6 +46,7 @@ jest.mock('@/lib/memory/index-store', () => ({ memoryIndex: { reloadAll: jest.fn
 jest.mock('@/lib/file-storage/library-file-writer', () => ({ writeLibraryFileBytes: jest.fn() }))
 jest.mock('@/lib/paths', () => ({
   getNpmPluginsDir: jest.fn(() => '/tmp/qt-test-plugins'),
+  getFilesDir: jest.fn(() => '/tmp/qt-backup-test-absent-files'),
   getThemesDir: jest.fn(() => '/tmp/qt-test-themes'),
 }))
 jest.mock('@/lib/database/backends/sqlite/llm-logs-client', () => ({ isLLMLogsDegraded: jest.fn(() => true) }))

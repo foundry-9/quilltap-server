@@ -12,8 +12,8 @@
  *
  * One list serves the export wizard's picker (`lib/system-tools/export.ts`),
  * the export preview and the writer, so all three offer the same files under
- * the same ids, and the one exclusion rule (`isFileExcludedFromExport`)
- * applies to each.
+ * the same ids. Nothing is excluded: a link's meta category is never `BACKUP`
+ * or `ARCHIVE`, and archive bundles are not links (`excluded-files.ts`).
  *
  * Server-only.
  *
@@ -28,9 +28,7 @@ import {
   getLanternBackgroundsMountPointId,
   getUserUploadsMountPointId,
 } from '@/lib/instance-settings';
-import { rowCaptionsForUncaptionedLinks } from '@/lib/files/stored-file-caption';
 import { projectOwnStoreId } from '@/lib/projects/project-file-stats';
-import { isFileExcludedFromExport } from './excluded-files';
 import type { ExportedLibraryFile, ExportedLinkMeta, LibraryFileStoreKind } from './types';
 
 const logger = baseLogger.child({ module: 'export:library-files' });
@@ -45,8 +43,6 @@ export interface LibraryFileEntry {
 export interface LibraryFileContext {
   /** Each link's subjects (absent: none). */
   subjects: Map<string, string[]>;
-  /** A caption from the `files` row behind a link whose own caption is empty. */
-  rowDescriptions: Map<string, string>;
   /** Store id → its kind (absent: a plain store). */
   storeKinds: Map<string, LibraryFileStoreKind>;
   /** Store id → the project whose own store it is. */
@@ -58,8 +54,6 @@ type Repos = Pick<
   | 'docMountPoints'
   | 'docMountLinkMeta'
   | 'docMountFileLinks'
-  | 'docMountLinkAliases'
-  | 'files'
   | 'projects'
   | 'characters'
   | 'groups'
@@ -84,6 +78,7 @@ export function exportedLinkMeta(meta: DocMountLinkMeta): ExportedLinkMeta {
     generationKey: meta.generationKey ?? null,
     generationModeration: meta.generationModeration ?? null,
     tags: [...meta.tags],
+    ...(meta.refiledFromFolder ? { refiledFromFolder: meta.refiledFromFolder } : {}),
     createdAt: meta.createdAt,
     updatedAt: meta.updatedAt,
   };
@@ -91,11 +86,10 @@ export function exportedLinkMeta(meta: DocMountLinkMeta): ExportedLinkMeta {
 
 /**
  * Every stored file a `files` export may carry, oldest first: each live link
- * with meta in any store, less what {@link isFileExcludedFromExport} keeps
- * home by the meta's category. A link's folder is the user's own (a project's
- * `archives/` is an ordinary folder), so it is never asked: the system's
- * backups and archives were `files` rows, never links with meta. With `ids`,
- * only those link ids.
+ * with meta in any store. A link's folder is the user's own (a project's
+ * `archives/` is an ordinary folder), so nothing is left home by folder; the
+ * system's backups and archives were `files` rows, never links with meta.
+ * With `ids`, only those link ids.
  *
  * Reads strictly: a store, meta or link read that fails throws, so an export
  * fails rather than finishing with files missing.
@@ -115,15 +109,9 @@ export async function listExportableLibraryFiles(
     ? await repos.docMountFileLinks.findByIdsWithContentOrThrow(Array.from(metaByLink.keys()))
     : [];
   const entries: LibraryFileEntry[] = [];
-  let excluded = 0;
   for (const link of links) {
     const meta = metaByLink.get(link.id);
-    if (!meta) continue;
-    if (isFileExcludedFromExport({ category: meta.category, folderPath: null })) {
-      excluded++;
-      continue;
-    }
-    entries.push({ link, meta });
+    if (meta) entries.push({ link, meta });
   }
   entries.sort((a, b) =>
     String(a.meta.createdAt).localeCompare(String(b.meta.createdAt)) || a.link.id.localeCompare(b.link.id),
@@ -133,13 +121,9 @@ export async function listExportableLibraryFiles(
     withMeta: withMeta.length,
     requested: ids?.length ?? null,
     listed: entries.length,
-    excluded,
   });
   return entries;
 }
-
-/** Moved to `lib/files/stored-file-caption.ts` (shared with the readers that reuse a caption). */
-export { rowCaptionsForUncaptionedLinks } from '@/lib/files/stored-file-caption';
 
 /** The name a person knows a stored file by. */
 export function libraryFileName(link: Pick<DocMountFileLinkWithContent, 'originalFileName' | 'fileName'>): string {
@@ -148,9 +132,9 @@ export function libraryFileName(link: Pick<DocMountFileLinkWithContent, 'origina
 
 /**
  * What every record of one export needs to know beyond its own link, read
- * once: subjects, the captions of `files` rows behind links that have none
- * (while rows are still written; Phase 11 retires the read), which kind of
- * store each is, and which project each store belongs to.
+ * once: subjects, which kind of store each is, and which project each store
+ * belongs to. A link's caption is its own description (refactor 4.17 Phase
+ * 11 moved older rows' captions onto their links).
  */
 export async function loadLibraryFileContext(
   entries: readonly LibraryFileEntry[],
@@ -158,10 +142,6 @@ export async function loadLibraryFileContext(
 ): Promise<LibraryFileContext> {
   const linkIds = entries.map((entry) => entry.link.id);
   const subjects = await repos.docMountLinkMeta.findSubjectsByLinkIdsOrThrow(linkIds);
-  const rowDescriptions = await rowCaptionsForUncaptionedLinks(
-    entries.map((entry) => entry.link),
-    repos,
-  );
 
   const storeKinds = new Map<string, LibraryFileStoreKind>();
   const [uploads, lantern, general] = await Promise.all([
@@ -195,11 +175,10 @@ export async function loadLibraryFileContext(
   logger.debug('Loaded the files export context', {
     files: entries.length,
     withSubjects: subjects.size,
-    rowCaptions: rowDescriptions.size,
     stores: storeIds.size,
     projectStores: projectByStore.size,
   });
-  return { subjects, rowDescriptions, storeKinds, projectByStore };
+  return { subjects, storeKinds, projectByStore };
 }
 
 /**
@@ -213,7 +192,7 @@ export function libraryFileRecord(
   storedMimeType: string | null,
 ): ExportedLibraryFile {
   const { link, meta } = entry;
-  const description = link.description?.trim() ? link.description : context.rowDescriptions.get(link.id) ?? '';
+  const description = link.description ?? '';
   return {
     id: link.id,
     fileName: link.fileName,

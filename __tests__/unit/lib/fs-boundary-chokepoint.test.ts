@@ -34,12 +34,12 @@ const FS_IMPORT =
 const ALLOWED_FS_IMPORTERS = new Set<string>([
   // ── Path provider and containment ────────────────────────────────────────
   'lib/paths.ts',
+  'lib/characters/archive-bundles.ts', // archive bundles and their bundle.json sidecars under files/ (refactor 4.17 Phase 11); migrations need it synchronously
   'lib/paths/resolve-inside.ts',
 
   // ── Generic file provider (local backend) and its watchers ───────────────
   'lib/file-storage/backends/local/index.ts',
   'lib/file-storage/scanner.ts',
-  'lib/file-storage/watcher.ts',
   'lib/files/atomic-write-core.ts', // the atomic-write door's body (atomic-write.ts binds the logger)
   'lib/files/recursive-watcher.ts',
   'lib/files/walk.ts',

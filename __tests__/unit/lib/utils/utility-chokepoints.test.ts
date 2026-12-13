@@ -386,7 +386,6 @@ const BLOCKS: Block[] = [
     baseline: {
       // Text that only reaches a log line moves when its file is touched (§5.4, settled 7).
       'lib/characters/archive-service.ts': 2,
-      'lib/file-storage/watcher.ts': 3,
       'lib/import/ndjson-reader.ts': 2,
       'lib/mount-index/folder-ops.ts': 1,
       'lib/mount-index/sync/apply-store.ts': 1,

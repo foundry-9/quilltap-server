@@ -2021,6 +2021,10 @@
           "enum": ["moderated", "uncensored-profile", "uncensored-routed", "uncensored-failover", null]
         },
         "tags": { "type": "array", "items": { "$ref": "#/$defs/UUID" } },
+        "refiledFromFolder": {
+          "type": ["string", "null"],
+          "description": "For a file Quilltap re-filed under recovered/, restored/ or imported/ in Quilltap Uploads: the folder it was filed under before (for example /story-backgrounds/), which its path no longer says (4.19 on; absent from older bundles)."
+        },
         "createdAt": { "$ref": "#/$defs/Timestamp" },
         "updatedAt": { "$ref": "#/$defs/Timestamp" }
       }
@@ -2053,7 +2057,7 @@
         "fileType": { "enum": ["pdf", "docx", "markdown", "txt", "json", "jsonl", "blob"] },
         "sha256": { "type": "string", "minLength": 64, "maxLength": 64, "description": "SHA-256 of the stored bytes." },
         "size": { "type": "integer", "minimum": 0 },
-        "description": { "type": "string", "description": "The caption: the link's description, or (while files rows are still written) that of the row behind the link when the link has none." },
+        "description": { "type": "string", "description": "The caption: the link's description." },
         "folder": { "type": "string", "description": "The folder inside its store, '' at the root, no leading or trailing slash." },
         "storeKind": { "enum": ["uploads", "lantern-backgrounds", "general", "project", "character-vault", "store"], "description": "Provenance: which kind of store held it." },
         "projectId": { "anyOf": [{ "$ref": "#/$defs/UUID" }, { "type": "null" }], "description": "The project whose own store held it." },

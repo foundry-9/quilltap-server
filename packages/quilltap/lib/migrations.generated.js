@@ -1127,5 +1127,13 @@ module.exports = [
   {
     "id": "copy-file-metadata-beside-links-v1",
     "description": "Files: copy each files row's metadata beside its document-store link (link meta and subjects)"
+  },
+  {
+    "id": "move-file-row-facts-onto-links-v1",
+    "description": "Files: move each files row's caption, project and re-filed folder onto its link; archive bundles get sidecars"
+  },
+  {
+    "id": "drop-files-table-v1",
+    "description": "Files: drop the retired files table once every row is accounted for"
   }
 ];

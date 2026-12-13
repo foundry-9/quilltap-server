@@ -22,8 +22,9 @@ import { logger } from '@/lib/logger';
 import { redactPluginConfigSecrets } from '@/lib/plugins/config-secrets';
 import { blobToFloat32 } from '@/lib/embedding/float32-conversion';
 import { getRepositories } from '@/lib/repositories/factory';
-import { fileStorageManager } from '@/lib/file-storage/manager';
-import { getNpmPluginsDir, getThemesDir } from '@/lib/paths';
+import { listArchiveBundles, readArchiveBundleBytes, serializeArchiveSidecar, archiveBundleKey, archiveSidecarKey, type ArchiveBundleSidecar } from '@/lib/characters/archive-bundles';
+import { getFilesDir, getNpmPluginsDir, getThemesDir } from '@/lib/paths';
+import { listLegacyProjectFiles, LEGACY_PROJECT_FILES_JSON } from './legacy-project-files';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { dumpInstanceSettingRowsSync } from '@/lib/instance-settings/raw-sync';
 import { runBackupCheckpoint } from '@/lib/database/backends/sqlite/protection';
@@ -146,7 +147,7 @@ async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; 
     connectionProfiles,
     imageProfiles,
     embeddingProfiles,
-    files,
+    archiveBundleSidecars,
     promptTemplates,
     roleplayTemplates,
     providerModels,
@@ -164,7 +165,9 @@ async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; 
     repos.connections.findAll(),
     repos.imageProfiles.findAll(),
     repos.embeddingProfiles.findAll(),
-    repos.files.findAll(),
+    // Character archive bundles, by their sidecars (refactor 4.17 Phase 11:
+    // no `files` rows; the backup writes no files.json).
+    listArchiveBundles(),
     // Get user-created templates (excludes built-in templates)
     globalRepos.promptTemplates.findUserCreated(),
     globalRepos.roleplayTemplates.findUserCreated(),
@@ -192,10 +195,15 @@ async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; 
   // restorers still read the format.
   const wardrobeItems: never[] = [];
 
-  // Exclude backup files from the file list - we don't want to back up old backups
-  const filteredFiles = files.filter(
-    (file) => file.category !== 'BACKUP' && file.folderPath !== '/backups'
-  );
+  // Each bundle travels at its own key under files/, beside its sidecar.
+  const archiveBundles = archiveBundleSidecars.map((sidecar: ArchiveBundleSidecar) => ({
+    sidecar,
+    bytesKeys: [archiveBundleKey(sidecar.id)],
+  }));
+  // The legacy files/<projectId>/ directory of each project that names no
+  // official store: live for the doc tools, and described by no row since
+  // the files table's retirement (4.19), so listed from disk.
+  const legacyProjectFiles = await listLegacyProjectFiles(projects.map((project) => project.id));
   // Collect messages for each chat
   // The fold passes' cursors for every chat, in one read.
   const bundleCursors = await loadBundleCursors();
@@ -415,7 +423,8 @@ async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; 
     imageProfiles,
     embeddingProfiles,
     memories,
-    files: filteredFiles,
+    archiveBundles,
+    legacyProjectFiles,
     promptTemplates,
     roleplayTemplates,
     providerModels,
@@ -523,7 +532,8 @@ function createManifest(
       imageProfiles: data.imageProfiles.length,
       embeddingProfiles: data.embeddingProfiles.length,
       memories: data.memories.length,
-      files: data.files.length,
+      archiveBundles: data.archiveBundles?.length || 0,
+      legacyProjectFiles: data.legacyProjectFiles?.length || 0,
       promptTemplates: data.promptTemplates.length,
       roleplayTemplates: data.roleplayTemplates.length,
       providerModels: data.providerModels.length,
@@ -706,7 +716,9 @@ export async function createBackup(
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'image-profiles.json'), data.imageProfiles);
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'embedding-profiles.json'), data.embeddingProfiles);
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'memories.json'), data.memories);
-    await writeJsonArrayFile(path.join(stagingDir, 'data', 'files.json'), data.files);
+    // files.json is no longer written (4.19): a stored file is its
+    // document-store link, carried by the doc-mount tables below, and an
+    // archived character's bundle travels under files/<id>/ with its sidecar.
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'prompt-templates.json'), data.promptTemplates);
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'roleplay-templates.json'), data.roleplayTemplates);
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'provider-models.json'), data.providerModels);
@@ -774,29 +786,61 @@ export async function createBackup(
 
     moduleLogger.debug('Wrote all JSON data files to staging directory');
 
-    // Download and stage user files one at a time to limit memory
-    let filesStaged = 0;
-    for (const file of data.files) {
-      if (file.storageKey) {
-        try {
-          const fileBuffer = await fileStorageManager.downloadFile(file);
-          // Use storageKey as path in backup (preserves real folder structure)
-          const fileDest = path.join(stagingDir, 'files', file.storageKey);
-          await fs.promises.mkdir(path.dirname(fileDest), { recursive: true });
-          await fs.promises.writeFile(fileDest, fileBuffer);
-          filesStaged++;
-        } catch (error) {
-          moduleLogger.warn('Failed to download file for backup, skipping', {
-            fileId: file.id,
-            storageKey: file.storageKey,
-            error: getErrorMessage(error),
-          });
-          // Continue with backup even if some files fail
+    // Stage each character archive bundle and its sidecar, one at a time to
+    // limit memory: files/<id>/character-archive.qtap and files/<id>/bundle.json.
+    let archiveBundlesStaged = 0;
+    for (const { sidecar } of data.archiveBundles ?? []) {
+      try {
+        const bytes = await readArchiveBundleBytes(sidecar.id);
+        if (!bytes) {
+          moduleLogger.warn('Archive bundle bytes are gone; leaving the bundle out of the backup', { archiveFileId: sidecar.id });
+          continue;
         }
+        const bundleDest = path.join(stagingDir, 'files', archiveBundleKey(sidecar.id));
+        await fs.promises.mkdir(path.dirname(bundleDest), { recursive: true });
+        await fs.promises.writeFile(bundleDest, bytes);
+        await fs.promises.writeFile(path.join(stagingDir, 'files', archiveSidecarKey(sidecar.id)), serializeArchiveSidecar(sidecar), 'utf8');
+        archiveBundlesStaged++;
+      } catch (error) {
+        moduleLogger.warn('Failed to stage an archive bundle for backup, skipping', {
+          archiveFileId: sidecar.id,
+          error: getErrorMessage(error),
+        });
+        // Continue with backup even if a bundle fails
       }
     }
 
-    moduleLogger.debug('Staged user files', { filesStaged, totalFiles: data.files.length });
+    moduleLogger.debug('Staged archive bundles', { archiveBundlesStaged, totalBundles: data.archiveBundles?.length ?? 0 });
+
+    // Stage the files of store-less projects' legacy directories at their own
+    // paths, files/<projectId>/<relativePath>, copied one at a time, and list
+    // the ones staged (a file that vanished or could not be read is left out
+    // of the listing too, so the manifest counts what the archive holds).
+    const legacyProjectFilesStaged: NonNullable<typeof data.legacyProjectFiles> = [];
+    const filesDir = getFilesDir();
+    for (const file of data.legacyProjectFiles ?? []) {
+      try {
+        const dest = path.join(stagingDir, 'files', file.bytesKey);
+        await fs.promises.mkdir(path.dirname(dest), { recursive: true });
+        await fs.promises.copyFile(path.join(filesDir, file.bytesKey), dest);
+        legacyProjectFilesStaged.push(file);
+      } catch (error) {
+        moduleLogger.warn('Failed to stage a legacy project file for backup, skipping', {
+          projectId: file.projectId,
+          relativePath: file.relativePath,
+          error: getErrorMessage(error),
+        });
+      }
+    }
+    await writeJsonArrayFile(
+      path.join(stagingDir, 'data', LEGACY_PROJECT_FILES_JSON),
+      legacyProjectFilesStaged.map(({ projectId, relativePath, size }) => ({ projectId, relativePath, size })),
+    );
+    manifest.counts.legacyProjectFiles = legacyProjectFilesStaged.length;
+    moduleLogger.debug('Staged legacy project files', {
+      staged: legacyProjectFilesStaged.length,
+      listed: data.legacyProjectFiles?.length ?? 0,
+    });
 
     // Stage document-store blob bytes to disk, keyed by blob id. The
     // doc-mount-blobs.json metadata above is the index; the bytes are paired

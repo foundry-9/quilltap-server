@@ -10,7 +10,7 @@ import { getRepositories } from './repositories/factory';
 import { writeLibraryFileBytes } from './file-storage/library-file-writer';
 import { linkMetaFromFileRow } from './files/link-meta-from-row';
 import { detectTextContent, getBestMimeType } from './files/text-detection';
-import type { FileEntry, FileCategory, Provider } from './schemas/types';
+import type { FileCategory, Provider } from './schemas/types';
 import { logger } from '@/lib/logger';
 import { getInheritedTags } from './files/tag-inheritance';
 import { resizeImageForProvider, canResizeImage, calculateBase64Size, getProviderMaxBase64Size } from './files/image-processing';
@@ -19,16 +19,14 @@ import { autoDescribeChatImageAttachment } from './photos/auto-describe-attachme
 import { nativeTextAttachmentMime } from './mount-index/path-utils';
 import { getUserUploadsStore } from './file-storage/user-uploads-bridge';
 import {
-  findFileRowForId,
   findLinkByContentId,
-  linkIdForFileRow,
-  linkIdsForFileRows,
   resolveStoredFile,
   storedFileUrl,
 } from './files/stored-file-ref';
 import {
   findStoredFilesByLinkIds,
   findStoredFilesBySha256,
+  findStoredFilesBySubject,
   storedFileNameOf,
   storedMimeTypeOf,
   type StoredFileRecord,
@@ -120,16 +118,6 @@ function generateUniqueFilename(
   return newName;
 }
 
-/**
- * The id a chat references an older upload by: the link its row records, or
- * (for a row written before rows recorded their link, or whose link is gone)
- * the link that holds its bytes. Falls back to the row's own id only when no
- * link holds the bytes, which a reader still resolves as nothing.
- */
-async function referenceIdOf(row: FileEntry): Promise<string> {
-  return (await linkIdForFileRow(row, getRepositories())) ?? row.id;
-}
-
 /** An upload result for a stored file, addressed by its link. */
 function uploadResultOfRecord(record: StoredFileRecord): ChatFileUploadResult {
   const { link, meta } = record;
@@ -142,25 +130,6 @@ function uploadResultOfRecord(record: StoredFileRecord): ChatFileUploadResult {
     sha256: link.sha256,
     width: meta?.width || undefined,
     height: meta?.height || undefined,
-  };
-}
-
-/**
- * An upload result for a `files` row written before refactor 4.17 Phase 8
- * part 2 that no link holds any more (its bytes are gone): its own fields,
- * under the id a reader resolves as nothing, as before.
- */
-async function uploadResultOfRow(row: FileEntry): Promise<ChatFileUploadResult> {
-  const id = await referenceIdOf(row);
-  return {
-    id,
-    filename: row.originalFilename,
-    filepath: storedFileUrl(id),
-    mimeType: row.mimeType,
-    size: row.size,
-    sha256: row.sha256,
-    width: row.width || undefined,
-    height: row.height || undefined,
   };
 }
 
@@ -179,29 +148,20 @@ async function reuseStoredFile(record: StoredFileRecord, subjects: readonly stri
 }
 
 /**
- * The stored file a conflict resolution names: the id the client was handed
- * (a link id; a row id from before 4.17, through its row's link; #599).
- * `row` is set only for an older row no link holds.
+ * The stored file a conflict resolution names: the link id the client was
+ * handed. Null when it names no link (refactor 4.17 Phase 11: a retired row
+ * id names nothing here).
  */
-async function findConflictingStoredFile(
-  id: string,
-): Promise<{ record: StoredFileRecord | null; row: FileEntry | null }> {
+async function findConflictingStoredFile(id: string): Promise<StoredFileRecord | null> {
   const repos = getRepositories();
   const resolved = await resolveStoredFile(id, repos);
-  let linkId = resolved?.linkId ?? null;
-  let row: FileEntry | null = null;
-  if (!linkId) {
-    row = await findFileRowForId(id, repos);
-    if (row) linkId = await linkIdForFileRow(row, repos);
-  }
-  const record = linkId ? (await findStoredFilesByLinkIds([linkId], repos))[0] ?? null : null;
+  const record = resolved ? (await findStoredFilesByLinkIds([resolved.linkId], repos))[0] ?? null : null;
   logger.debug('Resolved the stored file a chat upload conflict names', {
     context: 'chat-files',
     id,
     linkId: record?.linkId ?? null,
-    unlinkedRow: !record && !!row,
   });
-  return { record, row: record ? null : row };
+  return record;
 }
 
 /**
@@ -233,56 +193,40 @@ async function findReusableUpload(sha256: string): Promise<StoredFileRecord | nu
 /**
  * What a project already holds that a chat upload to it may conflict with:
  * the files filed in the project's own store (live links with meta there)
- * and, for files filed before refactor 4.17 Phase 8 part 2, the `files` rows
- * with the project's id. One file under both is the same file.
+ * and the files filed for the project by subject wherever they are (what an
+ * older `files` row's `projectId` named; refactor 4.17 Phase 11 moved it onto
+ * the link as a subject). One file under both is listed once.
  */
-interface ProjectHoldings {
-  /** Files in the project's own store, with meta. */
-  stored: StoredFileRecord[];
-  /** Older rows with the project's id that none of `stored` holds. */
-  rows: FileEntry[];
-}
-
-async function findProjectHoldings(projectId: string): Promise<ProjectHoldings> {
+async function findProjectHoldings(projectId: string): Promise<StoredFileRecord[]> {
   const repos = getRepositories();
   const storeId = await projectOwnStoreId(projectId, repos);
   const filed = storeId ? await repos.docMountLinkMeta.findInMountPoints([storeId]) : [];
-  const stored = await findStoredFilesByLinkIds(filed.map(({ meta }) => meta.linkId), repos);
-  const storedIds = new Set(stored.map((record) => record.linkId));
-  const projectRows = await repos.files.findByProjectId(projectId);
-  const rowLinks = await linkIdsForFileRows(projectRows, repos);
-  const rows = projectRows.filter((row) => !storedIds.has(rowLinks.get(row.id) ?? ''));
+  const inStore = await findStoredFilesByLinkIds(filed.map(({ meta }) => meta.linkId), repos);
+  const bySubject = await findStoredFilesBySubject(projectId, repos);
+  const holdings = new Map<string, StoredFileRecord>();
+  for (const record of [...inStore, ...bySubject]) {
+    if (!holdings.has(record.linkId)) holdings.set(record.linkId, record);
+  }
   logger.debug('Read what a project holds for a chat upload\'s conflict check', {
     context: 'chat-files',
     projectId,
     storeId,
-    stored: stored.length,
-    olderRows: rows.length,
+    inStore: inStore.length,
+    bySubject: bySubject.length,
+    holdings: holdings.size,
   });
-  return { stored, rows };
+  return Array.from(holdings.values());
 }
 
 /** A conflicting file, as the conflict answer describes it. */
-type Conflicting = { kind: 'stored'; record: StoredFileRecord } | { kind: 'row'; row: FileEntry };
-
-async function describeConflicting(conflict: Conflicting): Promise<ChatFileDuplicateResult['existingFile']> {
-  if (conflict.kind === 'stored') {
-    const { link } = conflict.record;
-    return {
-      id: conflict.record.linkId,
-      filename: storedFileNameOf(link),
-      size: link.fileSizeBytes,
-      createdAt: link.createdAt,
-      sha256: link.sha256,
-    };
-  }
-  const { row } = conflict;
+function describeConflicting(record: StoredFileRecord): ChatFileDuplicateResult['existingFile'] {
+  const { link } = record;
   return {
-    id: await referenceIdOf(row),
-    filename: row.originalFilename,
-    size: row.size,
-    createdAt: row.createdAt,
-    sha256: row.sha256,
+    id: record.linkId,
+    filename: storedFileNameOf(link),
+    size: link.fileSizeBytes,
+    createdAt: link.createdAt,
+    sha256: link.sha256,
   };
 }
 
@@ -331,7 +275,7 @@ export async function uploadChatFile(
   // serve both jobs — dedup against other uploads, *and* the join to
   // `doc_mount_files.sha256` that carries a description into the search index
   // and lets describe_image/show_image resolve a mount link back to its
-  // FileEntry.
+  // stored file.
   //
   // The residual: sharp's WebP encoding has to be deterministic for dedup to
   // keep working across two uploads of the same source file. It is, for a
@@ -351,26 +295,16 @@ export async function uploadChatFile(
     linkedTo.push(messageId);
   }
 
-  const repos = getRepositories();
-
   // For project files, check for duplicates within the project: the files
-  // filed in its own store and its older rows (refactor 4.17 Phase 8 part 2).
+  // filed in its own store and those filed for it by subject.
   if (projectId) {
     const holdings = await findProjectHoldings(projectId);
 
     // Content duplicate (same SHA256) in the project
-    const storedByHash = holdings.stored.find((record) => record.link.sha256 === sha256);
-    const rowByHash = storedByHash ? undefined : holdings.rows.find((row) => row.sha256 === sha256);
-    const contentDuplicate: Conflicting | null = storedByHash
-      ? { kind: 'stored', record: storedByHash }
-      : rowByHash ? { kind: 'row', row: rowByHash } : null;
+    const contentDuplicate = holdings.find((record) => record.link.sha256 === sha256) ?? null;
 
     // Filename duplicate in the project
-    const storedByName = holdings.stored.find((record) => storedFileNameOf(record.link) === file.name);
-    const rowByName = storedByName ? undefined : holdings.rows.find((row) => row.originalFilename === file.name);
-    const filenameDuplicate: Conflicting | null = storedByName
-      ? { kind: 'stored', record: storedByName }
-      : rowByName ? { kind: 'row', row: rowByName } : null;
+    const filenameDuplicate = holdings.find((record) => storedFileNameOf(record.link) === file.name) ?? null;
 
     // Determine conflict type
     const hasContentConflict = !!contentDuplicate;
@@ -383,7 +317,7 @@ export async function uploadChatFile(
         hasContentConflict ? 'content' : 'filename';
 
       // Use the more relevant duplicate for the response
-      const existingFile = await describeConflicting(hasFilenameConflict ? filenameDuplicate! : contentDuplicate!);
+      const existingFile = describeConflicting(hasFilenameConflict ? filenameDuplicate! : contentDuplicate!);
       logger.debug('Chat upload to a project conflicts with a file it holds', {
         context: 'chat-files',
         projectId,
@@ -407,57 +341,37 @@ export async function uploadChatFile(
       if (resolution === 'skip') {
         // User chose to skip: file the existing file for this chat (and
         // message) so the context loader finds it by subject, and answer
-        // with it. The conflicting id is whichever the client was handed.
-        // An older row is reused through the link that holds its bytes.
-        const duplicate = filenameDuplicate || contentDuplicate;
-        const named = conflictingFileId ?? (duplicate?.kind === 'row' ? duplicate.row.id : null);
-        const existing: Conflicting | null = named
-          ? await (async () => {
-              const found = await findConflictingStoredFile(named);
-              return found.record ? { kind: 'stored', record: found.record } as const
-                : found.row ? { kind: 'row', row: found.row } as const : null;
-            })()
-          : duplicate;
+        // with it. The conflicting id is the link id the client was handed.
+        const existing = conflictingFileId
+          ? await findConflictingStoredFile(conflictingFileId)
+          : filenameDuplicate || contentDuplicate;
 
-        if (existing?.kind === 'stored') {
-          return await reuseStoredFile(existing.record, linkedTo);
+        if (existing) {
+          return await reuseStoredFile(existing, linkedTo);
         }
-        if (existing?.kind === 'row') {
-          // An older row no link holds: its bytes are gone, so there is
-          // nothing to file it for; it answers as before.
-          logger.debug('Skip names an older file row no link holds', { context: 'chat-files', fileId: existing.row.id });
-          return await uploadResultOfRow(existing.row);
-        }
+        logger.debug('Skip names no stored file; uploading anew', { context: 'chat-files', conflictingFileId: conflictingFileId ?? null });
       }
 
       if (resolution === 'replace' && conflictingFileId) {
         // Remove the existing file first, where it is (its link, and its bytes
-        // when nothing else holds them), as the row and its bytes went before
-        // refactor 4.17 Phase 8 part 2. A replacement, not a delete: nothing
+        // when nothing else holds them). A replacement, not a delete: nothing
         // that used it is asked about or rewritten.
         const existing = await findConflictingStoredFile(conflictingFileId);
         logger.debug('Replacing a conflicting chat file', {
           context: 'chat-files',
           conflictingFileId,
-          linkId: existing.record?.linkId ?? null,
-          unlinkedRowId: existing.row?.id ?? null,
+          linkId: existing?.linkId ?? null,
         });
-        if (existing.record) {
-          const removed = await removeReplacedStoredFile(existing.record, repos);
-          logger.debug('Conflicting chat file removed for a replace', { context: 'chat-files', linkId: existing.record.linkId, removed });
-        } else if (existing.row) {
-          // An older row no link holds is deleted by itself (its bytes are gone).
-          await repos.files.delete(existing.row.id);
+        if (existing) {
+          const removed = await removeReplacedStoredFile(existing);
+          logger.debug('Conflicting chat file removed for a replace', { context: 'chat-files', linkId: existing.linkId, removed });
         }
       }
 
       // For 'keepBoth', generate a unique filename
       let finalFilename = file.name;
       if (resolution === 'keepBoth') {
-        const existingFilenames = new Set([
-          ...holdings.stored.map((record) => storedFileNameOf(record.link)),
-          ...holdings.rows.map((row) => row.originalFilename),
-        ]);
+        const existingFilenames = new Set(holdings.map((record) => storedFileNameOf(record.link)));
         finalFilename = generateUniqueFilename(file.name, existingFilenames);
       }
 
