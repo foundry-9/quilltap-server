@@ -22,8 +22,8 @@
  * `fromText` marks an id that came from text Quilltap cannot rewrite (a
  * `/api/v1/files/<id>` URL in message prose, a uuid a model quotes from old
  * chat history). Only the byte-serving routes, the image tools' `uuid`
- * argument and the chat gallery's prose pass pass it; nothing else reads an
- * alias.
+ * argument, the chat gallery's prose pass and the research kit's
+ * `lookup_pictures` (`picture`) pass it; nothing else reads an alias.
  *
  * Server-only.
  *

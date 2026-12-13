@@ -107,6 +107,7 @@ Record tools (conversations, messages, memories, characters, groups, projects) r
 | `lookup_group`, `lookup_project` (new) | everything | membership SQL, per-member vault reads, store-id mapping |
 | `lookup_wardrobe`, `lookup_atlas` (new) | everything | wardrobe and Atlas SQL over `Wardrobe/` and `Atlas/` files |
 | `lookup_chat_state` (added 4.14) | everything | reading `Inventory/` object files (whose `equippedByDefault` is an arrival default) to answer what someone carries now |
+| `lookup_pictures` (added 4.19, #660) | everything | `list_images` (a character's album tool, refused without a character) and `run_sql` over the retired `files` table |
 | `lookup_character` (changed) | everything | — |
 | `lookup_messages`, `read_messages`, `lookup_memories` (changed) | everything | — |
 | `doc_read_file` and the other `doc_*` readers (kept) | either | — |
@@ -165,6 +166,8 @@ Both read raw rows and tolerate a broken vault (a member whose vault is unreadab
 These two exist because the questions recur (the resonator wardrobe audit, the Mercury and Winnower entries). A further `lookup_*` is added only when a recurring question shows up in the logs the way these did.
 
 `lookup_chat_state(conversation?)` (`lib/research/chat-state.ts`, added 4.14): a conversation's live state from the records the turn reads — every seat, present first; what each carries (`loadEquippedSet`) and wears (`describeEquippedOutfitTitleOnly`) in that chat; the scene tracker's location and per-person action, labelled as told; the Concierge posture. With no `conversation`, the chat the call was made from (`ResearchKitToolContext.chatId`); from the Console's own chat it asks for one. It was added after `@Brahma` answered "what does Riya have equipped right now?" from the object's file and said "nothing" while she held it. The inline Brahma's question now carries an asked-from note (`askedFromNote`, `one-shot.service.ts`: the chat's title and id, never its transcript) so "now" and "here" resolve.
+
+`lookup_pictures(picture? | owner?, place?, conversation?, since?, until?, query?, limit?, offset?)` (`lib/research/pictures.ts`, added 4.19, #660): the operator's picture lookup. One picture by id (`resolveStoredFile`, `fromText: true`, so an older alias id answers too): owner and place (`classifyMount`; a link whose meta has a `generationKey` is a roll), made (the earliest link to the same bytes) and kept dates, caption, tags, subjects, the conversation it was made in, a prompt excerpt, and every other link to the bytes. Or a list, one line per picture, read through the doors the Library's picture views read: `listCharacterGallery` (album), `findRollsForCharacter` (Avatar Rolls), `listUserGallery` (My Photos), `listChatGallery` (one conversation). Each source fails alone and is named. `query` ranks album and My Photos pictures by meaning (`searchDocumentChunks` over `photos/`) and every picture by its words; a semantic hit ranks above a word hit. The conversation a picture was made in is a subject of the link the generator wrote; an album copy has no subjects (`addLinkAt` copies none), so the subjects of every link to the same bytes are read. No schema change was needed. It was added after `@Brahma`, asked about a portrait by id, got `list_images requires a character context` and then tried `run_sql` on `files`.
 
 ### 5.8 Changes to existing tools
 

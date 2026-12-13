@@ -530,6 +530,10 @@ export {
   lookupChatStateToolDefinition,
   validateLookupChatStateInput,
 } from './lookup-chat-state-tool';
+export {
+  lookupPicturesToolDefinition,
+  validateLookupPicturesInput,
+} from './lookup-pictures-tool';
 export { readMessagesToolDefinition, validateReadMessagesInput } from './read-messages-tool';
 export {
   executeLookupCharacterTool,

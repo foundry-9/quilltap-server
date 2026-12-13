@@ -191,6 +191,12 @@ describe('resolveToolPermit', () => {
     expect(resolveToolPermit('run_sql', { sql: 'SELECT 1' }, { offer, operatorSurface: true }).permitted).toBe(true)
   })
 
+  it('holds lookup_pictures to the operator surface, as a read', () => {
+    const offer = offeredTools(['lookup_pictures'])
+    expect(resolveToolPermit('lookup_pictures', { owner: 'Mara' }, { offer })).toMatchObject({ refusal: 'operator-surface-only' })
+    expect(resolveToolPermit('lookup_pictures', { owner: 'Mara' }, { offer, operatorSurface: true, effectCeiling: 'read' }).permitted).toBe(true)
+  })
+
   it('refuses everything without an offer', () => {
     expect(resolveToolPermit('rng', {}, { offer: undefined })).toMatchObject({ permitted: false, refusal: 'no-offer' })
   })

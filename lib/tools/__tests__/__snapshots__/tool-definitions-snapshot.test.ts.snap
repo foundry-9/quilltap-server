@@ -55,6 +55,7 @@ exports[`tool definitions: declared effects effects snapshot (static effect, or 
   "lookup_group": "read",
   "lookup_memories": "read",
   "lookup_messages": "read",
+  "lookup_pictures": "read",
   "lookup_project": "read",
   "lookup_wardrobe": "read",
   "project_info": "read",
@@ -2035,6 +2036,67 @@ exports[`tool definitions: derived OpenAI parameters lookupMessages: parameters 
 }
 `;
 
+exports[`tool definitions: derived OpenAI parameters lookupPictures: parameters snapshot 1`] = `
+{
+  "additionalProperties": false,
+  "properties": {
+    "conversation": {
+      "description": "Every picture in one conversation (uploads, generated pictures, backgrounds, avatars), by id or exact title.",
+      "minLength": 1,
+      "type": "string",
+    },
+    "limit": {
+      "description": "How many to list (default 20, at most 50).",
+      "maximum": 50,
+      "minimum": 1,
+      "type": "integer",
+    },
+    "offset": {
+      "description": "Skip this many, to page.",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer",
+    },
+    "owner": {
+      "description": "Whose pictures: a character's name (or \`character:Name\`) for their album and Avatar Rolls, or "operator" for My Photos. Omit for everyone's.",
+      "minLength": 1,
+      "type": "string",
+    },
+    "picture": {
+      "description": "One picture by its id (any picture id you were given, old ones included). Every other argument is ignored.",
+      "minLength": 1,
+      "type": "string",
+    },
+    "place": {
+      "description": "Only one place: "album" (a character's photo album), "avatar-rolls", "my-photos" (the operator's albums), or "chat" (needs \`conversation\`).",
+      "enum": [
+        "album",
+        "avatar-rolls",
+        "my-photos",
+        "chat",
+      ],
+      "type": "string",
+    },
+    "query": {
+      "description": "Rank by what the picture is of: its caption, tags and generation prompt.",
+      "minLength": 1,
+      "type": "string",
+    },
+    "since": {
+      "description": "Only pictures kept on or after this date (YYYY-MM-DD or an ISO time).",
+      "minLength": 1,
+      "type": "string",
+    },
+    "until": {
+      "description": "Only pictures kept on or before this date (YYYY-MM-DD or an ISO time).",
+      "minLength": 1,
+      "type": "string",
+    },
+  },
+  "type": "object",
+}
+`;
+
 exports[`tool definitions: derived OpenAI parameters lookupProject: parameters snapshot 1`] = `
 {
   "additionalProperties": false,
@@ -3653,6 +3715,7 @@ exports[`tool definitions: the tool picker picker snapshot (listed category, or 
   "lookup_group": "unlisted",
   "lookup_memories": "unlisted",
   "lookup_messages": "unlisted",
+  "lookup_pictures": "unlisted",
   "lookup_project": "unlisted",
   "lookup_wardrobe": "unlisted",
   "project_info": "project [project]",
