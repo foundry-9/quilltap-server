@@ -1,7 +1,6 @@
 import { previewDeleteAllUserData } from '@/lib/backup/restore-service'
 import { getRepositories } from '@/lib/repositories/factory'
 import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks'
-import { fileStorageManager } from '@/lib/file-storage/manager'
 
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
@@ -20,7 +19,6 @@ function withRawReaders(globalRepos: Record<string, unknown>) {
   const none = { findAllRaw: jest.fn().mockResolvedValue([]) }
   return { characters: none, projects: none, groups: none, ...globalRepos }
 }
-const mockedListUserFiles = fileStorageManager.listUserFiles as jest.MockedFunction<typeof fileStorageManager.listUserFiles>
 
 describe('backup restore service - delete preview', () => {
   beforeEach(() => {

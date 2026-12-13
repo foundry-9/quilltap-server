@@ -28,6 +28,8 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks'
 import { logLLMCall } from '@/lib/services/llm-logging.service'
 import { resolveProviderTarget } from '@/lib/plugins/provider-target'
+import type { TextProvider } from '@/lib/llm'
+import type { WebSearchToolOutput } from '@/lib/tools/web-search-tool'
 
 // ============================================================================
 // Mocks
@@ -141,15 +143,31 @@ function createMockRepos(overrides?: {
   }
 }
 
-function createSuccessfulSearchResult(urls: string[]) {
+function createSuccessfulSearchResult(urls: string[]): WebSearchToolOutput {
   return {
     success: true,
+    totalFound: urls.length,
+    query: 'test query',
     results: urls.map((url, i) => ({
       title: `Result ${i + 1}`,
       url,
-      content: `Content for ${url}`,
+      snippet: `Content for ${url}`,
     })),
   }
+}
+
+// A failed search whose results list is null rather than absent. The type says
+// `results` is optional (undefined), but the service must tolerate a null from
+// a misbehaving backend, so the test keeps the null and types it once, here.
+const FAILED_SEARCH_WITH_NULL_RESULTS = {
+  success: false,
+  results: null,
+} as unknown as WebSearchToolOutput
+
+// The service only calls sendMessage on the provider it is handed, so the tests
+// supply just that method.
+function providerWith(sendMessage: jest.Mock): TextProvider {
+  return { sendMessage } as unknown as TextProvider
 }
 
 const VALID_LLM_RESPONSE = {
@@ -184,11 +202,11 @@ describe('autoConfigureProfile', () => {
       content: JSON.stringify(VALID_LLM_RESPONSE),
       usage: { promptTokens: 500, completionTokens: 100 },
     })
-    mockCreateLLMProvider.mockResolvedValue({ sendMessage: mockSendMessage })
+    mockCreateLLMProvider.mockResolvedValue(providerWith(mockSendMessage))
 
     mockParseLLMJson.mockReturnValue(VALID_LLM_RESPONSE)
 
-    mockLogLLMCall.mockResolvedValue(undefined)
+    mockLogLLMCall.mockResolvedValue(null)
 
     mockLookupModelFacts.mockResolvedValue({ sources: {} })
 
@@ -402,8 +420,8 @@ describe('autoConfigureProfile', () => {
 
     // createLLMProvider is called twice: once for primary, once for cheap
     mockCreateLLMProvider
-      .mockResolvedValueOnce({ sendMessage: mockSendMessage })
-      .mockResolvedValueOnce({ sendMessage: cheapSendMessage })
+      .mockResolvedValueOnce(providerWith(mockSendMessage))
+      .mockResolvedValueOnce(providerWith(cheapSendMessage))
 
     const result = await autoConfigureProfile(TARGET, TEST_USER_ID)
 
@@ -434,8 +452,8 @@ describe('autoConfigureProfile', () => {
     })
 
     mockCreateLLMProvider
-      .mockResolvedValueOnce({ sendMessage: mockSendMessage })
-      .mockResolvedValueOnce({ sendMessage: cheapSendMessage })
+      .mockResolvedValueOnce(providerWith(mockSendMessage))
+      .mockResolvedValueOnce(providerWith(cheapSendMessage))
 
     // With a single candidate (the default), the wrapper summarises the one attempt
     // and surfaces the underlying parse failure.
@@ -481,8 +499,8 @@ describe('autoConfigureProfile', () => {
     })
 
     mockCreateLLMProvider
-      .mockResolvedValueOnce({ sendMessage: failingSend })
-      .mockResolvedValueOnce({ sendMessage: succeedingSend })
+      .mockResolvedValueOnce(providerWith(failingSend))
+      .mockResolvedValueOnce(providerWith(succeedingSend))
 
     const result = await autoConfigureProfile(TARGET, TEST_USER_ID)
 
@@ -513,7 +531,7 @@ describe('autoConfigureProfile', () => {
   })
 
   it('should return empty search sources when web searches fail', async () => {
-    mockExecuteWebSearchTool.mockResolvedValue({ success: false, results: null })
+    mockExecuteWebSearchTool.mockResolvedValue(FAILED_SEARCH_WITH_NULL_RESULTS)
 
     const result = await autoConfigureProfile(TARGET, TEST_USER_ID)
 

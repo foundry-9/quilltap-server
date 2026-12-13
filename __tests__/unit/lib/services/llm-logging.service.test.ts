@@ -146,7 +146,7 @@ describe('llm-logging.service', () => {
 
       const result = await logLLMCall({
         userId: 'user-1',
-        type: 'chat',
+        type: 'CHAT_MESSAGE',
         messageId: 'msg-1',
         chatId: 'chat-1',
         characterId: 'char-1',
@@ -179,7 +179,7 @@ describe('llm-logging.service', () => {
       expect(result).toEqual({ id: 'log-1' })
       expect(mockRepos.llmLogs.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          type: 'chat',
+          type: 'CHAT_MESSAGE',
           messageId: 'msg-1',
           chatId: 'chat-1',
           characterId: 'char-1',
@@ -224,7 +224,7 @@ describe('llm-logging.service', () => {
 
       const result = await logLLMCall({
         userId: 'user-1',
-        type: 'chat',
+        type: 'CHAT_MESSAGE',
         provider: 'openai',
         modelName: 'gpt-4o',
         request: { messages: [{ role: 'user', content: 'Hello' }] },

@@ -44,8 +44,8 @@ function hostFetchFailure(code: HostFetchErrorCode, message: string): HostFetchF
 /**
  * The `safeFetch` host service: the plugin's options passed to the host's
  * `safeFetch`, never with `allowPrivate`. `Accept-Encoding` is always
- * `identity` (a plugin's own value is replaced), so a plugin needs no
- * decoder. A refusal or failure rejects with an `Error` whose `code` is the
+ * `identity` (a plugin's own value is replaced), and `safeFetch` decodes a
+ * body the server compresses anyway (#555), so a plugin needs no decoder. A refusal or failure rejects with an `Error` whose `code` is the
  * `SafeFetchErrorCode` (`REFUSED` when the plugin's `allowUrl` refused a
  * hop); anything else that throws is a `NETWORK` failure.
  */

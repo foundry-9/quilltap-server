@@ -32,6 +32,13 @@
  * latter); given an object literal, or nothing, each is the interim bound. A signal handed
  * in from elsewhere (a helper's parameter, a first-byte timer's) is judged
  * where it is made.
+ *
+ * A moved plugin also makes no deadline of its own with `AbortSignal.timeout`
+ * (a signal made into a variable first escapes the `fetch` check above),
+ * except where the table has no kind for the call: `OWN_DEADLINES` names each
+ * such file, how many it holds and why, and a count that no longer matches
+ * fails. Moderation had no kind until SDK 1.2.0; the OpenAI and NanoGPT
+ * moderation plugins now take `callSignal('moderation')` (S1.P17).
  */
 
 import ts from 'typescript'
@@ -224,6 +231,37 @@ function scanMovedSource(rel: string, text: string): string[] {
   return found
 }
 
+/**
+ * A moved plugin's own `AbortSignal.timeout(…)` deadlines, allowed only where
+ * the call-budget table has no kind for the call.
+ */
+const OWN_DEADLINES: Record<string, { count: number; reason: string }> = {
+  'plugins/dist/qtap-plugin-llamacpp/model-management.ts': {
+    count: 1,
+    reason: 'llama.cpp\'s router model-management commands (load, unload, delete): the table has no kind for them',
+  },
+}
+
+/** Where a source makes a deadline of its own with `AbortSignal.timeout(…)`. */
+function ownDeadlines(rel: string, text: string): string[] {
+  const sf = ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+  const found: string[] = []
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      node.expression.name.text === 'timeout' &&
+      ts.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === 'AbortSignal'
+    ) {
+      found.push(`${rel}:${sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1}`)
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(sf)
+  return found
+}
+
 describe('plugin provider calls carry a time limit (#484)', () => {
   const files = readSourceFiles({ roots: ['plugins/dist'], extensions: ['.ts'] })
   const scans = files.map((f) => ({ rel: f.rel, scan: scanSource(f.rel, f.text) }))
@@ -246,7 +284,22 @@ describe('plugin provider calls carry a time limit (#484)', () => {
     expect(moved.flatMap((f) => scanMovedSource(f.rel, f.text))).toEqual([])
   })
 
+  it('a moved plugin makes no deadline of its own, except where the table has no kind', () => {
+    const moved = files.filter((f) => MOVED_BUNDLED_PLUGINS.includes(f.rel.split('/')[2]))
+    const counts: Record<string, number> = {}
+    for (const f of moved) {
+      const hits = ownDeadlines(f.rel, f.text)
+      if (hits.length > 0) counts[f.rel] = hits.length
+    }
+    expect(counts).toEqual(Object.fromEntries(Object.entries(OWN_DEADLINES).map(([rel, { count }]) => [rel, count])))
+  })
+
   describe('the fence catches what it should', () => {
+    it('finds an own deadline, even one made before the call', () => {
+      expect(ownDeadlines('sample.ts', `const deadline = AbortSignal.timeout(15_000)\nawait fetch(url, { signal: deadline })`)).toEqual(['sample.ts:1'])
+      expect(ownDeadlines('sample.ts', `await fetch(url, { signal: callSignal('moderation') })`)).toEqual([])
+    })
+
     it('flags a moved plugin’s call bounded outside the table', () => {
       const flaggedMoved = (code: string) => scanMovedSource('sample.ts', code).length
       expect(flaggedMoved(`await fetch(url, { signal: buildRequestAbortSignal({}) })`)).toBe(2)

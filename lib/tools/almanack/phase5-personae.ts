@@ -14,6 +14,9 @@
 
 import { logger } from '@/lib/logger';
 import { inClause, mainRows, mountRows, num } from './db';
+import { findProjectFileStats } from '@/lib/projects/project-file-stats';
+import { getRepositories } from '@/lib/repositories/factory';
+import { getErrorMessage } from '@/lib/error-utils';
 import { statefulMountIds } from './state-files';
 import type { GroupRow, PersonaeInfo, ProjectRow, TopCharacterRow } from './types';
 
@@ -128,6 +131,24 @@ export async function collectTopCharacters(
   return rows.slice(0, TOP_CHARACTER_COUNT);
 }
 
+/**
+ * Each project's file count as its Files card counts it
+ * (`findProjectFileStats`: its rows from before 4.18 and the links with meta
+ * in its own store, one file once; refactor 4.17 Phase 8 part 2). Empty
+ * (every count 0) when the read fails, logged.
+ */
+async function projectFileCounts(projectIds: readonly string[]): Promise<Map<string, number>> {
+  try {
+    const stats = await findProjectFileStats(projectIds, getRepositories());
+    const out = new Map(Array.from(stats, ([projectId, stat]) => [projectId, stat.count] as const));
+    moduleLogger.debug('Counted project files', { projects: projectIds.length });
+    return out;
+  } catch (error) {
+    moduleLogger.warn('Could not count project files; showing none', { error: getErrorMessage(error) });
+    return new Map();
+  }
+}
+
 /** Every project, with what is attached to it. */
 export async function collectProjects(): Promise<ProjectRow[]> {
   const projects = await mainRows<{ id: string; name: string; officialMountPointId: string | null }>(
@@ -137,23 +158,17 @@ export async function collectProjects(): Promise<ProjectRow[]> {
   );
   if (projects.length === 0) return [];
 
-  const [chatCounts, fileCounts] = await Promise.all([
+  const [chatCounts, filesByProject] = await Promise.all([
     mainRows<{ projectId: string; n: number }>(
       `SELECT "projectId", COUNT(*) AS n FROM "chats"
        WHERE "projectId" IS NOT NULL GROUP BY "projectId"`,
       [],
       'personae.projectChats',
     ),
-    mainRows<{ projectId: string; n: number }>(
-      `SELECT "projectId", COUNT(*) AS n FROM "files"
-       WHERE "projectId" IS NOT NULL GROUP BY "projectId"`,
-      [],
-      'personae.projectFiles',
-    ),
+    projectFileCounts(projects.map(p => p.id)),
   ]);
 
   const chatsByProject = new Map(chatCounts.map(r => [r.projectId, num(r.n)]));
-  const filesByProject = new Map(fileCounts.map(r => [r.projectId, num(r.n)]));
 
   const projectIds = inClause(projects.map(p => p.id));
   const linkRows = mountRows<{ projectId: string; n: number }>(

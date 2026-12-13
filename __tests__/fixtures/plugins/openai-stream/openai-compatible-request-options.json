@@ -107,6 +107,18 @@
               "error": "This OpenAI-compatible provider does not accept file attachments"
             }
           ]
+        },
+        "rawResponse": {
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": ""
+              },
+              "finish_reason": "stop"
+            }
+          ]
         }
       }
     ]

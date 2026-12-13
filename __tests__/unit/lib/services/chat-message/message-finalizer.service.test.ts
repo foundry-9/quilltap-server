@@ -13,6 +13,13 @@ import * as rngHandler from '@/lib/tools/handlers/rng-handler'
 import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 import { markMailAlertsDelivered } from '@/lib/post-office/mailbox'
 import { runTriggeredCustomTools } from '@/lib/pascal/trigger-runner'
+import type { Character } from '@/lib/schemas/types'
+
+// The finalizer reads only a character's id, name and pronouns; build the map
+// from those and type it as the real roster.
+function characterMap(entries: Array<[string, { id: string; name: string; pronouns: null }]>): Map<string, Character> {
+  return new Map(entries) as unknown as Map<string, Character>
+}
 
 jest.mock('@/lib/pascal/trigger-runner', () => ({
   runTriggeredCustomTools: jest.fn().mockResolvedValue([]),
@@ -110,6 +117,10 @@ const createMockRepos = () => ({
   files: {
     addLink: jest.fn().mockResolvedValue(undefined),
   },
+  // The message as a subject of each picture's link (refactor 4.17 Phase 7).
+  docMountLinkMeta: {
+    addSubject: jest.fn().mockResolvedValue(true),
+  },
   characters: {
     findById: jest.fn().mockResolvedValue({ id: 'char-2', name: 'Bob', pronouns: null }),
   },
@@ -151,7 +162,36 @@ describe('message-finalizer.service', () => {
       })
     )
     expect(toolExecution.saveToolMessages).toHaveBeenCalled()
-    expect(repos.files.addLink).toHaveBeenCalledWith('img-1', 'assistant-1')
+    // Filed for the message on its link only (refactor 4.17 Phase 8 part 2: no `files` row edit).
+    expect(repos.docMountLinkMeta.addSubject).toHaveBeenCalledWith('img-1', 'assistant-1')
+    expect(repos.files.addLink).not.toHaveBeenCalled()
+  })
+
+  it('saveAssistantMessage files the message as a subject of each attached picture\'s link (refactor 4.17 Phase 7)', async () => {
+    const repos = createMockRepos()
+
+    await saveAssistantMessage(
+      repos as any,
+      'chat-1',
+      { id: 'char-1', name: 'Alice' },
+      { id: 'participant-1', status: 'active' },
+      'Final response',
+      { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
+      { raw: true },
+      'thought-1',
+      [
+        { id: 'img-1', filename: 'img.png', filepath: '/tmp/img.png', mimeType: 'image/png', size: 100 },
+        { id: 'img-2', filename: 'img2.png', filepath: '/tmp/img2.png', mimeType: 'image/png', size: 100 },
+      ],
+      [],
+      'assistant-1',
+      'OPENAI',
+      'gpt-4.1'
+    )
+
+    expect(repos.docMountLinkMeta.addSubject).toHaveBeenCalledTimes(2)
+    expect(repos.docMountLinkMeta.addSubject).toHaveBeenCalledWith('img-1', 'assistant-1')
+    expect(repos.docMountLinkMeta.addSubject).toHaveBeenCalledWith('img-2', 'assistant-1')
   })
 
   it('finalizeMessageResponse saves the cleaned response, emits the done event, and triggers background work', async () => {
@@ -215,7 +255,7 @@ describe('message-finalizer.service', () => {
           cheapLLMSettings: { strategy: 'USER_DEFINED' },
           autoDetectRng: false,
         } as any,
-        participantCharacters: new Map([['char-1', { id: 'char-1', name: 'Alice', pronouns: null }]]),
+        participantCharacters: characterMap([['char-1', { id: 'char-1', name: 'Alice', pronouns: null }]]),
         resolvedIdentity: { name: 'Narrator', description: 'desc', characterId: null },
         userCharacterId: undefined,
       },
@@ -313,7 +353,7 @@ describe('message-finalizer.service', () => {
           cheapLLMSettings: { strategy: 'USER_DEFINED' },
           autoDetectRng: false,
         } as any,
-        participantCharacters: new Map([['char-1', { id: 'char-1', name: 'Alice', pronouns: null }]]),
+        participantCharacters: characterMap([['char-1', { id: 'char-1', name: 'Alice', pronouns: null }]]),
         resolvedIdentity: { name: 'Narrator', description: 'desc', characterId: null },
         userCharacterId: undefined,
       },
@@ -395,7 +435,7 @@ describe('message-finalizer.service', () => {
           cheapLLMSettings: { strategy: 'USER_DEFINED' },
           autoDetectRng: false,
         } as any,
-        participantCharacters: new Map([['char-1', { id: 'char-1', name: 'Alice', pronouns: null }]]),
+        participantCharacters: characterMap([['char-1', { id: 'char-1', name: 'Alice', pronouns: null }]]),
         resolvedIdentity: { name: 'Narrator', description: 'desc', characterId: null },
         userCharacterId: undefined,
       },
@@ -480,7 +520,7 @@ describe('message-finalizer.service', () => {
           cheapLLMSettings: { strategy: 'USER_DEFINED' },
           autoDetectRng: false,
         } as any,
-        participantCharacters: new Map([
+        participantCharacters: characterMap([
           ['char-1', { id: 'char-1', name: 'Alice', pronouns: null }],
           ['char-user', { id: 'char-user', name: 'User', pronouns: null }],
         ]),
@@ -568,7 +608,7 @@ describe('message-finalizer.service', () => {
           cheapLLMSettings: { strategy: 'USER_DEFINED' },
           autoDetectRng: false,
         } as any,
-        participantCharacters: new Map([['char-1', { id: 'char-1', name: 'Friday', pronouns: null }]]),
+        participantCharacters: characterMap([['char-1', { id: 'char-1', name: 'Friday', pronouns: null }]]),
         resolvedIdentity: { name: 'Friday', description: 'desc', characterId: 'char-1' },
         userCharacterId: undefined,
       },
@@ -646,7 +686,7 @@ describe('message-finalizer.service', () => {
           cheapLLMSettings: { strategy: 'USER_DEFINED' },
           autoDetectRng: true,
         } as any,
-        participantCharacters: new Map([
+        participantCharacters: characterMap([
           ['char-1', { id: 'char-1', name: 'Alice', pronouns: null }],
           ['char-2', { id: 'char-2', name: 'Bob', pronouns: null }],
         ]),
@@ -675,6 +715,62 @@ describe('message-finalizer.service', () => {
   })
 })
 
+/** Finalize a plain one-character turn over the given streaming state. */
+const finalizeWith = (streamingOverrides: Record<string, unknown>, repos: ReturnType<typeof createMockRepos>, controller: { enqueue: jest.Mock }) =>
+  finalizeMessageResponse({
+    repos: repos as any,
+    chatId: 'chat-1',
+    userId: 'user-1',
+    chat: {
+      id: 'chat-1',
+      participants: [
+        { id: 'participant-1', characterId: 'char-1', type: 'CHARACTER', controlledBy: 'llm', status: 'active' },
+      ],
+      isDangerousChat: false,
+    } as any,
+    character: { id: 'char-1', name: 'Alice', aliases: ['Al'], pronouns: null } as any,
+    characterParticipant: { id: 'participant-1', status: 'active' } as any,
+    userParticipantId: null,
+    isMultiCharacter: false,
+    isContinueMode: false,
+    generatedImagePaths: [],
+    toolMessages: [],
+    preGeneratedAssistantMessageId: 'assistant-trail',
+    connectionProfile: { id: 'profile-1', provider: 'OPENAI', modelName: 'gpt-4.1' } as any,
+    controller: controller as any,
+    encoder: new TextEncoder(),
+    streaming: {
+      fullResponse: 'A reply, at length.',
+      effectiveProfile: { id: 'profile-1', provider: 'OPENAI', modelName: 'gpt-4.1' } as any,
+      effectiveApiKey: 'sk-test',
+      usage: null,
+      cacheUsage: null,
+      attachmentResults: null,
+      rawResponse: null,
+      thoughtSignature: undefined,
+      hasStartedStreaming: true,
+      routeFailures: [],
+      routeVia: 'primary',
+      ...streamingOverrides,
+    } as any,
+    compression: {
+      existingMessages: [],
+      content: 'Hello there',
+      builtContext: { originalSystemPrompt: 'System prompt', informRowIds: [] } as any,
+      compressionEnabled: false,
+      cheapLLMSelection: null,
+      contextCompressionSettings: { enabled: false } as any,
+      allProfiles: [],
+    },
+    triggers: {
+      conciergePolicy: resolveConciergeSettings({ conciergeSettings: { enabled: false } } as any),
+      chatSettings: { cheapLLMSettings: { strategy: 'USER_DEFINED' }, autoDetectRng: false } as any,
+      participantCharacters: characterMap([['char-1', { id: 'char-1', name: 'Alice', pronouns: null }]]),
+      resolvedIdentity: { name: 'Narrator', description: 'desc', characterId: null },
+      userCharacterId: undefined,
+    },
+  })
+
 /**
  * The route trail on the way out: what `saveAssistantMessage` writes, what the
  * `done` event carries, and the invariant that ties the trail's last entry to
@@ -694,61 +790,6 @@ describe('message-finalizer.service — the route trail', () => {
       via: 'understudy' as const, outcome: 'answered' as const,
     },
   ]
-
-  const finalizeWith = (streamingOverrides: Record<string, unknown>, repos: ReturnType<typeof createMockRepos>, controller: { enqueue: jest.Mock }) =>
-    finalizeMessageResponse({
-      repos: repos as any,
-      chatId: 'chat-1',
-      userId: 'user-1',
-      chat: {
-        id: 'chat-1',
-        participants: [
-          { id: 'participant-1', characterId: 'char-1', type: 'CHARACTER', controlledBy: 'llm', status: 'active' },
-        ],
-        isDangerousChat: false,
-      } as any,
-      character: { id: 'char-1', name: 'Alice', aliases: ['Al'], pronouns: null } as any,
-      characterParticipant: { id: 'participant-1', status: 'active' } as any,
-      userParticipantId: null,
-      isMultiCharacter: false,
-      isContinueMode: false,
-      generatedImagePaths: [],
-      toolMessages: [],
-      preGeneratedAssistantMessageId: 'assistant-trail',
-      connectionProfile: { id: 'profile-1', provider: 'OPENAI', modelName: 'gpt-4.1' } as any,
-      controller: controller as any,
-      encoder: new TextEncoder(),
-      streaming: {
-        fullResponse: 'A reply, at length.',
-        effectiveProfile: { id: 'profile-1', provider: 'OPENAI', modelName: 'gpt-4.1' } as any,
-        effectiveApiKey: 'sk-test',
-        usage: null,
-        cacheUsage: null,
-        attachmentResults: null,
-        rawResponse: null,
-        thoughtSignature: undefined,
-        hasStartedStreaming: true,
-        routeFailures: [],
-        routeVia: 'primary',
-        ...streamingOverrides,
-      } as any,
-      compression: {
-        existingMessages: [],
-        content: 'Hello there',
-        builtContext: { originalSystemPrompt: 'System prompt', informRowIds: [] } as any,
-        compressionEnabled: false,
-        cheapLLMSelection: null,
-        contextCompressionSettings: { enabled: false } as any,
-        allProfiles: [],
-      },
-      triggers: {
-        conciergePolicy: resolveConciergeSettings({ conciergeSettings: { enabled: false } } as any),
-        chatSettings: { cheapLLMSettings: { strategy: 'USER_DEFINED' }, autoDetectRng: false } as any,
-        participantCharacters: new Map([['char-1', { id: 'char-1', name: 'Alice', pronouns: null }]]),
-        resolvedIdentity: { name: 'Narrator', description: 'desc', characterId: null },
-        userCharacterId: undefined,
-      },
-    })
 
   beforeEach(() => {
     jest.clearAllMocks()
@@ -890,7 +931,7 @@ describe('message-finalizer.service — inform consumption', () => {
       triggers: {
         conciergePolicy: resolveConciergeSettings({ conciergeSettings: { enabled: false } } as any),
         chatSettings: { cheapLLMSettings: { strategy: 'USER_DEFINED' }, autoDetectRng: false } as any,
-        participantCharacters: new Map([['char-1', { id: 'char-1', name: 'Alice', pronouns: null }]]),
+        participantCharacters: characterMap([['char-1', { id: 'char-1', name: 'Alice', pronouns: null }]]),
         resolvedIdentity: { name: 'Narrator', description: 'desc', characterId: null },
         userCharacterId: undefined,
       },
@@ -989,5 +1030,43 @@ describe('message-finalizer.service — the scripted opener', () => {
     expect(controller.enqueue).toHaveBeenCalledWith(expect.objectContaining({ messageId: result.messageId, participantId: 'participant-1' }))
     expect(memoryTriggers.triggerContextSummaryCheck).toHaveBeenCalled()
     expect(memoryTriggers.triggerChatDangerClassification).toHaveBeenCalled()
+  })
+})
+
+/**
+ * #548: a turn's thinking blocks are request-local. They ride on the turn
+ * state only for the tool loop's next request; the reply that is saved, and
+ * the `done` event the Salon reads, carry none of them.
+ */
+describe('message-finalizer.service — thinking blocks are never stored (#548)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+  })
+
+  it('saves the reply, and sends the done event, without the turn\'s thinking blocks', async () => {
+    const repos = createMockRepos()
+    const controller = { enqueue: jest.fn() }
+
+    await finalizeWith(
+      {
+        thinkingBlocks: [
+          { type: 'thinking', thinking: 'A private chain of thought.', signature: 'sig-never-stored' },
+          { type: 'redacted_thinking', data: 'opaque-never-stored' },
+        ],
+      },
+      repos,
+      controller,
+    )
+
+    const saved = repos.chats.addMessage.mock.calls.map((call) => call[1] as Record<string, unknown>)
+    const reply = saved.find((m) => m.id === 'assistant-trail')
+    expect(reply).toBeDefined()
+    expect(reply).not.toHaveProperty('thinkingBlocks')
+    for (const message of saved) {
+      expect(JSON.stringify(message)).not.toMatch(/never-stored|private chain/)
+    }
+    for (const call of [...controller.enqueue.mock.calls, ...jest.mocked(streaming.encodeDoneEvent).mock.calls]) {
+      expect(JSON.stringify(call)).not.toMatch(/never-stored|private chain/)
+    }
   })
 })

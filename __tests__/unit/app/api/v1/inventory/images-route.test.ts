@@ -18,7 +18,11 @@ jest.mock('@/lib/api/middleware', () => ({
 jest.mock('@/lib/background-jobs/activity-registry', () => ({ trackActivity: (_k: string, fn: () => unknown) => fn() }))
 jest.mock('@/lib/images', () => ({ validateImageFile: jest.fn() }))
 jest.mock('@/lib/files/webp-conversion', () => ({ convertToWebP: jest.fn() }))
-jest.mock('@/lib/wardrobe/item-images', () => ({ toWardrobeImageSummary: jest.fn((f: { id: string }) => ({ fileId: f.id })) }))
+jest.mock('@/lib/wardrobe/item-images', () => ({
+  toWardrobeImageSummary: jest.fn((picture: { linkId: string }) => ({ fileId: picture.linkId })),
+  itemPictureOf: (record: { meta: unknown }) => (record.meta ? record : null),
+  resolvePictureRefs: jest.fn(async () => new Map()),
+}))
 jest.mock('@/lib/inventory/item-images', () => ({
   addInventoryItemImage: jest.fn(),
   deleteInventoryItemImage: jest.fn(),
@@ -45,7 +49,14 @@ import { POST } from '@/app/api/v1/inventory/[itemId]/images/route'
 import { generateInventoryItemImage } from '@/lib/inventory/item-image-generation'
 
 type Handler = (req: NextRequest, ctx: unknown, params: unknown) => Promise<Response>
-const ctx = { user: { id: 'user-1' }, repos: { files: { findByIdOrMountLinkId: jest.fn(async () => ({ id: 'file-1' })) } } }
+// The new picture is read from its link and meta (refactor 4.17 Phase 8).
+const ctx = {
+  user: { id: 'user-1' },
+  repos: {
+    docMountFileLinks: { findByIdsWithContent: jest.fn(async (ids: string[]) => ids.map((id) => ({ id }))) },
+    docMountLinkMeta: { findByLinkIds: jest.fn(async (ids: string[]) => new Map(ids.map((id) => [id, { linkId: id, category: 'IMAGE' }]))) },
+  },
+}
 const generate = (body: string) =>
   (POST as unknown as Handler)(
     new NextRequest('http://localhost/x?action=generate&scope=general', { method: 'POST', body, headers: { 'content-type': 'application/json' } }),
@@ -63,6 +74,7 @@ describe('inventory images ?action=generate', () => {
   it('treats an empty body as the default profile', async () => {
     const res = await generate('')
     expect(res.status).toBe(201)
+    expect((await res.json()).image).toEqual({ fileId: 'file-1' })
     expect(generateInventoryItemImage).toHaveBeenCalledWith(ctx.repos, expect.objectContaining({ imageProfileId: null }))
   })
 })

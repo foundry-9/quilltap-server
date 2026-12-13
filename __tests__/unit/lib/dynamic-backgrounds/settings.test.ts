@@ -13,7 +13,6 @@ import {
   DYNAMIC_BACKGROUND_REFRESH_MIN,
 } from '@/lib/schemas/settings.types'
 import { resolveDynamicBackgroundSettings } from '@/lib/dynamic-backgrounds/settings'
-import { defaultChatSettings } from '@/lib/database/repositories/chat-settings.repository'
 import { getInstanceSettings, defaultInstanceSettings } from '@/lib/instance-settings'
 
 jest.mock('@/lib/instance-settings', () => ({
@@ -43,8 +42,8 @@ describe('DynamicBackgroundsSettingsSchema', () => {
     expect(shape.parse(undefined)).toEqual({ enabled: false, allowUncensored: false, refreshMinutes: 3 })
   })
 
-  it('agrees with the repository default for a fresh user', () => {
-    expect(defaultChatSettings('u').dynamicBackgrounds).toEqual(DynamicBackgroundsSettingsSchema.parse({}))
+  it('agrees with the registry default for a fresh instance', () => {
+    expect(defaultInstanceSettings().dynamicBackgrounds).toEqual(DynamicBackgroundsSettingsSchema.parse({}))
   })
 })
 

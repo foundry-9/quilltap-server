@@ -1,15 +1,21 @@
 /**
- * Wardrobe picture import: re-mint each character-owned wardrobe item's
- * picture rows against the vault the bundle carried.
+ * Wardrobe picture import: point each character-owned wardrobe item at the
+ * imported vault link that holds its picture, and, for a bundle made before
+ * 4.18, give those links the meta the item's record carried.
  *
  * A picture's bytes travel as a vault blob at
- * `Wardrobe/images/<itemId>/<originalFilename>`; its `files` row travels as
- * metadata on the item's record (`_imageFiles`). Once the document-store phase
- * has landed the vault and `reconcileRelationships` has pointed the character
- * at it, this step finds each blob in the imported vault and creates a `files`
- * row for it (keeping the exported id when it is free, minting one when not),
- * then points the item's `imageFileId` at the link that holds its own copy.
- * The exported `files.id` maps to that link in `idMaps.storedFiles`.
+ * `Wardrobe/images/<itemId>/<originalFilename>`. From 4.18 its link's meta
+ * travels beside it as a `doc_mount_link_meta` record, which the store phase
+ * writes, and the item's `imageFileId` names that link; this step points the
+ * item at the link the store phase wrote (`idMaps.storedFiles`). Before 4.18
+ * the picture's `files` row travelled as metadata on the item's record
+ * (`_imageFiles`, now import-only): once the document-store phase has landed
+ * the vault and `reconcileRelationships` has pointed the character at it, this
+ * step finds each blob in the imported vault and gives its link the meta
+ * and subjects the old record carried (and its caption, when the link has
+ * none; no `files` row is written, refactor 4.17 Phase 8 part 2), then points
+ * the item's `imageFileId` at the link that holds its own copy. The exported `files.id` maps to that link in
+ * `idMaps.storedFiles`.
  *
  * The vault-borne item keeps its exported id — the vault's `Wardrobe/*.md`
  * frontmatter carries it — so paths and `linkedTo` use that id. A pre-A2
@@ -21,11 +27,10 @@
  * @module import/quilltap-import/import-wardrobe-images
  */
 
-import { randomUUID } from 'crypto';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { getRepositories } from '@/lib/repositories/factory';
-import { buildMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
+import { linkMetaFromFileRow } from '@/lib/files/link-meta-from-row';
 import { wardrobeItemImagePath } from '@/lib/file-storage/wardrobe-image-bridge';
 import type { ExportedCharacter } from '@/lib/export/types';
 import type { IdMappingState } from './types';
@@ -48,7 +53,11 @@ export async function importWardrobeItemImages(
     const newCharacterId = idMaps.characters.get(character.id);
     if (!newCharacterId) continue;
 
-    const items = (character.wardrobeItems ?? []).filter((i) => (i._imageFiles?.length ?? 0) > 0);
+    // A pre-4.18 item carries its pictures as `_imageFiles`; a 4.18 item
+    // names its current picture's vault link alone.
+    const items = (character.wardrobeItems ?? []).filter(
+      (i) => (i._imageFiles?.length ?? 0) > 0 || !!i.imageFileId,
+    );
     if (items.length === 0) continue;
 
     const exportedVaultId = idMaps.characterVaultMounts.get(newCharacterId);
@@ -73,33 +82,33 @@ export async function importWardrobeItemImages(
             continue;
           }
 
-          const fileId = (await repos.files.findById(image.id)) ? randomUUID() : image.id;
-          await repos.files.create(
-            {
-              sha256: link.sha256,
-              originalFilename: image.originalFilename,
-              mimeType: blob.storedMimeType,
-              size: link.fileSizeBytes,
-              width: image.width ?? null,
-              height: image.height ?? null,
-              linkedTo: [item.id],
-              source: image.source,
-              category: 'IMAGE',
-              generationPrompt: image.generationPrompt ?? null,
-              generationModel: image.generationModel ?? null,
-              generationRevisedPrompt: image.generationRevisedPrompt ?? null,
-              description: image.description ?? null,
-              tags: [item.id],
-              storageKey: buildMountBlobStorageKey(mountPointId, blob.id),
-              projectId: null,
-              folderPath: null,
-            },
-            { id: fileId, createdAt: image.createdAt },
-          );
+          const rowFields = {
+            width: image.width ?? null,
+            height: image.height ?? null,
+            linkedTo: [item.id],
+            source: image.source,
+            category: 'IMAGE' as const,
+            generationPrompt: image.generationPrompt ?? null,
+            generationModel: image.generationModel ?? null,
+            generationRevisedPrompt: image.generationRevisedPrompt ?? null,
+            tags: [item.id],
+          };
+          // The vault link the store import brought holds the picture; what
+          // the old record knew goes beside it as its meta and subjects, and
+          // no `files` row is written (refactor 4.17 Phase 8 part 2).
+          const linkMeta = linkMetaFromFileRow(rowFields);
+          if (linkMeta) await repos.docMountLinkMeta.upsertLinkMeta(link.id, linkMeta);
+          // So does the row's caption, when the link has none of its own
+          // (file identity spec §5.9: old `_imageFiles` become the vault
+          // links' meta, and a caption lives on the link).
+          if (image.description?.trim() && !link.description?.trim()) {
+            await repos.docMountBlobs.updateDescription(blob.id, image.description, link.id);
+          }
           // The item, and any reference the bundle carries, names the picture
           // by the link that holds it (refactor 4.17 Phase 5).
           fileIdMap.set(image.id, link.id);
           idMaps.storedFiles.set(image.id, link.id);
+          moduleLogger.debug('Wardrobe picture carried onto its vault link', { itemId: item.id, linkId: link.id });
           created++;
         } catch (error) {
           warnings.push(
@@ -110,7 +119,8 @@ export async function importWardrobeItemImages(
 
       // Point the item at its own copy of its current picture — or at none,
       // when that picture did not come along. A bundle from 4.17 on names it
-      // by the vault link, which the store phase already mapped.
+      // by the vault link, which the store phase already mapped; a 4.18
+      // bundle's item reaches here with no `_imageFiles` at all.
       const exportedCurrent = item.imageFileId ?? null;
       const current = exportedCurrent
         ? fileIdMap.get(exportedCurrent) ?? idMaps.storedFiles.get(exportedCurrent) ?? null

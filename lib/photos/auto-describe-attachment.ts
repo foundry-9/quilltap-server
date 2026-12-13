@@ -3,16 +3,14 @@
  *
  * When a user uploads an image into a chat, this orchestrator runs it
  * through the configured vision profile (with the uncensored fallback wired
- * up in `generateImageDescription`) and persists the result in three places
- * so the description is later useful to:
+ * up in `generateImageDescription`) and persists the result so the
+ * description is later useful to:
  *
- *  - **FileEntry.description** — the legacy image-v2 row gains a free-form
- *    description that the UI can show on hover, in the gallery, and in
- *    exports.
- *  - **doc_mount_file_links.description** — every "blank" hard link to the
- *    same bytes (chat upload, project upload, etc.) gets the description as
- *    its per-mount text. Kept-image links carry rich Markdown and are left
- *    alone.
+ *  - **doc_mount_file_links.description** — every "blank" link to the same
+ *    bytes (chat upload, project upload, etc.) gets the description as its
+ *    caption and its per-link text. Kept-image links carry rich Markdown and
+ *    are left alone. The caption is the stored file's description (refactor
+ *    4.17 file identity spec §5.5); no `files` row is written (Phase 8 part 2).
  *  - **chunks + embeddings** — the description is chunked, written into the
  *    mount-index chunks table, and queued for embedding so search ("the
  *    photo of the kettle on the windowsill") surfaces the image even though
@@ -26,8 +24,10 @@
  */
 
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { fileStorageManager } from '@/lib/file-storage/manager';
 import { generateImageDescription } from '@/lib/chat/file-attachment-fallback';
+import { findStoredFilesByLinkIds, storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
+import { storedFileCaption } from '@/lib/files/stored-file-caption';
+import { readStoredFileBytes, storedFileUrl } from '@/lib/files/stored-file-ref';
 import { chunkAndInsertExtractedText } from './chunk-extracted-text';
 import { sha256OfString } from './keep-image-markdown';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
@@ -38,7 +38,8 @@ import { getErrorMessage } from '@/lib/error-utils';
 const logger = createServiceLogger('Photos:AutoDescribe');
 
 export interface AutoDescribeInput {
-  fileEntryId: string;
+  /** The stored file to describe: its link id. */
+  linkId: string;
   userId: string;
   /** The chat the image arrived in, if any — its Concierge state decides whether the uncensored vision fallback may stand in. */
   chatId?: string | null;
@@ -46,7 +47,6 @@ export interface AutoDescribeInput {
 }
 
 export interface AutoDescribeOutput {
-  describedFileEntry: boolean;
   linksUpdated: number;
   description: string | null;
   /** Reason a non-success result returned without persisting anything. */
@@ -60,59 +60,60 @@ export interface AutoDescribeOutput {
 }
 
 const EMPTY_RESULT: AutoDescribeOutput = {
-  describedFileEntry: false,
   linksUpdated: 0,
   description: null,
 };
 
 /**
- * Run the describe pipeline for a single FileEntry. Safe to call repeatedly
- * — when the FileEntry already carries a description, the call short-circuits
- * before invoking the vision LLM.
+ * Run the describe pipeline for a single stored file. Safe to call repeatedly
+ * — when the file already carries a caption (its link's, or for a file stored
+ * before refactor 4.17 Phase 8 part 2 its `files` row's), the call
+ * short-circuits before invoking the vision LLM.
  */
 export async function autoDescribeChatImageAttachment(
   input: AutoDescribeInput
 ): Promise<AutoDescribeOutput> {
-  const { fileEntryId, userId, repos, chatId } = input;
+  const { linkId, userId, repos, chatId } = input;
 
-  const entry = await repos.files.findById(fileEntryId);
-  if (!entry) {
+  const [record] = await findStoredFilesByLinkIds([linkId], repos);
+  if (!record) {
+    logger.debug('auto-describe: no stored file under this link id', { linkId });
     return { ...EMPTY_RESULT, skipReason: 'not-found' };
   }
-  if (!entry.mimeType.startsWith('image/')) {
+  const { link } = record;
+  const mimeType = storedMimeTypeOf(link);
+  if (!mimeType.startsWith('image/')) {
     return { ...EMPTY_RESULT, skipReason: 'not-image' };
   }
-  if (!entry.sha256) {
+  if (!link.sha256) {
     return { ...EMPTY_RESULT, skipReason: 'no-sha' };
   }
-  if (entry.description && entry.description.trim().length > 0) {
+  const caption = await storedFileCaption(link, repos);
+  if (caption && caption.trim().length > 0) {
+    logger.debug('auto-describe: the stored file already has a caption', { linkId });
     return { ...EMPTY_RESULT, skipReason: 'already-described' };
   }
 
-  let buffer: Buffer;
-  try {
-    buffer = await fileStorageManager.downloadFile(entry);
-  } catch (error) {
-    logger.warn('auto-describe: failed to read bytes for FileEntry', {
-      fileEntryId,
-      error: getErrorMessage(error),
-    });
+  const bytes = await readStoredFileBytes(link);
+  if (!bytes || bytes.bytes.length === 0) {
+    logger.warn('auto-describe: failed to read bytes for the stored file', { linkId });
     return { ...EMPTY_RESULT, skipReason: 'no-bytes' };
   }
+  const buffer = bytes.bytes;
 
   const fileAttachment: FileAttachment = {
-    id: entry.id,
-    filepath: `/api/v1/files/${entry.id}`,
-    filename: entry.originalFilename,
-    mimeType: entry.mimeType,
-    size: entry.size,
+    id: linkId,
+    filepath: storedFileUrl(linkId),
+    filename: storedFileNameOf(link),
+    mimeType,
+    size: buffer.length,
     data: buffer.toString('base64'),
   };
 
   const result = await generateImageDescription(fileAttachment, repos, userId, { chatId });
   if (result.type !== 'image_description' || !result.imageDescription) {
     logger.info('auto-describe: vision describe did not produce a description', {
-      fileEntryId,
+      linkId,
       type: result.type,
       error: result.error,
     });
@@ -120,14 +121,12 @@ export async function autoDescribeChatImageAttachment(
   }
 
   const description = result.imageDescription.trim();
-  const updatedEntry = await repos.files.update(fileEntryId, { description });
-  const describedFileEntry = !!updatedEntry;
 
   // Update every "blank" hard link to these bytes — chat uploads, project
   // uploads, etc. — with the description as both per-mount metadata
   // (`description`) and per-mount text (`extractedText`). Kept-image links
   // already carry rich Markdown and are left untouched.
-  const file = await repos.docMountFiles.findBySha256(entry.sha256);
+  const file = await repos.docMountFiles.findBySha256(link.sha256);
   let linksUpdated = 0;
   const touchedMountPoints = new Set<string>();
   if (file) {
@@ -156,7 +155,7 @@ export async function autoDescribeChatImageAttachment(
         linksUpdated += 1;
       } catch (error) {
         logger.warn('auto-describe: failed to update link', {
-          fileEntryId,
+          describedLinkId: linkId,
           linkId: link.id,
           error: getErrorMessage(error),
         });
@@ -178,14 +177,13 @@ export async function autoDescribeChatImageAttachment(
   }
 
   logger.info('auto-describe: completed', {
-    fileEntryId,
+    linkId,
     linksUpdated,
     descriptionLength: description.length,
     usedUncensoredFallback: result.processingMetadata?.usedUncensoredFallback ?? false,
   });
 
   return {
-    describedFileEntry,
     linksUpdated,
     description,
   };

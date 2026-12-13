@@ -9,14 +9,14 @@
 import type { FileEntry } from '@/lib/schemas/types';
 
 /**
- * A stored file as the Files routes answer it (`serializeFileEntry`): named
- * by its link id, with its row id beside it and the URL its bytes are served
- * from.
+ * A stored file as the Files routes answer it (`serializeStoredFile`, or
+ * `serializeFileEntry` for an archive bundle's row): named by its link id,
+ * with the URL its bytes are served from.
  */
 export interface StoredFileEntry {
   /** The link id: what the client sends back to name the file. */
   id: string;
-  /** The `files` row id. */
+  /** The link id too (no `files` row describes a stored file from 4.18); an archive bundle's row id. */
   fileId: string;
   originalFilename: FileEntry['originalFilename'];
   /** The same as `originalFilename`. */

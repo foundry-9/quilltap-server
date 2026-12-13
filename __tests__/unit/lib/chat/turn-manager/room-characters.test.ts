@@ -24,20 +24,25 @@ const makeCharacter = (id: string, overrides: Partial<Character> = {}): Characte
   title: null,
   description: null,
   personality: null,
-  scenario: null,
+  scenarios: [],
   firstMessage: null,
   exampleDialogues: null,
   systemPrompts: [],
-  avatarUrl: null,
   defaultImageId: null,
   defaultConnectionProfileId: null,
   sillyTavernData: null,
   isFavorite: false,
+  npc: false,
+  canChooseOutfit: false,
+  canDrawDiagrams: false,
+  diagramStyle: 'handDrawn',
+  kind: 'roleplay',
+  controlledBy: 'llm',
   talkativeness: 0.5,
   partnerLinks: [],
   tags: [],
   avatarOverrides: [],
-  physicalDescriptions: [],
+  aliases: [],
   createdAt: now,
   updatedAt: now,
   ...overrides,
@@ -50,7 +55,8 @@ const makeParticipant = (
 ): ChatParticipantBase => ({
   id: participantId,
   type: 'CHARACTER',
-  characterId,
+  // A seat with no character is built on purpose, to check the filter; the type wants a string.
+  characterId: characterId as string,
   controlledBy: 'llm',
   connectionProfileId: null,
   imageProfileId: null,
@@ -115,7 +121,7 @@ describe('loadRoomCharacters', () => {
     const participants = [
       makeParticipant('p-active', 'char-1'),
       makeParticipant('p-silent', 'char-2', { status: 'silent' }),
-      makeParticipant('p-left', 'char-3', { status: 'departed' }),
+      makeParticipant('p-left', 'char-3', { status: 'absent' }),
       makeParticipant('p-nochar', null),
       makeParticipant('p-narrator', 'char-4', { type: 'NARRATOR' as ChatParticipantBase['type'] }),
     ]
@@ -146,7 +152,7 @@ describe('loadRoomCharacters', () => {
     const { repos, findByIds } = makeRepos([makeCharacter('char-1')])
 
     const map = await loadRoomCharacters(repos, [
-      makeParticipant('p-left', 'char-1', { status: 'departed' }),
+      makeParticipant('p-left', 'char-1', { status: 'absent' }),
     ])
 
     expect(findByIds).not.toHaveBeenCalled()

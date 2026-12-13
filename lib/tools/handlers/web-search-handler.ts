@@ -20,8 +20,7 @@ import {
 import { logger } from '@/lib/logger'
 import { withTimeout } from '@/lib/promise-timeout'
 import { searchProviderRegistry } from '@/lib/plugins/search-provider-registry'
-import { pluginRegistry } from '@/lib/plugins/registry'
-import { rewriteLocalhostUrl } from '@/lib/host-rewrite'
+import { resolveSearchBaseUrl } from '@/lib/plugins/search-base-url'
 import type { SearchProviderPlugin } from '@quilltap/plugin-sdk'
 
 import { getRepositories } from '@/lib/repositories/factory'
@@ -340,61 +339,6 @@ async function readSelections(scope: WebSearchScope): Promise<SearchResolution['
   }
 
   return { chat, project, global }
-}
-
-/** Where a search provider's base URL came from. */
-type SearchBaseUrlSource = 'manifest' | 'plugin-config' | 'none'
-
-/**
- * The base URL a search provider is called with (#579). No setting holds a
- * search base URL, so it is the plugin's declared default: the manifest's
- * `searchProviderConfig.baseUrlDefault` (found through the plugin that owns
- * the provider, as the loader recorded it), else the `baseUrlDefault` in the
- * plugin's own `config`. A default the plugin declares is its own endpoint,
- * like a chat provider's, so it is not a `safeFetch` URL; it must still be an
- * http(s) URL with no credentials in it, or nothing is passed. It goes
- * through the same localhost rewrite as a search key check.
- */
-function resolveSearchBaseUrl(provider: SearchProviderPlugin): { baseUrl: string | undefined; source: SearchBaseUrlSource } {
-  const providerName = provider.metadata.providerName
-  const owner = searchProviderRegistry.getOwningPluginName(providerName)
-  const manifestDefault = owner ? pluginRegistry.get(owner)?.manifest.searchProviderConfig?.baseUrlDefault : undefined
-  const declared: Array<[SearchBaseUrlSource, string | undefined]> = [
-    ['manifest', manifestDefault],
-    ['plugin-config', provider.config.baseUrlDefault],
-  ]
-  for (const [source, candidate] of declared) {
-    const raw = candidate?.trim()
-    if (!raw) continue
-    const refusal = searchBaseUrlProblem(raw)
-    if (refusal) {
-      logger.warn('A search provider\'s declared base URL is not usable; it is not passed on', {
-        provider: providerName,
-        owner,
-        source,
-        reason: refusal,
-      })
-      return { baseUrl: undefined, source: 'none' }
-    }
-    const baseUrl = rewriteLocalhostUrl(raw)
-    logger.debug('Search provider base URL resolved', { provider: providerName, owner, source, rewritten: baseUrl !== raw })
-    return { baseUrl, source }
-  }
-  logger.debug('Search provider declares no base URL', { provider: providerName, owner })
-  return { baseUrl: undefined, source: 'none' }
-}
-
-/** Why a declared search base URL cannot be used, or null when it can. */
-function searchBaseUrlProblem(raw: string): string | null {
-  let url: URL
-  try {
-    url = new URL(raw)
-  } catch {
-    return 'not a URL'
-  }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return `scheme ${url.protocol} is not http or https`
-  if (url.username || url.password) return 'it carries credentials'
-  return null
 }
 
 /**

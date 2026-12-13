@@ -127,7 +127,7 @@ describe('buildInformBlock', () => {
 
       expect(result.content).toBe(`${INFORM_BLOCK_HEADER}\n\nWhat she knew at the time.`)
       expect(result.content).not.toContain('Brand new.')
-      expect((repos as never as ReturnType<typeof makeRepos> & { chatInforms: Record<string, jest.Mock> })
+      expect((repos as unknown as { chatInforms: Record<string, jest.Mock> })
         .chatInforms.findConsumedByMessages)
         .toHaveBeenCalledWith(CHAT, SEAT, ['msg-target', 'msg-sibling'])
     })

@@ -27,6 +27,7 @@ import {
   getBestProfileForFile,
 } from '@/lib/llm/connection-profile-utils'
 import type { ConnectionProfile } from '@/lib/schemas/types'
+import { createMockConnectionProfile } from '@/__tests__/unit/lib/fixtures/test-factories'
 
 beforeAll(async () => {
   await providerRegistry.initialize(loadBundledProviderPlugins().providers)
@@ -245,7 +246,7 @@ describe('Connection Profile Utilities', () => {
     provider: string,
     isDefault = false,
     overrides: Partial<ConnectionProfile> = {}
-  ): ConnectionProfile => ({
+  ): ConnectionProfile => createMockConnectionProfile({
     id: `profile-${provider}`,
     name: `${provider} Profile`,
     provider: provider as any,

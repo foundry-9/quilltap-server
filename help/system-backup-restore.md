@@ -101,7 +101,8 @@ Only the bundle files survive. The archived characters' records are replaced by 
 ## What happens after a restore
 
 - **Plugins.** A restore never installs plugin code from a backup. The preview and the result list the plugins that were in the backup, under **Plugins left at the door**. Reinstall the ones you want from the Plugins page. Each plugin's on or off choice from the backup takes effect as soon as the restore finishes, with no restart.
-- **API keys.** Re-enter them in your connection, image and embedding profiles.
+- **API keys.** Re-enter them in your connection, image and embedding profiles. The easiest way is to add each key once on the **API Keys** page in **Settings**: Quilltap gives a new key to every profile of that provider that has no key.
+- **Embedding profiles without a key.** An embedding profile turns text into search data, and most embedding providers need a key. After a restore into another computer or a fresh installation, the summary lists the embedding profiles that need a key under **Embedding profiles awaiting their keys**. Until you add a key, their search-data tasks wait in the Tasks Queue marked **Waiting for an API key**. They do not run, fail or use up their retries, and they do not show on the toolbar's indexing count. When you save a key for that provider, on the **API Keys** page or by choosing it in the embedding profile, the waiting tasks start on their own. Built-in (TF-IDF) and other providers that need no key never wait.
 - **Search data.** At the end of every restore, Quilltap checks the search data against this instance's embedding profile. The summary reports one of three results:
   - **Nothing to do.** The data matches. This is the normal result when you restore onto the computer that made the backup.
   - **Re-indexing queued.** Some data did not match, for example because the backup came from a computer with a different embedding profile, or you imported it as new data. Everything is readable at once and search catches up as the Tasks Queue drains.
@@ -144,7 +145,7 @@ Look at the warnings in the restore summary. If you used **Import as New Data**,
 API keys are not in backups. Open your connection profiles and enter each key again.
 
 **Search finds nothing in restored chats or memories.**
-Re-indexing is probably still running. Open the Tasks Queue and wait for it to finish. A compact backup always needs this step.
+Re-indexing is probably still running. Open the Tasks Queue and wait for it to finish. A compact backup always needs this step. If the tasks there say **Waiting for an API key**, your embedding profile has no key yet. Add the key for its provider on the **API Keys** page, and the tasks start.
 
 **A restored plugin is missing.**
 Reinstall it from the Plugins page. Restores never install plugin code.

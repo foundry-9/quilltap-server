@@ -22,6 +22,7 @@ import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution
 import { admitCandidate } from '@/lib/memory/admission';
 import { resolveMemorySettings } from '@/lib/memory/settings';
 import type { MemoryCandidate } from '@/lib/memory/candidate';
+import type { AdmitOptions } from '@/lib/memory/admission';
 
 jest.mock('@/lib/logger', () => {
   const makeLogger = (): any => ({
@@ -127,8 +128,8 @@ function selfPromptText(): string {
   return (call![1] as Array<{ content: string }>).map(m => m.content).join('\n');
 }
 
-function admitted(): Array<{ candidate: MemoryCandidate; opts: Record<string, unknown> }> {
-  return jest.mocked(admitCandidate).mock.calls.map(c => ({ candidate: c[0], opts: c[2] as Record<string, unknown> }));
+function admitted(): Array<{ candidate: MemoryCandidate; opts: AdmitOptions }> {
+  return jest.mocked(admitCandidate).mock.calls.map(c => ({ candidate: c[0], opts: c[2] }));
 }
 
 beforeEach(() => {

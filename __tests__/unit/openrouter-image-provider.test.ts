@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals'
 
 import { OpenRouterImageProvider } from '@/plugins/dist/qtap-plugin-openrouter/image-provider'
+import type { ImageGenParams } from '@quilltap/plugin-sdk'
+
+// A free-text style, outside the SDK's 'vivid' | 'natural' union; the provider
+// turns it into prompt text, which is what the test checks.
+const FREE_TEXT_STYLE = 'art deco' as unknown as ImageGenParams['style']
 
 const FALLBACK_IMAGE_MODELS = [
   'google/gemini-2.5-flash-preview-native-image',
@@ -50,7 +55,7 @@ describe('OpenRouterImageProvider', () => {
       {
         prompt: 'A moonlit portrait',
         negativePrompt: 'extra limbs',
-        style: 'art deco',
+        style: FREE_TEXT_STYLE,
         aspectRatio: '16:9',
         quality: 'hd',
         model: 'openai/gpt-5-image',

@@ -377,13 +377,16 @@ export async function saveToolMessages(
   for (const imageId of generatedImageIds) {
     try {
       // Link to the tool message
+      // The picture's link meta and subjects are its only record (refactor
+      // 4.17 Phase 8 part 2): no `files` row edit.
       if (firstToolMessageId) {
-        await repos.files.addLink(imageId, firstToolMessageId)
+        await repos.docMountLinkMeta.addSubject(imageId, firstToolMessageId)
       }
       // Add character tag so it shows up in character's gallery
       if (characterId) {
-        await repos.files.addTag(imageId, characterId)
+        await repos.docMountLinkMeta.addTag(imageId, characterId)
       }
+      logger.debug('Filed a generated picture for its tool message', { imageId, messageId: firstToolMessageId ?? null, characterId: characterId ?? null })
     } catch (error) {
       logger.warn('Failed to link/tag generated image', {
         imageId,

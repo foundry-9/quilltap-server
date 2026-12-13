@@ -11,6 +11,7 @@
 import path from 'path';
 import { createHash } from 'crypto';
 import { getRepositories } from '@/lib/repositories/factory';
+import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
 
 /**
  * Characters disallowed in a leaf filename. Mirrors the cross-platform
@@ -28,6 +29,20 @@ export function sanitizeLeafName(filename: string): string {
   let safe = basename.replace(UNSAFE_LEAF_CHARS, '_').replace(/_{2,}/g, '_');
   safe = safe.replace(/^[_.]+/, '').replace(/[_.]+$/, '');
   return safe || 'unnamed';
+}
+
+/**
+ * A folder a writer was asked to file under, as a store path: separators
+ * collapsed and traversal refused (`normaliseRelativePath`, which throws
+ * `FileOpError('INVALID_PATH')` on `..`), and each of its names made safe as
+ * a leaf is. `''` for the store root (`/`, empty, null).
+ */
+export function safeStoreFolder(folderPath: string | null | undefined): string {
+  return normaliseRelativePath(folderPath ?? '', { allowRoot: true })
+    .split('/')
+    .map(seg => seg.replace(UNSAFE_LEAF_CHARS, '_'))
+    .filter(seg => seg.length > 0)
+    .join('/');
 }
 
 /**

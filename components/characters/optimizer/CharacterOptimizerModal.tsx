@@ -147,7 +147,7 @@ export function CharacterOptimizerModal({
       headerless
       busy={optimizer.loading || optimizer.applying}
       maxWidth="2xl"
-      className="w-full h-[92vh] !max-h-[92vh] m-4"
+      className="w-full h-[92cqh] !max-h-[92cqh] m-4"
       bodyClassName="flex-1 min-h-0 flex flex-col"
     >
       {/* Header */}

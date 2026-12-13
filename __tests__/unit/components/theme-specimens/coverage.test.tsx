@@ -35,7 +35,7 @@ describe('the specimen gallery covers the hook catalogue', () => {
   })
 
   it('has a specimen for every hook, and none for a hook that is gone', () => {
-    const catalogued = new Set(HOOKS.map((h) => h.className))
+    const catalogued = new Set<string>(HOOKS.map((h) => h.className))
     const missing = HOOKS.filter((h) => !SPECIMENS[h.className] && !NOT_SHOWN[h.className]).map((h) => h.className)
     const stale = Object.keys(SPECIMENS).filter((c) => !catalogued.has(c))
     expect({ missing, stale }).toEqual({ missing: [], stale: [] })

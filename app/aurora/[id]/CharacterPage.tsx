@@ -23,7 +23,7 @@ import { EntityTabs, type Tab } from '@/components/tabs'
 import { Icon } from '@/components/ui/icon'
 import { useNewChatModalOptional } from '@/components/providers/new-chat-provider'
 import { useRouter } from 'next/navigation'
-import { AvatarSelector } from '@/components/images/avatar-selector'
+import { AvatarPicker, fileForAvatarPicker } from '@/components/images/AvatarPicker'
 import { ImageUploadDialog } from '@/components/images/image-upload-dialog'
 import { AIWizardModal, type GeneratedCharacterData, normalizeGeneratedScenarios } from '@/components/characters/ai-wizard'
 import { CharacterOptimizerModal } from '@/components/characters/optimizer'
@@ -59,7 +59,7 @@ import { useCharacter, useCharacterPageSupport, useCharacterStats } from '@/comp
 import { useCharacterAutosave } from '@/components/characters/hooks/useCharacterAutosave'
 import { ArchiveCharacterDialog } from './components/ArchiveCharacterDialog'
 import { VaultRepairCard } from './components/VaultRepairCard'
-import { ApiFetchError } from '@/lib/query/fetcher'
+import { ApiFetchError, apiErrorMessage } from '@/lib/query/fetcher'
 import { RehydrateBundleDialog } from './components/RehydrateBundleDialog'
 import { ExternalPromptDialog } from './components/ExternalPromptDialog'
 import { ExternalPromptResultDialog } from './components/ExternalPromptResultDialog'
@@ -484,13 +484,17 @@ function LoadedCharacterPage({
         </EntityTabs>
       </div>
 
-      <AvatarSelector
+      <AvatarPicker
         isOpen={showAvatarSelector}
         onClose={() => setShowAvatarSelector(false)}
         onSelect={(imageId) => setAvatar(imageId || null)}
-        currentImageId={character.defaultImageId}
-        contextType="CHARACTER"
-        contextId={characterId}
+        characterId={characterId}
+        canClear={!!character.defaultImageId}
+        onAvatarChange={() => {
+          setShowAvatarSelector(false)
+          void reload()
+          void invalidateLists()
+        }}
       />
       <ImageUploadDialog
         isOpen={showUpload}
@@ -498,11 +502,17 @@ function LoadedCharacterPage({
         contextType="CHARACTER"
         contextId={characterId}
         generateOrientation="portrait"
-        onSuccess={() => {
-          // The upload lands in the gallery; choosing it is the next step.
+        onSuccess={(linkIds) => {
+          // The upload is filed in the character's photo album, where the
+          // avatar picker shows it; choosing it is the next step.
           setShowUpload(false)
-          void reload()
-          setShowAvatarSelector(true)
+          void fileForAvatarPicker(characterId, linkIds)
+            .catch((error) => showErrorToast(apiErrorMessage(error, 'The picture was added but could not be filed in the photo album')))
+            .finally(() => {
+              void queryClient.invalidateQueries({ queryKey: queryKeys.mountPoints.all })
+              void reload()
+              setShowAvatarSelector(true)
+            })
         }}
       />
 

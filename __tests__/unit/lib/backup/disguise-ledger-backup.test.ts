@@ -123,14 +123,6 @@ import { parseBackupZip } from '@/lib/backup/restore/archive';
 import { getRepositories } from '@/lib/repositories/factory';
 import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 import type { BackupData } from '@/lib/backup/types';
-
-import { createBackup } from '@/lib/backup/backup-service';
-import { restore } from '@/lib/backup/restore/restore';
-import { remapBackupData } from '@/lib/backup/restore/uuid-remap';
-import { UuidRemapper } from '@/lib/backup/uuid-remapper';
-import { parseBackupZip } from '@/lib/backup/restore/archive';
-import { getRepositories } from '@/lib/repositories/factory';
-import type { BackupData } from '@/lib/backup/types';
 import type { ChatDisguiseTimelineRow } from '@/lib/schemas/chat-disguise-timeline.types';
 import type { HeldMailRow } from '@/lib/schemas/held-mail.types';
 
@@ -299,7 +291,6 @@ describe('createBackup — disguise ledger and held mail', () => {
 });
 
 describe('restore — disguise ledger and held mail', () => {
-  const testUserId = 'user-disguise-ledger-restore';
   let ledgerUpsert: jest.Mock;
   let heldMailUpsert: jest.Mock;
 
@@ -347,7 +338,7 @@ describe('restore — disguise ledger and held mail', () => {
       extractDir: '/tmp/qt-disguise-ledger-test-extract',
       rootFolder: '',
     });
-    return restore(testUserId, '/tmp/qt-disguise-ledger-test.zip', {
+    return restore('/tmp/qt-disguise-ledger-test.zip', {
       mode: 'replace',
       preserveIds: true,
     } as never);

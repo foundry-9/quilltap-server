@@ -3,6 +3,7 @@
  * Part of the API contract (`lib/api/contract/`); see `../define.ts`.
  */
 import { defineResource, destructive, read, write } from '../define';
+import { deleteStoredFileQuery } from '../schemas/files';
 import { atlasCollectionRoute, atlasItemRoute } from '../families/atlas';
 import { disguiseCollectionRoute, disguiseItemRoute } from '../families/disguises';
 import { inventoryCollectionRoute, inventoryItemRoute } from '../families/inventory';
@@ -119,7 +120,7 @@ export const characters = defineResource({
           'set-avatar': write("Copy an avatar roll into the album if needed and make it the character's avatar"),
         },
       },
-      DELETE: { default: destructive('Delete an avatar roll and clear every pointer to it') },
+      DELETE: { default: destructive('Delete an avatar roll through `deleteStoredFile` and unbind the chats showing it; refuses one in use (`FILE_HAS_ASSOCIATIONS`) unless `dissociate`; an album copy stays', { query: deleteStoredFileQuery }) },
     },
     '/api/v1/characters/[id]/disguises': disguiseCollectionRoute({ get: ['reach'] }),
     '/api/v1/characters/[id]/disguises/[disguiseId]': disguiseItemRoute(),
@@ -133,7 +134,7 @@ export const characters = defineResource({
     },
     '/api/v1/characters/[id]/photos/[linkId]': {
       DELETE: {
-        default: destructive("Remove a photo from the character's album and clear avatar pointers to it", { response: 'CharacterPhotoRemovedResponse' }),
+        default: destructive("Remove a photo from the character's album through `deleteStoredFile`; refuses one in use (`FILE_HAS_ASSOCIATIONS`) unless `dissociate`, which clears the avatar pointers to it first", { query: deleteStoredFileQuery, response: 'CharacterPhotoRemovedResponse' }),
       },
     },
     '/api/v1/characters/[id]/plugin-data': {

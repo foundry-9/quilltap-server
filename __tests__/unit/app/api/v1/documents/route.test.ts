@@ -79,7 +79,7 @@ jest.mock('@/lib/documents/core', () => ({
   deleteDocument: jest.fn(),
 }));
 
-import { GET, POST } from '@/app/api/v1/documents/route';
+import { GET as routeGET, POST as routePOST } from '@/app/api/v1/documents/route';
 import { readFileWithMtime } from '@/lib/doc-edit';
 import { DatabaseStoreError } from '@/lib/mount-index/database-store';
 import {
@@ -93,6 +93,10 @@ import {
 } from '@/lib/documents/operator-doc-actions';
 import { renameDocument, deleteDocument } from '@/lib/documents/core';
 import { MAX_RECENT_DOCUMENTS, STANDALONE_CHAT_ID } from '@/lib/chat-documents/constants';
+
+/** The test mocks `@/lib/api/middleware`, so the exported handler takes the request context after the request. */
+const GET = routeGET as unknown as (req: never, ctx: never) => Promise<Response>;
+const POST = routePOST as unknown as (req: never, ctx: never) => Promise<Response>;
 
 const listStores = listAllEnabledStores as jest.MockedFunction<typeof listAllEnabledStores>;
 const openDoc = openDocumentFile as jest.MockedFunction<typeof openDocumentFile>;

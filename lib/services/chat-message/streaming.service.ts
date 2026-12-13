@@ -64,6 +64,11 @@ export interface StreamOptions {
     name?: string
     thoughtSignature?: string
     reasoningContent?: string
+    /**
+     * A provider's opaque thinking blocks, set only on an assistant tool-call
+     * turn by `buildAssistantToolCallMessage` within one tool loop (#548).
+     */
+    thinkingBlocks?: unknown[]
     toolCallId?: string
     toolCalls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>
     cacheControl?: { type: 'ephemeral' }
@@ -106,6 +111,7 @@ export type StreamChunkCallback = (chunk: {
   rawResponse?: unknown
   thoughtSignature?: string
   reasoningContent?: string
+  thinkingBlocks?: unknown[]
 }) => void
 
 /**
@@ -577,6 +583,12 @@ export async function* streamMessage(
   rawResponse?: unknown
   thoughtSignature?: string
   reasoningContent?: string
+  /**
+   * The response's thinking blocks, opaque, on the final chunk (#548). Request-
+   * local: a tool loop hands them back through `buildAssistantToolCallMessage`
+   * on the next request and nothing stores, shows or logs them.
+   */
+  thinkingBlocks?: unknown[]
 }> {
   const { messages, connectionProfile, apiKey, modelParams, tools, useNativeWebSearch, userId, messageId, chatId, characterId, stop, logType = 'CHAT_MESSAGE', toolChoice } = options
 
@@ -594,10 +606,20 @@ export async function* streamMessage(
     name: m.name,
     thoughtSignature: m.thoughtSignature,
     reasoningContent: m.reasoningContent,
+    thinkingBlocks: m.thinkingBlocks,
     toolCallId: m.toolCallId,
     toolCalls: m.toolCalls,
     cacheControl: m.cacheControl,
   })) as LLMMessage[]
+
+  const turnsWithThinkingBlocks = llmMessages.filter(m => m.thinkingBlocks && m.thinkingBlocks.length > 0).length
+  if (turnsWithThinkingBlocks > 0) {
+    logger.debug('Request hands thinking blocks back on assistant tool-call turns', {
+      chatId,
+      provider: connectionProfile.provider,
+      turnsWithThinkingBlocks,
+    })
+  }
 
   // Track timing and accumulated content
   const startTime = Date.now()

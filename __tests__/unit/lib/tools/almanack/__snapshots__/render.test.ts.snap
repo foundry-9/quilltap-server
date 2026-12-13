@@ -509,19 +509,18 @@ Cast sizes:
 - **Exited non-zero**: 4
 - **Shells seen**: zsh, bash
 
-### Legacy File Ledger
+### Stored Files
 
-The \`files\` table. Since the document-store cutovers the bulk of stored bytes lives in the
-Scriptorium (below); what remains here is mostly generated-image bookkeeping and residue.
+Every file Quilltap has filed in a store on your behalf: uploads, generated pictures, imports
+and saved Almanacks. Documents written in the stores are counted under The Scriptorium (below).
 
 - **Total Files**: 1,200
 - **Total Size**: 858.3 MB
-- **Files not marked \`ok\`**: 2
 
 | Folder | Files | Size |
 |--------|-------|------|
-| /reports | 30 | 2.9 MB |
-| / | 1170 | 855.4 MB |
+| Lantern Backgrounds/story-backgrounds | 1170 | 855.4 MB |
+| Quilltap Uploads/diagnostics | 30 | 2.9 MB |
 
 Generated images by model:
 

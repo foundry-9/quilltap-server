@@ -362,6 +362,10 @@ describe('NDJSON export — held_mail records', () => {
       docMountFolders: { findByMountPointId: jest.fn(async () => []) },
       docMountDocuments: { findByMountPointId: jest.fn(async () => [DISGUISE_DOC]) },
       docMountBlobs: { listByMountPoint: jest.fn(async () => []) },
+      docMountLinkMeta: {
+        findByLinkIdsOrThrow: jest.fn(async () => new Map()),
+        findSubjectsByLinkIdsOrThrow: jest.fn(async () => new Map()),
+      },
       projectDocMountLinks: { findByMountPointId: jest.fn(async () => []) },
       heldMail: { findAll: jest.fn(async () => [LETTER_FROM_CHARACTER, LETTER_FROM_DISGUISE, LETTER_ELSEWHERE]) },
     });

@@ -132,7 +132,7 @@ describe('chat-enrichment.service', () => {
         defaultImageId: 'link-img-1',
       })
 
-      mockRepos.characters.findById.mockResolvedValue(character)
+      jest.mocked(mockRepos.characters.findById).mockResolvedValue(character)
 
       const result = await getCharacterSummary('char-1', mockRepos)
 
@@ -158,7 +158,7 @@ describe('chat-enrichment.service', () => {
         defaultImageId: null,
       })
 
-      mockRepos.characters.findById.mockResolvedValue(character)
+      jest.mocked(mockRepos.characters.findById).mockResolvedValue(character)
 
       const result = await getCharacterSummary('char-1', mockRepos)
 
@@ -166,7 +166,7 @@ describe('chat-enrichment.service', () => {
     })
 
     it('should return null for non-existent character', async () => {
-      mockRepos.characters.findById.mockResolvedValue(null)
+      jest.mocked(mockRepos.characters.findById).mockResolvedValue(null)
 
       const result = await getCharacterSummary('char-999', mockRepos)
 
@@ -182,7 +182,7 @@ describe('chat-enrichment.service', () => {
         tags: ['tag-1', 'tag-2'],
       })
 
-      mockRepos.characters.findById.mockResolvedValue(character)
+      jest.mocked(mockRepos.characters.findById).mockResolvedValue(character)
 
       const result = await getCharacterDetail('char-1', mockRepos)
 
@@ -212,7 +212,7 @@ describe('chat-enrichment.service', () => {
         archivedAt: '2026-08-11T12:00:00.000Z',
       })
 
-      mockRepos.characters.findById.mockResolvedValue(character)
+      jest.mocked(mockRepos.characters.findById).mockResolvedValue(character)
 
       const result = await getCharacterDetail('char-1', mockRepos)
 
@@ -227,7 +227,7 @@ describe('chat-enrichment.service', () => {
         avatarOverrides: [{ chatId: 'chat-1', imageId: 'link-img-9' }],
       })
 
-      mockRepos.characters.findById.mockResolvedValue(character)
+      jest.mocked(mockRepos.characters.findById).mockResolvedValue(character)
 
       const result = await getCharacterDetail('char-1', mockRepos, 'chat-1')
 
@@ -252,8 +252,8 @@ describe('chat-enrichment.service', () => {
         label: 'My OpenAI Key',
       }
 
-      mockRepos.connections.findById.mockResolvedValue(profile)
-      mockRepos.connections.findApiKeyById.mockResolvedValue(apiKey)
+      jest.mocked(mockRepos.connections.findById).mockResolvedValue(profile as never)
+      jest.mocked(mockRepos.connections.findApiKeyById).mockResolvedValue(apiKey as never)
 
       const result = await getConnectionProfile('conn-1', mockRepos)
 
@@ -284,7 +284,7 @@ describe('chat-enrichment.service', () => {
         allowToolUse: false,
       }
 
-      mockRepos.connections.findById.mockResolvedValue(profile)
+      jest.mocked(mockRepos.connections.findById).mockResolvedValue(profile as never)
 
       const result = await getConnectionProfile('conn-1', mockRepos)
 
@@ -300,7 +300,7 @@ describe('chat-enrichment.service', () => {
         apiKeyId: null,
       }
 
-      mockRepos.connections.findById.mockResolvedValue(profile)
+      jest.mocked(mockRepos.connections.findById).mockResolvedValue(profile as never)
 
       const result = await getConnectionProfile('conn-1', mockRepos)
 
@@ -308,7 +308,7 @@ describe('chat-enrichment.service', () => {
     })
 
     it('should return null for non-existent profile', async () => {
-      mockRepos.connections.findById.mockResolvedValue(null)
+      jest.mocked(mockRepos.connections.findById).mockResolvedValue(null)
 
       const result = await getConnectionProfile('conn-999', mockRepos)
 
@@ -325,7 +325,7 @@ describe('chat-enrichment.service', () => {
         modelName: 'dall-e-3',
       }
 
-      mockRepos.imageProfiles.findById.mockResolvedValue(profile)
+      jest.mocked(mockRepos.imageProfiles.findById).mockResolvedValue(profile as never)
 
       const result = await getImageProfile('img-1', mockRepos)
 
@@ -338,7 +338,7 @@ describe('chat-enrichment.service', () => {
     })
 
     it('should return null for non-existent profile', async () => {
-      mockRepos.imageProfiles.findById.mockResolvedValue(null)
+      jest.mocked(mockRepos.imageProfiles.findById).mockResolvedValue(null)
 
       const result = await getImageProfile('img-999', mockRepos)
 
@@ -362,7 +362,7 @@ describe('chat-enrichment.service', () => {
         tags: ['tag-1'],
       })
 
-      mockRepos.characters.findById.mockResolvedValue(character)
+      jest.mocked(mockRepos.characters.findById).mockResolvedValue(character)
 
       const result = await enrichParticipantSummary(participant, mockRepos)
 
@@ -387,7 +387,7 @@ describe('chat-enrichment.service', () => {
         characterId: 'char-999',
       })
 
-      mockRepos.characters.findById.mockResolvedValue(null)
+      jest.mocked(mockRepos.characters.findById).mockResolvedValue(null)
 
       const result = await enrichParticipantSummary(participant, mockRepos)
 
@@ -410,9 +410,9 @@ describe('chat-enrichment.service', () => {
       const connProfile = { id: 'conn-1', name: 'Profile', provider: 'openai', modelName: 'gpt-4', apiKey: null }
       const imgProfile = { id: 'img-1', name: 'Image Profile', provider: 'openai', modelName: 'dall-e-3' }
 
-      mockRepos.characters.findById.mockResolvedValue(character)
-      mockRepos.connections.findById.mockResolvedValue(connProfile)
-      mockRepos.imageProfiles.findById.mockResolvedValue(imgProfile)
+      jest.mocked(mockRepos.characters.findById).mockResolvedValue(character)
+      jest.mocked(mockRepos.connections.findById).mockResolvedValue(connProfile as never)
+      jest.mocked(mockRepos.imageProfiles.findById).mockResolvedValue(imgProfile as never)
 
       const result = await enrichParticipantDetail(participant, mockRepos)
 
@@ -443,7 +443,7 @@ describe('chat-enrichment.service', () => {
         createMockTag({ id: 'tag-2', name: 'Fantasy' }),
       ]
 
-      mockRepos.tags.findByIds.mockResolvedValue(tags)
+      jest.mocked(mockRepos.tags.findByIds).mockResolvedValue(tags)
 
       const result = await enrichTags(['tag-1', 'tag-2'], mockRepos)
 
@@ -463,7 +463,7 @@ describe('chat-enrichment.service', () => {
     it('should skip missing tags', async () => {
       const tags = [createMockTag({ id: 'tag-1', name: 'Adventure' })]
 
-      mockRepos.tags.findByIds.mockResolvedValue(tags)
+      jest.mocked(mockRepos.tags.findByIds).mockResolvedValue(tags)
 
       const result = await enrichTags(['tag-1', 'tag-999'], mockRepos)
 
@@ -489,9 +489,9 @@ describe('chat-enrichment.service', () => {
       const character = createMockCharacter({ id: 'char-1', name: 'Alice', tags: ['tag-2'] })
       const tag = createMockTag({ id: 'tag-1', name: 'Adventure' })
 
-      mockRepos.characters.findById.mockResolvedValue(character)
-      mockRepos.tags.findByIds.mockResolvedValue([tag])
-      mockRepos.chats.getMessageCount.mockResolvedValue(42)
+      jest.mocked(mockRepos.characters.findById).mockResolvedValue(character)
+      jest.mocked(mockRepos.tags.findByIds).mockResolvedValue([tag])
+      jest.mocked(mockRepos.chats.getMessageCount).mockResolvedValue(42)
 
       const result = await enrichChatForList(chat, mockRepos)
 
@@ -524,9 +524,9 @@ describe('chat-enrichment.service', () => {
         color: '#FF0000',
       }
 
-      mockRepos.projects.findById.mockResolvedValue(project)
-      mockRepos.chats.getMessageCount.mockResolvedValue(0)
-      mockRepos.tags.findByIds.mockResolvedValue([])
+      jest.mocked(mockRepos.projects.findById).mockResolvedValue(project as never)
+      jest.mocked(mockRepos.chats.getMessageCount).mockResolvedValue(0)
+      jest.mocked(mockRepos.tags.findByIds).mockResolvedValue([])
 
       const result = await enrichChatForList(chat, mockRepos)
 
@@ -550,9 +550,9 @@ describe('chat-enrichment.service', () => {
 
       const character = createMockCharacter({ id: 'char-1', tags: ['tag-2', 'tag-3'] })
 
-      mockRepos.characters.findById.mockResolvedValue(character)
-      mockRepos.tags.findByIds.mockResolvedValue([])
-      mockRepos.chats.getMessageCount.mockResolvedValue(0)
+      jest.mocked(mockRepos.characters.findById).mockResolvedValue(character)
+      jest.mocked(mockRepos.tags.findByIds).mockResolvedValue([])
+      jest.mocked(mockRepos.chats.getMessageCount).mockResolvedValue(0)
 
       const result = await enrichChatForList(chat, mockRepos)
 
@@ -566,8 +566,8 @@ describe('chat-enrichment.service', () => {
       const chat2 = createMockChat({ id: 'chat-2', lastMessageAt: '2024-01-03T00:00:00Z', participants: [], tags: [] })
       const chat3 = createMockChat({ id: 'chat-3', lastMessageAt: '2024-01-02T00:00:00Z', participants: [], tags: [] })
 
-      mockRepos.tags.findByIds.mockResolvedValue([])
-      mockRepos.chats.getMessageCount.mockResolvedValue(0)
+      jest.mocked(mockRepos.tags.findByIds).mockResolvedValue([])
+      jest.mocked(mockRepos.chats.getMessageCount).mockResolvedValue(0)
 
       const result = await enrichChatsForList([chat1, chat2, chat3], mockRepos)
 
@@ -633,8 +633,8 @@ describe('chat-enrichment.service', () => {
         tags: [],
       })
 
-      mockRepos.tags.findByIds.mockResolvedValue([])
-      mockRepos.chats.getMessageCount.mockResolvedValue(0)
+      jest.mocked(mockRepos.tags.findByIds).mockResolvedValue([])
+      jest.mocked(mockRepos.chats.getMessageCount).mockResolvedValue(0)
 
       const result = await enrichChatsForList([quiet, spoken], mockRepos)
 
@@ -662,8 +662,8 @@ describe('chat-enrichment.service', () => {
         tags: [],
       })
 
-      mockRepos.tags.findByIds.mockResolvedValue([])
-      mockRepos.chats.getMessageCount.mockResolvedValue(0)
+      jest.mocked(mockRepos.tags.findByIds).mockResolvedValue([])
+      jest.mocked(mockRepos.chats.getMessageCount).mockResolvedValue(0)
 
       const result = await enrichChatsForList([never, newer], mockRepos)
 
@@ -673,8 +673,8 @@ describe('chat-enrichment.service', () => {
     it('counts every chat\'s messages in one grouped query, never by reading them', async () => {
       const busy = createMockChat({ id: 'chat-busy', participants: [], tags: [] })
       const empty = createMockChat({ id: 'chat-empty', participants: [], tags: [] })
-      mockRepos.tags.findByIds.mockResolvedValue([])
-      mockRepos.chats.countMessagesByChatIds.mockResolvedValue(new Map([['chat-busy', 17]]))
+      jest.mocked(mockRepos.tags.findByIds).mockResolvedValue([])
+      jest.mocked(mockRepos.chats.countMessagesByChatIds).mockResolvedValue(new Map([['chat-busy', 17]]))
 
       const result = await enrichChatsForList([busy, empty], mockRepos)
 
@@ -696,6 +696,13 @@ describe('chat-enrichment.service', () => {
           id: 'chat-1',
           title: 'Chat 1',
           contextSummary: null,
+          lastMessageAt: null,
+          storyBackground: null,
+          conciergeState: 'moderated',
+          conciergeSetBy: null,
+          conciergeReason: null,
+          dangerCategories: [],
+          chatType: 'salon',
           createdAt: '2024-01-01T00:00:00Z',
           updatedAt: '2024-01-01T00:00:00Z',
           participants: [],
@@ -709,6 +716,13 @@ describe('chat-enrichment.service', () => {
           id: 'chat-2',
           title: 'Chat 2',
           contextSummary: null,
+          lastMessageAt: null,
+          storyBackground: null,
+          conciergeState: 'moderated',
+          conciergeSetBy: null,
+          conciergeReason: null,
+          dangerCategories: [],
+          chatType: 'salon',
           createdAt: '2024-01-01T00:00:00Z',
           updatedAt: '2024-01-01T00:00:00Z',
           participants: [],
@@ -722,6 +736,13 @@ describe('chat-enrichment.service', () => {
           id: 'chat-3',
           title: 'Chat 3',
           contextSummary: null,
+          lastMessageAt: null,
+          storyBackground: null,
+          conciergeState: 'moderated',
+          conciergeSetBy: null,
+          conciergeReason: null,
+          dangerCategories: [],
+          chatType: 'salon',
           createdAt: '2024-01-01T00:00:00Z',
           updatedAt: '2024-01-01T00:00:00Z',
           participants: [],
@@ -745,6 +766,13 @@ describe('chat-enrichment.service', () => {
           id: 'chat-1',
           title: 'Chat 1',
           contextSummary: null,
+          lastMessageAt: null,
+          storyBackground: null,
+          conciergeState: 'moderated',
+          conciergeSetBy: null,
+          conciergeReason: null,
+          dangerCategories: [],
+          chatType: 'salon',
           createdAt: '2024-01-01T00:00:00Z',
           updatedAt: '2024-01-01T00:00:00Z',
           participants: [],
@@ -767,6 +795,13 @@ describe('chat-enrichment.service', () => {
           id: 'chat-1',
           title: 'Chat 1',
           contextSummary: null,
+          lastMessageAt: null,
+          storyBackground: null,
+          conciergeState: 'moderated',
+          conciergeSetBy: null,
+          conciergeReason: null,
+          dangerCategories: [],
+          chatType: 'salon',
           createdAt: '2024-01-01T00:00:00Z',
           updatedAt: '2024-01-01T00:00:00Z',
           participants: [],
@@ -791,6 +826,13 @@ describe('chat-enrichment.service', () => {
           id: 'chat-1',
           title: 'Chat 1',
           contextSummary: null,
+          lastMessageAt: null,
+          storyBackground: null,
+          conciergeState: 'moderated',
+          conciergeSetBy: null,
+          conciergeReason: null,
+          dangerCategories: [],
+          chatType: 'salon',
           createdAt: '2024-01-01T00:00:00Z',
           updatedAt: '2024-01-01T00:00:00Z',
           participants: [],

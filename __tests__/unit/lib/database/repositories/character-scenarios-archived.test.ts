@@ -49,12 +49,12 @@ import { buildScenarioFile } from '@/lib/characters/vault/layout';
 import { sanitizeFileName } from '@/lib/mount-index/character-vault';
 import { firstActiveScenarioContent } from '@/lib/characters/active-scenarios';
 import type { CharacterScenario } from '@/lib/schemas/character.types';
-import type { DocMountDocument } from '@/lib/database/repositories/doc-mount-documents.repository';
+import type { DocMountDocumentWithLink } from '@/lib/database/repositories/doc-mount-documents.repository';
 
 const MOUNT_ID = 'm-1';
 const CHAR_ID = 'char-1';
 
-function doc(fileName: string, content: string): DocMountDocument {
+function doc(fileName: string, content: string): DocMountDocumentWithLink {
   return {
     id: `doc-${fileName}`,
     mountPointId: MOUNT_ID,
@@ -63,7 +63,7 @@ function doc(fileName: string, content: string): DocMountDocument {
     content,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
-  } as unknown as DocMountDocument;
+  } as unknown as DocMountDocumentWithLink;
 }
 
 /** The mapper `managed-fields.ts` hands to the scenario projection. */

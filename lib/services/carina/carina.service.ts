@@ -59,6 +59,10 @@ import {
   detectToolCallsInResponse,
   createToolContext,
 } from '@/lib/services/chat-message/tool-execution.service';
+import {
+  buildAssistantToolCallMessage,
+  buildToolResultMessages,
+} from '@/lib/services/chat-message/tool-call-threading';
 import { supportsCapability } from '@/lib/plugins/provider-registry';
 import { searchMemories } from '@/lib/memory/recall/search';
 import { stampAccessed } from '@/lib/memory/recall/deliver';
@@ -787,9 +791,24 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
       streamMessages: typeof currentMessages,
       streamTools: typeof tools,
       streamUseNativeWebSearch: boolean,
-    ): Promise<{ answer: string; rawResponse: unknown }> => {
+    ): Promise<{
+      answer: string;
+      rawResponse: unknown;
+      turnReasoning: string | undefined;
+      turnThoughtSignature: string | undefined;
+      turnThinkingBlocks: unknown[] | undefined;
+    }> => {
       let streamAnswer = '';
       let streamRaw: unknown = null;
+      // This response's own thinking blocks (Anthropic, #548): handed back on
+      // the assistant tool-call turn of the next call and kept nowhere else.
+      let streamThinkingBlocks: unknown[] | undefined;
+      // This response's reasoning (cumulative per call; last wins) and thought
+      // signature (Gemini), handed back on the tool-call turn for providers
+      // that require them (DeepSeek's reasoning_content, Google's signature)
+      // (#654). Request-local continuation state, reset per call.
+      let streamReasoning = '';
+      let streamThoughtSignature: string | undefined;
       for await (const chunk of streamMessage({
         messages: streamMessages,
         connectionProfile,
@@ -801,19 +820,41 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
         chatId,
         characterId: answerer.id,
       })) {
-        // Reasoning is cumulative per call; it goes to the log and nowhere else.
-        if (chunk.reasoningContent) run.reasoning(chunk.reasoningContent);
+        // Reasoning is cumulative per call; it goes to the log and, as
+        // continuation state, back on this call's tool-call turn — never into
+        // the answer's prose.
+        if (chunk.reasoningContent && chunk.reasoningContent !== streamReasoning) {
+          streamReasoning = chunk.reasoningContent;
+          run.reasoning(streamReasoning);
+        }
+        if (chunk.thoughtSignature) streamThoughtSignature = chunk.thoughtSignature;
         if (chunk.content) streamAnswer += chunk.content;
-        if (chunk.done) streamRaw = chunk.rawResponse;
+        if (chunk.done) {
+          streamRaw = chunk.rawResponse;
+          streamThinkingBlocks = chunk.thinkingBlocks;
+        }
       }
-      return { answer: streamAnswer, rawResponse: streamRaw };
+      return {
+        answer: streamAnswer,
+        rawResponse: streamRaw,
+        turnReasoning: streamReasoning || undefined,
+        turnThoughtSignature: streamThoughtSignature,
+        turnThinkingBlocks: streamThinkingBlocks,
+      };
     };
 
     let answer = '';
     let rawResponse: unknown = null;
+    let turnReasoning: string | undefined;
+    let turnThoughtSignature: string | undefined;
+    let turnThinkingBlocks: unknown[] | undefined;
     let iterations = 0;
     try {
-      ({ answer, rawResponse } = await runStream(currentMessages, tools, useNativeWebSearch));
+      ({ answer, rawResponse, turnReasoning, turnThoughtSignature, turnThinkingBlocks } = await runStream(
+        currentMessages,
+        tools,
+        useNativeWebSearch,
+      ));
 
       while (rawResponse && iterations < MAX_TOOL_ITERATIONS) {
         const toolCalls = detectToolCallsInResponse(rawResponse, connectionProfile.provider);
@@ -825,34 +866,33 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
           characterId: answerer.id,
         });
 
-        const hasCallIds = toolCalls.some((tc) => tc.callId);
-        const assistantToolCalls = hasCallIds
-          ? toolCalls
-              .filter((tc) => tc.callId)
-              .map((tc) => ({
-                id: tc.callId!,
-                type: 'function' as const,
-                function: { name: tc.name, arguments: JSON.stringify(tc.arguments) },
-              }))
-          : undefined;
-
+        // The assistant turn and its results through the shared threading
+        // helpers, as every tool loop does: the calls paired by id (or framed
+        // as text), and this response's reasoning, thought signature (#654)
+        // and thinking blocks (#548) on the turn.
+        logger.debug('[Carina] Threading tool-call turn', {
+          context: 'carina',
+          chatId,
+          iteration: iterations,
+          hasReasoning: !!turnReasoning,
+          hasThoughtSignature: !!turnThoughtSignature,
+          hasThinkingBlocks: !!turnThinkingBlocks?.length,
+        });
         currentMessages = [
           ...currentMessages,
-          {
-            role: 'assistant',
-            content: answer && answer.trim().length ? answer : '',
-            toolCalls: assistantToolCalls,
-          },
+          buildAssistantToolCallMessage(toolCalls, answer, {
+            reasoningContent: turnReasoning,
+            thoughtSignature: turnThoughtSignature,
+            thinkingBlocks: turnThinkingBlocks,
+          }),
+          ...buildToolResultMessages(results.toolMessages),
         ];
-        for (const tm of results.toolMessages) {
-          if (tm.callId) {
-            currentMessages.push({ role: 'tool', content: tm.content, toolCallId: tm.callId, name: tm.toolName });
-          } else {
-            currentMessages.push({ role: 'user', content: `[Tool Result: ${tm.toolName}]\n${tm.content}` });
-          }
-        }
 
-        ({ answer, rawResponse } = await runStream(currentMessages, tools, useNativeWebSearch));
+        ({ answer, rawResponse, turnReasoning, turnThoughtSignature, turnThinkingBlocks } = await runStream(
+        currentMessages,
+        tools,
+        useNativeWebSearch,
+      ));
       }
 
       // Forced-text final turn. If we ran the tool budget dry while the model was

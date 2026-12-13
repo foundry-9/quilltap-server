@@ -25,6 +25,10 @@ jest.mock('@/lib/repositories/factory', () => ({
 // importer (same module path).
 jest.mock('@/lib/logger', () => ({
   logger: {
+    debug: jest.fn(),
+    info: jest.fn(),
+    warn: jest.fn(),
+    error: jest.fn(),
     child: jest.fn().mockReturnValue({
       debug: jest.fn(),
       info: jest.fn(),
@@ -50,6 +54,15 @@ jest.mock('@/lib/instance-settings', () => ({
   listPortableInstanceSettings: jest.fn(),
   // No store is Quilltap General here, so no theme drafts are left out.
   getGeneralMountPointId: jest.fn(async () => null),
+  // The files export names the store each stored file sat in.
+  getUserUploadsMountPointId: jest.fn(async () => 'mp-uploads'),
+  getLanternBackgroundsMountPointId: jest.fn(async () => null),
+}));
+
+// A stored file's bytes are read from its store (refactor 4.17 Phase 10).
+jest.mock('@/lib/files/stored-file-ref', () => ({
+  ...jest.requireActual('@/lib/files/stored-file-ref'),
+  readStoredFileBytes: jest.fn(),
 }));
 
 import { createNdjsonStream } from '@/lib/export/ndjson-writer';
@@ -59,6 +72,7 @@ import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { getPlugin } from '@/lib/plugins/registry';
 import { listPortableInstanceSettings } from '@/lib/instance-settings';
+import { readStoredFileBytes } from '@/lib/files/stored-file-ref';
 
 async function readAllText(stream: ReadableStream<Uint8Array>): Promise<string> {
   const reader = stream.getReader();
@@ -476,6 +490,88 @@ describe('NDJSON export → import round-trip — groups and document stores', (
   });
 });
 
+describe('NDJSON export → import round-trip — store link meta (refactor 4.17 Phase 10)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("follows each document and blob that has meta with its doc_mount_link_meta record, and reassembles them as data.linkMeta", async () => {
+    const now = new Date().toISOString();
+    const mountPoint = {
+      id: 'mp-vault', name: 'Ada\'s Vault', basePath: '', mountType: 'database' as const, storeType: 'character' as const,
+      includePatterns: [], excludePatterns: [], enabled: true,
+    };
+    const blobBytes = Buffer.from('a portrait');
+    const meta = {
+      linkId: 'link-portrait', category: 'AVATAR', source: 'GENERATED', width: 512, height: 768,
+      generationPrompt: 'a portrait', generationModel: 'paint-1', generationRevisedPrompt: null,
+      generationKey: 'roll-key', generationModeration: 'moderated', tags: ['char-ada'], createdAt: now, updatedAt: now,
+    };
+    (getRepositories as jest.Mock).mockReturnValue({
+      docMountPoints: { findById: jest.fn(async () => mountPoint), findAll: jest.fn(async () => [mountPoint]) },
+      docMountFolders: { findByMountPointId: jest.fn(async () => []) },
+      docMountDocuments: {
+        findByMountPointId: jest.fn(async () => [{
+          mountPointId: 'mp-vault', relativePath: 'notes.md', fileName: 'notes.md', fileType: 'markdown',
+          content: '# Notes', contentSha256: 'a'.repeat(64), plainTextLength: 7, lastModified: now,
+          folderId: null, fileId: 'content-notes', linkId: 'link-notes', linkGroupId: null,
+        }]),
+      },
+      docMountBlobs: {
+        listByMountPoint: jest.fn(async () => [{
+          id: 'blob-portrait', mountPointId: 'mp-vault', relativePath: 'images/ada.webp', originalFileName: 'ada.png',
+          originalMimeType: 'image/png', storedMimeType: 'image/webp', sizeBytes: blobBytes.length, sha256: 'b'.repeat(64),
+          description: '', fileId: 'content-portrait', linkId: 'link-portrait',
+        }]),
+        readData: jest.fn(async () => blobBytes),
+      },
+      docMountLinkMeta: {
+        // The document has none; the portrait has meta and two subjects.
+        findByLinkIdsOrThrow: jest.fn(async () => new Map([['link-portrait', meta]])),
+        findSubjectsByLinkIdsOrThrow: jest.fn(async () => new Map([['link-portrait', ['char-ada', 'chat-1']]])),
+      },
+      // The portrait's link has no caption; the row behind it still holds one.
+      files: {
+        findByIdsOrMountLinkIds: jest.fn(async () => [{ id: 'file-portrait', mountLinkId: 'link-portrait', description: 'Ada at her desk' }]),
+      },
+      docMountLinkAliases: { findLegacyFileIdsByLinkId: jest.fn(async () => []) },
+      projectDocMountLinks: { findByMountPointId: jest.fn(async () => []) },
+    });
+
+    const text = await readAllText(
+      createNdjsonStream({ type: 'document-stores', scope: 'selected', selectedIds: ['mp-vault'] })
+    );
+    const kinds = text.split('\n').filter((l) => l.length > 0).map((l) => JSON.parse(l).kind as string);
+    // The meta record follows the blob's chunks; the document has none.
+    expect(kinds.slice(kinds.indexOf('doc_mount_document'))).toEqual([
+      'doc_mount_document', 'doc_mount_blob', 'doc_mount_blob_chunk', 'doc_mount_link_meta', '__footer__',
+    ]);
+
+    const result = await assembleExportFromStream(ndjsonToRecords(text));
+    const data = result.data as { linkMeta?: Array<Record<string, unknown>>; blobs?: Array<{ description?: string }> };
+    // A caption held only on the row travels on the blob.
+    expect(data.blobs?.[0].description).toBe('Ada at her desk');
+    expect(data.linkMeta).toEqual([{
+      mountPointId: 'mp-vault',
+      linkId: 'link-portrait',
+      meta: {
+        category: 'AVATAR', source: 'GENERATED', width: 512, height: 768, generationPrompt: 'a portrait',
+        generationModel: 'paint-1', generationRevisedPrompt: null, generationKey: 'roll-key',
+        generationModeration: 'moderated', tags: ['char-ada'], createdAt: now, updatedAt: now,
+      },
+      subjects: ['char-ada', 'chat-1'],
+    }]);
+    expect(result.manifest.counts.documentStoreLinkMeta).toBe(1);
+
+    // When the meta cannot be read, the export fails instead of finishing without it.
+    const repos = (getRepositories as jest.Mock).mock.results[0].value;
+    repos.docMountLinkMeta.findByLinkIdsOrThrow.mockRejectedValue(new Error('mount index unavailable'));
+    await expect(readAllText(
+      createNdjsonStream({ type: 'document-stores', scope: 'selected', selectedIds: ['mp-vault'] })
+    )).rejects.toThrow('could not be read: mount index unavailable');
+  });
+});
+
 // ============================================================================
 // The five new export types (Phase 3)
 // ============================================================================
@@ -495,116 +591,116 @@ describe('NDJSON export → import round-trip — new export types', () => {
     const bytes = Buffer.alloc(size);
     for (let i = 0; i < size; i++) bytes[i] = (i * 7) % 251;
 
-    const file = {
-      id: 'file-1',
+    // Refactor 4.17 Phase 10: a stored file is a link with meta, wherever it
+    // sits. One in Quilltap Uploads, and one in a folder the user named
+    // `archives/`: an ordinary folder, which travels (only a BACKUP or
+    // ARCHIVE category stays home, and no link with meta carries one).
+    const now = new Date().toISOString();
+    const link = (id: string, relativePath: string) => ({
+      id,
+      fileId: `content-${id}`,
+      mountPointId: 'mp-uploads',
+      relativePath,
+      fileName: relativePath.split('/').pop() as string,
+      originalFileName: 'plate.png',
+      originalMimeType: 'image/png',
+      description: 'A plate of oysters',
       sha256: 'c'.repeat(64),
-      originalFilename: 'plate.png',
-      mimeType: 'image/png',
-      size,
-      linkedTo: ['chat-1'],
-      tags: [],
-      source: 'UPLOAD',
-      category: 'IMAGE',
-      projectId: null,
-      folderPath: '/plates/',
-      storageKey: 'mount-blob:mp-local:blob-local',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    const backupFile = { ...file, id: 'file-backup', category: 'BACKUP', folderPath: '/backups' };
-    // A character archive bundle is a `.qtap` in its own right and is excluded
-    // for the same reason a backup is.
-    const archiveFile = { ...file, id: 'file-archive', category: 'ARCHIVE', folderPath: '/archives' };
+      fileSizeBytes: size,
+      fileType: 'blob',
+      source: 'database',
+      createdAt: now,
+      updatedAt: now,
+    });
+    const meta = (linkId: string) => ({
+      linkId, category: 'IMAGE', source: 'UPLOADED', width: 640, height: 480, tags: [], createdAt: now, updatedAt: now,
+    });
+    const links = [link('link-1', 'chat/plate.webp'), link('link-archives', 'archives/plate.webp')];
 
-    (getRepositories as jest.Mock).mockReturnValue(
-      plainRepositoryMocks(
-        {},
-        {
-      files: { findAll: jest.fn(async () => [file, backupFile, archiveFile]) },
-        }
-      )
-    );
-    (fileStorageManager.downloadFile as jest.Mock).mockResolvedValue(bytes);
+    (getRepositories as jest.Mock).mockReturnValue({
+      docMountPoints: {
+        findAllOrThrow: jest.fn(async () => [{ id: 'mp-uploads', storeType: 'documents' }]),
+        findById: jest.fn(async () => ({ id: 'mp-uploads', storeType: 'documents' })),
+      },
+      docMountLinkMeta: {
+        findInMountPointsOrThrow: jest.fn(async () => links.map((l) => ({ mountPointId: 'mp-uploads', meta: meta(l.id) }))),
+        findSubjectsByLinkIdsOrThrow: jest.fn(async () => new Map([['link-1', ['chat-1']]])),
+      },
+      docMountFileLinks: {
+        findByIdsWithContentOrThrow: jest.fn(async (ids: string[]) => links.filter((l) => ids.includes(l.id))),
+      },
+      projects: { findAll: jest.fn(async () => []) },
+    });
+    (readStoredFileBytes as jest.Mock).mockResolvedValue({
+      bytes, mimeType: 'image/webp', sha256: 'c'.repeat(64), sizeBytes: size, fileType: 'blob',
+    });
 
     const text = await readAllText(
       createNdjsonStream({
         type: 'files',
         scope: 'selected',
-        selectedIds: ['file-1', 'file-backup', 'file-archive'],
+        selectedIds: ['link-1', 'link-archives'],
       })
     );
     const result = await assembleExportFromStream(ndjsonToRecords(text));
 
-    const data = result.data as {
-      files: Array<{
-        id: string;
-        dataBase64?: string;
-        storageKey?: string;
-        _sourceStorageKey?: string | null;
-        userId?: string;
-      }>;
+    const data = result.data as unknown as {
+      libraryFiles: Array<Record<string, unknown> & { id: string; dataBase64?: string }>;
+      files?: unknown[];
       folders?: Array<{ path: string }>;
     };
 
-    // Neither backups nor character-archive bundles travel inside an export.
-    expect(data.files).toHaveLength(1);
-    expect(data.files[0].id).toBe('file-1');
-    // The legacy folders table is gone (4.17): no `folder` records are
-    // written, and a file's folder travels as its own folderPath.
+    // The file in the user's `archives/` folder travels too.
+    expect(data.libraryFiles.map((f) => f.id)).toEqual(['link-1', 'link-archives']);
+    expect(data.libraryFiles[1]).toMatchObject({ folder: 'archives', fileName: 'plate.webp' });
+    expect(data.libraryFiles[0]).toMatchObject({
+      id: 'link-1',
+      fileName: 'plate.webp',
+      originalFileName: 'plate.png',
+      mimeType: 'image/webp',
+      folder: 'chat',
+      storeKind: 'uploads',
+      projectId: null,
+      description: 'A plate of oysters',
+      meta: { category: 'IMAGE', source: 'UPLOADED', width: 640, height: 480 },
+      subjects: ['chat-1'],
+    });
+    expect(result.manifest.counts.files).toBe(2);
+    // Neither `file` nor `folder` records are written any more (4.17, 4.18).
     expect(text).not.toContain('"kind":"folder"');
+    expect(text).not.toContain('"kind":"file"');
     expect(data).not.toHaveProperty('folders');
+    expect(data).not.toHaveProperty('files');
 
-    // Bytes survive the chunk split byte-for-byte.
-    const reassembled = Buffer.from(data.files[0].dataBase64!, 'base64');
+    // Bytes survive the chunk split byte-for-byte, keyed by the link id.
+    expect(text).toContain('"kind":"file_blob","fileId":"link-1"');
+    const reassembled = Buffer.from(data.libraryFiles[0].dataBase64!, 'base64');
     expect(reassembled.length).toBe(size);
     expect(reassembled.equals(bytes)).toBe(true);
-
-    // The instance-specific storage key travels as provenance only.
-    expect(data.files[0]).not.toHaveProperty('storageKey');
-    expect(data.files[0]).not.toHaveProperty('userId');
-    expect(data.files[0]._sourceStorageKey).toBe('mount-blob:mp-local:blob-local');
   });
 
-  it('ignores the folder records a files export carried before 4.17', async () => {
-    const file = {
-      id: 'file-1',
-      sha256: 'd'.repeat(64),
-      originalFilename: 'chart.png',
-      mimeType: 'image/png',
-      size: 4,
-      linkedTo: [],
-      tags: [],
-      source: 'UPLOAD',
-      category: 'IMAGE',
-      projectId: null,
-      folderPath: '/charts/',
-      storageKey: 'mount-blob:mp-local:blob-chart',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    (getRepositories as jest.Mock).mockReturnValue(
-      plainRepositoryMocks({}, { files: { findAll: jest.fn(async () => [file]) } })
-    );
-    (fileStorageManager.downloadFile as jest.Mock).mockResolvedValue(Buffer.from([1, 2, 3, 4]));
-
-    const text = await readAllText(
-      createNdjsonStream({ type: 'files', scope: 'selected', selectedIds: ['file-1'] })
-    );
-    // An older bundle: the legacy folder record sits after the envelope,
-    // ahead of the file records, as the pre-4.17 writer put it.
-    const lines = text.split('\n').filter((l) => l.length > 0);
-    const legacyFolder = {
-      kind: 'folder',
-      data: { id: 'folder-1', path: '/charts/', name: 'charts', parentFolderId: null, projectId: null },
-    };
-    const older = [lines[0], JSON.stringify(legacyFolder), ...lines.slice(1)].join('\n') + '\n';
+  it("reads an older files bundle's file records, and ignores its folder records", async () => {
+    // A bundle as the pre-4.18 writer wrote it, by hand: no writer makes one now.
+    const bytes = Buffer.from([1, 2, 3, 4]);
+    const lines = [
+      { kind: '__envelope__', format: 'qtap-ndjson', version: 1, manifest: { format: 'quilltap-export', version: '1.0', exportType: 'files', createdAt: new Date().toISOString(), appVersion: '4.16.0', settings: { includeMemories: false, scope: 'all', selectedIds: [] }, counts: {} } },
+      // The legacy folder record sat ahead of the file records, as the pre-4.17 writer put it.
+      { kind: 'folder', data: { id: 'folder-1', path: '/charts/', name: 'charts', parentFolderId: null, projectId: null } },
+      { kind: 'file', data: { id: 'file-1', sha256: 'd'.repeat(64), originalFilename: 'chart.png', mimeType: 'image/png', size: 4, linkedTo: [], tags: [], source: 'UPLOADED', category: 'IMAGE', projectId: null, folderPath: '/charts/', _sourceStorageKey: 'mount-blob:mp-local:blob-chart', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() } },
+      { kind: 'file_blob', fileId: 'file-1', sha256: 'd'.repeat(64), sizeBytes: 4, chunkCount: 1 },
+      { kind: 'file_blob_chunk', fileId: 'file-1', index: 0, total: 1, dataBase64: bytes.toString('base64') },
+      { kind: '__footer__', counts: { files: 1 } },
+    ];
+    const older = lines.map((l) => JSON.stringify(l)).join('\n') + '\n';
 
     const result = await assembleExportFromStream(ndjsonToRecords(older));
 
-    const data = result.data as { files: Array<{ id: string; folderPath?: string | null }> };
+    const data = result.data as { files: Array<{ id: string; folderPath?: string | null; dataBase64?: string }> };
     expect(data.files.map((f) => f.id)).toEqual(['file-1']);
     expect(data.files[0].folderPath).toBe('/charts/');
+    expect(Buffer.from(data.files[0].dataBase64!, 'base64').equals(bytes)).toBe(true);
     expect(data).not.toHaveProperty('folders');
+    expect(data).not.toHaveProperty('libraryFiles');
     // Accepted quietly: not counted as an unknown record kind.
     const importLogger = (jest.requireMock('@/lib/logger') as { logger: { child: () => { warn: jest.Mock; info: jest.Mock } } }).logger.child();
     expect(importLogger.warn).not.toHaveBeenCalledWith('Unknown NDJSON record kind — skipping', expect.anything());

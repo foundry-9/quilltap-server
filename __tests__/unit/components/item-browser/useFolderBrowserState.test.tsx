@@ -174,7 +174,7 @@ describe('useItemFolderHandlers', () => {
   const ops = (): jest.Mocked<ItemFolderOps> => ({
     create: jest.fn(async (path: string) => ({ name: path.split('/').pop()! })),
     rename: jest.fn(async (_path: string, name: string) => ({ name })),
-    remove: jest.fn(async () => ({ movedItems: 2 })),
+    remove: jest.fn(async (_path: string) => ({ movedItems: 2 })),
   })
 
   it('creates the draft folder inside the current folder and closes the draft', async () => {

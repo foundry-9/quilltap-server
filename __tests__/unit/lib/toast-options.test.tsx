@@ -18,6 +18,7 @@ import {
   showSuccessToast,
   showToast,
   showWarningToast,
+  toastIdFor,
 } from '@/lib/toast'
 
 const shown: string[] = []
@@ -219,6 +220,36 @@ describe('toast options', () => {
 
     expect(onClick).toHaveBeenCalledTimes(1)
     expect(texts()).not.toContain('The queue would not have them.')
+  })
+
+  it('gives an action\'s toast a stable id: a repeat replaces it, a success dismisses it (#651)', async () => {
+    const id = toastIdFor('wardrobe-preview-avatar', 'c1', null)
+    expect(id).toBe('action:wardrobe-preview-avatar:c1:-')
+
+    await show(() => showErrorToast('No appearance data', { id }))
+    await show(() => showErrorToast('Another action failed'))
+    const again = await show(() => showErrorToast('The provider refused', { id }))
+
+    expect(again).toBe(id)
+    expect(toastEl(id).textContent).toContain('The provider refused')
+    // Replaced, not stacked; the newest takes the newest place.
+    expect(texts()).toEqual(['Another action failed', 'The provider refused'])
+
+    await act(async () => dismissToast(id))
+    expect(texts()).toEqual(['Another action failed'])
+    // Dismissing an id with nothing showing is a no-op.
+    await act(async () => dismissToast(id))
+    expect(texts()).toEqual(['Another action failed'])
+  })
+
+  it('replaces across types under one id, and folds a plain twin of its text into it', async () => {
+    const id = toastIdFor('upload', 'f1')
+    await show(() => showWarningToast('Upload is slow', { id }))
+    await show(() => showErrorToast('Upload failed'))
+    await show(() => showErrorToast('Upload failed', { id }))
+
+    expect(texts()).toEqual(['Upload failed'])
+    expect(toastEl(id).getAttribute('role')).toBe('alert')
   })
 
   it('keeps the roles: a polite region, errors as alerts', async () => {

@@ -65,6 +65,7 @@ import {
   errorCodeForStatus,
   getQuilltapUserAgent,
   normalizeCacheUsage,
+  pluginError,
   retryAfterMsFrom,
   sdkCallOptions,
   type CallKind,
@@ -309,12 +310,13 @@ export class OpenAICompatibleProvider implements TextProvider {
   protected readonly dropsReasoningEcho: boolean = false;
 
   /**
-   * Whether the final stream chunk reports everything on every turn: usage
-   * (zero when the server sent none), `rawProviderUsage` (`null` when none),
-   * and a synthesized `rawResponse` carrying the finish reason, the usage and
-   * the reasoning even when the turn called no tool. Off by default, where the
-   * final chunk carries usage only when the server sent some, and a
-   * `rawResponse` only when the stream carried tool calls.
+   * Whether the final stream chunk reports usage on every turn: usage (zero
+   * when the server sent none), `rawProviderUsage` (`null` when none), and the
+   * usage inside the synthesized `rawResponse`. Off by default, where the
+   * final chunk carries usage only when the server sent some, and its
+   * `rawResponse` none. Either way the final chunk carries a `rawResponse`
+   * with the finish reason (where the host reads it, so a reply cut off at
+   * the token limit is flagged; #540), the tool calls and the reasoning.
    */
   protected readonly completeFinalChunk: boolean = false;
 
@@ -361,11 +363,17 @@ export class OpenAICompatibleProvider implements TextProvider {
 
   /**
    * Validates that an API key is provided when required.
-   * @throws Error if API key is required but not provided
+   * @throws A `pluginError` with code `AUTH` if an API key is required but
+   *   not provided (from SDK 1.2.0; before, an error with no code), so the
+   *   host classifies it by its code, not its message
    */
   protected validateApiKeyRequirement(apiKey: string): void {
     if (this.requireApiKey && !apiKey) {
-      throw new Error(`${this.providerName} provider requires an API key`);
+      this.logger.debug(`${this.providerName} call refused: no API key`, {
+        context: `${this.providerName}Provider.validateApiKeyRequirement`,
+        code: PLUGIN_ERROR_CODES.AUTH,
+      });
+      throw pluginError(PLUGIN_ERROR_CODES.AUTH, `${this.providerName} provider requires an API key`);
     }
   }
 
@@ -923,7 +931,12 @@ export class OpenAICompatibleProvider implements TextProvider {
     const complete = this.completeFinalChunk;
     const hasToolCalls = toolCalls.length > 0;
     const reportUsage = complete || usage !== null;
-    const reportRaw = complete || hasToolCalls;
+    this.logger.debug(`${this.providerName} stream finished`, {
+      context: `${this.providerName}Provider.streamMessage`,
+      finishReason,
+      toolCalls: toolCalls.length,
+      reportedUsage: reportUsage,
+    });
     return {
       content: '',
       done: true,
@@ -937,26 +950,23 @@ export class OpenAICompatibleProvider implements TextProvider {
         : {}),
       attachmentResults,
       ...(hasToolCalls ? { toolCalls } : {}),
-      // The host reads tool calls and the finish reason from `rawResponse`.
-      ...(reportRaw
-        ? {
-            rawResponse: {
-              choices: [
-                {
-                  index: 0,
-                  message: {
-                    role: 'assistant',
-                    content: '',
-                    ...(hasToolCalls ? { tool_calls: toolCalls } : {}),
-                    ...(reasoningContent ? { reasoning_content: reasoningContent } : {}),
-                  },
-                  finish_reason: finishReason,
-                },
-              ],
-              ...(complete ? { usage } : {}),
+      // The host reads tool calls and the finish reason from `rawResponse`,
+      // so it is there on every turn, tool calls or not (#540).
+      rawResponse: {
+        choices: [
+          {
+            index: 0,
+            message: {
+              role: 'assistant',
+              content: '',
+              ...(hasToolCalls ? { tool_calls: toolCalls } : {}),
+              ...(reasoningContent ? { reasoning_content: reasoningContent } : {}),
             },
-          }
-        : {}),
+            finish_reason: finishReason,
+          },
+        ],
+        ...(complete ? { usage } : {}),
+      },
       ...(reasoningContent ? { reasoningContent } : {}),
     };
   }

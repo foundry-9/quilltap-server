@@ -14,11 +14,14 @@ function tab(id: string, kind: WorkspaceTab['kind'], payload?: unknown): Workspa
   return { id, kind, payload, title: id } as WorkspaceTab
 }
 
+// 'help' is no longer a workspace tab kind; the test only needs a kind that carries no chat.
+const LEGACY_HELP_KIND = 'help' as unknown as WorkspaceTab['kind']
+
 /** A files tab focused on the left, a Salon in the right pane's order. */
 const state: WorkspaceState = {
   tabs: {
     files: tab('files', 'scriptorium'),
-    help: tab('help', 'help'),
+    help: tab('help', LEGACY_HELP_KIND),
     salon: tab('salon', 'salon', { chatId: 'chat-1' }),
     doc: tab('doc', 'document', { chatId: 'chat-1' }),
   },

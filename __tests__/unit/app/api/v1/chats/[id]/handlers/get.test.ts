@@ -121,8 +121,9 @@ describe('chats [id] GET handler', () => {
           getModerationRefusalLedger: jest.fn().mockResolvedValue({ count: 0, lastAt: null }),
           getOpeningState: jest.fn().mockResolvedValue({ state: 'done', phase: null, plan: null }),
         },
-        files: {
-          findByLinkedTo: jest.fn().mockResolvedValue([]),
+        // No stored file is filed for any message (refactor 4.17 Phase 8).
+        docMountLinkMeta: {
+          findLinksBySubjects: jest.fn().mockResolvedValue(new Map()),
         },
         roleplayTemplates: {
           findById: jest.fn(),

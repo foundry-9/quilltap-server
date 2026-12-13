@@ -434,7 +434,7 @@ describe('chokepoint grep-tests', () => {
 
   it('only index-store writes an embedding through updateForCharacter', () => {
     const offenders = sourceFiles()
-      .filter(({ text }) => /updateForCharacter\([^)]*\{[^}]*\bembedding\b/s.test(text))
+      .filter(({ text }) => /updateForCharacter\([^)]*\{[^}]*\bembedding\b/.test(text))
       .map(({ rel }) => rel)
     expect(offenders).toEqual([])
     // The index's own write builds the patch first; it is the one writer.

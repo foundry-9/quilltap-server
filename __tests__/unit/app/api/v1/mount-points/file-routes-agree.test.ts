@@ -39,6 +39,10 @@ jest.mock('@/lib/api/middleware', () => {
     docMountPoints: { findById: jest.fn() },
     docMountBlobs: { findByMountPointAndPath: jest.fn(), updateDescription: jest.fn(), readData: jest.fn() },
     docMountDocuments: { findByMountPointAndPath: jest.fn() },
+    // No index row at these paths: a delete takes the store's own delete
+    // (`deleteStoreFileAtPath`'s unindexed branch); an indexed file's trip
+    // through `deleteStoredFile` is that door's own suite.
+    docMountFileLinks: { findByMountPointAndPath: jest.fn(async () => null) },
   };
   return {
     __repos: repos,

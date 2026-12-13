@@ -940,7 +940,10 @@ export async function saveAssistantMessage(
 
   for (const imageId of assistantAttachments) {
     try {
-      await repos.files.addLink(imageId, assistantMessageId)
+      // The message as a subject of the picture's link (refactor 4.17 Phase
+      // 7; the only record of it since Phase 8 part 2, no `files` row edit)
+      await repos.docMountLinkMeta.addSubject(imageId, assistantMessageId)
+      logger.debug('Filed a picture for its assistant message', { imageId, messageId: assistantMessageId })
     } catch (error) {
       logger.warn('Failed to link image to assistant message', {
         imageId,

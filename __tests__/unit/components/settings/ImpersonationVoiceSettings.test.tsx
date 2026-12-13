@@ -9,13 +9,13 @@ import { describe, it, expect, jest as jestGlobal } from '@jest/globals'
 import { render, screen, fireEvent } from '@testing-library/react'
 import React from 'react'
 import { ImpersonationVoiceSettings } from '@/components/settings/chat-settings/ImpersonationVoiceSettings'
-import type { ChatSettings } from '@/components/settings/chat-settings/types'
+import type { ChatSettings, ImpersonationVoiceMode } from '@/components/settings/chat-settings/types'
 
 function renderRow(
   settings: Partial<ChatSettings> = {},
   over: { saving?: boolean } = {},
 ) {
-  const onChange = jestGlobal.fn(async () => {})
+  const onChange = jestGlobal.fn(async (_mode: ImpersonationVoiceMode) => {})
   render(
     <ImpersonationVoiceSettings
       settings={{ id: 'cs-1', userId: 'user-1', ...settings } as ChatSettings}

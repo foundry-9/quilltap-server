@@ -1,8 +1,8 @@
 # Dead Code Analysis Report
 
-**Last Updated**: 2026-12-11
+**Last Updated**: 2026-12-12
 **Tool Used**: knip
-**Codebase**: Quilltap v4.17-dev
+**Codebase**: Quilltap v4.18-dev
 
 ---
 
@@ -20,6 +20,32 @@ Dead code analysis is performed periodically using knip. A knip configuration fi
 | Duplicate Exports | 96 (2026-12-01). 88 (2026-11-10). 78 (2026-11-02, unchanged). 78 (2026-10-26). 68 (2026-10-13; named + default pattern and schema aliases, low priority) |
 
 ---
+
+## 2026-12-12 — v4.18 release sweep (knip)
+
+Scope: changes since `rel/4.17.0`, working tree included. knip 6 with the repository's `knip.json`, `tsconfig.build.json`. The audit found nothing to remove, so no code changed.
+
+knip, whole tree: **0 unused files**, **0 unused dependencies**, 2 unused devDependencies (kept, below), 36 unlisted dependencies (35 on 2026-12-11; kept, below), 1635 unused exports (1614 after the 4.17 sweep), 1016 unused exported types (1017), 99 duplicate exports (99), 1 configuration hint (the `.css` project exclusion, kept).
+
+### Removed
+
+Nothing.
+
+### Kept
+
+- `html-to-text` and `tsup` (devDependencies): used by `plugins/` and `packages/`, which knip does not scan.
+- 36 unlisted `@quilltap/plugin-sdk/{runtime,testing,openai-compatible}` subpaths in tests: Jest maps them to `packages/plugin-sdk/src`.
+- Five unused-export candidates new this cycle, all kept:
+  - `WINDOW_LAYER_ATTR` (`components/ui/dialog-routing.ts:47`): used inside its own module.
+  - `FILE_HAS_ASSOCIATIONS` (`lib/api/stored-file-delete.ts:19`): used inside its own module.
+  - `DocMountLinkMetaRepository` (`lib/database/repositories/index.ts:55`): family-barrel re-export, as with the other repositories.
+  - `UNSAFE_LEAF_CHARS` (`lib/file-storage/bridge-path-helpers.ts:20`): used inside its own module. The same regex is also defined in `lib/photos/character-gallery-service.ts:461` and `migrations/scripts/migrate-character-avatars-to-vaults.ts:86`. That is duplication to consolidate, not dead code.
+  - `PICTURE_LAYOUT_KEY` (`lib/library/views.ts:81`): used inside its own module.
+- The remaining unused exports and types: exports used inside their own module, `z.infer` and contract types, and family barrels, as in earlier sweeps.
+
+### Stubs and `TODO`
+
+No new `TODO`, `FIXME` or stub in non-test code since `rel/4.17.0`. The three grep hits were a JSX `placeholder` prop, a TanStack `placeholderData` option and a comment. Still open from 4.17, flagged for the human and not changed: the default `attachmentErrorMessage` in `packages/plugin-sdk` (`openai-compatible.ts`) says "(not yet implemented)". It is wording only, and changing it needs an SDK version bump.
 
 ## 2026-12-11 — v4.17 release sweep (knip)
 

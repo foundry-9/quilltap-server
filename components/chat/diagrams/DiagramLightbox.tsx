@@ -21,6 +21,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '@/components/ui/icon'
+import { windowLayerProps } from '@/components/ui/dialog-routing'
 import { showErrorToast, showInfoToast } from '@/lib/toast'
 import { copyPngBlobToClipboard } from '@/lib/clipboard-utils'
 import { useShare } from '@/hooks/useShare'
@@ -359,6 +360,7 @@ export function DiagramLightbox({ svg, label, onClose }: DiagramLightboxProps) {
       aria-modal="true"
       aria-label={label}
       tabIndex={-1}
+      {...windowLayerProps}
     >
       <div className="qt-diagram-lightbox-bar" role="toolbar" aria-label="Diagram view">
         <div className="qt-diagram-lightbox-group">

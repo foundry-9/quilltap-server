@@ -43,6 +43,7 @@ function makeItem(id: string, title: string, types: WardrobeItemType[]): Wardrob
     componentItemIds: [],
     isDefault: false,
     replace: false,
+    folder: '',
     archivedAt: null,
     createdAt: NOW,
     updatedAt: NOW,

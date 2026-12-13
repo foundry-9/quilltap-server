@@ -11,6 +11,7 @@ import { logger } from '@/lib/logger';
 import { created, notFound, serverError, badRequest } from '@/lib/api/responses';
 import { createProjectSchema } from '@/lib/api/contract/schemas/projects';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { findProjectFileStats } from '@/lib/projects/project-file-stats';
 
 // ============================================================================
 // GET Handler
@@ -24,13 +25,11 @@ export const GET = createContextHandler(async (req: NextRequest, { repos }) => {
     // Sort by createdAt descending
     projects.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
-    // One read of the files table for every project's count, not one each.
-    const fileCountByProject = new Map<string, number>();
-    for (const file of await repos.files.findAll()) {
-      if (file.projectId) {
-        fileCountByProject.set(file.projectId, (fileCountByProject.get(file.projectId) ?? 0) + 1);
-      }
-    }
+    // Every project's file count as its Files card counts it (refactor 4.17
+    // Phase 8 part 2): its rows from before 4.18 and the links with meta in
+    // its own store, one file once. One batched read for all of them.
+    const fileStats = await findProjectFileStats(projects.map((project) => project.id), repos);
+    logger.debug('[Projects v1] Project file counts', { projects: projects.length });
 
     // Enrich with counts
     const enrichedProjects = await Promise.all(
@@ -43,7 +42,7 @@ export const GET = createContextHandler(async (req: NextRequest, { repos }) => {
           ...project,
           _count: {
             chats: chatCount,
-            files: fileCountByProject.get(project.id) ?? 0,
+            files: fileStats.get(project.id)?.count ?? 0,
             characters: project.characterRoster.length,
           },
         };

@@ -18,12 +18,12 @@ jest.mock('@/lib/logger', () => {
   return { logger: base }
 })
 
-const mockEnqueue = jest.fn<(...args: unknown[]) => Promise<{ jobId: string; isNew: boolean }>>()
+const mockEnqueue = jest.fn<Promise<{ jobId: string; isNew: boolean }>, unknown[]>()
 jest.mock('@/lib/background-jobs/queue-service', () => ({
   enqueueWardrobeItemImageGeneration: (...args: unknown[]) => mockEnqueue(...args),
 }))
 
-const mockResolveProfile = jest.fn<(...args: unknown[]) => Promise<unknown>>()
+const mockResolveProfile = jest.fn<Promise<unknown>, unknown[]>()
 jest.mock('@/lib/image-gen/profile-resolution', () => ({
   resolveWardrobeImageProfile: (...args: unknown[]) => mockResolveProfile(...args),
 }))

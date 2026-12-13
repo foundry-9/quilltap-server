@@ -33,8 +33,8 @@ function url(qs = '') {
 function post(qs = '', params = { id: 'c1', fileId: 'f1' }) {
   return POST(new NextRequest(url(qs), { method: 'POST' }), { params: Promise.resolve(params) })
 }
-function remove(params = { id: 'c1', fileId: 'f1' }) {
-  return DELETE(new NextRequest(url(), { method: 'DELETE' }), { params: Promise.resolve(params) })
+function remove(params = { id: 'c1', fileId: 'f1' }, qs = '') {
+  return DELETE(new NextRequest(url(qs), { method: 'DELETE' }), { params: Promise.resolve(params) })
 }
 
 beforeEach(() => jest.clearAllMocks())
@@ -45,7 +45,7 @@ describe('POST ?action=save-to-album', () => {
     const res = await post('?action=save-to-album')
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ saved: true })
-    expect(save).toHaveBeenCalledWith({ characterId: 'c1', fileId: 'f1', repos: { tag: 'repos' } })
+    expect(save).toHaveBeenCalledWith({ characterId: 'c1', linkId: 'f1', repos: { tag: 'repos' } })
     expect(setAv).not.toHaveBeenCalled()
   })
 
@@ -84,7 +84,7 @@ describe('POST ?action=set-avatar', () => {
     const res = await post('?action=set-avatar')
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ avatarSet: true })
-    expect(setAv).toHaveBeenCalledWith({ characterId: 'c1', fileId: 'f1', repos: { tag: 'repos' } })
+    expect(setAv).toHaveBeenCalledWith({ characterId: 'c1', linkId: 'f1', repos: { tag: 'repos' } })
   })
 
   it('404 for an unknown roll', async () => {
@@ -133,7 +133,19 @@ describe('DELETE', () => {
     const res = await remove()
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ deleted: true })
-    expect(del).toHaveBeenCalledWith({ characterId: 'c1', fileId: 'f1', repos: { tag: 'repos' } })
+    expect(del).toHaveBeenCalledWith({ characterId: 'c1', linkId: 'f1', dissociate: false, repos: { tag: 'repos' } })
+  })
+
+  it('passes dissociate=true on, and answers FILE_HAS_ASSOCIATIONS while the roll is in use', async () => {
+    const associations = { characters: [{ id: 'c1', name: 'Mirabel', usage: 'default' }], messages: [] }
+    del.mockResolvedValue({ deleted: false, inUse: associations })
+    const refused = await remove()
+    expect(refused.status).toBe(400)
+    expect((await refused.json()).details).toEqual({ code: 'FILE_HAS_ASSOCIATIONS', associations })
+
+    del.mockResolvedValue({ deleted: true })
+    expect((await remove(undefined, '?dissociate=true')).status).toBe(200)
+    expect(del).toHaveBeenLastCalledWith({ characterId: 'c1', linkId: 'f1', dissociate: true, repos: { tag: 'repos' } })
   })
 
   it('404 when nothing was deleted', async () => {

@@ -22,12 +22,17 @@ export const MIN_API_KEY_PASSPHRASE_LENGTH = 8;
 
 const nonBlank = (message: string) => z.string({ error: message }).refine((v) => v.trim().length > 0, { message });
 
-/** POST body. The key itself is stored exactly as sent. */
+/**
+ * POST body. The key itself is stored exactly as sent. `reuseMatching` (the
+ * setup wizard's store step, #646): answer an active stored key of the same
+ * provider and value instead of storing a second copy.
+ */
 export const ApiKeyCreateSchema = z
   .object({
     provider: nonBlank('Invalid provider').transform((v) => v.trim()),
     label: nonBlank('Label is required').transform((v) => v.trim()),
     apiKey: nonBlank('API key is required'),
+    reuseMatching: z.boolean({ error: 'reuseMatching must be a boolean' }).optional(),
   })
   .strict();
 
@@ -41,7 +46,11 @@ export const ApiKeyUpdateSchema = z
   .partial()
   .strict();
 
-/** `?action=test` body: an optional base URL for providers that need one. */
+/**
+ * `?action=test` body: an optional base URL for an LLM provider that needs
+ * one. A search provider is tested at its searches' own base URL, and this is
+ * ignored for it (#607).
+ */
 export const ApiKeyTestSchema = z.object({
   baseUrl: z.string().optional(),
 });

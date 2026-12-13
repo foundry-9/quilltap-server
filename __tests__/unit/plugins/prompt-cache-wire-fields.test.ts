@@ -106,6 +106,6 @@ describe('DeepSeek streaming', () => {
     expect(last.done).toBe(true);
     expect(last.rawProviderUsage).toEqual(usage);
     expect(last.cacheUsage).toEqual({ cacheReadInputTokens: 80, cachedTokens: 80 });
-    expect(last.usage.promptTokens).toBe(20);
+    expect(last.usage?.promptTokens).toBe(20);
   });
 });

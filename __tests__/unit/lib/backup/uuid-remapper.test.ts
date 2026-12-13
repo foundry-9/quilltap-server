@@ -31,7 +31,8 @@ jest.mock('@/lib/logger', () => ({
   },
 }))
 
-const randomUUIDMock = randomUUID as jest.MockedFunction<typeof randomUUID>
+// The tests return readable placeholder ids, not real UUIDs, so the mock is typed to return any string.
+const randomUUIDMock = randomUUID as unknown as jest.MockedFunction<() => string>
 
 describe('UuidRemapper', () => {
   beforeEach(() => {

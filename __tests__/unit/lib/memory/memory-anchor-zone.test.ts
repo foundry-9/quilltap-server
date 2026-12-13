@@ -108,7 +108,8 @@ beforeEach(() => {
       findById: jest.fn().mockResolvedValue(tokyoMemory),
       updateForCharacter: jest.fn().mockResolvedValue(tokyoMemory),
     },
-    embeddingProfiles: { findById: jest.fn().mockResolvedValue(null) },
+    embeddingProfiles: { findById: jest.fn().mockResolvedValue({ id: 'p-1', provider: 'OPENAI', apiKeyId: 'key-1' }) },
+    connections: { findApiKeyById: jest.fn().mockResolvedValue({ id: 'key-1', key_value: 'sk-test' }) },
     embeddingStatus: {
       markAsEmbedded: jest.fn().mockResolvedValue(undefined),
       markAsFailed: jest.fn().mockResolvedValue(undefined),

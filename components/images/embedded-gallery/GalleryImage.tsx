@@ -2,27 +2,16 @@
 
 import { UncensoredBadge } from '@/components/images/UncensoredBadge'
 import { Icon } from '@/components/ui/icon'
-import { Spinner } from '@/components/ui/Spinner'
 import type { GalleryImageProps } from './types'
 
+/** One tile of the wardrobe pictures' read-only grid (`GalleryGrid`). */
 export function GalleryImage({
   image,
   index,
-  isAvatar,
-  isUpdating,
-  isDeletingImage,
   isMissingImage,
-  thumbnailSize: _thumbnailSize,
   onImageClick,
   onImageError,
-  onSetAvatar,
   onDownloadImage,
-  onDeleteImage,
-  entityName: _entityName,
-  onSaveToAlbum,
-  isInAlbum = false,
-  isBusy = false,
-  deleteTitle,
   caption,
 }: GalleryImageProps) {
   const getImageUrl = () => {
@@ -36,9 +25,7 @@ export function GalleryImage({
         onClick={() => {
           onImageClick(index)
         }}
-        className={`relative aspect-square w-full overflow-hidden rounded-lg qt-bg-muted hover:ring-2 hover:qt-ring-brand focus:outline-none focus:ring-2 qt-focus-ring transition-all ${
-          isAvatar ? 'ring-2 ring-success' : ''
-        }`}
+        className="relative aspect-square w-full overflow-hidden rounded-lg qt-bg-muted hover:ring-2 hover:qt-ring-brand focus:outline-none focus:ring-2 qt-focus-ring transition-all"
       >
         {isMissingImage ? (
           <div className="absolute inset-0 flex items-center justify-center qt-text-secondary">
@@ -68,14 +55,9 @@ export function GalleryImage({
           </div>
         )}
 
-        {/* Badges — Avatar, and Uncensored when an uncensored profile drew it */}
-        {(isAvatar || image.generationModeration) && (
+        {/* Uncensored, when an uncensored profile drew it */}
+        {image.generationModeration && (
           <div className="absolute top-1 left-1 flex flex-col items-start gap-1">
-            {isAvatar && (
-              <div className="qt-bg-success qt-text-on-success text-xs px-1.5 py-0.5 rounded font-medium">
-                Avatar
-              </div>
-            )}
             <UncensoredBadge moderation={image.generationModeration} />
           </div>
         )}
@@ -83,44 +65,6 @@ export function GalleryImage({
 
       {/* Action buttons overlay */}
       <div className={`absolute ${caption ? 'top-1' : 'bottom-1'} right-1 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity`}>
-        {/* Set as Avatar button */}
-        {!isAvatar && onSetAvatar && (
-          <button
-            onClick={(e) => {
-              onSetAvatar(e)
-            }}
-            disabled={isUpdating || isBusy}
-            className={`p-1.5 rounded-full qt-shadow-md qt-bg-card qt-text-secondary hover:qt-bg-success hover:qt-text-on-success transition-colors ${isUpdating || isBusy ? 'opacity-50' : ''}`}
-            title="Set as avatar"
-          >
-            {isUpdating ? (
-              <Spinner className="w-4 h-4" />
-            ) : (
-              <Icon name="user" className="w-4 h-4" />
-            )}
-          </button>
-        )}
-
-        {/* Keep in the album button — avatar rolls only */}
-        {onSaveToAlbum && (
-          <button
-            onClick={(e) => {
-              onSaveToAlbum(e)
-            }}
-            disabled={isInAlbum || isBusy}
-            className={`p-1.5 rounded-full qt-shadow-md transition-colors ${
-              isInAlbum
-                ? 'qt-bg-success qt-text-on-success'
-                : 'qt-bg-card qt-text-secondary hover:qt-bg-primary hover:qt-text-on-primary'
-            } ${isBusy && !isInAlbum ? 'opacity-50' : ''}`}
-            title={isInAlbum ? 'Already in the photo album' : 'Keep in the photo album'}
-            aria-label={isInAlbum ? 'Already in the photo album' : 'Keep in the photo album'}
-          >
-            <Icon name="bookmark" className="w-4 h-4" />
-          </button>
-        )}
-
-        {/* Download button */}
         {!isMissingImage && (
           <button
             onClick={(e) => {
@@ -131,27 +75,6 @@ export function GalleryImage({
             aria-label="Download image"
           >
             <Icon name="download" className="w-4 h-4" />
-          </button>
-        )}
-
-        {/* Delete button — show for non-avatars, or for missing avatar images */}
-        {onDeleteImage && (!isAvatar || isMissingImage) && (
-          <button
-            onClick={(e) => {
-              onDeleteImage(e)
-            }}
-            disabled={isDeletingImage || isBusy}
-            className={`p-1.5 rounded-full qt-shadow-md transition-colors qt-bg-card qt-text-secondary hover:qt-text-destructive ${
-              isDeletingImage || isBusy ? 'opacity-50' : ''
-            }`}
-            title={deleteTitle ?? 'Delete image'}
-            aria-label={deleteTitle ?? 'Delete image'}
-          >
-            {isDeletingImage ? (
-              <Spinner className="w-4 h-4" />
-            ) : (
-              <Icon name="trash" className="w-4 h-4" />
-            )}
           </button>
         )}
       </div>

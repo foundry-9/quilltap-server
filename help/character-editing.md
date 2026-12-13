@@ -22,7 +22,7 @@ Old bookmarks to a character's separate view or edit pages still work. They redi
 The header stays at the top as you scroll. It shows:
 
 - **← Back to Characters**, which returns to the Aurora list.
-- **The avatar.** Click it for a menu: **Choose from photos…** (pick from the character's gallery), **Upload…**, or **Generate portrait…** (opens the [Wardrobe](wardrobe.md) dialog, where portraits are painted in whatever the character is wearing). A generated portrait is filed with the character's photos. To make it the avatar, choose it with **Choose from photos…**.
+- **The avatar.** Click it for a menu: **Choose from photos…** (opens the **Select Avatar** window over the character's **Photo Album**, **Avatar Rolls** and **All photos**), **Upload…** (files the picture in the album, then opens that window), or **Generate portrait…** (opens the [Wardrobe](wardrobe.md) dialog, where portraits are painted in whatever the character is wearing). A generated portrait is filed with the character's photos. To make it the avatar, choose it with **Choose from photos…**.
 - **The name**, then the **title**, **pronouns**, **age** (only if you set a birthday), and a **Roleplay** or **Assistant** badge. Extra badges appear for **NPC**, **Played by you**, **Carina**, and **Archived** when they apply.
 - **Alias and group chips.** Group membership is changed on the group's own page (see [Groups](groups.md)). Hover a group chip to see its **Manage ↗** link.
 - **A line of counts:** memories, conversations, wardrobe items, inventory objects (and how many are carried by default), archetypes, kits, photos, scenarios, knowledge, core, and character files. Each count is a link to the place where those things live.
@@ -252,7 +252,7 @@ notice small details others miss. Stay in character as Sarah always.
 
 ## Appearance
 
-**Photos.** The character's gallery. You can upload pictures, set one as the avatar, and delete pictures. The **Photo Album**, **Avatar Rolls**, and **Wardrobe Pictures** parts start collapsed with their counts. See [Character Gallery](character-gallery.md).
+**Photos.** The character's gallery. The **Photo Album** and **Avatar Rolls** are file browsers: upload pictures, sort them into folders, set one as the avatar from its **⋮** menu, and delete pictures. The **Photo Album**, **Avatar Rolls**, and **Wardrobe Pictures** parts start collapsed with their counts. See [Character Gallery](character-gallery.md).
 
 **Depiction guidelines** are the character's own rules about how they may be shown in story backgrounds and other generated images. They are mandatory constraints sent to the image prompt writer whenever the character appears, but they never apply to plain avatars. The guidelines are stored as `depiction-guidelines.md` in the vault and save as you write. See [Image Aesthetics](image-aesthetics.md).
 
@@ -270,7 +270,7 @@ A character has exactly one physical description. It helps the AI keep the chara
 
 **Clear** (it asks first, in a small box with **Delete description** and **Cancel**) empties the whole description: the full text and every prompt. It leaves the **Humanoid** setting as it was.
 
-Each prompt box shows a character counter:
+Each prompt box shows a character counter just below it:
 
 - **Head & Shoulders** (500 characters) is used for avatars. Describe only what a head-and-shoulders crop shows: face, hair, expression, neckline, visible upper clothing. Do not include anything below the shoulders. Describe hair color, length, and texture here. A deliberate style (a braid, an updo, a wig) belongs in the wardrobe's hair slot, so the character can change it without a rewrite.
 - **Short Prompt** (350), **Medium Prompt** (500), **Long Prompt** (750), and **Complete Prompt** (1,000) are increasingly detailed versions.

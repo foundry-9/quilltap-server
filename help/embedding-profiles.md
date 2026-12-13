@@ -169,7 +169,7 @@ Deleting is only done from the **By kind** list. Make another profile the defaul
 
 ## If something goes wrong
 
-**The profile card says "No API Key".** The profile has no key, or its key was deleted. Open the profile and choose a key. If you have a key for that provider, Quilltap links it automatically when you add it. See [API Keys](api-keys-settings.md).
+**The profile card says "No API Key".** The profile has no key, or its key was deleted. Open the profile and choose a key. If you have a key for that provider, Quilltap links it automatically when you add it. See [API Keys](api-keys-settings.md). While the profile has no key, its embedding tasks wait in the Tasks Queue as **Waiting for an API key** instead of failing, and they start once the key is saved.
 
 **Ollama connection failed, or Fetch Installed Models shows an error.** Check that Ollama is running, that **Base URL** matches it (the default is `http://localhost:11434`), and that the model is installed (`ollama pull <model>`). A firewall can also block the connection. Under Docker, see [Connection Profiles](connection-profiles.md).
 

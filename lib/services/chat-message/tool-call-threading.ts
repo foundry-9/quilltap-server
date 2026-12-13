@@ -17,6 +17,19 @@
  * Getting this wrong is what made the Brahma Console loop: empty assistant turns
  * plus `tool` messages bound to no call left the model unable to tell it had
  * already run a query, so it re-ran the same one until it burned its turn cap.
+ *
+ * **Thinking blocks (#548).** A provider that must have its thinking blocks
+ * back on the assistant tool-call turn (Anthropic, with thinking on) returns
+ * them, opaque, as the response's `thinkingBlocks`. Every tool loop hands
+ * the blocks of the response that made the calls to
+ * {@link buildAssistantToolCallMessage}, which is the only place the field is
+ * put on a message; that message lives only in the loop's in-memory slate, so
+ * the field reaches the following requests of the same loop and nothing else.
+ * The field is never stored, shown, exported or logged, and a later turn —
+ * built from stored rows — never carries it. (The provider's raw response,
+ * saved with the reply as before, is separate and may contain the same
+ * blocks.) A grep-test fences the field's name
+ * (`__tests__/unit/lib/services/chat-message/thinking-blocks-chokepoint.test.ts`).
  */
 
 import type { ToolMessage } from './types'
@@ -32,6 +45,8 @@ export interface ThreadedMessage {
   name?: string
   thoughtSignature?: string
   reasoningContent?: string
+  /** The provider's opaque thinking blocks; set only by {@link buildAssistantToolCallMessage}. */
+  thinkingBlocks?: unknown[]
   toolCallId?: string
   toolCalls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>
 }
@@ -50,14 +65,20 @@ export interface DetectedToolCall {
  * {@link buildToolResultMessages}). Empty/whitespace prose collapses to `''`.
  *
  * `reasoningContent`/`thoughtSignature` are forwarded for providers that require
- * the thinking block to accompany the tool-use turn within the same request
- * (e.g. Anthropic). They are request-local continuation state, not durable
- * history — historical turns drop them.
+ * them on the tool-use turn (DeepSeek's `reasoning_content`, Google's thought
+ * signature). They are request-local continuation state, not durable history —
+ * historical turns drop them.
+ *
+ * `thinkingBlocks` are the provider's opaque thinking blocks from the response
+ * that made these calls (Anthropic's signed and redacted blocks), handed back
+ * unchanged so the provider can lead the turn with them. Pass the blocks of
+ * that response only — never another response's — and only within the loop:
+ * the message carrying them is never stored.
  */
 export function buildAssistantToolCallMessage(
   toolCalls: DetectedToolCall[],
   currentResponse: string,
-  opts?: { reasoningContent?: string; thoughtSignature?: string },
+  opts?: { reasoningContent?: string; thoughtSignature?: string; thinkingBlocks?: unknown[] },
 ): ThreadedMessage {
   const hasCallIds = toolCalls.some((tc) => tc.callId)
   const toolCallsPayload = hasCallIds
@@ -75,6 +96,11 @@ export function buildAssistantToolCallMessage(
     content: currentResponse && currentResponse.trim().length > 0 ? currentResponse : '',
     thoughtSignature: opts?.thoughtSignature,
     reasoningContent: opts?.reasoningContent,
+    // Only beside the calls they belong to: a content-only turn (no call ids)
+    // has no tool_use block for them to lead.
+    ...(toolCallsPayload && opts?.thinkingBlocks && opts.thinkingBlocks.length > 0
+      ? { thinkingBlocks: opts.thinkingBlocks }
+      : {}),
     name: undefined,
     toolCalls: toolCallsPayload,
   }

@@ -1,8 +1,9 @@
 /**
  * @jest-environment node
  *
- * #207 — the find-then-create upserts behind `embedding_status` and
- * `chat_settings`, against a real in-memory SQLite database:
+ * #207 — the find-then-create upserts behind `embedding_status`, against a
+ * real in-memory SQLite database (the `chat_settings` repository's went with
+ * its table in 4.18, `drop-chat-settings-table-v1`):
  *
  *   - concurrent upserts for one key leave one row and no error, whether or not
  *     the table carries its unique constraint (tables built from the Zod schema
@@ -48,14 +49,9 @@ jest.mock('@/lib/database/manager', () => {
 });
 
 import { EmbeddingStatusRepository } from '@/lib/database/repositories/embedding-status.repository';
-import { ChatSettingsRepository } from '@/lib/database/repositories/chat-settings.repository';
-import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
 
-// The frozen chat_settings repository looks its row up by owner, and the insert
-// fills the legacy owner column with the single user's id (U3).
-const USER = SINGLE_USER_ID;
 const ENTITY = '22222222-2222-4222-8222-222222222222';
 const PROFILE = '33333333-3333-4333-8333-333333333333';
 
@@ -127,31 +123,5 @@ describe('embedding_status stats', () => {
     expect(await repo.getStatsByProfileId(PROFILE)).toEqual({ total: 3, pending: 0, embedded: 2, failed: 1 });
     expect(await repo.getStatsByProfileId(OTHER_PROFILE)).toEqual({ total: 1, pending: 1, embedded: 0, failed: 0 });
     expect(await repo.getStatsByProfileId('55555555-5555-4555-8555-555555555555')).toEqual({ total: 0, pending: 0, embedded: 0, failed: 0 });
-  });
-});
-
-describe('chat_settings upserts (#207)', () => {
-  it('concurrent first saves on a table without the constraint leave one row', async () => {
-    const repo = new ChatSettingsRepository();
-    await Promise.all([
-      repo.updateForUser(USER, { avatarDisplayMode: 'NEVER' }),
-      repo.updateForUser(USER, { avatarDisplayStyle: 'RECTANGULAR' }),
-    ]);
-
-    expect(rowCount('chat_settings')).toBe(1);
-    const settings = await repo.findByUserId(USER);
-    expect(settings?.avatarDisplayMode).toBe('NEVER');
-    expect(settings?.avatarDisplayStyle).toBe('RECTANGULAR');
-  });
-
-  it('a failed read throws instead of minting a second row', async () => {
-    const repo = new ChatSettingsRepository();
-    await repo.updateForUser(USER, { avatarDisplayMode: 'NEVER' });
-    failReads = true;
-
-    await expect(repo.updateForUser(USER, { avatarDisplayMode: 'ALWAYS' })).rejects.toThrow(/database is locked/);
-
-    failReads = false;
-    expect(rowCount('chat_settings')).toBe(1);
   });
 });

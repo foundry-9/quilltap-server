@@ -1,0 +1,209 @@
+{
+  "provider": "anthropic",
+  "case": "thinking-whole-in-start",
+  "model": "claude-test-thinking-whole-start",
+  "stream": {
+    "clients": [
+      {
+        "apiKey": "sk-ant-test",
+        "timeout": 300000,
+        "maxRetries": 2,
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "retrieve": "claude-test-thinking-whole-start"
+      },
+      {
+        "create": {
+          "model": "claude-test-thinking-whole-start",
+          "messages": [
+            {
+              "role": "user",
+              "content": "What is the date on the ledger?"
+            }
+          ],
+          "max_tokens": 4096,
+          "stream": true,
+          "thinking": {
+            "type": "enabled",
+            "budget_tokens": 2048
+          },
+          "system": "You are a patient archivist.",
+          "tools": [
+            {
+              "name": "get_weather",
+              "description": "The weather in a town",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "town": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "town"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "chunks": [
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 120,
+          "completionTokens": 20,
+          "totalTokens": 140
+        },
+        "attachmentResults": {
+          "sent": [],
+          "failed": []
+        },
+        "rawResponse": {
+          "id": "msg_s1",
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "All at once.",
+              "signature": "sig-whole"
+            },
+            {
+              "type": "tool_use",
+              "id": "toolu_w1",
+              "name": "get_weather",
+              "input": {
+                "town": "Tinmouth"
+              }
+            }
+          ],
+          "model": "claude-test-served",
+          "stop_reason": "tool_use",
+          "usage": {
+            "input_tokens": 120,
+            "output_tokens": 20
+          }
+        },
+        "rawProviderUsage": {
+          "input_tokens": 120,
+          "output_tokens": 20
+        },
+        "thinkingBlocks": [
+          {
+            "type": "thinking",
+            "thinking": "All at once.",
+            "signature": "sig-whole"
+          },
+          {
+            "type": "tool_use_position",
+            "id": "toolu_w1"
+          }
+        ]
+      }
+    ]
+  },
+  "send": {
+    "clients": [
+      {
+        "apiKey": "sk-ant-test",
+        "timeout": 300000,
+        "maxRetries": 2,
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "create": {
+          "model": "claude-test-thinking-whole-start",
+          "messages": [
+            {
+              "role": "user",
+              "content": "What is the date on the ledger?"
+            }
+          ],
+          "max_tokens": 4096,
+          "thinking": {
+            "type": "enabled",
+            "budget_tokens": 2048
+          },
+          "system": "You are a patient archivist.",
+          "tools": [
+            {
+              "name": "get_weather",
+              "description": "The weather in a town",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "town": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "town"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "response": {
+      "content": "",
+      "finishReason": "tool_use",
+      "usage": {
+        "promptTokens": 120,
+        "completionTokens": 30,
+        "totalTokens": 150
+      },
+      "raw": {
+        "id": "msg_n1",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-test-served",
+        "content": [
+          {
+            "type": "thinking",
+            "thinking": "All at once.",
+            "signature": "sig-whole"
+          },
+          {
+            "type": "tool_use",
+            "id": "toolu_w1",
+            "name": "get_weather",
+            "input": {
+              "town": "Tinmouth"
+            }
+          }
+        ],
+        "stop_reason": "tool_use",
+        "stop_sequence": null,
+        "usage": {
+          "input_tokens": 120,
+          "output_tokens": 30
+        }
+      },
+      "attachmentResults": {
+        "sent": [],
+        "failed": []
+      },
+      "reasoningContent": "All at once.",
+      "thinkingBlocks": [
+        {
+          "type": "thinking",
+          "thinking": "All at once.",
+          "signature": "sig-whole"
+        },
+        {
+          "type": "tool_use_position",
+          "id": "toolu_w1"
+        }
+      ]
+    }
+  }
+}

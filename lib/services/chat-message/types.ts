@@ -404,6 +404,15 @@ export interface StreamingState {
   /** Reasoning / chain-of-thought content (DeepSeek thinking mode, etc.). */
   reasoningContent?: string
   /**
+   * The thinking blocks of the response in `rawResponse`, opaque (Anthropic's
+   * signed and redacted blocks, #548). Written beside `rawResponse` from every
+   * final chunk — never carried over from an earlier response — and read only
+   * by the native tool loop, which hands them back on the assistant tool-call
+   * turn through `buildAssistantToolCallMessage`. Never persisted: the
+   * finalizer and the partial preserver do not read it.
+   */
+  thinkingBlocks?: unknown[]
+  /**
    * Positioned reasoning blocks accumulated during the turn, for DISPLAY ONLY
    * (see {@link ReasoningSegment}). Built by the streaming helper as reasoning
    * runs close at prose-resume / tool-call / done boundaries.

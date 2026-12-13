@@ -108,7 +108,7 @@ function wireRepos() {
 }
 
 function at(mountPointId: string, relativePath: string): ResolvedPath {
-  return { absolutePath: '', scope: 'document_store', mountPointId, relativePath, basePath: '' };
+  return { absolutePath: '', scope: 'document_store', mountPointId, relativePath };
 }
 
 const me: DocEditToolContext = { chatId: 'c', userId: 'u', characterId: ME };

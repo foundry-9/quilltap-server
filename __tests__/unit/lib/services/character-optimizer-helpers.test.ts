@@ -78,7 +78,7 @@ describe('buildCharacterContext', () => {
   it('includes system prompts section when present', () => {
     const character = createMockCharacter({
       systemPrompts: [
-        { id: '1', name: 'Behavior', content: 'Act naturally' }
+        { id: '1', name: 'Behavior', content: 'Act naturally', isDefault: false, createdAt: '2024-01-01T00:00:00.000Z', updatedAt: '2024-01-01T00:00:00.000Z' }
       ]
     })
     const result = buildCharacterContext(character)
@@ -453,8 +453,6 @@ describe('per-item suggestion prompts', () => {
   describe('getPhysicalDescriptionSuggestionPrompt', () => {
     const physical: PhysicalDescription = {
       id: 'pd-1',
-      name: 'Appearance',
-      usageContext: null,
       shortPrompt: 'tall, dark hair',
       mediumPrompt: 'a tall figure with dark hair',
       longPrompt: 'a tall figure with long dark hair and grey eyes',
@@ -500,6 +498,7 @@ describe('per-item suggestion prompts', () => {
         appropriateness: 'travel',
         isDefault: true,
         replace: false,
+        folder: '',
         migratedFromClothingRecordId: null,
         archivedAt: null,
         createdAt: '2026-01-01T00:00:00Z',

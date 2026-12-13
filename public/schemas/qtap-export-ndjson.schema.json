@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://quilltap.app/schemas/qtap-export-ndjson.schema.json",
   "title": "Quilltap Export Format — NDJSON stream (qtap-ndjson v1)",
-  "description": "Schema for a single line of a streaming .qtap export. A streaming .qtap file is newline-delimited JSON: the first line is an __envelope__ record carrying the manifest, the last line is an optional __footer__ carrying authoritative counts, and every line between is one tagged entity record. Validate each line against this schema individually — the file as a whole is not a JSON document.\n\nDetection rule: a .qtap file whose first parseable JSON value is an object with format === 'qtap-ndjson' is streaming NDJSON. Anything else is the legacy monolithic {manifest, data} format described by qtap-export.schema.json.\n\nWhich record kinds appear depends on manifest.exportType. Records are emitted in dependency order: a parent always precedes its children (character before its wardrobe_item records, chat before its chat_message records, doc_mount_blob before its chunks), so a reader can resolve references without buffering the whole stream.\n\nFrom 4.8 the document-store kinds (doc_mount_point, doc_mount_folder, doc_mount_document, doc_mount_blob and its chunks) are NOT exclusive to exportType 'document-stores': a 'characters' stream carries each character's vault the same way, emitted after that character's character_plugin_data records and before its memory records. A reader that keys doc-store handling off exportType rather than off the record kind will silently drop a character's photographs, correspondence and avatar. project_doc_mount_link never appears in a characters stream — a character vault has no project links.",
+  "description": "Schema for a single line of a streaming .qtap export. A streaming .qtap file is newline-delimited JSON: the first line is an __envelope__ record carrying the manifest, the last line is an optional __footer__ carrying authoritative counts, and every line between is one tagged entity record. Validate each line against this schema individually — the file as a whole is not a JSON document.\n\nDetection rule: a .qtap file whose first parseable JSON value is an object with format === 'qtap-ndjson' is streaming NDJSON. Anything else is the legacy monolithic {manifest, data} format described by qtap-export.schema.json.\n\nWhich record kinds appear depends on manifest.exportType. Records are emitted in dependency order: a parent always precedes its children (character before its wardrobe_item records, chat before its chat_message records, doc_mount_blob before its chunks), so a reader can resolve references without buffering the whole stream.\n\nFrom 4.8 the document-store kinds (doc_mount_point, doc_mount_folder, doc_mount_document, doc_mount_blob and its chunks) are NOT exclusive to exportType 'document-stores': a 'characters' stream carries each character's vault the same way, emitted after that character's character_plugin_data records and before its memory records. A reader that keys doc-store handling off exportType rather than off the record kind will silently drop a character's photographs, correspondence and avatar. project_doc_mount_link never appears in a characters stream — a character vault has no project links.\n\nFrom 4.18 a document or blob whose link has meta is followed by a doc_mount_link_meta record (after the doc_mount_document, or after the doc_mount_blob and its chunks), and a 'files' stream carries library_file records (a document-store link with its meta and subjects, keyed by link id) where it carried file and folder records before; file and folder remain import-only kinds for older streams.",
 
   "type": "object",
   "required": ["kind"],
@@ -53,8 +53,10 @@
         "doc_mount_blob",
         "doc_mount_blob_chunk",
         "project_doc_mount_link",
+        "doc_mount_link_meta",
         "folder",
         "file",
+        "library_file",
         "file_blob",
         "file_blob_chunk",
         "provider_model",
@@ -113,8 +115,10 @@
             "doc_mount_folder",
             "doc_mount_document",
             "project_doc_mount_link",
+            "doc_mount_link_meta",
             "folder",
             "file",
+            "library_file",
             "provider_model",
             "plugin_config",
             "instance_setting",
@@ -124,7 +128,7 @@
         },
         "data": {
           "type": "object",
-          "description": "The entity, in the same shape the legacy monolithic format uses for its corresponding array element — with two exceptions that exist because the stream splits large payloads: a `character` carries no wardrobeItems or pluginData (those stream as their own records), and a `chat` carries no messages (likewise). A `memory` never carries an embedding at all; see the Memory definition in qtap-export.schema.json."
+          "description": "The entity, in the same shape the legacy monolithic format uses for its corresponding array element (a `library_file` is an ExportedLibraryFile without dataBase64, a `doc_mount_link_meta` an ExportedDocumentStoreLinkMeta; `folder` and `file` are pre-4.18 and import-only) — with two exceptions that exist because the stream splits large payloads: a `character` carries no wardrobeItems or pluginData (those stream as their own records), and a `chat` carries no messages (likewise). A `memory` never carries an embedding at all; see the Memory definition in qtap-export.schema.json."
         }
       }
     },
@@ -192,7 +196,7 @@
 
     "FileBlobRecord": {
       "type": "object",
-      "description": "General-library file byte header, emitted once after its `file` record and before its chunks. Absent when the file's bytes could not be read — the `file` record then carries _bytesMissing.",
+      "description": "General-library file byte header, emitted once after its `library_file` record (4.18 on; `fileId` is that record's id, a link id) or `file` record (before 4.18; a files.id) and before its chunks. Absent when the file's bytes could not be read — the file record then carries _bytesMissing.",
       "required": ["kind", "fileId", "sha256", "sizeBytes", "chunkCount"],
       "additionalProperties": false,
       "properties": {

@@ -124,8 +124,6 @@ function makePhysicalDescription(
 ): PhysicalDescription {
   return {
     id: 'pd-default',
-    name: 'default',
-    usageContext: null,
     shortPrompt: 'db-short',
     mediumPrompt: 'db-medium',
     longPrompt: 'db-long',
@@ -1717,7 +1715,6 @@ describe('writeCharacterVaultManagedFields — sync DB → vault', () => {
       exampleDialogues: 'DB dialogues',
       physicalDescription: {
         id: 'phys-1',
-        name: 'primary',
         fullDescription: 'primary full',
         shortPrompt: 'short',
         mediumPrompt: 'medium',
@@ -1998,6 +1995,8 @@ describe('writeCharacterVaultManagedFields — sync DB → vault', () => {
         componentItemIds: [],
         appropriateness: null,
         isDefault: true,
+        replace: false,
+        folder: '',
         migratedFromClothingRecordId: null,
         archivedAt: null,
         createdAt: '2026-01-01T00:00:00.000Z',
@@ -2037,6 +2036,8 @@ describe('writeCharacterVaultManagedFields — sync DB → vault', () => {
       componentItemIds: [],
       appropriateness: null,
       isDefault: false,
+      replace: false,
+      folder: '',
       migratedFromClothingRecordId: null,
       archivedAt: null,
       createdAt: '2026-01-01T00:00:00.000Z',
@@ -2053,6 +2054,8 @@ describe('writeCharacterVaultManagedFields — sync DB → vault', () => {
       componentItemIds: ['raincoat-1', 'jeans-1', 'wellies-1'],
       appropriateness: null,
       isDefault: false,
+      replace: false,
+      folder: '',
       migratedFromClothingRecordId: null,
       archivedAt: null,
       createdAt: '2026-01-01T00:00:00.000Z',

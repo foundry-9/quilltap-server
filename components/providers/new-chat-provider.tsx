@@ -14,11 +14,20 @@
  * the dialog just unmounts it, so the operator stays wherever they opened it.
  * Outside the workspace, callers fall back to the `/salon/new` page.
  *
+ * The dialog covers the workspace pane that asked for it (#645): `open` called
+ * from inside a tab (the Salon, the character page, a homepage card) carries
+ * that tab, so the dialog follows it; called from outside one (a link, the
+ * rail, the address) it takes the pane of the element holding focus, else the
+ * focused pane, read at the moment it opens.
+ *
  * @module components/providers/new-chat-provider
  */
 
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
 import { NewChatModal } from '@/components/new-chat/NewChatModal'
+import { DialogOriginScope, useCaptureDialogOrigin } from '@/components/workspace/pane-dialog-layer'
+import { useWorkspaceTabId } from '@/components/workspace/workspace-tab-context'
+import type { DialogOrigin } from '@/components/ui/dialog-routing'
 import type { ConciergeState } from '@/lib/concierge/chat-override'
 import type { TimestampConfig } from '@/lib/schemas/types'
 
@@ -43,40 +52,61 @@ interface NewChatContextValue {
   open: (opts?: NewChatModalOptions) => void
 }
 
-const NewChatContext = createContext<NewChatContextValue | null>(null)
+interface NewChatProviderValue {
+  /** Opens the dialog for the tab that asked (null: read where focus is). */
+  openFrom: (opts: NewChatModalOptions, tabId: string | null) => void
+}
+
+const NewChatContext = createContext<NewChatProviderValue | null>(null)
 
 export function NewChatProvider({ children }: { children: ReactNode }) {
-  const [opts, setOpts] = useState<NewChatModalOptions | null>(null)
+  const [request, setRequest] = useState<{ opts: NewChatModalOptions; origin: DialogOrigin | null } | null>(null)
+  const captureOrigin = useCaptureDialogOrigin()
 
-  const open = useCallback((next: NewChatModalOptions = {}) => setOpts(next), [])
-  const close = useCallback(() => setOpts(null), [])
+  const openFrom = useCallback(
+    (next: NewChatModalOptions, tabId: string | null) => setRequest({ opts: next, origin: captureOrigin(tabId) }),
+    [captureOrigin],
+  )
+  const close = useCallback(() => setRequest(null), [])
 
-  const value = useMemo<NewChatContextValue>(() => ({ open }), [open])
+  const value = useMemo<NewChatProviderValue>(() => ({ openFrom }), [openFrom])
+  const opts = request?.opts ?? null
 
   return (
     <NewChatContext.Provider value={value}>
       {children}
       {opts && (
-        <NewChatModal
-          onClose={close}
-          characterId={opts.characterId}
-          characterName={opts.characterName}
-          projectId={opts.projectId}
-          continuationFromChatId={opts.continuationFromChatId}
-          initialSelectedCharacterIds={opts.initialSelectedCharacterIds}
-          initialUserCharacterId={opts.initialUserCharacterId}
-          initialImageProfileId={opts.initialImageProfileId}
-          initialAvatarGenerationEnabled={opts.initialAvatarGenerationEnabled}
-          initialTimestampConfig={opts.initialTimestampConfig}
-          initialConciergeState={opts.initialConciergeState}
-          autonomous={opts.autonomous}
-        />
+        <DialogOriginScope origin={request?.origin ?? null}>
+          <NewChatModal
+            onClose={close}
+            characterId={opts.characterId}
+            characterName={opts.characterName}
+            projectId={opts.projectId}
+            continuationFromChatId={opts.continuationFromChatId}
+            initialSelectedCharacterIds={opts.initialSelectedCharacterIds}
+            initialUserCharacterId={opts.initialUserCharacterId}
+            initialImageProfileId={opts.initialImageProfileId}
+            initialAvatarGenerationEnabled={opts.initialAvatarGenerationEnabled}
+            initialTimestampConfig={opts.initialTimestampConfig}
+            initialConciergeState={opts.initialConciergeState}
+            autonomous={opts.autonomous}
+          />
+        </DialogOriginScope>
       )}
     </NewChatContext.Provider>
   )
 }
 
-/** Returns the new-chat modal controller, or null outside the provider. */
+/**
+ * Returns the new-chat modal controller, or null outside the provider. Its
+ * `open` remembers the workspace tab the caller is in, so the dialog covers
+ * that tab's pane.
+ */
 export function useNewChatModalOptional(): NewChatContextValue | null {
-  return useContext(NewChatContext)
+  const ctx = useContext(NewChatContext)
+  const tabId = useWorkspaceTabId()
+  return useMemo<NewChatContextValue | null>(
+    () => (ctx ? { open: (opts: NewChatModalOptions = {}) => ctx.openFrom(opts, tabId) } : null),
+    [ctx, tabId],
+  )
 }

@@ -242,32 +242,47 @@ export class ConnectionProfilesRepository extends DefaultableProfileRepository<C
     );
   }
 
+  /** Every stored API key that validates; a row that does not is logged and left out. */
+  private async readApiKeys(): Promise<ApiKey[]> {
+    const collection = await this.getApiKeysCollection();
+    const docs = await collection.find({});
+    return docs
+      .map((doc) => {
+        const result = ApiKeySchema.safeParse(doc);
+        if (!result.success) {
+          logger.warn('API key validation failed', {
+            keyId: (doc as any).id,
+            error: result.error.message,
+          });
+          return null;
+        }
+        return result.data;
+      })
+      .filter((key) => key !== null) as ApiKey[];
+  }
+
   /**
    * Get all API keys
    */
   async getApiKeys(): Promise<ApiKey[]> {
     return this.safeQuery(
-      async () => {
-        const collection = await this.getApiKeysCollection();
-        const docs = await collection.find({});
-        const validated = docs
-          .map((doc) => {
-            const result = ApiKeySchema.safeParse(doc);
-            if (!result.success) {
-              logger.warn('API key validation failed', {
-                keyId: (doc as any).id,
-                error: result.error.message,
-              });
-              return null;
-            }
-            return result.data;
-          })
-          .filter((key) => key !== null) as ApiKey[];
-        return validated;
-      },
+      () => this.readApiKeys(),
       'Error finding API keys',
       {},
       []
+    );
+  }
+
+  /**
+   * Every stored API key, for a dedupe (the setup wizard's key reuse, #646):
+   * a failed read throws rather than answering "no keys", which would store
+   * a duplicate.
+   */
+  async getApiKeysOrThrow(): Promise<ApiKey[]> {
+    return this.safeQuery(
+      () => this.readApiKeys(),
+      'Error finding API keys',
+      {}
     );
   }
 

@@ -26,6 +26,8 @@ function makeItem(
     types,
     componentItemIds,
     isDefault: false,
+    replace: false,
+    folder: '',
     archivedAt: null,
     createdAt: NOW,
     updatedAt: NOW,
@@ -86,7 +88,7 @@ describe('expandComposites', () => {
     const outfit1 = makeItem('outfit1', ['accessories'], ['scarf'])
     const outfit2 = makeItem('outfit2', ['accessories'], ['scarf'])
     const result = expandComposites(['outfit1', 'outfit2'], buildMap([scarf, outfit1, outfit2]))
-    const scarfCount = result.leafIds.filter((id) => id === 'scarf').length
+    const scarfCount = result.leafIds.filter((id: string) => id === 'scarf').length
     expect(scarfCount).toBe(1)
   })
 

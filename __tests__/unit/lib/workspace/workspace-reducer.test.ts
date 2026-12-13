@@ -32,7 +32,7 @@ function reduce(state: WorkspaceState, ...actions: WorkspaceAction[]): Workspace
 
 function open(
   id: string,
-  kind: WorkspaceAction extends { type: 'OPEN_TAB'; kind: infer K } ? K : never,
+  kind: Extract<WorkspaceAction, { type: 'OPEN_TAB' }>['kind'],
   extra: Partial<Extract<WorkspaceAction, { type: 'OPEN_TAB' }>> = {}
 ): Extract<WorkspaceAction, { type: 'OPEN_TAB' }> {
   return { type: 'OPEN_TAB', id, kind, ...extra }

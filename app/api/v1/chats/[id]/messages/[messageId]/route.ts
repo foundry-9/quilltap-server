@@ -313,8 +313,14 @@ async function handleSaveImage(
       return notFound('Message');
     }
 
+    // Attached: named by the message's `attachments`, or a stored file filed
+    // for the message (a subject of its link), which is what the transcript
+    // lists beneath it by link id (refactor 4.17 Phase 8).
     const attachments = Array.isArray(message.attachments) ? message.attachments : [];
-    if (!attachments.includes(fileId)) {
+    const attached = attachments.includes(fileId)
+      || (await repos.docMountLinkMeta.findLinksBySubject(messageId)).includes(fileId);
+    logger.debug('[SaveImage] attachment check', { chatId: id, messageId, fileId, attached });
+    if (!attached) {
       return badRequest('Image is not attached to this message');
     }
 

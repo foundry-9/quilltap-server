@@ -2,8 +2,10 @@
  * `/api/v1/images/[id]`:
  *
  * - #597: DELETE given the link id of an album picture with no `files` row
- *   once answered 200 with the picture's metadata and deleted nothing. It now
- *   refuses with a 409 that names the album route, and removes nothing.
+ *   once answered 200 with the picture's metadata and deleted nothing; 4.17
+ *   made it a 409 naming the album route. Since refactor 4.17 Phase 9 every
+ *   picture is deleted by its link through `deleteStoredFile`, row or no row,
+ *   so the album picture is deleted (or refused while in use) like any other.
  * - #558: an error in GET or DELETE is logged with the id the handler was
  *   given, not `undefined`.
  */
@@ -22,6 +24,13 @@ jest.mock('@/lib/photos/photo-link-summary', () => ({
   })),
 }))
 
+jest.mock('@/lib/files/delete-stored-file', () => ({
+  deleteStoredFile: jest.fn(),
+}))
+
+import { deleteStoredFile } from '@/lib/files/delete-stored-file'
+
+const mockDeleteStoredFile = deleteStoredFile as jest.MockedFunction<typeof deleteStoredFile>
 const mockRepos = createMockRepositoryContainer()
 
 const ALBUM_LINK = {
@@ -44,6 +53,11 @@ function install() {
   ;(mockRepos as any).docMountFileLinks = {
     ...(mockRepos as any).docMountFileLinks,
     findByIdWithContent: jest.fn(async (id: string) => (id === 'link-album' ? ALBUM_LINK : null)),
+    findByIdsWithContent: jest.fn(async (ids: string[]) => (ids.includes('link-album') ? [ALBUM_LINK] : [])),
+  }
+  // An album picture kept before 4.18: no meta of its own.
+  ;(mockRepos as any).docMountLinkMeta = {
+    findByLinkIds: jest.fn(async () => new Map()),
   }
   ;(mockRepos as any).docMountLinkAliases = {
     findLinkIdByLegacyFileId: jest.fn(async () => null),
@@ -68,19 +82,35 @@ beforeEach(() => {
   install()
 })
 
-it('DELETE of an album link with no files row is refused with a 409 naming the album route (#597)', async () => {
+it('DELETE of an album link with no files row deletes it by its link through deleteStoredFile (#597)', async () => {
+  mockDeleteStoredFile.mockResolvedValue({
+    status: 'deleted', linkId: 'link-album', mountPointId: 'mp-vault', relativePath: 'photos/portrait.webp', rowsDeleted: 0, dissociated: false,
+  })
   const res = await DELETE(new NextRequest('http://localhost:3000/api/v1/images/link-album', { method: 'DELETE' }), ctx('link-album'))
 
-  expect(res.status).toBe(409)
-  const body = await res.json()
-  expect(body.code).toBe('ALBUM_PICTURE')
-  expect(body.error).toContain('/api/v1/characters/[id]/photos/[linkId]')
-  expect(body.details).toEqual({
-    linkId: 'link-album',
-    characterGalleryLinks: [{ characterId: 'char-1', characterName: 'Wilhelmina', linkId: 'link-album' }],
-  })
+  expect(res.status).toBe(200)
+  expect(mockDeleteStoredFile).toHaveBeenCalledWith('link-album', { dissociate: false }, mockRepos)
+  // Nothing is deleted by a row: the door deletes the link.
   expect(fileStorageManager.deleteFile).not.toHaveBeenCalled()
   expect((mockRepos as any).files.delete).not.toHaveBeenCalled()
+})
+
+it('DELETE of a picture in use answers FILE_HAS_ASSOCIATIONS; dissociate=true is passed to the door', async () => {
+  const associations = { characters: [{ id: 'char-1', name: 'Wilhelmina', usage: 'default' as const }], messages: [] }
+  mockDeleteStoredFile.mockResolvedValueOnce({ status: 'in-use', linkId: 'link-album', associations })
+  const refused = await DELETE(new NextRequest('http://localhost:3000/api/v1/images/link-album', { method: 'DELETE' }), ctx('link-album'))
+  expect(refused.status).toBe(400)
+  expect((await refused.json()).details).toEqual({ code: 'FILE_HAS_ASSOCIATIONS', associations })
+
+  mockDeleteStoredFile.mockResolvedValueOnce({
+    status: 'deleted', linkId: 'link-album', mountPointId: 'mp-vault', relativePath: 'photos/portrait.webp', rowsDeleted: 0, dissociated: true,
+  })
+  const res = await DELETE(
+    new NextRequest('http://localhost:3000/api/v1/images/link-album?dissociate=true', { method: 'DELETE' }),
+    ctx('link-album'),
+  )
+  expect(res.status).toBe(200)
+  expect(mockDeleteStoredFile).toHaveBeenLastCalledWith('link-album', { dissociate: true }, mockRepos)
 })
 
 it('GET of the same album link still answers its metadata (#260)', async () => {

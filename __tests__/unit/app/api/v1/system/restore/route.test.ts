@@ -29,8 +29,11 @@ jest.mock('@/lib/backup/restore-service', () => ({
 }));
 
 import { NextRequest } from 'next/server';
-import { POST } from '@/app/api/v1/system/restore/route';
+import { POST as routePOST } from '@/app/api/v1/system/restore/route';
 import { restore, previewRestore } from '@/lib/backup/restore-service';
+
+/** The test mocks `@/lib/api/middleware`, so the exported handler takes the request context after the request. */
+const POST = routePOST as unknown as (req: NextRequest, ctx: never) => Promise<Response>;
 
 const CTX = { user: { id: 'user-1' }, repos: {} } as never;
 

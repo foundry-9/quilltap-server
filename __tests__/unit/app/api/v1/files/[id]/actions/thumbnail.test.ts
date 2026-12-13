@@ -7,7 +7,7 @@ jest.mock('@/lib/logger', () => ({
     info: jest.fn(),
     warn: jest.fn(),
     debug: jest.fn(),
-    child: jest.fn(function () {
+    child: jest.fn(function (this: unknown) {
       return this;
     }),
   },

@@ -1,10 +1,7 @@
 'use client'
 
 /**
- * PhotoGalleryModal — one grid, three subjects.
- *
- * `mode="character"` and `mode="user-character"` show a vault's `photos/`
- * album. `mode="chat"` shows the **chat gallery**: every image in one
+ * PhotoGalleryModal — the **chat gallery**: every image in one
  * conversation, whatever produced it — the backdrops the Lantern painted, the
  * portraits Aurora repainted, the cast's own standing portraits, pictures a
  * character summoned, photographs the reader attached, pictures brought out of
@@ -23,69 +20,26 @@ import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { showConfirmation } from '@/lib/alert'
 import { useImageNavigation } from '@/hooks/useImageNavigation'
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
-import { apiErrorMessage } from '@/lib/query/fetcher'
-import {
-  toGalleryImage,
-  useCharacterPhotosQuery,
-} from '@/components/images/embedded-gallery/hooks/useCharacterPhotosQuery'
 import { downloadGalleryEntry } from '@/lib/download-utils'
 import { useChatGallery } from '@/components/chat/hooks/useChatGallery'
 import type { ChatGalleryEntry, ChatGallerySource } from '@/lib/photos/chat-gallery'
 import ChatGalleryImageViewModal from '@/components/chat/ChatGalleryImageViewModal'
 import { SaveImageDialog } from '@/components/chat/SaveImageDialog'
-import ImageDetailModal from './ImageDetailModal'
 import DeletedImagePlaceholder from './DeletedImagePlaceholder'
 import { UncensoredBadge } from './UncensoredBadge'
-import type { GenerationModeration } from '@/lib/schemas/file.types'
-import { errorSentence } from '@/lib/api/contract/errors'
 import { getErrorMessage } from '@/lib/error-utils'
+import { deleteStoredFileRequest, onlyInChat } from '@/components/library/stored-file-delete'
 
-interface GalleryImage {
-  id: string
-  linkId?: string
-  filename: string
-  filepath: string
-  url?: string
-  mimeType: string
-  size: number
-  width?: number
-  height?: number
-  createdAt: string
-  tags?: Array<{
-    id?: string
-    tagType: string
-    tagId: string
-  }>
-  /** Set when an uncensored profile drew it; drives the Uncensored badge. */
-  generationModeration?: GenerationModeration | null
-}
-
-type BaseGalleryProps = {
+type PhotoGalleryModalProps = {
   isOpen: boolean
   onClose: () => void
-}
-
-type ChatGalleryProps = BaseGalleryProps & {
+  /** The chat gallery is the only subject left; a character's album is a Library view (refactor 4.17 Phase 9). */
   mode: 'chat'
   chatId: string
   onImageDeleted?: (fileId: string) => void
   /** Scroll the transcript to a message, from the detail view's Jump link. */
   onJumpToMessage?: (messageId: string) => void
 }
-
-type CharacterGalleryProps = BaseGalleryProps & {
-  mode: 'character'
-  characterId: string
-  characterName: string
-}
-
-type UserCharacterGalleryProps = BaseGalleryProps & {
-  mode: 'user-character'
-  userCharacterId: string
-  userCharacterName: string
-}
-
-type PhotoGalleryModalProps = ChatGalleryProps | CharacterGalleryProps | UserCharacterGalleryProps
 
 const THUMBNAIL_SIZES = [80, 100, 120, 150, 180, 200]
 const DEFAULT_THUMBNAIL_INDEX = 2 // 120px
@@ -115,18 +69,13 @@ const SOURCE_ORDER: readonly ChatGallerySource[] = [
 type SourceFilter = ChatGallerySource | 'all'
 
 export default function PhotoGalleryModal(props: PhotoGalleryModalProps) {
-  const { mode, isOpen, onClose } = props
-  const chatId = mode === 'chat' ? props.chatId : undefined
-  const characterId = mode === 'character' ? props.characterId : undefined
-  const userCharacterId = mode === 'user-character' ? props.userCharacterId : undefined
+  const { isOpen, onClose, chatId, onImageDeleted } = props
 
   const [thumbnailSizeIndex, setThumbnailSizeIndex] = useState(DEFAULT_THUMBNAIL_INDEX)
   const [selectedIndex, setSelectedIndex] = useState(-1)
   const [missingImages, setMissingImages] = useState<Set<string>>(new Set())
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all')
   const [saveTargetId, setSaveTargetId] = useState<string | null>(null)
-
-  const onImageDeleted = mode === 'chat' ? props.onImageDeleted : undefined
 
   // The chat gallery rides its own query — shared with the sidebar count, and
   // refreshed by the `chats` realtime topic when a background job lands a new
@@ -137,43 +86,7 @@ export default function PhotoGalleryModal(props: PhotoGalleryModalProps) {
     total: galleryTotal,
     isLoading: galleryLoading,
     invalidate: invalidateGallery,
-  } = useChatGallery(chatId, { enabled: isOpen && mode === 'chat' })
-
-  // The album rides the shared album query (the Aurora gallery reads the same
-  // key), so a write through either view refreshes both.
-  const albumTargetId = mode === 'character' ? characterId : mode === 'user-character' ? userCharacterId : undefined
-  const {
-    data: albumData,
-    isLoading: albumLoading,
-    error: albumError,
-    refetch: refetchAlbum,
-  } = useCharacterPhotosQuery(albumTargetId ?? '', {
-    enabled: isOpen && mode !== 'chat',
-    // Each opening reads the album afresh, as the dialog always has.
-    fresh: true,
-  })
-  const albumImages = useMemo<GalleryImage[]>(
-    () =>
-      (albumData?.entries ?? []).map((entry) => {
-        const image = toGalleryImage(entry)
-        return {
-          id: image.id,
-          linkId: image.id,
-          filename: image.filename,
-          filepath: image.filepath,
-          url: image.filepath,
-          mimeType: image.mimeType || 'image/webp',
-          size: image.size || 0,
-          createdAt: image.createdAt,
-          tags: [],
-          generationModeration: image.generationModeration,
-        }
-      }),
-    [albumData],
-  )
-  const loadAlbum = useCallback(() => {
-    void refetchAlbum()
-  }, [refetchAlbum])
+  } = useChatGallery(chatId, { enabled: isOpen })
 
   const thumbnailSize = THUMBNAIL_SIZES[thumbnailSizeIndex]
 
@@ -185,32 +98,18 @@ export default function PhotoGalleryModal(props: PhotoGalleryModalProps) {
     [galleryEntries, sourceFilter],
   )
 
-  const itemCount = mode === 'chat' ? entries.length : albumImages.length
-  const selectedEntry = mode === 'chat' && selectedIndex >= 0 ? entries[selectedIndex] : null
-  const selectedImage = mode !== 'chat' && selectedIndex >= 0 ? albumImages[selectedIndex] : null
+  const itemCount = entries.length
+  const selectedEntry = selectedIndex >= 0 ? entries[selectedIndex] : null
   const saveTarget = saveTargetId
     ? galleryEntries.find((e) => e.id === saveTargetId) ?? null
     : null
 
-  const title =
-    mode === 'chat'
-      ? 'Chat Photos'
-      : mode === 'character'
-      ? `${props.characterName}'s Photos`
-      : `${(props as UserCharacterGalleryProps).userCharacterName}'s Photos`
+  const title = 'Chat Photos'
 
   const emptyStateText =
-    mode === 'chat'
-      ? sourceFilter === 'all'
-        ? 'No photos in this chat'
-        : `No ${SOURCE_LABELS[sourceFilter].toLowerCase()} in this chat`
-      : 'No photos in this character\'s album'
-
-  useEffect(() => {
-    if (!albumError) return
-    console.error('Failed to load gallery items:', { error: getErrorMessage(albumError) })
-    showErrorToast(apiErrorMessage(albumError, 'Failed to load gallery items'))
-  }, [albumError])
+    sourceFilter === 'all'
+      ? 'No photos in this chat'
+      : `No ${SOURCE_LABELS[sourceFilter].toLowerCase()} in this chat`
 
   // Reset transient state when the modal closes.
   useEffect(() => {
@@ -264,10 +163,10 @@ export default function PhotoGalleryModal(props: PhotoGalleryModalProps) {
 
   const handleDeleteEntry = useCallback(
     async (entry: ChatGalleryEntry) => {
-      // The bin is only offered where the chat owns the record, and
-      // `/chat-files/[id]` only understands a `files.id`. Both guards, because
-      // an entry arriving here without them would be a bug, not a user action.
-      if (!entry.deletable || entry.idKind !== 'file') return
+      // The bin is only offered where the chat owns the record; an entry
+      // arriving here without it would be a bug, not a user action. The entry's
+      // id is its stored file's link id, which `/chat-files/[id]` takes.
+      if (!entry.deletable) return
       const confirmed = await showConfirmation({
         body: 'Permanently delete this photo? This cannot be undone.',
         confirmLabel: 'Delete photo',
@@ -276,11 +175,13 @@ export default function PhotoGalleryModal(props: PhotoGalleryModalProps) {
       if (!confirmed) return
 
       try {
-        const response = await fetch(`/api/v1/chat-files/${entry.id}`, { method: 'DELETE' })
-        if (!response.ok) {
-          const data = await response.json().catch(() => ({}))
-          throw new Error(errorSentence(data) ?? 'Failed to delete image')
-        }
+        // The one delete door: a picture attached in this chat is taken off
+        // its messages without a second question; one used elsewhere too (a
+        // portrait, another chat) is listed first.
+        const outcome = await deleteStoredFileRequest(`/api/v1/chat-files/${entry.id}`, entry.filename, {
+          expectedUses: onlyInChat(chatId),
+        })
+        if (outcome === 'kept') return
 
         showSuccessToast('Image deleted')
         setSelectedIndex(-1)
@@ -291,7 +192,7 @@ export default function PhotoGalleryModal(props: PhotoGalleryModalProps) {
         showErrorToast(getErrorMessage(error, 'Failed to delete image'))
       }
     },
-    [invalidateGallery, onImageDeleted],
+    [invalidateGallery, onImageDeleted, chatId],
   )
 
   const handleCloseDetail = () => {
@@ -303,10 +204,9 @@ export default function PhotoGalleryModal(props: PhotoGalleryModalProps) {
   const maxColumns = Math.floor(800 / (thumbnailSize + 8)) || 1
   const visibleColumns = Math.min(itemCount || 1, maxColumns)
   const containerWidth = visibleColumns * (thumbnailSize + 8)
-  const loading = mode === 'chat' ? galleryLoading : albumLoading
+  const loading = galleryLoading
 
   const renderFilterChips = () => {
-    if (mode !== 'chat') return null
     const chips = SOURCE_ORDER.filter((source) => (galleryCounts[source] ?? 0) > 0)
     // One kind of picture is not a filter — it is the whole gallery.
     if (chips.length < 2) return null
@@ -436,44 +336,6 @@ export default function PhotoGalleryModal(props: PhotoGalleryModalProps) {
     )
   }
 
-  const renderAlbumImage = (image: GalleryImage, index: number) => {
-    let src = image.url || image.filepath
-    if (!src.startsWith('/')) src = `/${src}`
-    const isMissing = missingImages.has(image.id)
-    const Container = isMissing ? 'div' : 'button'
-    const containerProps = isMissing
-      ? {}
-      : { onClick: () => setSelectedIndex(index), type: 'button' as const }
-
-    return (
-      <Container
-        key={image.id}
-        {...containerProps}
-        className="relative rounded overflow-hidden hover:ring-2 hover:ring-ring focus:ring-2 qt-focus-ring focus:outline-none transition-all"
-        style={{ width: thumbnailSize, height: thumbnailSize }}
-      >
-        {isMissing ? (
-          <DeletedImagePlaceholder
-            imageId={image.id}
-            filename={image.filename}
-            onCleanup={loadAlbum}
-            className="w-full h-full absolute inset-0 !p-2"
-          />
-        ) : (
-          <>
-            <img
-              src={src}
-              alt={image.filename}
-              className="w-full h-full object-cover"
-              onError={() => setMissingImages((prev) => new Set(prev).add(image.id))}
-            />
-            <UncensoredBadge moderation={image.generationModeration} className="absolute top-1 left-1" />
-          </>
-        )}
-      </Container>
-    )
-  }
-
   const renderItems = () => {
     if (loading) {
       return (
@@ -493,9 +355,7 @@ export default function PhotoGalleryModal(props: PhotoGalleryModalProps) {
 
     return (
       <div className="flex flex-wrap gap-2 justify-center" style={{ maxWidth: `${containerWidth}px` }}>
-        {mode === 'chat'
-          ? entries.map(renderChatEntry)
-          : albumImages.map(renderAlbumImage)}
+        {entries.map(renderChatEntry)}
       </div>
     )
   }
@@ -507,7 +367,7 @@ export default function PhotoGalleryModal(props: PhotoGalleryModalProps) {
         onClose={onClose}
         headerless
         maxWidth="full"
-        className="!max-w-[90vw] min-w-[300px]"
+        className="!max-w-[90cqw] min-w-[300px]"
         bodyClassName="flex flex-col flex-1 min-h-0"
         closeOnEscape={!childOpen}
       >
@@ -558,7 +418,7 @@ export default function PhotoGalleryModal(props: PhotoGalleryModalProps) {
           onDelete={() => handleDeleteEntry(selectedEntry)}
           onSave={() => setSaveTargetId(selectedEntry.id)}
           onJumpToMessage={
-            mode === 'chat' && props.onJumpToMessage
+            props.onJumpToMessage
               ? (messageId) => {
                   props.onJumpToMessage?.(messageId)
                   handleCloseDetail()
@@ -569,17 +429,7 @@ export default function PhotoGalleryModal(props: PhotoGalleryModalProps) {
         />
       )}
 
-      {selectedImage && (
-        <ImageDetailModal
-          isOpen={true}
-          onClose={handleCloseDetail}
-          image={selectedImage}
-          onPrev={selectedIndex > 0 ? handlePrev : undefined}
-          onNext={selectedIndex < itemCount - 1 ? handleNext : undefined}
-        />
-      )}
-
-      {mode === 'chat' && saveTarget && (
+      {saveTarget && (
         <SaveImageDialog
           isOpen={true}
           onClose={() => setSaveTargetId(null)}

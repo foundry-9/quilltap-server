@@ -32,6 +32,8 @@ import type {
   ExportedGroup,
   ExportedRoleplayTemplate,
   ExportedFileWithBytes,
+  ExportedLibraryFileWithBytes,
+  ExportedDocumentStoreLinkMeta,
   ExportedPluginConfig,
   ExportedInstanceSetting,
   SanitizedConnectionProfile,
@@ -148,6 +150,8 @@ export async function assembleExportFromStream(
   const documents: ExportedDocumentStoreDocument[] = [];
   const blobs: ExportedDocumentStoreBlob[] = [];
   const projectLinks: ExportedProjectDocMountLink[] = [];
+  /** The link meta beside the documents and blobs (4.18 on). */
+  const linkMeta: ExportedDocumentStoreLinkMeta[] = [];
 
   const conversationAnnotations: ConversationAnnotation[] = [];
   const chatDocuments: ChatDocument[] = [];
@@ -161,8 +165,12 @@ export async function assembleExportFromStream(
   // `folder` records (the legacy folders table, written by `files` exports
   // before 4.17) are counted and ignored.
   let legacyFolderRecordCount = 0;
+  // `file` records (a `files` export before 4.18) and `library_file` records
+  // (4.18 on); either kind's bytes arrive as `file_blob*` keyed by its id.
   const filesById = new Map<string, ExportedFileWithBytes>();
   const fileOrder: string[] = [];
+  const libraryFilesById = new Map<string, ExportedLibraryFileWithBytes>();
+  const libraryFileOrder: string[] = [];
   const promptTemplates: PromptTemplate[] = [];
   const providerModels: ProviderModel[] = [];
   const pluginConfigs: ExportedPluginConfig[] = [];
@@ -425,6 +433,11 @@ export async function assembleExportFromStream(
         projectLinks.push((record as { data: ExportedProjectDocMountLink }).data);
         break;
 
+      // A link's meta, after the document or blob record of that link.
+      case 'doc_mount_link_meta':
+        linkMeta.push((record as { data: ExportedDocumentStoreLinkMeta }).data);
+        break;
+
       case 'folder':
         legacyFolderRecordCount++;
         break;
@@ -433,6 +446,13 @@ export async function assembleExportFromStream(
         const fileRec = record as QtapRecord & { kind: 'file' };
         filesById.set(fileRec.data.id, { ...fileRec.data });
         fileOrder.push(fileRec.data.id);
+        break;
+      }
+
+      case 'library_file': {
+        const fileRec = record as QtapRecord & { kind: 'library_file' };
+        libraryFilesById.set(fileRec.data.id, { ...fileRec.data });
+        libraryFileOrder.push(fileRec.data.id);
         break;
       }
 
@@ -454,7 +474,7 @@ export async function assembleExportFromStream(
           );
         }
         if (accum.add(chunk.index, chunk.dataBase64)) {
-          const target = filesById.get(chunk.fileId);
+          const target = libraryFilesById.get(chunk.fileId) ?? filesById.get(chunk.fileId);
           if (target) target.dataBase64 = accum.join();
           fileBlobAccumulators.delete(chunk.fileId);
         }
@@ -563,6 +583,7 @@ export async function assembleExportFromStream(
     documents,
     blobs,
     projectLinks,
+    linkMeta,
     conversationAnnotations,
     chatDocuments,
     chatInforms,
@@ -572,6 +593,7 @@ export async function assembleExportFromStream(
     disguiseTimeline,
     heldMail,
     files: fileOrder.map((id) => filesById.get(id)!),
+    libraryFiles: libraryFileOrder.map((id) => libraryFilesById.get(id)!),
     promptTemplates,
     providerModels,
     pluginConfigs,
@@ -606,6 +628,7 @@ interface CollectedArrays {
   documents: ExportedDocumentStoreDocument[];
   blobs: ExportedDocumentStoreBlob[];
   projectLinks: ExportedProjectDocMountLink[];
+  linkMeta: ExportedDocumentStoreLinkMeta[];
   conversationAnnotations: ConversationAnnotation[];
   chatDocuments: ChatDocument[];
   chatInforms: ChatInform[];
@@ -615,6 +638,7 @@ interface CollectedArrays {
   disguiseTimeline: ChatDisguiseTimelineRow[];
   heldMail: HeldMailRow[];
   files: ExportedFileWithBytes[];
+  libraryFiles: ExportedLibraryFileWithBytes[];
   promptTemplates: PromptTemplate[];
   providerModels: ProviderModel[];
   pluginConfigs: ExportedPluginConfig[];
@@ -635,6 +659,7 @@ function buildExportDataForType(
         ...(c.documents.length > 0 && { documents: c.documents }),
         ...(c.blobs.length > 0 && { blobs: c.blobs }),
         ...(c.projectLinks.length > 0 && { projectLinks: c.projectLinks }),
+        ...(c.linkMeta.length > 0 && { linkMeta: c.linkMeta }),
         ...(c.wardrobeWear.length > 0 && { wardrobeWear: c.wardrobeWear }),
         ...(c.heldMail.length > 0 && { heldMail: c.heldMail }),
       };
@@ -670,11 +695,17 @@ function buildExportDataForType(
         documents: c.documents,
         blobs: c.blobs,
         projectLinks: c.projectLinks,
+        ...(c.linkMeta.length > 0 && { linkMeta: c.linkMeta }),
         ...(c.wardrobeWear.length > 0 && { wardrobeWear: c.wardrobeWear }),
         ...(c.heldMail.length > 0 && { heldMail: c.heldMail }),
       };
     case 'files':
-      return { files: c.files };
+      // A 4.18 bundle carries `library_file` records, an older one `file`
+      // records; the importer reads both through one path.
+      return {
+        ...(c.libraryFiles.length > 0 && { libraryFiles: c.libraryFiles }),
+        ...((c.files.length > 0 || c.libraryFiles.length === 0) && { files: c.files }),
+      };
     case 'prompt-templates':
       return { promptTemplates: c.promptTemplates };
     case 'provider-models':

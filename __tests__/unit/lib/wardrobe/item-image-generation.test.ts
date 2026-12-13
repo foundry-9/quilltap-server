@@ -111,11 +111,12 @@ const garment: WardrobeItem = {
   appropriateness: null,
   isDefault: false,
   replace: false,
+  folder: '',
   migratedFromClothingRecordId: null,
   archivedAt: null,
   createdAt: NOW,
   updatedAt: NOW,
-} as WardrobeItem
+}
 
 const primary = { id: 'prof-primary', name: 'Primary', provider: 'OPENAI', modelName: 'gpt-image-1', apiKeyId: 'key-1', userId: 'user-1' }
 const understudy = { id: 'prof-understudy', name: 'Understudy', provider: 'GROK', modelName: 'grok-image', apiKeyId: 'key-2', userId: 'user-1' }
@@ -168,7 +169,7 @@ beforeEach(() => {
   mockGenerateImage.mockResolvedValue({ images: [{ data: Buffer.from('png-bytes').toString('base64'), mimeType: 'image/png' }] })
   mockConvertToWebP.mockResolvedValue({ buffer: Buffer.from('webp'), mimeType: 'image/webp', width: 768, height: 1024 })
   // The new picture's row, and the link the bridge wrote, which the item binds.
-  mockAddImage.mockResolvedValue({ file: { id: 'file-new', size: 4 }, linkId: 'link-new', item: { ...garment, imageFileId: 'link-new' } })
+  mockAddImage.mockResolvedValue({ picture: { linkId: 'link-new', sizeBytes: 4 }, linkId: 'link-new', item: { ...garment, imageFileId: 'link-new' } })
   // Default: the primary answers first time — run the real attempt closure.
   mockFailover.mockImplementation(async (prim: any, attempt: any) => ({
     result: await attempt(prim.profile, prim.apiKey),

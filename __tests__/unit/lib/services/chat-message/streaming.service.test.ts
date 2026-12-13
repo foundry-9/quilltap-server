@@ -13,6 +13,7 @@ import {
   safeClose,
   createStreamingResult,
 } from '@/lib/services/chat-message/streaming.service'
+import type { FallbackResult } from '@/lib/chat/file-attachment-fallback'
 
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: jest.fn(() => ({
@@ -38,12 +39,13 @@ describe('streaming.service', () => {
 
   describe('encodeFallbackInfo', () => {
     it('should encode fallback results as SSE data event', () => {
-      const fallbackResults = [
+      const fallbackResults: FallbackResult[] = [
         {
           type: 'text' as const,
-          content: 'File content here',
+          textContent: 'File content here',
           processingMetadata: {
             originalFilename: 'document.pdf',
+            originalMimeType: 'application/pdf',
             usedImageDescriptionLLM: false,
           },
         },
@@ -60,12 +62,13 @@ describe('streaming.service', () => {
     })
 
     it('should include LLM usage flag for image descriptions', () => {
-      const fallbackResults = [
+      const fallbackResults: FallbackResult[] = [
         {
           type: 'image_description' as const,
-          content: 'A photo of mountains',
+          imageDescription: 'A photo of mountains',
           processingMetadata: {
             originalFilename: 'photo.jpg',
+            originalMimeType: 'image/jpeg',
             usedImageDescriptionLLM: true,
           },
         },
@@ -79,13 +82,13 @@ describe('streaming.service', () => {
     })
 
     it('should handle fallback errors', () => {
-      const fallbackResults = [
+      const fallbackResults: FallbackResult[] = [
         {
-          type: 'error' as const,
-          content: '',
+          type: 'unsupported' as const,
           error: 'Failed to process file',
           processingMetadata: {
             originalFilename: 'broken.bin',
+            originalMimeType: 'application/octet-stream',
             usedImageDescriptionLLM: false,
           },
         },
@@ -99,20 +102,22 @@ describe('streaming.service', () => {
     })
 
     it('should handle multiple fallback results', () => {
-      const fallbackResults = [
+      const fallbackResults: FallbackResult[] = [
         {
           type: 'text' as const,
-          content: 'First file',
+          textContent: 'First file',
           processingMetadata: {
             originalFilename: 'file1.txt',
+            originalMimeType: 'text/plain',
             usedImageDescriptionLLM: false,
           },
         },
         {
           type: 'image_description' as const,
-          content: 'Second file',
+          imageDescription: 'Second file',
           processingMetadata: {
             originalFilename: 'file2.jpg',
+            originalMimeType: 'image/jpeg',
             usedImageDescriptionLLM: true,
           },
         },

@@ -467,7 +467,7 @@ export function ImportWizard({
         showCloseButton
         busy={isProcessing}
         maxWidth="2xl"
-        className="w-[90vw]"
+        className="w-[90cqw]"
         footer={renderFooter()}
         footerClassName="qt-dialog-footer-default flex-shrink-0"
       >

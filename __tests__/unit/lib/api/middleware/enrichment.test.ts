@@ -34,11 +34,10 @@ describe('API Enrichment Utilities', () => {
         id: 'key-1',
         label: 'OpenAI Key',
         provider: 'openai',
-        key: 'sk-secret-key',
+        key_value: 'sk-secret-key',
         isActive: true,
-        userId: 'user-1',
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
       };
 
       mockRepos.connections.findApiKeyById.mockResolvedValue(apiKey);
@@ -83,11 +82,10 @@ describe('API Enrichment Utilities', () => {
         id: 'key-2',
         label: 'Disabled Key',
         provider: 'anthropic',
-        key: 'sk-ant-key',
+        key_value: 'sk-ant-key',
         isActive: false,
-        userId: 'user-1',
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
       };
 
       mockRepos.connections.findApiKeyById.mockResolvedValue(apiKey);
@@ -109,18 +107,18 @@ describe('API Enrichment Utilities', () => {
         {
           id: 'tag-1',
           name: 'Fantasy',
-          color: '#ff0000',
-          userId: 'user-1',
-          createdAt: new Date(),
-          updatedAt: new Date(),
+          nameLower: 'fantasy',
+          quickHide: false,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
         },
         {
           id: 'tag-2',
           name: 'Adventure',
-          color: '#00ff00',
-          userId: 'user-1',
-          createdAt: new Date(),
-          updatedAt: new Date(),
+          nameLower: 'adventure',
+          quickHide: false,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
         },
       ];
 
@@ -154,10 +152,10 @@ describe('API Enrichment Utilities', () => {
         {
           id: 'tag-1',
           name: 'Fantasy',
-          color: '#ff0000',
-          userId: 'user-1',
-          createdAt: new Date(),
-          updatedAt: new Date(),
+          nameLower: 'fantasy',
+          quickHide: false,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
         },
       ];
 
@@ -176,18 +174,18 @@ describe('API Enrichment Utilities', () => {
         {
           id: 'tag-2',
           name: 'Second',
-          color: '#00ff00',
-          userId: 'user-1',
-          createdAt: new Date(),
-          updatedAt: new Date(),
+          nameLower: 'second',
+          quickHide: false,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
         },
         {
           id: 'tag-1',
           name: 'First',
-          color: '#ff0000',
-          userId: 'user-1',
-          createdAt: new Date(),
-          updatedAt: new Date(),
+          nameLower: 'first',
+          quickHide: false,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
         },
       ];
 
@@ -205,10 +203,10 @@ describe('API Enrichment Utilities', () => {
         {
           id: 'tag-1',
           name: 'Fantasy',
-          color: '#ff0000',
-          userId: 'user-1',
-          createdAt: new Date(),
-          updatedAt: new Date(),
+          nameLower: 'fantasy',
+          quickHide: false,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
         },
       ];
 
@@ -235,21 +233,20 @@ describe('API Enrichment Utilities', () => {
         id: 'key-1',
         label: 'Test Key',
         provider: 'openai',
-        key: 'secret',
+        key_value: 'secret',
         isActive: true,
-        userId: 'user-1',
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
       };
 
       const tags: Tag[] = [
         {
           id: 'tag-1',
           name: 'Tag1',
-          color: '#ff0000',
-          userId: 'user-1',
-          createdAt: new Date(),
-          updatedAt: new Date(),
+          nameLower: 'tag1',
+          quickHide: false,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
         },
       ];
 
@@ -279,10 +276,10 @@ describe('API Enrichment Utilities', () => {
         {
           id: 'tag-1',
           name: 'Tag1',
-          color: '#ff0000',
-          userId: 'user-1',
-          createdAt: new Date(),
-          updatedAt: new Date(),
+          nameLower: 'tag1',
+          quickHide: false,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
         },
       ];
 
@@ -305,11 +302,10 @@ describe('API Enrichment Utilities', () => {
         id: 'key-1',
         label: 'Test Key',
         provider: 'openai',
-        key: 'secret',
+        key_value: 'secret',
         isActive: true,
-        userId: 'user-1',
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
       };
 
       mockRepos.connections.findApiKeyById.mockResolvedValue(apiKey);
@@ -337,9 +333,8 @@ describe('API Enrichment Utilities', () => {
           id: 'key-1',
           label: 'Test',
           provider: 'openai',
-          key: 'secret',
+          key_value: 'secret',
           isActive: true,
-          userId: 'user-1',
           createdAt: new Date(),
           updatedAt: new Date(),
         };
@@ -351,8 +346,8 @@ describe('API Enrichment Utilities', () => {
         return [{
           id: 'tag-1',
           name: 'Tag1',
-          color: '#ff0000',
-          userId: 'user-1',
+          nameLower: 'tag1',
+          quickHide: false,
           createdAt: new Date(),
           updatedAt: new Date(),
         }];

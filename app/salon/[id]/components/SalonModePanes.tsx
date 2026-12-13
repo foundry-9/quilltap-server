@@ -34,6 +34,7 @@ import {
   useWorkspacePortalRegistry,
   portalKey,
 } from '@/components/workspace/workspace-tab-context'
+import { DialogPaneScopeForTab } from '@/components/workspace/pane-dialog-layer'
 import { entityTabTitle } from '@/lib/workspace/tab-meta'
 import { tabIdentity } from '@/lib/workspace/workspace-reducer'
 import type { TabKind, WorkspaceTab } from '@/lib/workspace/types'
@@ -197,6 +198,10 @@ export function SalonModePanes(props: SalonModePanesProps) {
   }
 
   const termNode = registry.nodes[portalKey('terminal', parentChatId)] ?? null
+  // A portalled pane's dialogs cover the pane its own tab is in, not the
+  // Salon's, and show while that tab does (#645).
+  const tabs = ws?.state.tabs ?? {}
+  const termTabId = findTabByIdentity(tabs, 'terminal', { chatId: parentChatId })
 
   return (
     <div className="qt-doc-split-layout">
@@ -205,16 +210,24 @@ export function SalonModePanes(props: SalonModePanesProps) {
       </div>
       {documentPanes.map((pane) => {
         const node = registry.nodes[portalKey('document', parentChatId, pane.docId)] ?? null
+        const docTabId = findTabByIdentity(tabs, 'document', { chatId: parentChatId, chatDocumentId: pane.docId })
         return node
           ? createPortal(
-              <div className="qt-salon-portaled-pane">{pane.content}</div>,
+              <DialogPaneScopeForTab tabId={docTabId}>
+                <div className="qt-salon-portaled-pane">{pane.content}</div>
+              </DialogPaneScopeForTab>,
               node,
               pane.docId
             )
           : null
       })}
       {terminalContent && termNode
-        ? createPortal(<div className="qt-salon-portaled-pane">{terminalContent}</div>, termNode)
+        ? createPortal(
+            <DialogPaneScopeForTab tabId={termTabId}>
+              <div className="qt-salon-portaled-pane">{terminalContent}</div>
+            </DialogPaneScopeForTab>,
+            termNode
+          )
         : null}
     </div>
   )

@@ -83,7 +83,7 @@ function typeAt(editor: LexicalEditor, offset: number, text: string) {
   })
 }
 
-function key(editor: LexicalEditor, command: typeof KEY_TAB_COMMAND | typeof KEY_DOWN_COMMAND, init: KeyboardEventInit): KeyboardEvent {
+function key(editor: LexicalEditor, command: typeof KEY_TAB_COMMAND | typeof KEY_DOWN_COMMAND | typeof KEY_ENTER_COMMAND | typeof KEY_ESCAPE_COMMAND, init: KeyboardEventInit): KeyboardEvent {
   const event = new KeyboardEvent('keydown', { cancelable: true, bubbles: true, ...init })
   act(() => {
     editor.update(() => {

@@ -38,7 +38,7 @@ The address must look like a valid email address, or the field can be left empty
 Your avatar is the picture beside your name at the top of the card. To change it:
 
 1. Click the pencil button on the picture, or click **Change avatar** under your name.
-2. The **Select Avatar** window opens. Click a picture, then click **Set as Avatar**.
+2. The **Select Avatar** window opens with the pictures in My Photos. Click the picture you want.
 
 The new avatar is saved immediately and a message confirms it. There is no need to click **Save Changes**. The full steps, including uploading and generating a new picture, are on [Choosing a Profile Avatar](profile-avatar.md).
 
@@ -56,9 +56,9 @@ Name and email are saved together with one click, so you can edit both first. To
 
 **An error appears when I save.** The most common cause is an email that is not a valid address, or one that another account already uses. Correct it and try again.
 
-**My avatar did not change.** You must click **Set as Avatar** in the window. Just clicking a picture only highlights it. If the old picture stays on screen, reload the page.
+**My avatar did not change.** If the old picture stays on screen, reload the page.
 
-**The avatar window shows no images.** Your image library is empty. Use **Import Image** in that window to add one. See [Choosing a Profile Avatar](profile-avatar.md).
+**The avatar window shows no images.** My Photos is empty. Use **Import Image** in that window to add one. See [Choosing a Profile Avatar](profile-avatar.md).
 
 ## In-Chat Navigation
 

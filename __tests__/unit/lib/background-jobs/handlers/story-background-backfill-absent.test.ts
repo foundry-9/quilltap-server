@@ -32,7 +32,7 @@ import {
 } from '@/lib/image-gen/appearance-resolution'
 
 jest.mock('@/lib/logger', () => {
-  const makeLogger = () => ({
+  const makeLogger = (): Record<string, jest.Mock> => ({
     debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(),
     child: jest.fn(() => makeLogger()),
   })

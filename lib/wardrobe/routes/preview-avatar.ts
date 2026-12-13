@@ -36,7 +36,7 @@ import { resolveAesthetic } from '@/lib/image-gen/aesthetic';
 import { resolveAvatarImageProfile } from '@/lib/image-gen/profile-resolution';
 import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
-import { createGeneratedFileRow } from '@/lib/files/generated-file-row';
+import { linkMetaForGenerated, type GeneratedPicture } from '@/lib/files/generated-file-row';
 import { storedFileUrl } from '@/lib/files/stored-file-ref';
 import { saveFileToCharacterGallery } from '@/lib/photos/character-gallery-service';
 import { trackActivity } from '@/lib/background-jobs/activity-registry';
@@ -191,22 +191,11 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
         `Character ${characterId} has no linked database-backed vault; cannot persist avatar preview.`,
       );
     }
-    const written = await writeCharacterAvatarToVault({
-      characterId,
-      kind: 'history',
-      filename: decoded.filename,
-      content: decoded.buffer,
-      contentType: decoded.mimeType,
-    });
-
     // Linked to the character so it surfaces in the character's gallery, but
     // NOT to a chat — the caller may have no chat context, and even when they
     // do, this preview is intentionally not bound to it. No `description`
     // label (bug 132): the prompt is the account of record.
-    const file = await createGeneratedFileRow(repos, {
-      userId: user.id,
-      originalFilename: decoded.filename,
-      stored: written,
+    const picture: GeneratedPicture = {
       width: decoded.width,
       height: decoded.height,
       linkedTo: [characterId],
@@ -217,6 +206,17 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
         revisedPrompt: decoded.revisedPrompt,
       },
       generationModeration: failover.moderation,
+    };
+    // The link's meta and subjects are written beside it with the bytes
+    // (refactor 4.17 Phase 7), and are the preview's only record: no `files`
+    // row (Phase 8 part 2).
+    const written = await writeCharacterAvatarToVault({
+      characterId,
+      kind: 'history',
+      filename: decoded.filename,
+      content: decoded.buffer,
+      contentType: decoded.mimeType,
+      ...linkMetaForGenerated(picture),
     });
 
     // #465: the builder promises the preview lands in the character's photos,
@@ -226,13 +226,13 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
     // and the portrait returned; it is logged, not fatal.
     let albumLinkId: string | null = null;
     try {
-      const saved = await saveFileToCharacterGallery({ characterId, fileId: file.id, repos });
+      const saved = await saveFileToCharacterGallery({ characterId, linkId: written.linkId, repos });
       albumLinkId = saved.linkId;
     } catch (albumError) {
       logger.warn('[Avatar Preview] Could not copy the preview into the photo album', {
         context: LOG_CONTEXT,
         characterId,
-        fileId: file.id,
+        linkId: written.linkId,
         error: getErrorMessage(albumError),
       });
     }
@@ -240,7 +240,6 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
     logger.info('[Avatar Preview] Preview saved', {
       context: LOG_CONTEXT,
       characterId,
-      fileId: file.id,
       linkId: written.linkId,
       albumLinkId,
       profileId: failover.profile.id,
@@ -248,7 +247,7 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
     });
 
     // The preview is addressed by the link the vault write created (refactor
-    // 4.17, Phase 3); its row records the same link.
+    // 4.17, Phase 3).
     return NextResponse.json({
       fileId: written.linkId,
       albumLinkId,

@@ -39,6 +39,8 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { emitDocumentDeleted } from '@/lib/mount-index/db-store-events';
 import { sanitizeLeafName } from './bridge-path-helpers';
 import { writeStoreBlob } from './store-blob';
+import type { LinkMetaWrite } from '@/lib/schemas/mount-index.types';
+import { linkMetaWriteOf } from './link-meta-write';
 import { isJobChild } from '@/lib/process/runtime';
 
 const LOG_CONTEXT = 'file-storage.wardrobe-image-bridge';
@@ -84,7 +86,7 @@ function refuseInJobChild(operation: string): void {
   }
 }
 
-export interface WriteWardrobeItemImageInput {
+export interface WriteWardrobeItemImageInput extends LinkMetaWrite {
   mountPointId: string;
   itemId: string;
   kind: WardrobeImageKind;
@@ -151,6 +153,7 @@ export async function writeWardrobeItemImage(
     contentType: input.contentType,
     originalFileName: desiredLeaf,
     description: input.description ?? '',
+    ...linkMetaWriteOf(input),
     collision: input.leafName ? 'overwrite' : 'unique-suffix',
     // Quilltap's own record of an item's picture: written whatever the
     // store's `enabled` flag says, refused only mid-conversion (#424).

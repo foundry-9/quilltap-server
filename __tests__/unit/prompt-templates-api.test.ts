@@ -83,7 +83,7 @@ beforeEach(() => {
   }
 
   // Setup getRepositories and getRepositoriesSafe to return mockRepos
-  mockGetRepositories.mockReturnValue(mockRepos)
+  mockGetRepositories.mockReturnValue(mockRepos as never)
   mockGetRepositoriesSafe.mockResolvedValue(mockRepos)
 
   // Setup auth mocks

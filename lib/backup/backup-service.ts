@@ -341,6 +341,11 @@ async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; 
   // Retired files.id → link (refactor 4.17 Phase 4). Permanent, so it travels
   // with the store's links; restore puts it back as it was.
   const docMountLinkAliases = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountLinkAlias>('doc_mount_link_aliases');
+  // What a files row knew, beside its link (refactor 4.17 Phase 7): meta and
+  // subjects travel with the links; restore puts them back as they were.
+  // `tags` stays the JSON text SQLite holds; the reader parses it.
+  const docMountLinkMeta = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountLinkMeta>('doc_mount_link_meta');
+  const docMountLinkSubjects = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountLinkSubject>('doc_mount_link_subjects');
   // Chunk embeddings are BLOBs in SQLite; the raw rows come back with Buffer
   // values for the embedding column. Normalise into number[] so JSON can hold
   // them without base64 plumbing.
@@ -438,6 +443,8 @@ async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; 
     groupDocMountLinks,
     groupCharacterMembers,
     docMountLinkAliases,
+    docMountLinkMeta,
+    docMountLinkSubjects,
     textReplacementRules,
     wardrobeWear,
     wardrobeHistory,
@@ -546,6 +553,8 @@ function createManifest(
       groupDocMountLinks: data.groupDocMountLinks?.length || 0,
       groupCharacterMembers: data.groupCharacterMembers?.length || 0,
       docMountLinkAliases: data.docMountLinkAliases?.length || 0,
+      docMountLinkMeta: data.docMountLinkMeta?.length || 0,
+      docMountLinkSubjects: data.docMountLinkSubjects?.length || 0,
       textReplacementRules: data.textReplacementRules?.length || 0,
       wardrobeWear: data.wardrobeWear?.length || 0,
       wardrobeHistory: data.wardrobeHistory?.length || 0,
@@ -745,6 +754,10 @@ export async function createBackup(
     // Link aliases (4.17). Optional on the way back in, so an older restorer
     // simply does not see it.
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'doc-mount-link-aliases.json'), data.docMountLinkAliases || []);
+    // Link meta and subjects (4.18). Optional on the way back in, so an older
+    // restorer simply does not see them.
+    await writeJsonArrayFile(path.join(stagingDir, 'data', 'doc-mount-link-meta.json'), data.docMountLinkMeta || []);
+    await writeJsonArrayFile(path.join(stagingDir, 'data', 'doc-mount-link-subjects.json'), data.docMountLinkSubjects || []);
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'text-replacement-rules.json'), data.textReplacementRules || []);
     // Wear ledger (4.11). Optional on the way back in, so an older restorer
     // simply does not see it.

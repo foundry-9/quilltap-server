@@ -87,7 +87,7 @@ describe('createLogger', () => {
     it('should create child loggers with extended context', () => {
       const logger = createLogger('parent')
       if (typeof logger.child === 'function') {
-        const childLogger = logger.child('child')
+        const childLogger = logger.child({ module: 'child' })
         expect(childLogger).toBeDefined()
         expect(typeof childLogger.debug).toBe('function')
       }

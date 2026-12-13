@@ -64,7 +64,7 @@ export const ENTITY_TYPE_LABELS: Record<ExportEntityType, string> = {
   projects: 'Projects',
   groups: 'Groups',
   'document-stores': 'Document Stores',
-  files: 'Files & Folders',
+  files: 'Files',
   'provider-models': 'Provider Models',
   'plugin-configs': 'Plugin Settings',
   'instance-settings': 'Instance Settings',

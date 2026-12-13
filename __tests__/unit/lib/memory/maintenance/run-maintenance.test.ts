@@ -299,6 +299,7 @@ describe('fold-near-duplicates', () => {
       survivors: [{ ...corpus[0], reinforcementCount: 2 }],
       retiredIds: ['dup'],
       groupsFailed: 0,
+      groupsDeferred: 0,
     })
     const report = await runMaintenance(
       { characterId: HOLDER, reason: 'manual', phases: ['fold-near-duplicates', 'demote'], settings: { cap: 100 } },
@@ -360,6 +361,7 @@ describe('dry run equals live (invariant 10)', () => {
       survivors: [base.find((m) => m.id === req.groups[0].survivorId)!],
       retiredIds: req.groups.flatMap((g) => g.absorbedIds),
       groupsFailed: 0,
+      groupsDeferred: 0,
     }))
 
     corpus = base.map((m) => ({ ...m }))

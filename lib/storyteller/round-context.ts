@@ -11,8 +11,11 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { processSingleton } from '@/lib/utils/process-singleton';
 
-const storytellerRoundStore = new AsyncLocalStorage<string>();
+// Process-wide (#643): Next.js may evaluate this module once per bundle, and a
+// scope entered through one copy must be visible to every other copy.
+const storytellerRoundStore = processSingleton('storyteller.roundContext.scope', () => new AsyncLocalStorage<string>());
 
 /** Run `fn` with `roundId` as the ambient storyteller round. */
 export function runWithStorytellerRoundId<T>(roundId: string, fn: () => Promise<T>): Promise<T> {

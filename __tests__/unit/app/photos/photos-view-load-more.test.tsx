@@ -2,8 +2,12 @@
  * Regression coverage for #350 — when a next page of My Photos failed, the
  * still-visible sentinel kept the IntersectionObserver firing, and every
  * failure re-armed it: the page hammered `/api/v1/photos` as fast as each
- * request could fail. A failed next page now stops the automatic loading and
- * offers a "Try again" button instead.
+ * request could fail. A failed next page now stops and offers "Try again".
+ *
+ * Since refactor 4.17 Phase 9 My Photos is the Library browser on
+ * `photosView()`, whose roll-up reads a next page only when asked (its
+ * footer's Load more), so nothing can loop; this pins that a failure asks
+ * once, says "Try again", and asks again only when told.
  */
 
 import React from 'react'
@@ -22,48 +26,18 @@ jest.mock('@/lib/alert', () => ({
   showConfirmation: jest.fn(),
 }))
 
-jest.mock('@/lib/download-utils', () => ({
-  downloadFetchedFile: jest.fn(),
-}))
-
-jest.mock('@/lib/clipboard-utils', () => ({
-  copyImageToClipboard: jest.fn(),
-}))
-
 jest.mock('@/components/providers/theme-provider', () => ({
   useSubsystemBackgroundStyle: () => undefined,
 }))
 
-jest.mock('@/components/workspace/workspace-tab-context', () => ({
-  useOnTabActivated: jest.fn(),
-}))
-
-// The sentinel is always "in view": every observe reports an intersection,
-// which is exactly the condition under which the old code looped.
-class ImmediateIntersectionObserver {
-  private readonly callback: IntersectionObserverCallback
-  constructor(callback: IntersectionObserverCallback) {
-    this.callback = callback
-  }
-  observe(target: Element) {
-    this.callback(
-      [{ isIntersecting: true, target } as unknown as IntersectionObserverEntry],
-      this as unknown as IntersectionObserver
-    )
-  }
-  unobserve() {}
-  disconnect() {}
-  takeRecords() {
-    return []
-  }
-}
+jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn() }) }))
+jest.mock('@/components/providers/workspace-provider', () => ({ useWorkspaceOptional: () => null }))
 
 const entry = {
   linkId: 'link-1',
   mountPointId: 'mp-1',
   relativePath: 'photos/conservatory.webp',
   fileName: 'conservatory.webp',
-  blobUrl: '/api/v1/mount-points/mp-1/blobs/conservatory.webp',
   mimeType: 'image/webp',
   sha256: 'abc',
   fileSizeBytes: 1024,
@@ -76,7 +50,6 @@ const entry = {
 
 // jest.setup replaces global.fetch with a plain jest.fn; own it per test.
 const mockFetch = jest.fn()
-const originalObserver = global.IntersectionObserver
 
 function json(body: unknown, status = 200) {
   return {
@@ -92,28 +65,26 @@ function secondPageCalls(): number {
 }
 
 beforeEach(() => {
+  window.localStorage.clear()
   mockFetch.mockReset()
   mockFetch.mockImplementation(async (url: string) => {
     if (url.includes('action=albums')) return json({ albums: [] })
+    if (url.startsWith('/api/v1/mount-points')) return json({ mountPoints: [] })
     if (url.includes('offset=0')) return json({ entries: [entry], total: 2, hasMore: true })
     return json({ error: 'The darkroom is flooded' }, 500)
   })
   global.fetch = mockFetch as unknown as typeof fetch
-  global.IntersectionObserver = ImmediateIntersectionObserver as unknown as typeof IntersectionObserver
-})
-
-afterEach(() => {
-  global.IntersectionObserver = originalObserver
 })
 
 describe('PhotosView — #350 (failed next page loops)', () => {
   it('asks for a failed next page once, then waits for "Try again"', async () => {
     renderWithQuery(<PhotosView />)
 
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }, { timeout: 4000 }))
     const retry = await screen.findByRole('button', { name: 'Try again' }, { timeout: 4000 })
     expect(secondPageCalls()).toBe(1)
 
-    // Give a looping observer every chance to fire again.
+    // Nothing asks again on its own.
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 200))
     })

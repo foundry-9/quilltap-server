@@ -5,15 +5,16 @@
 
 import { extname } from 'node:path';
 import { getRepositories } from './repositories/factory';
-import { fileStorageManager } from './file-storage/manager';
 import { writeUserUploadToMountStore } from './file-storage/user-uploads-bridge';
-import type { FileEntry, FileSource, FileCategory } from './schemas/types';
+import { linkMetaFromFileRow } from './files/link-meta-from-row';
+import { findStoredFilesByLinkIds, findStoredFilesBySha256, storedFileNameOf, storedMimeTypeOf, type StoredFileRecord } from './files/stored-file-records';
+import type { FileSource, FileCategory } from './schemas/types';
 import { logger } from './logger';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { getInheritedTags, mergeTags } from './files/tag-inheritance';
 import { convertToWebP } from './files/webp-conversion';
 import { safeFetch, SafeFetchError } from '@/lib/net/safe-fetch';
-import { linkIdForFileRow, storedFileUrl } from '@/lib/files/stored-file-ref';
+import { storedFileUrl } from '@/lib/files/stored-file-ref';
 import { getErrorMessage } from '@/lib/error-utils';
 
 export interface ImageUploadResult {
@@ -60,24 +61,22 @@ async function getImageDimensions(buffer: Buffer, _mimeType: string): Promise<{ 
 }
 
 /**
- * An upload result for a row, addressed by the stored file's link (refactor
- * 4.17, Phase 3): the link its row records, or for an older deduplicated row
- * the link holding its bytes. The row's own id only when no link holds them.
+ * An upload result for a stored file, addressed by its link (refactor 4.17,
+ * Phase 3): the link and its meta are its only record from Phase 8 part 2.
  */
-async function uploadResultOf(fileEntry: FileEntry, extra: { url?: string } = {}): Promise<ImageUploadResult> {
-  const linkId = await linkIdForFileRow(fileEntry, getRepositories());
-  const id = linkId ?? fileEntry.id;
-  logger.debug('Image upload addressed by its link', { fileId: fileEntry.id, linkId });
+function uploadResultOf(record: StoredFileRecord, extra: { url?: string } = {}): ImageUploadResult {
+  const { link, meta } = record;
+  logger.debug('Image upload addressed by its link', { linkId: record.linkId });
   return {
-    id,
-    filename: fileEntry.originalFilename,
-    filepath: storedFileUrl(id),
-    mimeType: fileEntry.mimeType,
-    size: fileEntry.size,
-    width: fileEntry.width || undefined,
-    height: fileEntry.height || undefined,
+    id: record.linkId,
+    filename: storedFileNameOf(link),
+    filepath: storedFileUrl(record.linkId),
+    mimeType: storedMimeTypeOf(link),
+    size: link.fileSizeBytes,
+    width: meta?.width || undefined,
+    height: meta?.height || undefined,
     ...(extra.url ? { url: extra.url } : {}),
-    sha256: fileEntry.sha256,
+    sha256: link.sha256,
   };
 }
 
@@ -99,9 +98,13 @@ interface CreateFileParams {
 }
 
 /**
- * Create a new file - stores bytes to S3 and metadata to repository
+ * Store an image: its bytes in Quilltap Uploads `images/`, its meta and
+ * subjects beside the link (refactor 4.17 Phase 7), and no `files` row (Phase
+ * 8 part 2). The same bytes already stored with meta anywhere (what a `files`
+ * row recorded before) are reused instead: the existing stored file gains the
+ * new subjects.
  */
-async function createFile(params: CreateFileParams): Promise<FileEntry> {
+async function createFile(params: CreateFileParams): Promise<StoredFileRecord> {
   const {
     source,
     category,
@@ -131,101 +134,58 @@ async function createFile(params: CreateFileParams): Promise<FileEntry> {
 
   const sha256 = sha256OfBuffer(buffer);
 
-  // Check for duplicate by hash
-  const existingFiles = await repos.files.findBySha256(sha256);
-  if (existingFiles.length > 0) {
-    const existing = existingFiles[0];
-
-    // Verify the actual file bytes still exist in storage before returning the cached entry
-    let fileExists = false;
-    try {
-      fileExists = await fileStorageManager.fileExists(existing);
-    } catch {
-    }
-
-    if (fileExists) {
-      // File already exists, just update the linkedTo array if needed
-      const updatedLinkedTo = Array.from(new Set([...existing.linkedTo, ...linkedTo]));
-      if (updatedLinkedTo.length > existing.linkedTo.length) {
-        const updated = await repos.files.update(existing.id, { linkedTo: updatedLinkedTo });
-        if (updated) {
-          return updated;
-        }
-      }
-      return existing;
-    } else {
-      // File bytes are missing - delete the orphaned metadata and proceed with fresh upload
-      logger.info('Cleaning up orphaned file metadata before re-upload', { fileId: existing.id, sha256 });
-      await repos.files.delete(existing.id);
-    }
+  // Check for a duplicate by hash: the same bytes already stored (a live
+  // link, so its bytes exist) with meta, the record a `files` row was before
+  // Phase 8 part 2. A link with no meta (a document, a store-browser upload)
+  // never counted, and still does not.
+  const existing = (await findStoredFilesBySha256(sha256, repos)).find((record) => record.meta) ?? null;
+  if (existing) {
+    const added = linkedTo.length > 0 ? await repos.docMountLinkMeta.addSubjects(existing.linkId, linkedTo) : 0;
+    logger.debug('Image upload reuses a stored file with the same bytes', {
+      linkId: existing.linkId,
+      sha256,
+      subjectsAdded: added,
+    });
+    return existing;
   }
-
-  // Generate a new file ID
-  const fileId = crypto.randomUUID();
 
   // This module covers paste/drag-drop image uploads and URL imports — neither
   // ever carries a projectId, so route directly into the Quilltap Uploads
   // mount under images/ rather than the catch-all _general/.
+  // Inherit tags from linked entities and merge with any explicitly provided tags
+  const inheritedTags = await getInheritedTags(linkedTo);
+  const finalTags = mergeTags(tags, inheritedTags);
+  // The image's record is its link's meta and its subjects, written beside
+  // the link in the parent; a description is the link's caption (§5.5).
   const written = await writeUserUploadToMountStore({
     filename: originalFilename,
     content: buffer,
     contentType: mimeType,
     subfolder: 'images',
+    ...(description ? { description } : {}),
+    ...linkMetaFromFileRow({
+      width: width || null,
+      height: height || null,
+      linkedTo,
+      source,
+      category,
+      generationPrompt: generationPrompt || null,
+      generationModel: generationModel || null,
+      generationRevisedPrompt: generationRevisedPrompt || null,
+      tags: finalTags,
+    }),
   });
-  // Inherit tags from linked entities and merge with any explicitly provided tags
-  const inheritedTags = await getInheritedTags(linkedTo);
-  const finalTags = mergeTags(tags, inheritedTags);
-  // Create metadata in repository. The bridge may transcode bitmap uploads
-  // to WebP; record the stored mime/size, not the input — vision providers
-  // reject "media_type X but bytes are Y" mismatches.
-  // IMPORTANT: Pass the fileId to ensure metadata matches storage path
-  const fileEntry = await repos.files.create({
-    sha256,
-    originalFilename,
-    mimeType: written.storedMimeType,
-    size: written.sizeBytes,
-    width: width || null,
-    height: height || null,
-    linkedTo,
-    source,
-    category,
-    generationPrompt: generationPrompt || null,
-    generationModel: generationModel || null,
-    generationRevisedPrompt: generationRevisedPrompt || null,
-    description: description || null,
-    tags: finalTags,
-    storageKey: written.storageKey,
-    mountLinkId: written.linkId,
-  }, { id: fileId });
-  return fileEntry;
-}
-
-/**
- * Read a file as buffer from storage
- */
-async function readFile(fileId: string): Promise<Buffer> {
-  const repos = getRepositories();
-  const entry = await repos.files.findById(fileId);
-
-  if (!entry) {
-    throw new Error(`File not found: ${fileId}`);
+  const [record] = await findStoredFilesByLinkIds([written.linkId], repos);
+  if (!record) {
+    throw new Error(`Stored image ${originalFilename} has no link after its write`);
   }
-
-  if (!entry.storageKey) {
-    throw new Error(`File ${fileId} has no storage key - file may need migration`);
-  }
-
-  // Download from storage
-  const buffer = await fileStorageManager.downloadFile(entry);
-  return buffer;
-}
-
-/**
- * Find a file entry by ID
- */
-async function findFileById(fileId: string): Promise<FileEntry | null> {
-  const repos = getRepositories();
-  return await repos.files.findById(fileId);
+  logger.debug('Image stored with its meta; no file row', {
+    linkId: written.linkId,
+    storedMimeType: written.storedMimeType,
+    sizeBytes: written.sizeBytes,
+    subjects: linkedTo.length,
+  });
+  return record;
 }
 
 /**
@@ -253,8 +213,8 @@ export async function uploadImage(file: File, userId: string, linkedTo: string[]
   // Get image dimensions
   const dimensions = await getImageDimensions(buffer, file.type);
 
-  // Create file entry
-  const fileEntry = await createFile({
+  // Store it (or reuse the same bytes stored before)
+  const stored = await createFile({
     buffer,
     originalFilename: file.name,
     mimeType: file.type,
@@ -265,7 +225,7 @@ export async function uploadImage(file: File, userId: string, linkedTo: string[]
     ...dimensions,
   });
 
-  return uploadResultOf(fileEntry);
+  return uploadResultOf(stored);
 }
 
 /**
@@ -304,8 +264,8 @@ export async function importImageFromUrl(url: string, userId: string, linkedTo: 
   const ext = contentType.split('/')[1] || 'jpg';
   const originalFilename = urlFilename.includes('.') ? urlFilename : `${urlFilename}.${ext}`;
 
-  // Create file entry
-  const fileEntry = await createFile({
+  // Store it (or reuse the same bytes stored before)
+  const stored = await createFile({
     buffer,
     originalFilename,
     mimeType: contentType,
@@ -317,48 +277,5 @@ export async function importImageFromUrl(url: string, userId: string, linkedTo: 
     ...dimensions,
   });
 
-  return uploadResultOf(fileEntry, { url });
-}
-
-/**
- * Ingest an in-memory image buffer as a FileEntry. Used by recovery paths that
- * have raw bytes from a source other than this module (e.g. a mount-file blob whose
- * original sister row from this module was reaped) and need a synthesized FileEntry to
- * carry on with downstream flows.
- */
-export async function ingestImageBuffer(params: {
-  buffer: Buffer;
-  originalFilename: string;
-  mimeType: string;
-  userId: string;
-  linkedTo?: string[];
-  source?: FileSource;
-  description?: string;
-}): Promise<FileEntry> {
-  const dimensions = await getImageDimensions(params.buffer, params.mimeType);
-  return createFile({
-    buffer: params.buffer,
-    originalFilename: params.originalFilename,
-    mimeType: params.mimeType,
-    source: params.source ?? 'IMPORTED',
-    category: 'IMAGE',
-    userId: params.userId,
-    linkedTo: params.linkedTo ?? [],
-    description: params.description,
-    ...dimensions,
-  });
-}
-
-/**
- * Get image file entry by ID
- */
-export async function getImageById(fileId: string): Promise<FileEntry | null> {
-  return await findFileById(fileId);
-}
-
-/**
- * Read image file as buffer
- */
-export async function readImageBuffer(fileId: string): Promise<Buffer> {
-  return await readFile(fileId);
+  return uploadResultOf(stored, { url });
 }

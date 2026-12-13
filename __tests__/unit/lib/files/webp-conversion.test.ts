@@ -16,7 +16,7 @@ const mockSharpInstance = {
   toBuffer: mockToBuffer,
   metadata: mockMetadata,
 }
-const mockSharp = jest.fn(() => mockSharpInstance)
+const mockSharp = jest.fn<(input: Buffer) => typeof mockSharpInstance>(() => mockSharpInstance)
 ;(mockSharp as any).default = mockSharp
 
 jest.mock('sharp', () => mockSharp)

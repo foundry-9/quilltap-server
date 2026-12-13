@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@jest/globals'
 
+import { inventoryToolFlags } from '@/lib/tools/inventory-tool-flags'
 import {
   buildTextBlockSystemInstructions,
   checkShouldUseTextBlockTools,
@@ -74,9 +75,12 @@ describe('pseudo-tool.service', () => {
       wardrobeRead: true,
       wardrobeWear: true,
       wardrobeTakeOff: true,
+      wardrobeRollback: false,
+      wardrobeHistory: false,
       wardrobeCreate: true,
       wardrobeUpdate: true,
       wardrobeArchive: true,
+      ...inventoryToolFlags(false),
     })
 
     expect(instructions).toContain('[[WARDROBE /]]')

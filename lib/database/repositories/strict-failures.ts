@@ -30,8 +30,11 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { processSingleton } from '@/lib/utils/process-singleton';
 
-const strictFailureStore = new AsyncLocalStorage<boolean>();
+// Process-wide (#643): Next.js may evaluate this module once per bundle, and a
+// scope entered through one copy must be visible to every other copy.
+const strictFailureStore = processSingleton('database.strictFailures.scope', () => new AsyncLocalStorage<boolean>());
 
 /**
  * Run `fn` with repository fallbacks disabled: any operation wrapped in

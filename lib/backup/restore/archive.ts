@@ -65,6 +65,8 @@ import type {
   GroupDocMountLink,
   GroupCharacterMember,
   DocMountLinkAlias,
+  DocMountLinkMeta,
+  DocMountLinkSubject,
 } from '@/lib/schemas/mount-index.types';
 import {
   inspectBackupArchive,
@@ -85,6 +87,7 @@ import {
   upgradeLegacyEquippedSlots,
 } from './legacy-migrations';
 import { getErrorMessage } from '@/lib/error-utils';
+import { coerceDocMountLinkMetaRow } from './mount-index-coercion';
 
 const execFileAsync = promisify(execFile);
 
@@ -304,6 +307,12 @@ export async function parseBackupZip(zipPath: string): Promise<{ data: BackupDat
     const groupCharacterMembers = await readJsonArrayFileOptional<GroupCharacterMember>(rootPath, 'data/group-character-members.json', []);
     // Link aliases (4.17) — optional, so an older archive just has none.
     const docMountLinkAliases = await readJsonArrayFileOptional<DocMountLinkAlias>(rootPath, 'data/doc-mount-link-aliases.json', []);
+    // Link meta and subjects (4.18) — optional, so an older archive has none.
+    // The meta's `tags` arrive as the JSON text SQLite held; parsed here, so a
+    // new-account restore remaps them as an array.
+    const docMountLinkMeta = (await readJsonArrayFileOptional<DocMountLinkMeta>(rootPath, 'data/doc-mount-link-meta.json', []))
+      .map(coerceDocMountLinkMetaRow);
+    const docMountLinkSubjects = await readJsonArrayFileOptional<DocMountLinkSubject>(rootPath, 'data/doc-mount-link-subjects.json', []);
     const textReplacementRules = await readJsonArrayFileOptional<TextReplacementRule>(rootPath, 'data/text-replacement-rules.json', []);
     // Wear ledger (4.11) — optional, so an older archive just has none.
     const wardrobeWear = await readJsonArrayFileOptional<WardrobeWearStatsRow>(rootPath, 'data/wardrobe-wear.json', []);
@@ -361,6 +370,8 @@ export async function parseBackupZip(zipPath: string): Promise<{ data: BackupDat
       groupDocMountLinks,
       groupCharacterMembers,
       docMountLinkAliases,
+      docMountLinkMeta,
+      docMountLinkSubjects,
       textReplacementRules,
       wardrobeWear,
       wardrobeHistory,

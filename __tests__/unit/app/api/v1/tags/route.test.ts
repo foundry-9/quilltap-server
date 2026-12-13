@@ -1,6 +1,7 @@
 /**
  * Tests for the tag list (GET /api/v1/tags): tags come back in title order,
- * ignoring capitals and a leading "The".
+ * ignoring capitals and a leading "The"; a tag's file count is the live
+ * links whose meta carries it (refactor 4.17 Phase 8 part 2), never `files` rows.
  */
 
 jest.mock('@/lib/logger', () => {
@@ -22,6 +23,7 @@ const mockRepos = {
   imageProfiles: { findAll: jest.fn(async () => []) },
   embeddingProfiles: { findAll: jest.fn(async () => []) },
   files: { findAll: jest.fn(async () => []) },
+  docMountLinkMeta: { findTagUsageCounts: jest.fn(async () => new Map<string, number>()) },
 };
 
 jest.mock('@/lib/api/middleware', () => ({
@@ -60,5 +62,18 @@ describe('GET /api/v1/tags', () => {
       'the cellar',
       'Zeppelins',
     ]);
+  });
+
+  it('counts a tag\'s files from link meta, not rows', async () => {
+    mockRepos.tags.findAll.mockResolvedValue([tag('t1', 'Zeppelins'), tag('t2', 'Atrium')]);
+    mockRepos.docMountLinkMeta.findTagUsageCounts.mockResolvedValueOnce(new Map([['t1', 3]]));
+
+    const res = await GET({ nextUrl: new URL('http://localhost/api/v1/tags') } as never);
+    const body = await res.json();
+    const byId = new Map(body.tags.map((t: { id: string }) => [t.id, t]));
+
+    expect((byId.get('t1') as { _count: { fileTags: number } })._count.fileTags).toBe(3);
+    expect((byId.get('t2') as { _count: { fileTags: number } })._count.fileTags).toBe(0);
+    expect(mockRepos.files.findAll).not.toHaveBeenCalled();
   });
 });

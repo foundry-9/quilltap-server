@@ -4,8 +4,10 @@
  * `Atlas/images/`.
  *
  * Each picture's bytes are a blob link under `Atlas/images/<entryId>/` in the
- * entry's own tier mount, plus a `files` row (`linkedTo: [entryId]`); the
- * entry file carries only the current pick, `imageFileId`.
+ * entry's own tier mount, filed for the entry (its subject) with its meta,
+ * plus a `files` row (`linkedTo: [entryId]`) still written beside it; the
+ * history is read from the links. The entry file carries only the current
+ * pick, `imageFileId`.
  *
  * A picture is for the operator — the editor, the viewer and the chip popup.
  * It is never sent to an image model as a reference (Atlas spec §2). The
@@ -19,7 +21,7 @@
 
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { AtlasRecord } from '@/lib/schemas/atlas.types';
-import type { PendingImageMove } from '@/lib/wardrobe/item-images';
+import type { ItemPictureRepos, PendingImageMove } from '@/lib/wardrobe/item-images';
 import { resolveAtlasLocation, type AtlasLocation } from '@/lib/atlas/location';
 import { ATLAS_IMAGES_FOLDER } from '@/lib/atlas/folders';
 import {
@@ -71,7 +73,7 @@ export const NoAtlasImageProfileError = atlasEntryImages.NoProfileError;
 export const AtlasImageGenerationError = atlasEntryImages.GenerationError;
 
 /** The entry's pictures, as the gallery shows them. */
-export function listAtlasEntryImageSummaries(repos: Pick<RepositoryContainer, 'files' | 'docMountLinkAliases' | 'docMountFileLinks'>, entryId: string): Promise<AtlasImageSummary[]> {
+export function listAtlasEntryImageSummaries(repos: ItemPictureRepos, entryId: string): Promise<AtlasImageSummary[]> {
   return atlasEntryImages.listShown(repos, { id: entryId } as AtlasRecord);
 }
 

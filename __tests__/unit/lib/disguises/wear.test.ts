@@ -79,11 +79,15 @@ const characters = {
 
 const seat = (id: string, characterId: string, controlledBy: 'llm' | 'user') => ({
   id,
-  type: 'CHARACTER',
+  type: 'CHARACTER' as const,
   characterId,
   controlledBy,
-  status: 'active',
+  status: 'active' as const,
+  isActive: true,
+  hasHistoryAccess: false,
   displayOrder: Object.keys(characters).indexOf(characterId),
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
 })
 
 const chat = {

@@ -140,7 +140,7 @@ describe('wardrobe image analysis — the proposed outfit', () => {
 
   async function analyzeRaw(payload: unknown) {
     mockSendMessage.mockResolvedValue({ content: JSON.stringify(payload) })
-    return analyzeImageForWardrobeItems({ image: 'AAAA', mimeType: 'image/png' }, repos, 'user-1')
+    return analyzeImageForWardrobeItems({ image: 'AAAA', mimeType: 'image/png' }, repos as never, 'user-1')
   }
 
   it('returns the named ensemble alongside the items', async () => {

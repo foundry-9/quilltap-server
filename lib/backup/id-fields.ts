@@ -24,7 +24,9 @@
  * link id and nothing else. Import translates it through `idMaps.storedFiles`
  * (the bundle's link ids and, for an older bundle, its `files.id`s); restore
  * carries it with its link and re-addresses a pre-4.17 backup's `files.id`s
- * afterwards (`lib/backup/restore/stored-file-map.ts`).
+ * afterwards, through the map its pure fold builds from the backup's own rows
+ * (`foldLegacyFileRows`, `lib/backup/restore/legacy-migrations.ts`, applied
+ * by `lib/backup/restore/stored-file-map.ts`).
  *
  * A field some subsystem rewrites by its own rules (a vault pointer, a
  * polymorphic link list, a character-keyed JSON column) is still listed, with
@@ -84,7 +86,9 @@ export type IdEntity =
   | 'projectDocMountLink'
   | 'groupDocMountLink'
   | 'groupCharacterMember'
-  | 'docMountLinkAlias';
+  | 'docMountLinkAlias'
+  | 'docMountLinkMeta'
+  | 'docMountLinkSubject';
 
 /** The kind of row an id names. `any` is a polymorphic reference. */
 export type IdTarget =
@@ -350,6 +354,14 @@ export const ID_FIELDS: readonly IdField[] = [
   { entity: 'groupCharacterMember', path: 'characterId', target: 'character', onMissing: 'drop-row' },
   // A retired files.id's link (refactor 4.17 Phase 4): an alias to no link names nothing.
   { entity: 'docMountLinkAlias', path: 'linkId', target: 'docMountFileLink', onMissing: 'drop-row' },
+  // What a files row knew, beside its link (refactor 4.17 Phase 7): meta and
+  // subjects leave with their link, so one whose link the backup does not
+  // carry names nothing. Tags and subjects are polymorphic, as `files.tags`
+  // and `files.linkedTo` are, and follow the same remap.
+  { entity: 'docMountLinkMeta', path: 'linkId', target: 'docMountFileLink', onMissing: 'drop-row' },
+  { entity: 'docMountLinkMeta', path: 'tags[]', target: 'any', onMissing: 'keep', bespoke: { restore: LINKED_TO } },
+  { entity: 'docMountLinkSubject', path: 'linkId', target: 'docMountFileLink', onMissing: 'drop-row' },
+  { entity: 'docMountLinkSubject', path: 'subjectId', target: 'any', onMissing: 'keep', bespoke: { restore: LINKED_TO } },
 ];
 
 /**

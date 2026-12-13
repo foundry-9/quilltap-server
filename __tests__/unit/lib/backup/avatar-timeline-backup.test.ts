@@ -228,7 +228,6 @@ describe('createBackup — avatar timeline', () => {
 });
 
 describe('restore — avatar timeline', () => {
-  const testUserId = 'user-avatar-timeline-restore';
   let upsertRows: jest.Mock;
 
   const EMPTY_COLLECTIONS = [
@@ -274,7 +273,7 @@ describe('restore — avatar timeline', () => {
 
   async function runRestore(data: Record<string, unknown>) {
     primeArchive(makeBackupData(data));
-    return restore(testUserId, '/tmp/qt-avatar-timeline-test.zip', {
+    return restore('/tmp/qt-avatar-timeline-test.zip', {
       mode: 'replace',
       preserveIds: true,
     } as never);

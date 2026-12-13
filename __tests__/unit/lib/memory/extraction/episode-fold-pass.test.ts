@@ -327,7 +327,7 @@ describe('episode-fold — the episode memory', () => {
   it('hands the extractor the uncensored fallback the route carries (bug 213)', async () => {
     const ctx = ctxFor()
     const fallback = { conciergePolicy: {}, availableProfiles: [], isDangerousChat: true }
-    ;(ctx.route as AnyRecord).uncensoredFallback = fallback
+    ;(ctx.route as unknown as AnyRecord).uncensoredFallback = fallback
 
     await run(ctx)
 
@@ -514,7 +514,7 @@ describe('episode-fold — review findings 4, 7, 10, 13', () => {
     episodes(episode({ summary: 'first' }), episode({ summary: 'second' }))
     const created: AnyRecord[] = []
     mockAdmit.mockImplementation(async () => {
-      const memory = { id: `mem-ep${created.length + 1}`, relatedMemoryIds: [], kind: 'episodic', sourceMessageId: 'm2' }
+      const memory = { id: `mem-ep${created.length + 1}`, relatedMemoryIds: [], kind: 'episodic' as const, sourceMessageId: 'm2' }
       created.push(memory)
       return admissionOutcome('insert', memory)
     })

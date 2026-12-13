@@ -11,10 +11,18 @@ jest.mock('@/lib/repositories/factory')
 
 const mockGetRepositories = jest.mocked(getRepositories)
 
+/** The image fields the endpoint logic under test reads. */
+interface StoredImageRow {
+  id: string
+  filename: string
+  relativePath: string
+  mimeType: string
+}
+
 interface MockRepositories {
   chats: {
     findById: jest.Mock
-    getMessages: jest.Mock
+    getMessages: jest.Mock<(chatId: string) => Promise<Array<Record<string, unknown>>>>
   }
   characters: {
     findById: jest.Mock
@@ -28,7 +36,7 @@ interface MockRepositories {
   }
   images: {
     findById: jest.Mock
-    findByMessageId: jest.Mock
+    findByMessageId: jest.Mock<(messageId: string) => Promise<StoredImageRow[]>>
   }
   imageProfiles: any
   users: {
@@ -184,7 +192,8 @@ describe('Chat GET API - Attachment Resolution', () => {
       tags: {} as any,
     }
 
-    mockGetRepositories.mockReturnValue(mockRepos)
+    // Deliberately partial: only the repositories this endpoint logic touches
+    mockGetRepositories.mockReturnValue(mockRepos as unknown as ReturnType<typeof getRepositories>)
   })
 
   describe('Message attachment resolution', () => {

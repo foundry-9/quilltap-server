@@ -19,7 +19,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import type { DocMountPoint, DocMountFileLink } from '@/lib/schemas/mount-index.types';
+import type { DocMountPoint, DocMountFileLink, DocMountLinkMeta } from '@/lib/schemas/mount-index.types';
 
 const moduleLogger = logger.child({ module: 'backup:restore:mount-index-coercion' });
 
@@ -96,5 +96,18 @@ export function coerceDocMountFileLinkRow<T extends Partial<DocMountFileLink>>(r
     allowEmbed: coerceBoolean(raw.allowEmbed, true),
     allowCharacterRead: coerceBoolean(raw.allowCharacterRead, true),
     allowCharacterWrite: coerceBoolean(raw.allowCharacterWrite, true),
+  };
+}
+
+/**
+ * Put a backed-up `doc_mount_link_meta` row back into domain shape: `tags`
+ * becomes `string[]` (none when it will not parse). Applied as the archive is
+ * read, so a new-account restore remaps the tags as an array.
+ */
+export function coerceDocMountLinkMetaRow<T extends Partial<DocMountLinkMeta>>(row: T): T {
+  const raw = row as Record<string, unknown>;
+  return {
+    ...row,
+    tags: coerceStringArray(raw.tags, [], 'doc_mount_link_meta.tags'),
   };
 }

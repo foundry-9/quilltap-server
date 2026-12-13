@@ -13,6 +13,7 @@ import { renderHook, act } from '@testing-library/react'
 import type { TurnState } from '@/lib/chat/turn-manager'
 import type { ChatParticipantBase, Character } from '@/lib/schemas/types'
 import type { ParticipantData } from '@/lib/chat/turn-manager/types'
+import { createMockCharacter as createMockCharacterFixture } from '@/__tests__/unit/lib/fixtures/test-factories'
 
 
 jest.mock('@/lib/toast', () => ({
@@ -107,26 +108,16 @@ function createMockParticipant(
     isActive,
     displayOrder: 0,
     characterId: characterId || `char-${id}`,
-    personaId: undefined,
     controlledBy: controlledBy || 'llm',
+    status: 'active',
+    hasHistoryAccess: false,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
   }
 }
 
 function createMockCharacter(id: string, name: string, talkativeness: number = 0.5): Character {
-  return {
-    id,
-    name,
-    talkativeness,
-    createdAt: new Date(),
-    updatedAt: new Date(),
-    createdBy: 'test-user',
-    firstMessageTemplate: '',
-    systemPrompts: [],
-    description: '',
-    personality: '',
-    scenario: '',
-    greetingMessage: '',
-  }
+  return createMockCharacterFixture({ id, name, talkativeness })
 }
 
 function createMockParticipantData(
@@ -155,6 +146,7 @@ function createMockTurnState(overrides: Partial<TurnState> = {}): TurnState {
     currentTurnParticipantId: null,
     queue: [],
     lastSpeakerId: null,
+    cycleOrder: [],
     ...overrides,
   }
 }

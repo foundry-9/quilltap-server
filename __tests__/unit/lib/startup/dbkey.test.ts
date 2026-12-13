@@ -82,7 +82,7 @@ async function importDbKey() {
 const MOCK_DBKEY_PATH = '/mock/data/quilltap.dbkey';
 
 describe('Database Key Manager (dbkey)', () => {
-  let mockExit: jest.SpyInstance;
+  let mockExit: jest.SpiedFunction<typeof process.exit>;
 
   beforeEach(() => {
     mockFiles = {};

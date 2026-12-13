@@ -11,7 +11,6 @@
 import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
 import {
   createMockCharacter,
-  createMockPersona,
   createMockChat,
   createMockChatParticipant,
   createMockTag,
@@ -22,10 +21,8 @@ import {
   createMockRoleplayTemplate,
   createMockMessage,
   createMockExportedCharacter,
-  createMockExportedPersona,
   createMockExportedChat,
   createMockQuilltapExport,
-  createMockPersonasExport,
   createMockChatsExport,
   createMockTagsExport,
   createMockConnectionProfilesExport,
@@ -43,6 +40,7 @@ import {
   configureCreate,
 } from '../fixtures/mock-repositories';
 import type { ExportedCharacter } from '@/lib/export/types';
+import type { Character, Memory } from '@/lib/schemas/types';
 import { CharacterRowSchema } from '@/lib/schemas/character.types';
 
 // Mock the repository factory
@@ -78,6 +76,12 @@ describe('quilltap-import-service', () => {
   const mockUserRepos = createMockUserRepositories();
   const mockGlobalRepos = createMockGlobalRepositories();
   const testUserId = generateId();
+  // The shared mock types `create` with one parameter; the real repositories
+  // also take the pre-minted id as a second. Same mock objects, typed as the
+  // importer calls them.
+  type CreateWithOptions<T> = jest.Mock<(data: Partial<T>, options?: { id?: string }) => Promise<T>>;
+  const characterCreate = mockUserRepos.characters.create as unknown as CreateWithOptions<Character>;
+  const memoryCreate = mockUserRepos.memories.create as unknown as CreateWithOptions<Memory>;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -85,7 +89,6 @@ describe('quilltap-import-service', () => {
 
     // Configure default create behavior to return input with generated ID
     configureCreate(mockUserRepos.characters.create);
-    configureCreate(mockUserRepos.personas.create);
     configureCreate(mockUserRepos.chats.create);
     configureCreate(mockUserRepos.tags.create);
     configureCreate(mockUserRepos.memories.create);
@@ -424,7 +427,7 @@ describe('quilltap-import-service', () => {
       expect(result.imported.characters).toBe(1);
       expect(mockUserRepos.characters.delete).toHaveBeenCalledWith(existingChar.id);
       // Recreated under the same id, so chats and memories naming it still resolve.
-      expect(mockUserRepos.characters.create).toHaveBeenCalledWith(
+      expect(characterCreate).toHaveBeenCalledWith(
         expect.objectContaining({ name: 'New Name' }),
         { id: existingChar.id }
       );
@@ -444,7 +447,7 @@ describe('quilltap-import-service', () => {
         includeRelatedEntities: false,
       });
 
-      expect(mockUserRepos.characters.create).toHaveBeenCalledWith(
+      expect(characterCreate).toHaveBeenCalledWith(
         expect.anything(),
         { id: existingChar.id }
       );
@@ -464,7 +467,7 @@ describe('quilltap-import-service', () => {
         order.push('delete');
         return true;
       });
-      mockUserRepos.characters.create.mockImplementation(async (data, options) => {
+      characterCreate.mockImplementation(async (data, options) => {
         order.push('create');
         return { ...data, id: (options as { id?: string } | undefined)?.id ?? 'fresh' } as any;
       });
@@ -1071,11 +1074,11 @@ describe('quilltap-import-service', () => {
 
       expect(result.success).toBe(true);
       expect(result.imported.characters).toBe(1);
-      expect(mockUserRepos.characters.create).toHaveBeenCalledWith(
+      expect(characterCreate).toHaveBeenCalledWith(
         expect.objectContaining({ name: 'Preserved' }),
         expect.objectContaining({ id: exportedCharacter.id })
       );
-      expect(mockUserRepos.memories.create).toHaveBeenCalledWith(
+      expect(memoryCreate).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'memory-preserve-1' }),
         expect.objectContaining({ id: 'memory-preserve-1' })
       );
@@ -1677,7 +1680,6 @@ describe('quilltap-import-service', () => {
       const template = createMockRoleplayTemplate({
         id: oldTemplateId,
         isBuiltIn: false,
-        pluginName: null,
       });
       const exportData = {
         manifest: createMockExportManifest({ exportType: 'chats' }),
@@ -1708,8 +1710,8 @@ describe('quilltap-import-service', () => {
 
       // Check that participants were remapped
       expect(mockUserRepos.chats.update).toHaveBeenCalled();
-      const updateCall = mockUserRepos.chats.update.mock.calls[0];
-      expect(updateCall[1].participants[0].roleplayTemplateId).toBe(newTemplateId);
+      const updateCall = mockUserRepos.chats.update.mock.calls[0]!;
+      expect(updateCall[1].participants![0].roleplayTemplateId).toBe(newTemplateId);
     });
 
     it('should not remap plugin template IDs in chat participants', async () => {
@@ -1889,7 +1891,6 @@ describe('quilltap-import-service', () => {
       const tag = createMockTag({ id: oldTagId, name: 'TemplateTag' });
       const template = createMockRoleplayTemplate({
         isBuiltIn: false,
-        pluginName: null,
         tags: [oldTagId],
       });
       const exportData = {
@@ -2013,7 +2014,6 @@ describe('quilltap-import-service', () => {
       const template = createMockRoleplayTemplate({
         id: oldTemplateId,
         isBuiltIn: false,
-        pluginName: null,
       });
       const project = makeProject({ defaultRoleplayTemplateId: oldTemplateId });
       const exportData = {
@@ -2104,7 +2104,7 @@ describe('quilltap-import-service', () => {
       });
 
       // Check that memory was created with remapped projectId
-      expect(mockUserRepos.memories.create).toHaveBeenCalledWith(
+      expect(memoryCreate).toHaveBeenCalledWith(
         expect.objectContaining({
           projectId: newProjectId,
         }),
@@ -2148,7 +2148,7 @@ describe('quilltap-import-service', () => {
       });
 
       // Check that memory was created with remapped tags
-      expect(mockUserRepos.memories.create).toHaveBeenCalledWith(
+      expect(memoryCreate).toHaveBeenCalledWith(
         expect.objectContaining({
           tags: [newTagId],
         }),

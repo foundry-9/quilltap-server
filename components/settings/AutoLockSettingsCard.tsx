@@ -1,14 +1,13 @@
 'use client'
 
 import { useEffect, useId, useMemo, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { apiFetch } from '@/lib/query/fetcher'
+import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/query/keys'
+import { useUnlockStateQuery } from '@/lib/hooks/use-instance-ready'
 import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
 import { useChatSettingsMutation } from '@/hooks/useChatSettingsMutation'
 import { useDraft } from '@/lib/hooks/use-draft'
 import type { AutoLockSettings } from '@/components/settings/chat-settings/types'
-import type { UnlockStateResponse } from '@/lib/api/contract/responses/system'
 
 const DEFAULT_AUTO_LOCK: AutoLockSettings = { enabled: false, idleMinutes: 15 }
 
@@ -22,10 +21,7 @@ export function AutoLockSettingsCard() {
   const id = useId()
   const queryClient = useQueryClient()
 
-  const { data: unlockData } = useQuery({
-    queryKey: queryKeys.system.unlock,
-    queryFn: ({ signal }) => apiFetch<UnlockStateResponse>('/api/v1/system/unlock', { signal }),
-  })
+  const { data: unlockData } = useUnlockStateQuery()
   const hasPassphrase = unlockData ? unlockData.hasUserPassphrase ?? false : null
 
   const { data: stored } = useChatSettingsQuery((settings) => settings.autoLockSettings)

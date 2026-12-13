@@ -77,6 +77,7 @@ function row(entryIndex: number, isCurrent = false, extra: Partial<ChatWardrobeH
     slotsHash: 'x'.repeat(16),
     source: 'character',
     actorCharacterId: CHAR,
+    actorToolName: null,
     isCurrent,
     createdAt: `2026-10-16T00:00:${String(entryIndex).padStart(2, '0')}.000Z`,
     ...extra,

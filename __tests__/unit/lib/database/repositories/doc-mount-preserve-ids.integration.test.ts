@@ -87,7 +87,7 @@ function writeDoc(overrides: Record<string, unknown> = {}) {
     plainTextLength: DOC.length,
     fileSizeBytes: Buffer.byteLength(DOC, 'utf-8'),
     ...overrides,
-  } as never);
+  } as Parameters<DocMountFileLinksRepository['linkDocumentContent']>[0]);
 }
 
 const BYTES = Buffer.from('not-really-a-webp');

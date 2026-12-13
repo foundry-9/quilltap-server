@@ -5,7 +5,7 @@
  *          ?action=links        — every place the file's content appears
  *          ?action=render-html  — a .docx as HTML, for the read-only viewer
  * PUT    /api/v1/mount-points/[id]/files/<path>  — Write file content (an existing file needs `force`)
- * DELETE /api/v1/mount-points/[id]/files/<path>  — Delete the file
+ * DELETE /api/v1/mount-points/[id]/files/<path>  — Delete the file (through `deleteStoredFile`; `dissociate=true`)
  * PATCH  /api/v1/mount-points/[id]/files/<path>  — Rename and/or set description
  *
  * This is the one file-CRUD surface for both the `quilltap docs` CLI and the
@@ -35,7 +35,9 @@ import { dispositionFor } from '@/lib/api/content-disposition';
 import { serveStoredBytes } from '@/lib/api/serve-stored-bytes';
 import { storeMountFile } from '@/lib/mount-index/store-file';
 import { readMountFile, readMountFileBytes } from '@/lib/mount-index/read-file';
-import { moveFile, deleteFile } from '@/lib/mount-index/file-ops';
+import { moveFile } from '@/lib/mount-index/file-ops';
+import { deleteStoreFileAtPath } from '@/lib/files/delete-stored-file';
+import { fileInUseResponse } from '@/lib/api/stored-file-delete';
 import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { fileOpFailure } from '@/lib/api/file-op-failure';
@@ -269,21 +271,27 @@ export const PUT = createContextParamsHandler<Params>(
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 // (`path` is a catch-all array, so `withActionDispatch`'s string params don't fit.)
+//
+// The store browser's (the Library's) per-file delete goes through
+// `deleteStoredFile` (refactor 4.17 file identity spec §5.8), so it checks
+// what uses the file: one in use (a portrait, an override, an attachment) is
+// refused with `FILE_HAS_ASSOCIATIONS` unless `dissociate=true`.
 export const DELETE = createContextParamsHandler<Params>(
-  async (req: NextRequest, _ctx: RequestContext, { id, path }) => {
+  async (req: NextRequest, { repos }: RequestContext, { id, path }) => {
     // Raw (still-encoded) join for error-logging context until we can safely
     // decode; joinPath() may throw FileOpError on malformed encoding.
     let relativePath = path.join('/');
     try {
       relativePath = joinPath(path);
-      const result = await deleteFile({ mountPointId: id, relativePath });
-      logger.info('[Mount Points v1] Deleted file (item route)', {
+      const result = await deleteStoreFileAtPath(id, relativePath, { dissociate: new URL(req.url).searchParams.get('dissociate') === 'true' }, repos);
+      logger.info('[Mount Points v1] Delete through the item route', {
         mountPointId: id,
         relativePath,
-        deleted: result.deleted,
+        status: result.status,
       });
-      if (!result.deleted) return notFound('File');
-      return successResponse(result);
+      if (result.status === 'in-use') return fileInUseResponse(result.associations);
+      if (result.status === 'not-found') return notFound('File');
+      return successResponse({ deleted: true, mountPointId: result.mountPointId, path: result.relativePath });
     } catch (error) {
       return fileOpFailure(error, 'delete file', { mountPointId: id, relativePath });
     }

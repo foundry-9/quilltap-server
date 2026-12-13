@@ -6,6 +6,7 @@
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { useExportData } from '@/components/tools/import-export/hooks/useExportData';
+import type { ExportEntityType } from '@/lib/export/types';
 
 // Mock fetch
 const mockFetch = jest.fn() as jest.MockedFunction<typeof fetch>;
@@ -13,7 +14,7 @@ global.fetch = mockFetch;
 
 
 // Mock URL for blob creation
-const mockCreateObjectURL = jest.fn().mockReturnValue('blob:mock-url');
+const mockCreateObjectURL = jest.fn<(obj: Blob | MediaSource) => string>().mockReturnValue('blob:mock-url');
 const mockRevokeObjectURL = jest.fn();
 global.URL.createObjectURL = mockCreateObjectURL;
 global.URL.revokeObjectURL = mockRevokeObjectURL;
@@ -84,15 +85,17 @@ describe('useExportData', () => {
     it('should handle different entity types', () => {
       const { result } = renderHook(() => useExportData({ isOpen: true }));
 
-      const entityTypes = [
+      // 'personas' is no longer an export entity type; the hook only stores whatever it is given.
+      const LEGACY_PERSONAS_TYPE = 'personas' as unknown as ExportEntityType;
+      const entityTypes: ExportEntityType[] = [
         'characters',
-        'personas',
+        LEGACY_PERSONAS_TYPE,
         'chats',
         'tags',
         'connection-profiles',
         'image-profiles',
         'roleplay-templates',
-      ] as const;
+      ];
 
       for (const type of entityTypes) {
         act(() => {

@@ -30,6 +30,7 @@
  */
 
 import { AsyncLocalStorage } from 'async_hooks';
+import { processSingleton } from '@/lib/utils/process-singleton';
 
 import { publishRealtime } from '@/lib/realtime/bus';
 
@@ -88,7 +89,9 @@ function mirrorToParent(kind: ActivityKind, delta: 1 | -1 | 'blip'): void {
  * images for one image; nesting a *different* kind is exactly the overlap the
  * chips are meant to show, so only same-kind nesting is collapsed.
  */
-const attributed = new AsyncLocalStorage<ReadonlySet<ActivityKind>>();
+// Process-wide (#643): Next.js may evaluate this module once per bundle, and a
+// scope entered through one copy must be visible to every other copy.
+const attributed = processSingleton('jobs.activityRegistry.attributed', () => new AsyncLocalStorage<ReadonlySet<ActivityKind>>());
 
 function withAttribution<T>(kind: ActivityKind, fn: () => Promise<T>): Promise<T> {
   const next = new Set(attributed.getStore() ?? []);

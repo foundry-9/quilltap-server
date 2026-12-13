@@ -806,6 +806,42 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
   }
 
   /**
+   * Release every job of one type held with one payload field's value (the
+   * embedding jobs held for one profile's API key, #648): HELD becomes
+   * PENDING, scheduled now, in one statement. A compare-and-set on HELD like
+   * {@link markReleasedFromHold}. Returns how many rows changed, 0 when the
+   * write fails; in the job child the write is buffered and the return is
+   * `undefined`, so release from the parent.
+   */
+  async markHeldReleasedForPayload(
+    type: BackgroundJobType,
+    payloadField: 'profileId',
+    payloadValue: string,
+  ): Promise<number> {
+    return this.safeQuery(
+      async () => {
+        const collection = await this.getCollection();
+        const now = this.getCurrentTimestamp();
+        const filter: QueryFilter = { type, status: 'HELD', [`payload.${payloadField}`]: payloadValue };
+        const result = await collection.updateMany(
+          filter as TypedQueryFilter<BackgroundJob>,
+          { $set: { status: 'PENDING', scheduledAt: now, updatedAt: now } }
+        );
+        logger.debug('Released held jobs by payload', {
+          type,
+          payloadField,
+          payloadValue,
+          released: result.modifiedCount,
+        });
+        return result.modifiedCount;
+      },
+      'Error releasing held background jobs by payload',
+      { type, payloadField, payloadValue },
+      0
+    );
+  }
+
+  /**
    * Hard-delete every job whose type AND status matches the given filters.
    *
    * Used by the regenerate-all flow when the operator presses the button

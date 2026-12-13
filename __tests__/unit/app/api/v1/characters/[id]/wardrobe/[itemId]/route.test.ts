@@ -100,7 +100,7 @@ function buildRepos() {
 }
 
 const params = { params: Promise.resolve({ id: CHAR_ID, itemId: ITEM_ID }) }
-const req = {}
+const req = {} as never
 
 beforeEach(() => {
   jest.clearAllMocks()

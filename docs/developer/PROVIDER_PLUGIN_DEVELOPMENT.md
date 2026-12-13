@@ -324,7 +324,7 @@ For an HTTP refusal, `errorCodeForStatus(status)` (SDK 1.1.0) gives the code its
 
 ### Budgets
 
-Every provider call has a time limit. A chat turn carries its own in `params.requestTimeoutMs` (it may be absent); every other call takes its budget by kind from the SDK's table (`CALL_BUDGETS_MS`): `keyCheck` and `modelList` 15 s, `embedding` 120 s, `image` 300 s, `search` 30 s, `imageDownload` 60 s.
+Every provider call has a time limit. A chat turn carries its own in `params.requestTimeoutMs` (it may be absent); every other call takes its budget by kind from the SDK's table (`CALL_BUDGETS_MS`): `keyCheck` and `modelList` 15 s, `embedding` 120 s, `image` 300 s, `search` 30 s, `imageDownload` 60 s, `moderation` 15 s (SDK 1.2.0).
 
 | Call | `fetch` | An SDK client |
 |---|---|---|
@@ -445,7 +445,7 @@ export const plugin = defineProvider({
 
 Hooks a subclass may override (never `sendMessage` or `streamMessage`): `buildRequestBody` or `buildRequest`, `wireMessages`, `assistantWireMessage`, `userWireContent`, `applyResponseFormat`, `profileParamAllowlist` with `normalizeProfileParam`, `reasoningFields`, `dropsReasoningEcho`, `cacheReadsFrom`, `cacheWritesFrom`, `completeFinalChunk`, and `acceptsRepeatedSystemMessages` (set `false` for a local server whose chat template allows only one leading system message). `plugins/dist/qtap-plugin-deepseek/provider.ts` is a compact real subclass; `qtap-plugin-openai-compatible`, `qtap-plugin-nanogpt` and `qtap-plugin-z-ai` are others.
 
-A failed chat call throws the OpenAI SDK's own error with the contract's code set on it (SDK 1.1.0; a plugin built against 1.0.0 gets this too, since Quilltap lends the runtime): 401 and 403 `AUTH`, 404 `MODEL_NOT_FOUND`, 429 `RATE_LIMIT` with the server's `retry-after` as `retryAfterMs`, a connection failure or timeout `NETWORK`. Its message, status and the server's error body (`error.error`) are unchanged, so a refusal the server names there still reaches the Concierge. Other statuses carry no contract code.
+A failed chat call throws the OpenAI SDK's own error with the contract's code set on it (SDK 1.1.0; a plugin built against 1.0.0 gets this too, since Quilltap lends the runtime): 401 and 403 `AUTH`, 404 `MODEL_NOT_FOUND`, 429 `RATE_LIMIT` with the server's `retry-after` as `retryAfterMs`, a connection failure or timeout `NETWORK`. Its message, status and the server's error body (`error.error`) are unchanged, so a refusal the server names there still reaches the Concierge. Other statuses carry no contract code. A `sendMessage` or `streamMessage` made with no key, on a provider built with `requireApiKey: true`, throws `AUTH` before any request (SDK 1.2.0; before, the error had no code and was judged by its message).
 
 For any other OpenAI SDK call (images, a moderation endpoint), make the client with `openAIClient({ apiKey, baseURL, call })`, where `call` is a call kind (`'image'`, `'keyCheck'`, …) or `{ requestTimeoutMs }` for a chat turn. It applies the budget, the retries the budget allows and Quilltap's User-Agent.
 
@@ -540,7 +540,7 @@ export const moderationPlugin: ModerationProviderPlugin = {
 };
 ```
 
-The call-budget table has no moderation kind, so give the call a deadline of your own (`AbortSignal.timeout`). `plugins/dist/qtap-plugin-openai/moderation-provider.ts` is the reference.
+Quilltap awaits moderation before it goes on and sets no deadline of its own, so bound the call, and a key check that makes a moderation call, with the table's `moderation` budget (15 s, SDK 1.2.0): `signal: callSignal('moderation')`, not an `AbortSignal.timeout` of your own. Throw an `Error` that says the call timed out, so Quilltap can fall back to another moderation provider. `plugins/dist/qtap-plugin-openai/moderation-provider.ts` is the reference.
 
 ---
 
@@ -579,7 +579,9 @@ thinkingTurnRule: { optionKey: 'enable_thinking', enabledValues: [true], disable
 
 Quilltap uses it to choose how to anchor a multi-character reply: some servers refuse, or lose the reasoning, when an assistant turn is prefilled on a thinking turn. The rule is declarative because the profile editor in the browser needs the same answer. When a profile does not set the option, the model's `thinksByDefault` decides.
 
-Reasoning shown in the Salon is display-only. Put it on `reasoningContent` in the stream chunks; it is not sent back to the model.
+Reasoning shown in the Salon is display-only. Put it on `reasoningContent` in the stream chunks; it is not sent back to the model on later turns.
+
+If your API needs the turn's thinking back, exactly as it sent it, on the next request of a tool loop (Anthropic does, with thinking on: its signed `thinking` blocks and `redacted_thinking` blocks must come back unmodified and in their places in the assistant turn that carries the `tool_use` blocks), put your own record of them on the response as `thinkingBlocks` (on `LLMResponse`, and on the final `StreamChunk`; SDK 1.2.0). Quilltap treats the list as opaque: it hands it back, as it came, as `LLMMessage.thinkingBlocks` on the assistant message that carries that response's `toolCalls`, on the following requests of the same tool loop, and nowhere else. It never stores, shows, exports or logs the field, and a message from an earlier turn never carries it, so do not rely on it outside one loop. The host gives you the turn's text as one string and its calls as `toolCalls`, so record where the blocks sat relative to them if order matters; qtap-plugin-anthropic keeps markers for the text and each `tool_use` id among the blocks (`thinkingLayoutOf`) and rebuilds the turn from them (`assistantToolCallContent`), sending the blocks first with a warning when the markers do not name the turn's calls. Check the entries before you send them, and send all or none. Your raw response (`rawResponse` / `raw`) is saved with the reply as before, whatever it contains. A provider with nothing like this ignores the field.
 
 ### Model management
 

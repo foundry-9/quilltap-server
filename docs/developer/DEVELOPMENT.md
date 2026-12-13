@@ -245,7 +245,8 @@ npm run test:coverage
 # Check for TypeScript errors (faster than full build)
 npx tsc
 
-# Type-check __tests__/ and scripts/ against a baseline that may only shrink
+# Type-check __tests__/ and scripts/ against scripts/typecheck-tests.baseline.json,
+# which may only shrink. It is empty as of 4.18, so any test type error fails.
 npm run typecheck:tests
 
 # After fixing test type errors, lower the baseline and commit it
@@ -338,7 +339,7 @@ Schemas drift fast and there are 30+ tables across these three databases, so the
 
 - **users** — single-user account
 - **characters / character_plugin_data / wardrobe_items / outfit_presets** — the Aurora character model
-- **chats / chat_messages / chat_settings / chat_documents / conversation_annotations / conversation_chunks** — Salon state
+- **chats / chat_messages / chat_documents / conversation_annotations / conversation_chunks** — Salon state (instance-wide preferences are `instance_settings` keys)
 - **memories** — Commonplace Book entries (with `aboutCharacterId` for cross-character relationships)
 - **projects / folders** — Prospero project tree
 - **files** — file metadata pointing into the local-filesystem file store
@@ -481,6 +482,13 @@ with the Bug form (`.github/ISSUE_TEMPLATE/bug.yml`) and cited as `#N` in commit
 the changelog. A fix says `Fixes #N` in its commit message. Bugs 1–269 predate the move to GitHub: the old in-repo catalogue was removed in 4.13 and survives
 in git history ([bugs.md at dd200c695](https://github.com/foundry-9/quilltap-server/blob/dd200c695d4472ad4a268602b5a57e16dd09ca0d/docs/developer/bugs.md)). "Bug N" (no `#`) always means one of
 those; never mint a new one.
+
+### Proposing features
+
+Planned work is an [`enhancement` issue](https://github.com/foundry-9/quilltap-server/issues/new?template=enhancement.yml)
+filed with the Enhancement form (`.github/ISSUE_TEMPLATE/enhancement.yml`), whose sections follow the
+specs in [features/](features/). A design too long for an issue stays a spec file there, and the issue
+links to it. See [rules/workflow.md](rules/workflow.md#filing-enhancements).
 
 ## Additional Documentation
 

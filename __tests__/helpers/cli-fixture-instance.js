@@ -43,7 +43,7 @@ function ddlFor(table) {
 
 const MAIN_TABLES = [
   'characters', 'files', 'terminal_sessions', 'chats', 'chat_messages', 'memories', 'projects', 'background_jobs',
-  'instance_settings', 'chat_settings', 'connection_profiles', 'image_profiles', 'embedding_profiles',
+  'instance_settings', 'connection_profiles', 'image_profiles', 'embedding_profiles',
 ];
 const LOG_TABLES = ['llm_logs'];
 const MOUNT_TABLES = [

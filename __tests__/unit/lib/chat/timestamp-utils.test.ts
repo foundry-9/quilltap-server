@@ -31,6 +31,7 @@ describe('timestamp-utils', () => {
         format: 'FRIENDLY',
         useFictionalTime: false,
         autoPrepend: true,
+        intervalMinutes: 15,
       }
 
       const result = calculateCurrentTimestamp(config)
@@ -47,6 +48,7 @@ describe('timestamp-utils', () => {
         format: 'ISO8601',
         useFictionalTime: false,
         autoPrepend: true,
+        intervalMinutes: 15,
       }
 
       const result = calculateCurrentTimestamp(config)
@@ -60,6 +62,7 @@ describe('timestamp-utils', () => {
         format: 'DATE_ONLY',
         useFictionalTime: false,
         autoPrepend: true,
+        intervalMinutes: 15,
       }
 
       const result = calculateCurrentTimestamp(config)
@@ -76,6 +79,7 @@ describe('timestamp-utils', () => {
         format: 'TIME_ONLY',
         useFictionalTime: false,
         autoPrepend: true,
+        intervalMinutes: 15,
       }
 
       const result = calculateCurrentTimestamp(config)
@@ -91,6 +95,7 @@ describe('timestamp-utils', () => {
         customFormat: 'YYYY-MM-DD',
         useFictionalTime: false,
         autoPrepend: true,
+        intervalMinutes: 15,
       }
 
       const result = calculateCurrentTimestamp(config)
@@ -110,6 +115,7 @@ describe('timestamp-utils', () => {
         fictionalBaseTimestamp: fictionalBase,
         fictionalBaseRealTime: realBase,
         autoPrepend: true,
+        intervalMinutes: 15,
       }
 
       const result = calculateCurrentTimestamp(config)
@@ -132,6 +138,7 @@ describe('timestamp-utils', () => {
         customFormat: null,
         useFictionalTime: false,
         autoPrepend: true,
+        intervalMinutes: 15,
       }
 
       const result = calculateCurrentTimestamp(config)
@@ -148,6 +155,7 @@ describe('timestamp-utils', () => {
         format: 'FRIENDLY',
         useFictionalTime: false,
         autoPrepend: true,
+        intervalMinutes: 15,
       }
 
       expect(shouldInjectTimestamp(config, true)).toBe(false)
@@ -160,6 +168,7 @@ describe('timestamp-utils', () => {
         format: 'FRIENDLY',
         useFictionalTime: false,
         autoPrepend: true,
+        intervalMinutes: 15,
       }
 
       expect(shouldInjectTimestamp(config, true)).toBe(true)
@@ -172,6 +181,7 @@ describe('timestamp-utils', () => {
         format: 'FRIENDLY',
         useFictionalTime: false,
         autoPrepend: true,
+        intervalMinutes: 15,
       }
 
       expect(shouldInjectTimestamp(config, true)).toBe(true)
@@ -237,6 +247,7 @@ describe('timestamp-utils', () => {
       useFictionalTime: true,
       fictionalBaseTimestamp: '1776-07-04T16:30',
       autoPrepend: true,
+      intervalMinutes: 15,
       ...overrides,
     })
 
@@ -354,6 +365,7 @@ describe('timestamp-utils', () => {
         fictionalBaseRealTime: new Date(Date.now() - 45 * 60_000 - 30_000).toISOString(),
         timezone: 'Europe/Istanbul',
         autoPrepend: true,
+        intervalMinutes: 15,
       }
 
       const result = calculateCurrentTimestamp(config, 'Europe/Istanbul')
@@ -368,7 +380,7 @@ describe('timestamp-utils', () => {
     it('should not report the same instant on successive turns', () => {
       // The original bug: with no anchor the elapsed offset was always ~0, so every turn
       // re-reported the base and the Host announced the same moment forever.
-      const anchored = ensureFictionalBaseRealTime({
+      const unanchored: TimestampConfig = {
         mode: 'EVERY_N_MINUTES',
         format: 'ISO8601',
         useFictionalTime: true,
@@ -376,7 +388,8 @@ describe('timestamp-utils', () => {
         timezone: 'Europe/Istanbul',
         autoPrepend: true,
         intervalMinutes: 15,
-      })
+      }
+      const anchored = ensureFictionalBaseRealTime(unanchored)
 
       const firstTurn = calculateCurrentTimestamp(anchored, 'Europe/Istanbul')
 
@@ -409,6 +422,7 @@ describe('timestamp-utils', () => {
         fictionalBaseRealTime: '2026-01-01T00:00:00.000Z',
         timezone: 'UTC',
         autoPrepend: true,
+        intervalMinutes: 15,
       }
 
       const result = calculateTimestampAt(new Date('2026-01-01T00:45:00.000Z'), config, 'UTC')
@@ -425,6 +439,7 @@ describe('timestamp-utils', () => {
         fictionalBaseTimestamp: '1920-05-01T20:00',
         timezone: 'UTC',
         autoPrepend: true,
+        intervalMinutes: 15,
       }
 
       const result = calculateTimestampAt(
@@ -443,6 +458,7 @@ describe('timestamp-utils', () => {
         format: 'ISO8601',
         useFictionalTime: false,
         autoPrepend: true,
+        intervalMinutes: 15,
       }
 
       const result = calculateTimestampAt(new Date('2026-01-01T12:00:00.000Z'), config)
@@ -460,6 +476,7 @@ describe('timestamp-utils', () => {
         customFormat: 'YYYY/MM/DD',
         useFictionalTime: false,
         autoPrepend: true,
+        intervalMinutes: 15,
       }
 
       const result = calculateCurrentTimestamp(config)
@@ -473,6 +490,7 @@ describe('timestamp-utils', () => {
         customFormat: 'h:mm a',
         useFictionalTime: false,
         autoPrepend: true,
+        intervalMinutes: 15,
       }
 
       const result = calculateCurrentTimestamp(config)
@@ -486,6 +504,7 @@ describe('timestamp-utils', () => {
         customFormat: 'HH:mm:ss',
         useFictionalTime: false,
         autoPrepend: true,
+        intervalMinutes: 15,
       }
 
       const result = calculateCurrentTimestamp(config)
@@ -499,6 +518,7 @@ describe('timestamp-utils', () => {
         customFormat: 'dddd, MMMM D, YYYY',
         useFictionalTime: false,
         autoPrepend: true,
+        intervalMinutes: 15,
       }
 
       const result = calculateCurrentTimestamp(config)
@@ -550,6 +570,7 @@ describe('timestamp-utils', () => {
         format: 'FRIENDLY',
         useFictionalTime: false,
         autoPrepend: true,
+        intervalMinutes: 15,
       }
 
       // Use a fixed date: 2026-02-22T12:00:00Z (noon UTC)
@@ -575,6 +596,7 @@ describe('timestamp-utils', () => {
         format: 'ISO8601',
         useFictionalTime: false,
         autoPrepend: true,
+        intervalMinutes: 15,
       }
 
       const originalDateNow = Date.now
@@ -600,6 +622,7 @@ describe('timestamp-utils', () => {
         format: 'DATE_ONLY',
         useFictionalTime: false,
         autoPrepend: true,
+        intervalMinutes: 15,
       }
 
       // Use a time that crosses the date boundary:
@@ -624,6 +647,7 @@ describe('timestamp-utils', () => {
         format: 'TIME_ONLY',
         useFictionalTime: false,
         autoPrepend: true,
+        intervalMinutes: 15,
       }
 
       const originalDateNow = Date.now
@@ -647,6 +671,7 @@ describe('timestamp-utils', () => {
         customFormat: 'YYYY-MM-DD HH:mm',
         useFictionalTime: false,
         autoPrepend: true,
+        intervalMinutes: 15,
       }
 
       const originalDateNow = Date.now
@@ -669,6 +694,7 @@ describe('timestamp-utils', () => {
         format: 'ISO8601',
         useFictionalTime: false,
         autoPrepend: true,
+        intervalMinutes: 15,
       }
 
       const result = calculateCurrentTimestamp(config)

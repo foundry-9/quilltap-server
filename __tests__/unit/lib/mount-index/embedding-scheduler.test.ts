@@ -85,12 +85,12 @@ function makeRepos(
 describe('enqueueEmbeddingJobsForMountPoint', () => {
   beforeEach(() => {
     jest.clearAllMocks()
-    mockEnqueueEmbeddingGenerate.mockResolvedValue({ isNew: true })
+    mockEnqueueEmbeddingGenerate.mockResolvedValue({ jobId: 'job-1', isNew: true })
   })
 
   it('returns 0 when all chunks already have embeddings', async () => {
     const repos = makeRepos([makeChunk('chunk-1', true), makeChunk('chunk-2', true)])
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     const count = await enqueueEmbeddingJobsForMountPoint('mp-1')
 
@@ -100,7 +100,7 @@ describe('enqueueEmbeddingJobsForMountPoint', () => {
 
   it('returns 0 when there are no chunks at all', async () => {
     const repos = makeRepos([])
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     const count = await enqueueEmbeddingJobsForMountPoint('mp-1')
 
@@ -110,7 +110,7 @@ describe('enqueueEmbeddingJobsForMountPoint', () => {
 
   it('returns 0 and skips enqueueing when no embedding profile exists', async () => {
     const repos = makeRepos([makeChunk('chunk-1', false)], [])
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     const count = await enqueueEmbeddingJobsForMountPoint('mp-1')
 
@@ -124,7 +124,7 @@ describe('enqueueEmbeddingJobsForMountPoint', () => {
       [{ id: 'profile-1', name: 'Default', isDefault: true }],
       []
     )
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     const count = await enqueueEmbeddingJobsForMountPoint('mp-1')
 
@@ -138,7 +138,7 @@ describe('enqueueEmbeddingJobsForMountPoint', () => {
       makeChunk('chunk-2', false),
       makeChunk('chunk-3', false),
     ])
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     const count = await enqueueEmbeddingJobsForMountPoint('mp-1')
 
@@ -153,7 +153,7 @@ describe('enqueueEmbeddingJobsForMountPoint', () => {
       makeChunk('chunk-3', true),   // already embedded
       makeChunk('chunk-4', false),  // needs embedding
     ])
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     const count = await enqueueEmbeddingJobsForMountPoint('mp-1')
 
@@ -163,7 +163,7 @@ describe('enqueueEmbeddingJobsForMountPoint', () => {
 
   it('passes the correct payload to enqueueEmbeddingGenerate', async () => {
     const repos = makeRepos([makeChunk('chunk-abc', false)])
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     await enqueueEmbeddingJobsForMountPoint('mp-1')
 
@@ -182,7 +182,7 @@ describe('enqueueEmbeddingJobsForMountPoint', () => {
       { id: 'default-profile', name: 'Default', isDefault: true },
     ]
     const repos = makeRepos([makeChunk('chunk-1', false)], profiles)
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     await enqueueEmbeddingJobsForMountPoint('mp-1')
 
@@ -200,7 +200,7 @@ describe('enqueueEmbeddingJobsForMountPoint', () => {
       { id: 'second-profile', name: 'Second', isDefault: false },
     ]
     const repos = makeRepos([makeChunk('chunk-1', false)], profiles)
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     const enqueued = await enqueueEmbeddingJobsForMountPoint('mp-1')
 
@@ -209,10 +209,10 @@ describe('enqueueEmbeddingJobsForMountPoint', () => {
   })
 
   it('does not count already-enqueued jobs (isNew: false)', async () => {
-    mockEnqueueEmbeddingGenerate.mockResolvedValue({ isNew: false })
+    mockEnqueueEmbeddingGenerate.mockResolvedValue({ jobId: 'job-1', isNew: false })
 
     const repos = makeRepos([makeChunk('chunk-1', false), makeChunk('chunk-2', false)])
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     const count = await enqueueEmbeddingJobsForMountPoint('mp-1')
 
@@ -225,10 +225,10 @@ describe('enqueueEmbeddingJobsForMountPoint', () => {
   it('continues processing remaining chunks when one enqueue call fails', async () => {
     mockEnqueueEmbeddingGenerate
       .mockRejectedValueOnce(new Error('Queue service unavailable'))
-      .mockResolvedValueOnce({ isNew: true })
+      .mockResolvedValueOnce({ jobId: 'job-1', isNew: true })
 
     const repos = makeRepos([makeChunk('chunk-1', false), makeChunk('chunk-2', false)])
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     const count = await enqueueEmbeddingJobsForMountPoint('mp-1')
 
@@ -251,7 +251,7 @@ describe('enqueueEmbeddingJobsForMountPoint', () => {
       undefined,
       [makeLink('link-blocked', false)]
     )
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     const count = await enqueueEmbeddingJobsForMountPoint('mp-1')
 
@@ -266,7 +266,7 @@ describe('enqueueEmbeddingJobsForMountPoint', () => {
       undefined,
       [makeLink('link-blocked', false)]
     )
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     await enqueueEmbeddingJobsForMountPoint('mp-1')
 
@@ -284,7 +284,7 @@ describe('enqueueEmbeddingJobsForMountPoint', () => {
       undefined,
       [makeLink('link-ok', true), makeLink('link-blocked', false)]
     )
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     const count = await enqueueEmbeddingJobsForMountPoint('mp-1')
 

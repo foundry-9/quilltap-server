@@ -32,7 +32,6 @@ import {
   getDatabaseAsync,
   _resetForTesting,
 } from '@/lib/database/manager';
-import { SQLiteBackend } from '@/lib/database/backends/sqlite/backend';
 import { closeSQLiteClient, getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
 import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-client';
@@ -190,7 +189,8 @@ describe('bug 64 — database suspend/resume across encryption setup', () => {
     // carry empty JSON/array column maps for every live repository.
     expect(after).toBe(backend);
     expect(
-      (after as SQLiteBackend & { collectionArrayColumns: Map<string, string[]> })
+      // collectionArrayColumns is private on the backend; the test reads it deliberately.
+      (after as unknown as { collectionArrayColumns: Map<string, string[]> })
         .collectionArrayColumns.get('bug64_rows')
     ).toContain('tags');
   });

@@ -8,6 +8,7 @@ type ChunkLike = {
   attachmentResults?: unknown
   rawResponse?: unknown
   thoughtSignature?: string
+  thinkingBlocks?: unknown[]
 }
 
 // --- controllable streamMessage generator ------------------------------------
@@ -669,5 +670,56 @@ describe('native-tool-loop.service — after a failover swap (A15)', () => {
     expect(sent.modelParams).toEqual({ temperature: 0.2 })
     expect(sent.useNativeWebSearch).toBe(true)
     expect((sent.messages as Array<{ content: string }>)[0]).toMatchObject({ content: 'Hi [image described]' })
+  })
+})
+
+describe('native-tool-loop.service — thinking blocks (#548)', () => {
+  const PRIMARY = [
+    { type: 'thinking', thinking: 'Open the file first.', signature: 'sig-p' },
+    { type: 'redacted_thinking', data: 'opaque-p' },
+  ]
+  const SECOND = [{ type: 'redacted_thinking', data: 'opaque-2' }]
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    streamMessageCalls.length = 0
+    nextStreamMessageScripts = []
+    nextStreamMessageBehaviours = []
+    nextStreamMessageErrors = []
+    mockDetectToolCalls.mockReset()
+    mockProcessToolCalls.mockReset()
+  })
+
+  it('hands each response\'s blocks back on its own tool-call turn, and keeps them on the turn state alone', async () => {
+    // Primary response: a call, with blocks. Continuation 1: a call, with
+    // other blocks. Continuation 2: a call, with none. Continuation 3: prose.
+    mockDetectToolCalls
+      .mockReturnValueOnce([{ name: 'doc_open_file', arguments: { path: 'a.md' }, callId: 'tc-1' }])
+      .mockReturnValueOnce([{ name: 'doc_open_file', arguments: { path: 'b.md' }, callId: 'tc-2' }])
+      .mockReturnValueOnce([{ name: 'doc_open_file', arguments: { path: 'c.md' }, callId: 'tc-3' }])
+      .mockReturnValueOnce([])
+    mockProcessToolCalls.mockImplementation(async (calls: any[]) => ({
+      toolMessages: calls.map((c) => ({ toolName: c.name, success: true, content: `read ${c.callId}`, callId: c.callId })),
+      generatedImagePaths: [],
+    }))
+    nextStreamMessageScripts = [
+      [{ done: true, rawResponse: { id: 'raw-2' }, thinkingBlocks: SECOND }],
+      [{ done: true, rawResponse: { id: 'raw-3' } }],
+      [{ content: 'Done reading.' }, { done: true, rawResponse: { id: 'raw-4' } }],
+    ]
+    const streaming = makeStreaming({ thinkingBlocks: PRIMARY })
+
+    await runNativeToolLoop(makeBaseOpts({ streaming }) as any)
+
+    expect(streamMessageCalls).toHaveLength(3)
+    const turns = (i: number) =>
+      (streamMessageCalls[i].messages as Array<Record<string, unknown>>).filter((m) => m.role === 'assistant')
+    expect(turns(0)).toEqual([expect.objectContaining({ toolCalls: [expect.objectContaining({ id: 'tc-1' })], thinkingBlocks: PRIMARY })])
+    expect(turns(0)[0].thinkingBlocks).toBe(PRIMARY)
+    expect(turns(1).map((m) => m.thinkingBlocks)).toEqual([PRIMARY, SECOND])
+    expect(turns(2).map((m) => m.thinkingBlocks)).toEqual([PRIMARY, SECOND, undefined])
+    // The turn state holds the last response's blocks (none) beside its raw response.
+    expect(streaming.rawResponse).toEqual({ id: 'raw-4' })
+    expect(streaming.thinkingBlocks).toBeUndefined()
   })
 })

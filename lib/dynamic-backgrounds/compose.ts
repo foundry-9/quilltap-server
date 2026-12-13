@@ -7,17 +7,18 @@
  * the substitution order instead. Fewer than `MIN_COLLAGE_POOL` readable
  * pictures on the canvas → `null` (the route answers 404).
  *
- * Nothing is written anywhere: the collage is not a `files` row, never in a
- * gallery, export or backup. Raw sharp errors never leave this module.
+ * Nothing is written anywhere: the collage is not a stored file, never in a
+ * gallery, export or backup. Pictures are read by their links
+ * (`readStoredFileBytes`). Raw sharp errors never leave this module.
  *
  * @module dynamic-backgrounds/compose
  */
 
 import sharp from 'sharp';
 import { logger } from '@/lib/logger';
-import { fileStorageManager } from '@/lib/file-storage/manager';
+import { readStoredFileBytes } from '@/lib/files/stored-file-ref';
 import { mapLimited } from '@/lib/utils/map-limited';
-import type { FileEntry } from '@/lib/schemas/types';
+import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
 import { MIN_COLLAGE_POOL, type PlannedTile } from './layout';
 import type { CollageSource } from './pools';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -30,8 +31,15 @@ const WEBP_QUALITY = 72;
 const BACKGROUND = { r: 0, g: 0, b: 0, alpha: 1 };
 
 export interface ComposeOptions {
-  /** Reads a source's bytes; defaults to `fileStorageManager.downloadFile`. */
-  readBytes?: (file: FileEntry) => Promise<Buffer>;
+  /** Reads a source's bytes from its link; defaults to {@link readLinkBytes}. */
+  readBytes?: (link: DocMountFileLinkWithContent) => Promise<Buffer>;
+}
+
+/** A picture's bytes through its link; throws when they cannot be read, so the tile is substituted. */
+async function readLinkBytes(link: DocMountFileLinkWithContent): Promise<Buffer> {
+  const read = await readStoredFileBytes(link);
+  if (!read) throw new Error('The picture\'s bytes could not be read');
+  return read.bytes;
 }
 
 interface RenderedTile {
@@ -44,7 +52,7 @@ interface RenderedTile {
 
 /**
  * Compose the plan. `sources` is the whole pool in substitution order (the
- * seeded order the plan was dealt from); tiles name sources by `fileId`.
+ * seeded order the plan was dealt from); tiles name sources by `linkId`.
  */
 export async function composeCollage(
   plan: readonly PlannedTile[],
@@ -53,30 +61,30 @@ export async function composeCollage(
   options: ComposeOptions = {},
 ): Promise<Buffer | null> {
   const started = Date.now();
-  const readBytes = options.readBytes ?? ((file: FileEntry) => fileStorageManager.downloadFile(file));
-  const byId = new Map(sources.map((s) => [s.fileId, s]));
+  const readBytes = options.readBytes ?? readLinkBytes;
+  const byId = new Map(sources.map((s) => [s.linkId, s]));
 
   // Bytes are read once per picture per collage; a failed read is remembered.
   const bytes = new Map<string, Promise<Buffer | null>>();
   const unreadable = new Set<string>();
   const loadBytes = (source: CollageSource): Promise<Buffer | null> => {
-    let pending = bytes.get(source.fileId);
+    let pending = bytes.get(source.linkId);
     if (!pending) {
-      pending = readBytes(source.file).catch((error: unknown) => {
+      pending = readBytes(source.link).catch((error: unknown) => {
         log.warn('Could not read a collage picture; substituting', {
-          fileId: source.fileId,
+          linkId: source.linkId,
           error: getErrorMessage(error),
         });
-        unreadable.add(source.fileId);
+        unreadable.add(source.linkId);
         return null;
       });
-      bytes.set(source.fileId, pending);
+      bytes.set(source.linkId, pending);
     }
     return pending;
   };
 
   const renderInto = async (source: CollageSource, tile: PlannedTile): Promise<RenderedTile | null> => {
-    if (unreadable.has(source.fileId)) return null;
+    if (unreadable.has(source.linkId)) return null;
     const input = await loadBytes(source);
     if (!input) return null;
     try {
@@ -91,14 +99,14 @@ export async function composeCollage(
         raw: { width: info.width, height: info.height, channels: info.channels },
         left: tile.x,
         top: tile.y,
-        key: source.fileId,
+        key: source.linkId,
       };
     } catch (error) {
       log.warn('Could not decode a collage picture; substituting', {
-        fileId: source.fileId,
+        linkId: source.linkId,
         error: getErrorMessage(error),
       });
-      unreadable.add(source.fileId);
+      unreadable.add(source.linkId);
       return null;
     }
   };
@@ -109,7 +117,7 @@ export async function composeCollage(
     for (let tries = 0; tries < sources.length; tries++) {
       const candidate = sources[cursor % sources.length];
       cursor += 1;
-      if (candidate.fileId === avoid || unreadable.has(candidate.fileId)) continue;
+      if (candidate.linkId === avoid || unreadable.has(candidate.linkId)) continue;
       const rendered = await renderInto(candidate, tile);
       if (rendered) return rendered;
     }

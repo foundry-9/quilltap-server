@@ -48,7 +48,7 @@ export default function FilePreviewImage({
         <img
           src={fileUrl}
           alt={file.originalFilename || file.filename || 'Image'}
-          className={`max-w-full max-h-[70vh] object-contain transition-opacity duration-200 ${
+          className={`max-w-full max-h-[70cqh] object-contain transition-opacity duration-200 ${
             isLoading ? 'opacity-0' : 'opacity-100'
           }`}
           onLoad={handleLoad}

@@ -78,6 +78,7 @@ function memory(id: string, cosine: number, over: Record<string, unknown> = {}) 
     embedding: new Float32Array([cosine, 0, 0]),
     lastAccessedAt: null,
     lastReinforcedAt: null,
+    occurredAt: null as string | null,
     createdAt: T0,
     updatedAt: T0,
     ...over,

@@ -118,18 +118,20 @@ jest.mock('@/lib/photos/auto-describe-attachment', () => ({
   autoDescribeChatImageAttachment: jest.fn(),
 }));
 
-jest.mock('@/lib/images', () => ({
-  getImageById: jest.fn(),
-  readImageBuffer: jest.fn(),
-}));
+// The picture a test names (`mockGetImageById`): what a `files` row held
+// becomes a link outside any album (`link-of-<id>`) and its meta (refactor
+// 4.17 Phase 8 part 2: the tools read the link and its meta, never a row).
+const mockGetImageById = jest.fn();
+/** Captions a test keeps only on an older file's row (link id → description). */
+const mockRowCaptions = new Map<string, string>();
 
 // The stored-file door, over this file's fixtures: a link by its id, else (a
-// tool's uuid is text) a retired picture row (by `getImageById`) through its
-// alias to a link of its own outside any album.
+// tool's uuid is text) a retired picture id through its alias to its link.
 jest.mock('@/lib/files/stored-file-ref', () => ({
   resolveStoredFile: jest.fn(),
-  // The row behind an id: here, the row lookup alone (no alias-only rows).
-  findFileRowForId: jest.fn((id: string, repos: { files: { findByIdOrMountLinkId(id: string): unknown } }) => repos.files.findByIdOrMountLinkId(id)),
+  readStoredFileBytes: jest.fn(),
+  findFileRowsForIds: jest.fn(async (ids: string[]) =>
+    new Map(ids.filter((id) => mockRowCaptions.has(id)).map((id) => [id, { id: `row-${id}`, description: mockRowCaptions.get(id) }]))),
 }));
 
 jest.mock('@/lib/photos/chunk-extracted-text', () => ({
@@ -162,11 +164,58 @@ jest.mock('@/lib/services/librarian-notifications/writer', () => ({
   documentHiddenFromCharacters: jest.fn(async () => false),
 }));
 
+/** The link a picture row's bytes are held by, outside any album. */
+function heldLinkOf(row: Record<string, unknown>) {
+  return buildLink({
+    id: `link-of-${row.id}`,
+    mountPointId: 'mp-lantern',
+    relativePath: `tool/${row.originalFilename ?? 'generated.webp'}`,
+    fileName: row.originalFilename ?? 'generated.webp',
+    originalFileName: row.originalFilename ?? 'generated.webp',
+    originalMimeType: row.mimeType ?? 'image/webp',
+    description: row.description ?? null,
+    extractedText: null,
+    sha256: row.sha256 ?? 'a'.repeat(64),
+  });
+}
+
+/** The meta a picture row's link carries (what the row held). */
+function metaOf(row: Record<string, unknown>) {
+  return {
+    linkId: `link-of-${row.id}`,
+    category: row.category ?? 'IMAGE',
+    source: row.source ?? 'GENERATED',
+    width: row.width ?? null,
+    height: row.height ?? null,
+    generationPrompt: row.generationPrompt ?? null,
+    generationRevisedPrompt: row.generationRevisedPrompt ?? null,
+    generationModel: row.generationModel ?? null,
+    tags: [],
+  };
+}
+
+/** Meta for links a test names directly (an album link), beside the picture's. */
+const mockExtraMeta = new Map<string, Record<string, unknown>>();
+
 const mockRepos = {
   files: {
+    create: jest.fn(),
     findById: jest.fn(),
     findByIdOrMountLinkId: jest.fn(),
     findBySha256: jest.fn().mockResolvedValue([]),
+  },
+  docMountLinkMeta: {
+    findByLinkIds: jest.fn(async (ids: string[]) => {
+      const out = new Map<string, unknown>();
+      for (const id of ids) {
+        if (mockExtraMeta.has(id)) out.set(id, mockExtraMeta.get(id));
+        else if (id.startsWith('link-of-')) {
+          const row = await mockGetImageById(id.slice('link-of-'.length));
+          if (row) out.set(id, metaOf(row));
+        }
+      }
+      return out;
+    }),
   },
   chats: { findById: jest.fn().mockResolvedValue(null) },
   characters: { findById: jest.fn() },
@@ -176,7 +225,22 @@ const mockRepos = {
     findByMountPointId: jest.fn().mockResolvedValue([]),
     findByMountPointAndPath: jest.fn(),
     findByIdWithContent: jest.fn(),
+    findByIdsWithContent: jest.fn(async (ids: string[]) => {
+      const out: unknown[] = [];
+      for (const id of ids) {
+        const direct = await mockRepos.docMountFileLinks.findByIdWithContent(id);
+        if (direct) { out.push(direct); continue; }
+        if (id.startsWith('link-of-')) {
+          const row = await mockGetImageById(id.slice('link-of-'.length));
+          if (row) out.push(heldLinkOf(row));
+        }
+      }
+      return out;
+    }),
+    // Every link to some bytes: the picture's held link, and any album link a test sets.
+    findBySha256: jest.fn(async (): Promise<unknown[]> => []),
   },
+  docMountLinkAliases: { findLegacyFileIdsByLinkId: jest.fn(async () => []) },
   docMountChunks: { deleteByLinkId: jest.fn(), bulkInsert: jest.fn() },
   projectDocMountLinks: { findByProjectId: jest.fn().mockResolvedValue([]) },
 };
@@ -194,13 +258,12 @@ jest.mock('@/lib/repositories/factory', () => ({
 
 import { executeDocEditTool, DOC_EDIT_TOOL_NAMES } from '@/lib/tools/handlers/doc-edit-handler';
 import { getCharacterVaultStore } from '@/lib/file-storage/character-vault-bridge';
-import { getImageById, readImageBuffer } from '@/lib/images';
 import { autoDescribeChatImageAttachment } from '@/lib/photos/auto-describe-attachment';
 import { chunkAndInsertExtractedText } from '@/lib/photos/chunk-extracted-text';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
 import { searchDocumentChunks } from '@/lib/mount-index/document-search';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
-import { resolveStoredFile } from '@/lib/files/stored-file-ref';
+import { readStoredFileBytes, resolveStoredFile } from '@/lib/files/stored-file-ref';
 
 // The stored image bytes saveImageToAlbum reads back. Their real hash differs
 // from the FileEntry's upload-time input sha ('a'.repeat(64)) — dedup and the
@@ -209,9 +272,8 @@ const IMAGE_BYTES = Buffer.from('imagebytes');
 const IMAGE_BYTES_SHA = sha256OfBuffer(IMAGE_BYTES);
 
 const mockGetCharacterVaultStore = getCharacterVaultStore as jest.MockedFunction<typeof getCharacterVaultStore>;
-const mockGetImageById = getImageById as jest.MockedFunction<typeof getImageById>;
 const mockAutoDescribe = autoDescribeChatImageAttachment as jest.MockedFunction<typeof autoDescribeChatImageAttachment>;
-const mockReadImageBuffer = readImageBuffer as jest.MockedFunction<typeof readImageBuffer>;
+const mockReadBytes = readStoredFileBytes as jest.Mock;
 const mockChunkAndInsert = chunkAndInsertExtractedText as jest.MockedFunction<typeof chunkAndInsertExtractedText>;
 const mockEnqueueEmbedding = enqueueEmbeddingJobsForMountPoint as jest.MockedFunction<typeof enqueueEmbeddingJobsForMountPoint>;
 const mockSearchDocChunks = searchDocumentChunks as jest.MockedFunction<typeof searchDocumentChunks>;
@@ -288,14 +350,19 @@ function buildLink(overrides: Record<string, unknown> = {}) {
 describe('photo album handlers', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    // A row is found by its id (`getImageById` stands in for the files table).
-    mockRepos.files.findByIdOrMountLinkId.mockImplementation(async (id: string) => mockGetImageById(id));
+    mockGetImageById.mockReset();
+    mockRowCaptions.clear();
+    mockExtraMeta.clear();
+    mockRepos.docMountFileLinks.findBySha256.mockResolvedValue([]);
+    // No link by id unless a test sets one (clearAllMocks keeps implementations).
+    mockRepos.docMountFileLinks.findByIdWithContent.mockReset();
+    mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValue(null);
     (resolveStoredFile as jest.Mock).mockImplementation(async (id: string) => {
       const link = await mockRepos.docMountFileLinks.findByIdWithContent(id);
       if (link) return { linkId: link.id, link, via: 'link' };
       const row = await mockGetImageById(id);
       if (!row) return null;
-      const held = buildLink({ id: `link-of-${row.id}`, mountPointId: 'mp-lantern', relativePath: 'tool/generated.webp', sha256: row.sha256 });
+      const held = heldLinkOf(row);
       return { linkId: held.id, link: held, via: 'alias' };
     });
     mockGetCharacterVaultStore.mockResolvedValue(fridayVault);
@@ -315,7 +382,7 @@ describe('photo album handlers', () => {
       file: { id: 'file-row-1', sha256: 'a'.repeat(64), fileSizeBytes: 1234, fileType: 'blob', source: 'database' },
       blobId: 'blob-1',
     });
-    mockReadImageBuffer.mockResolvedValue(IMAGE_BYTES);
+    mockReadBytes.mockResolvedValue({ bytes: IMAGE_BYTES });
   });
 
   it('registers keep_image, list_images, show_image in DOC_EDIT_TOOL_NAMES', () => {
@@ -354,6 +421,11 @@ describe('photo album handlers', () => {
       expect(out.success).toBe(true);
       expect(out.file_id).toBe('img-uuid-1');
       expect(out.relative_path).toMatch(/^photos\//);
+      // The provenance came from the link's meta; no files row read or written.
+      expect(linkArgs.extractedText).toContain('A glass-roofed sunroom at dusk');
+      expect(mockRepos.files.findByIdOrMountLinkId).not.toHaveBeenCalled();
+      expect(mockRepos.files.findBySha256).not.toHaveBeenCalled();
+      expect(mockRepos.files.create).not.toHaveBeenCalled();
     });
 
     it('rejects when image is not found', async () => {
@@ -434,7 +506,7 @@ describe('photo album handlers', () => {
         }
         return null;
       });
-      mockGetCharacterVaultStore.mockImplementation(async (id: string) =>
+      mockGetCharacterVaultStore.mockImplementation(async (id: string | null | undefined) =>
         (id === 'char-amy' ? amyVault : fridayVault) as never);
       mockRepos.chats.findById.mockResolvedValue({
         id: 'chat-1',
@@ -570,6 +642,17 @@ describe('photo album handlers', () => {
       expect(descriptors[0].id).toBe('link-1');
       expect(descriptors[0].filepath).toMatch(/\/api\/v1\/mount-points\/mp-friday\/blobs\/photos\//);
       expect(descriptors[0].sha256).toBe('a'.repeat(64));
+    });
+
+    it('reads the kept picture\'s dimensions from link meta, not a files row', async () => {
+      const kept = buildLink();
+      mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValue(kept);
+      mockRepos.docMountFileLinks.findBySha256.mockResolvedValue([kept]);
+      mockExtraMeta.set('link-1', { linkId: 'link-1', category: 'IMAGE', source: 'GENERATED', width: 832, height: 1216, tags: [] });
+      const result = await executeDocEditTool('show_image', { uuid: 'link-1' }, baseContext);
+      const descriptors = result.result as Array<Record<string, unknown>>;
+      expect(descriptors[0]).toMatchObject({ width: 832, height: 1216 });
+      expect(mockRepos.files.findBySha256).not.toHaveBeenCalled();
     });
 
     it('falls back to image-v2 uuid when no link by that id exists', async () => {
@@ -734,18 +817,58 @@ describe('photo album handlers', () => {
     });
 
     it('resolves an album link uuid via its sha256', async () => {
+      // The album copy carries no meta; another link to the same bytes does,
+      // with its caption (no files row anywhere).
       mockGetImageById.mockResolvedValue(null as never);
-      mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValue(
-        buildLink({ sha256: 'abc123' })
-      );
-      mockRepos.files.findBySha256.mockResolvedValue([
-        { ...imageEntry, description: 'From the album.' },
-      ] as never);
+      const album = buildLink({ sha256: 'abc123' });
+      const generated = buildLink({ id: 'gen-link', mountPointId: 'mp-lantern', relativePath: 'tool/x.webp', description: 'From the album.', extractedText: null, sha256: 'abc123' });
+      mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValue(album);
+      mockRepos.docMountFileLinks.findBySha256.mockResolvedValue([album, generated]);
+      mockExtraMeta.set('gen-link', { ...metaOf(imageEntry), linkId: 'gen-link' });
 
       const result = await executeDocEditTool('describe_image', { uuid: 'link-1' }, baseContext);
 
       expect(result.success).toBe(true);
       expect(result.formattedText).toContain('From the album.');
+      expect((result.result as { file_id: string }).file_id).toBe('link-1');
+    });
+
+    it('serves an older picture\'s description held only on its files row', async () => {
+      mockGetImageById.mockResolvedValue({ ...imageEntry } as never);
+      mockRowCaptions.set('link-of-file-1', 'Described on the row before links carried captions.');
+
+      const result = await executeDocEditTool('describe_image', { uuid: 'file-1' }, baseContext);
+
+      expect(result.success).toBe(true);
+      expect((result.result as { source: string }).source).toBe('stored-description');
+      expect(result.formattedText).toContain('Described on the row before links carried captions.');
+      expect(mockAutoDescribe).not.toHaveBeenCalled();
+    });
+
+    it('reads a picture with no files row from its link and meta, with its dimensions', async () => {
+      mockGetImageById.mockResolvedValue({ ...imageEntry, generationPrompt: 'A lighthouse in fog.' } as never);
+
+      const result = await executeDocEditTool('describe_image', { uuid: 'file-1' }, baseContext);
+
+      const out = result.result as { file_id: string; width?: number; height?: number; filename: string };
+      expect(out.file_id).toBe('link-of-file-1');
+      expect(out.width).toBe(1024);
+      expect(out.filename).toBe('generated_1787445517192.webp');
+      expect(mockRepos.files.findById).not.toHaveBeenCalled();
+      expect(mockRepos.files.findBySha256).not.toHaveBeenCalled();
+    });
+
+    it('asks auto-describe by link id and re-reads the caption another writer set', async () => {
+      mockGetImageById.mockResolvedValueOnce({ ...imageEntry } as never);
+      mockAutoDescribe.mockResolvedValue({ linksUpdated: 0, description: null, skipReason: 'already-described' } as never);
+      // After the race, the link carries a caption.
+      mockGetImageById.mockResolvedValue({ ...imageEntry, description: 'Set by the other writer.' } as never);
+
+      const result = await executeDocEditTool('describe_image', { uuid: 'file-1' }, baseContext);
+
+      expect(mockAutoDescribe).toHaveBeenCalledWith(expect.objectContaining({ linkId: 'link-of-file-1' }));
+      expect(result.success).toBe(true);
+      expect(result.formattedText).toContain('Set by the other writer.');
     });
 
     it('describes nothing for a legacy files row no store holds (Phase 5: no row fallback)', async () => {

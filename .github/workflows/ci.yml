@@ -109,9 +109,9 @@ jobs:
         with:
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
 
-      # Help pages and plugin prompt files ship in the app and have tests, so a
-      # .md file under help/ or plugins/
-      # is not docs-only. Pushes never skip. The base ref comes through the
+      # scripts/docs-only.sh is the one rule for "docs only", shared with
+      # /commit's docs-only mode; a script error counts as not docs-only, so
+      # the suites run. Pushes never skip. The base ref comes through the
       # environment, never through ${{ }} interpolation into the shell.
       - name: Detect a docs-only pull request
         id: scope
@@ -125,23 +125,11 @@ jobs:
             exit 0
           fi
           merge_base=$(git merge-base "origin/$BASE_REF" HEAD)
-          changed=$(git diff --name-only "$merge_base" HEAD)
-          docs_only=true
-          if [ -z "$changed" ]; then
+          if scripts/docs-only.sh --range "$merge_base" HEAD; then
+            docs_only=true
+          else
             docs_only=false
           fi
-          while IFS= read -r file; do
-            [ -z "$file" ] && continue
-            case "$file" in
-              docs/*) ;;
-              help/*) docs_only=false ;;
-              plugins/*) docs_only=false ;;
-              *.md) ;;
-              *) docs_only=false ;;
-            esac
-          done <<< "$changed"
-          echo "Changed files:"
-          printf '%s\n' "$changed"
           echo "docs_only=$docs_only"
           echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
 

@@ -80,11 +80,11 @@ const handleLinkImage: ItemImagesAction<WardrobeItemHome> = async (req, ctx, fou
     // The picture to link is a stored file, by its link id (refactor 4.17 Phase 5).
     const check = await requireLinkIdField(linkId, 'linkId', ctx.repos);
     if (!check.ok) return check.response;
-    const { file: stored } = await linkWardrobeItemImage(ctx.repos, found.home, {
+    const { picture: stored } = await linkWardrobeItemImage(ctx.repos, found.home, {
       userId: ctx.user.id,
       sourceFileId: linkId,
     });
-    logger.info(`${LOG_TAG} Linked an existing picture to a wardrobe item`, { ...meta, sourceLinkId: linkId, fileId: stored.id });
+    logger.info(`${LOG_TAG} Linked an existing picture to a wardrobe item`, { ...meta, sourceLinkId: linkId, pictureId: stored.linkId });
     // The item records the picture by its link id (refactor 4.17, Phase 3).
     return created({ image: toWardrobeImageSummary(stored), current: pictureIdOf(stored) });
   } catch (error) {

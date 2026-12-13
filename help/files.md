@@ -54,6 +54,8 @@ On a folder it offers **Rename**, **Move to…**, **Copy to…** and **Delete**.
 
 Deleting is permanent. There is no trash. Deleting a folder deletes every file inside it, and the confirmation message says so before anything happens.
 
+When you delete a file that is still in use, for example a picture that is a character's portrait or an attachment on a chat message, Quilltap asks a second time and lists each use. Click **Cancel** to keep the file. If you confirm, the file is removed from each of those uses as well, and a message that carried it gets a note saying its attachment was deleted. A file hard-linked into another place stays there.
+
 ## Moving a File to a Project
 
 To give a project a file from Quilltap Uploads:
@@ -92,7 +94,7 @@ Before Quilltap 4.17, some uploads and generated pictures were kept as loose fil
 
 The loose original stays in the `files/` folder. The next time Quilltap starts, it is listed as a stray on this page (see "Stray Files" above). The store already has a copy, so discarding it is the usual choice. For a picture, choosing **File them** makes a second copy: the store's copy was saved as WebP, so the original no longer matches it and counts as a different file. If you want to keep the original image file, copy it out of the folder before you discard it.
 
-If you delete one of these copies, anything that used it shows a missing picture, as with any other deleted file.
+If you delete one of these copies while something still uses it, Quilltap lists those uses and asks again before it deletes, as with any other file.
 
 ## Common Questions
 

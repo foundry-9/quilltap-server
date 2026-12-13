@@ -41,6 +41,7 @@ function subjects(overrides: Partial<EffectSubjects> = {}): EffectSubjects {
     metadata: {},
     state: {},
     dice: '',
+    now: 0,
     outcome: { state: 'success', index: 0 },
     ...overrides,
   }

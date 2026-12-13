@@ -1119,5 +1119,13 @@ module.exports = [
   {
     "id": "convert-held-avatar-jobs-to-held-status-v1",
     "description": "Background jobs: avatar refreshes held for the next turn get the HELD status (#598)"
+  },
+  {
+    "id": "drop-chat-settings-table-v1",
+    "description": "Instance settings: drop the chat_settings table the 4.17 fold froze (4.17 settings spec, Phase 7)"
+  },
+  {
+    "id": "copy-file-metadata-beside-links-v1",
+    "description": "Files: copy each files row's metadata beside its document-store link (link meta and subjects)"
   }
 ];

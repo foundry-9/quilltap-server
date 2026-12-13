@@ -121,6 +121,149 @@ describe('anthropic stream fixes since the recording', () => {
     expect(done?.rawResponse.content).toContainEqual({ type: 'redacted_thinking', data: 'opaque-bytes' })
   })
 
+  it('hands the host every thinking block, signed and redacted, unchanged and in order, streamed or not (#548)', async () => {
+    const done = (await streamed('streamed-thinking')).find((c) => c.done)
+    expect(done?.thinkingBlocks).toEqual([
+      { type: 'thinking', thinking: 'The ledger is on the desk.', signature: 'sig-part-1sig-part-2' },
+      { type: 'redacted_thinking', data: 'opaque-bytes' },
+      { type: 'text_position' },
+    ])
+    const provider = new AnthropicProvider() as unknown as TextProvider
+    const { send } = await runAnthropicStreamCase(provider, ANTHROPIC_STREAM_CASES['thinking-blocks-replayed'], answer)
+    expect((send.response as Record<string, any>).thinkingBlocks).toEqual([
+      { type: 'thinking', thinking: 'Now Brassford.', signature: 'sig-loop-2' },
+      { type: 'redacted_thinking', data: 'opaque-loop-bytes-2' },
+      { type: 'tool_use_position', id: 'toolu_r3' },
+    ])
+  })
+
+  /** The assistant turns of the first request one side of a case sent. */
+  function sentAssistantTurns(side: { calls: unknown[] }): Array<Array<Record<string, any>>> {
+    const create = (side.calls as Array<Record<string, any>>).find((c) => c.create)!.create
+    return create.messages
+      .filter((m: Record<string, any>) => m.role === 'assistant')
+      .map((m: Record<string, any>) => m.content)
+  }
+
+  /** A follow-up request handing back one answer's thinking blocks with its calls, as the host's door does. */
+  function followUp(thinkingBlocks: unknown, content: string, calls: Array<{ id: string; name: string; input: unknown }>) {
+    return {
+      params: {
+        messages: [
+          { role: 'system' as const, content: 'You are a patient archivist.' },
+          { role: 'user' as const, content: 'Go on.' },
+          {
+            role: 'assistant' as const,
+            content,
+            thinkingBlocks: thinkingBlocks as unknown[],
+            toolCalls: calls.map((c) => ({ id: c.id, type: 'function' as const, function: { name: c.name, arguments: JSON.stringify(c.input) } })),
+          },
+          ...calls.map((c) => ({ role: 'tool' as const, content: 'done', toolCallId: c.id })),
+        ],
+        tools: [],
+      },
+      events: [],
+      message: { id: 'msg_f', type: 'message', role: 'assistant', model: 'm', content: [{ type: 'text', text: 'ok' }], stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 } },
+    }
+  }
+
+  it.each([['thinking-interleaved'], ['thinking-after-text'], ['thinking-whole-in-start']])(
+    'replays an answer\'s blocks in the order the model wrote them, streamed and not: %s',
+    async (name) => {
+      const provider = new AnthropicProvider() as unknown as TextProvider
+      const answered = await runAnthropicStreamCase(provider, ANTHROPIC_STREAM_CASES[name], answer)
+      const streamedDone = (answered.stream.chunks as Array<Record<string, any>>).find((c) => c.done)!
+      const sent = answered.send.response as Record<string, any>
+      for (const [thinkingBlocks, raw] of [
+        [streamedDone.thinkingBlocks, streamedDone.rawResponse.content],
+        [sent.thinkingBlocks, sent.raw.content],
+      ] as Array<[unknown, Array<Record<string, any>>]>) {
+        const calls = raw.filter((b) => b.type === 'tool_use').map((b) => ({ id: b.id, name: b.name, input: b.input }))
+        const text = raw.filter((b) => b.type === 'text').map((b) => b.text).join('')
+        const replayed = await runAnthropicStreamCase(provider, followUp(thinkingBlocks, text, calls) as never, answer)
+        for (const side of [replayed.stream, replayed.send]) {
+          expect(sentAssistantTurns(side)).toEqual([raw])
+        }
+      }
+    }
+  )
+
+  it('replays interleaved blocks, and text written before the thinking, in place (#548 review)', async () => {
+    const provider = new AnthropicProvider() as unknown as TextProvider
+    const result = await runAnthropicStreamCase(provider, ANTHROPIC_STREAM_CASES['thinking-interleaved-replayed'], answer)
+    for (const side of [result.stream, result.send]) {
+      const [first, second] = sentAssistantTurns(side).map((turn) => turn.map((b) => b.type))
+      expect(first).toEqual(['thinking', 'tool_use', 'thinking', 'redacted_thinking', 'tool_use'])
+      expect(second).toEqual(['text', 'thinking', 'tool_use'])
+    }
+  })
+
+  it('leads the turn with the blocks when their positions do not name its calls (#548 review)', async () => {
+    const provider = new AnthropicProvider() as unknown as TextProvider
+    const result = await runAnthropicStreamCase(provider, ANTHROPIC_STREAM_CASES['thinking-positions-unmatched'], answer)
+    for (const side of [result.stream, result.send]) {
+      expect(sentAssistantTurns(side).map((turn) => turn.map((b) => b.type))).toEqual([
+        ['thinking', 'text', 'tool_use'],
+        ['redacted_thinking', 'text', 'tool_use'],
+      ])
+      expect(JSON.stringify(sentAssistantTurns(side))).not.toContain('_position')
+    }
+  })
+
+  it('takes a thinking block whole from its start event (#548 review)', async () => {
+    const done = (await streamed('thinking-whole-in-start')).find((c) => c.done)
+    expect(done?.thinkingBlocks).toEqual([
+      { type: 'thinking', thinking: 'All at once.', signature: 'sig-whole' },
+      { type: 'tool_use_position', id: 'toolu_w1' },
+    ])
+  })
+
+  it('never sends back a block with no signature or no payload (#548 review)', async () => {
+    const done = (await streamed('thinking-cut-before-signature')).find((c) => c.done)
+    expect(done?.thinkingBlocks).toEqual([{ type: 'thinking', thinking: 'Half a thought', signature: '' }])
+    const provider = new AnthropicProvider() as unknown as TextProvider
+    const call = { id: 'toolu_x1', name: 'get_weather', input: { town: 'Tinmouth' } }
+    for (const blocks of [
+      // The cut block, with a marker for a call that came after it.
+      [...done!.thinkingBlocks, { type: 'tool_use_position', id: 'toolu_x1' }],
+      // A good block beside an empty redacted payload: the whole list stays back.
+      [
+        { type: 'thinking', thinking: 'Fine.', signature: 'sig-ok' },
+        { type: 'redacted_thinking', data: '' },
+        { type: 'tool_use_position', id: 'toolu_x1' },
+      ],
+    ]) {
+      const replayed = await runAnthropicStreamCase(provider, followUp(blocks, '', [call]) as never, answer)
+      for (const side of [replayed.stream, replayed.send]) {
+        expect(sentAssistantTurns(side)).toEqual([[{ type: 'tool_use', id: 'toolu_x1', name: 'get_weather', input: { town: 'Tinmouth' } }]])
+      }
+    }
+  })
+
+  it('sends a tool-call turn\'s thinking blocks back, unchanged and in order, ahead of its text and tool_use (#548)', async () => {
+    const provider = new AnthropicProvider() as unknown as TextProvider
+    const result = await runAnthropicStreamCase(provider, ANTHROPIC_STREAM_CASES['thinking-blocks-replayed'], answer)
+    for (const side of [result.stream, result.send]) {
+      const create = (side.calls as Array<Record<string, any>>).find((c) => c.create)!.create
+      const turn = create.messages.find((m: Record<string, any>) => m.role === 'assistant')
+      expect(turn.content).toEqual([
+        { type: 'thinking', thinking: 'Two towns; ask for each.', signature: 'sig-loop-1' },
+        { type: 'redacted_thinking', data: 'opaque-loop-bytes' },
+        { type: 'text', text: 'Asking the service.' },
+        { type: 'tool_use', id: 'toolu_r1', name: 'get_weather', input: { town: 'Coppergate' } },
+      ])
+    }
+  })
+
+  it('sends no thinking blocks on a plain turn, nor a list holding anything else (#548)', async () => {
+    const provider = new AnthropicProvider() as unknown as TextProvider
+    const result = await runAnthropicStreamCase(provider, ANTHROPIC_STREAM_CASES['thinking-blocks-not-replayed'], answer)
+    for (const side of [result.stream, result.send]) {
+      const create = (side.calls as Array<Record<string, any>>).find((c) => c.create)!.create
+      expect(JSON.stringify(create.messages)).not.toContain('thinking')
+    }
+  })
+
   it('takes the input and cache counts message_delta carries, not only the output count (#549)', async () => {
     const done = (await streamed('usage-updated-in-delta')).find((c) => c.done)
     expect(done?.usage).toEqual({ promptTokens: 350, completionTokens: 64, totalTokens: 414 })

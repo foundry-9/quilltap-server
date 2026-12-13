@@ -2,6 +2,8 @@
 
 This document tracks planned features and improvements for Quilltap.
 
+New planned work is filed as a GitHub issue with the Enhancement form, which follows the shape of the specs in this folder. A design too long for an issue is still written here, and its issue links to it. See [Filing enhancements](../rules/workflow.md#filing-enhancements).
+
 ## Planned Features
 
 ### Game and State (Pascal the Croupier)
@@ -46,6 +48,7 @@ This document tracks planned features and improvements for Quilltap.
 
 ### Characters (Aurora)
 
+- [ ] The home page portrait card: the full connection-profile name (no longer cut off at six rem), group badges with Quilltap tooltips through one `GroupMembershipBadge` shared with the Aurora header, and the progressions under way with a meter and the time left (design: [portrait-card-groups-progressions.md](portrait-card-groups-progressions.md))
 - [x] Pronoun guidance from the Wardrobe row menu — a **Pronoun guidance** submenu on a wardrobe item's `⋮` menu sets who the item is offered to without opening the editor; on an outfit, a prompt offers to make the same change to its pieces (design: [wardrobe-pronoun-guidance-menu.md](complete/wardrobe-pronoun-guidance-menu.md)) — implemented 4.16-dev, 2026-12-02
 - [X] AI direct character edit
   - [X] Optionally can adjust or delete memories
@@ -74,8 +77,8 @@ This document tracks planned features and improvements for Quilltap.
   - [x] first-party plugins built in-tree; the provider kit — complete 2026-12-08
   - [x] one instance core for the server and the CLI — complete 2026-12-08
   - [x] the CLI as a tool for agents and people — complete 2026-12-09
-  - [ ] profiles: three tables, one code path
-  - [ ] one instance-settings store; one inheritance rule
+  - [x] profiles: three tables, one code path — complete 2026-12-12
+  - [x] one instance-settings store; one inheritance rule — complete 2026-12-12
   - [ ] one identity for a stored file; one Library browser
   - [x] data-model leftovers — complete 2026-12-09
   - [x] the API's contract as data — complete 2026-12-11
@@ -83,7 +86,7 @@ This document tracks planned features and improvements for Quilltap.
   - [x] shared utilities — complete 2026-12-11
   - [x] workspace navigation: titles, address bar, search, narrow screens, shortcuts — complete 2026-12-10
   - [x] dialogs, feedback and wording — complete 2026-12-10
-  - [ ] gates and tooling
+  - [x] gates and tooling — complete 2026-12-12
 - [x] Refactor 4.12 — seven deep-refactor specs for what the 4.12-dev cycle touched, ranked and with the things examined and left alone — complete 2026-11-29
   - [x] one document core for the operator routes and the `doc_*` tools
   - [X] one image transport budget on the way to a provider

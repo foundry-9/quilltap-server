@@ -50,7 +50,7 @@ const makeAttachedFile = (overrides: Partial<AttachedFile> = {}): AttachedFile =
   filename: 'document.pdf',
   mimeType: 'application/pdf',
   size: 1048576, // 1MB
-  url: 'https://example.com/file.pdf',
+  filepath: 'https://example.com/file.pdf',
   ...overrides,
 })
 

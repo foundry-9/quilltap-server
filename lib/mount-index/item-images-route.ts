@@ -48,8 +48,8 @@ import { listAllPhotoAlbumOptions } from '@/lib/photos/photo-album-options';
 import { getArchivedCharacterVaultMountPointIds } from '@/lib/mount-index/character-vault';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { requireLinkIdField } from '@/lib/api/stored-file-field';
-import type { FileEntry } from '@/lib/schemas/file.types';
-import { pictureIdOf, resolveItemPictures } from '@/lib/wardrobe/item-images';
+import { findStoredFilesByLinkIds } from '@/lib/files/stored-file-records';
+import { itemPictureOf, resolvePictureRefs, type ItemPicture, type WrittenItemPicture } from '@/lib/wardrobe/item-images';
 import type { ItemImagesRoute } from '@/lib/api/contract/families/item-images';
 import {
   ItemImagesScopeSchema,
@@ -112,8 +112,8 @@ export interface ItemImagesKind<H extends { item: { imageFileId?: string | null 
   listImages: (repos: RepositoryContainer, home: H, itemId: string) => Promise<Array<{ fileId: string }>>;
   /** The default caption of a saved copy. */
   captionOf: (home: H) => string;
-  /** One stored picture as the wire carries it. */
-  summarize: (file: FileEntry) => unknown;
+  /** One stored picture as the wire carries it: a listed picture (link and meta), or the one an upload just wrote. */
+  summarize: (picture: ItemPicture | WrittenItemPicture) => unknown;
   /** Draw a picture; the response's fields beyond `image` and `current` go in `extras`. */
   generate: (
     repos: RepositoryContainer,
@@ -134,7 +134,7 @@ export interface ItemImagesKind<H extends { item: { imageFileId?: string | null 
       width: number | null;
       height: number | null;
     },
-  ) => Promise<{ file: FileEntry }>;
+  ) => Promise<{ picture: WrittenItemPicture }>;
   setCurrent: (repos: RepositoryContainer, home: H, fileId: string) => Promise<string | null>;
   deleteImage: (repos: RepositoryContainer, home: H, fileId: string) => Promise<string | null>;
   /** Map a write's refusal to its response; rethrow anything the kind does not own. */
@@ -192,15 +192,12 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
     const images = await kind.listImages(ctx.repos, found.home, itemId);
     const ids = new Set(images.map((image) => image.fileId));
     const wanted = found.home.item.imageFileId ?? null;
-    // A picture is listed by its link id (`resolveItemPictures`: recorded, or
-    // through its row's alias). An item not yet rewritten holds its row's
-    // `files.id`, reported here as the id that picture is listed by.
+    // A picture is listed by its link id. An item not yet rewritten holds its
+    // row's `files.id`, reported here as the link that row's alias names.
     let current = wanted && ids.has(wanted) ? wanted : null;
     if (wanted && !current) {
-      const row = await ctx.repos.files.findByIdOrMountLinkId(wanted);
-      const pictureId = row ? pictureIdOf((await resolveItemPictures(ctx.repos, [row]))[0]) : null;
-      current = pictureId && ids.has(pictureId) ? pictureId : null;
-      logger.debug(`${logTag} Current picture named by a row id`, metaOf(itemId, found, { wanted, pictureId, current }));
+      current = (await resolvePictureRefs(ctx.repos, [wanted], ids)).get(wanted) ?? null;
+      logger.debug(`${logTag} Current picture not named by a listed link id`, metaOf(itemId, found, { wanted, current }));
     }
     logger.debug(`${logTag} Listed item images`, metaOf(itemId, found, { count: images.length, current }));
     return successResponse({ current, images });
@@ -233,11 +230,13 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
           imageProfileId: parsed.data.imageProfileId ?? null,
         }),
       );
-      // `result.fileId` is the new picture's link id; its row records it.
-      const file = await ctx.repos.files.findByIdOrMountLinkId(result.fileId);
-      logger.debug(`${logTag} Generated item image`, { ...meta, fileId: result.fileId });
+      // `result.fileId` is the new picture's link id; the picture is read
+      // from its link and meta, written with it.
+      const [record] = await findStoredFilesByLinkIds([result.fileId], ctx.repos);
+      const picture = record ? itemPictureOf(record) : null;
+      logger.debug(`${logTag} Generated item image`, { ...meta, fileId: result.fileId, hasMeta: !!picture });
       return created({
-        image: file ? kind.summarize(file) : { fileId: result.fileId, url: result.url },
+        image: picture ? kind.summarize(picture) : { fileId: result.fileId, url: result.url },
         current: result.fileId,
         ...result.extras,
       });
@@ -280,7 +279,7 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
     const meta = metaOf(itemId, found, { kind: uploadKind.data });
     try {
       const converted = await convertToWebP(Buffer.from(await file.arrayBuffer()), file.type, file.name);
-      const { file: stored } = await kind.addImage(ctx.repos, found.home, {
+      const { picture: stored } = await kind.addImage(ctx.repos, found.home, {
         userId: ctx.user.id,
         kind: uploadKind.data,
         content: converted.buffer,
@@ -288,9 +287,9 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
         width: converted.width ?? null,
         height: converted.height ?? null,
       });
-      // The item records the picture by the link its row records (4.17).
-      const current = stored.mountLinkId || stored.id;
-      logger.info(`${logTag} Uploaded item image`, { ...meta, fileId: stored.id, linkId: stored.mountLinkId ?? null, bytes: stored.size });
+      // The item records the picture by its link id (4.17).
+      const current = stored.linkId;
+      logger.info(`${logTag} Uploaded item image`, { ...meta, linkId: stored.linkId, bytes: stored.sizeBytes });
       return created({ image: kind.summarize(stored), current });
     } catch (error) {
       return kind.errorResponse(error, meta);

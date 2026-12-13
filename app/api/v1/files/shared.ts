@@ -1,17 +1,52 @@
-import { randomUUID } from 'crypto';
-import { sha256OfBuffer } from '@/lib/utils/sha256';
 import type { RequestContext } from '@/lib/api/middleware';
 import { storedFileUrl } from '@/lib/files/stored-file-ref';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { writeUserUploadToMountStore } from '@/lib/file-storage/user-uploads-bridge';
 import { resolveEffectiveFolderPath, normalizeFolderPath, validateFolderPath } from '@/lib/files/folder-utils';
 import { findAndPrepareOverwrite } from '@/lib/files/overwrite-utils';
+import { linkMetaFromFileRow } from '@/lib/files/link-meta-from-row';
+import { folderPathOfLink } from '@/lib/files/refiled-folder';
+import { storedFileNameOf, storedMimeTypeOf, type StoredFileRecord } from '@/lib/files/stored-file-records';
 import { logger } from '@/lib/logger';
 import type { FileCategory } from '@/lib/schemas/file.types';
 import type { StoredFileEntry } from '@/lib/api/contract/responses/files';
 
 /**
- * A `files` row as the Files API answers with it. `id` is the stored file's
+ * A stored file as the Files API answers with it (refactor 4.17 Phase 8 part
+ * 2): its link and meta. `id` and `fileId` are both the link id (no `files`
+ * row describes a file stored from then on). `projectId` is the project whose
+ * own store holds it (null elsewhere); `folderPath` is its folder in its
+ * store unless the caller knows better; `description` its caption.
+ */
+export function serializeStoredFile(
+  record: StoredFileRecord,
+  extras: { projectId: string | null; folderPath?: string; description?: string | null },
+): StoredFileEntry {
+  const { link, meta } = record;
+  const name = storedFileNameOf(link);
+  return {
+    id: record.linkId,
+    fileId: record.linkId,
+    originalFilename: name,
+    filename: name,
+    filepath: storedFileUrl(record.linkId),
+    mimeType: storedMimeTypeOf(link),
+    size: link.fileSizeBytes,
+    category: meta?.category ?? (storedMimeTypeOf(link).startsWith('image/') ? 'IMAGE' : 'DOCUMENT'),
+    description: extras.description !== undefined ? extras.description : (link.description || null),
+    projectId: extras.projectId,
+    folderPath: extras.folderPath ?? folderPathOfLink(link.relativePath),
+    width: meta?.width ?? null,
+    height: meta?.height ?? null,
+    fileStatus: 'ok',
+    createdAt: link.createdAt,
+    updatedAt: link.updatedAt,
+  };
+}
+
+/**
+ * A `files` row as the Files API answers with it (an archive bundle's row,
+ * which keeps its row until Phase 11). `id` is the stored file's
  * link id and `fileId` the row's own id. The link is the one the row records
  * (`mountLinkId`, which every write since 4.17's Phase 3 records), else
  * `linkId` when the caller resolved it (`linkIdsForFileRows`: a row written
@@ -93,29 +128,37 @@ interface SaveFileEntryOptions {
 }
 
 export async function saveFileEntry(options: SaveFileEntryOptions): Promise<{
-  fileEntry: any;
+  fileEntry: StoredFileEntry;
   statusCode: number;
 }> {
   const sanitizedFilename = sanitizeFilename(options.filename);
-  const sha256 = sha256OfBuffer(options.contentBuffer);
 
+  // A same-named file already filed where this upload lands is replaced, and
+  // the upload answers 200.
   const overwrite = await findAndPrepareOverwrite(options.ctx.repos, {
-    userId: options.ctx.user.id,
     projectId: options.projectId,
     folderPath: options.folderPath,
     filename: sanitizedFilename,
+    category: options.category,
   });
 
   // Project-bound files keep flowing through FSM (which resolves to the
-  // project-store-bridge). Project-less uploads land in the Quilltap Uploads
-  // mount under uploads/, not the catch-all _general/. The user's chosen
-  // folderPath is preserved on the files row for the Files-tab tree UI.
-  // The bridges transcode bitmap uploads to WebP; we propagate the stored
-  // mime/size so the FileEntry reflects what's on disk, not what came in.
-  let storageKey: string;
+  // project-store-bridge), filed under the chosen folder. Project-less
+  // uploads land in the Quilltap Uploads mount under the chosen folder (at
+  // the root: uploads/, images under images/), not the catch-all _general/. The bridges transcode bitmap
+  // uploads to WebP; the answer reports what was stored, not what came in.
+  // The file's record is its link's meta and subjects, written beside it in
+  // the parent (refactor 4.17 Phase 7); no `files` row (Phase 8 part 2). An
+  // overwrite takes the replaced file's meta and subjects, as the row it
+  // repointed kept its fields.
+  const linkMeta = overwrite?.replaced.meta
+    ? {
+        meta: (({ linkId: _l, createdAt: _c, updatedAt: _u, ...rest }) => rest)(overwrite.replaced.meta),
+        subjects: overwrite.replacedSubjects,
+      }
+    : linkMetaFromFileRow({ source: 'UPLOADED', category: options.category, linkedTo: options.linkedTo, tags: options.tags });
   let storedMimeType: string;
   let storedSize: number;
-  // The link the write created: the row's own path in the store (#401).
   let mountLinkId: string;
   if (options.projectId) {
     const uploaded = await fileStorageManager.uploadFile({
@@ -124,67 +167,52 @@ export async function saveFileEntry(options: SaveFileEntryOptions): Promise<{
       contentType: options.mimeType,
       projectId: options.projectId,
       folderPath: options.folderPath,
+      ...linkMeta,
     });
-    storageKey = uploaded.storageKey;
     storedMimeType = uploaded.storedMimeType;
     storedSize = uploaded.sizeBytes;
     mountLinkId = uploaded.linkId;
   } else {
+    // A project-less upload is filed under the folder it names, from the
+    // Uploads root; at the root it goes to `images/` or `uploads/` as before.
     const subfolder = options.category === 'IMAGE' ? 'images' : 'uploads';
     const written = await writeUserUploadToMountStore({
       filename: sanitizedFilename,
       content: options.contentBuffer,
       contentType: options.mimeType,
       subfolder,
+      folder: options.folderPath,
+      ...linkMeta,
     });
-    storageKey = written.storageKey;
     storedMimeType = written.storedMimeType;
     storedSize = written.sizeBytes;
     mountLinkId = written.linkId;
   }
 
-  const fileId = overwrite ? overwrite.fileId : randomUUID();
-
-  if (overwrite) {
-    const fileEntry = await options.ctx.repos.files.update(fileId, {
-      sha256,
-      mimeType: storedMimeType,
-      size: storedSize,
-      storageKey,
-      mountLinkId,
-    });
-
-    logger.info(options.overwriteLogMessage, {
-      fileId,
-      filename: sanitizedFilename,
-      mimeType: storedMimeType,
-      size: storedSize,
-      userId: options.ctx.user.id,
-    });
-
-    return {
-      fileEntry,
-      statusCode: 200,
-    };
-  }
-
-  const fileEntry = await options.ctx.repos.files.create({
+  const now = new Date().toISOString();
+  const fileEntry: StoredFileEntry = {
+    id: mountLinkId,
+    fileId: mountLinkId,
     originalFilename: sanitizedFilename,
+    filename: sanitizedFilename,
+    filepath: storedFileUrl(mountLinkId),
     mimeType: storedMimeType,
     size: storedSize,
-    sha256,
-    source: 'UPLOADED',
     category: options.category,
-    storageKey,
-    mountLinkId,
+    description: null,
     projectId: options.projectId,
+    // The folder asked for: the folder the link is filed under.
     folderPath: options.folderPath,
-    linkedTo: options.linkedTo,
-    tags: options.tags,
-  }, { id: fileId });
+    width: null,
+    height: null,
+    fileStatus: 'ok',
+    createdAt: now,
+    updatedAt: now,
+  };
 
-  logger.info(options.createLogMessage, {
-    fileId,
+  logger.info(overwrite ? options.overwriteLogMessage : options.createLogMessage, {
+    linkId: mountLinkId,
+    replacedLinkId: overwrite?.replaced.linkId ?? null,
     filename: sanitizedFilename,
     mimeType: storedMimeType,
     size: storedSize,
@@ -193,7 +221,7 @@ export async function saveFileEntry(options: SaveFileEntryOptions): Promise<{
 
   return {
     fileEntry,
-    statusCode: 201,
+    statusCode: overwrite ? 200 : 201,
   };
 }
 

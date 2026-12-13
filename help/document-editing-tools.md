@@ -48,7 +48,7 @@ Details that matter:
 
 | Tool | What it does |
 |---|---|
-| `doc_write_file` | Creates a file, or replaces a file's entire contents. `expected_mtime` (the modification time from an earlier read) makes the write fail if someone changed the file in between |
+| `doc_write_file` | Creates a file, or replaces a file's entire contents. `expected_mtime` (the modification time from an earlier read) makes the write fail if someone changed the file in between. A write that would delete most of an existing file is refused unless it sets `allow_shrink: true` (see Troubleshooting) |
 | `doc_str_replace` | Replaces exact text. The text to find must occur exactly once. The character is expected to read the file first and include enough surrounding text to be unique |
 | `doc_insert_text` | Inserts text before or after a unique anchor string, or at the start or end of the file |
 | `doc_update_frontmatter` | Sets, changes or removes front matter keys. By default it merges with what is there. A value of `null` deletes a key. Set `replace_all` to replace the whole block instead. It creates a front matter block if none exists |
@@ -176,6 +176,12 @@ The text must match exactly once. Ask the character to read the file again and i
 ### A write was rejected for an out-of-date modification time
 
 The character used `expected_mtime` and the file changed after it read it, perhaps because you edited it. Ask it to read the file again and repeat the change.
+
+### A write was refused because it would delete most of the file
+
+`doc_write_file` replaces a whole file with the text the character sends. Sometimes a model tries to "save" a long file by copying it into the tool call and stops partway, which would leave only the beginning of the file. To prevent this, Quilltap refuses a write to an existing file when the new text is less than half the size of the old file and more than 20 lines shorter. Nothing is written, and the character is told to use `doc_str_replace` or `doc_insert_text` to change part of the file.
+
+If the character really does mean to replace the file with much shorter text, it can call `doc_write_file` again with `allow_shrink: true`. New files, small edits and modest cuts are not affected.
 
 ### A tool says the store is being converted
 

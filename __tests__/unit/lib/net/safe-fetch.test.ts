@@ -2,6 +2,7 @@
  * @jest-environment node
  */
 import http from 'node:http';
+import zlib from 'node:zlib';
 import type { AddressInfo } from 'node:net';
 
 jest.mock('node:dns', () => ({
@@ -194,5 +195,96 @@ describe('safeFetch options for the plugin service (first-party plugins spec §5
     const controller = new AbortController();
     controller.abort();
     expect(await code(safeFetch(`${base}/slow`, { maxBytes: 100, allowPrivate: true, signal: controller.signal }))).toBe('TIMEOUT');
+  });
+});
+
+// #555: a server that compresses the body although asked for identity.
+describe('safeFetch decodes a body the server compressed anyway', () => {
+  const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(200, 7)]);
+
+  const serve = (encoding: string, body: Buffer, extra: Record<string, string> = {}) => {
+    handler = (_req, res) => {
+      res.writeHead(200, { 'content-encoding': encoding, 'content-length': String(body.length), ...extra });
+      res.end(body);
+    };
+  };
+
+  it('asks for identity, and returns the PNG bytes of a gzipped PNG', async () => {
+    let asked: string | undefined;
+    const body = zlib.gzipSync(PNG);
+    handler = (req, res) => {
+      asked = req.headers['accept-encoding'];
+      res.writeHead(200, { 'content-type': 'image/png', 'content-encoding': 'gzip' });
+      res.end(body);
+    };
+    const r = await safeFetch(`${base}/img`, { maxBytes: 1000, allowPrivate: true });
+    expect(asked).toBe('identity');
+    expect(r.body).toEqual(PNG);
+    expect(r.truncated).toBe(false);
+    // The headers are as the server sent them.
+    expect(r.headers.get('content-encoding')).toBe('gzip');
+  });
+
+  it.each([
+    ['x-gzip', zlib.gzipSync(PNG)],
+    ['deflate', zlib.deflateSync(PNG)],
+    ['br', zlib.brotliCompressSync(PNG)],
+    ['Identity', PNG],
+    ['gzip, br', zlib.brotliCompressSync(zlib.gzipSync(PNG))],
+  ])('decodes %s', async (encoding, body) => {
+    serve(encoding, body);
+    const r = await safeFetch(`${base}/img`, { maxBytes: 1000, allowPrivate: true });
+    expect(r.body).toEqual(PNG);
+  });
+
+  it('caps the decoded bytes: a small body that inflates past maxBytes is refused (a decompression bomb)', async () => {
+    const bomb = zlib.gzipSync(Buffer.alloc(8 * 1024 * 1024));
+    expect(bomb.length).toBeLessThan(64 * 1024);
+    serve('gzip', bomb);
+    const err = await safeFetch(`${base}/bomb`, { maxBytes: 64 * 1024, allowPrivate: true }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SafeFetchError);
+    expect((err as SafeFetchError).code).toBe('TOO_LARGE');
+    expect((err as SafeFetchError).message).toBe(`Decoded response exceeds ${64 * 1024} bytes`);
+  });
+
+  it("overflow: 'truncate' keeps the first maxBytes of the decoded body", async () => {
+    serve('br', zlib.brotliCompressSync(Buffer.alloc(1024 * 1024, 'z')));
+    const r = await safeFetch(`${base}/bomb`, { maxBytes: 5000, allowPrivate: true, overflow: 'truncate' });
+    expect(r.truncated).toBe(true);
+    expect(r.body).toEqual(Buffer.alloc(5000, 'z'));
+  });
+
+  it('judges a declared length as the encoded size, not the decoded one', async () => {
+    // A declared encoded length over the cap whose body decodes under it
+    // (two gzip members, the second empty) is read, not refused up front.
+    const small = Buffer.from('tiny');
+    const padded = Buffer.concat([zlib.gzipSync(small), zlib.gzipSync(Buffer.alloc(0))]);
+    serve('gzip', padded, { 'content-length': String(padded.length) });
+    const r = await safeFetch(`${base}/img`, { maxBytes: padded.length - 1, allowPrivate: true });
+    expect(r.text()).toBe('tiny');
+  });
+
+  it('refuses an encoding it cannot decode, naming it', async () => {
+    serve('zstd', PNG);
+    const err = await safeFetch(`${base}/img`, { maxBytes: 1000, allowPrivate: true }).catch((e: unknown) => e);
+    expect((err as SafeFetchError).code).toBe('BAD_ENCODING');
+    expect((err as SafeFetchError).message).toBe('Unsupported Content-Encoding: zstd');
+  });
+
+  it('refuses a body that does not decode', async () => {
+    serve('gzip', PNG);
+    const err = await safeFetch(`${base}/img`, { maxBytes: 1000, allowPrivate: true }).catch((e: unknown) => e);
+    expect((err as SafeFetchError).code).toBe('BAD_ENCODING');
+    expect((err as SafeFetchError).message).toMatch(/^Could not decode the gzip response body: /);
+  });
+
+  it('returns an empty body under an encoding header as empty', async () => {
+    handler = (_req, res) => {
+      res.writeHead(200, { 'content-encoding': 'gzip', 'content-length': '0' });
+      res.end();
+    };
+    const r = await safeFetch(`${base}/empty`, { maxBytes: 1000, allowPrivate: true });
+    expect(r.status).toBe(200);
+    expect(r.body.length).toBe(0);
   });
 });

@@ -37,7 +37,7 @@ function prime(chatOver: Record<string, unknown> = {}) {
     participants: [{ id: 'p-1', characterId: 'char-amy', status: 'active' }],
     ...chatOver,
   }
-  const update = jest.fn(async () => undefined)
+  const update = jest.fn(async (..._args: unknown[]) => undefined)
   mockRepos.mockReturnValue({ chats: { findById: jest.fn(async () => chat), update } })
   return update
 }

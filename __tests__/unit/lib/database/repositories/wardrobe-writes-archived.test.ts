@@ -10,7 +10,7 @@
 
 import { describe, expect, it } from '@jest/globals';
 
-const charactersFindByIdRawMock = jest.fn<(id: string) => Promise<unknown>>();
+const charactersFindByIdRawMock = jest.fn<Promise<unknown>, [string]>();
 
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: () => ({

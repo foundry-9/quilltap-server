@@ -16,7 +16,6 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { createHash } from 'crypto';
 import type { RequestContext } from '@/lib/api/middleware';
 import { buildContentDisposition } from '@/lib/api/content-disposition';
 import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
@@ -24,10 +23,38 @@ import { logger } from '@/lib/logger';
 import { generateAndSaveAlmanack } from '@/lib/tools/almanack';
 import type { CoreProgressEvent } from '@/lib/progress/operation-progress';
 import { operationProgressSseResponse } from '@/lib/progress/operation-progress-sse';
-import { fileStorageManager } from '@/lib/file-storage/manager';
+import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
+import { findStoredFilesByLinkIds, storedFileNameOf, type StoredFileRecord } from '@/lib/files/stored-file-records';
+import { readStoredFileBytes } from '@/lib/files/stored-file-ref';
+import { deleteStoredFile } from '@/lib/files/delete-stored-file';
 import { toError } from '@/lib/error-utils';
 
-const REPORTS_FOLDER = '/reports';
+/**
+ * The saved Almanacks: the links in Quilltap Uploads whose meta says they are
+ * a system document (`category` DOCUMENT, `source` SYSTEM: only the Almanack
+ * writes that), newest first, each addressed by its link id (refactor 4.17
+ * Phase 8 part 2; a report has no `files` row from then on, and the reports
+ * saved before it have the same meta from the 4.18 backfill). A copy filed in
+ * another store is that store's file, not a saved report.
+ */
+async function findSavedReports(repos: RequestContext['repos']): Promise<StoredFileRecord[]> {
+  const uploads = await getUserUploadsStore();
+  if (!uploads) {
+    logger.debug('[System Tools v1] No Quilltap Uploads store; no saved Almanacks');
+    return [];
+  }
+  const metas = (await repos.docMountLinkMeta.findInMountPoints([uploads.mountPointId]))
+    .filter(({ meta }) => meta.category === 'DOCUMENT' && meta.source === 'SYSTEM');
+  const records = await findStoredFilesByLinkIds(metas.map(({ meta }) => meta.linkId), repos);
+  records.sort((a, b) => new Date(b.link.createdAt).getTime() - new Date(a.link.createdAt).getTime());
+  logger.debug('[System Tools v1] Read the saved Almanacks', { mountPointId: uploads.mountPointId, count: records.length });
+  return records;
+}
+
+/** One saved Almanack by its id (its link id), or null. */
+async function findSavedReport(reportId: string, repos: RequestContext['repos']): Promise<StoredFileRecord | null> {
+  return (await findSavedReports(repos)).find((record) => record.linkId === reportId) ?? null;
+}
 
 // ============================================================================
 // Schemas
@@ -97,31 +124,12 @@ export async function handleCapabilitiesReportGenerate(req: NextRequest, context
 
     const result = await generateAndSaveAlmanack(user.id, {
       progressId,
-      // The `files` row is created here, and its id is what list/get/delete key
-      // off — so it is what comes back as `reportId`. Minting a separate UUID
-      // (as this used to) handed the dialog an id nothing could resolve, and
-      // the Download link on a freshly generated report 404'd.
-      persist: async ({ filename, storageKey, mountLinkId, size, content }) => {
-        const fileEntry = await repos.files.create({
-          originalFilename: filename,
-          mimeType: 'text/markdown',
-          size,
-          storageKey,
-          // Deleting the report removes exactly this link (#401).
-          mountLinkId,
-          category: 'DOCUMENT',
-          sha256: createHash('sha256').update(content, 'utf-8').digest('hex'),
-          folderPath: REPORTS_FOLDER,
-          source: 'SYSTEM',
-          projectId: null,
-          linkedTo: [],
-          generationPrompt: null,
-          generationModel: null,
-          generationRevisedPrompt: null,
-          description: 'The Almanack — system report',
-          tags: [],
-        });
-        return fileEntry.id;
+      // The report is its link (refactor 4.17 Phase 8 part 2): its meta was
+      // written with its bytes, and its link id is what list, get and delete
+      // key off, so it is what comes back as `reportId`.
+      persist: async ({ mountLinkId }) => {
+        logger.debug('[System Tools v1] Almanack filed as its link', { userId: user.id, linkId: mountLinkId });
+        return mountLinkId;
       },
     });
 
@@ -156,21 +164,13 @@ export async function handleCapabilitiesReportList(_req: NextRequest, context: R
   try {
     logger.info('[System Tools v1] Listing capabilities reports', { userId: user.id });
 
-    // List all files in the DOCUMENT category from /reports folder
-    const allDocuments = await repos.files.findByCategory('DOCUMENT');
-    const reportFiles = allDocuments.filter((f) => f.folderPath === REPORTS_FOLDER);
-
-    // Convert to ReportInfo format
-    const reports = reportFiles.map((file) => ({
-      id: file.id,
-      filename: file.originalFilename,
-      storageKey: file.storageKey || '',
-      createdAt: file.createdAt,
-      size: file.size || 0,
+    const reports = (await findSavedReports(repos)).map(({ linkId, link }) => ({
+      id: linkId,
+      filename: storedFileNameOf(link),
+      storageKey: link.relativePath,
+      createdAt: link.createdAt,
+      size: link.fileSizeBytes || 0,
     }));
-
-    // Sort by creation date, newest first
-    reports.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
     logger.info('[System Tools v1] Listed capabilities reports', {
       userId: user.id,
@@ -202,17 +202,19 @@ export async function handleCapabilitiesReportGet(req: NextRequest, context: Req
 
     logger.info('[System Tools v1] Getting capabilities report', { userId: user.id, reportId });
 
-    // Find the report file in the database from DOCUMENT category
-    const allDocuments = await repos.files.findByCategory('DOCUMENT');
-    const reportFile = allDocuments.find((f) => f.id === reportId && f.folderPath === REPORTS_FOLDER);
-
-    if (!reportFile) {
+    const report = await findSavedReport(reportId, repos);
+    if (!report) {
       return notFound('Report');
     }
 
-    // Download the report content
-    const buffer = await fileStorageManager.downloadFile(reportFile);
+    const bytes = await readStoredFileBytes(report.link);
+    if (!bytes) {
+      logger.warn('[System Tools v1] Saved Almanack has no readable bytes', { reportId });
+      return notFound('Report');
+    }
+    const buffer = bytes.bytes;
     const content = buffer.toString('utf-8');
+    const filename = storedFileNameOf(report.link);
 
     logger.info('[System Tools v1] Retrieved capabilities report', {
       userId: user.id,
@@ -225,7 +227,7 @@ export async function handleCapabilitiesReportGet(req: NextRequest, context: Req
         status: 200,
         headers: {
           'Content-Type': 'text/markdown',
-          'Content-Disposition': buildContentDisposition(reportFile.originalFilename, 'attachment'),
+          'Content-Disposition': buildContentDisposition(filename, 'attachment'),
           'Content-Length': String(buffer.length),
         },
       });
@@ -233,7 +235,7 @@ export async function handleCapabilitiesReportGet(req: NextRequest, context: Req
 
     return successResponse({
       reportId,
-      filename: reportFile.originalFilename,
+      filename,
       content,
       size: buffer.length,
     });
@@ -255,19 +257,20 @@ export async function handleCapabilitiesReportDelete(req: NextRequest, context: 
 
     logger.info('[System Tools v1] Deleting capabilities report', { userId: user.id, reportId });
 
-    // Find the report file in the database from DOCUMENT category
-    const allDocuments = await repos.files.findByCategory('DOCUMENT');
-    const reportFile = allDocuments.find((f) => f.id === reportId && f.folderPath === REPORTS_FOLDER);
-
-    if (!reportFile) {
+    const report = await findSavedReport(reportId, repos);
+    if (!report) {
       return notFound('Report');
     }
 
-    // Delete the report from storage
-    await fileStorageManager.deleteFile(reportFile);
-
-    // Delete the file entry from database
-    await repos.files.delete(reportFile.id);
+    // Through the one delete door: the link goes (its meta with it, and any
+    // `files` row from before 4.18 that describes it). A report is deleted
+    // whatever uses it, as it always was; `dissociate` takes it out of any
+    // message that attached it first.
+    const result = await deleteStoredFile(report.linkId, { dissociate: true }, repos);
+    if (result.status !== 'deleted') {
+      logger.debug('[System Tools v1] Almanack was not deleted', { reportId, status: result.status });
+      return notFound('Report');
+    }
 
     logger.info('[System Tools v1] Deleted capabilities report', { userId: user.id, reportId });
 

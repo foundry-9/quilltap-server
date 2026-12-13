@@ -27,7 +27,6 @@ const WIDGET_LOCAL: readonly string[] = [
   'components/chat/ChatSidebar.tsx',
   'components/chat/ImageModal.tsx',
   'components/chat/diagrams/DiagramLightbox.tsx',
-  'components/files/FilePreview/FilePreviewActions.tsx',
   'components/layout/left-sidebar/nav-flyout.tsx',
   'components/theme-inspect/InspectProvider.tsx',
   'components/ui/DeleteConfirmPopover.tsx',

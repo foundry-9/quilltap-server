@@ -84,7 +84,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   jest.mocked(getRepositories).mockReturnValue(mockRepos)
   jest.mocked(getRepositoriesSafe).mockResolvedValue(mockRepos)
-  setupAuthMocks(jest.mocked(getServerSession) as jest.Mock, mockRepos)
+  setupAuthMocks(jest.mocked(getServerSession) as unknown as Parameters<typeof setupAuthMocks>[0], mockRepos)
   mockRepos.files = { ...mockRepos.files, findByCategory: jest.fn(async () => []), delete: jest.fn() }
 })
 

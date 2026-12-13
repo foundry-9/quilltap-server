@@ -25,15 +25,15 @@ jest.mock('@/lib/logging/create-logger', () => ({
   }),
 }));
 
-const getFilesDirMock = jest.fn<() => string>();
+const getFilesDirMock = jest.fn<string, []>();
 
 jest.mock('@/lib/paths', () => ({
   getFilesDir: () => getFilesDirMock(),
 }));
 
-const projectsFindByIdMock = jest.fn<(id: string) => Promise<{ id: string; officialMountPointId: string | null } | null>>();
-const docMountPointsFindByIdMock = jest.fn<(id: string) => Promise<unknown>>();
-const charactersFindByIdRawMock = jest.fn<(id: string) => Promise<unknown>>();
+const projectsFindByIdMock = jest.fn<Promise<{ id: string; officialMountPointId: string | null } | null>, [string]>();
+const docMountPointsFindByIdMock = jest.fn<Promise<unknown>, [string]>();
+const charactersFindByIdRawMock = jest.fn<Promise<unknown>, [string]>();
 
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: () => ({
@@ -43,7 +43,7 @@ jest.mock('@/lib/repositories/factory', () => ({
   }),
 }));
 
-const getGeneralMountPointIdMock = jest.fn<() => Promise<string | null>>();
+const getGeneralMountPointIdMock = jest.fn<Promise<string | null>, []>();
 
 jest.mock('@/lib/instance-settings', () => ({
   getGeneralMountPointId: () => getGeneralMountPointIdMock(),

@@ -24,6 +24,8 @@ import { isPhotosRelativePath } from '@/lib/photos/photos-paths';
 import { buildMountBlobStorageKey, parseMountBlobStorageKey } from './mount-blob-key';
 import { likelyLinkOf, type CandidateLink, type MountBlobOwner } from './legacy-row-link';
 import { getErrorMessage } from '@/lib/error-utils';
+import type { LinkMetaWrite } from '@/lib/schemas/mount-index.types';
+import { writeLinkMeta } from './link-meta-write';
 
 const LOG_CONTEXT = 'file-storage.store-blob';
 
@@ -50,7 +52,7 @@ export interface StoredBlob {
   sha256: string;
 }
 
-export interface WriteStoreBlobInput {
+export interface WriteStoreBlobInput extends LinkMetaWrite {
   mountPointId: string;
   /** The path wanted, before any transcode rename or collision bump. */
   relativePath: string;
@@ -88,6 +90,8 @@ export interface WriteStoreBlobInput {
 /**
  * Store bytes as a blob in a database-backed store. Images are transcoded to
  * WebP by the pipeline beneath; the result describes the bytes as stored.
+ * The input's `meta` and `subjects` are written beside the new link as soon
+ * as the store has it (`writeLinkMeta`).
  */
 export async function writeStoreBlob(input: WriteStoreBlobInput): Promise<StoredBlob> {
   const indexText = input.indexText ?? false;
@@ -111,6 +115,9 @@ export async function writeStoreBlob(input: WriteStoreBlobInput): Promise<Stored
   if (!stored.blobId || !stored.linkId) {
     throw new Error(`Blob write to ${stored.relativePath} produced no blob link`);
   }
+  // The link's meta and subjects, written with it, here in the parent
+  // (refactor 4.17 Phase 7).
+  await writeLinkMeta(stored.linkId, input);
 
   logger.debug('Stored a blob in a document store', {
     context: LOG_CONTEXT,

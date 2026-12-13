@@ -79,7 +79,7 @@ const baseOptions = {
   chatId: 'chat-1',
   userId: 'user-1',
   connectionProfile: { id: 'profile-1', provider: 'OPENAI', modelName: 'gpt-4o-mini' } as any,
-  chatSettings: { cheapLLMSettings: { strategy: 'PROVIDER_CHEAPEST', fallbackToLocal: true } },
+  chatSettings: { cheapLLMSettings: { strategy: 'PROVIDER_CHEAPEST' as const, fallbackToLocal: true, allowCheapFallback: false } },
 };
 
 beforeEach(() => {

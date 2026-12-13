@@ -10,6 +10,7 @@
 import { logger } from '@/lib/logger'
 import { getRepositories } from '@/lib/repositories/factory'
 import { pickPrimaryProjectStore } from '@/lib/mount-index/project-store-naming'
+import { findProjectFileStats } from '@/lib/projects/project-file-stats'
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types'
 import {
   ProjectInfoToolOutput,
@@ -72,10 +73,11 @@ async function executeGetInfo(
     }
   }
 
-  // Count associated items in SQL (each table indexes projectId)
+  // Count associated items in SQL (each table indexes projectId); the files
+  // are its rows and the link meta in its own store (findProjectFileStats)
   const [chatCount, fileCount, memoryCount] = await Promise.all([
     repos.chats.count({ projectId: context.projectId }),
-    repos.files.count({ projectId: context.projectId }),
+    countProjectFiles(context.projectId),
     repos.memories.count({ projectId: context.projectId }),
   ])
   logger.debug('Project info counts', { projectId: context.projectId, chatCount, fileCount, memoryCount })
@@ -93,6 +95,17 @@ async function executeGetInfo(
     memoryCount,
     documentStore,
   }
+}
+
+/**
+ * How many files are filed under the project: its rows and the links with
+ * meta in its own store, enabled or not, one file once
+ * (`findProjectFileStats`; refactor 4.17 Phase 8).
+ */
+async function countProjectFiles(projectId: string): Promise<number> {
+  const count = (await findProjectFileStats([projectId], getRepositories())).get(projectId)?.count ?? 0
+  logger.debug('Project info: filed files', { projectId, count })
+  return count
 }
 
 /**

@@ -50,7 +50,7 @@ function withFindByIds<R extends { characters?: { findById?: (id: string) => Pro
   return repos
 }
 const textBlockParser = require('@/lib/tools/legacy/text-block-parser')
-const mockStripTextBlockMarkers = textBlockParser.stripTextBlockMarkers as jest.Mock
+const mockStripTextBlockMarkers = textBlockParser.stripTextBlockMarkers as jest.Mock<(text: string) => string>
 const mockLogger = require('@/lib/logger').logger as { info: jest.Mock; error: jest.Mock; debug: jest.Mock; warn: jest.Mock }
 
 describe('sanitizeWhisperMessage', () => {
@@ -169,7 +169,7 @@ describe('executeWhisperTool', () => {
         addMessage: jest.fn().mockResolvedValue('msg-1'),
       },
       characters: {
-        findById: jest.fn().mockImplementation((id: string) => {
+        findById: jest.fn<(id: string) => Promise<unknown>>().mockImplementation((id: string) => {
           if (id === 'char-target') {
             return Promise.resolve({ id: 'char-target', name: 'Alice', aliases: [] })
           }
@@ -206,7 +206,7 @@ describe('executeWhisperTool', () => {
         addMessage: jest.fn().mockResolvedValue('msg-1'),
       },
       characters: {
-        findById: jest.fn().mockImplementation((id: string) => {
+        findById: jest.fn<(id: string) => Promise<unknown>>().mockImplementation((id: string) => {
           if (id === 'char-target') {
             return Promise.resolve({ id: 'char-target', name: 'Bob', aliases: [] })
           }
@@ -242,7 +242,7 @@ describe('executeWhisperTool', () => {
         addMessage: jest.fn().mockResolvedValue('msg-1'),
       },
       characters: {
-        findById: jest.fn().mockImplementation((id: string) => {
+        findById: jest.fn<(id: string) => Promise<unknown>>().mockImplementation((id: string) => {
           if (id === 'char-caller') {
             return Promise.resolve({ id: 'char-caller', name: 'Alice', aliases: [] })
           }
@@ -278,7 +278,7 @@ describe('executeWhisperTool', () => {
         addMessage: jest.fn().mockResolvedValue('msg-1'),
       },
       characters: {
-        findById: jest.fn().mockImplementation((id: string) => {
+        findById: jest.fn<(id: string) => Promise<unknown>>().mockImplementation((id: string) => {
           if (id === 'char-alice1') {
             return Promise.resolve({ id: 'char-alice1', name: 'Alice', aliases: [] })
           }
@@ -316,7 +316,7 @@ describe('executeWhisperTool', () => {
         addMessage: jest.fn().mockResolvedValue('msg-1'),
       },
       characters: {
-        findById: jest.fn().mockImplementation((id: string) => {
+        findById: jest.fn<(id: string) => Promise<unknown>>().mockImplementation((id: string) => {
           if (id === 'char-target') {
             return Promise.resolve({ id: 'char-target', name: 'Alice', aliases: [] })
           }
@@ -351,7 +351,7 @@ describe('executeWhisperTool', () => {
         addMessage: jest.fn().mockResolvedValue('msg-1'),
       },
       characters: {
-        findById: jest.fn().mockImplementation((id: string) => {
+        findById: jest.fn<(id: string) => Promise<unknown>>().mockImplementation((id: string) => {
           if (id === 'char-target') {
             return Promise.resolve({ id: 'char-target', name: 'Alice', aliases: [] })
           }
@@ -367,7 +367,7 @@ describe('executeWhisperTool', () => {
     )
 
     expect(mockRepos.chats.addMessage).toHaveBeenCalled()
-    const call = (mockRepos.chats.addMessage as jest.Mock).mock.calls[0]
+    const call = (mockRepos.chats.addMessage as jest.Mock).mock.calls[0] as [unknown, Record<string, unknown>]
     const message = call[1]
 
     expect(message.role).toBe('ASSISTANT')
@@ -392,7 +392,7 @@ describe('executeWhisperTool', () => {
         addMessage: jest.fn().mockResolvedValue('msg-1'),
       },
       characters: {
-        findById: jest.fn().mockImplementation((id: string) => {
+        findById: jest.fn<(id: string) => Promise<unknown>>().mockImplementation((id: string) => {
           if (id === 'char-target') {
             return Promise.resolve({ id: 'char-target', name: 'Alice', aliases: [] })
           }
@@ -429,7 +429,7 @@ describe('executeWhisperTool', () => {
         addMessage: jest.fn().mockResolvedValue('msg-1'),
       },
       characters: {
-        findById: jest.fn().mockImplementation((id: string) => {
+        findById: jest.fn<(id: string) => Promise<unknown>>().mockImplementation((id: string) => {
           if (id === 'char-target') {
             return Promise.resolve({
               id: 'char-target',
@@ -458,7 +458,7 @@ describe('executeWhisperTool', () => {
         findById: jest.fn().mockResolvedValue(null),
         addMessage: jest.fn().mockResolvedValue('msg-1'),
       },
-      characters: { findById: jest.fn().mockResolvedValue(null) },
+      characters: { findById: jest.fn<(id: string) => Promise<unknown>>().mockResolvedValue(null) },
     }
     mockGetRepositories.mockReturnValue(withFindByIds(mockRepos) as any)
 
@@ -487,7 +487,7 @@ describe('executeWhisperTool', () => {
         addMessage: jest.fn().mockResolvedValue('msg-1'),
       },
       characters: {
-        findById: jest.fn().mockImplementation((id: string) => {
+        findById: jest.fn<(id: string) => Promise<unknown>>().mockImplementation((id: string) => {
           if (id === 'char-target') {
             return Promise.resolve({ id: 'char-target', name: 'Alice', aliases: [] })
           }
@@ -505,7 +505,7 @@ describe('executeWhisperTool', () => {
     )
 
     expect(result.success).toBe(true)
-    const call = (mockRepos.chats.addMessage as jest.Mock).mock.calls[0]
+    const call = (mockRepos.chats.addMessage as jest.Mock).mock.calls[0] as [unknown, Record<string, unknown>]
     expect(call[1].content).toBe('Clean message content')
   })
 
@@ -525,7 +525,7 @@ describe('executeWhisperTool', () => {
         addMessage: jest.fn().mockResolvedValue('msg-1'),
       },
       characters: {
-        findById: jest.fn().mockImplementation((id: string) => {
+        findById: jest.fn<(id: string) => Promise<unknown>>().mockImplementation((id: string) => {
           if (id === 'char-target') {
             return Promise.resolve({ id: 'char-target', name: 'Alice', aliases: [] })
           }
@@ -551,7 +551,7 @@ describe('executeWhisperTool', () => {
         findById: jest.fn().mockRejectedValue(mockError),
         addMessage: jest.fn().mockResolvedValue('msg-1'),
       },
-      characters: { findById: jest.fn().mockResolvedValue(null) },
+      characters: { findById: jest.fn<(id: string) => Promise<unknown>>().mockResolvedValue(null) },
     }
     mockGetRepositories.mockReturnValue(withFindByIds(mockRepos) as any)
 
@@ -580,7 +580,7 @@ describe('executeWhisperTool', () => {
         addMessage: jest.fn().mockResolvedValue('msg-1'),
       },
       characters: {
-        findById: jest.fn().mockImplementation((id: string) => {
+        findById: jest.fn<(id: string) => Promise<unknown>>().mockImplementation((id: string) => {
           if (id === 'char-target') {
             return Promise.resolve({ id: 'char-target', name: 'Alice', aliases: [] })
           }
@@ -596,7 +596,7 @@ describe('executeWhisperTool', () => {
     )
 
     expect(mockRepos.chats.addMessage).toHaveBeenCalled()
-    const call = (mockRepos.chats.addMessage as jest.Mock).mock.calls[0]
+    const call = (mockRepos.chats.addMessage as jest.Mock).mock.calls[0] as [unknown, Record<string, unknown>]
     const message = call[1]
 
     expect(message.id).toBeDefined()

@@ -13,12 +13,12 @@ jest.mock('@/lib/logger', () => {
   return { logger: base }
 })
 
-const mockResolveHome = jest.fn<(...args: unknown[]) => Promise<unknown>>()
+const mockResolveHome = jest.fn<Promise<unknown>, unknown[]>()
 jest.mock('@/lib/wardrobe/item-images', () => ({
   resolveWardrobeItemHome: (...args: unknown[]) => mockResolveHome(...args),
 }))
 
-const mockGenerate = jest.fn<(...args: unknown[]) => Promise<unknown>>()
+const mockGenerate = jest.fn<Promise<unknown>, unknown[]>()
 jest.mock('@/lib/wardrobe/item-image-generation', () => {
   class NoWardrobeImageProfileError extends Error {}
   class WardrobeImageGenerationError extends Error {
@@ -93,7 +93,7 @@ describe('handleWardrobeItemImageGeneration', () => {
   })
 
   it.each([
-    ['no usable profile', () => new NoWardrobeImageProfileError('none')],
+    ['no usable profile', () => new NoWardrobeImageProfileError()],
     ['an archived owner', () => new CharacterArchivedError('archived')],
     ['a refusal', () => new WardrobeImageGenerationError('refused', [], true)],
   ])('ends quietly on %s', async (_label, makeError) => {

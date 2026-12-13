@@ -36,13 +36,11 @@ You can open and edit `description.md` and `instructions.md` in the Scriptorium 
 
 ## Adding Files
 
-1. Open the project and find the **Files** card.
-2. Click **Upload Files**.
-3. Choose one or more files. The button shows progress such as "Uploading 2/5…" while it works.
+1. Open the project and open the **Files** card.
+2. Go into the folder you want, if any.
+3. Click **Upload here** and choose one or more files. The button reads "Uploading…" while it works.
 
-The upload button accepts JPEG, PNG, GIF and WebP images, PDF, plain text, Markdown and CSV files. For other kinds of file, click **Browse All Files** and use **Upload here** inside the browser window. The browser takes any file type.
-
-A file you upload goes into the top folder of the store. If a file with the same name is already in the folder, the new file replaces it. The store holds one file per name in each folder, so rename a file first if you want to keep both.
+Any file type is accepted. A file you upload goes into the folder you are in. If a file with the same name is already in the folder, the new file replaces it. The store holds one file per name in each folder, so rename a file first if you want to keep both.
 
 ### Getting Files From Elsewhere
 
@@ -57,11 +55,13 @@ To move a file between two projects, do the same from one project's store to the
 
 ## The Files Card
 
-The **Files** card shows the number of files and a list of the first ten, with a thumbnail, the file name, its size and its type. A line at the bottom says how many more there are. Click a file to preview it. The preview window has arrows to step through the files and a button to delete the file.
+The **Files** card's heading shows how many files the project's store holds. Open the card to see them. The card holds a compact copy of the file browser described below, so its rows look like the rows on the Files page and each has the same **⋮** menu. Click a file name to open it in a viewer.
+
+If the project has no store of its own yet, the heading says "No document store of its own". See the troubleshooting section below.
 
 ## The File Browser
 
-Click **Browse All Files** to open the **Project Files** window. It is the Scriptorium's folder browser, pointed at the project's store.
+The card and the **Project Files** window (click **Browse All Files** at the bottom of the card) show the same browser over the project's store. The window gives it more room.
 
 - Click a folder to go into it. Use the path across the top to go back.
 - **Search this store…** finds files by path.
@@ -72,11 +72,13 @@ Click **Browse All Files** to open the **Project Files** window. It is the Scrip
 
 Every file and folder has a **⋮** menu. On a file it offers **Open**, **Download**, **Rename**, **Move to…**, **Copy to…**, **Hard link to…**, **Edit description…** (for an image, PDF or Word document) and **Delete**. Where your system can share files, it also offers **Share…** ([Sharing a File or Picture](sharing.md)). See Scriptorium for the full tour.
 
-Closing the window refreshes the **Files** card.
+A change made in the window shows in the card at once.
 
 ## Deleting Files
 
-Delete a file from the preview window or from the **⋮** menu in the browser. Deletion is permanent. Quilltap has no trash to recover from. Deleting a folder deletes everything in it.
+Delete a file from its **⋮** menu, or tick several with **Select** and delete them together. Quilltap asks you to confirm first. If the file is in use somewhere else, for example as a character's portrait or as an attachment on a chat message, Quilltap asks a second time and lists those uses. If you confirm, the file is removed from each of them, and a message that carried it gets a note saying its attachment was deleted.
+
+Deletion is permanent. Quilltap has no trash to recover from. Deleting a folder deletes everything in it.
 
 ## How Characters Use Project Files
 
@@ -115,10 +117,8 @@ The **The Scriptorium** card on the project page lists other document stores lin
 
 ### I uploaded a file and cannot see it
 
-- Wait for the upload to finish. The button shows progress.
-- Reload the page if the card still shows the old count.
-- Check you are in the right project.
-- If the file type is not accepted by **Upload Files**, use **Browse All Files** and **Upload here**.
+- Wait for the upload to finish. The button reads "Uploading…" until it does.
+- Check you are in the right project, and in the folder you uploaded into.
 
 ### A character says the file does not exist
 
@@ -132,7 +132,7 @@ The **The Scriptorium** card on the project page lists other document stores lin
 The project's files live in one store: the project's own. Quilltap does not use a different store, or a folder elsewhere, when that store cannot be used. The action fails with a message that names the store.
 
 - **The store is disabled.** Open the Scriptorium, edit the store, and turn **Enabled** back on.
-- **The store reads a folder on disk.** Characters can still read and write its files, but uploads from the **Files** card and chat attachments cannot be saved into it. Put the file in the folder yourself, or use **Convert** on the store's card to make it database-backed. See [The Scriptorium: Document Stores](mount-points.md).
+- **The store reads a folder on disk.** Characters can still read and write its files, but chat attachments cannot be saved into it. Put the file in the folder yourself, or use **Convert** on the store's card to make it database-backed. See [The Scriptorium: Document Stores](mount-points.md).
 - **The store was deleted.** Restart Quilltap. It gives the project a new store when it starts.
 
 ### A new upload replaced an old file

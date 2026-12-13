@@ -12,7 +12,7 @@ import { getRepositories, type RepositoryContainer } from '@/lib/repositories/fa
 import type { ExportOptions, ExportPreview } from './types';
 import type { Memory } from '@/lib/schemas/types';
 import { listPortableInstanceSettings } from '@/lib/instance-settings';
-import { isFileExcludedFromExport } from './excluded-files';
+import { libraryFileName, listExportableLibraryFiles } from './library-files';
 import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = baseLogger.child({ module: 'export:quilltap-export-service' });
@@ -303,18 +303,10 @@ export async function previewExport(
       }
 
       case 'files': {
-        const allFiles = options.scope === 'all'
-          ? (await repos.files.findAll()).filter((f) => !isFileExcludedFromExport(f))
-          : [];
-        const ids = options.scope === 'all'
-          ? allFiles.map(f => f.id)
-          : entityIds;
-
-        for (const id of ids) {
-          const file = await repos.files.findById(id);
-          if (file) {
-            entities.push({ id: file.id, name: file.originalFilename });
-          }
+        // Stored files by link id, as the writer streams them (refactor 4.17 Phase 10).
+        const files = await listExportableLibraryFiles(repos, options.scope === 'all' ? undefined : entityIds);
+        for (const { link } of files) {
+          entities.push({ id: link.id, name: libraryFileName(link) });
         }
         break;
       }

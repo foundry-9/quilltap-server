@@ -22,6 +22,7 @@ jest.mock('@/lib/services/chat-message/pseudo-tool.service', () => ({
 }))
 
 import { resolveTurnToolSlate, type TurnToolSlateParams } from '@/lib/services/chat-message/turn-tools.service'
+import { offeredTools } from '@/lib/tools/effects'
 import { buildTools } from '@/lib/services/chat-message/streaming.service'
 import { checkResolvedToolMode, SIMPLE_JSON_STOP } from '@/lib/services/chat-message/pseudo-tool.service'
 
@@ -57,6 +58,7 @@ describe('resolveTurnToolSlate', () => {
       useNativeWebSearch: false,
       customToolEffects: new Map(),
       pluginToolEffects: new Map(),
+      offer: offeredTools(['wardrobe_list']),
     })
   })
 

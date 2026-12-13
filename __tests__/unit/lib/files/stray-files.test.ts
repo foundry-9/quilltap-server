@@ -171,6 +171,41 @@ describe('settleStrayFiles', () => {
     expect(outcome).toMatchObject({ mode: 'file', filed: 1, discarded: 0, errors: [] })
   })
 
+  it('gives the new link the row\'s own meta (refactor 4.17 Phase 7)', async () => {
+    const TAG = '7d2e4f60-1a3b-4c5d-8e9f-0a1b2c3d4e5f'
+    const picture = file('picture', {
+      fileStatus: 'orphaned',
+      originalFilename: 'picture.png',
+      mimeType: 'image/png',
+      category: 'IMAGE',
+      source: 'GENERATED',
+      width: 320,
+      height: 200,
+      generationPrompt: 'a lamp-lit study',
+      generationModel: 'paint-1',
+      tags: [TAG],
+    })
+    const repos = makeRepos([picture])
+
+    await settleStrayFiles(repos as never, 'file')
+
+    expect(mockWrite).toHaveBeenCalledWith(expect.objectContaining({
+      filename: 'picture.png',
+      subfolder: 'recovered',
+      meta: expect.objectContaining({
+        category: 'IMAGE',
+        source: 'GENERATED',
+        width: 320,
+        height: 200,
+        generationPrompt: 'a lamp-lit study',
+        generationModel: 'paint-1',
+        tags: [TAG],
+      }),
+      // A stray is linked to nothing, so its link has no subjects.
+      subjects: [],
+    }))
+  })
+
   it('removes copies under either mode, and unique strays only under discard', async () => {
     const rows = [
       file('tracked', { storageKey: 'mount-blob:mp:b0', sha256: 'sha-shared' }),

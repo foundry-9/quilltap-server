@@ -50,6 +50,7 @@ For each selected provider that needs a key, paste the key and click **Validate*
 - A green check and "Connection validated successfully" mean the provider accepted the key.
 - A red notice means it did not. The provider reports only that it "did not accept" the key, so check that you copied all of it, that you chose the right provider, and that your account has credits.
 - Quilltap saves the key only after the provider accepts it. A mistyped key leaves nothing behind. Validating again with a corrected key replaces the one the wizard saved. It does not create a second copy.
+- If the same key is already stored for that provider, Quilltap uses the stored key instead of saving a second copy, and the profiles the wizard saves point at it. This holds even when you run the wizard again in another browser tab or another browser. A key you stored yourself in **Settings** is never changed by the wizard: if you later validate a different key for that provider, the wizard saves the new key as a separate key.
 - Wizard-created keys are labeled "(Setup Wizard)" followed by the provider name, for example "Anthropic (Setup Wizard)". You can rename them later in **Settings**.
 - If you change a key or an address after validating, the check disappears and **Next** stays greyed out until you validate again.
 

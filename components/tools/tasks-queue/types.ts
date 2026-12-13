@@ -7,7 +7,7 @@ export interface QueueStats {
   completed: number
   dead: number
   paused: number
-  /** Jobs held for their chat's next turn. */
+  /** Jobs held for their chat's next turn or for an API key. */
   held: number
   activeTotal: number
 }
@@ -42,6 +42,8 @@ export interface JobDetail {
   characterName?: string
   /** An avatar refresh held until the chat's next turn. */
   awaitingTurn?: boolean
+  /** An embedding job held until its embedding profile has an API key. */
+  awaitingKey?: boolean
 }
 
 export interface QueueData {

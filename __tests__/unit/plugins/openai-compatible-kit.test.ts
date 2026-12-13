@@ -50,7 +50,7 @@ describe('openAIClient', () => {
   }
 
   it('gives a non-chat call its kind’s budget and no retries', () => {
-    for (const kind of ['keyCheck', 'modelList', 'embedding', 'image', 'search', 'imageDownload'] as const) {
+    for (const kind of ['keyCheck', 'modelList', 'embedding', 'image', 'search', 'imageDownload', 'moderation'] as const) {
       expect(optionsOf(kind)).toEqual({
         apiKey: 'k',
         baseURL: 'https://api.example.test/v1',

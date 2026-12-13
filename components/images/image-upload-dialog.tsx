@@ -10,12 +10,14 @@ import { useState, useRef, useId, FormEvent } from 'react';
 import { BaseModal } from '@/components/ui/BaseModal';
 import { ImageGenerationDialog } from './image-generation-dialog';
 import { errorSentence } from '@/lib/api/contract/errors';
+import type { ImageCreatedResponse } from '@/lib/api/contract/responses/images';
 import { getErrorMessage } from '@/lib/error-utils';
 
 interface ImageUploadDialogProps {
   isOpen: boolean;
   onClose: () => void;
-  onSuccess?: () => void;
+  /** The stored pictures' link ids (one for an upload or import; one per picture generated). */
+  onSuccess?: (linkIds: string[]) => void;
   contextType?: 'CHARACTER' | 'CHAT' | 'THEME';
   contextId?: string;
   /** Shape for the Generate tab; the avatar picker passes `portrait`. */
@@ -40,6 +42,7 @@ export function ImageUploadDialog({ isOpen, onClose, onSuccess, contextType, con
     setUploading(true);
 
     try {
+      let created: ImageCreatedResponse;
       if (uploadMode === 'file') {
         if (!selectedFile) {
           throw new Error('Please select a file');
@@ -63,6 +66,7 @@ export function ImageUploadDialog({ isOpen, onClose, onSuccess, contextType, con
         if (!response.ok) {
           throw new Error(errorSentence(data) ?? 'Failed to upload image');
         }
+        created = data as ImageCreatedResponse;
       } else {
         // URL import
         if (!imageUrl) {
@@ -84,11 +88,12 @@ export function ImageUploadDialog({ isOpen, onClose, onSuccess, contextType, con
         if (!response.ok) {
           throw new Error(errorSentence(data) ?? 'Failed to import image');
         }
+        created = data as ImageCreatedResponse;
       }
 
       // Success
       handleClose();
-      onSuccess?.();
+      onSuccess?.(created.data?.id ? [created.data.id] : []);
     } catch (err) {
       setError(getErrorMessage(err, 'Failed to upload/import image'));
     } finally {
@@ -108,9 +113,9 @@ export function ImageUploadDialog({ isOpen, onClose, onSuccess, contextType, con
     setShowGeneration(false);
   }
 
-  function handleGenerationSuccess() {
+  function handleGenerationSuccess(linkIds: string[] = []) {
     handleClose();
-    onSuccess?.();
+    onSuccess?.(linkIds);
   }
 
   return (

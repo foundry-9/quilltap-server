@@ -10,8 +10,8 @@
  * {@link getInstanceSettings} and {@link updateInstanceSettings}, over the 25
  * preference keys (`./preference-rows.ts`). They were the `chat_settings`
  * row until `fold-chat-settings-into-instance-settings-v1` (refactor 4.17
- * spec 6, §5.3); that table is frozen and nothing reads it
- * (`settings-store-chokepoint.test.ts`). The typed getters and setters below
+ * spec 6, §5.3); `drop-chat-settings-table-v1` (4.18) dropped the table,
+ * and nothing may name it again (`settings-store-chokepoint.test.ts`). The typed getters and setters below
  * serve the other keys.
  *
  * Why instance-wide rather than per-user: Quilltap is single-user per

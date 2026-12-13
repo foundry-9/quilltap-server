@@ -711,15 +711,15 @@ describe('the availability gate in the draft', () => {
 
     it('blocks a condition with no metadata key', () => {
       const draft = gated()
-      draft.gateConditions = [{ id: 'g1', key: '  ', comparator: 'eq', operand: { kind: 'boolean', value: true } }]
+      draft.gateConditions = [{ id: 'g1', subject: "metadata", key: '  ', comparator: 'eq', operand: { kind: 'boolean', value: true } }]
       expect(gateErrors(draft).some((m) => m.includes('needs a metadata key'))).toBe(true)
     })
 
     it('blocks ordering against text, and containment against a number', () => {
       const draft = gated()
       draft.gateConditions = [
-        { id: 'g1', key: 'rank', comparator: 'gte', operand: { kind: 'string', text: 'senior' } },
-        { id: 'g2', key: 'abilities', comparator: 'contains', operand: { kind: 'number', text: '7' } },
+        { id: 'g1', subject: "metadata", key: 'rank', comparator: 'gte', operand: { kind: 'string', text: 'senior' } },
+        { id: 'g2', subject: "metadata", key: 'abilities', comparator: 'contains', operand: { kind: 'number', text: '7' } },
       ]
       const errors = gateErrors(draft)
       expect(errors.some((m) => m.includes('can only order numbers'))).toBe(true)
@@ -729,8 +729,8 @@ describe('the availability gate in the draft', () => {
     it('blocks an empty substring and an unparseable number', () => {
       const draft = gated()
       draft.gateConditions = [
-        { id: 'g1', key: 'abilities', comparator: 'contains', operand: { kind: 'string', text: '' } },
-        { id: 'g2', key: 'rank', comparator: 'eq', operand: { kind: 'number', text: '' } },
+        { id: 'g1', subject: "metadata", key: 'abilities', comparator: 'contains', operand: { kind: 'string', text: '' } },
+        { id: 'g2', subject: "metadata", key: 'rank', comparator: 'eq', operand: { kind: 'number', text: '' } },
       ]
       const errors = gateErrors(draft)
       expect(errors.some((m) => m.includes('must not be empty'))).toBe(true)
@@ -740,8 +740,8 @@ describe('the availability gate in the draft', () => {
     it('blocks the same key tested twice with the same comparator', () => {
       const draft = gated()
       draft.gateConditions = [
-        { id: 'g1', key: 'rank', comparator: 'gte', operand: { kind: 'number', text: '3' } },
-        { id: 'g2', key: 'rank', comparator: 'gte', operand: { kind: 'number', text: '5' } },
+        { id: 'g1', subject: "metadata", key: 'rank', comparator: 'gte', operand: { kind: 'number', text: '3' } },
+        { id: 'g2', subject: "metadata", key: 'rank', comparator: 'gte', operand: { kind: 'number', text: '5' } },
       ]
       expect(gateErrors(draft).some((m) => m.includes('only once'))).toBe(true)
     })
@@ -749,14 +749,14 @@ describe('the availability gate in the draft', () => {
     it('says nothing about a gate the author has switched off', () => {
       const draft = gated()
       draft.gateMode = 'none'
-      draft.gateConditions = [{ id: 'g1', key: '', comparator: 'eq', operand: { kind: 'boolean', value: true } }]
+      draft.gateConditions = [{ id: 'g1', subject: "metadata", key: '', comparator: 'eq', operand: { kind: 'boolean', value: true } }]
       expect(gateErrors(draft)).toEqual([])
     })
 
     it('passes a complete gate', () => {
       const draft = gated()
       draft.gateConditions = [
-        { id: 'g1', key: 'toolAbilities', comparator: 'contains', operand: { kind: 'string', text: 'programmable' } },
+        { id: 'g1', subject: "metadata", key: 'toolAbilities', comparator: 'contains', operand: { kind: 'string', text: 'programmable' } },
       ]
       expect(gateErrors(draft)).toEqual([])
       expect(QtapCustomToolSchema.safeParse(definitionFromDraft(draft)).success).toBe(true)
@@ -868,9 +868,9 @@ describe('effects in the draft', () => {
   it('errors on a target with the wrong prefix, an underscore-guarded path, and a blank', () => {
     const draft = newDraft()
     draft.effects = [
-      { id: 'e1', when: { kind: 'always' }, target: 'nowhere.x', valueKind: 'literal-number', value: '1' },
-      { id: 'e2', when: { kind: 'always' }, target: 'state._secret', valueKind: 'literal-number', value: '1' },
-      { id: 'e3', when: { kind: 'always' }, target: '', valueKind: 'literal-number', value: '1' },
+      { ...newDraftEffect('write'), id: 'e1', when: { kind: 'always' }, target: 'nowhere.x', valueKind: 'literal-number', value: '1' },
+      { ...newDraftEffect('write'), id: 'e2', when: { kind: 'always' }, target: 'state._secret', valueKind: 'literal-number', value: '1' },
+      { ...newDraftEffect('write'), id: 'e3', when: { kind: 'always' }, target: '', valueKind: 'literal-number', value: '1' },
     ]
     expect(effectIssues(draft).filter((i) => i.severity === 'error')).toHaveLength(3)
   })
@@ -878,7 +878,7 @@ describe('effects in the draft', () => {
   it('errors on the bare-prose quoting trap', () => {
     const draft = newDraft()
     draft.effects = [
-      { id: 'e1', when: { kind: 'always' }, target: 'metadata.lockpick', valueKind: 'expression', value: 'broken pick' },
+      { ...newDraftEffect('write'), id: 'e1', when: { kind: 'always' }, target: 'metadata.lockpick', valueKind: 'expression', value: 'broken pick' },
     ]
     const issues = effectIssues(draft)
     expect(issues.some((i) => i.severity === 'error' && i.message.includes('does not parse'))).toBe(true)
@@ -887,7 +887,7 @@ describe('effects in the draft', () => {
   it('errors on an expression naming an undeclared parameter', () => {
     const draft = newDraft()
     draft.effects = [
-      { id: 'e1', when: { kind: 'always' }, target: 'state.x', valueKind: 'expression', value: '{{params.ghost}} + 1' },
+      { ...newDraftEffect('write'), id: 'e1', when: { kind: 'always' }, target: 'state.x', valueKind: 'expression', value: '{{params.ghost}} + 1' },
     ]
     expect(effectIssues(draft).some((i) => i.message.includes('ghost'))).toBe(true)
   })
@@ -895,8 +895,8 @@ describe('effects in the draft', () => {
   it('errors on {{llm}} (and a verbatim llm condition) without the oracle enabled', () => {
     const draft = newDraft()
     draft.effects = [
-      { id: 'e1', when: { kind: 'always' }, target: 'state.x', valueKind: 'expression', value: '{{llm}}' },
-      { id: 'e2', when: { kind: 'verbatim', when: { llm: { ok: true } } }, target: 'state.y', valueKind: 'literal-number', value: '1' },
+      { ...newDraftEffect('write'), id: 'e1', when: { kind: 'always' }, target: 'state.x', valueKind: 'expression', value: '{{llm}}' },
+      { ...newDraftEffect('write'), id: 'e2', when: { kind: 'verbatim', when: { llm: { ok: true } } }, target: 'state.y', valueKind: 'literal-number', value: '1' },
     ]
     expect(effectIssues(draft).filter((i) => i.severity === 'error')).toHaveLength(2)
 
@@ -909,6 +909,7 @@ describe('effects in the draft', () => {
   it('errors past the effects cap', () => {
     const draft = newDraft()
     draft.effects = Array.from({ length: 17 }, (_, i) => ({
+      ...newDraftEffect('write'),
       id: `e${i}`,
       when: { kind: 'always' as const },
       target: `state.k${i}`,
@@ -1012,7 +1013,7 @@ describe('trigger phrases in the draft', () => {
   })
 
   it('emits triggers right after chipLabel, and none while empty', () => {
-    const draft = draftFromDefinition({ ...BASE, chipLabel: 'Spell', triggers: ['abracadabra'] })
+    const draft = draftFromDefinition({ ...BASE, chipLabel: 'Spell', triggers: ['abracadabra'] })!
     expect(Object.keys(definitionFromDraft(draft)).slice(0, 5)).toEqual([
       '$schema',
       'name',
@@ -1025,7 +1026,7 @@ describe('trigger phrases in the draft', () => {
   })
 
   it('errors on a phrase too short, padded, or repeated ignoring case', () => {
-    const draft = draftFromDefinition(BASE)
+    const draft = draftFromDefinition(BASE)!
     draft.triggers = ['ok', ' abracadabra', 'Hocus', 'HOCUS']
     const issues = triggerIssues(draft)
     expect(issues.every((i) => i.severity === 'error')).toBe(true)
@@ -1033,7 +1034,7 @@ describe('trigger phrases in the draft', () => {
   })
 
   it('errors past the cap', () => {
-    const draft = draftFromDefinition(BASE)
+    const draft = draftFromDefinition(BASE)!
     draft.triggers = Array.from({ length: 9 }, (_, i) => `phrase ${i}`)
     expect(triggerIssues(draft).some((i) => i.severity === 'error')).toBe(true)
   })
@@ -1042,7 +1043,7 @@ describe('trigger phrases in the draft', () => {
     const draft = draftFromDefinition({
       ...BASE,
       outcomes: [{ when: true, message: 'You cry ABRACADABRA and the door opens.', state: 'info' }],
-    })
+    })!
     draft.triggers = ['abracadabra']
     const outcomeId = draft.outcomes[0].id
     const echoes = validateDraft(draft).filter((i) => i.where.section === 'message' && i.where.id === outcomeId)
@@ -1052,7 +1053,7 @@ describe('trigger phrases in the draft', () => {
   })
 
   it('warns when the chip label or consult prompt echoes a trigger', () => {
-    const draft = draftFromDefinition(BASE)
+    const draft = draftFromDefinition(BASE)!
     draft.triggers = ['abracadabra']
     draft.chipLabel = 'Abracadabra!'
     draft.llmEnabled = true

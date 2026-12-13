@@ -4,7 +4,7 @@ import { computeDisplacedSlots, wearItemIntoSlots } from '@/lib/wardrobe/slot-op
 import { applyDisplacement } from '@/lib/wardrobe/outfit-displacement'
 import { resolveWearable } from '@/lib/wardrobe/wear-ops'
 import { buildWearablePool } from '@/lib/wardrobe/pool'
-import type { WardrobeItem } from '@/lib/schemas/wardrobe.types'
+import type { EquippedSlots, WardrobeItem } from '@/lib/schemas/wardrobe.types'
 import { describeOutfit, decorateOutfitItems } from '@/lib/wardrobe/outfit-description'
 import { HAIR_STYLING_PRECEDENCE_NOTE } from '@/lib/wardrobe/slot-guidance'
 import { ledgerOver } from '@/__tests__/helpers/wardrobe-wear-ledger'
@@ -469,8 +469,8 @@ describe('wardrobe outfit utilities', () => {
   describe('applyDisplacement (load → gesture → commit)', () => {
     let repos: {
       chats: {
-        getEquippedOutfitForCharacter: jest.Mock
-        setEquippedOutfit: jest.Mock
+        getEquippedOutfitForCharacter: jest.Mock<(...args: unknown[]) => Promise<EquippedSlots | null>>
+        setEquippedOutfit: jest.Mock<(chatId: string, characterId: string, slots: EquippedSlots) => Promise<EquippedSlots>>
       }
       wardrobeWear: ReturnType<typeof ledgerOver>
     }
@@ -692,16 +692,19 @@ describe('wardrobe outfit utilities', () => {
   })
   describe('applyDisplacement — ledger source and composite credit', () => {
     let repos: {
-      chats: { getEquippedOutfitForCharacter: jest.Mock; setEquippedOutfit: jest.Mock }
+      chats: {
+        getEquippedOutfitForCharacter: jest.Mock<(...args: unknown[]) => Promise<EquippedSlots | null>>
+        setEquippedOutfit: jest.Mock<(chatId: string, characterId: string, slots: EquippedSlots) => Promise<EquippedSlots>>
+      }
       wardrobeWear: ReturnType<typeof ledgerOver>
     }
-    const EMPTY = { top: [], bottom: [], footwear: [], accessories: [], hair: [] }
+    const EMPTY: EquippedSlots = { top: [], bottom: [], footwear: [], accessories: [], hair: [] }
 
     beforeEach(() => {
       repos = {
         chats: {
           getEquippedOutfitForCharacter: jest.fn(async () => ({ ...EMPTY, top: ['shirt-1'] })),
-          setEquippedOutfit: jest.fn(async (_c: string, _ch: string, slots: unknown) => slots),
+          setEquippedOutfit: jest.fn(async (_c: string, _ch: string, slots: EquippedSlots) => slots),
         },
       } as typeof repos
       repos.wardrobeWear = ledgerOver(repos.chats)

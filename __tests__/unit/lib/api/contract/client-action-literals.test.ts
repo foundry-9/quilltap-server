@@ -47,9 +47,6 @@ const TEMPLATE_SITES: Record<string, Array<{ route: ApiPath; actions: string[] }
   'components/settings/connection-profiles/ModelManagerModal.tsx': [{ route: '/api/v1/models', actions: ['load', 'unload', 'download', 'remove'] }],
   'components/settings/embedding-profiles/ProfileList.tsx': [{ route: '/api/v1/embedding-profiles/[id]', actions: ['refit', 'reindex'] }],
   'components/wardrobe/WardrobeTransferDialog.tsx': [{ route: '/api/v1/wardrobe', actions: ['move-to-tier', 'copy-to-tier'] }],
-  'components/images/embedded-gallery/hooks/useAvatarRolls.ts': [
-    { route: '/api/v1/characters/[id]/avatar-rolls/[fileId]', actions: ['save-to-album', 'set-avatar'] },
-  ],
   'components/workspace/StandaloneDocumentView.tsx': [
     { route: '/api/v1/documents', actions: ['write-document', 'read-document', 'open-document', 'rename-document', 'delete-document'] },
   ],

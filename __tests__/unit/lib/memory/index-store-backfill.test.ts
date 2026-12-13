@@ -88,6 +88,7 @@ describe('Memory index backfill', () => {
     findByCharacterId: jest.Mock
     findBySourceMessageId: jest.Mock
     updateForCharacter: jest.Mock
+    addRelatedMemoryIds: jest.Mock
     deleteForCharacter: jest.Mock
     deleteBySourceMessageId: jest.Mock
     searchByContent: jest.Mock

@@ -104,6 +104,7 @@ function makeTurnTranscript(opts: {
     userCharacterId: opts.userCharacterName ? 'user-char-id' : undefined,
     userCharacterName: opts.userCharacterName,
     userCharacterPronouns: null,
+    turnTimestamp: null,
     characterSlices: [{
       characterId: 'char-1',
       characterName: opts.characterName,
@@ -598,7 +599,7 @@ describe('Cheap LLM Tasks Service', () => {
       const names = new Map([['p-charlie', 'Charlie'], ['p-friday', 'Friday']])
       await titleChat(messages, undefined, testSelection, testUserId, 'chat-1', names)
 
-      const sent = mockSendMessage.mock.calls[0][0].messages as Array<{ role: string; content: string }>
+      const sent = (mockSendMessage.mock.calls[0][0] as { messages: Array<{ role: string; content: string }> }).messages
       const transcript = sent.find(m => m.role === 'user')!.content
       expect(transcript).toBe(
         'Charlie: Shall we set sail?\n\nFriday: At dawn, and not a minute later.\n\nCharacter: Aye.',

@@ -5,8 +5,8 @@
  * generated pictures (spec §4.3).
  */
 
-jest.mock('@/lib/file-storage/manager', () => ({
-  fileStorageManager: { downloadFile: jest.fn() },
+jest.mock('@/lib/files/stored-file-ref', () => ({
+  readStoredFileBytes: jest.fn(),
 }))
 
 
@@ -28,7 +28,7 @@ async function png(colour: { r: number; g: number; b: number }, width = 48, heig
 }
 
 function source(id: string, width = 48, height = 27): CollageSource {
-  return { fileId: id, sha256: id.padStart(64, '0'), width, height, file: { id } as never }
+  return { linkId: id, sha256: id.padStart(64, '0'), width, height, link: { id } as never }
 }
 
 async function setup(count: number) {
@@ -39,7 +39,7 @@ async function setup(count: number) {
   const plan = planCollage({
     mode: 'rows',
     canvas,
-    sources: sources.map((s) => ({ key: s.fileId, aspect: s.width / s.height })),
+    sources: sources.map((s) => ({ key: s.linkId, aspect: s.width / s.height })),
     random: seededRandom('compose-test'),
   })
   return { sources, bytes, canvas, plan }
@@ -49,7 +49,7 @@ describe('composeCollage', () => {
   it('writes a WebP the size of the canvas', async () => {
     const { sources, bytes, canvas, plan } = await setup(4)
     const out = await composeCollage(plan, canvas, sources, {
-      readBytes: async (file) => bytes.get((file as { id: string }).id)!,
+      readBytes: async (link) => bytes.get((link as { id: string }).id)!,
     })
     expect(out).not.toBeNull()
     const meta = await sharp(out!).metadata()

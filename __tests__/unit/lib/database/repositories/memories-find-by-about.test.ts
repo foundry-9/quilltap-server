@@ -46,7 +46,7 @@ const VALID_UUID_ABOUT_B = 'c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f'
 const VALID_UUID_MEMORY = 'd1e2f3a4-b5c6-4d7e-8f9a-0b1c2d3e4f50'
 
 describe('MemoriesRepository.findByCharacterAboutCharacters', () => {
-  let repo: MemoriesRepository
+  let repo: MemoriesRepositoryType
 
   beforeEach(() => {
     jest.clearAllMocks()

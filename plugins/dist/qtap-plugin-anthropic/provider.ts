@@ -57,6 +57,85 @@ type AnthropicContentBlock =
   | { type: 'document'; source: { type: 'text'; media_type: 'text/plain'; data: string }; cache_control?: CacheControl }
   | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown>; cache_control?: CacheControl }
   | { type: 'tool_result'; tool_use_id: string; content: string; cache_control?: CacheControl }
+  | (AnthropicThinkingBlock & { cache_control?: undefined })
+
+/**
+ * A thinking block as Anthropic sends it in a response, and as it must be sent
+ * back, unchanged, on the assistant turn of the next request of a tool loop:
+ * a signed `thinking` block or an opaque `redacted_thinking` block.
+ */
+type AnthropicThinkingBlock =
+  | { type: 'thinking'; thinking: string; signature: string }
+  | { type: 'redacted_thinking'; data: string }
+
+/**
+ * A marker this plugin keeps among the thinking blocks it hands the host, for
+ * where the turn's text or one of its `tool_use` blocks sat. Never sent to
+ * Anthropic: it is how the turn is rebuilt in the order the model wrote it.
+ */
+type ThinkingPositionMarker =
+  | { type: 'text_position' }
+  | { type: 'tool_use_position'; id: string }
+
+/**
+ * A thinking block that can be sent back: a `thinking` block with its text and
+ * a non-empty signature, or a `redacted_thinking` block with a non-empty
+ * payload. A block cut off before its signature arrived cannot be.
+ */
+function isThinkingBlock(value: unknown): value is AnthropicThinkingBlock {
+  if (!value || typeof value !== 'object') return false
+  const block = value as Record<string, unknown>
+  if (block.type === 'thinking') {
+    return typeof block.thinking === 'string' && typeof block.signature === 'string' && block.signature.length > 0
+  }
+  if (block.type === 'redacted_thinking') return typeof block.data === 'string' && block.data.length > 0
+  return false
+}
+
+function isPositionMarker(value: unknown): value is ThinkingPositionMarker {
+  if (!value || typeof value !== 'object') return false
+  const marker = value as Record<string, unknown>
+  if (marker.type === 'text_position') return true
+  return marker.type === 'tool_use_position' && typeof marker.id === 'string' && marker.id.length > 0
+}
+
+/**
+ * What this plugin hands the host as a response's `thinkingBlocks`: every
+ * thinking block, the object itself, unchanged and in order, with a marker in
+ * place of each text block and of each `tool_use` block (by id) between them,
+ * so the assistant turn can be rebuilt in its original order when the host
+ * hands the list back as `LLMMessage.thinkingBlocks`. Empty when the response
+ * had no thinking block. A block is recorded as it came, valid or not; the
+ * replay decides whether it can be sent.
+ */
+function thinkingLayoutOf(content: readonly unknown[]): unknown[] {
+  const layout: unknown[] = []
+  let thinking = 0
+  for (const entry of content) {
+    if (!entry || typeof entry !== 'object') continue
+    const block = entry as Record<string, unknown>
+    if (block.type === 'thinking' || block.type === 'redacted_thinking') {
+      layout.push(entry)
+      thinking++
+    } else if (block.type === 'text') {
+      layout.push({ type: 'text_position' })
+    } else if (block.type === 'tool_use' && typeof block.id === 'string' && block.id.length > 0) {
+      layout.push({ type: 'tool_use_position', id: block.id })
+    }
+  }
+  return thinking > 0 ? layout : []
+}
+
+function countThinking(entries: readonly unknown[]): { thinking: number; redacted: number } {
+  let thinking = 0
+  let redacted = 0
+  for (const entry of entries) {
+    const type = (entry as { type?: unknown } | null)?.type
+    if (type === 'thinking') thinking++
+    else if (type === 'redacted_thinking') redacted++
+  }
+  return { thinking, redacted }
+}
 
 interface AnthropicMessage {
   role: 'user' | 'assistant'
@@ -299,6 +378,98 @@ export class AnthropicProvider implements TextProvider {
     return message.role === 'user' && !this.isToolResultMessage(message)
   }
 
+  /**
+   * The content of an assistant tool-call turn: its text, its `tool_use`
+   * blocks and, when the message carries them, the thinking blocks it was
+   * answered with, in the order the model wrote them.
+   *
+   * With thinking on, Anthropic requires the turn's thinking blocks, signed and
+   * redacted, back unchanged and in their places. `thinkingBlocks` is this
+   * plugin's own list (see `thinkingLayoutOf`): the blocks with markers for the
+   * text and each `tool_use` by id. When the markers name exactly this turn's
+   * calls, the turn is rebuilt in that order (the text, which the host keeps
+   * as one string, goes where the first text block was). When they do not
+   * (no markers, or other ids), the blocks lead the turn, with a warning.
+   * The list goes whole or not at all: an entry that is neither a block that
+   * can be sent nor a marker keeps every block back, with a warning.
+   */
+  private assistantToolCallContent(msg: LLMMessage): AnthropicContentBlock[] {
+    const toolUses: AnthropicContentBlock[] = []
+    for (const tc of msg.toolCalls ?? []) {
+      let input: Record<string, unknown> = {}
+      try {
+        input = JSON.parse(tc.function.arguments)
+      } catch (e) {
+        logger.error('Failed to parse tool call arguments', {
+          context: 'AnthropicProvider.formatMessagesWithAttachments',
+          toolCallId: tc.id,
+          name: tc.function.name,
+        }, e instanceof Error ? e : undefined)
+      }
+      toolUses.push({ type: 'tool_use', id: tc.id, name: tc.function.name, input })
+    }
+    const text: AnthropicContentBlock | null = msg.content ? { type: 'text', text: msg.content } : null
+    const plain: AnthropicContentBlock[] = text ? [text, ...toolUses] : toolUses
+
+    const layout = msg.thinkingBlocks
+    if (!Array.isArray(layout) || layout.length === 0) return plain
+
+    const blocks = layout.filter(isThinkingBlock)
+    if (blocks.length === 0 || !layout.every(entry => isThinkingBlock(entry) || isPositionMarker(entry))) {
+      logger.warn('Not sending back thinking blocks: the list holds a block that cannot be sent', {
+        context: 'AnthropicProvider.formatMessagesWithAttachments',
+        entries: layout.length,
+        ...countThinking(layout),
+      })
+      return plain
+    }
+
+    const markerIds = layout.filter(isPositionMarker).flatMap(m => (m.type === 'tool_use_position' ? [m.id] : []))
+    const callIds = toolUses.map(t => (t as { id: string }).id)
+    const placed = markerIds.length === callIds.length
+      && new Set(markerIds).size === markerIds.length
+      && callIds.every(id => markerIds.includes(id))
+    if (!placed) {
+      logger.warn('Thinking blocks carry no positions matching this turn\'s tool calls; sending them first', {
+        context: 'AnthropicProvider.formatMessagesWithAttachments',
+        markerIds: markerIds.length,
+        callIds: callIds.length,
+        ...countThinking(blocks),
+      })
+      return [...blocks, ...plain]
+    }
+
+    const byId = new Map(toolUses.map(t => [(t as { id: string }).id, t]))
+    const hasTextMarker = layout.some(entry => isPositionMarker(entry) && entry.type === 'text_position')
+    let textPlaced = text === null
+    const content: AnthropicContentBlock[] = []
+    for (const entry of layout) {
+      if (isThinkingBlock(entry)) {
+        content.push(entry)
+      } else if (!isPositionMarker(entry)) {
+        continue
+      } else if (entry.type === 'text_position') {
+        if (!textPlaced) content.push(text!)
+        textPlaced = true
+      } else if (entry.type === 'tool_use_position') {
+        // Text the markers gave no place goes where today's order puts it:
+        // before the first tool call.
+        if (!textPlaced && !hasTextMarker) {
+          content.push(text!)
+          textPlaced = true
+        }
+        content.push(byId.get(entry.id)!)
+      }
+    }
+    if (!textPlaced) content.push(text!)
+    logger.debug('Sending back the thinking blocks of an assistant tool-call turn in their places', {
+      context: 'AnthropicProvider.formatMessagesWithAttachments',
+      ...countThinking(blocks),
+      toolCalls: callIds.length,
+    })
+    return content
+  }
+
   private formatMessagesWithAttachments(
     messages: LLMMessage[],
     cacheOptions?: { enableCaching: boolean; strategy: 'system_only' | 'system_and_long_context'; ttl?: '5m' | '1h' }
@@ -339,31 +510,10 @@ export class AnthropicProvider implements TextProvider {
         continue
       }
 
-      // Handle assistant messages with toolCalls
+      // Handle assistant messages with toolCalls: text, tool_use blocks and,
+      // with thinking on, the turn's thinking blocks in their places.
       if (msg.role === 'assistant' && msg.toolCalls && msg.toolCalls.length > 0) {
-        const content: AnthropicContentBlock[] = []
-        if (msg.content) {
-          content.push({ type: 'text', text: msg.content })
-        }
-        for (const tc of msg.toolCalls) {
-          let input: Record<string, unknown> = {}
-          try {
-            input = JSON.parse(tc.function.arguments)
-          } catch (e) {
-            logger.error('Failed to parse tool call arguments', {
-              context: 'AnthropicProvider.formatMessagesWithAttachments',
-              toolCallId: tc.id,
-              name: tc.function.name,
-            }, e instanceof Error ? e : undefined)
-          }
-          content.push({
-            type: 'tool_use',
-            id: tc.id,
-            name: tc.function.name,
-            input,
-          })
-        }
-        formattedMessages.push({ role: 'assistant', content })
+        formattedMessages.push({ role: 'assistant', content: this.assistantToolCallContent(msg) })
         continue
       }
 
@@ -646,11 +796,15 @@ export class AnthropicProvider implements TextProvider {
       .map((block: any) => block.text as string)
       .join('')
 
-    // Collect thinking block text for reasoningContent
+    // Collect thinking block text for reasoningContent (display only)
     const thinkingContent = response.content
       .filter((block: any) => block.type === 'thinking')
       .map((block: any) => block.thinking as string)
       .join('')
+
+    // The thinking blocks themselves, signed and redacted, in their places,
+    // for the host to hand back on the next request of a tool loop.
+    const thinkingBlocks = thinkingLayoutOf(response.content as unknown[])
 
 
     // Extract cache usage if available (when prompt caching is enabled)
@@ -680,6 +834,7 @@ export class AnthropicProvider implements TextProvider {
       attachmentResults,
       cacheUsage,
       ...(thinkingContent ? { reasoningContent: thinkingContent } : {}),
+      ...(thinkingBlocks.length > 0 ? { thinkingBlocks } : {}),
     }
   }
 
@@ -875,6 +1030,16 @@ export class AnthropicProvider implements TextProvider {
         },
       }
 
+      // The thinking blocks, signed and redacted, in the places they streamed,
+      // for the host to hand back on the next request of a tool loop.
+      const thinkingBlocks = thinkingLayoutOf(fullMessageContent)
+      if (thinkingBlocks.length > 0) {
+        logger.debug('Stream carried thinking blocks', {
+          context: 'AnthropicProvider.streamMessage',
+          ...countThinking(thinkingBlocks),
+        })
+      }
+
       return {
         content: '',
         done: true,
@@ -890,6 +1055,7 @@ export class AnthropicProvider implements TextProvider {
         rawProviderUsage,
         cacheUsage,
         ...(streamReasoning ? { reasoningContent: streamReasoning } : {}),
+        ...(thinkingBlocks.length > 0 ? { thinkingBlocks } : {}),
       }
     }
 
@@ -900,8 +1066,9 @@ export class AnthropicProvider implements TextProvider {
         if (block.type === 'text') {
           contentBlocks[event.index] = { type: 'text', text: block.text || '' }
         } else if (block.type === 'thinking') {
-          // ThinkingBlock: has thinking + signature fields
-          contentBlocks[event.index] = { type: 'thinking', thinking: '', signature: '' }
+          // ThinkingBlock: has thinking + signature fields. The start event may
+          // carry some or all of either; deltas append to what it carried.
+          contentBlocks[event.index] = { type: 'thinking', thinking: block.thinking ?? '', signature: block.signature ?? '' }
         } else if (block.type === 'redacted_thinking') {
           // RedactedThinkingBlock: the whole opaque payload arrives on the start
           // event and has no deltas. Anthropic asks for it to be sent back

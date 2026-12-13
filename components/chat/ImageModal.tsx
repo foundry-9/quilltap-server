@@ -2,6 +2,7 @@
 
 import { useEffect, useCallback, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { windowLayerProps } from '@/components/ui/dialog-routing'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { showConfirmation } from '@/lib/alert'
 import { downloadImageUrl } from '@/lib/download-utils'
@@ -10,6 +11,7 @@ import { useShare } from '@/hooks/useShare'
 import { Icon } from '@/components/ui/icon'
 import { errorSentence } from '@/lib/api/contract/errors'
 import { getErrorMessage } from '@/lib/error-utils'
+import { deleteStoredFileRequest, onlyInChat } from '@/components/library/stored-file-delete'
 
 interface ImageModalProps {
   isOpen: boolean
@@ -18,6 +20,8 @@ interface ImageModalProps {
   filename: string
   // Optional props for gallery/deletion functionality
   fileId?: string
+  /** The chat the picture is shown in: its own delete takes it off that chat's messages without a second question. */
+  chatId?: string
   characterId?: string
   characterName?: string
   userCharacterId?: string
@@ -31,6 +35,7 @@ export default function ImageModal({
   src,
   filename,
   fileId,
+  chatId,
   characterId,
   characterName,
   userCharacterId,
@@ -124,14 +129,12 @@ export default function ImageModal({
 
     setIsDeleting(true)
     try {
-      const res = await fetch(`/api/v1/chat-files/${fileId}`, {
-        method: 'DELETE',
+      // The one delete door: a use outside this chat (a portrait, another
+      // chat's message) is listed in a second question first.
+      const outcome = await deleteStoredFileRequest(`/api/v1/chat-files/${fileId}`, filename, {
+        expectedUses: onlyInChat(chatId),
       })
-
-      if (!res.ok) {
-        const data = await res.json()
-        throw new Error(errorSentence(data) ?? 'Failed to delete image')
-      }
+      if (outcome === 'kept') return
 
       showSuccessToast('Image deleted')
       onDelete?.()
@@ -156,6 +159,7 @@ export default function ImageModal({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
+      {...windowLayerProps}
     >
       {/* Control buttons - top right */}
       <div className="absolute top-4 right-4 flex gap-2 z-10">

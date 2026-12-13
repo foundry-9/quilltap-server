@@ -3,12 +3,13 @@
  * handler.
  *
  * The invariant under test (the same "hash the bytes you actually store" rule
- * the mount-store content-hash chokepoint enforces): the row must carry the
- * hash the vault bridge reports for the bytes it kept — not the raw provider
- * bytes, and not the handler's own WebP conversion, which the bridge may
- * re-encode again. A row hashing bytes that exist nowhere matches no vault copy;
- * the stale-chat sweep deleted a default avatar that way.
- * `createGeneratedFileRow` reads the hash from `StoredImageBytes`.
+ * the mount-store content-hash chokepoint enforces) was that the `files` row
+ * carried the hash the vault bridge reported for the bytes it kept. Since
+ * refactor 4.17 Phase 8 part 2 the picture has no row: its record is the
+ * link's meta, and its hash is the content the link holds, so the handler
+ * records no hash of its own at all. What stays: the converted bytes go to
+ * the vault writer, the measured dimensions go in the meta, and no `files`
+ * row is written.
  *
  * Several collaborators are already mocked in jest.setup.ts (file storage
  * manager, character-vault bridge, lantern-store bridge, LLM logging,
@@ -21,7 +22,6 @@
  * first, jest.mock() (with bare factories) after, behaviour wired in beforeEach.
  */
 
-import { createHash } from 'node:crypto'
 import { handleCharacterAvatarGeneration } from '@/lib/background-jobs/handlers/character-avatar'
 import { getRepositories } from '@/lib/repositories/factory'
 import { createImageProvider } from '@/lib/llm/plugin-factory'
@@ -34,7 +34,7 @@ import { deriveAvatarCacheKey, lookupCachedAvatar } from '@/lib/image-gen/avatar
 import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer'
 
 jest.mock('@/lib/logger', () => {
-  const makeLogger = () => ({
+  const makeLogger = (): Record<string, jest.Mock> => ({
     debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(),
     child: jest.fn(() => makeLogger()),
   })
@@ -70,12 +70,6 @@ jest.mock('@/lib/services/lantern-notifications/writer', () => ({
   postLanternImageNotification: jest.fn().mockResolvedValue(undefined),
 }))
 
-// A cached roll is bound by its own link: the one its row records here.
-jest.mock('@/lib/files/stored-file-ref', () => ({
-  linkIdForFileRow: jest.fn(async (row: { mountLinkId?: string | null }) => row.mountLinkId ?? null),
-  // A cached roll keyed on disk is the row itself (no store holds it).
-  findUnstoredLegacyRow: jest.fn(async (id: string) => ({ id, storageKey: `${id}/roll.webp` })),
-}))
 
 const USER = 'user-1'
 const CHAT_ID = 'chat-1'
@@ -212,20 +206,14 @@ beforeEach(() => {
 })
 
 describe('character-avatar handler — sha256 of stored bytes', () => {
-  it('records the sha256 the vault reported, not the raw or handler-converted bytes', async () => {
+  it('records the picture beside its link only: no files row', async () => {
     await handleCharacterAvatarGeneration(makeJob())
 
-    expect(filesCreate).toHaveBeenCalledTimes(1)
-    const arg = filesCreate.mock.calls[0][0] as { sha256: string; source: string; category: string }
-
-    const expectedConverted = createHash('sha256').update(new Uint8Array(CONVERTED_WEBP_BYTES)).digest('hex')
-    const rawHash = createHash('sha256').update(new Uint8Array(RAW_PROVIDER_BYTES)).digest('hex')
-
-    expect(arg.sha256).toBe(STORED_SHA)
-    expect(arg.sha256).not.toBe(expectedConverted)
-    expect(arg.sha256).not.toBe(rawHash)
-    expect(arg.source).toBe('GENERATED')
-    expect(arg.category).toBe('IMAGE')
+    // Refactor 4.17 Phase 8 part 2: the link's meta is the only record.
+    expect(filesCreate).not.toHaveBeenCalled()
+    const vaultArg = mockWriteVault.mock.calls[0][0] as { meta: { source: string; category: string } }
+    expect(vaultArg.meta.source).toBe('GENERATED')
+    expect(vaultArg.meta.category).toBe('IMAGE')
   })
 
   it('hands the converted bytes to the vault writer', async () => {
@@ -251,7 +239,7 @@ describe('character-avatar handler — orientation + measured dimensions', () =>
 
     await handleCharacterAvatarGeneration(makeJob())
 
-    const arg = filesCreate.mock.calls[0][0] as { width: number | null; height: number | null }
+    const arg = (mockWriteVault.mock.calls[0][0] as { meta: { width: number | null; height: number | null } }).meta
     expect(arg.width).toBe(768)
     expect(arg.height).toBe(1024)
     // The old hard-coded 1024x1792 must be gone.
@@ -262,7 +250,7 @@ describe('character-avatar handler — orientation + measured dimensions', () =>
     // beforeEach's convertToWebP mock returns no width/height.
     await handleCharacterAvatarGeneration(makeJob())
 
-    const arg = filesCreate.mock.calls[0][0] as { width: number | null; height: number | null }
+    const arg = (mockWriteVault.mock.calls[0][0] as { meta: { width: number | null; height: number | null } }).meta
     expect(arg.width ?? null).toBeNull()
     expect(arg.height ?? null).toBeNull()
   })
@@ -392,9 +380,7 @@ describe('character-avatar handler — binding the chat avatar', () => {
 
     await handleCharacterAvatarGeneration(makeJob())
 
-    const [created, options] = filesCreate.mock.calls[0] as [Record<string, unknown>, { id: string }]
-    expect(created.mountLinkId).toBe('link-1')
-    expect(options.id).not.toBe('link-1')
+    expect(filesCreate).not.toHaveBeenCalled()
     expect(avatarTimelineRecord).toHaveBeenCalledWith(expect.objectContaining({ imageId: 'link-1' }))
     expect(repos.characters.update).toHaveBeenCalledWith(CHARACTER_ID, {
       avatarOverrides: [{ chatId: CHAT_ID, imageId: 'link-1' }],
@@ -403,7 +389,11 @@ describe('character-avatar handler — binding the chat avatar', () => {
   })
 
   it('binds a cached avatar through the same one-key write, by the roll\'s own link', async () => {
-    mockLookupCachedAvatar.mockResolvedValue({ id: 'cached-file', mountLinkId: 'cached-link' } as any)
+    mockLookupCachedAvatar.mockResolvedValue({
+      linkId: 'cached-link',
+      link: { id: 'cached-link' },
+      meta: { linkId: 'cached-link', generationKey: 'cache-key-1', tags: [CHARACTER_ID] },
+    } as any)
 
     await handleCharacterAvatarGeneration(makeJob())
 
@@ -413,25 +403,15 @@ describe('character-avatar handler — binding the chat avatar', () => {
     expect(chatsUpdate).not.toHaveBeenCalled()
   })
 
-  it('draws again when no link holds a cached mount-blob roll\'s bytes', async () => {
-    mockLookupCachedAvatar.mockResolvedValue({ id: 'cached-file', mountLinkId: null, storageKey: 'mount-blob:mp:blob-gone' } as any)
+  it('draws again when the cache has no live roll (its link, and with it its bytes, is gone)', async () => {
+    // The cache reads live links only, so a roll no link holds is a miss there.
+    mockLookupCachedAvatar.mockResolvedValue(null)
 
     await handleCharacterAvatarGeneration(makeJob())
 
     expect(mockCreateImageProvider).toHaveBeenCalled()
     expect(setCharacterAvatar).toHaveBeenCalledWith(CHAT_ID, CHARACTER_ID, expect.objectContaining({ imageId: 'link-1' }))
-  })
-})
-
-describe('character-avatar handler — a disk-keyed cached roll (Phase 5)', () => {
-  it('is a miss: a chat binds a link id and nothing else, so the roll is drawn again', async () => {
-    mockLookupCachedAvatar.mockResolvedValue({ id: 'disk-roll', mountLinkId: null, storageKey: 'disk-roll/roll.webp' } as any)
-
-    await handleCharacterAvatarGeneration(makeJob())
-
-    expect(mockCreateImageProvider).toHaveBeenCalled()
-    expect(setCharacterAvatar).toHaveBeenCalledWith(CHAT_ID, CHARACTER_ID, expect.objectContaining({ imageId: 'link-1' }))
-    expect(setCharacterAvatar).not.toHaveBeenCalledWith(CHAT_ID, CHARACTER_ID, expect.objectContaining({ imageId: 'disk-roll' }))
+    expect(setCharacterAvatar).not.toHaveBeenCalledWith(CHAT_ID, CHARACTER_ID, expect.objectContaining({ imageId: 'cached-link' }))
   })
 })
 
@@ -471,5 +451,37 @@ describe('character-avatar handler — the cache and the Concierge', () => {
     await handleCharacterAvatarGeneration(makeJob())
 
     expect(mockLookupCachedAvatar).toHaveBeenCalledWith(expect.anything(), 'cache-key-1', CHARACTER_ID, { allowUncensored: true })
+  })
+})
+
+describe('character-avatar handler — link meta beside the link (refactor 4.17 Phase 7)', () => {
+  it('passes the vault writer the picture\'s meta and subjects, its only record', async () => {
+    mockConvertToWebP.mockResolvedValue({
+      buffer: CONVERTED_WEBP_BYTES,
+      mimeType: 'image/webp',
+      filename: 'avatar_Tess.webp',
+      wasConverted: true,
+      width: 768,
+      height: 1024,
+    } as any)
+
+    await handleCharacterAvatarGeneration(makeJob())
+
+    expect(mockWriteVault).toHaveBeenCalledTimes(1)
+    const vaultArg = mockWriteVault.mock.calls[0][0] as { meta?: Record<string, unknown>; subjects?: string[] }
+
+    expect(vaultArg.meta).toEqual(expect.objectContaining({
+      category: 'IMAGE',
+      source: 'GENERATED',
+      width: 768,
+      height: 1024,
+      generationPrompt: 'a 3/4 portrait of Tess',
+      generationModel: 'image-model',
+      generationKey: 'cache-key-1',
+      tags: [CHARACTER_ID],
+    }))
+    expect(vaultArg.meta).toHaveProperty('generationModeration')
+    expect(vaultArg.subjects).toEqual([CHAT_ID, CHARACTER_ID])
+    expect(filesCreate).not.toHaveBeenCalled()
   })
 })

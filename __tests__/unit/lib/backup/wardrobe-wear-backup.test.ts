@@ -247,7 +247,6 @@ describe('createBackup — wardrobe wear ledger', () => {
 });
 
 describe('restore — wardrobe wear ledger', () => {
-  const testUserId = 'user-wear-restore';
   let upsertRows: jest.Mock;
   let upsertHistoryRows: jest.Mock;
 
@@ -299,7 +298,7 @@ describe('restore — wardrobe wear ledger', () => {
 
   it('writes every row back as given, ids and tallies intact', async () => {
     primeArchive(makeBackupData({ wardrobeWear: LEDGER_ROWS }));
-    const result = await restore(testUserId, '/tmp/qt-wear-test.zip', {
+    const result = await restore('/tmp/qt-wear-test.zip', {
       mode: 'replace',
       preserveIds: true,
     } as never);
@@ -311,7 +310,7 @@ describe('restore — wardrobe wear ledger', () => {
 
   it('reports zero — and writes nothing — for an archive that predates the ledger', async () => {
     primeArchive(makeBackupData({}));
-    const result = await restore(testUserId, '/tmp/qt-wear-test.zip', {
+    const result = await restore('/tmp/qt-wear-test.zip', {
       mode: 'replace',
       preserveIds: true,
     } as never);
@@ -322,7 +321,7 @@ describe('restore — wardrobe wear ledger', () => {
 
   it('writes the outfit history back whole and counts it', async () => {
     primeArchive(makeBackupData({ wardrobeHistory: HISTORY_ROWS }));
-    const result = await restore(testUserId, '/tmp/qt-wear-test.zip', {
+    const result = await restore('/tmp/qt-wear-test.zip', {
       mode: 'replace',
       preserveIds: true,
     } as never);
@@ -333,7 +332,7 @@ describe('restore — wardrobe wear ledger', () => {
 
   it('writes no history for an archive that predates it', async () => {
     primeArchive(makeBackupData({}));
-    const result = await restore(testUserId, '/tmp/qt-wear-test.zip', {
+    const result = await restore('/tmp/qt-wear-test.zip', {
       mode: 'replace',
       preserveIds: true,
     } as never);

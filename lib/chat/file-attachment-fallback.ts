@@ -6,7 +6,7 @@
  * 2. Images → Use image description LLM to generate description
  */
 
-import { findFileRowForId } from '@/lib/files/stored-file-ref'
+import { findPersistedImageDescription } from '@/lib/photos/persisted-image-description'
 import { truncateText } from '@/lib/utils/truncate-text'
 import { providerCanTransportImages, profileCanReceiveAttachment } from '@/lib/llm/image-transport'
 import { imageTransportingProviderNames } from '@/lib/plugins/provider-catalogue'
@@ -431,24 +431,18 @@ async function runGenerateImageDescription(
   // Reuse a persisted description before spending a (slow, uncensored) vision
   // call. Images Quilltap generated already carry the exact prompt that made
   // them — the most faithful description available, and free — so we prefer
-  // that. User uploads may have been auto-described earlier (FileEntry.description).
+  // that. User uploads may have been auto-described earlier (the link's
+  // caption, else an older file's row description).
   // Either way, this takes the vision call off the inline reply path entirely.
   try {
-    // The attachment id is a link id: the row that records it, or whose alias
-    // names it (most rows written before 4.17).
-    const entry = file.id ? await findFileRowForId(file.id, repos) : null
-    const reused =
-      entry?.generationRevisedPrompt?.trim() ||
-      entry?.generationPrompt?.trim() ||
-      entry?.description?.trim()
-    if (reused) {
+    // The attachment id is a link id: its meta holds the generation record,
+    // the link (or an older file's row) the caption (refactor 4.17 Phase 8).
+    const persisted = file.id ? await findPersistedImageDescription(file.id, repos) : null
+    const reused = persisted?.text
+    if (persisted && reused) {
       logger.info('[Image Fallback] Reusing persisted description (no vision call)', {
         fileId: file.id,
-        source: entry?.generationRevisedPrompt?.trim()
-          ? 'generation-revised-prompt'
-          : entry?.generationPrompt?.trim()
-            ? 'generation-prompt'
-            : 'stored-description',
+        source: persisted.source,
         descriptionLength: reused.length,
       })
       return {

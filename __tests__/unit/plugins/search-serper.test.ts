@@ -352,7 +352,7 @@ describe('Serper Search Provider Plugin', () => {
         json: async () => ({ organic: [] }),
       } as Response)
 
-      const result = await plugin.validateApiKey('valid-api-key')
+      const result = await plugin.validateApiKey?.('valid-api-key')
 
       expect(result).toBe(true)
       expect(mockFetch).toHaveBeenCalledWith(
@@ -375,7 +375,7 @@ describe('Serper Search Provider Plugin', () => {
         statusText: 'Unauthorized',
       } as Response)
 
-      const result = await plugin.validateApiKey('invalid-api-key')
+      const result = await plugin.validateApiKey?.('invalid-api-key')
 
       expect(result).toBe(false)
     })
@@ -383,7 +383,7 @@ describe('Serper Search Provider Plugin', () => {
     it('should return false on network error', async () => {
       mockFetch.mockRejectedValueOnce(new Error('Network failure'))
 
-      const result = await plugin.validateApiKey('some-api-key')
+      const result = await plugin.validateApiKey?.('some-api-key')
 
       expect(result).toBe(false)
     })

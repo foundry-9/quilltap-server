@@ -58,6 +58,7 @@ import {
   type RecordedGoogleCase,
   type RecordedGoogleModelListCase,
 } from '../../helpers/google-stream-cases'
+import { withThinkingBlocks } from '../../helpers/with-thinking-blocks'
 
 const FIXTURES = path.join(REPO_ROOT, '__tests__/fixtures/plugins/google-stream')
 const MODEL_FIXTURES = path.join(REPO_ROOT, '__tests__/fixtures/plugins/google-models')
@@ -123,6 +124,14 @@ describe('google on fetch', () => {
     expect(recorded.case).toBe(name)
     const { keyCheck, modelList } = await runGoogleModelListCase(new GoogleProvider(), GOOGLE_MODEL_LIST_CASES[name])
     expect({ keyCheck, modelList }).toEqual({ keyCheck: recorded.keyCheck, modelList: recorded.modelList })
+  })
+})
+
+describe('thinking blocks on a tool-call turn (#548)', () => {
+  it('change nothing Google sends or gives', async () => {
+    const recorded = read<Fixture>(FIXTURES, 'tool-loop')
+    const { stream, send } = await runGoogleStreamCase(new GoogleProvider(), withThinkingBlocks(GOOGLE_STREAM_CASES['tool-loop']))
+    expect({ stream, send }).toEqual({ stream: recorded.stream, send: recorded.send })
   })
 })
 

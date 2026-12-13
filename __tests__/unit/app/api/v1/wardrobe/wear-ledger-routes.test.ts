@@ -110,7 +110,7 @@ function req(url: string): any {
   return { url, nextUrl: new URL(url), method: 'GET' }
 }
 
-function params(p: Record<string, string>) {
+function params<P extends Record<string, string>>(p: P) {
   return { params: Promise.resolve(p) }
 }
 

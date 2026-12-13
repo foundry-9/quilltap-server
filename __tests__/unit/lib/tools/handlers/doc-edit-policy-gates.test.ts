@@ -110,7 +110,7 @@ async function expectPathError(promise: Promise<unknown>, code: string): Promise
 }
 
 describe('assertCharacterMayRead', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => { jest.clearAllMocks(); });
 
   it('throws NOT_FOUND for a character_read:false document (does not leak existence)', async () => {
     wireRepos([{ id: 'l1', relativePath: 'Roleplay/secret.md', allowCharacterRead: false }]);
@@ -149,7 +149,7 @@ describe('assertCharacterMayRead', () => {
 });
 
 describe('assertCharacterMayWrite', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => { jest.clearAllMocks(); });
 
   it('throws ACCESS_DENIED (read-only) for a readable character_write:false document', async () => {
     wireRepos([{ id: 'l1', relativePath: 'Shared/locked.md', allowCharacterRead: true, allowCharacterWrite: false }]);
@@ -186,7 +186,7 @@ describe('assertCharacterMayWrite', () => {
 });
 
 describe('getCharacterBlockedReadPaths', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => { jest.clearAllMocks(); });
 
   it('returns the lowercased relativePaths of character_read:false links', async () => {
     wireRepos([
@@ -206,7 +206,7 @@ describe('getCharacterBlockedReadPaths', () => {
 });
 
 describe('assertFolderHasNoWriteProtectedDescendants', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => { jest.clearAllMocks(); });
 
   it('throws ACCESS_DENIED naming a protected document inside the folder', async () => {
     wireRepos([

@@ -5,6 +5,7 @@
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import { NextRequest, NextResponse } from 'next/server';
+import type { RequestContext } from '@/lib/api/middleware/context';
 
 // Mock dependencies before importing
 jest.mock('@/lib/auth/session');
@@ -274,8 +275,8 @@ describe('API Context Middleware', () => {
     });
 
     it('should be usable as Next.js route handler', async () => {
-      // Pattern: export const GET = createContextHandler(async (req, { user, repos }) => {...})
-      const handler = createContextHandler(async (req, { user, repos }) => {
+      // Pattern: export const GET = createContextHandler(async (req: NextRequest, { user, repos }: RequestContext) => {...})
+      const handler = createContextHandler(async (req: NextRequest, { user, repos }: RequestContext) => {
         return NextResponse.json({ userId: user.id });
       });
 
@@ -292,7 +293,7 @@ describe('API Context Middleware', () => {
       const innerHandler = jest.fn().mockResolvedValue(
         NextResponse.json({ id: 'char-1' })
       );
-      const handler = createContextParamsHandler<{ id: string }>(innerHandler);
+      const handler = createContextParamsHandler(innerHandler);
       const request = new NextRequest('https://example.com/api/characters/char-1');
       const context = { params: Promise.resolve({ id: 'char-1' }) };
 
@@ -354,9 +355,9 @@ describe('API Context Middleware', () => {
     });
 
     it('should be usable as Next.js route handler with params', async () => {
-      // Pattern: export const GET = createContextParamsHandler<{ id: string }>(...)
-      const handler = createContextParamsHandler<{ id: string }>(
-        async (req, { user }, { id }) => {
+      // Pattern: export const GET = createContextParamsHandler(...)
+      const handler = createContextParamsHandler(
+        async (req: NextRequest, { user }: RequestContext, { id }: { id: string }) => {
           return NextResponse.json({ userId: user.id, characterId: id });
         }
       );

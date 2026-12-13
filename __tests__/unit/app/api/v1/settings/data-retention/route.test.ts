@@ -49,7 +49,7 @@ function req(body?: unknown) {
 beforeEach(() => {
   jest.clearAllMocks();
   getSettings.mockResolvedValue({ staleChatDays: 30 });
-  setSettings.mockResolvedValue(undefined);
+  setSettings.mockResolvedValue(undefined as never);
 });
 
 describe('GET', () => {

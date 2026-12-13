@@ -15,6 +15,8 @@ import {
 import {
   DocMountPointSchema,
   DocMountFileLinkSchema,
+  type DocMountPoint,
+  type DocMountFileLink,
 } from '@/lib/schemas/mount-index.types'
 
 jest.mock('@/lib/logger', () => ({
@@ -30,7 +32,7 @@ jest.mock('@/lib/logger', () => ({
 
 describe('coerceDocMountPointRow', () => {
   it('parses JSON-text pattern columns back into string arrays', () => {
-    const row = coerceDocMountPointRow({
+    const row = coerceDocMountPointRow<Partial<DocMountPoint>>({
       id: 'mp-1',
       name: 'Character Vault',
       includePatterns: '["*.md","*.txt"]' as unknown as string[],
@@ -47,7 +49,7 @@ describe('coerceDocMountPointRow', () => {
   })
 
   it('leaves already-correct values untouched', () => {
-    const row = coerceDocMountPointRow({
+    const row = coerceDocMountPointRow<Partial<DocMountPoint>>({
       includePatterns: ['*.md'],
       excludePatterns: [],
       enabled: false,
@@ -59,7 +61,7 @@ describe('coerceDocMountPointRow', () => {
   })
 
   it('falls back to the schema defaults for unparseable or absent columns', () => {
-    const row = coerceDocMountPointRow({
+    const row = coerceDocMountPointRow<Partial<DocMountPoint>>({
       includePatterns: 'not json at all' as unknown as string[],
     })
 
@@ -73,12 +75,12 @@ describe('coerceDocMountPointRow', () => {
     expect(coerceDocMountPointRow({ formerNames: '["Novel Drafts","Scratch"]' as unknown as string[] }).formerNames)
       .toEqual(['Novel Drafts', 'Scratch'])
     // A backup taken before stores kept their former names.
-    expect(coerceDocMountPointRow({ name: 'Old Backup Store' }).formerNames).toEqual([])
+    expect(coerceDocMountPointRow<Partial<DocMountPoint>>({ name: 'Old Backup Store' }).formerNames).toEqual([])
     expect(coerceDocMountPointRow({ formerNames: 'not json' as unknown as string[] }).formerNames).toEqual([])
   })
 
   it('preserves every other column verbatim', () => {
-    const row = coerceDocMountPointRow({
+    const row = coerceDocMountPointRow<Partial<DocMountPoint>>({
       id: 'mp-1',
       name: 'Quilltap Uploads',
       basePath: '',
@@ -178,7 +180,7 @@ describe('coerceDocMountFileLinkRow', () => {
   })
 
   it('defaults missing policy flags to permissive', () => {
-    const row = coerceDocMountFileLinkRow({ id: 'link-1' })
+    const row = coerceDocMountFileLinkRow<Partial<DocMountFileLink>>({ id: 'link-1' })
 
     expect(row.allowEmbed).toBe(true)
     expect(row.allowCharacterRead).toBe(true)

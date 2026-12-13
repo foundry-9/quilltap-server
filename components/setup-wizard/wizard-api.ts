@@ -32,25 +32,27 @@ export async function fetchProviders(): Promise<ProviderInfo[]> {
 // ============================================================================
 
 /**
- * Create (store) a new API key in the vault.
- * Returns the created key's ID.
+ * Store an API key in the vault. The server answers an active key already
+ * stored for the provider with the same value instead of storing a second
+ * copy (#646), so a second wizard session in another tab or browser reuses
+ * the first one's key: `reused` says so. Returns the key's ID.
  */
 export async function createApiKey(
   provider: string,
   label: string,
   apiKey: string
-): Promise<{ id: string }> {
+): Promise<{ id: string; reused: boolean }> {
   const res = await fetch('/api/v1/api-keys', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ provider, label, apiKey }),
+    body: JSON.stringify({ provider, label, apiKey, reuseMatching: true }),
   })
   if (!res.ok) {
     const data = await res.json().catch(() => ({}))
     throw new Error(errorSentence(data) ?? 'Failed to create API key')
   }
   const data = await res.json()
-  return { id: data.apiKey.id }
+  return { id: data.apiKey.id, reused: data.apiKey.reused === true }
 }
 
 /**

@@ -138,6 +138,18 @@ describe('templates', () => {
       expect(tests()).toMatch(/code: 'NETWORK'/);
     });
   });
+
+  // #604: the search and moderation templates on the SDK's call-budget table, like the provider's.
+  it.each([
+    ['search', 'search'],
+    ['moderation', 'moderation'],
+  ] as const)('%s takes its limit from the call-budget table, with no limit of its own', (kind, budget) => {
+    const source = pluginTemplateFiles({ kind, name: 'qtap-plugin-brass-tally' }).find((f) => f.path === 'src/index.ts')!.text;
+    expect(source).toMatch(/import \{[^}]*\bcallSignal\b[^}]*\} from '@quilltap\/plugin-sdk\/runtime'/);
+    expect(source).toContain(`signal: callSignal('${budget}')`);
+    expect(source).not.toMatch(/\b\d+_000\b/);
+    expect(source).not.toMatch(/AbortSignal\.timeout/);
+  });
 });
 
 describe('the dependency ranges follow the packages they name', () => {

@@ -854,6 +854,17 @@
     justify-content: flex-end;
   }
 
+  /* A tab's own toolbar content, bridged in from the tab in front. It adds no
+     box. While the tab's pane has a dialog over it the slot is inert and its
+     controls are dimmed (#645). */
+  .qt-page-toolbar-slot {
+    display: contents;
+  }
+
+  .qt-page-toolbar-slot[data-disabled] > * {
+    opacity: 0.5;
+  }
+
   /* On desktop, hide the left placeholder when hamburger is hidden */
   @media (min-width: 768px) {
     .qt-page-toolbar-left {

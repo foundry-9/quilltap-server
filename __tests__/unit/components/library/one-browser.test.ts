@@ -10,13 +10,16 @@
  *    the item-family browsers, which browse Wardrobe, Inventory, Atlas and
  *    Disguises items rather than a store's files;
  *  - outside `components/library/`, nothing fetches a store's listing
- *    (`GET /api/v1/mount-points/<id>/files`);
+ *    (`GET /api/v1/mount-points/<id>/files`), My Photos' listing
+ *    (`GET /api/v1/photos?…`; `?action=albums`, the album selector's list of
+ *    albums, is not a listing of files) or a character's Avatar Rolls
+ *    (`GET /api/v1/characters/<id>/avatar-rolls`), and nothing keys a photos
+ *    listing (`queryKeys.photos.list`);
  *  - the retired names stay retired: no `components/document-browser/`
  *    import, and no `DocumentStoreBrowser`, `UploadsStoreBrowser` or
  *    `ProjectStoreBrowser`.
  *
- * The picture views' clauses (no listing fetch of `/api/v1/photos` or
- * `/avatar-rolls` outside the Library) arrive with those views (Phase 9).
+ * The picture views' clauses arrived with those views (Phase 9).
  */
 
 import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
@@ -37,7 +40,14 @@ const SHELL_HOME = 'components/item-browser/'
 const SHELL_USE = /\bFolderBrowserShell\b/
 /** `/api/v1/mount-points/${id}/files` with nothing after `files`: the listing, not a file. */
 const LISTING_FETCH = /\/api\/v1\/mount-points\/\$\{[^}]+\}\/files(?=[`'"?])/
-const RETIRED_NAMES = /\b(DocumentStoreBrowser|UploadsStoreBrowser|ProjectStoreBrowser|useDocumentStoreSource)\b|components\/document-browser\//
+/** `/api/v1/photos?…` that is not `?action=…`: the My Photos listing, a page at a time. */
+const PHOTOS_LISTING_FETCH = /\/api\/v1\/photos\?(?!action=)/
+/** `…/avatar-rolls` with nothing after it but a query: the listing, not one roll's action. */
+const ROLLS_LISTING_FETCH = /\/avatar-rolls(?=[`'"?])/
+const PHOTOS_LISTING_KEY = /queryKeys\.photos\.list\(/
+/** Where a path is declared or served, not fetched. */
+const SERVER_SIDE = ['app/api/', 'lib/api/contract/']
+const RETIRED_NAMES = /\b(DocumentStoreBrowser|UploadsStoreBrowser|ProjectStoreBrowser|useDocumentStoreSource|AvatarSelector|ImageGallery|AvatarRollsSection|useGalleryData|useCharacterPhotosQuery|useAvatarRolls)\b|components\/document-browser\/|components\/images\/(image-gallery|avatar-selector)/
 
 const files = readSourceFiles({ roots: ROOTS }).map((f) => ({ rel: f.rel, code: stripComments(f.text) }))
 
@@ -58,6 +68,19 @@ describe('one Library browser', () => {
     const fetchers = files.filter((f) => LISTING_FETCH.test(f.code)).map((f) => f.rel)
     expect(fetchers.length).toBeGreaterThan(0)
     expect(fetchers.filter((rel) => !rel.startsWith(LIBRARY))).toEqual([])
+  })
+
+  it.each([
+    ['My Photos', PHOTOS_LISTING_FETCH],
+    ['Avatar Rolls', ROLLS_LISTING_FETCH],
+    ['the photos listing key', PHOTOS_LISTING_KEY],
+  ])('reads %s only inside components/library/', (_name, pattern) => {
+    // The routes and the registry that declares them name their own paths.
+    const readers = files
+      .filter((f) => !SERVER_SIDE.some((root) => f.rel.startsWith(root)) && pattern.test(f.code))
+      .map((f) => f.rel)
+    expect(readers.length).toBeGreaterThan(0)
+    expect(readers.filter((rel) => !rel.startsWith(LIBRARY))).toEqual([])
   })
 
   it('keeps the retired browser names retired', () => {

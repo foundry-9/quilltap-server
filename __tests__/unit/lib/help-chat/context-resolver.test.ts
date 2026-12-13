@@ -20,7 +20,7 @@ jest.mock('@/lib/logger', () => ({
 // Mock help-search module
 const mockHelpSearch = {
   isLoaded: jest.fn(() => true),
-  listDocuments: jest.fn(() => []),
+  listDocuments: jest.fn((): Array<{ id: string; title: string; path: string; url: string }> => []),
   getDocument: jest.fn(),
 };
 

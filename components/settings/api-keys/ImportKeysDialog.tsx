@@ -94,7 +94,7 @@ export function ImportKeysDialog({
       title={getStepTitle()}
       busy={state.step === 'importing'}
       maxWidth="lg"
-      className="!max-h-[80vh]"
+      className="!max-h-[80cqh]"
       footer={
         <>
           {state.step === 'file' && (

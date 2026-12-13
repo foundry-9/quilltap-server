@@ -49,7 +49,7 @@ export const projects = defineResource({
         actions: {
           'add-character': write('Add a character to the roster; archived characters are refused', { input: addCharacterSchema }),
           'add-chat': write('Move a chat into the project', { agentOnly: true, input: addChatSchema }),
-          'add-file': write('Associate a file with the project', { agentOnly: true, input: addFileSchema }),
+          'add-file': write("Move a file from Quilltap Uploads or another project's store into the project's store", { agentOnly: true, input: addFileSchema }),
           'update-tool-settings': write("Set the project's default disabled tools and tool groups", { input: updateToolSettingsSchema }),
         },
       },
@@ -65,7 +65,7 @@ export const projects = defineResource({
         actions: {
           'remove-character': write('Remove a character from the roster', { input: removeCharacterSchema }),
           'remove-chat': write('Take a chat out of the project', { input: removeChatSchema }),
-          'remove-file': write('Detach a file from the project', { input: removeFileSchema }),
+          'remove-file': write("Move a file out of the project's store into Quilltap Uploads", { input: removeFileSchema }),
           'reset-state': destructive("Clear the project's state, returning the previous state"),
         },
       },

@@ -3,11 +3,13 @@
  *
  * Every gallery (the chat gallery, a character's album, avatar rolls and
  * wardrobe pictures, the `/photos` album, the image picker) asks the same
- * question here, by content hash: a picture is uncensored when any `files`
- * row with its bytes carries an uncensored `generationModeration`. Asking by
- * sha256 rather than by row is what lets a kept album photo (a vault link
- * with no `files` row of its own) wear the badge of the picture it was kept
- * from — the same bytes, the same verdict.
+ * question here, by content hash: a picture is uncensored when any live link
+ * whose content has its bytes carries an uncensored `generationModeration` in
+ * its meta (`doc_mount_link_meta`; refactor 4.17 Phase 8, one mount-index
+ * query joining meta, links and content). Asking by sha256 rather than by
+ * link is what lets a kept album photo wear the badge of the picture it was
+ * kept from — the same bytes, the same verdict (a copy made since 4.18 also
+ * carries the verdict in its own meta).
  *
  * The value itself is written only at generation time
  * (`generationModerationOf`); this module only reads it.
@@ -16,15 +18,15 @@
  */
 
 import { logger } from '@/lib/logger';
-import type { GenerationModeration } from '@/lib/schemas/file.types';
-import type { FileEntry } from '@/lib/schemas/types';
+import { UNCENSORED_GENERATION_MODERATIONS, type GenerationModeration } from '@/lib/schemas/file.types';
+import type { DocMountLinkMetaRepository } from '@/lib/database/repositories/doc-mount-link-meta.repository';
 import { getErrorMessage } from '@/lib/error-utils';
 
 const log = logger.child({ module: 'photos.uncensored-images' });
 
 /** The slice of the repositories this needs. */
 export interface UncensoredImagesRepos {
-  files: { findUncensoredBySha256s(sha256s: readonly string[]): Promise<FileEntry[]> };
+  docMountLinkMeta: Pick<DocMountLinkMetaRepository, 'findModerationBySha256s'>;
 }
 
 /**
@@ -40,10 +42,10 @@ export async function findUncensoredImages(
   const out = new Map<string, GenerationModeration>();
   if (hashes.length === 0) return out;
   try {
-    const rows = await repos.files.findUncensoredBySha256s(hashes);
+    const rows = await repos.docMountLinkMeta.findModerationBySha256s(hashes, UNCENSORED_GENERATION_MODERATIONS);
     for (const row of rows) {
       if (row.generationModeration && !out.has(row.sha256)) {
-        out.set(row.sha256, row.generationModeration);
+        out.set(row.sha256, row.generationModeration as GenerationModeration);
       }
     }
     log.debug('Resolved uncensored gallery pictures', { asked: hashes.length, uncensored: out.size });

@@ -2,12 +2,13 @@
  * The chat gallery enumerator — every image that exists in one conversation.
  *
  * A Salon conversation accumulates pictures from many directions, and each
- * direction records its picture somewhere different: an upload lands in
- * `files.linkedTo`, an `show_image` re-show lands only in a message's
- * `attachments`, a Lantern backdrop lands in `files.linkedTo` *and*
- * `chats.storyBackgroundImageId` (and usually posts no message at all), a
- * participant's standing portrait lands in `characters.defaultImageId` and is
- * never tied to a chat in any way. There is no single table to read.
+ * direction records its picture somewhere different: an upload is filed for
+ * the chat (a subject of its link, `doc_mount_link_subjects`), an
+ * `show_image` re-show lands only in a message's `attachments`, a Lantern
+ * backdrop is filed for the chat *and* bound as `chats.storyBackgroundImageId`
+ * (and usually posts no message at all), a participant's standing portrait
+ * lands in `characters.defaultImageId` and is never tied to a chat in any way.
+ * There is no single table to read.
  *
  * This module is the single place that knows all nine of them. Nothing else —
  * not the `/chats/[id]/files` listing, not the sidebar count, not the gallery
@@ -15,13 +16,13 @@
  *
  * Two facts shape everything here:
  *
- *  - **Ids are of two species.** `files.id` and `doc_mount_file_links.id` both
- *    appear in `attachments`, in `chats.characterAvatars`, in
- *    `characters.defaultImageId` (from 4.17 every new reference is a link id,
- *    and a `files` row records the link it describes as `mountLinkId`). Every
- *    entry therefore carries its `idKind` and every action branches on it
- *    rather than guessing; a row's entry also answers to its recorded link id,
- *    so a message attachment naming the link finds the row's entry.
+ *  - **Every entry is addressed by its stored file's link id**
+ *    (`doc_mount_file_links.id`; `idKind` is always `'link'`). What a `files`
+ *    row used to say about a picture (its name, type, size, provenance, what
+ *    it is filed for) is read from the link and its meta (refactor 4.17
+ *    Phase 8, `lib/files/stored-file-records.ts`). A retired `files.id` that
+ *    old prose still quotes is resolved through its alias and answers to the
+ *    entry of the link it names.
  *  - **Announcement messages are optional.** `postLanternImageNotification` is
  *    skipped when `alertCharactersOfLanternImages` is off, which is the
  *    default, so backgrounds and avatars usually have no message row at all.
@@ -32,9 +33,7 @@
 
 import path from 'path';
 import { logger } from '@/lib/logger';
-import { getFilePath } from '@/lib/api/middleware/file-path';
 import {
-  findFileRowForId,
   findLinkByContentId,
   resolveStoredFile,
   resolveStoredFileImage,
@@ -46,8 +45,13 @@ import { nativeTextAttachmentMime } from '@/lib/mount-index/path-utils';
 import type { RepositoryContainer } from '@/lib/database/repositories';
 import type { ChatEvent, ChatMetadata } from '@/lib/schemas/chat.types';
 import type { Character } from '@/lib/schemas/character.types';
-import type { FileEntry } from '@/lib/schemas/types';
-
+import {
+  findStoredFilesByLinkIds,
+  findStoredFilesBySubject,
+  storedFileNameOf,
+  storedMimeTypeOf,
+} from '@/lib/files/stored-file-records';
+import { filedFolderPaths, folderPathOfLink } from '@/lib/files/refiled-folder';
 import type { GenerationModeration } from '@/lib/schemas/file.types';
 import { withGenerationModeration } from './uncensored-images';
 import { isAvatarFile, isStoryBackgroundFile } from './generated-image-kind';
@@ -59,8 +63,12 @@ const log = logger.child({ module: 'photos.chat-gallery' });
 // Types
 // ============================================================================
 
-/** Which table owns the id an entry carries. */
-export type ChatGalleryIdKind = 'file' | 'link';
+/**
+ * Which table owns the id an entry carries: always the stored file's link
+ * (`doc_mount_file_links`) since refactor 4.17 Phase 8. Kept on the entry so a
+ * client can say which kind of id it is sending back.
+ */
+export type ChatGalleryIdKind = 'link';
 
 /**
  * Where the image came from, as far as the chat is concerned. These are the
@@ -90,7 +98,7 @@ export const CHAT_GALLERY_SOURCES: readonly ChatGallerySource[] = [
 ];
 
 export interface ChatGalleryEntry {
-  /** `files.id` or `doc_mount_file_links.id` — read `idKind` before using it. */
+  /** The stored file's link id (`doc_mount_file_links.id`). */
   id: string;
   idKind: ChatGalleryIdKind;
   /** Inline-served URL (`/api/v1/files/…` or a mount-point blob). */
@@ -160,9 +168,9 @@ export interface MountAttachmentEntry {
  * mount-index file link.
  *
  * Mount-file attachments are recorded *only* on the message that announced
- * them — `files.addLink` on a link id is a silent no-op, so there is no
- * `linkedTo` row to find them by. This is sources #4 (`show_image` re-show
- * of a kept vault image) and #5 (a Librarian attach from a document store).
+ * them — they are not filed for the chat, so its subject links do not find
+ * them. This is sources #4 (`show_image` re-show of a kept vault image) and
+ * #5 (a Librarian attach from a document store).
  *
  * Lifted out of the `/chats/[id]/files` route so the file listing and the
  * gallery cannot drift apart; the route still owns its own response shape.
@@ -192,8 +200,7 @@ export async function resolveMessageAttachmentEntries(
       for (const attachmentId of ids) {
         if (skipIds.has(attachmentId) || seen.has(attachmentId)) continue;
 
-        // A link id (or a `files.id` reached through its link), else the
-        // content id some older chats hold.
+        // A link id, else the content id some older chats hold.
         const mountLink =
           (await resolveStoredFile(attachmentId, repos))?.link ??
           (await findLinkByContentId(attachmentId, repos));
@@ -329,7 +336,7 @@ export function countBySource(
 }
 
 // ============================================================================
-// Pass 1 — files linked to the chat
+// Pass 1 — stored files filed for the chat
 // ============================================================================
 
 /**
@@ -337,9 +344,9 @@ export function countBySource(
  * avatar each character is wearing.
  *
  * Matched on id **and** sha256, for the reason the stale-chat collapse sweep
- * matches on both: those fields hold a `files.id` when the story-background
- * and avatar jobs wrote them, and a `doc_mount_file_links.id` when an import
- * or a migration did, so an id comparison alone misses half the cases.
+ * matches on both: those fields hold the link the job bound, while the same
+ * bytes may be filed for the chat under another link (a deduplicated copy in
+ * a second store), which an id comparison alone would miss.
  */
 interface CurrentAssets {
   backgroundIds: Set<string>;
@@ -421,8 +428,19 @@ async function passLinkedFiles(
   collector: EntryCollector,
   repos: RepositoryContainer,
 ): Promise<void> {
-  const files = await repos.files.findByLinkedTo(chatId);
-  const images = files.filter((f) => isImageMime(f.mimeType));
+  // The stored files filed for this chat (its subject links), each with the
+  // meta a `files` row used to hold (refactor 4.17 Phase 8).
+  const records = await findStoredFilesBySubject(chatId, repos);
+  const images = records.filter((record) => isImageMime(storedMimeTypeOf(record.link)));
+  // What else each image is filed for: a repaint is filed for the character
+  // it painted as well as the chat.
+  const subjectsByLink = images.length > 0
+    ? await repos.docMountLinkMeta.findSubjectsByLinkIds(images.map((record) => record.linkId))
+    : new Map<string, string[]>();
+  // The folder each picture was filed under: its link's, or for one re-filed
+  // into Uploads (`recovered/`, `restored/`, `imported/`) the folder its row
+  // recorded, which a pre-4.17 project-less backdrop's `/story-backgrounds/` is.
+  const filedFolders = await filedFolderPaths(images.map((record) => record.link), repos);
 
   // Which characters this chat has ever overridden an avatar for. A superseded
   // repaint is no longer in `chat.characterAvatars`, so this is how it keeps
@@ -430,56 +448,54 @@ async function passLinkedFiles(
   const overrideOwners = resolveAvatarOverrideOwners(cast, chatId);
 
   let found = 0;
-  for (const file of images) {
-    const linkSummary = file.sha256
-      ? await safeLinkSummary(file.sha256, repos)
-      : undefined;
-    const paths = linkSummary?.linkers.map((l) => l.relativePath) ?? [];
+  for (const { linkId, link, meta } of images) {
+    const sha256 = link.sha256 || undefined;
+    const linkSummary = sha256 ? await safeLinkSummary(sha256, repos) : undefined;
+    const paths = [link.relativePath, ...(linkSummary?.linkers.map((l) => l.relativePath) ?? [])];
+    // The folder the picture was filed under, which is what a row's
+    // `folderPath` recorded.
+    const where = { folderPath: filedFolders.get(linkId) ?? folderPathOfLink(link.relativePath) };
 
-    // A reference holds the row's id or, from 4.17, the link it records.
-    const refIds = file.mountLinkId ? [file.id, file.mountLinkId] : [file.id];
     const isCurrentBackground =
-      refIds.some((id) => current.backgroundIds.has(id)) ||
-      (!!file.sha256 && current.backgroundShas.has(file.sha256));
+      current.backgroundIds.has(linkId) || (!!sha256 && current.backgroundShas.has(sha256));
     const avatarOwner =
-      refIds.map((id) => current.avatarIds.get(id)).find(Boolean) ??
-      (file.sha256 ? current.avatarShas.get(file.sha256) : undefined);
+      current.avatarIds.get(linkId) ?? (sha256 ? current.avatarShas.get(sha256) : undefined);
 
     let source: ChatGallerySource;
     let characterId: string | undefined;
     let isCurrent = false;
 
-    if (isCurrentBackground || isStoryBackgroundFile(file, paths)) {
+    if (isCurrentBackground || isStoryBackgroundFile(where, paths)) {
       source = 'story-background';
       isCurrent = isCurrentBackground;
-    } else if (avatarOwner || isAvatarFile(file, paths) || refIds.some((id) => overrideOwners.has(id))) {
+    } else if (avatarOwner || isAvatarFile(where, paths) || overrideOwners.has(linkId)) {
       source = 'avatar';
       isCurrent = !!avatarOwner;
       characterId =
         avatarOwner ??
-        refIds.map((id) => overrideOwners.get(id)).find(Boolean) ??
-        // The avatar job tags the file with the character it painted, and
-        // links it to `[chatId, characterId]`; either is a usable fallback
+        overrideOwners.get(linkId) ??
+        // The avatar job tags the picture with the character it painted, and
+        // files it for `[chatId, characterId]`; either is a usable fallback
         // for a repaint the chat has since moved on from.
-        file.tags?.find((t) => t !== chatId) ??
-        file.linkedTo?.find((t) => t !== chatId);
-    } else if (file.source === 'GENERATED') {
+        meta?.tags?.find((t) => t !== chatId) ??
+        subjectsByLink.get(linkId)?.find((t) => t !== chatId);
+    } else if (meta?.source === 'GENERATED') {
       source = 'generated';
     } else {
       source = 'attachment';
     }
 
     collector.add({
-      id: file.id,
-      idKind: 'file',
-      url: getFilePath(file),
-      filename: file.originalFilename,
-      mimeType: file.mimeType,
-      size: file.size,
-      width: file.width ?? undefined,
-      height: file.height ?? undefined,
-      sha256: file.sha256 || undefined,
-      createdAt: file.createdAt,
+      id: linkId,
+      idKind: 'link',
+      url: storedFileUrl(linkId),
+      filename: storedFileNameOf(link),
+      mimeType: storedMimeTypeOf(link),
+      size: link.fileSizeBytes,
+      width: meta?.width ?? undefined,
+      height: meta?.height ?? undefined,
+      sha256,
+      createdAt: meta?.createdAt ?? link.createdAt,
       source,
       characterId,
       isCurrent,
@@ -487,11 +503,11 @@ async function passLinkedFiles(
       // one it is currently showing.
       deletable: !isCurrent && OWNED_SOURCES.has(source),
       linkSummary,
-    }, file.mountLinkId ? [file.mountLinkId] : []);
+    });
     found += 1;
   }
 
-  log.debug('Chat gallery pass complete', { chatId, pass: 'linked-files', found });
+  log.debug('Chat gallery pass complete', { chatId, pass: 'linked-files', filed: records.length, found });
 }
 
 /** Sources whose records the chat itself owns and may therefore delete. */
@@ -615,24 +631,24 @@ async function passCurrentAvatars(
     if (!resolved) continue;
     if (resolved.sha256 && collector.hasSha(resolved.sha256)) continue;
 
-    // The row behind the reference, through its alias when it records no link.
-    const file = await findFileRowForId(imageId, repos).catch(() => null);
+    // The stored file behind the reference, with its meta.
+    const [record] = await findStoredFilesByLinkIds([resolved.linkId], repos).catch(() => []);
     const filename =
-      file?.originalFilename ??
+      (record ? storedFileNameOf(record.link) : null) ??
       (resolved.relativePath ? path.posix.basename(resolved.relativePath) : null) ??
       `${cast.byCharacterId.get(characterId)?.name ?? 'avatar'}.webp`;
 
     collector.add({
-      id: imageId,
-      idKind: resolved.via === 'link' ? 'link' : 'file',
+      id: resolved.linkId,
+      idKind: 'link',
       url: resolved.url,
       filename,
-      mimeType: resolved.mimeType ?? file?.mimeType ?? 'image/webp',
-      size: file?.size ?? 0,
-      width: file?.width ?? undefined,
-      height: file?.height ?? undefined,
+      mimeType: resolved.mimeType ?? (record ? storedMimeTypeOf(record.link) : 'image/webp'),
+      size: record?.link.fileSizeBytes ?? 0,
+      width: record?.meta?.width ?? undefined,
+      height: record?.meta?.height ?? undefined,
       sha256: resolved.sha256 ?? undefined,
-      createdAt: avatarBoundAt(chat, characterId) ?? file?.createdAt ?? chat.updatedAt,
+      createdAt: avatarBoundAt(chat, characterId) ?? record?.meta?.createdAt ?? chat.updatedAt,
       source: 'avatar',
       characterId,
       characterName: cast.byCharacterId.get(characterId)?.name,
@@ -680,8 +696,8 @@ async function passCastPortraits(
       `${character.name}.webp`;
 
     collector.add({
-      id: character.defaultImageId,
-      idKind: resolved.via === 'link' ? 'link' : 'file',
+      id: resolved.linkId,
+      idKind: 'link',
       url: resolved.url,
       filename,
       mimeType: resolved.mimeType ?? 'image/webp',
@@ -854,9 +870,10 @@ async function addBlobReference(
 
 /**
  * Turn a `/api/v1/files/<uuid>` reference into an entry off the stored file it
- * names (`resolveStoredFile`, from text), with the `files` row's filename,
- * size and hash where one describes it rather than a shape guessed from the
- * URL. Returns false when the id names nothing.
+ * names (`resolveStoredFile`, from text), with the link's name, size and hash
+ * and its meta's dimensions rather than a shape guessed from the URL. The
+ * entry is the link's; a retired `files.id` in the prose is an alias of it.
+ * Returns false when the id names nothing.
  */
 async function addFileReference(
   fileId: string,
@@ -877,30 +894,38 @@ async function addFileReference(
     collector.noteMessage(resolved.linkId, messageId);
     return false;
   }
-  const file = await findFileRowForId(fileId, repos).catch(() => null);
   const { link } = resolved;
-  const mimeType = file?.mimeType ?? link.originalMimeType ?? mimeFromExtension(link.fileName);
+  const mimeType = storedMimeTypeOf(link);
   if (!isImageMime(mimeType)) {
     log.debug('Inline image reference names a stored file that is not an image', { fileId, mimeType });
     return false;
   }
+  const meta = (await repos.docMountLinkMeta.findByLinkIds([resolved.linkId]).catch(() => null))
+    ?.get(resolved.linkId) ?? null;
+  log.debug('Inline image reference resolved to a stored file', {
+    fileId,
+    linkId: resolved.linkId,
+    via: resolved.via,
+    hasMeta: !!meta,
+  });
   collector.add({
-    id: fileId,
-    idKind: resolved.via === 'link' ? 'link' : 'file',
+    // Addressed by its link, whatever id the prose wrote; the prose's id is an alias.
+    id: resolved.linkId,
+    idKind: 'link',
     url: storedFileUrl(resolved.linkId),
-    filename: file?.originalFilename ?? link.originalFileName ?? link.fileName,
+    filename: storedFileNameOf(link),
     mimeType,
-    size: file?.size ?? link.fileSizeBytes ?? 0,
-    width: file?.width ?? undefined,
-    height: file?.height ?? undefined,
-    sha256: file?.sha256 || link.sha256 || undefined,
-    createdAt: file?.createdAt ?? link.createdAt,
+    size: link.fileSizeBytes ?? 0,
+    width: meta?.width ?? undefined,
+    height: meta?.height ?? undefined,
+    sha256: link.sha256 || undefined,
+    createdAt: meta?.createdAt ?? link.createdAt,
     source: 'inline',
     messageId,
     isCurrent: false,
     // Woven into someone's prose; the chat did not mint the record.
     deletable: false,
-  }, resolved.linkId !== fileId ? [resolved.linkId] : []);
+  }, resolved.linkId !== fileId ? [fileId] : []);
   return true;
 }
 
@@ -944,8 +969,8 @@ class EntryCollector {
   private readonly pendingMessages = new Map<string, string>();
 
   /**
-   * @param aliases Other ids the same record answers to: a `files` row's
-   *   recorded link, which a reference written from 4.17 holds instead.
+   * @param aliases Other ids the same record answers to: the retired
+   *   `files.id` old prose names it by.
    */
   add(entry: ChatGalleryEntry, aliases: readonly string[] = []): void {
     if (this.byId.has(entry.id)) return;

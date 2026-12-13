@@ -25,6 +25,8 @@ describe('the call-budget table', () => {
       image: 300_000,
       search: 30_000,
       imageDownload: 60_000,
+      // From SDK 1.2.0 (S1.P17): moderation, owner's decision 2026-12-12.
+      moderation: 15_000,
     })
     expect(Object.isFrozen(CALL_BUDGETS_MS)).toBe(true)
   })

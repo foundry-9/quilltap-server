@@ -1,34 +1,38 @@
 /**
- * Restore's `storedFiles` map: re-addressing the stored-file references a
- * backup brought back (refactor 4.17 file identity spec §5.9, Phase 5).
+ * Restore's `storedFiles` map, applied: re-addressing the stored-file
+ * references a backup brought back (refactor 4.17 file identity spec §5.9,
+ * Phases 5 and 10).
  *
  * A backup made before refactor 4.17 Phase 4 holds `files.id`s where stored
  * references now hold link ids (attachments, avatars, backdrops, item
  * pictures), and carries no aliases. Restoring it after the migration
  * `retarget-file-references-to-links-v1` has run on this instance brings those
  * ids back with nothing to re-address them: the migration is in the ledger
- * and the boot step has recorded itself done. From Phase 5 a stored reference
- * that is a `files.id` names nothing, so restore re-addresses them itself,
- * from the backup's own rows:
+ * and the boot step has recorded itself done. A stored reference that is a
+ * `files.id` names nothing, so restore re-addresses them itself, from the
+ * backup's own rows.
  *
- *   1. Each restored `files` row's link, by the migration's rule
- *      (`planLegacyRowAliases`: its recorded `mountLinkId`, else the key's
- *      store's links to its content, one to one by name and time). A row an
- *      alias **the backup carries** already names keeps that alias's link
- *      (as restored: remapped in a new-account restore). This is the
- *      in-backup map, `files.id → link id`; the instance's own alias table is
- *      never read to build it, so restoring a backup of this same instance
- *      in new-account mode re-addresses the copy to the copy's links, never
- *      the original's.
- *   2. Aliases (`INSERT OR IGNORE`). For each newly planned row, one keyed
- *      by the id the backup's text quotes (the row's archived id), so an old
- *      prose URL or a quoted uuid in a restored chat still opens through the
- *      alias doors, as it would have after the migration. And for every
- *      mapped row whose id here differs from its archived id (a new-account
- *      restore), one keyed by the row's id here: the row-in-hand reads
- *      (`linkIdsForFileRows`, the item picture list, `findFileRowForId`) key
- *      by the row's own id. `files.mountLinkId` is never written from an
- *      inferred match.
+ * The map is built before anything is written, by the pure fold
+ * `foldLegacyFileRows` (`legacy-migrations.ts`), over the rows, links, blobs,
+ * aliases and meta the backup carries: one matching rule, the 4.17
+ * migration's (`planLegacyRowAliases`). The fold's link meta is written beside
+ * the backup's own at step 22d-ter. What is left, once every row is in, is
+ * {@link applyRestoredFileFold} (step 22p):
+ *
+ *   1. The map is held against the links that landed
+ *      (`refoldOntoLandedLinks`): a row whose carried link did not land (its
+ *      path was taken, its store was not restored) is matched again by the
+ *      same rule against the links that are here, with a warning, and gets
+ *      meta from its row; the rows the replay re-ingested (their bytes were in
+ *      no store the backup carries) join the map under the link their replay
+ *      wrote.
+ *   2. Aliases (`INSERT OR IGNORE`): the fold's, and for each replayed row one
+ *      under its archived id (what the backup's text quotes) and, when it
+ *      differs, one under its id here, so an old prose URL or a quoted uuid
+ *      in a restored chat still opens through the alias doors and the
+ *      row-in-hand reads (`linkIdsForFileRows`, `findFileRowForId`) find the
+ *      row's link. `files.mountLinkId` is never written from an inferred
+ *      match.
  *   3. Every main-database holder rewritten through the map
  *      (`rewriteMainDbReferences`); a content id in `attachments` becomes the
  *      content's oldest link, as the migration does.
@@ -47,35 +51,36 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { getRepositories } from '@/lib/repositories/factory';
 import { requireMainDb } from '@/lib/database/repositories/main-db';
 import { getRawMountIndexDatabase, isMountIndexDegraded } from '@/lib/database/backends/sqlite/mount-index-client';
-import {
-  contentOfBlob,
-  planLegacyRowAliases,
-  readLinkIndex,
-  readMountBlobFileRows,
-} from '@/lib/files/legacy-row-aliases';
+import { contentOfBlob, readLinkIndex } from '@/lib/files/legacy-row-aliases';
 import { buildReferenceRetargeter, rewriteMainDbReferences } from '@/lib/files/retarget-references';
-import type { DocMountLinkAlias } from '@/lib/schemas/mount-index.types';
 import type { NewDocMountLinkAlias } from '@/lib/database/repositories/doc-mount-link-aliases.repository';
+import { refoldOntoLandedLinks, type LegacyFileFold } from './legacy-migrations';
 
 const LOG_CONTEXT = 'backup.restore.stored-file-map';
 
-/** One restored `files` row: its id here, and the id the backup gave it. */
-export interface RestoredFileRowId {
+/** One row the replay re-ingested: its id here, the id the backup gave it, and the link its write made. */
+export interface ReplayedFileRow {
   /** The row's id in this instance (a fresh id in a new-account restore). */
   id: string;
   /** The row's id in the backup: what the backup's text quotes. */
   archivedId: string;
+  /** The link the replay's write made. */
+  linkId: string;
 }
 
-/** What {@link settleRestoredFileReferences} did. */
+/** What {@link applyRestoredFileFold} did. */
 export interface RestoredFileReferenceResult {
-  /** Restored rows mapped to a link (`storedFiles`' size). */
+  /** Rows mapped to a link: the fold's, and the replayed ones. */
   mapped: number;
-  /** Of those, rows a carried alias already named. */
-  viaCarriedAlias: number;
-  /** Rows with no link to map to (bytes gone, or held by no link). */
-  unmapped: number;
-  /** Aliases written for the newly mapped rows. */
+  /** Of those, rows the replay re-ingested. */
+  replayed: number;
+  /** Rows the fold matched to a carried link that did not land. */
+  notLanded: number;
+  /** Of those, rows matched again to a link that is here. */
+  rematched: number;
+  /** Link meta rows written for the rows matched again. */
+  linkMetaWritten: number;
+  /** Aliases written. */
   aliasesWritten: number;
   /** Main-database rows whose references were rewritten. */
   rowsRewritten: number;
@@ -85,65 +90,74 @@ export interface RestoredFileReferenceResult {
 }
 
 /**
- * Re-address the stored-file references a restore brought back (see the
- * module note). `rows` are the `files` rows the restore wrote.
+ * Apply a restore's file fold once every row is in (see the module note).
+ * `replayed` are the rows the replay re-ingested.
  */
-export async function settleRestoredFileReferences(
-  rows: readonly RestoredFileRowId[],
-  /** The aliases the backup carried, as restored (a new-account restore has remapped their links). */
-  carriedAliases: ReadonlyArray<Pick<DocMountLinkAlias, 'legacyFileId' | 'linkId' | 'matchedBy'>> = [],
+export async function applyRestoredFileFold(
+  fold: LegacyFileFold,
+  replayed: readonly ReplayedFileRow[],
 ): Promise<RestoredFileReferenceResult> {
   const result: RestoredFileReferenceResult = {
-    mapped: 0, viaCarriedAlias: 0, unmapped: 0, aliasesWritten: 0, rowsRewritten: 0, projectsUpdated: 0, itemsUpdated: 0, warnings: [],
+    mapped: 0, replayed: 0, notLanded: 0, rematched: 0, linkMetaWritten: 0,
+    aliasesWritten: 0, rowsRewritten: 0, projectsUpdated: 0, itemsUpdated: 0, warnings: [],
   };
+  result.replayed = replayed.length;
+
   if (isMountIndexDegraded()) {
     // With no restored rows there is nothing a backup's `files.id` could name.
-    if (rows.length > 0) {
+    if (fold.result.rows > 0) {
       result.warnings.push('Restored file references were not re-addressed: the document-store index is unavailable');
     }
-    logger.warn('Restored file references not re-addressed: the mount index is degraded', { context: LOG_CONTEXT, rows: rows.length });
+    logger.warn('Restored file references not re-addressed: the mount index is degraded', {
+      context: LOG_CONTEXT,
+      rows: fold.result.rows,
+    });
     return result;
   }
   const mountDb = getRawMountIndexDatabase();
   const db = requireMainDb('Re-addressing restored file references');
-  const archivedIdOf = new Map(rows.map(row => [row.id, row.archivedId]));
 
-  // 1. The in-backup map: the backup's own aliases first (keyed by the
-  //    archived id), then the migration's rule for the rest.
+  // 1. The links that are here now. A carried link that did not land (its path
+  // was taken, its store was not restored) names nothing: its rows are
+  // matched again, by the same rule, against the links that did.
   const index = readLinkIndex(mountDb);
-  const carried = new Map(carriedAliases.map(alias => [alias.legacyFileId, alias]));
-  const storedFiles = new Map<string, string>();
-  const aliasesToWrite: NewDocMountLinkAlias[] = [];
-  for (const row of rows) {
-    const alias = carried.get(row.archivedId);
-    if (alias && index.linkIds.has(alias.linkId)) {
-      storedFiles.set(row.id, alias.linkId);
-      result.viaCarriedAlias++;
-      // The archived id's alias is restored with the backup's table; the
-      // row's new id needs its own for the row-in-hand reads.
-      if (row.id !== row.archivedId) {
-        aliasesToWrite.push({ legacyFileId: row.id, linkId: alias.linkId, matchedBy: alias.matchedBy });
-      }
+  const refold = refoldOntoLandedLinks(fold, index, contentOfBlob(mountDb));
+  result.notLanded = refold.result.notLanded;
+  result.rematched = refold.result.rematched;
+  if (refold.result.notLanded > 0) {
+    const left = refold.result.notLanded - refold.result.rematched;
+    result.warnings.push(
+      `${refold.result.notLanded} restored file(s) matched a stored copy that did not come back; ` +
+      `${refold.result.rematched} found another copy of the same content` +
+      (left > 0 ? `, and ${left} keep their old id` : ''),
+    );
+    logger.warn('Restored file rows matched links that did not land', {
+      context: LOG_CONTEXT,
+      ...refold.result,
+    });
+  }
+  if (refold.meta.length > 0 || refold.subjects.length > 0) {
+    try {
+      result.linkMetaWritten = (await getRepositories().docMountLinkMeta.addRows(refold.meta, refold.subjects)).meta;
+    } catch (error) {
+      result.warnings.push(`Failed to record link meta for restored files: ${getErrorMessage(error)}`);
+      logger.warn('Failed to record link meta for re-matched restored files', { context: LOG_CONTEXT, error: getErrorMessage(error) });
     }
   }
-  const fileRows = readMountBlobFileRows(db, new Set(rows.map(row => row.id)));
-  const plan = planLegacyRowAliases(fileRows, storedFiles, index, contentOfBlob(mountDb), {
-    // Links any alias already names are out of the inferred pool, whoever's.
-    claimed: Array.from(carried.values(), alias => alias.linkId),
-  });
-  for (const alias of plan.aliases) storedFiles.set(alias.legacyFileId, alias.linkId);
-  result.mapped = storedFiles.size;
-  result.unmapped = rows.length - storedFiles.size;
 
-  // 2. Aliases for the newly mapped rows, under the id the backup's text
-  //    quotes and, when it differs, the row's id here.
-  for (const alias of plan.aliases) {
-    const archivedId = archivedIdOf.get(alias.legacyFileId) ?? alias.legacyFileId;
-    aliasesToWrite.push({ legacyFileId: archivedId, linkId: alias.linkId, matchedBy: alias.matchedBy });
-    if (archivedId !== alias.legacyFileId) {
-      aliasesToWrite.push({ legacyFileId: alias.legacyFileId, linkId: alias.linkId, matchedBy: alias.matchedBy });
+  const storedFiles = new Map(refold.fold.storedFiles);
+  const aliasesToWrite: NewDocMountLinkAlias[] = [...refold.fold.aliases];
+  for (const row of replayed) {
+    storedFiles.set(row.id, row.linkId);
+    // The replay recorded this link on the row (`mountLinkId`): recorded fact.
+    aliasesToWrite.push({ legacyFileId: row.archivedId, linkId: row.linkId, matchedBy: 'recorded' });
+    if (row.id !== row.archivedId) {
+      aliasesToWrite.push({ legacyFileId: row.id, linkId: row.linkId, matchedBy: 'recorded' });
     }
   }
+  result.mapped = storedFiles.size;
+
+  // 2. Aliases.
   try {
     result.aliasesWritten = await getRepositories().docMountLinkAliases.addAliases(aliasesToWrite);
   } catch (error) {
@@ -151,7 +165,10 @@ export async function settleRestoredFileReferences(
     logger.warn('Failed to record aliases for restored files', { context: LOG_CONTEXT, error: getErrorMessage(error) });
   }
 
-  // 3 and 4. Every holder, through the map.
+  // 3 and 4. Every holder, through the map. Whether an id is a link, and each
+  // content's oldest link, are read from the instance as restored. The main
+  // database is read even with an empty map: an older chat's attachment may
+  // hold a content id, which becomes that content's oldest link.
   const retargeter = buildReferenceRetargeter({
     isLink: (id) => index.linkIds.has(id),
     aliases: storedFiles,
@@ -177,10 +194,12 @@ export async function settleRestoredFileReferences(
 
   logger.info('Restored stored-file references re-addressed to link ids', {
     context: LOG_CONTEXT,
-    rows: rows.length,
-    ...plan.result,
+    ...refold.fold.result,
     mapped: result.mapped,
-    viaCarriedAlias: result.viaCarriedAlias,
+    replayed: result.replayed,
+    notLanded: result.notLanded,
+    rematched: result.rematched,
+    linkMetaWritten: result.linkMetaWritten,
     aliasesWritten: result.aliasesWritten,
     rowsRewritten: result.rowsRewritten,
     projectsUpdated: result.projectsUpdated,

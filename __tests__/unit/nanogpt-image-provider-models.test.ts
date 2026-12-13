@@ -134,7 +134,8 @@ describe('NanoGPTImageProvider.generateImage', () => {
       models: { list: jest.fn() },
     }));
 
-    const bytes = Uint8Array.from([1, 2, 3, 4]);
+    // A JPEG signature: downloadImage refuses bytes that are not an image (#555).
+    const bytes = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0]);
     const { safeFetch, host } = hostAnswering(200, { 'content-type': 'image/jpeg' }, bytes);
 
     try {

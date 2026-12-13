@@ -18,7 +18,7 @@
 
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import type { WorkspaceTab } from '@/lib/workspace/types'
+import type { PaneId, WorkspaceTab } from '@/lib/workspace/types'
 import { tabActivationQueryKeys } from '@/lib/workspace/tab-refetch'
 import {
   WorkspaceTabProvider,
@@ -26,6 +26,7 @@ import {
   useOnTabActivated,
 } from '@/components/workspace/workspace-tab-context'
 import { TabToolbarProvider } from '@/components/workspace/tab-toolbar'
+import { DialogPaneProvider } from '@/components/workspace/pane-dialog-layer'
 import { useWorkspaceViews } from '@/components/workspace/view-map'
 
 /**
@@ -46,10 +47,13 @@ function TabActivationInvalidator({ tab }: { tab: WorkspaceTab }) {
 
 export function TabView({
   tab,
+  pane,
   active,
   visible,
 }: {
   tab: WorkspaceTab
+  /** The pane the tab is in: its dialogs cover that pane (#645). */
+  pane: PaneId
   active: boolean
   /** The tab is its pane's active tab (actually on screen — `active` also
    * covers a hidden Salon mounted only to portal into a child tab). */
@@ -68,10 +72,12 @@ export function TabView({
   return (
     <WorkspaceTabProvider tabId={tab.id}>
       <WorkspaceTabVisibilityProvider visible={visible}>
-        <TabToolbarProvider tabId={tab.id}>
-          <TabActivationInvalidator tab={tab} />
-          {views[tab.kind](tab)}
-        </TabToolbarProvider>
+        <DialogPaneProvider pane={pane} shown={visible}>
+          <TabToolbarProvider tabId={tab.id}>
+            <TabActivationInvalidator tab={tab} />
+            {views[tab.kind](tab)}
+          </TabToolbarProvider>
+        </DialogPaneProvider>
       </WorkspaceTabVisibilityProvider>
     </WorkspaceTabProvider>
   )

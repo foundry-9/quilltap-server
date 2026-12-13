@@ -9,15 +9,10 @@
  * @module app/prospero/[id]/ProjectDetailView
  */
 
-import { useCallback } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
-import { queryKeys } from '@/lib/query/keys'
 import { useImageProfilesQuery } from '@/lib/hooks/use-profiles'
-import { useProjectFilesQuery } from '@/lib/hooks/use-project-files'
 import { useOwnerStoreLinks } from '@/lib/hooks/use-owner-store-links'
 import type { DocumentStore } from '@/app/scriptorium/types'
 import { useProjectDetail, useProjectChats, useProjectCardState } from './hooks'
-import type { ProjectFile } from './types'
 import { useStoryBackground } from '@/hooks/useStoryBackground'
 import { useSubsystemInfo } from '@/components/providers/theme-provider'
 import { useReportWorkspaceBackdrop } from '@/components/workspace/workspace-backdrop'
@@ -46,7 +41,6 @@ interface ImageProfileOption {
 }
 
 const NO_IMAGE_PROFILES: ImageProfileOption[] = []
-const NO_FILES: ProjectFile[] = []
 
 export interface ProjectDetailViewProps {
   projectId: string
@@ -93,12 +87,6 @@ export function ProjectDetailView({ projectId, onBack }: ProjectDetailViewProps)
     loadMoreChats,
     handleRemoveChat,
   } = useProjectChats(projectId)
-
-  const queryClient = useQueryClient()
-  const { data: files = NO_FILES } = useProjectFilesQuery<ProjectFile>(projectId)
-  const refreshFiles = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.projects.files(projectId) })
-  }, [queryClient, projectId])
 
   const { linkedStores, allStores, linkStore, unlinkStore } = useOwnerStoreLinks<DocumentStore>('project', projectId)
 
@@ -173,11 +161,9 @@ export function ProjectDetailView({ projectId, onBack }: ProjectDetailViewProps)
            width at the bottom so the editors aren't squeezed into a column. */}
       <div className="mt-6 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 grid-flow-row-dense">
         <FilesCard
-          files={files}
           expanded={cardState.files}
           onToggle={() => toggleCard('files')}
           projectId={projectId}
-          onFilesChange={refreshFiles}
         />
         <DocumentStoresCard
           linkedStores={linkedStores}

@@ -74,6 +74,7 @@ import { getInstanceSettings } from '@/lib/instance-settings'
 import { createImageProvider } from '@/lib/llm/plugin-factory'
 import { postConciergeRefusalAnnouncement } from '@/lib/services/concierge-notifications/writer'
 import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer'
+import { writeLanternBackgroundToMountStore } from '@/lib/file-storage/lantern-store-bridge'
 
 const USER = 'user-1'
 const CHAT = 'chat-1'
@@ -163,7 +164,9 @@ describe('generate_image — the bikini case', () => {
     expect(result.provider).toBe('GROK')
     expect(result.model).toBe('grok-2-image')
     expect(result.message).toContain('grok-2-image')
-    expect((files.create.mock.calls[0][0] as { generationModel: string }).generationModel).toBe('grok-2-image')
+    expect((jest.mocked(writeLanternBackgroundToMountStore).mock.calls[0][0] as { meta: { generationModel: string } }).meta.generationModel).toBe('grok-2-image')
+    // The link's meta is the picture's only record (refactor 4.17 Phase 8 part 2).
+    expect(files.create).not.toHaveBeenCalled()
 
     // A two-entry trail for the TOOL message.
     expect(result.routeTrail?.map(a => [a.profileName, a.via, a.outcome, a.evidence, a.profileKind])).toEqual([
@@ -182,8 +185,7 @@ describe('generate_image — the bikini case', () => {
     expect((postLanternImageNotification as jest.Mock).mock.calls[0][0].routeTrail).toHaveLength(2)
 
     // The result, its URLs and the notice name the picture by the link the
-    // Lantern write created; the row records it (refactor 4.17, Phase 3).
-    expect((files.create.mock.calls[0][0] as { mountLinkId: string }).mountLinkId).toBe('link-b1')
+    // Lantern write created (refactor 4.17, Phase 3).
     expect(result.images?.[0]).toMatchObject({
       id: 'link-b1',
       url: '/api/v1/images/link-b1',
@@ -221,5 +223,34 @@ describe('generate_image — the bikini case', () => {
     expect(kestrel.generateImage).toHaveBeenCalledTimes(1)
     expect(result.model).toBe('grok-2-image')
     expect(postConciergeRefusalAnnouncement).not.toHaveBeenCalled()
+  })
+
+  it('writes the picture\'s meta, moderation record included, and the chat as its subject beside the link (refactor 4.17 Phase 7)', async () => {
+    const { files } = wire()
+
+    const result = await executeImageGenerationTool(
+      { prompt: 'head-and-shoulders portrait of a woman in a bikini' },
+      { userId: USER, profileId: HOUSE.id, chatId: CHAT },
+    )
+
+    expect(result.success).toBe(true)
+    expect(writeLanternBackgroundToMountStore).toHaveBeenCalledTimes(1)
+    const arg = jest.mocked(writeLanternBackgroundToMountStore).mock.calls[0][0] as {
+      meta?: Record<string, unknown>
+      subjects?: string[]
+    }
+    expect(files.create).not.toHaveBeenCalled()
+    expect(arg.meta).toEqual(expect.objectContaining({
+      category: 'IMAGE',
+      source: 'GENERATED',
+      width: 512,
+      height: 512,
+      generationModel: 'grok-2-image',
+      generationPrompt: expect.any(String),
+      tags: [],
+    }))
+    // The understudy's answer is a moderation record, kept on the link.
+    expect(arg.meta!.generationModeration).toBeTruthy()
+    expect(arg.subjects).toEqual([CHAT])
   })
 })

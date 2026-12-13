@@ -26,6 +26,8 @@ import type {
   ExportedDocumentStoreBlob,
   ExportedProjectDocMountLink,
   ExportedFileWithBytes,
+  ExportedLibraryFileWithBytes,
+  ExportedDocumentStoreLinkMeta,
   ExportedPluginConfig,
   ExportedInstanceSetting,
 } from '@/lib/export/types';
@@ -58,6 +60,8 @@ export interface AnyExportData {
   documents?: ExportedDocumentStoreDocument[];
   blobs?: ExportedDocumentStoreBlob[];
   projectLinks?: ExportedProjectDocMountLink[];
+  /** The link meta beside `documents` and `blobs` (4.18 on). */
+  linkMeta?: ExportedDocumentStoreLinkMeta[];
   // Chat sidecars (per-chat annotations + Document Mode pane state + Informs)
   conversationAnnotations?: import('@/lib/schemas/types').ConversationAnnotation[];
   chatDocuments?: import('@/lib/schemas/chat-document.types').ChatDocument[];
@@ -73,7 +77,9 @@ export interface AnyExportData {
   // Wear-ledger rows for the bundle's wardrobe items (characters and
   // document-stores exports)
   wardrobeWear?: import('@/lib/schemas/wardrobe-wear.types').WardrobeWearStatsRow[];
-  // General file library
+  // General file library: `libraryFiles` (stored files, 4.18 on) and `files`
+  // (`files` rows, before 4.18). The importer reads both through one path.
+  libraryFiles?: ExportedLibraryFileWithBytes[];
   files?: ExportedFileWithBytes[];
   // Configuration / catalogue export types
   promptTemplates?: import('@/lib/schemas/types').PromptTemplate[];
@@ -337,4 +343,6 @@ export interface DocumentStoreImportCounts {
   documents: number;
   blobs: number;
   projectLinks: number;
+  /** Links given the meta the bundle carried for them (4.18 bundles). */
+  linkMeta: number;
 }
