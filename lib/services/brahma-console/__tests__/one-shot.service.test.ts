@@ -16,6 +16,11 @@ jest.mock('@/lib/plugins/provider-validation', () => ({
   requiresApiKey: jest.fn(() => false),
   acceptsApiKey: jest.fn(() => false),
 }))
+// The connection's key rule reads the catalogue (#635): a keyless provider here.
+jest.mock('@/lib/plugins/provider-catalogue', () => ({
+  ...jest.requireActual('@/lib/plugins/provider-catalogue'),
+  providerConfigRequirements: jest.fn(() => ({ requiresApiKey: false })),
+}))
 jest.mock('@/lib/services/chat-message/streaming.service', () => ({
   buildTools: jest.fn(),
   streamMessage: jest.fn(),

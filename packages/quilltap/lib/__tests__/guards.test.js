@@ -102,6 +102,7 @@ const INVENTORY = {
   'stores read': ['read', {}, false],
   'stores export': ['write', {}, false],
   'stores find': ['read', {}, false],
+  'stores which': ['read', {}, false],
   'stores grep': ['read', {}, false],
   'stores status': ['read', {}, false],
   'stores docker-mounts': ['read', {}, false],

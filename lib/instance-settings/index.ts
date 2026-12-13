@@ -20,6 +20,7 @@
  * right row out of the pile. A key names one value for the instance.
  */
 
+import { randomUUID } from 'crypto';
 import type { z } from 'zod';
 import { rawQuery } from '@/lib/database/manager';
 import { sqlInList } from '@/lib/database/backends/sqlite/in-list';
@@ -98,6 +99,7 @@ const KEY_FILE_REFERENCE_RETARGET = 'fileReferenceRetarget';
 
 /** Key the version guard writes (see `lib/startup/version-guard.ts`). */
 const KEY_HIGHEST_APP_VERSION = 'highest_app_version';
+const KEY_WORKSPACE_SCOPE_ID = 'workspaceScopeId';
 
 // Every default is the registry's (`./keys.ts`): one copy each.
 const DEFAULTS = INSTANCE_SETTING_KEYS;
@@ -580,6 +582,33 @@ export async function markFileReferenceRetargetDone(): Promise<void> {
   }
   await writeSetting(KEY_FILE_REFERENCE_RETARGET, JSON.stringify('done'));
   logger.debug('[InstanceSettings] Recorded the stored-file reference retarget as done');
+}
+
+/**
+ * This instance's workspace scope id (`workspaceScopeId`): a random id the
+ * browser keys its saved tab layout by, so two instances served from one
+ * origin (`localhost:3000` today, another instance there tomorrow) never see
+ * each other's tabs (#663). Minted on the first read in the parent and kept;
+ * the job child and a failed write answer null (the browser then uses the
+ * unscoped key, as before).
+ */
+export async function getOrCreateWorkspaceScopeId(): Promise<string | null> {
+  const existing = await readSetting(KEY_WORKSPACE_SCOPE_ID);
+  if (existing) return existing;
+  if (isJobChild()) return null;
+  try {
+    // DO NOTHING on a race: whichever request wrote first wins, and both read it back.
+    await rawQuery(
+      'INSERT INTO "instance_settings" ("key", "value") VALUES (?, ?) ON CONFLICT("key") DO NOTHING',
+      [KEY_WORKSPACE_SCOPE_ID, randomUUID()],
+    );
+    const minted = await readSetting(KEY_WORKSPACE_SCOPE_ID);
+    logger.debug('[InstanceSettings] Minted the workspace scope id', { minted: minted !== null });
+    return minted;
+  } catch (error) {
+    logger.warn('[InstanceSettings] Could not mint the workspace scope id', { error: getErrorMessage(error) });
+    return null;
+  }
 }
 
 /**

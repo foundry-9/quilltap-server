@@ -408,7 +408,7 @@ it('the inputs left out: host paths in every mode, raising inputs past the serve
   const props = (allowWrites, name) => Object.keys(mcpServer.buildTools({ allowWrites }).find((r) => r.tool.name === name).tool.inputSchema.properties);
   for (const allowWrites of [false, true]) {
     // chats export stays a read that returns the transcript.
-    expect(props(allowWrites, 'chats_export')).toEqual(['chat', 'format', 'staff', 'all-rows']);
+    expect(props(allowWrites, 'chats_export')).toEqual(['chat', 'format', 'staff', 'all-rows', 'all-swipes']);
   }
   expect(props(true, 'stores_write')).toEqual(['store', 'path', 'content', 'base64', 'write', 'dry-run']);
   expect(props(true, 'stores_docker_mounts')).toEqual([]);

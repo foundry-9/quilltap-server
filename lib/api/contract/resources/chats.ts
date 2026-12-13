@@ -19,6 +19,7 @@ import {
   bulkReattributeSchema,
   cancelInformSchema,
   castingDefaultsQuery,
+  existingChatsQuery,
   chatCostQuery,
   chatUpdateRequestSchema,
   closeDocumentSchema,
@@ -74,6 +75,7 @@ export const chats = defineResource({
         }),
         actions: {
           'casting-defaults': read('Resolve the defaults a prospective cast would get, before the chat is created', { query: castingDefaultsQuery }),
+          existing: read('Which of the given chat ids exist; the workspace drops saved tabs for chats that do not', { query: existingChatsQuery }),
         },
       },
       POST: {

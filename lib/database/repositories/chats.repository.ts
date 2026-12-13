@@ -850,6 +850,15 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
     return this.searchOps.searchMessagesGlobal(chatIds, searchText, limit, filters);
   }
 
+  async searchMessagesGlobalEveryWord(
+    chatIds: string[],
+    terms: readonly string[],
+    limit?: number,
+    filters?: GlobalMessageSearchFilters
+  ): Promise<GlobalMessageSearchHit[]> {
+    return this.searchOps.searchMessagesGlobalEveryWord(chatIds, terms, limit, filters);
+  }
+
   // ============================================================================
   // EQUIPPED INVENTORY
   // ============================================================================

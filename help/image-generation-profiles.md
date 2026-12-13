@@ -80,7 +80,7 @@ Models you can pick, by provider:
 - **OpenAI:** gpt-image-2.5-sunburst, gpt-image-2.5-flare, gpt-image-2, gpt-image-1.5, gpt-image-1, gpt-image-1-mini, and the older dall-e-3 and dall-e-2.
 - **Google:** gemini-2.5-flash-image and gemini-3-pro-image-preview at first, and every Gemini image model your key can reach after **Fetch Models**.
 - **Grok:** grok-imagine-image, grok-imagine-image-pro, grok-2-image.
-- **OpenRouter:** the models OpenRouter routes that answer with both an image and text. Models that produce only an image are not listed yet.
+- **OpenRouter:** a few image models at first, and every model OpenRouter routes that produces images after **Fetch Models**, including models that produce only an image.
 - **Z.AI:** cogview-4-250304, glm-image.
 - **NanoGPT:** hidream, the flux-2 family, recraft-v3 and gpt-image-1.5 at first, with about two hundred more after **Fetch Models**.
 

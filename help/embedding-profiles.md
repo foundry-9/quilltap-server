@@ -193,6 +193,8 @@ Deleting is only done from the **By kind** list. Make another profile the defaul
 
 **The embedded count stays at zero.** Check that a default profile exists and that its key is valid. The Embedding Profiles list shows `Embedded: x/y`, with counts of pending and failed items. For Built-in, the vocabulary needs memories to learn from.
 
+**The counts include items that no longer exist.** They should not. When you edit a document, Quilltap splits it into new passages and drops the old ones, and the old passages' entries are cleared at the next start-up, when a re-embedding begins, and shortly after a document store changes. Deleting an embedding profile also removes its entries. If the counts look too high, restart Quilltap.
+
 **A search says a vector is the wrong length, for example "query is 1024-d, stored is 4096-d".** The stored embeddings do not match the default profile's current length. This is usually temporary after a change. Restart Quilltap and the startup check queues the repair. For a truncation change, click **Re-apply (Matryoshka)**. For a different model, click **Re-embed Mismatched** or **Re-embed Everything**.
 
 **Memory features seem to do nothing.** Make sure there is a default embedding profile with a valid key or running server, and that the **Emb** badge is not still working through a long queue.

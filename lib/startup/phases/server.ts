@@ -1307,6 +1307,20 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
     },
   },
 
+  // Drop embedding status rows whose document chunk or embedding profile no
+  // longer exists (#624), so each profile's counts describe live entities.
+  // Fire-and-forget: two id reads and a delete, never blocking readiness.
+  {
+    id: 'prune-embedding-status',
+    roles: SERVER,
+    needs: ['reconcile-embedding-dimensions'],
+    onError: warn('Failed to import the embedding status prune'),
+    async run() {
+      const { pruneEmbeddingStatus } = await import('@/lib/embedding/prune-embedding-status');
+      void pruneEmbeddingStatus();
+    },
+  },
+
   // Refit a Built-in (TF-IDF) vocabulary that is due. The dimension pass
   // above skips BUILTIN defaults; their width is the fitted vocabulary's.
   // Refit when there is no vocabulary, when it was fitted before the BUILTIN

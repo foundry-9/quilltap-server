@@ -25,6 +25,7 @@ import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { resetLinkChunksTx } from './doc-mount-file-links.repository';
 import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
 import { LIKE_ESCAPE_CHAR, likeContainsPattern } from './like-escape';
+import { sqlInList } from '../backends/sqlite/in-list';
 import { embeddedTextHash } from '@/lib/embedding/embedded-text-hash';
 import { logger } from '@/lib/logger';
 
@@ -143,6 +144,31 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
       ).get(mountPointId) as { count: number }).count,
       'Error counting chunks by mount point ID',
       { mountPointId }
+    );
+  }
+
+  /**
+   * Which of `ids` are chunks that exist, or `null` when the mount index
+   * cannot be read. A caller that prunes rows for chunks that are gone
+   * (`pruneEmbeddingStatus`, #624) must treat `null` as "unknown" and delete
+   * nothing: an empty set would read as "every chunk is gone".
+   */
+  async findExistingIds(ids: readonly string[]): Promise<Set<string> | null> {
+    if (ids.length === 0) return new Set();
+    return this.withRawDb<Set<string> | null>(
+      null,
+      (db) => {
+        const found = new Set<string>();
+        // Batches keep each statement small whatever the list's length.
+        for (let i = 0; i < ids.length; i += 500) {
+          const list = sqlInList(ids.slice(i, i + 500));
+          const rows = db.prepare(`SELECT id FROM doc_mount_chunks WHERE id IN ${list.sql}`).all(...list.params) as { id: string }[];
+          for (const row of rows) found.add(row.id);
+        }
+        return found;
+      },
+      'Error finding existing chunk ids',
+      { idCount: ids.length }
     );
   }
 

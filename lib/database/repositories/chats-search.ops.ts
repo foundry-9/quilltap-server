@@ -143,13 +143,15 @@ function buildFtsSearchSql(chatIdList: string, filterSql: string): string {
  * `$contains` filter because the content column is compressed and must be
  * read through `qt_text()`, which the filter layer does not do.
  */
-function buildLikeSearchSql(chatIdList: string, filterSql: string): string {
+function buildLikeSearchSql(chatIdList: string, filterSql: string, patternCount = 1): string {
+  // Several patterns are ANDed: a message must hold every one (#637).
+  const likes = Array.from({ length: patternCount }, () => `qt_text(mm."content") LIKE ? ESCAPE '\\'`).join(' AND ');
   return deferTextDecode(`
       SELECT mm."id" AS mid, mm."createdAt" AS ca
         FROM "chat_messages" mm
        WHERE ${chatMessageFtsEligibilitySql('mm')}
          AND mm."chatId" IN ${chatIdList}${filterSql}
-         AND qt_text(mm."content") LIKE ? ESCAPE '\\'
+         AND ${likes}
        ORDER BY mm."createdAt" DESC
        LIMIT ?
   `);
@@ -268,15 +270,68 @@ export class ChatSearchReplaceOps {
     limit = 100,
     filters: GlobalMessageSearchFilters = {}
   ): Promise<GlobalMessageSearchHit[]> {
-    return safeQuery(async () => {
-      if (searchText.length > MAX_SEARCH_QUERY_LENGTH) {
-        logger.warn('Global search text exceeds maximum length', {
-          queryLength: searchText.length,
-          maxLength: MAX_SEARCH_QUERY_LENGTH,
-        });
-        return [];
-      }
+    if (searchText.length > MAX_SEARCH_QUERY_LENGTH) {
+      logger.warn('Global search text exceeds maximum length', {
+        queryLength: searchText.length,
+        maxLength: MAX_SEARCH_QUERY_LENGTH,
+      });
+      return [];
+    }
+    const plan = buildFtsMatchExpression(searchText);
+    return this.runGlobalSearch(chatIds, limit, filters, {
+      match: plan.kind === 'fts' ? plan.match : null,
+      likePatterns: [plan.kind === 'fallback' ? plan.likePattern : `%${escapeLikeLiteral(searchText)}%`],
+      describe: { path: plan.kind, tokens: plan.tokens.length, ...(plan.kind === 'fallback' ? { reason: plan.reason } : {}) },
+    });
+  }
 
+  /**
+   * Search messages globally for those holding every one of `terms`, in any
+   * order (#637). The test is in the query, so `limit` counts only messages
+   * that hold every term: the old way (search the longest term, keep the
+   * hits that hold the rest) read only that term's newest `limit` hits and
+   * missed older messages that held them all.
+   *
+   * Each term matches as the message index matches a query (a phrase, the
+   * last word as a prefix); the index ANDs them. When any term is one the
+   * index cannot serve (no word of two letters), every term is matched as a
+   * substring of the stored text instead, ANDed.
+   *
+   * @param terms the words or quoted phrases; fewer than one finds nothing
+   */
+  async searchMessagesGlobalEveryWord(
+    chatIds: string[],
+    terms: readonly string[],
+    limit = 100,
+    filters: GlobalMessageSearchFilters = {}
+  ): Promise<GlobalMessageSearchHit[]> {
+    const usable = terms.filter(t => t.trim().length > 0);
+    if (usable.length === 0) return [];
+    if (usable.join(' ').length > MAX_SEARCH_QUERY_LENGTH) {
+      logger.warn('Global every-word search exceeds maximum length', { termCount: usable.length });
+      return [];
+    }
+    const plans = usable.map(term => buildFtsMatchExpression(term));
+    const allIndexed = plans.every(p => p.kind === 'fts');
+    return this.runGlobalSearch(chatIds, limit, filters, {
+      match: allIndexed ? plans.map(p => (p.kind === 'fts' ? p.match : '')).join(' AND ') : null,
+      likePatterns: usable.map(term => `%${escapeLikeLiteral(term)}%`),
+      describe: { path: allIndexed ? 'fts-every-word' : 'like-every-word', terms: usable.length },
+    });
+  }
+
+  /**
+   * The shared body of the global searches: the index when `match` is set
+   * (falling back to the scan if the index query fails), else the scan with
+   * every one of `likePatterns` ANDed. Filters and the limit apply in the query.
+   */
+  private async runGlobalSearch(
+    chatIds: string[],
+    limit: number,
+    filters: GlobalMessageSearchFilters,
+    query: { match: string | null; likePatterns: string[]; describe: Record<string, unknown> }
+  ): Promise<GlobalMessageSearchHit[]> {
+    return safeQuery(async () => {
       if (chatIds.length === 0) {
         return [];
       }
@@ -286,24 +341,21 @@ export class ChatSearchReplaceOps {
         return [];
       }
 
-      const plan = buildFtsMatchExpression(searchText);
       const chatIdList = sqlInList(chatIds);
       const filter = buildFilterSql(filters);
       logger.debug('Global message search plan', {
-        path: plan.kind,
-        tokens: plan.tokens.length,
+        ...query.describe,
         chatCount: chatIds.length,
         windowed: !!filters.window,
         seatCount: filters.participantIds?.length,
-        ...(plan.kind === 'fallback' ? { reason: plan.reason } : {}),
       });
 
       let rows: GlobalSearchRow[] | null = null;
 
-      if (plan.kind === 'fts') {
+      if (query.match !== null) {
         try {
           rows = await rawQuery<GlobalSearchRow[]>(buildFtsSearchSql(chatIdList.sql, filter.sql), [
-            plan.match,
+            query.match,
             ...chatIdList.params,
             ...filter.params,
             limit,
@@ -320,14 +372,10 @@ export class ChatSearchReplaceOps {
       }
 
       if (rows === null) {
-        const likePattern =
-          plan.kind === 'fallback' ? plan.likePattern : `%${escapeLikeLiteral(searchText)}%`;
-        rows = await rawQuery<GlobalSearchRow[]>(buildLikeSearchSql(chatIdList.sql, filter.sql), [
-          ...chatIdList.params,
-          ...filter.params,
-          likePattern,
-          limit,
-        ]);
+        rows = await rawQuery<GlobalSearchRow[]>(
+          buildLikeSearchSql(chatIdList.sql, filter.sql, query.likePatterns.length),
+          [...chatIdList.params, ...filter.params, ...query.likePatterns, limit]
+        );
       }
 
       return rows.map(row => ({

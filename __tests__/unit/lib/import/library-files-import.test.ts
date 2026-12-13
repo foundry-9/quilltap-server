@@ -108,8 +108,12 @@ describe('importFiles — library_file records', () => {
       chats: { findById: jest.fn().mockResolvedValue(null), getMessages: jest.fn().mockResolvedValue([]) },
       characters: { findById: jest.fn().mockResolvedValue(null) },
       projects: { findById: jest.fn().mockResolvedValue(null) },
-      docMountFileLinks: { findByIdWithContent: jest.fn().mockResolvedValue(null) },
-      docMountLinkMeta: { upsertLinkMeta: jest.fn(), addSubjects: jest.fn() },
+      docMountFileLinks: {
+        findByIdWithContent: jest.fn().mockResolvedValue(null),
+        // No stored file holds the bundle's bytes unless a test says so (#659).
+        findBySha256: jest.fn().mockResolvedValue([]),
+      },
+      docMountLinkMeta: { upsertLinkMeta: jest.fn(), addSubjects: jest.fn(), findByLinkIds: jest.fn().mockResolvedValue(new Map()) },
       docMountLinkAliases: { findLinkIdByLegacyFileId: jest.fn().mockResolvedValue(null) },
       docMountBlobs: {
         findByFileId: jest.fn().mockResolvedValue({ id: 'blob-here' }),
@@ -318,3 +322,80 @@ describe('importFiles — library_file records', () => {
     expect(warnings.some((w) => w.includes('without its contents'))).toBe(true)
   })
 })
+
+describe('importFiles — content already stored here (#659)', () => {
+  let repos: Record<string, any>
+  let warnings: string[]
+  const SHA = createHash('sha256').update(BYTES).digest('hex')
+  const held = { id: 'link-held', fileId: 'content-held', mountPointId: 'mp-store', description: null, sha256: SHA }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    warnings = []
+    repos = {
+      chats: { findById: jest.fn().mockResolvedValue(null), getMessages: jest.fn().mockResolvedValue([]) },
+      characters: { findById: jest.fn().mockResolvedValue(null) },
+      projects: { findById: jest.fn().mockResolvedValue(null) },
+      docMountFileLinks: {
+        findByIdWithContent: jest.fn().mockResolvedValue(null),
+        findBySha256: jest.fn().mockImplementation(async (sha: string) => (sha === SHA ? [held] : [])),
+      },
+      docMountLinkMeta: { upsertLinkMeta: jest.fn(), addSubjects: jest.fn(), findByLinkIds: jest.fn().mockResolvedValue(new Map()) },
+      docMountLinkAliases: { findLinkIdByLegacyFileId: jest.fn().mockResolvedValue(null) },
+      docMountBlobs: {
+        findByFileId: jest.fn().mockResolvedValue({ id: 'blob-held' }),
+        updateDescription: jest.fn().mockResolvedValue(null),
+      },
+    }
+    let n = 0
+    ;(writeUserUploadToMountStore as jest.Mock).mockImplementation(async () => ({
+      storageKey: 'mount-blob:mp-uploads:blob-new', storedMimeType: 'image/webp', sizeBytes: BYTES.length,
+      sha256: SHA, linkId: `link-new-${++n}`,
+    }))
+  })
+
+  it('uses the link that already holds the bytes instead of storing a second copy', async () => {
+    const idMaps = emptyIdMaps()
+    const counts = await importFiles([], options('skip'), repos as never, idMaps, warnings, [libraryFile()])
+
+    expect(counts).toEqual({ files: 1, skipped: 0 })
+    expect(writeUserUploadToMountStore).not.toHaveBeenCalled()
+    expect(idMaps.storedFiles.get('link-old')).toBe('link-held')
+    // The held link had no meta: the bundle's fills it, and its caption too.
+    expect(repos.docMountLinkMeta.upsertLinkMeta).toHaveBeenCalledWith('link-held', expect.objectContaining({ meta: expect.objectContaining({ category: 'IMAGE' }) }))
+    expect(repos.docMountBlobs.updateDescription).toHaveBeenCalledWith('blob-held', 'A plate of oysters', 'link-held')
+    expect(warnings.some((w) => w.includes('already stored here'))).toBe(true)
+  })
+
+  it('keeps the meta a held link already has, short of overwrite', async () => {
+    repos.docMountLinkMeta.findByLinkIds.mockResolvedValue(new Map([['link-held', { category: 'DOCUMENT' }]]))
+    await importFiles([], options('skip'), repos as never, emptyIdMaps(), warnings, [libraryFile()])
+    expect(repos.docMountLinkMeta.upsertLinkMeta).not.toHaveBeenCalled()
+
+    await importFiles([], options('overwrite'), repos as never, emptyIdMaps(), warnings, [libraryFile()])
+    expect(repos.docMountLinkMeta.upsertLinkMeta).toHaveBeenCalledWith('link-held', expect.anything())
+    expect(writeUserUploadToMountStore).not.toHaveBeenCalled()
+  })
+
+  it('stores a copy under duplicate', async () => {
+    const idMaps = emptyIdMaps()
+    await importFiles([], options('duplicate'), repos as never, idMaps, warnings, [libraryFile()])
+    expect(writeUserUploadToMountStore).toHaveBeenCalledTimes(1)
+    expect(idMaps.storedFiles.get('link-old')).toBe('link-new-1')
+  })
+
+  it('does not fold two records of one bundle with the same bytes into one', async () => {
+    repos.docMountFileLinks.findBySha256.mockImplementation(async () => written.map((id) => ({ ...held, id })))
+    const written: string[] = []
+    ;(writeUserUploadToMountStore as jest.Mock).mockImplementation(async () => {
+      const linkId = `link-new-${written.length + 1}`
+      written.push(linkId)
+      return { storageKey: 'k', storedMimeType: 'image/webp', sizeBytes: BYTES.length, sha256: SHA, linkId }
+    })
+    const idMaps = emptyIdMaps()
+    await importFiles([], options('skip'), repos as never, idMaps, warnings, [libraryFile(), libraryFile({ id: 'link-old-2', fileName: 'plate-copy.webp' })])
+    expect(writeUserUploadToMountStore).toHaveBeenCalledTimes(2)
+    expect(idMaps.storedFiles.get('link-old-2')).toBe('link-new-2')
+  })
+})
+

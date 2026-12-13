@@ -141,6 +141,8 @@ describe('lookup_messages filters in the query (#596)', () => {
         findByCharacterId: jest.fn(async (id: string) => CHATS.filter(c => c.participants.some(p => p.characterId === id))),
         searchMessagesGlobal: jest.fn((...args: Parameters<ChatSearchReplaceOps['searchMessagesGlobal']>) =>
           ops.searchMessagesGlobal(...args)),
+        searchMessagesGlobalEveryWord: jest.fn((...args: Parameters<ChatSearchReplaceOps['searchMessagesGlobalEveryWord']>) =>
+          ops.searchMessagesGlobalEveryWord(...args)),
       },
     } as any)
   })
@@ -179,7 +181,7 @@ describe('lookup_messages filters in the query (#596)', () => {
     expect(hitIds(result)).toEqual(['wren-1'])
   })
 
-  it('applies the window and the every-word anchor search together', async () => {
+  it('applies the window and the every-word search together', async () => {
     for (let i = 0; i < 250; i++) insert(`new-${i}`, 'chat-drawing-room', 'seat-dr-wren', 'ASSISTANT', `the finger ${i}`, at(i))
     insert('in-1', 'chat-drawing-room', 'seat-dr-wren', 'ASSISTANT', 'Slip it onto her finger, the ring.', '2026-01-12T09:00:00.000Z')
 
@@ -187,38 +189,29 @@ describe('lookup_messages filters in the query (#596)', () => {
     expect(result).toMatchObject({ success: true, count: 1, totalHits: '1', matchedAs: expect.stringContaining('every word') })
   })
 
-  it('says an every-word search was cut short, not that nothing matches, when its anchor read was capped', async () => {
+  it('finds an older message holding every word under more than 200 newer hits for one word (#637)', async () => {
     for (let i = 0; i < 250; i++) insert(`new-${i}`, 'chat-drawing-room', 'seat-dr-wren', 'ASSISTANT', `the finger ${i}`, at(i))
     insert('old-1', 'chat-drawing-room', 'seat-dr-wren', 'ASSISTANT', 'Slip it onto her finger, the ring.', '2026-01-12T09:00:00.000Z')
 
     const result = await executeLookupMessagesTool({ query: 'ring finger' }, { userId: 'u' })
-    expect(result).toMatchObject({
-      success: true,
-      count: 0,
-      totalHits: 'unknown (search cut short)',
-      note: expect.stringContaining('Only the newest 200 messages containing "finger" were checked'),
-    })
+    expect(result).toMatchObject({ success: true, count: 1, totalHits: '1', matchedAs: expect.stringContaining('every word') })
+    expect(hitIds(result)).toEqual(['old-1'])
 
     const grouped = await executeLookupMessagesTool({ query: 'ring finger', group_by: 'conversation' }, { userId: 'u' })
-    expect(grouped).toMatchObject({
-      success: true,
-      totalHits: 'unknown (search cut short)',
-      conversationCount: 0,
-      note: expect.stringContaining('older matches may be missing'),
-    })
+    expect(grouped).toMatchObject({ success: true, totalHits: '1', conversationCount: 1 })
   })
 
-  it('still warns that older matches may be missing when a capped every-word search found some', async () => {
-    for (let i = 0; i < 250; i++) insert(`new-${i}`, 'chat-drawing-room', 'seat-dr-wren', 'ASSISTANT', `the finger ${i}`, at(i))
-    insert('newest', 'chat-drawing-room', 'seat-dr-wren', 'ASSISTANT', 'The ring sat on her finger.', '2026-12-01T09:00:00.000Z')
+  it('says "at least" when 200 messages holding every word were read', async () => {
+    for (let i = 0; i < 250; i++) insert(`both-${i}`, 'chat-drawing-room', 'seat-dr-wren', 'ASSISTANT', `her finger and the ring ${i}`, at(i))
+    const result = await executeLookupMessagesTool({ query: 'ring, finger' }, { userId: 'u' })
+    expect(result).toMatchObject({ success: true, totalHits: 'at least 200', matchedAs: expect.stringContaining('every word') })
+  })
 
-    const result = await executeLookupMessagesTool({ query: 'ring finger' }, { userId: 'u' })
-    expect(result).toMatchObject({
-      success: true,
-      count: 1,
-      totalHits: 'at least 1',
-      note: expect.stringContaining('older matches may be missing'),
-    })
+  it('matches every word as a substring when a word is too short for the index', async () => {
+    insert('short-1', 'chat-drawing-room', 'seat-dr-wren', 'ASSISTANT', 'Plan B is the ring.', '2026-01-12T09:00:00.000Z')
+    insert('short-2', 'chat-drawing-room', 'seat-dr-wren', 'ASSISTANT', 'Only the ring.', '2026-01-13T09:00:00.000Z')
+    const hits = await ops.searchMessagesGlobalEveryWord(['chat-drawing-room'], ['B', 'ring'], 200)
+    expect(hits.map(h => h.messageId)).toEqual(['short-1'])
   })
 
   describe('the speaker rule agrees with the filter it replaced', () => {

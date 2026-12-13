@@ -63,6 +63,8 @@ export const queryKeys = {
     lists: ['chats', 'list'] as const,
     list: (filters?: Filters) => ['chats', 'list', filters ?? {}] as const,
     detail: (id: string) => ['chats', 'detail', id] as const,
+    /** Which of these chat ids exist (`?action=existing`), asked once after the workspace restores its tabs (#663). */
+    existing: (ids: readonly string[]) => ['chats', 'existing', [...ids].sort()] as const,
     state: (id: string) => ['chats', id, 'state'] as const,
     photoAlbums: (id: string) => ['chats', id, 'photo-albums'] as const,
     /** Document stores this chat can reach (`?action=accessible-stores`); `all` = "Look everywhere". */
@@ -671,6 +673,11 @@ export const queryKeys = {
     all: ['calliope'] as const,
     byDraft: (draftId: string) => ['calliope', 'draft', draftId] as const,
     messages: (chatId: string) => ['calliope', 'messages', chatId] as const,
+    /** Every picture route (refetched when her model changes). */
+    pictureRoutes: ['calliope', 'picture-route'] as const,
+    /** What a Send would do with an attached picture, for a conversation (or none yet) and the describers tried. */
+    pictureRoute: (chatId: string, tried: readonly string[]) =>
+      ['calliope', 'picture-route', chatId, tried.join(',')] as const,
   },
   /**
    * The global search dialog (`GET /api/v1/ui/search`), an infinite query:

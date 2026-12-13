@@ -15,6 +15,11 @@ export const listFilesQuery = z.object({
   category: z.string().optional(),
 });
 
+/** `GET /api/v1/files?action=find-by-sha256`: a SHA-256 as 64 hex digits, either case (#659). */
+export const findBySha256Query = z.object({
+  sha256: z.string().regex(/^[0-9a-fA-F]{64}$/, 'sha256 must be 64 hex digits'),
+});
+
 /** Describes what `GET /api/v1/files/[id]` reads; the handler does not parse with it. */
 export const downloadFileQuery = z.object({
   download: z.string().optional(),

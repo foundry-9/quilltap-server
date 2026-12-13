@@ -1508,7 +1508,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `a86d7516f54ecd3e0a3ac12d04bc027d127e97a53f444cc15115b5b87bb60f1b`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `eeb2cc6d904b584daedfbd10a4562864e17206665bed897908d494fa9f35995d`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -1696,11 +1696,13 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | List the conversations about a theme draft, most recent first |  | json |
+| GET | `picture-route` | read | Report what a Send would do with an attached picture: whether the model reads it, and which describer would write a description instead; calls no provider |  | json |
 | POST | — | write | Open a conversation about a theme draft |  | json |
 | POST | `discard-upload` | destructive | Remove an upload dropped before sending, while it is still under Calliope/ |  | json |
 | POST | `upload` | write | Store a reference picture (multipart) under Calliope/ in Quilltap General |  | json |
 
 - `GET` query: `draftId` string, required
+- `GET ?action=picture-route` query: `chatId` string (uuid); `tried` string
 - `POST` body: `draftId` string, required; `connectionProfileId` string (uuid)
 - `POST ?action=discard-upload` body: `fileId` string (uuid), required
 
@@ -1727,9 +1729,9 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | Load the messages, with each proposal judged against the draft as it now is |  | json |
-| POST | — | write | Send a message and stream Calliope's reply; calls the LLM provider |  | sse |
+| POST | — | write | Send a message and stream Calliope's reply; calls the LLM provider. A picture her model cannot read is first described by one describer, the one the composer named; 409 with nothing sent when that route is stale or the describer fails |  | sse |
 
-- `POST` body: `content` string, required; `fileIds` (string (uuid))[]
+- `POST` body: `content` string, required; `fileIds` (string (uuid))[]; `pictureRoute` object
 
 ### `characters`
 
@@ -2060,12 +2062,14 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 |---|---|---|---|---|---|
 | GET | — | read | List salon chats (and autonomous rooms when asked), with a title search and tag exclusion |  | json |
 | GET | `casting-defaults` | read | Resolve the defaults a prospective cast would get, before the chat is created |  | json |
+| GET | `existing` | read | Which of the given chat ids exist; the workspace drops saved tabs for chats that do not |  | json |
 | POST | — | write | Cast a chat; answers 201 with openingState pending, and the Salon or ?action=open runs the opening |  | json |
 | POST | `import` | write | Import a SillyTavern chat, multi-character with mappings or single-character; may queue memory jobs |  | json |
 
 - `GET` query: `excludeTagIds` string; `includeAutonomous` string; `q` string; `limit` string; `offset` string
 - `GET` response: `ChatListResponse`
 - `GET ?action=casting-defaults` query: `characterIds` string; `userCharacterIds` string; `projectId` string; `continuationFromChatId` string; `chatType` string
+- `GET ?action=existing` query: `ids` string, required
 
 #### `/api/v1/chats/[id]`
 
@@ -2452,10 +2456,13 @@ Stored files by link id: uploads, project files, archive bundles and their bytes
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | List stored files (every link with meta, in any store) and archive bundles (from their `bundle.json` sidecars), newest first, filtered by category, project (its own store), folder (in its store; `/archives/` for a bundle) or `filter=general` (no project's store); `id` and `fileId` are the link id (an archive bundle answers its id, `characters.archiveFileId`). `category=ARCHIVE` lists only the bundles; `category=BACKUP` is accepted and lists nothing (backups are downloads and `data/backups/`, never stored files) |  | json |
+| GET | `find-by-sha256` | read | Where content with this SHA-256 is already stored: every live link to those bytes, in any store, oldest first, with its store, path, size and whether Quilltap filed it (has meta); an empty list when nothing holds it. Hash a file before uploading it to learn whether it is already here. Reads only |  | json |
 | POST | `relink-from-backup` | write | Point stored references that name a deleted file row back at a document-store link holding the same content, matched through the row's content hash in an older main-database backup; `dryRun` (default true) plans only |  | json |
 | POST | `upload` | write | Upload a file (multipart) to a project or the Uploads store; a same-named file filed in the same place is replaced; answers with the stored file's link id |  | json |
 
 - `GET` query: `projectId` string; `folderPath` string; `filter` string; `category` string
+- `GET ?action=find-by-sha256` query: `sha256` string, required
+- `GET ?action=find-by-sha256` response: `StoredContentMatchesResponse`
 - `POST ?action=relink-from-backup` body: `backup` string, required; `dryRun` boolean
 - `POST ?action=relink-from-backup` response: `RelinkFromBackupResponse`
 - `POST ?action=upload` response: `FileUploadedResponse`

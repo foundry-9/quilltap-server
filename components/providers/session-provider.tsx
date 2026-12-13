@@ -27,6 +27,8 @@ export interface SessionUser {
 export interface Session {
   user: SessionUser;
   expires: string;
+  /** This instance's workspace scope id; the saved tab layout is keyed by it (#663). */
+  instanceId?: string | null;
 }
 
 export type SessionStatus = "loading" | "authenticated" | "unauthenticated";
@@ -113,6 +115,7 @@ function CustomSessionProvider({
         const newSession: Session = {
           user: data.user,
           expires: data.expires,
+          instanceId: typeof data.instanceId === 'string' ? data.instanceId : null,
         };
         setSession(newSession);
         setStatus("authenticated");

@@ -99,6 +99,28 @@ export interface RelinkFromBackupResult {
   } | null;
 }
 
+/** One live link to the asked-for content (`GET /api/v1/files?action=find-by-sha256`, #659). */
+export interface StoredContentMatch {
+  linkId: string;
+  mountPointId: string;
+  /** The store's display name, or null when the store row is gone. */
+  storeName: string | null;
+  relativePath: string;
+  fileName: string;
+  sizeBytes: number;
+  /** Quilltap filed it (the link has meta): it is listed in the Library's files and pickers. */
+  filed: boolean;
+  /** The meta's category when filed, else null. */
+  category: string | null;
+  createdAt: string;
+}
+
+/** `GET /api/v1/files?action=find-by-sha256`. */
+export interface StoredContentMatchesResponse {
+  sha256: string;
+  matches: StoredContentMatch[];
+}
+
 /** `POST /api/v1/files?action=relink-from-backup`. */
 export interface RelinkFromBackupResponse {
   data: RelinkFromBackupResult;

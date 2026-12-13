@@ -47,6 +47,7 @@ import type { ImportOptions, IdMappingState } from './types';
 import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { getErrorMessage } from '@/lib/error-utils';
+import { findStoredFilesBySha256, type StoredFileRecord } from '@/lib/files/stored-file-records';
 
 const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
 
@@ -327,6 +328,28 @@ async function projectHere(
 /** What one stored file's import did. */
 interface StoredFileImportState {
   droppedSubjects: number;
+  /** Files whose bytes were already stored here, so no second copy was written (#659). */
+  reusedByContent: number;
+  /**
+   * Links this import wrote. Two records in one bundle with the same bytes
+   * were two files where they came from, so neither is folded into the other.
+   */
+  written: Set<string>;
+}
+
+/**
+ * A live link that already holds these exact bytes, in any store (#659): one
+ * Quilltap filed with meta first, else the oldest. Null when the content is
+ * not stored here. The bundle carries the bytes as they were stored, so a
+ * file this instance (or another) already holds matches by hash.
+ */
+async function findSameContent(
+  sha256: string,
+  repos: RepositoryContainer,
+  writtenHere: ReadonlySet<string>,
+): Promise<StoredFileRecord | null> {
+  const records = (await findStoredFilesBySha256(sha256, repos)).filter((record) => !writtenHere.has(record.linkId));
+  return records.find((record) => record.meta) ?? records[0] ?? null;
 }
 
 /**
@@ -394,6 +417,35 @@ async function importIncomingStoredFile(
     create: async () => {
       const bytes = Buffer.from(file.dataBase64 as string, 'base64');
       const kept = await subjectsOf();
+
+      // The same bytes already stored here (a Document Stores bundle imported
+      // first, another instance's export of the same file): use that link
+      // rather than file a second copy (#659). `duplicate` asks for copies,
+      // so it always writes. The bundle's meta fills a link that has none, or
+      // replaces it under `overwrite`; its subjects are added either way.
+      if (options.conflictStrategy !== 'duplicate') {
+        const same = await findSameContent(sha256OfBuffer(bytes), repos, state.written);
+        if (same) {
+          const write = linkMetaWriteFor(file, tags, kept);
+          if (write && (!same.meta || options.conflictStrategy === 'overwrite')) {
+            await repos.docMountLinkMeta.upsertLinkMeta(same.linkId, { meta: write.meta });
+          }
+          if (write && write.subjects.length > 0) await repos.docMountLinkMeta.addSubjects(same.linkId, write.subjects);
+          if (file.description && !same.link.description && same.link.fileId) {
+            const blob = await repos.docMountBlobs.findByFileId(same.link.fileId);
+            if (blob) await repos.docMountBlobs.updateDescription(blob.id, file.description, same.linkId);
+          }
+          idMaps.storedFiles.set(file.bundleId, same.linkId);
+          state.reusedByContent += 1;
+          moduleLogger.debug('Imported file is already stored here; using the link that holds it', {
+            bundleId: file.bundleId,
+            linkId: same.linkId,
+            mountPointId: same.link.mountPointId,
+            hadMeta: same.meta !== null,
+          });
+          return { id: same.linkId };
+        }
+      }
       const projectId = await projectHere(file, idMaps, repos, warnings);
 
       // Same two bridges the backup restore uses: project-bound files land in
@@ -420,6 +472,7 @@ async function importIncomingStoredFile(
       // The bundle's id for this file now names the link this write made:
       // references follow it (idMaps.storedFiles).
       idMaps.storedFiles.set(file.bundleId, linkId);
+      state.written.add(linkId);
       moduleLogger.debug('Imported a stored file', {
         shape: file.shape,
         fileName: file.fileName,
@@ -470,7 +523,7 @@ export async function importFiles(
   });
 
   const tally = new OutcomeTally();
-  const state: StoredFileImportState = { droppedSubjects: 0 };
+  const state: StoredFileImportState = { droppedSubjects: 0, reusedByContent: 0, written: new Set<string>() };
   const messageIdCache = new Map<string, Set<string>>();
 
   for (const file of incoming) {
@@ -504,8 +557,15 @@ export async function importFiles(
     );
   }
 
+  if (state.reusedByContent > 0) {
+    warnings.push(
+      `${state.reusedByContent} file(s) were already stored here with the same contents; the stored copy was used instead of saving another.`
+    );
+  }
+
   moduleLogger.debug('File library import complete', {
     imported: tally.written,
+    reusedByContent: state.reusedByContent,
     skipped: tally.skipped,
     failed: tally.failed,
     droppedLinks: state.droppedSubjects,

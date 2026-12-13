@@ -147,12 +147,31 @@ describe('chats show', () => {
 
   it('a user line with no seat is spoken by "user"', () => {
     const msgs = json(['chats', 'show', 'Harbor']).data.messages;
-    expect(msgs.map((m) => m.speaker)).toEqual(['Tobias Nettlefold', 'user']);
+    expect(msgs.map((m) => m.speaker)).toEqual(['Tobias Nettlefold', 'user', 'Tobias Nettlefold']);
   });
 
   it('--staff with --all-rows is a usage error', () => {
     const env = json(['chats', 'show', IDS.watch, '--staff', '--all-rows']);
     expect([env.status, env.error.code]).toEqual([2, 'FLAG_CONFLICT']);
+  });
+});
+
+describe('swipe variants (#584)', () => {
+  it('show, grep and export read the variant the Salon shows; --all-swipes reads every one', () => {
+    const shown = json(['chats', 'show', IDS.market]);
+    expect(shown.data.messages.map((m) => m.id)).toEqual([IDS.m(8), IDS.m(9), IDS.m(11)]);
+    expect(shown.page.total).toBe(3);
+    const every = json(['chats', 'show', IDS.market, '--all-swipes']);
+    expect(every.data.messages.map((m) => m.id)).toEqual([IDS.m(8), IDS.m(9), IDS.m(10), IDS.m(11)]);
+
+    expect(json(['chats', 'grep', 'ferry lantern']).data.map((h) => h.message.id)).toEqual([IDS.m(11)]);
+    expect(json(['chats', 'grep', 'ferry lantern', '--all-swipes']).data.map((h) => h.message.id)).toEqual([IDS.m(11), IDS.m(10)]);
+    expect(json(['chats', 'grep', 'ferry lantern', '--all-rows']).data.map((h) => h.message.id)).toEqual([IDS.m(11)]);
+
+    const md = run(['chats', 'export', IDS.market]).stdout;
+    expect(md).toContain('swings green');
+    expect(md).not.toContain('swings red');
+    expect(run(['chats', 'export', IDS.market, '--all-swipes']).stdout).toContain('swings red');
   });
 });
 
@@ -181,7 +200,7 @@ describe('chats grep', () => {
   it('--staff and --all-rows scan the text, and say so', () => {
     const staff = json(['chats', 'grep', 'chronometer', '--staff']);
     expect(staff.data.map((h) => h.message.id)).toEqual([IDS.m(3), IDS.m(2), IDS.m(1)]);
-    expect(staff.warnings).toEqual([expect.objectContaining({ code: 'SCAN', message: expect.stringContaining('7 messages') })]);
+    expect(staff.warnings).toEqual([expect.objectContaining({ code: 'SCAN', message: expect.stringContaining('8 messages') })]);
     expect(staff.page.total).toBeNull();
     const all = json(['chats', 'grep', 'chronometer', '--all-rows']);
     expect(all.data.map((h) => h.message.kind)).toEqual(['event', 'tool', 'staff', 'message', 'message']); // same time: by id, newest first

@@ -65,6 +65,19 @@ interface UseBrahmaConsoleStreamingOptions {
   apiBase?: string
 }
 
+/** Extras for one Send (Calliope's picture gate, #657). */
+export interface ConsoleSendExtras {
+  /** More fields for the request body. */
+  body?: Record<string, unknown>
+  /** Heard once the server has taken the message (the stream has opened). */
+  onAccepted?: () => void
+  /**
+   * Heard when the server refuses the message. Return true to take the
+   * refusal as handled: no error is shown and the hook goes idle.
+   */
+  onRefused?: (status: number, body: unknown) => boolean
+}
+
 export function useBrahmaConsoleStreaming({ chatId, onMessageComplete, apiBase = '/api/v1/brahma-console' }: UseBrahmaConsoleStreamingOptions) {
   const [state, setState] = useState<StreamingState>({
     isStreaming: false,
@@ -86,7 +99,7 @@ export function useBrahmaConsoleStreaming({ chatId, onMessageComplete, apiBase =
   const onMessageCompleteRef = useRef(onMessageComplete)
   useEffect(() => { onMessageCompleteRef.current = onMessageComplete }, [onMessageComplete])
 
-  const sendMessage = useCallback(async (content: string, fileIds?: string[], overrideChatId?: string) => {
+  const sendMessage = useCallback(async (content: string, fileIds?: string[], overrideChatId?: string, extras?: ConsoleSendExtras) => {
     const effectiveChatId = overrideChatId || chatId
     if (!effectiveChatId) return
 
@@ -111,14 +124,19 @@ export function useBrahmaConsoleStreaming({ chatId, onMessageComplete, apiBase =
       const res = await fetch(`${apiBase}/${effectiveChatId}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content, fileIds }),
+        body: JSON.stringify({ ...(extras?.body ?? {}), content, fileIds }),
         signal: abortController.signal,
       })
 
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({ error: 'Failed to send message' }))
+        if (extras?.onRefused?.(res.status, errorData)) {
+          setState(prev => ({ ...prev, isStreaming: false }))
+          return
+        }
         throw new Error(errorSentence(errorData) ?? `HTTP ${res.status}`)
       }
+      extras?.onAccepted?.()
 
       let currentContent = ''
 

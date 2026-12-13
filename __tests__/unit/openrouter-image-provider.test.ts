@@ -209,7 +209,8 @@ describe('OpenRouterImageProvider', () => {
     expect(models).not.toEqual(FALLBACK_IMAGE_MODELS)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
-    expect(url).toBe('https://openrouter.ai/api/v1/models')
+    // Asked for image output, so a model that outputs only images is listed (#639).
+    expect(url).toBe('https://openrouter.ai/api/v1/models?output_modalities=image')
     expect(init.method).toBe('GET')
     expect(init.headers).toMatchObject({ Authorization: `Bearer ${apiKey}`, 'X-Title': 'Quilltap' })
     expect(init.signal).toBeDefined()
@@ -230,6 +231,53 @@ describe('OpenRouterImageProvider', () => {
     fetchMock.mockRejectedValue(new Error('network unavailable'))
 
     await expect(provider.getAvailableModels(apiKey)).rejects.toThrow('network unavailable')
+  })
+
+  /** A chat-completions answer holding one picture. */
+  const pictureAnswer = {
+    ok: true,
+    json: async () => ({ choices: [{ message: { images: [{ image_url: { url: 'data:image/png;base64,abc123' } }] } }] }),
+  }
+
+  /** The `modalities` of every chat-completions request, in order. */
+  const requestedModalities = () => fetchMock.mock.calls
+    .filter(([url]) => String(url).endsWith('/chat/completions'))
+    .map(([, init]) => JSON.parse((init as RequestInit).body as string).modalities)
+
+  it('asks an image-only model it has listed for the image alone (#639)', async () => {
+    fetchMock.mockResolvedValueOnce(modelList([
+      documentedModel('vendor/paints', ['text'], ['image', 'text']),
+      documentedModel('vendor/draws', ['text'], ['image']),
+    ]))
+    await provider.getAvailableModels(apiKey)
+    fetchMock.mockResolvedValue(pictureAnswer)
+
+    await provider.generateImage({ prompt: 'a lighthouse', model: 'vendor/draws' }, apiKey)
+    await provider.generateImage({ prompt: 'a lighthouse', model: 'vendor/paints' }, apiKey)
+    expect(requestedModalities()).toEqual([['image'], ['image', 'text']])
+  })
+
+  it('retries an unlisted model once with the image alone when OpenRouter answers a 4xx', async () => {
+    fetchMock
+      .mockResolvedValueOnce({ ok: false, status: 400, text: async () => 'output modality text is not supported' })
+      .mockResolvedValue(pictureAnswer)
+
+    const result = await provider.generateImage({ prompt: 'a lighthouse', model: 'vendor/draws' }, apiKey)
+    expect(result.images).toHaveLength(1)
+    expect(requestedModalities()).toEqual([['image', 'text'], ['image']])
+
+    // Remembered: the next picture asks for the image alone at once.
+    await provider.generateImage({ prompt: 'a harbor', model: 'vendor/draws' }, apiKey)
+    expect(requestedModalities()).toEqual([['image', 'text'], ['image'], ['image']])
+  })
+
+  it('does not retry a refusal, an auth failure or a server error', async () => {
+    for (const [status, body] of [[400, 'blocked by safety system'], [401, 'bad key'], [500, 'oops']] as const) {
+      fetchMock.mockReset()
+      fetchMock.mockResolvedValue({ ok: false, status, text: async () => body })
+      await expect(provider.generateImage({ prompt: 'x', model: 'vendor/unknown' }, apiKey)).rejects.toThrow()
+      expect(requestedModalities()).toEqual([['image', 'text']])
+    }
   })
 
   it('returns the built-in model list when no API key is provided', async () => {

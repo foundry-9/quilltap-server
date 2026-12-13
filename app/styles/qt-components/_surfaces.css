@@ -879,6 +879,15 @@
     background: var(--qt-dialog-bg);
   }
 
+  /* One muted line under the composer's chips: where a picture will go (#657). */
+  .qt-console-attachment-note {
+    @apply px-3 pt-1 text-sm;
+    margin: 0;
+    font-weight: normal;
+    color: var(--color-muted-foreground);
+    background: var(--qt-dialog-bg);
+  }
+
   .qt-console-attachment-row-sent {
     @apply px-0 pt-1 justify-end;
     border-top: 0;

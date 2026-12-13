@@ -12,6 +12,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { enqueueEmbeddingGenerate } from '@/lib/background-jobs/queue-service';
 import { isEmbeddingProfileReady } from '@/lib/embedding/profile-readiness';
+import { schedulePruneEmbeddingStatus } from '@/lib/embedding/prune-embedding-status';
 import { themeDraftPathTester } from '@/lib/themes/drafts/location';
 import { createKeyedCoalescer } from '@/lib/utils/coalesce-by-key';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -39,9 +40,13 @@ const coalescePass = createKeyedCoalescer('mount-index.embeddingPass');
  * @param mountPointId - The mount point whose chunks need embedding
  */
 export function enqueueEmbeddingJobsForMountPoint(mountPointId: string): Promise<number> {
-  return coalescePass(mountPointId, () => {
+  return coalescePass(mountPointId, async () => {
     logger.debug('Store embedding pass starting', { mountPointId });
-    return runEmbeddingPass(mountPointId);
+    const enqueued = await runEmbeddingPass(mountPointId);
+    // A pass follows a write to the store, which may have retired chunks;
+    // their embedding status rows go too (#624). Coalesced instance-wide.
+    void schedulePruneEmbeddingStatus();
+    return enqueued;
   });
 }
 

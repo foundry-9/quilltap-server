@@ -112,6 +112,7 @@ function makeRepos(helpDocs = {}, docMountChunks = {}, embeddingStatus = {}, hel
     embeddingStatus: {
       markAsEmbedded: jest.fn().mockResolvedValue(undefined),
       markAsFailed: jest.fn().mockResolvedValue(undefined),
+      deleteByEntity: jest.fn().mockResolvedValue(1),
       ...embeddingStatus,
     },
     // Other repos that MEMORY/CONVERSATION_CHUNK branches need:
@@ -338,19 +339,15 @@ describe('handleEmbeddingGenerate — MOUNT_CHUNK entity type', () => {
     )
   })
 
-  it('marks status as failed and returns when MOUNT_CHUNK is not found', async () => {
+  it('drops the status row and returns when MOUNT_CHUNK is not found (#624)', async () => {
     const repos = makeRepos({}, { findById: jest.fn().mockResolvedValue(null) })
     mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     await handleEmbeddingGenerate(makeJob('MOUNT_CHUNK', 'missing-chunk'))
 
     expect(mockGenerateEmbeddingForUser).not.toHaveBeenCalled()
-    expect(repos.embeddingStatus.markAsFailed).toHaveBeenCalledWith(
-      'MOUNT_CHUNK',
-      'missing-chunk',
-      'profile-1',
-      expect.stringContaining('not found')
-    )
+    expect(repos.embeddingStatus.deleteByEntity).toHaveBeenCalledWith('MOUNT_CHUNK', 'missing-chunk')
+    expect(repos.embeddingStatus.markAsFailed).not.toHaveBeenCalled()
   })
 
   it('throws without marking FAILED when the mount index is not open yet', async () => {

@@ -110,6 +110,9 @@ function seedMain(db) {
   });
   msg(8, { chatId: IDS.market, role: 'ASSISTANT', participantId: IDS.seatTobias2, content: 'The walking tour of the market leaves at noon.', createdAt: T(5, 8) });
   msg(9, { chatId: IDS.market, role: 'USER', content: 'a b c', createdAt: T(5, 9) });
+  // A regenerated reply: two variants of one swipe group; the Salon shows the newest (#584).
+  msg(10, { chatId: IDS.market, role: 'ASSISTANT', participantId: IDS.seatTobias2, swipeGroupId: 'swipe-ferry', swipeIndex: 0, content: 'Ferry lantern swings red tonight.', createdAt: T(5, 10) });
+  msg(11, { chatId: IDS.market, role: 'ASSISTANT', participantId: IDS.seatTobias2, swipeGroupId: 'swipe-ferry', swipeIndex: 1, content: 'Ferry lantern swings green tonight.', createdAt: T(5, 10, 5) });
 
   insert(db, 'memories', { id: id(801), characterId: IDS.tobias, content: 'Tobias winds the chronometer.', summary: 'Winds the chronometer', createdAt: T(20), updatedAt: T(20) });
 

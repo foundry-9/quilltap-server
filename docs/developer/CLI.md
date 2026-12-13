@@ -367,6 +367,9 @@ default-instance hint, the key, an opener per database), closing them with `clos
   `chat-message-fts.ts` returns it, so the index triggers, the server's search and the CLI read the
   same text. `'staff'` adds rows with a `systemSender` or `customAnnouncer`; `'all'` is every row.
   The flags are `--staff` and `--all-rows` (`--all` is the list flag that lifts the limit).
+  Beside it, `chatMessageLiveSwipeSql(alias)` keeps one variant of each swipe group, the newest
+  (highest `swipeIndex`, then later `createdAt`/`id`), the same judgement as `liveSwipeVariantIds`
+  in `lib/chat/swipe-variants.ts`; every read verb adds it unless `--all-swipes` is given (#584).
   `chats-commands.js` turns a row into `{ id, createdAt, speaker, role, kind, content }`
   (`speakerOf`: the announcer, the Staff member through the server's `staffDisplayName`, the seat's
   character, `user`; `kindOf`: `event`, `staff`, `tool`, `message`).
