@@ -33,7 +33,7 @@ jest.mock('@/hooks/useChatMentions', () => ({ useChatMentions: () => [] }))
 
 const noop = () => {}
 
-function baseProps(message: Record<string, unknown>, extra: Record<string, unknown> = {}) {
+function baseProps(message: Record<string, unknown>, extra: Record<string, unknown> = {}): React.ComponentProps<typeof MessageRow> {
   return {
     message: {
       id: 'msg-1',

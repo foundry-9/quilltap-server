@@ -5,7 +5,8 @@
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
-import type { FileEntry, Character } from '@/lib/schemas/types';
+import type { Character } from '@/lib/schemas/types';
+import { createMockFileEntry } from '@/__tests__/unit/lib/fixtures/test-factories';
 
 const {
   getFilePath,
@@ -17,61 +18,60 @@ const {
 describe('File Path Utilities', () => {
   describe('getFilePath', () => {
     it('should return API route for file with storageKey', () => {
-      const file: FileEntry = {
+      const file = createMockFileEntry({
         id: 'file-1',
         originalFilename: 'image.png',
         mimeType: 'image/png',
         size: 1024,
         storageKey: 's3://bucket/key',
-        userId: 'user-1',
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
 
       const path = getFilePath(file);
       expect(path).toBe('/api/v1/files/file-1');
     });
 
     it('should return API route for legacy file without storageKey', () => {
-      const file: FileEntry = {
+      const file = createMockFileEntry({
         id: 'file-3',
         originalFilename: 'avatar.jpg',
         mimeType: 'image/jpeg',
         size: 512,
-        userId: 'user-1',
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
+        storageKey: undefined,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
 
       const path = getFilePath(file);
       expect(path).toBe('/api/v1/files/file-3');
     });
 
     it('should return API route for legacy file with complex name', () => {
-      const file: FileEntry = {
+      const file = createMockFileEntry({
         id: 'file-4',
         originalFilename: 'image.complex.name.png',
         mimeType: 'image/png',
         size: 1024,
-        userId: 'user-1',
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
+        storageKey: undefined,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
 
       const path = getFilePath(file);
       expect(path).toBe('/api/v1/files/file-4');
     });
 
     it('should return API route for legacy file without extension', () => {
-      const file: FileEntry = {
+      const file = createMockFileEntry({
         id: 'file-5',
         originalFilename: 'noextension',
         mimeType: 'application/octet-stream',
         size: 256,
-        userId: 'user-1',
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
+        storageKey: undefined,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
 
       const path = getFilePath(file);
       expect(path).toBe('/api/v1/files/file-5');
@@ -82,16 +82,15 @@ describe('File Path Utilities', () => {
   describe('getAvatarPath', () => {
     it('should return file path when file is provided', () => {
       const entity = { defaultImageId: 'img-1', avatarUrl: null };
-      const file: FileEntry = {
+      const file = createMockFileEntry({
         id: 'img-1',
         originalFilename: 'avatar.png',
         mimeType: 'image/png',
         size: 1024,
         storageKey: 's3://bucket/avatar',
-        userId: 'user-1',
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
 
       const result = getAvatarPath(entity, file);
 
@@ -130,16 +129,15 @@ describe('File Path Utilities', () => {
         defaultImageId: 'img-1',
         avatarUrl: 'https://example.com/avatar.png',
       };
-      const file: FileEntry = {
+      const file = createMockFileEntry({
         id: 'img-1',
         originalFilename: 'avatar.jpg',
         mimeType: 'image/jpeg',
         size: 2048,
         storageKey: 's3://bucket/key',
-        userId: 'user-1',
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
 
       const result = getAvatarPath(entity, file);
 
@@ -167,16 +165,15 @@ describe('File Path Utilities', () => {
 
     it('should enrich entity with default image when file exists', async () => {
       const entity = { defaultImageId: 'img-1', avatarUrl: null };
-      const file: FileEntry = {
+      const file = createMockFileEntry({
         id: 'img-1',
         originalFilename: 'default.png',
         mimeType: 'image/png',
         size: 1024,
         storageKey: 's3://bucket/default',
-        userId: 'user-1',
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
 
       mockGetFile.mockResolvedValue(file);
 
@@ -262,16 +259,15 @@ describe('File Path Utilities', () => {
 
   describe('buildFileReference', () => {
     it('should build complete file reference for S3 file', () => {
-      const file: FileEntry = {
+      const file = createMockFileEntry({
         id: 'file-1',
         originalFilename: 'document.pdf',
         mimeType: 'application/pdf',
         size: 4096,
         storageKey: 's3://bucket/docs/document.pdf',
-        userId: 'user-1',
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
 
       const result = buildFileReference(file);
 
@@ -285,15 +281,15 @@ describe('File Path Utilities', () => {
     });
 
     it('should build file reference for legacy local file via API route', () => {
-      const file: FileEntry = {
+      const file = createMockFileEntry({
         id: 'file-2',
         originalFilename: 'image.jpg',
         mimeType: 'image/jpeg',
         size: 2048,
-        userId: 'user-1',
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
+        storageKey: undefined,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
 
       const result = buildFileReference(file);
 
@@ -315,16 +311,15 @@ describe('File Path Utilities', () => {
       ];
 
       fileTypes.forEach(({ name, mime }) => {
-        const file: FileEntry = {
+        const file = createMockFileEntry({
           id: 'file-test',
           originalFilename: name,
           mimeType: mime,
           size: 1024,
           storageKey: 's3://bucket/file',
-          userId: 'user-1',
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        };
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        });
 
         const result = buildFileReference(file);
 
@@ -337,16 +332,15 @@ describe('File Path Utilities', () => {
       const fileSizes = [0, 1, 1024, 1048576, 1073741824];
 
       fileSizes.forEach(size => {
-        const file: FileEntry = {
+        const file = createMockFileEntry({
           id: 'file-size-test',
           originalFilename: 'test.bin',
           mimeType: 'application/octet-stream',
           size,
           storageKey: 's3://bucket/file',
-          userId: 'user-1',
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        };
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        });
 
         const result = buildFileReference(file);
         expect(result.size).toBe(size);
@@ -354,16 +348,15 @@ describe('File Path Utilities', () => {
     });
 
     it('should build reference for file with complex filename', () => {
-      const file: FileEntry = {
+      const file = createMockFileEntry({
         id: 'file-3',
         originalFilename: 'my.complex.file.name.with.dots.txt',
         mimeType: 'text/plain',
         size: 512,
         storageKey: 's3://bucket/files/complex',
-        userId: 'user-1',
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
 
       const result = buildFileReference(file);
 

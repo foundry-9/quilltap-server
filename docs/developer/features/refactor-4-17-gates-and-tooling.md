@@ -423,3 +423,13 @@ Departures:
 - Both Jest configs and the build were checked with `ts-node` gone from `node_modules`, not by a separate uninstall step.
 - The `v1` comments in the index generators now say that other code and tests refer to the asset by file name, since the "byte-identical copy" they gave as the reason belonged to the native port.
 - `docs/developer/features/refactor-4-17-data-model-leftovers.md` and the runbook still name some deleted scripts; they are planning documents for this refactor and were left as written.
+
+### Phase 7 (S14.P7), part 1, 2026-12-12
+
+`__tests__/unit/app/` (131 errors, 28 files) and `__tests__/unit/lib/api/` (57 errors, 4 files) are clean: the baseline fell from 1,323 errors in 245 files to 1,135 in 213. The two directories ran 213 suites and 2,116 tests before and after. No application source changed.
+
+Departures:
+
+- Parts land as commits on `main`, not one pull request per directory: the owner's checkout commits on `main` under stage 14's standing instruction.
+- Five route tests (`system/home`, `system/dynamic-backgrounds`, `system/restore`, `documents`, `chats/[id]/qtap-target`) mock `@/lib/api/middleware`, so the exported handler takes the request context the real handler type does not have. Each keeps one local cast of the route export describing the mock's signature. A typed middleware mock in `__tests__/helpers/` would remove the five casts; it belongs with the shared repository-mock kit follow-up (§3).
+- Stale fixtures brought up to date with the real shapes, found once the types were checked: API-key fixtures use `key_value`, tag fixtures `nameLower` and `quickHide`; file and character fixtures come from `createMockFileEntry` and `createMockCharacter`; the pause-sync test no longer passes `triggerContinueModeRef`, which `useChatControls` stopped taking.

@@ -4,7 +4,7 @@ jest.mock('@/lib/logger', () => ({
   logger: (() => { const l: Record<string, unknown> = { error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() }; l.child = jest.fn(() => l); return l })(),
 }))
 
-const resolveParticipantCharacterName = jest.fn(async () => 'Echo')
+const resolveParticipantCharacterName = jest.fn(async (..._args: unknown[]) => 'Echo')
 const handleRemoveParticipant = jest.fn()
 jest.mock('@/app/api/v1/chats/[id]/helpers', () => ({
   enrichParticipant: jest.fn(async (p: unknown) => p),
@@ -59,7 +59,7 @@ function makeRequest(body: unknown): any {
 }
 
 describe('impersonation actions overlay controlledBy without moving it (Bug 44)', () => {
-  beforeEach(() => jest.clearAllMocks())
+  beforeEach(() => { jest.clearAllMocks() })
 
   it('handleImpersonate records the overlay and leaves controlledBy untouched', async () => {
     const chat = {
@@ -159,7 +159,7 @@ describe('impersonation actions overlay controlledBy without moving it (Bug 44)'
 })
 
 describe('remove-participant returns a fresh chat after impersonation cleanup (Bug 24)', () => {
-  beforeEach(() => jest.clearAllMocks())
+  beforeEach(() => { jest.clearAllMocks() })
 
   it('returns the post-cleanup chat, not the stale one still listing the removed id', async () => {
     // The chat handed to the action still has two present characters (removal allowed).

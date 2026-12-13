@@ -240,7 +240,7 @@ describe('POST', () => {
     })
 
     it('400s for a foreign file', async () => {
-      mockSetCurrent.mockRejectedValue(new ForeignWardrobeImageError('nope'))
+      mockSetCurrent.mockRejectedValue(new ForeignWardrobeImageError('item-1', 'file-x'))
       const res = await POST(jsonPost('action=set-current&scope=character&id=char-1', { linkId: 'file-x' }), routeCtx)
       expect(res.status).toBe(400)
     })
@@ -343,7 +343,7 @@ describe('POST', () => {
     })
 
     it('400s when no image profile is configured', async () => {
-      mockGenerate.mockRejectedValue(new NoWardrobeImageProfileError('No image profile is configured'))
+      mockGenerate.mockRejectedValue(new NoWardrobeImageProfileError())
       const res = await POST(jsonPost('action=generate&scope=general', {}), routeCtx)
       expect(res.status).toBe(400)
     })

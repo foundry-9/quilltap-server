@@ -39,7 +39,7 @@ import { POST as postScenario, PUT as putScenario, DELETE as deleteScenario } fr
 const CHAR = 'char-1'
 const PROMPT_ID = '11111111-1111-4111-8111-111111111111'
 const SCENARIO_ID = '22222222-2222-4222-8222-222222222222'
-const params = (extra: Record<string, string> = {}) => ({ params: Promise.resolve({ id: CHAR, ...extra }) })
+const params = <E extends Record<string, string> = Record<never, never>>(extra?: E) => ({ params: Promise.resolve({ id: CHAR, ...extra } as { id: string } & E) })
 const req = (body?: unknown, url = 'https://x.test/') => ({ url, nextUrl: new URL(url), json: jest.fn().mockResolvedValue(body) }) as any
 
 beforeEach(() => {
@@ -62,7 +62,7 @@ beforeEach(() => {
 
 describe('prompts', () => {
   it('POST adds through the repository, returns its prompt, and publishes', async () => {
-    const res = await postPrompt(req({ name: 'Formal', content: 'x' }), params())
+    const res = (await postPrompt(req({ name: 'Formal', content: 'x' }), params())) as unknown as { status: number; data: { prompt: { id: string } } }
     expect(res.status).toBe(201)
     expect(res.data.prompt.id).toBe(PROMPT_ID)
     expect(mockCtx.repos.characters.addSystemPrompt).toHaveBeenCalledWith(CHAR, { name: 'Formal', content: 'x', isDefault: false })
@@ -77,7 +77,7 @@ describe('prompts', () => {
   })
 
   it('GET lists the hydrated prompts', async () => {
-    const res = await getPrompts(req(), params())
+    const res = (await getPrompts(req(), params())) as unknown as { data: { prompts: { id: string }[] } }
     expect(res.data.prompts.map((p: { id: string }) => p.id)).toEqual([PROMPT_ID])
   })
 

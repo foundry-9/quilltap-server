@@ -36,7 +36,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   ;(getRepositories as jest.Mock).mockReturnValue(mockRepos)
   ;(getRepositoriesSafe as jest.Mock).mockResolvedValue(mockRepos)
-  setupAuthMocks(getServerSession as jest.Mock, mockRepos)
+  setupAuthMocks(getServerSession as never, mockRepos)
   mockRepos.connections.findApiKeyById = jest.fn(async (id: string) =>
     id === KEY_ID ? { id, provider: 'LLAMA_CPP', label: 'k', key_value: 'sekrit' } : null,
   )

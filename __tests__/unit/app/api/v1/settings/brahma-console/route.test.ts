@@ -49,7 +49,7 @@ function req(body?: unknown) {
 beforeEach(() => {
   jest.clearAllMocks();
   getSettings.mockResolvedValue({ maxAgentTurns: 50 });
-  setSettings.mockResolvedValue(undefined);
+  setSettings.mockResolvedValue(undefined as never);
 });
 
 describe('GET', () => {

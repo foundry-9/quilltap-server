@@ -73,7 +73,6 @@ function post(action: string, body: unknown) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     }),
-    undefined as never,
   ) as Promise<Response>;
 }
 
@@ -107,7 +106,7 @@ describe('POST ?action=global-execute', () => {
   it('runs the replace with the progress id it was given', async () => {
     const progressId = '00000000-0000-4000-8000-00000000abcd';
     jest.mocked(executeGlobalReplace).mockResolvedValue({
-      targets: [], totalRecordsChanged: 0, totalOccurrences: 0, totalErrors: 0, durationMs: 1,
+      targets: [], totalRecordsChanged: 0, totalOccurrences: 0, totalErrors: 0, durationMs: 1, stopped: false,
     });
 
     const res = await post('global-execute', { ...valid, progressId });
@@ -138,7 +137,7 @@ describe('POST ?action=global-execute', () => {
 
 describe('GET ?action=global-progress', () => {
   const get = (query: string) =>
-    GET(new NextRequest(`http://localhost:3000/api/v1/search-replace?${query}`), undefined as never) as Promise<Response>;
+    GET(new NextRequest(`http://localhost:3000/api/v1/search-replace?${query}`)) as Promise<Response>;
 
   it('attaches a reader for a real id', async () => {
     const res = await get('action=global-progress&id=00000000-0000-4000-8000-00000000abcd');

@@ -41,11 +41,14 @@ jest.mock('fs', () => ({
   promises: { readFile: jest.fn() },
 }));
 
-import { GET } from '@/app/api/v1/chats/[id]/qtap-target/route';
+import { GET as routeGET } from '@/app/api/v1/chats/[id]/qtap-target/route';
 import { resolveDocEditPath } from '@/lib/doc-edit';
 import { readMountFileBytes } from '@/lib/mount-index/read-file';
 import { mimeForExtension } from '@/lib/mount-index/path-utils';
 import { promises as fs } from 'fs';
+
+/** The test mocks `@/lib/api/middleware`, so the exported handler takes the request context after the request. */
+const GET = routeGET as unknown as (req: never, ctx: never, params: never) => Promise<Response>;
 
 const resolvePath = resolveDocEditPath as jest.MockedFunction<typeof resolveDocEditPath>;
 const readMountBytes = readMountFileBytes as jest.MockedFunction<typeof readMountFileBytes>;
@@ -185,7 +188,7 @@ describe('GET qtap-target', () => {
     expect(res.headers.get('Content-Type')).toBe('image/webp');
     expect(res.headers.get('Content-Length')).toBe('4');
     expect(res.headers.get('Cache-Control')).toBe('private, max-age=3600');
-    expect(Array.from(res.body as Uint8Array)).toEqual([1, 2, 3, 4]);
+    expect(Array.from(res.body as unknown as Uint8Array)).toEqual([1, 2, 3, 4]);
   });
 
   it('streams on-disk bytes with a mime type derived from the extension', async () => {

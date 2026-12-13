@@ -121,11 +121,11 @@ function buildRepos(overrides: Record<string, any> = {}) {
 }
 
 function putReq(content: string) {
-  return { json: async () => ({ content }) }
+  return { json: async () => ({ content }) } as never
 }
 
 function deleteReq() {
-  return { nextUrl: { searchParams: new URLSearchParams() } }
+  return { nextUrl: { searchParams: new URLSearchParams() } } as never
 }
 
 const params = { params: Promise.resolve({ id: MESSAGE_ID }) }
@@ -218,7 +218,7 @@ describe('POST /api/v1/messages/[id]?action=swipe&stream=1', () => {
       json: async () => ({}),
       text: async () => '',
       nextUrl: { searchParams: new URLSearchParams(stream ? 'stream=1' : '') },
-    }
+    } as never
   }
 
   async function readStream(stream: ReadableStream<Uint8Array>): Promise<any[]> {
@@ -324,7 +324,7 @@ describe('malformed input is a 400, not a fallback (#168)', () => {
       mockCtx = { user: { id: OWNER_ID }, repos }
 
       const res: any = await POST(
-        { json: async () => ({ swipeIndex }), text: async () => JSON.stringify({ swipeIndex }), nextUrl: { searchParams: new URLSearchParams() } },
+        { json: async () => ({ swipeIndex }), text: async () => JSON.stringify({ swipeIndex }), nextUrl: { searchParams: new URLSearchParams() } } as never,
         params,
       )
 
@@ -339,7 +339,7 @@ describe('malformed input is a 400, not a fallback (#168)', () => {
     mockCtx = { user: { id: OWNER_ID }, repos }
 
     await expect(POST(
-      { json: async () => { throw new SyntaxError('bad') }, text: async () => 'not-json{', nextUrl: { searchParams: new URLSearchParams() } },
+      { json: async () => { throw new SyntaxError('bad') }, text: async () => 'not-json{', nextUrl: { searchParams: new URLSearchParams() } } as never,
       params,
     )).rejects.toMatchObject({ name: 'RequestBodyParseError' })
     expect(regenerateMessageAsSwipe).not.toHaveBeenCalled()
@@ -350,7 +350,7 @@ describe('malformed input is a 400, not a fallback (#168)', () => {
     mockCtx = { user: { id: OWNER_ID }, repos }
 
     const res: any = await DELETE(
-      { nextUrl: { searchParams: new URLSearchParams('memoryAction=anything') } },
+      { nextUrl: { searchParams: new URLSearchParams('memoryAction=anything') } } as never,
       params,
     )
 

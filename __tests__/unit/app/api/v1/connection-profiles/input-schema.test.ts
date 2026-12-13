@@ -11,11 +11,11 @@ import { describe, it, expect, beforeEach, jest } from '@jest/globals'
 // The provider registry needs loaded plugins; these are the questions the
 // create route asks of it (`requiresBaseUrl` is stubbed in jest.setup.ts).
 jest.mock('@/lib/plugins/provider-registry', () => ({
-  ...jest.requireActual('@/lib/plugins/provider-registry'),
+  ...jest.requireActual<Record<string, unknown>>('@/lib/plugins/provider-registry'),
   profileRunsThinkingTurn: () => false,
 }))
 jest.mock('@/lib/llm/attachment-support', () => ({
-  ...jest.requireActual('@/lib/llm/attachment-support'),
+  ...jest.requireActual<Record<string, unknown>>('@/lib/llm/attachment-support'),
   supportsMimeType: () => true,
 }))
 import { POST } from '../../../../../../app/api/v1/connection-profiles/route'

@@ -8,98 +8,6 @@
   "__tests__/unit/api/memories-dry-run-project.test.ts": {
     "TS2352": 1
   },
-  "__tests__/unit/app/api/v1/characters/[id]/prompts/sub-collection-routes.test.ts": {
-    "TS2339": 2,
-    "TS2345": 2
-  },
-  "__tests__/unit/app/api/v1/characters/[id]/wardrobe/[itemId]/route.test.ts": {
-    "TS2345": 3
-  },
-  "__tests__/unit/app/api/v1/chats/[id]/actions/participants-impersonation.test.ts": {
-    "TS2322": 2,
-    "TS2556": 1
-  },
-  "__tests__/unit/app/api/v1/chats/[id]/qtap-target/route.test.ts": {
-    "TS2352": 1,
-    "TS2554": 15
-  },
-  "__tests__/unit/app/api/v1/chats/route.create.test.ts": {
-    "TS2345": 1,
-    "TS2554": 4
-  },
-  "__tests__/unit/app/api/v1/chats/route.get.test.ts": {
-    "TS2345": 1,
-    "TS2554": 2
-  },
-  "__tests__/unit/app/api/v1/connection-profiles/input-schema.test.ts": {
-    "TS2698": 2
-  },
-  "__tests__/unit/app/api/v1/documents/route.test.ts": {
-    "TS2554": 37
-  },
-  "__tests__/unit/app/api/v1/embedding-profiles/fetch-models-action.test.ts": {
-    "TS2345": 1
-  },
-  "__tests__/unit/app/api/v1/files/[id]/actions/thumbnail.test.ts": {
-    "TS2683": 1
-  },
-  "__tests__/unit/app/api/v1/files/handlers/post.test.ts": {
-    "TS2683": 1
-  },
-  "__tests__/unit/app/api/v1/files/stored-bytes-revalidation.test.ts": {
-    "TS2345": 1
-  },
-  "__tests__/unit/app/api/v1/messages/[id]/route.test.ts": {
-    "TS2345": 10,
-    "TS2740": 3
-  },
-  "__tests__/unit/app/api/v1/models/model-management-actions.test.ts": {
-    "TS2345": 1
-  },
-  "__tests__/unit/app/api/v1/search-replace/global-route.test.ts": {
-    "TS2345": 1,
-    "TS2554": 2
-  },
-  "__tests__/unit/app/api/v1/settings/brahma-console/route.test.ts": {
-    "TS2345": 1
-  },
-  "__tests__/unit/app/api/v1/settings/data-retention/route.test.ts": {
-    "TS2345": 1
-  },
-  "__tests__/unit/app/api/v1/system/agent-runs/route.test.ts": {
-    "TS2554": 1
-  },
-  "__tests__/unit/app/api/v1/system/dynamic-backgrounds/route.test.ts": {
-    "TS2554": 1
-  },
-  "__tests__/unit/app/api/v1/system/home/route.test.ts": {
-    "TS2554": 4
-  },
-  "__tests__/unit/app/api/v1/system/restore/route.test.ts": {
-    "TS2554": 1
-  },
-  "__tests__/unit/app/api/v1/tools/route-run-custom.test.ts": {
-    "TS2554": 2
-  },
-  "__tests__/unit/app/api/v1/wardrobe/[itemId]/images/route.test.ts": {
-    "TS2554": 2
-  },
-  "__tests__/unit/app/api/v1/wardrobe/wear-ledger-routes.test.ts": {
-    "TS2345": 5
-  },
-  "__tests__/unit/app/chats/[id]/hooks/useTurnManagement.test.ts": {
-    "TS2322": 3,
-    "TS2353": 1
-  },
-  "__tests__/unit/app/salon/components/MessageRow.concierge.test.tsx": {
-    "TS2698": 10
-  },
-  "__tests__/unit/app/salon/components/MessageRow.hooks.test.tsx": {
-    "TS2698": 4
-  },
-  "__tests__/unit/app/salon/hooks/useChatControls.pause-sync.test.tsx": {
-    "TS2741": 1
-  },
   "__tests__/unit/avatar-display.test.ts": {
     "TS2339": 12
   },
@@ -232,20 +140,6 @@
   },
   "__tests__/unit/images-generate.test.ts": {
     "TS2345": 4
-  },
-  "__tests__/unit/lib/api/middleware/context.test.ts": {
-    "TS2347": 2,
-    "TS7006": 2,
-    "TS7031": 4
-  },
-  "__tests__/unit/lib/api/middleware/enrichment.test.ts": {
-    "TS2322": 24
-  },
-  "__tests__/unit/lib/api/middleware/file-path.test.ts": {
-    "TS2322": 24
-  },
-  "__tests__/unit/lib/api/serve-stored-bytes.test.ts": {
-    "TS2345": 1
   },
   "__tests__/unit/lib/atlas/image-reference.test.ts": {
     "TS2345": 2,

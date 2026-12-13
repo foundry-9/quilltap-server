@@ -44,7 +44,7 @@ describe('GET /api/v1/chats', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     mockRepos = createMockRepositoryContainer()
-    setupAuthMocks(getServerSession as unknown as jest.Mock, mockRepos, {
+    setupAuthMocks(getServerSession as never, mockRepos, {
       id: USER_ID,
       email: 'user@example.com',
       name: 'Test User',
@@ -57,7 +57,7 @@ describe('GET /api/v1/chats', () => {
   })
 
   it('lists chats when no action is given', async () => {
-    const res = await GET(createMockRequest(), { params: Promise.resolve({}) } as any)
+    const res = await GET(createMockRequest())
     expect(res.status).toBe(200)
     const body = await res.json()
     expect(body.chats).toHaveLength(1)
@@ -69,7 +69,7 @@ describe('GET /api/v1/chats', () => {
     ['an empty action', '?action='],
     ['a bare action key', '?action'],
   ])('rejects %s with a 400 and does not list', async (_label, query) => {
-    const res = await GET(createMockRequest(query), { params: Promise.resolve({}) } as any)
+    const res = await GET(createMockRequest(query))
     expect(res.status).toBe(400)
     expect(mockRepos.chats.findAll).not.toHaveBeenCalled()
   })

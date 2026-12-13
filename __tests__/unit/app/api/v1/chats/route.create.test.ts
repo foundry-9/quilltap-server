@@ -37,14 +37,14 @@ describe('POST /api/v1/chats', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     const repos = createMockRepositoryContainer()
-    setupAuthMocks(getServerSession as unknown as jest.Mock, repos, { id: 'user-1', email: 'u@example.com', name: 'U' } as never)
+    setupAuthMocks(getServerSession as never, repos, { id: 'user-1', email: 'u@example.com', name: 'U' } as never)
     ;(getRepositoriesSafe as unknown as jest.Mock).mockResolvedValue(repos)
     ;(getRepositories as unknown as jest.Mock).mockReturnValue(repos)
   })
 
   it('casts the chat and answers 201 with it waiting to be opened', async () => {
     ;(castChat as jest.Mock).mockResolvedValue({ ok: true, chat: { id: 'chat-1', title: 'Chat with Alice', participants: [] } })
-    const res = await POST(request(body()), { params: Promise.resolve({}) } as never)
+    const res = await POST(request(body()))
     expect(res.status).toBe(201)
     const json = await res.json()
     expect(json.chat).toMatchObject({ id: 'chat-1', openingState: 'pending' })
@@ -53,13 +53,13 @@ describe('POST /api/v1/chats', () => {
 
   it('maps a refusal to its status', async () => {
     ;(castChat as jest.Mock).mockResolvedValue({ ok: false, refusal: { status: 404, message: 'Source chat not found' } })
-    expect((await POST(request(body()), { params: Promise.resolve({}) } as never)).status).toBe(404)
+    expect((await POST(request(body()))).status).toBe(404)
     ;(castChat as jest.Mock).mockResolvedValue({ ok: false, refusal: { status: 400, message: 'Roleplay template not found' } })
-    expect((await POST(request(body()), { params: Promise.resolve({}) } as never)).status).toBe(400)
+    expect((await POST(request(body()))).status).toBe(400)
   })
 
   it('refuses a seat carrying the retired per-seat imageProfileId (the participant object is strict)', async () => {
-    const res = await POST(request(body({ imageProfileId: PROFILE })), { params: Promise.resolve({}) } as never)
+    const res = await POST(request(body({ imageProfileId: PROFILE })))
     expect(res.status).toBe(400)
     expect(castChat).not.toHaveBeenCalled()
   })
