@@ -4,7 +4,7 @@
  * A chat turn carries its own budget (`LLMParams.requestTimeoutMs`, see
  * `request-budget.ts`). Every other call a provider plugin makes — a key
  * check, a model list, an embedding, an image, a web search, an image
- * download — takes its budget from the one table here, by kind, so a provider
+ * download, a moderation check — takes its budget from the one table here, by kind, so a provider
  * that accepts the connection and then goes quiet fails after a known time
  * instead of the SDK's ten minutes per attempt, or for ever on a bare
  * `fetch`.
@@ -17,7 +17,7 @@
  */
 
 /** The kinds of non-chat provider call, each with its own budget. */
-export type CallKind = 'keyCheck' | 'modelList' | 'embedding' | 'image' | 'search' | 'imageDownload';
+export type CallKind = 'keyCheck' | 'modelList' | 'embedding' | 'image' | 'search' | 'imageDownload' | 'moderation';
 
 /**
  * The budget of each kind of call, in milliseconds.
@@ -28,6 +28,9 @@ export type CallKind = 'keyCheck' | 'modelList' | 'embedding' | 'image' | 'searc
  * - `image` (generation): 300 s.
  * - `search`: 30 s.
  * - `imageDownload` (fetching a generated image by URL): 60 s.
+ * - `moderation` (a moderation plugin's `moderate`, and a key check that
+ *   makes a moderation call): 15 s. The host awaits moderation inline and
+ *   sets no deadline of its own. From SDK 1.2.0.
  */
 export const CALL_BUDGETS_MS: Readonly<Record<CallKind, number>> = Object.freeze({
   keyCheck: 15_000,
@@ -36,6 +39,7 @@ export const CALL_BUDGETS_MS: Readonly<Record<CallKind, number>> = Object.freeze
   image: 300_000,
   search: 30_000,
   imageDownload: 60_000,
+  moderation: 15_000,
 });
 
 /**

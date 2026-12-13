@@ -37,7 +37,7 @@ jest.mock('@/lib/tools/handlers/web-search-handler', () => ({
 import { GET } from '@/app/api/v1/tools/route'
 
 function req(search = '') {
-  return { nextUrl: { searchParams: new URLSearchParams(search) } }
+  return { nextUrl: { searchParams: new URLSearchParams(search) } } as never
 }
 
 beforeEach(() => {
@@ -51,7 +51,7 @@ beforeEach(() => {
 })
 
 it.each(['run_custom', 'edit_custom_tool'])('lists %s as a user-toggleable built-in in the Pascal group', async (id) => {
-  const res: any = await GET(req(), undefined as any)
+  const res: any = await GET(req())
 
   expect(res.__kind).toBe('success')
   const tool = res.data.tools.find((t: any) => t.id === id)
@@ -64,7 +64,7 @@ it.each(['run_custom', 'edit_custom_tool'])('lists %s as a user-toggleable built
 })
 
 it.each(['run_custom', 'edit_custom_tool'])('includes %s\'s parameters schema when includeSchemas=true', async (id) => {
-  const res: any = await GET(req('includeSchemas=true'), undefined as any)
+  const res: any = await GET(req('includeSchemas=true'))
   const tool = res.data.tools.find((t: any) => t.id === id)
   expect(tool?.parameters).toBeDefined()
 })

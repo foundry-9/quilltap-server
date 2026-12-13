@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react'
 import Image from 'next/image'
 import { UserProfile } from './types'
-import { AvatarSelector } from '@/components/images/avatar-selector'
+import { AvatarPicker } from '@/components/images/AvatarPicker'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { Icon } from '@/components/ui/icon'
 import { errorSentence } from '@/lib/api/contract/errors'
@@ -20,7 +20,7 @@ export interface ProfileEditSectionProps {
  * Allows editing user profile fields:
  * - Display Name
  * - Email
- * - Profile Image (via avatar selector)
+ * - Profile Image (via the avatar picker: All photos)
  */
 export function ProfileEditSection({
   profile,
@@ -201,11 +201,11 @@ export function ProfileEditSection({
       </div>
 
       {/* Avatar Selector Modal */}
-      <AvatarSelector
+      <AvatarPicker
         isOpen={showAvatarSelector}
         onClose={() => setShowAvatarSelector(false)}
         onSelect={handleAvatarSelect}
-        currentImageId={profile.image?.split('/').pop()?.split('?')[0]}
+        canClear={!!profile.image}
       />
     </>
   )

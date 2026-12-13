@@ -22,6 +22,7 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { processSingleton } from '@/lib/utils/process-singleton';
 import { logger } from '@/lib/logger';
 import { classifyRepositoryMethod, syntheticWriteResult } from './method-classification';
 import type { RepositoryContainer } from './factory';
@@ -32,7 +33,9 @@ interface DryScope {
   discarded: Map<string, number>;
 }
 
-const dryScopeStore = new AsyncLocalStorage<DryScope>();
+// Process-wide (#643): Next.js may evaluate this module once per bundle, and a
+// scope entered through one copy must be visible to every other copy.
+const dryScopeStore = processSingleton('repositories.dryScope.scope', () => new AsyncLocalStorage<DryScope>());
 
 /** Repositories whose writes still land inside a dry scope. */
 const DRY_SCOPE_PASS_THROUGH_REPOS = new Set(['llmLogs']);

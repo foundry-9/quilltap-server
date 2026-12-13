@@ -5,6 +5,25 @@
 
 import { describe, it, expect } from '@jest/globals'
 
+// Fixture shapes: the object literals below set these fields to null, which
+// would otherwise narrow them to `never` when the logic under test reads them.
+type PersonaImageFixture = {
+  defaultImage: { id: string; filepath: string; url: string | null } | null
+  avatarUrl: string | null
+}
+type PersonaIdentityFixture = {
+  id: string
+  name: string
+  title: string
+  avatarUrl: string | null
+  defaultImage: null
+}
+type ChatFixture = {
+  persona: PersonaIdentityFixture | null
+  character: { personas: { persona: PersonaIdentityFixture }[] }
+  user: { id: string; name: string | null; image: string | null }
+}
+
 describe('Avatar Display Logic', () => {
   /**
    * Avatar source resolution helper
@@ -49,7 +68,7 @@ describe('Avatar Display Logic', () => {
     })
 
     it('should use avatarUrl when defaultImage is not available', () => {
-      const persona = {
+      const persona: PersonaImageFixture = {
         defaultImage: null,
         avatarUrl: 'https://example.com/avatar.jpg',
       }
@@ -63,7 +82,7 @@ describe('Avatar Display Logic', () => {
     })
 
     it('should return null when no image sources are available', () => {
-      const persona = {
+      const persona: PersonaImageFixture = {
         defaultImage: null,
         avatarUrl: null,
       }
@@ -174,7 +193,7 @@ describe('Avatar Display Logic', () => {
     })
 
     it('should fallback to character default persona if chat persona is not set', () => {
-      const chat = {
+      const chat: ChatFixture = {
         persona: null,
         character: {
           personas: [
@@ -213,7 +232,7 @@ describe('Avatar Display Logic', () => {
     })
 
     it('should fallback to user avatar if neither chat nor character persona exists', () => {
-      const chat = {
+      const chat: ChatFixture = {
         persona: null,
         character: {
           personas: [],
@@ -241,7 +260,7 @@ describe('Avatar Display Logic', () => {
     })
 
     it('should handle missing user name gracefully', () => {
-      const chat = {
+      const chat: ChatFixture = {
         persona: null,
         character: {
           personas: [],

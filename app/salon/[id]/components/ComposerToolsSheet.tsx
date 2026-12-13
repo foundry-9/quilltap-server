@@ -12,8 +12,9 @@
  * The button is always rendered and drawn only by the container query, so a
  * phone's first paint already has it.
  *
- * The sheet is a `BaseModal`: it portals to `document.body` (the workspace is
- * `isolation: isolate`), takes focus and gives it back to the button, closes on
+ * The sheet is a `BaseModal`: it portals into the dialog host of the chat's
+ * workspace pane (#645), outside the chat's size container, so it sits at the
+ * foot of that pane; it takes focus and gives it back to the button, closes on
  * Escape or the backdrop, and stands down while its workspace tab is hidden,
  * so a sheet left open in a kept-alive chat never floats over another tab.
  * The caller renders the tools with the `close` it is handed, and closes the

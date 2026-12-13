@@ -66,6 +66,7 @@ import {
 } from '@/lib/embedding/embedding-profile-input';
 import { invalidateAllEmbeddings } from '@/lib/embedding/embedding-service';
 import { enqueueEmbeddingRefit, enqueueEmbeddingReindexAll, enqueueEmbeddingReapplyProfile } from '@/lib/background-jobs/queue-service';
+import { releaseEmbeddingJobsAwaitingKey } from '@/lib/background-jobs/embedding-key-hold';
 import { embeddingProviderRefusal, getEmbeddingProviders } from '@/lib/plugins/provider-validation';
 import { listProviderFacts, listProviderNames, providerAttachmentMimeTypes } from '@/lib/plugins/provider-catalogue';
 import { listProviderModels, probeProvider } from '@/lib/plugins/provider-door';
@@ -576,9 +577,16 @@ async function handleValidateKey(req: NextRequest, { repos }: RequestContext) {
 
     const result = await probeProvider(repos, { capability: 'image', provider, apiKeyId });
     if (!result.ok) {
+      // A key id that names no stored key is a missing record, not a key the
+      // provider rejected (#557): 404, as elsewhere in the API.
+      if (result.reason === 'key-not-found') {
+        logger.debug(`${IMAGE_LOG} validate-key: no stored key with that id`, { provider, apiKeyId });
+        return notFound('API key');
+      }
       // A key saved for another provider is refused with its own status; the
       // other refusals answer as this action always has.
       const status = result.reason === 'key-for-another-provider' ? result.status : 200;
+      logger.debug(`${IMAGE_LOG} validate-key: probe refused`, { provider, reason: result.reason, status });
       return successResponse({ valid: false, message: result.message }, status);
     }
     if (result.passed) {
@@ -1149,7 +1157,13 @@ export const embeddingProfileKind: ProfileKindDescriptor<EmbeddingProfile, Embed
       await reembedForNewDefault(profile);
       return;
     }
-    return { reembeddingTriggered: await reembedAfterUpdate(profile, before, input as EmbeddingProfileUpdateInput) };
+    const reembeddingTriggered = await reembedAfterUpdate(profile, before, input as EmbeddingProfileUpdateInput);
+    // A key given to the profile releases its embedding jobs held for one (#648).
+    if (profile.apiKeyId && profile.apiKeyId !== before.apiKeyId) {
+      logger.debug(`${EMBEDDING_LOG} Profile given an API key; releasing jobs held for one`, { profileId: profile.id });
+      await releaseEmbeddingJobsAwaitingKey();
+    }
+    return { reembeddingTriggered };
   },
 
   listOrder: defaultFirstThenNewest,

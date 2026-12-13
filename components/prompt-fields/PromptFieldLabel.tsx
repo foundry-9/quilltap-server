@@ -36,6 +36,12 @@ export interface PromptFieldLabelProps {
   example?: string
   /** Optional right-aligned controls on the label row (e.g. an import button). */
   actions?: ReactNode
+  /**
+   * The header is a note for a group of fields, not the label of one: the
+   * label line is a paragraph, since a `<label>` with no control reads as an
+   * empty field (#650). `htmlFor` is ignored.
+   */
+  note?: boolean
 }
 
 /**
@@ -67,19 +73,29 @@ export function PromptFieldLabel({
   helper,
   example,
   actions,
+  note = false,
 }: PromptFieldLabelProps) {
   const labelText = label ?? hint?.label ?? ''
   const helperText = helper ?? hint?.helper
   const exampleText = example ?? hint?.example
+  const labelLine = (
+    <>
+      {labelText}
+      {optional ? ' (Optional)' : ''}
+      {required ? <span className="qt-text-destructive"> *</span> : null}
+    </>
+  )
 
   return (
     <div className="mb-2">
       <div className="flex items-center justify-between">
-        <label htmlFor={htmlFor} className="block qt-label qt-text">
-          {labelText}
-          {optional ? ' (Optional)' : ''}
-          {required ? <span className="qt-text-destructive"> *</span> : null}
-        </label>
+        {note ? (
+          <p className="qt-label qt-text">{labelLine}</p>
+        ) : (
+          <label htmlFor={htmlFor} className="block qt-label qt-text">
+            {labelLine}
+          </label>
+        )}
         {actions}
       </div>
       {helperText && (

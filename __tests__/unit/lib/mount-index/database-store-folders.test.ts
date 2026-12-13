@@ -74,6 +74,9 @@ import {
 const MOUNT_ID = 'mount-001';
 
 interface MockRepos {
+  docMountPoints: {
+    findById: jest.Mock;
+  };
   docMountFolders: {
     findByMountPointAndPath: jest.Mock;
     findChildren: jest.Mock;

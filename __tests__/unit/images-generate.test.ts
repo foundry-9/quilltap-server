@@ -83,11 +83,11 @@ describe('POST /api/v1/images?action=generate', () => {
     consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
 
     // Setup getRepositories and getRepositoriesSafe to return mockRepos
-    mockGetRepositories.mockReturnValue(mockRepos)
-    mockGetRepositoriesSafe.mockResolvedValue(mockRepos)
+    mockGetRepositories.mockReturnValue(mockRepos as never)
+    mockGetRepositoriesSafe.mockResolvedValue(mockRepos as never)
 
     // Setup auth mocks with the user ID used by these tests
-    setupAuthMocks(mockGetServerSession as jest.Mock, mockRepos, {
+    setupAuthMocks(mockGetServerSession as unknown as Parameters<typeof setupAuthMocks>[0], mockRepos, {
       id: 'test-user-id',
       email: 'test@example.com',
       name: 'Test User',
@@ -123,6 +123,7 @@ describe('POST /api/v1/images?action=generate', () => {
       storageKey: 'mount-blob:mock-lantern:mock-blob',
       mountPointId: 'mock-lantern',
       blobId: 'mock-blob',
+      linkId: 'mock-link',
       relativePath: 'tool/mock.webp',
       storedMimeType: 'image/webp',
       sizeBytes: 1024,
@@ -257,16 +258,16 @@ describe('POST /api/v1/images?action=generate', () => {
     expect(mockProvider.generateImage).toHaveBeenCalled()
     expect(mockWriteLanternBackground).toHaveBeenCalled()
 
-    // Verify fields are set correctly
-    // Second argument is { id: fileId } to ensure metadata ID matches S3 path
-    expect(mockRepos.files.create).toHaveBeenCalledWith(
-      expect.objectContaining({
+    // The picture's record is its link meta, written with its bytes; no
+    // `files` row (refactor 4.17 Phase 8 part 2).
+    expect(mockWriteLanternBackground).toHaveBeenCalledWith(expect.objectContaining({
+      meta: expect.objectContaining({
         source: 'GENERATED',
         generationPrompt: 'a beautiful landscape',
         generationModel: 'dall-e-3',
       }),
-      expect.objectContaining({ id: expect.any(String) })
-    )
+    }))
+    expect(mockRepos.files.create).not.toHaveBeenCalled()
   })
 
   it('should handle image generation with tags', async () => {
@@ -335,16 +336,16 @@ describe('POST /api/v1/images?action=generate', () => {
   })
 
   // ---------------------------------------------------------------------
-  // Bug 130 — the chat that asked for the image must reach `linkedTo`, so
-  // every chat-scoped read (the chat file listing, the chat gallery, the
-  // stale-chat collapse sweep) can see it.
+  // Bug 130 — the chat that asked for the image must be among its subjects
+  // (was `linkedTo`), so every chat-scoped read (the chat file listing, the
+  // chat gallery, the stale-chat collapse sweep) can see it.
   // ---------------------------------------------------------------------
 
   const CHAT_UUID = '11111111-2222-4333-8444-555555555555'
 
   function linkedToOfCreatedFile(): string[] {
-    const call = (mockRepos.files.create as jest.Mock).mock.calls.at(-1)
-    return (call?.[0] as { linkedTo?: string[] })?.linkedTo ?? []
+    const call = mockWriteLanternBackground.mock.calls.at(-1)
+    return (call?.[0] as { subjects?: string[] })?.subjects ?? []
   }
 
   it('links a generated image to the chat that asked for it', async () => {
@@ -399,6 +400,36 @@ describe('POST /api/v1/images?action=generate', () => {
 
     expect(response.status).toBe(201)
     expect(linkedToOfCreatedFile()).toEqual(['char-1'])
+  })
+
+  it('writes the picture\'s meta, moderation record included, and its subjects beside the link, and no row (refactor 4.17 Phase 8 part 2)', async () => {
+    armImageProfile({}, 'A revised lighthouse')
+    mockGetInheritedTags.mockResolvedValueOnce([VALID_UUID])
+
+    const response = await POST(createMockRequest({
+      prompt: 'a lighthouse at dusk',
+      profileId: VALID_UUID,
+      chatId: CHAT_UUID,
+    }))
+
+    expect(response.status).toBe(201)
+    expect(mockWriteLanternBackground).toHaveBeenCalledTimes(1)
+    const input = mockWriteLanternBackground.mock.calls[0][0] as {
+      meta?: Record<string, unknown>
+      subjects?: string[]
+    }
+    expect(mockRepos.files.create).not.toHaveBeenCalled()
+    expect(input.meta).toEqual(expect.objectContaining({
+      category: 'IMAGE',
+      source: 'GENERATED',
+      generationPrompt: 'a lighthouse at dusk',
+      generationModel: 'dall-e-3',
+      generationRevisedPrompt: 'A revised lighthouse',
+      tags: [VALID_UUID],
+    }))
+    // An ordinary profile answering is the 'moderated' record.
+    expect(input.meta!.generationModeration).toBe('moderated')
+    expect(input.subjects).toEqual([CHAT_UUID])
   })
 
   it('answers the provider\'s own sentence when the provider fails (#630)', async () => {

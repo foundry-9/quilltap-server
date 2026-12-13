@@ -119,18 +119,18 @@ describe('searchDocumentChunks', () => {
           findAll: jest.fn().mockResolvedValue([]),
         },
       }),
-    } as ReturnType<typeof getRepositories>)
+    } as unknown as ReturnType<typeof getRepositories>)
 
-    const results = await searchDocumentChunks([1, 0, 0])
+    const results = await searchDocumentChunks(new Float32Array([1, 0, 0]))
     expect(results).toEqual([])
   })
 
   it('returns empty array when no embedded chunks exist', async () => {
     mockGetRepositories.mockReturnValue({
       ...makeRepos(),
-    } as ReturnType<typeof getRepositories>)
+    } as unknown as ReturnType<typeof getRepositories>)
 
-    const results = await searchDocumentChunks([1, 0, 0])
+    const results = await searchDocumentChunks(new Float32Array([1, 0, 0]))
     expect(results).toEqual([])
   })
 
@@ -141,9 +141,9 @@ describe('searchDocumentChunks', () => {
       .fn()
       .mockResolvedValue([chunk])
 
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
-    const results = await searchDocumentChunks([1, 0, 0], { minScore: 0.3 })
+    const results = await searchDocumentChunks(new Float32Array([1, 0, 0]), { minScore: 0.3 })
     expect(results).toHaveLength(1)
     expect(results[0].chunkId).toBe('chunk-1')
     expect(results[0].score).toBeCloseTo(1.0)
@@ -157,9 +157,9 @@ describe('searchDocumentChunks', () => {
       .fn()
       .mockResolvedValue([chunk])
 
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
-    const results = await searchDocumentChunks([1, 0, 0], { minScore: 0.3 })
+    const results = await searchDocumentChunks(new Float32Array([1, 0, 0]), { minScore: 0.3 })
     expect(results).toEqual([])
   })
 
@@ -170,9 +170,9 @@ describe('searchDocumentChunks', () => {
     repos.docMountChunks.findAllWithEmbeddingsByMountPointIds.mockResolvedValue([
       makeChunk({ id: 'c-faint', embedding: [0.05, 0, 0] }),
     ])
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
-    const results = await searchDocumentChunks([1, 0, 0] as never, { minScore: 0 })
+    const results = await searchDocumentChunks(new Float32Array([1, 0, 0]), { minScore: 0 })
 
     expect(results.map(r => r.chunkId)).toEqual(['c-faint'])
   })
@@ -185,9 +185,9 @@ describe('searchDocumentChunks', () => {
       .fn()
       .mockResolvedValue([mid, high])
 
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
-    const results = await searchDocumentChunks([1, 0, 0], { minScore: 0.1 })
+    const results = await searchDocumentChunks(new Float32Array([1, 0, 0]), { minScore: 0.1 })
     expect(results).toHaveLength(2)
     expect(results[0].chunkId).toBe('high')
     expect(results[1].chunkId).toBe('mid')
@@ -203,9 +203,9 @@ describe('searchDocumentChunks', () => {
       .fn()
       .mockResolvedValue(chunks)
 
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
-    const results = await searchDocumentChunks([1, 0, 0], { limit: 2, minScore: 0.1 })
+    const results = await searchDocumentChunks(new Float32Array([1, 0, 0]), { limit: 2, minScore: 0.1 })
     expect(results).toHaveLength(2)
   })
 
@@ -216,9 +216,9 @@ describe('searchDocumentChunks', () => {
       .fn()
       .mockResolvedValue([chunk])
 
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
-    const results = await searchDocumentChunks([1, 0, 0], { minScore: 0.3 })
+    const results = await searchDocumentChunks(new Float32Array([1, 0, 0]), { minScore: 0.3 })
     expect(results[0].fileName).toBe('notes.md')
     expect(results[0].relativePath).toBe('notes/notes.md')
   })
@@ -230,9 +230,9 @@ describe('searchDocumentChunks', () => {
       .fn()
       .mockResolvedValue([chunk])
 
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
-    const results = await searchDocumentChunks([1, 0, 0], { minScore: 0.3 })
+    const results = await searchDocumentChunks(new Float32Array([1, 0, 0]), { minScore: 0.3 })
     expect(results[0].mountPointName).toBe('Archive')
   })
 
@@ -245,9 +245,9 @@ describe('searchDocumentChunks', () => {
       .fn()
       .mockResolvedValue([])
 
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
-    await searchDocumentChunks([1, 0, 0], { projectId: 'proj-1' })
+    await searchDocumentChunks(new Float32Array([1, 0, 0]), { projectId: 'proj-1' })
 
     expect(repos.projectDocMountLinks.findByProjectId).toHaveBeenCalledWith('proj-1')
     expect(repos.docMountChunks.findAllWithEmbeddingsByMountPointIds).toHaveBeenCalledWith([
@@ -259,9 +259,9 @@ describe('searchDocumentChunks', () => {
     const repos = makeRepos()
     repos.projectDocMountLinks.findByProjectId = jest.fn().mockResolvedValue([])
 
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
-    const results = await searchDocumentChunks([1, 0, 0], { projectId: 'proj-empty' })
+    const results = await searchDocumentChunks(new Float32Array([1, 0, 0]), { projectId: 'proj-empty' })
     expect(results).toEqual([])
     // Should not even attempt to load chunks
     expect(repos.docMountChunks.findAllWithEmbeddingsByMountPointIds).not.toHaveBeenCalled()
@@ -273,9 +273,9 @@ describe('searchDocumentChunks', () => {
       .fn()
       .mockResolvedValue([])
 
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
-    await searchDocumentChunks([1, 0, 0], { mountPointIds: ['mp-specific'] })
+    await searchDocumentChunks(new Float32Array([1, 0, 0]), { mountPointIds: ['mp-specific'] })
 
     expect(repos.docMountChunks.findAllWithEmbeddingsByMountPointIds).toHaveBeenCalledWith([
       'mp-specific',
@@ -357,9 +357,9 @@ describe('searchDocumentChunks', () => {
         .fn()
         .mockResolvedValue([wardrobeChunk, knowledgeChunk])
 
-      mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+      mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
-      const results = await searchDocumentChunks([1, 0, 0], {
+      const results = await searchDocumentChunks(new Float32Array([1, 0, 0]), {
         pathPrefix: 'Knowledge/',
         minScore: 0.1,
       })
@@ -385,9 +385,9 @@ describe('searchDocumentChunks', () => {
         .fn()
         .mockResolvedValue([lower, mixed, upper, other])
 
-      mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+      mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
-      const results = await searchDocumentChunks([1, 0, 0], {
+      const results = await searchDocumentChunks(new Float32Array([1, 0, 0]), {
         pathPrefix: 'Knowledge/',
         minScore: 0.1,
       })
@@ -408,9 +408,9 @@ describe('searchDocumentChunks', () => {
         .fn()
         .mockResolvedValue([wardrobeChunk])
 
-      mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+      mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
-      const results = await searchDocumentChunks([1, 0, 0], {
+      const results = await searchDocumentChunks(new Float32Array([1, 0, 0]), {
         pathPrefix: 'Knowledge/',
         minScore: 0.1,
       })
@@ -464,9 +464,9 @@ describe('searchDocumentChunks', () => {
         .fn()
         .mockResolvedValue([...noiseChunks, knowledgeChunk])
 
-      mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+      mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
-      const results = await searchDocumentChunks([1, 0, 0], {
+      const results = await searchDocumentChunks(new Float32Array([1, 0, 0]), {
         pathPrefix: 'Knowledge/',
         limit: 1,
         minScore: 0.1,
@@ -524,9 +524,9 @@ describe('searchDocumentChunks', () => {
       ])
       repos.docMountChunks.findAllWithEmbeddingsByMountPointIds = jest.fn().mockResolvedValue([blocked])
 
-      mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+      mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
-      const results = await searchDocumentChunks([1, 0, 0], { minScore: 0.1 })
+      const results = await searchDocumentChunks(new Float32Array([1, 0, 0]), { minScore: 0.1 })
       expect(results).toEqual([])
     })
 
@@ -537,9 +537,9 @@ describe('searchDocumentChunks', () => {
       ])
       repos.docMountChunks.findAllWithEmbeddingsByMountPointIds = jest.fn().mockResolvedValue([blocked])
 
-      mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+      mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
-      const results = await searchDocumentChunks([1, 0, 0], { minScore: 0.1, includeBlocked: true })
+      const results = await searchDocumentChunks(new Float32Array([1, 0, 0]), { minScore: 0.1, includeBlocked: true })
       expect(results).toHaveLength(1)
       expect(results[0].chunkId).toBe('secret')
     })
@@ -555,9 +555,9 @@ describe('searchDocumentChunks', () => {
         .fn()
         .mockResolvedValue([blocked, open])
 
-      mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+      mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
-      const results = await searchDocumentChunks([1, 0, 0], { minScore: 0.1 })
+      const results = await searchDocumentChunks(new Float32Array([1, 0, 0]), { minScore: 0.1 })
       expect(results.map(r => r.chunkId)).toEqual(['public'])
     })
 
@@ -575,9 +575,9 @@ describe('searchDocumentChunks', () => {
         .fn()
         .mockResolvedValue([blockedInPrefix, openInPrefix, openOutside])
 
-      mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+      mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
-      const results = await searchDocumentChunks([1, 0, 0], { pathPrefix: 'Knowledge/', minScore: 0.1 })
+      const results = await searchDocumentChunks(new Float32Array([1, 0, 0]), { pathPrefix: 'Knowledge/', minScore: 0.1 })
       expect(results.map(r => r.chunkId)).toEqual(['ko'])
     })
   })
@@ -598,9 +598,9 @@ describe('searchDocumentChunks', () => {
       .fn()
       .mockResolvedValue([chunkWithHeading, chunkNoHeading])
 
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
-    const results = await searchDocumentChunks([1, 0, 0], { minScore: 0.3 })
+    const results = await searchDocumentChunks(new Float32Array([1, 0, 0]), { minScore: 0.3 })
     const withHeading = results.find(r => r.chunkId === 'c-h')
     const withoutHeading = results.find(r => r.chunkId === 'c-n')
     expect(withHeading?.headingContext).toBe('Introduction')
@@ -640,9 +640,9 @@ describe('searchDocumentChunks', () => {
         relativePath: `${id}.md`,
       }))
 
-      mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+      mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
-      const results = await searchDocumentChunks([1, 0, 0], {
+      const results = await searchDocumentChunks(new Float32Array([1, 0, 0]), {
         minScore: 0.3,
         query: 'sunlit archives',
         applyLiteralPhraseBoost: true,
@@ -669,16 +669,16 @@ describe('searchDocumentChunks', () => {
         .fn()
         .mockResolvedValue([buried])
 
-      mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+      mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
-      const withoutBoost = await searchDocumentChunks([1, 0, 0], {
+      const withoutBoost = await searchDocumentChunks(new Float32Array([1, 0, 0]), {
         minScore: 0.3,
         query: 'covenant wall mention',
         applyLiteralPhraseBoost: false,
       })
       expect(withoutBoost).toEqual([])
 
-      const withBoost = await searchDocumentChunks([1, 0, 0], {
+      const withBoost = await searchDocumentChunks(new Float32Array([1, 0, 0]), {
         minScore: 0.3,
         query: 'covenant wall mention',
         applyLiteralPhraseBoost: true,
@@ -699,9 +699,9 @@ describe('searchDocumentChunks', () => {
         .fn()
         .mockResolvedValue([chunk])
 
-      mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+      mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
-      const results = await searchDocumentChunks([1, 0, 0], {
+      const results = await searchDocumentChunks(new Float32Array([1, 0, 0]), {
         minScore: 0.1,
         query: 'cat',
         applyLiteralPhraseBoost: true,
@@ -723,9 +723,9 @@ describe('searchDocumentChunks', () => {
         .fn()
         .mockResolvedValue([chunk])
 
-      mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+      mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
-      const results = await searchDocumentChunks([1, 0, 0], {
+      const results = await searchDocumentChunks(new Float32Array([1, 0, 0]), {
         minScore: 0.1,
         query: 'Covenant Wall',
         applyLiteralPhraseBoost: true,
@@ -747,9 +747,9 @@ describe('searchDocumentChunks', () => {
         .fn()
         .mockResolvedValue([chunk])
 
-      mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+      mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
-      const results = await searchDocumentChunks([1, 0, 0], {
+      const results = await searchDocumentChunks(new Float32Array([1, 0, 0]), {
         minScore: 0.1,
         query: 'sunlit archives',
         // applyLiteralPhraseBoost intentionally omitted
@@ -776,9 +776,9 @@ describe('searchDocumentChunks', () => {
         .fn()
         .mockResolvedValue([chunk])
 
-      mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+      mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
-      const results = await searchDocumentChunks([1, 0, 0], {
+      const results = await searchDocumentChunks(new Float32Array([1, 0, 0]), {
         minScore: 0.1,
         query: 'sunlit archives',
         applyLiteralPhraseBoost: true,
@@ -800,9 +800,9 @@ describe('searchDocumentChunks', () => {
         .fn()
         .mockResolvedValue([chunk])
 
-      mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+      mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
-      const results = await searchDocumentChunks([1, 0, 0], {
+      const results = await searchDocumentChunks(new Float32Array([1, 0, 0]), {
         minScore: 0.1,
         query: 'covenant wall mention',
         applyLiteralPhraseBoost: true,

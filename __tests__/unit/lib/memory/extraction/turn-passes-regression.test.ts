@@ -68,7 +68,7 @@ interface Script {
 /** The subject ids the OTHER call for `observerName` covers, in prompt order. */
 function subjectsFor(observerName: string): Array<{ id: string; isUser?: boolean }> {
   const call = mockBuildOther.mock.calls.find(c => c[0].observer.name === observerName)
-  return call ? (call[0].subjects as Array<{ id: string; isUser?: boolean }>) : []
+  return call ? ([...call[0].subjects] as Array<{ id: string; isUser?: boolean }>) : []
 }
 
 function nameOf(characterId: string): string {

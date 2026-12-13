@@ -65,6 +65,7 @@ function makeProfile(overrides: Partial<EmbeddingProfile> = {}): EmbeddingProfil
     baseUrl: 'https://api.openai.com/v1',
     modelName: 'text-embedding-3-small',
     dimensions: 1536,
+    normalizeL2: false,
     isDefault: true,
     tags: [],
     createdAt: now,
@@ -178,6 +179,37 @@ describe('embedding service', () => {
 
     const result = await generateEmbeddingForUser('fallback text', userId)
     expect(mockCreateEmbeddingProvider).toHaveBeenCalledWith('OPENAI', profile.baseUrl)
+    expect(Array.from(result.embedding)).toEqual([1, 0])
+  })
+
+  it('a strict caller whose named profile is gone never falls back to the default profile', async () => {
+    // The named profile was deleted (a replace-mode restore); the default is
+    // a different, working profile. An embedding job's vector is stamped as
+    // the named profile's, so it must not be minted under the default.
+    mockRepos.embeddingProfiles.findById.mockResolvedValue(null)
+    mockRepos.embeddingProfiles.findDefault.mockResolvedValue(makeProfile({ id: 'restored-default' }))
+    mockRepos.connections.findApiKeyById.mockResolvedValue({ key_value: 'sk-test' })
+    const mockProvider = createMockEmbeddingProvider([1, 0])
+    mockCreateEmbeddingProvider.mockReturnValue(mockProvider as any)
+    mockGetProvider.mockReturnValue({ config: { requiresApiKey: true } } as any)
+
+    await expect(
+      generateEmbeddingForUser('text', 'deleted-profile', { priority: 'background', strictProfile: true })
+    ).rejects.toThrow('Embedding profile deleted-profile not found')
+    expect(mockRepos.embeddingProfiles.findDefault).not.toHaveBeenCalled()
+    expect(mockProvider.generateEmbedding).not.toHaveBeenCalled()
+  })
+
+  it('a non-strict caller whose named profile is gone still falls back to the default profile', async () => {
+    mockRepos.embeddingProfiles.findById.mockResolvedValue(null)
+    mockRepos.embeddingProfiles.findDefault.mockResolvedValue(makeProfile({ id: 'the-default' }))
+    mockRepos.connections.findApiKeyById.mockResolvedValue({ key_value: 'sk-test' })
+    const mockProvider = createMockEmbeddingProvider([1, 0])
+    mockCreateEmbeddingProvider.mockReturnValue(mockProvider as any)
+    mockGetProvider.mockReturnValue({ config: { requiresApiKey: true } } as any)
+
+    const result = await generateEmbeddingForUser('text', 'deleted-profile')
+    expect(mockRepos.embeddingProfiles.findDefault).toHaveBeenCalled()
     expect(Array.from(result.embedding)).toEqual([1, 0])
   })
 

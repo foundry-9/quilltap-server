@@ -357,7 +357,7 @@ function searchSource(id: PluginIdentity): KindSource {
       },
     },
     source: `import type { SearchOutput, SearchProviderPlugin, SearchResult } from '@quilltap/plugin-sdk';
-import { createPluginLogger } from '@quilltap/plugin-sdk/runtime';
+import { callSignal, createPluginLogger } from '@quilltap/plugin-sdk/runtime';
 
 const DEFAULT_BASE_URL = 'https://${EXAMPLE_HOST}';
 
@@ -383,7 +383,8 @@ export const plugin: SearchProviderPlugin = {
     url.searchParams.set('q', query);
     url.searchParams.set('count', String(maxResults));
     try {
-      const response = await fetch(url, { headers: { Authorization: 'Bearer ' + apiKey }, signal: AbortSignal.timeout(30_000) });
+      // The search budget from the SDK's call-budget table.
+      const response = await fetch(url, { headers: { Authorization: 'Bearer ' + apiKey }, signal: callSignal('search') });
       if (!response.ok) return { success: false, error: 'Search answered ' + response.status, totalFound: 0, query };
       const answer = (await response.json()) as { results?: Array<{ title?: string; url?: string; snippet?: string }> };
       const results: SearchResult[] = (answer.results ?? []).slice(0, maxResults).map((r) => ({
@@ -432,6 +433,7 @@ function moderationSource(id: PluginIdentity): KindSource {
       },
     },
     source: `import type { ModerationProviderPlugin, ModerationResult } from '@quilltap/plugin-sdk';
+import { callSignal } from '@quilltap/plugin-sdk/runtime';
 
 const DEFAULT_BASE_URL = 'https://${EXAMPLE_HOST}';
 
@@ -456,7 +458,8 @@ export const moderationPlugin: ModerationProviderPlugin = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey },
       body: JSON.stringify({ input: content }),
-      signal: AbortSignal.timeout(30_000),
+      // The moderation budget from the SDK's call-budget table.
+      signal: callSignal('moderation'),
     });
     if (!response.ok) throw new Error('Moderation answered ' + response.status);
     const answer = (await response.json()) as { flagged?: boolean; categories?: Record<string, number> };

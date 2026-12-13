@@ -11,6 +11,7 @@ import { QuickSetup } from '@/components/setup-wizard/QuickSetup'
 import type { ProviderInfo } from '@/components/setup-wizard/useProviderWizardState'
 import {
   createApiKey,
+  updateApiKeyValue,
   fetchEmbeddingModels,
   fetchModels,
   fetchProviders,
@@ -139,6 +140,23 @@ describe('QuickSetup', () => {
     )
     // Anthropic offers no embeddings: Built-in stays, and its jobs are started
     expect(startBuiltinEmbeddingJobs).toHaveBeenCalledWith('emb-builtin')
+  })
+
+  it('never overwrites a key it reused: checking a different key afterwards stores a new one (#646)', async () => {
+    // Another session already stored this key; the server answered it instead of storing a copy.
+    ;(createApiKey as jest.Mock).mockResolvedValueOnce({ id: 'key-earlier', reused: true })
+    renderWithQuery(<QuickSetup onComplete={() => {}} />)
+
+    fireEvent.change(await screen.findByLabelText('Anthropic'), { target: { value: 'sk-ant' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Check Keys' }))
+    await waitFor(() => expect(createApiKey).toHaveBeenCalledTimes(1), { timeout: 4000 })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Check Keys' })).toBeDisabled(), { timeout: 4000 })
+
+    fireEvent.change(screen.getByLabelText('Anthropic'), { target: { value: 'sk-ant-other' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Check Keys' }))
+    await waitFor(() => expect(createApiKey).toHaveBeenCalledTimes(2), { timeout: 4000 })
+    expect(createApiKey).toHaveBeenLastCalledWith('ANTHROPIC', 'Anthropic (Quick Setup)', 'sk-ant-other')
+    expect(updateApiKeyValue).not.toHaveBeenCalled()
   })
 
   it('stores nothing for a key the provider refuses', async () => {

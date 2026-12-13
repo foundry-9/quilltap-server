@@ -467,12 +467,12 @@ A grep-test reads the source tree and fails when a pattern appears where it shou
 Jest's SWC transform strips types without checking them, and `tsconfig.json` (what `npx tsc` checks) excludes `__tests__/` and `scripts/`. A second project, [`tsconfig.tests.json`](../../tsconfig.tests.json), checks them, and `npm run typecheck:tests` ([`scripts/typecheck-tests.mjs`](../../scripts/typecheck-tests.mjs)) runs it.
 
 - **What it checks:** `__tests__/**`, `scripts/**/*.ts`, `jest.setup.ts`, `jest.integration.setup.ts` and the `.d.ts` files under `types/` and `lib/`, with the same settings as the app plus three that match what Jest runs: `@quilltap/plugin-sdk` and its three other entries resolve to their source under `packages/plugin-sdk/src/` (as Jest's `moduleNameMapper` does), every file is a module (`moduleDetection: "force"`), and [`types/jest-dom-globals.d.ts`](../../types/jest-dom-globals.d.ts) declares the jest-dom matchers on `@jest/globals`'s `expect`. Only errors in files under `__tests__/` and `scripts/` count. Errors elsewhere are listed as "not counted": `lib/` and the rest of the app are `npx tsc`'s job, and plugin sources are checked by `npm run build:plugins`.
-- **The baseline:** [`scripts/typecheck-tests.baseline.json`](../../scripts/typecheck-tests.baseline.json) holds the errors the tests had when the check arrived, as `{ "<file>": { "TSnnnn": count } }`, with no line numbers. The check passes only when the counts equal it exactly.
+- **The baseline:** [`scripts/typecheck-tests.baseline.json`](../../scripts/typecheck-tests.baseline.json) is empty (`{}`) since 2026-12-12: every test file type-checks. It held the errors the tests had when the check arrived, as `{ "<file>": { "TSnnnn": count } }`, with no line numbers, and the check passes only when the counts equal it exactly, so today any type error in a test fails it.
 - **A new error** (any count above the baseline, or a file or code not in it) fails with `baseline N, now M`, every diagnostic of that code in that file, and "Fix the new error. The baseline only shrinks." Fix it; don't raise the baseline.
 - **A fixed error** also fails: the baseline is stale. Run `npm run typecheck:tests -- --update` and commit the baseline with the fix. `--update` only lowers counts and removes entries; it refuses, writing nothing, if any count would rise or a new file or code would appear.
 - **Moving a test file** is the one reason to raise an entry by hand: move its entry to the new path in the same commit, so the change is visible in review.
 - **Where it runs:** `/commit` step 7, CI's Lint job and the release checklist's verify step. It is not part of `npm run lint`. It takes about 23 seconds cold and 4 seconds warm (`tsconfig.tests.tsbuildinfo`, ignored by git, keeps the incremental state).
-- New test files should type-check cleanly. Burning the baseline down, a directory at a time, is tracked in [the 4.17 gates spec](features/refactor-4-17-gates-and-tooling.md) §5.2.
+- Every test file must type-check cleanly; the baseline is empty and stays empty. Never fix a test type error with `@ts-ignore`, `@ts-expect-error` or `any`: type the mock (`jest.mocked`, `jest.fn<typeof fn>()`), build fixtures with the factories in `__tests__/unit/lib/fixtures/test-factories.ts`, and where a test passes a value the types forbid on purpose (a legacy or malformed shape), type it once as a named constant with a comment. How the baseline was burned down is in [the 4.17 gates spec](features/refactor-4-17-gates-and-tooling.md) §9.
 
 ## Running Tests
 
@@ -511,6 +511,8 @@ The `.githooks/pre-commit` hook runs no lint, tests or type-check. It has four s
 2. Removes the `.next` directory
 3. Stops watchman watching this repository
 4. Refreshes `package-lock.json` (`npm install --package-lock-only`), regenerates the plugin manifest schema, rebuilds the plugins, and stages the lockfile, `package.json`, `README.md`, `packages/quilltap/package.json`, the schema and `plugins/`
+
+A docs-only commit (`/commit docs-only`, or any `/commit` whose staged files `scripts/docs-only.sh --staged` passes) skips the hook with `--no-verify` and runs only the spelling sweep, so the hook can't stage another session's `plugins/` or `package.json` changes into it.
 
 The checks run in [`/commit`](../../.claude/commands/commit.md) step 7 and in CI. Which gate runs where is in the Gates table in [workflow.md](rules/workflow.md#gates).
 

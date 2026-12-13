@@ -18,7 +18,9 @@ import { Icon } from '@/components/ui/icon'
 import { ItemActionMenu } from '@/components/item-browser/ItemActionMenu'
 import { folderCrumb } from '@/lib/mount-index/item-folders'
 import { buildMountFileRawUrl } from '@/components/files/mountBlobUrl'
-import { DocumentRenameInput, formatModified, KIND_ICONS, useDocumentItem, type DocumentItemProps } from './document-item'
+import { UncensoredBadge } from '@/components/images/UncensoredBadge'
+import { HiddenImageTile, useImagesHidden } from '@/components/quick-hide/images-hidden-context'
+import { DocumentRenameInput, formatModified, KIND_ICONS, rollNote, useDocumentItem, type DocumentItemProps } from './document-item'
 
 export function DocumentTile({
   entry,
@@ -31,9 +33,11 @@ export function DocumentTile({
   showFolder,
 }: DocumentItemProps) {
   const { kind, renaming, name, setName, submit, cancel, menuEntries } = useDocumentItem({ entry, actions, onAction, onRename })
-  const detail = showFolder && entry.folder
+  // The Salon's quick-hide covers a picture's thumbnail here too (#290).
+  const imagesHidden = useImagesHidden()
+  const detail = rollNote(entry) ?? (showFolder && entry.folder
     ? `${folderCrumb(entry.folder)} · ${formatModified(entry.lastModified)}`
-    : formatModified(entry.lastModified)
+    : formatModified(entry.lastModified))
 
   return (
     <div className="relative" data-testid="document-tile" data-path={entry.relativePath}>
@@ -45,7 +49,11 @@ export function DocumentTile({
         aria-pressed={selectMode ? selected : undefined}
         onClick={() => (selectMode ? onToggle() : onAction('open', entry))}
       >
-        {kind === 'image' ? (
+        {kind === 'image' && imagesHidden ? (
+          <span className="absolute inset-0">
+            <HiddenImageTile label={entry.fileName} />
+          </span>
+        ) : kind === 'image' ? (
           <img
             src={buildMountFileRawUrl(entry.mountPointId, entry.relativePath)}
             alt=""
@@ -58,6 +66,7 @@ export function DocumentTile({
             <Icon name={KIND_ICONS[kind]} className="w-12 h-12" />
           </span>
         )}
+        {kind === 'image' && <UncensoredBadge moderation={entry.moderation} className="absolute left-2 top-2" />}
         {!renaming && (
           <span className="qt-gallery-caption absolute inset-x-0 bottom-0 px-2 pt-6 pb-1.5 text-left pointer-events-none">
             <span className="qt-gallery-caption-title block truncate text-xs">{entry.fileName}</span>

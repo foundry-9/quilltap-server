@@ -50,6 +50,7 @@ function detail(tokens: ThemeTokensDocument = EMPTY): DraftDetail {
     revision: 'rev-1',
     uri: 'qtap://Quilltap General/Themes/my-theme',
     compiled: { fontFaces: '', icons: '', custom: '' },
+    styles: null,
     subsystems: {},
     issues: [],
     images: [],

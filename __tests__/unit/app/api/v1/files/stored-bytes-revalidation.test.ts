@@ -176,7 +176,7 @@ describe('GET /api/v1/files/proxy/[...key]', () => {
     (repos.files as unknown as Record<string, unknown>).findByStorageKey = jest.fn().mockResolvedValue(entry);
     jest.mocked(getRepositories).mockReturnValue(repos as never);
     jest.mocked(getRepositoriesSafe).mockResolvedValue(repos as never);
-    setupAuthMocks(jest.mocked(getServerSession) as jest.Mock, repos);
+    setupAuthMocks(jest.mocked(getServerSession) as never, repos);
   }
 
   it('is never immutable and answers 304 for an unchanged file', async () => {

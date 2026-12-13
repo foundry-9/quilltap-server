@@ -276,7 +276,9 @@ describe('OpenAICompatibleProvider', () => {
     expect(final?.rawResponse?.choices?.[0]?.message?.tool_calls).toHaveLength(1)
   })
 
-  it('reports no tool calls, and no rawResponse, on an ordinary stream', async () => {
+  // #540: the finish reason rides on rawResponse on every turn, so the host
+  // can tell a reply cut off at the token limit; usage stays out of it.
+  it('reports no tool calls on an ordinary stream, and a rawResponse with only the finish reason', async () => {
     const provider = new OpenAICompatibleProvider('http://localhost:8080/v1')
     getCreateMock().mockResolvedValue({
       async *[Symbol.asyncIterator]() {
@@ -290,7 +292,9 @@ describe('OpenAICompatibleProvider', () => {
       if (chunk.done) final = chunk as unknown as Record<string, any>
     }
     expect(final).not.toHaveProperty('toolCalls')
-    expect(final).not.toHaveProperty('rawResponse')
+    expect(final?.rawResponse).toEqual({
+      choices: [{ index: 0, message: { role: 'assistant', content: '' }, finish_reason: 'stop' }],
+    })
   })
 
   // Prompt-cache hits are folded into prompt_tokens on the wire; Quilltap's

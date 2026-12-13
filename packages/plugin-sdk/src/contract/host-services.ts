@@ -71,6 +71,7 @@ export type HostFetchErrorCode =
   | 'TOO_LARGE'
   | 'TIMEOUT'
   | 'NETWORK'
+  | 'BAD_ENCODING'
   | 'REFUSED'
   | 'HOST_SERVICE_MISSING';
 
@@ -80,7 +81,12 @@ export interface HostFetchOptions {
   maxBytes: number;
   /** HTTP method (default `GET`). */
   method?: string;
-  /** Request headers. The host always sends `Accept-Encoding: identity`, so the body needs no decoding. */
+  /**
+   * Request headers. The host always sends `Accept-Encoding: identity`, and
+   * decodes a body the server compresses anyway (gzip, deflate, br), so the
+   * body needs no decoding; `maxBytes` caps the decoded bytes. Any other
+   * encoding rejects with `BAD_ENCODING`.
+   */
   headers?: Record<string, string>;
   /** Request body. */
   body?: string | Uint8Array;

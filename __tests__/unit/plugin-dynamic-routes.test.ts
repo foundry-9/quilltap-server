@@ -27,6 +27,7 @@ describe('Plugin Dynamic Route Loading/Unloading', () => {
       author: 'Test',
       license: 'MIT',
       main: 'index.js',
+      keywords: [],
       capabilities: ['API_ROUTES'],
       apiRoutes: [
         {
@@ -62,6 +63,7 @@ describe('Plugin Dynamic Route Loading/Unloading', () => {
       author: 'Test',
       license: 'MIT',
       main: 'index.js',
+      keywords: [],
       capabilities: ['API_ROUTES'],
       apiRoutes: [
         {

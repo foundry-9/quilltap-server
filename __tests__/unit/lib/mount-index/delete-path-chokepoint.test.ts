@@ -109,6 +109,19 @@ describe('mount-index delete chokepoint', () => {
     expect(offenders).toEqual([])
   })
 
+  it('only the links repository deletes what hangs from a link: its aliases, meta and subjects (refactor 4.17 Phases 4 and 7)', () => {
+    const RAW_LINK_CHILD_DELETE = /DELETE\s+FROM\s+["'`]?doc_mount_link_(aliases|meta|subjects)\b/i
+    const offenders = files
+      .map(f => path.relative(ROOT, f))
+      .filter(rel => rel !== LINKS_REPOSITORY)
+      .filter(rel => RAW_LINK_CHILD_DELETE.test(code(fs.readFileSync(path.join(ROOT, rel), 'utf8'))))
+    expect(offenders).toEqual([])
+    // And the links repository does delete each of them, inside the one remove.
+    const links = code(fs.readFileSync(path.join(ROOT, LINKS_REPOSITORY), 'utf8'))
+    expect(links).toMatch(/DELETE FROM doc_mount_link_aliases WHERE linkId IN/)
+    expect(links).toMatch(/\['meta', 'doc_mount_link_meta'\], \['subjects', 'doc_mount_link_subjects'\]/)
+  })
+
   it('no other doc-mount repository issues a raw DELETE at all', () => {
     const offenders = files
       .map(f => path.relative(ROOT, f))

@@ -127,7 +127,14 @@
         "sent": [],
         "failed": []
       },
-      "reasoningContent": "Only a thought."
+      "reasoningContent": "Only a thought.",
+      "thinkingBlocks": [
+        {
+          "type": "thinking",
+          "thinking": "Only a thought.",
+          "signature": "s"
+        }
+      ]
     }
   }
 }

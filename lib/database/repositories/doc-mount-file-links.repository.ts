@@ -11,7 +11,8 @@
  * find* methods here return DocMountFileLinkWithContent for that reason.
  *
  * Cleanup: `removeLinkTx` / `removeLinksTx` are the one way a link and
- * everything hanging from it leave the index — chunks, aliases, a hard-link group of
+ * everything hanging from it leave the index — chunks, aliases, link meta and
+ * subjects, a hard-link group of
  * one, and the content row with its document/blob payload once no link is
  * left. All explicit: no foreign-key cascade is assumed. `deleteWithGC` runs
  * one in a transaction; the store cascade empties a store through
@@ -35,7 +36,10 @@ import {
   DocMountFileLinkSchema,
   DocMountFileLinkWithContent,
   EDITABLE_TEXT_FILE_TYPES,
+  type LinkMetaSummary,
 } from '@/lib/schemas/mount-index.types';
+import { GenerationModerationEnum } from '@/lib/schemas/file.types';
+import { parseJsonOr } from '@/lib/utils/safe-json';
 import { CreateOptions } from './base.repository';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
@@ -47,6 +51,7 @@ import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { LIKE_ESCAPE_CHAR, escapeLikeLiteral, likeContainsPattern } from './like-escape';
 import { tableExists } from '../backends/sqlite/introspection';
 import { sqlInList } from '../backends/sqlite/in-list';
+import { DOC_MOUNT_LINK_META_COPY_SQL } from '../backends/sqlite/doc-mount-link-meta-ddl';
 import { contentKindTypes, isExtractableBlobPath, locationFileType } from '@/lib/mount-index/path-utils';
 import {
   LINK_FILE_COLUMNS,
@@ -127,6 +132,55 @@ function dropAliasesForLinks(db: SyncDb, linkIds: string[]): number {
     if (!/no such table/i.test(getErrorMessage(err))) throw err;
     return 0;
   }
+}
+
+/**
+ * The meta summary a browser row carries, from the `meta*` columns
+ * {@link DocMountFileLinksRepository.listForBrowser} joins in; null when the
+ * link has none. Values the schema would refuse are dropped to null rather
+ * than failing the listing.
+ */
+function browserMetaOf(row: Record<string, unknown>): LinkMetaSummary | null {
+  if (row.metaLinkId == null) return null;
+  const tags = typeof row.metaTags === 'string'
+    ? parseJsonOr<unknown[]>(row.metaTags, [], Array.isArray).filter((t): t is string => typeof t === 'string')
+    : [];
+  const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const moderation = GenerationModerationEnum.safeParse(row.metaGenerationModeration);
+  return {
+    category: String(row.metaCategory) as LinkMetaSummary['category'],
+    source: String(row.metaSource) as LinkMetaSummary['source'],
+    width: num(row.metaWidth),
+    height: num(row.metaHeight),
+    generationModeration: moderation.success ? moderation.data : null,
+    tags,
+    isAvatarRoll: typeof row.metaGenerationKey === 'string' && row.metaGenerationKey.length > 0,
+  };
+}
+
+/**
+ * Delete the meta (`doc_mount_link_meta`) and subjects
+ * (`doc_mount_link_subjects`) of every link in `linkIds`; returns how many
+ * rows of each went. What a `files` row knew about a file lives beside its
+ * link (refactor 4.17 Phase 7) and leaves with it, so none outlives its link
+ * or is left for a stranger's link to inherit.
+ *
+ * Tolerates a mount index that has no meta tables yet (they are made on first
+ * use, and a missing table holds nothing). Anything else rolls the enclosing
+ * write back.
+ */
+function dropMetaForLinks(db: SyncDb, linkIds: string[]): { meta: number; subjects: number } {
+  const out = { meta: 0, subjects: 0 };
+  if (linkIds.length === 0) return out;
+  const list = sqlInList(linkIds);
+  for (const [key, table] of [['meta', 'doc_mount_link_meta'], ['subjects', 'doc_mount_link_subjects']] as const) {
+    try {
+      out[key] = db.prepare(`DELETE FROM ${table} WHERE linkId IN ${list.sql}`).run(...list.params).changes;
+    } catch (err) {
+      if (!/no such table/i.test(getErrorMessage(err))) throw err;
+    }
+  }
+  return out;
 }
 
 /**
@@ -223,6 +277,7 @@ function removeLinksWithCounts(
   // foreign keys, so nothing cascades (#189).
   counts.chunks = dropChunksForLinks(db, rows.map(r => r.id));
   const aliases = dropAliasesForLinks(db, rows.map(r => r.id));
+  const meta = dropMetaForLinks(db, rows.map(r => r.id));
   const deleteLink = db.prepare('DELETE FROM doc_mount_file_links WHERE id = ?');
   for (const row of rows) counts.links += deleteLink.run(row.id).changes;
 
@@ -251,14 +306,15 @@ function removeLinksWithCounts(
     mountPointId: r.mountPointId,
     fileCollected: collected.has(r.fileId) && !rows.slice(i + 1).some(later => later.fileId === r.fileId),
   }));
-  logger.debug('Removed doc-mount links', { ...counts, aliases, mountPointIds: Array.from(new Set(rows.map(r => r.mountPointId))) });
+  logger.debug('Removed doc-mount links', { ...counts, aliases, linkMeta: meta.meta, linkSubjects: meta.subjects, mountPointIds: Array.from(new Set(rows.map(r => r.mountPointId))) });
   return { removed, counts };
 }
 
 /**
  * Remove one link and everything that hangs from it: the one way a file
  * leaves a store. Deletes the link's chunks, its aliases
- * (`doc_mount_link_aliases`), the link, dissolves a hard-link
+ * (`doc_mount_link_aliases`), its meta and subjects (`doc_mount_link_meta`,
+ * `doc_mount_link_subjects`), the link, dissolves a hard-link
  * group left with one member, and collects the content row with its
  * document/blob payload when no link is left (`gcOrphanedFileRow`).
  *
@@ -901,6 +957,42 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     );
   }
 
+  /**
+   * Take subjects (`doc_mount_link_subjects`, what was `files.linkedTo`) off a
+   * link that stays: every subject, or only those in `subjectIds`. Refactor
+   * 4.17 Phase 8: dissociating a file before a delete, and a delete that finds
+   * only stale subjects, clear them here, since raw deletes from the mount
+   * index stay in this repository. A link that is itself removed loses its
+   * subjects in `removeLinkTx`. Tolerates a mount index with no subjects
+   * table yet (nothing to remove). Returns how many went.
+   */
+  async removeSubjects(linkId: string, subjectIds?: readonly string[]): Promise<number> {
+    if (!linkId) return 0;
+    if (subjectIds && subjectIds.length === 0) return 0;
+    const removed = await this.withRawDb(
+      0,
+      async (db) => {
+        try {
+          if (!subjectIds) {
+            return db.prepare('DELETE FROM doc_mount_link_subjects WHERE linkId = ?').run(linkId).changes;
+          }
+          const list = sqlInList(Array.from(new Set(subjectIds)));
+          return db
+            .prepare(`DELETE FROM doc_mount_link_subjects WHERE linkId = ? AND subjectId IN ${list.sql}`)
+            .run(linkId, ...list.params).changes;
+        } catch (err) {
+          if (!/no such table/i.test(getErrorMessage(err))) throw err;
+          return 0;
+        }
+      },
+      'Error removing link subjects',
+      { linkId, subjects: subjectIds?.length ?? 'all' },
+      'rethrow'
+    );
+    logger.debug('Removed link subjects', { linkId, asked: subjectIds?.length ?? 'all', removed });
+    return removed;
+  }
+
   // ============================================================================
   // Joined-view query helpers — these are what most consumers call
   // ============================================================================
@@ -974,6 +1066,21 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
   }
 
   /**
+   * Every link, in any store, whose content has this SHA-256 hash, oldest
+   * first. The content lookup (#659): `findStoredFilesBySha256` asks it, and
+   * through that the chat-upload and image-upload dedupe.
+   */
+  async findBySha256(sha256: string): Promise<DocMountFileLinkWithContent[]> {
+    if (!sha256) return [];
+    return this.safeQuery(
+      async () => this.queryJoined('WHERE f.sha256 = ? ORDER BY l.createdAt, l.id', [sha256]),
+      'Error finding links by content hash',
+      { sha256 },
+      []
+    );
+  }
+
+  /**
    * Find one link by its primary key, joined with content fields.
    */
   async findByIdWithContent(id: string): Promise<DocMountFileLinkWithContent | null> {
@@ -1005,6 +1112,26 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       'Error finding file links by ids',
       { count: unique.length },
       []
+    );
+  }
+
+  /**
+   * {@link findByIdsWithContent}, or a throw when the links cannot be read:
+   * for a caller that must not mistake "could not be read" for "none" (an
+   * export).
+   *
+   * @throws whatever the read threw
+   */
+  async findByIdsWithContentOrThrow(ids: string[]): Promise<DocMountFileLinkWithContent[]> {
+    if (ids.length === 0) return [];
+    const unique = Array.from(new Set(ids));
+    return this.safeQuery(
+      async () => {
+        const list = sqlInList(unique);
+        return this.queryJoined(`WHERE l.id IN ${list.sql}`, list.params);
+      },
+      'Error finding file links by ids (strict)',
+      { count: unique.length },
     );
   }
 
@@ -1233,16 +1360,38 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     return this.withRawDb(
       [],
       (db) => {
+        // The link's meta rides in the same query (refactor 4.17 Phase 8); a
+        // mount index whose meta table is not made yet lists every row with
+        // none.
+        const withMeta = tableExists(db, 'doc_mount_link_meta');
+        const metaColumns = withMeta
+          ? `, m.linkId AS metaLinkId, m.category AS metaCategory, m.source AS metaSource,
+              m.width AS metaWidth, m.height AS metaHeight, m.generationModeration AS metaGenerationModeration,
+              m.tags AS metaTags, m.generationKey AS metaGenerationKey`
+          : '';
+        const metaJoin = withMeta ? 'LEFT JOIN doc_mount_link_meta m ON m.linkId = l.id' : '';
         const rows = db.prepare(`
           SELECT ${LINK_FILE_COLUMNS_WITHOUT_TEXT},
             (SELECT COUNT(*) FROM doc_mount_file_links s WHERE s.fileId = l.fileId) AS linkCount
+            ${metaColumns}
           ${LINK_FILE_FROM}
+          ${metaJoin}
           WHERE l.mountPointId = ?
         `).all(mountPointId) as Array<Record<string, unknown>>;
-        logger.debug('Listed file links for browser', { mountPointId, count: rows.length });
+        logger.debug('Listed file links for browser', {
+          mountPointId,
+          count: rows.length,
+          withMeta: rows.filter(row => row.metaLinkId != null).length,
+          metaTable: withMeta,
+        });
         return resolveLinkSources(db, rows.map((row): DocMountBrowserEntry => {
           const { extractedText: _extractedText, ...entry } = mapLinkFileRow(row);
-          return { ...entry, linkGroupId: entry.linkGroupId ?? null, linkCount: Number(row.linkCount) || 1 };
+          return {
+            ...entry,
+            linkGroupId: entry.linkGroupId ?? null,
+            linkCount: Number(row.linkCount) || 1,
+            meta: browserMetaOf(row),
+          };
         }));
       },
       'Error listing file links for browser',
@@ -1412,8 +1561,9 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    * the store half of a copy or a hard link between database-backed stores.
    *
    * The new link carries everything the source link knows about the file:
-   * its caption, its extracted text and conversion state, and above all its
-   * three policy flags. A copy of a document its author hid from characters
+   * its caption, its extracted text and conversion state, its descriptive
+   * meta (`doc_mount_link_meta`, less `generationKey`; never its subjects),
+   * and above all its three policy flags. A copy of a document its author hid from characters
    * (`character_read: false`) is hidden too; minted with the column defaults
    * it was readable, writable and embeddable until something re-read its
    * frontmatter, and for a file with no frontmatter that was never.
@@ -1437,7 +1587,8 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     const now = new Date().toISOString();
 
     const inserted = await this.safeQuery(
-      async () => db.prepare(
+      async () => db.transaction(() => {
+        const changes = db.prepare(
         `INSERT INTO doc_mount_file_links (
            id, fileId, mountPointId, relativePath, fileName, folderId,
            originalFileName, originalMimeType, description, descriptionUpdatedAt,
@@ -1454,12 +1605,21 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
                 lastModified, ?, ?
            FROM doc_mount_file_links
           WHERE id = ?`
-      ).run(linkId, dest.mountPointId, dest.relativePath, dest.fileName, dest.folderId, now, now, sourceLinkId).changes,
+        ).run(linkId, dest.mountPointId, dest.relativePath, dest.fileName, dest.folderId, now, now, sourceLinkId).changes;
+        // The descriptive meta travels with the copy, in the same transaction
+        // (refactor 4.17 Phase 7): not `generationKey` (a roll is one link) and
+        // not the subjects (a copy filed in an album is not the chat's
+        // attachment). A mount index with no meta table yet has none to copy.
+        const metaCopied = changes > 0 && tableExists(db, 'doc_mount_link_meta')
+          ? db.prepare(DOC_MOUNT_LINK_META_COPY_SQL).run(linkId, now, now, sourceLinkId).changes
+          : 0;
+        return { changes, metaCopied };
+      })(),
       'Error adding a link to existing content',
       { sourceLinkId, toMountPointId: dest.mountPointId, toRelativePath: dest.relativePath },
     );
 
-    if (!inserted) {
+    if (!inserted.changes) {
       logger.debug('addLinkAt: no such source link', { sourceLinkId });
       return null;
     }
@@ -1475,6 +1635,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     logger.debug('Added a link to existing content', {
       sourceLinkId,
       linkId,
+      metaCopied: inserted.metaCopied > 0,
       toMountPointId: dest.mountPointId,
       toRelativePath: dest.relativePath,
     });

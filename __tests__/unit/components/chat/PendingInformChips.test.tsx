@@ -15,7 +15,7 @@
 import { screen, fireEvent, waitFor } from '@testing-library/react'
 import { renderWithQuery } from '../../../helpers/renderWithQuery'
 import React from 'react'
-import PendingInformChips from '@/components/chat/PendingInformChips'
+import PendingInformChips, { type PendingInformBatch } from '@/components/chat/PendingInformChips'
 
 jest.mock('@/lib/toast', () => ({
   showErrorToast: jest.fn(),
@@ -34,13 +34,7 @@ const GHOST = 'dddd4444-4444-4444-4444-444444444444'
 
 const NAMES: Record<string, string> = { [ALICE]: 'Alice', [BOB]: 'Bob' }
 
-interface Batch {
-  batchId: string
-  contentMarkdown: string
-  createdAt: string
-  recordMessageId: string | null
-  pendingParticipantIds: string[]
-}
+type Batch = PendingInformBatch
 
 function routeFetch(batches: Batch[]) {
   return jest

@@ -1,0 +1,191 @@
+{
+  "provider": "anthropic",
+  "case": "thinking-cut-before-signature",
+  "model": "claude-test-thinking-cut",
+  "stream": {
+    "clients": [
+      {
+        "apiKey": "sk-ant-test",
+        "timeout": 300000,
+        "maxRetries": 2,
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "retrieve": "claude-test-thinking-cut"
+      },
+      {
+        "create": {
+          "model": "claude-test-thinking-cut",
+          "messages": [
+            {
+              "role": "user",
+              "content": "What is the date on the ledger?"
+            }
+          ],
+          "max_tokens": 4096,
+          "stream": true,
+          "thinking": {
+            "type": "enabled",
+            "budget_tokens": 2048
+          },
+          "system": "You are a patient archivist.",
+          "tools": [
+            {
+              "name": "get_weather",
+              "description": "The weather in a town",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "town": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "town"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "chunks": [
+      {
+        "content": "",
+        "done": false,
+        "reasoningContent": "Half a thought"
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 120,
+          "completionTokens": 0,
+          "totalTokens": 120
+        },
+        "attachmentResults": {
+          "sent": [],
+          "failed": []
+        },
+        "rawResponse": {
+          "id": "msg_s1",
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Half a thought",
+              "signature": ""
+            }
+          ],
+          "model": "claude-test-served",
+          "stop_reason": null,
+          "usage": {
+            "input_tokens": 120,
+            "output_tokens": 0
+          }
+        },
+        "rawProviderUsage": {
+          "input_tokens": 120,
+          "output_tokens": 1
+        },
+        "reasoningContent": "Half a thought",
+        "thinkingBlocks": [
+          {
+            "type": "thinking",
+            "thinking": "Half a thought",
+            "signature": ""
+          }
+        ]
+      }
+    ]
+  },
+  "send": {
+    "clients": [
+      {
+        "apiKey": "sk-ant-test",
+        "timeout": 300000,
+        "maxRetries": 2,
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "create": {
+          "model": "claude-test-thinking-cut",
+          "messages": [
+            {
+              "role": "user",
+              "content": "What is the date on the ledger?"
+            }
+          ],
+          "max_tokens": 4096,
+          "thinking": {
+            "type": "enabled",
+            "budget_tokens": 2048
+          },
+          "system": "You are a patient archivist.",
+          "tools": [
+            {
+              "name": "get_weather",
+              "description": "The weather in a town",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "town": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "town"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "response": {
+      "content": "",
+      "finishReason": "stop",
+      "usage": {
+        "promptTokens": 120,
+        "completionTokens": 30,
+        "totalTokens": 150
+      },
+      "raw": {
+        "id": "msg_n1",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-test-served",
+        "content": [
+          {
+            "type": "thinking",
+            "thinking": "Half a thought",
+            "signature": ""
+          }
+        ],
+        "stop_reason": null,
+        "stop_sequence": null,
+        "usage": {
+          "input_tokens": 120,
+          "output_tokens": 30
+        }
+      },
+      "attachmentResults": {
+        "sent": [],
+        "failed": []
+      },
+      "reasoningContent": "Half a thought",
+      "thinkingBlocks": [
+        {
+          "type": "thinking",
+          "thinking": "Half a thought",
+          "signature": ""
+        }
+      ]
+    }
+  }
+}

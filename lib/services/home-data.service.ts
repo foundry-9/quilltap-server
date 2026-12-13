@@ -23,6 +23,7 @@ import type {
   HomepageCharacterLatestChat,
 } from './home-data.types'
 import { compareTitles } from '@/lib/utils/title-sort'
+import { findProjectFileStats } from '@/lib/projects/project-file-stats'
 
 /** Chats sent to the home page: more than it shows, so quick-hide has spares. */
 const RECENT_CHAT_LIMIT = 12
@@ -41,6 +42,24 @@ export interface HomeData {
 type Repos = ReturnType<typeof getRepositories>
 
 /**
+ * The newest file activity in each project (refactor 4.17 Phase 8): the
+ * project's filed files, its rows and the link meta in its own store, enabled
+ * or not (`findProjectFileStats`). Projects with none are absent.
+ */
+async function computeProjectFileStats(
+  repos: Repos,
+  projectIds: readonly string[]
+): Promise<Map<string, { lastFileActivity: Date }>> {
+  const stats = new Map<string, { lastFileActivity: Date }>()
+  if (projectIds.length === 0) return stats
+  for (const [projectId, { lastFileActivity }] of await findProjectFileStats(projectIds, repos)) {
+    if (lastFileActivity) stats.set(projectId, { lastFileActivity })
+  }
+  logger.debug('Home data: project file activity', { projects: projectIds.length, withActivity: stats.size })
+  return stats
+}
+
+/**
  * Compute the home dashboard payload. Mirrors the original `app/page.tsx`
  * server logic exactly; the route and the API endpoint both delegate here.
  */
@@ -53,11 +72,10 @@ export async function getHomeData(
   const user = userId ? await repos.users.findById(userId) : null
 
   // Fetch data in parallel for the homepage sections
-  const [allChatsRaw, allProjects, allCharacters, allFiles] = await Promise.all([
+  const [allChatsRaw, allProjects, allCharacters] = await Promise.all([
     userId ? repos.chats.findAll() : [],
     userId ? repos.projects.findAll() : [],
     userId ? repos.characters.findAll() : [],
-    userId ? repos.files.findAll() : [],
   ])
 
   // Filter out help chats — only show salon (regular) chats on the homepage
@@ -129,21 +147,8 @@ export async function getHomeData(
     }
   }
 
-  // Compute most recent file activity per project
-  const projectFileStats = new Map<string, { lastFileActivity: Date }>()
-  for (const file of allFiles) {
-    if (file.projectId) {
-      const existing = projectFileStats.get(file.projectId)
-      const fileUpdated = new Date(file.updatedAt)
-      if (existing) {
-        if (fileUpdated > existing.lastFileActivity) {
-          existing.lastFileActivity = fileUpdated
-        }
-      } else {
-        projectFileStats.set(file.projectId, { lastFileActivity: fileUpdated })
-      }
-    }
-  }
+  // Most recent file activity per project: its rows and the meta in its own store
+  const projectFileStats = await computeProjectFileStats(repos, allProjects.map((project) => project.id))
 
   // Transform projects to the homepage format, sorted by most recent activity
   const sortedProjects = [...allProjects]

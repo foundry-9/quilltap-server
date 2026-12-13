@@ -11,6 +11,7 @@ import { TouchReturnProvider } from "./touch-return-provider";
 import { AvatarDisplayProvider } from "./avatar-display-provider";
 import { InspectProvider } from '@/components/theme-inspect/InspectProvider';
 import { ThemeProvider } from "./theme-provider";
+import { useInstanceReady } from "@/lib/hooks/use-instance-ready";
 
 // ============================================================================
 // SESSION TYPES
@@ -72,6 +73,10 @@ function CustomSessionProvider({
   const [session, setSession] = useState<Session | null>(null);
   const [status, setStatus] = useState<SessionStatus>("loading");
   const [serverNotReady, setServerNotReady] = useState(false);
+  // The session route answers 503 before first-run setup and 423 while the
+  // key is locked; ask only once the instance is ready (#649). Until then
+  // the status stays "loading".
+  const instanceReady = useInstanceReady();
 
   const fetchSession = useCallback(async (): Promise<Session | null> => {
     try {
@@ -125,14 +130,16 @@ function CustomSessionProvider({
     }
   }, []);
 
-  // Initial fetch
+  // Initial fetch, once the instance is ready
   useEffect(() => {
+    if (!instanceReady) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- session provider uses a bespoke 503-retry loop; not a simple fetch
     fetchSession();
-  }, [fetchSession]);
+  }, [instanceReady, fetchSession]);
 
   // Refetch on interval
   useEffect(() => {
+    if (!instanceReady) return;
     if (refetchInterval > 0) {
       const intervalId = setInterval(() => {
         fetchSession();
@@ -140,23 +147,24 @@ function CustomSessionProvider({
 
       return () => clearInterval(intervalId);
     }
-  }, [refetchInterval, fetchSession]);
+  }, [instanceReady, refetchInterval, fetchSession]);
 
-  // When server returned 503 (setup needed), retry more frequently
-  // so the session resolves quickly after setup completes
+  // When the server answered 5xx or 423 (start-up still running, or the key
+  // locked again since), retry more frequently so the session resolves
+  // quickly once the server is healthy
   useEffect(() => {
-    if (!serverNotReady) return;
+    if (!instanceReady || !serverNotReady) return;
 
     const retryId = setInterval(() => {
       fetchSession();
     }, 5000); // retry every 5 seconds
 
     return () => clearInterval(retryId);
-  }, [serverNotReady, fetchSession]);
+  }, [instanceReady, serverNotReady, fetchSession]);
 
   // Refetch on window focus
   useEffect(() => {
-    if (!refetchOnWindowFocus) return;
+    if (!instanceReady || !refetchOnWindowFocus) return;
 
     const handleFocus = () => {
       fetchSession();
@@ -164,7 +172,7 @@ function CustomSessionProvider({
 
     window.addEventListener("focus", handleFocus);
     return () => window.removeEventListener("focus", handleFocus);
-  }, [refetchOnWindowFocus, fetchSession]);
+  }, [instanceReady, refetchOnWindowFocus, fetchSession]);
 
   const value: SessionContextValue = {
     data: session,

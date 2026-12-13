@@ -55,7 +55,7 @@ import {
 import { loadImageAtlasView } from '@/lib/atlas/image-reference'
 
 jest.mock('@/lib/logger', () => {
-  const makeLogger = () => ({
+  const makeLogger = (): Record<string, jest.Mock> => ({
     debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(),
     child: jest.fn(() => makeLogger()),
   })
@@ -277,7 +277,7 @@ beforeEach(() => {
   mockResolveAppearances.mockResolvedValue({
     appearances: [APPEARANCE], llmResolved: true,
   } as never)
-  mockSanitizeAppearances.mockImplementation(async (a: never) => a)
+  mockSanitizeAppearances.mockImplementation(async (a) => a)
 
   mockCreateImageProvider.mockImplementation(() => ({
     generateImage: jest.fn().mockResolvedValue({
@@ -481,8 +481,8 @@ describe('story-background handler — appearance sanitization gate', () => {
     markDangerous(true)
     mockShouldUseUncensoredRoute.mockReturnValue(false)
     withCharacter()
-    mockSanitizeAppearances.mockImplementation(async (a: never) =>
-      (a as Array<Record<string, unknown>>).map(x => ({
+    mockSanitizeAppearances.mockImplementation(async (a) =>
+      a.map(x => ({
         ...x,
         physicalDescription: 'a young woman, unclothed, wearing pearls',
         clothingDescription: '',
@@ -529,7 +529,7 @@ describe('story-background handler — moderation reroute', () => {
 
   /** Concealed for the first painter, candid when asked for the understudy. */
   function craftByTarget() {
-    mockCraftPrompt.mockImplementation(async (ctx: never) => ({
+    mockCraftPrompt.mockImplementation(async (ctx) => ({
       success: true,
       result: (ctx as { uncensoredImageTarget?: boolean }).uncensoredImageTarget ? CANDID_PROMPT : CONCEALED_PROMPT,
     }) as never)
@@ -570,9 +570,11 @@ describe('story-background handler — moderation reroute', () => {
     expect(lanternCall.prompt).toBe(CANDID_PROMPT)
     expect(lanternCall.routeTrail?.map(a => a.outcome)).toEqual(['refused', 'answered'])
     expect(lanternCall.routeTrail?.every(a => a.profileKind === 'image')).toBe(true)
-    // The file records the model that actually drew it, and what it was sent.
+    // The link's meta records the model that actually drew it, and what it
+    // was sent (no `files` row since refactor 4.17 Phase 8 part 2).
     const repos = mockGetRepositories() as never as { files: { create: jest.Mock } }
-    expect(repos.files.create.mock.calls[0][0]).toMatchObject({
+    expect(repos.files.create).not.toHaveBeenCalled()
+    expect((mockWriteLantern.mock.calls[0][0] as { meta: unknown }).meta).toMatchObject({
       generationModel: 'uncensored-model',
       generationPrompt: CANDID_PROMPT,
     })
@@ -590,8 +592,8 @@ describe('story-background handler — moderation reroute', () => {
         findAll: jest.fn().mockResolvedValue([CHARACTER]),
       },
     } as never)
-    mockSanitizeAppearances.mockImplementation(async (a: never) =>
-      (a as Array<Record<string, unknown>>).map(x => ({
+    mockSanitizeAppearances.mockImplementation(async (a) =>
+      a.map(x => ({
         ...x,
         physicalDescription: 'a young woman, unclothed, wearing pearls',
         clothingDescription: '',
@@ -617,7 +619,7 @@ describe('story-background handler — moderation reroute', () => {
       apiKey: 'sk-frank',
     } as never)
     // The cheap LLM conceals happily but returns nothing when asked to be candid.
-    mockCraftPrompt.mockImplementation(async (ctx: never, selection: never) => {
+    mockCraftPrompt.mockImplementation(async (ctx, selection) => {
       const candid = (ctx as { uncensoredImageTarget?: boolean }).uncensoredImageTarget === true
       const uncensoredCrafter = (selection as { connectionProfileId?: string }).connectionProfileId === 'uncensored-text'
       return { success: true, result: !candid ? CONCEALED_PROMPT : uncensoredCrafter ? CANDID_PROMPT : '' } as never
@@ -648,7 +650,7 @@ describe('story-background handler — moderation reroute', () => {
   it('resends the concealed prompt when the candid re-craft comes back empty and nobody else can write it', async () => {
     mockResolveDanger.mockReturnValue(policyFor('moderated'))
     rejectThenReroute()
-    mockCraftPrompt.mockImplementation(async (ctx: never) => ({
+    mockCraftPrompt.mockImplementation(async (ctx) => ({
       success: true,
       result: (ctx as { uncensoredImageTarget?: boolean }).uncensoredImageTarget ? '' : CONCEALED_PROMPT,
     }) as never)

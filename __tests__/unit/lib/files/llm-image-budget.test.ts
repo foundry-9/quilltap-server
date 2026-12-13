@@ -8,7 +8,7 @@
  * that cannot reproduce this — so the assertions here are on measured output.
  */
 
-import sharp from 'sharp'
+import sharp, { type SharpOptions } from 'sharp'
 import {
   LLM_TRANSPORT_TOTAL_BASE64,
   LLM_TRANSPORT_MAX_EDGE,
@@ -32,6 +32,8 @@ const base64Size = (b: Buffer) => Math.ceil((b.length * 4) / 3)
  * avatars that triggered the bug were 1024x1536 and ~1.7 MB.
  */
 async function makePortrait(width = 1024, height = 1536): Promise<Buffer> {
+  // sharp's typings require `background` on `create`, but sharp rejects it
+  // alongside `noise`, so the options are asserted to the options type.
   return sharp({
     create: {
       width,
@@ -39,7 +41,7 @@ async function makePortrait(width = 1024, height = 1536): Promise<Buffer> {
       channels: 3,
       noise: { type: 'gaussian', mean: 128, sigma: 70 },
     },
-  })
+  } as SharpOptions)
     .webp({ quality: 90 })
     .toBuffer()
 }

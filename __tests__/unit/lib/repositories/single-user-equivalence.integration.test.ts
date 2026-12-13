@@ -283,6 +283,23 @@ async function seed(): Promise<void> {
     storageKey: `files/${fixedId(70)}.png`,
   } as never, opts(70))).id;
 
+  // A stored file (refactor 4.17 Phase 10): a link with meta in Quilltap
+  // Uploads, which is what a files export carries. The row above has bytes in
+  // no store, so it is not one.
+  // The real Uploads bridge (jest.setup.ts stands one in for every suite).
+  // The blob table is made on first use, and the bridge writes it with raw SQL.
+  await repos.docMountBlobs.verifyStructure();
+  const { writeUserUploadToMountStore } = jest.requireActual('@/lib/file-storage/user-uploads-bridge');
+  await writeUserUploadToMountStore({
+    filename: 'tide-table.txt',
+    content: Buffer.from('High water at noon.'),
+    contentType: 'text/plain',
+    subfolder: 'uploads',
+    description: 'The harbour tide table',
+    meta: { category: 'DOCUMENT', source: 'UPLOADED' },
+    subjects: [seeded.characters[0]],
+  });
+
   // Templates the user made.
   await repos.roleplayTemplates.create({
     userId: U, name: 'Harbour Ballad', description: 'Sung, not said.', systemPrompt: 'Answer in verse.',

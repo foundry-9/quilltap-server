@@ -62,7 +62,7 @@ const FULL_FILES = {
 };
 
 describe('applyProjectStoreOverlayOne', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => { jest.clearAllMocks(); });
 
   it('hydrates the row from its store files', async () => {
     mockStore({ m1: FULL_FILES });
@@ -104,7 +104,7 @@ describe('applyProjectStoreOverlayOne', () => {
 });
 
 describe('applyProjectStoreOverlay (batched)', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => { jest.clearAllMocks(); });
 
   it('returns an empty array unchanged', async () => {
     mockStore({});

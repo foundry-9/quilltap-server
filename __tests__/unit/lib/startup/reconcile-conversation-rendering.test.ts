@@ -57,7 +57,7 @@ type IncompleteChatRow = { chatId: string; userId: string; updatedAt?: string | 
 /** Build a fake better-sqlite3 db whose SELECT returns the given rows. */
 function makeDb(rows: IncompleteChatRow[]) {
   const all = jest.fn(() => rows);
-  const prepare = jest.fn(() => ({ all }));
+  const prepare = jest.fn((_sql: string) => ({ all }));
   return { db: { prepare }, prepare, all };
 }
 
@@ -110,7 +110,7 @@ describe('reconcileConversationRendering', () => {
     );
     await reconcileConversationRendering();
 
-    const sql = (prepare.mock.calls[0] as [string])[0];
+    const sql = prepare.mock.calls[0][0];
     expect(sql).not.toContain('renderedMarkdown');
     expect(sql).toContain('NOT EXISTS');
     expect(sql).toContain('"conversation_chunks" cc0');
@@ -131,7 +131,7 @@ describe('reconcileConversationRendering', () => {
     );
     await reconcileConversationRendering();
 
-    const sql = (prepare.mock.calls[0] as [string])[0];
+    const sql = prepare.mock.calls[0][0];
     expect(sql).toContain('NOT EXISTS');
     expect(sql).toContain('"embedding_status"');
     expect(sql).toContain(`"status" = 'FAILED'`);
@@ -171,7 +171,7 @@ describe('reconcileConversationRendering', () => {
     );
     await reconcileConversationRendering();
 
-    const sql = (prepare.mock.calls[0] as [string])[0];
+    const sql = prepare.mock.calls[0][0];
     // The arm-(C) window: over CHUNK_CHAR_BUDGET, within EMBEDDING_MAX_CHARS.
     // qt_text() is load-bearing — `content` is a compressed-text column, so a
     // bare LENGTH() would measure brotli bytes instead of rendered characters.

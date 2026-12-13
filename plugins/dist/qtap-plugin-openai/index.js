@@ -1334,11 +1334,10 @@ function getOpenAIImageOptionsSchema(modelName) {
 // plugins/dist/qtap-plugin-openai/moderation-provider.ts
 var import_runtime4 = require("@quilltap/plugin-sdk/runtime");
 var logger3 = (0, import_runtime4.createPluginLogger)("qtap-plugin-openai:moderation");
-var OPENAI_MODERATION_TIMEOUT_MS = 15e3;
 async function postModeration(input, apiKey, baseUrl) {
   const url = baseUrl ? `${baseUrl.replace(/\/$/, "")}/v1/moderations` : "https://api.openai.com/v1/moderations";
   logger3.debug("OpenAI moderation request", { context: "postModeration", url, chars: input.length });
-  const deadline = AbortSignal.timeout(OPENAI_MODERATION_TIMEOUT_MS);
+  const deadline = (0, import_runtime4.callSignal)("moderation");
   try {
     return await fetch(url, {
       method: "POST",
@@ -1356,8 +1355,9 @@ async function postModeration(input, apiKey, baseUrl) {
 }
 function describeTimeout(error) {
   if (error?.name !== "TimeoutError") return error;
-  logger3.warn("OpenAI moderation timed out", { context: "postModeration", timeoutMs: OPENAI_MODERATION_TIMEOUT_MS });
-  return new Error(`OpenAI moderation did not answer within ${OPENAI_MODERATION_TIMEOUT_MS / 1e3} seconds`, { cause: error });
+  const timeoutMs = (0, import_runtime4.callBudgetMs)("moderation");
+  logger3.warn("OpenAI moderation timed out", { context: "postModeration", timeoutMs });
+  return new Error(`OpenAI moderation did not answer within ${timeoutMs / 1e3} seconds`, { cause: error });
 }
 var moderationPlugin = {
   metadata: {

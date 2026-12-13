@@ -16,7 +16,6 @@ import { OllamaProvider } from '@/plugins/dist/qtap-plugin-ollama/provider'
 import { OllamaEmbeddingProvider } from '@/plugins/dist/qtap-plugin-ollama/embedding-provider'
 import { fetchOllamaModelCatalog } from '@/plugins/dist/qtap-plugin-ollama/model-catalog'
 import { fetchNanoGPTModelCatalog } from '@/plugins/dist/qtap-plugin-nanogpt/model-catalog'
-import { NANOGPT_CHECK_TIMEOUT_MS } from '@/plugins/dist/qtap-plugin-nanogpt/models'
 import { OllamaEmbeddingProvider as OllamaEmbeddings } from '@/plugins/dist/qtap-plugin-ollama/embedding-provider'
 import { createOpenAIEmbeddingProvider } from '@/plugins/dist/qtap-plugin-openai/embedding-provider'
 import { createNanoGPTEmbeddingProvider } from '@/plugins/dist/qtap-plugin-nanogpt/embedding-provider'
@@ -103,9 +102,9 @@ describe('Ollama metadata requests time out', () => {
 })
 
 describe('NanoGPT model catalog', () => {
-  it('rejects when the endpoint never answers, using the check timeout', async () => {
+  it('rejects when the endpoint never answers, using the model-list budget', async () => {
     await expect(fetchNanoGPTModelCatalog('key')).rejects.toBeDefined()
-    expect(requestedTimeouts).toEqual([NANOGPT_CHECK_TIMEOUT_MS])
+    expect(requestedTimeouts).toEqual([callBudgetMs('modelList')])
   })
 
   it("honors a profile's Base URL", async () => {

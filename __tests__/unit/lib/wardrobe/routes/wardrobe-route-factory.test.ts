@@ -225,22 +225,38 @@ const CONFIGS: Record<WardrobeScope, { logTag: string; logIdKey: string }> = {
   general: { logTag: '[Wardrobe Archetypes v1]', logIdKey: 'generalId' },
 };
 
+/**
+ * The handlers as the `@/lib/api/middleware` mock leaves them: the mock's
+ * `createContextParamsHandler` returns the inner handler as is, so it takes
+ * the request context as a middle argument and the bare params as the third,
+ * where the real handler type takes `{ params: Promise<P> }` second. Described once here, as parts 1 and 2 of the burn-down did.
+ */
+type AsMocked<H> = {
+  [K in keyof H]: H[K] extends (req: infer R, route: { params: Promise<infer P> }) => infer Ret
+    ? (req: R, ctx: never, params: P) => Ret
+    : H[K];
+};
+
+function asMocked<H>(handlers: H): AsMocked<H> {
+  return handlers as unknown as AsMocked<H>;
+}
+
 function collection(scope: WardrobeScope = 'project') {
-  return createWardrobeCollectionHandlers<{ id: string }>({
+  return asMocked(createWardrobeCollectionHandlers<{ id: string }>({
     contract: wardrobeCollectionRoute(),
     scope,
     paramsToId: ({ id }) => (scope === 'general' ? null : id),
     ...CONFIGS[scope],
-  });
+  }));
 }
 
 function item(scope: WardrobeScope = 'project') {
-  return createWardrobeItemHandlers<{ id: string; itemId: string }>({
+  return asMocked(createWardrobeItemHandlers<{ id: string; itemId: string }>({
     contract: wardrobeItemRoute(),
     scope,
     paramsToId: ({ id }) => (scope === 'general' ? null : id),
     ...CONFIGS[scope],
-  });
+  }));
 }
 
 const OWNER_ID: Record<WardrobeScope, string> = {
@@ -412,7 +428,7 @@ describe('collection GET — listing', () => {
       lastWornAt: '2026-10-04T10:00:00.000Z',
       lastWornChatId: '11111111-1111-4111-8111-111111111111',
     };
-    findSummaries.mockResolvedValue(new Map([['item-1', worn], ['item-2', NEVER_WORN]]));
+    findSummaries.mockResolvedValue(new Map<string, Record<string, unknown>>([['item-1', worn], ['item-2', NEVER_WORN]]));
 
     const body = await (await collection().GET(req('https://x.test/'), ctx(), { id: 'proj-1' })).json();
 
@@ -1027,7 +1043,7 @@ describe('item PUT', () => {
   });
 
   it('checks the item exists before the picture choice — a missing item is a 404, not a 400', async () => {
-    mockAssertImageChoice.mockRejectedValue(new ForeignWardrobeImageError('foreign'));
+    mockAssertImageChoice.mockRejectedValue(new ForeignWardrobeImageError('item-1', 'file-1'));
 
     const res = await put({ imageFileId: '0d2b7c1e-6a3f-4c8e-9b51-2f7e3a9d4c10' }, 'project', 'nope');
 
@@ -1189,7 +1205,7 @@ describe('the tier label follows the scope', () => {
 
 describe('item pictures', () => {
   it("PUT refuses an imageFileId that is not one of the item's own pictures, before writing", async () => {
-    mockAssertImageChoice.mockRejectedValueOnce(new ForeignWardrobeImageError('foreign'));
+    mockAssertImageChoice.mockRejectedValueOnce(new ForeignWardrobeImageError('item-1', 'file-1'));
 
     const res = await item().PUT(
       req('https://x.test/', { imageFileId: '0d2b7c1e-6a3f-4c8e-9b51-2f7e3a9d4c10' }, 'PUT'),

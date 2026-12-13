@@ -117,7 +117,7 @@ describe('GET /api/v1/mount-points/[id]/blobs/[...path]', () => {
   async function fetchBlob(name: string, storedMimeType: string, query = ''): Promise<Response> {
     jest.mocked(getRepositories).mockReturnValue(mockRepos as never)
     jest.mocked(getRepositoriesSafe).mockResolvedValue(mockRepos as never)
-    setupAuthMocks(jest.mocked(getServerSession) as jest.Mock, mockRepos)
+    setupAuthMocks(jest.mocked(getServerSession) as never, mockRepos)
     ;(mockRepos as unknown as Record<string, unknown>).docMountBlobs = {
       findByMountPointAndPath: jest.fn().mockResolvedValue({
         id: 'blob-1',

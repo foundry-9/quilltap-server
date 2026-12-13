@@ -28,8 +28,11 @@ jest.mock('@/lib/services/home-data.service', () => ({
   getHomeData: jest.fn(),
 }));
 
-import { GET } from '@/app/api/v1/system/home/route';
+import { GET as routeGET } from '@/app/api/v1/system/home/route';
 import { getHomeData } from '@/lib/services/home-data.service';
+
+/** The test mocks `@/lib/api/middleware`, so the exported handler takes the request context after the request. */
+const GET = routeGET as unknown as (req: never, ctx: never) => Promise<Response>;
 
 const getHomeDataMock = getHomeData as jest.MockedFunction<typeof getHomeData>;
 

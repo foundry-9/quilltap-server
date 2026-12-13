@@ -14,17 +14,9 @@ import type {
   ModerationResult,
   ModerationCategoryResult,
 } from '@quilltap/plugin-sdk';
-import { createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-sdk/runtime';
+import { callBudgetMs, callSignal, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-sdk/runtime';
 
 const logger = createPluginLogger('qtap-plugin-openai:moderation');
-
-/**
- * How long a moderation call (or the key check that makes one) may take. The
- * host runs moderation inline before an image is made and sets no deadline of
- * its own, so an endpoint that takes the connection and never answers would
- * otherwise hang the request.
- */
-export const OPENAI_MODERATION_TIMEOUT_MS = 15_000;
 
 /**
  * POST one input to the moderation route — the one request both `moderate`
@@ -36,9 +28,10 @@ async function postModeration(input: string, apiKey: string, baseUrl?: string): 
     ? `${baseUrl.replace(/\/$/, '')}/v1/moderations`
     : 'https://api.openai.com/v1/moderations';
   logger.debug('OpenAI moderation request', { context: 'postModeration', url, chars: input.length });
-  // The call-budget table has no moderation kind, so moderation keeps its own
-  // 15 s deadline, made before the call and covering the body too.
-  const deadline = AbortSignal.timeout(OPENAI_MODERATION_TIMEOUT_MS);
+  // The host runs moderation inline before an image is made and sets no
+  // deadline of its own, so the call (and the key check that makes one) takes
+  // the call-budget table's moderation budget, covering the body too.
+  const deadline = callSignal('moderation');
   try {
     return await fetch(url, {
       method: 'POST',
@@ -58,8 +51,9 @@ async function postModeration(input: string, apiKey: string, baseUrl?: string): 
 /** A passed deadline as an Error with a sentence; anything else unchanged. */
 function describeTimeout(error: unknown): unknown {
   if ((error as { name?: unknown } | null)?.name !== 'TimeoutError') return error;
-  logger.warn('OpenAI moderation timed out', { context: 'postModeration', timeoutMs: OPENAI_MODERATION_TIMEOUT_MS });
-  return new Error(`OpenAI moderation did not answer within ${OPENAI_MODERATION_TIMEOUT_MS / 1000} seconds`, { cause: error });
+  const timeoutMs = callBudgetMs('moderation');
+  logger.warn('OpenAI moderation timed out', { context: 'postModeration', timeoutMs });
+  return new Error(`OpenAI moderation did not answer within ${timeoutMs / 1000} seconds`, { cause: error });
 }
 
 /**

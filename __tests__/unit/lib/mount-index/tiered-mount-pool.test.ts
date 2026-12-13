@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals'
 
 // The slim-row read (`findByIdRaw`): all the pool needs of a character.
-const mockFindCharacterById = jest.fn()
+const mockFindCharacterById = jest.fn<(id: string) => Promise<unknown>>()
 // The hydrating read (`findById`), which throws when the character's vault
 // cannot be read. The pool must never call it.
 const mockHydrateCharacter = jest.fn()
@@ -13,9 +13,9 @@ const mockRosterGatedProjectId = jest.fn()
 const mockGetGeneralMountPointId = jest.fn()
 const mockGetRepositories = jest.fn()
 // Group tier mocks
-const mockFindMembersByCharacterId = jest.fn()
-const mockFindGroupByIdRaw = jest.fn()
-const mockFindGroupLinks = jest.fn()
+const mockFindMembersByCharacterId = jest.fn<(id: string) => Promise<unknown>>()
+const mockFindGroupByIdRaw = jest.fn<(id: string) => Promise<unknown>>()
+const mockFindGroupLinks = jest.fn<(id: string) => Promise<unknown>>()
 const mockLogger = {
   warn: jest.fn(),
   debug: jest.fn(),

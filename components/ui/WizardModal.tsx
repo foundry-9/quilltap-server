@@ -127,7 +127,7 @@ export function WizardModal({
       dirty={dirty}
       showCloseButton
       maxWidth={maxWidth}
-      className="w-[90vw]"
+      className="w-[90cqw]"
       bodyClassName={bodyClassName}
       role={role}
       footer={footer === undefined ? standardFooter : footer}

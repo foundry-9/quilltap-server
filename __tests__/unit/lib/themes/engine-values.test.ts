@@ -48,7 +48,7 @@ function corpus(): Map<string, Set<string>> {
     if (!out.has(type)) out.set(type, new Set());
     out.get(type)!.add(v);
   };
-  const byName = new Map(THEME_TOKENS.map((t) => [t.name, t]));
+  const byName = new Map<string, (typeof THEME_TOKENS)[number]>(THEME_TOKENS.map((t) => [t.name, t]));
   for (const t of THEME_TOKENS) {
     if (t.visibility === 'internal') continue;
     add(t.type, t.default);

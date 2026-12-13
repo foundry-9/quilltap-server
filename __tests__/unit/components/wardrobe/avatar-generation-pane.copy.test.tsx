@@ -18,7 +18,12 @@ jest.mock('@/lib/hooks/use-profiles', () => ({
   }),
 }))
 jest.mock('@/lib/fetch-helpers', () => ({ fetchJson: jest.fn() }))
-jest.mock('@/lib/toast', () => ({ showErrorToast: jest.fn(), showSuccessToast: jest.fn() }))
+jest.mock('@/lib/toast', () => ({
+  showErrorToast: jest.fn(),
+  showSuccessToast: jest.fn(),
+  dismissToast: jest.fn(),
+  toastIdFor: (...parts: string[]) => parts.join(':'),
+}))
 jest.mock('@/lib/download-utils', () => ({ triggerDownload: jest.fn() }))
 
 const mockFetchJson = fetchJson as jest.Mock

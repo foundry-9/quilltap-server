@@ -88,6 +88,29 @@ describe('context-builder.service', () => {
   })
 
   describe('buildConversationMessages', () => {
+    it('never carries thinking blocks into a later turn, even from a row that held some (#548)', () => {
+      // A stored row has no such field; this one is forced to, to show the
+      // history a later turn is built from cannot pass it on.
+      const existingMessages = [
+        { type: 'message', role: 'USER', content: 'Check the ledger.', id: 'msg-1', participantId: 'u' },
+        {
+          type: 'message',
+          role: 'ASSISTANT',
+          content: 'Checked.',
+          id: 'msg-2',
+          participantId: 'p',
+          thinkingBlocks: [{ type: 'redacted_thinking', data: 'opaque-from-a-row' }],
+        },
+      ]
+      for (const multi of [false, true]) {
+        const result = buildConversationMessages(existingMessages as never, multi)
+        expect(JSON.stringify(result)).not.toContain('opaque-from-a-row')
+        for (const m of [...result.conversationMessages, ...(result.messagesWithParticipants ?? [])]) {
+          expect(m).not.toHaveProperty('thinkingBlocks')
+        }
+      }
+    })
+
     it('should build conversation from USER and ASSISTANT messages', () => {
       const existingMessages = [
         {

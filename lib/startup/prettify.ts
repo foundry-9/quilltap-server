@@ -249,6 +249,8 @@ const PRETTY_LABELS: Record<string, string> = {
   'retarget-file-references-to-links-v1': 'Re-addressing every portrait and parcel to the shelf where it actually sits…',
   'convert-held-avatar-jobs-to-held-status-v1': 'Seating the portraits that await the next act in their own waiting room, rather than booking them for the year 9999…',
   'fold-chat-settings-into-instance-settings-v1': 'Gathering the household’s standing orders into one ledger…',
+  'drop-chat-settings-table-v1': 'Clearing out the old orders-book now the ledger holds everything',
+  'copy-file-metadata-beside-links-v1': 'Pinning each picture’s provenance to the picture itself…',
   'add-autonomous-run-spend-v1': 'Handing the Host a ledger, that the purse may be minded as well as the clock',
   'drop-chat-settings-sidebar-width-v1': 'Retiring a measuring tape that never measured anything',
   'split-profile-usage-counters-v1': 'Opening two ledgers for every connection — one for conversation, one for the errands run behind the curtain…',

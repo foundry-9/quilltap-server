@@ -9,7 +9,7 @@
  * assembles the final .qtap structure programmatically (UUIDs, timestamps, manifest).
  */
 
-import { findFileRowForId } from '@/lib/files/stored-file-ref';
+import { findStoredFilesByLinkIds, storedFileNameOf } from '@/lib/files/stored-file-records';
 import { truncateText } from '@/lib/utils/truncate-text'
 import { createLLMProvider } from '@/lib/llm';
 import { withReasoningHeadroom } from '@/lib/llm/reasoning-headroom';
@@ -413,20 +413,23 @@ async function buildSourceContext(
   // Extract content from uploaded files
   for (const fileId of sourceFileIds) {
     // A stored file's link id (refactor 4.17 Phase 5; the route refuses
-    // anything else); its row is the one that records that link, or whose alias names it.
-    const file = await findFileRowForId(fileId, repos);
+    // anything else): read from the link and its meta, whether or not a
+    // `files` row describes it (refactor 4.17 Phase 8 part 2).
+    const file = (await findStoredFilesByLinkIds([fileId], repos))[0];
     if (!file) {
       logger.warn('[AIImport] Source file not found or unauthorized', { fileId });
       continue;
     }
+    const filename = storedFileNameOf(file.link);
+    logger.debug('[AIImport] Extracting source file from its link', { fileId, filename, hasMeta: !!file.meta });
 
-    const result = await extractFileContent(file);
+    const result = await extractFileContent(file, repos);
     if (result.success && result.content) {
-      parts.push(`=== Source File: ${file.originalFilename} ===\n${result.content}`);
+      parts.push(`=== Source File: ${filename} ===\n${result.content}`);
     } else {
       logger.warn('[AIImport] Failed to extract file content', {
         fileId,
-        filename: file.originalFilename,
+        filename,
         error: result.error,
       });
     }

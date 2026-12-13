@@ -7,8 +7,8 @@ import { extname } from 'node:path';
 import { transcodeToWebP } from './mount-index/blob-transcode';
 import { FileAttachment } from './llm/base';
 import { getRepositories } from './repositories/factory';
-import { fileStorageManager } from './file-storage/manager';
 import { writeLibraryFileBytes } from './file-storage/library-file-writer';
+import { linkMetaFromFileRow } from './files/link-meta-from-row';
 import { detectTextContent, getBestMimeType } from './files/text-detection';
 import type { FileEntry, FileCategory, Provider } from './schemas/types';
 import { logger } from '@/lib/logger';
@@ -22,11 +22,21 @@ import {
   findFileRowForId,
   findLinkByContentId,
   linkIdForFileRow,
+  linkIdsForFileRows,
   resolveStoredFile,
   storedFileUrl,
 } from './files/stored-file-ref';
+import {
+  findStoredFilesByLinkIds,
+  findStoredFilesBySha256,
+  storedFileNameOf,
+  storedMimeTypeOf,
+  type StoredFileRecord,
+} from './files/stored-file-records';
+import { removeReplacedStoredFile } from './files/overwrite-utils';
+import { projectOwnStoreId } from './projects/project-file-stats';
 import type { DocMountFileLinkWithContent } from './schemas/mount-index.types';
-import { getErrorMessage, toError } from '@/lib/error-utils';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export interface ChatFileUploadResult {
   id: string;
@@ -111,18 +121,36 @@ function generateUniqueFilename(
 }
 
 /**
- * The id a chat references an upload by: the link its row records, or (for a
- * row written before rows recorded their link, or whose link is gone) the
- * link that holds its bytes.
- * Falls back to the row's own id only when no link holds the bytes, which a
- * reader still resolves as nothing.
+ * The id a chat references an older upload by: the link its row records, or
+ * (for a row written before rows recorded their link, or whose link is gone)
+ * the link that holds its bytes. Falls back to the row's own id only when no
+ * link holds the bytes, which a reader still resolves as nothing.
  */
 async function referenceIdOf(row: FileEntry): Promise<string> {
   return (await linkIdForFileRow(row, getRepositories())) ?? row.id;
 }
 
-/** An upload result for an existing row, addressed by its link. */
-async function uploadResultOf(row: FileEntry): Promise<ChatFileUploadResult> {
+/** An upload result for a stored file, addressed by its link. */
+function uploadResultOfRecord(record: StoredFileRecord): ChatFileUploadResult {
+  const { link, meta } = record;
+  return {
+    id: record.linkId,
+    filename: storedFileNameOf(link),
+    filepath: storedFileUrl(record.linkId),
+    mimeType: storedMimeTypeOf(link),
+    size: link.fileSizeBytes,
+    sha256: link.sha256,
+    width: meta?.width || undefined,
+    height: meta?.height || undefined,
+  };
+}
+
+/**
+ * An upload result for a `files` row written before refactor 4.17 Phase 8
+ * part 2 that no link holds any more (its bytes are gone): its own fields,
+ * under the id a reader resolves as nothing, as before.
+ */
+async function uploadResultOfRow(row: FileEntry): Promise<ChatFileUploadResult> {
   const id = await referenceIdOf(row);
   return {
     id,
@@ -137,36 +165,125 @@ async function uploadResultOf(row: FileEntry): Promise<ChatFileUploadResult> {
 }
 
 /**
- * An earlier upload of the same bytes that a chat upload may reuse: a row with
- * this hash whose recorded link still lives in Quilltap Uploads, where a
- * project-less upload would land. A row whose link is elsewhere (a Lantern
- * picture, a project's store) or gone is not reused; the upload writes a link
- * of its own, and the store shares the content.
+ * Reuse an existing stored file for this chat upload: it gains the chat (and
+ * the message) as subjects, and the upload answers with its link.
  */
-async function findReusableUpload(sha256: string): Promise<FileEntry | null> {
+async function reuseStoredFile(record: StoredFileRecord, subjects: readonly string[]): Promise<ChatFileUploadResult> {
+  const added = await getRepositories().docMountLinkMeta.addSubjects(record.linkId, subjects);
+  logger.debug('Chat upload reuses a stored file; it is filed for this chat', {
+    context: 'chat-files',
+    linkId: record.linkId,
+    subjectsAdded: added,
+  });
+  return uploadResultOfRecord(record);
+}
+
+/**
+ * The stored file a conflict resolution names: the id the client was handed
+ * (a link id; a row id from before 4.17, through its row's link; #599).
+ * `row` is set only for an older row no link holds.
+ */
+async function findConflictingStoredFile(
+  id: string,
+): Promise<{ record: StoredFileRecord | null; row: FileEntry | null }> {
   const repos = getRepositories();
-  const rows = await repos.files.findBySha256(sha256);
-  if (rows.length === 0) return null;
+  const resolved = await resolveStoredFile(id, repos);
+  let linkId = resolved?.linkId ?? null;
+  let row: FileEntry | null = null;
+  if (!linkId) {
+    row = await findFileRowForId(id, repos);
+    if (row) linkId = await linkIdForFileRow(row, repos);
+  }
+  const record = linkId ? (await findStoredFilesByLinkIds([linkId], repos))[0] ?? null : null;
+  logger.debug('Resolved the stored file a chat upload conflict names', {
+    context: 'chat-files',
+    id,
+    linkId: record?.linkId ?? null,
+    unlinkedRow: !record && !!row,
+  });
+  return { record, row: record ? null : row };
+}
+
+/**
+ * An earlier upload of the same bytes that a project-less chat upload may
+ * reuse: a live link with this content in Quilltap Uploads, where such an
+ * upload would land, that Quilltap filed with meta (what a `files` row
+ * recorded before refactor 4.17 Phase 8 part 2). A link elsewhere (a Lantern
+ * picture, a project's store) is not reused; the upload writes a link of its
+ * own, and the store shares the content.
+ */
+async function findReusableUpload(sha256: string): Promise<StoredFileRecord | null> {
+  const repos = getRepositories();
+  const records = await findStoredFilesBySha256(sha256, repos);
+  if (records.length === 0) return null;
   const uploads = await getUserUploadsStore();
   if (!uploads) return null;
-  for (const row of rows) {
-    if (!row.mountLinkId) continue;
-    const link = await resolveStoredFile(row.mountLinkId, repos);
-    if (link && link.via === 'link' && link.link.mountPointId === uploads.mountPointId) {
-      logger.debug('Chat upload reuses an existing link in Quilltap Uploads', {
-        context: 'chat-files',
-        fileId: row.id,
-        linkId: row.mountLinkId,
-      });
-      return row;
-    }
-  }
-  logger.debug('No earlier upload of these bytes lives in Quilltap Uploads; storing anew', {
+  const reusable = records.find((record) => record.meta && record.link.mountPointId === uploads.mountPointId) ?? null;
+  logger.debug(reusable
+    ? 'Chat upload reuses an existing link in Quilltap Uploads'
+    : 'No earlier upload of these bytes lives in Quilltap Uploads; storing anew', {
     context: 'chat-files',
     sha256,
-    rowsWithHash: rows.length,
+    linksWithHash: records.length,
+    linkId: reusable?.linkId ?? null,
   });
-  return null;
+  return reusable;
+}
+
+/**
+ * What a project already holds that a chat upload to it may conflict with:
+ * the files filed in the project's own store (live links with meta there)
+ * and, for files filed before refactor 4.17 Phase 8 part 2, the `files` rows
+ * with the project's id. One file under both is the same file.
+ */
+interface ProjectHoldings {
+  /** Files in the project's own store, with meta. */
+  stored: StoredFileRecord[];
+  /** Older rows with the project's id that none of `stored` holds. */
+  rows: FileEntry[];
+}
+
+async function findProjectHoldings(projectId: string): Promise<ProjectHoldings> {
+  const repos = getRepositories();
+  const storeId = await projectOwnStoreId(projectId, repos);
+  const filed = storeId ? await repos.docMountLinkMeta.findInMountPoints([storeId]) : [];
+  const stored = await findStoredFilesByLinkIds(filed.map(({ meta }) => meta.linkId), repos);
+  const storedIds = new Set(stored.map((record) => record.linkId));
+  const projectRows = await repos.files.findByProjectId(projectId);
+  const rowLinks = await linkIdsForFileRows(projectRows, repos);
+  const rows = projectRows.filter((row) => !storedIds.has(rowLinks.get(row.id) ?? ''));
+  logger.debug('Read what a project holds for a chat upload\'s conflict check', {
+    context: 'chat-files',
+    projectId,
+    storeId,
+    stored: stored.length,
+    olderRows: rows.length,
+  });
+  return { stored, rows };
+}
+
+/** A conflicting file, as the conflict answer describes it. */
+type Conflicting = { kind: 'stored'; record: StoredFileRecord } | { kind: 'row'; row: FileEntry };
+
+async function describeConflicting(conflict: Conflicting): Promise<ChatFileDuplicateResult['existingFile']> {
+  if (conflict.kind === 'stored') {
+    const { link } = conflict.record;
+    return {
+      id: conflict.record.linkId,
+      filename: storedFileNameOf(link),
+      size: link.fileSizeBytes,
+      createdAt: link.createdAt,
+      sha256: link.sha256,
+    };
+  }
+  const { row } = conflict;
+  return {
+    id: await referenceIdOf(row),
+    filename: row.originalFilename,
+    size: row.size,
+    createdAt: row.createdAt,
+    sha256: row.sha256,
+  };
 }
 
 /**
@@ -236,15 +353,24 @@ export async function uploadChatFile(
 
   const repos = getRepositories();
 
-  // For project files, check for duplicates within the project
+  // For project files, check for duplicates within the project: the files
+  // filed in its own store and its older rows (refactor 4.17 Phase 8 part 2).
   if (projectId) {
-    // Check for content duplicate (same SHA256) in project
-    const existingByHash = await repos.files.findBySha256(sha256);
-    const contentDuplicate = existingByHash.find(f => f.projectId === projectId);
+    const holdings = await findProjectHoldings(projectId);
 
-    // Check for filename duplicate in project
-    const existingByName = await repos.files.findByFilenameInProject(projectId, file.name);
-    const filenameDuplicate = existingByName.length > 0 ? existingByName[0] : null;
+    // Content duplicate (same SHA256) in the project
+    const storedByHash = holdings.stored.find((record) => record.link.sha256 === sha256);
+    const rowByHash = storedByHash ? undefined : holdings.rows.find((row) => row.sha256 === sha256);
+    const contentDuplicate: Conflicting | null = storedByHash
+      ? { kind: 'stored', record: storedByHash }
+      : rowByHash ? { kind: 'row', row: rowByHash } : null;
+
+    // Filename duplicate in the project
+    const storedByName = holdings.stored.find((record) => storedFileNameOf(record.link) === file.name);
+    const rowByName = storedByName ? undefined : holdings.rows.find((row) => row.originalFilename === file.name);
+    const filenameDuplicate: Conflicting | null = storedByName
+      ? { kind: 'stored', record: storedByName }
+      : rowByName ? { kind: 'row', row: rowByName } : null;
 
     // Determine conflict type
     const hasContentConflict = !!contentDuplicate;
@@ -257,17 +383,17 @@ export async function uploadChatFile(
         hasContentConflict ? 'content' : 'filename';
 
       // Use the more relevant duplicate for the response
-      const existingFile = hasFilenameConflict ? filenameDuplicate! : contentDuplicate!;
+      const existingFile = await describeConflicting(hasFilenameConflict ? filenameDuplicate! : contentDuplicate!);
+      logger.debug('Chat upload to a project conflicts with a file it holds', {
+        context: 'chat-files',
+        projectId,
+        conflictType,
+        existingId: existingFile.id,
+      });
       return {
         duplicate: true,
         conflictType,
-        existingFile: {
-          id: await referenceIdOf(existingFile),
-          filename: existingFile.originalFilename,
-          size: existingFile.size,
-          createdAt: existingFile.createdAt,
-          sha256: existingFile.sha256,
-        },
+        existingFile,
         newFile: {
           filename: file.name,
           size: buffer.length,
@@ -279,57 +405,59 @@ export async function uploadChatFile(
     // Handle resolution
     if (resolution) {
       if (resolution === 'skip') {
-        // User chose to skip - return the existing file info
-        // The conflicting id is whichever the client was handed: a link id
-        // (of a row written before 4.17 too, found through its alias; #599),
-        // or a row id from before 4.17.
-        const existingFile = conflictingFileId
-          ? await findFileRowForId(conflictingFileId, repos)
-          : (filenameDuplicate || contentDuplicate);
+        // User chose to skip: file the existing file for this chat (and
+        // message) so the context loader finds it by subject, and answer
+        // with it. The conflicting id is whichever the client was handed.
+        // An older row is reused through the link that holds its bytes.
+        const duplicate = filenameDuplicate || contentDuplicate;
+        const named = conflictingFileId ?? (duplicate?.kind === 'row' ? duplicate.row.id : null);
+        const existing: Conflicting | null = named
+          ? await (async () => {
+              const found = await findConflictingStoredFile(named);
+              return found.record ? { kind: 'stored', record: found.record } as const
+                : found.row ? { kind: 'row', row: found.row } as const : null;
+            })()
+          : duplicate;
 
-        if (existingFile) {
-          // Link the existing file to this chat (and optional message) so the
-          // LLM context loader can find it via findByLinkedTo(chatId). Without
-          // this, the message saves with the fileId in its attachments array
-          // but the bytes never reach the provider.
-          let linked = existingFile;
-          for (const entityId of linkedTo) {
-            const updated = await repos.files.addLink(linked.id, entityId);
-            if (updated) {
-              linked = updated;
-            }
-          }
-          return uploadResultOf(linked);
+        if (existing?.kind === 'stored') {
+          return await reuseStoredFile(existing.record, linkedTo);
+        }
+        if (existing?.kind === 'row') {
+          // An older row no link holds: its bytes are gone, so there is
+          // nothing to file it for; it answers as before.
+          logger.debug('Skip names an older file row no link holds', { context: 'chat-files', fileId: existing.row.id });
+          return await uploadResultOfRow(existing.row);
         }
       }
 
       if (resolution === 'replace' && conflictingFileId) {
-        // Delete the existing file first: the row behind the id the client
-        // was handed, through its link's alias when it records none (#599).
-        const existingFile = await findFileRowForId(conflictingFileId, repos);
+        // Remove the existing file first, where it is (its link, and its bytes
+        // when nothing else holds them), as the row and its bytes went before
+        // refactor 4.17 Phase 8 part 2. A replacement, not a delete: nothing
+        // that used it is asked about or rewritten.
+        const existing = await findConflictingStoredFile(conflictingFileId);
         logger.debug('Replacing a conflicting chat file', {
           context: 'chat-files',
           conflictingFileId,
-          fileId: existingFile?.id ?? null,
+          linkId: existing.record?.linkId ?? null,
+          unlinkedRowId: existing.row?.id ?? null,
         });
-        if (existingFile) {
-          try {
-            await fileStorageManager.deleteFile(existingFile);
-          } catch (error) {
-            logger.error('Failed to delete existing file from storage', {
-              context: 'chat-files',
-              fileId: conflictingFileId,
-            }, toError(error));
-          }
-          await repos.files.delete(existingFile.id);
+        if (existing.record) {
+          const removed = await removeReplacedStoredFile(existing.record, repos);
+          logger.debug('Conflicting chat file removed for a replace', { context: 'chat-files', linkId: existing.record.linkId, removed });
+        } else if (existing.row) {
+          // An older row no link holds is deleted by itself (its bytes are gone).
+          await repos.files.delete(existing.row.id);
         }
       }
 
       // For 'keepBoth', generate a unique filename
       let finalFilename = file.name;
       if (resolution === 'keepBoth') {
-        const projectFiles = await repos.files.findByProjectId(projectId);
-        const existingFilenames = new Set(projectFiles.map(f => f.originalFilename));
+        const existingFilenames = new Set([
+          ...holdings.stored.map((record) => storedFileNameOf(record.link)),
+          ...holdings.rows.map((row) => row.originalFilename),
+        ]);
         finalFilename = generateUniqueFilename(file.name, existingFilenames);
       }
 
@@ -344,21 +472,16 @@ export async function uploadChatFile(
         projectId,
         linkedTo,
         chatId,
-        textDetection.isPlainText
       );
     }
   }
 
   // Non-project files: the same bytes uploaded before into Quilltap Uploads
-  // are reused — the existing link, its row gaining this chat in `linkedTo`.
+  // are reused — the existing link, filed for this chat too.
   if (!projectId) {
     const existing = await findReusableUpload(sha256);
     if (existing) {
-      const updatedLinkedTo = Array.from(new Set([...existing.linkedTo, ...linkedTo]));
-      const row = updatedLinkedTo.length > existing.linkedTo.length
-        ? (await repos.files.update(existing.id, { linkedTo: updatedLinkedTo })) ?? existing
-        : existing;
-      return uploadResultOf(row);
+      return await reuseStoredFile(existing, linkedTo);
     }
   }
 
@@ -373,12 +496,12 @@ export async function uploadChatFile(
     projectId || undefined,
     linkedTo,
     chatId,
-    textDetection.isPlainText
   );
 }
 
 /**
- * Internal helper to upload file to S3 and create repository entry.
+ * Internal helper: store the upload's bytes, with its meta and subjects, in
+ * the project's store or Quilltap Uploads.
  *
  * `buffer` / `mimeType` / `sha256` all describe the *stored* bytes — the
  * caller has already run the bridge's transcode (bug 117). The hash is passed
@@ -400,24 +523,19 @@ async function uploadFileToProject(
   projectId: string | undefined,
   linkedTo: string[],
   chatId: string,
-  isPlainText?: boolean
 ): Promise<ChatFileUploadResult> {
-  const repos = getRepositories();
-
-  // Generate a new file ID
-  const fileId = crypto.randomUUID();
-
   // Route project-bound attachments through the project mount (via FSM, which
   // resolves to project-store-bridge). Project-less attachments land in the
   // Quilltap Uploads mount under chat/, not the catch-all _general/.
-  // The bridges may transcode bitmap uploads to WebP; the FileEntry must
-  // record the stored mimeType/size/sha256 — all three — not the input.
-  // mimeType and size were always taken from here; sha256 was not, and that
-  // one omission is bug 117: `files.sha256` named bytes that were never
-  // stored, so every join to `doc_mount_files.sha256` was between two
-  // different languages and returned an empty result nobody logged.
+  // The bridges may transcode bitmap uploads to WebP; the result reports the
+  // stored mimeType/size/sha256 — all three — never the input's (bug 117: a
+  // hash of bytes that were never stored joins to nothing).
+  // Inherit tags from the chat (and any other linked entities)
+  const inheritedTags = await getInheritedTags(linkedTo);
+  // The upload's record is its link's meta, and its subjects the chat (and
+  // the message when there is one): written beside the link in the parent
+  // (refactor 4.17 Phases 7 and 8).
   const {
-    storageKey,
     storedMimeType,
     sizeBytes: storedSize,
     sha256: storedSha256,
@@ -429,9 +547,8 @@ async function uploadFileToProject(
     projectId,
     folderPath: '/',
     subfolder: 'chat',
+    ...linkMetaFromFileRow({ source: 'UPLOADED', category, linkedTo, tags: inheritedTags }),
   });
-  const fileFolderPath: string | null = projectId ? '/' : null;
-  const fileProjectId: string | null = projectId || null;
 
   // The caller pre-ran the bridge's own transcode, so these agree by
   // construction. If they ever stop agreeing, a bridge has changed its
@@ -446,31 +563,8 @@ async function uploadFileToProject(
       storedMimeType,
     });
   }
-  // Inherit tags from the chat (and any other linked entities)
-  const inheritedTags = await getInheritedTags(linkedTo);
-  // Create metadata in repository
-  // IMPORTANT: Pass the fileId to ensure metadata matches storage path
-  const fileEntry = await repos.files.create({
-    sha256: storedSha256,
-    originalFilename: filename,
-    mimeType: storedMimeType,
-    size: storedSize,
-    width: null,
-    height: null,
-    isPlainText,
-    linkedTo,
-    source: 'UPLOADED',
-    category,
-    generationPrompt: null,
-    generationModel: null,
-    generationRevisedPrompt: null,
-    description: null,
-    tags: inheritedTags,
-    projectId: fileProjectId,
-    folderPath: fileFolderPath,
-    storageKey,
-    mountLinkId,
-  }, { id: fileId });
+  // No `files` row (refactor 4.17 Phase 8 part 2): the link, its meta and
+  // its subjects are the upload's only record.
 
   // Fire-and-forget vision-describe for image uploads. The describe call
   // takes 5-15s; running it inline would block the upload response. Failures
@@ -478,36 +572,34 @@ async function uploadFileToProject(
   if (category === 'IMAGE') {
     logger.debug('Auto-describing chat image upload', {
       module: 'chat-files',
-      fileId: fileEntry.id,
+      linkId: mountLinkId,
       chatId,
     });
-    void autoDescribeChatImageAttachment({ fileEntryId: fileEntry.id, userId, chatId, repos })
+    void autoDescribeChatImageAttachment({ linkId: mountLinkId, userId, chatId, repos: getRepositories() })
       .catch(err => {
         logger.warn('Auto-describe failed for chat image upload', {
           module: 'chat-files',
-          fileId: fileEntry.id,
+          linkId: mountLinkId,
           error: getErrorMessage(err),
         });
       });
   }
 
-  // The chat references the upload by the link the write created; the row
-  // records it as `mountLinkId` (refactor 4.17, Phase 3).
+  // The chat references the upload by the link the write created (refactor
+  // 4.17, Phase 3).
   logger.debug('Chat upload stored; referenced by its link', {
     context: 'chat-files',
-    fileId: fileEntry.id,
     linkId: mountLinkId,
     chatId,
+    projectId: projectId ?? null,
   });
   return {
     id: mountLinkId,
-    filename: fileEntry.originalFilename,
+    filename,
     filepath: storedFileUrl(mountLinkId),
-    mimeType: fileEntry.mimeType,
-    size: fileEntry.size,
-    sha256: fileEntry.sha256,
-    width: fileEntry.width || undefined,
-    height: fileEntry.height || undefined,
+    mimeType: storedMimeType,
+    size: storedSize,
+    sha256: storedSha256,
   };
 }
 

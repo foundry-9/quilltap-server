@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
+import { windowLayerProps } from '@/components/ui/dialog-routing'
 import { useImageNavigation } from '@/hooks/useImageNavigation'
 import { useDialogFocus } from '@/hooks/useDialogFocus'
 import DeletedImagePlaceholder from '../DeletedImagePlaceholder'
@@ -118,6 +119,7 @@ export default function ImageDetailModal({
       onKeyDown={handleFocusKeyDown}
       className="fixed inset-0 z-[60] flex items-center justify-center qt-bg-overlay backdrop-blur-sm p-4"
       onClick={onClose}
+      {...windowLayerProps}
     >
       <ImageActions
         handleDownload={handleDownload}

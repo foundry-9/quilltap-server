@@ -1,7 +1,8 @@
 /**
  * @fileoverview Tool definition for writing file contents to document stores, projects, and the Quilltap General store.
  * Replaces entire file contents. Supports optimistic concurrency control via expected_mtime
- * for safer editing workflows with conflict detection.
+ * for safer editing workflows with conflict detection, and refuses an overwrite that would
+ * silently truncate an existing file unless `allow_shrink` is set (#655).
  */
 
 import type { ToolEffectSpec } from './effect-types';
@@ -43,6 +44,10 @@ export const docWriteFileToolInputSchema = z.object({
       .describe('Expected modification time from a previous read. If the file has been modified since this time, the write is rejected to prevent overwriting concurrent changes.')
   )
     .optional(),
+  allow_shrink: z
+    .boolean()
+    .describe('Set true only for a deliberate full rewrite that makes an existing file much shorter. Without it, a write that drops more than half of an existing file\'s bytes and more than 20 of its lines is refused and nothing is written.')
+    .optional(),
 }).refine((d) => Boolean(d.uri || d.path), 'Provide either a `uri` or a `path`.');
 
 /**
@@ -55,7 +60,7 @@ export const docWriteFileToolDefinition = {
   function: {
     name: 'doc_write_file',
     description:
-      'Write or create a file in a document store, project files, or the Quilltap General store. Replaces the entire file contents. Use expected_mtime for optimistic concurrency when editing existing files.',
+      'Write or create a file in a document store, project files, or the Quilltap General store. Replaces the entire file contents with `content`: anything you leave out is deleted. Use it for new files and for full rewrites you have authored yourself, never to save or "file" text you were shown or that someone attached. To change part of an existing file, use doc_str_replace or doc_insert_text instead. A write that would cut an existing file to less than half its size and remove more than 20 lines is refused unless allow_shrink is true. Use expected_mtime for optimistic concurrency when editing existing files.',
     parameters: zodToOpenAISchema(docWriteFileToolInputSchema),
   },
 };

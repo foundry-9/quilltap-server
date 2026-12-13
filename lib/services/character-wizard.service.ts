@@ -5,7 +5,8 @@
  * character profiles with LLM assistance.
  */
 
-import { findFileRowForId } from '@/lib/files/stored-file-ref';
+import { readStoredFileBytes, storedFileUrl } from '@/lib/files/stored-file-ref';
+import { findStoredFilesByLinkIds, storedFileNameOf, storedMimeTypeOf, type StoredFileRecord } from '@/lib/files/stored-file-records';
 import { truncateText } from '@/lib/utils/truncate-text'
 import { createLLMProvider } from '@/lib/llm';
 import { withReasoningHeadroom } from '@/lib/llm/reasoning-headroom';
@@ -15,7 +16,6 @@ import { initializePlugins, isPluginSystemInitialized } from '@/lib/startup';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { profileSupportsMimeType } from '@/lib/llm/connection-profile-utils';
 import { trackActivity } from '@/lib/background-jobs/activity-registry';
-import { fileStorageManager } from '@/lib/file-storage/manager';
 import { sendLoggedLLMMessage } from '@/lib/llm/logged-send';
 import { extractFileContent } from '@/lib/services/file-content-extractor';
 import { logger } from '@/lib/logger';
@@ -43,7 +43,7 @@ import {
   sanitizeGeneratedWardrobeItems,
   type GeneratedWardrobeItem,
 } from '@/lib/wardrobe/generated-items';
-import type { ConnectionProfile, FileEntry } from '@/lib/schemas/types';
+import type { ConnectionProfile } from '@/lib/schemas/types';
 import type { FileAttachment } from '@/lib/llm/base';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { DEFAULT_CHARACTER_KIND, resolveCharacterKind, type CharacterKind } from '@/lib/characters/kind';
@@ -521,6 +521,21 @@ export async function generateField(
 
 const MAX_VISION_IMAGE_SIZE = 5 * 1024 * 1024;
 
+/**
+ * The stored file a wizard source names by its link id (an upload or a
+ * gallery pick): the link with its content and meta, read from the link
+ * whether or not a `files` row describes it (refactor 4.17 Phase 8 part 2).
+ * Null when the id names no link.
+ */
+async function findWizardSourceFile(
+  linkId: string,
+  repos: Parameters<typeof findStoredFilesByLinkIds>[1],
+): Promise<StoredFileRecord | null> {
+  const record = (await findStoredFilesByLinkIds([linkId], repos))[0] ?? null;
+  logger.debug('[CharacterWizard] Source file resolved from its link', { linkId, found: !!record, hasMeta: !!record?.meta });
+  return record;
+}
+
 /** What the vision model is asked about the source image. */
 const IMAGE_DESCRIPTION_INSTRUCTION =
   'Please describe this image in great detail. Focus on the physical appearance of any person or character shown. Include: face shape, eye color/shape, hair color/style/length, skin tone, body type/build, clothing, pose, and any distinctive features. Be thorough and specific.';
@@ -532,7 +547,7 @@ const IMAGE_DESCRIPTION_INSTRUCTION =
  * call, the same as it would for generating one.
  */
 export async function generateImageDescription(
-  imageFile: FileEntry,
+  imageFile: StoredFileRecord,
   visionProfile: ConnectionProfile,
   apiKey: string,
   userId?: string,
@@ -544,16 +559,22 @@ export async function generateImageDescription(
 }
 
 async function runGenerateImageDescription(
-  imageFile: FileEntry,
+  imageFile: StoredFileRecord,
   visionProfile: ConnectionProfile,
   apiKey: string,
   userId?: string,
   characterId?: string
 ): Promise<string> {
-  if (!imageFile.storageKey) {
-    throw new Error('Image file has no storage key');
+  const { link } = imageFile;
+  const stored = await readStoredFileBytes(link);
+  if (!stored) {
+    throw new Error('Image file could not be read from its store');
   }
-  const imageBuffer = await fileStorageManager.downloadFile(imageFile);
+  const imageBuffer = stored.bytes;
+  logger.debug('[CharacterWizard] Read the source image from its link', {
+    linkId: imageFile.linkId,
+    sizeBytes: imageBuffer.length,
+  });
 
   if (imageBuffer.length > MAX_VISION_IMAGE_SIZE) {
     const sizeMB = (imageBuffer.length / (1024 * 1024)).toFixed(1);
@@ -566,10 +587,10 @@ async function runGenerateImageDescription(
   const base64Data = imageBuffer.toString('base64');
 
   const attachment: FileAttachment = {
-    id: imageFile.id,
-    filepath: imageFile.storageKey,
-    filename: imageFile.originalFilename,
-    mimeType: imageFile.mimeType,
+    id: imageFile.linkId,
+    filepath: storedFileUrl(imageFile.linkId),
+    filename: storedFileNameOf(link),
+    mimeType: storedMimeTypeOf(link),
     size: imageBuffer.length,
     data: base64Data,
   };
@@ -974,8 +995,8 @@ export async function runCharacterWizardStreaming(
     let imageDescription: string | undefined;
     if ((request.sourceType === 'upload' || request.sourceType === 'gallery') && request.imageId) {
       // A stored file's link id (refactor 4.17 Phase 5; the route refuses
-      // anything else); its row is the one that records that link, or whose alias names it.
-      const imageFile = await findFileRowForId(request.imageId, repos);
+      // anything else): the link, with its content and meta.
+      const imageFile = await findWizardSourceFile(request.imageId, repos);
       if (!imageFile) {
         throw new Error('Image not found');
       }
@@ -983,7 +1004,7 @@ export async function runCharacterWizardStreaming(
       let visionProfile = primaryProfile;
       let visionApiKey = primaryApiKey;
 
-      if (!profileSupportsMimeType(primaryProfile, imageFile.mimeType)) {
+      if (!profileSupportsMimeType(primaryProfile, storedMimeTypeOf(imageFile.link))) {
         if (!request.visionProfileId) {
           throw new Error('Vision profile required for image analysis');
         }
@@ -1016,13 +1037,13 @@ export async function runCharacterWizardStreaming(
     let documentContent: string | undefined;
     if (request.sourceType === 'document' && request.documentId) {
       // A stored file's link id (refactor 4.17 Phase 5; the route refuses
-      // anything else); its row is the one that records that link, or whose alias names it.
-      const documentFile = await findFileRowForId(request.documentId, repos);
+      // anything else): the link, with its content and meta.
+      const documentFile = await findWizardSourceFile(request.documentId, repos);
       if (!documentFile) {
         throw new Error('Document not found');
       }
 
-      const extractResult = await extractFileContent(documentFile);
+      const extractResult = await extractFileContent(documentFile, repos);
       if (!extractResult.success || !extractResult.content) {
         throw new Error(extractResult.error || 'Failed to extract document content');
       }

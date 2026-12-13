@@ -339,6 +339,9 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
     // required by providers (e.g. Anthropic) that pair the thinking block with
     // the tool-use turn within a request.
     let turnThoughtSignature: string | undefined
+    // This response's own thinking blocks (Anthropic, #548): handed back,
+    // opaque, on the assistant tool-call turn below and nowhere else.
+    let turnThinkingBlocks: unknown[] | undefined
     let turnUsage: LoopTurnUsage | undefined
 
     for await (const chunk of streamMessage({
@@ -374,6 +377,7 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
       if (chunk.usage) turnUsage = chunk.usage
       if (chunk.rawResponse) rawResponse = chunk.rawResponse
       if (chunk.thoughtSignature) turnThoughtSignature = chunk.thoughtSignature
+      if (chunk.thinkingBlocks) turnThinkingBlocks = chunk.thinkingBlocks
     }
 
     hooks.onModelCallEnd?.({ reasoning: turnReasoning, usage: turnUsage })
@@ -487,6 +491,7 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
         buildAssistantToolCallMessage(toolCallsToProcess, currentResponse, {
           reasoningContent: turnReasoning || undefined,
           thoughtSignature: turnThoughtSignature,
+          thinkingBlocks: turnThinkingBlocks,
         }),
       )
 

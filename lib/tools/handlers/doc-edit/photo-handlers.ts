@@ -17,7 +17,7 @@ import type { KeepImageInput, KeepImageOutput } from '../../keep-image-tool';
 import type { ListImagesInput, ListImagesOutput, ListedImage } from '../../list-images-tool';
 import type { ShowImageInput, AttachedImageDescriptor } from '../../show-image-tool';
 import type { DescribeImageInput, DescribeImageOutput } from '../../describe-image-tool';
-import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
+import type { DocMountFileLinkWithContent, DocMountLinkMeta } from '@/lib/schemas/mount-index.types';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getCharacterVaultStore } from '@/lib/file-storage/character-vault-bridge';
 import {
@@ -26,8 +26,9 @@ import {
 } from '@/lib/photos/keep-image-markdown';
 import { isPhotosRelativePath, PHOTOS_FOLDER } from '@/lib/photos/photos-paths';
 import { saveImageToAlbum, SaveImageToAlbumError } from '@/lib/photos/save-image-to-album';
-import { findFileRowForId, resolveStoredFile } from '@/lib/files/stored-file-ref';
-import type { FileEntry } from '@/lib/schemas/file.types';
+import { resolveStoredFile } from '@/lib/files/stored-file-ref';
+import { findStoredFilesByLinkIds, findStoredFilesBySha256, storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
+import { storedFileCaption } from '@/lib/files/stored-file-caption';
 import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service';
 import { searchDocumentChunks } from '@/lib/mount-index/document-search';
 import {
@@ -441,15 +442,18 @@ export async function handleShowImage(
   const filename = basenameOfRelativePath(link.relativePath);
   const filepath = `/api/v1/mount-points/${link.mountPointId}/blobs/${encodeURI(link.relativePath)}`;
 
-  // Width/height aren't recorded on the mount-index link; opportunistically
-  // join from image-v2 by sha256 so the chat UI can lay out the bubble.
+  // Width/height are the link meta's (refactor 4.17 Phase 8 part 2): this
+  // link's own, else another link's to the same bytes, so the chat UI can lay
+  // out the bubble.
   let width: number | undefined;
   let height: number | undefined;
   try {
-    const sisters = await repos.files.findBySha256(link.sha256);
-    const sister = sisters[0];
-    if (sister?.width != null) width = sister.width;
-    if (sister?.height != null) height = sister.height;
+    const records = await findStoredFilesBySha256(link.sha256, repos);
+    const measured = records.find((record) => record.linkId === link.id && record.meta?.width != null)
+      ?? records.find((record) => record.meta?.width != null);
+    if (measured?.meta?.width != null) width = measured.meta.width;
+    if (measured?.meta?.height != null) height = measured.meta.height;
+    logger.debug('show_image read the picture\'s dimensions from link meta', { linkId: link.id, from: measured?.linkId ?? null });
   } catch {
     /* best effort — descriptors without dimensions still render */
   }
@@ -486,23 +490,33 @@ export async function handleShowImage(
 //
 // Resolves any handle a character might be holding (image-v2 file uuid,
 // generate_image id, Librarian catalogue handle, or an album link uuid) to a
-// FileEntry, then answers with the best description available — the prompt
+// stored file and its meta, then answers with the best description available — the prompt
 // that generated it, else the description on file — spending a vision call
 // only when there is neither. See bug 92 for why this exists: the
 // photo tools were all custodial, so models reached for show_image to look
 // at things and were told to file them instead.
 // ============================================================================
 
+/** What describe_image reads about a picture: its link, and where its provenance comes from. */
+interface DescribableImage {
+  linkId: string;
+  link: DocMountFileLinkWithContent;
+  /** The meta the account comes from: the link's own when it is an IMAGE, else another link's to the same bytes. */
+  meta: DocMountLinkMeta;
+  /** What is on file as a description: the provenance link's caption (else, for a file stored before part 2, its row's). */
+  storedDescription?: string;
+}
+
 /**
  * Resolve a describe_image uuid to the stored file it names
- * (`resolveStoredFile`, from the model's text) and the `files` row that
- * describes it: the row recording that link (or, for a retired `files.id`
- * read through its alias, the row itself), else a row for the same bytes by
- * sha256. Album membership is
- * deliberately NOT required — a character may want to look at an image they
- * have not filed, which was the whole trap.
+ * (`resolveStoredFile`, from the model's text) and the meta that describes
+ * it: the link's own when it is an IMAGE (refactor 4.17 Phase 8 part 2:
+ * whether or not a `files` row describes it), else the meta of another link
+ * to the same bytes (an IMAGE one first), as the "sister row" by sha256 was.
+ * Album membership is deliberately NOT required — a character may want to
+ * look at an image they have not filed, which was the whole trap.
  */
-async function resolveDescribableFileEntry(uuid: string): Promise<{ entry: FileEntry; linkId: string } | null> {
+async function resolveDescribableImage(uuid: string): Promise<DescribableImage | null> {
   const repos = getRepositories();
   const resolved = await resolveStoredFile(uuid, repos, { fromText: true });
   if (!resolved) {
@@ -510,16 +524,34 @@ async function resolveDescribableFileEntry(uuid: string): Promise<{ entry: FileE
     return null;
   }
 
-  const own = await findFileRowForId(uuid, repos);
-  if (own && own.category === 'IMAGE') return { entry: own, linkId: resolved.linkId };
-
-  if (resolved.link.sha256) {
-    const sisters = await repos.files.findBySha256(resolved.link.sha256);
-    const sister = sisters.find(f => f.category === 'IMAGE') ?? sisters[0];
-    if (sister) return { entry: sister, linkId: resolved.linkId };
+  const own = (await repos.docMountLinkMeta.findByLinkIds([resolved.linkId])).get(resolved.linkId);
+  let meta: DocMountLinkMeta | undefined = own?.category === 'IMAGE' ? own : undefined;
+  let provenanceLink: DocMountFileLinkWithContent = resolved.link;
+  if (!meta && resolved.link.sha256) {
+    const sisters = (await findStoredFilesBySha256(resolved.link.sha256, repos))
+      .filter((record): record is typeof record & { meta: DocMountLinkMeta } => !!record.meta);
+    const sister = sisters.find((record) => record.meta.category === 'IMAGE') ?? sisters[0];
+    if (sister) {
+      meta = sister.meta;
+      provenanceLink = sister.link;
+    }
   }
-  logger.debug('describe_image found the picture but no row describing it', { uuid, linkId: resolved.linkId });
-  return null;
+  if (!meta) {
+    logger.debug('describe_image found the picture but no meta describing it', { uuid, linkId: resolved.linkId });
+    return null;
+  }
+  // What is on file is the provenance link's caption (else, for a file
+  // stored before part 2, its row's), as it was the provenance row's
+  // description; an album copy's own caption is a keeper's note, not a
+  // description.
+  const storedDescription = (await storedFileCaption(provenanceLink, repos))?.trim() || undefined;
+  logger.debug('describe_image resolved the picture', {
+    uuid,
+    linkId: resolved.linkId,
+    provenanceLinkId: provenanceLink.id,
+    hasStoredDescription: !!storedDescription,
+  });
+  return { linkId: resolved.linkId, link: resolved.link, meta, storedDescription };
 }
 
 export async function handleDescribeImage(
@@ -531,28 +563,30 @@ export async function handleDescribeImage(
   error?: string;
   formattedText?: string;
 }> {
-  const found = await resolveDescribableFileEntry(input.uuid);
-  const entry = found?.entry ?? null;
-  if (!found || !entry) {
+  const found = await resolveDescribableImage(input.uuid);
+  if (!found) {
     return {
       success: false,
       error: `No image found for uuid ${input.uuid}. Use the uuid from the Librarian's upload announcement, the id generate_image returned, or a uuid from list_images.`,
     };
   }
-  if (!entry.mimeType?.startsWith('image/')) {
+  const { link, meta } = found;
+  const filename = storedFileNameOf(link);
+  const mimeType = storedMimeTypeOf(link);
+  if (!mimeType.startsWith('image/')) {
     return {
       success: false,
-      error: `${entry.originalFilename} is not an image (${entry.mimeType}).`,
+      error: `${filename} is not an image (${mimeType}).`,
     };
   }
 
   // The picture's id is its link's (refactor 4.17, Phase 3).
   const base = {
-    file_id: found.linkId ?? entry.id,
-    filename: entry.originalFilename,
-    mime_type: entry.mimeType,
-    width: entry.width ?? undefined,
-    height: entry.height ?? undefined,
+    file_id: found.linkId,
+    filename,
+    mime_type: mimeType,
+    width: meta.width ?? undefined,
+    height: meta.height ?? undefined,
   };
 
   const respond = (
@@ -561,15 +595,15 @@ export async function handleDescribeImage(
     storedDescription?: string
   ) => {
     logger.info('Described image for character', {
-      fileEntryId: entry.id,
+      linkId: found.linkId,
       characterId: context.characterId,
       source,
       descriptionLength: description.length,
       hasStoredDescription: Boolean(storedDescription),
     });
     const formattedText = storedDescription
-      ? `${entry.originalFilename}:\n\n${description}\n\nOn file: ${storedDescription}`
-      : `${entry.originalFilename}:\n\n${description}`;
+      ? `${filename}:\n\n${description}\n\nOn file: ${storedDescription}`
+      : `${filename}:\n\n${description}`;
     return {
       success: true,
       result: {
@@ -582,7 +616,7 @@ export async function handleDescribeImage(
     };
   };
 
-  const stored = entry.description?.trim() || undefined;
+  const stored = found.storedDescription;
 
   // 1. Quilltap generated it, so the prompt that made it is the most faithful
   //    account available, and free. It outranks whatever sits in `description`
@@ -591,19 +625,19 @@ export async function handleDescribeImage(
   //    can still carry one. Same ordering as `runGenerateImageDescription`
   //    (`lib/chat/file-attachment-fallback.ts`). A stored description is not
   //    thrown away: it rides along as `stored_description`.
-  const prompt = entry.generationRevisedPrompt?.trim() || entry.generationPrompt?.trim();
+  const prompt = meta.generationRevisedPrompt?.trim() || meta.generationPrompt?.trim();
   if (prompt) return respond(prompt, 'generation-prompt', stored);
 
   // 2. A description stored at upload time — the common case for uploads, and
   //    also free.
   if (stored) return respond(stored, 'stored-description');
 
-  // 3. Nothing on file: describe it now. This persists onto the FileEntry and
-  //    its blank links, so the next caller lands in case 2.
+  // 3. Nothing on file: describe it now. This persists onto the link and the
+  //    other blank links to its bytes, so the next caller lands in case 2.
   const repos = getRepositories();
   const { autoDescribeChatImageAttachment } = await import('@/lib/photos/auto-describe-attachment');
   const result = await autoDescribeChatImageAttachment({
-    fileEntryId: entry.id,
+    linkId: found.linkId,
     userId: context.userId,
     repos,
     chatId: context.chatId ?? null,
@@ -614,12 +648,14 @@ export async function handleDescribeImage(
   // `already-described` means another writer won the race between our read
   // and this call — re-read rather than reporting a failure.
   if (result.skipReason === 'already-described') {
-    const fresh = (await repos.files.findById(entry.id))?.description?.trim();
+    const [again] = await findStoredFilesByLinkIds([found.linkId], repos);
+    const fresh = again ? (await storedFileCaption(again.link, repos))?.trim() : undefined;
+    logger.debug('describe_image re-read the caption another writer set', { linkId: found.linkId, found: !!fresh });
     if (fresh) return respond(fresh, 'stored-description');
   }
 
   return {
     success: false,
-    error: `Could not describe ${entry.originalFilename}: the vision describer produced nothing (${result.skipReason ?? 'unknown reason'}). Check Settings → Chat → Image Description Profile.`,
+    error: `Could not describe ${filename}: the vision describer produced nothing (${result.skipReason ?? 'unknown reason'}). Check Settings → Chat → Image Description Profile.`,
   };
 }

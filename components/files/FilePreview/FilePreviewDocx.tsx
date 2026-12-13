@@ -40,7 +40,7 @@ export default function FilePreviewDocx({ html, isLoading, error }: Readonly<Fil
     return <div className="qt-text-destructive p-6">{error}</div>
   }
   return (
-    <div className="w-full overflow-y-auto max-h-[70vh] p-4">
+    <div className="w-full overflow-y-auto max-h-[70cqh] p-4">
       <div className="qt-markdown" dangerouslySetInnerHTML={{ __html: safe }} />
     </div>
   )

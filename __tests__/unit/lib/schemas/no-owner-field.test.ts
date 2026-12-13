@@ -12,19 +12,16 @@
  *   - No method name under `lib/` ends `ByUserId`, and none of the other
  *     retired owner-taking names comes back.
  *
- * One allowance, with its reason: `lib/database/repositories/chat-settings.repository.ts`,
- * the frozen `chat_settings` repository (settings spec Phase 3). Nothing calls
- * it; the settings fold migration and `UsersRepository.migrateUserId` read its
- * table, and it is dropped with the table in 4.18. Its row schema lives in
- * `lib/instance-settings/legacy-row.ts`, outside `lib/schemas/`, so the
- * schema checks never see it.
+ * No allowance: the frozen `chat_settings` repository, the last owner-taking
+ * code, went with its table in 4.18 (`drop-chat-settings-table-v1`, settings
+ * spec Phase 7). The retired row's schema lives in
+ * `lib/instance-settings/legacy-row.ts`, outside `lib/schemas/`, for restore's
+ * reading of old archives, so the schema checks never see it.
  */
 
 import { z } from 'zod'
 import * as schemas from '@/lib/schemas/types'
 import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
-
-const FROZEN_CHAT_SETTINGS_REPOSITORY = 'lib/database/repositories/chat-settings.repository.ts'
 
 const RETIRED_METHODS: ReadonlyArray<[string, RegExp]> = [
   ['a *ByUserId method', /\b\w*ByUserId(?:OrThrow)?\s*\(/],
@@ -70,7 +67,6 @@ describe('no owner-taking repository method', () => {
   const files = readSourceFiles({
     roots: ['lib', 'app', 'components', 'hooks'],
     extensions: ['.ts', '.tsx'],
-    exclude: [FROZEN_CHAT_SETTINGS_REPOSITORY],
   })
 
   it('scans the production tree', () => {
@@ -78,7 +74,7 @@ describe('no owner-taking repository method', () => {
     expect(files.some((f) => f.rel.startsWith('lib/database/repositories/'))).toBe(true)
   })
 
-  it('names none of the retired methods outside the frozen chat-settings repository', () => {
+  it('names none of the retired methods', () => {
     const offenders: string[] = []
     for (const { rel, text } of files) {
       stripComments(text).split('\n').forEach((line, i) => {

@@ -59,7 +59,7 @@ describe('Character Plugin Data API routes', () => {
   beforeEach(() => {
     jest.clearAllMocks()
 
-    mockGetRepositories.mockReturnValue(mockRepos)
+    mockGetRepositories.mockReturnValue(mockRepos as unknown as ReturnType<typeof getRepositories>)
     mockGetRepositoriesSafe.mockResolvedValue(mockRepos)
     setupAuthMocks(mockGetServerSession as jest.Mock, mockRepos)
 

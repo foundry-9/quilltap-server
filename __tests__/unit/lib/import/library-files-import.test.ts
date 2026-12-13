@@ -1,0 +1,252 @@
+/**
+ * The file library's import of a 4.18 bundle's `library_file` records, and of
+ * an older bundle's `file` records, through one path (refactor 4.17 file
+ * identity spec §5.9, Phase 10).
+ *
+ * A `library_file` is a stored file: a link id, its meta, its subjects and its
+ * caption. It lands in the mapped project's store or Quilltap Uploads
+ * `imported/` with all of them beside the new link, and its link id maps to
+ * that link in `idMaps.storedFiles`, as an older `file` record's `files.id`
+ * does. Conflicts are by what the bundle's id names here: the link itself for
+ * a `library_file`.
+ */
+
+jest.mock('@/lib/logger', () => ({
+  logger: {
+    debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(),
+    child: jest.fn().mockReturnValue({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }),
+  },
+}))
+
+jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
+jest.mock('@/lib/file-storage/manager', () => ({ fileStorageManager: { uploadFile: jest.fn() } }))
+jest.mock('@/lib/file-storage/user-uploads-bridge', () => ({ writeUserUploadToMountStore: jest.fn() }))
+
+import { createHash } from 'crypto'
+import { importFiles } from '@/lib/import/quilltap-import/import-files'
+import { fileStorageManager } from '@/lib/file-storage/manager'
+import { writeUserUploadToMountStore } from '@/lib/file-storage/user-uploads-bridge'
+import type { IdMappingState, ImportOptions } from '@/lib/import/quilltap-import/types'
+import type { ExportedLibraryFileWithBytes } from '@/lib/export/types'
+
+const CHAT_OLD = 'chat-old'
+const CHAT_NEW = 'chat-new'
+const NOW = '2026-12-12T10:00:00.000Z'
+
+function emptyIdMaps(): IdMappingState {
+  return {
+    tags: new Map(), characters: new Map(), chats: new Map(), connectionProfiles: new Map(), imageProfiles: new Map(),
+    embeddingProfiles: new Map(), roleplayTemplates: new Map(), projects: new Map(), groups: new Map(),
+    mountPoints: new Map(), storedFiles: new Map(), messages: new Map(), writtenChats: new Set(), writtenRows: new Set(),
+  } as unknown as IdMappingState
+}
+
+const options = (conflictStrategy: ImportOptions['conflictStrategy']): ImportOptions => ({
+  conflictStrategy, includeMemories: false, includeRelatedEntities: true,
+})
+
+const BYTES = Buffer.from('a plate of oysters')
+
+function libraryFile(overrides: Partial<ExportedLibraryFileWithBytes> = {}): ExportedLibraryFileWithBytes {
+  return {
+    id: 'link-old',
+    fileName: 'plate.webp',
+    originalFileName: 'plate.png',
+    mimeType: 'image/webp',
+    originalMimeType: 'image/png',
+    fileType: 'blob',
+    sha256: createHash('sha256').update(BYTES).digest('hex'),
+    size: BYTES.length,
+    description: 'A plate of oysters',
+    folder: 'chat',
+    storeKind: 'uploads',
+    projectId: null,
+    meta: {
+      category: 'IMAGE', source: 'GENERATED', width: 640, height: 480, generationPrompt: 'oysters on ice',
+      generationModel: 'paint-1', generationRevisedPrompt: null, generationKey: null, generationModeration: 'moderated',
+      tags: ['tag-old'], createdAt: NOW, updatedAt: NOW,
+    },
+    subjects: [CHAT_OLD, 'ghost-entity'],
+    createdAt: NOW,
+    updatedAt: NOW,
+    dataBase64: BYTES.toString('base64'),
+    ...overrides,
+  }
+}
+
+function legacyFile() {
+  return {
+    id: 'file-old',
+    sha256: 'a'.repeat(64),
+    originalFilename: 'chart.png',
+    mimeType: 'image/png',
+    size: 4,
+    linkedTo: [CHAT_OLD],
+    tags: [],
+    source: 'UPLOADED',
+    category: 'IMAGE',
+    projectId: null,
+    folderPath: '/charts/',
+    description: 'The harbour chart',
+    dataBase64: Buffer.from([1, 2, 3, 4]).toString('base64'),
+    createdAt: NOW,
+    updatedAt: NOW,
+  }
+}
+
+describe('importFiles — library_file records', () => {
+  let repos: Record<string, any>
+  let warnings: string[]
+  let links: number
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    warnings = []
+    links = 0
+    repos = {
+      files: { findById: jest.fn().mockResolvedValue(null), create: jest.fn(async (d: object) => ({ ...d, id: 'row-new' })), delete: jest.fn() },
+      chats: { findById: jest.fn().mockResolvedValue(null), getMessages: jest.fn().mockResolvedValue([]) },
+      characters: { findById: jest.fn().mockResolvedValue(null) },
+      projects: { findById: jest.fn().mockResolvedValue(null) },
+      docMountFileLinks: { findByIdWithContent: jest.fn().mockResolvedValue(null) },
+      docMountLinkMeta: { upsertLinkMeta: jest.fn(), addSubjects: jest.fn() },
+      docMountLinkAliases: { findLinkIdByLegacyFileId: jest.fn().mockResolvedValue(null) },
+      docMountBlobs: {
+        findByFileId: jest.fn().mockResolvedValue({ id: 'blob-here' }),
+        updateDescription: jest.fn().mockResolvedValue(null),
+      },
+    }
+    ;(writeUserUploadToMountStore as jest.Mock).mockImplementation(async () => ({
+      storageKey: 'mount-blob:mp-uploads:blob-here',
+      storedMimeType: 'image/webp',
+      sizeBytes: BYTES.length,
+      sha256: 'b'.repeat(64),
+      linkId: `link-new-${++links}`,
+    }))
+    ;(fileStorageManager.uploadFile as jest.Mock).mockResolvedValue({
+      storageKey: 'mount-blob:mp-project:blob-project',
+      storedMimeType: 'text/markdown',
+      sizeBytes: 9,
+      sha256: 'c'.repeat(64),
+      linkId: 'link-in-project',
+    })
+  })
+
+  it('lands in Uploads imported/ with its meta, subjects and caption beside the new link, and maps its link id', async () => {
+    const idMaps = emptyIdMaps()
+    idMaps.chats.set(CHAT_OLD, CHAT_NEW)
+    idMaps.tags.set('tag-old', 'tag-new')
+
+    const counts = await importFiles([], options('duplicate'), repos as never, idMaps, warnings, [libraryFile()])
+
+    expect(counts).toEqual({ files: 1, skipped: 0 })
+    expect(writeUserUploadToMountStore).toHaveBeenCalledWith(expect.objectContaining({
+      // Under the name it had in its store (a rename kept), not its upload name.
+      filename: 'plate.webp',
+      subfolder: 'imported',
+      description: 'A plate of oysters',
+      meta: expect.objectContaining({
+        category: 'IMAGE', source: 'GENERATED', width: 640, height: 480, generationPrompt: 'oysters on ice',
+        generationModeration: 'moderated', tags: ['tag-new'],
+      }),
+      // The ghost names nothing here and is dropped (the LINKED_TO rule).
+      subjects: [CHAT_NEW],
+    }))
+    expect(idMaps.storedFiles.get('link-old')).toBe('link-new-1')
+    // Filed under chat/ in its store, it lands under Uploads imported/chat/:
+    // the link's path keeps that folder, and no row is written (refactor 4.17
+    // Phase 8 part 2).
+    expect(writeUserUploadToMountStore).toHaveBeenCalledWith(expect.objectContaining({ folder: 'imported/chat' }))
+    expect(repos.files.create).not.toHaveBeenCalled()
+    expect(warnings.some((w) => w.includes('were dropped'))).toBe(true)
+  })
+
+  it("files a project's file in the mapped project's store, in its folder", async () => {
+    const idMaps = emptyIdMaps()
+    idMaps.projects.set('proj-old', 'proj-new')
+
+    await importFiles([], options('duplicate'), repos as never, idMaps, warnings, [
+      libraryFile({ id: 'link-notes', fileName: 'notes.md', originalFileName: null, folder: 'docs/drafts', storeKind: 'project', projectId: 'proj-old' }),
+    ])
+
+    expect(fileStorageManager.uploadFile).toHaveBeenCalledWith(expect.objectContaining({
+      filename: 'notes.md', projectId: 'proj-new', folderPath: '/docs/drafts/',
+    }))
+    expect(idMaps.storedFiles.get('link-notes')).toBe('link-in-project')
+    // Its link keeps its folder in the project's store: no `files` row
+    // (refactor 4.17 Phase 8 part 2).
+    expect(repos.files.create).not.toHaveBeenCalled()
+  })
+
+  it('brings an older bundle\'s file record and a library_file through the same path', async () => {
+    const idMaps = emptyIdMaps()
+
+    const counts = await importFiles([legacyFile()] as never, options('duplicate'), repos as never, idMaps, warnings, [libraryFile()])
+
+    expect(counts.files).toBe(2)
+    expect(writeUserUploadToMountStore).toHaveBeenCalledTimes(2)
+    expect(writeUserUploadToMountStore).toHaveBeenLastCalledWith(expect.objectContaining({
+      filename: 'chart.png', description: 'The harbour chart', meta: expect.objectContaining({ category: 'IMAGE', source: 'UPLOADED' }),
+    }))
+    // Both of the bundle's ids now name the links this import wrote.
+    expect(idMaps.storedFiles.get('link-old')).toBe('link-new-1')
+    expect(idMaps.storedFiles.get('file-old')).toBe('link-new-2')
+  })
+
+  it('skips a file whose link is already here and maps the bundle id to it', async () => {
+    repos.docMountFileLinks.findByIdWithContent.mockResolvedValue({ id: 'link-old', sha256: 'x'.repeat(64) })
+    const idMaps = emptyIdMaps()
+
+    const counts = await importFiles([], options('skip'), repos as never, idMaps, warnings, [libraryFile()])
+
+    expect(counts).toEqual({ files: 0, skipped: 1 })
+    expect(writeUserUploadToMountStore).not.toHaveBeenCalled()
+    expect(repos.files.create).not.toHaveBeenCalled()
+    expect(idMaps.storedFiles.get('link-old')).toBe('link-old')
+  })
+
+  it('overwrites a link already here in place: its meta and caption replaced, the subjects added, its bytes kept', async () => {
+    repos.docMountFileLinks.findByIdWithContent.mockResolvedValue({ id: 'link-old', sha256: 'x'.repeat(64), fileId: 'content-here', description: 'Old caption' })
+    const idMaps = emptyIdMaps()
+    idMaps.chats.set(CHAT_OLD, CHAT_NEW)
+
+    const counts = await importFiles([], options('overwrite'), repos as never, idMaps, warnings, [libraryFile()])
+
+    expect(counts).toEqual({ files: 1, skipped: 0 })
+    expect(writeUserUploadToMountStore).not.toHaveBeenCalled()
+    expect(repos.docMountLinkMeta.upsertLinkMeta).toHaveBeenCalledWith('link-old', {
+      meta: expect.objectContaining({ category: 'IMAGE', generationPrompt: 'oysters on ice' }),
+    })
+    expect(repos.docMountLinkMeta.addSubjects).toHaveBeenCalledWith('link-old', [CHAT_NEW])
+    expect(repos.docMountBlobs.updateDescription).toHaveBeenCalledWith('blob-here', 'A plate of oysters', 'link-old')
+    expect(idMaps.storedFiles.get('link-old')).toBe('link-old')
+    // The bytes here differ from the bundle's: kept, and said so.
+    expect(warnings.some((w) => w.includes('its contents were kept'))).toBe(true)
+  })
+
+  it('files a project file whose project is not here in Uploads, with a warning', async () => {
+    const idMaps = emptyIdMaps()
+
+    const counts = await importFiles([], options('duplicate'), repos as never, idMaps, warnings, [
+      libraryFile({ id: 'link-notes', fileName: 'notes.md', originalFileName: null, folder: 'docs', storeKind: 'project', projectId: 'proj-elsewhere' }),
+    ])
+
+    expect(counts).toEqual({ files: 1, skipped: 0 })
+    expect(fileStorageManager.uploadFile).not.toHaveBeenCalled()
+    // Under its folder below imported/, with no row.
+    expect(writeUserUploadToMountStore).toHaveBeenCalledWith(expect.objectContaining({ filename: 'notes.md', subfolder: 'imported', folder: 'imported/docs' }))
+    expect(repos.files.create).not.toHaveBeenCalled()
+    expect(idMaps.storedFiles.get('link-notes')).toBe('link-new-1')
+    expect(warnings).toContain('File "notes.md" belonged to a project that is not here; it was filed in Quilltap Uploads instead.')
+  })
+
+  it('skips a library file exported without its bytes', async () => {
+    const counts = await importFiles([], options('duplicate'), repos as never, emptyIdMaps(), warnings, [
+      libraryFile({ dataBase64: undefined, _bytesMissing: true }),
+    ])
+
+    expect(counts).toEqual({ files: 0, skipped: 1 })
+    expect(writeUserUploadToMountStore).not.toHaveBeenCalled()
+    expect(warnings.some((w) => w.includes('without its contents'))).toBe(true)
+  })
+})

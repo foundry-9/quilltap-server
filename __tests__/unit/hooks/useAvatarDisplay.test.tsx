@@ -9,6 +9,10 @@ import { AvatarDisplayProvider } from '@/components/providers/avatar-display-pro
 import { QueryClientProvider } from '@tanstack/react-query'
 import { createTestQueryClient } from '../../helpers/renderWithQuery'
 
+// The provider waits for the instance to be ready (#649; that gate has its own
+// suite, root-queries-wait-for-unlock). Here the instance is always ready.
+jest.mock('@/lib/hooks/use-instance-ready', () => ({ useInstanceReady: () => true }))
+
 function jsonResponse(data: any, ok = true, status = 200) {
   return Promise.resolve({
     ok,
@@ -60,9 +64,9 @@ describe('useAvatarDisplay', () => {
   })
 
   it('updates avatar style via PUT request', async () => {
-    const fetchMock = jest.spyOn(global as any, 'fetch')
+    const fetchMock = jest.spyOn(global, 'fetch')
     // Use mockImplementation to handle multiple calls by URL
-    fetchMock.mockImplementation((url: string, options?: RequestInit) => {
+    fetchMock.mockImplementation((url: RequestInfo | URL, options?: RequestInit) => {
       if (url === '/api/v1/settings/chat') {
         if (options?.method === 'PUT') {
           return jsonResponse({ avatarDisplayStyle: 'RECTANGULAR' })

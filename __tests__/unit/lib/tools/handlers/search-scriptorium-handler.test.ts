@@ -322,7 +322,8 @@ describe('search-scriptorium-handler', () => {
       ])
       mockGetGeneralMountPointId.mockResolvedValue('global-mp-1')
 
-      mockSearchDocumentChunks.mockImplementation(async (_emb: unknown, opts: Record<string, unknown>) => {
+      mockSearchDocumentChunks.mockImplementation(async (...args: unknown[]) => {
+        const opts = args[1] as Record<string, unknown>
         const mountIds = opts.mountPointIds as string[]
         if (mountIds.includes('vault-mp-1')) {
           return [
@@ -432,7 +433,8 @@ describe('search-scriptorium-handler', () => {
         score: 0.55,
       }
 
-      mockSearchDocumentChunks.mockImplementation(async (_emb: unknown, opts: Record<string, unknown>) => {
+      mockSearchDocumentChunks.mockImplementation(async (...args: unknown[]) => {
+        const opts = args[1] as Record<string, unknown>
         // The documents branch is called WITHOUT pathPrefix. Knowledge
         // branches always pass pathPrefix.
         if (!opts.pathPrefix) {
@@ -563,7 +565,8 @@ describe('search-scriptorium-handler', () => {
       mockFindProjectMountLinks.mockResolvedValue([{ mountPointId: 'proj-mp-1' }])
       mockGetGeneralMountPointId.mockResolvedValue('global-mp-1')
 
-      mockSearchDocumentChunks.mockImplementation(async (_emb: unknown, opts: Record<string, unknown>) => {
+      mockSearchDocumentChunks.mockImplementation(async (...args: unknown[]) => {
+        const opts = args[1] as Record<string, unknown>
         if (opts.pathPrefix) return []
         const ids = (opts.mountPointIds as string[]) ?? []
         const hits = []
@@ -618,7 +621,8 @@ describe('search-scriptorium-handler', () => {
     })
 
     it('scope="character" + sources=["knowledge"] runs only the character knowledge tier', async () => {
-      mockSearchDocumentChunks.mockImplementation(async (_emb: unknown, opts: Record<string, unknown>) => {
+      mockSearchDocumentChunks.mockImplementation(async (...args: unknown[]) => {
+        const opts = args[1] as Record<string, unknown>
         if (!opts.pathPrefix) return []
         const ids = (opts.mountPointIds as string[]) ?? []
         if (ids.includes('vault-mp-1')) {

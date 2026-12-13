@@ -3,7 +3,8 @@
  *
  * GET /api/v1/characters/[id]/avatar-rolls
  *   Every plate the avatar configuration cache holds for this character —
- *   the `files` rows carrying a `generationKey`, newest first.
+ *   the live links whose meta carries a `generationKey` and the character's
+ *   tag, newest first, each addressed by its link id.
  *
  * The Aurora Photo Gallery tab renders these beneath the character's own
  * album. Backed by `lib/photos/avatar-rolls-service.ts`.

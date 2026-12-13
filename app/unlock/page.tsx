@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import type { DbKeyState as ServerDbKeyState } from '@/lib/startup/dbkey';
 import { errorSentence } from '@/lib/api/contract/errors';
 import type { UnlockStateResponse } from '@/lib/api/contract/responses/system';
+import { isInstanceReadyState } from '@/lib/hooks/use-instance-ready';
 
 type DbKeyState = ServerDbKeyState | 'loading';
 
@@ -57,7 +58,7 @@ export default function UnlockPage() {
         setRetrying(false);
         setState(data.state);
 
-        if (data.state === 'resolved' || data.state === 'needs-vault-storage') {
+        if (isInstanceReadyState(data.state)) {
           // Both are operational: the key is in hand.
           returnToApp();
         } else if (data.state === 'needs-setup') {

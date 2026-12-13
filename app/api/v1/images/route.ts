@@ -19,6 +19,7 @@ import {
   writeLanternBackgroundToMountStore,
 } from '@/lib/file-storage/lantern-store-bridge';
 import { getInheritedTags } from '@/lib/files/tag-inheritance';
+import { linkMetaFromFileRow } from '@/lib/files/link-meta-from-row';
 import { z } from 'zod';
 import { imageQualitySchema } from '@/lib/image-gen/quality';
 import { successResponse, badRequest, errorResponse, serverError } from '@/lib/api/responses';
@@ -41,7 +42,10 @@ import { appendKnownThings, loadImageAtlasView, resolveAtlasImageReferences } fr
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 import type { Character } from '@/lib/schemas/character.types';
 import { API } from '@/lib/api/contract';
-import { linkIdsForFileRows, storedFileUrl } from '@/lib/files/stored-file-ref';
+import { storedFileUrl } from '@/lib/files/stored-file-ref';
+import { storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
+import { storedFileCaptions } from '@/lib/files/stored-file-caption';
+import { listExportableLibraryFiles } from '@/lib/export/library-files';
 import { getInstanceSettings } from '@/lib/instance-settings';
 import { pickProfile } from '@/lib/profiles/pick';
 
@@ -65,10 +69,9 @@ const generateImageSchema = z.object({
    */
   profileId: z.uuid(),
   /**
-   * The chat that asked for the image, when one did. Folded into the new
-   * file's `linkedTo` beside the tag ids so a chat-scoped read
-   * (`files.findByLinkedTo(chatId)` — the chat file listing, the chat
-   * gallery, the stale-chat collapse sweep) can see it. Matches the
+   * The chat that asked for the image, when one did. Filed as a subject of
+   * the new file beside the tag ids so a chat-scoped read (the chat file
+   * listing, the chat gallery, the stale-chat collapse sweep) can see it. Matches the
    * contract the sibling entry point already keeps
    * (`POST /api/v1/image-profiles/[id]?action=generate`). See bug 130.
    */
@@ -108,17 +111,18 @@ export const GET = createContextHandler(async (request, { user, repos }) => {
     const searchParams = request.nextUrl.searchParams;
     const tagId = searchParams.get('tagId');
 
-    // Get all image files for this user from the repository
-    const allImages = await repos.files.findByCategory('IMAGE');
-    let images = allImages;
+    // Every stored picture: a live link whose meta says IMAGE, in any store
+    // (refactor 4.17 Phase 8 part 2; what a `files` IMAGE row recorded
+    // before, and rows written before then gave their links meta).
+    let images = (await listExportableLibraryFiles(repos)).filter(({ meta }) => meta.category === 'IMAGE');
 
     // Filter by tag if provided
     if (tagId) {
-      images = images.filter(img => img.tags.includes(tagId));
+      images = images.filter(({ meta }) => meta.tags.includes(tagId));
     }
 
     // Sort by createdAt descending
-    images.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    images.sort((a, b) => new Date(b.link.createdAt).getTime() - new Date(a.link.createdAt).getTime());
 
     // Transform to match expected API response format
     const allCharacters = await repos.characters.findAll();
@@ -127,40 +131,28 @@ export const GET = createContextHandler(async (request, { user, repos }) => {
     const characterIds = new Set(allCharacters.map(c => c.id));
 
     // The gallery's Uncensored badge: asked by content hash, like every gallery.
-    const uncensored = await findUncensoredImages(repos, images.map(img => img.sha256));
+    const uncensored = await findUncensoredImages(repos, images.map(({ link }) => link.sha256));
+    // An imported picture's caption says where it came from; a caption held
+    // only by an older `files` row is read through its link.
+    const captions = await storedFileCaptions(images.map(({ link }) => link), repos);
+    logger.debug('[Images v1] Listing stored pictures by their links', { images: images.length, tagId });
 
-    // Each picture is addressed by its link: the one its row records while
-    // that exists, else its row's alias link (most rows written before 4.17,
-    // whose references Phase 4 rewrote to that link). A row in hand, read by
-    // its row id (`linkIdsForFileRows`), never as a stored reference.
-    const linkIds = await linkIdsForFileRows(images, repos);
-    logger.debug('[Images v1] Listing images by their links', {
-      images: images.length,
-      linked: linkIds.size,
-    });
-
-    const data = images.map(img => {
-      const linkId = linkIds.get(img.id) ?? null;
-      // A reference to this picture holds its link id or (not yet rewritten) its row id.
-      const refIds = linkId ? [img.id, linkId] : [img.id];
+    const data = images.map(({ link, meta }) => {
+      const id = link.id;
 
       // Count characters using this image as default
-      const charactersUsingAsDefault = allCharacters.filter(
-        c => !!c.defaultImageId && refIds.includes(c.defaultImageId)
-      ).length;
+      const charactersUsingAsDefault = allCharacters.filter(c => c.defaultImageId === id).length;
 
       // Count chat avatar overrides
       let chatAvatarOverrides = 0;
       for (const char of allCharacters) {
         if (char.avatarOverrides) {
-          chatAvatarOverrides += char.avatarOverrides.filter(
-            override => refIds.includes(override.imageId)
-          ).length;
+          chatAvatarOverrides += char.avatarOverrides.filter(override => override.imageId === id).length;
         }
       }
 
       // Determine tag type for each tag ID
-      const tags = img.tags.map(tagId => {
+      const tags = meta.tags.map(tagId => {
         let tagType: 'CHARACTER' | 'CHAT' | 'THEME' = 'THEME';
         if (characterIds.has(tagId)) {
           tagType = 'CHARACTER';
@@ -169,31 +161,30 @@ export const GET = createContextHandler(async (request, { user, repos }) => {
       });
 
       // Map source to old format
-      const source = img.source === 'UPLOADED' ? 'upload' :
-                     img.source === 'IMPORTED' ? 'import' :
-                     img.source === 'GENERATED' ? 'generated' : 'upload';
+      const source = meta.source === 'UPLOADED' ? 'upload' :
+                     meta.source === 'IMPORTED' ? 'import' :
+                     meta.source === 'GENERATED' ? 'generated' : 'upload';
 
-      // Use API route for file path
-      const id = linkId ?? img.id;
-      const filepath = img.storageKey ? storedFileUrl(id) : img.originalFilename;
+      const filepath = storedFileUrl(id);
 
       return {
         id,
-        fileId: img.id,
+        // No `files` row describes a picture stored from 4.18 on; the link id stands in.
+        fileId: id,
         userId: user.id,
-        filename: img.originalFilename,
+        filename: storedFileNameOf(link),
         filepath,
-        url: img.source === 'IMPORTED' ? img.description : null,
-        mimeType: img.mimeType,
-        size: img.size,
-        width: img.width,
-        height: img.height,
+        url: meta.source === 'IMPORTED' ? captions.get(id) ?? null : null,
+        mimeType: storedMimeTypeOf(link),
+        size: link.fileSizeBytes,
+        width: meta.width ?? null,
+        height: meta.height ?? null,
         source,
-        generationPrompt: img.generationPrompt,
-        generationModel: img.generationModel,
-        generationModeration: uncensored.get(img.sha256) ?? null,
-        createdAt: img.createdAt,
-        updatedAt: img.updatedAt,
+        generationPrompt: meta.generationPrompt ?? null,
+        generationModel: meta.generationModel ?? null,
+        generationModeration: uncensored.get(link.sha256) ?? null,
+        createdAt: link.createdAt,
+        updatedAt: link.updatedAt,
         tags,
         _count: {
           charactersUsingAsDefault,
@@ -513,8 +504,6 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
       const shortHash = sha256.substring(0, 8);
       const filename = `generated_${Date.now()}_${index}_${shortHash}.webp`;
 
-      // Generate a new file ID
-      const fileId = crypto.randomUUID();
       const category: FileCategory = 'IMAGE';
       const source: FileSource = 'GENERATED';
 
@@ -527,27 +516,12 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
           'Lantern Backgrounds mount is not provisioned; cannot persist generated image.',
         );
       }
-      const written = await writeLanternBackgroundToMountStore({
-        filename,
-        content: imageBuffer,
-        contentType: imageMimeType,
-        subfolder: 'tool',
-      });
-      const storageKey = written.storageKey;
-
-
       // Inherit tags from linked entities
       const inheritedTags = await getInheritedTags(linkedTo);
-
-      // Create database record. The Lantern bridge transcodes bitmaps to
-      // WebP; record the stored mime/size so vision providers don't reject
-      // "media_type X but bytes are Y" mismatches.
-      const file = await repos.files.create({
-        sha256,
-        userId: user.id,
-        originalFilename: filename,
-        mimeType: written.storedMimeType,
-        size: written.sizeBytes,
+      // The picture's record is its link's meta (the moderation verdict among
+      // it) and its subjects, written beside the link in the parent (refactor
+      // 4.17 Phase 7); no `files` row (Phase 8 part 2).
+      const pictureFields = {
         source,
         category,
         linkedTo,
@@ -557,22 +531,29 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
         // Moderated, uncensored by choice, sent to the desk, or the understudy's.
         generationModeration: failover.moderation,
         tags: inheritedTags,
-        storageKey,
-        mountLinkId: written.linkId,
-      }, { id: fileId });
+      };
 
-      // The picture is addressed by its link (refactor 4.17, Phase 3); the
-      // row records it as `mountLinkId`.
+      const written = await writeLanternBackgroundToMountStore({
+        filename,
+        content: imageBuffer,
+        contentType: imageMimeType,
+        subfolder: 'tool',
+        ...linkMetaFromFileRow(pictureFields),
+      });
+
+      // The picture is addressed by its link (refactor 4.17, Phase 3). The
+      // Lantern bridge transcodes bitmaps to WebP; the answer reports the
+      // stored type and size, which vision providers check against the bytes.
       const filepath = storedFileUrl(written.linkId);
-      logger.debug('[Images v1] Generated image stored', { fileId: file.id, linkId: written.linkId });
+      logger.debug('[Images v1] Generated image stored', { linkId: written.linkId, sha256: written.sha256 });
 
       return {
         id: written.linkId,
-        filename: file.originalFilename,
+        filename,
         filepath,
         url: filepath,
-        mimeType: file.mimeType,
-        size: file.size,
+        mimeType: written.storedMimeType,
+        size: written.sizeBytes,
         revisedPrompt: generatedImage.revisedPrompt,
         tags: tags || [],
       };
@@ -614,11 +595,12 @@ async function handleUploadOrImport(request: NextRequest, user: { id: string }, 
     // Import image from URL (creates file entry automatically)
     const imageData = await importImageFromUrl(url, user.id, linkedTo);
 
-    // Add tags to the file using repository
+    // Add tags to the stored file's meta (`imageData.id` is the link id)
     if (tags) {
       for (const tag of tags) {
-        await repos.files.addTag(imageData.id, tag.tagId);
+        await repos.docMountLinkMeta.addTag(imageData.id, tag.tagId);
       }
+      logger.debug('[Images v1] Tagged the stored image', { linkId: imageData.id, tags: tags.length });
     }
 
     logger.info('[Images v1] Image imported from URL', { imageId: imageData.id, userId: user.id });
@@ -670,11 +652,12 @@ async function handleUploadOrImport(request: NextRequest, user: { id: string }, 
     // Upload image (creates file entry automatically)
     const imageData = await uploadImage(file, user.id, linkedTo);
 
-    // Add tags to the file using repository
+    // Add tags to the stored file's meta (`imageData.id` is the link id)
     if (tags) {
       for (const tag of tags) {
-        await repos.files.addTag(imageData.id, tag.tagId);
+        await repos.docMountLinkMeta.addTag(imageData.id, tag.tagId);
       }
+      logger.debug('[Images v1] Tagged the stored image', { linkId: imageData.id, tags: tags.length });
     }
 
     logger.info('[Images v1] Image uploaded', { imageId: imageData.id, userId: user.id });

@@ -40,6 +40,7 @@ import { generateImageWithConciergeFailover } from '@/lib/services/dangerous-con
 import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
 import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 import type { ImageProfile } from '@/lib/schemas/types'
+import type { ConciergeModeReason } from '@/lib/schemas/chat.types'
 
 const HOUSE = { id: 'house', name: 'House Painter', provider: 'GOOGLE', modelName: 'imagen' } as unknown as ImageProfile
 const FRANK = { id: 'frank', name: 'Kestrel Studio', provider: 'GROK', modelName: 'grok-image' } as unknown as ImageProfile
@@ -51,7 +52,7 @@ let chat: {
   isDangerousChat: boolean
   conciergeMode: 'moderated' | 'unmoderated' | 'locked' | null
   conciergeModeSetBy: 'operator' | 'concierge' | null
-  conciergeModeReason: string | null
+  conciergeModeReason: ConciergeModeReason | null
   chatType: string
 }
 let ledger: number

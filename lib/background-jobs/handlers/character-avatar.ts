@@ -39,8 +39,7 @@ import { resolveProjectMountPointIds } from '@/lib/mount-index/tiered-mount-pool
 import { resolveAesthetic, getProjectOfficialMountPointId } from '@/lib/image-gen/aesthetic';
 import { buildImageGenParams } from '@/lib/image-gen/params-builder';
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
-import { createGeneratedFileRow } from '@/lib/files/generated-file-row';
-import { linkIdForFileRow } from '@/lib/files/stored-file-ref';
+import { linkMetaForGenerated, type GeneratedPicture } from '@/lib/files/generated-file-row';
 import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer';
 import { deriveAvatarCacheKey, lookupCachedAvatar } from '@/lib/image-gen/avatar-cache';
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
@@ -267,24 +266,15 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     const cached = await lookupCachedAvatar(repos, cacheKey, payload.characterId, {
       allowUncensored: allowUncensoredCached,
     });
-    // A hit binds the roll's own link: the one its row records, or for an
-    // older roll the link holding its bytes. A roll no link holds (its bytes
-    // went with its last link, or never entered a store) is a miss and is
-    // drawn again: a reference binds a link id and nothing else.
-    const cachedLinkId = cached ? await linkIdForFileRow(cached, repos) : null;
-    if (cached && !cachedLinkId) {
-      logger.info('[CharacterAvatar] Cached avatar has no link holding its bytes; regenerating', {
-        context: 'background-jobs.character-avatar',
-        jobId: job.id,
-        fileId: cached.id,
-      });
-    }
-    if (cached && cachedLinkId) {
+    // A hit is the roll's own live link, which the cache read from the
+    // link meta; a roll no link holds is never a hit, and is drawn again: a
+    // reference binds a link id and nothing else.
+    if (cached) {
       await bindAvatarToChat(repos, {
         chat,
         character,
         chatId: payload.chatId,
-        linkId: cachedLinkId,
+        linkId: cached.linkId,
         source: 'cache',
       });
 
@@ -295,8 +285,7 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
         jobId: job.id,
         chatId: payload.chatId,
         characterId: payload.characterId,
-        fileId: cached.id,
-        linkId: cachedLinkId,
+        linkId: cached.linkId,
         leafCounts,
       });
       return;
@@ -492,7 +481,6 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     return;
   }
 
-  const fileId = crypto.randomUUID();
   // The link the vault write creates: what the chat binds and the notice
   // carries. Set by the bridge (over host-RPC in the job child, so it is real).
   let linkId: string;
@@ -519,23 +507,7 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
         `Character ${payload.characterId} has no linked database-backed vault; cannot persist wardrobe avatar.`,
       );
     }
-    const written = await writeCharacterAvatarToVault({
-      characterId: payload.characterId,
-      kind: 'history',
-      filename: decoded.filename,
-      content: decoded.buffer,
-      contentType: decoded.mimeType,
-    });
-
-    // No legacy `folders` row: that table backs the pre-Scriptorium file tree
-    // UI and is only meaningful for disk-backed or project-mount-backed writes.
-    // Vault writes own their folder structure inside doc_mount_folders, so the
-    // avatar path no longer mints a folder row per image at all (cf. bug 114).
-    await createGeneratedFileRow(repos, {
-      id: fileId,
-      userId: SINGLE_USER_ID,
-      originalFilename: decoded.filename,
-      stored: written,
+    const picture: GeneratedPicture = {
       width: decoded.width,
       height: decoded.height,
       linkedTo: wornDisguiseId ? [payload.chatId, payload.characterId, wornDisguiseId] : [payload.chatId, payload.characterId],
@@ -552,14 +524,25 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
       generationKey: cacheKey,
       // Moderated, uncensored by choice, sent to the desk, or the understudy's.
       generationModeration: failover.moderation,
+    };
+    // The link's meta and subjects cross with the bytes in the host-RPC write
+    // and land beside the link in the parent (refactor 4.17 Phase 7).
+    const written = await writeCharacterAvatarToVault({
+      characterId: payload.characterId,
+      kind: 'history',
+      filename: decoded.filename,
+      content: decoded.buffer,
+      contentType: decoded.mimeType,
+      ...linkMetaForGenerated(picture),
     });
 
+    // The link and its meta are the picture's only record: no `files` row
+    // (refactor 4.17 Phase 8 part 2).
     linkId = written.linkId;
 
     logger.info('[CharacterAvatar] Avatar image saved', {
       context: 'background-jobs.character-avatar',
       jobId: job.id,
-      fileId,
       linkId,
     });
   } catch (error) {
@@ -584,7 +567,6 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     jobId: job.id,
     chatId: payload.chatId,
     characterId: payload.characterId,
-    fileId,
     linkId,
   });
 

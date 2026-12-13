@@ -4,6 +4,36 @@
 
 **Cloud sessions** don't have the `.githooks/pre-commit` hook installed (it's local git config); skipping it there is fine.
 
+Arguments: `$ARGUMENTS`
+
+## Docs-only commits
+
+Use this mode when the arguments include `docs-only` (or `--docs-only`). The flag means "this commit is documentation and nothing else": anything else in the index stops the commit instead of going through the full checklist. A plain `/commit` uses this mode too when the files it commits turn out to be docs only.
+
+What counts as documentation is [`scripts/docs-only.sh`](../../scripts/docs-only.sh)'s call, the same rule CI uses to skip the suites on a docs-only pull request: anything under `docs/`, and `.md` files anywhere except `help/` and `plugins/`. Help pages and plugin prompt files ship in the app, have tests, and a help change bumps the version on `main` and `bugfix`, so they take the full checklist. Don't second-guess the script with a check of your own.
+
+1. Write the changelog entry (step 6 below). It is the only checklist step that applies, with step 9; steps 1–5, 7 and 8 do not, because no data model, migration, UI, help page or shipped file can be in a docs-only commit, and docs never bump the version.
+2. Stage the commit's files by path: `git add -- <paths>`. Never `git add -A`, `git add .`, `git commit -a` or a directory that may hold someone else's work; other sessions share this checkout.
+3. Check the index: `scripts/docs-only.sh --staged`. It lists every staged path. If any is marked `NOT DOCS`:
+   - With the flag, stop. Show the human the list. Unstage a file only if you staged it by mistake; leave anything you didn't stage alone and ask the human what to do. Don't switch to the full checklist without asking.
+   - Without the flag, this isn't a docs-only commit: follow the full checklist below.
+4. Run the spelling sweep: `node scripts/check-quilltap-spelling.mjs`. Skip `npm run lint`, `npx tsc`, `npm run typecheck:tests` and both test suites; they can't catch a docs mistake.
+5. Check and commit in one command, so nothing can be staged between the check and the commit:
+
+   ```bash
+   scripts/docs-only.sh --staged && git commit --no-verify -F - <<'EOF'
+   docs: <subject>
+
+   <body>
+   EOF
+   ```
+
+   `--no-verify` skips `.githooks/pre-commit` entirely: the dev server keeps running, `.next` stays, the plugins are not rebuilt, and nothing the hook stages (`plugins/`, the manifest schema, `package.json`, `package-lock.json`, `README.md`, `packages/quilltap/package.json`) is swept into the commit. Never use `--no-verify` outside this mode.
+6. Confirm what landed: `scripts/docs-only.sh --commit HEAD` and `git show --stat HEAD`. If anything in it is not docs, tell the human right away; don't amend or reset without asking.
+7. In the wrap-up, say it was a docs-only commit, so the hook and the suites were skipped. A cloud session pushes and opens its pull request as usual; CI applies the same rule and skips the suites.
+
+## The full checklist
+
 1. Last chance to verify that, if the commit contains changes to a data model that shows up in backup/restore or import/export, we have covered that possibility in backup/restore and import/export
 2. Verify that changes to the database schemas are covered by migrations if necessary, and all changes to the DDL or schemas in the databases must be reported in [DDL.md](../../docs/developer/DDL.md).
 3. If this commit adds or modifies migrations in `migrations/scripts/`, **block the commit** unless both of these hold:
@@ -13,7 +43,7 @@
 4. Last chance to verify that, if the commit contains changes to a front-end user interface component, that we have not introduced more direct usage of Tailwind classes as opposed to creating or using appropriate `qt-*` theme utility classes
 5. If help files in `help/*.md` were created or modified, verify that each has a correct `url` in its frontmatter and an "In-Chat Navigation" section with the matching `help_navigate(url: "...")` tool call
 6. You must update the [changelog](../../docs/CHANGELOG.md) for **every** git commit; no exceptions. Pick the section from the `version` in `package.json`, not the branch name (a session branch cut from `bugfix` is not called `bugfix`): `X.Y.Z-bugfix.N` → the `### X.Y.Z` section (e.g. `4.13.1-bugfix.3` → `### 4.13.1`); `X.Y.0-dev.N` → the `### X.Y-dev` section (e.g. `4.14.0-dev.67` → `### 4.14-dev`). Create the section at the top of "Recent Changes" only if it is missing; never add a second header for one that exists. **Changelog entries are an exception to the Quilltap writing style.** Write them concisely, in straightforward American English words and spellings — the steampunk / Roaring Twenties / Wodehouse / Lemony Snicket voice we use for user-facing docs and UI does **not** apply to the changelog. Keep it terse and direct.
-7. If you have not already done so, run these before the commit. **In a cloud session, run what the change calls for** — the spelling sweep alone for docs; `npx tsc`, `npm run typecheck:tests` and the related tests for a contained change. The pull request's CI then runs lint, both type-checks, the whole unit suite and the integration suites before it can merge (a docs-only pull request skips the suites); coverage runs after the merge.
+7. If you have not already done so, run these before the commit. **In a cloud session, run what the change calls for** — `npx tsc`, `npm run typecheck:tests` and the related tests for a contained change. The pull request's CI then runs lint, both type-checks, the whole unit suite and the integration suites before it can merge (a docs-only pull request skips the suites); coverage runs after the merge.
 
     - `npm run lint` - this must run for all the source. Fix all warnings and errors that you find, regardless of whether you think you caused them.
     - `npx tsc`

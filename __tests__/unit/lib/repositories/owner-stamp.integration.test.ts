@@ -99,13 +99,6 @@ const WRITERS: Record<string, () => Promise<string>> = {
     newJobRow('MEMORY_MAINTENANCE' as never, { characterId: 'c0ffee00-0000-4000-8000-000000000001' }),
   )).id,
   characters: async () => (await getRepositories().characters.create({ userId: RETIRED_USER_ID, name: 'Percival Odell' } as never)).id,
-  chat_settings: async () => {
-    // One row per owner (UNIQUE "userId"); the frozen repository's only create path.
-    dbFor('chat_settings').prepare('DELETE FROM "chat_settings"').run();
-    const row = await getRepositories().chatSettings.updateForUser(SINGLE_USER_ID, {});
-    if (!row) throw new Error('chat settings row not written');
-    return row.id;
-  },
   chats: async () => (await getRepositories().chats.create({ userId: RETIRED_USER_ID, title: 'The Gaslit Parlour', participants: [] } as never)).id,
   connection_profiles: async () => (await getRepositories().connections.create({
     userId: RETIRED_USER_ID, name: 'Speaking Tube', provider: 'OPENAI', apiKeyId: null, baseUrl: null,

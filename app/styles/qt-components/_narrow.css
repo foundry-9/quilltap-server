@@ -80,8 +80,9 @@
     outline-offset: 2px;
   }
 
-  /* The Tools sheet: a BaseModal portalled to <body>, so it is outside the
-     container and styled at any width. It sits at the foot of the window. */
+  /* The Tools sheet: a BaseModal portalled into its pane's dialog host
+     (#645), so it is outside the container and styled at any width. It sits
+     at the foot of the pane — of the window when one pane is shown. */
   .qt-dialog-overlay:has(> .qt-narrow-composer-tools-sheet) {
     align-items: flex-end;
   }

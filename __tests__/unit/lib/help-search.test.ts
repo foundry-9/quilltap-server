@@ -128,7 +128,7 @@ describe('HelpSearch', () => {
 
   describe('search', () => {
     it('should return results from embedded docs with cosine similarity scoring', async () => {
-      const results = await helpSearch.search([1, 0, 0, 0])
+      const results = await helpSearch.search(new Float32Array([1, 0, 0, 0]))
 
       expect(results.length).toBe(3)
       expect(results[0].document.id).toBe('doc-0')
@@ -136,7 +136,7 @@ describe('HelpSearch', () => {
     })
 
     it('should return results sorted by score descending', async () => {
-      const results = await helpSearch.search([0.5, 0.5, 0, 0])
+      const results = await helpSearch.search(new Float32Array([0.5, 0.5, 0, 0]))
 
       expect(results.length).toBe(3)
       for (let i = 1; i < results.length; i++) {
@@ -145,20 +145,20 @@ describe('HelpSearch', () => {
     })
 
     it('should respect the limit parameter', async () => {
-      const results = await helpSearch.search([1, 0, 0, 0], 2)
+      const results = await helpSearch.search(new Float32Array([1, 0, 0, 0]), 2)
       expect(results.length).toBe(2)
     })
 
     it('should handle empty results when no embedded docs exist', async () => {
       mockFindAllWithEmbeddings.mockResolvedValue([])
 
-      const results = await helpSearch.search([1, 0, 0, 0])
+      const results = await helpSearch.search(new Float32Array([1, 0, 0, 0]))
       expect(results).toEqual([])
     })
 
     it('should skip docs with dimension mismatch', async () => {
       // Docs have 4-dimensional embeddings, query has 2 dimensions
-      const results = await helpSearch.search([1, 0])
+      const results = await helpSearch.search(new Float32Array([1, 0]))
 
       expect(results).toEqual([])
     })
@@ -170,7 +170,7 @@ describe('HelpSearch', () => {
         { ...mockHelpDocs[2], embedding: [0, 0, 1, 0] },
       ])
 
-      const results = await helpSearch.search([0, 0, 1, 0])
+      const results = await helpSearch.search(new Float32Array([0, 0, 1, 0]))
       expect(results.length).toBe(1)
       expect(results[0].document.id).toBe('doc-2')
     })
@@ -192,7 +192,7 @@ describe('HelpSearch', () => {
           },
         ])
 
-        const results = await helpSearch.search([0, 0, 0, 1])
+        const results = await helpSearch.search(new Float32Array([0, 0, 0, 1]))
 
         expect(results[0].document.id).toBe('doc-1')
         expect(results[0].score).toBe(1)
@@ -209,7 +209,7 @@ describe('HelpSearch', () => {
           { id: 'c2', docId: 'doc-1', chunkIndex: 1, heading: 'Strong', content: 'strong', embedding: [0.9, 0, 0, 0] },
         ])
 
-        const results = await helpSearch.search([1, 0, 0, 0])
+        const results = await helpSearch.search(new Float32Array([1, 0, 0, 0]))
         const doc1 = results.find(r => r.document.id === 'doc-1')
 
         expect(doc1?.score).toBeCloseTo(0.9, 5)
@@ -221,7 +221,7 @@ describe('HelpSearch', () => {
           { id: 'c1', docId: 'doc-0', chunkIndex: 0, heading: null, content: 'weak', embedding: [0.1, 0, 0, 0] },
         ])
 
-        const results = await helpSearch.search([1, 0, 0, 0])
+        const results = await helpSearch.search(new Float32Array([1, 0, 0, 0]))
         const doc0 = results.find(r => r.document.id === 'doc-0')
 
         // doc-0's own vector is a perfect match; the feeble section must not drag it down.
@@ -232,7 +232,7 @@ describe('HelpSearch', () => {
       it('still ranks docs that have no sections embedded yet', async () => {
         mockChunksWithEmbeddings.mockResolvedValue([])
 
-        const results = await helpSearch.search([1, 0, 0, 0])
+        const results = await helpSearch.search(new Float32Array([1, 0, 0, 0]))
 
         expect(results.length).toBe(3)
         expect(results[0].document.id).toBe('doc-0')
@@ -244,7 +244,7 @@ describe('HelpSearch', () => {
           { id: 'c1', docId: 'doc-1', chunkIndex: 0, heading: 'Stale', content: 'old profile', embedding: [1, 0] },
         ])
 
-        const results = await helpSearch.search([1, 0, 0, 0])
+        const results = await helpSearch.search(new Float32Array([1, 0, 0, 0]))
         const doc1 = results.find(r => r.document.id === 'doc-1')
 
         expect(doc1?.matchedSection).toBeUndefined()
@@ -254,7 +254,7 @@ describe('HelpSearch', () => {
       it('falls back to whole-document scores when the chunk lookup fails', async () => {
         mockChunksWithEmbeddings.mockRejectedValue(new Error('table missing'))
 
-        const results = await helpSearch.search([1, 0, 0, 0])
+        const results = await helpSearch.search(new Float32Array([1, 0, 0, 0]))
 
         expect(results.length).toBe(3)
         expect(results[0].document.id).toBe('doc-0')
@@ -280,7 +280,7 @@ describe('HelpSearch', () => {
           },
         ])
 
-        const results = await helpSearch.search([1, 0, 0, 0], 5, 'sunlit archives')
+        const results = await helpSearch.search(new Float32Array([1, 0, 0, 0]), 5, 'sunlit archives')
 
         expect(results.length).toBe(2)
         expect(results[0].document.id).toBe('doc-0')
@@ -300,7 +300,7 @@ describe('HelpSearch', () => {
           },
         ])
 
-        const results = await helpSearch.search([1, 0, 0, 0], 5, 'cat')
+        const results = await helpSearch.search(new Float32Array([1, 0, 0, 0]), 5, 'cat')
         expect(results.length).toBe(1)
         // Phrase too short to qualify; no boost applied.
         expect(results[0].score).toBeCloseTo(0.5, 5)
@@ -316,7 +316,7 @@ describe('HelpSearch', () => {
           },
         ])
 
-        const results = await helpSearch.search([1, 0, 0, 0]) // no query arg
+        const results = await helpSearch.search(new Float32Array([1, 0, 0, 0])) // no query arg
         expect(results.length).toBe(1)
         expect(results[0].score).toBeCloseTo(0.5, 5)
       })

@@ -90,12 +90,9 @@ export function WardrobeImagesSection({
               images={images}
               thumbnailSize={thumbnailSize}
               missingImages={missingImages}
-              settingAvatar={null}
-              deletingImage={null}
               onImageClick={index => setSelectedIndex(index)}
               onImageError={handleImageError}
               onDownloadImage={handleDownload}
-              entityName={entityName}
               captionFor={captionFor}
             />
           )}

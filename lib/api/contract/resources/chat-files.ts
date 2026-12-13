@@ -3,6 +3,7 @@
  * Part of the API contract (`lib/api/contract/`); see `../define.ts`.
  */
 import { defineResource, destructive, read, write } from '../define';
+import { deleteStoredFileQuery } from '../schemas/files';
 import { tagSchema } from '../schemas/chat-files';
 
 export const chatFiles = defineResource({
@@ -14,7 +15,7 @@ export const chatFiles = defineResource({
         default: read('Answers 400: an action is required'),
         actions: { tag: write("Tag a chat file with a character", { input: tagSchema }) },
       },
-      DELETE: { default: destructive('Delete a chat file and its stored bytes', { response: 'ChatFileDeletedResponse' }) },
+      DELETE: { default: destructive('Delete a chat file by its link id through `deleteStoredFile`; the message it is attached to is a use, so it refuses (`FILE_HAS_ASSOCIATIONS`) unless `dissociate`, which takes it off the message first', { query: deleteStoredFileQuery, response: 'ChatFileDeletedResponse' }) },
     },
   },
 });

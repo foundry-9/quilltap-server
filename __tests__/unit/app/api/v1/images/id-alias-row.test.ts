@@ -1,9 +1,10 @@
 /**
- * `/api/v1/images/[id]` given the link id the image list hands out for a
- * picture whose `files` row records no link (refactor 4.17 Phase 5): the row
- * is found through its alias, so GET answers its metadata and counts, and
- * DELETE removes that row and its bytes (through the storage door, which
- * takes the row's alias link) and nothing else; a picture in use is refused.
+ * `/api/v1/images/[id]` given the link id of a picture whose `files` row
+ * records no link (refactor 4.17 Phase 5; its references were rewritten to
+ * its alias's link): GET answers from that link and the meta the backfill
+ * gave it (Phase 8 part 2: never the row; `fileId` is the link id too), with
+ * its counts; DELETE deletes the link through `deleteStoredFile` (Phase 9; the
+ * door takes the rows that describe it); a picture in use is refused.
  */
 
 import { DELETE, GET } from '@/app/api/v1/images/[id]/route'
@@ -13,6 +14,13 @@ import { fileStorageManager } from '@/lib/file-storage/manager'
 import { createMockRepositoryContainer, setupAuthMocks } from '@/__tests__/unit/lib/fixtures/mock-repositories'
 import { NextRequest } from 'next/server'
 
+jest.mock('@/lib/files/delete-stored-file', () => ({
+  deleteStoredFile: jest.fn(),
+}))
+
+import { deleteStoredFile } from '@/lib/files/delete-stored-file'
+
+const mockDeleteStoredFile = deleteStoredFile as jest.MockedFunction<typeof deleteStoredFile>
 const mockRepos = createMockRepositoryContainer()
 
 const ROW = {
@@ -39,10 +47,17 @@ function install(characters: unknown[] = []) {
     findById: jest.fn(async (id: string) => [ROW, OTHER_ROW].find((r) => r.id === id) ?? null),
     delete: jest.fn(async () => true),
   }
+  const link = { id: 'link-chart', fileId: 'content-chart', mountPointId: 'mp-1', relativePath: 'chat/chart.webp', fileName: 'chart.webp', sha256: 'sha-chart', originalMimeType: 'image/webp', fileSizeBytes: 3, createdAt: ROW.createdAt, updatedAt: ROW.updatedAt }
   ;(mockRepos as any).docMountFileLinks = {
     ...(mockRepos as any).docMountFileLinks,
-    findByIdWithContent: jest.fn(async (id: string) =>
-      id === 'link-chart' ? { id, fileId: 'content-chart', mountPointId: 'mp-1', relativePath: 'chat/chart.webp', fileName: 'chart.webp', sha256: 'sha-chart', originalMimeType: 'image/webp' } : null),
+    findByIdWithContent: jest.fn(async (id: string) => (id === 'link-chart' ? link : null)),
+    findByIdsWithContent: jest.fn(async (ids: string[]) => (ids.includes('link-chart') ? [link] : [])),
+  }
+  // The row's meta, on its alias's link (copy-file-metadata-beside-links-v1).
+  ;(mockRepos as any).docMountLinkMeta = {
+    findByLinkIds: jest.fn(async (ids: readonly string[]) => new Map(ids.includes('link-chart')
+      ? [['link-chart', { linkId: 'link-chart', category: 'IMAGE', source: 'UPLOADED', width: null, height: null, tags: [], createdAt: ROW.createdAt, updatedAt: ROW.updatedAt }]]
+      : [])),
   }
   ;(mockRepos as any).docMountLinkAliases = {
     findLinkIdByLegacyFileId: jest.fn(async () => null),
@@ -65,31 +80,52 @@ beforeEach(() => {
   jest.mocked(fileStorageManager.fileExists).mockResolvedValue(true)
 })
 
-it("GET answers the row behind an alias link, with its link as the id", async () => {
+it("GET answers the picture behind an alias link from the link and its meta, by its link id", async () => {
   install([{ id: 'char-1', defaultImageId: 'link-chart', avatarOverrides: [] }])
   const res = await GET(new NextRequest('http://localhost:3000/api/v1/images/link-chart'), ctx('link-chart'))
   expect(res.status).toBe(200)
   const { data } = await res.json()
-  expect(data).toMatchObject({ id: 'link-chart', fileId: 'row-chart' })
+  expect(data).toMatchObject({
+    id: 'link-chart',
+    linkId: 'link-chart',
+    fileId: 'link-chart',
+    filename: 'chart.webp',
+    filepath: '/api/v1/files/link-chart',
+    source: 'upload',
+    _count: { charactersUsingAsDefault: 1, chatAvatarOverrides: 0 },
+  })
+  // The row is not read.
+  expect((mockRepos as any).files.findByIdOrMountLinkId).not.toHaveBeenCalled()
 })
 
-it('DELETE of an unused picture removes that row and its bytes, and nothing else', async () => {
+it('GET of a retired row id whose bytes are gone names nothing', async () => {
+  install()
+  const res = await GET(new NextRequest('http://localhost:3000/api/v1/images/row-other'), ctx('row-other'))
+  expect(res.status).toBe(404)
+})
+
+it('DELETE of an unused picture deletes its link through deleteStoredFile, and nothing by row', async () => {
   install([{ id: 'char-1', defaultImageId: 'link-elsewhere', avatarOverrides: [] }])
+  mockDeleteStoredFile.mockResolvedValue({
+    status: 'deleted', linkId: 'link-chart', mountPointId: 'mp-1', relativePath: 'chat/chart.webp', rowsDeleted: 1, dissociated: false,
+  })
   const res = await DELETE(new NextRequest('http://localhost:3000/api/v1/images/link-chart', { method: 'DELETE' }), ctx('link-chart'))
 
   expect(res.status).toBe(200)
-  expect(fileStorageManager.deleteFile).toHaveBeenCalledTimes(1)
-  expect(fileStorageManager.deleteFile).toHaveBeenCalledWith(ROW)
-  expect((mockRepos as any).files.delete).toHaveBeenCalledTimes(1)
-  expect((mockRepos as any).files.delete).toHaveBeenCalledWith('row-chart')
+  expect(mockDeleteStoredFile).toHaveBeenCalledWith('link-chart', { dissociate: false }, mockRepos)
+  expect(fileStorageManager.deleteFile).not.toHaveBeenCalled()
+  expect((mockRepos as any).files.delete).not.toHaveBeenCalled()
   expect((mockRepos as any).characters.update).not.toHaveBeenCalled()
 })
 
-it('DELETE of a picture a character holds by its alias link is refused, and nothing goes', async () => {
+it('DELETE of a picture a character holds is refused with its uses, and nothing goes', async () => {
   install([{ id: 'char-1', defaultImageId: 'link-chart', avatarOverrides: [] }])
+  const associations = { characters: [{ id: 'char-1', name: 'Ada', usage: 'default' as const }], messages: [] }
+  mockDeleteStoredFile.mockResolvedValue({ status: 'in-use', linkId: 'link-chart', associations })
   const res = await DELETE(new NextRequest('http://localhost:3000/api/v1/images/link-chart', { method: 'DELETE' }), ctx('link-chart'))
 
   expect(res.status).toBe(400)
+  expect((await res.json()).details.code).toBe('FILE_HAS_ASSOCIATIONS')
   expect(fileStorageManager.deleteFile).not.toHaveBeenCalled()
   expect((mockRepos as any).files.delete).not.toHaveBeenCalled()
 })

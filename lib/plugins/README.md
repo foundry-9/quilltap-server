@@ -41,6 +41,7 @@ Two rules are enforced by tests (`__tests__/unit/lib/plugins/plugin-loader-choke
 | `tool-registry.ts` | Tool plugins. Refuses a tool whose name is reserved for a built-in; the error appears on the plugin's card. Records which plugin (manifest name) owns each registered tool plugin. |
 | `tool-configs.ts` | `loadSavedToolConfigs`: each tool plugin's saved configuration, found under its owning plugin's name and keyed by its registry key. The only reader for tool calls, a turn's offer and the tool list. |
 | `search-provider-registry.ts` | Backends for the `search_web` tool. Records which plugin owns each provider, so the host can read its manifest's base URL default. |
+| `search-base-url.ts` | `resolveSearchBaseUrl`: the base URL a search provider is called with (its manifest's default, else its own `config`'s), for a search and for its key test alike. |
 | `moderation-provider-registry.ts` | Moderation backends for the Concierge. |
 | `system-prompt-registry.ts` | System prompt collections, identified as `pluginShortName/promptName`. |
 

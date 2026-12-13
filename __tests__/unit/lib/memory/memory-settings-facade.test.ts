@@ -86,7 +86,7 @@ describe('resolveMemorySettings', () => {
   })
 
   it('capFor: override → perCharacterCap', async () => {
-    primeDefaults({ enabled: true, perCharacterCap: 5000, perCharacterCapOverrides: { friday: 10000 } })
+    primeDefaults(MemoryMaintenanceSettingsSchema.parse({ enabled: true, perCharacterCap: 5000, perCharacterCapOverrides: { friday: 10000 } }))
     const { maintenance } = await resolveMemorySettings()
     expect(maintenance.capFor('friday')).toBe(10000)
     expect(maintenance.capFor('someone-else')).toBe(5000)

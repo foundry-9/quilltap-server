@@ -56,4 +56,20 @@ describe('applyImportSelection', () => {
     expect(out.mountPoints!.map((m) => m.id)).toEqual(['v2'])
     expect(out.documents!.map((d) => d.mountPointId)).toEqual(['v2'])
   })
+
+  it("a left-out store takes its links' meta with it (refactor 4.17 Phase 10)", () => {
+    const data = { ...bundle(), linkMeta: [{ mountPointId: 'v1', linkId: 'l1' }, { mountPointId: 'v2', linkId: 'l2' }] } as unknown as AnyExportData
+    const out = applyImportSelection(data, { documentStores: ['v2'] })
+    expect(out.linkMeta!.map((m) => m.linkId)).toEqual(['l2'])
+  })
+
+  it('files are selected by id across both record shapes (refactor 4.17 Phase 10)', () => {
+    const data = {
+      libraryFiles: [{ id: 'link-1' }, { id: 'link-2' }],
+      files: [{ id: 'file-1' }, { id: 'file-2' }],
+    } as unknown as AnyExportData
+    const out = applyImportSelection(data, { files: ['link-2', 'file-1'] })
+    expect(out.libraryFiles!.map((f) => f.id)).toEqual(['link-2'])
+    expect(out.files!.map((f) => f.id)).toEqual(['file-1'])
+  })
 })

@@ -18,10 +18,10 @@ import type {
   ModerationResult,
   ModerationCategoryResult,
 } from '@quilltap/plugin-sdk';
-import { createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-sdk/runtime';
+import { callBudgetMs, callSignal, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-sdk/runtime';
 
 import { validateNanoGPTApiKey } from './api-key';
-import { NANOGPT_CHECK_TIMEOUT_MS, nanogptUrl } from './models';
+import { nanogptUrl } from './models';
 
 const logger = createPluginLogger('qtap-plugin-nanogpt:moderation');
 
@@ -54,10 +54,10 @@ export const moderationPlugin: ModerationProviderPlugin = {
     const url = nanogptUrl('/moderations', baseUrl);
     logger.debug('NanoGPT moderation request', { context: 'moderationPlugin.moderate', url, chars: content.length });
 
-    // One deadline for the whole exchange, body included; the host's
-    // gatekeeper falls back when this throws. The call-budget table has no
-    // kind for a moderation call, so the plugin's own 15 s applies.
-    const deadline = AbortSignal.timeout(NANOGPT_CHECK_TIMEOUT_MS);
+    // One deadline for the whole exchange, body included: the call-budget
+    // table's moderation budget. The host's gatekeeper falls back when this
+    // throws.
+    const deadline = callSignal('moderation');
     let response: Response;
     let data: NanoGPTModerationResponse | undefined;
     try {
@@ -74,8 +74,9 @@ export const moderationPlugin: ModerationProviderPlugin = {
       if (response.ok) data = (await response.json()) as NanoGPTModerationResponse;
     } catch (error) {
       if ((error as { name?: unknown } | null)?.name === 'TimeoutError') {
-        logger.warn('NanoGPT moderation timed out', { context: 'moderationPlugin.moderate', timeoutMs: NANOGPT_CHECK_TIMEOUT_MS });
-        throw new Error(`NanoGPT moderation did not answer within ${NANOGPT_CHECK_TIMEOUT_MS / 1000} seconds`, { cause: error });
+        const timeoutMs = callBudgetMs('moderation');
+        logger.warn('NanoGPT moderation timed out', { context: 'moderationPlugin.moderate', timeoutMs });
+        throw new Error(`NanoGPT moderation did not answer within ${timeoutMs / 1000} seconds`, { cause: error });
       }
       throw error;
     }

@@ -3,15 +3,18 @@
 /**
  * Which store a Library view's `StoreRef` names, found through the existing
  * store reads: Quilltap Uploads by the `isUploadsStore` flag on the
- * `GET /api/v1/mount-points` list (never by name), and a project's own store
+ * `GET /api/v1/mount-points` list (never by name), a project's own store
  * by the `officialMountPointId` its store list carries, falling back for a
  * project from before that column was filled to the store the start-up heal
- * would pick among its linked ones.
+ * would pick among its linked ones, and a character's vault by the
+ * `characterDocumentMountPointId` on the character's own record (the
+ * character page's read, `useCharacter`, so it is one cache entry).
  *
  * @module components/library/store-ids
  */
 
 import { useDocumentStoresQuery } from '@/lib/hooks/use-document-stores'
+import { useCharacter } from '@/components/characters/hooks/useCharacter'
 import { useOwnerStoresQuery } from '@/lib/hooks/use-owner-store-links'
 import { pickPrimaryProjectStore, type StoreLike } from '@/lib/mount-index/project-store-naming'
 import { storeRefKind, type StoreRef } from '@/lib/library/views'
@@ -48,8 +51,18 @@ export function useProjectStoreId(projectId: string | null): ResolvedStoreId {
   return { storeId, isLoading: !!projectId && query.isLoading, isError: query.isError }
 }
 
+/** The id of a character's vault, once known (null when it has none). Idle while `characterId` is null. */
+export function useCharacterVaultStoreId(characterId: string | null): ResolvedStoreId {
+  const { character, isLoading, error } = useCharacter(characterId ?? '', { enabled: Boolean(characterId) })
+  return {
+    storeId: character?.characterDocumentMountPointId ?? null,
+    isLoading: !!characterId && isLoading,
+    isError: !!characterId && !!error,
+  }
+}
+
 /**
- * The store a ref names. Both lookups are always called (hooks may not be
+ * The store a ref names. Every lookup is always called (hooks may not be
  * conditional); only the one the ref needs is enabled, so a ref by id costs
  * no read at all.
  */
@@ -57,6 +70,8 @@ export function useStoreRefId(ref: StoreRef): ResolvedStoreId {
   const kind = storeRefKind(ref)
   const uploads = useUploadsStoreId({ enabled: kind === 'uploads' })
   const project = useProjectStoreId('projectId' in ref ? ref.projectId : null)
+  const vault = useCharacterVaultStoreId('characterVault' in ref ? ref.characterVault : null)
   if ('id' in ref) return { storeId: ref.id, isLoading: false, isError: false }
-  return kind === 'uploads' ? uploads : project
+  if (kind === 'uploads') return uploads
+  return kind === 'project' ? project : vault
 }

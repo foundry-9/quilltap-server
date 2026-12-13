@@ -1,6 +1,6 @@
 # Refactor 4.17 — Gates and tooling
 
-**Status:** In progress (Phases 1–6 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Puts every test suite and both type-checks into the gates that are supposed to run them, makes one script the only stamp for the three version fields, gives the grep-tests one file walker, and removes scripts and dependencies nothing uses. Fixes #525, #526, #527 and #529, and wires the check that [the first-party plugins spec](refactor-4-17-first-party-plugins.md) designs for #528.
+**Status:** Complete 2026-12-12 (Phases 1–6 landed 2026-12-07; Phase 7, the burn-down, 2026-12-12, in ten parts). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Puts every test suite and both type-checks into the gates that are supposed to run them, makes one script the only stamp for the three version fields, gives the grep-tests one file walker, and removes scripts and dependencies nothing uses. Fixes #525, #526, #527 and #529, and wires the check that [the first-party plugins spec](refactor-4-17-first-party-plugins.md) designs for #528.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -423,3 +423,109 @@ Departures:
 - Both Jest configs and the build were checked with `ts-node` gone from `node_modules`, not by a separate uninstall step.
 - The `v1` comments in the index generators now say that other code and tests refer to the asset by file name, since the "byte-identical copy" they gave as the reason belonged to the native port.
 - `docs/developer/features/refactor-4-17-data-model-leftovers.md` and the runbook still name some deleted scripts; they are planning documents for this refactor and were left as written.
+
+### Phase 7 (S14.P7), part 1, 2026-12-12
+
+`__tests__/unit/app/` (131 errors, 28 files) and `__tests__/unit/lib/api/` (57 errors, 4 files) are clean: the baseline fell from 1,323 errors in 245 files to 1,135 in 213. The two directories ran 213 suites and 2,116 tests before and after. No application source changed.
+
+Departures:
+
+- Parts land as commits on `main`, not one pull request per directory: the owner's checkout commits on `main` under stage 14's standing instruction.
+- Five route tests (`system/home`, `system/dynamic-backgrounds`, `system/restore`, `documents`, `chats/[id]/qtap-target`) mock `@/lib/api/middleware`, so the exported handler takes the request context the real handler type does not have. Each keeps one local cast of the route export describing the mock's signature. A typed middleware mock in `__tests__/helpers/` would remove the five casts; it belongs with the shared repository-mock kit follow-up (§3).
+- Stale fixtures brought up to date with the real shapes, found once the types were checked: API-key fixtures use `key_value`, tag fixtures `nameLower` and `quickHide`; file and character fixtures come from `createMockFileEntry` and `createMockCharacter`; the pause-sync test no longer passes `triggerContinueModeRef`, which `useChatControls` stopped taking.
+
+### Phase 7 (S14.P7), part 2, 2026-12-12
+
+`__tests__/unit/lib/mount-index/` (140 errors, 10 files) is clean: the baseline fell from 1,135 errors in 213 files to 995 in 203. The same tests ran and passed before and after. No application source changed.
+
+Departures:
+
+- `scenario-item-route-factory.test.ts` mocks `@/lib/api/middleware` too; it keeps one local helper typing the handlers as the mock leaves them, as part 1's five route tests do.
+- Stale fixtures given the fields their types gained: `DocMountPoint` fixtures gained `formerNames`, the three counters and the timestamps (and lost their `as DocMountPoint` casts); `enqueueEmbeddingGenerate` results gained `jobId`. Query vectors in `document-search.test.ts` are real `Float32Array`s.
+
+### Phase 7 (S14.P7), part 3, 2026-12-12
+
+`__tests__/unit/lib/backup/` (126 errors, 11 files) is clean: the baseline fell from 995 errors in 203 files to 869 in 192. The directory's 34 suites and 414 tests passed before and after. No application source changed.
+
+Departures:
+
+- `restore-field-fidelity.test.ts` and `restore-embedding-reconcile.test.ts` call `restore()` with `mode: 'merge'`, a mode `RestoreOptions` no longer has; `restore()` skips both its branches for it, so these tests exercise a no-wipe, no-remap path no caller reaches. Changing the mode would change what they test, so each file types the value once as `LEGACY_MERGE_MODE`, with a comment. Filed as #662 to move them onto the real modes.
+- Four files called `restore(userId, path, opts)`; the current signature is `(path, opts)`. `disguise-ledger-backup.test.ts` had its import block twice. `uuid-remapper.test.ts` types its `randomUUID` mock as returning a plain string, since it hands out placeholder ids on purpose.
+- Fixtures given their real shapes: the `backup-parser` count test's messages use `role: 'USER'`, `createdAt` and `attachments`, and its manifest counts gained `llmLogs`; a mocked library write gained `linkId`. The legacy-shape fixtures in `mount-index-coercion.test.ts` were left as they were.
+
+### Phase 7 (S14.P7), part 4, 2026-12-12
+
+`__tests__/unit/lib/services/` (132 errors, 22 files) is clean: the baseline fell from 869 errors in 192 files to 737 in 170. The directory's 116 suites and 1,739 tests passed before and after. No application source changed.
+
+Departures:
+
+- Fixtures moved onto the current types where they had drifted: LLM-log call types (`'CHAT_MESSAGE'`), timestamp formats (`'ISO8601'`), seat status (`'absent'`, which replaced `'departed'`), file-attachment fallback results (`textContent`, `imageDescription`, `'unsupported'`), `userCharacter` for `persona`, search results with `snippet`, and the tool-option flags added since. Connection and image profiles in `provider-routing.test.ts` now come from the factories.
+- `auto-configure.test.ts` keeps one value the types forbid on purpose: a failed web search with `results: null`, which the service tolerates. It is typed once as `FAILED_SEARCH_WITH_NULL_RESULTS`, with a comment.
+- Four helpers build deliberately partial objects (`providerWith`, `makeChat`, `characterMap`, `charactersOf`) and cast them once, with a comment.
+- `markdown-renderer.service.test.ts` builds its `+…+` pattern with `new RegExp`: the tests' tsconfig targets ES2017, which rejects a named group in a regex literal. The pattern is unchanged.
+- Left as found: a second `buildTools` mock in `turn-tools.test.ts` passes `offer: { kind: 'all' } as never`, not a real `ToolOffer` kind; the cast was already there and the test passes.
+
+### Phase 7 (S14.P7), part 5, 2026-12-12
+
+`__tests__/unit/lib/wardrobe/` (116 errors, 20 files) is clean: the baseline fell from 737 errors in 170 files to 621 in 150. The directory's 57 suites and 805 tests passed before and after. No application source changed. This finishes the directories §5.2 names first.
+
+Departures:
+
+- `routes/wardrobe-route-factory.test.ts` mocks `@/lib/api/middleware` and keeps its three-argument handler calls, through one local `asMocked()` helper, as parts 1 and 2 did.
+- Wardrobe item fixtures written before folders gained `folder: ''`, and some `replace: false`. `ForeignWardrobeImageError` is built with its real two arguments; a `DatabaseStoreError` code `'IO_ERROR'`, no longer a code, became `'CONFLICT'` (the code under test reads only the message).
+- `folder-filing.test.ts` keeps an outfit typed `['top', 'bottom', 'head']`; `'head'` is not a current slot, and filing never reads the types. Typed once as `HEAD_TYPE`, with a comment.
+
+### Phase 7 (S14.P7), part 6, 2026-12-12
+
+`__tests__/unit/components/` and `__tests__/unit/lib/tools/` (103 errors, 32 files) are clean: the baseline fell from 621 errors in 150 files to 518 in 118. The two directories' 371 suites and 3,874 tests passed before and after. No application source changed.
+
+Departures:
+
+- Fixtures given the fields their types gained since they were written (homepage chat, project and character cards, inventory `showInAvatar`, image-profile `parameters`, theme drafts' `styles`, wardrobe `folder`, history `actorToolName`); fields the types dropped were removed where no assertion read them. `help-search-handler.test.ts` mocked `extractSearchTerms` with a shape the source no longer returns; it now returns the real one.
+- Three stale values kept, each typed once with a named constant and a comment: a `'help'` workspace tab kind (`qtap-link-provider.test.ts`), a `{ chatId }` dialog context (`disguises-library.test.tsx`) and a `'personas'` export type (`useExportData.test.ts`).
+- `doc-edit-policy-gates.test.ts` had four `beforeEach(() => jest.clearAllMocks())` arrows returning `jest`; they are block bodies now.
+
+### Phase 7 (S14.P7), part 7, 2026-12-12
+
+`__tests__/unit/lib/chat/` and `__tests__/unit/lib/background-jobs/` (93 errors, 20 files) are clean: the baseline fell from 518 errors in 118 files to 425 in 98. The two directories' 121 suites and 1,584 tests passed before and after. No application source changed.
+
+Departures:
+
+- `established-fact-leaks.test.ts` called `attributeMessagesForCharacter` with four arguments cast `as never`; it now passes the current `(messages, participantId, names)`, with the same assertions. `NoWardrobeImageProfileError` is built with no arguments, as the class takes none.
+- Fixtures moved onto the current types: 24 `TimestampConfig` literals gained `intervalMinutes`; four hand-rolled `makeCharacter` fixtures in the turn-manager tests dropped fields `Character` no longer has and gained the ones it requires; a cheap-LLM selection and a connection profile took their current shapes; seat status `'departed'` became `'absent'`, as in part 4. The shared factory in `__tests__/unit/lib/fixtures/test-factories.ts` is itself in the baseline, so these fixtures could not use it yet; the repository-mock kit follow-up (§3) should give the tests one character factory.
+- `scene-state-tracking.test.ts` mocks `resolveUncensoredCheapLLMSelection` to return `null` by default, which the function never does (it falls back to the standard selection). Kept, typed once as `NO_UNCENSORED_SELECTION` with a comment; a stale default in the test, not a bug in the handler.
+
+### Phase 7 (S14.P7), part 8, 2026-12-12
+
+`__tests__/unit/lib/pascal/`, `lib/import/` and `lib/workspace/` (105 errors, 9 files) are clean: the baseline fell from 425 errors in 98 files to 320 in 89. The three directories' 82 suites and 1,844 tests passed before and after. No application source changed.
+
+Departures:
+
+- `export-format-parser.test.ts`, "should accept data with populated arrays", passed a `data` option `createMockQuilltapExport` does not take, so it was validating the factory's default export. It now spreads the populated `data` over the factory's result, so it checks the data it names; it still passes.
+- The "custom manifest metadata" test keeps `exportedBy` and `exportedAt`, which `QuilltapExportManifest` no longer has: the test checks that the parser passes extra manifest keys through. Typed once with a comment.
+- `quilltap-import-service.test.ts` reads `characters.create` and `memories.create` through two local views typed with the real `(data, { id })` signature; the shared mock in `mock-repositories.ts` is itself in the baseline and still types one parameter (the repository-mock kit follow-up, §3).
+- Fixtures moved onto the current types: `EffectSubjects` gained `now`, gate conditions `subject`, draft effects come from `newDraftEffect('write')`, and `createMockRoleplayTemplate` lost the `pluginName` the type dropped.
+
+### Phase 7 (S14.P7), part 9, 2026-12-12
+
+The rest of `__tests__/unit/lib/` (177 errors, 54 files) is clean, with the shared fixtures: the baseline fell from 320 errors in 89 files to 143 in 35. The directory's 1,243 suites and 17,937 tests passed before and after, and the whole unit suite (34,218 passed, 2 skipped) and the integration suites (567) are unchanged. No application source changed.
+
+Departures:
+
+- `__tests__/unit/lib/fixtures/test-factories.ts` and `mock-repositories.ts` match the current domain types. The persona factories and the `personas` mock repository went with the `Persona` type; nothing used them but unused imports. Character, chat, chat-participant, memory, connection-profile, image-profile, embedding-profile and roleplay-template factories gained their required fields with neutral defaults, and no existing default changed. Where a field had no default before (so a test read `undefined`), the factory uses the falsy value rather than the schema default, to keep behaviour: `courierDeltaMode`, `normalizeL2` and `markdownAsterisks` are `false` in the factories though the schema defaults them to `true`.
+- `chat-utils.test.ts` iterated four Concierge states of which three are gone; it now uses the current three and keeps `'uncensored'` as a named legacy fourth case, which the transforms pass through.
+- Fixtures moved onto current shapes where no assertion reads the field (physical descriptions, wardrobe items, atlas views, help contexts, conversation matches, fold results, recall inputs, memory makers, a disguise seat). `photos/chat-gallery.test.ts` uses `'UPLOADED'` for the retired `'UPLOAD'` source; the gallery treats every non-generated source alike. `operator-doc-view-targets.test.ts` calls `writeDocumentFile` with its real two arguments.
+- Left as found: `logging/create-logger.test.ts` guards its child-logger check with `if (typeof logger.child === 'function')`, and the mocked logger has no `child`, so the check's body probably never runs; the call inside it now uses the real signature.
+
+### Phase 7 (S14.P7), part 10, 2026-12-12
+
+The rest (143 errors, 35 files: the top-level `__tests__/unit/*.test.ts` files, `hooks/`, `services/`, `plugins/`, `image-gen/`, `background-jobs/`, `api/`, `mount-index/` and `__tests__/eval/`) is clean. **The baseline is empty**: `scripts/typecheck-tests.baseline.json` is `{}`, every test file type-checks, and any new error fails the check. The whole unit suite (34,218 passed, 2 skipped) and the integration suites (567) were the same before and after. No application source and no shared fixture changed. The eval test (`memory-consent`) was type-checked only; it skips itself without `MEMORY_CONSENT_EVAL_MODEL`.
+
+Departures:
+
+- Fixtures moved onto the shared factories where they had drifted (`cascade-delete`, `context-management`, the cheap-LLM and attachment-support profile helpers) or gained their single missing field (danger-category labels, plugin-manifest `keywords`, `markdownAsterisks`, `formerNames`, `allowCheapFallback`, a stored blob's `linkId`).
+- `context-management.test.ts` passed `maxMemories: 1` to `buildContext` in six tests about other things (inter-character memories, disguises, the established-fact reminder, digests, persona seating, trailing sections); the option no longer exists and was ignored, so it was removed. No test there claims to cap memories.
+- Three values the types forbid, kept on purpose and typed once with a comment: a profile with no parameters blob (`llm-cheap-llm.test.ts`), an unrecognised image quality forwarded untouched (`openai-image-provider-params.test.ts`), and a free-text style outside the SDK's union (`openrouter-image-provider.test.ts`).
+- Left as found: `web-search-tool.test.ts`'s "type guard behavior" test narrows through `validateWebSearchInput`'s return value and still skips its assertions if it returns `null`.
+
+Outcome of Phase 7: 1,323 errors in 245 files on 2026-12-12 (about 1,394 when §5.2 was written) to none, in ten commits on `main`, each with the same tests passing. Findings filed: #662 (two restore suites run under a removed mode). The shared repository-mock kit (§3) remains a follow-up; the factories in `__tests__/unit/lib/fixtures/` now match the domain types, so it can start from them.

@@ -51,7 +51,10 @@ jest.mock('@/lib/wardrobe/item-images', () => ({
   listWardrobeItemImages: jest.fn(),
   resolveWardrobeItemHome: jest.fn(),
   setCurrentWardrobeItemImage: jest.fn(),
-  toWardrobeImageSummary: (f: { id: string }) => ({ fileId: f.id, url: `/api/v1/files/${f.id}` }),
+  // A listed picture (link and meta), or one an upload just wrote, by its link id.
+  toWardrobeImageSummary: (f: { linkId: string }) => ({ fileId: f.linkId, url: `/api/v1/files/${f.linkId}` }),
+  itemPictureOf: (record: { meta: unknown }) => (record.meta ? record : null),
+  resolvePictureRefs: jest.fn(async () => new Map()),
 }))
 
 jest.mock('@/lib/wardrobe/item-image-generation', () => ({
@@ -167,13 +170,21 @@ beforeEach(() => {
   mockCtx = {
     user: { id: 'user-1', name: 'Ada' },
     repos: {
-      files: { findByIdOrMountLinkId: jest.fn(async (id: string) => ({ id })) },
       // Every `file-*` id here is a stored file's link id; anything else names no link.
-      docMountFileLinks: { findByIdWithContent: jest.fn(async (id: string) => (id.startsWith('file-') ? { id } : null)) },
+      docMountFileLinks: {
+        findByIdWithContent: jest.fn(async (id: string) => (id.startsWith('file-') ? { id } : null)),
+        findByIdsWithContent: jest.fn(async (ids: string[]) => ids.filter((id) => id.startsWith('file-')).map((id) => ({ id }))),
+      },
+      // A generated picture is read from its link's meta (refactor 4.17 Phase 8).
+      docMountLinkMeta: {
+        findByLinkIds: jest.fn(async (ids: string[]) =>
+          new Map(ids.filter((id) => id.startsWith('file-')).map((id) => [id, { linkId: id, category: 'IMAGE' }]))),
+      },
     },
   }
   mockResolveHome.mockResolvedValue(home)
-  mockList.mockResolvedValue([{ id: 'file-b' }, { id: 'file-a' }])
+  // Listed pictures are links, by link id (refactor 4.17 Phase 8).
+  mockList.mockResolvedValue([{ linkId: 'file-b' }, { linkId: 'file-a' }])
 })
 
 describe('GET', () => {
@@ -229,7 +240,7 @@ describe('POST', () => {
     })
 
     it('400s for a foreign file', async () => {
-      mockSetCurrent.mockRejectedValue(new ForeignWardrobeImageError('nope'))
+      mockSetCurrent.mockRejectedValue(new ForeignWardrobeImageError('item-1', 'file-x'))
       const res = await POST(jsonPost('action=set-current&scope=character&id=char-1', { linkId: 'file-x' }), routeCtx)
       expect(res.status).toBe(400)
     })
@@ -272,11 +283,14 @@ describe('POST', () => {
 
   describe('upload', () => {
     it('stores a small image and answers 201', async () => {
-      mockAdd.mockResolvedValue({ file: { id: 'file-new', size: 4 }, item: null })
+      // The picture as written: its link and its meta's provenance (no `files` row).
+      mockAdd.mockResolvedValue({ picture: { linkId: 'link-new', sizeBytes: 4, source: 'UPLOADED', createdAt: 'now', generationPrompt: null, generationModel: null }, linkId: 'link-new', item: null })
       const file = new File([new Uint8Array(1024)], 'coat.png', { type: 'image/png' })
       const res = await POST(uploadPost('action=upload&scope=character&id=char-1', file), routeCtx)
       expect(res.status).toBe(201)
-      expect((await res.json()).current).toBe('file-new')
+      const body = await res.json()
+      expect(body.current).toBe('link-new')
+      expect(body.image).toEqual({ fileId: 'link-new', url: '/api/v1/files/link-new' })
       expect(mockAdd).toHaveBeenCalledWith(mockCtx.repos, home, expect.objectContaining({ kind: 'uploaded', contentType: 'image/webp' }))
     })
 
@@ -319,6 +333,7 @@ describe('POST', () => {
       expect(res.status).toBe(201)
       const body = await res.json()
       expect(body).toMatchObject({ current: 'file-gen', rerouted: true, profile: { id: 'p2' }, prompt: 'the prompt' })
+      expect(body.image).toEqual({ fileId: 'file-gen', url: '/api/v1/files/file-gen' })
       expect(mockGenerate).toHaveBeenCalledWith(mockCtx.repos, {
         userId: 'user-1',
         home,
@@ -328,7 +343,7 @@ describe('POST', () => {
     })
 
     it('400s when no image profile is configured', async () => {
-      mockGenerate.mockRejectedValue(new NoWardrobeImageProfileError('No image profile is configured'))
+      mockGenerate.mockRejectedValue(new NoWardrobeImageProfileError())
       const res = await POST(jsonPost('action=generate&scope=general', {}), routeCtx)
       expect(res.status).toBe(400)
     })

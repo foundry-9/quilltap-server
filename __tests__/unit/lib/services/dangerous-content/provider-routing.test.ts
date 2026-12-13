@@ -15,6 +15,7 @@ import {
 } from '@/lib/concierge/resolver'
 import type { ConciergeSettings } from '@/lib/schemas/settings.types'
 import type { ConnectionProfile, ImageProfile } from '@/lib/schemas/types'
+import { createMockConnectionProfile, createMockImageProfile } from '../../fixtures/test-factories'
 
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: () => ({
@@ -31,29 +32,23 @@ jest.mock('@/lib/repositories/factory', () => ({
 
 const userId = 'user-1'
 
-const originalProfile: ConnectionProfile = {
+const originalProfile: ConnectionProfile = createMockConnectionProfile({
   id: 'orig-1',
   provider: 'OPENAI',
   modelName: 'gpt-4',
   apiKeyId: 'key-1',
-  userId,
   name: 'My OpenAI',
-  createdAt: new Date(),
-  updatedAt: new Date(),
   isDangerousCompatible: false,
-}
+})
 
-const uncensoredProfile: ConnectionProfile = {
+const uncensoredProfile: ConnectionProfile = createMockConnectionProfile({
   id: 'uncensored-1',
   provider: 'LOCAL',
   modelName: 'llama-uncensored',
   apiKeyId: 'key-2',
-  userId,
   name: 'Uncensored Local',
-  createdAt: new Date(),
-  updatedAt: new Date(),
   isDangerousCompatible: true,
-}
+})
 
 function policyFor(
   conciergeMode: 'moderated' | 'unmoderated' | 'locked',
@@ -540,27 +535,21 @@ describe('resolveProviderForDangerousContent', () => {
 })
 
 describe('resolveImageProviderForDangerousContent', () => {
-  const originalImageProfile: ImageProfile = {
+  const originalImageProfile: ImageProfile = createMockImageProfile({
     id: 'img-1',
     provider: 'DALL_E',
-    userId,
     name: 'My DALL-E',
-    createdAt: new Date(),
-    updatedAt: new Date(),
     apiKeyId: 'key-1',
     isDangerousCompatible: false,
-  }
+  })
 
-  const uncensoredImageProfile: ImageProfile = {
+  const uncensoredImageProfile: ImageProfile = createMockImageProfile({
     id: 'img-uncensored-1',
     provider: 'STABILITY',
-    userId,
     name: 'Uncensored Stability',
-    createdAt: new Date(),
-    updatedAt: new Date(),
     apiKeyId: 'key-2',
     isDangerousCompatible: true,
-  }
+  })
 
   const originalApiKey = 'sk-image-key'
 

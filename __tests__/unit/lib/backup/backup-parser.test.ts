@@ -115,6 +115,7 @@ function createBackupZipFile(options: {
       groupDocMountLinks: options.groupDocMountLinks?.length || 0,
       groupCharacterMembers: options.groupCharacterMembers?.length || 0,
       textReplacementRules: options.textReplacementRules?.length || 0,
+      llmLogs: 0,
     },
     ...options.manifest,
   }
@@ -1000,9 +1001,10 @@ describe('Backup Parser', () => {
         messages: Array(10).fill(null).map((_, j) => ({
           id: `msg-${i}-${j}`,
           type: 'message' as const,
-          role: 'user' as const,
+          role: 'USER' as const,
           content: 'Test message',
-          timestamp: new Date().toISOString(),
+          attachments: [],
+          createdAt: new Date().toISOString(),
         })),
       }))
 

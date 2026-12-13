@@ -14,16 +14,22 @@ import { maskApiKey } from '@/lib/encryption';
 import { Provider } from '@/lib/schemas/types';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { searchProviderRegistry } from '@/lib/plugins/search-provider-registry';
+import { resolveSearchBaseUrl } from '@/lib/plugins/search-base-url';
 import { logger } from '@/lib/logger';
 import { z } from 'zod';
 import { ApiKeyTestSchema, ApiKeyUpdateSchema } from '@/lib/api-keys/api-key-input';
 import { notFound, badRequest, serverError } from '@/lib/api/responses';
 import { API } from '@/lib/api/contract';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { releaseEmbeddingJobsAwaitingKey } from '@/lib/background-jobs/embedding-key-hold';
 
 /**
  * Test API key validity using the provider plugin's validateApiKey method.
  * Checks both LLM providers and search providers.
+ *
+ * A search provider is tested at the base URL its searches use
+ * (`resolveSearchBaseUrl`, #607): its declared default. No setting holds a
+ * search base URL, so a `baseUrl` in the request body is ignored for one.
  */
 async function testProviderApiKey(
   provider: Provider,
@@ -37,9 +43,19 @@ async function testProviderApiKey(
       return { valid: isValid };
     }
 
-    // Try search provider (uses URL rewriting for VM/container environments)
+    // Try search provider, at the address its searches use
     if (searchProviderRegistry.hasProvider(provider)) {
-      const isValid = await searchProviderRegistry.validateApiKey(provider, apiKey, baseUrl);
+      const searchProvider = searchProviderRegistry.getProvider(provider);
+      const { baseUrl: searchBaseUrl, source } = searchProvider
+        ? resolveSearchBaseUrl(searchProvider)
+        : { baseUrl: undefined, source: 'none' as const };
+      logger.debug('[API Keys v1] Testing a search provider key at its search base URL', {
+        provider,
+        source,
+        hasBaseUrl: searchBaseUrl !== undefined,
+        ignoredRequestBaseUrl: baseUrl !== undefined,
+      });
+      const isValid = await searchProviderRegistry.validateApiKey(provider, apiKey, searchBaseUrl);
       return { valid: isValid };
     }
 
@@ -116,6 +132,12 @@ export const PUT = createContextParamsHandler<{ id: string }>(
       }
 
       logger.info('[API Keys v1] Key updated', { keyId: id });
+
+      // A key that now has a value may be the one a held embedding job
+      // waits for (#648).
+      if (apiKey !== undefined) {
+        await releaseEmbeddingJobsAwaitingKey();
+      }
 
       return NextResponse.json({
         apiKey: {

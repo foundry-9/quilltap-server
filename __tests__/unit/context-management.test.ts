@@ -39,6 +39,7 @@ import {
 import { INFORM_BLOCK_HEADER } from '@/lib/chat/context/inform-block'
 import { resetFrozenArchiveCacheForTests } from '@/lib/memory/recall/archive'
 import type { ChatParticipantBase, Character, Memory } from '@/lib/schemas/types'
+import { createMockChat, createMockCharacter, createMockMemory } from '@/__tests__/unit/lib/fixtures/test-factories'
 import { searchRecall } from '@/lib/memory/recall/search'
 import { getRepositories } from '@/lib/repositories/factory'
 import { buildCommonplaceLLMContext } from '@/lib/services/commonplace-notifications/writer'
@@ -583,11 +584,13 @@ describe('Context Manager', () => {
       id: 'char-1',
       type: 'CHARACTER',
       characterId: 'char-1',
+      controlledBy: 'llm',
       connectionProfileId: null,
       imageProfileId: null,
 
       displayOrder: 0,
       isActive: true,
+      status: 'active',
       hasHistoryAccess: false,
       joinScenario: null,
       createdAt: '2024-01-05T00:00:00.000Z',
@@ -623,6 +626,7 @@ describe('Context Manager', () => {
 
       displayOrder: 0,
       isActive: true,
+      status: 'active',
       hasHistoryAccess: true,
       joinScenario: null,
       createdAt,
@@ -639,6 +643,7 @@ describe('Context Manager', () => {
 
       displayOrder: 0,
       isActive: true,
+      status: 'active',
       hasHistoryAccess: true,
       joinScenario: null,
       createdAt,
@@ -646,9 +651,8 @@ describe('Context Manager', () => {
     }
 
     const characterMap = new Map<string, Character>([
-      ['char-1', {
+      ['char-1', createMockCharacter({
         id: 'char-1',
-        userId: 'user',
         name: 'Lyra',
         title: 'Navigator',
         description: null,
@@ -657,7 +661,6 @@ describe('Context Manager', () => {
         firstMessage: null,
         exampleDialogues: null,
         systemPrompts: [],
-        avatarUrl: null,
         defaultImageId: null,
         defaultConnectionProfileId: null,
         sillyTavernData: null,
@@ -666,13 +669,11 @@ describe('Context Manager', () => {
         partnerLinks: [],
         tags: [],
         avatarOverrides: [],
-        physicalDescriptions: [],
         createdAt,
         updatedAt: createdAt,
-      }],
-      ['char-2', {
+      })],
+      ['char-2', createMockCharacter({
         id: 'char-2',
-        userId: 'user',
         name: 'Iris',
         title: null,
         description: 'Strategist',
@@ -681,7 +682,6 @@ describe('Context Manager', () => {
         firstMessage: null,
         exampleDialogues: null,
         systemPrompts: [],
-        avatarUrl: null,
         defaultImageId: null,
         defaultConnectionProfileId: null,
         sillyTavernData: null,
@@ -690,13 +690,11 @@ describe('Context Manager', () => {
         partnerLinks: [],
         tags: [],
         avatarOverrides: [],
-        physicalDescriptions: [],
         createdAt,
         updatedAt: createdAt,
-      }],
-      ['char-user', {
+      })],
+      ['char-user', createMockCharacter({
         id: 'char-user',
-        userId: 'user',
         name: 'Alex',
         title: null,
         description: 'Curious human',
@@ -705,7 +703,6 @@ describe('Context Manager', () => {
         firstMessage: null,
         exampleDialogues: null,
         systemPrompts: [],
-        avatarUrl: null,
         defaultImageId: null,
         defaultConnectionProfileId: null,
         sillyTavernData: null,
@@ -714,10 +711,9 @@ describe('Context Manager', () => {
         partnerLinks: [],
         tags: [],
         avatarOverrides: [],
-        physicalDescriptions: [],
         createdAt,
         updatedAt: createdAt,
-      }],
+      })],
     ])
 
     const allParticipants = [charParticipant, otherCharParticipant, userCharParticipant]
@@ -761,6 +757,7 @@ describe('Context Manager', () => {
 
       displayOrder: 0,
       isActive: true,
+      status: 'active',
       hasHistoryAccess: true,
       joinScenario: null,
       createdAt: timestamp,
@@ -777,19 +774,20 @@ describe('Context Manager', () => {
 
       displayOrder: 0,
       isActive: true,
+      status: 'active',
       hasHistoryAccess: true,
       joinScenario: null,
       createdAt: timestamp,
       updatedAt: timestamp,
     }
 
-    const characterA: Character = {
+    const characterA: Character = createMockCharacter({
       id: 'char-a',
       name: 'Lyra',
       title: null,
       description: null,
       personality: null,
-      scenario: null,
+      scenarios: [],
       firstMessage: null,
       exampleDialogues: null,
       systemPrompts: [{
@@ -800,7 +798,6 @@ describe('Context Manager', () => {
         createdAt: timestamp,
         updatedAt: timestamp,
       }],
-      avatarUrl: null,
       defaultImageId: null,
       defaultConnectionProfileId: null,
       sillyTavernData: null,
@@ -809,22 +806,20 @@ describe('Context Manager', () => {
       partnerLinks: [],
       tags: [],
       avatarOverrides: [],
-      physicalDescriptions: [],
       createdAt: timestamp,
       updatedAt: timestamp,
-    }
+    })
     const characterB: Character = { ...characterA, id: 'char-b', name: 'Iris', talkativeness: 0.4 }
-    const characterUser: Character = {
+    const characterUser: Character = createMockCharacter({
       id: 'char-user',
       name: 'Alex',
       title: null,
       description: 'Curious',
       personality: null,
-      scenario: null,
+      scenarios: [],
       firstMessage: null,
       exampleDialogues: null,
       systemPrompts: [],
-      avatarUrl: null,
       defaultImageId: null,
       defaultConnectionProfileId: null,
       sillyTavernData: null,
@@ -833,10 +828,9 @@ describe('Context Manager', () => {
       partnerLinks: [],
       tags: [],
       avatarOverrides: [],
-      physicalDescriptions: [],
       createdAt: timestamp,
       updatedAt: timestamp,
-    }
+    })
 
     const participantCharacters = new Map<string, Character>([
       ['char-a', characterA],
@@ -845,7 +839,7 @@ describe('Context Manager', () => {
     ])
     const allParticipants = [participantA, participantB, userParticipant]
 
-    const memory: Memory = {
+    const memory: Memory = createMockMemory({
       id: 'mem-1',
       characterId: 'char-a',
       aboutCharacterId: 'char-b',
@@ -861,7 +855,7 @@ describe('Context Manager', () => {
       lastAccessedAt: null,
       createdAt: timestamp,
       updatedAt: timestamp,
-    }
+    })
 
     it('retrieves inter-character memories and injects them into context', async () => {
       const repoMock = {
@@ -890,7 +884,7 @@ describe('Context Manager', () => {
         userId: 'user',
         character: characterA,
         userCharacter: { name: 'Alex', description: 'Curious' },
-        chat: {
+        chat: createMockChat({
           id: 'chat-1',
           participants: allParticipants,
           title: 'Test Chat',
@@ -902,16 +896,15 @@ describe('Context Manager', () => {
           lastRenameCheckInterchange: 0,
           createdAt: timestamp,
           updatedAt: timestamp,
-        },
+        }),
         existingMessages: [
           { role: 'USER', content: 'Hello', id: 'm1' },
           { role: 'ASSISTANT', content: 'Greetings', id: 'm2' },
         ],
         newUserMessage: 'Ready for the next task?',
   
-        embeddingProfileId: null,
+        embeddingProfileId: undefined,
         skipMemories: false,
-        maxMemories: 1,
         minMemoryImportance: 0.3,
         respondingParticipant: participantA,
         allParticipants,
@@ -973,7 +966,7 @@ describe('Context Manager', () => {
         modelName: 'gpt-4o',
         userId: 'user',
         character: characterA,
-        chat: {
+        chat: createMockChat({
           id: 'chat-solo',
           participants: [soloSeat],
           title: 'Test Chat',
@@ -985,12 +978,11 @@ describe('Context Manager', () => {
           lastRenameCheckInterchange: 0,
           createdAt: timestamp,
           updatedAt: timestamp,
-        },
+        }),
         existingMessages: [],
         newUserMessage: 'Who goes there?',
-        embeddingProfileId: null,
+        embeddingProfileId: undefined,
         skipMemories: true,
-        maxMemories: 1,
         minMemoryImportance: 0.3,
         respondingParticipant: soloSeat,
         allParticipants: [soloSeat],
@@ -1039,7 +1031,7 @@ describe('Context Manager', () => {
           userId: 'user',
           character: characterA,
           userCharacter: { name: 'Alex', description: 'Curious' },
-          chat: {
+          chat: createMockChat({
             id: 'chat-facts',
             participants: allParticipants,
             title: 'Test Chat',
@@ -1051,15 +1043,14 @@ describe('Context Manager', () => {
             lastRenameCheckInterchange: 0,
             createdAt: timestamp,
             updatedAt: timestamp,
-          },
+          }),
           existingMessages: [
             { role: 'USER', content: 'Hello', id: 'm1' },
             { role: 'ASSISTANT', content: 'Greetings', id: 'm2' },
           ],
           newUserMessage: 'Ready for the next task?',
-          embeddingProfileId: null,
+          embeddingProfileId: undefined,
           skipMemories: true,
-          maxMemories: 1,
           minMemoryImportance: 0.3,
           respondingParticipant: participantA,
           allParticipants,
@@ -1127,7 +1118,7 @@ describe('Context Manager', () => {
         userId: 'user',
         character: characterA,
         userCharacter: { name: 'Alex', description: 'Curious' },
-        chat: {
+        chat: createMockChat({
           id: 'chat-224',
           participants: allParticipants,
           title: 'Test Chat',
@@ -1139,15 +1130,14 @@ describe('Context Manager', () => {
           lastRenameCheckInterchange: 0,
           createdAt: timestamp,
           updatedAt: timestamp,
-        },
+        }),
         existingMessages: [
           { role: 'USER', content: 'Hello', id: 'm1' },
           { role: 'ASSISTANT', content: 'Greetings', id: 'm2' },
         ],
         newUserMessage: 'Ready for the next task?',
-        embeddingProfileId: null,
+        embeddingProfileId: undefined,
         skipMemories: false,
-        maxMemories: 1,
         minMemoryImportance: 0.3,
         respondingParticipant: participantA,
         allParticipants,
@@ -1299,7 +1289,7 @@ describe('Context Manager', () => {
         userId: 'user',
         character: characterA,
         userCharacter: { name: 'Alex', description: 'Curious' },
-        chat: {
+        chat: createMockChat({
           id: 'chat-1',
           participants: allParticipants,
           title: 'Test Chat',
@@ -1311,15 +1301,14 @@ describe('Context Manager', () => {
           lastRenameCheckInterchange: 0,
           createdAt: timestamp,
           updatedAt: timestamp,
-        },
+        }),
         existingMessages: [
           { role: 'USER', content: 'Hello', id: 'm1' },
           { role: 'ASSISTANT', content: 'Greetings', id: 'm2' },
         ],
         newUserMessage: 'Ready for the next task?',
-        embeddingProfileId: null,
+        embeddingProfileId: undefined,
         skipMemories: true,
-        maxMemories: 1,
         minMemoryImportance: 0.3,
         respondingParticipant: participantA,
         allParticipants,
@@ -1397,9 +1386,8 @@ describe('Context Manager', () => {
           existingMessages: [
             { role: 'ASSISTANT', content: 'Charlie, you have not answered anything for an hour.', id: 'm1' },
           ],
-          embeddingProfileId: null,
+          embeddingProfileId: undefined,
           skipMemories: true,
-          maxMemories: 1,
           minMemoryImportance: 0.3,
           respondingParticipant: participantA,
           allParticipants: seatedWithoutPersona,
@@ -1721,7 +1709,6 @@ describe('Context Manager', () => {
           newUserMessage: opts.newUserMessage ?? undefined,
           embeddingProfileId: null,
           skipMemories: !opts.recall,
-          maxMemories: 1,
           minMemoryImportance: 0.3,
           respondingParticipant: participantA,
           allParticipants,

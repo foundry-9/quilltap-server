@@ -159,7 +159,7 @@ describe('executeGlobalReplace', () => {
 
     await executeGlobalReplace(request(['messages', 'staff-messages', 'memories'], { progressId }), 'user-1');
 
-    const { replay, unsubscribe } = subscribeOperationProgress<{ kind: string } & Record<string, unknown>>(progressId, () => {});
+    const { replay, unsubscribe } = subscribeOperationProgress<{ kind: string; ts: number } & Record<string, unknown>>(progressId, () => {});
     unsubscribe();
     const kinds = replay.map((event) => event.kind);
     expect(kinds[0]).toBe('target');

@@ -228,7 +228,7 @@ describe('ClientLogger', () => {
     jest.useFakeTimers();
 
     // Mock fetch globally
-    globalThis.fetch = jest.fn();
+    globalThis.fetch = jest.fn<typeof fetch>();
 
     // Mock console methods
     jest.spyOn(console, 'error').mockImplementation(() => {});

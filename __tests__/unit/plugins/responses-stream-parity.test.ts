@@ -51,6 +51,7 @@ import {
   type ResponsesCreateCall,
   type ResponsesStreamProvider,
 } from '../../helpers/responses-stream-cases'
+import { withThinkingBlocks } from '../../helpers/with-thinking-blocks'
 
 const PROVIDERS: Readonly<Record<ResponsesStreamProvider, () => TextProvider>> = {
   openai: () => new OpenAIProvider() as unknown as TextProvider,
@@ -152,6 +153,15 @@ describe.each(RESPONSES_STREAM_PROVIDERS.map((p) => [p]))('%s', (provider) => {
     const recorded = fixture(provider, 'nameless-tool-call')
     expect(recorded.model).toBe(modelFor(provider, 'nameless-tool-call'))
     expect(await run(provider, 'nameless-tool-call')).toEqual(withoutNamelessCalls(recorded))
+  })
+
+  it('sends and gives exactly as recorded when a tool-call turn carries thinking blocks (#548)', async () => {
+    const recorded = fixture(provider, 'tool-call')
+    const testCase = withThinkingBlocks(RESPONSES_STREAM_CASES['tool-call'])
+    expect(await runResponsesStreamCase(PROVIDERS[provider](), modelFor(provider, 'tool-call'), testCase, answer)).toEqual({
+      stream: recorded.stream,
+      send: recorded.send,
+    })
   })
 })
 

@@ -13,6 +13,12 @@ import {
   assembleQtapExport,
   type AIImportStepResults,
 } from '@/lib/services/ai-import.service'
+import type { QuilltapExportData } from '@/lib/export/types'
+
+// The qtap export data is a union of per-kind shapes; these tests assemble a
+// character export, so read its characters as plain records.
+const charactersOf = (data: QuilltapExportData) =>
+  (data as { characters: Array<Record<string, unknown>> }).characters
 
 describe('CHARACTER_BASICS_PROMPT', () => {
   it('asks the LLM to populate an identity field', () => {
@@ -53,14 +59,14 @@ describe('assembleQtapExport', () => {
 
   it('writes identity onto the assembled character', () => {
     const result = assembleQtapExport(baseStepResults, false, false, '4.4-dev')
-    const characters = result.data.characters as Array<Record<string, unknown>>
+    const characters = charactersOf(result.data)
     expect(characters).toHaveLength(1)
     expect(characters[0].identity).toBe(baseStepResults.character_basics!.identity)
   })
 
   it('preserves description and personality alongside identity', () => {
     const result = assembleQtapExport(baseStepResults, false, false, '4.4-dev')
-    const character = (result.data.characters as Array<Record<string, unknown>>)[0]
+    const character = charactersOf(result.data)[0]
     expect(character.description).toBe(baseStepResults.character_basics!.description)
     expect(character.personality).toBe(baseStepResults.character_basics!.personality)
   })
@@ -75,7 +81,7 @@ describe('assembleQtapExport', () => {
       },
     }
     const result = assembleQtapExport(stepResultsWithoutIdentity, false, false, '4.4-dev')
-    const character = (result.data.characters as Array<Record<string, unknown>>)[0]
+    const character = charactersOf(result.data)[0]
     expect('identity' in character).toBe(false)
     expect(character.identity).toBeUndefined()
   })

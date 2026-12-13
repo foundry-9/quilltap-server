@@ -23,7 +23,7 @@ The same **Upload here** button is at the bottom of every document store in the 
 ## Upload to a Project
 
 1. Open **Library** and choose **Projects**, then open the project.
-2. Find the **Files** card and click **Upload Files**.
+2. Open the **Files** card, go into the folder you want, and click **Upload here**.
 
 A project's files are saved in the project's own document store, where characters in that project's chats can reach them. See [Project Files](project-files.md).
 
@@ -32,7 +32,7 @@ A project's files are saved in the project's own document store, where character
 In the Salon (the chat screen), the composer has a column of buttons. Two of them add files:
 
 - **Attach file** (the paperclip) uploads a file from your computer. You can also paste or drop a picture into the composer.
-- **Attach file from library** picks a file Quilltap already holds. Choose where to look: **Quilltap Uploads**, your photo gallery, a project, a group, or any document store. Quilltap posts a note in the chat and attaches the file.
+- **Attach file from library** picks a file Quilltap already holds. Choose where to look: **Quilltap Uploads**, your photo gallery, a project, a group, or any document store, then click the file. The photo gallery is your persona's photo album when you play a character in the chat (it is titled with that character's name), and **My Photos** otherwise. It is the same picture browser as the My Photos page, with search and **Load more**. Quilltap posts a note in the chat and attaches the file.
 
 A file you attach is also stored as a normal file:
 
@@ -57,7 +57,7 @@ When a chat has several characters, Quilltap shows the attachment to each charac
 
 ## Upload for a Character
 
-Portraits and other character pictures are uploaded from the character's own page in Aurora. They are saved in the character's vault (its private document store). See [Characters](characters.md).
+Portraits and other character pictures are uploaded from the character's own page in Aurora: with **Upload here** in the **Photo Album** on the **Photos** card, or with **Upload…** in the avatar's menu, which then opens the avatar picker. They are saved in the album, the `photos/` folder of the character's vault (its private document store). See [A Character's Photo Album](character-gallery.md).
 
 ## What Quilltap Does with a File on Arrival
 

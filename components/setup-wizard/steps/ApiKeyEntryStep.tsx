@@ -113,10 +113,16 @@ export function ApiKeyEntryStep({ state, dispatch }: ApiKeyEntryStepProps) {
           if (plan.replaceId) {
             await updateApiKeyValue(plan.replaceId, plan.key)
             apiKeyId = plan.replaceId
+            storedByWizard = true
           } else {
-            apiKeyId = (await createApiKey(provider.id, label, plan.key)).id
+            // A key already stored with this value (by another wizard session,
+            // or by hand) is reused, not stored twice (#646). This run did not
+            // store it, so validating a different key later stores a new one
+            // rather than overwriting it.
+            const stored = await createApiKey(provider.id, label, plan.key)
+            apiKeyId = stored.id
+            storedByWizard = !stored.reused
           }
-          storedByWizard = true
         }
 
         updateFormState(provider.id, {

@@ -26,8 +26,12 @@
  * synchronous `db.transaction`, where progress cannot reach the loading
  * screen anyway (`.claude/commands/commit.md` step 3b).
  *
- * The table itself is left as it was, frozen, for one release; nothing reads
- * or writes it after this pass. `drop-chat-settings-table-v1` (4.18) drops it.
+ * The row-picking and the writes are `foldSingleUserChatSettingsRow`
+ * (`migrations/lib/fold-chat-settings-row.ts`), which
+ * `drop-chat-settings-table-v1` also runs when it finds this pass unrecorded.
+ *
+ * The table itself was left as it was, frozen, for one release; nothing read
+ * or wrote it after this pass. `drop-chat-settings-table-v1` (4.18) drops it.
  *
  * `shouldRun`: the table exists, holds a single-user row, and at least one
  * preference key is absent (the spec's test is the `display` key; any absent
@@ -41,16 +45,9 @@
 import type { Migration, MigrationResult } from '../types';
 import { logger } from '../lib/logger';
 import { isSQLiteBackend, getSQLiteDatabase, sqliteTableExists } from '../lib/database-utils';
+import { foldSingleUserChatSettingsRow } from '../lib/fold-chat-settings-row';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
-import { classifySchemaColumns } from '@/lib/database/schema-translator';
 import { PREFERENCE_KEYS } from '@/lib/instance-settings/keys';
-import {
-  LegacyChatSettingsRowSchema,
-  decodeStoredLegacyRow,
-  legacyRowToKeys,
-  pickInstanceRow,
-} from '@/lib/instance-settings/legacy-row';
-import { encodePreferenceValue } from '@/lib/instance-settings/preference-rows';
 
 const MIGRATION_ID = 'fold-chat-settings-into-instance-settings-v1';
 const LOG_CONTEXT = `migration.${MIGRATION_ID}`;
@@ -124,45 +121,7 @@ export const foldChatSettingsIntoInstanceSettingsMigration: Migration = {
     const startTime = Date.now();
 
     try {
-      const db = getSQLiteDatabase();
-      const kinds = classifySchemaColumns('chat_settings', LegacyChatSettingsRowSchema);
-
-      const outcome = db.transaction((): { written: number; kept: number; rows: number; folded: boolean } => {
-        const stored = db
-          .prepare('SELECT * FROM "chat_settings" WHERE "userId" = ? ORDER BY "updatedAt" DESC')
-          .all(SINGLE_USER_ID) as Array<Record<string, unknown>>;
-        const row = pickInstanceRow(stored.map((r) => decodeStoredLegacyRow(r, kinds)));
-        if (!row) {
-          logger.warn('No single-user chat settings row could be read; nothing to fold', {
-            context: LOG_CONTEXT,
-            rows: stored.length,
-          });
-          return { written: 0, kept: 0, rows: stored.length, folded: false };
-        }
-
-        const insert = db.prepare(
-          'INSERT INTO "instance_settings" ("key", "value") VALUES (?, ?) ON CONFLICT("key") DO NOTHING',
-        );
-        let written = 0;
-        let kept = 0;
-        for (const [key, value] of Object.entries(legacyRowToKeys(row))) {
-          const changes = insert.run(key, encodePreferenceValue(value)).changes;
-          if (changes > 0) {
-            written++;
-          } else {
-            kept++;
-            logger.debug('Kept an existing preference key', { context: LOG_CONTEXT, key });
-          }
-        }
-        logger.debug('Folded the chat settings row', {
-          context: LOG_CONTEXT,
-          chatSettingsId: row.id,
-          rows: stored.length,
-          written,
-          kept,
-        });
-        return { written, kept, rows: stored.length, folded: true };
-      })();
+      const outcome = foldSingleUserChatSettingsRow(getSQLiteDatabase(), LOG_CONTEXT);
 
       const durationMs = Date.now() - startTime;
       logger.info('Folded the chat settings row into instance settings', {

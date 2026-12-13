@@ -30,7 +30,7 @@ const enqueue = enqueueMemoryExtraction as jest.Mock
 const cand = (n: number, userId = `u${n}`) => ({ userId, chatId: `chat${n}`, anchorMessageId: `m${n}`, connectionProfileId: `p${n}` })
 
 /** The queue as `findAbsorbers` reads it: the requested type only, PENDING and PROCESSING. */
-function jobsInFlight(pending: Array<{ type: string }>, processing: Array<{ type: string }> = []) {
+function jobsInFlight(pending: Array<{ type: string; payload?: Record<string, unknown> }>, processing: Array<{ type: string; payload?: Record<string, unknown> }> = []) {
   const findAbsorbers = jest.fn(async (type: string, statuses: string[]) => [
     ...(statuses.includes('PENDING') ? pending : []),
     ...(statuses.includes('PROCESSING') ? processing : []),

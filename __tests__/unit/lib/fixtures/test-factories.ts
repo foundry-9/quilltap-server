@@ -9,7 +9,6 @@
 import { randomUUID } from 'crypto';
 import type {
   Character,
-  Persona,
   ChatMetadata,
   ChatParticipantBase,
   Tag,
@@ -26,7 +25,6 @@ import type {
   QuilltapExport,
   QuilltapExportManifest,
   ExportedCharacter,
-  ExportedPersona,
   ExportedChat,
   SanitizedConnectionProfile,
   SanitizedImageProfile,
@@ -87,36 +85,17 @@ export function createMockCharacter(overrides: Partial<Character> = {}): Charact
     sillyTavernData: null,
     isFavorite: false,
     npc: false,
+    controlledBy: 'llm',
+    canChooseOutfit: false,
+    canDrawDiagrams: false,
+    diagramStyle: 'handDrawn',
+    kind: 'roleplay',
+    aliases: [],
     talkativeness: 0.5,
     partnerLinks: [],
     tags: [],
     avatarOverrides: [],
     physicalDescription: null,
-    createdAt: now,
-    updatedAt: now,
-    ...overrides,
-  };
-}
-
-/**
- * Create a mock Persona with defaults
- */
-export function createMockPersona(overrides: Partial<Persona> = {}): Persona {
-  const now = generateTimestamp();
-
-  return {
-    id: generateId(),
-    userId: generateId(),
-    name: 'Test Persona',
-    title: null,
-    description: 'A test persona for unit tests',
-    personalityTraits: null,
-    avatarUrl: null,
-    defaultImageId: null,
-    sillyTavernData: null,
-    characterLinks: [],
-    tags: [],
-    physicalDescriptions: [],
     createdAt: now,
     updatedAt: now,
     ...overrides,
@@ -135,7 +114,7 @@ export function createMockChatParticipant(
   return {
     id: generateId(),
     type,
-    characterId: type === 'CHARACTER' ? generateId() : null,
+    characterId: generateId(),
     connectionProfileId: type === 'CHARACTER' ? generateId() : null,
     imageProfileId: null,
     roleplayTemplateId: null,
@@ -183,6 +162,37 @@ export function createMockChat(overrides: Partial<ChatMetadata> = {}): ChatMetad
     chatType: 'salon',
     isPaused: false,
     turnQueue: '[]',
+    compactionGeneration: 0,
+    lastSummaryTurn: 0,
+    lastSummaryTokens: 0,
+    lastFullRebuildTurn: 0,
+    summaryAnchorMessageIds: [],
+    storytellerInviteFilter: false,
+    isManuallyRenamed: false,
+    impersonatingParticipantIds: [],
+    allLLMPauseTurnCount: 0,
+    spokenThisCycleParticipantIds: '[]',
+    cycleOrderParticipantIds: '[]',
+    documentEditingMode: false,
+    documentMode: 'normal',
+    dividerPosition: 45,
+    terminalMode: 'normal',
+    rightPaneVerticalSplit: 50,
+    totalPromptTokens: 0,
+    totalCompletionTokens: 0,
+    totalCacheReadTokens: 0,
+    totalCacheWriteTokens: 0,
+    requestFullContextOnNextMessage: false,
+    disabledTools: [],
+    disabledToolGroups: [],
+    forceToolsOnNextMessage: false,
+    allowCrossCharacterVaultReads: false,
+    state: {},
+    agentTurnCount: 0,
+    dangerCategories: [],
+    runMilestonesAnnounced: 0,
+    runDestructiveToolsAllowed: 0,
+    budgetExcludeCacheHits: 1,
     createdAt: now,
     updatedAt: now,
     ...overrides,
@@ -226,6 +236,13 @@ export function createMockMemory(overrides: Partial<Memory> = {}): Memory {
     importance: 0.5,
     embedding: null,
     reinforcementCount: 1,
+    entities: [],
+    kind: 'semantic',
+    relatedMemoryIds: [],
+    reinforcedImportance: 0.5,
+    tier: 'hot',
+    consolidatedFrom: [],
+    keystone: false,
     source: 'MANUAL',
     sourceMessageId: null,
     lastAccessedAt: null,
@@ -254,6 +271,27 @@ export function createMockConnectionProfile(
     isDefault: false,
     isCheap: false,
     allowWebSearch: false,
+    transport: 'api',
+    courierDeltaMode: false,
+    useNativeWebSearch: false,
+    allowToolUse: true,
+    pseudoToolMode: 'auto',
+    allowTierFallback: false,
+    isDangerousCompatible: false,
+    supportsImageUpload: false,
+    maxImagesPerRequest: 4,
+    toolResultVerbatimTurns: 3,
+    sortIndex: 0,
+    chatCallCount: 0,
+    chatPromptTokens: 0,
+    chatCompletionTokens: 0,
+    chatCacheReadTokens: 0,
+    chatCacheWriteTokens: 0,
+    automaticCallCount: 0,
+    automaticPromptTokens: 0,
+    automaticCompletionTokens: 0,
+    automaticCacheReadTokens: 0,
+    automaticCacheWriteTokens: 0,
     tags: [],
     createdAt: now,
     updatedAt: now,
@@ -276,6 +314,7 @@ export function createMockImageProfile(overrides: Partial<ImageProfile> = {}): I
     modelName: 'dall-e-3',
     parameters: {},
     isDefault: false,
+    isDangerousCompatible: false,
     tags: [],
     createdAt: now,
     updatedAt: now,
@@ -299,6 +338,7 @@ export function createMockEmbeddingProfile(
     baseUrl: null,
     modelName: 'text-embedding-3-small',
     dimensions: 1536,
+    normalizeL2: false,
     isDefault: false,
     tags: [],
     createdAt: now,
@@ -326,6 +366,7 @@ export function createMockRoleplayTemplate(
     renderingPatterns: [],
     dialogueDetection: null,
     narrationDelimiters: '*',
+    markdownAsterisks: false,
     createdAt: now,
     updatedAt: now,
     ...overrides,
@@ -422,20 +463,6 @@ export function createMockExportedCharacter(
     ...character,
     _tagNames: overrides._tagNames,
     _linkedPersonaNames: overrides._linkedPersonaNames,
-  };
-}
-
-/**
- * Create a mock ExportedPersona (Persona with export metadata)
- */
-export function createMockExportedPersona(
-  overrides: Partial<ExportedPersona> = {}
-): ExportedPersona {
-  const persona = createMockPersona(overrides);
-  return {
-    ...persona,
-    _tagNames: overrides._tagNames,
-    _linkedCharacterNames: overrides._linkedCharacterNames,
   };
 }
 
@@ -546,31 +573,6 @@ export function createMockQuilltapExport(
     }),
     data: {
       characters,
-      ...(overrides.memories && { memories: overrides.memories }),
-    },
-  };
-}
-
-/**
- * Create a mock QuilltapExport with personas
- */
-export function createMockPersonasExport(
-  overrides: {
-    manifest?: Partial<QuilltapExportManifest>;
-    personas?: ExportedPersona[];
-    memories?: Memory[];
-  } = {}
-): QuilltapExport {
-  const personas = overrides.personas || [createMockExportedPersona()];
-
-  return {
-    manifest: createMockExportManifest({
-      exportType: 'personas',
-      counts: { personas: personas.length },
-      ...overrides.manifest,
-    }),
-    data: {
-      personas,
       ...(overrides.memories && { memories: overrides.memories }),
     },
   };
@@ -741,18 +743,6 @@ export function createMockCharacters(count: number, overrides: Partial<Character
 }
 
 /**
- * Create multiple mock personas
- */
-export function createMockPersonas(count: number, overrides: Partial<Persona> = {}): Persona[] {
-  return Array.from({ length: count }, (_, i) =>
-    createMockPersona({
-      name: `Test Persona ${i + 1}`,
-      ...overrides,
-    })
-  );
-}
-
-/**
  * Create multiple mock tags
  */
 export function createMockTags(count: number, overrides: Partial<Tag> = {}): Tag[] {
@@ -783,20 +773,17 @@ export function createMockMemories(
 }
 
 /**
- * Create a set of related mock entities (character with persona, chat, memories)
+ * Create a set of related mock entities (character with a partner link, chat, memories)
  */
 export function createMockCharacterWithRelations(): {
   character: Character;
-  persona: Persona;
   chat: ChatMetadata;
   memories: Memory[];
   tags: Tag[];
 } {
-  const userId = generateId();
   const tag = createMockTag({ name: 'Related Tag' });
-  const persona = createMockPersona({ userId, tags: [tag.id] });
   const character = createMockCharacter({
-    partnerLinks: [{ partnerId: persona.id, isDefault: true }],
+    partnerLinks: [{ partnerId: generateId(), isDefault: true }],
     tags: [tag.id],
   });
 
@@ -816,7 +803,6 @@ export function createMockCharacterWithRelations(): {
 
   return {
     character,
-    persona,
     chat,
     memories,
     tags: [tag],

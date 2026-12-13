@@ -11,10 +11,10 @@
  *
  * Step 1 ("scope"): pick a source.
  * Step 2 ("browse-project" | "browse-gallery" | "browse-mount"): browse the
- *   selected source. The Gallery view is a custom thumbnail grid backed by
- *   `/api/v1/photos`; a project or a document store opens in the
- *   Library browser (pick mode: `projectFilesView` or `storeView`). The
- *   Quilltap Uploads store is browsed like any other.
+ *   selected source in the Library browser (pick mode): the gallery is the
+ *   chat's user persona's Photo Album (`characterAlbumView`), else My Photos
+ *   (`photosView`); a project or a document store is `projectFilesView` or
+ *   `storeView`. The Quilltap Uploads store is browsed like any other.
  */
 
 import { useState, useEffect, useCallback } from 'react'
@@ -23,13 +23,11 @@ import { apiFetch, apiErrorMessage } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useDocumentStoresQuery } from '@/lib/hooks/use-document-stores'
 import { useProjectsQuery } from '@/lib/hooks/use-projects'
-import { useCharacterPhotosQuery } from '@/components/images/embedded-gallery/hooks/useCharacterPhotosQuery'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { BaseModal } from '@/components/ui/BaseModal'
-import { HiddenImageTile, useImagesHidden } from '@/components/quick-hide/images-hidden-context'
 import { LibraryBrowser } from '@/components/library/LibraryBrowser'
 import type { LibraryEntry } from '@/components/library/useLibrarySource'
-import { projectFilesView, storeView } from '@/lib/library/views'
+import { characterAlbumView, photosView, projectFilesView, storeView } from '@/lib/library/views'
 
 interface LibraryFilePickerModalProps {
   isOpen: boolean
@@ -61,24 +59,6 @@ interface MountPointSummary {
   isUploadsStore?: boolean
 }
 
-interface GalleryEntry {
-  linkId: string
-  mountPointId: string
-  relativePath: string
-  fileName: string
-  blobUrl: string
-  mimeType: string | null
-  caption: string | null
-  keptAt: string
-  generationPromptExcerpt?: string
-}
-
-interface GalleryResponse {
-  entries: GalleryEntry[]
-  total: number
-  hasMore: boolean
-}
-
 interface PhotoAlbumOption {
   mountPointId: string
   name: string
@@ -101,7 +81,7 @@ interface AttachMountFileVars {
   /** The name the success toast gives the file. */
   displayName: string
   /** What was being attached, for the failure log. */
-  what: 'file' | 'store file' | 'gallery photo'
+  what: 'file' | 'store file'
   /** The toast when the server gives no reason. */
   failureToast: string
 }
@@ -231,20 +211,6 @@ export default function LibraryFilePickerModal({
     [linking, attachMountFile]
   )
 
-  const handleGalleryPick = useCallback(
-    (entry: GalleryEntry) => {
-      if (linking) return
-      attachMountFile({
-        mountPointId: entry.mountPointId,
-        relativePath: entry.relativePath,
-        displayName: entry.caption || entry.fileName,
-        what: 'gallery photo',
-        failureToast: 'Failed to attach photo',
-      })
-    },
-    [linking, attachMountFile]
-  )
-
   const handleBack = useCallback(() => {
     setStep('scope')
     setSelectedMount(null)
@@ -308,7 +274,7 @@ export default function LibraryFilePickerModal({
       )}
 
       {step === 'browse-project' && selectedProjectId && (
-        <div className="min-h-[50vh] relative">
+        <div className="min-h-[50cqh] relative">
           {linking && <LinkingOverlay />}
           <div className="p-2">
             <LibraryBrowser view={projectFilesView(selectedProjectId)} onPickFile={handlePickEntry} scrollList />
@@ -317,7 +283,7 @@ export default function LibraryFilePickerModal({
       )}
 
       {step === 'browse-mount' && selectedMount && (
-        <div className="min-h-[50vh] relative">
+        <div className="min-h-[50cqh] relative">
           {linking && <LinkingOverlay />}
           <div className="p-2">
             <LibraryBrowser
@@ -331,11 +297,17 @@ export default function LibraryFilePickerModal({
       )}
 
       {step === 'browse-gallery' && (
-        <GalleryPanel
-          userPersona={userPersonaAlbum}
-          onPick={handleGalleryPick}
-          linking={linking}
-        />
+        <div className="min-h-[50cqh] relative">
+          {linking && <LinkingOverlay />}
+          <div className="p-2">
+            {/* The user persona's own album when the chat has one, else My Photos. */}
+            <LibraryBrowser
+              view={userPersonaAlbum?.characterId ? characterAlbumView(userPersonaAlbum.characterId) : photosView()}
+              onPickFile={handlePickEntry}
+              scrollList
+            />
+          </div>
+        </div>
       )}
     </BaseModal>
   )
@@ -461,82 +433,6 @@ function ScopeCard({
         {subtitle && <div className="qt-text-muted text-sm">{subtitle}</div>}
       </div>
     </button>
-  )
-}
-
-function GalleryPanel({
-  userPersona,
-  onPick,
-  linking,
-}: {
-  userPersona: PhotoAlbumOption | null
-  onPick: (entry: GalleryEntry) => void
-  linking: boolean
-}) {
-  // Same `photos/` folder Aurora's character page reads when a user persona is
-  // set (its one album read); falls back to the global Quilltap Uploads gallery
-  // otherwise. Only the query that applies is enabled.
-  const personaCharacterId = userPersona?.characterId ?? ''
-  const personaPhotos = useCharacterPhotosQuery(personaCharacterId, { enabled: Boolean(personaCharacterId) })
-  const generalPhotos = useQuery({
-    queryKey: queryKeys.photos.list({ limit: 200 }),
-    queryFn: ({ signal }) => apiFetch<GalleryResponse>('/api/v1/photos?limit=200', { signal }),
-    enabled: !personaCharacterId,
-  })
-  const { data, isLoading, error } = personaCharacterId ? personaPhotos : generalPhotos
-  const entries: GalleryEntry[] = data?.entries ?? []
-  // The Salon's quick-hide covers these thumbnails too (#290).
-  const imagesHidden = useImagesHidden()
-
-  if (isLoading) {
-    return <p className="qt-text-secondary py-8 text-center">Loading your gallery…</p>
-  }
-  if (error) {
-    return <p className="qt-text-destructive py-8 text-center">Couldn&rsquo;t load gallery: {String(error)}</p>
-  }
-  if (entries.length === 0) {
-    return (
-      <p className="qt-text-muted py-8 text-center text-sm">
-        {userPersona
-          ? `${userPersona.name}'s photo gallery is empty. Use Save Image on any chat message and pick ${userPersona.name} as the album to add photos here.`
-          : 'Your gallery is empty. Save an image from any chat via "Save to my gallery" and it’ll appear here.'}
-      </p>
-    )
-  }
-
-  return (
-    <div className="relative min-h-[50vh]">
-      {linking && <LinkingOverlay />}
-      <ul className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-        {entries.map((entry) => (
-          <li key={entry.linkId}>
-            <button
-              type="button"
-              onClick={() => onPick(entry)}
-              disabled={linking}
-              className="qt-card w-full text-left p-2 hover:qt-bg-surface-hover transition-colors cursor-pointer disabled:opacity-50"
-              title={entry.caption || entry.fileName}
-            >
-              {imagesHidden ? (
-                <span className="block h-32">
-                  <HiddenImageTile label={entry.caption || entry.fileName} className="rounded" />
-                </span>
-              ) : (
-                <img
-                  src={entry.blobUrl}
-                  alt={entry.caption || entry.fileName}
-                  loading="lazy"
-                  className="w-full h-32 object-cover rounded"
-                />
-              )}
-              <p className="qt-text-xs qt-text-muted mt-2 truncate">
-                {entry.caption || entry.generationPromptExcerpt || entry.fileName}
-              </p>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
   )
 }
 

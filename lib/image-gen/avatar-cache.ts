@@ -31,10 +31,13 @@
 
 import { createHash } from 'crypto';
 import { logger } from '@/lib/logger';
-import { mountBlobExists } from '@/lib/file-storage/store-blob';
-import type { FileEntry } from '@/lib/schemas/types';
 import { isUncensoredGeneration } from '@/lib/schemas/file.types';
-import type { getRepositories } from '@/lib/repositories/factory';
+import type { DocMountLinkMeta } from '@/lib/schemas/mount-index.types';
+import {
+  findStoredFilesByLinkIds,
+  type StoredFileRecord,
+  type StoredFileRecordRepos,
+} from '@/lib/files/stored-file-records';
 import { getErrorMessage } from '@/lib/error-utils';
 
 /** Inputs for the v0 key the collapse migration groups pre-cache rows on. */
@@ -91,14 +94,21 @@ export function deriveLegacyAvatarCacheKey(input: LegacyAvatarCacheKeyInput): st
   );
 }
 
+/** A cache hit: the roll's link (with its content) and its meta. */
+export interface CachedAvatar extends StoredFileRecord {
+  meta: DocMountLinkMeta;
+}
+
 /**
  * Look up a cached avatar for a configuration.
  *
- * A row whose blob has since been deleted counts as a miss. Deleting the row
- * (`deleteMountBlob`) takes its link, and with the last link the blob, while a
- * cache means many chats point at one file id, so this check is what keeps
- * one deletion from wedging every chat that shared the image: the caller
- * regenerates and rebinds the key.
+ * Reads the link meta (`doc_mount_link_meta`): the live links whose meta
+ * carries the key, newest first (refactor 4.17 file identity spec, Phase 8).
+ * A live link holds its bytes, so a roll whose bytes are gone has no link and
+ * is not found. Deleting a roll takes its link, while a cache means many chats
+ * point at one link id, so a holder whose link cannot be read is a miss: the
+ * caller regenerates and rebinds the key, and one deletion never wedges every
+ * chat that shared the image.
  *
  * The key is the prompt alone, so one portrait is shared across chats in
  * different Concierge states. A chat that may not use an uncensored painter
@@ -109,17 +119,18 @@ export function deriveLegacyAvatarCacheKey(input: LegacyAvatarCacheKeyInput): st
  * @param options.allowUncensored Whether the asking chat may show a portrait
  *   an uncensored profile drew. Decided by the caller from the chat's
  *   Concierge policy and its own profile.
- * @returns the cached file, or null when the configuration has no usable image.
+ * @returns the cached roll (its link id, its link, its meta), or null when the
+ *   configuration has no usable image.
  */
 export async function lookupCachedAvatar(
-  repos: ReturnType<typeof getRepositories>,
+  repos: StoredFileRecordRepos,
   key: string,
   characterId: string,
   options: { allowUncensored: boolean },
-): Promise<FileEntry | null> {
-  let rows: FileEntry[];
+): Promise<CachedAvatar | null> {
+  let holders: DocMountLinkMeta[];
   try {
-    rows = await repos.files.findByGenerationKey(key);
+    holders = await repos.docMountLinkMeta.findByGenerationKey(key);
   } catch (error) {
     // A cache lookup must never be the reason an avatar fails to generate.
     logger.warn('[AvatarCache] Lookup failed, treating as a miss', {
@@ -132,49 +143,66 @@ export async function lookupCachedAvatar(
 
   // Newest first — several rolls may hold one key (other painters' takes, a
   // forced repaint), and the newest holder is the one that won it.
-  const ordered = [...rows].sort((a, b) =>
+  const ordered = [...holders].sort((a, b) =>
     String(b.createdAt).localeCompare(String(a.createdAt)),
   );
 
-  for (const row of ordered) {
+  const candidates: DocMountLinkMeta[] = [];
+  for (const meta of ordered) {
     // The key is the prompt, and two characters can share a name and a
     // description. Never hand one character another's face.
-    if (!row.tags?.includes(characterId)) {
+    if (!meta.tags?.includes(characterId)) {
       continue;
     }
-    if (!row.storageKey) {
-      continue;
-    }
-    if (!options.allowUncensored && isUncensoredGeneration(row.generationModeration)) {
+    if (!options.allowUncensored && isUncensoredGeneration(meta.generationModeration)) {
       logger.debug('[AvatarCache] Skipping an uncensored portrait for a chat that may not use one', {
         context: 'wardrobe.avatar-cache',
         characterId,
-        fileId: row.id,
-        generationModeration: row.generationModeration,
+        linkId: meta.linkId,
+        generationModeration: meta.generationModeration,
       });
       continue;
     }
-    if (!(await mountBlobExists(row.storageKey))) {
-      logger.info('[AvatarCache] Cached avatar blob is gone, regenerating', {
+    candidates.push(meta);
+  }
+
+  if (candidates.length > 0) {
+    let records: StoredFileRecord[];
+    try {
+      records = await findStoredFilesByLinkIds(candidates.map(meta => meta.linkId), repos);
+    } catch (error) {
+      logger.warn('[AvatarCache] Link read failed, treating as a miss', {
         context: 'wardrobe.avatar-cache',
         characterId,
-        fileId: row.id,
+        error: getErrorMessage(error),
       });
-      continue;
+      return null;
     }
-
-    logger.debug('[AvatarCache] Hit', {
-      context: 'wardrobe.avatar-cache',
-      characterId,
-      fileId: row.id,
-      holders: ordered.length,
-    });
-    return row;
+    const linkById = new Map(records.map(record => [record.linkId, record.link]));
+    for (const meta of candidates) {
+      const link = linkById.get(meta.linkId);
+      if (!link) {
+        logger.info('[AvatarCache] Cached avatar link is gone, regenerating', {
+          context: 'wardrobe.avatar-cache',
+          characterId,
+          linkId: meta.linkId,
+        });
+        continue;
+      }
+      logger.debug('[AvatarCache] Hit', {
+        context: 'wardrobe.avatar-cache',
+        characterId,
+        linkId: meta.linkId,
+        holders: ordered.length,
+      });
+      return { linkId: meta.linkId, link, meta };
+    }
   }
 
   logger.debug('[AvatarCache] Miss', {
     context: 'wardrobe.avatar-cache',
     characterId,
+    holders: ordered.length,
   });
   return null;
 }

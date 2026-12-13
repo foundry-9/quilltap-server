@@ -22,6 +22,7 @@ import { createPortal } from 'react-dom'
 import { Icon } from '@/components/ui/icon'
 import { floatingLayerProps } from '@/components/ui/floating-layer'
 import { useDialogFocus } from '@/hooks/useDialogFocus'
+import { WindowDialogScope } from '@/components/workspace/pane-dialog-layer'
 
 export interface DialogGeometry {
   x: number
@@ -236,7 +237,9 @@ export function FloatingDialog({
         </div>
       </div>
       <div className="qt-floating-dialog-body">
-        {children}
+        {/* The Console floats over the whole window, so a dialog opened from
+            it opens on the window too, above it (#645). */}
+        <WindowDialogScope>{children}</WindowDialogScope>
       </div>
     </div>,
     document.body

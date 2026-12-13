@@ -25,7 +25,8 @@ import {
   compareSchemas,
   generateAlterStatements,
 } from '@/lib/database/schema-translator';
-import type { FieldMetadata, SchemaMetadata, SchemaDiff } from '@/lib/database/interfaces';
+import type { FieldMetadata, SchemaMetadata } from '@/lib/database/interfaces';
+import type { SchemaDiff } from '@/lib/database/schema-translator';
 
 // Mock the logger
 jest.mock('@/lib/logger', () => ({

@@ -1,0 +1,280 @@
+{
+  "provider": "anthropic",
+  "case": "thinking-interleaved",
+  "model": "claude-test-thinking-interleaved",
+  "stream": {
+    "clients": [
+      {
+        "apiKey": "sk-ant-test",
+        "timeout": 300000,
+        "maxRetries": 2,
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "retrieve": "claude-test-thinking-interleaved"
+      },
+      {
+        "create": {
+          "model": "claude-test-thinking-interleaved",
+          "messages": [
+            {
+              "role": "user",
+              "content": "What is the date on the ledger?"
+            }
+          ],
+          "max_tokens": 4096,
+          "stream": true,
+          "thinking": {
+            "type": "enabled",
+            "budget_tokens": 2048
+          },
+          "system": "You are a patient archivist.",
+          "tools": [
+            {
+              "name": "get_weather",
+              "description": "The weather in a town",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "town": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "town"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "chunks": [
+      {
+        "content": "",
+        "done": false,
+        "reasoningContent": "Coppergate first."
+      },
+      {
+        "content": "",
+        "done": false,
+        "reasoningContent": "Coppergate first.Then Brassford."
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 120,
+          "completionTokens": 60,
+          "totalTokens": 180
+        },
+        "attachmentResults": {
+          "sent": [],
+          "failed": []
+        },
+        "rawResponse": {
+          "id": "msg_s1",
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Coppergate first.",
+              "signature": "sig-i-a"
+            },
+            {
+              "type": "tool_use",
+              "id": "toolu_i1",
+              "name": "get_weather",
+              "input": {
+                "town": "Coppergate"
+              }
+            },
+            {
+              "type": "thinking",
+              "thinking": "Then Brassford.",
+              "signature": "sig-i-b"
+            },
+            {
+              "type": "redacted_thinking",
+              "data": "opaque-i-c"
+            },
+            {
+              "type": "tool_use",
+              "id": "toolu_i2",
+              "name": "get_weather",
+              "input": {
+                "town": "Brassford"
+              }
+            }
+          ],
+          "model": "claude-test-served",
+          "stop_reason": "tool_use",
+          "usage": {
+            "input_tokens": 120,
+            "output_tokens": 60
+          }
+        },
+        "rawProviderUsage": {
+          "input_tokens": 120,
+          "output_tokens": 60
+        },
+        "reasoningContent": "Coppergate first.Then Brassford.",
+        "thinkingBlocks": [
+          {
+            "type": "thinking",
+            "thinking": "Coppergate first.",
+            "signature": "sig-i-a"
+          },
+          {
+            "type": "tool_use_position",
+            "id": "toolu_i1"
+          },
+          {
+            "type": "thinking",
+            "thinking": "Then Brassford.",
+            "signature": "sig-i-b"
+          },
+          {
+            "type": "redacted_thinking",
+            "data": "opaque-i-c"
+          },
+          {
+            "type": "tool_use_position",
+            "id": "toolu_i2"
+          }
+        ]
+      }
+    ]
+  },
+  "send": {
+    "clients": [
+      {
+        "apiKey": "sk-ant-test",
+        "timeout": 300000,
+        "maxRetries": 2,
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "create": {
+          "model": "claude-test-thinking-interleaved",
+          "messages": [
+            {
+              "role": "user",
+              "content": "What is the date on the ledger?"
+            }
+          ],
+          "max_tokens": 4096,
+          "thinking": {
+            "type": "enabled",
+            "budget_tokens": 2048
+          },
+          "system": "You are a patient archivist.",
+          "tools": [
+            {
+              "name": "get_weather",
+              "description": "The weather in a town",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "town": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "town"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "response": {
+      "content": "",
+      "finishReason": "tool_use",
+      "usage": {
+        "promptTokens": 120,
+        "completionTokens": 30,
+        "totalTokens": 150
+      },
+      "raw": {
+        "id": "msg_n1",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-test-served",
+        "content": [
+          {
+            "type": "thinking",
+            "thinking": "Coppergate first.",
+            "signature": "sig-i-a"
+          },
+          {
+            "type": "tool_use",
+            "id": "toolu_i1",
+            "name": "get_weather",
+            "input": {
+              "town": "Coppergate"
+            }
+          },
+          {
+            "type": "thinking",
+            "thinking": "Then Brassford.",
+            "signature": "sig-i-b"
+          },
+          {
+            "type": "redacted_thinking",
+            "data": "opaque-i-c"
+          },
+          {
+            "type": "tool_use",
+            "id": "toolu_i2",
+            "name": "get_weather",
+            "input": {
+              "town": "Brassford"
+            }
+          }
+        ],
+        "stop_reason": "tool_use",
+        "stop_sequence": null,
+        "usage": {
+          "input_tokens": 120,
+          "output_tokens": 30
+        }
+      },
+      "attachmentResults": {
+        "sent": [],
+        "failed": []
+      },
+      "reasoningContent": "Coppergate first.Then Brassford.",
+      "thinkingBlocks": [
+        {
+          "type": "thinking",
+          "thinking": "Coppergate first.",
+          "signature": "sig-i-a"
+        },
+        {
+          "type": "tool_use_position",
+          "id": "toolu_i1"
+        },
+        {
+          "type": "thinking",
+          "thinking": "Then Brassford.",
+          "signature": "sig-i-b"
+        },
+        {
+          "type": "redacted_thinking",
+          "data": "opaque-i-c"
+        },
+        {
+          "type": "tool_use_position",
+          "id": "toolu_i2"
+        }
+      ]
+    }
+  }
+}

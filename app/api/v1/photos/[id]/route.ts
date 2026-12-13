@@ -2,7 +2,7 @@
  * User Photo Gallery API v1 - Item Endpoint
  *
  * GET    /api/v1/photos/[id]   Get a single gallery entry (with link summary)
- * DELETE /api/v1/photos/[id]   Remove a gallery entry (cascades to chunks; GC drops the file row if it was the last link)
+ * DELETE /api/v1/photos/[id]   Remove a gallery entry through `deleteStoredFile` (one in use needs `dissociate=true`)
  *
  * `id` is a `doc_mount_file_links.id` (the `linkId` returned by POST /photos
  * or GET /photos).
@@ -16,6 +16,7 @@ import {
   removeFromUserGallery,
 } from '@/lib/photos/user-gallery-service';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { fileInUseResponse, storeRefusalResponse } from '@/lib/api/stored-file-delete';
 
 export const GET = createContextParamsHandler<{ id: string }>(
   async (_req, { repos }, { id }) => {
@@ -34,16 +35,20 @@ export const GET = createContextParamsHandler<{ id: string }>(
 );
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
+// A photo in use is refused (`FILE_HAS_ASSOCIATIONS`) unless `dissociate=true`.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  async (_req, { user, repos }, { id }) => {
+  async (req, { user, repos }, { id }) => {
     try {
       if (!id) return badRequest('Missing gallery entry id');
 
-      const result = await removeFromUserGallery({ linkId: id, userId: user.id, repos });
+      const result = await removeFromUserGallery({ linkId: id, dissociate: new URL(req.url).searchParams.get('dissociate') === 'true', userId: user.id, repos });
+      if (result.inUse) return fileInUseResponse(result.inUse);
       if (!result.deleted) return notFound('Gallery entry');
 
       return successResponse({ deleted: true, fileGC: result.fileGC });
     } catch (error) {
+      const refused = storeRefusalResponse(error, 'delete gallery entry', { linkId: id });
+      if (refused) return refused;
       const message = getErrorMessage(error, 'Failed to delete gallery entry');
       if (message.includes('not in the user gallery') || message.includes('not a gallery entry')) {
         return badRequest(message);

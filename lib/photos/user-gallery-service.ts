@@ -26,7 +26,8 @@ import { truncateText } from '@/lib/utils/truncate-text'
 import { logger } from '@/lib/logger';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
-import { findFileRowForId, readStoredFileBytes, resolveStoredFile } from '@/lib/files/stored-file-ref';
+import { readStoredFileBytes, resolveStoredFile } from '@/lib/files/stored-file-ref';
+import { storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { emitDocumentWritten } from '@/lib/mount-index/db-store-events';
 import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
@@ -49,6 +50,8 @@ import type { GenerationModeration } from '@/lib/schemas/file.types';
 import { findUncensoredImages, withGenerationModeration } from './uncensored-images';
 import { SceneStateSchema } from '@/lib/schemas/chat.types';
 import { getErrorMessage } from '@/lib/error-utils'
+import { deleteStoredFile } from '@/lib/files/delete-stored-file';
+import type { FileAssociation } from '@/lib/files/get-file-associations';
 
 const USER_LINKED_BY_NAME = 'You';
 
@@ -254,7 +257,7 @@ export async function saveToUserGallery(
   });
 
   logger.info('Saved image to user gallery', {
-    fileEntryId: source.fileId,
+    contentId: source.fileId,
     sourceLinkId: input.linkId ?? null,
     sha256,
     linkId: link.id,
@@ -277,7 +280,7 @@ export async function saveToUserGallery(
 
 interface GallerySource {
   buffer: Buffer;
-  /** The FileEntry id, or the source link's blob file id for an album picture. */
+  /** The source link's content id (`doc_mount_files.id`). */
   fileId: string;
   mimeType: string;
   originalFilename: string;
@@ -289,8 +292,8 @@ interface GallerySource {
 /**
  * Read the bytes and provenance of what is being saved. The request names it
  * by `linkId`, resolved through `resolveStoredFile`. The provenance
- * (generation prompt, model) is the `files` row's, where one describes the
- * picture.
+ * (generation prompt, model) is the link's meta (refactor 4.17 Phase 8 part
+ * 2), which a picture stored before then also carries (the Phase 7 backfill).
  */
 async function resolveGallerySource(input: SaveToUserGalleryInput): Promise<GallerySource> {
   const { linkId: id, repos } = input;
@@ -300,9 +303,9 @@ async function resolveGallerySource(input: SaveToUserGalleryInput): Promise<Gall
     throw new Error(`Image not found: ${id}`);
   }
   const { link } = resolved;
-  const fileEntry = await findFileRowForId(id, repos);
-  const mimeType = fileEntry?.mimeType ?? link.originalMimeType ?? 'application/octet-stream';
-  if (!mimeType.startsWith('image/') && fileEntry?.category !== 'IMAGE') {
+  const meta = (await repos.docMountLinkMeta.findByLinkIds([resolved.linkId])).get(resolved.linkId) ?? null;
+  const mimeType = storedMimeTypeOf(link);
+  if (!mimeType.startsWith('image/') && meta?.category !== 'IMAGE') {
     throw new Error(`File ${id} is not an image`);
   }
   const bytes = await readStoredFileBytes(link);
@@ -313,16 +316,16 @@ async function resolveGallerySource(input: SaveToUserGalleryInput): Promise<Gall
     id,
     linkId: resolved.linkId,
     via: resolved.via,
-    hasFileRow: !!fileEntry,
+    hasMeta: !!meta,
   });
   return {
     buffer: bytes.bytes,
-    fileId: fileEntry?.id ?? link.fileId,
+    fileId: link.fileId,
     mimeType,
-    originalFilename: fileEntry?.originalFilename ?? link.originalFileName ?? link.fileName,
-    generationPrompt: fileEntry?.generationPrompt ?? null,
-    generationRevisedPrompt: fileEntry?.generationRevisedPrompt ?? null,
-    generationModel: fileEntry?.generationModel ?? null,
+    originalFilename: storedFileNameOf(link),
+    generationPrompt: meta?.generationPrompt ?? null,
+    generationRevisedPrompt: meta?.generationRevisedPrompt ?? null,
+    generationModel: meta?.generationModel ?? null,
   };
 }
 
@@ -515,31 +518,40 @@ async function resolveAlbumMountPoints(
 
 export interface RemoveFromUserGalleryInput {
   linkId: string;
+  /**
+   * Take the photo out of what uses it first (a portrait, a per-chat
+   * override, a message it is attached to). Without it, a photo in use is
+   * not removed and the answer carries `inUse`.
+   */
+  dissociate?: boolean;
   userId: string;
   repos: ReturnType<typeof getRepositories>;
 }
 
 /**
- * Remove a gallery entry (cascades to its chunks and, if it was the last
- * hard link to the bytes, drops the file row and blob).
- *
- * /photos surfaces every `photos/` link outside the character vaults, so the
- * removal target may live in a project store, Quilltap General, or Quilltap
- * Uploads. A character's album is not ours to prune from here — that is
- * Aurora's Photo Gallery's job — so a vault link is refused.
+ * Remove a gallery entry, through `deleteStoredFile` (refactor 4.17 file
+ * identity spec §5.8), the one delete door: its chunks, meta and subjects go
+ * with the link, and the bytes when no other link holds them. A photo in use
+ * is refused (`inUse`) unless `dissociate`.
  */
 export async function removeFromUserGallery(
   input: RemoveFromUserGalleryInput
-): Promise<{ deleted: boolean; fileGC: boolean }> {
+): Promise<{ deleted: boolean; fileGC: boolean; inUse?: FileAssociation }> {
   const { linkId, repos } = input;
   const link = await repos.docMountFileLinks.findByIdWithContent(linkId);
   if (!link) return { deleted: false, fileGC: false };
   if (!(await isUserGalleryLink(link, repos))) {
     throw new Error('Link is not a gallery entry');
   }
-  const result = await repos.docMountFileLinks.deleteWithGC(linkId);
+  const result = await deleteStoredFile(linkId, { dissociate: input.dissociate }, repos);
+  if (result.status === 'in-use') {
+    logger.debug('[UserGallery] Photo in use; nothing removed', { linkId });
+    return { deleted: false, fileGC: false, inUse: result.associations };
+  }
+  if (result.status === 'not-found') return { deleted: false, fileGC: false };
   invalidateMountPoint(link.mountPointId);
-  return { deleted: result.fileId !== null, fileGC: result.fileGC };
+  const fileGC = (await repos.docMountFileLinks.findByFileId(link.fileId)).length === 0;
+  return { deleted: true, fileGC };
 }
 
 function extractPromptExcerpt(extractedText: string | null): string {

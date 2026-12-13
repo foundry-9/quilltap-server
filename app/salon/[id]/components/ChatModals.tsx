@@ -37,7 +37,6 @@ interface ChatModalsProps {
   chatId: string
   chat: Chat | null
   messages: Message[]
-  setMessages: React.Dispatch<React.SetStateAction<Message[]>>
   setChat: (fn: (prev: Chat | null) => Chat | null) => void
   fetchChat: () => Promise<void>
   /** Re-read the chat gallery after this client puts a new image in the chat. */
@@ -78,7 +77,6 @@ export function ChatModals({
   chatId,
   chat,
   messages,
-  setMessages,
   setChat,
   fetchChat,
   invalidateChatGallery,
@@ -185,6 +183,7 @@ export function ChatModals({
     <>
       <ImageModal
         isOpen={modalImage !== null}
+        chatId={chatId}
         onClose={() => setModalImage(null)}
         src={modalImage?.src || ''}
         filename={modalImage?.filename || ''}
@@ -208,19 +207,10 @@ export function ChatModals({
           // repaint before asking it to find the row.
           setTimeout(() => scrollToMessage(messageId), 0)
         }}
-        onImageDeleted={(fileId) => {
-          setMessages((prev) =>
-            prev.map((msg) => {
-              if (msg.attachments?.some((a) => a.id === fileId)) {
-                const newAttachments = msg.attachments.filter((a) => a.id !== fileId)
-                const newContent = msg.content.includes('[attached photo deleted]')
-                  ? msg.content
-                  : `${msg.content} [attached photo deleted]`
-                return { ...msg, attachments: newAttachments, content: newContent }
-              }
-              return msg
-            })
-          )
+        onImageDeleted={() => {
+          // The delete took the picture off its messages and noted it there
+          // (the server's dissociation); read the transcript again to show it.
+          fetchChat()
           invalidateChatGallery()
         }}
       />

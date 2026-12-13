@@ -26,6 +26,7 @@ describe('Plugin Route Loader', () => {
       author: 'Test',
       license: 'MIT',
       main: 'index.js',
+      keywords: [],
       capabilities: ['API_ROUTES'],
       apiRoutes: [
         {
@@ -60,6 +61,7 @@ describe('Plugin Route Loader', () => {
       author: 'Test',
       license: 'MIT',
       main: 'index.js',
+      keywords: [],
       capabilities: ['API_ROUTES'],
       apiRoutes: [
         {
@@ -87,6 +89,7 @@ describe('Plugin Route Loader', () => {
       author: 'Test',
       license: 'MIT',
       main: 'index.js',
+      keywords: [],
       capabilities: [],
     },
     pluginPath: '/test/plugin3',
@@ -105,6 +108,7 @@ describe('Plugin Route Loader', () => {
       author: 'Test',
       license: 'MIT',
       main: 'index.js',
+      keywords: [],
       capabilities: ['API_ROUTES'],
       apiRoutes: [
         {
@@ -495,6 +499,7 @@ describe('Plugin Route Loader', () => {
           author: 'Test',
           license: 'MIT',
           main: 'index.js',
+          keywords: [],
           capabilities: ['API_ROUTES'],
           apiRoutes: [
             {

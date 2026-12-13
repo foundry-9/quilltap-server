@@ -1,11 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useCallback, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { apiFetch } from '@/lib/query/fetcher';
-import { queryKeys } from '@/lib/query/keys';
+import { useUnlockStateQuery } from '@/lib/hooks/use-instance-ready';
 import { showWarningToast } from '@/lib/toast';
-import type { UnlockStateResponse } from '@/lib/api/contract/responses/system';
 
 interface LockConfig {
   hasUserPassphrase: boolean;
@@ -82,12 +79,7 @@ export function AutoLockProvider() {
     return !(path.startsWith('/setup') || path === '/unlock');
   });
 
-  const { data: unlockData } = useQuery({
-    queryKey: queryKeys.system.unlock,
-    queryFn: ({ signal }) =>
-      apiFetch<UnlockStateResponse>('/api/v1/system/unlock', { signal }),
-    enabled: active,
-  });
+  const { data: unlockData } = useUnlockStateQuery({ enabled: active });
 
   useEffect(() => {
     if (!unlockData) return;

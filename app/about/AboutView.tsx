@@ -179,7 +179,7 @@ export function AboutView() {
           </li>
           <li className="flex items-start gap-2">
             <span className="qt-text-brand mt-1">&#8226;</span>
-            <span><strong>The Scriptorium &ndash; Document Stores</strong> &ndash; mountable external knowledge sources that characters can read, search, and (in Document Mode) write back to, browsed with one folder browser shared with the Wardrobe and the Inventory and read-only viewers for pictures, PDFs and Word files, plus a Search &amp; Replace that rewrites a name across the whole estate &mdash; chats, memories, characters and documents &mdash; after showing you every place it would touch</span>
+            <span><strong>The Scriptorium &ndash; Document Stores</strong> &ndash; mountable external knowledge sources that characters can read, search, and (in Document Mode) write back to, browsed with one folder browser shared with the Wardrobe, the Inventory, My Photos, each character&apos;s photo album and a project&apos;s Files card, and read-only viewers for pictures, PDFs and Word files, plus a Search &amp; Replace that rewrites a name across the whole estate &mdash; chats, memories, characters and documents &mdash; after showing you every place it would touch</span>
           </li>
           <li className="flex items-start gap-2">
             <span className="qt-text-brand mt-1">&#8226;</span>

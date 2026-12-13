@@ -247,7 +247,7 @@ describe('SQLite Physical Backup Module', () => {
 
       const currentFiles = new Set<string>();
       (mockFs.readdirSync as jest.Mock).mockImplementation(() => Array.from(currentFiles));
-      (mockFs.unlinkSync as jest.Mock).mockImplementation((filePath: string) => {
+      (mockFs.unlinkSync as jest.Mock).mockImplementation((filePath: unknown) => {
         currentFiles.delete(path.basename(filePath as string));
       });
 

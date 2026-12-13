@@ -24,7 +24,7 @@ import {
 const origin = { scope: 'general' as const, id: null, name: 'Quilltap General' }
 const e = (name: string, aliases: string[], graphicPrompt: string | null) =>
   ({ id: name, name, aliases, graphicPrompt, knowledge: null, imageFileId: null, metadata: {}, folder: '', archivedAt: null, createdAt: 'x', updatedAt: 'x', origin, mountPointId: 'm' })
-const view = { entries: [e('Convertible', ['lander', 'car'], "A 1930's roadster, silver."), e('Lighthouse', [], 'A white tower.'), e('Orchard', [], null)], shadowedCount: 0 }
+const view = { entries: [e('Convertible', ['lander', 'car'], "A 1930's roadster, silver."), e('Lighthouse', [], 'A white tower.'), e('Orchard', [], null)], shadowedCount: 0, unread: [] }
 
 it('resolves named things with a look, in priority order', () => {
   const things = resolveAtlasImageReferences({ view, texts: ['the convertible parked by the lighthouse'] })

@@ -119,7 +119,7 @@ export function InventoryInstantiateDialog({
       ) : archetypes.length === 0 ? (
         <div className="text-sm qt-text-secondary">No archetypes are within reach of this inventory yet.</div>
       ) : (
-        <ul role="listbox" aria-label="Archetypes" className="space-y-1 max-h-[50vh] overflow-y-auto">
+        <ul role="listbox" aria-label="Archetypes" className="space-y-1 max-h-[50cqh] overflow-y-auto">
           {archetypes.map((a) => (
             <li key={a.id}>
               <button

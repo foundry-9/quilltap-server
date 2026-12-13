@@ -52,6 +52,8 @@ import type {
   GroupDocMountLink,
   GroupCharacterMember,
   DocMountLinkAlias,
+  DocMountLinkMeta,
+  DocMountLinkSubject,
 } from '@/lib/schemas/mount-index.types';
 
 /**
@@ -257,6 +259,10 @@ export interface BackupManifest {
     groupCharacterMembers?: number;
     /** Number of link aliases (`doc_mount_link_aliases`: retired files.id → link) */
     docMountLinkAliases?: number;
+    /** Number of link meta rows (`doc_mount_link_meta`: what a `files` row knew, beside its link) */
+    docMountLinkMeta?: number;
+    /** Number of link subject rows (`doc_mount_link_subjects`: the ids a link is filed for) */
+    docMountLinkSubjects?: number;
     /** Number of TextReplacementRule entities (global find→replace rules) */
     textReplacementRules?: number;
     /** Number of wardrobe wear-ledger rows (`wardrobe_wear_stats`) */
@@ -442,6 +448,21 @@ export interface BackupData {
    * never translates ids through them.
    */
   docMountLinkAliases?: DocMountLinkAlias[];
+
+  /**
+   * Link meta (`doc_mount_link_meta`): what a `files` row knew about a stored
+   * file (category, source, dimensions, generation record, cache key,
+   * moderation, tags), kept beside its link from refactor 4.17 Phase 7.
+   * Optional in an archive (none before 4.18). Restore puts the rows back as
+   * they were (`INSERT OR IGNORE`), for links it restored.
+   */
+  docMountLinkMeta?: DocMountLinkMeta[];
+
+  /**
+   * Link subjects (`doc_mount_link_subjects`): the ids each link is filed
+   * for (was `files.linkedTo`). Optional in an archive, like the meta.
+   */
+  docMountLinkSubjects?: DocMountLinkSubject[];
 
   /**
    * Global find→replace rules (no userId). Ordinary user content, not a
@@ -686,6 +707,12 @@ export interface RestoreSummary {
   /** Number of link aliases restored (new ones; an alias already present is kept) */
   docMountLinkAliases?: number;
 
+  /** Number of link meta rows restored (new ones; a row already present is kept) */
+  docMountLinkMeta?: number;
+
+  /** Number of link subject rows restored (new ones) */
+  docMountLinkSubjects?: number;
+
   /** Number of TextReplacementRule entities restored */
   textReplacementRules?: number;
 
@@ -720,6 +747,14 @@ export interface RestoreSummary {
     skippedReason: string | null;
     reindexEnqueued: boolean;
   };
+
+  /**
+   * Names of the embedding profiles that need an API key and have none once
+   * the restore is done (#648). A backup leaves keys out, so a restore into
+   * another instance brings its profiles back without them; their embedding
+   * jobs wait, held, until a key is saved. Absent in a preview.
+   */
+  embeddingProfilesNeedingKey?: string[];
 
   /**
    * Array of warning messages for issues that occurred during restore

@@ -51,6 +51,47 @@ describe('buildAssistantToolCallMessage', () => {
   })
 })
 
+describe('buildAssistantToolCallMessage — thinking blocks (#548)', () => {
+  const BLOCKS = [
+    { type: 'thinking', thinking: 'Look it up.', signature: 'sig-a' },
+    { type: 'redacted_thinking', data: 'opaque-a' },
+  ]
+
+  it('puts the response\'s thinking blocks on the tool-call turn, the same list, unchanged and in order', () => {
+    const msg = buildAssistantToolCallMessage(
+      [{ name: 'run_sql', arguments: { sql: 'SELECT 1' }, callId: 'call_1' }],
+      '',
+      { thinkingBlocks: BLOCKS },
+    )
+    expect(msg.thinkingBlocks).toBe(BLOCKS)
+    expect(msg.thinkingBlocks).toEqual([
+      { type: 'thinking', thinking: 'Look it up.', signature: 'sig-a' },
+      { type: 'redacted_thinking', data: 'opaque-a' },
+    ])
+  })
+
+  it('leaves them off a content-only turn (no call ids), which has no tool_use block for them to lead', () => {
+    const msg = buildAssistantToolCallMessage([{ name: 'image', arguments: {} }], 'Drawing.', { thinkingBlocks: BLOCKS })
+    expect(msg).not.toHaveProperty('thinkingBlocks')
+  })
+
+  it('has no thinkingBlocks key at all when the response carried none', () => {
+    expect(buildAssistantToolCallMessage([{ name: 't', arguments: {}, callId: 'c' }], '')).not.toHaveProperty('thinkingBlocks')
+    expect(
+      buildAssistantToolCallMessage([{ name: 't', arguments: {}, callId: 'c' }], '', { thinkingBlocks: [] }),
+    ).not.toHaveProperty('thinkingBlocks')
+  })
+
+  it('never puts them on a tool result', () => {
+    for (const m of buildToolResultMessages([
+      { toolName: 'a', success: true, content: 'ra', callId: 'c1' },
+      { toolName: 'b', success: true, content: 'rb' },
+    ])) {
+      expect(m).not.toHaveProperty('thinkingBlocks')
+    }
+  })
+})
+
 describe('buildToolResultMessages', () => {
   it('emits a native tool-role message paired by toolCallId when a call ID exists', () => {
     const toolMessages: ToolMessage[] = [

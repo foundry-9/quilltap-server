@@ -200,7 +200,7 @@ describe('handleChatDangerClassification', () => {
     mockClassifyContent.mockResolvedValue({
       isDangerous: true,
       score: 0.85,
-      categories: [{ category: 'nsfw', score: 0.85 }],
+      categories: [{ category: 'nsfw', score: 0.85, label: 'Sexual content' }],
     });
     process.env.QUILLTAP_JOB_CHILD = '1';
     try {

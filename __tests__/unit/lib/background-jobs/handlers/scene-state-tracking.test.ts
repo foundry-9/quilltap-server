@@ -91,6 +91,9 @@ jest.mock('@/lib/schemas/chat.types', () => ({
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>
 const mockGetCheapLLMProvider = getCheapLLMProvider as jest.MockedFunction<typeof getCheapLLMProvider>
 const mockResolveUncensoredCheapLLMSelection = resolveUncensoredCheapLLMSelection as jest.MockedFunction<typeof resolveUncensoredCheapLLMSelection>
+
+// The resolver is typed to always return a selection; this test deliberately has it return null.
+const NO_UNCENSORED_SELECTION = null as unknown as ReturnType<typeof resolveUncensoredCheapLLMSelection>
 const mockUpdateSceneState = updateSceneState as jest.MockedFunction<typeof updateSceneState>
 const mockExtractRoomConversation = extractRoomConversation as jest.MockedFunction<typeof extractRoomConversation>
 const mockCreateSystemEvent = createSystemEvent as jest.MockedFunction<typeof createSystemEvent>
@@ -198,7 +201,7 @@ describe('handleSceneStateTracking', () => {
     repos = createMockRepos()
     mockGetRepositories.mockReturnValue(repos as any)
     mockGetCheapLLMProvider.mockReturnValue(cheapLLMSelection as any)
-    mockResolveUncensoredCheapLLMSelection.mockReturnValue(null)
+    mockResolveUncensoredCheapLLMSelection.mockReturnValue(NO_UNCENSORED_SELECTION)
     mockExtractRoomConversation.mockReturnValue(twoMessages as any)
     mockUpdateSceneState.mockResolvedValue(successResult as any)
     mockResolveConciergeSettings.mockReturnValue(policy() as any)

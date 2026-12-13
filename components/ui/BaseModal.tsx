@@ -6,7 +6,13 @@ import { showConfirmation } from '@/lib/alert'
 import { useClickOutside } from '@/hooks/useClickOutside'
 import { useDialogFocus } from '@/hooks/useDialogFocus'
 import { Icon } from '@/components/ui/icon'
-import { useWorkspaceTabVisible } from '@/components/workspace/workspace-tab-context'
+import { useDialogPlacement } from '@/components/workspace/pane-dialog-layer'
+import {
+  dialogOf,
+  eventReachesDialog,
+  sharesDialogLayer,
+  windowLayerProps,
+} from '@/components/ui/dialog-routing'
 
 /**
  * Size variants for the modal
@@ -79,8 +85,9 @@ export interface BaseModalProps {
    */
   footerClassName?: string
   /**
-   * Additional classes for the full-screen overlay — e.g. a raised `z-[…]`
-   * when the modal opens over a viewer already above the dialog layer.
+   * Additional classes for the overlay (the pane's, or the window's) — e.g. a
+   * raised `z-[…]` when the modal opens over a viewer already above the
+   * dialog layer.
    */
   overlayClassName?: string
   /** Whether to show the close button in the header - defaults to false */
@@ -137,11 +144,12 @@ export function ModalTitle({ children, className = 'qt-dialog-title' }: { childr
 /**
  * A BaseModal's place in the tree of open modals: its overlay and the open
  * modals rendered inside its children. The stack is the DOM order of the
- * overlays, and React appends portals in commit order — child first — so a
- * parent and a nested child mounting in one commit (a workspace tab shown
- * again, or both opened at once) land child-under-parent (#351). After the
- * commit each modal moves any nested child that landed before it, with that
- * child's own nested modals, to the top.
+ * overlays in their container (a pane's dialog host, or the body), and React
+ * appends portals in commit order — child first — so a parent and a nested
+ * child mounting in one commit (a workspace tab shown again, or both opened at
+ * once) land child-under-parent (#351). After the commit each modal moves any
+ * nested child that landed before it, with that child's own nested modals, to
+ * the top.
  */
 interface ModalNestNode {
   overlay: { current: HTMLDivElement | null }
@@ -150,27 +158,25 @@ interface ModalNestNode {
 
 const ModalNestContext = createContext<ModalNestNode | null>(null)
 
-/** Append a modal's overlay to the end of the body, then its nested modals' in turn. */
+/** Append a modal's overlay to the end of its container, then its nested modals' in turn. */
 function moveToTop(node: ModalNestNode): void {
   const overlay = node.overlay.current
-  if (!overlay || overlay.parentNode !== document.body) return
-  document.body.appendChild(overlay)
+  const container = overlay?.parentNode
+  if (!overlay || !container) return
+  container.appendChild(overlay)
   for (const child of node.children) moveToTop(child)
-}
-
-/** The dialog (or alert) an element belongs to, if any. */
-function dialogOf(node: EventTarget | null): Element | null {
-  return node instanceof Element ? node.closest('[role="dialog"],[role="alertdialog"]') : null
 }
 
 /**
  * Whether another BaseModal was opened over `modal`. Every modal paints at the
  * same z-index, so the one later in the document is the one on top — the stack
- * is the DOM order of the open modals, and nothing else needs to keep it.
+ * is the DOM order of the open modals, and nothing else needs to keep it. Each
+ * workspace pane has its own stack, under the window's (#645): a modal in the
+ * other pane is not above this one; a modal on the window is.
  */
 function aModalIsAbove(modal: HTMLElement | null): boolean {
   if (!modal || typeof document === 'undefined') return false
-  const open = document.querySelectorAll(`[${MODAL_ATTR}]`)
+  const open = [...document.querySelectorAll(`[${MODAL_ATTR}]`)].filter((other) => sharesDialogLayer(modal, other))
   const last = open[open.length - 1]
   return last !== undefined && last !== modal && !modal.contains(last)
 }
@@ -180,7 +186,8 @@ function aModalIsAbove(modal: HTMLElement | null): boolean {
  * opened above it; or its target is inside another dialog, or focus is (a
  * topmost dialog holds focus, so this also covers a click on that dialog's own
  * backdrop); or a confirmation (`alertdialog`, always on top) is open, whether
- * or not it took focus.
+ * or not it took focus. Only dialogs in `modal`'s own stack count — its pane,
+ * or the window above it.
  */
 function anotherDialogOwns(modal: HTMLElement | null, target: EventTarget | null): boolean {
   if (typeof document === 'undefined') return false
@@ -190,7 +197,12 @@ function anotherDialogOwns(modal: HTMLElement | null, target: EventTarget | null
   // has not yet taken focus) does not make it the owner.
   const others = [dialogOf(target), dialogOf(document.activeElement), ...document.querySelectorAll('[role="alertdialog"]')]
   return others.some(
-    (dialog) => dialog !== null && dialog !== modal && !modal?.contains(dialog) && !dialog.hasAttribute(MODAL_ATTR),
+    (dialog) =>
+      dialog !== null &&
+      dialog !== modal &&
+      !modal?.contains(dialog) &&
+      !dialog.hasAttribute(MODAL_ATTR) &&
+      sharesDialogLayer(modal, dialog),
   )
 }
 
@@ -198,12 +210,17 @@ function anotherDialogOwns(modal: HTMLElement | null, target: EventTarget | null
  * The one dialog shell. Every modal in the app is a BaseModal (or a named
  * variant such as `WizardModal`); a lint gate (`scripts/check-modal-shell.mjs`)
  * holds it. The shell owns:
- * - the portal to `document.body` — `.qt-workspace` is `isolation: isolate`,
- *   so an un-portaled overlay paints under the sticky toolbar;
+ * - the portal: inside the workspace, into the dialog host of the pane it was
+ *   opened from, which covers that pane under its tab strip and sits above
+ *   the pane's content (#645); outside it, to `document.body`. Never in place:
+ *   `.qt-workspace` is `isolation: isolate`, so an un-portaled overlay paints
+ *   under the sticky toolbar (`useDialogPlacement` decides);
  * - focus: in on open, Tab trapped, back to the opener on close;
- * - the stack: only the topmost dialog answers Escape or an outside click, so
- *   a child dialog (Summon from Lore over Add Character) is never "outside"
- *   its parent;
+ * - the stack: only the topmost dialog of its pane (or of the window) answers
+ *   Escape or an outside click, so a child dialog (Summon from Lore over Add
+ *   Character) is never "outside" its parent; Escape goes to the pane that
+ *   holds focus, and a press in the other pane, a tab strip or the rail is
+ *   not "outside";
  * - the backdrop, the `busy` guard and the one z-index (`qt-dialog-overlay`);
  * - the `dirty` guard: typed work survives a stray click, and Escape or the
  *   close button asks before discarding it (#516).
@@ -248,12 +265,12 @@ export function BaseModal({
   closeOnEscape = true,
   'data-testid': testId,
 }: BaseModalProps) {
-  // A dialog portals to the body, so one opened in a kept-alive workspace tab
-  // would float over whichever tab the user moved to. While its tab is hidden
-  // it stands down (Escape included); the caller's state is untouched, so it
-  // comes back with the tab. Outside the workspace this is always true.
-  const tabVisible = useWorkspaceTabVisible()
-  const shown = isOpen && tabVisible
+  // Where the dialog portals, and whether it is drawn. A dialog opened in a
+  // kept-alive workspace tab stands down while its tab is hidden (Escape
+  // included); the caller's state is untouched, so it comes back with the
+  // tab. Outside the workspace it is drawn while open.
+  const placement = useDialogPlacement(isOpen)
+  const shown = placement.shown
   const modalRef = useRef<HTMLDivElement>(null)
   const overlayRef = useRef<HTMLDivElement>(null)
   const [nest] = useState<ModalNestNode>(() => ({ overlay: overlayRef, children: new Set() }))
@@ -285,6 +302,7 @@ export function BaseModal({
       confirmLabel: 'Discard changes',
       cancelLabel: 'Keep editing',
       tone: 'danger',
+      origin: modalRef.current,
     }).then((discard) => {
       askingRef.current = false
       if (discard) {
@@ -298,11 +316,13 @@ export function BaseModal({
     })
   }, [busy, dirty, onClose])
 
-  // Only the dialog on top answers an outside click or Escape, and a busy one
-  // answers neither.
+  // Only the dialog on top of its pane's stack answers an outside click or
+  // Escape, only when the event is that pane's, and a busy one answers
+  // neither.
   const closeIfOnTop = useCallback(
     (event?: Event) => {
       if (busy) return
+      if (event && !eventReachesDialog(modalRef.current, event)) return
       if (anotherDialogOwns(modalRef.current, event?.target ?? null)) return
       requestClose()
     },
@@ -343,7 +363,7 @@ export function BaseModal({
     return () => { parentNest?.children.delete(node) }
   }, [shown, parentNest, nest])
 
-  if (!shown || typeof document === 'undefined') return null
+  if (!shown || !placement.container) return null
 
   const closeButton = showCloseButton ? (
     <button
@@ -357,12 +377,17 @@ export function BaseModal({
     </button>
   ) : null
 
-  // p-4 keeps a margin round the dialog on narrow screens.
+  // A dialog on the window marks itself, so one opened over it opens on the
+  // window too.
+  const layerProps = placement.container === document.body ? windowLayerProps : {}
+
+  // p-4 keeps a margin round the dialog on narrow screens. The height reads
+  // the container — the pane's host, or the viewport on the body (#645).
   return createPortal(
-    <div ref={overlayRef} className={`qt-dialog-overlay p-4 ${overlayClassName}`}>
+    <div ref={overlayRef} className={`qt-dialog-overlay p-4 ${overlayClassName}`} {...layerProps}>
       <div
         ref={modalRef}
-        className={`qt-dialog ${maxWidthClasses[maxWidth]} max-h-[90vh] flex flex-col ${className}`}
+        className={`qt-dialog ${maxWidthClasses[maxWidth]} qt-dialog-max-height flex flex-col ${className}`}
         role={role}
         aria-modal="true"
         aria-labelledby={titleId}
@@ -399,7 +424,7 @@ export function BaseModal({
         </ModalNestContext.Provider>
       </div>
     </div>,
-    document.body
+    placement.container
   )
 }
 

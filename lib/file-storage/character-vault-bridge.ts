@@ -42,6 +42,8 @@ import { emitDocumentWritten } from '@/lib/mount-index/db-store-events';
 import { buildMountBlobStorageKey } from './mount-blob-key';
 import { sanitizeLeafName } from './bridge-path-helpers';
 import { writeStoreBlob, type StoredBlob } from './store-blob';
+import type { LinkMetaWrite } from '@/lib/schemas/mount-index.types';
+import { linkMetaWriteOf, writeLinkMeta } from './link-meta-write';
 import { isJobChild } from '@/lib/process/runtime';
 import { getErrorMessage } from '@/lib/error-utils';
 
@@ -103,7 +105,7 @@ export async function getCharacterVaultStore(
   }
 }
 
-interface WriteAvatarInput {
+interface WriteAvatarInput extends LinkMetaWrite {
   characterId: string;
   /**
    * `'main'` overwrites `images/avatar.webp` in place; `'history'` appends a
@@ -192,6 +194,9 @@ export async function writeCharacterAvatarToVault(
       data: transcoded.data,
     });
 
+    // The new link's meta and subjects, written with it (refactor 4.17 Phase 7).
+    await writeLinkMeta(link.id, input);
+
     emitDocumentWritten({ mountPointId: target.mountPointId, relativePath });
     repos.docMountPoints.refreshStats(target.mountPointId).catch(() => { /* best-effort */ });
 
@@ -217,6 +222,7 @@ export async function writeCharacterAvatarToVault(
     contentType: input.contentType,
     originalFileName: safeName,
     description: input.description,
+    ...linkMetaWriteOf(input),
     collision: 'unique-suffix',
     // An avatar is the character's own record: it lands whatever the vault's
     // `enabled` flag says, and is refused only mid-conversion (#424).

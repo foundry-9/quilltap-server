@@ -283,7 +283,8 @@ var CALL_BUDGETS_MS = Object.freeze({
   embedding: 12e4,
   image: 3e5,
   search: 3e4,
-  imageDownload: 6e4
+  imageDownload: 6e4,
+  moderation: 15e3
 });
 function callBudgetMs(kind, overrideMs) {
   const budget = CALL_BUDGETS_MS[kind];
@@ -547,6 +548,16 @@ function createOpenAIStyleEmbeddingProvider(config) {
 
 // packages/plugin-sdk/src/runtime/providers/download-image.ts
 var DEFAULT_IMAGE_DOWNLOAD_MAX_BYTES = 25 * 1024 * 1024;
+function sniffImageType(bytes) {
+  const ascii = (start, end) => String.fromCharCode(...bytes.subarray(start, end));
+  if (bytes.length >= 8 && bytes[0] === 137 && ascii(1, 4) === "PNG" && bytes[4] === 13 && bytes[5] === 10 && bytes[6] === 26 && bytes[7] === 10) {
+    return "image/png";
+  }
+  if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
+  if (bytes.length >= 6 && (ascii(0, 6) === "GIF87a" || ascii(0, 6) === "GIF89a")) return "image/gif";
+  if (bytes.length >= 12 && ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return "image/webp";
+  return null;
+}
 function failure(message, code) {
   const error = new Error(message);
   if (code !== void 0) error.code = code;
@@ -595,8 +606,19 @@ async function downloadImage(url, options) {
   if (response.body.length === 0) {
     throw failure(`Failed to download ${label} image: empty body`);
   }
+  const sniffed = sniffImageType(response.body);
+  if (!sniffed) {
+    log.debug("Provider image download is not an image", {
+      context: "downloadImage",
+      label,
+      bytes: response.body.length,
+      contentType: response.headers.get("content-type"),
+      contentEncoding: response.headers.get("content-encoding")
+    });
+    throw failure(`Failed to download ${label} image: the server did not send a PNG, JPEG, GIF or WebP image`);
+  }
   const contentType = response.headers.get("content-type");
-  const mimeType = contentType && contentType.startsWith("image/") ? contentType.split(";")[0] : "image/png";
+  const mimeType = contentType && contentType.startsWith("image/") ? contentType.split(";")[0] : sniffed;
   log.debug("Downloaded a provider image", { context: "downloadImage", label, bytes: response.body.length, mimeType });
   return { data: Buffer.from(response.body).toString("base64"), mimeType };
 }

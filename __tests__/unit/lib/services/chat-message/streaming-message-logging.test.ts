@@ -10,9 +10,9 @@ jest.mock('@/lib/logging/create-logger', () => {
   return { createServiceLogger: jest.fn(quiet), createLogger: jest.fn(quiet) }
 })
 
-const logLLMCall = jest.fn(async () => null)
+const logLLMCall = jest.fn(async (..._args: unknown[]) => null)
 jest.mock('@/lib/services/llm-logging.service', () => ({
-  logLLMCall: (...args: unknown[]) => logLLMCall(...(args as [])),
+  logLLMCall: (...args: unknown[]) => logLLMCall(...args),
 }))
 
 const detectToolCalls = jest.fn((_raw: unknown, _provider: string) => [] as Array<{ name: string; arguments: Record<string, unknown> }>)

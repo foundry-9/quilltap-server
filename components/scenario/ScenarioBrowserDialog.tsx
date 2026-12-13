@@ -277,7 +277,7 @@ export function ScenarioBrowserDialog({ isOpen, onClose, hierarchy, onPick }: Sc
         ) : (
           <div className="flex flex-col sm:flex-row gap-3 min-h-0">
             {/* Sources */}
-            <nav aria-label="Scenario owners" className="sm:w-56 shrink-0 max-h-48 sm:max-h-[55vh] overflow-y-auto">
+            <nav aria-label="Scenario owners" className="sm:w-56 shrink-0 max-h-48 sm:max-h-[55cqh] overflow-y-auto">
               <button
                 type="button"
                 onClick={() => setSelectedSourceKey(null)}
@@ -340,7 +340,7 @@ export function ScenarioBrowserDialog({ isOpen, onClose, hierarchy, onPick }: Sc
                   ref={resultsRef}
                   role="listbox"
                   aria-label="Scenarios"
-                  className="max-h-60 sm:max-h-[30vh] overflow-y-auto border qt-border-default rounded-lg"
+                  className="max-h-60 sm:max-h-[30cqh] overflow-y-auto border qt-border-default rounded-lg"
                 >
                   {results.map(({ source, scenario }) => {
                     const isHighlighted =
@@ -377,7 +377,7 @@ export function ScenarioBrowserDialog({ isOpen, onClose, hierarchy, onPick }: Sc
               )}
 
               {highlighted && (
-                <div className="border qt-border-default rounded-lg qt-bg-muted/30 p-3 max-h-60 sm:max-h-[25vh] overflow-y-auto">
+                <div className="border qt-border-default rounded-lg qt-bg-muted/30 p-3 max-h-60 sm:max-h-[25cqh] overflow-y-auto">
                   <div className="qt-text-secondary text-xs mb-2">
                     {highlighted.source.name} › {highlighted.scenario.name}
                   </div>

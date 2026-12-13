@@ -322,6 +322,33 @@
   }
 
   /**
+   * In the workspace a dialog covers the pane it was opened from (#645): its
+   * overlay is portalled into the pane's dialog host (`.qt-pane-dialog-host`,
+   * _workspace.css) and fills that box instead of the window. The host lets
+   * presses through to the pane's view; the overlay and the slide-over panel
+   * take them back.
+   */
+  .qt-pane-dialog-host .qt-dialog-overlay,
+  .qt-pane-dialog-host .qt-slide-over-overlay,
+  .qt-pane-dialog-host .qt-slide-over-panel {
+    position: absolute;
+  }
+
+  .qt-pane-dialog-host .qt-dialog-overlay,
+  .qt-pane-dialog-host .qt-slide-over-panel {
+    pointer-events: auto;
+  }
+
+  /**
+   * A dialog's height cap, read from its container: the pane's host in the
+   * workspace (a size container), the viewport on the body (where container
+   * units fall back to the small viewport).
+   */
+  .qt-dialog-max-height {
+    max-height: 90cqh;
+  }
+
+  /**
    * Dialog container
    * When used with overlay, positions via flex centering
    * Can also be used standalone with fixed positioning
@@ -380,10 +407,11 @@
 
   /**
    * Wide dialog variant - matches page container width
-   * Respects full-width mode via --qt-page-max-width CSS variable
+   * Respects full-width mode via --qt-page-max-width CSS variable. The width
+   * reads the container: the pane's host in the workspace, else the viewport.
    */
   .qt-dialog-wide {
-    max-width: min(var(--qt-page-max-width), calc(100vw - 2rem));
+    max-width: min(var(--qt-page-max-width), calc(100cqw - 2rem));
   }
 
   /* ==========================================================================
@@ -1700,7 +1728,9 @@
 
   /**
    * Slide-over overlay/backdrop
-   * z-[55] keeps it above chat content but below BaseModal's z-[60]
+   * z-[55] keeps it above chat content but below BaseModal's z-[60]. In the
+   * workspace both the overlay and the panel sit in the pane's dialog host,
+   * so the panel slides in from the pane's right edge (#645).
    */
   .qt-slide-over-overlay {
     @apply fixed inset-0 z-[55];

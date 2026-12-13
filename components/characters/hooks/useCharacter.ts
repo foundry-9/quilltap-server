@@ -31,11 +31,12 @@ import type {
   UserControlledCharacter,
 } from '../types'
 
-export function useCharacter(characterId: string) {
+export function useCharacter(characterId: string, options?: { enabled?: boolean }) {
   const query = useQuery({
     queryKey: queryKeys.characters.detail(characterId),
     queryFn: ({ signal }) =>
       apiFetch<CharacterResponse>(`/api/v1/characters/${characterId}`, { signal, cache: 'no-store' }),
+    enabled: options?.enabled ?? true,
   })
   return {
     character: query.data?.character ?? null,

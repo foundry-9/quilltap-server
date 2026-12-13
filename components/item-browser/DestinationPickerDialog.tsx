@@ -191,7 +191,7 @@ export function DestinationPickerDialog({
       {loading ? (
         <div className="text-sm qt-text-secondary px-2 py-3">Loading folders…</div>
       ) : (
-        <ul role="listbox" aria-label="Folders" className="space-y-0.5 max-h-[50vh] overflow-y-auto">
+        <ul role="listbox" aria-label="Folders" className="space-y-0.5 max-h-[50cqh] overflow-y-auto">
           {rows.map((row) => {
             const current = isCurrent(row.path)
             const selected = highlighted !== null && isSameFolder(highlighted, row.path)

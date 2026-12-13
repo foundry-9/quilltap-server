@@ -5,9 +5,10 @@
  *   Remove a photo from the character's gallery (the vault `photos/` folder).
  *
  * `[linkId]` is the `doc_mount_file_links.id` returned by `GET/POST
- * /api/v1/characters/[id]/photos`. If this link was the character's
- * current `defaultImageId` (or appeared in any `avatarOverrides[].imageId`),
- * those pointers are nulled too.
+ * /api/v1/characters/[id]/photos`. The photo goes through `deleteStoredFile`:
+ * one in use (the character's `defaultImageId`, an `avatarOverrides` entry,
+ * an attachment) is refused with `FILE_HAS_ASSOCIATIONS` unless
+ * `dissociate=true`, which clears those pointers first.
  */
 
 import { createContextParamsHandler } from '@/lib/api/middleware';
@@ -16,10 +17,11 @@ import { successResponse, badRequest, notFound, serverError } from '@/lib/api/re
 import type { CharacterPhotoRemovedResponse } from '@/lib/api/contract/responses/characters';
 import { removeFromCharacterGallery } from '@/lib/photos/character-gallery-service';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { fileInUseResponse, storeRefusalResponse } from '@/lib/api/stored-file-delete';
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string; linkId: string }>(
-  async (_req, { repos }, { id, linkId }) => {
+  async (req, { repos }, { id, linkId }) => {
     try {
       if (!id) return badRequest('Missing character id');
       if (!linkId) return badRequest('Missing photo link id');
@@ -27,12 +29,16 @@ export const DELETE = createContextParamsHandler<{ id: string; linkId: string }>
       const result = await removeFromCharacterGallery({
         characterId: id,
         linkId,
+        dissociate: new URL(req.url).searchParams.get('dissociate') === 'true',
         repos,
       });
+      if (result.inUse) return fileInUseResponse(result.inUse);
       if (!result.deleted) return notFound('Gallery entry');
 
       return successResponse<CharacterPhotoRemovedResponse>({ deleted: true, fileGC: result.fileGC });
     } catch (error) {
+      const refused = storeRefusalResponse(error, 'delete photo', { characterId: id, linkId });
+      if (refused) return refused;
       const message = getErrorMessage(error, 'Failed to delete photo');
       if (message.startsWith('Character not found')) {
         return notFound('Character');

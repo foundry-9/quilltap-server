@@ -124,7 +124,7 @@ describe('scanAllMountPoints', () => {
   })
 
   it('returns an empty array when there are no enabled mount points', async () => {
-    mockGetRepositories.mockReturnValue(makeRepos([]) as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(makeRepos([]) as unknown as ReturnType<typeof getRepositories>)
 
     const results = await scanAllMountPoints()
 
@@ -134,7 +134,7 @@ describe('scanAllMountPoints', () => {
 
   it('calls scanMountPoint for each enabled mount point', async () => {
     const mps = [makeMountPoint('mp-1'), makeMountPoint('mp-2')]
-    mockGetRepositories.mockReturnValue(makeRepos(mps) as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(makeRepos(mps) as unknown as ReturnType<typeof getRepositories>)
     mockScanMountPoint.mockImplementation(mp => Promise.resolve(makeOkScanResult(mp.id)))
 
     const results = await scanAllMountPoints()
@@ -145,7 +145,7 @@ describe('scanAllMountPoints', () => {
 
   it('returns one result per mount point', async () => {
     const mps = [makeMountPoint('mp-1'), makeMountPoint('mp-2'), makeMountPoint('mp-3')]
-    mockGetRepositories.mockReturnValue(makeRepos(mps) as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(makeRepos(mps) as unknown as ReturnType<typeof getRepositories>)
     mockScanMountPoint.mockImplementation(mp => Promise.resolve(makeOkScanResult(mp.id)))
 
     const results = await scanAllMountPoints()
@@ -159,7 +159,7 @@ describe('scanAllMountPoints', () => {
 
   it('enqueues embedding jobs when scan creates new chunks', async () => {
     const mps = [makeMountPoint('mp-1')]
-    mockGetRepositories.mockReturnValue(makeRepos(mps) as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(makeRepos(mps) as unknown as ReturnType<typeof getRepositories>)
     mockScanMountPoint.mockResolvedValue(makeOkScanResult('mp-1', 5)) // 5 chunks created
 
     await scanAllMountPoints()
@@ -169,7 +169,7 @@ describe('scanAllMountPoints', () => {
 
   it('does not enqueue embedding jobs when scan creates no new chunks', async () => {
     const mps = [makeMountPoint('mp-1')]
-    mockGetRepositories.mockReturnValue(makeRepos(mps) as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(makeRepos(mps) as unknown as ReturnType<typeof getRepositories>)
     mockScanMountPoint.mockResolvedValue(makeOkScanResult('mp-1', 0)) // 0 chunks
 
     await scanAllMountPoints()
@@ -179,7 +179,7 @@ describe('scanAllMountPoints', () => {
 
   it('passes on the scanner\'s refusal of an unreachable folder as that store\'s result', async () => {
     const mps = [makeMountPoint('mp-1', '/bad/path')]
-    mockGetRepositories.mockReturnValue(makeRepos(mps) as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(makeRepos(mps) as unknown as ReturnType<typeof getRepositories>)
     mockScanMountPoint.mockResolvedValue({
       ...makeOkScanResult('mp-1'),
       filesScanned: 0,
@@ -198,7 +198,7 @@ describe('scanAllMountPoints', () => {
 
   it('continues scanning other mount points after one fails', async () => {
     const mps = [makeMountPoint('mp-1'), makeMountPoint('mp-2')]
-    mockGetRepositories.mockReturnValue(makeRepos(mps) as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(makeRepos(mps) as unknown as ReturnType<typeof getRepositories>)
     // First scan throws
     mockScanMountPoint
       .mockRejectedValueOnce(new Error('Scan failed'))
@@ -216,7 +216,7 @@ describe('scanAllMountPoints', () => {
   it('hands a database-backed mount point to the scanner like any other', async () => {
     const mps = [makeMountPoint('mp-db', '', 'database')]
     const repos = makeRepos(mps)
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
     mockScanMountPoint.mockResolvedValue(makeOkScanResult('mp-db'))
 
     const results = await scanAllMountPoints()
@@ -243,7 +243,7 @@ describe('scanAllMountPoints', () => {
     })
 
     it("scans only database-backed stores with only: 'database'", async () => {
-      mockGetRepositories.mockReturnValue(makeRepos(mixed()) as ReturnType<typeof getRepositories>)
+      mockGetRepositories.mockReturnValue(makeRepos(mixed()) as unknown as ReturnType<typeof getRepositories>)
 
       const results = await scanAllMountPoints({ only: 'database' })
 
@@ -251,7 +251,7 @@ describe('scanAllMountPoints', () => {
     })
 
     it("scans only folders on disk with only: 'filesystem'", async () => {
-      mockGetRepositories.mockReturnValue(makeRepos(mixed()) as ReturnType<typeof getRepositories>)
+      mockGetRepositories.mockReturnValue(makeRepos(mixed()) as unknown as ReturnType<typeof getRepositories>)
 
       const results = await scanAllMountPoints({ only: 'filesystem' })
 
@@ -259,7 +259,7 @@ describe('scanAllMountPoints', () => {
     })
 
     it('scans everything when only is omitted', async () => {
-      mockGetRepositories.mockReturnValue(makeRepos(mixed()) as ReturnType<typeof getRepositories>)
+      mockGetRepositories.mockReturnValue(makeRepos(mixed()) as unknown as ReturnType<typeof getRepositories>)
 
       const results = await scanAllMountPoints()
 
@@ -268,7 +268,7 @@ describe('scanAllMountPoints', () => {
   })
 
   it('reports to the startup screen by default', async () => {
-    mockGetRepositories.mockReturnValue(makeRepos([makeMountPoint('mp-1')]) as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(makeRepos([makeMountPoint('mp-1')]) as unknown as ReturnType<typeof getRepositories>)
 
     await scanAllMountPoints()
 
@@ -277,7 +277,7 @@ describe('scanAllMountPoints', () => {
   })
 
   it('stays off the startup screen with reportStartupProgress: false', async () => {
-    mockGetRepositories.mockReturnValue(makeRepos([makeMountPoint('mp-1')]) as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(makeRepos([makeMountPoint('mp-1')]) as unknown as ReturnType<typeof getRepositories>)
 
     await scanAllMountPoints({ reportStartupProgress: false })
 
@@ -293,7 +293,7 @@ describe('scanAllMountPoints', () => {
     it('is scanned as it is now, under a claim', async () => {
       const repos = makeRepos([makeMountPoint('mp-1')])
       repos.rows.get('mp-1')!.basePath = '/moved'
-      mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
+      mockGetRepositories.mockReturnValue(repos as unknown as unknown as ReturnType<typeof getRepositories>)
 
       await scanAllMountPoints()
 
@@ -311,7 +311,7 @@ describe('scanAllMountPoints', () => {
         if (mp.id === 'mp-1') Object.assign(repos.rows.get('mp-2')!, { mountType: 'database', basePath: '' })
         return makeOkScanResult(mp.id)
       })
-      mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
+      mockGetRepositories.mockReturnValue(repos as unknown as unknown as ReturnType<typeof getRepositories>)
 
       const results = await scanAllMountPoints({ only: 'filesystem' })
 
@@ -325,7 +325,7 @@ describe('scanAllMountPoints', () => {
     ])('is skipped while %s', async (_what, state) => {
       const repos = makeRepos([makeMountPoint('mp-1')])
       Object.assign(repos.rows.get('mp-1')!, state)
-      mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
+      mockGetRepositories.mockReturnValue(repos as unknown as unknown as ReturnType<typeof getRepositories>)
 
       const results = await scanAllMountPoints()
 
@@ -337,7 +337,7 @@ describe('scanAllMountPoints', () => {
       const repos = makeRepos([makeMountPoint('mp-1'), makeMountPoint('mp-2')])
       repos.rows.delete('mp-1')
       repos.rows.get('mp-2')!.enabled = false
-      mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
+      mockGetRepositories.mockReturnValue(repos as unknown as unknown as ReturnType<typeof getRepositories>)
 
       expect(await scanAllMountPoints()).toEqual([])
       expect(repos.docMountPoints.beginScan).not.toHaveBeenCalled()
@@ -345,7 +345,7 @@ describe('scanAllMountPoints', () => {
 
     it('has its claim released when the scanner throws', async () => {
       const repos = makeRepos([makeMountPoint('mp-1')])
-      mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
+      mockGetRepositories.mockReturnValue(repos as unknown as unknown as ReturnType<typeof getRepositories>)
       mockScanMountPoint.mockRejectedValueOnce(new Error('disk on fire'))
 
       await scanAllMountPoints()
@@ -356,7 +356,7 @@ describe('scanAllMountPoints', () => {
 
   it('gracefully handles embedding enqueue failures without propagating error', async () => {
     const mps = [makeMountPoint('mp-1')]
-    mockGetRepositories.mockReturnValue(makeRepos(mps) as ReturnType<typeof getRepositories>)
+    mockGetRepositories.mockReturnValue(makeRepos(mps) as unknown as ReturnType<typeof getRepositories>)
     mockScanMountPoint.mockResolvedValue(makeOkScanResult('mp-1', 3))
     mockEnqueueEmbeddingJobsForMountPoint.mockRejectedValue(new Error('Queue unavailable'))
 

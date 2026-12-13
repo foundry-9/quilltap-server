@@ -45,12 +45,16 @@ function item(id: string, types: WardrobeItemType[], extra: Partial<WardrobeItem
   } as WardrobeItem;
 }
 
+// 'head' is not a current wardrobe slot type; the outfit fixture has always carried it, and
+// filing never reads the types, so it is kept as written and typed once here.
+const HEAD_TYPE = 'head' as unknown as WardrobeItemType;
+
 const shirt = item('shirt', ['top'], { title: 'Shirt', imageFileId: 'img-shirt' });
 const trousers = item('trousers', ['bottom'], { title: 'Trousers' });
 // A nested piece: the suit bundles the shirt, the outfit bundles the suit.
 const suit = item('suit', ['top', 'bottom'], { title: 'Suit', componentItemIds: ['shirt', 'trousers'] });
 // `general-hat` is borrowed from General — not in this wardrobe, so it stays put.
-const outfit = item('outfit', ['top', 'bottom', 'head'], {
+const outfit = item('outfit', ['top', 'bottom', HEAD_TYPE], {
   title: 'Outfit',
   componentItemIds: ['suit', 'general-hat'],
 });

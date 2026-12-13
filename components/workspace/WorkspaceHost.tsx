@@ -17,6 +17,13 @@
  * window restores the split as it was. `isTabShown` says which views are on
  * screen.
  *
+ * Each drawn pane also has a dialog host over its content cell
+ * ({@link PaneDialogHost}): a dialog opened in that pane portals into it and
+ * covers only that pane, under its tab strip (#645). The pane's chrome, views
+ * and host carry `data-qt-workspace-pane`, so a dialog asked for without a
+ * React parent can find the pane it was asked from
+ * (`components/ui/dialog-routing.ts`).
+ *
  * @module components/workspace/WorkspaceHost
  */
 
@@ -31,6 +38,8 @@ import { WorkspaceDivider } from './WorkspaceDivider'
 import { WorkspaceBackdrop } from './workspace-backdrop'
 import { useWorkspaceShortcuts } from './useWorkspaceShortcuts'
 import { WorkspaceDocumentTitle } from './WorkspaceDocumentTitle'
+import { PaneDialogHost } from './pane-dialog-layer'
+import { WORKSPACE_PANE_ATTR } from '@/components/ui/dialog-routing'
 
 /** Divider column thickness (px). */
 const DIVIDER_PX = 8
@@ -78,6 +87,12 @@ export function WorkspaceHost() {
 
   const onResetRatio = useCallback(() => setSplitRatio(DEFAULT_SPLIT_RATIO), [setSplitRatio])
 
+  // A press inside a dialog in a pane focuses that pane, as a press in its view does.
+  const focusedPaneRaw = state.focusedPane
+  const onDialogPress = useCallback((pane: PaneId) => {
+    if (focusedPaneRaw !== pane) setFocusedPane(pane)
+  }, [focusedPaneRaw, setFocusedPane])
+
   const allTabs = Object.values(state.tabs)
 
   return (
@@ -96,6 +111,7 @@ export function WorkspaceHost() {
       <div
         className="qt-workspace-pane-chrome"
         data-pane="left"
+        {...{ [WORKSPACE_PANE_ATTR]: 'left' }}
         style={{ gridColumn: 1, gridRow: 1, display: paneDrawn('left') ? undefined : 'none' }}
       >
         <TabStrip
@@ -129,6 +145,7 @@ export function WorkspaceHost() {
           <div
             className="qt-workspace-pane-chrome"
             data-pane="right"
+            {...{ [WORKSPACE_PANE_ATTR]: 'right' }}
             style={{ gridColumn: columnOf('right'), gridRow: 1, display: paneDrawn('right') ? undefined : 'none' }}
           >
             <TabStrip
@@ -165,16 +182,31 @@ export function WorkspaceHost() {
             className={'qt-tab-pane' + (visible ? '' : ' hidden')}
             data-pane={pane}
             data-tab-kind={tab.kind}
+            {...{ [WORKSPACE_PANE_ATTR]: pane }}
             aria-hidden={!visible}
             style={{ gridColumn: column, gridRow: 2, display: visible ? undefined : 'none' }}
             onMouseDownCapture={() => {
               if (state.focusedPane !== pane) setFocusedPane(pane)
             }}
           >
-            <TabView tab={tab} active={mounted} visible={visible} />
+            <TabView tab={tab} pane={pane} active={mounted} visible={visible} />
           </div>
         )
       })}
+
+      {/* ---- Each drawn pane's dialog host, over its content cell (#645) ---- */}
+      {(['left', 'right'] as PaneId[]).map((p) =>
+        p === 'right' && !split ? null : (
+          <PaneDialogHost
+            key={`dialog-host-${p}`}
+            pane={p}
+            column={columnOf(p)}
+            drawn={paneDrawn(p)}
+            focused={shownPane === p}
+            onPress={onDialogPress}
+          />
+        ),
+      )}
 
       {/* ---- Empty-pane affordance (defensive: the reducer keeps a home tab, but
               guard any transient state where a pane has no resolvable view) ---- */}

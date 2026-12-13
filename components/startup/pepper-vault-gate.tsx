@@ -5,6 +5,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import type { DbKeyState } from '@/lib/startup/dbkey';
 import type { CharacterListResponse } from '@/lib/api/contract/responses/characters';
 import type { UnlockStateResponse } from '@/lib/api/contract/responses/system';
+import { isInstanceReadyState } from '@/lib/hooks/use-instance-ready';
 
 /** Track whether the gate check has succeeded (not just attempted) */
 let gateResolved = false;
@@ -68,7 +69,7 @@ export function PepperVaultGate() {
         }
 
         // If pepper is resolved, check for user character existence
-        if (state === 'resolved' || state === 'needs-vault-storage') {
+        if (isInstanceReadyState(state)) {
           try {
             const charRes = await fetch('/api/v1/characters?controlledBy=user&limit=1');
             if (cancelled) return;

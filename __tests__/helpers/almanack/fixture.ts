@@ -484,10 +484,10 @@ export function makeAlmanackFixture(
       totalFiles: 1_200,
       totalSize: 900_000_000,
       folders: [
-        { path: '/reports', fileCount: 30, totalSize: 3_000_000 },
-        { path: '/', fileCount: 1_170, totalSize: 897_000_000 },
+        { path: 'Lantern Backgrounds/story-backgrounds', fileCount: 1_170, totalSize: 897_000_000 },
+        { path: 'Quilltap Uploads/diagnostics', fileCount: 30, totalSize: 3_000_000 },
       ],
-      notOkFiles: 2,
+      folderCount: 2,
       generatedImagesByModel: [{ generationModel: 'gpt-image-1', count: 410, bytes: 800_000_000 }],
     },
 

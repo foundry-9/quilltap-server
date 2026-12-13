@@ -156,6 +156,26 @@
     color: var(--color-muted-foreground);
   }
 
+  /**
+   * Overline - a small capitalised label over a group of details
+   * Use for: "Caption", "Tags", "Identity" headings inside a detail card
+   */
+  .qt-text-overline {
+    @apply text-xs font-semibold uppercase;
+    letter-spacing: 0.05em;
+    color: var(--color-muted-foreground);
+  }
+
+  /**
+   * Monospace detail - paths, hashes and ids shown as data
+   * Use for: a stored file's path, a sha256, a link id
+   */
+  .qt-text-mono {
+    @apply text-xs;
+    font-family: var(--qt-code-font);
+    color: var(--color-muted-foreground);
+  }
+
   /* ==========================================================================
      INTERACTIVE TEXT
      ========================================================================== */

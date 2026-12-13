@@ -250,7 +250,7 @@ export function FolderBrowserShell<T extends Item>({
         )}
       </div>
 
-      <div className={`flex-1 space-y-1 pb-12 ${scrollList ? 'overflow-y-auto max-h-[55vh]' : ''}`}>
+      <div className={`flex-1 space-y-1 pb-12 ${scrollList ? 'overflow-y-auto max-h-[55cqh]' : ''}`}>
         {!hasContainer ? (
           <div className="text-sm qt-text-secondary px-3 py-4">{text.noContainer}</div>
         ) : loading ? (

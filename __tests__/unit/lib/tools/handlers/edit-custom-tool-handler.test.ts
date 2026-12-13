@@ -111,6 +111,8 @@ describe('saving', () => {
         mount_point: 'Vault',
         path: 'Tools/unlock.tool.json',
         content: JSON.stringify(VALID, null, 2),
+        // A validated definition is a whole rewrite; the #655 shrink guard stands aside.
+        allow_shrink: true,
       },
       CONTEXT
     );

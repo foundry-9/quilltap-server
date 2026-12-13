@@ -23,6 +23,8 @@ function makeItem(
     types,
     componentItemIds,
     isDefault: false,
+    replace: false,
+    folder: '',
     createdAt: NOW,
     updatedAt: NOW,
   }

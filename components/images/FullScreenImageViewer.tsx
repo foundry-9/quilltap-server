@@ -19,6 +19,7 @@
 
 import { useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { windowLayerProps } from '@/components/ui/dialog-routing'
 import { useImageNavigation } from '@/hooks/useImageNavigation'
 import { useShare } from '@/hooks/useShare'
 import DeletedImagePlaceholder from '@/components/images/DeletedImagePlaceholder'
@@ -116,6 +117,7 @@ export function FullScreenImageViewer({
       role="dialog"
       aria-modal="true"
       aria-label={alt}
+      {...windowLayerProps}
     >
       {onPrev && (
         <button onClick={stop(onPrev)} className={`${ARROW_BUTTON} left-4`} title="Previous image (Left Arrow)">

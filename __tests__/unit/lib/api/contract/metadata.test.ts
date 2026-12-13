@@ -20,6 +20,8 @@ const AGENT_ONLY = [
   'GET /api/v1/embedding-profiles?action=list-providers',
   'GET /api/v1/image-profiles?action=list-models',
   'GET /api/v1/image-profiles?action=list-providers',
+  // The pickers moved to Library views (refactor 4.17 Phase 9); the list stays for scripts.
+  'GET /api/v1/images',
   'GET /api/v1/projects/[id]?action=list-characters',
   'POST /api/v1/characters?action=quick-create',
   'POST /api/v1/chats/[id]?action=reclassify-danger',

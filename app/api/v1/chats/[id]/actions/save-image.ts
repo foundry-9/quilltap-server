@@ -29,9 +29,36 @@ import {
 } from '@/lib/photos/save-image-to-album';
 import { savedImageResponse, saveImageErrorResponse } from '@/lib/photos/save-image-response';
 import { resolveSaveAttribution } from '@/lib/photos/save-attribution';
-import { listChatGallery } from '@/lib/photos/chat-gallery';
+import { listChatGallery, type ChatGalleryEntry } from '@/lib/photos/chat-gallery';
+import { findFileRowForId, linkIdsForFileRows } from '@/lib/files/stored-file-ref';
 import type { RequestContext } from '@/lib/api/middleware';
 import { toError } from '@/lib/error-utils';
+
+/**
+ * The gallery entry a save names. Every entry is addressed by its stored
+ * file's link id (refactor 4.17 Phase 8); a client holding a gallery listed
+ * before then may still send a picture's `files.id` (the body's `fileId` has
+ * always taken either), which is matched through the row's link.
+ */
+async function findGalleryEntry(
+  entries: readonly ChatGalleryEntry[],
+  id: string,
+  repos: RequestContext['repos'],
+): Promise<ChatGalleryEntry | null> {
+  const direct = entries.find((e) => e.id === id);
+  if (direct) return direct;
+  const row = await findFileRowForId(id, repos);
+  if (!row) return null;
+  const linkId = (await linkIdsForFileRows([row], repos)).get(row.id);
+  const viaRow = linkId ? entries.find((e) => e.id === linkId) ?? null : null;
+  logger.debug('[SaveGalleryImage] matched a files.id to its link\'s gallery entry', {
+    fileId: id,
+    rowId: row.id,
+    linkId: linkId ?? null,
+    found: !!viaRow,
+  });
+  return viaRow;
+}
 
 /**
  * Save any image the chat's gallery holds into a chosen photo album.
@@ -59,7 +86,7 @@ export async function handleSaveGalleryImage(
     // Without it the action would save any image in the instance into any
     // album on the strength of a chat id.
     const entries = await listChatGallery(chatId, repos);
-    const entry = entries.find((e) => e.id === fileId);
+    const entry = await findGalleryEntry(entries, fileId, repos);
     if (!entry) {
       logger.info('[SaveGalleryImage] rejected: id is not in this chat gallery', {
         chatId,
@@ -82,7 +109,8 @@ export async function handleSaveGalleryImage(
 
     const saved = await saveImageToAlbum({
       mountPointId,
-      fileId,
+      // The entry's own id: its link, whichever id the body sent.
+      fileId: entry.id,
       caption: caption ?? null,
       tags: tags ?? [],
       chatId,

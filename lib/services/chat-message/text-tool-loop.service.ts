@@ -421,6 +421,10 @@ async function streamContinuation(args: StreamContinuationArgs): Promise<void> {
       streaming.usage = chunk.usage || null
       streaming.cacheUsage = chunk.cacheUsage || null
       streaming.rawResponse = chunk.rawResponse
+      // Kept beside the raw response it came with (#548). Text tools thread
+      // no tool-call turn, so nothing here hands them back; a native loop
+      // after this pass must not see an earlier response's blocks.
+      streaming.thinkingBlocks = chunk.thinkingBlocks
       if (chunk.thoughtSignature) {
         streaming.thoughtSignature = chunk.thoughtSignature
       }

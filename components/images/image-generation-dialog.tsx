@@ -36,7 +36,8 @@ interface GenerationOption {
 interface ImageGenerationDialogProps {
   isOpen: boolean;
   onClose: () => void;
-  onSuccess?: () => void;
+  /** The generated pictures' link ids, once the user keeps them. */
+  onSuccess?: (linkIds: string[]) => void;
   contextType?: 'CHARACTER' | 'CHAT' | 'THEME';
   contextId?: string;
   /**
@@ -211,8 +212,10 @@ export function ImageGenerationDialog({
   }
 
   function handleConfirm() {
+    // The pictures' link ids (a preview with no id from the server has none).
+    const linkIds = previewImages.map((img) => img.id).filter((id) => !id.startsWith('preview-'));
     handleClose();
-    onSuccess?.();
+    onSuccess?.(linkIds);
   }
 
   function handleClose() {

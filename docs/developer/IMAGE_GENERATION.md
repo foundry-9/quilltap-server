@@ -711,6 +711,8 @@ Validate an API key for image generation.
 }
 ```
 
+A key the provider rejects answers `200` with `{ "valid": false, "message": "…" }`. An `apiKeyId` that names no stored key answers `404` with `{ "error": "API key not found" }`.
+
 ```bash
 # Validate stored key
 curl -X POST http://localhost:3000/api/v1/image-profiles?action=validate-key \

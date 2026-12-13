@@ -1,4 +1,5 @@
 import { describe, it, expect, jest, beforeEach } from '@jest/globals'
+import type { ChatMetadataBase } from '@/lib/schemas/types'
 
 const mockRenderCourierRequestAsMarkdown = jest.fn()
 const mockRenderCourierDeltaAsMarkdown = jest.fn()
@@ -55,7 +56,8 @@ function makeRepos(opts: MakeReposOptions = {}) {
   }
 }
 
-function makeChat(overrides: Partial<any> = {}) {
+// A partial chat: only the fields the transport reads.
+function makeChat(overrides: Partial<any> = {}): ChatMetadataBase {
   return {
     id: 'chat-1',
     participants: [
@@ -64,7 +66,7 @@ function makeChat(overrides: Partial<any> = {}) {
     ],
     courierCheckpoints: null,
     ...overrides,
-  }
+  } as unknown as ChatMetadataBase
 }
 
 const baseCharacter = { id: 'char-1', name: 'Alice' } as any

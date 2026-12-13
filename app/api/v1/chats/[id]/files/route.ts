@@ -9,7 +9,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { createContextParamsHandler, dispatchAction, getFilePath, type RequestContext } from '@/lib/api/middleware';
+import { createContextParamsHandler, dispatchAction, type RequestContext } from '@/lib/api/middleware';
 import { uploadChatFile, type ConflictResolution } from '@/lib/chat-files';
 import { logger } from '@/lib/logger';
 import { notFound, badRequest, serverError, successResponse } from '@/lib/api/responses';
@@ -23,6 +23,8 @@ import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.type
 import type { FileAttachment } from '@/lib/llm/base';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import { resolveMessageAttachmentEntries } from '@/lib/photos/chat-gallery';
+import { storedFileUrl } from '@/lib/files/stored-file-ref';
+import { findStoredFilesBySubject, storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
 import { RequestBodyParseError } from '@/lib/api/request-body';
 import { API } from '@/lib/api/contract';
 import { AttachMountFileSchema } from '@/lib/api/contract/schemas/chats';
@@ -423,8 +425,9 @@ export const GET = createContextParamsHandler<{ id: string }>(
         return notFound('Chat');
       }
 
-      // Get all files linked to this chat from repository
-      const chatFiles = await repos.files.findByLinkedTo(chatId);
+      // The stored files filed for this chat (subjects of their links, what
+      // `files.linkedTo` held), with their meta (refactor 4.17 Phase 8).
+      const chatFiles = await findStoredFilesBySubject(chatId, repos);
 
       type ChatFilesEntry = {
         id: string;
@@ -437,15 +440,15 @@ export const GET = createContextParamsHandler<{ id: string }>(
         type: 'chatFile' | 'generatedImage' | 'mountFile';
       };
 
-      const allFiles: ChatFilesEntry[] = chatFiles.map((f) => ({
-        id: f.id,
-        filename: f.originalFilename,
-        filepath: getFilePath(f),
-        mimeType: f.mimeType,
-        size: f.size,
-        url: getFilePath(f),
-        createdAt: f.createdAt,
-        type: f.source === 'GENERATED' ? 'generatedImage' : 'chatFile',
+      const allFiles: ChatFilesEntry[] = chatFiles.map(({ linkId, link, meta }) => ({
+        id: linkId,
+        filename: storedFileNameOf(link),
+        filepath: storedFileUrl(linkId),
+        mimeType: storedMimeTypeOf(link),
+        size: link.fileSizeBytes,
+        url: storedFileUrl(linkId),
+        createdAt: meta?.createdAt ?? link.createdAt,
+        type: meta?.source === 'GENERATED' ? 'generatedImage' : 'chatFile',
       }));
 
       // Mount-file attachments are recorded only on Librarian announcement
@@ -453,9 +456,9 @@ export const GET = createContextParamsHandler<{ id: string }>(
       // `lib/photos/chat-gallery.ts` alongside the chat gallery's own passes,
       // so this listing and the gallery can never disagree about which
       // attachments a message carries.
-      // A message attachment written from 4.17 names the link a row records
-      // (`mountLinkId`), not the row: both ids count as seen.
-      const seenIds = new Set(chatFiles.flatMap((f) => (f.mountLinkId ? [f.id, f.mountLinkId] : [f.id])));
+      // A message attachment names the link, so a file filed for the chat and
+      // also attached to a message is listed once.
+      const seenIds = new Set(chatFiles.map((f) => f.linkId));
       // A message read that fails costs the mount-file attachments and nothing
       // else; the linked files are already in hand and are the better half of
       // the answer. This listing has always degraded rather than 500'd here.
@@ -483,7 +486,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
       }
       logger.debug('[Chats v1 Files] Resolved mount-file attachments', {
         chatId,
-        linkedFiles: chatFiles.length,
+        filedFiles: chatFiles.length,
         mountAttachments: mountAttachments.length,
       });
 

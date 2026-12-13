@@ -46,6 +46,20 @@ The browser's own title (shown on the browser tab, in the window list and in you
 
 Your arrangement (which tabs are open, which pane they are in, their order and the split position) is remembered. It is saved in your browser for this instance, so a different browser or a different device starts with its own layout.
 
+## Dialogs in a split workspace
+
+A dialog covers only the pane it was opened from, below that pane's tab strip. The other pane, both tab strips and the rail stay visible and usable, so you can read a chat in one pane while you fill in a form in the other. A chat in the other pane keeps replying.
+
+- A dialog opened from a tab covers that tab's pane. If you switch that pane to another tab, the dialog is hidden; switch back and it opens again, though text you had typed into it may be gone.
+- A dialog opened from the rail, the search bar or a keyboard shortcut covers the pane you are working in, and stays there when you switch that pane's tab.
+- Each pane has its own dialogs. Escape closes the top dialog in the pane that holds the cursor; with the cursor on the rail or in the toolbar it closes none. Clicking in the other pane does not close anything.
+- While a dialog covers the pane in front, that tab's buttons in the toolbar at the top are dimmed and do nothing until it closes.
+- When a pane closes with a dialog open in it, a dialog that belonged to a closed tab closes with it, and any other dialog moves to the pane that is left. A waiting confirmation there is cancelled.
+- On a narrow screen, where one pane shows at a time, a dialog in the hidden pane is hidden with it. Press **Other pane** to see it.
+- The full-screen picture viewers and the floating windows (Help, the Brahma Console, and the chat's mail, announcement, Inform and voice windows) still cover or float over the whole window.
+
+See [Dialogs, Confirmations and Messages](dialogs-and-messages.md#where-a-dialog-opens).
+
 ## Keyboard shortcuts
 
 Shortcuts use **Ctrl+Alt** on Windows and Linux, and **Cmd+Option** on a Mac (Option is the key some Mac keyboards also label Alt). They do not work while you are typing in a text field, so they never interfere with the message box, and they wait while a dialog is open.
@@ -137,7 +151,7 @@ Every address from before the workspace still works, and each now opens in the w
 
 ## Help and the Wardrobe
 
-Help stays a floating window so it can follow you from tab to tab and take you to the right page. The Wardrobe opens as a full tab when you open it from the rail, for browsing and editing. When you open it from inside a chat, it keeps its dialog form so it can change what that character is wearing now.
+Help stays a floating window so it can follow you from tab to tab and take you to the right page. The Wardrobe opens as a full tab when you open it from the rail, for browsing and editing. When you open it from inside a chat, it keeps its dialog form so it can change what that character is wearing now; the dialog covers the chat's pane.
 
 ## Themes
 
@@ -154,6 +168,10 @@ The workspace follows your theme. Tabs, dividers and drop areas use the active t
 **On a phone I only see one pane.** The window is narrower than 640 pixels, so only one pane of a split shows. Press **Other pane** at the end of the tab strip to switch, or widen the window to see both.
 
 **My tabs are different on another computer or browser.** The layout is stored per browser, not in your instance.
+
+**A dialog covers only half the screen.** It covers the pane it was opened from, so the other pane stays usable. Drag the divider to give the pane more room.
+
+**A dialog I opened has gone.** Its tab is no longer in front of its pane. Click that tab to bring the dialog back. Text you had typed into it may be gone.
 
 **A tab will not close.** It is a document with changes that could not be saved. Fix the problem (such as a file you no longer have access to) and close it again. Your text stays in the tab until it is saved.
 
@@ -178,3 +196,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Brahma Console](brahma-console.md) — The Console as a tab or a floating window
 - [Chats](chats.md) — How a chat keeps itself current in a background tab
 - [Keyboard Shortcuts](keyboard-shortcuts.md) — Every shortcut in one list
+- [Dialogs, Confirmations and Messages](dialogs-and-messages.md) — How dialogs open and close

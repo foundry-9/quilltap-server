@@ -25,6 +25,7 @@ function makeItem(overrides: Partial<WardrobeItem> = {}): WardrobeItem {
     appropriateness: 'intimate',
     isDefault: false,
     replace: true,
+    folder: '',
     migratedFromClothingRecordId: null,
     archivedAt: null,
     createdAt: NOW,

@@ -5,7 +5,8 @@
  * including message formatting, file attachments, and context management.
  */
 
-import { findFileRowForId } from '@/lib/files/stored-file-ref'
+import { findPersistedImageDescription } from '@/lib/photos/persisted-image-description'
+import { findStoredFilesBySubject, storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records'
 import { truncateText } from '@/lib/utils/truncate-text'
 import { isOffSceneMentionIntroduction } from '@/lib/services/host-notifications/off-scene-kinds'
 import { createServiceLogger } from '@/lib/logging/create-logger'
@@ -197,9 +198,11 @@ export interface FileProcessingResult {
 }
 
 /**
- * The operator's uploads named by a send, as the chat's own file records: only
- * ids that are actually linked to this chat count, so a stale or foreign id is
- * dropped rather than linked to the new message.
+ * The operator's uploads named by a send, as the chat's own stored files: only
+ * ids that name a link filed for this chat (a subject of the link, what
+ * `files.linkedTo` held; refactor 4.17 Phase 8) count, so a stale or foreign id
+ * is dropped rather than linked to the new message. A send names its uploads by
+ * link id (`linkIds`, asserted by the send routes).
  */
 export async function findAttachedFiles(
   repos: ReturnType<typeof getRepositories>,
@@ -207,23 +210,24 @@ export async function findAttachedFiles(
   fileIds?: string[]
 ): Promise<AttachedFile[]> {
   if (!fileIds || fileIds.length === 0) return []
-  const chatFiles = await repos.files.findByLinkedTo(chatId)
-  // A requested id is the upload's link id (what an upload answers with from
-  // 4.17) or, from an older client, the row's own id; the attached file keeps
-  // the id that was sent.
-  const attached = chatFiles.flatMap(file => {
-    const id = fileIds.find(requested => requested === file.id || (!!file.mountLinkId && requested === file.mountLinkId))
-    return id
-      ? [{
-          id,
-          filepath: `api/files/${id}`,
-          filename: file.originalFilename,
-          mimeType: file.mimeType,
-          size: file.size,
-        }]
-      : []
+  const chatFiles = await findStoredFilesBySubject(chatId, repos)
+  const requested = new Set(fileIds)
+  // In the order the chat's files were filed, as the row read listed them.
+  const attached = chatFiles
+    .filter(record => requested.has(record.linkId))
+    .map(record => ({
+      id: record.linkId,
+      filepath: `api/files/${record.linkId}`,
+      filename: storedFileNameOf(record.link),
+      mimeType: storedMimeTypeOf(record.link),
+      size: record.link.fileSizeBytes,
+    }))
+  logger.debug('Attached files found for the turn', {
+    chatId,
+    requested: fileIds.length,
+    filedForChat: chatFiles.length,
+    found: attached.length,
   })
-  logger.debug('Attached files found for the turn', { chatId, requested: fileIds.length, found: attached.length })
   return attached
 }
 
@@ -510,21 +514,18 @@ export function collectUnseenUserAttachmentsForCharacter(
  * Is a description of this image on file, so that describing it past the
  * request budget costs no vision call? Mirrors the reuse check in
  * `generateImageDescription`: a generated image's (revised) prompt, or a
- * stored description. The id is a link: its row is the one that records it,
- * or whose alias names it (`findFileRowForId`); a vault-stored image no row
- * describes answers false. Never throws.
+ * stored caption. The id is a link: its meta holds the generation record and
+ * the link (or an older file's row) its caption
+ * (`findPersistedImageDescription`). Never throws.
  */
 async function hasPersistedImageDescription(
   repos: ReturnType<typeof getRepositories>,
   fileId: string,
 ): Promise<boolean> {
   try {
-    const entry = await findFileRowForId(fileId, repos)
-    return !!(
-      entry?.generationRevisedPrompt?.trim() ||
-      entry?.generationPrompt?.trim() ||
-      entry?.description?.trim()
-    )
+    const persisted = await findPersistedImageDescription(fileId, repos)
+    logger.debug('Persisted-description probe', { fileId, found: persisted?.source ?? null })
+    return !!persisted
   } catch (err) {
     logger.debug('Persisted-description probe failed; treating the image as not describable', {
       fileId,

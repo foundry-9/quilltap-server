@@ -64,6 +64,7 @@ function buildTemplate(overrides: Partial<RoleplayTemplate> = {}): RoleplayTempl
     systemPrompt: overrides.systemPrompt ?? 'Use this format',
     isBuiltIn: overrides.isBuiltIn ?? false,
     tags: overrides.tags ?? [],
+    markdownAsterisks: overrides.markdownAsterisks ?? true,
     delimiters: overrides.delimiters ?? [],
     renderingPatterns: overrides.renderingPatterns ?? [],
     dialogueDetection: overrides.dialogueDetection ?? null,
@@ -87,7 +88,7 @@ beforeEach(() => {
   }
 
   // Setup getRepositories and getRepositoriesSafe to return mockRepos
-  mockGetRepositories.mockReturnValue(mockRepos)
+  mockGetRepositories.mockReturnValue(mockRepos as never)
   mockGetRepositoriesSafe.mockResolvedValue(mockRepos)
 
   // Setup auth mocks

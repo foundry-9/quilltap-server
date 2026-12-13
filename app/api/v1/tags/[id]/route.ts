@@ -24,13 +24,14 @@ export const GET = createContextParamsHandler<{ id: string }>(async (req, { repo
   }
 
   // Get usage counts across all taggable entity types
-  const [allCharacters, allChats, allConnections, allImageProfiles, allEmbeddingProfiles, allFiles] = await Promise.all([
+  // A stored file's tags are its link's meta (refactor 4.17 Phase 8 part 2).
+  const [allCharacters, allChats, allConnections, allImageProfiles, allEmbeddingProfiles, taggedFiles] = await Promise.all([
     repos.characters.findAll(),
     repos.chats.findAll(),
     repos.connections.findAll(),
     repos.imageProfiles.findAll(),
     repos.embeddingProfiles.findAll(),
-    repos.files.findAll(),
+    repos.docMountLinkMeta.findByTag(tag.id),
   ]);
 
   const characterTags = allCharacters.filter(c => c.tags.includes(tag.id)).length;
@@ -38,7 +39,8 @@ export const GET = createContextParamsHandler<{ id: string }>(async (req, { repo
   const connectionProfileTags = allConnections.filter(c => c.tags.includes(tag.id)).length;
   const imageProfileTags = allImageProfiles.filter(c => c.tags.includes(tag.id)).length;
   const embeddingProfileTags = allEmbeddingProfiles.filter(c => c.tags.includes(tag.id)).length;
-  const fileTags = allFiles.filter(c => c.tags.includes(tag.id)).length;
+  const fileTags = taggedFiles.length;
+  logger.debug('[Tags v1] Counted tag usage', { tagId: tag.id, fileTags });
 
   const enrichedTag = {
     ...tag,
@@ -140,13 +142,13 @@ export const DELETE = createContextParamsHandler<{ id: string }>(async (req, { r
     }
   }
 
-  const allFiles = await repos.files.findAll();
-  for (const file of allFiles) {
-    if (file.tags.includes(id)) {
-      const updatedTags = file.tags.filter((t: string) => t !== id);
-      await repos.files.update(file.id, { tags: updatedTags });
-    }
+  // Off every stored file's link meta (refactor 4.17 Phase 8 part 2: a
+  // file's tags are its link's meta; rows are no longer read for tags).
+  const taggedFiles = await repos.docMountLinkMeta.findByTag(id);
+  for (const meta of taggedFiles) {
+    await repos.docMountLinkMeta.removeTag(meta.linkId, id);
   }
+  logger.debug('[Tags v1] Removed a deleted tag from stored files', { tagId: id, files: taggedFiles.length });
 
   // Delete the tag
   await repos.tags.delete(id);

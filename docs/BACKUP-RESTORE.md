@@ -50,6 +50,12 @@ The backup creates a ZIP file containing:
   link it was re-addressed to, so ids quoted in old chat text still resolve
   after a restore (`data/doc-mount-link-aliases.json`; optional, so older
   archives restore without it)
+- Link meta and subjects (`doc_mount_link_meta`, `doc_mount_link_subjects`,
+  4.18): what each file's `files` row records (category, source, dimensions,
+  generation record, tags, and the ids it is filed for), kept beside its link
+  (`data/doc-mount-link-meta.json`, `data/doc-mount-link-subjects.json`;
+  optional, so older archives restore without them, and restore then writes
+  each restored row's meta onto its link)
 - A backup made before 4.17 holds file ids where attachments, avatars, chat and
   project backgrounds, and item pictures now hold document-store link ids. A
   restore re-addresses them at the end: each restored file is matched to the

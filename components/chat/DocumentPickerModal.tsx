@@ -445,7 +445,7 @@ export default function DocumentPickerModal({
           </div>
         </div>
       ) : (
-        <div className="flex flex-col" style={{ height: '60vh' }}>
+        <div className="flex flex-col" style={{ height: '60cqh' }}>
           {/* Back button and scope label */}
           <div className="flex items-center gap-2 px-4 py-2 border-b qt-border">
             <button

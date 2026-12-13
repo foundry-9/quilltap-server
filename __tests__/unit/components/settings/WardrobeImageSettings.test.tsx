@@ -11,7 +11,7 @@ import { WardrobeImageSettings } from '@/components/settings/chat-settings/Wardr
 import type { ChatSettings, ImageProfile } from '@/components/settings/chat-settings/types'
 
 const PROFILES: ImageProfile[] = [
-  { id: 'p-default', name: 'House Artist', provider: 'OPENAI', modelName: 'gpt-image-1', isDefault: true },
+  { id: 'p-default', name: 'House Artist', provider: 'OPENAI', modelName: 'gpt-image-1', isDefault: true, parameters: {} },
   {
     id: 'p-wild',
     name: 'Back Room',
@@ -19,6 +19,7 @@ const PROFILES: ImageProfile[] = [
     modelName: 'grok-image',
     isDefault: false,
     isDangerousCompatible: true,
+    parameters: {},
   },
 ]
 
@@ -34,6 +35,7 @@ function renderCard(
       loadingProfiles={false}
       imageProfiles={over.profiles ?? PROFILES}
       onProfileChange={onProfileChange}
+      onGenerateFromToolsChange={jestGlobal.fn(async (_enabled: boolean) => {})}
     />,
   )
   const select = screen.getByLabelText('Wardrobe Artist') as HTMLSelectElement
@@ -59,12 +61,12 @@ describe('WardrobeImageSettings', () => {
   })
 
   it('reflects a stored designation', () => {
-    const { select } = renderCard({ wardrobeImageSettings: { imageProfileId: 'p-wild' } })
+    const { select } = renderCard({ wardrobeImageSettings: { imageProfileId: 'p-wild', generateFromTools: false } })
     expect(select.value).toBe('p-wild')
   })
 
   it('reports the chosen profile, and null for the default', () => {
-    const { select, onProfileChange } = renderCard({ wardrobeImageSettings: { imageProfileId: 'p-wild' } })
+    const { select, onProfileChange } = renderCard({ wardrobeImageSettings: { imageProfileId: 'p-wild', generateFromTools: false } })
     fireEvent.change(select, { target: { value: 'p-default' } })
     expect(onProfileChange).toHaveBeenLastCalledWith('p-default')
     fireEvent.change(select, { target: { value: '' } })

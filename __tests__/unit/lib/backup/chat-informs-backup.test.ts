@@ -230,7 +230,6 @@ describe('createBackup — chat informs', () => {
 });
 
 describe('restore — chat informs', () => {
-  const testUserId = 'user-informs-restore';
   let informsCreate: jest.Mock;
 
   const EMPTY_COLLECTIONS = [
@@ -281,7 +280,7 @@ describe('restore — chat informs', () => {
 
   async function runRestore(chatInforms: unknown[]) {
     primeArchive(makeBackupData({ chatInforms }));
-    return restore(testUserId, '/tmp/qt-informs-test.zip', {
+    return restore('/tmp/qt-informs-test.zip', {
       mode: 'replace',
       preserveIds: true,
     } as never);
@@ -321,7 +320,7 @@ describe('restore — chat informs', () => {
 
   it('reports zero — and writes nothing — for a pre-4.10 archive with no file', async () => {
     primeArchive(makeBackupData({}));
-    const result = await restore(testUserId, '/tmp/qt-informs-test.zip', {
+    const result = await restore('/tmp/qt-informs-test.zip', {
       mode: 'replace',
       preserveIds: true,
     } as never);

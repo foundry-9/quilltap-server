@@ -147,7 +147,7 @@ function makeRepos(chat: Record<string, unknown>, messages: unknown[], project: 
     projects: { findById: jest.fn(async () => project) },
     memories: { findByCharacterAndSourceMessageIds: jest.fn(async () => []) },
     memoryExtractionCursors: {
-      findCursor: jest.fn(async () => null),
+      findCursor: jest.fn(async (): Promise<string | null> => null),
       setCursor: jest.fn(async () => undefined),
       clearCursor: jest.fn(async () => true),
     },

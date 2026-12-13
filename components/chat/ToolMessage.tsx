@@ -10,7 +10,8 @@ import { getAvatarSrc } from '@/components/ui/Avatar'
 import { HiddenImageTile, useImagesHidden } from '@/components/quick-hide/images-hidden-context'
 import { Icon } from '@/components/ui/icon'
 import { RouteTrailBadge } from '@/components/ui/RouteTrailBadge'
-import { apiFetch, apiErrorMessage } from '@/lib/query/fetcher'
+import { apiErrorMessage } from '@/lib/query/fetcher'
+import { deleteStoredFileRequest } from '@/components/library/stored-file-delete'
 import type { RouteAttempt } from '@/lib/schemas/chat.types'
 
 interface ToolMessageProps {
@@ -802,7 +803,8 @@ export default function ToolMessage({ message, character, onImageClick, onAttach
               {imageAttachments.map((attachment) => {
                 const handleDeletedAttachmentCleanup = async () => {
                   try {
-                    await apiFetch(`/api/v1/chat-files/${attachment.id}`, { method: 'DELETE' })
+                    // The one delete door: a picture still in use is listed in a confirmation first.
+                    if ((await deleteStoredFileRequest(`/api/v1/chat-files/${attachment.id}`, attachment.filename)) === 'kept') return
 
                     setMissingImages((prev) => {
                       const next = new Set(prev)

@@ -12,7 +12,7 @@
  *
  * Rows that belong to a left-out row follow it out: a character's memories
  * and vault, a project's or group's official store, a store's folders,
- * documents, blobs and project links. A chat's sidecars already follow the
+ * documents, blobs, link meta and project links. A chat's sidecars already follow the
  * chats the import writes (`idMaps.writtenChats`), and its messages ride
  * inside the chat row.
  *
@@ -29,7 +29,12 @@ const moduleLogger = logger.child({ module: 'import:selection' });
  * identified. Every kind the preview lists is here; a selection naming
  * anything else is ignored.
  */
-const SELECTABLE_KINDS: Record<string, { field: keyof AnyExportData; idOf: (row: any) => string | undefined }> = {
+const SELECTABLE_KINDS: Record<string, {
+  field: keyof AnyExportData;
+  idOf: (row: any) => string | undefined;
+  /** A second bundle array of the same kind (an older record shape), cut down by the same ids. */
+  alsoField?: keyof AnyExportData;
+}> = {
   characters: { field: 'characters', idOf: (r) => r.id },
   chats: { field: 'chats', idOf: (r) => r.id },
   roleplayTemplates: { field: 'roleplayTemplates', idOf: (r) => r.id },
@@ -40,7 +45,8 @@ const SELECTABLE_KINDS: Record<string, { field: keyof AnyExportData; idOf: (row:
   projects: { field: 'projects', idOf: (r) => r.id },
   groups: { field: 'groups', idOf: (r) => r.id },
   documentStores: { field: 'mountPoints', idOf: (r) => r.id },
-  files: { field: 'files', idOf: (r) => r.id },
+  // Stored files: `library_file` records (4.18 on) and `file` records (before).
+  files: { field: 'libraryFiles', idOf: (r) => r.id, alsoField: 'files' },
   promptTemplates: { field: 'promptTemplates', idOf: (r) => r.id },
   providerModels: { field: 'providerModels', idOf: (r) => r.id },
   pluginConfigs: { field: 'pluginConfigs', idOf: (r) => r.id },
@@ -49,7 +55,7 @@ const SELECTABLE_KINDS: Record<string, { field: keyof AnyExportData; idOf: (row:
 };
 
 /** Store-owned rows, each parented by `mountPointId`. */
-const STORE_CHILD_FIELDS = ['folders', 'documents', 'blobs', 'projectLinks'] as const;
+const STORE_CHILD_FIELDS = ['folders', 'documents', 'blobs', 'linkMeta', 'projectLinks'] as const;
 
 /**
  * Return a copy of `data` holding only what `selectedIds` chose. With no
@@ -67,16 +73,18 @@ export function applyImportSelection(
   const dropped: Record<string, number> = {};
 
   for (const kind of kinds) {
-    const { field, idOf } = SELECTABLE_KINDS[kind];
-    const rows = data[field] as unknown[] | undefined;
-    if (!rows) continue;
+    const { field, idOf, alsoField } = SELECTABLE_KINDS[kind];
     const keep = new Set(selectedIds[kind]);
-    const kept = rows.filter((row) => {
-      const id = idOf(row);
-      return id !== undefined && keep.has(id);
-    });
-    if (kept.length < rows.length) dropped[kind] = rows.length - kept.length;
-    (out as Record<string, unknown>)[field] = kept;
+    for (const name of alsoField ? [field, alsoField] : [field]) {
+      const rows = data[name] as unknown[] | undefined;
+      if (!rows) continue;
+      const kept = rows.filter((row) => {
+        const id = idOf(row);
+        return id !== undefined && keep.has(id);
+      });
+      if (kept.length < rows.length) dropped[kind] = (dropped[kind] ?? 0) + rows.length - kept.length;
+      (out as Record<string, unknown>)[name] = kept;
+    }
   }
 
   // A left-out owner takes its store with it: a character's vault, a

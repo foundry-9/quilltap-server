@@ -32,6 +32,9 @@ jest.mock('@/lib/logger', () => {
 jest.mock('@/lib/mount-index/store-file', () => ({ storeMountFile: jest.fn() }));
 
 const KEY = 'mount-blob:mp-project:blob-1';
+/** What marks the job child (`lib/process/runtime.ts`). */
+const JOB_CHILD_ENV = 'QUILLTAP_JOB_CHILD';
+const JOB_CHILD_ON = '1';
 
 interface Link {
   id: string;
@@ -347,6 +350,69 @@ describe('writeStoreBlob', () => {
     });
 
     expect(storeMountFile).toHaveBeenCalledWith(expect.objectContaining({ extractText: true, enqueueEmbedding: true }));
+  });
+
+  describe('the link\'s meta and subjects (refactor 4.17 Phase 7)', () => {
+    const META = { category: 'IMAGE' as const, source: 'GENERATED' as const, generationKey: 'roll-key', tags: [] };
+
+    function withMetaRepo(fails = false) {
+      const order: string[] = [];
+      jest.mocked(storeMountFile).mockImplementation(async () => { order.push('store'); return stored; });
+      const upsertLinkMeta = jest.fn(async () => {
+        order.push('meta');
+        if (fails) throw new Error('mount index is read-only');
+      });
+      jest.mocked(getRepositories).mockReturnValue({ docMountLinkMeta: { upsertLinkMeta } } as never);
+      return { upsertLinkMeta, order };
+    }
+
+    it('writes them beside the new link, in the parent, right after the store has the bytes', async () => {
+      const { upsertLinkMeta, order } = withMetaRepo();
+
+      await writeStoreBlob({
+        mountPointId: 'mp-1', relativePath: 'images/history/roll.png', content: Buffer.from('x'), contentType: 'image/png',
+        collision: 'unique-suffix', meta: META, subjects: ['chat-1', 'char-1'],
+      });
+
+      expect(upsertLinkMeta).toHaveBeenCalledWith('link-1', { meta: META, subjects: ['chat-1', 'char-1'] });
+      expect(order).toEqual(['store', 'meta']);
+    });
+
+    it('writes nothing for a write that carries neither (a document a character saves)', async () => {
+      const { upsertLinkMeta } = withMetaRepo();
+
+      await writeStoreBlob({
+        mountPointId: 'mp-1', relativePath: 'notes/report.pdf', content: Buffer.from('x'), contentType: 'application/pdf',
+        collision: 'overwrite',
+      });
+
+      expect(upsertLinkMeta).not.toHaveBeenCalled();
+    });
+
+    it('fails the write when the meta cannot be written, so no files row is made without it', async () => {
+      withMetaRepo(true);
+
+      await expect(writeStoreBlob({
+        mountPointId: 'mp-1', relativePath: 'chat/pic.png', content: Buffer.from('x'), contentType: 'image/png',
+        collision: 'unique-suffix', meta: META,
+      })).rejects.toThrow('mount index is read-only');
+    });
+
+    it('refuses to write meta in the job child, where a bridge must have bounced to the parent first', async () => {
+      const { writeLinkMeta } = await import('@/lib/file-storage/link-meta-write');
+      const { upsertLinkMeta } = withMetaRepo();
+      const previous = process.env[JOB_CHILD_ENV];
+      process.env[JOB_CHILD_ENV] = JOB_CHILD_ON;
+      try {
+        await expect(writeLinkMeta('link-1', { meta: META })).rejects.toThrow('parent-process only');
+        // Nothing to write is no refusal.
+        await expect(writeLinkMeta('link-1', {})).resolves.toBeUndefined();
+      } finally {
+        if (previous === undefined) delete process.env[JOB_CHILD_ENV];
+        else process.env[JOB_CHILD_ENV] = previous;
+      }
+      expect(upsertLinkMeta).not.toHaveBeenCalled();
+    });
   });
 
   it('refuses a write that produced no blob link', async () => {

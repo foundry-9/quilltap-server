@@ -79,6 +79,7 @@ function createUserCharacterParticipant(overrides: Partial<ParticipantData> = {}
       title: 'Human',
       avatarUrl: '/avatars/user.png',
       defaultImage: null,
+      talkativeness: 0.5,
     },
     connectionProfile: null,
     ...overrides,
@@ -1021,7 +1022,7 @@ describe('ParticipantCard', () => {
         onStatusChange: jest.fn(),
         participant: createCharacterParticipant({ status: 'active' }),
       })
-      render(<ParticipantCard {...props} />) as HTMLSelectElement
+      render(<ParticipantCard {...props} />)
 
       const select = screen.getByLabelText('Participation status for Echo') as HTMLSelectElement
       expect(select.value).toBe('active')

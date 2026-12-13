@@ -31,6 +31,7 @@ import { fileStorageManager } from '@/lib/file-storage/manager';
 import { isMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
 import { writeUserUploadToMountStore } from '@/lib/file-storage/user-uploads-bridge';
 import { normalizeFolderPath } from '@/lib/files/folder-utils';
+import { linkMetaFromFileRow } from '@/lib/files/link-meta-from-row';
 import { canGenerateThumbnail, cleanupThumbnails } from '@/lib/files/thumbnail-utils';
 import type { RepositoryContainer } from '@/lib/database/repositories';
 import type { FileEntry } from '@/lib/schemas/file.types';
@@ -179,6 +180,8 @@ async function fileIntoUploads(repos: StrayRepos, file: FileEntry): Promise<void
     contentType: file.mimeType,
     subfolder: 'recovered',
     description: file.description ?? undefined,
+    // The row's meta and subjects beside its new link (refactor 4.17 Phase 7).
+    ...linkMetaFromFileRow(file),
   });
   await repos.files.update(file.id, {
     storageKey: written.storageKey,

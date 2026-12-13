@@ -4,13 +4,15 @@
  *
  * Until 4.17 the instance-wide preferences were a row per user in
  * `chat_settings`; `fold-chat-settings-into-instance-settings-v1` moved them
- * into `instance_settings` keys (refactor 4.17 spec 6, §5.3). The table stays
- * one release, frozen, and archives of backup formats 1–4 carry the row in
- * `data/chat-settings.json`. An instance can hold more than one row for a
+ * into `instance_settings` keys (refactor 4.17 spec 6, §5.3), and
+ * `drop-chat-settings-table-v1` (4.18) dropped the table. Archives of backup
+ * formats 1–4 still carry the row in `data/chat-settings.json`, and restore
+ * reads them permanently. An instance can hold more than one row for a
  * user (#120 minted one per load), and `UNIQUE("userId")` let it keep rows
  * for retired user ids (#207). Which row speaks for the instance, how a row
  * with a refused field is repaired, and how a row becomes keys is decided
- * here, for the fold migration and for restore.
+ * here, for the fold (and the drop, which folds first when the fold is
+ * unrecorded) and for restore.
  *
  * Pure apart from the logger: no database.
  *
@@ -32,8 +34,8 @@ import {
 
 /**
  * The retired row: the instance settings and the row's four identity fields.
- * The schema the frozen table's repository and the archived rows are read
- * with; nothing writes such a row any more.
+ * The schema the fold read the table's rows with and restore reads archived
+ * rows with; nothing writes such a row any more.
  */
 export const LegacyChatSettingsRowSchema = InstanceSettingsSchema.extend({
   id: UUIDSchema,

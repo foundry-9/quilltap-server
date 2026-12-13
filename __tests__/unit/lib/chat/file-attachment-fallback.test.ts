@@ -52,6 +52,12 @@ const baseProfile: ConnectionProfile = {
   isDefault: false,
   isCheap: true,
   isDangerousCompatible: false,
+  transport: 'api',
+  courierDeltaMode: true,
+  pseudoToolMode: 'auto',
+  allowTierFallback: false,
+  maxImagesPerRequest: 4,
+  toolResultVerbatimTurns: 3,
   allowWebSearch: false,
   useNativeWebSearch: false,
   allowToolUse: true,
@@ -72,7 +78,30 @@ const baseProfile: ConnectionProfile = {
   updatedAt: new Date().toISOString(),
 }
 
-const mockFilesFindById = jest.fn()
+/**
+ * The stored file behind the attachment id: its link, its meta and (for a
+ * file stored before refactor 4.17 Phase 8 part 2) the `files` row behind
+ * it, read by the persisted-description reuse through the real helpers.
+ */
+const mockLinksFind = jest.fn()
+const mockMetaFind = jest.fn()
+const mockRowsFind = jest.fn()
+
+function setStoredFile(file: {
+  description?: string | null
+  meta?: Record<string, unknown> | null
+  rowDescription?: string | null
+} | null) {
+  if (!file) {
+    mockLinksFind.mockResolvedValue([])
+    mockMetaFind.mockResolvedValue(new Map())
+    mockRowsFind.mockResolvedValue([])
+    return
+  }
+  mockLinksFind.mockResolvedValue([{ id: 'file-1', fileName: 'image.webp', relativePath: 'chat/image.webp', description: file.description ?? null }])
+  mockMetaFind.mockResolvedValue(file.meta ? new Map([['file-1', { linkId: 'file-1', category: 'IMAGE', source: 'GENERATED', ...file.meta }]]) : new Map())
+  mockRowsFind.mockResolvedValue(file.rowDescription ? [{ id: 'row-1', mountLinkId: 'file-1', description: file.rowDescription }] : [])
+}
 
 const mockRepos = {
   connections: {
@@ -80,12 +109,10 @@ const mockRepos = {
     findAll: jest.fn(),
     findApiKeyById: jest.fn(),
   },
-  files: {
-    findById: mockFilesFindById,
-    // The reader looks a row up by either id (row id or recorded link id);
-    // in these tests it answers whatever `findById` is set to.
-    findByIdOrMountLinkId: jest.fn((id: string): Promise<unknown> => mockFilesFindById(id)),
-  },
+  docMountFileLinks: { findByIdsWithContent: mockLinksFind },
+  docMountLinkMeta: { findByLinkIds: mockMetaFind },
+  docMountLinkAliases: { findLegacyFileIdsByLinkId: jest.fn(async () => []) },
+  files: { findByIdsOrMountLinkIds: mockRowsFind },
   chats: {
     findById: jest.fn(),
   },
@@ -138,10 +165,9 @@ describe('lib/chat/file-attachment-fallback', () => {
     mockRepos.connections.findAll.mockReset()
     mockRepos.connections.findApiKeyById.mockReset()
     mockRepos.connections.findApiKeyById.mockReset()
-    mockRepos.files.findById.mockReset()
-    // Default: no persisted description, so tests exercise the vision path
-    // unless they opt into the reuse behaviour explicitly.
-    mockRepos.files.findById.mockResolvedValue(null)
+    // Default: no stored file behind the id, so tests exercise the vision
+    // path unless they opt into the reuse behaviour explicitly.
+    setStoredFile(null)
     mockProfileSupportsMimeType.mockReset()
     mockCreateLLMProvider.mockReset()
   })
@@ -318,9 +344,9 @@ describe('lib/chat/file-attachment-fallback', () => {
   })
 
   it('reuses a generated image\'s prompt as its description without any vision call', async () => {
-    mockRepos.files.findById.mockResolvedValue({
-      id: 'file-1',
-      generationPrompt: 'Solo portrait of Ariel: pale gold quill, dragonfly wings.',
+    // A generated picture with no files row: its prompt is on the link's meta.
+    setStoredFile({
+      meta: { generationPrompt: 'Solo portrait of Ariel: pale gold quill, dragonfly wings.' },
       description: 'Ariel — wardrobe portrait',
     })
     const sendMessage = jest.fn()
@@ -338,9 +364,9 @@ describe('lib/chat/file-attachment-fallback', () => {
   })
 
   it('reuses a stored description for an already-described upload (no generation prompt)', async () => {
-    mockRepos.files.findById.mockResolvedValue({
-      id: 'file-1',
-      generationPrompt: null,
+    // An upload auto-described onto its link's caption; no files row.
+    setStoredFile({
+      meta: { source: 'UPLOADED', generationPrompt: null },
       description: 'A copper kettle on a windowsill at sunset.',
     })
     const sendMessage = jest.fn()
@@ -354,8 +380,30 @@ describe('lib/chat/file-attachment-fallback', () => {
     expect(result.processingMetadata?.reusedPersistedDescription).toBe(true)
   })
 
+  it('reuses the description an older upload holds only on its files row', async () => {
+    setStoredFile({
+      meta: { source: 'UPLOADED', generationPrompt: null },
+      description: null,
+      rowDescription: 'A brass telescope on a tripod.',
+    })
+    const sendMessage = jest.fn()
+    mockCreateLLMProvider.mockReturnValue({ sendMessage } as any)
+
+    const result = await generateImageDescription(mockFileAttachment, mockRepos, TEST_USER_ID)
+
+    expect(sendMessage).not.toHaveBeenCalled()
+    expect(result.imageDescription).toBe('A brass telescope on a tripod.')
+    expect(result.processingMetadata?.reusedPersistedDescription).toBe(true)
+  })
+
+  it('prefers the revised prompt to the prompt on the meta', async () => {
+    setStoredFile({ meta: { generationPrompt: 'a lighthouse', generationRevisedPrompt: 'A lighthouse at dusk, gulls overhead.' } })
+    const result = await generateImageDescription(mockFileAttachment, mockRepos, TEST_USER_ID)
+    expect(result.imageDescription).toBe('A lighthouse at dusk, gulls overhead.')
+  })
+
   it('falls through to the vision call when persisted-description lookup throws', async () => {
-    mockRepos.files.findById.mockRejectedValue(new Error('db unavailable'))
+    mockLinksFind.mockRejectedValue(new Error('db unavailable'))
     jest.mocked(getInstanceSettings).mockResolvedValue({ imageDescriptionProfileId: baseProfile.id } as never)
     mockRepos.connections.findById.mockResolvedValue(baseProfile)
     mockRepos.connections.findApiKeyById.mockResolvedValue({ key_value: 'sk-test' })

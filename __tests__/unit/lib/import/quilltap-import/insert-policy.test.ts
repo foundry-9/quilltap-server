@@ -22,7 +22,7 @@ jest.mock('@/lib/logger', () => ({
   },
 }))
 
-import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy'
+import { insertUnderPolicy, OutcomeTally, type CreateRequest } from '@/lib/backup/insert-policy'
 import {
   importConnectionProfiles,
   importImageProfiles,
@@ -63,9 +63,11 @@ function memoryRepo<T extends { id: string }>(seed: T[] = []) {
 }
 
 describe('insertUnderPolicy', () => {
-  const create = jest.fn(async (req: { id?: string }) => ({ id: req.id ?? 'fresh' }))
+  const create = jest.fn(async (req: CreateRequest<{ id: string }>) => ({ id: req.id ?? 'fresh' }))
 
-  beforeEach(() => jest.clearAllMocks())
+  beforeEach(() => {
+    jest.clearAllMocks()
+  })
 
   it('creates under the incoming id only when ids are preserved', async () => {
     const idMap = new Map<string, string>()
@@ -88,7 +90,7 @@ describe('insertUnderPolicy', () => {
   })
 
   it('overwrites in place when it can, else recreates under the same id', async () => {
-    const update = jest.fn(async () => undefined)
+    const update = jest.fn(async (_existing: { id: string }) => undefined)
     const inPlace = await insertUnderPolicy({
       kind: 'thing', label: 'a', incomingId: 'in', strategy: 'overwrite',
       findExisting: async () => ({ id: 'existing' }), create, update,

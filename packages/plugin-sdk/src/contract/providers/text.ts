@@ -38,6 +38,20 @@ export interface LLMMessage {
    * Providers that don't expose a separate reasoning channel ignore this.
    */
   reasoningContent?: string;
+  /**
+   * The provider's own record of its thinking for this assistant turn, as the
+   * provider put it on the response's `thinkingBlocks` (Anthropic: its signed
+   * `thinking` and `redacted_thinking` blocks, unchanged and in order, with
+   * markers of its own for where the turn's text and tool calls sat). Opaque
+   * to Quilltap: it never reads the entries, and never stores, shows, exports
+   * or logs this field. Quilltap sets it only on an assistant message that
+   * carries `toolCalls`, and only on the requests of the same tool loop, from
+   * the `thinkingBlocks` of the response that made those calls; a later turn
+   * never carries it. A provider that has no such blocks ignores it. (The
+   * provider's raw response is a separate matter: Quilltap saves it with the
+   * reply as before, whatever it contains.) Since SDK 1.2.0.
+   */
+  thinkingBlocks?: unknown[];
 }
 
 /**
@@ -154,6 +168,14 @@ export interface LLMResponse {
   thoughtSignature?: string;
   /** Reasoning / chain-of-thought content (DeepSeek thinking mode, etc.) */
   reasoningContent?: string;
+  /**
+   * The provider's record of this response's thinking, opaque to Quilltap, for
+   * a provider that must have its thinking blocks sent back on the assistant
+   * turn of the next request of a tool loop (Anthropic). Quilltap returns the
+   * list as it came on that turn as `LLMMessage.thinkingBlocks` and puts this
+   * field nowhere else. Since SDK 1.2.0.
+   */
+  thinkingBlocks?: unknown[];
   /** Cache usage statistics */
   cacheUsage?: CacheUsage;
 }
@@ -178,6 +200,11 @@ export interface StreamChunk {
   thoughtSignature?: string;
   /** Reasoning / chain-of-thought content, typically on final chunk */
   reasoningContent?: string;
+  /**
+   * The provider's record of the whole response's thinking, on the final
+   * chunk (see `LLMResponse.thinkingBlocks`). Since SDK 1.2.0.
+   */
+  thinkingBlocks?: unknown[];
   /** Cache usage statistics (normalized) */
   cacheUsage?: CacheUsage;
   /**

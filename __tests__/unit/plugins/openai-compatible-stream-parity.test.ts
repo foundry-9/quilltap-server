@@ -46,6 +46,7 @@ import {
   type OpenAIStreamProvider,
   type RecordedCase,
 } from '../../helpers/openai-stream-cases'
+import { withThinkingBlocks } from '../../helpers/with-thinking-blocks'
 
 const PROVIDERS: Readonly<Record<OpenAIStreamProvider, () => TextProvider>> = {
   'openai-compatible': () => new OpenAICompatibleEndpointProvider('http://localhost:8080/v1') as unknown as TextProvider,
@@ -131,5 +132,15 @@ describe.each(OPENAI_STREAM_PROVIDERS.map((p) => [p]))('%s', (provider) => {
   it('drops a tool call with no name, and changes nothing else (the intended difference)', async () => {
     const recorded = fixture(provider, 'nameless-tool-call')
     expect(await run(provider, 'nameless-tool-call')).toEqual(withoutNamelessCalls(recorded))
+  })
+
+  it('sends and gives exactly as recorded when a tool-call turn carries thinking blocks (#548)', async () => {
+    const recorded = fixture(provider, 'tool-call')
+    const testCase = withThinkingBlocks(OPENAI_STREAM_CASES['tool-call'])
+    const model = testCase.models?.[provider] ?? DEFAULT_MODELS[provider]
+    expect(await runOpenAIStreamCase(PROVIDERS[provider](), model, testCase, answer)).toEqual({
+      stream: recorded.stream,
+      send: recorded.send,
+    })
   })
 })

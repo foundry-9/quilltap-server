@@ -4,6 +4,14 @@
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import type {
+  CharactersExportData,
+  ChatsExportData,
+  ConnectionProfilesExportData,
+  QuilltapExport,
+  QuilltapExportManifest,
+  TagsExportData,
+} from '@/lib/export/types';
 import {
   createMockQuilltapExport,
   createMockExportManifest,
@@ -61,9 +69,10 @@ describe('Export Format Parser', () => {
 
       const result = parseExportFile(jsonString);
 
-      expect(result.data.characters).toHaveLength(3);
-      expect(result.data.characters?.[0].name).toBe('Character 1');
-      expect(result.data.characters?.[2].name).toBe('Character 3');
+      const parsedCharacters = (result.data as CharactersExportData).characters;
+      expect(parsedCharacters).toHaveLength(3);
+      expect(parsedCharacters?.[0].name).toBe('Character 1');
+      expect(parsedCharacters?.[2].name).toBe('Character 3');
     });
 
     it('should parse export with chats and tags', () => {
@@ -75,9 +84,10 @@ describe('Export Format Parser', () => {
 
       const result = parseExportFile(jsonString);
 
-      expect(result.data.chats).toHaveLength(1);
-      expect(result.data.tags).toHaveLength(1);
-      expect(result.data.tags?.[0].name).toBe('Adventure');
+      const data = result.data as ChatsExportData & TagsExportData;
+      expect(data.chats).toHaveLength(1);
+      expect(data.tags).toHaveLength(1);
+      expect(data.tags?.[0].name).toBe('Adventure');
     });
 
     it('should parse export with connection profiles', () => {
@@ -91,22 +101,26 @@ describe('Export Format Parser', () => {
 
       const result = parseExportFile(jsonString);
 
-      expect(result.data.connectionProfiles).toHaveLength(2);
-      expect(result.data.connectionProfiles?.[0].name).toBe('GPT-4');
+      const data = result.data as ConnectionProfilesExportData;
+      expect(data.connectionProfiles).toHaveLength(2);
+      expect(data.connectionProfiles?.[0].name).toBe('GPT-4');
     });
 
     it('should parse export with custom manifest metadata', () => {
+      // Stamp fields no current manifest declares: the parser passes a manifest
+      // through untouched, so this checks the extra keys survive the round trip.
       const manifest = createMockExportManifest({
         exportedBy: 'test-user-123',
         exportedAt: '2026-01-15T12:00:00.000Z',
-      });
+      } as unknown as Partial<QuilltapExportManifest>);
       const exportData = createMockQuilltapExport({ manifest });
       const jsonString = JSON.stringify(exportData);
 
       const result = parseExportFile(jsonString);
 
-      expect(result.manifest.exportedBy).toBe('test-user-123');
-      expect(result.manifest.exportedAt).toBe('2026-01-15T12:00:00.000Z');
+      const stamped = result.manifest as QuilltapExportManifest & { exportedBy?: string; exportedAt?: string };
+      expect(stamped.exportedBy).toBe('test-user-123');
+      expect(stamped.exportedAt).toBe('2026-01-15T12:00:00.000Z');
     });
 
     it('should throw error for invalid JSON', () => {
@@ -300,13 +314,14 @@ describe('Export Format Parser', () => {
     });
 
     it('should accept data with populated arrays', () => {
-      const exportData = createMockQuilltapExport({
+      const exportData: QuilltapExport = {
+        ...createMockQuilltapExport(),
         data: {
           characters: [createMockExportedCharacter()],
           chats: [createMockExportedChat()],
           tags: [createMockTag()],
         },
-      });
+      };
 
       expect(() => validateExportFormat(exportData)).not.toThrow();
     });

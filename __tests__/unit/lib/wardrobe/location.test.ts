@@ -35,7 +35,7 @@ jest.mock('@/lib/mount-index/shared-wardrobe', () => ({
 
 const mockReadMountItems = jest.fn();
 const mockCreateInMount = jest.fn();
-const mockUpdateManyInMount = jest.fn(async () => []);
+const mockUpdateManyInMount = jest.fn(async (..._args: unknown[]) => []);
 const mockDeleteInMount = jest.fn();
 const mockResolveWardrobeMount = jest.fn();
 jest.mock('@/lib/wardrobe/vault-writes', () => ({

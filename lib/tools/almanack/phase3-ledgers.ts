@@ -41,7 +41,7 @@ import { resolveStaleChatDays, retentionCutoff } from '@/lib/background-jobs/mai
 import { isStale } from '@/lib/background-jobs/maintenance/collapse-stale-chat-assets';
 import { getErrorMessage } from '@/lib/error-utils';
 import { readConciergeSettings } from '@/lib/concierge/resolver';
-import { EMBEDDING_WIDTH_SQL, mainCount, mainRow, mainRows, num } from './db';
+import { EMBEDDING_WIDTH_SQL, mainCount, mainRow, mainRows, mountRows, num } from './db';
 import type {
   AutonomousRoomInfo,
   BackgroundJobInfo,
@@ -293,13 +293,13 @@ export function emptyTerminal(): TerminalInfo {
   return { totalSessions: 0, liveSessions: 0, nonZeroExits: 0, distinctShells: [] };
 }
 
-/** An empty legacy file ledger. */
+/** An empty stored-files ledger. */
 export function emptyStorageStats(): StorageStats {
   return {
     totalFiles: 0,
     totalSize: 0,
     folders: [],
-    notOkFiles: 0,
+    folderCount: 0,
     generatedImagesByModel: [],
   };
 }
@@ -1387,57 +1387,72 @@ export async function collectTerminal(): Promise<TerminalInfo> {
   };
 }
 
+/** How many folders the stored-files ledger lists (the largest by size). */
+export const STORED_FILE_FOLDER_LIMIT = 25;
+
 /**
- * The legacy `files` ledger.
- *
- * Deliberately labelled legacy in the rendered report: since the 4.4–4.9
- * cutovers the real bytes live in the mount index (Phase 4), and this table is
- * mostly the residue of the old file storage plus generated-image bookkeeping.
+ * The stored-files ledger: every file Quilltap filed in a store for the user
+ * (uploads, generated pictures, imports, saved Almanacks), counted from the
+ * links that carry link meta (refactor 4.17 Phase 8 part 2; the `files` table
+ * this section used to count is no longer written). Documents a character or
+ * the operator wrote, and files indexed from a folder, carry no meta and are
+ * counted under The Scriptorium instead. A file filed in two places (an
+ * album keep) counts twice, as it shows twice. Folders are a store's
+ * top-level folders, named `<store>/<folder>` (deeper folders can carry an
+ * item's name, which the report keeps out), the largest
+ * {@link STORED_FILE_FOLDER_LIMIT} by size; generated pictures are
+ * grouped by the model recorded in their meta. One mount-index read.
  */
-export async function collectStorageStats(userId: string): Promise<StorageStats> {
-  const [folderRows, totals, generated] = await Promise.all([
-    mainRows<{ folderPath: string | null; fileCount: number; totalSize: number }>(
-      `SELECT COALESCE("folderPath", '/') AS folderPath,
-              COUNT(*)                    AS fileCount,
-              COALESCE(SUM("size"), 0)    AS totalSize
-       FROM "files" WHERE "userId" = ?
-       GROUP BY folderPath ORDER BY totalSize DESC`,
-      [userId],
-      'ledgers.storageFolders',
-    ),
-    mainRow<{ totalFiles: number; totalSize: number; notOk: number }>(
-      `SELECT COUNT(*)                                                          AS totalFiles,
-              COALESCE(SUM("size"), 0)                                          AS totalSize,
-              SUM(CASE WHEN COALESCE("fileStatus", 'ok') != 'ok' THEN 1 ELSE 0 END) AS notOk
-       FROM "files" WHERE "userId" = ?`,
-      [userId],
-      'ledgers.storageTotals',
-    ),
-    mainRows<{ generationModel: string; count: number; bytes: number }>(
-      `SELECT "generationModel" AS generationModel, COUNT(*) AS count, COALESCE(SUM("size"), 0) AS bytes
-       FROM "files"
-       WHERE "userId" = ? AND "generationModel" IS NOT NULL AND "generationModel" != ''
-       GROUP BY generationModel ORDER BY count DESC`,
-      [userId],
-      'ledgers.generatedImages',
-    ),
-  ]);
+export async function collectStorageStats(_userId: string): Promise<StorageStats> {
+  const rows = mountRows<{ storeName: string | null; relativePath: string; size: number; source: string; generationModel: string | null }>(
+    `SELECT p."name"           AS storeName,
+            l."relativePath"   AS relativePath,
+            COALESCE(f."fileSizeBytes", 0) AS size,
+            m."source"         AS source,
+            m."generationModel" AS generationModel
+       FROM "doc_mount_link_meta" m
+       JOIN "doc_mount_file_links" l ON l."id" = m."linkId"
+       JOIN "doc_mount_files" f ON f."id" = l."fileId"
+       LEFT JOIN "doc_mount_points" p ON p."id" = l."mountPointId"`,
+    [],
+    'ledgers.storedFiles',
+  );
 
-  const folders: FolderStats[] = folderRows.map(r => ({
-    path: r.folderPath ?? '/',
-    fileCount: num(r.fileCount),
-    totalSize: num(r.totalSize),
-  }));
+  let totalSize = 0;
+  const folders = new Map<string, FolderStats>();
+  const byModel = new Map<string, { generationModel: string; count: number; bytes: number }>();
+  for (const row of rows) {
+    const size = num(row.size);
+    totalSize += size;
+    // The top-level folder only: deeper folders are often named after a
+    // wardrobe item, an Inventory object or an Atlas entry, which the report
+    // never prints.
+    const slash = row.relativePath.indexOf('/');
+    const folder = slash > 0 ? row.relativePath.slice(0, slash) : '';
+    const path = `${row.storeName ?? '(unnamed store)'}/${folder}`;
+    const entry = folders.get(path) ?? { path, fileCount: 0, totalSize: 0 };
+    entry.fileCount += 1;
+    entry.totalSize += size;
+    folders.set(path, entry);
+    if (row.source === 'GENERATED' && row.generationModel) {
+      const model = byModel.get(row.generationModel) ?? { generationModel: row.generationModel, count: 0, bytes: 0 };
+      model.count += 1;
+      model.bytes += size;
+      byModel.set(row.generationModel, model);
+    }
+  }
 
+  const allFolders = Array.from(folders.values()).sort((a, b) => b.totalSize - a.totalSize || a.path.localeCompare(b.path));
+  moduleLogger.debug('Collected the stored-files ledger', {
+    files: rows.length,
+    folders: allFolders.length,
+    models: byModel.size,
+  });
   return {
-    totalFiles: num(totals?.totalFiles),
-    totalSize: num(totals?.totalSize),
-    folders,
-    notOkFiles: num(totals?.notOk),
-    generatedImagesByModel: generated.map(r => ({
-      generationModel: r.generationModel,
-      count: num(r.count),
-      bytes: num(r.bytes),
-    })),
+    totalFiles: rows.length,
+    totalSize,
+    folders: allFolders.slice(0, STORED_FILE_FOLDER_LIMIT),
+    folderCount: allFolders.length,
+    generatedImagesByModel: Array.from(byModel.values()).sort((a, b) => b.count - a.count || a.generationModel.localeCompare(b.generationModel)),
   };
 }

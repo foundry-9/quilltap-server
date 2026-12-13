@@ -358,6 +358,9 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
       buildAssistantToolCallMessage(toolCalls, currentResponse, {
         reasoningContent: streaming.reasoningContent,
         thoughtSignature: streaming.thoughtSignature,
+        // The blocks of the response that made these calls (#548): written
+        // beside `currentRawResponse` by whichever stream produced it.
+        thinkingBlocks: streaming.thinkingBlocks,
       }),
       ...buildToolResultMessages(results.toolMessages),
     ]
@@ -411,6 +414,7 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
           streaming.attachmentResults = chunk.attachmentResults || null
           currentRawResponse = chunk.rawResponse
           streaming.rawResponse = chunk.rawResponse
+          streaming.thinkingBlocks = chunk.thinkingBlocks
           if (chunk.thoughtSignature) {
             streaming.thoughtSignature = chunk.thoughtSignature
           }
@@ -481,6 +485,7 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
             streaming.cacheUsage = chunk.cacheUsage || null
             streaming.attachmentResults = chunk.attachmentResults || null
             streaming.rawResponse = chunk.rawResponse
+            streaming.thinkingBlocks = chunk.thinkingBlocks
             if (chunk.thoughtSignature) {
               streaming.thoughtSignature = chunk.thoughtSignature
             }

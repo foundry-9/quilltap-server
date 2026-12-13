@@ -58,6 +58,7 @@ import { requireMainDb } from '@/lib/database/repositories/main-db';
 import { buildMountBlobStorageKey, isMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
 import { FileContentMissingError } from '@/lib/file-storage/errors';
 import { likelyLinkOf } from '@/lib/file-storage/legacy-row-link';
+import { addLinkMetaForFileRow } from '@/lib/files/row-link-meta';
 import { isPhotosRelativePath } from '@/lib/photos/photos-paths';
 import {
   buildReferenceRetargeter,
@@ -245,9 +246,11 @@ async function itemFamilies(): Promise<ItemFamilyPictures[]> {
 async function itemFolderMounts(
   repos: RepositoryContainer,
   result: SettleLegacyFileReferencesResult,
+  only?: ReadonlySet<string>,
 ): Promise<VaultFolderMount[]> {
-  const stores = await repos.docMountPoints.findAll();
-  if (stores.length === 0) {
+  const all = await repos.docMountPoints.findAll();
+  const stores = only ? all.filter(store => only.has(store.id)) : all;
+  if (all.length === 0) {
     const { getGeneralMountPointId } = await import('@/lib/instance-settings');
     if (await getGeneralMountPointId()) throw new Error('the document stores could not be listed');
   }
@@ -474,6 +477,10 @@ async function fileDiskKeyedRow(
   // the alias next time and repoints from it.
   await repos.docMountLinkAliases.addAliases([{ legacyFileId: row.id, linkId, matchedBy: 'recorded' }]);
   claimed.add(linkId);
+  // The row's meta and subjects beside its link (refactor 4.17 Phase 7): the
+  // backfill migration ran before this step, when the row had no link. Meta a
+  // link found by hash already has stands.
+  await addLinkMetaForFileRow(row, linkId, repos);
   if (at) await repointRow(repos, row, at, target.projectId);
   else logger.warn('A disk-keyed row was aliased to a link that holds no blob; the row is left as it is', { fileId: row.id, linkId });
   logger.debug('Filed a disk-keyed file row into a store', { fileId: row.id, linkId, mountPointId: target.mountPointId, written: !existing });
@@ -555,6 +562,9 @@ async function fileDiskKeyedRows(
         const link = await repos.docMountFileLinks.findByIdWithContent(aliasedTo);
         const at = link ? await storedAtLink(repos, link) : null;
         if (link && at) {
+          // A pass cut off after the alias may not have given the link the
+          // row's meta yet (refactor 4.17 Phase 7); meta already there stands.
+          await addLinkMetaForFileRow(row, link.id, repos);
           await repointRow(repos, row, at, await projectOfFiledLink(row, projectIds, link.mountPointId));
           result.repointed++;
         } else {
@@ -662,14 +672,24 @@ export interface StoreHeldRewriteResult {
   errors: number;
 }
 
-/** Narrow {@link rewriteStoreHeldReferences} to one character's vault. */
-export interface StoreHeldRewriteScope {
-  /**
-   * Only this character's vault's item pictures; project backgrounds are not
-   * touched. For a rehydrate: the boot step left the tombstone's vault alone.
-   */
-  characterVault: { characterId: string; mountPointId: string };
-}
+/** Narrow {@link rewriteStoreHeldReferences} to one character's vault, or to some stores. */
+export type StoreHeldRewriteScope =
+  | {
+    /**
+     * Only this character's vault's item pictures; project backgrounds are
+     * not touched. For a rehydrate: the boot step left the tombstone's vault
+     * alone.
+     */
+    characterVault: { characterId: string; mountPointId: string };
+  }
+  | {
+    /**
+     * Only the item pictures in these stores (each classified as the boot
+     * step classifies it); project backgrounds are not touched. For an
+     * import: the stores it wrote, whose items name the bundle's ids.
+     */
+    stores: readonly string[];
+  };
 
 /**
  * Step 3 on its own: rewrite the store-held references (project backgrounds,
@@ -685,7 +705,17 @@ export async function rewriteStoreHeldReferences(
   scope?: StoreHeldRewriteScope,
 ): Promise<StoreHeldRewriteResult> {
   const result = emptyResult();
-  if (scope) {
+  if (scope && 'stores' in scope) {
+    logger.debug('Re-addressing the item pictures of some stores', { stores: scope.stores.length });
+    if (scope.stores.length > 0) {
+      const itemMounts = await itemFolderMounts(repos, result, new Set(scope.stores)).catch((error: unknown) => {
+        result.errors++;
+        logger.warn('Could not list the item folder stores; item pictures were not re-addressed', { error: getErrorMessage(error) });
+        return [] as VaultFolderMount[];
+      });
+      await stage('item pictures', result, () => rewriteItemPictures(itemMounts, retargeter, result));
+    }
+  } else if (scope) {
     const { characterId, mountPointId } = scope.characterVault;
     logger.debug('Re-addressing one character vault\'s item pictures', { characterId, mountPointId });
     await stage('item pictures', result, () =>

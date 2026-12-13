@@ -15,6 +15,7 @@ import {
   type CheapLLMSelection,
 } from '@/lib/llm/cheap-llm'
 import type { ConnectionProfile, Provider } from '@/lib/schemas/types'
+import { createMockConnectionProfile } from '@/__tests__/unit/lib/fixtures/test-factories'
 import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 import { getResolvedCheapModel } from '@/lib/llm/cheap-model-resolver'
 import { isLocalProfileReachable } from '@/lib/llm/local-reachability'
@@ -42,6 +43,10 @@ jest.mock('@/lib/plugins/provider-catalogue', () => ({
 }))
 const mockServes = jest.mocked(providerServes)
 
+// A legacy row with no parameters blob at all; the type says it cannot happen,
+// the profileParams tests below check that it is still handled.
+const NO_PARAMETERS = undefined as unknown as Record<string, unknown>
+
 // Helper to create a mock connection profile
 function createMockProfile(
   id: string,
@@ -50,7 +55,7 @@ function createMockProfile(
   baseUrl?: string,
   isCheap?: boolean
 ): ConnectionProfile {
-  return {
+  return createMockConnectionProfile({
     id,
     name: `Test ${provider} Profile`,
     provider,
@@ -63,7 +68,7 @@ function createMockProfile(
     tags: [],
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
-  }
+  })
 }
 
 // Which providers run locally is read from the scanned plugin manifests;
@@ -719,7 +724,7 @@ describe('profileParams', () => {
   })
 
   it('injects num_ctx even when the profile has no parameters blob', () => {
-    expect(profileParams({ provider: 'OLLAMA', parameters: undefined, maxContext: 65536 }))
+    expect(profileParams({ provider: 'OLLAMA', parameters: NO_PARAMETERS, maxContext: 65536 }))
       .toEqual({ num_ctx: 65536 })
   })
 
@@ -732,7 +737,7 @@ describe('profileParams', () => {
   it('leaves Ollama profiles without maxContext at the server default', () => {
     const params = { temperature: 0.7 }
     expect(profileParams({ provider: 'OLLAMA', parameters: params, maxContext: null })).toBe(params)
-    expect(profileParams({ provider: 'OLLAMA', parameters: undefined, maxContext: null })).toBeUndefined()
+    expect(profileParams({ provider: 'OLLAMA', parameters: NO_PARAMETERS, maxContext: null })).toBeUndefined()
   })
 
   it('does not mutate the profile parameters object when injecting', () => {

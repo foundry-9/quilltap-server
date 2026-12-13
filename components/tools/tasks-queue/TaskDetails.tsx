@@ -3,10 +3,16 @@
 import { Icon } from '@/components/ui/icon'
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
 import type { BackgroundJob } from '@/lib/schemas/job.types'
-import { isHeldForNextTurn } from '@/lib/schemas/job.types'
+import { holdReasonOf, type JobHoldReason } from '@/lib/schemas/job.types'
 import { jobStatusColor } from './job-status'
 import { laneDisplayForPriority } from '@/lib/background-jobs/job-lanes'
 import { Spinner } from '@/components/ui/Spinner'
+
+/** What a held job's status and schedule read as, by why it waits. */
+const HOLD_LABELS: Record<JobHoldReason, string> = {
+  'next-turn': 'Waiting for the next turn',
+  'api-key': 'Waiting for an API key',
+}
 
 interface TaskDetailsProps {
   /** The job as `GET /api/v1/system/jobs/[id]` answers it: the stored row. */
@@ -27,13 +33,14 @@ export function TaskDetails({
   formatDate,
 }: TaskDetailsProps) {
   const lane = laneDisplayForPriority(job.priority)
+  const holdReason = holdReasonOf(job)
   return (
     <BaseModal
       isOpen={isOpen}
       onClose={onClose}
       headerless
       maxWidth="2xl"
-      className="w-full mx-4 !max-h-[80vh] overflow-hidden"
+      className="w-full mx-4 !max-h-[80cqh] overflow-hidden"
       bodyClassName="flex flex-col min-h-0 flex-1"
       footerClassName="flex items-center justify-between p-4 border-t qt-bg-muted/30"
       footer={
@@ -78,13 +85,13 @@ export function TaskDetails({
       </div>
 
       {/* Dialog Content */}
-      <div className="p-4 overflow-y-auto max-h-[calc(80vh-140px)]">
+      <div className="p-4 overflow-y-auto max-h-[calc(80cqh-140px)]">
         {/* Status and metadata */}
         <div className="grid grid-cols-2 gap-4 mb-4">
           <div>
             <span className="qt-text-xs">Status</span>
             <div className={`font-medium ${jobStatusColor(job.status)}`}>
-              {isHeldForNextTurn(job) ? 'Waiting for the next turn' : job.status}
+              {holdReason ? HOLD_LABELS[holdReason] : job.status}
             </div>
           </div>
           <div>
@@ -99,7 +106,7 @@ export function TaskDetails({
           </div>
           <div>
             <span className="qt-text-xs">Scheduled</span>
-            <div className="font-medium text-sm">{isHeldForNextTurn(job) ? 'Waiting for the next turn' : formatDate(job.scheduledAt)}</div>
+            <div className="qt-text-label">{holdReason ? HOLD_LABELS[holdReason] : formatDate(job.scheduledAt)}</div>
           </div>
         </div>
 

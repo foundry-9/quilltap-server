@@ -709,8 +709,8 @@
   },
   {
     "name": "image POST validate-key, missing key",
-    "status": 200,
-    "body": "{\"valid\":false,\"message\":\"API key not found\"}",
+    "status": 404,
+    "body": "{\"error\":\"API key not found\"}",
     "effects": []
   },
   {

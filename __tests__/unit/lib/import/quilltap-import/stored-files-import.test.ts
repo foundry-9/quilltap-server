@@ -107,7 +107,7 @@ beforeEach(() => {
     storedMimeType: 'image/webp',
     sizeBytes: 4,
     sha256: 'b'.repeat(64),
-    linkId: filename === 'chart.png' ? 'link-chart' : 'link-portrait',
+    linkId: filename.startsWith('chart.') ? 'link-chart' : 'link-portrait',
   }));
 });
 
@@ -176,6 +176,58 @@ describe('import — a pre-cutover bundle', () => {
     for (const id of ['link-chart', 'link-portrait']) {
       expect(await resolveStoredFile(id, repos as never)).toMatchObject({ linkId: id, via: 'link' });
     }
+  });
+});
+
+describe('import — a 4.18 files bundle (refactor 4.17 Phase 10)', () => {
+  it('lands the attachments and avatar that name its library files as the links its records were written to', async () => {
+    const chat = { id: CHAT, participants: [], tags: [], storyBackgroundImageId: 'src-link-chart' };
+    const messages = [
+      { type: 'message', id: 'msg-1', role: 'USER', content: 'The chart.', attachments: ['src-link-chart', 'stranger-id'] },
+    ];
+    const character = { id: CHARACTER, name: 'Wren', tags: [], defaultImageId: 'src-link-portrait', avatarOverrides: [] };
+    const { repos, chatUpdate, updateMessage, characterUpdate } = makeRepos(chat, messages, character);
+    const idMaps = writtenIdMaps();
+    const warnings: string[] = [];
+    const libraryFile = (id: string, name: string) => ({
+      id,
+      fileName: name.replace(/\.png$/, '.webp'),
+      originalFileName: name,
+      mimeType: 'image/webp',
+      originalMimeType: 'image/png',
+      fileType: 'blob',
+      sha256: 'a'.repeat(64),
+      size: 4,
+      description: '',
+      folder: 'chat',
+      storeKind: 'uploads',
+      projectId: null,
+      meta: { category: 'IMAGE', source: 'UPLOADED', tags: [], createdAt: '2026-03-01T00:00:00.000Z', updatedAt: '2026-03-01T00:00:00.000Z' },
+      subjects: [CHAT],
+      createdAt: '2026-03-01T00:00:00.000Z',
+      updatedAt: '2026-03-01T00:00:00.000Z',
+      dataBase64: Buffer.from('png!').toString('base64'),
+    });
+
+    await importFiles(
+      [],
+      { conflictStrategy: 'duplicate', includeMemories: false, includeRelatedEntities: true },
+      repos as never,
+      idMaps,
+      warnings,
+      [libraryFile('src-link-chart', 'chart.png'), libraryFile('src-link-portrait', 'portrait.png')] as never,
+    );
+    expect([...idMaps.storedFiles]).toEqual([['src-link-chart', 'link-chart'], ['src-link-portrait', 'link-portrait']]);
+
+    await reconcileRelationships(repos as never, idMaps, warnings);
+
+    expect(warnings).toEqual([]);
+    const patch = (updateMessage.mock.calls[0] as unknown as [string, string, Record<string, any>])[2];
+    expect(patch.attachments).toEqual(['link-chart', 'stranger-id']);
+    expect((chatUpdate.mock.calls[0] as unknown as [string, Record<string, any>])[1].storyBackgroundImageId).toBe('link-chart');
+    expect(characterUpdate).toHaveBeenCalledWith(CHARACTER, expect.objectContaining({ defaultImageId: 'link-portrait' }));
+    // The subjects that name the chat this import wrote ride with the bytes.
+    expect(writeLibraryFileBytes).toHaveBeenCalledWith(expect.objectContaining({ subjects: [CHAT], subfolder: 'imported' }));
   });
 });
 

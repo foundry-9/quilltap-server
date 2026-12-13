@@ -99,6 +99,8 @@ Deleting a task discards the work it would have done. For example, deleting a me
 
 Some avatar-refresh tasks are held until a chat's next turn. Those show **Waiting for the next turn** instead of a time and as their status in **Job Details**. This is normal. A held task is counted in **Active Jobs** but not in **pending**, and it has no Pause button. Delete it if you do not want the new portrait. Deleting the chat removes its held tasks.
 
+Embedding tasks (the ones that build search data) are held when their embedding profile's provider needs an API key and the profile has none. This happens most often after restoring a backup on another computer, because backups do not include keys. Those tasks show **Waiting for an API key**. They do not run, fail or use up their attempts. Add a key for the provider on the **API Keys** page in **Settings**, or choose a key in the embedding profile, and they start on their own. See [Backup & Restore](system-backup-restore.md).
+
 ## Start Queue and Stop Queue
 
 The row of buttons under the slider has **Refresh**, **Start Queue** and **Stop Queue**, plus a status light reading **Queue Running** or **Queue Stopped**.
@@ -158,7 +160,7 @@ A screen reader reads each chip by its full name and counts, for example "Memory
 
 A chip with a thin red outline and a warning icon after its count has at least one failed task of its kind. A failed task hit an error and will be tried again after a delay (status **Failed**). The tooltip says how many have failed. Click the chip to see them in the list, then open **View Details** on a failed task to read its last error.
 
-The warning goes away when the failed tasks succeed on a later try, when you delete them, or when they run out of attempts. A task that has run out of attempts is dead: it is no longer listed, and it does not show on a chip. The **dead** count above the list still includes it. A task held until a chat's next turn is neither running nor failed, so it does not show on a chip either.
+The warning goes away when the failed tasks succeed on a later try, when you delete them, or when they run out of attempts. A task that has run out of attempts is dead: it is no longer listed, and it does not show on a chip. The **dead** count above the list still includes it. A held task, waiting for a chat's next turn or for an API key, is neither running nor failed, so it does not show on a chip either.
 
 ## Common questions
 

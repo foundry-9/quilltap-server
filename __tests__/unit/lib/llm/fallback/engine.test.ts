@@ -18,7 +18,7 @@ jest.mock('@/lib/llm/image-transport', () => ({
     profile.supportsImageUpload === true && mockCanTransportImages(),
 }))
 
-const mockCanTransportImages = jest.fn<() => boolean>(() => true)
+const mockCanTransportImages = jest.fn<boolean, []>(() => true)
 
 import { PLUGIN_ERROR_CODES } from '@quilltap/plugin-sdk'
 import { pluginError } from '@quilltap/plugin-sdk/runtime'

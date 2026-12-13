@@ -25,7 +25,7 @@ jest.mock('@/lib/api/middleware', () => ({
 jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }))
 
 const get = (query: string) =>
-  GET(new NextRequest(`http://localhost:3000/api/v1/system/agent-runs${query}`), {} as never)
+  GET(new NextRequest(`http://localhost:3000/api/v1/system/agent-runs${query}`))
 
 afterEach(() => __resetAgentRunsForTests())
 

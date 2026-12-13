@@ -318,6 +318,286 @@ export const ANTHROPIC_STREAM_CASES: Readonly<Record<string, AnthropicStreamCase
     ),
   },
 
+  // #548: the assistant tool-call turn hands back its thinking blocks, signed
+  // and redacted, unchanged and in order, ahead of its text and tool_use
+  // blocks (caching on: no breakpoint lands on a thinking block). The answer
+  // is itself a thinking tool call, whose blocks come back as the response's
+  // `thinkingBlocks`.
+  'thinking-blocks-replayed': {
+    params: {
+      messages: [
+        { role: 'system', content: 'You are a patient archivist.' },
+        { role: 'user', content: 'What is the weather in Coppergate and Brassford?' },
+        {
+          role: 'assistant',
+          content: 'Asking the service.',
+          // What the plugin handed the host for that answer: the blocks, with
+          // markers for where its text and its tool call sat.
+          thinkingBlocks: [
+            { type: 'thinking', thinking: 'Two towns; ask for each.', signature: 'sig-loop-1' },
+            { type: 'redacted_thinking', data: 'opaque-loop-bytes' },
+            { type: 'text_position' },
+            { type: 'tool_use_position', id: 'toolu_r1' },
+          ],
+          toolCalls: [
+            { id: 'toolu_r1', type: 'function', function: { name: 'get_weather', arguments: '{"town":"Coppergate"}' } },
+          ],
+        },
+        { role: 'tool', content: 'Fog, 9 degrees', toolCallId: 'toolu_r1' },
+      ],
+      maxTokens: 1024,
+      tools: [weatherTool],
+      profileParameters: { thinkingBudget: 2048, enableCacheBreakpoints: true },
+    },
+    model: 'claude-test-thinking-replayed',
+    retrieve: modelInfo('claude-test-thinking-replayed', true),
+    events: [
+      messageStart(),
+      blockStart(0, { type: 'thinking', thinking: '', signature: '' }),
+      blockDelta(0, { type: 'thinking_delta', thinking: 'Now Brassford.' }),
+      blockDelta(0, { type: 'signature_delta', signature: 'sig-loop-2' }),
+      blockStop(0),
+      blockStart(1, { type: 'redacted_thinking', data: 'opaque-loop-bytes-2' }),
+      blockStop(1),
+      blockStart(2, { type: 'tool_use', id: 'toolu_r2', name: 'get_weather', input: {} }),
+      blockDelta(2, { type: 'input_json_delta', partial_json: '{"town":"Brassford"}' }),
+      blockStop(2),
+      messageDelta('tool_use', { output_tokens: 40 }),
+      messageStop,
+    ],
+    message: message(
+      [
+        { type: 'thinking', thinking: 'Now Brassford.', signature: 'sig-loop-2' },
+        { type: 'redacted_thinking', data: 'opaque-loop-bytes-2' },
+        { type: 'tool_use', id: 'toolu_r3', name: 'get_weather', input: { town: 'Brassford' } },
+      ],
+      'tool_use'
+    ),
+  },
+
+  // #548: thinking blocks are sent back only on a tool-call turn, and only
+  // whole: a plain assistant turn's are not sent, nor a list holding anything
+  // that is not an Anthropic thinking block (here, a block with no signature).
+  'thinking-blocks-not-replayed': {
+    params: {
+      messages: [
+        { role: 'system', content: 'You are a patient archivist.' },
+        { role: 'user', content: 'Is the ledger dated?' },
+        {
+          role: 'assistant',
+          content: 'It is.',
+          thinkingBlocks: [{ type: 'thinking', thinking: 'A plain reply.', signature: 'sig-plain' }],
+        },
+        { role: 'user', content: 'And the weather in Tinmouth?' },
+        {
+          role: 'assistant',
+          content: '',
+          thinkingBlocks: [
+            { type: 'thinking', thinking: 'Ask the service.', signature: 'sig-ok' },
+            { type: 'thinking', thinking: 'No signature here.' },
+          ],
+          toolCalls: [
+            { id: 'toolu_n1', type: 'function', function: { name: 'get_weather', arguments: '{"town":"Tinmouth"}' } },
+          ],
+        },
+        { role: 'tool', content: 'Rain, 12 degrees', toolCallId: 'toolu_n1' },
+      ],
+      maxTokens: 1024,
+      tools: [weatherTool],
+    },
+    events: textEvents(['Rain in Tinmouth.']),
+    message: message([{ type: 'text', text: 'Rain in Tinmouth.' }], 'end_turn'),
+  },
+
+  // Review of #548: thinking interleaved with tool calls. The blocks come back
+  // with markers for the tool calls between them, streamed or not.
+  'thinking-interleaved': {
+    params: { ...shortRequest, tools: [weatherTool], profileParameters: { thinkingBudget: 2048 } },
+    model: 'claude-test-thinking-interleaved',
+    retrieve: modelInfo('claude-test-thinking-interleaved', true),
+    events: [
+      messageStart(),
+      blockStart(0, { type: 'thinking', thinking: '', signature: '' }),
+      blockDelta(0, { type: 'thinking_delta', thinking: 'Coppergate first.' }),
+      blockDelta(0, { type: 'signature_delta', signature: 'sig-i-a' }),
+      blockStop(0),
+      blockStart(1, { type: 'tool_use', id: 'toolu_i1', name: 'get_weather', input: {} }),
+      blockDelta(1, { type: 'input_json_delta', partial_json: '{"town":"Coppergate"}' }),
+      blockStop(1),
+      blockStart(2, { type: 'thinking', thinking: '', signature: '' }),
+      blockDelta(2, { type: 'thinking_delta', thinking: 'Then Brassford.' }),
+      blockDelta(2, { type: 'signature_delta', signature: 'sig-i-b' }),
+      blockStop(2),
+      blockStart(3, { type: 'redacted_thinking', data: 'opaque-i-c' }),
+      blockStop(3),
+      blockStart(4, { type: 'tool_use', id: 'toolu_i2', name: 'get_weather', input: {} }),
+      blockDelta(4, { type: 'input_json_delta', partial_json: '{"town":"Brassford"}' }),
+      blockStop(4),
+      messageDelta('tool_use', { output_tokens: 60 }),
+      messageStop,
+    ],
+    message: message(
+      [
+        { type: 'thinking', thinking: 'Coppergate first.', signature: 'sig-i-a' },
+        { type: 'tool_use', id: 'toolu_i1', name: 'get_weather', input: { town: 'Coppergate' } },
+        { type: 'thinking', thinking: 'Then Brassford.', signature: 'sig-i-b' },
+        { type: 'redacted_thinking', data: 'opaque-i-c' },
+        { type: 'tool_use', id: 'toolu_i2', name: 'get_weather', input: { town: 'Brassford' } },
+      ],
+      'tool_use'
+    ),
+  },
+
+  // Review of #548: text before the thinking. The marker keeps the text first.
+  'thinking-after-text': {
+    params: { ...shortRequest, tools: [weatherTool], profileParameters: { thinkingBudget: 2048 } },
+    model: 'claude-test-thinking-after-text',
+    retrieve: modelInfo('claude-test-thinking-after-text', true),
+    events: [
+      messageStart(),
+      blockStart(0, { type: 'text', text: '' }),
+      blockDelta(0, { type: 'text_delta', text: 'One moment.' }),
+      blockStop(0),
+      blockStart(1, { type: 'thinking', thinking: '', signature: '' }),
+      blockDelta(1, { type: 'thinking_delta', thinking: 'Ask the service.' }),
+      blockDelta(1, { type: 'signature_delta', signature: 'sig-t-a' }),
+      blockStop(1),
+      blockStart(2, { type: 'tool_use', id: 'toolu_t1', name: 'get_weather', input: {} }),
+      blockDelta(2, { type: 'input_json_delta', partial_json: '{"town":"Tinmouth"}' }),
+      blockStop(2),
+      messageDelta('tool_use', { output_tokens: 30 }),
+      messageStop,
+    ],
+    message: message(
+      [
+        { type: 'text', text: 'One moment.' },
+        { type: 'thinking', thinking: 'Ask the service.', signature: 'sig-t-a' },
+        { type: 'tool_use', id: 'toolu_t1', name: 'get_weather', input: { town: 'Tinmouth' } },
+      ],
+      'tool_use'
+    ),
+  },
+
+  // Review of #548: the two shapes above, handed back by the host, are sent
+  // in the order the model wrote them.
+  'thinking-interleaved-replayed': {
+    params: {
+      messages: [
+        { role: 'system', content: 'You are a patient archivist.' },
+        { role: 'user', content: 'What is the weather in Coppergate and Brassford?' },
+        {
+          role: 'assistant',
+          content: '',
+          thinkingBlocks: [
+            { type: 'thinking', thinking: 'Coppergate first.', signature: 'sig-i-a' },
+            { type: 'tool_use_position', id: 'toolu_i1' },
+            { type: 'thinking', thinking: 'Then Brassford.', signature: 'sig-i-b' },
+            { type: 'redacted_thinking', data: 'opaque-i-c' },
+            { type: 'tool_use_position', id: 'toolu_i2' },
+          ],
+          toolCalls: [
+            { id: 'toolu_i1', type: 'function', function: { name: 'get_weather', arguments: '{"town":"Coppergate"}' } },
+            { id: 'toolu_i2', type: 'function', function: { name: 'get_weather', arguments: '{"town":"Brassford"}' } },
+          ],
+        },
+        { role: 'tool', content: 'Fog, 9 degrees', toolCallId: 'toolu_i1' },
+        { role: 'tool', content: 'Rain, 12 degrees', toolCallId: 'toolu_i2' },
+        {
+          role: 'assistant',
+          content: 'One moment.',
+          thinkingBlocks: [
+            { type: 'text_position' },
+            { type: 'thinking', thinking: 'Ask the service.', signature: 'sig-t-a' },
+            { type: 'tool_use_position', id: 'toolu_t1' },
+          ],
+          toolCalls: [
+            { id: 'toolu_t1', type: 'function', function: { name: 'get_weather', arguments: '{"town":"Tinmouth"}' } },
+          ],
+        },
+        { role: 'tool', content: 'Hail, 2 degrees', toolCallId: 'toolu_t1' },
+      ],
+      maxTokens: 1024,
+      tools: [weatherTool],
+    },
+    events: textEvents(['Fog, rain and hail.']),
+    message: message([{ type: 'text', text: 'Fog, rain and hail.' }], 'end_turn'),
+  },
+
+  // Review of #548: blocks whose markers do not name the turn's calls, or that
+  // carry no markers, lead the turn (with a warning), as before positions.
+  'thinking-positions-unmatched': {
+    params: {
+      messages: [
+        { role: 'system', content: 'You are a patient archivist.' },
+        { role: 'user', content: 'And Saltmere?' },
+        {
+          role: 'assistant',
+          content: 'Asking.',
+          thinkingBlocks: [
+            { type: 'tool_use_position', id: 'toolu_elsewhere' },
+            { type: 'thinking', thinking: 'Saltmere now.', signature: 'sig-u-a' },
+          ],
+          toolCalls: [
+            { id: 'toolu_u1', type: 'function', function: { name: 'get_weather', arguments: '{"town":"Saltmere"}' } },
+          ],
+        },
+        { role: 'tool', content: 'Sun, 14 degrees', toolCallId: 'toolu_u1' },
+        {
+          role: 'assistant',
+          content: 'Again.',
+          thinkingBlocks: [{ type: 'redacted_thinking', data: 'opaque-u-b' }],
+          toolCalls: [
+            { id: 'toolu_u2', type: 'function', function: { name: 'get_weather', arguments: '{"town":"Saltmere"}' } },
+          ],
+        },
+        { role: 'tool', content: 'Still sun', toolCallId: 'toolu_u2' },
+      ],
+      maxTokens: 1024,
+      tools: [weatherTool],
+    },
+    events: textEvents(['Sun.']),
+    message: message([{ type: 'text', text: 'Sun.' }], 'end_turn'),
+  },
+
+  // Review of #548: a start event that carries the whole thinking block, with
+  // no deltas after it.
+  'thinking-whole-in-start': {
+    params: { ...shortRequest, tools: [weatherTool], profileParameters: { thinkingBudget: 2048 } },
+    model: 'claude-test-thinking-whole-start',
+    retrieve: modelInfo('claude-test-thinking-whole-start', true),
+    events: [
+      messageStart(),
+      blockStart(0, { type: 'thinking', thinking: 'All at once.', signature: 'sig-whole' }),
+      blockStop(0),
+      blockStart(1, { type: 'tool_use', id: 'toolu_w1', name: 'get_weather', input: {} }),
+      blockDelta(1, { type: 'input_json_delta', partial_json: '{"town":"Tinmouth"}' }),
+      blockStop(1),
+      messageDelta('tool_use', { output_tokens: 20 }),
+      messageStop,
+    ],
+    message: message(
+      [
+        { type: 'thinking', thinking: 'All at once.', signature: 'sig-whole' },
+        { type: 'tool_use', id: 'toolu_w1', name: 'get_weather', input: { town: 'Tinmouth' } },
+      ],
+      'tool_use'
+    ),
+  },
+
+  // Review of #548: a stream cut before the signature arrived. The block is
+  // handed over as it came (no signature); it cannot be sent back.
+  'thinking-cut-before-signature': {
+    params: { ...shortRequest, tools: [weatherTool], profileParameters: { thinkingBudget: 2048 } },
+    model: 'claude-test-thinking-cut',
+    retrieve: modelInfo('claude-test-thinking-cut', true),
+    events: [
+      messageStart(),
+      blockStart(0, { type: 'thinking', thinking: '', signature: '' }),
+      blockDelta(0, { type: 'thinking_delta', thinking: 'Half a thought' }),
+    ],
+    message: message([{ type: 'thinking', thinking: 'Half a thought', signature: '' }], null),
+  },
+
   'cache-usage': {
     params: shortRequest,
     events: textEvents(['Cached.'], cachedUsage),

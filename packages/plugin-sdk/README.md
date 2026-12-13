@@ -22,7 +22,16 @@ This is contract 1. `CONTRACT_VERSION` is `1` and always equals this package's m
 
 A plugin's build stamps its `manifest.json` with `"contract"` and `"sdkVersion"` (`stampManifest`), and its `package.json` with the same under `"quilltap"` (`stampPackageJson`). Quilltap loads a plugin only when `assessContract` passes: the same contract, and an SDK no newer than the one that Quilltap provides. A plugin without the stamps is refused.
 
-A minor version only adds. Quilltap 4.17 provides 1.1.0, and a plugin built against 1.0.0 loads and runs on it unchanged; a plugin built against 1.1.0 is refused by a Quilltap that provides only 1.0.0. What 1.1.0 added:
+A minor version only adds. Quilltap 4.17 provides 1.1.0 and Quilltap 4.18 provides 1.2.0; a plugin built against an older minor loads and runs on a newer one unchanged, and a plugin built against 1.2.0 is refused by a Quilltap that provides only 1.1.0 or 1.0.0. What 1.2.0 added:
+
+- A `moderation` kind in the call-budget table (`CallKind`, `CALL_BUDGETS_MS`): 15 s, for a moderation plugin's call (`callSignal('moderation')`).
+- `OpenAICompatibleProvider` throws its "requires an API key" error, for a call made with no key where one is required, with the code `AUTH`.
+- `OpenAICompatibleProvider`'s final stream chunk always carries a `rawResponse` with the finish reason, so Quilltap can tell a reply cut off at the token limit; usage is reported as before.
+- `HostFetchErrorCode` gains `BAD_ENCODING`: Quilltap decodes a body the server compressed anyway (gzip, deflate, br; `maxBytes` caps the decoded bytes) and refuses any other encoding with that code.
+- `downloadImage` refuses bytes that are not a PNG, JPEG, GIF or WebP image, and names an undeclared type by the bytes' signature (it was always `image/png`).
+- `thinkingBlocks` (optional, opaque `unknown[]`) on `LLMResponse`, the final `StreamChunk` and `LLMMessage`, for a provider that must have its thinking blocks back on the assistant turn of the next request of a tool loop (Anthropic: its signed `thinking` and `redacted_thinking` blocks). The provider puts its own record of them on its response; Quilltap hands that list back, as it came, as `LLMMessage.thinkingBlocks` on the assistant message that carries that response's `toolCalls`, on the following requests of the same tool loop only. Quilltap never stores, shows, exports or logs the field, and a later turn never carries it. The provider's raw response is separate: Quilltap saves it with the reply as before, so whatever blocks it contains are saved there. A provider that has no such blocks ignores the field.
+
+What 1.1.0 added:
 
 - `errorCodeForStatus(status)` and `retryAfterMsFrom(headers)` in `/runtime`, for a provider that makes its own HTTP calls (see [Errors](#errors-quilltap-reads)).
 - `OpenAICompatibleProvider` sets the contract's error code on a failed chat call.
@@ -115,7 +124,7 @@ Quilltap decides what to do with a provider's failure (try the next connection p
 
 - `pluginError(code, message, { cause, retryAfterMs })` makes an error with a code. `ModerationRejectionError` carries `MODERATION_REJECTED`.
 - `errorCodeForStatus(status)` is the code an HTTP refusal means: 401 and 403 `AUTH`, 404 `MODEL_NOT_FOUND`, 429 `RATE_LIMIT`, any other status none. `retryAfterMsFrom(response.headers)` reads the server's `retry-after-ms` or `retry-after` header as `retryAfterMs`.
-- `OpenAICompatibleProvider` does this for you: a failed `sendMessage` or `streamMessage` throws the OpenAI SDK's error with the code set on it (a connection failure or timeout is `NETWORK`), its message, status and body unchanged.
+- `OpenAICompatibleProvider` does this for you: a failed `sendMessage` or `streamMessage` throws the OpenAI SDK's error with the code set on it (a connection failure or timeout is `NETWORK`), its message, status and body unchanged. A call made with no key, when the provider requires one, throws `AUTH` before any request.
 
 ```ts
 const code = errorCodeForStatus(response.status);
@@ -137,7 +146,7 @@ npx quilltap plugins validate .                  # checks the plugin the way Qui
 npx quilltap plugins link . --instance <name>    # loads it from this folder in an instance
 ```
 
-`create` writes a contract-1 plugin of that kind: a `build.mjs` like the one above, and a `test/plugin.test.mjs` that runs under `node --test` against the built bundle with `createTestHost` and `checkExportShape` from `/testing`. Its `package.json` asks for `@quilltap/plugin-sdk` `^1.1.0`; the provider it writes throws coded errors (above) and takes its time limits from the SDK's call budgets.
+`create` writes a contract-1 plugin of that kind: a `build.mjs` like the one above, and a `test/plugin.test.mjs` that runs under `node --test` against the built bundle with `createTestHost` and `checkExportShape` from `/testing`. Its `package.json` asks for `@quilltap/plugin-sdk` `^1.2.0`; the provider it writes throws coded errors (above), and the provider, search and moderation plugins it writes take their time limits from the SDK's call budgets.
 
 `validate` loads the plugin with this package lent from the plugin's own `node_modules`, so it checks the plugin against the SDK it was built with. It reports the manifest against `PluginManifestSchema`, `assessContract`, a `package.json` stamp that differs from the manifest's, `checkExportShape` for each declared capability, provider parts against their capabilities, one family per plugin, and a tool plugin's tool names and effects, and warns when the bundle carries the SDK inline. `link` validates, then links the folder into the instance's `plugins/dev/` folder and reloads a running server's plugins. Both run the plugin's code, so run them only on a folder you trust.
 

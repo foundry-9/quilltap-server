@@ -15,7 +15,10 @@ import {
 } from '@/lib/chat-utils'
 import type { ConciergeState } from '@/lib/concierge/chat-override'
 
-const ALL_STATES: ConciergeState[] = ['monitored', 'flagged', 'vouched', 'uncensored']
+// A state an older payload carried and the type no longer lists; the transforms
+// pass the field through untouched, so it is kept as a fourth case.
+const LEGACY_STATE = 'uncensored' as unknown as ConciergeState
+const ALL_STATES: ConciergeState[] = ['moderated', 'unmoderated', 'locked', LEGACY_STATE]
 
 function salonChat(over: Partial<SalonChatShape> = {}): SalonChatShape {
   return {
@@ -50,7 +53,7 @@ describe('transformSalonChatToCardData', () => {
 
   it("carries the classifier's categories for the mark's tooltip", () => {
     const card = transformSalonChatToCardData(salonChat({
-      conciergeState: 'flagged',
+      conciergeState: 'moderated',
       dangerCategories: ['NSFW', 'Violence'],
     }))
 
@@ -65,7 +68,7 @@ describe('transformSalonChatToCardData', () => {
   })
 
   it('never puts a raw danger label on the card', () => {
-    expect(transformSalonChatToCardData(salonChat({ conciergeState: 'vouched' })))
+    expect(transformSalonChatToCardData(salonChat({ conciergeState: 'locked' })))
       .not.toHaveProperty('isDangerousChat')
   })
 })
@@ -77,7 +80,7 @@ describe('transformCharacterChatToCardData', () => {
 
   it("carries the classifier's categories for the mark's tooltip", () => {
     const card = transformCharacterChatToCardData(characterChat({
-      conciergeState: 'flagged',
+      conciergeState: 'moderated',
       dangerCategories: ['Self-harm'],
     }))
 
@@ -92,7 +95,7 @@ describe('transformCharacterChatToCardData', () => {
   })
 
   it('never puts a raw danger label on the card', () => {
-    expect(transformCharacterChatToCardData(characterChat({ conciergeState: 'uncensored' })))
+    expect(transformCharacterChatToCardData(characterChat({ conciergeState: 'unmoderated' })))
       .not.toHaveProperty('isDangerousChat')
   })
 

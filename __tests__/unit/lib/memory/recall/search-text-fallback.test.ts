@@ -77,6 +77,7 @@ function makeMemory(overrides: Partial<Record<string, unknown>> = {}) {
     embedding: new Float32Array([1, 0, 0]),
     lastAccessedAt: null,
     lastReinforcedAt: null,
+    occurredAt: null as string | null,
     createdAt: baseTime,
     updatedAt: baseTime,
     ...overrides,
@@ -86,9 +87,9 @@ function makeMemory(overrides: Partial<Record<string, unknown>> = {}) {
 
 describe('searchMemories — text-search fallback honours recall options (bug 214)', () => {
   let mockMemoriesRepo: {
-    findByIds: jest.Mock
-    findIdsInEventWindow: jest.Mock
-    searchByContent: jest.Mock
+    findByIds: jest.Mock<(ids: string[]) => Promise<Array<ReturnType<typeof makeMemory>>>>
+    findIdsInEventWindow: jest.Mock<(characterId: string, window: { from: string; to: string }, options: { hotOnly: boolean }) => Promise<string[]>>
+    searchByContent: jest.Mock<(characterId: string, phrase: string) => Promise<Array<ReturnType<typeof makeMemory>>>>
     updateAccessTimeBulk: jest.Mock
   }
   let searchMemories: typeof import('@/lib/memory/recall/search').searchMemories

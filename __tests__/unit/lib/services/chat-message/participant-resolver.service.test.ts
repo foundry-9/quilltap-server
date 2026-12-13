@@ -286,7 +286,7 @@ describe('loadAllParticipantData', () => {
   it('skips seats that are not present', async () => {
     const participants = [
       makeCharParticipant('p1', 'char-1'),
-      makeCharParticipant('p-left', 'char-2', { status: 'departed' }),
+      makeCharParticipant('p-left', 'char-2', { status: 'absent' }),
     ]
     const characters = new Map([
       ['char-1', makeChar('char-1')],

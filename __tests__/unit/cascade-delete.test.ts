@@ -24,6 +24,7 @@ jest.mock('@/lib/memory/index-store', () => ({
 
 import { getRepositories } from '@/lib/repositories/factory'
 import type { ChatMetadata, FileEntry } from '@/lib/schemas/types'
+import { createMockChat as createChatFixture } from '@/__tests__/unit/lib/fixtures/test-factories'
 
 // Mock dependencies - these are already set up in jest.setup.ts
 // We just need to get the mocked versions for setting return values
@@ -82,14 +83,16 @@ describe('Cascade Delete Utilities', () => {
     characterId: string = 'char-1',
     messageCount: number = 5
   ): ChatMetadata {
-    return {
+    return createChatFixture({
       id,
-      userId: 'user-1',
       title: 'Test Chat',
       participants: [
         {
           id: 'participant-1',
           type: 'CHARACTER',
+          controlledBy: 'llm',
+          status: 'active',
+          hasHistoryAccess: false,
           characterId,
           connectionProfileId: 'profile-1',
           displayOrder: 0,
@@ -102,7 +105,7 @@ describe('Cascade Delete Utilities', () => {
       tags: [],
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-    }
+    })
   }
 
   // Helper function to create mock file
@@ -184,14 +187,16 @@ describe('Cascade Delete Utilities', () => {
     })
 
     it('should exclude chats with multiple character participants', async () => {
-      const mockChat: ChatMetadata = {
+      const mockChat: ChatMetadata = createChatFixture({
         id: 'chat-2',
-        userId: 'user-1',
         title: 'Multi-character Chat',
         participants: [
           {
             id: 'participant-1',
             type: 'CHARACTER',
+            controlledBy: 'llm',
+            status: 'active',
+            hasHistoryAccess: false,
             characterId: 'char-1',
             connectionProfileId: 'profile-1',
             displayOrder: 0,
@@ -202,6 +207,9 @@ describe('Cascade Delete Utilities', () => {
           {
             id: 'participant-2',
             type: 'CHARACTER',
+            controlledBy: 'llm',
+            status: 'active',
+            hasHistoryAccess: false,
             characterId: 'char-2',
             connectionProfileId: 'profile-2',
             displayOrder: 1,
@@ -214,7 +222,7 @@ describe('Cascade Delete Utilities', () => {
         tags: [],
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
-      }
+      })
 
       const chatsRepo = {
         findByCharacterId: jest.fn().mockResolvedValue([mockChat]),
@@ -230,14 +238,16 @@ describe('Cascade Delete Utilities', () => {
     })
 
     it('should include chats with persona participants (persona does not affect exclusivity)', async () => {
-      const mockChat: ChatMetadata = {
+      const mockChat: ChatMetadata = createChatFixture({
         id: 'chat-3',
-        userId: 'user-1',
         title: 'Character with Persona Chat',
         participants: [
           {
             id: 'participant-1',
             type: 'CHARACTER',
+            controlledBy: 'llm',
+            status: 'active',
+            hasHistoryAccess: false,
             characterId: 'char-1',
             connectionProfileId: 'profile-1',
             displayOrder: 0,
@@ -248,6 +258,8 @@ describe('Cascade Delete Utilities', () => {
           {
             id: 'participant-2',
             type: 'CHARACTER',
+            status: 'active',
+            hasHistoryAccess: false,
             controlledBy: 'user',
             characterId: 'partner-char-1',
             displayOrder: 1,
@@ -260,7 +272,7 @@ describe('Cascade Delete Utilities', () => {
         tags: [],
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
-      }
+      })
 
       const chatsRepo = {
         findByCharacterId: jest.fn().mockResolvedValue([mockChat]),
@@ -435,8 +447,14 @@ describe('Cascade Delete Utilities', () => {
     })
 
     describe('an attachment written before 4.17, named by its alias link (#599)', () => {
-      const LEGACY = { ...createMockFile('row-old', ['chat-1']), mountLinkId: null } as FileEntry
-      const OTHER = createMockFile('row-other', ['chat-1', 'chat-elsewhere'])
+      // What each picture is filed for is its link's subjects (refactor 4.17
+      // Phase 8); the rows' own `linkedTo` is left empty so only subjects count.
+      const LEGACY = { ...createMockFile('row-old', []), mountLinkId: null } as FileEntry
+      const OTHER = { ...createMockFile('row-other', []), mountLinkId: 'link-other' } as FileEntry
+      const SUBJECTS: Record<string, string[]> = {
+        'link-old': ['chat-1'],
+        'link-other': ['chat-1', 'chat-elsewhere'],
+      }
 
       function install(characterRefs: { defaultImageIds?: string[] } = {}) {
         const findByIdsOrMountLinkIds = jest.fn(async (ids: readonly string[]) =>
@@ -450,6 +468,15 @@ describe('Cascade Delete Utilities', () => {
           files: { findByIdsOrMountLinkIds },
           docMountLinkAliases: {
             findLegacyFileIdsByLinkId: jest.fn(async (linkId: string) => (linkId === 'link-old' ? ['row-old'] : [])),
+            findLinkIdsByLegacyFileIds: jest.fn(async (ids: readonly string[]) =>
+              new Map(ids.includes('row-old') ? [['row-old', 'link-old']] : [])),
+          },
+          docMountFileLinks: {
+            findByIdsWithContent: jest.fn(async (ids: string[]) => ids.filter((id) => id === 'link-other').map((id) => ({ id }))),
+          },
+          docMountLinkMeta: {
+            findSubjectsByLinkIds: jest.fn(async (ids: readonly string[]) =>
+              new Map(ids.filter((id) => SUBJECTS[id]).map((id) => [id, SUBJECTS[id]]))),
           },
           characters: {
             findByDefaultImageId,
@@ -459,10 +486,12 @@ describe('Cascade Delete Utilities', () => {
         return { findByDefaultImageId }
       }
 
-      it('finds the row through the alias and lists it, and only it', async () => {
+      it('finds the row through the alias and lists its stored file by link, and only it', async () => {
         install()
         const result = await findExclusiveImagesForChats(['chat-1'])
-        expect(result.map((f) => f.id)).toEqual(['row-old'])
+        // Addressed by the link (refactor 4.17 Phase 8 part 2: the delete goes
+        // through the door by link id), with the row that describes it.
+        expect(result.map((f) => [f.id, f.linkId, f.file?.id])).toEqual([['link-old', 'link-old', 'row-old']])
       })
 
       it('keeps the row when a character holds it by the alias link', async () => {
@@ -471,6 +500,44 @@ describe('Cascade Delete Utilities', () => {
         expect(result).toEqual([])
         expect(findByDefaultImageId).toHaveBeenCalledWith('link-old')
       })
+    })
+  })
+
+  describe('findExclusiveImagesForChats with attachments that have no files row (refactor 4.17 Phase 8 part 2)', () => {
+    function install(subjects: Record<string, string[]>, defaultImageIds: string[] = []) {
+      mockGetRepositories.mockReturnValue({
+        chats: {
+          getMessages: jest.fn().mockResolvedValue([createMockMessage('msg-1', ['link-new', 'link-shared'])]),
+        },
+        files: { findByIdsOrMountLinkIds: jest.fn(async () => []) },
+        docMountLinkAliases: {
+          findLegacyFileIdsByLinkId: jest.fn(async () => []),
+          findLinkIdsByLegacyFileIds: jest.fn(async () => new Map()),
+        },
+        docMountFileLinks: {
+          findByIdsWithContent: jest.fn(async (ids: string[]) => ids.map((id) => ({ id, mountPointId: 'uploads', relativePath: `chat/${id}.webp` }))),
+        },
+        docMountLinkMeta: {
+          findSubjectsByLinkIds: jest.fn(async (ids: readonly string[]) =>
+            new Map(ids.filter((id) => subjects[id]).map((id) => [id, subjects[id]]))),
+        },
+        characters: {
+          findByDefaultImageId: jest.fn(async (id: string) => (defaultImageIds.includes(id) ? [createMockCharacter()] : [])),
+          findByAvatarOverrideImageId: jest.fn().mockResolvedValue([]),
+        },
+      } as any)
+    }
+
+    it('lists an attachment filed only for the chat, by its link', async () => {
+      install({ 'link-new': ['chat-1'], 'link-shared': ['chat-1', 'chat-elsewhere'] })
+      const result = await findExclusiveImagesForChats(['chat-1'])
+      expect(result).toEqual([{ id: 'link-new', linkId: 'link-new', file: null }])
+    })
+
+    it('keeps one a character uses', async () => {
+      install({ 'link-new': ['chat-1'], 'link-shared': ['chat-1'] }, ['link-new'])
+      const result = await findExclusiveImagesForChats(['chat-1'])
+      expect(result.map((f) => f.id)).toEqual(['link-shared'])
     })
   })
 

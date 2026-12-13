@@ -14,6 +14,7 @@ import { isInstalledSearchProvider, UNKNOWN_SEARCH_PROVIDER_MESSAGE } from '@/li
 import { updateProjectSchema } from '@/lib/api/contract/schemas/projects';
 import type { RequestContext } from '@/lib/api/middleware';
 import { toError } from '@/lib/error-utils';
+import { findProjectFileStats } from '@/lib/projects/project-file-stats';
 
 type Repos = RequestContext['repos'];
 type StoredProject = NonNullable<Awaited<ReturnType<Repos['projects']['findById']>>>;
@@ -28,9 +29,10 @@ async function enrichProject(project: StoredProject, repos: Repos) {
   // Get chats in this project
   const projectChats = await repos.chats.findByProjectId(project.id);
 
-  // Get files in this project
-  const allFiles = await repos.files.findAll();
-  const projectFiles = allFiles.filter(f => f.projectId === project.id);
+  // Its file count as its Files card counts it (refactor 4.17 Phase 8 part
+  // 2): its rows from before 4.18 and the links with meta in its own store.
+  const fileCount = (await findProjectFileStats([project.id], repos)).get(project.id)?.count ?? 0;
+  logger.debug('[Projects v1] Project file count', { projectId: project.id, fileCount });
 
   // Get characters in roster with their details
   const enrichedCharacterRoster = await Promise.all(
@@ -62,7 +64,7 @@ async function enrichProject(project: StoredProject, repos: Repos) {
     characterRoster: enrichedCharacterRoster.filter(Boolean),
     _count: {
       chats: projectChats.length,
-      files: projectFiles.length,
+      files: fileCount,
       characters: project.characterRoster.length,
     },
   };
@@ -139,7 +141,10 @@ export async function handleDeleteProject(
       await repos.chats.update(chat.id, { projectId: null });
     }
 
-    // Remove projectId from associated files
+    // Rows written before 4.18 that name the project stop naming it (nothing
+    // new is written to `files` since refactor 4.17 Phase 8 part 2; these are
+    // the old rows a project's file count and upload dedupe read by
+    // `projectId`). The files themselves stay in the project's store.
     const allFiles = await repos.files.findAll();
     const projectFiles = allFiles.filter(f => f.projectId === projectId);
     for (const file of projectFiles) {

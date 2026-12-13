@@ -1,7 +1,7 @@
 /**
  * Import document stores (Scriptorium): mount-point configs plus, for
- * database-backed mounts, folder structures, document bodies, blobs, and
- * project↔store links. Source mount-point ids are mapped onto the created/
+ * database-backed mounts, folder structures, document bodies, blobs, the
+ * links' meta and subjects (4.18 bundles), and project↔store links. Source mount-point ids are mapped onto the created/
  * reused targets and promoted onto idMaps.mountPoints for later reconciliation
  * (e.g. characterDocumentMountPointId).
  *
@@ -15,7 +15,14 @@ import type {
   ExportedDocumentStoreDocument,
   ExportedDocumentStoreBlob,
   ExportedProjectDocMountLink,
+  ExportedDocumentStoreLinkMeta,
 } from '@/lib/export/types';
+import {
+  DocMountLinkMetaSchema,
+  DocMountLinkSubjectSchema,
+  type DocMountLinkMeta,
+  type DocMountLinkSubject,
+} from '@/lib/schemas/mount-index.types';
 import { type ImportOptions, type IdMappingState, type DocumentStoreImportCounts, getPreserveIdsCreateOptions } from './types';
 import { nextUniqueMountPointName } from '@/lib/mount-index/unique-mount-point-name';
 import { emptyStore } from '@/lib/mount-index/delete-store-cascade';
@@ -62,9 +69,10 @@ export async function importDocumentStores(
   options: ImportOptions,
   _userRepos: RepositoryContainer,
   idMaps: IdMappingState,
-  warnings: string[]
+  warnings: string[],
+  linkMeta: ExportedDocumentStoreLinkMeta[] = []
 ): Promise<DocumentStoreImportCounts> {
-  const counts: DocumentStoreImportCounts = { mountPoints: 0, folders: 0, documents: 0, blobs: 0, projectLinks: 0 };
+  const counts: DocumentStoreImportCounts = { mountPoints: 0, folders: 0, documents: 0, blobs: 0, projectLinks: 0, linkMeta: 0 };
 
   // Document stores are instance-scoped, not user-scoped — use the global
   // repository container.
@@ -140,6 +148,8 @@ export async function importDocumentStores(
             enabled: isHostPathStore(existing) ? existing.enabled : mp.enabled,
           });
           idMap.set(mp.id, existing.id);
+          // A store this import wrote: its items' pictures follow the bundle's ids.
+          idMaps.writtenRows.add(existing.id);
           counts.mountPoints++;
           continue;
         }
@@ -198,6 +208,7 @@ export async function importDocumentStores(
         createOptions
       );
       idMap.set(mp.id, created.id);
+      idMaps.writtenRows.add(created.id);
       counts.mountPoints++;
     } catch (error) {
       const msg = getErrorMessage(error);
@@ -439,6 +450,12 @@ export async function importDocumentStores(
     }
   }
 
+  // Link meta and subjects (4.18 bundles): what each document or blob is,
+  // beside the link this import wrote for it. Only a link this import wrote
+  // (or a rehydrate kept) takes meta; one whose store was skipped is left as
+  // it is here.
+  counts.linkMeta = await importStoreLinkMeta(linkMeta, idMaps, warnings);
+
   // Project ↔ mount-point links — remap both IDs through the respective
   // maps. Projects are imported earlier in the pipeline so idMaps.projects
   // is already populated by the time we get here. Skip any link whose
@@ -476,4 +493,93 @@ export async function importDocumentStores(
   }
 
   return counts;
+}
+
+/**
+ * A subject id of a store link's meta, as it lands: the id this import gave
+ * the chat, character, project, group or message it names, else the id as it
+ * is. A subject is polymorphic (`files.linkedTo` was, and the id-field table
+ * keeps an unresolved one): a wardrobe, Inventory, Atlas or disguise item
+ * keeps its id across an import, since its file carries it, so an id no map
+ * knows is kept rather than dropped.
+ */
+function storeSubjectId(id: string, idMaps: IdMappingState): string {
+  const mapped =
+    idMaps.characters.get(id) ??
+    idMaps.chats.get(id) ??
+    idMaps.projects.get(id) ??
+    idMaps.groups.get(id);
+  if (mapped) return mapped;
+  for (const messages of idMaps.messages.values()) {
+    const message = messages.get(id);
+    if (message) return message;
+  }
+  return id;
+}
+
+/**
+ * Write the meta and subjects a bundle carried for its store links
+ * (`doc_mount_link_meta` records), on the links this import wrote for them
+ * (`idMaps.storedFiles`). `INSERT OR IGNORE`: meta already on a link (a
+ * rehydrate's live link) is kept. Tags follow the tag map; subjects follow
+ * {@link storeSubjectId}. Returns how many links took meta; a record that
+ * does not fit the schema is skipped with a warning.
+ */
+async function importStoreLinkMeta(
+  records: readonly ExportedDocumentStoreLinkMeta[],
+  idMaps: IdMappingState,
+  warnings: string[],
+): Promise<number> {
+  if (records.length === 0) return 0;
+  const meta: DocMountLinkMeta[] = [];
+  const subjects: DocMountLinkSubject[] = [];
+  let unmapped = 0;
+  let malformed = 0;
+  for (const record of records) {
+    const linkId = record.linkId ? idMaps.storedFiles.get(record.linkId) : undefined;
+    if (!linkId) {
+      unmapped++;
+      continue;
+    }
+    const parsed = DocMountLinkMetaSchema.safeParse({
+      ...record.meta,
+      linkId,
+      tags: (record.meta?.tags ?? []).map((tagId) => idMaps.tags.get(tagId) ?? tagId),
+    });
+    if (!parsed.success) {
+      malformed++;
+      continue;
+    }
+    meta.push(parsed.data);
+    for (const subjectId of record.subjects ?? []) {
+      const subject = DocMountLinkSubjectSchema.safeParse({
+        linkId,
+        subjectId: storeSubjectId(subjectId, idMaps),
+        createdAt: parsed.data.createdAt,
+      });
+      if (subject.success) subjects.push(subject.data);
+    }
+  }
+  if (malformed > 0) {
+    warnings.push(`${malformed} document-store file detail record(s) in the bundle were malformed and were skipped.`);
+  }
+  let written = 0;
+  if (meta.length > 0 || subjects.length > 0) {
+    try {
+      written = (await getRepositories().docMountLinkMeta.addRows(meta, subjects)).meta;
+    } catch (error) {
+      const msg = getErrorMessage(error);
+      warnings.push(`Failed to import the details of document-store files: ${msg}`);
+      moduleLogger.warn('Failed to import store link meta', { records: records.length, error: msg });
+    }
+  }
+  moduleLogger.debug('Imported store link meta', {
+    records: records.length,
+    planned: meta.length,
+    subjects: subjects.length,
+    written,
+    unmapped,
+    malformed,
+  });
+  return written;
 }

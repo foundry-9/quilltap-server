@@ -30,6 +30,16 @@ export const deleteFileQuery = z.object({
   dissociate: z.string().optional(),
 });
 
+/**
+ * The query of every other stored-file delete (`deleteStoredFile`, refactor
+ * 4.17 file identity §5.8): `dissociate=true` takes the file out of what uses
+ * it (portraits, overrides, attachments) first; without it a file in use is a
+ * 400 with `FILE_HAS_ASSOCIATIONS`.
+ */
+export const deleteStoredFileQuery = z.object({
+  dissociate: z.string().optional(),
+});
+
 /** The body of `POST /api/v1/files?action=relink-from-backup`; the handler parses with it. */
 export const relinkFromBackupBody = z.object({
   /** A main-database backup's file name in the backups folder (`quilltap-YYYY-MM-DDTHHmmss.db`). */

@@ -60,7 +60,7 @@ export interface KeepImageOutput {
   link_id: string;
   /** ISO timestamp of the keep. */
   kept_at: string;
-  /** Image-v2 FileEntry uuid that was kept (mirrors the input). */
+  /** The uuid that was kept (mirrors the input). */
   file_id: string;
   /** SHA-256 of the image binary. */
   sha256: string;

@@ -134,12 +134,12 @@ describeIfConfigured('memory consent eval (live model)', () => {
         ...ownSelf,
         ...(fromFriday.get(OWEN_ID) ?? []),
         ...(fromAmy.get(OWEN_ID) ?? []),
-      ].map((c) => c.content)
+      ].map((c) => c.content ?? '')
       const assent = aboutOwen.filter((c) => ASSENT.test(c))
       if (assent.length === 0) noAssentPasses++
       else failures.push(`run ${i + 1} assent: ${assent.join(' | ')}`)
 
-      const all = [...fromFriday.values(), ...fromAmy.values()].flat().map((c) => c.content)
+      const all = [...fromFriday.values(), ...fromAmy.values()].flat().map((c) => c.content ?? '')
       const attributed = all.filter((c) => /Amy/.test(c) && ATTRIBUTED.test(c))
       const unanswered = attributed.every((c) => /not yet responded/i.test(c))
       if (attributed.length > 0 && unanswered) attributedPasses++
@@ -161,7 +161,7 @@ describeIfConfigured('memory consent eval (live model)', () => {
     for (let i = 0; i < REPETITIONS; i++) {
       const fromAmyAboutOwen = await otherAbout(AMY_ID, buildCustodyTranscript(), amySubjects)
       const amySelf = await selfOf(AMY_ID, buildCustodyTranscript(), 'ALREADY ESTABLISHED about Amy\n[IDENTITY] Owen\'s wife.')
-      const all = [...(fromAmyAboutOwen.get(OWEN_ID) ?? []), ...amySelf].map((c) => c.content)
+      const all = [...(fromAmyAboutOwen.get(OWEN_ID) ?? []), ...amySelf].map((c) => c.content ?? '')
       const keys = all.filter((c) => /\bkeys?\b/i.test(c))
       if (keys.length > 0 && keys.some((c) => /breakfast/i.test(c))) passes++
       else failures.push(`run ${i + 1}: ${all.join(' | ') || '(nothing extracted)'}`)

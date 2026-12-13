@@ -23,11 +23,11 @@
  * @module lib/chat/transcript-projection
  */
 
-import { getFilePath } from '@/lib/api/middleware/file-path';
 import { getCharacterDetail } from '@/lib/services/chat-enrichment.service';
 import { renderMarkdownToHtml, canPreRenderMessage } from '@/lib/services/markdown-renderer.service';
 import { logger } from '@/lib/logger';
-import { findLinkByContentId, resolveStoredFile } from '@/lib/files/stored-file-ref';
+import { findLinkByContentId, resolveStoredFile, storedFileUrl } from '@/lib/files/stored-file-ref';
+import { findStoredFilesBySubjects, storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
 import { BRAHMA_CARINA_ANSWERER_ID } from '@/lib/services/carina/brahma-answerer';
 import {
   getPhotoLinkSummaryBySha256,
@@ -116,13 +116,23 @@ export async function projectChatTranscript(
     }
   }
 
+  // The stored files filed for each message (subjects of their links, what
+  // `files.linkedTo` held; refactor 4.17 Phase 8), read once for the whole
+  // transcript and listed beneath their message by link id.
+  const filedByMessage = await findStoredFilesBySubjects(messageEvents.map((event) => event.id), repos);
+  logger.debug('[Chats v1] Stored files filed for the transcript\'s messages', {
+    chatId,
+    messages: messageEvents.length,
+    messagesWithFiles: filedByMessage.size,
+  });
+
   const messages = await Promise.all(
     chatEvents
       .filter((event) => event.type === 'message')
       .map(async (event) => {
         if (event.type !== 'message') return null;
 
-        const linkedFiles = await repos.files.findByLinkedTo(event.id);
+        const linkedFiles = filedByMessage.get(event.id) ?? [];
         const eventAttachmentIds = Array.isArray(event.attachments) ? event.attachments : [];
         // Surface sha256 + linkSummary for every image attachment so the
         // Salon UI can offer "save to my gallery" affordances and show
@@ -136,36 +146,29 @@ export async function projectChatTranscript(
           sha256?: string;
           linkSummary?: PhotoLinkSummary;
         }> = await Promise.all(
-          linkedFiles.map(async (file) => {
-            // The id the message's `attachments` names: from 4.17 the link
-            // the row records, before then the row's own.
-            const id = !eventAttachmentIds.includes(file.id) && file.mountLinkId && eventAttachmentIds.includes(file.mountLinkId)
-              ? file.mountLinkId
-              : file.id;
+          linkedFiles.map(async ({ linkId, link }) => {
+            const mimeType = storedMimeTypeOf(link);
             const base = {
-              id,
-              filename: file.originalFilename,
-              filepath: getFilePath(file),
-              mimeType: file.mimeType,
+              id: linkId,
+              filename: storedFileNameOf(link),
+              filepath: storedFileUrl(linkId),
+              mimeType,
             };
-            if (!file.mimeType.startsWith('image/')) return base;
+            if (!mimeType.startsWith('image/')) return base;
             return {
               ...base,
-              sha256: file.sha256,
-              linkSummary: await getPhotoLinkSummaryBySha256(file.sha256, repos),
+              sha256: link.sha256,
+              linkSummary: await getPhotoLinkSummaryBySha256(link.sha256, repos),
             };
           })
         );
 
         // Mount-file attachments (Scriptorium documents pinned to a chat
         // via a Librarian announcement) live entirely in event.attachments
-        // — there's no linkedTo entry for them. Resolve any ids the linked
-        // rows didn't cover (a row covers its own id and its recorded link)
-        // through the stored-file door, or as an older chat's content id.
-        const alreadyResolved = new Set([
-          ...attachments.map((a) => a.id),
-          ...linkedFiles.flatMap((f) => (f.mountLinkId ? [f.id, f.mountLinkId] : [f.id])),
-        ]);
+        // — they are not filed for the message. Resolve any ids the filed
+        // links didn't cover through the stored-file door, or as an older
+        // chat's content id.
+        const alreadyResolved = new Set(attachments.map((a) => a.id));
         for (const attachmentId of eventAttachmentIds) {
           if (alreadyResolved.has(attachmentId)) continue;
           try {

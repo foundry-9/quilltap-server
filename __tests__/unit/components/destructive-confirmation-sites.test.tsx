@@ -2,7 +2,8 @@
  * The sites S13.P2 moved onto the one destructive confirmation (dialogs spec
  * §5.2): the project and store delete dialogs became `showConfirmation`
  * calls, the memory regeneration card's inline "Yes, regenerate" became one,
- * the gallery tile's click-twice arm became one, and `DestructiveActions`
+ * the gallery tile's click-twice arm became one (since 4.17 Phase 9 the
+ * Library's ⋮ Delete), and `DestructiveActions`
  * learned to leave focus with a typed-word field.
  */
 
@@ -177,29 +178,23 @@ describe('regenerating every memory', () => {
 })
 
 describe('a gallery tile', () => {
-  it('hands one click to its delete handler, with no armed second state', () => {
-    const onDeleteImage = jest.fn()
+  // Since refactor 4.17 Phase 9 the album's tiles are the Library's, whose
+  // quiet ⋮ Delete asks through the one confirmation
+  // (library-picture-views.test.tsx); the grid left here (wardrobe pictures)
+  // deletes nothing.
+  it('offers no delete of its own', () => {
     render(
       <GalleryImage
         image={{ id: 'i1', filepath: 'a.png', url: '/a.png', filename: 'a.png' } as never}
         index={0}
-        isAvatar={false}
-        isUpdating={false}
-        isDeletingImage={false}
         isMissingImage={false}
-        thumbnailSize={120}
         onImageClick={jest.fn()}
         onImageError={jest.fn()}
         onDownloadImage={jest.fn()}
-        onDeleteImage={onDeleteImage}
-        entityName="Bertie"
       />,
     )
-    const bin = screen.getByRole('button', { name: 'Delete image' })
-    expect(bin).not.toHaveClass('qt-bg-destructive')
-    fireEvent.click(bin)
-    expect(onDeleteImage).toHaveBeenCalledTimes(1)
-    expect(screen.getByRole('button', { name: 'Delete image' })).not.toHaveClass('qt-bg-destructive')
+    expect(screen.getByRole('button', { name: 'Download image' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete image' })).not.toBeInTheDocument()
   })
 })
 

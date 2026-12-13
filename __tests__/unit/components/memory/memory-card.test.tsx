@@ -102,14 +102,14 @@ describe('MemoryCard', () => {
 
   describe('source badge', () => {
     it('should show MANUAL source as "Manual"', () => {
-      const manualMemory = { ...mockMemory, source: 'MANUAL' };
+      const manualMemory = { ...mockMemory, source: 'MANUAL' as const };
       render(<MemoryCard memory={manualMemory} />);
 
       expect(screen.getByText('Manual')).toBeInTheDocument();
     });
 
     it('should show AUTO source as "Auto"', () => {
-      const autoMemory = { ...mockMemory, source: 'AUTO' };
+      const autoMemory = { ...mockMemory, source: 'AUTO' as const };
       render(<MemoryCard memory={autoMemory} />);
 
       expect(screen.getByText('Auto')).toBeInTheDocument();

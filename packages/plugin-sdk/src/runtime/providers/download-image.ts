@@ -30,10 +30,35 @@ export interface DownloadImageOptions {
   timeoutMs?: number;
 }
 
-/** A downloaded image: base64 bytes and the type the server declared. */
+/** A downloaded image: base64 bytes and the type the server declared (else the type its bytes show). */
 export interface DownloadedImage {
   data: string;
   mimeType: string;
+}
+
+/**
+ * The image type the bytes' signature names, or `null` when they are not an
+ * image this knows: PNG, JPEG, GIF, WebP. A body that is not one of these (an
+ * HTML error page answered with 200, bytes still compressed) is refused
+ * rather than stored as a picture that will not open (#555).
+ */
+function sniffImageType(bytes: Uint8Array): string | null {
+  const ascii = (start: number, end: number): string => String.fromCharCode(...bytes.subarray(start, end));
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    ascii(1, 4) === 'PNG' &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes.length >= 6 && (ascii(0, 6) === 'GIF87a' || ascii(0, 6) === 'GIF89a')) return 'image/gif';
+  if (bytes.length >= 12 && ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return 'image/webp';
+  return null;
 }
 
 /** An `Error` with the host's failure code, when there was one. */
@@ -63,13 +88,15 @@ function messageFor(code: string | undefined, hostMessage: string, label: string
 
 /**
  * Fetch an image through the host's guarded fetch and return it as base64,
- * with its declared `image/*` type (`image/png` when it declared none).
+ * with its declared `image/*` type (the type its signature shows when it
+ * declared none). Bytes that are not a PNG, JPEG, GIF or WebP are refused.
  *
  * @param url - The link the provider answered with
  * @param options - The label for messages, and the limits
  * @returns The image
  * @throws Error when the link is refused, the download fails or runs over
- *   a limit, or the server answers other than 2xx; the host's code is on
+ *   a limit, the server answers other than 2xx, or the bytes are not an
+ *   image; the host's code is on
  *   `error.code` when it gave one
  */
 export async function downloadImage(url: string, options: DownloadImageOptions): Promise<DownloadedImage> {
@@ -102,8 +129,20 @@ export async function downloadImage(url: string, options: DownloadImageOptions):
     throw failure(`Failed to download ${label} image: empty body`);
   }
 
+  const sniffed = sniffImageType(response.body);
+  if (!sniffed) {
+    log.debug('Provider image download is not an image', {
+      context: 'downloadImage',
+      label,
+      bytes: response.body.length,
+      contentType: response.headers.get('content-type'),
+      contentEncoding: response.headers.get('content-encoding'),
+    });
+    throw failure(`Failed to download ${label} image: the server did not send a PNG, JPEG, GIF or WebP image`);
+  }
+
   const contentType = response.headers.get('content-type');
-  const mimeType = contentType && contentType.startsWith('image/') ? contentType.split(';')[0] : 'image/png';
+  const mimeType = contentType && contentType.startsWith('image/') ? contentType.split(';')[0] : sniffed;
   log.debug('Downloaded a provider image', { context: 'downloadImage', label, bytes: response.body.length, mimeType });
   return { data: Buffer.from(response.body).toString('base64'), mimeType };
 }

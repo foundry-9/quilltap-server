@@ -62,7 +62,7 @@ describe('Bug 38 — mount document resolves to a text FileAttachment', () => {
     expect(attachments).toHaveLength(1);
     expect(attachments[0].mimeType).toBe('text/markdown');
     expect(attachments[0].filename).toBe('field.md');
-    expect(Buffer.from(attachments[0].data, 'base64').toString('utf-8')).toBe(DOC_CONTENT);
+    expect(Buffer.from(attachments[0].data as string, 'base64').toString('utf-8')).toBe(DOC_CONTENT);
     expect(attachments[0].size).toBe(Buffer.byteLength(DOC_CONTENT, 'utf-8'));
   });
 
