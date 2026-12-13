@@ -14,7 +14,9 @@
  *     it deletes;
  *   - `_Sidebar.md`, but only while it carries MIRROR_MARKER (or is absent) —
  *     a hand-written sidebar is left alone.
- * Every other wiki page (Home.md included) belongs to whoever wrote it.
+ * Every other wiki page belongs to whoever wrote it. The wiki's Home page is
+ * mirrored from docs/developer/README.md (the WIKI_PAGES entry whose page is
+ * HOME_PAGE); the sidebar links it first rather than under a section.
  *
  * Usage: tsx scripts/sync-wiki.ts <wiki-checkout-dir>
  * The script only writes files; the workflow commits and pushes.
@@ -25,6 +27,8 @@ import path from 'path'
 
 export const REPO_URL = 'https://github.com/foundry-9/quilltap-server'
 export const MIRROR_MARKER = '<!-- quilltap-wiki-mirror'
+/** The wiki's landing page, which the sidebar always lists first. */
+export const HOME_PAGE = 'Home'
 
 export interface WikiPage {
   /** Repository path of the source file, posix separators. */
@@ -39,6 +43,7 @@ export interface WikiPage {
 
 /** The mirrored pages, in sidebar order. Add a guide here to publish it. */
 export const WIKI_PAGES: WikiPage[] = [
+  { source: 'docs/developer/README.md', page: HOME_PAGE, title: 'Home', section: 'Home' },
   { source: 'docs/developer/DEVELOPMENT.md', page: 'Development', title: 'Development', section: 'Contributing' },
   { source: 'docs/developer/TESTING_GUIDE.md', page: 'Testing-Guide', title: 'Testing guide', section: 'Contributing' },
   { source: 'docs/developer/GLOSSARY.md', page: 'Glossary', title: 'Glossary', section: 'Contributing' },
@@ -144,12 +149,16 @@ export function renderPage(markdown: string, page: WikiPage, pages: WikiPage[]):
   return `${MIRROR_MARKER}: ${page.source} -->\n${banner}\n\n${rewriteLinks(markdown, page.source, pages).replace(/\s*$/, '')}\n`
 }
 
-/** `_Sidebar.md`: Home, then each section's pages in WIKI_PAGES order. */
+/**
+ * `_Sidebar.md`: Home, then each section's pages in WIKI_PAGES order. The Home
+ * page is the fixed first link, never repeated under a section.
+ */
 export function renderSidebar(pages: WikiPage[]): string {
-  const out = [`${MIRROR_MARKER}: sidebar -->`, '[Home](Home)', '']
-  for (const section of [...new Set(pages.map((p) => p.section))]) {
+  const out = [`${MIRROR_MARKER}: sidebar -->`, `[Home](${HOME_PAGE})`, '']
+  const listed = pages.filter((p) => p.page !== HOME_PAGE)
+  for (const section of [...new Set(listed.map((p) => p.section))]) {
     out.push(`**${section}**`, '')
-    for (const p of pages.filter((q) => q.section === section)) out.push(`- [${p.title}](${p.page})`)
+    for (const p of listed.filter((q) => q.section === section)) out.push(`- [${p.title}](${p.page})`)
     out.push('')
   }
   return out.join('\n')

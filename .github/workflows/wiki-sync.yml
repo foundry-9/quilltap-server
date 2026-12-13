@@ -3,8 +3,8 @@ name: Wiki sync
 # One-way mirror of the developer guides into the GitHub wiki. The repository
 # is the source of truth: scripts/sync-wiki.ts lists the mirrored pages,
 # rewrites their links for the wiki, and overwrites any edit made on the wiki.
-# Pages it does not own (Home.md and anything else written on the wiki) are
-# never touched.
+# Home.md is mirrored from docs/developer/README.md. Pages it does not own
+# (anything else written on the wiki) are never touched.
 on:
   push:
     branches: [ main ]

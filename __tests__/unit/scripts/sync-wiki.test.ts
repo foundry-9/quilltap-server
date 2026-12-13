@@ -11,6 +11,7 @@ import os from 'os'
 import path from 'path'
 
 import {
+  HOME_PAGE,
   MIRROR_MARKER,
   REPO_URL,
   WIKI_PAGES,
@@ -87,6 +88,17 @@ describe('renderPage and renderSidebar', () => {
     expect(renderSidebar(PAGES)).toBe(
       [`${MIRROR_MARKER}: sidebar -->`, '[Home](Home)', '', '**Plugins**', '', '- [A guide](A-Guide)', '', '**Themes**', '', '- [B](B)', ''].join('\n'),
     )
+  })
+
+  it('does not list a mirrored Home page under a section', () => {
+    const home: WikiPage = { source: 'docs/developer/README.md', page: HOME_PAGE, title: 'Home', section: 'Home' }
+    expect(renderSidebar([home, ...PAGES])).toBe(renderSidebar(PAGES))
+  })
+})
+
+describe('the Home page', () => {
+  it('is mirrored from docs/developer/README.md', () => {
+    expect(WIKI_PAGES.find((p) => p.page === HOME_PAGE)?.source).toBe('docs/developer/README.md')
   })
 })
 

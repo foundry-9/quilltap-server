@@ -504,8 +504,10 @@ pushes the result to the wiki. It can also be run by hand from the Actions tab.
   repository becomes a GitHub link on `main` (`raw` for images). Code blocks and inline code are left
   as written.
 - **What the sync owns:** the pages it lists, any page carrying its marker (deleted once it is no longer
-  listed), and `_Sidebar.md` while that carries the marker. `Home.md` and any page written on the wiki
-  itself are never touched.
+  listed), and `_Sidebar.md` while that carries the marker. Any page written on the wiki itself is never
+  touched.
+- **The Home page** is [README.md](README.md) in this folder, the index of the developer docs. Add a new
+  guide to it as well as to `WIKI_PAGES`.
 - **To publish another guide,** add it to `WIKI_PAGES`. To try a change locally, clone the wiki and run
   `npx tsx scripts/sync-wiki.ts <wiki-checkout>`; it only writes files.
 
