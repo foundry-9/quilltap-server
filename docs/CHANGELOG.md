@@ -2,7 +2,7 @@
 
 ## Recent Changes
 
-### 4.18-dev
+### 4.18.0
 
 #### Server fixes
 
