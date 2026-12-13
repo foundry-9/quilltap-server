@@ -7,6 +7,7 @@
 #### Fixes
 
 - The ESLint layer rule now honours a path rule that sits inside a higher layer's directory, such as `lib/api/contract/**` (data) inside `lib/api` (api) or `lib/profiles/names.ts` (core) inside `lib/profiles`. Each layer block is one regular expression instead of gitignore-style `group` patterns, whose `!` negations could not re-include a child of an excluded directory. `lib/fetch-helpers.ts` drops its disable comment. Fixes #554.
+- `quilltap chats show`, `chats grep` and `chats export` read one variant of each regenerated reply, the newest, as the Salon shows it. `--all-swipes` reads every stored variant. The rule is `chatMessageLiveSwipeSql` beside `chatMessageVisibilitySql`, in the CLI's core bundle. Fixes #584.
 
 #### Docs
 

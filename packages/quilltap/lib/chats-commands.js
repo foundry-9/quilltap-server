@@ -15,6 +15,11 @@
  * re-applies the rule to the joined row, as the Salon's search does; the
  * wider levels, and a query the index cannot serve, scan the decoded text.
  *
+ * A regenerated line keeps every variant of its swipe group; the Salon shows
+ * the newest. By default these commands read that one too, through the
+ * server's swipe rule (`chatMessageLiveSwipeSql`, beside the visibility rule);
+ * `--all-swipes` reads every stored variant (#584).
+ *
  * `chat_messages.content` is a compressed text column: SQL reads it only
  * through `qt_text()`, and only for the rows that survive `ORDER BY … LIMIT`
  * (the sorter would otherwise decode every match).
@@ -47,9 +52,19 @@ function levelOf(flags) {
   return 'conversation';
 }
 
-/** The rule's SQL for `alias` at `level` (the server's, from the core bundle). */
-function visibility(alias, level) {
-  return cliCore().chatMessageVisibilitySql(alias, level);
+/**
+ * Which rows a command reads: the visibility `level` and whether every swipe
+ * variant counts ('--all-swipes') or only the one the Salon shows.
+ */
+function rowsOf(flags) {
+  return { level: levelOf(flags), allSwipes: Boolean(flags['all-swipes']) };
+}
+
+/** The rules' SQL for `alias` (the server's, from the core bundle). */
+function visibility(alias, rows) {
+  const core = cliCore();
+  const sql = core.chatMessageVisibilitySql(alias, rows.level);
+  return rows.allSwipes ? sql : `${sql} AND ${core.chatMessageLiveSwipeSql(alias)}`;
 }
 
 /** SQL LIMIT for a list bound: -1 (no limit) under --all. */
@@ -156,25 +171,25 @@ function findChatRow(db, ref) {
 }
 
 /**
- * A chat's messages at `level`, newest first, `limit` of them from `offset`
+ * A chat's messages that `rows` chooses, newest first, `limit` of them from `offset`
  * (all of them when `limit` is null), shaped for output. The text is decoded
  * only for the rows kept.
  */
-function readMessages(db, chatRow, level, { limit, offset }, names) {
+function readMessages(db, chatRow, rows, { limit, offset }, names) {
   const seatsById = new Map(seatsOf(chatRow.participants).map((s) => [s.id, s]));
-  const rows = db.prepare(`
+  const found = db.prepare(`
     SELECT m."id" AS id, m."createdAt" AS createdAt, m."role" AS role, m."type" AS type,
            m."participantId" AS participantId, m."systemSender" AS systemSender,
            m."customAnnouncer" AS customAnnouncer, qt_text(m."content") AS content
       FROM (SELECT mm."id" AS mid, mm."createdAt" AS ca
               FROM "chat_messages" mm
-             WHERE mm."chatId" = ? AND ${visibility('mm', level)}
+             WHERE mm."chatId" = ? AND ${visibility('mm', rows)}
              ORDER BY mm."createdAt" DESC, mm."id" DESC
              LIMIT ? OFFSET ?) s
       JOIN "chat_messages" m ON m."id" = s."mid"
      ORDER BY s."ca" DESC, m."id" DESC
   `).all(chatRow.id, sqlLimit(limit), offset);
-  return rows.map((r) => ({
+  return found.map((r) => ({
     id: r.id,
     createdAt: r.createdAt,
     speaker: speakerOf(r, seatsById, names),
@@ -184,10 +199,10 @@ function readMessages(db, chatRow, level, { limit, offset }, names) {
   }));
 }
 
-/** How many of a chat's messages `level` shows. */
-function countMessages(db, chatId, level) {
+/** How many of a chat's messages `rows` shows. */
+function countMessages(db, chatId, rows) {
   return db.prepare(
-    `SELECT count(*) AS n FROM "chat_messages" mm WHERE mm."chatId" = ? AND ${visibility('mm', level)}`,
+    `SELECT count(*) AS n FROM "chat_messages" mm WHERE mm."chatId" = ? AND ${visibility('mm', rows)}`,
   ).get(chatId).n;
 }
 
@@ -294,7 +309,8 @@ async function cmdLs(input, cli) {
 async function cmdShow(input, cli) {
   const { flags, args } = input;
   const o = out();
-  const level = levelOf(flags);
+  const rows = rowsOf(flags);
+  const { level } = rows;
   // --last is the old spelling of this bound (db messages took it).
   const f = flags.last !== undefined && flags.limit === undefined ? { ...flags, limit: flags.last } : flags;
   const bounds = listBounds(f, 20);
@@ -304,8 +320,8 @@ async function cmdShow(input, cli) {
     const chatRow = findChatRow(db, args[0]);
     const names = characterNames(db);
     const card = chatCard(db, chatRow, names);
-    const total = countMessages(db, chatRow.id, level);
-    const messages = bounds.limit === 0 ? [] : readMessages(db, chatRow, level, bounds, names).reverse();
+    const total = countMessages(db, chatRow.id, rows);
+    const messages = bounds.limit === 0 ? [] : readMessages(db, chatRow, rows, bounds, names).reverse();
     const page = makePage({ limit: bounds.limit, offset: bounds.offset, returned: messages.length, total });
 
     if (!o.json) {
@@ -313,7 +329,7 @@ async function cmdShow(input, cli) {
       for (const p of card.participants) {
         o.line(`  ${p.name || '?'} (${p.controlledBy})${p.connectionProfile ? ` — ${p.connectionProfile.name || p.connectionProfile.id}` : ''}`);
       }
-      o.line(`Showing ${messages.length} of ${total} messages${level === 'conversation' ? '' : ` (${level === 'staff' ? 'with the Staff' : 'every row'})`}, oldest first.`);
+      o.line(`Showing ${messages.length} of ${total} messages${level === 'conversation' ? '' : ` (${level === 'staff' ? 'with the Staff' : 'every row'})`}${rows.allSwipes ? ' (every swipe)' : ''}, oldest first.`);
       if (messages.length > 0) {
         o.line('');
         o.table(messages.map((m) => ({ createdAt: m.createdAt, speaker: m.speaker || '', kind: m.kind, content: m.content })));
@@ -369,8 +385,8 @@ function grepScope(db, flags, rc) {
  * an index built under an older rule never shows a row the rule excludes);
  * otherwise a scan of the decoded text with `LIKE … ESCAPE '\'`.
  */
-function matchSource(plan, level, scope, phrase) {
-  if (plan.kind === 'fts' && level === 'conversation') {
+function matchSource(plan, rows, scope, phrase) {
+  if (plan.kind === 'fts' && rows.level === 'conversation') {
     return {
       scan: false,
       sql: `SELECT x."messageId" AS mid, mm."chatId" AS cid, mm."createdAt" AS ca
@@ -378,7 +394,7 @@ function matchSource(plan, level, scope, phrase) {
               JOIN "chat_messages_fts_map" x ON x."ftsId" = f.rowid
               JOIN "chat_messages" mm ON mm."id" = x."messageId"
              WHERE "chat_messages_fts" MATCH ?
-               AND ${visibility('mm', 'conversation')}${scope.sql}`,
+               AND ${visibility('mm', rows)}${scope.sql}`,
       params: [plan.match, ...scope.params],
     };
   }
@@ -387,16 +403,16 @@ function matchSource(plan, level, scope, phrase) {
     scan: true,
     sql: `SELECT mm."id" AS mid, mm."chatId" AS cid, mm."createdAt" AS ca
             FROM "chat_messages" mm
-           WHERE ${visibility('mm', level)}${scope.sql}
+           WHERE ${visibility('mm', rows)}${scope.sql}
              AND qt_text(mm."content") LIKE ? ESCAPE '\\'`,
     params: [...scope.params, like],
   };
 }
 
-/** How many rows a scan at `level` reads (for its SCAN warning). */
-function scannedRows(db, level, scope) {
+/** How many rows a scan of `rows` reads (for its SCAN warning). */
+function scannedRows(db, rows, scope) {
   return db.prepare(
-    `SELECT count(*) AS n FROM "chat_messages" mm WHERE ${visibility('mm', level)}${scope.sql}`,
+    `SELECT count(*) AS n FROM "chat_messages" mm WHERE ${visibility('mm', rows)}${scope.sql}`,
   ).get(...scope.params).n;
 }
 
@@ -413,7 +429,8 @@ async function cmdGrep(input, cli) {
   const o = out();
   const phrase = String(args[0] === undefined ? '' : args[0]);
   if (!phrase.trim()) throw new CliUsageError('BAD_VALUE', 'Give a phrase to find.');
-  const level = levelOf(flags);
+  const rows = rowsOf(flags);
+  const { level } = rows;
   const bounds = listBounds(flags);
   const rc = await openReadContext(cli);
   const db = rc.openMain();
@@ -424,9 +441,9 @@ async function cmdGrep(input, cli) {
       o.warn('NO_INDEX', 'This instance has no message search index yet; the messages were scanned instead.');
       plan = { kind: 'fallback', likePattern: `%${cliCore().escapeLikeLiteral(phrase)}%`, tokens: plan.tokens, reason: 'no-index' };
     }
-    const source = matchSource(plan, level, scope, phrase);
+    const source = matchSource(plan, rows, scope, phrase);
     if (source.scan) {
-      const n = scannedRows(db, level, scope);
+      const n = scannedRows(db, rows, scope);
       const why = level !== 'conversation'
         ? `--${level === 'staff' ? 'staff' : 'all-rows'} reaches rows the search index does not hold`
         : 'the phrase has no word of two or more letters for the search index';
@@ -544,7 +561,7 @@ const EXPORT_FORMATS = { md: toMarkdown, txt: toText, json: (transcript) => `${J
 async function cmdExport(input, cli) {
   const { flags, args } = input;
   const o = out();
-  const level = levelOf(flags);
+  const rows = rowsOf(flags);
   const format = flags.format === undefined ? 'md' : String(flags.format);
   const rc = await openReadContext(cli);
   const db = rc.openMain();
@@ -554,7 +571,7 @@ async function cmdExport(input, cli) {
     const names = characterNames(db);
     transcript = {
       chat: chatCard(db, chatRow, names),
-      messages: readMessages(db, chatRow, level, { limit: null, offset: 0 }, names).reverse(),
+      messages: readMessages(db, chatRow, rows, { limit: null, offset: 0 }, names).reverse(),
     };
   } finally {
     closeQuietly(db);
@@ -576,6 +593,7 @@ async function cmdExport(input, cli) {
 module.exports = {
   handlers: { ls: cmdLs, show: cmdShow, grep: cmdGrep, export: cmdExport },
   levelOf,
+  rowsOf,
   speakerOf,
   kindOf,
   EXPORT_FORMATS,

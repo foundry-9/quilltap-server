@@ -119,6 +119,7 @@ export { compareVersions } from '@/lib/utils/semver';
 export {
   CHAT_MESSAGE_VISIBILITY_LEVELS,
   chatMessageVisibilitySql,
+  chatMessageLiveSwipeSql,
 } from '@/lib/database/backends/sqlite/chat-message-visibility';
 export { buildFtsMatchExpression, tokenizeLikeUnicode61 } from '@/lib/database/repositories/fts-query';
 export { escapeLikeLiteral } from '@/lib/database/repositories/like-escape';

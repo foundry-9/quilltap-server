@@ -10,11 +10,13 @@
 const LEVEL_FLAGS = [
   { name: 'staff', type: 'boolean', summary: 'Also the Staff\'s messages and announcements' },
   { name: 'all-rows', type: 'boolean', summary: 'Every row: also tool results, system lines and bookkeeping events' },
+  { name: 'all-swipes', type: 'boolean', summary: 'Every stored variant of a regenerated reply, not only the one the Salon shows' },
 ];
 
 const LEVEL_TEXT =
   'By default only what the characters and you said counts (the rows the Salon\'s search covers); --staff adds ' +
-  'the Staff\'s messages and announcements; --all-rows adds every row, tool results and bookkeeping events included.';
+  'the Staff\'s messages and announcements; --all-rows adds every row, tool results and bookkeeping events included. ' +
+  'A regenerated reply counts once, as the variant the Salon shows (the newest); --all-swipes counts every stored variant.';
 
 const MESSAGE_FIELDS =
   'Each message is { id, createdAt, speaker, role, kind, content }; speaker is the character\'s name, the Staff ' +
@@ -64,7 +66,7 @@ module.exports = [
   {
     name: 'chats show',
     summary: 'A chat\'s participants and its latest messages',
-    grammar: '<chat> [--staff | --all-rows]',
+    grammar: '<chat> [--staff | --all-rows] [--all-swipes]',
     details:
       `The 20 newest messages, printed oldest first; --limit, --offset and --all page back through the chat, and ` +
       `--limit 0 gives the chat's card alone. ${LEVEL_TEXT} With --json, data is { chat: { id, title, chatType, ` +
@@ -89,7 +91,7 @@ module.exports = [
   {
     name: 'chats grep',
     summary: 'Find the messages that contain a phrase',
-    grammar: '<phrase> [--chat <chat>] [--character <name|id>] [--project <name|id>] [--since <time>] [--until <time>] [--staff | --all-rows] [--by-chat]',
+    grammar: '<phrase> [--chat <chat>] [--character <name|id>] [--project <name|id>] [--since <time>] [--until <time>] [--staff | --all-rows] [--all-swipes] [--by-chat]',
     details:
       'By default this asks the message search index, as the Salon\'s search does: whole words and the start of ' +
       'words, accents ignored ("walk" finds "walking"; "cafe" finds "café"). A phrase with no word of two or more ' +
@@ -121,7 +123,7 @@ module.exports = [
   {
     name: 'chats export',
     summary: 'A whole chat as Markdown, plain text or JSON',
-    grammar: '<chat> [--format md|txt|json] [--out <file>] [--staff | --all-rows]',
+    grammar: '<chat> [--format md|txt|json] [--out <file>] [--staff | --all-rows] [--all-swipes]',
     details:
       `Every message, oldest first, never cut. Printed on stdout, or written to --out (which writes a file, so ` +
       `--read-only refuses it). With --json, data is the "chats show" object holding every message; with --out it ` +

@@ -711,9 +711,9 @@ Read verbs for what an instance holds. Each reads the databases on read-only con
 
 ```bash
 quilltap chats ls [query] [--character <name>] [--project <name>] [--type salon|help|autonomous|brahma|calliope] [--since <time>]
-quilltap chats show <chat> [--staff | --all-rows]          # 20 newest, printed oldest first; --limit 0: the card alone
-quilltap chats grep <phrase> [--chat <chat>] [--character <name>] [--project <name>] [--since <time>] [--until <time>] [--staff | --all-rows] [--by-chat]
-quilltap chats export <chat> [--format md|txt|json] [--out <file>] [--staff | --all-rows]
+quilltap chats show <chat> [--staff | --all-rows] [--all-swipes]          # 20 newest, printed oldest first; --limit 0: the card alone
+quilltap chats grep <phrase> [--chat <chat>] [--character <name>] [--project <name>] [--since <time>] [--until <time>] [--staff | --all-rows] [--all-swipes] [--by-chat]
+quilltap chats export <chat> [--format md|txt|json] [--out <file>] [--staff | --all-rows] [--all-swipes]
 
 quilltap characters ls [query] [--archived]
 quilltap characters show <name|id> [--vault]               # --vault: only the vault store's name, for "stores"
@@ -723,7 +723,7 @@ quilltap jobs show <id|prefix>
 quilltap profiles ls [--kind chat|image|embedding]
 ```
 
-**Which messages count.** `chats show`, `grep` and `export` read what the characters and the user said by default: the rows the message search index holds (`type = 'message'`, role USER or ASSISTANT, no Staff sender, no announcer). `--staff` adds the Staff's lines and announcements; `--all-rows` adds every row (tool results, SYSTEM lines, the `type = 'system'` bookkeeping events). The rule is the server's `chatMessageVisibilitySql`, from the CLI's core bundle. Each message is `{ id, createdAt, speaker, role, kind, content }`: `speaker` is the character's name, the Staff member's or announcer's display name, or `user` for a USER row with no seat; `kind` is `message`, `staff`, `tool` or `event`.
+**Which messages count.** `chats show`, `grep` and `export` read what the characters and the user said by default: the rows the message search index holds (`type = 'message'`, role USER or ASSISTANT, no Staff sender, no announcer). `--staff` adds the Staff's lines and announcements; `--all-rows` adds every row (tool results, SYSTEM lines, the `type = 'system'` bookkeeping events). The rule is the server's `chatMessageVisibilitySql`, from the CLI's core bundle. A regenerated reply counts once, as the variant the Salon shows (the highest `swipeIndex` of its swipe group, the server's `chatMessageLiveSwipeSql`); `--all-swipes` reads every stored variant. Each message is `{ id, createdAt, speaker, role, kind, content }`: `speaker` is the character's name, the Staff member's or announcer's display name, or `user` for a USER row with no seat; `kind` is `message`, `staff`, `tool` or `event`.
 
 **`chats grep`.** At the default level it asks the full-text index with the server's own query plan (`buildFtsMatchExpression`) and re-applies the visibility rule to the joined row, as the Salon's search does: whole words and word prefixes, accents and case folded, several words as one phrase. A phrase with no token of two or more characters, and `--staff` / `--all-rows` (which reach rows the index does not hold), scan the decoded text with `LIKE` instead: substring matching, slower, with a `SCAN` warning that gives the row count and `page.total` null. Each hit is `{ chat: { id, title }, message: { id, createdAt, speaker, role, kind }, snippet }`; with `--by-chat`, `{ chat, hits, lastHitAt }`. Snippets come from the server's `createSnippet`.
 
