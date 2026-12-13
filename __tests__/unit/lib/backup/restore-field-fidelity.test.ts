@@ -25,6 +25,14 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 import { ChatMetadataBaseSchema } from '@/lib/schemas/chat.types';
 import { assembleInstanceSettings } from '@/lib/instance-settings/preference-rows';
+import type { RestoreOptions } from '@/lib/backup/types';
+
+/**
+ * These tests pass a mode that is neither 'replace' nor 'new-account', so
+ * `restore()` neither wipes existing data nor remaps ids. That is outside the
+ * RestoreOptions type, so it is cast once here.
+ */
+const LEGACY_MERGE_MODE = 'merge' as unknown as RestoreOptions['mode'];
 
 /** The instance-setting rows the restore wrote, in one call. */
 function restoredSettingRows(): Array<{ key: string; value: string }> {
@@ -353,7 +361,7 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
     const { connectionsCreate } = buildRepoMocks()
     profileArchive({ provider: 'OPENAI', supportsImageUpload: true, ...NEW_CONNECTION_PROFILE_FIELDS })
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(connectionsCreate).toHaveBeenCalledTimes(1)
     expect(connectionsCreate.mock.calls[0][0]).toMatchObject(NEW_CONNECTION_PROFILE_FIELDS)
@@ -370,7 +378,7 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
     // profileUsesNamePrefill() resolves the provider default.
     profileArchive({ provider: 'ANTHROPIC', supportsImageUpload: true })
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(connectionsCreate).toHaveBeenCalledTimes(1)
     expect(connectionsCreate.mock.calls[0][0]).toHaveProperty('multiCharacterPrefill', null)
@@ -384,7 +392,7 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
     // restored profile a fallback its owner never configured.
     profileArchive({ provider: 'OPENAI', supportsImageUpload: true })
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(connectionsCreate).toHaveBeenCalledTimes(1)
     expect(connectionsCreate.mock.calls[0][0]).toMatchObject({
@@ -401,7 +409,7 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
     // contract, so it gets refused on the way back too.
     profileArchive({ provider: 'OPENAI', fallbackProfileId: 'profile-1' })
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(connectionsCreate).toHaveBeenCalledTimes(1)
     expect(connectionsCreate.mock.calls[0][0]).toHaveProperty('fallbackProfileId', null)
@@ -415,7 +423,7 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
     // it from the historic provider map. The two paths now agree.
     profileArchive({ provider: 'ANTHROPIC' })
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(connectionsCreate.mock.calls[0][0]).toHaveProperty('supportsImageUpload', true)
   })
@@ -424,7 +432,7 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
     const { connectionsCreate } = buildRepoMocks()
     profileArchive({ provider: 'OLLAMA' })
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(connectionsCreate.mock.calls[0][0]).toHaveProperty('supportsImageUpload', false)
   })
@@ -449,7 +457,7 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(chatsCreate.mock.calls[0][0]).toMatchObject({ equippedOutfit: NEW_EQUIPPED_OUTFIT })
   })
@@ -474,7 +482,7 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     // The operator's ruling is a *value* the dropped column carried: the
     // restore must turn it into conciergeMode before the row reaches the
@@ -516,7 +524,7 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(restoredPreferences()).toMatchObject({
       conciergeSettings: {
@@ -548,7 +556,7 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(restoredPreferences().conciergeSettings).toMatchObject(conciergeSettings)
   })
@@ -569,7 +577,7 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     // `allowCheapFallback` defaults to false, so losing it in transit reads as
     // the user having declined an automatic stand-in they actually opted into.
@@ -595,7 +603,7 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     // `parameters` is an open bag: nothing downstream validates its shape, so
     // nothing downstream would notice the reserved `loras` key going missing.
@@ -614,7 +622,7 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     // instance_settings rows travel as opaque strings — the guard is that the
     // row is written at all, and written verbatim.
@@ -650,7 +658,7 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(chatsCreate).toHaveBeenCalledTimes(1)
     expect(chatsCreate.mock.calls[0][0]).toMatchObject(NEW_CHAT_FIELDS)
@@ -690,7 +698,7 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(getLastPlayedMessageAt).toHaveBeenCalledWith('chat-1')
     expect(chatsUpdate).toHaveBeenCalledWith('chat-1', { lastMessageAt: '2026-05-05T00:00:00.000Z' })
@@ -719,7 +727,7 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(chatsCreate.mock.calls[0][1]).toEqual({ id: 'chat-1', ...chatTimes })
     // `addMessage` stamps updatedAt with the wall clock; the follow-up write
@@ -748,7 +756,7 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(memoriesCreate).toHaveBeenCalledTimes(1)
     expect(memoriesCreate.mock.calls[0][0]).toMatchObject(NEW_MEMORY_FIELDS)
@@ -770,7 +778,7 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
         expect(restoredPreferences()).toMatchObject(NEW_CHAT_SETTINGS_FIELDS)
   })
@@ -804,7 +812,7 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(memoriesCreate).toHaveBeenCalledTimes(2)
     // Each memory must be re-inserted under its backed-up id; otherwise the
@@ -832,7 +840,7 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(memoriesCreate).toHaveBeenCalledTimes(2)
     expect(memoriesCreate.mock.calls[0][0]).toMatchObject({ source: 'CONSOLIDATED', consolidatedFrom: ['mem-a'] })
@@ -859,7 +867,7 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     const data = memoriesCreate.mock.calls[0][0] as Record<string, unknown>
     expect(data.tier).toBeUndefined()
@@ -889,7 +897,7 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
       })
     )
 
-    const summary = await restore('/tmp/backup.zip', { mode: 'merge' })
+    const summary = await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(memoriesCreate).toHaveBeenCalledTimes(1)
     expect(memoriesCreate.mock.calls[0][0].embedding).toEqual([0.25, -0.5])
@@ -925,7 +933,7 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
       })
     )
 
-    const summary = await restore('/tmp/backup.zip', { mode: 'merge' })
+    const summary = await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     const byId = new Map(memoriesCreate.mock.calls.map((c) => [(c[1] as { id: string }).id, c[0] as Record<string, unknown>]))
     expect(byId.get('mem-bare')!.embedding).toEqual([0.1, 0.9])
@@ -958,7 +966,7 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
     })
     primeArchive(makeBackupData({ memories: [row('mem-1'), row('mem-2')] }))
 
-    const summary = await restore('/tmp/backup.zip', { mode: 'merge' })
+    const summary = await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(memoriesCreate).toHaveBeenCalledTimes(2)
     expect(summary.memories).toBe(1)
@@ -1013,7 +1021,7 @@ describe('restore field fidelity — 4.10 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     // A 4.10 archive's Concierge state is restored as stored, not re-derived.
     expect(chatsCreate.mock.calls[0][0]).toMatchObject(NEW_410_CHAT_FIELDS)
@@ -1040,7 +1048,7 @@ describe('restore field fidelity — 4.10 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(memoriesCreate.mock.calls[0][0]).toMatchObject({ supersededAt: '2026-10-02T00:00:00.000Z' })
   })
@@ -1053,7 +1061,7 @@ describe('restore field fidelity — 4.10 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(restoredPreferences()).toMatchObject(NEW_410_CHAT_SETTINGS_FIELDS)
   })
@@ -1066,7 +1074,7 @@ describe('restore field fidelity — 4.10 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(tfidfCreate.mock.calls[0][0]).toMatchObject({ textShapeVersion: 2 })
   })
@@ -1130,7 +1138,7 @@ describe('restore field fidelity — 4.11 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(chatsCreate.mock.calls[0][0]).toMatchObject(NEW_411_CHAT_FIELDS)
     expect(addMessage.mock.calls[0][1]).toMatchObject(NEW_411_MESSAGE_FIELDS)
@@ -1146,7 +1154,7 @@ describe('restore field fidelity — 4.11 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(memoriesCreate.mock.calls[0][0]).toMatchObject({ keystone: true })
   })
@@ -1159,7 +1167,7 @@ describe('restore field fidelity — 4.11 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(restoredPreferences()).toMatchObject(NEW_411_CHAT_SETTINGS_FIELDS)
   })
@@ -1183,7 +1191,7 @@ describe('restore field fidelity — 4.11 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(roleplayCreate.mock.calls[0][0]).toMatchObject({ ...unmarked })
     // Restored under its backup id, so chats naming it still find it (#190).
@@ -1220,7 +1228,7 @@ describe('restore field fidelity — 4.11 data-model additions', () => {
       })
     )
 
-    const summary = await restore('/tmp/backup.zip', { mode: 'merge' })
+    const summary = await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(llmLogsCreate.mock.calls[0][0]).toMatchObject({ type: 'STORYTELLER_BID', storytellerRoundId: 'round-1' })
     expect(logEntriesCreate).toHaveBeenCalledWith(
@@ -1238,7 +1246,7 @@ describe('restore field fidelity — 4.11 data-model additions', () => {
       })
     )
 
-    const summary = await restore('/tmp/backup.zip', { mode: 'merge' })
+    const summary = await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(summary.logEntries).toBe(0)
     expect(summary.warnings).toContain('Log entries were not restored because the logs database is in degraded mode')
@@ -1279,7 +1287,7 @@ describe('restore field fidelity — 4.12 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(addMessage.mock.calls[0][1]).toMatchObject({ isEstablishedFact: true })
     expect(addMessage.mock.calls[1][1]).toMatchObject({ systemSender: 'host', systemKind: 'established-fact' })
@@ -1306,7 +1314,7 @@ describe('restore field fidelity — 4.12 data-model additions', () => {
     const { connectionsCreate } = buildRepoMocks()
     profileArchive({ provider: 'OPENAI', supportsImageUpload: true, maxImagesPerRequest: 12 })
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(connectionsCreate).toHaveBeenCalledTimes(1)
     expect(connectionsCreate.mock.calls[0][0]).toHaveProperty('maxImagesPerRequest', 12)
@@ -1316,7 +1324,7 @@ describe('restore field fidelity — 4.12 data-model additions', () => {
     const { connectionsCreate } = buildRepoMocks()
     profileArchive({ provider: 'OPENAI', supportsImageUpload: true })
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(connectionsCreate).toHaveBeenCalledTimes(1)
     expect(connectionsCreate.mock.calls[0][0]).toHaveProperty('maxImagesPerRequest', 4)
@@ -1354,7 +1362,7 @@ describe('restore field fidelity — 4.13 data-model additions', () => {
     const { connectionsCreate } = buildRepoMocks()
     profileArchive({ toolResultVerbatimTurns: 12 })
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(connectionsCreate).toHaveBeenCalledTimes(1)
     expect(connectionsCreate.mock.calls[0][0]).toHaveProperty('toolResultVerbatimTurns', 12)
@@ -1364,7 +1372,7 @@ describe('restore field fidelity — 4.13 data-model additions', () => {
     const { connectionsCreate } = buildRepoMocks()
     profileArchive({ toolResultVerbatimTurns: 0 })
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(connectionsCreate.mock.calls[0][0]).toHaveProperty('toolResultVerbatimTurns', 0)
   })
@@ -1373,7 +1381,7 @@ describe('restore field fidelity — 4.13 data-model additions', () => {
     const { connectionsCreate } = buildRepoMocks()
     profileArchive({})
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(connectionsCreate.mock.calls[0][0]).toHaveProperty('toolResultVerbatimTurns', 3)
   })
@@ -1406,7 +1414,7 @@ describe('restore field fidelity — 4.14 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(chatsCreate).toHaveBeenCalledTimes(1)
     expect(chatsCreate.mock.calls[0][0]).toMatchObject({ chatType: 'calliope', themeDraftId: 'rains-variant' })
@@ -1442,7 +1450,7 @@ describe('restore field fidelity — 4.14 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(filesCreate).toHaveBeenCalledTimes(1)
     expect(filesCreate.mock.calls[0][0]).toHaveProperty('generationModeration', 'uncensored-failover')
@@ -1491,7 +1499,7 @@ describe('restore field fidelity — 4.15 data-model additions', () => {
     const { connectionsCreate } = buildRepoMocks()
     profileArchive(PROFILE_USAGE_LEDGERS)
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(connectionsCreate).toHaveBeenCalledTimes(1)
     expect(connectionsCreate.mock.calls[0][0]).toMatchObject(PROFILE_USAGE_LEDGERS)
@@ -1501,7 +1509,7 @@ describe('restore field fidelity — 4.15 data-model additions', () => {
     const { connectionsCreate } = buildRepoMocks()
     profileArchive({ totalTokens: 1500, totalPromptTokens: 1000, totalCompletionTokens: 500, messageCount: 7 })
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     const restored = connectionsCreate.mock.calls[0][0]
     expect(restored).toMatchObject({ chatCallCount: 7, chatPromptTokens: 1000, chatCompletionTokens: 500 })
@@ -1529,7 +1537,7 @@ describe('restore field fidelity — 4.15 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(chatsCreate).toHaveBeenCalledTimes(1)
     expect(chatsCreate.mock.calls[0][0]).toMatchObject(newChatFields)
@@ -1552,7 +1560,7 @@ describe('restore field fidelity — 4.15 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
         expect(restoredPreferences()).toMatchObject(newSettingsFields)
   })
@@ -1621,7 +1629,7 @@ describe('restore field fidelity — 4.16 data-model additions', () => {
     const { chatsCreate } = buildRepoMocks()
     parkedSeatArchive()
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     expect(chatsCreate).toHaveBeenCalledTimes(1)
     const participants = chatsCreate.mock.calls[0][0].participants as Array<Record<string, unknown>>
@@ -1638,7 +1646,7 @@ describe('restore field fidelity — 4.16 data-model additions', () => {
     const { chatsCreate } = buildRepoMocks()
     parkedSeatArchive()
 
-    await restore('/tmp/backup.zip', { mode: 'merge' })
+    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
 
     // The repository parses the payload with the chat schema before writing
     // the participants JSON; a field the schema did not declare would be

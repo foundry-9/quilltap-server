@@ -177,42 +177,6 @@
     "TS2554": 1,
     "TS2743": 2
   },
-  "__tests__/unit/lib/backup/avatar-timeline-backup.test.ts": {
-    "TS2554": 1
-  },
-  "__tests__/unit/lib/backup/backup-parser.test.ts": {
-    "TS2322": 1,
-    "TS2741": 1
-  },
-  "__tests__/unit/lib/backup/chat-informs-backup.test.ts": {
-    "TS2554": 2
-  },
-  "__tests__/unit/lib/backup/disguise-ledger-backup.test.ts": {
-    "TS2300": 14,
-    "TS2554": 1
-  },
-  "__tests__/unit/lib/backup/mount-index-coercion.test.ts": {
-    "TS2339": 5,
-    "TS2551": 1
-  },
-  "__tests__/unit/lib/backup/restore-embedding-reconcile.test.ts": {
-    "TS2322": 6
-  },
-  "__tests__/unit/lib/backup/restore-field-fidelity.test.ts": {
-    "TS2322": 48
-  },
-  "__tests__/unit/lib/backup/restore-service.test.ts": {
-    "TS2339": 2
-  },
-  "__tests__/unit/lib/backup/restore-store-binding.test.ts": {
-    "TS2345": 1
-  },
-  "__tests__/unit/lib/backup/uuid-remapper.test.ts": {
-    "TS2345": 39
-  },
-  "__tests__/unit/lib/backup/wardrobe-wear-backup.test.ts": {
-    "TS2554": 4
-  },
   "__tests__/unit/lib/characters/vault-hydrate-write.test.ts": {
     "TS2345": 1,
     "TS2353": 2,

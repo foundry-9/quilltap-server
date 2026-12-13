@@ -331,7 +331,7 @@ S11.P12 touches most files in `lib/`, `app/` and `components/`, so it runs after
 | Row | Phase | Needs | Flags | Closes | Done |
 |---|---|---|---|---|---|
 | S11.P12 | The error-message codemod, batches 12a to 12e *(parts)* | S11.P11 | n | | 2026-12-11 (12a: database, start-up, backup, import, export; 12b: services, memory, tools, background jobs; 12c: the rest of `lib/`; 12d: `app/`, `first-startup/`; 12e: `components/`, `hooks/`, the ESLint rule) |
-| S14.P7 | The test type-error burn-down, a directory at a time *(parts)* | S14.P4 | n | | part 1 (`app/`, `lib/api/`) 2026-12-12; part 2 (`lib/mount-index/`) 2026-12-12 |
+| S14.P7 | The test type-error burn-down, a directory at a time *(parts)* | S14.P4 | n | | part 1 (`app/`, `lib/api/`) 2026-12-12; part 2 (`lib/mount-index/`) 2026-12-12; part 3 (`lib/backup/`) 2026-12-12 |
 
 ### Stage 13a: open bugs, for 4.18
 
@@ -496,6 +496,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-12 — S14.P7 part 3 (`__tests__/unit/lib/backup/`) landed: baseline 995 → 869, same tests. Found: two restore suites pass a removed `'merge'` mode that skips both real branches; kept as is (behaviour-neutral) and filed as #662.
 - 2026-12-12 — S14.P7 part 2 (`__tests__/unit/lib/mount-index/`) landed: baseline 1135 → 995, same tests.
 - 2026-12-12 — Dependencies updated before 4.18.0 (owner: "Update the first"), 7d40027df: `openai` 7.74.0, `tar` 8.1.8, `tsx` 4.23.16; nothing bumped. S14.P7 part 1 (`__tests__/unit/app/`, `__tests__/unit/lib/api/`) landed: baseline 1323 → 1135, same tests. Parts are commits on `main` under stage 14's standing instruction, not pull requests (§5.2 says one pull request per directory; this checkout commits on `main`).
 - 2026-12-12 — S7.P8 part 2 landed, and with it every stage 14 row before 4.18.0. No writer creates a `files` row except the archive service, the watcher and reconciliation, and restore's replay of pre-4.18 backups (a fence test lists them); every door that read rows reads links, meta and subjects, older rows still read where they exist; the Almanack's ledger is "Stored Files"; `GET /api/v1/files` lists links; #659's content lookup (`findStoredFilesBySha256`) serves the chat-file and image dedupe. V4test: two folder uploads kept, a same-folder upload replaced only its twin, a repeated chat attachment reused its link, a generated picture recorded its model; no new `files` row. S7.P11 waits for 4.18.0.

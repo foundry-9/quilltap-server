@@ -442,3 +442,13 @@ Departures:
 
 - `scenario-item-route-factory.test.ts` mocks `@/lib/api/middleware` too; it keeps one local helper typing the handlers as the mock leaves them, as part 1's five route tests do.
 - Stale fixtures given the fields their types gained: `DocMountPoint` fixtures gained `formerNames`, the three counters and the timestamps (and lost their `as DocMountPoint` casts); `enqueueEmbeddingGenerate` results gained `jobId`. Query vectors in `document-search.test.ts` are real `Float32Array`s.
+
+### Phase 7 (S14.P7), part 3, 2026-12-12
+
+`__tests__/unit/lib/backup/` (126 errors, 11 files) is clean: the baseline fell from 995 errors in 203 files to 869 in 192. The directory's 34 suites and 414 tests passed before and after. No application source changed.
+
+Departures:
+
+- `restore-field-fidelity.test.ts` and `restore-embedding-reconcile.test.ts` call `restore()` with `mode: 'merge'`, a mode `RestoreOptions` no longer has; `restore()` skips both its branches for it, so these tests exercise a no-wipe, no-remap path no caller reaches. Changing the mode would change what they test, so each file types the value once as `LEGACY_MERGE_MODE`, with a comment. Filed as #662 to move them onto the real modes.
+- Four files called `restore(userId, path, opts)`; the current signature is `(path, opts)`. `disguise-ledger-backup.test.ts` had its import block twice. `uuid-remapper.test.ts` types its `randomUUID` mock as returning a plain string, since it hands out placeholder ids on purpose.
+- Fixtures given their real shapes: the `backup-parser` count test's messages use `role: 'USER'`, `createdAt` and `attachments`, and its manifest counts gained `llmLogs`; a mocked library write gained `linkId`. The legacy-shape fixtures in `mount-index-coercion.test.ts` were left as they were.

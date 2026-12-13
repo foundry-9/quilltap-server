@@ -220,7 +220,7 @@ function buildRepoMocks() {
 
   mockedWriteLibraryFileBytes.mockImplementation(async () => {
     order.push('writeLibraryFileBytes')
-    return { storageKey: 'mount-blob:fresh:blob', storedMimeType: 'image/webp', sizeBytes: 3, sha256: 'abc' }
+    return { storageKey: 'mount-blob:fresh:blob', storedMimeType: 'image/webp', sizeBytes: 3, sha256: 'abc', linkId: 'link-fresh' }
   })
   getFileFromExtractedBackup.mockResolvedValue(Buffer.from('abc'))
 
