@@ -133,7 +133,7 @@ describe('autoDescribeChatImageAttachment', () => {
       expect.objectContaining({ id: 'link-chat', mimeType: 'image/webp', filepath: '/api/v1/files/link-chat', data: Buffer.from('imagebytes').toString('base64') }),
       repos,
       'user-1',
-      { chatId: 'chat-1' },
+      { chatId: 'chat-1', freshLook: false },
     );
     expect(repos.docMountFiles.findBySha256).toHaveBeenCalledWith(SHA);
     expect(repos.docMountFileLinks.update).toHaveBeenCalledWith(
@@ -151,6 +151,33 @@ describe('autoDescribeChatImageAttachment', () => {
       linkId: 'link-chat', mountPointId: 'mp-uploads', relativePath: 'chat/photo.webp', extractedText: 'A nice photo.',
     }));
     expect(mockEnqueueEmbedding).toHaveBeenCalledWith('mp-uploads');
+  });
+
+  it('passes freshLook to the describer, so a prompt on file is not reused (#661)', async () => {
+    const repos = buildRepos();
+    repos.docMountFiles.findBySha256.mockResolvedValue(null);
+    mockGenerate.mockResolvedValue({ type: 'image_description', imageDescription: 'What was drawn.' });
+
+    const result = await autoDescribeChatImageAttachment({ linkId: 'link-chat', userId: 'user-1', repos: repos as any, freshLook: true });
+
+    expect(result.description).toBe('What was drawn.');
+    expect(mockGenerate).toHaveBeenCalledWith(expect.anything(), repos, 'user-1', { chatId: undefined, freshLook: true });
+  });
+
+  it('with save: false, describes past a caption and writes nothing (#661)', async () => {
+    const repos = buildRepos({ ...UPLOAD_LINK, description: 'Story background for: The Lodge' });
+    mockGenerate.mockResolvedValue({ type: 'image_description', imageDescription: '  A dim dining room.  ' });
+
+    const result = await autoDescribeChatImageAttachment({
+      linkId: 'link-chat', userId: 'user-1', repos: repos as any, freshLook: true, save: false,
+    });
+
+    expect(result).toEqual({ linksUpdated: 0, description: 'A dim dining room.' });
+    expect(mockGenerate).toHaveBeenCalledTimes(1);
+    expect(repos.docMountFiles.findBySha256).not.toHaveBeenCalled();
+    expect(repos.docMountFileLinks.update).not.toHaveBeenCalled();
+    expect(mockChunk).not.toHaveBeenCalled();
+    expect(mockEnqueueEmbedding).not.toHaveBeenCalled();
   });
 
   it('returns no-bytes when the stored bytes cannot be read', async () => {

@@ -96,6 +96,13 @@ export interface ImageDescriptionOptions {
    * console's picture gate describes before the turn; the turn reuses them).
    */
   described?: ReadonlyMap<string, FallbackResult>
+  /**
+   * Look at the bytes (#661): skip the reuse of a description on file — the
+   * generation prompt or the stored caption — and put the picture to the
+   * vision model. `describe_image` with `look: true` asks for this, because a
+   * prompt says what was requested, not what the image model drew.
+   */
+  freshLook?: boolean
 }
 
 /**
@@ -425,6 +432,44 @@ async function describeImageWithProfile(
 }
 
 /**
+ * A description already on file for this attachment, as a fallback result —
+ * the generation's revised prompt, its prompt, then the stored caption
+ * (`findPersistedImageDescription`) — or null when there is none or the
+ * lookup fails.
+ */
+async function reusePersistedDescription(file: FileAttachment, repos: any): Promise<FallbackResult | null> {
+  try {
+    // The attachment id is a link id: its meta holds the generation record,
+    // the link (or an older file's row) the caption (refactor 4.17 Phase 8).
+    const persisted = file.id ? await findPersistedImageDescription(file.id, repos) : null
+    const reused = persisted?.text
+    if (persisted && reused) {
+      logger.info('[Image Fallback] Reusing persisted description (no vision call)', {
+        fileId: file.id,
+        source: persisted.source,
+        descriptionLength: reused.length,
+      })
+      return {
+        type: 'image_description',
+        imageDescription: reused,
+        processingMetadata: {
+          usedImageDescriptionLLM: false,
+          reusedPersistedDescription: true,
+          originalFilename: file.filename,
+          originalMimeType: file.mimeType,
+        },
+      }
+    }
+  } catch (err) {
+    logger.warn('[Image Fallback] Persisted-description lookup failed; falling back to vision', {
+      fileId: file.id,
+      error: getErrorMessage(err),
+    })
+  }
+  return null
+}
+
+/**
  * Generate image description using the configured vision profile, with an
  * automatic fallback to the Concierge's `uncensoredVisionProfileId` when the primary
  * refuses or returns an unusable response. The fallback only runs when the
@@ -465,33 +510,13 @@ async function runGenerateImageDescription(
   // that. User uploads may have been auto-described earlier (the link's
   // caption, else an older file's row description).
   // Either way, this takes the vision call off the inline reply path entirely.
-  try {
-    // The attachment id is a link id: its meta holds the generation record,
-    // the link (or an older file's row) the caption (refactor 4.17 Phase 8).
-    const persisted = file.id ? await findPersistedImageDescription(file.id, repos) : null
-    const reused = persisted?.text
-    if (persisted && reused) {
-      logger.info('[Image Fallback] Reusing persisted description (no vision call)', {
-        fileId: file.id,
-        source: persisted.source,
-        descriptionLength: reused.length,
-      })
-      return {
-        type: 'image_description',
-        imageDescription: reused,
-        processingMetadata: {
-          usedImageDescriptionLLM: false,
-          reusedPersistedDescription: true,
-          originalFilename: file.filename,
-          originalMimeType: file.mimeType,
-        },
-      }
-    }
-  } catch (err) {
-    logger.warn('[Image Fallback] Persisted-description lookup failed; falling back to vision', {
+  if (options.freshLook) {
+    logger.debug('[Image Fallback] Fresh look asked for; not reusing a persisted description', {
       fileId: file.id,
-      error: getErrorMessage(err),
     })
+  } else {
+    const reused = await reusePersistedDescription(file, repos)
+    if (reused) return reused
   }
 
   if (options.singleAttempt) {

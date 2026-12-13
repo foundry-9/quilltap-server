@@ -128,6 +128,10 @@ exports[`tool definitions: derived OpenAI parameters describeImage: parameters s
 {
   "additionalProperties": false,
   "properties": {
+    "look": {
+      "description": "Set true to have a vision model actually look at the picture, instead of being told the prompt it was generated from. Costs one vision call the first time a picture is looked at (the result is kept, so looking again is free). Use it when the question is what the picture really shows, or whether it got a detail right that the prompt asked for: image models drift from their prompts. The answer gives what was seen and, beside it, what was requested.",
+      "type": "boolean",
+    },
     "uuid": {
       "description": "UUID of the image to look at: the uuid from a Librarian upload announcement, an image-v2 file uuid, the id returned by generate_image, or an album link uuid from keep_image / list_images.",
       "minLength": 1,

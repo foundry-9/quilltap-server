@@ -16,6 +16,10 @@
  * then the stored description, and only spends a vision call when neither
  * exists. The prompt outranks the stored column because that column has held
  * labels rather than descriptions for generated images (bug 132).
+ *
+ * `look: true` (#661) asks what the picture actually shows: a stored
+ * description that is not a label, else a vision call on the bytes, with the
+ * generation prompt reported beside it as what was requested.
  */
 
 import type { ToolEffectSpec } from './effect-types';
@@ -31,6 +35,10 @@ export const describeImageToolInputSchema = z.object({
     .string()
     .min(1)
     .describe('UUID of the image to look at: the uuid from a Librarian upload announcement, an image-v2 file uuid, the id returned by generate_image, or an album link uuid from keep_image / list_images.'),
+  look: z
+    .boolean()
+    .optional()
+    .describe('Set true to have a vision model actually look at the picture, instead of being told the prompt it was generated from. Costs one vision call the first time a picture is looked at (the result is kept, so looking again is free). Use it when the question is what the picture really shows, or whether it got a detail right that the prompt asked for: image models drift from their prompts. The answer gives what was seen and, beside it, what was requested.'),
 });
 
 /**
@@ -43,7 +51,7 @@ export const describeImageToolDefinition = {
   function: {
     name: 'describe_image',
     description:
-      "Look at an image and get a detailed description of what it contains. Use this whenever you need to know what is IN a picture — one the user just uploaded, one you generated, or one in an album. This is the only tool that tells you what an image depicts; keep_image and show_image are filing and display, and neither shows you anything. Most images are already described, so this is usually instant; otherwise it runs a vision model. If the image was attached to a recent message and you can already see it, you don't need this — use it when you can't, or when you want the detail.",
+      "Look at an image and get a detailed description of what it contains. Use this whenever you need to know what is IN a picture — one the user just uploaded, one you generated, or one in an album. This is the only tool that tells you what an image depicts; keep_image and show_image are filing and display, and neither shows you anything. Most images are already described, so this is usually instant; otherwise it runs a vision model. If the image was attached to a recent message and you can already see it, you don't need this — use it when you can't, or when you want the detail. For a picture Quilltap generated, the default answer is the prompt that made it — what was asked for, not necessarily what was drawn; pass look: true when you need to know what the picture actually shows.",
     parameters: zodToOpenAISchema(describeImageToolInputSchema),
   },
 };
@@ -73,6 +81,11 @@ export interface DescribeImageOutput {
    * pass wrote is hidden behind the prompt.
    */
   stored_description?: string;
+  /**
+   * With `look: true`, the prompt that generated the picture — what was
+   * requested — kept apart from `description`, which is what was seen.
+   */
+  generation_prompt?: string;
 }
 
 /** What this tool does to the world: reads, changes nothing. */
