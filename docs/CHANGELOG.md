@@ -4,6 +4,10 @@
 
 ### 4.19-dev
 
+#### Changes
+
+- OpenAI and Grok: a refused turn's raw response now carries the provider's refusal sentence in `choices[0].message.refusal`, streamed and not. The reply text stays empty and the finish reason stays `refusal`. The host reads it with `extractRefusalText` (`lib/llm/extract-finish-reason.ts`): `classifyRefusal` puts it in a `finish-reason` verdict's `detail` (so the route trail's tooltip and the refusal ledger's log show it), and the empty-reply explanation quotes it (up to 400 characters). It is kept out of the Concierge's chat note, which characters read as a whisper. The `refusal` and `refusal-item` Responses fixtures for both providers changed on purpose. Fixes #640.
+
 #### Fixes
 
 - Calliope: when her model cannot read images, an attached picture goes only to a describer her composer names before Send, with one describe attempt per Send (`generateImageDescription` `singleAttempt`, order from `resolveDescriberOrder`; gate in `lib/services/console-engine/picture-gate.ts`). On failure nothing is sent, the draft and picture stay, and the next describer is named. A stale name is refused (409 `PICTURE_ROUTE_CHANGED`) and the new one shown. New `GET /api/v1/calliope?action=picture-route`. Pictures from earlier messages are not described again. With no vision model the composer says so and the message goes without the picture. Her prompt works from a picture's description. The Salon's describer keeps its full retry chain. Fixes #657.

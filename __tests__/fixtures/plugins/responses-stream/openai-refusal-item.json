@@ -56,7 +56,8 @@
               "index": 0,
               "message": {
                 "role": "assistant",
-                "content": ""
+                "content": "",
+                "refusal": "No."
               },
               "finish_reason": "refusal"
             }
@@ -130,7 +131,8 @@
             "index": 0,
             "message": {
               "role": "assistant",
-              "content": ""
+              "content": "",
+              "refusal": "No."
             },
             "finish_reason": "refusal"
           }
