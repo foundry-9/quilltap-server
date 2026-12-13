@@ -35,6 +35,7 @@
 
 #### Tooling
 
+- Dependencies updated before 4.18.0 (`npm update -S` in the root and `packages/quilltap`): `openai` 7.74.0, `tar` 8.1.8, `tsx` 4.23.16. The plugin SDK type-checks and builds unchanged; no plugin bundle changed. Nothing was version-bumped for it.
 - Added: `/commit docs-only` (or `--docs-only`) commits documentation with `git commit --no-verify`, so the pre-commit hook can no longer sweep plugin bundles, `package.json` or the lockfile into a docs commit, and the dev server keeps running. It checks the index with `scripts/docs-only.sh --staged` first and stops if anything staged is not documentation. Only the spelling sweep runs. A plain `/commit` whose staged files are all documentation takes the same path.
 - Changed: CI's Test job decides whether a pull request is docs-only with `scripts/docs-only.sh` instead of its own inline check, so `/commit` and CI use one rule. Documentation is still anything under `docs/` and `.md` files outside `help/` and `plugins/`. A rename now counts both paths, so moving code into `docs/` is no longer docs-only.
 
