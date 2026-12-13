@@ -35,6 +35,7 @@
 
 #### Tooling
 
+- Test type errors in `__tests__/unit/lib/services/` fixed (S14.P7 part 4): the `typecheck:tests` baseline falls from 869 errors in 192 files to 737 in 170. Test-only; the same tests run and pass.
 - Test type errors in `__tests__/unit/lib/backup/` fixed (S14.P7 part 3): the `typecheck:tests` baseline falls from 995 errors in 203 files to 869 in 192. Test-only; the same tests run and pass. Two restore suites still run under a removed `'merge'` mode (#662).
 - Test type errors in `__tests__/unit/lib/mount-index/` fixed (S14.P7 part 2): the `typecheck:tests` baseline falls from 1,135 errors in 213 files to 995 in 203. Test-only; the same tests run and pass.
 - Test type errors in `__tests__/unit/app/` and `__tests__/unit/lib/api/` fixed (S14.P7 part 1): the `typecheck:tests` baseline falls from 1,323 errors in 245 files to 1,135 in 213. Test-only; the same tests run and pass.

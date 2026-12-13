@@ -216,7 +216,7 @@ describe('chat-message-context.service', () => {
           provider: 'openai',
           modelName: 'gpt-4',
         } as any,
-        persona: null,
+        userCharacter: null,
         isMultiCharacter: false,
         roleplayTemplate: null,
         chatSettings: null,
@@ -265,7 +265,7 @@ describe('chat-message-context.service', () => {
           provider: 'openai',
           modelName: 'gpt-4',
         } as any,
-        persona: null,
+        userCharacter: null,
         isMultiCharacter: false,
         roleplayTemplate: null,
         chatSettings: null,
@@ -305,7 +305,7 @@ describe('chat-message-context.service', () => {
           provider: 'openai',
           modelName: 'gpt-4',
         } as any,
-        persona: null,
+        userCharacter: null,
         isMultiCharacter: false,
         roleplayTemplate: null,
         chatSettings: null,
@@ -326,9 +326,11 @@ describe('chat-message-context.service', () => {
       const chat = createMockChat({
         id: 'chat-1',
         timestampConfig: {
-          enabled: true,
           mode: 'START_ONLY',
-          format: 'iso',
+          format: 'ISO8601',
+          useFictionalTime: false,
+          autoPrepend: true,
+          intervalMinutes: 15,
         },
       })
       const character = createMockCharacter({ id: 'char-1' })
@@ -347,7 +349,7 @@ describe('chat-message-context.service', () => {
           provider: 'openai',
           modelName: 'gpt-4',
         } as any,
-        persona: null,
+        userCharacter: null,
         isMultiCharacter: false,
         roleplayTemplate: null,
         chatSettings: null,
@@ -395,7 +397,7 @@ describe('chat-message-context.service', () => {
           provider: 'openai',
           modelName: 'gpt-4',
         } as any,
-        persona: null,
+        userCharacter: null,
         isMultiCharacter: true,
         participantCharacters,
         roleplayTemplate: null,
@@ -445,15 +447,16 @@ describe('chat-message-context.service', () => {
 
       const compressionSettings = {
         enabled: true,
-        mode: 'auto' as const,
-        targetTokens: 1000,
+        windowSize: 5,
+        compressionTargetTokens: 1000,
+        systemPromptTargetTokens: 1500,
+        projectContextReinjectInterval: 5,
       }
 
       const cheapLLMSelection = {
         provider: 'openai' as const,
         modelName: 'gpt-3.5-turbo',
-        apiKey: 'test-key',
-        baseUrl: null,
+        isLocal: false,
       }
 
       const options = {
@@ -466,7 +469,7 @@ describe('chat-message-context.service', () => {
           provider: 'openai',
           modelName: 'gpt-4',
         } as any,
-        persona: null,
+        userCharacter: null,
         isMultiCharacter: false,
         roleplayTemplate: null,
         chatSettings: null,

@@ -13,6 +13,13 @@ import * as rngHandler from '@/lib/tools/handlers/rng-handler'
 import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 import { markMailAlertsDelivered } from '@/lib/post-office/mailbox'
 import { runTriggeredCustomTools } from '@/lib/pascal/trigger-runner'
+import type { Character } from '@/lib/schemas/types'
+
+// The finalizer reads only a character's id, name and pronouns; build the map
+// from those and type it as the real roster.
+function characterMap(entries: Array<[string, { id: string; name: string; pronouns: null }]>): Map<string, Character> {
+  return new Map(entries) as unknown as Map<string, Character>
+}
 
 jest.mock('@/lib/pascal/trigger-runner', () => ({
   runTriggeredCustomTools: jest.fn().mockResolvedValue([]),
@@ -248,7 +255,7 @@ describe('message-finalizer.service', () => {
           cheapLLMSettings: { strategy: 'USER_DEFINED' },
           autoDetectRng: false,
         } as any,
-        participantCharacters: new Map([['char-1', { id: 'char-1', name: 'Alice', pronouns: null }]]),
+        participantCharacters: characterMap([['char-1', { id: 'char-1', name: 'Alice', pronouns: null }]]),
         resolvedIdentity: { name: 'Narrator', description: 'desc', characterId: null },
         userCharacterId: undefined,
       },
@@ -346,7 +353,7 @@ describe('message-finalizer.service', () => {
           cheapLLMSettings: { strategy: 'USER_DEFINED' },
           autoDetectRng: false,
         } as any,
-        participantCharacters: new Map([['char-1', { id: 'char-1', name: 'Alice', pronouns: null }]]),
+        participantCharacters: characterMap([['char-1', { id: 'char-1', name: 'Alice', pronouns: null }]]),
         resolvedIdentity: { name: 'Narrator', description: 'desc', characterId: null },
         userCharacterId: undefined,
       },
@@ -428,7 +435,7 @@ describe('message-finalizer.service', () => {
           cheapLLMSettings: { strategy: 'USER_DEFINED' },
           autoDetectRng: false,
         } as any,
-        participantCharacters: new Map([['char-1', { id: 'char-1', name: 'Alice', pronouns: null }]]),
+        participantCharacters: characterMap([['char-1', { id: 'char-1', name: 'Alice', pronouns: null }]]),
         resolvedIdentity: { name: 'Narrator', description: 'desc', characterId: null },
         userCharacterId: undefined,
       },
@@ -513,7 +520,7 @@ describe('message-finalizer.service', () => {
           cheapLLMSettings: { strategy: 'USER_DEFINED' },
           autoDetectRng: false,
         } as any,
-        participantCharacters: new Map([
+        participantCharacters: characterMap([
           ['char-1', { id: 'char-1', name: 'Alice', pronouns: null }],
           ['char-user', { id: 'char-user', name: 'User', pronouns: null }],
         ]),
@@ -601,7 +608,7 @@ describe('message-finalizer.service', () => {
           cheapLLMSettings: { strategy: 'USER_DEFINED' },
           autoDetectRng: false,
         } as any,
-        participantCharacters: new Map([['char-1', { id: 'char-1', name: 'Friday', pronouns: null }]]),
+        participantCharacters: characterMap([['char-1', { id: 'char-1', name: 'Friday', pronouns: null }]]),
         resolvedIdentity: { name: 'Friday', description: 'desc', characterId: 'char-1' },
         userCharacterId: undefined,
       },
@@ -679,7 +686,7 @@ describe('message-finalizer.service', () => {
           cheapLLMSettings: { strategy: 'USER_DEFINED' },
           autoDetectRng: true,
         } as any,
-        participantCharacters: new Map([
+        participantCharacters: characterMap([
           ['char-1', { id: 'char-1', name: 'Alice', pronouns: null }],
           ['char-2', { id: 'char-2', name: 'Bob', pronouns: null }],
         ]),
@@ -758,7 +765,7 @@ const finalizeWith = (streamingOverrides: Record<string, unknown>, repos: Return
     triggers: {
       conciergePolicy: resolveConciergeSettings({ conciergeSettings: { enabled: false } } as any),
       chatSettings: { cheapLLMSettings: { strategy: 'USER_DEFINED' }, autoDetectRng: false } as any,
-      participantCharacters: new Map([['char-1', { id: 'char-1', name: 'Alice', pronouns: null }]]),
+      participantCharacters: characterMap([['char-1', { id: 'char-1', name: 'Alice', pronouns: null }]]),
       resolvedIdentity: { name: 'Narrator', description: 'desc', characterId: null },
       userCharacterId: undefined,
     },
@@ -924,7 +931,7 @@ describe('message-finalizer.service — inform consumption', () => {
       triggers: {
         conciergePolicy: resolveConciergeSettings({ conciergeSettings: { enabled: false } } as any),
         chatSettings: { cheapLLMSettings: { strategy: 'USER_DEFINED' }, autoDetectRng: false } as any,
-        participantCharacters: new Map([['char-1', { id: 'char-1', name: 'Alice', pronouns: null }]]),
+        participantCharacters: characterMap([['char-1', { id: 'char-1', name: 'Alice', pronouns: null }]]),
         resolvedIdentity: { name: 'Narrator', description: 'desc', characterId: null },
         userCharacterId: undefined,
       },

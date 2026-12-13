@@ -127,7 +127,7 @@ describe('recordOperatorPost', () => {
   it('lists every named file on the USER row but links only the chat\'s own', async () => {
     const { params, repos } = setup()
     await recordOperatorPost(params)
-    const userRow = repos.chats.addMessage.mock.calls.find(([, m]) => m.role === 'USER')![1] as { attachments: string[]; participantId: string }
+    const userRow = repos.chats.addMessage.mock.calls.find(([, m]) => m.role === 'USER')![1] as unknown as { attachments: string[]; participantId: string }
     expect(userRow.attachments).toEqual(['img-1', 'gone'])
     expect(userRow.participantId).toBe('seat-1')
     expect(repos.docMountLinkMeta.addSubject).toHaveBeenCalledTimes(1)

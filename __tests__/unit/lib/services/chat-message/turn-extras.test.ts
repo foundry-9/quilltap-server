@@ -89,7 +89,7 @@ describe('countToolSchemaTokens', () => {
 describe('collectTurnExtras', () => {
   const baseOptions = {
     tools: [OPENAI_STYLE_TOOL],
-    agentMode: { enabled: false, maxTurns: 25 },
+    agentMode: { enabled: false, maxTurns: 25, flavor: 'research' as const },
     toolSettingsChanged: false,
     provider: 'OPENAI' as const,
   }
@@ -106,7 +106,7 @@ describe('collectTurnExtras', () => {
   it('reserves room for the agent-mode instructions it hands back', () => {
     const extras = collectTurnExtras({
       ...baseOptions,
-      agentMode: { enabled: true, maxTurns: 25 },
+      agentMode: { enabled: true, maxTurns: 25, flavor: 'research' as const },
     })
 
     expect(extras.agentModeInstructions).toContain('Agent Mode')
@@ -129,12 +129,12 @@ describe('collectTurnExtras', () => {
   it('accumulates both injections', () => {
     const both = collectTurnExtras({
       ...baseOptions,
-      agentMode: { enabled: true, maxTurns: 25 },
+      agentMode: { enabled: true, maxTurns: 25, flavor: 'research' as const },
       toolSettingsChanged: true,
     })
     const agentOnly = collectTurnExtras({
       ...baseOptions,
-      agentMode: { enabled: true, maxTurns: 25 },
+      agentMode: { enabled: true, maxTurns: 25, flavor: 'research' as const },
     })
 
     expect(both.reservedTokens).toBeGreaterThan(agentOnly.reservedTokens)

@@ -452,3 +452,15 @@ Departures:
 - `restore-field-fidelity.test.ts` and `restore-embedding-reconcile.test.ts` call `restore()` with `mode: 'merge'`, a mode `RestoreOptions` no longer has; `restore()` skips both its branches for it, so these tests exercise a no-wipe, no-remap path no caller reaches. Changing the mode would change what they test, so each file types the value once as `LEGACY_MERGE_MODE`, with a comment. Filed as #662 to move them onto the real modes.
 - Four files called `restore(userId, path, opts)`; the current signature is `(path, opts)`. `disguise-ledger-backup.test.ts` had its import block twice. `uuid-remapper.test.ts` types its `randomUUID` mock as returning a plain string, since it hands out placeholder ids on purpose.
 - Fixtures given their real shapes: the `backup-parser` count test's messages use `role: 'USER'`, `createdAt` and `attachments`, and its manifest counts gained `llmLogs`; a mocked library write gained `linkId`. The legacy-shape fixtures in `mount-index-coercion.test.ts` were left as they were.
+
+### Phase 7 (S14.P7), part 4, 2026-12-12
+
+`__tests__/unit/lib/services/` (132 errors, 22 files) is clean: the baseline fell from 869 errors in 192 files to 737 in 170. The directory's 116 suites and 1,739 tests passed before and after. No application source changed.
+
+Departures:
+
+- Fixtures moved onto the current types where they had drifted: LLM-log call types (`'CHAT_MESSAGE'`), timestamp formats (`'ISO8601'`), seat status (`'absent'`, which replaced `'departed'`), file-attachment fallback results (`textContent`, `imageDescription`, `'unsupported'`), `userCharacter` for `persona`, search results with `snippet`, and the tool-option flags added since. Connection and image profiles in `provider-routing.test.ts` now come from the factories.
+- `auto-configure.test.ts` keeps one value the types forbid on purpose: a failed web search with `results: null`, which the service tolerates. It is typed once as `FAILED_SEARCH_WITH_NULL_RESULTS`, with a comment.
+- Four helpers build deliberately partial objects (`providerWith`, `makeChat`, `characterMap`, `charactersOf`) and cast them once, with a comment.
+- `markdown-renderer.service.test.ts` builds its `+…+` pattern with `new RegExp`: the tests' tsconfig targets ES2017, which rejects a named group in a regex literal. The pattern is unchanged.
+- Left as found: a second `buildTools` mock in `turn-tools.test.ts` passes `offer: { kind: 'all' } as never`, not a real `ToolOffer` kind; the cast was already there and the test passes.

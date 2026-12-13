@@ -91,7 +91,7 @@ function makeRepos(profiles: ConnectionProfile[]) {
   }
 }
 
-function streamYielding(chunks: Array<{ content?: string; done?: boolean }>) {
+function streamYielding(chunks: Array<{ content?: string; done?: boolean; rawResponse?: unknown }>) {
   return async function* () {
     for (const c of chunks) yield c
   }

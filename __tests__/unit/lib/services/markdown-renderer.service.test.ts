@@ -85,12 +85,18 @@ function canPreRenderMessage(
   return true;
 }
 
+/**
+ * `+…+` with a named `rpBody` capture. Built with the RegExp constructor because
+ * the test type-check targets ES2017, which rejects named groups in a literal.
+ */
+const PLUS_WRAP_REGEX = new RegExp('(?<!\\+)\\+(?<rpBody>[^+]+)\\+(?!\\+)');
+
 /** Escaping is the shared core function (no reimplementation). */
 const escapeMarkdownInBrackets = coreEscapeMarkdownInBrackets;
 
 /** Adapt a test CompiledPattern to the core CompiledRule shape. */
 function toRule(p: CompiledPattern, scope: 'inline' | 'line' = 'inline'): CompiledRule {
-  return { regex: new RegExp(p.regex.source, p.regex.flags.replace('g', '')), className: p.className, scope };
+  return { regex: new RegExp(p.regex.source, p.regex.flags.replace('g', '')), className: p.className, scope, hideDelimiters: false, emphasis: false };
 }
 
 /**
@@ -485,8 +491,8 @@ describe('markdown-renderer.service', () => {
 
   describe('applyLineScopedClasses', () => {
     const lineRules: CompiledRule[] = [
-      { regex: /^\/\/ .+$/, className: 'qt-chat-ooc', scope: 'line' },
-      { regex: /^\[(?:[^\p{Ll}]+)\].*$/u, className: 'qt-chat-tag', scope: 'line' },
+      { regex: /^\/\/ .+$/, className: 'qt-chat-ooc', scope: 'line', hideDelimiters: false, emphasis: false },
+      { regex: /^\[(?:[^\p{Ll}]+)\].*$/u, className: 'qt-chat-tag', scope: 'line', hideDelimiters: false, emphasis: false },
     ];
 
     it('adds the line class to a paragraph whose whole text is a line prefix', () => {
@@ -517,7 +523,7 @@ describe('markdown-renderer.service', () => {
 
     it('is a no-op when there are no line-scoped rules', () => {
       const html = '<p>// looks like ooc</p>';
-      const inlineOnly: CompiledRule[] = [{ regex: /\*[^*]+\*/, className: 'qt-chat-narration', scope: 'inline' }];
+      const inlineOnly: CompiledRule[] = [{ regex: /\*[^*]+\*/, className: 'qt-chat-narration', scope: 'inline', hideDelimiters: false, emphasis: false }];
       expect(applyLineScopedClasses(html, inlineOnly)).toBe(html);
     });
   });
@@ -526,10 +532,11 @@ describe('markdown-renderer.service', () => {
     // The "Covenant RP" narration: +…+, delimiters hidden.
     const wrapRules: CompiledRule[] = [
       {
-        regex: /(?<!\+)\+(?<rpBody>[^+]+)\+(?!\+)/,
+        regex: PLUS_WRAP_REGEX,
         className: 'qt-chat-narration qt-rp-italic',
         scope: 'inline',
         hideDelimiters: true,
+        emphasis: false,
       },
     ];
 
@@ -567,7 +574,7 @@ describe('markdown-renderer.service', () => {
     it('is a no-op when there are no hidden-delimiter wrap rules', () => {
       const html = '<p>+narration+</p>';
       const shown: CompiledRule[] = [
-        { regex: /(?<!\+)\+(?<rpBody>[^+]+)\+(?!\+)/, className: 'qt-chat-narration', scope: 'inline', hideDelimiters: false },
+        { regex: PLUS_WRAP_REGEX, className: 'qt-chat-narration', scope: 'inline', hideDelimiters: false, emphasis: false },
       ];
       expect(applyWrapBlockClasses(html, shown)).toBe(html);
     });

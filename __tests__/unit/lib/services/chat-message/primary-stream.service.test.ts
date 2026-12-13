@@ -251,7 +251,7 @@ describe('primary-stream.service', () => {
       await preserve(new Error('boom-again'))
 
       expect(mockSaveAssistantMessage).toHaveBeenCalledTimes(1)
-      const args = mockSaveAssistantMessage.mock.calls[0]
+      const args = mockSaveAssistantMessage.mock.calls[0] as unknown[]
       const preservedContent = args[4] as string
       expect(preservedContent).toContain('partial response here')
       expect(preservedContent).toContain('OOC: stream ended abruptly (boom)')

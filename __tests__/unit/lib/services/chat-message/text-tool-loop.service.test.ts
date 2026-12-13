@@ -9,7 +9,9 @@ type ChunkLike = {
   thoughtSignature?: string
 }
 
-const mockProcessToolCalls = jest.fn()
+const mockProcessToolCalls = jest.fn<
+  (calls: unknown, ctx: unknown, controller: { enqueue: (c: unknown) => void }, encoder: unknown, statusCtx: unknown) => Promise<unknown>
+>()
 
 let nextStreamMessageBehaviour: 'happy' | 'throw' = 'happy'
 let nextStreamMessageChunks: ChunkLike[] = []
@@ -70,7 +72,7 @@ jest.mock('@/lib/services/chat-message/streaming.service', () => ({
 }))
 
 jest.mock('@/lib/services/chat-message/tool-execution.service', () => ({
-  processToolCalls: (...args: any[]) => mockProcessToolCalls(...args),
+  processToolCalls: (...args: Parameters<typeof mockProcessToolCalls>) => mockProcessToolCalls(...args),
 }))
 
 const {
