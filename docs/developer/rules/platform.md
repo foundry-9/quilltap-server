@@ -96,9 +96,10 @@ Two runtime checks stay literal on purpose: `process.env.NEXT_RUNTIME === 'nodej
 | 35 | `reconcile-chat-message-fts` | 13 | warn | — |
 | 36 | `reconcile-help-docs` | 13 | warn | — |
 | 37 | `reconcile-embedding-dimensions` | 36 | warn; fire-and-forget | — |
-| 38 | `builtin-refit-check` | 37 | warn; fire-and-forget | — |
-| 39 | `mark-ready` | 37 | fail-startup | in `run`: `complete`, `markReady()`, `subsystem:ready` |
-| 40 | `track-background-settling` | 22, 23, 32 | fail-startup; fire-and-forget, 5-minute cap | — |
+| 38 | `prune-embedding-status` | 37 | warn; fire-and-forget | — |
+| 39 | `builtin-refit-check` | 37 | warn; fire-and-forget | — |
+| 40 | `mark-ready` | 37 | fail-startup | in `run`: `complete`, `markReady()`, `subsystem:ready` |
+| 41 | `track-background-settling` | 22, 23, 32 | fail-startup; fire-and-forget, 5-minute cap | — |
 
 The job child has two, `connect-databases` then `load-plugins` (`lib/startup/phases/child.ts`, each with an error-level catch), run by `initializeChildRuntime` ([BACKGROUND_JOBS_CHILD.md](../BACKGROUND_JOBS_CHILD.md#start-up)).
 

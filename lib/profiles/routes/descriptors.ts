@@ -1166,6 +1166,12 @@ export const embeddingProfileKind: ProfileKindDescriptor<EmbeddingProfile, Embed
     return { reembeddingTriggered };
   },
 
+  // A deleted profile's embedding status rows would otherwise stay forever (#624).
+  async afterDelete({ profile, ctx }) {
+    const removed = await ctx.repos.embeddingStatus.deleteByProfileId(profile.id);
+    logger.debug(`${EMBEDDING_LOG} Removed the deleted profile's embedding status rows`, { profileId: profile.id, removed });
+  },
+
   listOrder: defaultFirstThenNewest,
   // Each row's vocabulary stats (Built-in only) and embedding status counts.
   async listView(rows, _req, { repos }): Promise<EmbeddingProfileListRow[]> {

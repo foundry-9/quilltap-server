@@ -77,6 +77,7 @@ const FROZEN_SERVER_ORDER = [
   'reconcile-chat-message-fts',
   'reconcile-help-docs',
   'reconcile-embedding-dimensions',
+  'prune-embedding-status',
   'builtin-refit-check',
   'mark-ready',
   'track-background-settling',

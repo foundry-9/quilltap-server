@@ -606,7 +606,9 @@ async function handleMountChunkEmbedding(
       jobId: job.id,
       chunkId: payload.entityId,
     });
-    await repos.embeddingStatus.markAsFailed('MOUNT_CHUNK', payload.entityId, payload.profileId, 'Mount chunk not found');
+    // The chunk was retired (a re-chunk or a removal): its status row goes
+    // with it rather than standing as a FAILED row forever (#624).
+    await repos.embeddingStatus.deleteByEntity('MOUNT_CHUNK', payload.entityId);
     return;
   }
 
