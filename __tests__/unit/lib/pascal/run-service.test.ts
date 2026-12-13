@@ -123,7 +123,7 @@ describe('runCustomTool', () => {
     postMock.mockResolvedValue(null);
     const outcome = await runCustomTool(params());
     expect(outcome).toMatchObject({ ok: true, posted: null });
-    expect(outcome.ok && outcome.appliedEffects).toHaveLength(1);
+    expect(outcome.ok === true && outcome.appliedEffects).toHaveLength(1);
   });
 
   it.each(['llm', 'user', 'trigger'] as const)('records invokedBy=%s in pascalMeta', async (invokedBy) => {
@@ -160,7 +160,7 @@ describe('runCustomTool', () => {
       const findByIdRaw = jest.fn();
       getRepositoriesMock.mockReturnValue({ characters: { findByIdRaw } });
       const outcome = await runCustomTool(params({ entry: NAMED, characterId: 'char-1', characterName: 'Charlie' }));
-      expect(outcome.ok && outcome.result.message).toBe('Charlie is suited.');
+      expect(outcome.ok === true && outcome.result.message).toBe('Charlie is suited.');
       expect(findByIdRaw).not.toHaveBeenCalled();
     });
 
@@ -169,7 +169,7 @@ describe('runCustomTool', () => {
       getRepositoriesMock.mockReturnValue({ characters: { findByIdRaw } });
       const outcome = await runCustomTool(params({ entry: NAMED, characterId: 'char-1' }));
       expect(findByIdRaw).toHaveBeenCalledWith('char-1');
-      expect(outcome.ok && outcome.result.message).toBe('Charlie is suited.');
+      expect(outcome.ok === true && outcome.result.message).toBe('Charlie is suited.');
     });
 
     it('leaves {{character}} as written when the name cannot be read', async () => {
@@ -177,7 +177,7 @@ describe('runCustomTool', () => {
         characters: { findByIdRaw: jest.fn().mockRejectedValue(new Error('vault gone')) },
       });
       const outcome = await runCustomTool(params({ entry: NAMED, characterId: 'char-1' }));
-      expect(outcome.ok && outcome.result.message).toBe('{{character}} is suited.');
+      expect(outcome.ok === true && outcome.result.message).toBe('{{character}} is suited.');
     });
 
     it('posts under Pascal unless the tool says the character announces it', async () => {

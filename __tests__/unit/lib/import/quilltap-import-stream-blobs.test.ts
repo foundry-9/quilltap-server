@@ -14,6 +14,7 @@
  */
 
 import { assembleExportFromStream } from '@/lib/import/quilltap-import-stream'
+import type { DocumentStoresExportData, QuilltapExport } from '@/lib/export/types'
 
 jest.mock('@/lib/logger', () => ({
   logger: {
@@ -28,6 +29,11 @@ jest.mock('@/lib/logger', () => ({
 
 const MOUNT_POINT_ID = 'mp-blob-1'
 const SHA = 'a'.repeat(64)
+
+/** These streams carry document-store records, so the assembled data is the document-store shape. */
+function blobsOf(result: QuilltapExport): DocumentStoresExportData['blobs'] {
+  return (result.data as DocumentStoresExportData).blobs
+}
 
 const ENVELOPE = {
   kind: '__envelope__',
@@ -100,9 +106,9 @@ describe('assembleExportFromStream — blob chunk reassembly', () => {
       stream([ENVELOPE, blobRecord(1), chunkRecord(0, 1, payload.toString('base64'))])
     )
 
-    expect(result.data.blobs).toHaveLength(1)
+    expect(blobsOf(result)).toHaveLength(1)
     expect(
-      Buffer.from(result.data.blobs![0].dataBase64, 'base64').toString()
+      Buffer.from(blobsOf(result)[0].dataBase64, 'base64').toString()
     ).toBe('one chunk only')
   })
 
@@ -121,8 +127,8 @@ describe('assembleExportFromStream — blob chunk reassembly', () => {
       ])
     )
 
-    expect(result.data.blobs).toHaveLength(1)
-    const restored = Buffer.from(result.data.blobs![0].dataBase64, 'base64')
+    expect(blobsOf(result)).toHaveLength(1)
+    const restored = Buffer.from(blobsOf(result)[0].dataBase64, 'base64')
     expect(restored.equals(payload)).toBe(true)
   })
 
@@ -179,9 +185,9 @@ describe('assembleExportFromStream — blob chunk reassembly', () => {
       ])
     )
 
-    expect(result.data.blobs).toHaveLength(2)
+    expect(blobsOf(result)).toHaveLength(2)
     const bySha = new Map(
-      result.data.blobs!.map((b) => [b.sha256, Buffer.from(b.dataBase64, 'base64').toString()])
+      blobsOf(result).map((b) => [b.sha256, Buffer.from(b.dataBase64, 'base64').toString()])
     )
     expect(bySha.get(SHA)).toBe('abcdef')
     expect(bySha.get(shaB)).toBe('ghijkl')

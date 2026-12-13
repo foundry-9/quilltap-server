@@ -155,29 +155,6 @@
   "__tests__/unit/lib/image-gen/prompt-expansion.test.ts": {
     "TS2741": 1
   },
-  "__tests__/unit/lib/import/export-format-parser.test.ts": {
-    "TS2339": 10,
-    "TS2353": 2
-  },
-  "__tests__/unit/lib/import/import-groups.test.ts": {
-    "TS2345": 1
-  },
-  "__tests__/unit/lib/import/quilltap-import-service.test.ts": {
-    "TS2345": 1,
-    "TS2353": 3,
-    "TS2532": 1,
-    "TS2554": 6,
-    "TS7006": 2
-  },
-  "__tests__/unit/lib/import/quilltap-import-stream-blobs.test.ts": {
-    "TS2339": 6,
-    "TS7006": 1
-  },
-  "__tests__/unit/lib/import/quilltap-import/insert-policy.test.ts": {
-    "TS2322": 1,
-    "TS2353": 1,
-    "TS2554": 1
-  },
   "__tests__/unit/lib/inventory/title-lint.test.ts": {
     "TS2345": 1
   },
@@ -243,19 +220,6 @@
   "__tests__/unit/lib/memory/scoring/protection-and-age.test.ts": {
     "TS2322": 1
   },
-  "__tests__/unit/lib/pascal/custom-tools-effects.test.ts": {
-    "TS2322": 1
-  },
-  "__tests__/unit/lib/pascal/run-service.test.ts": {
-    "TS2339": 4
-  },
-  "__tests__/unit/lib/pascal/tool-draft.test.ts": {
-    "TS18047": 10,
-    "TS2322": 1,
-    "TS2345": 6,
-    "TS2739": 7,
-    "TS2741": 9
-  },
   "__tests__/unit/lib/photos/chat-gallery.test.ts": {
     "TS2783": 2,
     "TS2820": 1
@@ -277,9 +241,6 @@
   },
   "__tests__/unit/lib/themes/engine-values.test.ts": {
     "TS2345": 1
-  },
-  "__tests__/unit/lib/workspace/workspace-reducer.test.ts": {
-    "TS2345": 31
   },
   "__tests__/unit/llm-attachment-support.test.ts": {
     "TS2322": 1

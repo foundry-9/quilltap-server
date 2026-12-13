@@ -35,6 +35,7 @@
 
 #### Tooling
 
+- Test type errors in `__tests__/unit/lib/pascal/`, `lib/import/` and `lib/workspace/` fixed (S14.P7 part 8): the `typecheck:tests` baseline falls from 425 errors in 98 files to 320 in 89. Test-only; the same tests run and pass.
 - Test type errors in `__tests__/unit/lib/chat/` and `__tests__/unit/lib/background-jobs/` fixed (S14.P7 part 7): the `typecheck:tests` baseline falls from 518 errors in 118 files to 425 in 98. Test-only; the same tests run and pass.
 - Test type errors in `__tests__/unit/components/` and `__tests__/unit/lib/tools/` fixed (S14.P7 part 6): the `typecheck:tests` baseline falls from 621 errors in 150 files to 518 in 118. Test-only; the same tests run and pass.
 - Test type errors in `__tests__/unit/lib/wardrobe/` fixed (S14.P7 part 5): the `typecheck:tests` baseline falls from 737 errors in 170 files to 621 in 150. Test-only; the same tests run and pass.

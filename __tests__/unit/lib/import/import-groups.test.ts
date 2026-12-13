@@ -51,7 +51,7 @@ function makeOptions(conflictStrategy: ImportOptions['conflictStrategy']): Impor
 
 describe('importGroups', () => {
   const findById = jest.fn()
-  const create = jest.fn()
+  const create = jest.fn<(data: { name: string }) => Promise<{ id: string; name: string }>>()
   const del = jest.fn()
   const update = jest.fn()
   // Only the `groups` repo is exercised by importGroups.

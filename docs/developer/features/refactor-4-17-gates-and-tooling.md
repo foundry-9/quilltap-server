@@ -494,3 +494,14 @@ Departures:
 - `established-fact-leaks.test.ts` called `attributeMessagesForCharacter` with four arguments cast `as never`; it now passes the current `(messages, participantId, names)`, with the same assertions. `NoWardrobeImageProfileError` is built with no arguments, as the class takes none.
 - Fixtures moved onto the current types: 24 `TimestampConfig` literals gained `intervalMinutes`; four hand-rolled `makeCharacter` fixtures in the turn-manager tests dropped fields `Character` no longer has and gained the ones it requires; a cheap-LLM selection and a connection profile took their current shapes; seat status `'departed'` became `'absent'`, as in part 4. The shared factory in `__tests__/unit/lib/fixtures/test-factories.ts` is itself in the baseline, so these fixtures could not use it yet; the repository-mock kit follow-up (§3) should give the tests one character factory.
 - `scene-state-tracking.test.ts` mocks `resolveUncensoredCheapLLMSelection` to return `null` by default, which the function never does (it falls back to the standard selection). Kept, typed once as `NO_UNCENSORED_SELECTION` with a comment; a stale default in the test, not a bug in the handler.
+
+### Phase 7 (S14.P7), part 8, 2026-12-12
+
+`__tests__/unit/lib/pascal/`, `lib/import/` and `lib/workspace/` (105 errors, 9 files) are clean: the baseline fell from 425 errors in 98 files to 320 in 89. The three directories' 82 suites and 1,844 tests passed before and after. No application source changed.
+
+Departures:
+
+- `export-format-parser.test.ts`, "should accept data with populated arrays", passed a `data` option `createMockQuilltapExport` does not take, so it was validating the factory's default export. It now spreads the populated `data` over the factory's result, so it checks the data it names; it still passes.
+- The "custom manifest metadata" test keeps `exportedBy` and `exportedAt`, which `QuilltapExportManifest` no longer has: the test checks that the parser passes extra manifest keys through. Typed once with a comment.
+- `quilltap-import-service.test.ts` reads `characters.create` and `memories.create` through two local views typed with the real `(data, { id })` signature; the shared mock in `mock-repositories.ts` is itself in the baseline and still types one parameter (the repository-mock kit follow-up, §3).
+- Fixtures moved onto the current types: `EffectSubjects` gained `now`, gate conditions `subject`, draft effects come from `newDraftEffect('write')`, and `createMockRoleplayTemplate` lost the `pluginName` the type dropped.
