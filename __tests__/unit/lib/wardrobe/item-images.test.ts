@@ -183,9 +183,9 @@ describe('history from link meta (refactor 4.17 Phase 8)', () => {
 })
 
 describe('addWardrobeItemImage', () => {
-  it('writes the bytes, creates a linked IMAGE row carrying the prompt, and makes it current', async () => {
+  it('writes the bytes with the prompt in the link meta, writes no files row, and makes it current', async () => {
     const home = makeHome(null)
-    const { file: stored } = await addWardrobeItemImage(repos, home as any, {
+    const { picture: stored } = await addWardrobeItemImage(repos, home as any, {
       userId: 'user-1',
       kind: 'generated',
       content: Buffer.from('webp'),
@@ -195,25 +195,16 @@ describe('addWardrobeItemImage', () => {
     })
 
     expect(mockWriteImage).toHaveBeenCalledWith(expect.objectContaining({ mountPointId: 'vault-src', itemId: ITEM_ID, kind: 'generated' }))
-    expect(repos.files.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        linkedTo: [ITEM_ID],
-        category: 'IMAGE',
-        source: 'GENERATED',
-        generationPrompt: 'the prompt',
-        generationModel: 'gpt-image-1',
-        originalFilename: '20261007-120000-generated.webp',
-        storageKey: 'mount-blob:vault-src:blob-dest-new',
-        // The row records the link the bridge wrote (#401).
-        mountLinkId: 'link-new',
-      }),
-      expect.objectContaining({ id: expect.any(String) }),
-    )
-    // The item binds the bridge's link id, never the `files` row's id
-    // (refactor 4.17, Phase 3: the traced claim that `imageFileId` held a
-    // `files.id`).
+    // The link's meta is the picture's only record (refactor 4.17 Phase 8 part 2).
+    expect(mockWriteImage).toHaveBeenCalledWith(expect.objectContaining({
+      meta: expect.objectContaining({ category: 'IMAGE', source: 'GENERATED', generationPrompt: 'the prompt', generationModel: 'gpt-image-1' }),
+      subjects: [ITEM_ID],
+    }))
+    expect(repos.files.create).not.toHaveBeenCalled()
+    // The item binds the bridge's link id (refactor 4.17, Phase 3), and the
+    // answer is the picture as written.
     expect(home.update).toHaveBeenCalledWith({ imageFileId: 'link-new' })
-    expect(home.update).not.toHaveBeenCalledWith({ imageFileId: stored.id })
+    expect(stored).toEqual(expect.objectContaining({ linkId: 'link-new', source: 'GENERATED', generationPrompt: 'the prompt', generationModel: 'gpt-image-1' }))
   })
 })
 
@@ -404,7 +395,7 @@ describe('carryItemImages', () => {
     expect(pendingMove.repoints.every((r) => r.sourceLink === null)).toBe(true)
   })
 
-  it('copy: creates new rows linked to the new id and returns the id map', async () => {
+  it('copy: writes new links for the new id, no files rows, and returns the id map', async () => {
     const { fileIdMap, pendingMove } = await carryItemImages(repos, {
       mode: 'copy',
       sourceItemId: ITEM_ID,
@@ -414,17 +405,14 @@ describe('carryItemImages', () => {
     })
 
     expect(repos.files.update).not.toHaveBeenCalled()
-    expect(repos.files.create).toHaveBeenCalledTimes(3)
-    expect(mockWriteImage).toHaveBeenCalledWith(expect.objectContaining({ itemId: 'item-copy', mountPointId: 'vault-dest' }))
-    for (const call of repos.files.create.mock.calls) {
-      const [data] = call as [Record<string, unknown>]
-      expect(data.linkedTo).toEqual(['item-copy'])
-      expect(data.tags).toEqual(['item-copy'])
-      expect(String(data.storageKey)).toMatch(/^mount-blob:vault-dest:/)
-      // The copy's own link, never the source row's (#401).
-      expect(data.mountLinkId).toBe(`link-${data.originalFilename}`)
-      expect(data.category).toBe('IMAGE')
-      expect(data.id).toBeUndefined()
+    // A copy is its link and the meta it carries (refactor 4.17 Phase 8 part 2).
+    expect(repos.files.create).not.toHaveBeenCalled()
+    expect(mockWriteImage).toHaveBeenCalledTimes(3)
+    for (const call of mockWriteImage.mock.calls) {
+      const [arg] = call as [{ itemId: string; mountPointId: string; meta: { tags: string[]; category: string }; subjects: string[] }]
+      expect(arg).toEqual(expect.objectContaining({ itemId: 'item-copy', mountPointId: 'vault-dest', subjects: ['item-copy'] }))
+      expect(arg.meta.tags).toEqual(['item-copy'])
+      expect(arg.meta.category).toBe('IMAGE')
     }
     // The copy's item names each picture by the copy's own link (4.17),
     // whether it named the source by its link or by its retired row id.
@@ -618,8 +606,7 @@ describe('link meta beside the link (refactor 4.17 Phase 7)', () => {
     })
 
     const arg = mockWriteImage.mock.calls[0][0] as { meta: Record<string, unknown>; subjects: string[] }
-    const row = repos.files.create.mock.calls[0][0] as Record<string, unknown>
-    expect(arg.meta.source).toBe(row.source)
+    expect(repos.files.create).not.toHaveBeenCalled()
     expect(arg.meta.source).toBe('UPLOADED')
     expect(arg.subjects).toEqual([ITEM_ID])
   })

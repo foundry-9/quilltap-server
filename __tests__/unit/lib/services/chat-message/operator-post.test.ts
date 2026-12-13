@@ -50,13 +50,15 @@ function setup(over: Partial<OperatorPostParams> = {}) {
       }),
     },
     files: {
-      addLink: jest.fn(async (fileId: string) => {
-        order.push(`link:${fileId}`)
-      }),
+      addLink: jest.fn(async () => undefined),
     },
-    // The message as a subject of each attachment's link (refactor 4.17 Phase 7).
+    // The message as a subject of each attachment's link (refactor 4.17 Phase
+    // 7): the only record since Phase 8 part 2, which writes no `files` row.
     docMountLinkMeta: {
-      addSubject: jest.fn(async () => true),
+      addSubject: jest.fn(async (fileId: string) => {
+        order.push(`link:${fileId}`)
+        return true
+      }),
     },
   }
   jest.mocked(runUserMessageTriggers).mockImplementation(async () => {
@@ -128,7 +130,8 @@ describe('recordOperatorPost', () => {
     const userRow = repos.chats.addMessage.mock.calls.find(([, m]) => m.role === 'USER')![1] as { attachments: string[]; participantId: string }
     expect(userRow.attachments).toEqual(['img-1', 'gone'])
     expect(userRow.participantId).toBe('seat-1')
-    expect(repos.files.addLink).toHaveBeenCalledTimes(1)
+    expect(repos.docMountLinkMeta.addSubject).toHaveBeenCalledTimes(1)
+    expect(repos.files.addLink).not.toHaveBeenCalled()
   })
 
   it('files the USER row as a subject of each linked attachment\'s link (refactor 4.17 Phase 7)', async () => {
@@ -136,7 +139,7 @@ describe('recordOperatorPost', () => {
     const { userMessageId } = await recordOperatorPost(params)
     expect(repos.docMountLinkMeta.addSubject).toHaveBeenCalledTimes(1)
     expect(repos.docMountLinkMeta.addSubject).toHaveBeenCalledWith('img-1', userMessageId)
-    expect(repos.files.addLink).toHaveBeenCalledWith('img-1', userMessageId)
+    expect(repos.files.addLink).not.toHaveBeenCalled()
   })
 
   it('flips the ledger as each write lands', async () => {
@@ -176,7 +179,7 @@ describe('recordOperatorPost', () => {
 
   it('a failed attachment link does not lose the post', async () => {
     const { params, repos, order } = setup()
-    repos.files.addLink.mockRejectedValueOnce(new Error('gone'))
+    repos.docMountLinkMeta.addSubject.mockRejectedValueOnce(new Error('gone'))
     await expect(recordOperatorPost(params)).resolves.toEqual({ userMessageId: expect.any(String) })
     expect(order).toContain('carina')
   })

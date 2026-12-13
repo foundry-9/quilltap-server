@@ -2,10 +2,12 @@
  * `filedFolderPaths` (`lib/files/refiled-folder.ts`, refactor 4.17 Phase 8):
  * the folder a picture was filed under is its link's, except for a link a
  * re-filing path put under Uploads `recovered/`, `restored/` or `imported/`,
- * whose row still records the folder it was filed under.
+ * whose row still records the folder it was filed under, or (a `.qtap`
+ * import from Phase 8 part 2, which writes no row) whose path below
+ * `imported/` does.
  */
 
-import { filedFolderPaths, folderPathOfLink } from '@/lib/files/refiled-folder'
+import { filedFolderPaths, folderBelowRefiled, folderPathOfLink } from '@/lib/files/refiled-folder'
 
 function repos(rows: Array<{ id: string; mountLinkId?: string | null; folderPath?: string | null }>, aliases: Record<string, string[]> = {}) {
   return {
@@ -23,6 +25,14 @@ describe('folderPathOfLink', () => {
   it('is the link\'s folder in the /folder/ form, / at the root', () => {
     expect(folderPathOfLink('story-backgrounds/a.webp')).toBe('/story-backgrounds/')
     expect(folderPathOfLink('a.webp')).toBe('/')
+  })
+})
+
+describe('folderBelowRefiled', () => {
+  it('is the folder a re-filed link\'s path records below its re-filed folder, null directly in it or elsewhere', () => {
+    expect(folderBelowRefiled('imported/story-backgrounds/dusk.webp')).toBe('/story-backgrounds/')
+    expect(folderBelowRefiled('imported/dusk.webp')).toBeNull()
+    expect(folderBelowRefiled('story-backgrounds/dusk.webp')).toBeNull()
   })
 })
 
@@ -58,5 +68,11 @@ describe('filedFolderPaths', () => {
     const r = { files: { findByIdsOrMountLinkIds: jest.fn(async () => { throw new Error('db gone') }) }, docMountLinkAliases: {} }
     const out = await filedFolderPaths([{ id: 'l', relativePath: 'recovered/a.webp' }], r as never)
     expect(out.get('l')).toBe('/recovered/')
+  })
+
+  it('reads a re-filed import\'s folder from its path when no row records one (refactor 4.17 Phase 8 part 2)', async () => {
+    const r = repos([])
+    const out = await filedFolderPaths([{ id: 'link-imported', relativePath: 'imported/story-backgrounds/dusk.webp' }], r as never)
+    expect(out.get('link-imported')).toBe('/story-backgrounds/')
   })
 })

@@ -39,7 +39,7 @@ import { resolveProjectMountPointIds } from '@/lib/mount-index/tiered-mount-pool
 import { resolveAesthetic, getProjectOfficialMountPointId } from '@/lib/image-gen/aesthetic';
 import { buildImageGenParams } from '@/lib/image-gen/params-builder';
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
-import { createGeneratedFileRow, linkMetaForGenerated, type GeneratedPicture } from '@/lib/files/generated-file-row';
+import { linkMetaForGenerated, type GeneratedPicture } from '@/lib/files/generated-file-row';
 import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer';
 import { deriveAvatarCacheKey, lookupCachedAvatar } from '@/lib/image-gen/avatar-cache';
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
@@ -481,7 +481,6 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     return;
   }
 
-  const fileId = crypto.randomUUID();
   // The link the vault write creates: what the chat binds and the notice
   // carries. Set by the bridge (over host-RPC in the job child, so it is real).
   let linkId: string;
@@ -537,24 +536,13 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
       ...linkMetaForGenerated(picture),
     });
 
-    // No legacy `folders` row: that table backs the pre-Scriptorium file tree
-    // UI and is only meaningful for disk-backed or project-mount-backed writes.
-    // Vault writes own their folder structure inside doc_mount_folders, so the
-    // avatar path no longer mints a folder row per image at all (cf. bug 114).
-    await createGeneratedFileRow(repos, {
-      id: fileId,
-      userId: SINGLE_USER_ID,
-      originalFilename: decoded.filename,
-      stored: written,
-      ...picture,
-    });
-
+    // The link and its meta are the picture's only record: no `files` row
+    // (refactor 4.17 Phase 8 part 2).
     linkId = written.linkId;
 
     logger.info('[CharacterAvatar] Avatar image saved', {
       context: 'background-jobs.character-avatar',
       jobId: job.id,
-      fileId,
       linkId,
     });
   } catch (error) {
@@ -579,7 +567,6 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     jobId: job.id,
     chatId: payload.chatId,
     characterId: payload.characterId,
-    fileId,
     linkId,
   });
 

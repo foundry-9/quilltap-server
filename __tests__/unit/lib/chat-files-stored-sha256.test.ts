@@ -1,8 +1,10 @@
 /**
  * @jest-environment node
  *
- * Bug 117 — a chat upload's FileEntry must record the hash of the bytes that
- * were actually stored.
+ * Bug 117 — a chat upload must report the hash of the bytes that were
+ * actually stored. From refactor 4.17 Phase 8 part 2 no `files` row is
+ * written: the upload's record is its link and meta, and its answer reports
+ * the stored bytes.
  *
  * `uploadChatFile` hashed the input buffer and let the storage bridge
  * transcode afterwards, so every bitmap the bridge converted to WebP produced
@@ -30,7 +32,6 @@ import { getInheritedTags } from '@/lib/files/tag-inheritance';
 
 jest.mock('@/lib/photos/auto-describe-attachment', () => ({
   autoDescribeChatImageAttachment: jest.fn().mockResolvedValue({
-    describedFileEntry: false,
     linksUpdated: 0,
     description: null,
   }),
@@ -54,12 +55,31 @@ function fileFrom(buffer: Buffer, name: string, type: string): File {
   return new File([new Uint8Array(buffer)], name, { type });
 }
 
+/** A live link the content lookup answers, with its store. */
+function storedLink(id: string, mountPointId: string, sha256: string) {
+  return {
+    id,
+    mountPointId,
+    relativePath: `chat/${id}.webp`,
+    fileName: `${id}.webp`,
+    originalFileName: 'kettle.png',
+    originalMimeType: 'image/png',
+    sha256,
+    fileSizeBytes: 1,
+    createdAt: '2026-12-01T00:00:00.000Z',
+  };
+}
+
 /**
- * Repositories stub. `files.create` records what it was asked to write so the
- * assertions can read the row that would have been persisted.
+ * Repositories stub. `files.create` records any row a writer would have
+ * persisted; from Phase 8 part 2 there must be none. The content lookup
+ * (`docMountFileLinks.findBySha256`) answers `links`, with meta for the ids
+ * in `withMeta`.
  */
 function stubRepos() {
   const created: Array<Record<string, unknown>> = [];
+  const links: Array<ReturnType<typeof storedLink>> = [];
+  const withMeta = new Set<string>();
   const repos = {
     files: {
       findBySha256: jest.fn(async () => [] as unknown[]),
@@ -76,30 +96,19 @@ function stubRepos() {
         return row;
       }),
     },
-    // Links the dedupe can find by id: `existing-link` lives in Quilltap
-    // Uploads, `lantern-link` in another store.
     docMountFileLinks: {
-      findByIdWithContent: jest.fn(async (id: string) => {
-        if (id === 'existing-link') return { id, mountPointId: 'mock-uploads-mount', relativePath: 'chat/kettle.webp' };
-        if (id === 'lantern-link') return { id, mountPointId: 'lantern-mount', relativePath: 'images/kettle.webp' };
-        return null;
-      }),
+      findBySha256: jest.fn(async (sha256: string) => links.filter((link) => link.sha256 === sha256)),
+      findByIdWithContent: jest.fn(async () => null),
       findByIdsWithContent: jest.fn(async () => [] as unknown[]),
-      findByFileId: jest.fn(async (contentId: string) =>
-        contentId === 'existing-content'
-          ? [{ id: 'existing-link', mountPointId: 'mock-uploads-mount', relativePath: 'chat/kettle.webp' }]
-          : []),
     },
-    docMountBlobs: {
-      findById: jest.fn(async (blobId: string) =>
-        blobId === 'existing-blob' ? { id: blobId, fileId: 'existing-content' } : null),
-    },
-    // A reused upload's link gains the chat as a subject (refactor 4.17 Phase 7).
+    // A reused upload's link gains the chat as a subject.
     docMountLinkMeta: {
+      findByLinkIds: jest.fn(async (ids: readonly string[]) =>
+        new Map(ids.filter((id) => withMeta.has(id)).map((id) => [id, { linkId: id, category: 'IMAGE', source: 'UPLOADED', tags: [] }]))),
       addSubjects: jest.fn(async () => 0),
     },
   };
-  return { repos, created };
+  return { repos, created, links, withMeta };
 }
 
 /** The bridge, stubbed the way the real one behaves: it hashes what it stores. */
@@ -116,12 +125,11 @@ function bridgeHashesWhatItStores() {
   }));
 }
 
-describe('Bug 117 — files.sha256 names the stored bytes', () => {
+describe('Bug 117 — a chat upload names the stored bytes', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     bridgeHashesWhatItStores();
     jest.mocked(autoDescribeChatImageAttachment).mockResolvedValue({
-      describedFileEntry: false,
       linksUpdated: 0,
       description: null,
     });
@@ -134,18 +142,19 @@ describe('Bug 117 — files.sha256 names the stored bytes', () => {
 
     const result = await uploadChatFile(fileFrom(png, 'kettle.png', 'image/png'), CHAT_ID, USER_ID);
 
-    expect(created).toHaveLength(1);
-    const row = created[0];
+    // No `files` row (refactor 4.17 Phase 8 part 2).
+    expect(created).toHaveLength(0);
+    expect(repos.files.create).not.toHaveBeenCalled();
 
-    // What actually reached the bridge is WebP, and that is what the row names.
+    // What actually reached the bridge is WebP, and that is what the answer names.
     const storedBytes = jest.mocked(writeUserUploadToMountStore).mock.calls[0][0].content as Buffer;
-    expect(row.mimeType).toBe('image/webp');
-    expect(row.sha256).toBe(sha(storedBytes));
-    expect(row.size).toBe(storedBytes.length);
+    if (!('sha256' in result)) throw new Error('expected an upload result');
+    expect(result.mimeType).toBe('image/webp');
+    expect(result.sha256).toBe(sha(storedBytes));
+    expect(result.size).toBe(storedBytes.length);
 
-    // Pre-fix this row carried the PNG's hash — bytes that exist nowhere.
-    expect(row.sha256).not.toBe(sha(png));
-    expect('sha256' in result && result.sha256).toBe(sha(storedBytes));
+    // Pre-fix the record carried the PNG's hash — bytes that exist nowhere.
+    expect(result.sha256).not.toBe(sha(png));
   });
 
   it('hands the chat id to the image auto-describe, so the chat\'s Concierge state governs the vision fallback (#381)', async () => {
@@ -157,6 +166,7 @@ describe('Bug 117 — files.sha256 names the stored bytes', () => {
 
     expect(autoDescribeChatImageAttachment).toHaveBeenCalledTimes(1);
     expect(jest.mocked(autoDescribeChatImageAttachment).mock.calls[0][0]).toMatchObject({
+      linkId: 'mock-link-id',
       userId: USER_ID,
       chatId: CHAT_ID,
     });
@@ -169,52 +179,43 @@ describe('Bug 117 — files.sha256 names the stored bytes', () => {
     })
       .webp()
       .toBuffer();
-    const { repos, created } = stubRepos();
+    const { repos } = stubRepos();
     jest.mocked(getRepositories).mockReturnValue(repos as never);
 
-    await uploadChatFile(fileFrom(webp, 'lamp.webp', 'image/webp'), CHAT_ID, USER_ID);
+    const result = await uploadChatFile(fileFrom(webp, 'lamp.webp', 'image/webp'), CHAT_ID, USER_ID);
 
-    expect(created[0].sha256).toBe(sha(webp));
-    expect(created[0].mimeType).toBe('image/webp');
+    if (!('sha256' in result)) throw new Error('expected an upload result');
+    expect(result.sha256).toBe(sha(webp));
+    expect(result.mimeType).toBe('image/webp');
   });
 
   it('leaves a non-image upload alone', async () => {
     const pdf = Buffer.from('%PDF-1.4\nnot really a pdf\n', 'utf-8');
-    const { repos, created } = stubRepos();
+    const { repos } = stubRepos();
     jest.mocked(getRepositories).mockReturnValue(repos as never);
 
-    await uploadChatFile(fileFrom(pdf, 'ledger.pdf', 'application/pdf'), CHAT_ID, USER_ID);
+    const result = await uploadChatFile(fileFrom(pdf, 'ledger.pdf', 'application/pdf'), CHAT_ID, USER_ID);
 
-    expect(created[0].sha256).toBe(sha(pdf));
-    expect(created[0].mimeType).toBe('application/pdf');
+    if (!('sha256' in result)) throw new Error('expected an upload result');
+    expect(result.sha256).toBe(sha(pdf));
+    expect(result.mimeType).toBe('application/pdf');
   });
 
   it('still detects a re-upload of the same source file as a duplicate', async () => {
-    // Dedup compares stored-bytes hashes on both sides now. It has to keep
-    // working: the whole reason `files.sha256` was left as the input hash was
-    // that dedup was thought to depend on it.
+    // Dedup compares stored-bytes hashes on both sides: the content lookup
+    // over the mount index (#659), keyed by the stored bytes' hash.
     const png = await makePng();
-    const { repos, created } = stubRepos();
+    const { repos, created, links, withMeta } = stubRepos();
     jest.mocked(getRepositories).mockReturnValue(repos as never);
 
-    await uploadChatFile(fileFrom(png, 'kettle.png', 'image/png'), CHAT_ID, USER_ID);
-    const storedSha = created[0].sha256 as string;
+    const first = await uploadChatFile(fileFrom(png, 'kettle.png', 'image/png'), CHAT_ID, USER_ID);
+    if (!('sha256' in first)) throw new Error('expected an upload result');
+    const storedSha = first.sha256;
 
-    // Second upload of the same source file: the repository now holds a row
-    // under the stored hash, and the lookup must find it.
-    const existing = {
-      id: 'existing-file',
-      mountLinkId: 'existing-link',
-      storageKey: 'mount-blob:mock-uploads-mount:existing-blob',
-      originalFilename: 'kettle.png',
-      mimeType: 'image/webp',
-      size: 1,
-      sha256: storedSha,
-      linkedTo: [CHAT_ID],
-      width: null,
-      height: null,
-    };
-    repos.files.findBySha256.mockResolvedValue([existing]);
+    // Second upload of the same source file: Quilltap Uploads now holds a link
+    // with meta under the stored hash, and the lookup must find it.
+    links.push(storedLink('existing-link', 'mock-uploads-mount', storedSha));
+    withMeta.add('existing-link');
 
     const second = await uploadChatFile(
       fileFrom(png, 'kettle.png', 'image/png'),
@@ -222,13 +223,31 @@ describe('Bug 117 — files.sha256 names the stored bytes', () => {
       USER_ID
     );
 
-    expect(repos.files.findBySha256).toHaveBeenLastCalledWith(storedSha);
-    // The duplicate is answered with the existing upload's link, not its row id.
+    expect(repos.docMountFileLinks.findBySha256).toHaveBeenLastCalledWith(storedSha);
+    // The duplicate is answered with the existing upload's link.
     expect('id' in second && second.id).toBe('existing-link');
-    // No second row was written.
-    expect(created).toHaveLength(1);
-    // The reused link is filed for this chat too (refactor 4.17 Phase 7).
+    // Nothing was written the second time, and no row ever.
+    expect(writeUserUploadToMountStore).toHaveBeenCalledTimes(1);
+    expect(created).toHaveLength(0);
+    // The reused link is filed for this chat too.
     expect(repos.docMountLinkMeta.addSubjects).toHaveBeenCalledWith('existing-link', [CHAT_ID]);
+    // The old rows are not consulted for a project-less upload.
+    expect(repos.files.findBySha256).not.toHaveBeenCalled();
+  });
+
+  it('does not reuse a link with the same bytes in Quilltap Uploads that has no meta (never a row before)', async () => {
+    const png = await makePng();
+    const { repos, links } = stubRepos();
+    jest.mocked(getRepositories).mockReturnValue(repos as never);
+    const first = await uploadChatFile(fileFrom(png, 'kettle.png', 'image/png'), CHAT_ID, USER_ID);
+    if (!('sha256' in first)) throw new Error('expected an upload result');
+    links.push(storedLink('browser-upload', 'mock-uploads-mount', first.sha256));
+
+    const second = await uploadChatFile(fileFrom(png, 'kettle.png', 'image/png'), CHAT_ID, USER_ID);
+
+    expect(writeUserUploadToMountStore).toHaveBeenCalledTimes(2);
+    expect('id' in second && second.id).toBe('mock-link-id');
+    expect(repos.docMountLinkMeta.addSubjects).not.toHaveBeenCalled();
   });
 });
 
@@ -238,38 +257,30 @@ describe('Chat uploads are referenced by their link (refactor 4.17, S7.P3)', () 
     bridgeHashesWhatItStores();
   });
 
-  it('returns the bridge\'s link id and records it on the row', async () => {
+  it('returns the bridge\'s link id and writes no row', async () => {
     const png = await makePng();
     const { repos, created } = stubRepos();
     jest.mocked(getRepositories).mockReturnValue(repos as never);
 
     const result = await uploadChatFile(fileFrom(png, 'kettle.png', 'image/png'), CHAT_ID, USER_ID);
 
-    expect(created[0].mountLinkId).toBe('mock-link-id');
+    expect(created).toHaveLength(0);
     expect('id' in result && result.id).toBe('mock-link-id');
     expect('filepath' in result && result.filepath).toBe('/api/v1/files/mock-link-id');
-    // The row's own id is not what the chat is handed.
-    expect('id' in result && result.id).not.toBe(created[0].id);
   });
 
-  it('does not reuse an earlier row whose link lives outside Quilltap Uploads', async () => {
+  it('does not reuse an earlier upload whose link lives outside Quilltap Uploads', async () => {
     const png = await makePng();
-    const { repos, created } = stubRepos();
+    const { repos, links, withMeta } = stubRepos();
     jest.mocked(getRepositories).mockReturnValue(repos as never);
-    repos.files.findBySha256.mockResolvedValue([{
-      id: 'lantern-file',
-      mountLinkId: 'lantern-link',
-      storageKey: 'mount-blob:lantern-mount:lantern-blob',
-      originalFilename: 'kettle.png',
-      mimeType: 'image/webp',
-      size: 1,
-      sha256: 'whatever',
-      linkedTo: [],
-    }]);
+    const first = await uploadChatFile(fileFrom(png, 'kettle.png', 'image/png'), CHAT_ID, USER_ID);
+    if (!('sha256' in first)) throw new Error('expected an upload result');
+    links.push(storedLink('lantern-link', 'lantern-mount', first.sha256));
+    withMeta.add('lantern-link');
 
     const result = await uploadChatFile(fileFrom(png, 'kettle.png', 'image/png'), CHAT_ID, USER_ID);
 
-    expect(created).toHaveLength(1);
+    expect(writeUserUploadToMountStore).toHaveBeenCalledTimes(2);
     expect('id' in result && result.id).toBe('mock-link-id');
   });
 });
@@ -281,7 +292,6 @@ describe('A new chat upload writes its meta beside its link (refactor 4.17 Phase
     jest.clearAllMocks();
     bridgeHashesWhatItStores();
     jest.mocked(autoDescribeChatImageAttachment).mockResolvedValue({
-      describedFileEntry: false,
       linksUpdated: 0,
       description: null,
     });
@@ -296,6 +306,7 @@ describe('A new chat upload writes its meta beside its link (refactor 4.17 Phase
     await uploadChatFile(fileFrom(png, 'kettle.png', 'image/png'), CHAT_ID, USER_ID);
 
     expect(writeUserUploadToMountStore).toHaveBeenCalledTimes(1);
+    expect(created).toHaveLength(0);
     const input = jest.mocked(writeUserUploadToMountStore).mock.calls[0][0] as {
       meta?: Record<string, unknown>;
       subjects?: string[];
@@ -308,23 +319,18 @@ describe('A new chat upload writes its meta beside its link (refactor 4.17 Phase
       tags: [INHERITED_TAG],
     }));
     expect(input.subjects).toEqual([CHAT_ID]);
-    // The row and its link agree.
-    expect(created[0].category).toBe(input.meta!.category);
-    expect(created[0].tags).toEqual([INHERITED_TAG]);
-    expect(created[0].linkedTo).toEqual(input.subjects);
     // A new upload's subjects go with the write, not as a later edit.
     expect(repos.docMountLinkMeta.addSubjects).not.toHaveBeenCalled();
   });
 
   it('records a non-image upload\'s own category', async () => {
     const pdf = Buffer.from('%PDF-1.4\nnot really a pdf\n', 'utf-8');
-    const { repos, created } = stubRepos();
+    const { repos } = stubRepos();
     jest.mocked(getRepositories).mockReturnValue(repos as never);
 
     await uploadChatFile(fileFrom(pdf, 'ledger.pdf', 'application/pdf'), CHAT_ID, USER_ID);
 
     const input = jest.mocked(writeUserUploadToMountStore).mock.calls[0][0] as { meta?: Record<string, unknown> };
-    expect(input.meta).toEqual(expect.objectContaining({ category: created[0].category, source: 'UPLOADED' }));
-    expect(input.meta!.category).not.toBe('IMAGE');
+    expect(input.meta).toEqual(expect.objectContaining({ category: 'ATTACHMENT', source: 'UPLOADED' }));
   });
 });

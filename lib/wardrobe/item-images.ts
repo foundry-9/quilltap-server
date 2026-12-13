@@ -32,7 +32,6 @@
  * @module lib/wardrobe/item-images
  */
 
-import { randomUUID } from 'crypto';
 import { logger } from '@/lib/logger';
 import {
   deleteWardrobeItemImageLink,
@@ -40,7 +39,7 @@ import {
   type WardrobeImageKind,
 } from '@/lib/file-storage/wardrobe-image-bridge';
 import { buildMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
-import { createGeneratedFileRow, linkMetaForGenerated, type GeneratedPicture } from '@/lib/files/generated-file-row';
+import { linkMetaForGenerated, type GeneratedPicture } from '@/lib/files/generated-file-row';
 import {
   findStoredFilesByLinkIds,
   findStoredFilesBySubject,
@@ -50,7 +49,7 @@ import {
 } from '@/lib/files/stored-file-records';
 import { findFileRowForId, readStoredFileBytes } from '@/lib/files/stored-file-ref';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
-import type { FileEntry, FileSource } from '@/lib/schemas/file.types';
+import type { FileSource } from '@/lib/schemas/file.types';
 import type { DocMountLinkMeta, LinkMetaInput, LinkMetaWrite } from '@/lib/schemas/mount-index.types';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 import { resolveWardrobeLocation, type WardrobeLocation } from '@/lib/wardrobe/location';
@@ -145,35 +144,57 @@ export interface ItemPicture extends StoredFileRecord {
   meta: DocMountLinkMeta;
 }
 
-/** A picture's `files` row as a writer just wrote it, recording its link (`mountLinkId`). */
-type WrittenPictureRow = Pick<FileEntry, 'id' | 'mountLinkId'>;
+/**
+ * A picture a writer just stored: the link its bridge wrote and what that
+ * link's meta records (refactor 4.17 Phase 8 part 2: no `files` row). Built
+ * from the write itself, so a writer in the job child, whose reads cannot see
+ * the parent's write, can answer with it.
+ */
+export interface WrittenItemPicture {
+  linkId: string;
+  source: FileSource;
+  createdAt: string;
+  generationPrompt: string | null;
+  generationModel: string | null;
+  sizeBytes: number;
+}
+
+/** The picture {@link linkMetaForGenerated}'s input and its bridge's answer describe. Pure. */
+export function writtenItemPictureOf(
+  written: { linkId: string; sizeBytes: number },
+  picture: GeneratedPicture,
+): WrittenItemPicture {
+  return {
+    linkId: written.linkId,
+    source: picture.source ?? 'GENERATED',
+    createdAt: new Date().toISOString(),
+    generationPrompt: picture.generation?.prompt ?? null,
+    generationModel: picture.generation?.model ?? null,
+    sizeBytes: written.sizeBytes,
+  };
+}
 
 /** The repositories a picture list reads: the links, their meta and their subjects. */
 export type ItemPictureRepos = StoredFileRecordRepos;
 
-/** Whether this is a listed picture (link and meta), not a row a writer just wrote. Pure. */
-function isListedPicture(picture: ItemPicture | WrittenPictureRow): picture is ItemPicture {
+/** Whether this is a listed picture (link and meta), not one a writer just wrote. Pure. */
+function isListedPicture(picture: ItemPicture | WrittenItemPicture): picture is ItemPicture {
   return 'meta' in picture && 'link' in picture;
 }
 
-/**
- * The id a picture is referenced by: a listed picture's link id; for a row a
- * writer just wrote, the link it records (else its own id, which no writer
- * leaves). Pure.
- */
-export function pictureIdOf(picture: ItemPicture | WrittenPictureRow): string {
-  return isListedPicture(picture) ? picture.linkId : picture.mountLinkId || picture.id;
+/** The id a picture is referenced by: its link id, listed or just written. Pure. */
+export function pictureIdOf(picture: ItemPicture | WrittenItemPicture): string {
+  return picture.linkId;
 }
 
 /**
  * Whether a reference (`imageFileId`, a chosen id) names this picture by its
- * link id (or, for a row just written, its row id). A retired `files.id` an
- * item still holds is matched through its alias by {@link resolvePictureRefs},
- * not here. Pure.
+ * link id. A retired `files.id` an item still holds is matched through its
+ * alias by {@link resolvePictureRefs}, not here. Pure.
  */
-export function isPictureRef(picture: ItemPicture | WrittenPictureRow, ref: string | null | undefined): boolean {
+export function isPictureRef(picture: ItemPicture | WrittenItemPicture, ref: string | null | undefined): boolean {
   if (!ref) return false;
-  return ref === pictureIdOf(picture) || (!isListedPicture(picture) && ref === picture.id);
+  return ref === pictureIdOf(picture);
 }
 
 /** A stored file as a listed picture, or null for one with no meta (Quilltap recorded nothing about it). Pure. */
@@ -240,7 +261,7 @@ export function wardrobeImageThumbnailUrl(fileId: string): string {
  * One picture as the client sees it: a listed picture (from its link meta),
  * or the row a writer just wrote (the upload and link answers).
  */
-export function toWardrobeImageSummary(picture: ItemPicture | FileEntry): WardrobeItemImageSummary {
+export function toWardrobeImageSummary(picture: ItemPicture | WrittenItemPicture): WardrobeItemImageSummary {
   const id = pictureIdOf(picture);
   const { source, createdAt, generationPrompt, generationModel } = isListedPicture(picture) ? picture.meta : picture;
   return {
@@ -388,15 +409,16 @@ export interface AddWardrobeItemImageInput {
   generationRevisedPrompt?: string | null;
 }
 /**
- * Store a new picture for the item and make it current: bridge write, `files`
- * row, then one item update. The update is not deferred — the editor expects
- * the current pointer to be durable when the response returns.
+ * Store a new picture for the item and make it current: bridge write (the
+ * link and its meta; no `files` row since refactor 4.17 Phase 8 part 2), then
+ * one item update. The update is not deferred — the editor expects the
+ * current pointer to be durable when the response returns.
  */
 export async function addWardrobeItemImage(
   repos: RepositoryContainer,
   home: WardrobeItemHome,
   input: AddWardrobeItemImageInput,
-): Promise<{ file: FileEntry; linkId: string; item: WardrobeItem | null }> {
+): Promise<{ picture: WrittenItemPicture; linkId: string; item: WardrobeItem | null }> {
   const mountPointId = await home.resolveMount();
   const description = `Wardrobe image for “${home.item.title}”`;
 
@@ -425,32 +447,21 @@ export async function addWardrobeItemImage(
     ...linkMetaForGenerated(picture),
   });
 
-  // The mount link carries the caption; the `files` row carries no label
-  // (bug 132) — `describe_image` reads `description` as what the picture shows.
-  const file = await createGeneratedFileRow(repos, {
-    userId: input.userId,
-    originalFilename: written.leafName,
-    stored: written,
-    ...picture,
-  });
-
-  // The item binds the link the bridge wrote (refactor 4.17, Phase 3); the
-  // row records the same link as `mountLinkId`.
+  // The item binds the link the bridge wrote (refactor 4.17, Phase 3).
   const item = await home.update({ imageFileId: written.linkId });
 
   logger.info('[WardrobeImages] Added wardrobe item image', {
     context: LOG_CONTEXT,
     scope: home.scope,
     itemId: home.item.id,
-    fileId: file.id,
     linkId: written.linkId,
     kind: input.kind,
     sizeBytes: written.sizeBytes,
   });
 
-  // `linkId` is returned beside the row: in the job child the row is a
-  // buffered write and the returned object is synthetic.
-  return { file, linkId: written.linkId, item };
+  // The picture is answered from the write itself: in the job child a read
+  // of the link would not see the parent's write.
+  return { picture: writtenItemPictureOf(written, picture), linkId: written.linkId, item };
 }
 
 /** The source picture for a link is not a stored wardrobe picture. */
@@ -475,7 +486,7 @@ export async function linkWardrobeItemImage(
   repos: RepositoryContainer,
   home: WardrobeItemHome,
   input: { userId: string; sourceFileId: string },
-): Promise<{ file: FileEntry; linkId: string; item: WardrobeItem | null }> {
+): Promise<{ picture: WrittenItemPicture; linkId: string; item: WardrobeItem | null }> {
   // The source picture by its link id (what the gallery hands out from 4.17):
   // the link, and its meta for the picture's provenance.
   const [record] = await findStoredFilesByLinkIds([input.sourceFileId], repos);
@@ -713,8 +724,9 @@ export async function carryItemImages(
       });
       continue;
     }
-    // The row behind the picture: a move repoints it, a copy copies it, and an
-    // item that still names the picture by it is mapped through it.
+    // The row behind the picture (one written before refactor 4.17 Phase 8
+    // part 2): a move repoints it, and an item that still names the picture
+    // by it is mapped through it. A copy writes no row.
     const row = await findFileRowForId(picture.linkId, repos);
 
     // The destination link takes the picture's meta with its bytes (refactor
@@ -752,28 +764,10 @@ export async function carryItemImages(
           ? { mountPointId: link.mountPointId, leafName: link.fileName }
           : null,
       });
-    } else if (row) {
-      const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = row;
-      const copy = await repos.files.create(
-        {
-          ...rest,
-          originalFilename: written.leafName,
-          linkedTo: [args.destinationItemId],
-          tags: [args.destinationItemId],
-          storageKey,
-          // The copy's own link, not the source row's (#401).
-          mountLinkId: written.linkId,
-        },
-        { id: randomUUID() },
-      );
-      logger.debug('[WardrobeImages] Copied a picture for a transfer', {
-        context: LOG_CONTEXT,
-        linkId: picture.linkId,
-        copyFileId: copy.id,
-        copyLinkId: written.linkId,
-      });
     } else {
-      logger.debug('[WardrobeImages] Copied a picture with no files row behind it; its link and meta only', {
+      // A copy is its new link and the meta it carried: no `files` row
+      // (refactor 4.17 Phase 8 part 2), whether or not the source has one.
+      logger.debug('[WardrobeImages] Copied a picture for a transfer; its link and meta only', {
         context: LOG_CONTEXT,
         linkId: picture.linkId,
         copyLinkId: written.linkId,

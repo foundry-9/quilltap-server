@@ -168,7 +168,7 @@ beforeEach(() => {
   mockGenerateImage.mockResolvedValue({ images: [{ data: Buffer.from('png-bytes').toString('base64'), mimeType: 'image/png' }] })
   mockConvertToWebP.mockResolvedValue({ buffer: Buffer.from('webp'), mimeType: 'image/webp', width: 768, height: 1024 })
   // The new picture's row, and the link the bridge wrote, which the item binds.
-  mockAddImage.mockResolvedValue({ file: { id: 'file-new', size: 4 }, linkId: 'link-new', item: { ...garment, imageFileId: 'link-new' } })
+  mockAddImage.mockResolvedValue({ picture: { linkId: 'link-new', sizeBytes: 4 }, linkId: 'link-new', item: { ...garment, imageFileId: 'link-new' } })
   // Default: the primary answers first time — run the real attempt closure.
   mockFailover.mockImplementation(async (prim: any, attempt: any) => ({
     result: await attempt(prim.profile, prim.apiKey),

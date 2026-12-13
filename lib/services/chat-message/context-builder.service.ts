@@ -5,7 +5,7 @@
  * including message formatting, file attachments, and context management.
  */
 
-import { findFileRowForId } from '@/lib/files/stored-file-ref'
+import { findPersistedImageDescription } from '@/lib/photos/persisted-image-description'
 import { findStoredFilesBySubject, storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records'
 import { truncateText } from '@/lib/utils/truncate-text'
 import { isOffSceneMentionIntroduction } from '@/lib/services/host-notifications/off-scene-kinds'
@@ -514,21 +514,18 @@ export function collectUnseenUserAttachmentsForCharacter(
  * Is a description of this image on file, so that describing it past the
  * request budget costs no vision call? Mirrors the reuse check in
  * `generateImageDescription`: a generated image's (revised) prompt, or a
- * stored description. The id is a link: its row is the one that records it,
- * or whose alias names it (`findFileRowForId`); a vault-stored image no row
- * describes answers false. Never throws.
+ * stored caption. The id is a link: its meta holds the generation record and
+ * the link (or an older file's row) its caption
+ * (`findPersistedImageDescription`). Never throws.
  */
 async function hasPersistedImageDescription(
   repos: ReturnType<typeof getRepositories>,
   fileId: string,
 ): Promise<boolean> {
   try {
-    const entry = await findFileRowForId(fileId, repos)
-    return !!(
-      entry?.generationRevisedPrompt?.trim() ||
-      entry?.generationPrompt?.trim() ||
-      entry?.description?.trim()
-    )
+    const persisted = await findPersistedImageDescription(fileId, repos)
+    logger.debug('Persisted-description probe', { fileId, found: persisted?.source ?? null })
+    return !!persisted
   } catch (err) {
     logger.debug('Persisted-description probe failed; treating the image as not describable', {
       fileId,

@@ -1,10 +1,12 @@
 /**
  * Importer for the general file library: each stored file's bytes written
  * back through the same storage bridges the backup restore uses, with its
- * meta, subjects and caption beside the new link, and then (while `files`
- * rows are still written, until refactor 4.17 Phase 8 part 2) its metadata
- * row. The `folders` a `files` export carried before 4.17 (rows of the legacy
- * folders table, since dropped) are ignored by the caller.
+ * meta, subjects and caption beside the new link: the link is the record
+ * (refactor 4.17 Phase 8 part 2 stopped writing `files` rows; a project-less
+ * file filed under a folder lands under `imported/<folder>/`, so its link's
+ * path keeps the folder). The `folders` a `files` export carried
+ * before 4.17 (rows of the legacy folders table, since dropped) are ignored by
+ * the caller.
  *
  * Two record shapes, one path (refactor 4.17 file identity §5.9): a 4.18
  * bundle's `library_file` records (a link with its meta and subjects, keyed
@@ -23,8 +25,8 @@
  *     and record whatever key our own upload bridge hands back. The exported
  *     value survives as `_sourceStorageKey` provenance and nothing reads it.
  *     The same goes for `mountLinkId`, which names a link in the exporting
- *     instance's store: it is not exported, and the row records the link our
- *     own write created. The bundle's `files.id` maps to that link in
+ *     instance's store: it is not exported, and a row this import writes
+ *     records the link our own write created. The bundle's `files.id` maps to that link in
  *     `idMaps.storedFiles`, so the references a bundle carries (attachments,
  *     avatars) land as link ids (refactor 4.17 file identity §5.9).
  *  2. **Post-bridge mime/size win.** The bridges transcode bitmaps to WebP,
@@ -275,7 +277,11 @@ async function findExistingLink(
     : null;
 }
 
-/** For an older `file` record: the row with the bundle's id here, named by the link it records or its alias. */
+/**
+ * For an older `file` record: the row from before 4.18 with the bundle's id
+ * here (a re-import into the instance it came from), named by the link it
+ * records or its alias.
+ */
 async function findExistingRow(
   file: IncomingStoredFile,
   repos: RepositoryContainer,
@@ -325,14 +331,15 @@ interface StoredFileImportState {
  *
  * - **created** (nothing holds it here, or `duplicate`): the bytes go through
  *   the bridges (`writeLibraryFileBytes`: a project's file into the mapped
- *   project's store, everything else into Quilltap Uploads `imported/`) with
- *   the link's meta, subjects and caption, then the `files` row that records
- *   that link; the bundle's id maps to the new link.
+ *   project's store under its folder, everything else into Quilltap Uploads
+ *   `imported/`, under `imported/<folder>/` when it was filed under a folder)
+ *   with the link's meta, subjects and caption; no `files` row; the bundle's
+ *   id maps to the new link.
  * - **skip**: the stored file here stays as it is; the bundle's id maps to
  *   the link that holds it.
  * - **overwrite**: an older bundle's `file` record replaces the row under its
- *   id, as before 4.18 (the row is removed and written again with a fresh
- *   link). A `library_file` names the link itself, which keeps its id and its
+ *   id (the row here is removed, and the file written again with a fresh
+ *   link and no row). A `library_file` names the link itself, which keeps its id and its
  *   bytes: its meta and caption are replaced by the bundle's and the bundle's
  *   subjects are added. Bytes that differ are kept as they are here, with a
  *   warning.
@@ -386,59 +393,32 @@ async function importIncomingStoredFile(
             moduleLogger.debug('Overwrote a stored file\'s meta in place', { linkId, subjects: kept.length });
           },
         }),
-    create: async ({ id }) => {
+    create: async () => {
       const bytes = Buffer.from(file.dataBase64 as string, 'base64');
       const kept = await subjectsOf();
       const projectId = await projectHere(file, idMaps, repos, warnings);
 
       // Same two bridges the backup restore uses: project-bound files land in
-      // their project's own store, everything else in the Quilltap Uploads
-      // mount under `imported/`. The meta, (remapped) subjects and caption
-      // ride with the bytes and land beside the new link (refactor 4.17
-      // Phases 7 and 10).
-      const {
-        storageKey,
-        storedMimeType,
-        sizeBytes,
-        sha256: storedSha256,
-        linkId,
-      } = await writeLibraryFileBytes({
+      // their project's own store under their folder, everything else in the
+      // Quilltap Uploads mount under `imported/`, and under `imported/<folder>/`
+      // when the bundle filed it under a folder (`keepFolderInUploads`): the
+      // folder lives on the link's path, where `filedFolderPaths` reads it
+      // back (a project-less story background stays one). The meta,
+      // (remapped) subjects and caption ride with the bytes and land beside
+      // the new link (refactor 4.17 Phases 7 and 10). No `files` row (Phase 8
+      // part 2): the link is the record.
+      const { sizeBytes, linkId } = await writeLibraryFileBytes({
         filename: file.fileName,
         content: bytes,
         contentType: file.mimeType,
         projectId,
         folderPath: file.folderPath,
         subfolder: 'imported',
+        keepFolderInUploads: true,
         ...(file.description ? { description: file.description } : {}),
         ...linkMetaFromFileRow({ ...file.meta, tags, linkedTo: kept }),
       });
 
-      // The row that records the new link, while rows are still written
-      // (refactor 4.17 Phase 8 part 2 stops it). Post-bridge truth for the
-      // type, size and hash, not what the archive claimed (see module header).
-      // sha256 joined that rule in 4.9.0: the bridge transcodes bitmaps to
-      // WebP, and a row carrying the archive's pre-transcode hash cannot be
-      // joined to the mount blob it points at (bug 117).
-      const row = await repos.files.create(
-        {
-          ...file.meta,
-          originalFilename: file.fileName,
-          description: file.description,
-          projectId,
-          folderPath: file.folderPath,
-          linkedTo: kept,
-          tags,
-          ...(file.isPlainText !== undefined && { isPlainText: file.isPlainText }),
-          ...(file.fileStatus !== undefined && { fileStatus: file.fileStatus }),
-          mimeType: storedMimeType,
-          size: sizeBytes,
-          sha256: storedSha256,
-          storageKey,
-          // The link this import's write created; an archive never carries one.
-          mountLinkId: linkId,
-        },
-        id ? { id } : undefined
-      );
       // The bundle's id for this file now names the link this write made:
       // references follow it (idMaps.storedFiles).
       idMaps.storedFiles.set(file.bundleId, linkId);
@@ -448,9 +428,10 @@ async function importIncomingStoredFile(
         sizeBytes,
         linkId,
         subjects: kept.length,
+        folderPath: file.folderPath,
       });
-      // A library file is the link; an older row is the row it became.
-      return { id: file.shape === 'library_file' ? linkId : row.id };
+      // The stored file is the link.
+      return { id: linkId };
     },
     warnings,
   });

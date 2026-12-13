@@ -34,14 +34,17 @@ export const GET = createContextHandler(async (req: NextRequest, { repos }) => {
   tags.sort((a, b) => compareTitles(a.name, b.name));
 
   // Get usage counts for each tag across all taggable entity types
-  const [allCharacters, allChats, allConnections, allImageProfiles, allEmbeddingProfiles, allFiles] = await Promise.all([
+  // A stored file's tags are its link's meta (refactor 4.17 Phase 8 part 2):
+  // the count is the live links carrying the tag.
+  const [allCharacters, allChats, allConnections, allImageProfiles, allEmbeddingProfiles, fileTagCounts] = await Promise.all([
     repos.characters.findAll(),
     repos.chats.findAll(),
     repos.connections.findAll(),
     repos.imageProfiles.findAll(),
     repos.embeddingProfiles.findAll(),
-    repos.files.findAll(),
+    repos.docMountLinkMeta.findTagUsageCounts(),
   ]);
+  logger.debug('[Tags v1] Counting tag usage', { tags: tags.length, taggedByFiles: fileTagCounts.size });
 
   const tagsWithCounts = tags.map(tag => {
     const characterTags = allCharacters.filter(c => c.tags.includes(tag.id)).length;
@@ -49,7 +52,7 @@ export const GET = createContextHandler(async (req: NextRequest, { repos }) => {
     const connectionProfileTags = allConnections.filter(c => c.tags.includes(tag.id)).length;
     const imageProfileTags = allImageProfiles.filter(c => c.tags.includes(tag.id)).length;
     const embeddingProfileTags = allEmbeddingProfiles.filter(c => c.tags.includes(tag.id)).length;
-    const fileTags = allFiles.filter(c => c.tags.includes(tag.id)).length;
+    const fileTags = fileTagCounts.get(tag.id) ?? 0;
 
     return {
       id: tag.id,

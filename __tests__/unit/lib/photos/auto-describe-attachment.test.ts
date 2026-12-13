@@ -1,8 +1,16 @@
-jest.mock('@/lib/file-storage/manager', () => ({
-  fileStorageManager: {
-    downloadFile: jest.fn(),
-  },
-}));
+/**
+ * Auto-describe on the stored file (refactor 4.17 Phase 8 part 2): it is
+ * handed the upload's link id, reads the link (its stored type, its bytes),
+ * skips a file that already has a caption (its link's, or for a file stored
+ * before part 2 its `files` row's, through `storedFileCaption`), and writes
+ * the description onto the blank links of the same content, never a row.
+ */
+
+import { autoDescribeChatImageAttachment } from '@/lib/photos/auto-describe-attachment';
+import { generateImageDescription } from '@/lib/chat/file-attachment-fallback';
+import { chunkAndInsertExtractedText } from '@/lib/photos/chunk-extracted-text';
+import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
+import { readStoredFileBytes } from '@/lib/files/stored-file-ref';
 
 jest.mock('@/lib/chat/file-attachment-fallback', () => ({
   generateImageDescription: jest.fn(),
@@ -16,99 +24,104 @@ jest.mock('@/lib/mount-index/embedding-scheduler', () => ({
   enqueueEmbeddingJobsForMountPoint: jest.fn(),
 }));
 
-import { autoDescribeChatImageAttachment } from '@/lib/photos/auto-describe-attachment';
-import { fileStorageManager } from '@/lib/file-storage/manager';
-import { generateImageDescription } from '@/lib/chat/file-attachment-fallback';
-import { chunkAndInsertExtractedText } from '@/lib/photos/chunk-extracted-text';
-import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
+jest.mock('@/lib/files/stored-file-ref', () => ({
+  ...jest.requireActual('@/lib/files/stored-file-ref'),
+  readStoredFileBytes: jest.fn(),
+}));
 
-const mockDownload = fileStorageManager.downloadFile as jest.MockedFunction<
-  typeof fileStorageManager.downloadFile
->;
 const mockGenerate = generateImageDescription as jest.MockedFunction<typeof generateImageDescription>;
 const mockChunk = chunkAndInsertExtractedText as jest.MockedFunction<typeof chunkAndInsertExtractedText>;
 const mockEnqueueEmbedding = enqueueEmbeddingJobsForMountPoint as jest.MockedFunction<
   typeof enqueueEmbeddingJobsForMountPoint
 >;
+const mockReadBytes = readStoredFileBytes as jest.MockedFunction<typeof readStoredFileBytes>;
 
-function buildRepos() {
+const SHA = 'a'.repeat(64);
+
+const UPLOAD_LINK = {
+  id: 'link-chat',
+  fileId: 'mfile-1',
+  mountPointId: 'mp-uploads',
+  relativePath: 'chat/photo.webp',
+  fileName: 'photo.webp',
+  originalFileName: 'photo.png',
+  originalMimeType: 'image/png',
+  description: '',
+  extractedText: '',
+  sha256: SHA,
+  fileSizeBytes: 100,
+};
+
+function buildRepos(link: Record<string, unknown> | null = UPLOAD_LINK, row: Record<string, unknown> | null = null) {
   return {
     files: {
       findById: jest.fn(),
       update: jest.fn(),
+      findByIdsOrMountLinkIds: jest.fn(async () => (row ? [row] : [])),
+    },
+    docMountLinkAliases: {
+      findLegacyFileIdsByLinkId: jest.fn(async () => [] as string[]),
+    },
+    docMountLinkMeta: {
+      findByLinkIds: jest.fn(async () => new Map()),
     },
     docMountFiles: {
       findBySha256: jest.fn(),
     },
     docMountFileLinks: {
+      findByIdsWithContent: jest.fn(async (ids: string[]) => (link && ids.includes(link.id as string) ? [link] : [])),
       findByFileId: jest.fn(),
       update: jest.fn(),
     },
   };
 }
 
-const baseEntry = {
-  id: 'file-1',
-  mimeType: 'image/png',
-  sha256: 'a'.repeat(64),
-  description: null,
-  originalFilename: 'snap.png',
-  size: 100,
-};
-
 describe('autoDescribeChatImageAttachment', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockReadBytes.mockResolvedValue({ bytes: Buffer.from('imagebytes') } as never);
   });
 
-  it('skips when the file entry is missing', async () => {
-    const repos = buildRepos();
-    repos.files.findById.mockResolvedValue(null);
+  it('skips when no stored file has the link id', async () => {
+    const repos = buildRepos(null);
 
-    const result = await autoDescribeChatImageAttachment({
-      fileEntryId: 'missing',
-      userId: 'user-1',
-      repos: repos as any,
-    });
+    const result = await autoDescribeChatImageAttachment({ linkId: 'missing', userId: 'user-1', repos: repos as any });
 
     expect(result.skipReason).toBe('not-found');
     expect(mockGenerate).not.toHaveBeenCalled();
   });
 
-  it('skips non-image MIME types', async () => {
-    const repos = buildRepos();
-    repos.files.findById.mockResolvedValue({ ...baseEntry, mimeType: 'application/pdf' });
+  it('skips non-image files', async () => {
+    const repos = buildRepos({ ...UPLOAD_LINK, fileName: 'ledger.pdf', relativePath: 'chat/ledger.pdf', originalMimeType: 'application/pdf' });
 
-    const result = await autoDescribeChatImageAttachment({
-      fileEntryId: baseEntry.id,
-      userId: 'user-1',
-      repos: repos as any,
-    });
+    const result = await autoDescribeChatImageAttachment({ linkId: 'link-chat', userId: 'user-1', repos: repos as any });
 
     expect(result.skipReason).toBe('not-image');
     expect(mockGenerate).not.toHaveBeenCalled();
   });
 
-  it('skips files that already carry a description', async () => {
-    const repos = buildRepos();
-    repos.files.findById.mockResolvedValue({ ...baseEntry, description: 'already done' });
+  it('skips a file whose link already carries a caption', async () => {
+    const repos = buildRepos({ ...UPLOAD_LINK, description: 'already done' });
 
-    const result = await autoDescribeChatImageAttachment({
-      fileEntryId: baseEntry.id,
-      userId: 'user-1',
-      repos: repos as any,
-    });
+    const result = await autoDescribeChatImageAttachment({ linkId: 'link-chat', userId: 'user-1', repos: repos as any });
 
     expect(result.skipReason).toBe('already-described');
-    expect(mockDownload).not.toHaveBeenCalled();
+    expect(mockReadBytes).not.toHaveBeenCalled();
     expect(mockGenerate).not.toHaveBeenCalled();
   });
 
-  it('describes the image and updates blank links + queues embeddings', async () => {
+  it('skips a file stored before 4.18 whose row carries the description', async () => {
+    const repos = buildRepos(UPLOAD_LINK, { id: 'row-1', mountLinkId: 'link-chat', description: 'described on the row' });
+
+    const result = await autoDescribeChatImageAttachment({ linkId: 'link-chat', userId: 'user-1', repos: repos as any });
+
+    expect(result.skipReason).toBe('already-described');
+    expect(mockGenerate).not.toHaveBeenCalled();
+  });
+
+  it('describes the image and updates blank links + queues embeddings, and writes no row', async () => {
     const repos = buildRepos();
-    repos.files.findById.mockResolvedValue(baseEntry);
-    repos.files.update.mockResolvedValue({ ...baseEntry, description: 'A nice photo.' });
-    repos.docMountFiles.findBySha256.mockResolvedValue({ id: 'mfile-1', sha256: baseEntry.sha256 });
+    repos.docMountFiles.findBySha256.mockResolvedValue({ id: 'mfile-1', sha256: SHA });
     repos.docMountFileLinks.findByFileId.mockResolvedValue([
       // Chat upload link — blank extractedText. Should be updated.
       { id: 'link-chat', mountPointId: 'mp-uploads', relativePath: 'chat/photo.webp', extractedText: '' },
@@ -116,30 +129,32 @@ describe('autoDescribeChatImageAttachment', () => {
       { id: 'link-kept', mountPointId: 'mp-vault', extractedText: '---\ntags: []\n---\nhello' },
     ]);
     repos.docMountFileLinks.update.mockResolvedValue(undefined);
-    mockDownload.mockResolvedValue(Buffer.from('imagebytes'));
     mockGenerate.mockResolvedValue({
       type: 'image_description',
       imageDescription: 'A nice photo.',
       processingMetadata: {
         usedImageDescriptionLLM: true,
         usedUncensoredFallback: false,
-        originalFilename: baseEntry.originalFilename,
-        originalMimeType: baseEntry.mimeType,
+        originalFilename: 'photo.png',
+        originalMimeType: 'image/webp',
       },
     });
     mockChunk.mockResolvedValue({ chunksCreated: 1, plainTextLength: 12 });
     mockEnqueueEmbedding.mockResolvedValue(1);
 
-    const result = await autoDescribeChatImageAttachment({
-      fileEntryId: baseEntry.id,
-      userId: 'user-1',
-      repos: repos as any,
-    });
+    const result = await autoDescribeChatImageAttachment({ linkId: 'link-chat', userId: 'user-1', repos: repos as any, chatId: 'chat-1' });
 
-    expect(result.describedFileEntry).toBe(true);
     expect(result.linksUpdated).toBe(1);
     expect(result.description).toBe('A nice photo.');
-    expect(repos.files.update).toHaveBeenCalledWith(baseEntry.id, { description: 'A nice photo.' });
+    // The vision call is handed the stored bytes under the link's id and stored type.
+    expect(mockGenerate).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'link-chat', mimeType: 'image/webp', filepath: '/api/v1/files/link-chat', data: Buffer.from('imagebytes').toString('base64') }),
+      repos,
+      'user-1',
+      { chatId: 'chat-1' },
+    );
+    expect(repos.files.update).not.toHaveBeenCalled();
+    expect(repos.docMountFiles.findBySha256).toHaveBeenCalledWith(SHA);
     expect(repos.docMountFileLinks.update).toHaveBeenCalledWith(
       'link-chat',
       expect.objectContaining({
@@ -157,22 +172,27 @@ describe('autoDescribeChatImageAttachment', () => {
     expect(mockEnqueueEmbedding).toHaveBeenCalledWith('mp-uploads');
   });
 
+  it('returns no-bytes when the stored bytes cannot be read', async () => {
+    const repos = buildRepos();
+    mockReadBytes.mockResolvedValue(null);
+
+    const result = await autoDescribeChatImageAttachment({ linkId: 'link-chat', userId: 'user-1', repos: repos as any });
+
+    expect(result.skipReason).toBe('no-bytes');
+    expect(mockGenerate).not.toHaveBeenCalled();
+  });
+
   it('returns describe-failed when the vision LLM cannot produce a description', async () => {
     const repos = buildRepos();
-    repos.files.findById.mockResolvedValue(baseEntry);
-    mockDownload.mockResolvedValue(Buffer.from('imagebytes'));
     mockGenerate.mockResolvedValue({
       type: 'unsupported',
       error: 'No vision profile configured',
     });
 
-    const result = await autoDescribeChatImageAttachment({
-      fileEntryId: baseEntry.id,
-      userId: 'user-1',
-      repos: repos as any,
-    });
+    const result = await autoDescribeChatImageAttachment({ linkId: 'link-chat', userId: 'user-1', repos: repos as any });
 
     expect(result.skipReason).toBe('describe-failed');
+    expect(repos.docMountFileLinks.update).not.toHaveBeenCalled();
     expect(repos.files.update).not.toHaveBeenCalled();
   });
 });

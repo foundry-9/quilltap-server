@@ -36,7 +36,7 @@ import { resolveAesthetic } from '@/lib/image-gen/aesthetic';
 import { resolveAvatarImageProfile } from '@/lib/image-gen/profile-resolution';
 import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
-import { createGeneratedFileRow, linkMetaForGenerated, type GeneratedPicture } from '@/lib/files/generated-file-row';
+import { linkMetaForGenerated, type GeneratedPicture } from '@/lib/files/generated-file-row';
 import { storedFileUrl } from '@/lib/files/stored-file-ref';
 import { saveFileToCharacterGallery } from '@/lib/photos/character-gallery-service';
 import { trackActivity } from '@/lib/background-jobs/activity-registry';
@@ -208,7 +208,8 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
       generationModeration: failover.moderation,
     };
     // The link's meta and subjects are written beside it with the bytes
-    // (refactor 4.17 Phase 7).
+    // (refactor 4.17 Phase 7), and are the preview's only record: no `files`
+    // row (Phase 8 part 2).
     const written = await writeCharacterAvatarToVault({
       characterId,
       kind: 'history',
@@ -218,13 +219,6 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
       ...linkMetaForGenerated(picture),
     });
 
-    const file = await createGeneratedFileRow(repos, {
-      userId: user.id,
-      originalFilename: decoded.filename,
-      stored: written,
-      ...picture,
-    });
-
     // #465: the builder promises the preview lands in the character's photos,
     // and the header count and Photo Gallery read only the album (`photos/`).
     // Hard-link the same bytes there through the gallery's own door, as
@@ -232,13 +226,13 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
     // and the portrait returned; it is logged, not fatal.
     let albumLinkId: string | null = null;
     try {
-      const saved = await saveFileToCharacterGallery({ characterId, fileId: file.id, repos });
+      const saved = await saveFileToCharacterGallery({ characterId, linkId: written.linkId, repos });
       albumLinkId = saved.linkId;
     } catch (albumError) {
       logger.warn('[Avatar Preview] Could not copy the preview into the photo album', {
         context: LOG_CONTEXT,
         characterId,
-        fileId: file.id,
+        linkId: written.linkId,
         error: getErrorMessage(albumError),
       });
     }
@@ -246,7 +240,6 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
     logger.info('[Avatar Preview] Preview saved', {
       context: LOG_CONTEXT,
       characterId,
-      fileId: file.id,
       linkId: written.linkId,
       albumLinkId,
       profileId: failover.profile.id,
@@ -254,7 +247,7 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
     });
 
     // The preview is addressed by the link the vault write created (refactor
-    // 4.17, Phase 3); its row records the same link.
+    // 4.17, Phase 3).
     return NextResponse.json({
       fileId: written.linkId,
       albumLinkId,

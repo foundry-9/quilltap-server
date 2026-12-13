@@ -33,7 +33,7 @@
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { writeWardrobeItemImage, type WardrobeImageKind } from '@/lib/file-storage/wardrobe-image-bridge';
-import { createGeneratedFileRow, linkMetaForGenerated, type GeneratedPicture } from '@/lib/files/generated-file-row';
+import { linkMetaForGenerated, type GeneratedPicture } from '@/lib/files/generated-file-row';
 import { resolveAesthetic, getProjectOfficialMountPointId } from '@/lib/image-gen/aesthetic';
 import { withArtDirection } from '@/lib/image-gen/avatar-prompt';
 import { resolveWardrobeImageProfile } from '@/lib/image-gen/profile-resolution';
@@ -43,7 +43,7 @@ import { resolveConciergeSettings } from '@/lib/concierge/resolver';
 import { generateImageWithConciergeFailover, getConciergeTrail } from '@/lib/services/dangerous-content/image-failover';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { RouteAttempt } from '@/lib/schemas/chat.types';
-import type { FileEntry, FileSource } from '@/lib/schemas/file.types';
+import type { FileSource } from '@/lib/schemas/file.types';
 import type { ImageProfile } from '@/lib/schemas/types';
 import {
   assertItemImageChoice,
@@ -56,6 +56,8 @@ import {
   ForeignWardrobeImageError,
   listWardrobeItemImages,
   pictureIdOf,
+  writtenItemPictureOf,
+  type WrittenItemPicture,
   type ItemPicture,
   type ItemPictureRepos,
   removeImageFile,
@@ -196,7 +198,7 @@ export function createItemImages<
     assertItemImageChoice(repos, itemId, fileId, stored);
 
   /** Store a new picture for the item and make it current. */
-  async function add(repos: RepositoryContainer, home: Home, input: AddItemImageInput): Promise<{ file: FileEntry; linkId: string; record: R | null }> {
+  async function add(repos: RepositoryContainer, home: Home, input: AddItemImageInput): Promise<{ picture: WrittenItemPicture; linkId: string; record: R | null }> {
     const mountPointId = await home.location.writableMountPointId();
     const picture: GeneratedPicture = {
       width: input.width ?? null,
@@ -222,25 +224,20 @@ export function createItemImages<
       imagesFolder,
       ...linkMetaForGenerated(picture),
     });
-    const file = await createGeneratedFileRow(repos, {
-      userId: input.userId,
-      originalFilename: written.leafName,
-      stored: written,
-      ...picture,
-    });
     // The item binds the link the bridge wrote (refactor 4.17, Phase 3); the
-    // row records the same link as `mountLinkId`.
+    // link and its meta are the picture's only record (no `files` row since
+    // Phase 8 part 2).
     const record = await home.location.update(home.record.id, { imageFileId: written.linkId });
     logger.info(`${tags.images} Added ${noun} picture`, {
       context: LOG_CONTEXT,
       scope: home.location.scope,
       [idKey]: home.record.id,
-      fileId: file.id,
       linkId: written.linkId,
       kind: input.kind,
       sizeBytes: written.sizeBytes,
     });
-    return { file, linkId: written.linkId, record };
+    // Answered from the write itself: in the job child a read would not see it.
+    return { picture: writtenItemPictureOf(written, picture), linkId: written.linkId, record };
   }
 
   /** Make one of the item's own pictures current. */
@@ -350,7 +347,7 @@ export function createItemImages<
     if (!decoded) {
       throw new GenerationError('The image provider returned no picture', failover.trail.length ? failover.trail : null, false);
     }
-    const { file, linkId } = await add(repos, home, {
+    const { linkId } = await add(repos, home, {
       userId,
       kind: 'generated',
       content: decoded.buffer,
@@ -364,7 +361,6 @@ export function createItemImages<
     logger.info(`${tags.generation} ${noun} picture generated`, {
       context: GEN_CONTEXT,
       [idKey]: home.record.id,
-      fileId: file.id,
       linkId,
       profileId: failover.profile.id,
       rerouted: failover.rerouted,

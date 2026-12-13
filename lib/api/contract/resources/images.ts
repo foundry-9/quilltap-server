@@ -12,7 +12,7 @@ export const images = defineResource({
   summary: 'Stored files as images: the image gallery\'s view, with uploads, URL imports, generation and their tags',
   routes: {
     '/api/v1/images': {
-      GET: { default: read('List image files with their tags and usage counts, optionally by tag; each entry\'s `id` is its link id, `fileId` its row id. Reads `files` rows; the pickers moved to Library views in 4.18', { query: listImagesQuery, agentOnly: true }) },
+      GET: { default: read('List stored pictures (links whose meta says IMAGE) with their tags and usage counts, optionally by tag; `id` and `fileId` are the link id. The pickers moved to Library views in 4.18', { query: listImagesQuery, agentOnly: true }) },
       POST: {
         default: write('Upload an image (multipart) or import one from a URL (JSON); answers with its link id', { response: 'ImageCreatedResponse' }),
         actions: {
@@ -21,7 +21,7 @@ export const images = defineResource({
       },
     },
     '/api/v1/images/[id]': {
-      GET: { default: read('Get one image by its link id or `files.id`, with its usages and the character albums that hold a copy; also answers for an album link id') },
+      GET: { default: read('Get one image by its link id (or an old `files.id` through its alias), from its link and meta, with its usages and the character albums that hold a copy; a picture with no meta answers a slim album record') },
       POST: {
         actions: {
           'add-tag': write('Tag an image with a chat or theme', { input: addTagSchema }),

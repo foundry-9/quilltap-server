@@ -60,10 +60,10 @@ beforeEach(() => {
 })
 
 describe('addWardrobeItemImage', () => {
-  it('writes a files row with the stored type and no label (bug 132)', async () => {
+  it('records the picture in its link meta with no label (bug 132) and writes no files row', async () => {
     const repos = makeRepos()
     const home = makeHome('item-1')
-    const { file } = await addWardrobeItemImage(repos as never, home, {
+    const { picture } = await addWardrobeItemImage(repos as never, home, {
       userId: 'user-1',
       kind: 'generated',
       content: Buffer.from('x'),
@@ -73,26 +73,23 @@ describe('addWardrobeItemImage', () => {
       generationPrompt: 'the prompt',
     })
 
-    expect(repos.files.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        originalFilename: '20261009-120000-imported.webp',
-        mimeType: 'image/webp',
-        size: 42,
+    expect(mockWriteImage).toHaveBeenCalledWith(expect.objectContaining({
+      meta: expect.objectContaining({
         width: 800,
         height: 1200,
-        linkedTo: ['item-1'],
         tags: ['item-1'],
         source: 'GENERATED',
         category: 'IMAGE',
         generationPrompt: 'the prompt',
-        description: null,
-        storageKey: 'mount-blob:vault-1:blob-1',
       }),
-      expect.objectContaining({ id: expect.any(String) }),
-    )
-    // The item binds the bridge's link id, not the row's (refactor 4.17).
+      subjects: ['item-1'],
+    }))
+    // No `files` row (refactor 4.17 Phase 8 part 2).
+    expect(repos.files.create).not.toHaveBeenCalled()
+    // The item binds the bridge's link id (refactor 4.17), and the answer is
+    // the picture as stored.
     expect(home.update).toHaveBeenCalledWith({ imageFileId: 'link-1' })
-    expect(home.update).not.toHaveBeenCalledWith({ imageFileId: file.id })
+    expect(picture).toEqual(expect.objectContaining({ linkId: 'link-1', sizeBytes: 42, generationPrompt: 'the prompt' }))
   })
 })
 
@@ -112,7 +109,7 @@ describe('linkWardrobeItemImage', () => {
     mockReadBytes.mockResolvedValue({ bytes: Buffer.from('photo-bytes'), mimeType: 'image/webp', sha256: SHA, sizeBytes: 11, fileType: 'blob' })
     const home = makeHome('item-2')
 
-    const { file } = await linkWardrobeItemImage(repos as never, home, { userId: 'user-1', sourceFileId: 'link-src' })
+    const { picture } = await linkWardrobeItemImage(repos as never, home, { userId: 'user-1', sourceFileId: 'link-src' })
 
     expect(mockReadBytes).toHaveBeenCalledWith('vault-1', 'Wardrobe/images/item-1/photo.webp')
     // Its provenance comes from the link meta, not a `files` row.
@@ -123,12 +120,11 @@ describe('linkWardrobeItemImage', () => {
       kind: 'imported',
       content: Buffer.from('photo-bytes'),
       contentType: 'image/webp',
+      meta: expect.objectContaining({ source: 'IMPORTED', width: 640, height: 480 }),
+      subjects: ['item-2'],
     }))
-    expect(repos.files.create).toHaveBeenCalledWith(
-      expect.objectContaining({ linkedTo: ['item-2'], source: 'IMPORTED', width: 640, height: 480 }),
-      expect.anything(),
-    )
-    expect(file.id).not.toBe('file-src')
+    expect(repos.files.create).not.toHaveBeenCalled()
+    expect(picture.linkId).toBe('link-1')
     // The new picture is current by its own link (refactor 4.17).
     expect(home.update).toHaveBeenCalledWith({ imageFileId: 'link-1' })
   })

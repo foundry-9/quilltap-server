@@ -87,9 +87,11 @@ export function hasAssociations(associations: FileAssociation): boolean {
  * The `files` rows that describe a link: the row recording it, and any row
  * whose alias names it while that row records no live link of its own (a row
  * written before 4.17; refactor 4.17 Phase 4's alias table). Twins whose
- * aliases share one link are all its rows.
+ * aliases share one link are all its rows. Read before the link goes (its
+ * aliases go with it). Also used by a replacement (`removeReplacedStoredFile`),
+ * which takes an older file's rows with its link.
  */
-async function rowsDescribingLink(
+export async function rowsDescribingLink(
   linkId: string,
   repos: Pick<RepositoryContainer, 'files' | 'docMountLinkAliases' | 'docMountFileLinks'>,
 ): Promise<FileEntry[]> {

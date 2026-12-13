@@ -474,10 +474,12 @@ describe('Cascade Delete Utilities', () => {
         return { findByDefaultImageId }
       }
 
-      it('finds the row through the alias and lists it, and only it', async () => {
+      it('finds the row through the alias and lists its stored file by link, and only it', async () => {
         install()
         const result = await findExclusiveImagesForChats(['chat-1'])
-        expect(result.map((f) => f.id)).toEqual(['row-old'])
+        // Addressed by the link (refactor 4.17 Phase 8 part 2: the delete goes
+        // through the door by link id), with the row that describes it.
+        expect(result.map((f) => [f.id, f.linkId, f.file?.id])).toEqual([['link-old', 'link-old', 'row-old']])
       })
 
       it('keeps the row when a character holds it by the alias link', async () => {
@@ -486,6 +488,44 @@ describe('Cascade Delete Utilities', () => {
         expect(result).toEqual([])
         expect(findByDefaultImageId).toHaveBeenCalledWith('link-old')
       })
+    })
+  })
+
+  describe('findExclusiveImagesForChats with attachments that have no files row (refactor 4.17 Phase 8 part 2)', () => {
+    function install(subjects: Record<string, string[]>, defaultImageIds: string[] = []) {
+      mockGetRepositories.mockReturnValue({
+        chats: {
+          getMessages: jest.fn().mockResolvedValue([createMockMessage('msg-1', ['link-new', 'link-shared'])]),
+        },
+        files: { findByIdsOrMountLinkIds: jest.fn(async () => []) },
+        docMountLinkAliases: {
+          findLegacyFileIdsByLinkId: jest.fn(async () => []),
+          findLinkIdsByLegacyFileIds: jest.fn(async () => new Map()),
+        },
+        docMountFileLinks: {
+          findByIdsWithContent: jest.fn(async (ids: string[]) => ids.map((id) => ({ id, mountPointId: 'uploads', relativePath: `chat/${id}.webp` }))),
+        },
+        docMountLinkMeta: {
+          findSubjectsByLinkIds: jest.fn(async (ids: readonly string[]) =>
+            new Map(ids.filter((id) => subjects[id]).map((id) => [id, subjects[id]]))),
+        },
+        characters: {
+          findByDefaultImageId: jest.fn(async (id: string) => (defaultImageIds.includes(id) ? [createMockCharacter()] : [])),
+          findByAvatarOverrideImageId: jest.fn().mockResolvedValue([]),
+        },
+      } as any)
+    }
+
+    it('lists an attachment filed only for the chat, by its link', async () => {
+      install({ 'link-new': ['chat-1'], 'link-shared': ['chat-1', 'chat-elsewhere'] })
+      const result = await findExclusiveImagesForChats(['chat-1'])
+      expect(result).toEqual([{ id: 'link-new', linkId: 'link-new', file: null }])
+    })
+
+    it('keeps one a character uses', async () => {
+      install({ 'link-new': ['chat-1'], 'link-shared': ['chat-1'] }, ['link-new'])
+      const result = await findExclusiveImagesForChats(['chat-1'])
+      expect(result.map((f) => f.id)).toEqual(['link-shared'])
     })
   })
 

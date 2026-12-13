@@ -15,7 +15,7 @@ import { trackActivity } from '@/lib/background-jobs/activity-registry';
 import { getImageProviderConstraints } from '@/lib/plugins/provider-registry';
 import { resolveProfileLoras } from '@/lib/image-gen/params-builder';
 import { decodeProviderImage, makeLoggedImageAttempt, type DecodedProviderImage } from '@/lib/image-gen/image-attempt';
-import { createGeneratedFileRow, linkMetaForGenerated, type GeneratedPicture } from '@/lib/files/generated-file-row';
+import { linkMetaForGenerated, type GeneratedPicture } from '@/lib/files/generated-file-row';
 import { storedFileUrl } from '@/lib/files/stored-file-ref';
 import type { GenerationModeration } from '@/lib/schemas/file.types';
 import type { ImageGenParams, ImageOrientation } from '@quilltap/plugin-sdk';
@@ -156,15 +156,10 @@ async function saveGeneratedImage(
   }
 ): Promise<GeneratedImageResult> {
   try {
-    const { buffer, mimeType: finalMimeType, filename: originalFilename, sha256 } = decoded;
+    const { buffer, mimeType: finalMimeType, filename: originalFilename } = decoded;
 
     // Build linkedTo array
     const linkedTo = chatId ? [chatId] : [];
-
-    const repos = getRepositories();
-
-    // Generate a new file ID
-    const fileId = crypto.randomUUID();
 
     // Generic image-tool output goes into the Lantern Backgrounds mount under
     // `tool/`. The mount is provisioned by provision-lantern-backgrounds-mount-v1;
@@ -200,25 +195,16 @@ async function saveGeneratedImage(
       ...linkMetaForGenerated(picture),
     });
 
-    // Create metadata in repository. The bridge may have transcoded the
-    // bytes (bitmaps → WebP), so the FileEntry's mime/size must reflect
-    // what's on disk, not the input contentType/buffer length.
-    // IMPORTANT: Pass the fileId to ensure metadata matches storage path
-    const fileEntry = await createGeneratedFileRow(repos, {
-      id: fileId,
-      userId,
-      originalFilename,
-      stored: written,
-      ...picture,
-    });
-
     // The picture is addressed by the link the bridge wrote (refactor 4.17,
-    // Phase 3): the tool result, its URLs and the Lantern's notice all carry
-    // it, and the row records it as `mountLinkId`. In an autonomous turn's
-    // job child the bridge ran over host-RPC, so the link id is real.
+    // Phase 3), and the link and its meta are its only record: no `files`
+    // row (Phase 8 part 2). The tool result, its URLs and the Lantern's
+    // notice all carry the link id. In an autonomous turn's job child the
+    // bridge ran over host-RPC, so the link id is real. The bridge may have
+    // transcoded the bytes (bitmaps → WebP), so the result reports what it
+    // stored, not the input's type and size.
     const linkId = written.linkId;
     const filepath = storedFileUrl(linkId);
-    logger.debug('[ImageGeneration] Generated image stored', { fileId: fileEntry.id, linkId, chatId: chatId ?? null });
+    logger.debug('[ImageGeneration] Generated image stored', { linkId, chatId: chatId ?? null });
 
     if (chatId) {
       const requesterName = await resolveRequesterName(chatId, callingParticipantId);
@@ -233,14 +219,14 @@ async function saveGeneratedImage(
     return {
       id: linkId,
       url: `/api/v1/images/${linkId}`,
-      filename: fileEntry.originalFilename,
+      filename: originalFilename,
       revisedPrompt: metadata.revisedPrompt,
       filepath,
-      mimeType: fileEntry.mimeType,
-      size: fileEntry.size,
-      width: fileEntry.width ?? undefined,
-      height: fileEntry.height ?? undefined,
-      sha256: fileEntry.sha256,
+      mimeType: written.storedMimeType,
+      size: written.sizeBytes,
+      width: decoded.width ?? undefined,
+      height: decoded.height ?? undefined,
+      sha256: written.sha256,
     };
   } catch (error) {
     throw new ImageGenerationError(

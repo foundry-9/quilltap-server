@@ -1,9 +1,9 @@
 /**
  * Wardrobe picture import (wardrobe-item-images.md §7): each exported picture
- * row is re-minted against the blob the imported vault carried, keeping the
- * exported file id when it is free, and the item is pointed at the link that
- * holds its own copy (refactor 4.17 Phase 5: a stored reference is a link id).
- * The exported `files.id` maps to that link in `idMaps.storedFiles`.
+ * record's meta lands on the link the imported vault carried (no `files` row
+ * since refactor 4.17 Phase 8 part 2), and the item is pointed at the link
+ * that holds its own copy (refactor 4.17 Phase 5: a stored reference is a
+ * link id). The exported `files.id` maps to that link in `idMaps.storedFiles`.
  */
 
 jest.mock('@/lib/logger', () => {
@@ -15,11 +15,6 @@ jest.mock('@/lib/logger', () => {
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
 }))
-
-jest.mock('crypto', () => {
-  const actual = jest.requireActual('crypto')
-  return { ...actual, randomUUID: jest.fn(() => 'minted-file-id') }
-})
 
 import { importWardrobeItemImages, mapWardrobePictureLinks } from '@/lib/import/quilltap-import/import-wardrobe-images'
 import { getRepositories } from '@/lib/repositories/factory'
@@ -97,7 +92,7 @@ beforeEach(() => {
 })
 
 describe('importWardrobeItemImages', () => {
-  it('re-mints the file row against the imported vault blob, preserving the free exported id', async () => {
+  it('gives the imported vault link the picture\'s meta, writes no row, and points the item at the link', async () => {
     const warnings: string[] = []
     const idMaps = makeIdMaps()
     const created = await importWardrobeItemImages([makeCharacter()], idMaps, warnings)
@@ -108,20 +103,8 @@ describe('importWardrobeItemImages', () => {
       NEW_VAULT,
       `Wardrobe/images/${ITEM_ID}/${LEAF}`,
     )
-    expect(repos.files.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        sha256: 'sha-1',
-        size: 999,
-        originalFilename: LEAF,
-        mimeType: 'image/webp',
-        linkedTo: [ITEM_ID],
-        category: 'IMAGE',
-        source: 'GENERATED',
-        generationPrompt: 'emerald velvet opera coat',
-        storageKey: `mount-blob:${NEW_VAULT}:blob-1`,
-      }),
-      { id: 'file-1', createdAt: '2026-01-01T12:00:00.000Z' },
-    )
+    expect(repos.files.create).not.toHaveBeenCalled()
+    expect(repos.files.findById).not.toHaveBeenCalled()
     // A pre-4.17 bundle's item names its picture by `files.id`: the item now
     // names the link that holds the copy, and the bundle's id maps to it.
     expect(repos.wardrobe.update).toHaveBeenCalledWith(ITEM_ID, { imageFileId: 'vault-link-1' }, NEW_CHAR)
@@ -152,15 +135,6 @@ describe('importWardrobeItemImages', () => {
     })
     await importWardrobeItemImages([character], makeIdMaps(), [])
     expect(repos.docMountBlobs.updateDescription).not.toHaveBeenCalled()
-  })
-
-  it('mints a fresh row id when the exported one is taken; the item still names the link', async () => {
-    repos.files.findById.mockResolvedValue({ id: 'file-1' })
-    const created = await importWardrobeItemImages([makeCharacter()], makeIdMaps(), [])
-
-    expect(created).toBe(1)
-    expect(repos.files.create.mock.calls[0][1]).toMatchObject({ id: 'minted-file-id' })
-    expect(repos.wardrobe.update).toHaveBeenCalledWith(ITEM_ID, { imageFileId: 'vault-link-1' }, NEW_CHAR)
   })
 
   it('a 4.17 bundle that names the picture by its vault link follows the store phase\'s map', async () => {
@@ -220,8 +194,8 @@ describe('importWardrobeItemImages', () => {
     expect(repos.docMountFileLinks.findByMountPointAndPath).not.toHaveBeenCalled()
   })
 
-  it('turns a create failure into a warning, never a throw', async () => {
-    repos.files.create.mockRejectedValue(new Error('constraint'))
+  it('turns a meta write failure into a warning, never a throw', async () => {
+    repos.docMountLinkMeta.upsertLinkMeta.mockRejectedValue(new Error('constraint'))
     const warnings: string[] = []
     await expect(importWardrobeItemImages([makeCharacter()], makeIdMaps(), warnings)).resolves.toBe(0)
     expect(warnings.some((w) => w.includes('constraint'))).toBe(true)

@@ -19,6 +19,12 @@
  *   diagnostics/<safeFilename>    — capabilities-report exports
  *   restored/<safeFilename>       — backup-restore replay of project-less files
  *   imported/<safeFilename>       — `.qtap` file-library import of project-less files
+ *   imported/<folder>/<safeFilename> — the same, for a file the bundle filed
+ *                                   under a folder (refactor 4.17 Phase 8 part 2;
+ *                                   `filedFolderPaths` reads the folder back)
+ *   uploads/<safeFilename>        — Files API uploads with no project and no folder
+ *   <folder>/<safeFilename>       — Files API uploads with no project, filed
+ *                                   under the folder they named
  *   recovered/<safeFilename>      — stray files found loose in `files/` and kept
  *                                   (`lib/files/stray-files.ts`)
  *
@@ -30,7 +36,8 @@
  */
 
 import { getUserUploadsMountPointId } from '@/lib/instance-settings';
-import { sanitizeLeafName } from './bridge-path-helpers';
+import { safeStoreFolder, sanitizeLeafName } from './bridge-path-helpers';
+import { logger } from '@/lib/logger';
 import { resolveInstanceStore, writeStoreBlob, type StoredBlob } from './store-blob';
 import type { LinkMetaWrite } from '@/lib/schemas/mount-index.types';
 import { linkMetaWriteOf } from './link-meta-write';
@@ -62,6 +69,12 @@ interface WriteUserUploadInput extends LinkMetaWrite {
   content: Buffer;
   contentType: string;
   subfolder: UserUploadsSubfolder;
+  /**
+   * A folder to file under instead of `subfolder`, as a store path from the
+   * Uploads root (`Letters/2026`, `imported/story-backgrounds`); empty or
+   * absent files under `subfolder`. Made safe by `safeStoreFolder`.
+   */
+  folder?: string | null;
   description?: string;
 }
 
@@ -81,9 +94,15 @@ export async function writeUserUploadToMountStore(
   }
 
   const safeName = sanitizeLeafName(input.filename);
+  const folderDir = safeStoreFolder(input.folder) || input.subfolder;
+  logger.debug('Writing a file into Quilltap Uploads', {
+    mountPointId: target.mountPointId,
+    folder: folderDir,
+    fileName: safeName,
+  });
   return writeStoreBlob({
     mountPointId: target.mountPointId,
-    relativePath: `${input.subfolder}/${safeName}`,
+    relativePath: `${folderDir}/${safeName}`,
     content: input.content,
     contentType: input.contentType,
     originalFileName: safeName,

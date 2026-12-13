@@ -15,6 +15,7 @@ import { POST } from '@/app/api/v1/images/route'
 import { getServerSession } from '@/lib/auth/session'
 import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory'
 import { createImageProvider } from '@/lib/llm/plugin-factory'
+import { writeLanternBackgroundToMountStore } from '@/lib/file-storage/lantern-store-bridge'
 import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key'
 import { imageProfileBase } from '@/lib/profiles/kind-descriptors'
 import { resolveConciergeSettings } from '@/lib/concierge/resolver'
@@ -295,10 +296,11 @@ describe('POST /api/v1/images?action=generate — image profiles (#634)', () => 
     const response = await POST(request({ prompt: 'a lighthouse at dusk', profileId: PROFILE_ID }))
 
     expect(response.status).toBe(201)
-    expect((mockRepos as any).files.create).toHaveBeenCalledWith(
-      expect.objectContaining({ generationModel: 'grok-2-image', generationModeration: 'uncensored-failover' }),
-      expect.anything(),
-    )
+    // The record is the picture's link meta (refactor 4.17 Phase 8 part 2: no `files` row).
+    expect(writeLanternBackgroundToMountStore).toHaveBeenCalledWith(expect.objectContaining({
+      meta: expect.objectContaining({ generationModel: 'grok-2-image', generationModeration: 'uncensored-failover' }),
+    }))
+    expect((mockRepos as any).files.create).not.toHaveBeenCalled()
     expect((await response.json()).metadata).toEqual(expect.objectContaining({ provider: 'GROK', model: 'grok-2-image' }))
   })
 })

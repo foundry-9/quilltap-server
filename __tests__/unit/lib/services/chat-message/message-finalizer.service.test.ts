@@ -155,7 +155,9 @@ describe('message-finalizer.service', () => {
       })
     )
     expect(toolExecution.saveToolMessages).toHaveBeenCalled()
-    expect(repos.files.addLink).toHaveBeenCalledWith('img-1', 'assistant-1')
+    // Filed for the message on its link only (refactor 4.17 Phase 8 part 2: no `files` row edit).
+    expect(repos.docMountLinkMeta.addSubject).toHaveBeenCalledWith('img-1', 'assistant-1')
+    expect(repos.files.addLink).not.toHaveBeenCalled()
   })
 
   it('saveAssistantMessage files the message as a subject of each attached picture\'s link (refactor 4.17 Phase 7)', async () => {

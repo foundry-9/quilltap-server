@@ -6,6 +6,7 @@
 
 import {
   findStoredFilesByLinkIds,
+  findStoredFilesBySha256,
   findStoredFilesBySubject,
   findStoredFilesBySubjects,
   findStoredFilesBySubjectsAny,
@@ -68,6 +69,36 @@ describe('by subject', () => {
 
   it('lists a file filed for two subjects once', async () => {
     expect((await findStoredFilesBySubjectsAny(['chat', 'message'], r() as never)).map(f => f.linkId)).toEqual(['a', 'b', 'c'])
+  })
+})
+
+describe('findStoredFilesBySha256 (the content lookup, #659)', () => {
+  it('answers every live link to the content, in the order the links repository gives (oldest first), each with its meta or null', async () => {
+    const holders = [link('upload', { mountPointId: 'uploads' }), link('album-copy', { mountPointId: 'vault' })]
+    const r = {
+      docMountFileLinks: { findBySha256: jest.fn(async () => holders) },
+      docMountLinkMeta: {
+        findByLinkIds: jest.fn(async (ids: readonly string[]) =>
+          new Map(ids.filter(id => id === 'upload').map(id => [id, { linkId: id, category: 'IMAGE', source: 'UPLOADED', tags: [] }]))),
+      },
+    }
+    const found = await findStoredFilesBySha256('f'.repeat(64), r as never)
+    expect(r.docMountFileLinks.findBySha256).toHaveBeenCalledWith('f'.repeat(64))
+    expect(found.map(f => [f.linkId, f.link.mountPointId, f.meta?.category ?? null])).toEqual([
+      ['upload', 'uploads', 'IMAGE'],
+      ['album-copy', 'vault', null],
+    ])
+  })
+
+  it('reads no meta when no link holds the content, and nothing at all for no hash', async () => {
+    const r = {
+      docMountFileLinks: { findBySha256: jest.fn(async () => []) },
+      docMountLinkMeta: { findByLinkIds: jest.fn() },
+    }
+    expect(await findStoredFilesBySha256('a'.repeat(64), r as never)).toEqual([])
+    expect(r.docMountLinkMeta.findByLinkIds).not.toHaveBeenCalled()
+    expect(await findStoredFilesBySha256('', r as never)).toEqual([])
+    expect(r.docMountFileLinks.findBySha256).toHaveBeenCalledTimes(1)
   })
 })
 

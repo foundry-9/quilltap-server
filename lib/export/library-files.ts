@@ -28,7 +28,7 @@ import {
   getLanternBackgroundsMountPointId,
   getUserUploadsMountPointId,
 } from '@/lib/instance-settings';
-import { findFileRowsForIds } from '@/lib/files/stored-file-ref';
+import { rowCaptionsForUncaptionedLinks } from '@/lib/files/stored-file-caption';
 import { projectOwnStoreId } from '@/lib/projects/project-file-stats';
 import { isFileExcludedFromExport } from './excluded-files';
 import type { ExportedLibraryFile, ExportedLinkMeta, LibraryFileStoreKind } from './types';
@@ -138,26 +138,8 @@ export async function listExportableLibraryFiles(
   return entries;
 }
 
-/**
- * The caption of the `files` row behind each link whose own caption is empty
- * (while rows are still written; Phase 11 retires the read), keyed by link
- * id: an auto-description written to the row before the link carried one
- * travels with the file. A `files` export and a store or character export
- * both ask it, so a caption held only on a row reaches every bundle.
- */
-export async function rowCaptionsForUncaptionedLinks(
-  links: ReadonlyArray<{ id: string; description?: string | null }>,
-  repos: Pick<RepositoryContainer, 'files' | 'docMountLinkAliases'>,
-): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
-  const uncaptioned = links.filter((link) => !link.description?.trim()).map((link) => link.id);
-  if (uncaptioned.length === 0) return out;
-  for (const [linkId, row] of await findFileRowsForIds(uncaptioned, repos)) {
-    if (row.description?.trim()) out.set(linkId, row.description);
-  }
-  logger.debug('Read the row captions of uncaptioned links', { links: uncaptioned.length, found: out.size });
-  return out;
-}
+/** Moved to `lib/files/stored-file-caption.ts` (shared with the readers that reuse a caption). */
+export { rowCaptionsForUncaptionedLinks } from '@/lib/files/stored-file-caption';
 
 /** The name a person knows a stored file by. */
 export function libraryFileName(link: Pick<DocMountFileLinkWithContent, 'originalFileName' | 'fileName'>): string {

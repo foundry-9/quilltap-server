@@ -11,8 +11,9 @@
  */
 
 import { extractFileContent } from '@/lib/services/file-content-extractor'
-import { fileStorageManager } from '@/lib/file-storage/manager'
-import type { FileEntry } from '@/lib/schemas/types'
+import { readStoredFileBytes } from '@/lib/files/stored-file-ref'
+import type { StoredFileRecord } from '@/lib/files/stored-file-records'
+import type { StoredFileCaptionRepos } from '@/lib/files/stored-file-caption'
 
 // ============================================================================
 // Mocks
@@ -39,10 +40,8 @@ jest.mock('@/lib/logging/create-logger', () => ({
   })),
 }))
 
-jest.mock('@/lib/file-storage/manager', () => ({
-  fileStorageManager: {
-    downloadFile: jest.fn(),
-  },
+jest.mock('@/lib/files/stored-file-ref', () => ({
+  readStoredFileBytes: jest.fn(),
 }))
 
 const mockConvert = jest.fn()
@@ -55,18 +54,26 @@ jest.mock('@/lib/mount-index/converters/pdf-converter', () => ({
 // Helpers
 // ============================================================================
 
-function pdfFile(): FileEntry {
+// A stored PDF: its link (no row behind it; refactor 4.17 Phase 8 part 2).
+function pdfFile(): StoredFileRecord {
   return {
-    id: 'file-1',
-    userId: 'user-1',
-    originalFilename: 'lore.pdf',
-    mimeType: 'application/pdf',
-    size: 1024,
-    storageKey: 'mount-blob:mp:blob',
-  } as unknown as FileEntry
+    linkId: 'link-1',
+    link: {
+      id: 'link-1',
+      mountPointId: 'mp',
+      relativePath: 'lore.pdf',
+      fileName: 'lore.pdf',
+      originalFileName: 'lore.pdf',
+      originalMimeType: 'application/pdf',
+      fileSizeBytes: 1024,
+    },
+    meta: null,
+  } as unknown as StoredFileRecord
 }
 
-const mockDownload = fileStorageManager.downloadFile as jest.Mock
+const repos = {} as unknown as StoredFileCaptionRepos
+
+const mockRead = readStoredFileBytes as jest.Mock
 
 // ============================================================================
 // Tests
@@ -75,14 +82,14 @@ const mockDownload = fileStorageManager.downloadFile as jest.Mock
 describe('extractFileContent — PDF', () => {
   beforeEach(() => {
     mockConvert.mockReset()
-    mockDownload.mockReset()
-    mockDownload.mockResolvedValue(Buffer.from('%PDF-1.4 not really parsed here'))
+    mockRead.mockReset()
+    mockRead.mockResolvedValue({ bytes: Buffer.from('%PDF-1.4 not really parsed here') })
   })
 
   it('returns the text the PDF reader extracts', async () => {
     mockConvert.mockResolvedValue('Grandma keeps bees on the roof.')
 
-    const result = await extractFileContent(pdfFile())
+    const result = await extractFileContent(pdfFile(), repos)
 
     expect(result.success).toBe(true)
     expect(result.contentType).toBe('text')
@@ -91,9 +98,9 @@ describe('extractFileContent — PDF', () => {
 
   it('falls back to the regex extractor when the PDF reader finds no text', async () => {
     mockConvert.mockResolvedValue('   ')
-    mockDownload.mockResolvedValue(Buffer.from('BT (Fallback lore line) Tj ET', 'latin1'))
+    mockRead.mockResolvedValue({ bytes: Buffer.from('BT (Fallback lore line) Tj ET', 'latin1') })
 
-    const result = await extractFileContent(pdfFile())
+    const result = await extractFileContent(pdfFile(), repos)
 
     expect(result.success).toBe(true)
     expect(result.content).toContain('Fallback lore line')
@@ -102,9 +109,9 @@ describe('extractFileContent — PDF', () => {
   it('falls back when the PDF reader fails', async () => {
     // The reader logs and answers '' on any failure (e.g. DOMMatrix missing)
     mockConvert.mockResolvedValue('')
-    mockDownload.mockResolvedValue(Buffer.from('BT (Recovered text) Tj ET', 'latin1'))
+    mockRead.mockResolvedValue({ bytes: Buffer.from('BT (Recovered text) Tj ET', 'latin1') })
 
-    const result = await extractFileContent(pdfFile())
+    const result = await extractFileContent(pdfFile(), repos)
 
     expect(result.success).toBe(true)
     expect(result.content).toContain('Recovered text')
@@ -113,7 +120,7 @@ describe('extractFileContent — PDF', () => {
   it('reports failure when neither reader finds text', async () => {
     mockConvert.mockResolvedValue('')
 
-    const result = await extractFileContent(pdfFile())
+    const result = await extractFileContent(pdfFile(), repos)
 
     expect(result.success).toBe(false)
     expect(result.contentType).toBe('error')
@@ -122,7 +129,7 @@ describe('extractFileContent — PDF', () => {
   it('truncates very long PDF text', async () => {
     mockConvert.mockResolvedValue('x'.repeat(60000))
 
-    const result = await extractFileContent(pdfFile())
+    const result = await extractFileContent(pdfFile(), repos)
 
     expect(result.success).toBe(true)
     expect(result.truncated).toBe(true)

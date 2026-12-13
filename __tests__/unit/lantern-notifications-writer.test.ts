@@ -106,10 +106,11 @@ describe('postLanternImageNotification', () => {
     // character reading the message in chat history has the handle required
     // to call keep_image / show_image on it.
     expect(message.content as string).toContain('f1')
-    expect(addLink).toHaveBeenCalledWith('f1', message.id)
+    // Filed for the message on the link only (refactor 4.17 Phase 8 part 2: no `files` row edit).
+    expect(addLink).not.toHaveBeenCalled()
   })
 
-  it('files the announcing message as a subject of the picture\'s link (refactor 4.17 Phase 7)', async () => {
+  it('files the announcing message as a subject of the picture\'s link, and edits no files row (refactor 4.17 Phases 7 and 8)', async () => {
     const addMessage = jest.fn()
     const addLink = jest.fn()
     const addSubject = jest.fn()
@@ -128,7 +129,7 @@ describe('postLanternImageNotification', () => {
     })
 
     const [, message] = addMessage.mock.calls[0] as [string, Record<string, unknown>]
-    expect(addLink).toHaveBeenCalledWith('f1', message.id)
+    expect(addLink).not.toHaveBeenCalled()
     expect(addSubject).toHaveBeenCalledTimes(1)
     expect(addSubject).toHaveBeenCalledWith('f1', message.id)
   })

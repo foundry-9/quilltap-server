@@ -19,11 +19,6 @@ jest.mock('@/lib/file-storage/wardrobe-image-bridge', () => ({
   writeWardrobeItemImage: (...args: unknown[]) => mockWriteImage(...args),
   deleteWardrobeItemImageLink: jest.fn(async () => true),
 }))
-const mockCreateRow = jest.fn()
-jest.mock('@/lib/files/generated-file-row', () => ({
-  ...jest.requireActual('@/lib/files/generated-file-row'),
-  createGeneratedFileRow: (...args: unknown[]) => mockCreateRow(...args),
-}))
 jest.mock('@/lib/wardrobe/item-images', () => ({
   ...jest.requireActual('@/lib/wardrobe/item-images'),
   listWardrobeItemImages: jest.fn(async (_repos: unknown, itemId: string) => files[itemId] ?? []),
@@ -100,7 +95,7 @@ it('deleting the current picture makes the next-newest current; a foreign one is
   await expect(images.remove(repos, home, 'stranger')).rejects.toBeInstanceOf(ForeignItemImageError)
 })
 
-it('a new picture is current by the link the bridge wrote, never the row id (refactor 4.17)', async () => {
+it('a new picture is current by the link the bridge wrote, and writes no files row (refactor 4.17)', async () => {
   mockWriteImage.mockResolvedValue({
     storageKey: 'mount-blob:mp-1:blob-9',
     linkId: 'link-9',
@@ -111,22 +106,22 @@ it('a new picture is current by the link the bridge wrote, never the row id (ref
     sha256: 'sha-9',
     sizeBytes: 9,
   })
-  mockCreateRow.mockResolvedValue({ id: 'file-row-9', mountLinkId: 'link-9' })
   const loc = location()
   const home = { location: loc, record: { id: 't1', imageFileId: null }, item: { id: 't1' } }
 
+  // No `files` repository at all: a row write would throw (Phase 8 part 2).
   const result = await images.add(repos, home, { userId: 'user-1', kind: 'uploaded', content: Buffer.from('x'), contentType: 'image/webp' })
 
   expect(result.linkId).toBe('link-9')
+  // The upload answers with the picture as written: its link and its meta's provenance.
+  expect(result.picture).toEqual(expect.objectContaining({ linkId: 'link-9', source: 'UPLOADED', generationPrompt: null, sizeBytes: 9 }))
   // The bridge carries the picture's link meta and the item as its subject
   // (refactor 4.17 Phase 7).
   expect(mockWriteImage).toHaveBeenCalledWith(expect.objectContaining({
     meta: expect.objectContaining({ category: 'IMAGE', source: 'UPLOADED', tags: ['t1'] }),
     subjects: ['t1'],
   }))
-  expect(mockCreateRow).toHaveBeenCalledWith(repos, expect.objectContaining({ stored: expect.objectContaining({ linkId: 'link-9' }) }))
   expect(loc.update).toHaveBeenCalledWith('t1', { imageFileId: 'link-9' })
-  expect(loc.update).not.toHaveBeenCalledWith('t1', { imageFileId: 'file-row-9' })
 })
 
 it('set-current records the link id whichever id it was chosen by', async () => {

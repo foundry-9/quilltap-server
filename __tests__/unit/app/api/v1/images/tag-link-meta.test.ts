@@ -1,8 +1,7 @@
 /**
- * `POST /api/v1/images/[id]?action=add-tag` and `?action=remove-tag` make the
- * same tag edit on the picture's link meta as on its `files` row (refactor
- * 4.17 Phase 7), through `editTagForFileRow`: the link the row records while
- * it holds the row's bytes.
+ * `POST /api/v1/images/[id]?action=add-tag` and `?action=remove-tag` edit the
+ * picture's link meta, and never a `files` row (refactor 4.17 Phase 8 part
+ * 2). The id is the link id; an older client's row id reaches its row's link.
  *
  * Runs the real route through the real middleware, with the repository
  * container stood in as id-alias-row.test.ts does.
@@ -40,6 +39,19 @@ const ROW = {
 const linkMetaAddTag = jest.fn(async () => true)
 const linkMetaRemoveTag = jest.fn(async () => true)
 
+const LINK = {
+  id: LINK_ID,
+  fileId: 'content-lamp',
+  mountPointId: 'mp-1',
+  relativePath: 'images/lamp.webp',
+  fileName: 'lamp.webp',
+  sha256: 'sha-lamp',
+  fileSizeBytes: 3,
+  createdAt: ROW.createdAt,
+  updatedAt: ROW.updatedAt,
+}
+const META = { linkId: LINK_ID, category: 'IMAGE', source: 'UPLOADED', tags: [THEME_ID], createdAt: ROW.createdAt, updatedAt: ROW.updatedAt }
+
 function install() {
   ;(mockRepos as any).files = {
     ...(mockRepos as any).files,
@@ -56,13 +68,19 @@ function install() {
   }
   ;(mockRepos as any).docMountFileLinks = {
     ...(mockRepos as any).docMountFileLinks,
-    findByFileId: jest.fn(async () => [{ id: LINK_ID }]),
+    findByFileId: jest.fn(async () => [LINK]),
+    findByIdWithContent: jest.fn(async (id: string) => (id === LINK_ID ? LINK : null)),
+    findByIdsWithContent: jest.fn(async (ids: string[]) => (ids.includes(LINK_ID) ? [LINK] : [])),
   }
   ;(mockRepos as any).docMountLinkAliases = {
     findLinkIdByLegacyFileId: jest.fn(async () => null),
     findLegacyFileIdsByLinkId: jest.fn(async () => []),
   }
-  ;(mockRepos as any).docMountLinkMeta = { addTag: linkMetaAddTag, removeTag: linkMetaRemoveTag }
+  ;(mockRepos as any).docMountLinkMeta = {
+    addTag: linkMetaAddTag,
+    removeTag: linkMetaRemoveTag,
+    findByLinkIds: jest.fn(async (ids: readonly string[]) => new Map(ids.includes(LINK_ID) ? [[LINK_ID, META]] : [])),
+  }
 }
 
 function post(action: string, body: unknown) {
@@ -83,12 +101,13 @@ beforeEach(() => {
   install()
 })
 
-describe('POST /api/v1/images/[id] tag actions — link meta (refactor 4.17 Phase 7)', () => {
-  it('add-tag tags the picture\'s link beside its row', async () => {
+describe('POST /api/v1/images/[id] tag actions — link meta only (refactor 4.17 Phase 8 part 2)', () => {
+  it('add-tag tags the picture\'s link, and no row', async () => {
     const res = await POST(post('add-tag', { tagType: 'CHAT', tagId: CHAT_ID }), ctx)
 
     expect(res.status).toBe(201)
-    expect((mockRepos as any).files.addTag).toHaveBeenCalledWith('row-lamp', CHAT_ID)
+    expect((await res.json()).data.imageId).toBe(LINK_ID)
+    expect((mockRepos as any).files.addTag).not.toHaveBeenCalled()
     expect(linkMetaAddTag).toHaveBeenCalledTimes(1)
     expect(linkMetaAddTag).toHaveBeenCalledWith(LINK_ID, CHAT_ID)
   })
@@ -101,12 +120,34 @@ describe('POST /api/v1/images/[id] tag actions — link meta (refactor 4.17 Phas
     expect(linkMetaAddTag).not.toHaveBeenCalled()
   })
 
-  it('remove-tag removes the tag from the picture\'s link beside its row', async () => {
+  it('remove-tag removes the tag from the picture\'s link, and no row', async () => {
     const res = await POST(post('remove-tag', { tagId: THEME_ID }), ctx)
 
     expect(res.status).toBe(200)
-    expect((mockRepos as any).files.removeTag).toHaveBeenCalledWith('row-lamp', THEME_ID)
+    expect((mockRepos as any).files.removeTag).not.toHaveBeenCalled()
     expect(linkMetaRemoveTag).toHaveBeenCalledTimes(1)
     expect(linkMetaRemoveTag).toHaveBeenCalledWith(LINK_ID, THEME_ID)
+  })
+
+  it('an older client\'s row id reaches the row\'s link', async () => {
+    const res = await POST(
+      new NextRequest('http://localhost:3000/api/v1/images/row-lamp?action=add-tag', {
+        method: 'POST',
+        body: JSON.stringify({ tagType: 'CHAT', tagId: CHAT_ID }),
+        headers: { 'Content-Type': 'application/json' },
+      }),
+      { params: Promise.resolve({ id: 'row-lamp' }) } as never,
+    )
+
+    expect(res.status).toBe(201)
+    expect(linkMetaAddTag).toHaveBeenCalledWith(LINK_ID, CHAT_ID)
+  })
+
+  it('a stored file with no meta is not a picture to tag (404)', async () => {
+    ;(mockRepos as any).docMountLinkMeta.findByLinkIds = jest.fn(async () => new Map())
+    const res = await POST(post('add-tag', { tagType: 'CHAT', tagId: CHAT_ID }), ctx)
+
+    expect(res.status).toBe(404)
+    expect(linkMetaAddTag).not.toHaveBeenCalled()
   })
 })

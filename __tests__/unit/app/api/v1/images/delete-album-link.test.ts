@@ -53,6 +53,11 @@ function install() {
   ;(mockRepos as any).docMountFileLinks = {
     ...(mockRepos as any).docMountFileLinks,
     findByIdWithContent: jest.fn(async (id: string) => (id === 'link-album' ? ALBUM_LINK : null)),
+    findByIdsWithContent: jest.fn(async (ids: string[]) => (ids.includes('link-album') ? [ALBUM_LINK] : [])),
+  }
+  // An album picture kept before 4.18: no meta of its own.
+  ;(mockRepos as any).docMountLinkMeta = {
+    findByLinkIds: jest.fn(async () => new Map()),
   }
   ;(mockRepos as any).docMountLinkAliases = {
     findLinkIdByLegacyFileId: jest.fn(async () => null),

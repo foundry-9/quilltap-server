@@ -47,7 +47,8 @@ import {
 import { getPhotoLinkSummaryBySha256, type PhotoLinkSummary } from './photo-link-summary';
 import type { GenerationModeration } from '@/lib/schemas/file.types';
 import { withGenerationModeration } from './uncensored-images';
-import { buildMountFileUrl } from '@/lib/files/stored-file-ref';
+import { buildMountFileUrl, readStoredFileBytes } from '@/lib/files/stored-file-ref';
+import { findStoredFilesByLinkIds, storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
 import type { CharacterPhotoSavedResponse } from '@/lib/api/contract/responses/characters';
 import { getErrorMessage } from '@/lib/error-utils';
 
@@ -357,43 +358,50 @@ export async function removeFromCharacterGallery(
 
 export interface SaveFileToCharacterGalleryInput {
   characterId: string;
-  /** image-v2 FileEntry id to save. */
-  fileId: string;
+  /** The stored picture's link id (a generated preview, an upload). */
+  linkId: string;
   caption?: string | null;
   tags?: string[];
   repos: ReturnType<typeof getRepositories>;
 }
 
 /**
- * Save an existing image-v2 FileEntry into a character's vault `photos/`
- * folder. Reads the bytes from storage and delegates to
- * {@link saveToCharacterGallery}.
+ * Save a stored picture into a character's vault `photos/` folder. Reads the
+ * link, its meta and its bytes (refactor 4.17 Phase 8 part 2: whether or not
+ * a `files` row describes it) and delegates to {@link saveToCharacterGallery}.
  */
 export async function saveFileToCharacterGallery(
   input: SaveFileToCharacterGalleryInput
 ): Promise<SaveToCharacterGalleryOutput> {
-  const { characterId, fileId, caption, tags, repos } = input;
+  const { characterId, linkId, caption, tags, repos } = input;
 
-  // The row's id, or the link id a reference holds from 4.17.
-  const fileEntry = await repos.files.findByIdOrMountLinkId(fileId);
-  if (!fileEntry) {
-    throw new Error(`Image not found: ${fileId}`);
+  const record = (await findStoredFilesByLinkIds([linkId], repos))[0];
+  if (!record) {
+    throw new Error(`Image not found: ${linkId}`);
   }
-  if (fileEntry.category !== 'IMAGE' && !fileEntry.mimeType.startsWith('image/')) {
-    throw new Error(`File ${fileId} is not an image`);
+  const { link, meta } = record;
+  const mimeType = storedMimeTypeOf(link);
+  if (meta?.category !== 'IMAGE' && !mimeType.startsWith('image/')) {
+    throw new Error(`File ${linkId} is not an image`);
   }
 
-  const { fileStorageManager } = await import('@/lib/file-storage/manager');
-  const buffer = await fileStorageManager.downloadFile(fileEntry);
-  if (!buffer || buffer.length === 0) {
-    throw new Error(`Image ${fileId} has empty bytes`);
+  const stored = await readStoredFileBytes(link);
+  if (!stored || stored.bytes.length === 0) {
+    throw new Error(`Image ${linkId} has empty bytes`);
   }
+  logger.debug('Saving a stored picture to a character gallery', {
+    characterId,
+    linkId,
+    mimeType,
+    hasMeta: !!meta,
+    sizeBytes: stored.bytes.length,
+  });
 
   return saveToCharacterGallery({
     characterId,
-    data: buffer,
-    filename: fileEntry.originalFilename,
-    mimeType: fileEntry.mimeType,
+    data: stored.bytes,
+    filename: storedFileNameOf(link),
+    mimeType,
     caption,
     tags,
     repos,

@@ -14,11 +14,12 @@
  */
 
 import { logger } from '@/lib/logger'
-import { fileStorageManager } from '@/lib/file-storage/manager'
 import { formatBytes } from '@/lib/utils/format-bytes'
 import { convertPdfBufferToText } from '@/lib/mount-index/converters/pdf-converter'
-import type { FileEntry } from '@/lib/schemas/types'
 import { getErrorMessage } from '@/lib/error-utils'
+import { readStoredFileBytes } from '@/lib/files/stored-file-ref'
+import { storedFileNameOf, storedMimeTypeOf, type StoredFileRecord } from '@/lib/files/stored-file-records'
+import { storedFileCaption, type StoredFileCaptionRepos } from '@/lib/files/stored-file-caption'
 
 /**
  * Result of content extraction
@@ -265,42 +266,54 @@ function decodePdfEscapes(input: string): string {
 }
 
 /**
- * Handle image file - return description if available
+ * Handle image file - return its caption if it has one
  */
-function handleImageContent(file: FileEntry): ExtractedContent {
-  if (file.description) {
+function handleImageContent(name: string, caption: string | null, width: number | null, height: number | null): ExtractedContent {
+  if (caption) {
     return {
       success: true,
-      content: file.description,
+      content: caption,
       contentType: 'image_description',
     }
   }
 
   return {
     success: true,
-    content: `[Image: ${file.originalFilename}${file.width && file.height ? ` (${file.width}x${file.height})` : ''}]`,
+    content: `[Image: ${name}${width && height ? ` (${width}x${height})` : ''}]`,
     contentType: 'image_description',
   }
 }
 
 /**
- * Extract text content from a file
+ * Extract text content from a stored file: its link (name, type, size, bytes)
+ * and its meta (an image's dimensions). An image answers its caption (the
+ * link's, else the description its `files` row holds, for a file stored
+ * before refactor 4.17 Phase 8 part 2) rather than its bytes.
  *
- * @param file The file entry with metadata
+ * @param file The stored file (link with content, and its meta or null)
+ * @param repos What a caption read needs
  * @returns Extracted content result
  */
-export async function extractFileContent(file: FileEntry): Promise<ExtractedContent> {
-  const log = logger.child({ module: 'file-content-extractor', fileId: file.id })
+export async function extractFileContent(
+  file: StoredFileRecord,
+  repos: StoredFileCaptionRepos,
+): Promise<ExtractedContent> {
+  const log = logger.child({ module: 'file-content-extractor', linkId: file.linkId })
+  const { link, meta } = file
+  const name = storedFileNameOf(link)
+  const mimeType = storedMimeTypeOf(link)
+  const size = link.fileSizeBytes ?? 0
+  log.debug('Extracting stored file content', { mimeType, size, hasMeta: !!meta })
 
   // Handle images - return description
-  if (isImageMimeType(file.mimeType)) {
-
-    return handleImageContent(file)
+  if (isImageMimeType(mimeType)) {
+    const caption = await storedFileCaption(link, repos)
+    return handleImageContent(name, caption, meta?.width ?? null, meta?.height ?? null)
   }
 
   // Check if file is too large
-  if (file.size > 10 * 1024 * 1024) { // 10MB limit for extraction
-    log.warn('File too large for extraction', { size: file.size })
+  if (size > 10 * 1024 * 1024) { // 10MB limit for extraction
+    log.warn('File too large for extraction', { size })
     return {
       success: false,
       contentType: 'error',
@@ -308,21 +321,12 @@ export async function extractFileContent(file: FileEntry): Promise<ExtractedCont
     }
   }
 
-  // Download file from storage
-  let buffer: Buffer
-  try {
-    if (!file.storageKey) {
-      return {
-        success: false,
-        contentType: 'error',
-        error: 'File has no storage key',
-      }
-    }
-    buffer = await fileStorageManager.downloadFile(file)
-  } catch (error) {
-    log.error('Failed to download file from storage', {
-      storageKey: file.storageKey,
-      error: getErrorMessage(error),
+  // Read the bytes from the store
+  const stored = await readStoredFileBytes(link)
+  if (!stored) {
+    log.error('Failed to read stored file bytes', {
+      mountPointId: link.mountPointId,
+      relativePath: link.relativePath,
     })
     return {
       success: false,
@@ -330,33 +334,32 @@ export async function extractFileContent(file: FileEntry): Promise<ExtractedCont
       error: 'Failed to download file from storage',
     }
   }
+  const buffer = stored.bytes
 
   // Handle PDF files
-  if (file.mimeType === 'application/pdf') {
+  if (mimeType === 'application/pdf') {
 
     return extractPdfContent(buffer)
   }
 
   // Handle text-based files
-  if (isTextMimeType(file.mimeType)) {
+  if (isTextMimeType(mimeType)) {
 
-    return extractTextContent(buffer, file.originalFilename)
+    return extractTextContent(buffer, name)
   }
 
   // Handle code files by extension
-  const language = getLanguageFromFilename(file.originalFilename)
+  const language = getLanguageFromFilename(name)
   if (language) {
 
-    return extractTextContent(buffer, file.originalFilename)
+    return extractTextContent(buffer, name)
   }
 
   // Unknown binary format
 
   return {
     success: true,
-    content: `[Binary file: ${file.originalFilename} (${file.mimeType}, ${formatBytes(file.size)})]`,
+    content: `[Binary file: ${name} (${mimeType}, ${formatBytes(size)})]`,
     contentType: 'binary',
   }
 }
-
-

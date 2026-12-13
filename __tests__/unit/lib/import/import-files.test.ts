@@ -11,6 +11,12 @@
  *     written. Recording the archive's values re-introduces the "media_type X
  *     but bytes are Y" class of error.
  *
+ * Since refactor 4.17 Phase 8 part 2 no `files` row is written: the link the
+ * bridge writes, with its meta and subjects, is the record, so these tests
+ * read what reaches the bridge (`written()`: its subjects as `linkedTo`, its
+ * meta's tags as `tags`). A project-less file filed under a folder lands
+ * under `imported/<folder>/`, where its link's path keeps the folder.
+ *
  * Plus the `linkedTo` rule: an attachment pointing at something absent from
  * both the import and this instance is dropped, not kept. A dangling id is not
  * inert — `lib/cascade-delete.ts` reads `linkedTo` to decide whether a file is
@@ -91,6 +97,15 @@ function makeFile(overrides: Record<string, unknown> = {}) {
   }
 }
 
+/** What reached the Uploads bridge, read the way a row used to be. */
+function written(call = 0): Record<string, unknown> {
+  const arg = (writeUserUploadToMountStore as jest.Mock).mock.calls[call][0] as {
+    subjects?: string[]
+    meta?: { tags?: string[] }
+  } & Record<string, unknown>
+  return { ...arg, linkedTo: arg.subjects, tags: arg.meta?.tags }
+}
+
 describe('importFiles', () => {
   let filesCreate: jest.Mock
   let repos: Record<string, unknown>
@@ -124,7 +139,7 @@ describe('importFiles', () => {
     })
   })
 
-  it('discards the exporting instance storage key and records this instance\'s', async () => {
+  it('writes the bytes again through this instance\'s bridge, never carrying the exporting instance\'s storage key', async () => {
     const counts = await importFiles(
       [makeFile()] as never,
       OPTIONS,
@@ -134,21 +149,20 @@ describe('importFiles', () => {
     )
 
     expect(counts.files).toBe(1)
-    const created = filesCreate.mock.calls[0][0] as Record<string, unknown>
-    expect(created.storageKey).toBe('mount-blob:mp-here:blob-here')
-    // Provenance fields and the raw bytes must not land in the row.
-    expect(created).not.toHaveProperty('_sourceStorageKey')
-    expect(created).not.toHaveProperty('dataBase64')
-    expect(created).not.toHaveProperty('_bytesMissing')
+    const arg = written()
+    expect(arg.content).toEqual(Buffer.from('some bytes'))
+    // Provenance fields and the archive's key reach nothing.
+    expect(JSON.stringify({ ...arg, content: null })).not.toContain('mp-elsewhere')
+    expect(arg).not.toHaveProperty('dataBase64')
+    expect(arg).not.toHaveProperty('_bytesMissing')
   })
 
-  it('records the post-bridge mime type and size, not the archive\'s', async () => {
+  it('records no row, so the archive\'s type and size are recorded nowhere: the link holds what the bridge stored', async () => {
     await importFiles([makeFile()] as never, OPTIONS, repos as never, emptyIdMaps(), warnings)
 
-    const created = filesCreate.mock.calls[0][0] as Record<string, unknown>
-    // The archive said image/png at 1234 bytes; the bridge transcoded.
-    expect(created.mimeType).toBe('image/webp')
-    expect(created.size).toBe(999)
+    expect(filesCreate).not.toHaveBeenCalled()
+    // The archive's type is only the bridge's hint; it may transcode.
+    expect(written().contentType).toBe('image/png')
   })
 
   it('routes a project-bound file through the project store bridge', async () => {
@@ -164,10 +178,34 @@ describe('importFiles', () => {
     )
 
     expect(fileStorageManager.uploadFile).toHaveBeenCalledTimes(1)
+    expect(fileStorageManager.uploadFile).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'proj-new', folderPath: '/plates/' }))
     expect(writeUserUploadToMountStore).not.toHaveBeenCalled()
-    const created = filesCreate.mock.calls[0][0] as Record<string, unknown>
-    expect(created.projectId).toBe('proj-new')
-    expect(created.storageKey).toBe('mount-blob:mp-project:blob-project')
+    // The link in the project's store keeps its folder: no row (refactor 4.17
+    // Phase 8 part 2).
+    expect(filesCreate).not.toHaveBeenCalled()
+  })
+
+  it('writes no row for a project-less file at the root (refactor 4.17 Phase 8 part 2)', async () => {
+    const counts = await importFiles(
+      [makeFile({ folderPath: '/' })] as never,
+      OPTIONS,
+      repos as never,
+      emptyIdMaps(),
+      warnings
+    )
+
+    expect(counts.files).toBe(1)
+    expect(writeUserUploadToMountStore).toHaveBeenCalledTimes(1)
+    expect(filesCreate).not.toHaveBeenCalled()
+  })
+
+  it('files a project-less file filed under a folder under imported/<folder>/, with no row (refactor 4.17 Phase 8 part 2)', async () => {
+    // `makeFile` is filed under /plates/: the link's path keeps the folder,
+    // where `filedFolderPaths` reads it back.
+    await importFiles([makeFile()] as never, OPTIONS, repos as never, emptyIdMaps(), warnings)
+
+    expect(filesCreate).not.toHaveBeenCalled()
+    expect(written()).toEqual(expect.objectContaining({ subfolder: 'imported', folder: 'imported/plates' }))
   })
 
   it('skips a file whose bytes never made it into the archive', async () => {
@@ -201,7 +239,7 @@ describe('importFiles', () => {
       warnings
     )
 
-    const created = filesCreate.mock.calls[0][0] as Record<string, unknown>
+    const created = written()
     expect(created.linkedTo).toEqual(['char-new', 'chat-already-here'])
     expect(warnings.some((w) => w.includes('were dropped'))).toBe(true)
   })
@@ -240,9 +278,7 @@ describe('importFiles', () => {
       // The dropped ghost is no subject either.
       subjects: ['char-new'],
     }))
-    const created = filesCreate.mock.calls[0][0] as Record<string, unknown>
-    expect(created.linkedTo).toEqual(['char-new'])
-    expect(created.tags).toEqual(['tag-new', 'tag-kept'])
+    expect(filesCreate).not.toHaveBeenCalled()
   })
 
   it('passes the project store upload the same meta for a project-bound file (refactor 4.17 Phase 7)', async () => {
@@ -281,7 +317,7 @@ describe('importFiles', () => {
       warnings
     )
 
-    const created = filesCreate.mock.calls[0][0] as Record<string, unknown>
+    const created = written()
     expect(created.linkedTo).toEqual(['chat-1', 'msg-1'])
   })
 
@@ -298,7 +334,7 @@ describe('importFiles', () => {
       warnings
     )
 
-    const created = filesCreate.mock.calls[0][0] as Record<string, unknown>
+    const created = written()
     expect(created.linkedTo).toEqual(['chat-copy', 'msg-copy'])
   })
 
@@ -318,7 +354,7 @@ describe('importFiles', () => {
       warnings
     )
 
-    const created = filesCreate.mock.calls[0][0] as Record<string, unknown>
+    const created = written()
     expect(created.linkedTo).toEqual(['chat-a-copy'])
   })
 })

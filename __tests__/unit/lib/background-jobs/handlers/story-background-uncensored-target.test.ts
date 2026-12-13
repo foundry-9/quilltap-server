@@ -570,9 +570,11 @@ describe('story-background handler — moderation reroute', () => {
     expect(lanternCall.prompt).toBe(CANDID_PROMPT)
     expect(lanternCall.routeTrail?.map(a => a.outcome)).toEqual(['refused', 'answered'])
     expect(lanternCall.routeTrail?.every(a => a.profileKind === 'image')).toBe(true)
-    // The file records the model that actually drew it, and what it was sent.
+    // The link's meta records the model that actually drew it, and what it
+    // was sent (no `files` row since refactor 4.17 Phase 8 part 2).
     const repos = mockGetRepositories() as never as { files: { create: jest.Mock } }
-    expect(repos.files.create.mock.calls[0][0]).toMatchObject({
+    expect(repos.files.create).not.toHaveBeenCalled()
+    expect((mockWriteLantern.mock.calls[0][0] as { meta: unknown }).meta).toMatchObject({
       generationModel: 'uncensored-model',
       generationPrompt: CANDID_PROMPT,
     })

@@ -274,20 +274,21 @@ export async function generateAlmanackData(
 /**
  * Generate, render and file an Almanack.
  *
- * Returns the `files` row id as `reportId`. That is deliberate and load-bearing:
- * list/get/delete all key off the files row, and the pre-4.9 code minted a
- * throwaway UUID here instead, so the dialog opened straight after generating
- * handed a stranger's id to the download link and 404'd.
+ * Returns what `persist` returns as `reportId`: the report's link id (refactor
+ * 4.17 Phase 8 part 2). That is deliberate and load-bearing: list/get/delete
+ * all key off it, and the pre-4.9 code minted a throwaway UUID here instead,
+ * so the dialog opened straight after generating handed a stranger's id to
+ * the download link and 404'd.
  */
 export async function generateAndSaveAlmanack(
   userId: string,
   options: {
     progressId?: string | null;
-    /** Files the rendered markdown and returns the `files` row id. */
+    /** Records the filed report and returns its id (the route answers its link id). */
     persist: (input: {
       filename: string;
       storageKey: string;
-      /** The store link the report was written to, which the `files` row owns (#401). */
+      /** The store link the report was written to: the report's identity. */
       mountLinkId: string;
       size: number;
       content: string;
@@ -316,7 +317,8 @@ export async function generateAndSaveAlmanack(
     // diagnostics/ rather than the catch-all _general/.
     const buffer = Buffer.from(markdown, 'utf-8');
     // The report's link meta (a system document) is written beside it with
-    // the bytes, as the `files` row records it (refactor 4.17 Phase 7).
+    // the bytes (refactor 4.17 Phase 7); since Phase 8 part 2 it is the only
+    // record, and what the report list finds it by.
     const uploadResult = await writeUserUploadToMountStore({
       filename,
       content: buffer,

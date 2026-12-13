@@ -55,6 +55,7 @@ A count of what is in the main database (characters, chats, memories, tags, proj
 - Background jobs by status and type, with failures and their latest errors.
 - The embedding pipeline: what is indexed, what failed, and whether the stored vectors match the width the current embedding profile expects. A mismatch is flagged because recall against mismatched vectors is wrong.
 - Terminal sessions (Ariel).
+- Stored files: the files Quilltap has stored for you (uploads, generated pictures, imports and saved reports), with how many there are, their total size, the largest top-level folders in each store, and generated pictures by the model that drew them. Documents written in the stores are counted under The Scriptorium instead.
 
 ### The Scriptorium
 
@@ -112,7 +113,7 @@ The Almanack is built to be safe to share, but read it first. It includes counts
 - Every feature setting and its value
 - Usage totals, sizes and latencies
 - Theme information
-- **Names you have written:** character names (in the busiest-characters table and in group membership), project names, group names, document store names, connection and image profile names, and MCP server display names
+- **Names you have written:** character names (in the busiest-characters table and in group membership), project names, group names, document store names, top-level folder names in your stores, connection and image profile names, and MCP server display names
 
 If a character, project or profile has a name you would not want public, check the report before you post it.
 

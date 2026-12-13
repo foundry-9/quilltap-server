@@ -336,6 +336,36 @@ export class DocMountLinkMetaRepository {
   }
 
   /**
+   * How many live links carry each tag in their meta, keyed by tag id (tags
+   * no link carries are absent): the tag list's file usage count. One query.
+   * Empty when the tables cannot be read (the reason is logged).
+   */
+  async findTagUsageCounts(): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    try {
+      const rows = this.db()
+        .prepare(
+          `SELECT t.value AS "tagId", COUNT(DISTINCT m."linkId") AS "n"
+             FROM "${META}" m
+             JOIN "doc_mount_file_links" l ON l."id" = m."linkId",
+                  json_each(m."tags") t
+            GROUP BY t.value`,
+        )
+        .all() as Array<{ tagId: unknown; n: number }>;
+      for (const row of rows) {
+        if (typeof row.tagId === 'string' && row.tagId) out.set(row.tagId, Number(row.n) || 0);
+      }
+      logger.debug('Read tag usage across link meta', { context: LOG_CONTEXT, tags: out.size });
+    } catch (error) {
+      logger.warn('Tag usage lookup over link meta failed; answering none', {
+        context: LOG_CONTEXT,
+        error: getErrorMessage(error),
+      });
+    }
+    return out;
+  }
+
+  /**
    * The meta of every live generated picture (`source` GENERATED, `category`
    * IMAGE), newest first: avatar rolls, story backgrounds, image-tool and
    * item pictures. The home collage's pool narrows it (`lib/dynamic-backgrounds/pools.ts`).

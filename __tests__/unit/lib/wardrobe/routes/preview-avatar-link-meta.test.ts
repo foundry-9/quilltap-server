@@ -2,11 +2,12 @@
  * The avatar preview writes its picture's meta and subjects beside the link
  * (refactor 4.17 Phase 7).
  *
- * `POST /api/v1/wardrobe?action=preview-avatar` draws one portrait, writes it
- * into the character's vault and records a `files` row for it. The vault write
- * carries the same record the row keeps — category IMAGE, source GENERATED,
- * the prompt and model, the moderation record — and the character as the
- * link's one subject and tag (never a chat: a preview is bound to none).
+ * `POST /api/v1/wardrobe?action=preview-avatar` draws one portrait and writes
+ * it into the character's vault. The vault write carries the picture's whole
+ * record — category IMAGE, source GENERATED, the prompt and model, the
+ * moderation record — and the character as the link's one subject and tag
+ * (never a chat: a preview is bound to none). Since refactor 4.17 Phase 8
+ * part 2 there is no `files` row, and the album copy is filed by the link.
  *
  * Everything up to the vault write is mocked; the character-vault bridge is
  * the global mock from jest.setup.ts. Subject imports first, bare jest.mock
@@ -133,11 +134,11 @@ describe('avatar preview — link meta beside the link (refactor 4.17 Phase 7)',
       }),
       subjects: [CHARACTER_ID],
     }))
-    // The row keeps the same subjects as its linkedTo.
-    expect(filesCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ linkedTo: [CHARACTER_ID], tags: [CHARACTER_ID], generationModeration: 'moderated' }),
-      expect.anything(),
-    )
+    // No `files` row; the album copy is made from the vault write's link.
+    expect(filesCreate).not.toHaveBeenCalled()
+    const written = await jest.mocked(writeCharacterAvatarToVault).mock.results[0].value as { linkId: string }
+    expect(saveFileToCharacterGallery).toHaveBeenCalledWith(expect.objectContaining({ characterId: CHARACTER_ID, linkId: written.linkId }))
+    expect(await response.json()).toEqual(expect.objectContaining({ fileId: written.linkId, albumLinkId: 'album-link' }))
   })
 
   it('records an understudy\'s moderation on the link when the Concierge rerouted the call', async () => {

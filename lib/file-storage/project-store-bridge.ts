@@ -20,12 +20,11 @@
 
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
-import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import { pickPrimaryProjectStore } from '@/lib/mount-index/project-store-naming';
 import { projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reach';
 import type { DocMountPoint, LinkMetaWrite } from '@/lib/schemas/mount-index.types';
 import {
-  UNSAFE_LEAF_CHARS,
+  safeStoreFolder,
   sanitizeLeafName,
 } from './bridge-path-helpers';
 import { writeStoreBlob, type StoredBlob } from './store-blob';
@@ -155,13 +154,9 @@ export async function writeProjectFileToMountStore(
   const target = resolved.target;
 
   const safeName = sanitizeLeafName(input.filename);
-  // The folder is a store path (`normaliseRelativePath`: separators collapsed,
-  // traversal refused), and each of its names is made safe as a leaf is.
-  const folderDir = normaliseRelativePath(input.folderPath ?? '', { allowRoot: true })
-    .split('/')
-    .map(seg => seg.replace(UNSAFE_LEAF_CHARS, '_'))
-    .filter(seg => seg.length > 0)
-    .join('/');
+  // The folder is a store path (`safeStoreFolder`: separators collapsed,
+  // traversal refused, each name made safe as a leaf is).
+  const folderDir = safeStoreFolder(input.folderPath);
   logger.debug('Writing a project file into its store', {
     projectId: input.projectId,
     mountPointId: target.mountPointId,

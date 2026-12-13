@@ -477,11 +477,14 @@ export interface FolderStats {
   totalSize: number;
 }
 
+/** The stored-files ledger: the files Quilltap filed in stores (links with meta). */
 export interface StorageStats {
   totalFiles: number;
   totalSize: number;
+  /** The largest top-level folders by size, each named `<store>/<folder>`. */
   folders: FolderStats[];
-  notOkFiles: number;
+  /** How many folders there are in all (the list is capped). */
+  folderCount: number;
   generatedImagesByModel: Array<{ generationModel: string; count: number; bytes: number }>;
 }
 

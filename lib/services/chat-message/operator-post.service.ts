@@ -223,9 +223,10 @@ async function rollDetectedRng(params: OperatorPostParams): Promise<void> {
 async function linkAttachments(params: OperatorPostParams, userMessageId: string): Promise<void> {
   for (const file of params.attachedFiles) {
     try {
-      await params.repos.files.addLink(file.id, userMessageId)
-      // The message as a subject of the attachment's link (refactor 4.17 Phase 7)
+      // The message as a subject of the attachment's link (refactor 4.17
+      // Phase 7; the only record of it since Phase 8 part 2, no `files` row edit)
       await params.repos.docMountLinkMeta.addSubject(file.id, userMessageId)
+      logger.debug('[OperatorPost] Filed an attachment for its user message', { chatId: params.chatId, fileId: file.id, messageId: userMessageId })
     } catch (error) {
       logger.warn('[OperatorPost] Failed to link attachment to user message', {
         chatId: params.chatId,

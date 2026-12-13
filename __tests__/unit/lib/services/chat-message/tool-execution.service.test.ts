@@ -656,9 +656,10 @@ describe('saveToolMessages — generated pictures on their link meta (refactor 4
     )
 
     expect(firstToolMessageId).toEqual(expect.any(String))
-    expect(addLink).toHaveBeenCalledWith('link-img-1', firstToolMessageId)
     expect(addSubject).toHaveBeenCalledWith('link-img-1', firstToolMessageId)
-    expect(addTag).toHaveBeenCalledWith('link-img-1', 'character-uuid')
     expect(linkMetaAddTag).toHaveBeenCalledWith('link-img-1', 'character-uuid')
+    // The link meta is the only record (refactor 4.17 Phase 8 part 2): no `files` row edit.
+    expect(addLink).not.toHaveBeenCalled()
+    expect(addTag).not.toHaveBeenCalled()
   })
 })

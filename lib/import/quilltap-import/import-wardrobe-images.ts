@@ -11,12 +11,10 @@
  * the picture's `files` row travelled as metadata on the item's record
  * (`_imageFiles`, now import-only): once the document-store phase has landed
  * the vault and `reconcileRelationships` has pointed the character at it, this
- * step finds each blob in the imported vault, creates a `files` row for it
- * (keeping the exported id when it is free, minting one when not; rows are
- * still written until refactor 4.17 Phase 8 part 2) and gives its link the
- * row's meta (and its caption, when the link has none), then points the
- * item's `imageFileId` at the link that holds its
- * own copy. The exported `files.id` maps to that link in
+ * step finds each blob in the imported vault and gives its link the meta
+ * and subjects the old record carried (and its caption, when the link has
+ * none; no `files` row is written, refactor 4.17 Phase 8 part 2), then points
+ * the item's `imageFileId` at the link that holds its own copy. The exported `files.id` maps to that link in
  * `idMaps.storedFiles`.
  *
  * The vault-borne item keeps its exported id — the vault's `Wardrobe/*.md`
@@ -29,11 +27,9 @@
  * @module import/quilltap-import/import-wardrobe-images
  */
 
-import { randomUUID } from 'crypto';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { getRepositories } from '@/lib/repositories/factory';
-import { buildMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
 import { linkMetaFromFileRow } from '@/lib/files/link-meta-from-row';
 import { wardrobeItemImagePath } from '@/lib/file-storage/wardrobe-image-bridge';
 import type { ExportedCharacter } from '@/lib/export/types';
@@ -86,7 +82,6 @@ export async function importWardrobeItemImages(
             continue;
           }
 
-          const fileId = (await repos.files.findById(image.id)) ? randomUUID() : image.id;
           const rowFields = {
             width: image.width ?? null,
             height: image.height ?? null,
@@ -98,22 +93,9 @@ export async function importWardrobeItemImages(
             generationRevisedPrompt: image.generationRevisedPrompt ?? null,
             tags: [item.id],
           };
-          await repos.files.create(
-            {
-              sha256: link.sha256,
-              originalFilename: image.originalFilename,
-              mimeType: blob.storedMimeType,
-              size: link.fileSizeBytes,
-              ...rowFields,
-              description: image.description ?? null,
-              storageKey: buildMountBlobStorageKey(mountPointId, blob.id),
-              projectId: null,
-              folderPath: null,
-            },
-            { id: fileId, createdAt: image.createdAt },
-          );
-          // The vault link the store import brought holds the picture; the
-          // row's meta and subjects go beside it (refactor 4.17 Phase 7).
+          // The vault link the store import brought holds the picture; what
+          // the old record knew goes beside it as its meta and subjects, and
+          // no `files` row is written (refactor 4.17 Phase 8 part 2).
           const linkMeta = linkMetaFromFileRow(rowFields);
           if (linkMeta) await repos.docMountLinkMeta.upsertLinkMeta(link.id, linkMeta);
           // So does the row's caption, when the link has none of its own
@@ -126,6 +108,7 @@ export async function importWardrobeItemImages(
           // by the link that holds it (refactor 4.17 Phase 5).
           fileIdMap.set(image.id, link.id);
           idMaps.storedFiles.set(image.id, link.id);
+          moduleLogger.debug('Wardrobe picture carried onto its vault link', { itemId: item.id, linkId: link.id });
           created++;
         } catch (error) {
           warnings.push(

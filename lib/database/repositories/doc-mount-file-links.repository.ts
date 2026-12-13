@@ -1066,6 +1066,21 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
   }
 
   /**
+   * Every link, in any store, whose content has this SHA-256 hash, oldest
+   * first. The content lookup (#659): `findStoredFilesBySha256` asks it, and
+   * through that the chat-upload and image-upload dedupe.
+   */
+  async findBySha256(sha256: string): Promise<DocMountFileLinkWithContent[]> {
+    if (!sha256) return [];
+    return this.safeQuery(
+      async () => this.queryJoined('WHERE f.sha256 = ? ORDER BY l.createdAt, l.id', [sha256]),
+      'Error finding links by content hash',
+      { sha256 },
+      []
+    );
+  }
+
+  /**
    * Find one link by its primary key, joined with content fields.
    */
   async findByIdWithContent(id: string): Promise<DocMountFileLinkWithContent | null> {

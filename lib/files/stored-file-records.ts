@@ -127,3 +127,31 @@ export async function findStoredFilesBySubjectsAny(
   }
   return Array.from(seen.values());
 }
+
+/**
+ * The stored files whose content has this SHA-256 hash: every live link to
+ * those bytes, in any store, oldest first, each with its store and path (on
+ * the link) and its meta or null. The one content lookup (#659); a writer
+ * narrows it to what counts as "already there" for it (a store, links with
+ * meta). Two reads.
+ */
+export async function findStoredFilesBySha256(
+  sha256: string,
+  repos: StoredFileRecordRepos,
+): Promise<StoredFileRecord[]> {
+  if (!sha256) return [];
+  const links = await repos.docMountFileLinks.findBySha256(sha256);
+  if (links.length === 0) {
+    logger.debug('No stored file holds this content', { context: LOG_CONTEXT, sha256 });
+    return [];
+  }
+  const metas = await repos.docMountLinkMeta.findByLinkIds(links.map(link => link.id));
+  const out = links.map((link): StoredFileRecord => ({ linkId: link.id, link, meta: metas.get(link.id) ?? null }));
+  logger.debug('Stored files read by content hash', {
+    context: LOG_CONTEXT,
+    sha256,
+    links: out.length,
+    withMeta: out.filter(record => record.meta).length,
+  });
+  return out;
+}

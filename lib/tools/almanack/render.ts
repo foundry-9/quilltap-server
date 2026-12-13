@@ -796,16 +796,18 @@ function renderLedgers(push: Push, data: AlmanackReportData): void {
     '',
   );
 
-  push('### Legacy File Ledger', '');
+  push('### Stored Files', '');
   push(
-    'The `files` table. Since the document-store cutovers the bulk of stored bytes lives in the',
-    'Scriptorium (below); what remains here is mostly generated-image bookkeeping and residue.',
+    'Every file Quilltap has filed in a store on your behalf: uploads, generated pictures, imports',
+    'and saved Almanacks. Documents written in the stores are counted under The Scriptorium (below).',
     '',
   );
   push(`- **Total Files**: ${data.storageStats.totalFiles.toLocaleString()}`);
-  push(`- **Total Size**: ${formatBytes(data.storageStats.totalSize)}`);
-  push(`- **Files not marked \`ok\`**: ${data.storageStats.notOkFiles}`, '');
+  push(`- **Total Size**: ${formatBytes(data.storageStats.totalSize)}`, '');
   if (data.storageStats.folders.length > 0) {
+    if (data.storageStats.folderCount > data.storageStats.folders.length) {
+      push(`The ${data.storageStats.folders.length} largest of ${data.storageStats.folderCount.toLocaleString()} folders:`, '');
+    }
     table(
       push,
       ['Folder', 'Files', 'Size'],

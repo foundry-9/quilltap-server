@@ -153,11 +153,11 @@ describe('importFiles — library_file records', () => {
       subjects: [CHAT_NEW],
     }))
     expect(idMaps.storedFiles.get('link-old')).toBe('link-new-1')
-    // While rows are still written, the row records the new link.
-    expect(repos.files.create).toHaveBeenCalledWith(
-      expect.objectContaining({ mountLinkId: 'link-new-1', linkedTo: [CHAT_NEW], description: 'A plate of oysters', folderPath: '/chat/' }),
-      undefined,
-    )
+    // Filed under chat/ in its store, it lands under Uploads imported/chat/:
+    // the link's path keeps that folder, and no row is written (refactor 4.17
+    // Phase 8 part 2).
+    expect(writeUserUploadToMountStore).toHaveBeenCalledWith(expect.objectContaining({ folder: 'imported/chat' }))
+    expect(repos.files.create).not.toHaveBeenCalled()
     expect(warnings.some((w) => w.includes('were dropped'))).toBe(true)
   })
 
@@ -173,6 +173,9 @@ describe('importFiles — library_file records', () => {
       filename: 'notes.md', projectId: 'proj-new', folderPath: '/docs/drafts/',
     }))
     expect(idMaps.storedFiles.get('link-notes')).toBe('link-in-project')
+    // Its link keeps its folder in the project's store: no `files` row
+    // (refactor 4.17 Phase 8 part 2).
+    expect(repos.files.create).not.toHaveBeenCalled()
   })
 
   it('brings an older bundle\'s file record and a library_file through the same path', async () => {
@@ -230,8 +233,9 @@ describe('importFiles — library_file records', () => {
 
     expect(counts).toEqual({ files: 1, skipped: 0 })
     expect(fileStorageManager.uploadFile).not.toHaveBeenCalled()
-    expect(writeUserUploadToMountStore).toHaveBeenCalledWith(expect.objectContaining({ filename: 'notes.md', subfolder: 'imported' }))
-    expect(repos.files.create).toHaveBeenCalledWith(expect.objectContaining({ projectId: null }), undefined)
+    // Under its folder below imported/, with no row.
+    expect(writeUserUploadToMountStore).toHaveBeenCalledWith(expect.objectContaining({ filename: 'notes.md', subfolder: 'imported', folder: 'imported/docs' }))
+    expect(repos.files.create).not.toHaveBeenCalled()
     expect(idMaps.storedFiles.get('link-notes')).toBe('link-new-1')
     expect(warnings).toContain('File "notes.md" belonged to a project that is not here; it was filed in Quilltap Uploads instead.')
   })

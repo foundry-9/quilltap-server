@@ -22,22 +22,25 @@ import { fileInUseResponse, storeRefusalResponse } from '@/lib/api/stored-file-d
 import { getErrorMessage, toError } from '@/lib/error-utils';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import type { FileEntry } from '@/lib/schemas/file.types';
-import { editTagForFileRow } from '@/lib/files/row-link-meta';
 
 /**
- * What the file is filed for: its link's subjects (refactor 4.17 Phase 8; was
- * `files.linkedTo`). A row no link holds keeps its own `linkedTo`, the only
- * record left of it.
+ * The stored file a chat-file id names: a link id (what an attachment holds),
+ * else the link of the `files` row with that id (an older client's id;
+ * through the row's alias when it records none, #599). `row` is that row,
+ * when the id named one.
  */
-async function subjectsOfFile(repos: RequestContext['repos'], fileEntry: FileEntry): Promise<string[]> {
-  const linkId = await linkIdForFileRow(fileEntry, repos);
+async function resolveChatFile(
+  repos: RequestContext['repos'],
+  id: string,
+): Promise<{ linkId: string | null; row: FileEntry | null }> {
+  let linkId = (await resolveStoredFile(id, repos))?.linkId ?? null;
+  let row: FileEntry | null = null;
   if (!linkId) {
-    logger.debug('[chat-files v1] No link holds the file; reading its row\'s linkedTo', { fileId: fileEntry.id });
-    return fileEntry.linkedTo;
+    row = await findFileRowForId(id, repos);
+    if (row) linkId = await linkIdForFileRow(row, repos);
   }
-  const subjects = (await repos.docMountLinkMeta.findSubjectsByLinkIds([linkId])).get(linkId) ?? [];
-  logger.debug('[chat-files v1] Read the file\'s subjects', { fileId: fileEntry.id, linkId, subjects: subjects.length });
-  return subjects;
+  logger.debug('[chat-files v1] Resolved the stored file', { id, linkId, rowId: row?.id ?? null });
+  return { linkId, row };
 }
 
 /**
@@ -82,18 +85,19 @@ async function handleTag(
 
   const { tagType, tagId } = parseResult.data;
 
-  // The row describing the file: by its own id, by the link id a chat
-  // attachment holds from 4.17, or through that link's alias (a row written
-  // before then; #599).
-  const fileEntry = await findFileRowForId(id, repos);
-  logger.debug('POST /api/v1/chat-files/[id]?action=tag - resolved the file row', { id, fileId: fileEntry?.id ?? null });
+  // The stored file, with its meta and subjects (refactor 4.17 Phase 8 part
+  // 2: a chat file's record; rows written before then gave their links both).
+  const { linkId } = await resolveChatFile(repos, id);
+  const meta = linkId ? (await repos.docMountLinkMeta.findByLinkIds([linkId])).get(linkId) ?? null : null;
+  logger.debug('POST /api/v1/chat-files/[id]?action=tag - resolved the stored file', { id, linkId, hasMeta: !!meta });
 
-  if (!fileEntry) {
+  if (!linkId || !meta) {
     return notFound('File');
   }
 
   // The file must belong to a chat that still exists
-  const chat = await findLinkedChat(repos, await subjectsOfFile(repos, fileEntry), id);
+  const subjects = (await repos.docMountLinkMeta.findSubjectsByLinkIds([linkId])).get(linkId) ?? [];
+  const chat = await findLinkedChat(repos, subjects, id);
   if (!chat) {
     return notFound('Chat');
   }
@@ -105,7 +109,7 @@ async function handleTag(
   }
 
   // Check if tag already exists on this file
-  const alreadyTagged = fileEntry.tags.includes(tagId);
+  const alreadyTagged = meta.tags.includes(tagId);
   if (alreadyTagged) {
     return NextResponse.json({
       data: {
@@ -117,10 +121,9 @@ async function handleTag(
     });
   }
 
-  // Add the tag to the file using repository, and to its link's meta
-  // (refactor 4.17 Phase 7)
-  await repos.files.addTag(fileEntry.id, tagId);
-  await editTagForFileRow(fileEntry, tagId, 'add', repos);
+  // The tag goes on the stored file's meta.
+  await repos.docMountLinkMeta.addTag(linkId, tagId);
+  logger.debug('POST /api/v1/chat-files/[id]?action=tag - tagged', { id, linkId, tagId });
 
   return NextResponse.json({
     data: {
@@ -195,13 +198,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
     const { repos } = ctx;
 
     try {
-      let linkId = (await resolveStoredFile(id, repos))?.linkId ?? null;
-      let row: FileEntry | null = null;
-      if (!linkId) {
-        row = await findFileRowForId(id, repos);
-        if (row) linkId = await linkIdForFileRow(row, repos);
-      }
-      logger.debug('DELETE /api/v1/chat-files/[id] - resolved the stored file', { id, linkId, rowId: row?.id ?? null });
+      const { linkId, row } = await resolveChatFile(repos, id);
       if (!linkId) {
         return row ? deleteUnlinkedChatFile(repos, row, id) : notFound('File');
       }

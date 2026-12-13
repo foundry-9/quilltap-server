@@ -3,7 +3,6 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { findFileRowForId, resolveStoredFileImage } from '@/lib/files/stored-file-ref';
 import { findStoredFilesBySubject } from '@/lib/files/stored-file-records';
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
-import { deleteFileCompletely } from '@/lib/cascade-delete';
 import { deleteFile } from '@/lib/mount-index/file-ops';
 
 jest.mock('@/lib/logger', () => ({
@@ -20,13 +19,11 @@ jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }));
 jest.mock('@/lib/files/stored-file-ref', () => ({ resolveStoredFileImage: jest.fn(), findFileRowForId: jest.fn() }));
 jest.mock('@/lib/files/stored-file-records', () => ({ findStoredFilesBySubject: jest.fn() }));
 jest.mock('@/lib/photos/photo-link-summary', () => ({ getPhotoLinkSummaryBySha256: jest.fn() }));
-jest.mock('@/lib/cascade-delete', () => ({ deleteFileCompletely: jest.fn() }));
 jest.mock('@/lib/mount-index/file-ops', () => ({ deleteFile: jest.fn() }));
 
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>;
 const mockResolveAvatar = resolveStoredFileImage as jest.MockedFunction<typeof resolveStoredFileImage>;
 const mockLinkSummary = getPhotoLinkSummaryBySha256 as jest.MockedFunction<typeof getPhotoLinkSummaryBySha256>;
-const mockDeleteFile = deleteFileCompletely as jest.MockedFunction<typeof deleteFileCompletely>;
 const mockFindRow = findFileRowForId as jest.MockedFunction<typeof findFileRowForId>;
 const mockFiled = findStoredFilesBySubject as jest.MockedFunction<typeof findStoredFilesBySubject>;
 const mockStoreDelete = deleteFile as jest.MockedFunction<typeof deleteFile>;
@@ -74,6 +71,21 @@ let characters: { findByDefaultImageId: jest.Mock; findByAvatarOverrideImageId: 
 let chats: { findAll: jest.Mock; getLastPlayedMessageAt: jest.Mock };
 let docMountBlobs: { findById: jest.Mock };
 let docMountFileLinks: { findByFileId: jest.Mock };
+/** The `files` row delete: a candidate's row from before 4.18 goes after its link. */
+const mockRowDelete = jest.fn(async () => true);
+
+/**
+ * The link ids the sweep deleted (refactor 4.17 Phase 8 part 2: every
+ * candidate goes by its link, through its store's delete door), read back
+ * from the store deletes' paths.
+ */
+function deletedLinkIds(): string[] {
+  const pictures = Object.values(filed).flat();
+  return mockStoreDelete.mock.calls.map(([input]) => {
+    const match = pictures.find((p) => (p.relativePath ?? `generated/${p.id}.webp`) === input.relativePath);
+    return match?.id ?? input.relativePath;
+  });
+}
 
 const staleChat = {
   id: 'chat-stale',
@@ -143,7 +155,7 @@ beforeEach(() => {
   docMountBlobs = { findById: jest.fn(async () => null) };
   docMountFileLinks = { findByFileId: jest.fn(async () => []) };
 
-  mockGetRepositories.mockReturnValue({ characters, chats, docMountBlobs, docMountFileLinks } as any);
+  mockGetRepositories.mockReturnValue({ characters, chats, docMountBlobs, docMountFileLinks, files: { delete: mockRowDelete } } as any);
 
   // Keep-set ids resolve to their content hashes (legacy files.id shape here).
   const shaById: Record<string, string> = { 'bg-current': 'sha-current', 'av-current': 'sha-avc' };
@@ -158,7 +170,6 @@ beforeEach(() => {
       : { count: 0, linkers: [] },
   );
 
-  mockDeleteFile.mockResolvedValue(true);
 });
 
 describe('collapseStaleChatAssets', () => {
@@ -166,9 +177,11 @@ describe('collapseStaleChatAssets', () => {
     const summary = await collapseStaleChatAssets(NOW);
 
     // Three superseded generated assets reaped; everything else preserved.
-    expect(mockDeleteFile).toHaveBeenCalledTimes(3);
-    const deletedIds = mockDeleteFile.mock.calls.map((c) => c[0]).sort();
+    expect(mockStoreDelete).toHaveBeenCalledTimes(3);
+    const deletedIds = deletedLinkIds().sort();
     expect(deletedIds).toEqual(['av-old', 'bg-old1', 'bg-old2']);
+    // Each by its link, where it is; the row behind it goes after.
+    expect(mockRowDelete.mock.calls.map((c) => (c as unknown[])[0]).sort()).toEqual(['av-old', 'bg-old1', 'bg-old2']);
 
     expect(summary.chatsScanned).toBe(2);
     expect(summary.staleChats).toBe(1);
@@ -178,26 +191,26 @@ describe('collapseStaleChatAssets', () => {
 
   it('never touches the current background or avatar (in the keep-set)', async () => {
     await collapseStaleChatAssets(NOW);
-    const deletedIds = mockDeleteFile.mock.calls.map((c) => c[0]);
+    const deletedIds = deletedLinkIds();
     expect(deletedIds).not.toContain('bg-current');
     expect(deletedIds).not.toContain('av-current');
   });
 
   it('preserves a dedup copy that shares the current asset sha256', async () => {
     await collapseStaleChatAssets(NOW);
-    const deletedIds = mockDeleteFile.mock.calls.map((c) => c[0]);
+    const deletedIds = deletedLinkIds();
     expect(deletedIds).not.toContain('bg-dup');
   });
 
   it('never deletes an image saved to an album / vault', async () => {
     await collapseStaleChatAssets(NOW);
-    const deletedIds = mockDeleteFile.mock.calls.map((c) => c[0]);
+    const deletedIds = deletedLinkIds();
     expect(deletedIds).not.toContain('album-saved');
   });
 
   it('never deletes an image promoted to a character default/override', async () => {
     await collapseStaleChatAssets(NOW);
-    const deletedIds = mockDeleteFile.mock.calls.map((c) => c[0]);
+    const deletedIds = deletedLinkIds();
     expect(deletedIds).not.toContain('char-default');
   });
 
@@ -214,7 +227,7 @@ describe('collapseStaleChatAssets', () => {
 
     const summary = await collapseStaleChatAssets(NOW);
 
-    expect(mockDeleteFile).not.toHaveBeenCalled();
+    expect(mockStoreDelete).not.toHaveBeenCalled();
     expect(summary.staleChats).toBe(1);
     expect(summary.chatsCollapsed).toBe(0);
     expect(summary.filesDeleted).toBe(0);
@@ -236,14 +249,14 @@ describe('collapseStaleChatAssets', () => {
 
     expect(summary.staleChats).toBe(1);
     expect(summary.chatsCollapsed).toBe(1);
-    expect(mockDeleteFile).toHaveBeenCalled();
+    expect(mockStoreDelete).toHaveBeenCalled();
   });
 
   it('is NOT stale when a participant/user spoke recently, even if long-lived', async () => {
     lastPlayedByChat['chat-stale'] = isoDaysAgo(2);
     const summary = await collapseStaleChatAssets(NOW);
     expect(summary.staleChats).toBe(0);
-    expect(mockDeleteFile).not.toHaveBeenCalled();
+    expect(mockStoreDelete).not.toHaveBeenCalled();
   });
 
   it('falls back to updatedAt when the chat has no played messages at all', async () => {
@@ -285,25 +298,27 @@ describe('collapseStaleChatAssets', () => {
 
       await collapseStaleChatAssets(NOW);
 
-      expect(mockDeleteFile).not.toHaveBeenCalled();
+      expect(mockStoreDelete).not.toHaveBeenCalled();
     });
 
     it('keeps an image with a photos/ link even when no character points at it', async () => {
       withVaultLinks([{ id: 'link-photo', relativePath: 'photos/kept.webp' }]);
       await collapseStaleChatAssets(NOW);
-      expect(mockDeleteFile).not.toHaveBeenCalled();
+      expect(mockStoreDelete).not.toHaveBeenCalled();
     });
 
     it('keeps an image whose vault link id is the chat\'s current avatar', async () => {
       withVaultLinks([{ id: 'av-current', relativePath: 'images/history/current.webp' }]);
       await collapseStaleChatAssets(NOW);
-      expect(mockDeleteFile).not.toHaveBeenCalled();
+      expect(mockStoreDelete).not.toHaveBeenCalled();
     });
 
     it('still reaps a superseded avatar whose only link is its history copy', async () => {
       withVaultLinks([{ id: 'link-history', relativePath: 'images/history/old.webp' }]);
       await collapseStaleChatAssets(NOW);
-      expect(mockDeleteFile).toHaveBeenCalledWith('vault-av');
+      expect(deletedLinkIds()).toEqual(['vault-av']);
+      expect(mockStoreDelete).toHaveBeenCalledWith({ mountPointId: 'mp-lantern', relativePath: 'images/history/avatar_Laura_0.webp' });
+      expect(mockRowDelete).toHaveBeenCalledWith('vault-av');
     });
 
     it('skips the chat (deletes nothing) when the blob lookup fails', async () => {
@@ -312,7 +327,7 @@ describe('collapseStaleChatAssets', () => {
 
       const summary = await collapseStaleChatAssets(NOW);
 
-      expect(mockDeleteFile).not.toHaveBeenCalled();
+      expect(mockStoreDelete).not.toHaveBeenCalled();
       expect(summary.chatsCollapsed).toBe(0);
     });
   });
@@ -320,12 +335,12 @@ describe('collapseStaleChatAssets', () => {
   it('is idempotent — a chat with only its current assets is a no-op', async () => {
     filed = { 'chat-stale': [genFile('bg-current', 'sha-current'), genFile('av-current', 'sha-avc')] };
     const summary = await collapseStaleChatAssets(NOW);
-    expect(mockDeleteFile).not.toHaveBeenCalled();
+    expect(mockStoreDelete).not.toHaveBeenCalled();
     expect(summary.chatsCollapsed).toBe(0);
   });
 
   describe('pictures read from the chat\'s filed links (refactor 4.17 Phase 8)', () => {
-    it('deletes an alias-only row as the row behind its link', async () => {
+    it('deletes an alias-only row\'s link where it is, then the row', async () => {
       filed = {
         'chat-stale': [{ ...genFile('link-old', 'sha-old'), row: { id: 'row-old', sha256: 'sha-old', mountLinkId: null } }],
       };
@@ -333,9 +348,26 @@ describe('collapseStaleChatAssets', () => {
       await collapseStaleChatAssets(NOW);
 
       expect(mockFindRow).toHaveBeenCalledWith('link-old', expect.anything());
-      expect(mockDeleteFile).toHaveBeenCalledTimes(1);
-      expect(mockDeleteFile).toHaveBeenCalledWith('row-old');
-      expect(mockStoreDelete).not.toHaveBeenCalled();
+      expect(mockStoreDelete).toHaveBeenCalledTimes(1);
+      expect(mockStoreDelete).toHaveBeenCalledWith({ mountPointId: 'mp-lantern', relativePath: 'generated/link-old.webp' });
+      expect(mockRowDelete).toHaveBeenCalledTimes(1);
+      expect(mockRowDelete).toHaveBeenCalledWith('row-old');
+    });
+
+    it('deletes a moved link in the store it is in now, not the one its row\'s key names', async () => {
+      filed = {
+        'chat-stale': [{
+          ...genFile('link-moved', 'sha-moved'),
+          relativePath: 'generated/link-moved.webp',
+          row: { id: 'row-moved', sha256: 'sha-moved', storageKey: 'mount-blob:mp-old-store:blob-9', mountLinkId: 'link-moved' },
+        }],
+      };
+
+      await collapseStaleChatAssets(NOW);
+
+      // The record's link is in mp-lantern now; the row's key still names mp-old-store.
+      expect(mockStoreDelete).toHaveBeenCalledWith({ mountPointId: 'mp-lantern', relativePath: 'generated/link-moved.webp' });
+      expect(mockRowDelete).toHaveBeenCalledWith('row-moved');
     });
 
     it('keeps an alias-only row a character still names by its row id', async () => {
@@ -348,7 +380,7 @@ describe('collapseStaleChatAssets', () => {
 
       await collapseStaleChatAssets(NOW);
 
-      expect(mockDeleteFile).not.toHaveBeenCalled();
+      expect(mockStoreDelete).not.toHaveBeenCalled();
     });
 
     it('deletes a link with no row through its store\'s delete door', async () => {
@@ -358,8 +390,8 @@ describe('collapseStaleChatAssets', () => {
 
       const summary = await collapseStaleChatAssets(NOW);
 
-      expect(mockDeleteFile).not.toHaveBeenCalled();
       expect(mockStoreDelete).toHaveBeenCalledWith({ mountPointId: 'mp-lantern', relativePath: 'generated/bare.webp' });
+      expect(mockRowDelete).not.toHaveBeenCalled();
       expect(summary.filesDeleted).toBe(1);
       expect(summary.bytesReleasedEstimate).toBe(100);
     });
@@ -383,7 +415,6 @@ describe('collapseStaleChatAssets', () => {
 
       await collapseStaleChatAssets(NOW);
 
-      expect(mockDeleteFile).not.toHaveBeenCalled();
       expect(mockStoreDelete).not.toHaveBeenCalled();
     });
   });

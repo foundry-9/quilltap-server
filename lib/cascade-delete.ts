@@ -11,44 +11,56 @@ import { cancelHeldAvatarRefreshes } from '@/lib/background-jobs/queue-service'
 import { fileStorageManager } from '@/lib/file-storage/manager'
 import { retireMemories } from '@/lib/memory/retire'
 import { memoryIndex } from '@/lib/memory/index-store'
-import { findFileRowForId, findFileRowsForIds, linkIdsForFileRows, resolveStoredFile } from '@/lib/files/stored-file-ref'
-import { removeFromCharacterGallery } from '@/lib/photos/character-gallery-service'
+import { findFileRowForId, findFileRowsForIds, linkIdForFileRow, linkIdsForFileRows, resolveStoredFile, resolveStoredFiles } from '@/lib/files/stored-file-ref'
+import { deleteStoredFile } from '@/lib/files/delete-stored-file'
 import type { ChatMetadata, FileEntry } from '@/lib/schemas/types'
 import { toError } from '@/lib/error-utils'
 
 /**
- * Delete a file's bytes from storage and metadata from repository.
+ * Delete one of a cascade's exclusive files: by its link id through the one
+ * delete door, `deleteStoredFile` (refactor 4.17 Phase 8 part 2), which takes
+ * the link where it now is (a link moved since it was written is deleted in
+ * its new store), its meta, subjects and aliases, the content when no other
+ * link holds it, and every `files` row from before 4.18 that describes it.
+ * The cascade's own preview is the confirmation, so the file is taken out of
+ * what still names it first (`dissociate`: the character being deleted, the
+ * messages of the chats being deleted).
  *
- * Exported so the parent-side maintenance sweep can reuse the exact same
- * GC-safe chokepoint: `fileStorageManager.deleteFile` routes `mount-blob:`
- * storage keys through `deleteMountBlob` → `deleteWithGC` (shared bytes
- * survive while any other link references them), then the `files` metadata row
- * is removed. Never delete `files`/`doc_mount_files` rows directly.
+ * An id that names no link is a `files` row's: a row with a link (an id
+ * written before 4.17) goes through the door by that link; a row no link holds
+ * (bytes outside every store) is deleted as a row, its bytes with it.
  */
-export async function deleteFileCompletely(fileId: string): Promise<boolean> {
+export async function deleteFileCompletely(id: string): Promise<boolean> {
   const repos = getRepositories()
-  const entry = await repos.files.findById(fileId)
+  const result = await deleteStoredFile(id, { dissociate: true }, repos)
+  if (result.status === 'deleted') {
+    logger.debug('[CascadeDelete] Deleted a stored file through the door', { context: { linkId: id, rowsDeleted: result.rowsDeleted } })
+    return true
+  }
+  if (result.status === 'in-use') return false
 
-  if (!entry) {
-
+  const row = await findFileRowForId(id, repos)
+  if (!row) {
+    logger.debug('[CascadeDelete] Nothing to delete under this id', { context: { id } })
     return false
   }
-
-  // Delete the file bytes from storage
-  if (entry.storageKey) {
-    try {
-      await fileStorageManager.deleteFile(entry)
-
-    } catch (error) {
-      logger.error('Failed to delete file from storage', { fileId, storageKey: entry.storageKey }, toError(error))
-    }
-  } else {
-    logger.warn('File has no storage key, cannot delete bytes', { fileId })
+  const linkId = await linkIdForFileRow(row, repos)
+  if (linkId) {
+    const viaRow = await deleteStoredFile(linkId, { dissociate: true }, repos)
+    logger.debug('[CascadeDelete] Deleted a row\'s stored file through the door', { context: { fileId: row.id, linkId, status: viaRow.status } })
+    return viaRow.status === 'deleted'
   }
 
-  // Delete metadata from repository
-  const deleted = await repos.files.delete(fileId)
-
+  // A row no link holds: its bytes (outside every store) and the row.
+  if (row.storageKey) {
+    try {
+      await fileStorageManager.deleteFile(row)
+    } catch (error) {
+      logger.error('Failed to delete file from storage', { fileId: row.id, storageKey: row.storageKey }, toError(error))
+    }
+  }
+  const deleted = await repos.files.delete(row.id)
+  logger.debug('[CascadeDelete] Deleted a file row no link holds', { context: { fileId: row.id, deleted } })
   return deleted
 }
 
@@ -60,10 +72,8 @@ export interface ExclusiveChatInfo {
 /**
  * One entry in the cascade-delete preview for "images exclusively used by this
  * character": the link a character reference resolves to (`resolveStoredFile`),
- * and the `files` row that records it when one does. A row is deleted through
- * {@link deleteFileCompletely}, which takes the link it owns; a link no row
- * records (an album picture set as the portrait) leaves the vault through
- * `removeFromCharacterGallery`.
+ * and the `files` row from before 4.18 that describes it when one does. Both
+ * are deleted by the link, through {@link deleteFileCompletely}.
  */
 export interface ExclusiveCharacterImage {
   /** The id the character's reference holds. */
@@ -74,12 +84,25 @@ export interface ExclusiveCharacterImage {
   file: FileEntry | null
 }
 
+/**
+ * One entry in the preview for "images exclusively used by these chats": an
+ * attachment's stored file, by its link when one holds it (else the id the
+ * attachment holds, a `files` row no link holds), with the row from before
+ * 4.18 that describes it when there is one.
+ */
+export interface ExclusiveChatImage {
+  /** What the delete is handed: the link id, else the row's id. */
+  id: string
+  linkId: string | null
+  file: FileEntry | null
+}
+
 export interface CascadeDeletePreview {
   characterId: string
   characterName: string
   exclusiveChats: ExclusiveChatInfo[]
   exclusiveCharacterImages: ExclusiveCharacterImage[]
-  exclusiveChatImages: FileEntry[]
+  exclusiveChatImages: ExclusiveChatImage[]
   memoryCount: number
 }
 
@@ -155,30 +178,24 @@ export async function findExclusiveImagesForCharacter(
     if (!resolved) continue
     if (seenIds.has(resolved.linkId)) continue
 
-    // The row behind the reference: by its id, the link it records, or (most
-    // rows written before 4.17) the link its alias names.
+    // The row from before 4.18 behind the reference, when there is one: by its
+    // id, the link it records, or the link its alias names. A file stored since
+    // has none (refactor 4.17 Phase 8 part 2); either way the test is the
+    // link's.
     const file = await findFileRowForId(id, repos)
-    if (!file) {
-      // A link no row describes lives in the character's private vault (an
-      // album picture), so it is exclusive by construction. Deleting the link
-      // reclaims the content only if no other link holds the same bytes.
-      seenIds.add(resolved.linkId)
-      exclusiveImages.push({ id, linkId: resolved.linkId, characterId, file: null })
-      continue
-    }
 
-    // A picture with a `files` row: the historic exclusivity check, against
-    // both ids a reference to it may hold. What it is filed for is its link's
-    // subjects (refactor 4.17 Phase 8; was `files.linkedTo`).
+    // What it is filed for is its link's subjects (refactor 4.17 Phase 8; was
+    // `files.linkedTo`): only this character, or nothing (an album keep
+    // carries no subjects).
     const subjects = (await repos.docMountLinkMeta.findSubjectsByLinkIds([resolved.linkId])).get(resolved.linkId) ?? []
     const isExclusive = subjects.length === 0 ||
       (subjects.length === 1 && subjects[0] === characterId)
     logger.debug('[CascadeDelete] Character image exclusivity from its subjects', {
-      context: { characterId, linkId: resolved.linkId, subjects: subjects.length, isExclusive },
+      context: { characterId, linkId: resolved.linkId, hasRow: !!file, subjects: subjects.length, isExclusive },
     })
     if (!isExclusive) continue
 
-    const refIds = Array.from(new Set([file.id, resolved.linkId]))
+    const refIds = Array.from(new Set([resolved.linkId, ...(file ? [file.id] : [])]))
     const users = await Promise.all(refIds.flatMap(refId => [
       repos.characters.findByDefaultImageId(refId),
       repos.characters.findByAvatarOverrideImageId(refId),
@@ -200,19 +217,25 @@ export async function findExclusiveImagesForCharacter(
  * Find images that are exclusively associated with a set of chats.
  * These are images attached to messages in those chats that aren't used elsewhere.
  * Uses batched and targeted queries to avoid N+1 patterns.
+ *
+ * An attachment holds a link id; one written before 4.17 may hold a `files`
+ * row's id, found with its link through the row. Each stored file is judged
+ * once, by its link (refactor 4.17 Phase 8 part 2: a file stored since has
+ * no row): what it is filed for is its link's subjects, and a row no link
+ * holds keeps its own `linkedTo`.
  */
 export async function findExclusiveImagesForChats(
   chatIds: string[]
-): Promise<FileEntry[]> {
+): Promise<ExclusiveChatImage[]> {
   if (chatIds.length === 0) {
     return []
   }
 
   const repos = getRepositories()
-  const exclusiveImages: FileEntry[] = []
+  const exclusiveImages: ExclusiveChatImage[] = []
   const chatIdSet = new Set(chatIds)
 
-  // Collect all image IDs from messages in these chats
+  // Collect all attachment ids from messages in these chats
   const imageIdsInChats = new Set<string>()
 
   for (const chatId of chatIds) {
@@ -230,58 +253,68 @@ export async function findExclusiveImagesForChats(
     return []
   }
 
-  // Fetch all images in batch. An attachment holds a link id (or, written
-  // before 4.17, the row's own id); either finds the row, and so does the
-  // link of a row that records none, through its alias (#599).
-  const rowsByAttachmentId = await findFileRowsForIds(Array.from(imageIdsInChats), repos)
-  const images: FileEntry[] = []
-  const attachmentIdsByRow = new Map<string, string[]>()
+  const attachmentIds = Array.from(imageIdsInChats)
+  // The links the attachments name, and the rows from before 4.18 behind
+  // them (by row id, recorded link, or alias, #599).
+  const [linksById, rowsByAttachmentId] = await Promise.all([
+    resolveStoredFiles(attachmentIds, repos),
+    findFileRowsForIds(attachmentIds, repos),
+  ])
+  // A row's link: its recorded link while that exists, else its alias's.
+  const rowsToPlace = Array.from(new Map(
+    Array.from(rowsByAttachmentId).filter(([attachmentId]) => !linksById.has(attachmentId)).map(([, row]) => [row.id, row]),
+  ).values())
+  const linkIdByRow = await linkIdsForFileRows(rowsToPlace, repos)
+  const linkIdsOfRows = new Map<string, string>()
+  const rowsWithoutLink: FileEntry[] = []
   for (const [attachmentId, row] of rowsByAttachmentId) {
-    const seen = attachmentIdsByRow.get(row.id)
-    if (seen) {
-      seen.push(attachmentId)
-    } else {
-      attachmentIdsByRow.set(row.id, [attachmentId])
-      images.push(row)
-    }
+    if (linksById.has(attachmentId)) continue
+    const linkId = linkIdByRow.get(row.id)
+    if (linkId) linkIdsOfRows.set(attachmentId, linkId)
+    else if (!rowsWithoutLink.some((r) => r.id === row.id)) rowsWithoutLink.push(row)
   }
 
-  // What each picture is filed for is its link's subjects (refactor 4.17
-  // Phase 8; was `files.linkedTo`). A row no link holds any more keeps its
-  // own `linkedTo`: its bytes are gone, and only the row is left to judge.
-  const linkIdByRow = await linkIdsForFileRows(images, repos)
-  const subjectsByLink = await repos.docMountLinkMeta.findSubjectsByLinkIds(Array.from(linkIdByRow.values()))
-  logger.debug('[CascadeDelete] Chat image subjects read', {
-    context: { chats: chatIds.length, images: images.length, linked: linkIdByRow.size, withSubjects: subjectsByLink.size },
+  // One candidate per stored file: its link, every attachment id naming it,
+  // and its row when there is one.
+  const candidates = new Map<string, { id: string; linkId: string | null; file: FileEntry | null; refIds: Set<string>; subjects: string[] }>()
+  for (const attachmentId of attachmentIds) {
+    const linkId = linksById.get(attachmentId)?.linkId ?? linkIdsOfRows.get(attachmentId)
+    if (!linkId) continue
+    const row = rowsByAttachmentId.get(attachmentId) ?? null
+    const entry = candidates.get(linkId) ?? { id: linkId, linkId, file: null, refIds: new Set<string>([linkId]), subjects: [] }
+    entry.refIds.add(attachmentId)
+    if (row) {
+      entry.file = entry.file ?? row
+      entry.refIds.add(row.id)
+      if (row.mountLinkId) entry.refIds.add(row.mountLinkId)
+    }
+    candidates.set(linkId, entry)
+  }
+  const subjectsByLink = await repos.docMountLinkMeta.findSubjectsByLinkIds(Array.from(candidates.keys()))
+  for (const entry of candidates.values()) entry.subjects = subjectsByLink.get(entry.id) ?? []
+  for (const row of rowsWithoutLink) {
+    const refIds = new Set<string>([row.id, ...(row.mountLinkId ? [row.mountLinkId] : [])])
+    for (const [attachmentId, r] of rowsByAttachmentId) if (r.id === row.id) refIds.add(attachmentId)
+    candidates.set(`row:${row.id}`, { id: row.id, linkId: null, file: row, refIds, subjects: row.linkedTo })
+  }
+  logger.debug('[CascadeDelete] Chat image candidates read', {
+    context: { chats: chatIds.length, attachments: attachmentIds.length, linked: subjectsByLink.size, candidates: candidates.size, rowsWithoutLink: rowsWithoutLink.length },
   })
 
-  for (const image of images) {
-    // Check if image is linked to other entities (not being deleted)
-    const linkId = linkIdByRow.get(image.id)
-    const subjects = linkId ? (subjectsByLink.get(linkId) ?? []) : image.linkedTo
-    const linkedToOthers = subjects.some(entityId => !chatIdSet.has(entityId))
-    if (linkedToOthers) {
+  for (const entry of candidates.values()) {
+    // Linked to an entity that is not being deleted: not exclusive.
+    if (entry.subjects.some(entityId => !chatIdSet.has(entityId))) {
       continue
     }
 
-    // Use targeted queries to check if used as character default or override,
-    // under either id a reference to it may hold.
-    const refIds = Array.from(new Set([
-      image.id,
-      ...(image.mountLinkId ? [image.mountLinkId] : []),
-      ...(linkId ? [linkId] : []),
-      ...(attachmentIdsByRow.get(image.id) ?? []),
-    ]))
-    const users = await Promise.all(refIds.flatMap(refId => [
+    // Used as a character default or override, under any id a reference to it may hold.
+    const users = await Promise.all(Array.from(entry.refIds).flatMap(refId => [
       repos.characters.findByDefaultImageId(refId),
       repos.characters.findByAvatarOverrideImageId(refId),
     ]))
+    if (users.some(list => list.length > 0)) continue
 
-    const usedByCharacter = users.some(list => list.length > 0)
-
-    if (!usedByCharacter) {
-      exclusiveImages.push(image)
-    }
+    exclusiveImages.push({ id: entry.id, linkId: entry.linkId, file: entry.file })
   }
 
   return exclusiveImages
@@ -364,8 +397,7 @@ export async function executeCascadeDelete(
     if (options.deleteExclusiveImages) {
       for (const image of preview.exclusiveChatImages) {
         try {
-          await deleteFileCompletely(image.id)
-          deletedImages++
+          if (await deleteFileCompletely(image.id)) deletedImages++
         } catch (err) {
           logger.error(`Failed to delete chat image ${image.id}`, { context: { imageId: image.id } }, toError(err))
         }
@@ -388,21 +420,10 @@ export async function executeCascadeDelete(
   if (options.deleteExclusiveImages) {
     for (const image of preview.exclusiveCharacterImages) {
       try {
-        if (image.file) {
-          await deleteFileCompletely(image.file.id)
+        // By its link, through the door: the character is going, so its
+        // portrait pointers go with it rather than refusing the delete.
+        if (await deleteFileCompletely(image.linkId)) {
           deletedImages++
-        } else if (image.linkId) {
-          // The character is going: its portrait pointers go with it, so
-          // the photo is taken out of what uses it rather than refused.
-          const result = await removeFromCharacterGallery({
-            characterId: image.characterId,
-            linkId: image.linkId,
-            dissociate: true,
-            repos,
-          })
-          if (result.deleted) {
-            deletedImages++
-          }
         }
       } catch (err) {
         logger.error(`Failed to delete character image ${image.id}`, { context: { imageId: image.id } }, toError(err))

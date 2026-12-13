@@ -1,7 +1,8 @@
 /**
  * @jest-environment node
  *
- * Refactor 4.17 Phase 8 (file identity spec §6 item 8): the readers below read
+ * Refactor 4.17 Phase 8 (file identity spec §6 item 8; part 1's readers, then
+ * part 2's doors): the readers below read
  * a stored file's metadata from its link, its meta (`doc_mount_link_meta`)
  * and its subjects (`doc_mount_link_subjects`, what `files.linkedTo` held),
  * never from `files` rows. This keeps them there:
@@ -13,8 +14,12 @@
  *    `findUncensoredBySha256s`, `findGeneratedImages`, `findByTag`) are called
  *    nowhere (the export, their last caller, writes link meta since Phase 10).
  *
- * Phase 11 replaces this with the whole-tree fence (no `repos.files` or
- * `FROM files` anywhere); until then a reader moved onto meta is added here.
+ * A caption written to a row before its link carried one is read only through
+ * `lib/files/stored-file-caption.ts`; a folder re-filing lost, through
+ * `filedFolderPaths`; a project's old rows, through `findProjectFileStats`.
+ * The writers' side is `files-row-writers-fence.test.ts`. Phase 11 replaces
+ * both with the whole-tree fence (no `repos.files` or `FROM files` anywhere);
+ * until then a reader moved onto meta is added here.
  */
 
 import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
@@ -40,6 +45,27 @@ const MOVED_READERS: readonly string[] = [
   'lib/tools/handlers/project-info-handler.ts',
   'app/api/v1/help-chats/route.ts',
   'app/api/v1/chats/[id]/files/route.ts',
+  // Phase 8 part 2: the doors that read rows until the writers stopped.
+  'app/api/v1/tags/route.ts',
+  'app/api/v1/tags/[id]/route.ts',
+  'app/api/v1/projects/route.ts',
+  'app/api/v1/images/route.ts',
+  'app/api/v1/images/[id]/route.ts',
+  'lib/images.ts',
+  'lib/files/overwrite-utils.ts',
+  'lib/system-tools/almanack-reports.ts',
+  'lib/tools/almanack/phase3-ledgers.ts',
+  'lib/tools/almanack/phase5-personae.ts',
+  'lib/photos/auto-describe-attachment.ts',
+  'lib/photos/persisted-image-description.ts',
+  'lib/chat/file-attachment-fallback.ts',
+  'lib/tools/handlers/doc-edit/photo-handlers.ts',
+  'lib/photos/save-image-to-album.ts',
+  'lib/photos/character-gallery-service.ts',
+  'lib/photos/user-gallery-service.ts',
+  'lib/services/character-wizard.service.ts',
+  'lib/services/ai-import.service.ts',
+  'lib/services/file-content-extractor.ts',
 ]
 
 /** A read of the `files` table: through its repository, or in SQL. */

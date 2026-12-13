@@ -1,9 +1,7 @@
 /**
- * DELETE /api/v1/tags/[id] takes the tag off each tagged file's link meta as
- * well as its `files` row (refactor 4.17 Phase 7). The link is the one each
- * row resolves to through `linkIdsForFileRows` (its recorded `mountLinkId`
- * while that link exists, else its alias's link); two rows naming one link
- * remove the tag from it once, and a row no link holds has nothing to mirror.
+ * DELETE /api/v1/tags/[id] takes the tag off every stored file's link meta
+ * and reads and writes no `files` row (refactor 4.17 Phase 8 part 2: a
+ * file's tags are its link's meta). GET counts the live links that carry it.
  *
  * The middleware is replaced with a pass-through that hands the handler the
  * repository stand-ins below.
@@ -31,9 +29,7 @@ const mockRepos = {
   imageProfiles: { findAll: jest.fn(async () => []), update: jest.fn() },
   embeddingProfiles: { findAll: jest.fn(async () => []), update: jest.fn() },
   files: { findAll: jest.fn(), update: jest.fn(async () => null) },
-  docMountFileLinks: { findByIdsWithContent: jest.fn() },
-  docMountLinkAliases: { findLinkIdsByLegacyFileIds: jest.fn() },
-  docMountLinkMeta: { removeTag: jest.fn(async () => true) },
+  docMountLinkMeta: { findByTag: jest.fn(), removeTag: jest.fn(async () => true) },
 };
 
 jest.mock('@/lib/api/middleware', () => ({
@@ -44,58 +40,51 @@ jest.mock('@/lib/api/middleware', () => ({
   exists: (value: unknown) => value != null,
 }));
 
-import { DELETE } from '@/app/api/v1/tags/[id]/route';
-
-const fileRow = (id: string, tags: string[], mountLinkId: string | null) => ({ id, tags, mountLinkId });
+import { DELETE, GET } from '@/app/api/v1/tags/[id]/route';
 
 beforeEach(() => {
   jest.clearAllMocks();
   mockRepos.tags.findById.mockResolvedValue({ id: TAG_ID, name: 'Harbour' });
-  mockRepos.files.findAll.mockResolvedValue([
-    fileRow('row-a', [TAG_ID], 'link-a'),
-    // A second row over the same link: the tag comes off that link once.
-    fileRow('row-a2', [TAG_ID, OTHER_TAG], 'link-a'),
-    // A row written before 4.17 records no link; its alias names one.
-    fileRow('row-b', [TAG_ID], null),
-    // No link holds this one.
-    fileRow('row-c', [TAG_ID], null),
-    // Untagged: untouched.
-    fileRow('row-d', [OTHER_TAG], 'link-d'),
-  ]);
-  mockRepos.docMountFileLinks.findByIdsWithContent.mockImplementation(async (ids: string[]) =>
-    ids.map((id) => ({ id })));
-  mockRepos.docMountLinkAliases.findLinkIdsByLegacyFileIds.mockImplementation(async (ids: string[]) =>
-    new Map(ids.filter((id) => id === 'row-b').map((id) => [id, 'link-b'])));
+  // The live links whose meta carries the tag (a link written after part 2
+  // has no row; one written before has meta from the backfill).
+  mockRepos.docMountLinkMeta.findByTag.mockResolvedValue([{ linkId: 'link-a' }, { linkId: 'link-b' }]);
 });
 
-describe('DELETE /api/v1/tags/[id] — link meta (refactor 4.17 Phase 7)', () => {
-  it('removes the tag from the link meta of every tagged file, once per link', async () => {
-    const res = await DELETE(
-      { nextUrl: new URL(`http://localhost/api/v1/tags/${TAG_ID}`) } as never,
-      { params: Promise.resolve({ id: TAG_ID }) },
-    );
+const call = (handler: typeof DELETE | typeof GET) => handler(
+  { nextUrl: new URL(`http://localhost/api/v1/tags/${TAG_ID}`) } as never,
+  { params: Promise.resolve({ id: TAG_ID }) },
+);
+
+describe('DELETE /api/v1/tags/[id] — link meta (refactor 4.17 Phase 8 part 2)', () => {
+  it('removes the tag from the meta of every link that carries it, and touches no row', async () => {
+    const res = await call(DELETE);
 
     expect(res.status).toBe(200);
-    // The rows lose the tag as before.
-    expect(mockRepos.files.update).toHaveBeenCalledWith('row-a', { tags: [] });
-    expect(mockRepos.files.update).toHaveBeenCalledWith('row-a2', { tags: [OTHER_TAG] });
-    expect(mockRepos.files.update).not.toHaveBeenCalledWith('row-d', expect.anything());
-    // And so do their links.
+    expect(mockRepos.docMountLinkMeta.findByTag).toHaveBeenCalledWith(TAG_ID);
     expect(mockRepos.docMountLinkMeta.removeTag).toHaveBeenCalledWith('link-a', TAG_ID);
     expect(mockRepos.docMountLinkMeta.removeTag).toHaveBeenCalledWith('link-b', TAG_ID);
     expect(mockRepos.docMountLinkMeta.removeTag).toHaveBeenCalledTimes(2);
-    expect(mockRepos.docMountLinkMeta.removeTag).not.toHaveBeenCalledWith('link-d', expect.anything());
+    expect(mockRepos.files.findAll).not.toHaveBeenCalled();
+    expect(mockRepos.files.update).not.toHaveBeenCalled();
     expect(mockRepos.tags.delete).toHaveBeenCalledWith(TAG_ID);
   });
 
   it('touches no link meta when no file carries the tag', async () => {
-    mockRepos.files.findAll.mockResolvedValue([fileRow('row-d', [OTHER_TAG], 'link-d')]);
+    mockRepos.docMountLinkMeta.findByTag.mockResolvedValue([]);
 
-    await DELETE(
-      { nextUrl: new URL(`http://localhost/api/v1/tags/${TAG_ID}`) } as never,
-      { params: Promise.resolve({ id: TAG_ID }) },
-    );
+    await call(DELETE);
 
     expect(mockRepos.docMountLinkMeta.removeTag).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/v1/tags/[id] — file usage from link meta', () => {
+  it('counts the live links whose meta carries the tag', async () => {
+    const res = await call(GET);
+    const body = await res.json();
+
+    expect(body.tag._count.fileTags).toBe(2);
+    expect(body.tag.totalUsage).toBe(2);
+    expect(mockRepos.files.findAll).not.toHaveBeenCalled();
   });
 });

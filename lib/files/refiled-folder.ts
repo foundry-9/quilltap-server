@@ -15,8 +15,12 @@
  *
  * So for a link under one of those folders, and only there, the folder is
  * read from the row behind the link (its recorded link or its alias,
- * `findFileRowsForIds`). Phase 11, which drops the `files` table, must carry
- * this before it goes.
+ * `findFileRowsForIds`), else from the link's own path below the re-filed
+ * folder: from refactor 4.17 Phase 8 part 2 the `.qtap` import files a
+ * project-less file under `imported/<folder>/` and writes no row, so
+ * `imported/story-backgrounds/x.webp` was filed under `/story-backgrounds/`.
+ * Phase 11, which drops the `files` table, must carry the rows' folders
+ * before it goes.
  *
  * Server-only.
  *
@@ -35,6 +39,18 @@ const LOG_CONTEXT = 'files.refiled-folder'
 /** The Uploads folders a re-filing path writes under. */
 const REFILED_FOLDERS = /^(recovered|restored|imported)\//i
 
+/**
+ * The folder a link's path records below its re-filed folder
+ * (`imported/story-backgrounds/x.webp` → `/story-backgrounds/`), or null for
+ * a file directly in it. Pure.
+ */
+export function folderBelowRefiled(relativePath: string): string | null {
+  const below = relativePath.replace(REFILED_FOLDERS, '')
+  if (below === relativePath) return null
+  const folder = folderPathOfLink(below)
+  return folder === '/' ? null : folder
+}
+
 /** A store path's folder in the `/folder/` form a `files` row's `folderPath` took (`/` at the root). */
 export function folderPathOfLink(relativePath: string): string {
   const dir = path.posix.dirname(relativePath)
@@ -44,14 +60,15 @@ export function folderPathOfLink(relativePath: string): string {
 /**
  * The folder each link in `links` was filed under: the folder its row
  * recorded when the link was re-filed (above) and the row recorded one, else
- * the link's own folder. Never throws: a failed row read leaves the links'
+ * the folder its path records below the re-filed folder, else the link's own
+ * folder. Never throws: a failed row read leaves the links'
  * own folders (logged).
  */
 export async function filedFolderPaths(
   links: ReadonlyArray<{ id: string; relativePath: string }>,
   repos: Pick<RepositoryContainer, 'files' | 'docMountLinkAliases'>,
 ): Promise<Map<string, string>> {
-  const out = new Map(links.map((link) => [link.id, folderPathOfLink(link.relativePath)]))
+  const out = new Map(links.map((link) => [link.id, folderBelowRefiled(link.relativePath) ?? folderPathOfLink(link.relativePath)]))
   const refiled = links.filter((link) => REFILED_FOLDERS.test(link.relativePath)).map((link) => link.id)
   if (refiled.length === 0) return out
   try {

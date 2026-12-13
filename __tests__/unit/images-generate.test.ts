@@ -257,16 +257,16 @@ describe('POST /api/v1/images?action=generate', () => {
     expect(mockProvider.generateImage).toHaveBeenCalled()
     expect(mockWriteLanternBackground).toHaveBeenCalled()
 
-    // Verify fields are set correctly
-    // Second argument is { id: fileId } to ensure metadata ID matches S3 path
-    expect(mockRepos.files.create).toHaveBeenCalledWith(
-      expect.objectContaining({
+    // The picture's record is its link meta, written with its bytes; no
+    // `files` row (refactor 4.17 Phase 8 part 2).
+    expect(mockWriteLanternBackground).toHaveBeenCalledWith(expect.objectContaining({
+      meta: expect.objectContaining({
         source: 'GENERATED',
         generationPrompt: 'a beautiful landscape',
         generationModel: 'dall-e-3',
       }),
-      expect.objectContaining({ id: expect.any(String) })
-    )
+    }))
+    expect(mockRepos.files.create).not.toHaveBeenCalled()
   })
 
   it('should handle image generation with tags', async () => {
@@ -335,16 +335,16 @@ describe('POST /api/v1/images?action=generate', () => {
   })
 
   // ---------------------------------------------------------------------
-  // Bug 130 — the chat that asked for the image must reach `linkedTo`, so
-  // every chat-scoped read (the chat file listing, the chat gallery, the
-  // stale-chat collapse sweep) can see it.
+  // Bug 130 — the chat that asked for the image must be among its subjects
+  // (was `linkedTo`), so every chat-scoped read (the chat file listing, the
+  // chat gallery, the stale-chat collapse sweep) can see it.
   // ---------------------------------------------------------------------
 
   const CHAT_UUID = '11111111-2222-4333-8444-555555555555'
 
   function linkedToOfCreatedFile(): string[] {
-    const call = (mockRepos.files.create as jest.Mock).mock.calls.at(-1)
-    return (call?.[0] as { linkedTo?: string[] })?.linkedTo ?? []
+    const call = mockWriteLanternBackground.mock.calls.at(-1)
+    return (call?.[0] as { subjects?: string[] })?.subjects ?? []
   }
 
   it('links a generated image to the chat that asked for it', async () => {
@@ -401,7 +401,7 @@ describe('POST /api/v1/images?action=generate', () => {
     expect(linkedToOfCreatedFile()).toEqual(['char-1'])
   })
 
-  it('writes the picture\'s meta, moderation record included, and its linkedTo as subjects beside the link (refactor 4.17 Phase 7)', async () => {
+  it('writes the picture\'s meta, moderation record included, and its subjects beside the link, and no row (refactor 4.17 Phase 8 part 2)', async () => {
     armImageProfile({}, 'A revised lighthouse')
     mockGetInheritedTags.mockResolvedValueOnce([VALID_UUID])
 
@@ -417,7 +417,7 @@ describe('POST /api/v1/images?action=generate', () => {
       meta?: Record<string, unknown>
       subjects?: string[]
     }
-    const row = (mockRepos.files.create as jest.Mock).mock.calls[0][0] as Record<string, unknown>
+    expect(mockRepos.files.create).not.toHaveBeenCalled()
     expect(input.meta).toEqual(expect.objectContaining({
       category: 'IMAGE',
       source: 'GENERATED',
@@ -426,10 +426,8 @@ describe('POST /api/v1/images?action=generate', () => {
       generationRevisedPrompt: 'A revised lighthouse',
       tags: [VALID_UUID],
     }))
-    // An ordinary profile answering is the 'moderated' record; the link and
-    // the row keep the same one.
+    // An ordinary profile answering is the 'moderated' record.
     expect(input.meta!.generationModeration).toBe('moderated')
-    expect(row.generationModeration).toBe('moderated')
     expect(input.subjects).toEqual([CHAT_UUID])
   })
 

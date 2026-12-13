@@ -1,10 +1,11 @@
 /**
  * The Files API's one writer (`saveFileEntry` in app/api/v1/files/shared.ts)
- * writes the new link's meta and subjects beside it (refactor 4.17 Phase 7).
+ * writes the new link's meta and subjects beside it (refactor 4.17 Phase 7)
+ * and no `files` row (Phase 8 part 2).
  *
- * A new row's meta is what it is created with (source UPLOADED, the caller's
- * category, linkedTo as subjects, tags); an overwrite keeps the existing row
- * and repoints it at the new link, so the link takes that row's own meta.
+ * A new file's meta is source UPLOADED, the caller's category, linkedTo as
+ * subjects, tags; an overwrite replaces the earlier file, and the new link
+ * takes that file's own meta and subjects, as the row it repointed did.
  * Both bridges are the global mocks from jest.setup.ts; the overwrite lookup
  * is mocked here. Subject imports first, bare jest.mock factories after.
  */
@@ -74,15 +75,38 @@ describe('saveFileEntry — link meta beside the link (refactor 4.17 Phase 7)', 
       meta: expect.objectContaining({ category: 'DOCUMENT', source: 'UPLOADED', tags: [TAG_ID] }),
       subjects: [CHARACTER_ID],
     }))
-    expect(filesCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ category: 'DOCUMENT', source: 'UPLOADED', linkedTo: [CHARACTER_ID], tags: [TAG_ID] }),
-      expect.anything(),
-    )
+    expect(filesCreate).not.toHaveBeenCalled()
+  })
+
+  it('answers with the link: its id as both id and fileId, 201 for a new file', async () => {
+    const { fileEntry, statusCode } = await saveFileEntry(options())
+
+    expect(statusCode).toBe(201)
+    expect(fileEntry).toMatchObject({
+      id: 'link-1',
+      fileId: 'link-1',
+      filepath: '/api/v1/files/link-1',
+      originalFilename: 'notes.md',
+      mimeType: 'text/markdown',
+      size: 7,
+      category: 'DOCUMENT',
+      projectId: null,
+      folderPath: '/',
+      fileStatus: 'ok',
+    })
+  })
+
+  it('a project-less upload with a folder is filed under that folder in Quilltap Uploads, and the replace check looks there', async () => {
+    await saveFileEntry(options({ folderPath: '/Letters/' }))
+
+    expect(findAndPrepareOverwrite).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ projectId: null, folderPath: '/Letters/', filename: 'notes.md' }))
+    expect(writeUserUploadToMountStore).toHaveBeenCalledWith(expect.objectContaining({ subfolder: 'uploads', folder: '/Letters/' }))
   })
 
   it('a new project upload passes the project store upload the same meta', async () => {
     await saveFileEntry(options({ projectId: 'project-1', category: 'IMAGE', mimeType: 'image/webp' }))
 
+    expect(filesCreate).not.toHaveBeenCalled()
     expect(writeUserUploadToMountStore).not.toHaveBeenCalled()
     expect(fileStorageManager.uploadFile).toHaveBeenCalledWith(expect.objectContaining({
       projectId: 'project-1',
@@ -91,23 +115,31 @@ describe('saveFileEntry — link meta beside the link (refactor 4.17 Phase 7)', 
     }))
   })
 
-  it('an overwrite gives the new link the existing row\'s own meta and subjects', async () => {
+  it('an overwrite gives the new link the replaced file\'s own meta and subjects, and answers 200', async () => {
     jest.mocked(findAndPrepareOverwrite).mockResolvedValue({
-      fileId: 'existing-row',
-      existingFile: {
-        id: 'existing-row',
-        category: 'IMAGE',
-        source: 'GENERATED',
-        width: 512,
-        height: 768,
-        generationPrompt: 'a lighthouse at dusk',
-        generationModel: 'paint-1',
-        linkedTo: ['5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b'],
-        tags: [],
+      replaced: {
+        linkId: 'old-link',
+        link: { id: 'old-link' },
+        meta: {
+          linkId: 'old-link',
+          category: 'IMAGE',
+          source: 'GENERATED',
+          width: 512,
+          height: 768,
+          generationPrompt: 'a lighthouse at dusk',
+          generationModel: 'paint-1',
+          generationRevisedPrompt: null,
+          generationKey: null,
+          generationModeration: null,
+          tags: [],
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
       },
+      replacedSubjects: ['5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b'],
     } as never)
 
-    await saveFileEntry(options())
+    const { fileEntry, statusCode } = await saveFileEntry(options())
 
     expect(writeUserUploadToMountStore).toHaveBeenCalledWith(expect.objectContaining({
       meta: expect.objectContaining({
@@ -121,7 +153,11 @@ describe('saveFileEntry — link meta beside the link (refactor 4.17 Phase 7)', 
       }),
       subjects: ['5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b'],
     }))
+    const input = jest.mocked(writeUserUploadToMountStore).mock.calls[0][0] as { meta: Record<string, unknown> }
+    expect(input.meta).not.toHaveProperty('linkId')
+    expect(statusCode).toBe(200)
+    expect(fileEntry.id).toBe('link-1')
     expect(filesCreate).not.toHaveBeenCalled()
-    expect(filesUpdate).toHaveBeenCalledWith('existing-row', expect.objectContaining({ mountLinkId: 'link-1' }))
+    expect(filesUpdate).not.toHaveBeenCalled()
   })
 })

@@ -29,7 +29,11 @@ jest.mock('@/lib/tools/almanack/db', () => ({
   inClause: jest.requireActual('@/lib/tools/almanack/db').inClause,
 }))
 
+jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn(() => ({})) }))
+jest.mock('@/lib/projects/project-file-stats', () => ({ findProjectFileStats: jest.fn(async () => new Map()) }))
+
 import { mainRows, mountRows } from '@/lib/tools/almanack/db'
+import { findProjectFileStats } from '@/lib/projects/project-file-stats'
 
 const mockMainRows = mainRows as jest.MockedFunction<typeof mainRows>
 const mockMountRows = mountRows as jest.MockedFunction<typeof mountRows>
@@ -242,5 +246,36 @@ describe('collectPersonae — groups', () => {
     // A dangling cross-database reference is shown, not silently dropped.
     expect(result.groups[0].members).toEqual(['(missing character)'])
     expect(result.groups[0].hasOfficialStore).toBe(false)
+  })
+})
+
+describe('collectPersonae — projects', () => {
+  it('counts a project\'s files as its Files card does, never from the files table', async () => {
+    mockMainRows.mockImplementation(async (sql: string) =>
+      routeByFragment([
+        ['json_each', []],
+        ['FROM "characters" WHERE "userId"', []],
+        ['FROM "projects"', [
+          { id: 'p1', name: 'The Drones Club', officialMountPointId: null },
+          { id: 'p2', name: 'Totleigh Towers', officialMountPointId: null },
+        ]],
+        ['FROM "chats"', [{ projectId: 'p1', n: 2 }]],
+        ['FROM "groups"', []],
+      ])(sql),
+    )
+    mockMountRows.mockImplementation(() => [] as never)
+    jest.mocked(findProjectFileStats).mockResolvedValueOnce(new Map([
+      ['p1', { count: 5, lastFileActivity: null }],
+      ['p2', { count: 0, lastFileActivity: null }],
+    ]))
+
+    const result = await collectPersonae('u1', new Map())
+
+    expect(findProjectFileStats).toHaveBeenCalledWith(['p1', 'p2'], expect.anything())
+    expect(result.projects.map(p => [p.name, p.files, p.chats])).toEqual([
+      ['The Drones Club', 5, 2],
+      ['Totleigh Towers', 0, 0],
+    ])
+    expect(mockMainRows.mock.calls.some(call => /FROM "files"/.test(String(call[0])))).toBe(false)
   })
 })

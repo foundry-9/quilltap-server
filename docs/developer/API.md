@@ -350,7 +350,7 @@ The character tier shares the rules under [`inventory`](#notes-inventory), [`atl
 
 Routes: [`chat-files`](#chat-files).
 
-The file's chat is the first of its link's subjects (`doc_mount_link_subjects`, which also hold message ids; a row no link holds uses its own `linkedTo`) that resolves to a chat. Both `?action=tag` and DELETE are a 404 when the file is missing or no subject resolves to a chat (nothing is deleted then); `tag` is also a 404 for a missing character. Both take the link id a chat attachment or gallery entry holds (or a row's own id), and find the row behind it through `findFileRowForId`.
+The file's chat is the first of its link's subjects (`doc_mount_link_subjects`, which also hold message ids; a row no link holds uses its own `linkedTo`) that resolves to a chat. Both `?action=tag` and DELETE are a 404 when the file is missing or no subject resolves to a chat (nothing is deleted then); `tag` is also a 404 for a missing character. Both take the link id a chat attachment or gallery entry holds (or a row's own id, which reaches its row's link through `findFileRowForId`). `tag` adds the character to the link meta's tags (from 4.18, never a `files` row); a file with no meta is a 404.
 
 ### Notes: chats
 
@@ -693,11 +693,13 @@ Routes: [`files`](#files). The file library addresses content by file id and car
 
 #### Ids
 
-A stored file's id is its document-store link id (`doc_mount_file_links.id`). Every route here that answers a file answers that id as `id` (and the row's own id as `fileId` where a row exists; for a row that records no link, the id is its alias's link, and only a row no link holds answers its own id in both), and every byte URL it builds is `/api/v1/files/<linkId>`. From refactor 4.17 Phase 5 a reference names a link id and nothing else: `resolveStoredFile` (`lib/files/stored-file-ref.ts`) finds a link by its id and answers nothing for a `files.id`. Only the byte routes (`/api/v1/files/[id]`, `/api/v1/images/[id]`) still take an old `files.id` from a pasted URL or quoted prose, through its alias (`doc_mount_link_aliases`). A route that stores a reference (character `?action=avatar`, chat `?action=set-avatar`, the profile avatar, an item's picture, a message's attachments, a project's files, a gallery save) refuses an id that is not a link's with a 400 whose message names the body field, and a body that still sends the retired `fileId` (or `fileIds`) field is a 400 naming that field: send `linkId` (or `linkIds`).
+A stored file's id is its document-store link id (`doc_mount_file_links.id`). Every route here that answers a file answers that id as `id`, and every byte URL it builds is `/api/v1/files/<linkId>`. From 4.18 no `files` row describes a stored file (refactor 4.17 Phase 8 part 2): `GET /api/v1/files` and the upload answer the link id as `fileId` too; only an archive bundle, which keeps its row until Phase 11, answers its row id in both. From refactor 4.17 Phase 5 a reference names a link id and nothing else: `resolveStoredFile` (`lib/files/stored-file-ref.ts`) finds a link by its id and answers nothing for a `files.id`. Only the byte routes (`/api/v1/files/[id]`, `/api/v1/images/[id]`) still take an old `files.id` from a pasted URL or quoted prose, through its alias (`doc_mount_link_aliases`). A route that stores a reference (character `?action=avatar`, chat `?action=set-avatar`, the profile avatar, an item's picture, a message's attachments, a project's files, a gallery save) refuses an id that is not a link's with a 400 whose message names the body field, and a body that still sends the retired `fileId` (or `fileIds`) field is a 400 naming that field: send `linkId` (or `linkIds`).
 
 #### Upload
 
-`POST /api/v1/files?action=upload` takes `multipart/form-data` with fields `file` (required), `projectId`, `folderPath` and `tags` (a JSON string of tag associations). A file with the same name in the same project and folder is overwritten in place and keeps its ids: the answer is `200` for an overwrite and `201` for a new file. Chat uploads (`POST /api/v1/chats/[id]/files`) answer the new link's id; a project-less upload of bytes already in Quilltap Uploads answers that existing link instead of writing a second copy.
+`POST /api/v1/files?action=upload` takes `multipart/form-data` with fields `file` (required), `projectId`, `folderPath` and `tags` (a JSON string of tag associations). A project upload lands in the project's own store under `folderPath`; a project-less one in Quilltap Uploads under `folderPath`, from the store's root (at the root, `uploads/`, or `images/` for a picture), so the folder lives on the file's path. A file Quilltap filed under the same name in that same folder of that store is replaced (never one in another folder): it is removed where it is, the new file takes its meta and subjects, and the answer is `200`; a new file is `201`. The answer names the new link. Chat uploads (`POST /api/v1/chats/[id]/files`) answer the new link's id; a project-less upload of bytes already filed in Quilltap Uploads answers that existing link instead of writing a second copy, and a project upload is checked for the same bytes or name among the files in the project's own store and its older `files` rows.
+
+`GET /api/v1/files` lists every stored file (a live link with meta, in any store) and every archive bundle or backup (still `files` rows), newest first. `category` filters by the meta's category (`ARCHIVE` and `BACKUP` read the rows, exactly as before); `projectId` keeps files in that project's own store; `filter=general` keeps files in no project's own store; `folderPath` keeps files in that folder of their store. `description` is the link's caption, else the caption a `files` row written before 4.18 held. A file whose bytes are gone is not listed.
 
 #### Serving bytes and caching
 
@@ -800,11 +802,11 @@ In `POST /api/v1/images?action=generate`, `profileId` names an image profile (fr
 
 #### Ids
 
-Every image this resource answers is named by its link id: `GET /api/v1/images` entries' `id` is the link id (`fileId` is the row's; the link is the one the row records while it exists, else the row's alias's link, and only a row with neither answers its row id), and `_count` counts references to either id, `POST` (upload, import and `?action=generate`) answers link ids, and `GET /api/v1/images/[id]` answers `id` and `linkId` as the link id and `fileId` as the row's. `[id]` accepts a link id, or an old `files.id` through its alias (see [Notes: files](#notes-files)); for a link id it finds the row that records it or whose alias names it. `DELETE` goes through the delete door (see [Delete refusal](#delete-refusal)), which counts a picture's uses under both ids. `GET /api/v1/images` is agent-only from 4.18: the avatar pickers browse the Library's views instead.
+Every image this resource answers is named by its link id and read from the link and its meta, never a `files` row (from 4.18): `GET /api/v1/images` lists every live link whose meta says `IMAGE`, with `id` and `fileId` both the link id, tags from the meta and `_count` counting references to the link; a picture whose bytes are gone is not listed. `POST` (upload, import and `?action=generate`) answers link ids and writes no row; an upload of bytes already stored with meta anywhere answers that stored file. `GET /api/v1/images/[id]` answers `id`, `linkId` and `fileId` as the link id; a retired `files.id` whose bytes are gone is a `404`. `[id]` accepts a link id, or an old `files.id` through its alias (see [Notes: files](#notes-files)). The tag actions edit the meta's tags (an older client's row id reaches its row's link); a stored file with no meta is a `404`. `DELETE` goes through the delete door (see [Delete refusal](#delete-refusal)), which counts a picture's uses under both ids. `GET /api/v1/images` is agent-only from 4.18: the avatar pickers browse the Library's views instead.
 
 #### Album link ids
 
-`GET /api/v1/images/[id]` also accepts an album picture's link id (`doc_mount_file_links.id`, which has no file row). It then answers a slim record (`id`, `linkId`, `filename`, `mimeType` and `characterGalleryLinks` as `{ characterId, characterName, linkId }`) so the image viewer can open it. A link that is not an image is a `404`. `DELETE /api/v1/images/[id]` with such a link id deletes the picture through the delete door like any other (from 4.18; before, it answered `409` `ALBUM_PICTURE`).
+`GET /api/v1/images/[id]` also accepts the link id of a picture with no meta (an album copy kept before 4.18). It then answers a slim record (`id`, `linkId`, `filename`, `mimeType` and `characterGalleryLinks` as `{ characterId, characterName, linkId }`) so the image viewer can open it. A link that is not an image is a `404`. `DELETE /api/v1/images/[id]` with such a link id deletes the picture through the delete door like any other (from 4.18; before, it answered `409` `ALBUM_PICTURE`).
 
 ### Notes: inventory
 
@@ -1487,7 +1489,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 - `POST /api/v1/wardrobe?action=move-to-tier` / `?action=copy-to-tier` (`transferWardrobeItem`, `lib/wardrobe/transfers.ts`). The source is either `sourceCharacterId` (probed in order: the character's vault, the source project's store, the character's group stores, General) or an explicit `source: { scope, id? }`; the destination is `{ scope, id }`.
 - Refusals: 404 when the item is in none of the probed tiers; 400 for an invalid destination, the same source and destination, or an id already taken there; 409 `code: 'MOVED_ELSEWHERE'` when another move took the item first (this move is taken back); 409 for an archived character.
-- For a composite, `components: 'move' | 'copy' | 'none'` brings the same-container closure of its components, all or nothing. `copy` mints new ids and rewrites `componentItemIds`; a copy-to-tier with `components: 'move'` is refused. Pictures travel: a move re-links them and re-points their `files` rows; a copy gives the new item its own copies. Every planned id is checked at the destination before any write; a post-write check reports `componentsTransferred` (and `unresolvedComponentIds` if it fails).
+- For a composite, `components: 'move' | 'copy' | 'none'` brings the same-container closure of its components, all or nothing. `copy` mints new ids and rewrites `componentItemIds`; a copy-to-tier with `components: 'move'` is refused. Pictures travel: a move re-links them and re-points the `files` rows of pictures stored before 4.18; a copy gives the new item its own copies (links with their meta, no rows). Every planned id is checked at the destination before any write; a post-write check reports `componentsTransferred` (and `unresolvedComponentIds` if it fails).
 
 #### Import from Instructions
 
@@ -1506,7 +1508,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `8e55bcb3e7b5a7d3ff721d53bce1bd44d18e12b0f9076095833986887220c809`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `13be3176911d984e2792becc4a979d5c5eb008f0b139090b962e68862c821850`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -1526,7 +1528,7 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 | [`disguises`](#disguises) |  | Disguises at Quilltap General: faces a character can wear in a chat, their folders, portraits and held mail | 3 |
 | [`documents`](#documents) |  | Document Mode operations on open documents (here the chat-less editor), not the document stores themselves | 1 |
 | [`embedding-profiles`](#embedding-profiles) |  | Embedding profiles: the provider and model that turn memories, documents and help into vectors | 2 |
-| [`files`](#files) |  | Stored files as file rows: the Files page's view of uploads, project files and their bytes by id or storage key | 3 |
+| [`files`](#files) |  | Stored files by link id: uploads, project files, archive bundles and their bytes by id or storage key | 3 |
 | [`groups`](#groups) |  | Character groups: members, standing instructions, state, and a document store with Scenarios and Knowledge folders | 13 |
 | [`health`](#health) |  | The health check for monitoring (outside /api/v1, unwrapped, takes no actions) | 1 |
 | [`help-chats`](#help-chats) |  | Help chats: conversations with help-enabled characters about the page the user is on | 3 |
@@ -2443,15 +2445,15 @@ Embedding profiles: the provider and model that turn memories, documents and hel
 
 ### `files`
 
-Stored files as file rows: the Files page's view of uploads, project files and their bytes by id or storage key.
+Stored files by link id: uploads, project files, archive bundles and their bytes by id or storage key.
 
 #### `/api/v1/files`
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| GET | — | read | List file rows, newest first, filtered by project, folder, category or `filter=general`; each entry's `id` is its link id, `fileId` its row id |  | json |
+| GET | — | read | List stored files (every link with meta, in any store) and archive bundles, newest first, filtered by category, project (its own store), folder (in its store) or `filter=general` (no project's store); `id` and `fileId` are the link id (an archive bundle answers its row id) |  | json |
 | POST | `relink-from-backup` | write | Point stored references that name a deleted file row back at a document-store link holding the same content, matched through the row's content hash in an older main-database backup; `dryRun` (default true) plans only |  | json |
-| POST | `upload` | write | Upload a file (multipart) to a project or the Uploads store; a same-named file in the folder is overwritten; answers with the stored file's link id |  | json |
+| POST | `upload` | write | Upload a file (multipart) to a project or the Uploads store; a same-named file filed in the same place is replaced; answers with the stored file's link id |  | json |
 
 - `GET` query: `projectId` string; `folderPath` string; `filter` string; `category` string
 - `POST ?action=relink-from-backup` body: `backup` string, required; `dryRun` boolean
@@ -2772,7 +2774,7 @@ The bundled help documents the Guide shows and searches.
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| GET | — | read | List image files with their tags and usage counts, optionally by tag; each entry's `id` is its link id, `fileId` its row id. Reads `files` rows; the pickers moved to Library views in 4.18 | yes | json |
+| GET | — | read | List stored pictures (links whose meta says IMAGE) with their tags and usage counts, optionally by tag; `id` and `fileId` are the link id. The pickers moved to Library views in 4.18 | yes | json |
 | POST | — | write | Upload an image (multipart) or import one from a URL (JSON); answers with its link id |  | json |
 | POST | `generate` | write | Generate images with an image profile (`profileId`; a connection profile id is a 400) and store them, answering with their link ids; calls the image provider, and the LLM provider to screen the prompt when the Concierge asks |  | json |
 
@@ -2783,7 +2785,7 @@ The bundled help documents the Guide shows and searches.
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| GET | — | read | Get one image by its link id or `files.id`, with its usages and the character albums that hold a copy; also answers for an album link id |  | json |
+| GET | — | read | Get one image by its link id (or an old `files.id` through its alias), from its link and meta, with its usages and the character albums that hold a copy; a picture with no meta answers a slim album record |  | json |
 | POST | `add-tag` | write | Tag an image with a chat or theme |  | json |
 | POST | `remove-tag` | write | Remove a tag from an image |  | json |
 | DELETE | — | destructive | Delete a picture by its link id (an album picture included) through `deleteStoredFile`; refuses one in use (`FILE_HAS_ASSOCIATIONS`) unless `dissociate`. A row no link holds is deleted after the pointers at it are cleared |  | json |

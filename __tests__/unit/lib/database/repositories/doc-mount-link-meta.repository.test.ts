@@ -244,6 +244,21 @@ describe('DocMountLinkMetaRepository: the Phase 8 readers', () => {
     expect((await repo.findByTag(tag)).map(m => m.linkId)).toEqual([older]);
   });
 
+  it('counts the live links carrying each tag (the tag list\'s file count, Phase 8 part 2)', async () => {
+    const [harbour, oysters] = [randomUUID(), randomUUID()];
+    const [a, b, gone] = [link(), link(), link()];
+    await repo.upsertLinkMeta(a, { meta: { category: 'IMAGE', source: 'UPLOADED', tags: [harbour, oysters] } });
+    await repo.upsertLinkMeta(b, { meta: { category: 'DOCUMENT', source: 'UPLOADED', tags: [harbour] } });
+    await repo.upsertLinkMeta(gone, { meta: { category: 'IMAGE', source: 'UPLOADED', tags: [harbour] } });
+    db.prepare('DELETE FROM doc_mount_file_links WHERE id = ?').run(gone);
+
+    const counts = await repo.findTagUsageCounts();
+
+    expect(counts.get(harbour)).toBe(2);
+    expect(counts.get(oysters)).toBe(1);
+    expect(counts.has(randomUUID())).toBe(false);
+  });
+
   it('lists live generated pictures only', async () => {
     const [generated, uploaded, document] = [link(), link(), link()];
     await repo.upsertLinkMeta(generated, { meta: { category: 'IMAGE', source: 'GENERATED' } });

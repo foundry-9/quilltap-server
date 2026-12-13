@@ -7,7 +7,6 @@ import {
   inferMimeType,
   normalizeAndValidateFolderPath,
   saveFileEntry,
-  serializeFileEntry,
 } from '../shared';
 import { toError } from '@/lib/error-utils';
 
@@ -72,7 +71,7 @@ export async function handleUploadFile(
 
     return successResponse<FileUploadedResponse>(
       {
-        data: serializeFileEntry(fileEntry),
+        data: fileEntry,
       },
       statusCode
     );

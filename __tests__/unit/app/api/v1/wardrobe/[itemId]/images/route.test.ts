@@ -51,8 +51,8 @@ jest.mock('@/lib/wardrobe/item-images', () => ({
   listWardrobeItemImages: jest.fn(),
   resolveWardrobeItemHome: jest.fn(),
   setCurrentWardrobeItemImage: jest.fn(),
-  // A listed picture (link and meta) by its link id; a row an upload just wrote by its id.
-  toWardrobeImageSummary: (f: { id?: string; linkId?: string }) => ({ fileId: f.linkId ?? f.id, url: `/api/v1/files/${f.linkId ?? f.id}` }),
+  // A listed picture (link and meta), or one an upload just wrote, by its link id.
+  toWardrobeImageSummary: (f: { linkId: string }) => ({ fileId: f.linkId, url: `/api/v1/files/${f.linkId}` }),
   itemPictureOf: (record: { meta: unknown }) => (record.meta ? record : null),
   resolvePictureRefs: jest.fn(async () => new Map()),
 }))
@@ -283,11 +283,14 @@ describe('POST', () => {
 
   describe('upload', () => {
     it('stores a small image and answers 201', async () => {
-      mockAdd.mockResolvedValue({ file: { id: 'file-new', size: 4 }, item: null })
+      // The picture as written: its link and its meta's provenance (no `files` row).
+      mockAdd.mockResolvedValue({ picture: { linkId: 'link-new', sizeBytes: 4, source: 'UPLOADED', createdAt: 'now', generationPrompt: null, generationModel: null }, linkId: 'link-new', item: null })
       const file = new File([new Uint8Array(1024)], 'coat.png', { type: 'image/png' })
       const res = await POST(uploadPost('action=upload&scope=character&id=char-1', file), routeCtx)
       expect(res.status).toBe(201)
-      expect((await res.json()).current).toBe('file-new')
+      const body = await res.json()
+      expect(body.current).toBe('link-new')
+      expect(body.image).toEqual({ fileId: 'link-new', url: '/api/v1/files/link-new' })
       expect(mockAdd).toHaveBeenCalledWith(mockCtx.repos, home, expect.objectContaining({ kind: 'uploaded', contentType: 'image/webp' }))
     })
 

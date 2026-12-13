@@ -25,12 +25,11 @@
  * character-avatar handlers bind the link their bridge wrote). The candidates
  * are the stored files filed for the chat (subjects of their links, what
  * `files.linkedTo` held) whose link meta says GENERATED / IMAGE (refactor 4.17
- * Phase 8, `findStoredFilesBySubject`). A candidate with a `files` row behind
- * it (`findFileRowForId`, which finds an alias-only row too) is deleted as that
- * row, through the end-to-end `deleteFileCompletely` chokepoint, which walks
- * `files.storageKey` → `deleteMountBlob` → `deleteWithGC` and takes the row's
- * own link. A candidate with no row is deleted through its store's own delete
- * door (`deleteFile`, `lib/mount-index/file-ops.ts`), never a raw link delete.
+ * Phase 8, `findStoredFilesBySubject`). A candidate is deleted by its link,
+ * where it now is, through its store's own delete door (`deleteFile`,
+ * `lib/mount-index/file-ops.ts`), never a raw link delete; the `files` row
+ * from before 4.18 behind it (`findFileRowForId`, which finds an alias-only
+ * row too), if any, goes with it (refactor 4.17 Phase 8 part 2).
  * The keep-set is resolved through `resolveStoredFileImage` and matched on
  * both id AND content sha256.
  *
@@ -59,7 +58,6 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { findFileRowForId, resolveStoredFileImage } from '@/lib/files/stored-file-ref';
 import { findStoredFilesBySubject, type StoredFileRecord } from '@/lib/files/stored-file-records';
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
-import { deleteFileCompletely } from '@/lib/cascade-delete';
 import { isPhotosRelativePath } from '@/lib/photos/photos-paths';
 import { parseMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
 import type { ChatMetadata, FileEntry } from '@/lib/schemas/types';
@@ -238,9 +236,10 @@ async function skipReason(
     if (await isCharacterReferenced(id, repos)) return 'character-reference';
   }
 
-  // The links this delete could take. A row's `mount-blob:` key's delete takes
-  // the row's own link (`deleteMountBlob`, #401); every link to the blob's file
-  // is judged here, a superset that errs toward keeping. Judge the links
+  // The links this delete could take. It takes the candidate's own link; for
+  // a row from before 4.18 every link to its `mount-blob:` key's file is judged
+  // too, as when the row's key chose the link (a superset that errs toward
+  // keeping, unchanged so the sweep keeps what it kept). Judge the links
   // directly rather than through `files.sha256` — which disagrees with the
   // vault's own hash for a fifth of generated images, and so once let a
   // character's default avatar (stored as a vault LINK id, in `photos/`) be
@@ -267,9 +266,10 @@ async function isCharacterReferenced(
 }
 
 /**
- * Every mount-index link the candidate's delete could remove: its own link,
- * and for a row with a `mount-blob:` storageKey all links to the blob's
- * underlying file (`deleteFileCompletely(row.id)` takes one of them). A
+ * The mount-index links a candidate's delete is judged by: its own link (the
+ * one it takes), and for a row with a `mount-blob:` storageKey all links to
+ * the blob's underlying file (which a delete by the row's key once chose
+ * among; kept as a superset that errs toward keeping). A
  * lookup failure propagates, so the rest of the chat is left for the next
  * sweep ("when unsure, skip").
  */
@@ -287,27 +287,36 @@ async function linksTakenByDelete(
 }
 
 /**
- * Delete one candidate: as its `files` row when it has one (the row and the
- * link it owns), else through its store's own delete door. True when it went.
+ * Delete one candidate: its link where it now is, through its store's own
+ * delete door (`deleteFile`, `lib/mount-index/file-ops.ts`: the link's meta,
+ * subjects and aliases go with it, and the content when no other link holds
+ * it), then the `files` row from before 4.18 behind it, if any. A moved link
+ * is deleted in its new store (refactor 4.17 Phase 8 part 2; the row's
+ * `mount-blob:` key named the old one). True when it went.
+ *
+ * Not `deleteStoredFile`: this sweep runs with no one to ask, and has always
+ * deleted a superseded picture without asking what still names it (a message
+ * attachment shows the deleted-picture placeholder). The door would either
+ * refuse such a picture or rewrite the message; which the sweep should do is
+ * the owner's to decide.
  */
 async function deleteCandidate(
   chatId: string,
   { record, row }: Candidate,
+  repos: ReturnType<typeof getRepositories>,
 ): Promise<boolean> {
-  if (row) {
-    moduleLogger.debug('Deleting stale-chat asset through its file row', { chatId, linkId: record.linkId, fileId: row.id });
-    return deleteFileCompletely(row.id);
-  }
-  moduleLogger.debug('Deleting stale-chat asset with no file row through its store', {
+  moduleLogger.debug('Deleting stale-chat asset through its store', {
     chatId,
     linkId: record.linkId,
     mountPointId: record.link.mountPointId,
+    fileId: row?.id ?? null,
   });
+  let deleted: boolean;
   try {
     // Loaded on use: the store's file operations pull in the write pipeline.
     const { deleteFile } = await import('@/lib/mount-index/file-ops');
     const result = await deleteFile({ mountPointId: record.link.mountPointId, relativePath: record.link.relativePath });
-    return result.deleted;
+    deleted = result.deleted;
   } catch (error) {
     moduleLogger.warn('Could not delete a stale-chat asset from its store; keeping it', {
       chatId,
@@ -316,6 +325,19 @@ async function deleteCandidate(
     });
     return false;
   }
+  if (deleted && row) {
+    try {
+      await repos.files.delete(row.id);
+    } catch (error) {
+      moduleLogger.warn('Could not delete the file row behind a deleted stale-chat asset', {
+        chatId,
+        linkId: record.linkId,
+        fileId: row.id,
+        error: getErrorMessage(error),
+      });
+    }
+  }
+  return deleted;
 }
 
 /** Collapse a single stale chat. Idempotent — a no-op once already collapsed. */
@@ -349,7 +371,7 @@ async function collapseOneChat(
       continue;
     }
 
-    const removed = await deleteCandidate(chat.id, candidate);
+    const removed = await deleteCandidate(chat.id, candidate, repos);
     if (removed) {
       if (row) rowsDeleted.add(row.id);
       deleted++;

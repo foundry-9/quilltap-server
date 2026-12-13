@@ -1,8 +1,8 @@
 /**
  * `POST /api/v1/images` (no action: upload or URL import) tags the picture it
- * created on its link's meta as well as its `files` row (refactor 4.17
- * Phase 7). The id the image helpers answer with is the link id, so each tag
- * goes to `docMountLinkMeta.addTag(linkId, tagId)` beside `files.addTag`.
+ * stored on its link's meta, and no `files` row (refactor 4.17 Phase 8 part
+ * 2). The id the image helpers answer with is the link id, so each tag goes
+ * to `docMountLinkMeta.addTag(linkId, tagId)`.
  *
  * The image helpers in `@/lib/images` are mocked; they have their own tests
  * (images-dedup.test.ts covers the meta they write with the bytes).
@@ -55,8 +55,8 @@ beforeEach(() => {
   jest.mocked(uploadImage).mockResolvedValue(imageResult as never)
 })
 
-describe('POST /api/v1/images — tags mirrored onto the link meta (refactor 4.17 Phase 7)', () => {
-  it('a URL import tags the picture\'s link beside its row', async () => {
+describe('POST /api/v1/images — tags on the link meta only (refactor 4.17 Phase 8 part 2)', () => {
+  it('a URL import tags the picture\'s link, and no row', async () => {
     const url = new URL('http://localhost:3000/api/v1/images')
     const request = {
       method: 'POST',
@@ -75,13 +75,13 @@ describe('POST /api/v1/images — tags mirrored onto the link meta (refactor 4.1
     const response = await POST(request)
 
     expect(response.status).toBe(201)
-    expect(addTag).toHaveBeenCalledWith('link-picture', CHARACTER_ID)
+    expect(addTag).not.toHaveBeenCalled()
     expect(linkMetaAddTag).toHaveBeenCalledWith('link-picture', CHARACTER_ID)
     expect(linkMetaAddTag).toHaveBeenCalledWith('link-picture', THEME_ID)
     expect(linkMetaAddTag).toHaveBeenCalledTimes(2)
   })
 
-  it('an upload tags the picture\'s link beside its row', async () => {
+  it('an upload tags the picture\'s link, and no row', async () => {
     const url = new URL('http://localhost:3000/api/v1/images')
     const file = new File([new Uint8Array([1, 2, 3])], 'kettle.png', { type: 'image/png' })
     const formData = {
@@ -102,7 +102,7 @@ describe('POST /api/v1/images — tags mirrored onto the link meta (refactor 4.1
     const response = await POST(request)
 
     expect(response.status).toBe(201)
-    expect(addTag).toHaveBeenCalledWith('link-picture', CHARACTER_ID)
+    expect(addTag).not.toHaveBeenCalled()
     expect(linkMetaAddTag).toHaveBeenCalledWith('link-picture', CHARACTER_ID)
     expect(linkMetaAddTag).toHaveBeenCalledTimes(1)
   })

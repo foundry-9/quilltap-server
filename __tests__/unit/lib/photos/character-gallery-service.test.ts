@@ -47,10 +47,15 @@ jest.mock('@/lib/photos/photo-link-summary', () => ({
   getPhotoLinkSummaryBySha256: jest.fn().mockResolvedValue({ sha256: 'x', linkers: [] }),
 }))
 
+jest.mock('@/lib/mount-index/read-file', () => ({
+  readMountFileBytes: jest.fn(),
+}))
+
 import { getCharacterVaultStore } from '@/lib/file-storage/character-vault-bridge'
+import { readMountFileBytes } from '@/lib/mount-index/read-file'
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths'
 import { resolveUniqueRelativePath } from '@/lib/file-storage/bridge-path-helpers'
-import { saveLinkToCharacterGallery } from '@/lib/photos/character-gallery-service'
+import { saveFileToCharacterGallery, saveLinkToCharacterGallery } from '@/lib/photos/character-gallery-service'
 import { chunkAndInsertExtractedText } from '@/lib/photos/chunk-extracted-text'
 
 const mockGetCharacterVaultStore = getCharacterVaultStore as jest.Mock
@@ -141,5 +146,65 @@ describe('saveLinkToCharacterGallery', () => {
         repos: repos as any,
       }),
     ).rejects.toThrow('Image link not found: missing-link')
+  })
+})
+
+describe('saveFileToCharacterGallery (refactor 4.17 Phase 8 part 2: by link, no files row)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockGetCharacterVaultStore.mockResolvedValue({ mountPointId: 'mp-char-1' })
+    mockEnsureFolderPath.mockResolvedValue('folder-photos')
+    mockResolveUniqueRelativePath.mockImplementation(async (_mountPointId: string, rel: string) => rel)
+  })
+
+  function reposWith(link: Record<string, unknown> | null, meta: Record<string, unknown> | null) {
+    const repos = makeRepos() as ReturnType<typeof makeRepos> & Record<string, unknown>
+    Object.assign(repos.docMountFileLinks, {
+      findByIdsWithContent: jest.fn(async () => (link ? [link] : [])),
+    })
+    repos.docMountLinkMeta = { findByLinkIds: jest.fn(async () => (meta ? new Map([['preview-link', meta]]) : new Map())) }
+    repos.files = { findByIdOrMountLinkId: jest.fn() }
+    repos.docMountFileLinks.linkBlobContent.mockResolvedValue({ link: { id: 'album-link' } })
+    return repos
+  }
+
+  const PREVIEW_LINK = {
+    id: 'preview-link',
+    fileId: 'content-1',
+    mountPointId: 'mp-char-1',
+    relativePath: 'images/history/preview.webp',
+    fileName: 'preview.webp',
+    originalFileName: 'preview.png',
+    originalMimeType: 'image/png',
+    sha256: 'b'.repeat(64),
+  }
+
+  it('reads the picture from its link and files it in photos/', async () => {
+    jest.mocked(readMountFileBytes).mockResolvedValue({ bytes: Buffer.from('preview-bytes') } as never)
+    const repos = reposWith(PREVIEW_LINK, { linkId: 'preview-link', category: 'IMAGE', source: 'GENERATED', tags: [] })
+
+    const out = await saveFileToCharacterGallery({ characterId: 'char-1', linkId: 'preview-link', repos: repos as any })
+
+    expect(out.linkId).toBe('album-link')
+    expect(readMountFileBytes).toHaveBeenCalledWith('mp-char-1', 'images/history/preview.webp')
+    expect(repos.docMountFileLinks.linkBlobContent).toHaveBeenCalledWith(
+      expect.objectContaining({ mountPointId: 'mp-char-1', originalFileName: 'preview.png', originalMimeType: 'image/webp' }),
+    )
+    expect((repos.files as { findByIdOrMountLinkId: jest.Mock }).findByIdOrMountLinkId).not.toHaveBeenCalled()
+  })
+
+  it('refuses an id that names no link, and a file that is not an image', async () => {
+    await expect(
+      saveFileToCharacterGallery({ characterId: 'char-1', linkId: 'nothing', repos: reposWith(null, null) as any }),
+    ).rejects.toThrow('Image not found: nothing')
+
+    const doc = { ...PREVIEW_LINK, fileName: 'notes.pdf', relativePath: 'notes.pdf', originalMimeType: 'application/pdf' }
+    await expect(
+      saveFileToCharacterGallery({
+        characterId: 'char-1',
+        linkId: 'preview-link',
+        repos: reposWith(doc, { linkId: 'preview-link', category: 'DOCUMENT', source: 'UPLOADED', tags: [] }) as any,
+      }),
+    ).rejects.toThrow('is not an image')
   })
 })

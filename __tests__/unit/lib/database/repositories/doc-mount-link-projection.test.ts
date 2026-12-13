@@ -183,6 +183,39 @@ describe('the browser listing carries each link\'s meta (refactor 4.17 Phase 8)'
   });
 });
 
+describe('findBySha256: every link to some content, in any store (the content lookup, #659)', () => {
+  async function doc(mountPointId: string, relativePath: string, content: string) {
+    const { link } = await links.linkDocumentContent({
+      mountPointId,
+      relativePath,
+      fileName: relativePath.split('/').pop()!,
+      folderId: null,
+      fileType: 'markdown',
+      content,
+      contentSha256: sha(content),
+      plainTextLength: content.length,
+      fileSizeBytes: Buffer.byteLength(content),
+    });
+    return link;
+  }
+
+  it('answers each link holding the content, in every store, and nothing for other content', async () => {
+    const first = await doc('mp-uploads', 'chat/a.md', 'same bytes');
+    const second = await doc('mp-project', 'Notes/a-copy.md', 'same bytes');
+    await doc('mp-uploads', 'chat/other.md', 'other bytes');
+
+    const found = await links.findBySha256(sha('same bytes'));
+    // Both written in the same millisecond, so their order is the id tie-break.
+    expect(found).toHaveLength(2);
+    expect(found.map(l => [l.id, l.mountPointId, l.sha256])).toEqual(expect.arrayContaining([
+      [first.id, 'mp-uploads', sha('same bytes')],
+      [second.id, 'mp-project', sha('same bytes')],
+    ]));
+    expect(await links.findBySha256(sha('never stored'))).toEqual([]);
+    expect(await links.findBySha256('')).toEqual([]);
+  });
+});
+
 describe('one spelling of path equality', () => {
   const REPOS = [
     'doc-mount-file-links.repository.ts',

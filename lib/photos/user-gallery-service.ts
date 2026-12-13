@@ -26,7 +26,8 @@ import { truncateText } from '@/lib/utils/truncate-text'
 import { logger } from '@/lib/logger';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
-import { findFileRowForId, readStoredFileBytes, resolveStoredFile } from '@/lib/files/stored-file-ref';
+import { readStoredFileBytes, resolveStoredFile } from '@/lib/files/stored-file-ref';
+import { storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { emitDocumentWritten } from '@/lib/mount-index/db-store-events';
 import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
@@ -256,7 +257,7 @@ export async function saveToUserGallery(
   });
 
   logger.info('Saved image to user gallery', {
-    fileEntryId: source.fileId,
+    contentId: source.fileId,
     sourceLinkId: input.linkId ?? null,
     sha256,
     linkId: link.id,
@@ -279,7 +280,7 @@ export async function saveToUserGallery(
 
 interface GallerySource {
   buffer: Buffer;
-  /** The FileEntry id, or the source link's blob file id for an album picture. */
+  /** The source link's content id (`doc_mount_files.id`). */
   fileId: string;
   mimeType: string;
   originalFilename: string;
@@ -291,8 +292,8 @@ interface GallerySource {
 /**
  * Read the bytes and provenance of what is being saved. The request names it
  * by `linkId`, resolved through `resolveStoredFile`. The provenance
- * (generation prompt, model) is the `files` row's, where one describes the
- * picture.
+ * (generation prompt, model) is the link's meta (refactor 4.17 Phase 8 part
+ * 2), which a picture stored before then also carries (the Phase 7 backfill).
  */
 async function resolveGallerySource(input: SaveToUserGalleryInput): Promise<GallerySource> {
   const { linkId: id, repos } = input;
@@ -302,9 +303,9 @@ async function resolveGallerySource(input: SaveToUserGalleryInput): Promise<Gall
     throw new Error(`Image not found: ${id}`);
   }
   const { link } = resolved;
-  const fileEntry = await findFileRowForId(id, repos);
-  const mimeType = fileEntry?.mimeType ?? link.originalMimeType ?? 'application/octet-stream';
-  if (!mimeType.startsWith('image/') && fileEntry?.category !== 'IMAGE') {
+  const meta = (await repos.docMountLinkMeta.findByLinkIds([resolved.linkId])).get(resolved.linkId) ?? null;
+  const mimeType = storedMimeTypeOf(link);
+  if (!mimeType.startsWith('image/') && meta?.category !== 'IMAGE') {
     throw new Error(`File ${id} is not an image`);
   }
   const bytes = await readStoredFileBytes(link);
@@ -315,16 +316,16 @@ async function resolveGallerySource(input: SaveToUserGalleryInput): Promise<Gall
     id,
     linkId: resolved.linkId,
     via: resolved.via,
-    hasFileRow: !!fileEntry,
+    hasMeta: !!meta,
   });
   return {
     buffer: bytes.bytes,
-    fileId: fileEntry?.id ?? link.fileId,
+    fileId: link.fileId,
     mimeType,
-    originalFilename: fileEntry?.originalFilename ?? link.originalFileName ?? link.fileName,
-    generationPrompt: fileEntry?.generationPrompt ?? null,
-    generationRevisedPrompt: fileEntry?.generationRevisedPrompt ?? null,
-    generationModel: fileEntry?.generationModel ?? null,
+    originalFilename: storedFileNameOf(link),
+    generationPrompt: meta?.generationPrompt ?? null,
+    generationRevisedPrompt: meta?.generationRevisedPrompt ?? null,
+    generationModel: meta?.generationModel ?? null,
   };
 }
 

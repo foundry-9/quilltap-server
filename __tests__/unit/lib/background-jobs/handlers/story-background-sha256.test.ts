@@ -2,12 +2,14 @@
  * Regression test for the SHA-256 recorded by the story-background generation
  * handler.
  *
- * The row must carry the hash of the bytes the store kept — the bridge's
- * reported `sha256` — not the raw provider bytes, and not the handler's own
- * WebP conversion either: the bridge may re-encode again, and a row hashing
- * bytes that exist nowhere matches no vault copy (the stale-chat sweep deleted
- * a default avatar that way). `createGeneratedFileRow` reads the hash from
- * `StoredImageBytes`, so no handler can pass another.
+ * The `files` row used to carry the hash of the bytes the store kept — the
+ * bridge's reported `sha256` — not the raw provider bytes or the handler's own
+ * WebP conversion (a row hashing bytes that exist nowhere matches no vault
+ * copy; the stale-chat sweep deleted a default avatar that way). Since
+ * refactor 4.17 Phase 8 part 2 there is no row: the picture's record is its
+ * link's meta, and its hash is the content the link holds. What stays: the
+ * converted bytes go to the store, the measured dimensions into the meta,
+ * and no `files` row is written.
  *
  * The handler is driven with NO participant characters and NO recent messages so
  * the appearance-resolution and scene-derivation branches collapse to nulls,
@@ -17,7 +19,6 @@
  * bare jest.mock() factories, behaviour wired in beforeEach.
  */
 
-import { createHash } from 'node:crypto'
 import { handleStoryBackgroundGeneration } from '@/lib/background-jobs/handlers/story-background'
 import { getRepositories } from '@/lib/repositories/factory'
 import { createImageProvider } from '@/lib/llm/plugin-factory'
@@ -190,20 +191,13 @@ beforeEach(() => {
 })
 
 describe('story-background handler — sha256 of stored bytes', () => {
-  it('records the sha256 the store reported, not the raw or handler-converted bytes', async () => {
+  it('records the picture beside its link only: no files row', async () => {
     await handleStoryBackgroundGeneration(makeJob())
 
-    expect(filesCreate).toHaveBeenCalledTimes(1)
-    const arg = filesCreate.mock.calls[0][0] as { sha256: string; source: string; category: string }
-
-    const expectedConverted = createHash('sha256').update(new Uint8Array(CONVERTED_WEBP_BYTES)).digest('hex')
-    const rawHash = createHash('sha256').update(new Uint8Array(RAW_PROVIDER_BYTES)).digest('hex')
-
-    expect(arg.sha256).toBe(STORED_SHA)
-    expect(arg.sha256).not.toBe(expectedConverted)
-    expect(arg.sha256).not.toBe(rawHash)
-    expect(arg.source).toBe('GENERATED')
-    expect(arg.category).toBe('IMAGE')
+    expect(filesCreate).not.toHaveBeenCalled()
+    const arg = mockWriteLantern.mock.calls[0][0] as { meta: { source: string; category: string } }
+    expect(arg.meta.source).toBe('GENERATED')
+    expect(arg.meta.category).toBe('IMAGE')
   })
 
   it('hands the converted bytes to the Lantern mount writer', async () => {
@@ -217,14 +211,9 @@ describe('story-background handler — sha256 of stored bytes', () => {
   it('binds the link the store write created as the chat\'s backdrop, and the notice carries it', async () => {
     await handleStoryBackgroundGeneration(makeJob())
 
-    const [created, options] = filesCreate.mock.calls[0] as [Record<string, unknown>, { id: string }]
-    expect(created.mountLinkId).toBe('link-1')
-    expect(options.id).not.toBe('link-1')
     const repos = jest.mocked(getRepositories)() as any
-    // The chat binds the bridge's link id, never the `files` row id
-    // (refactor 4.17, Phase 3).
+    // The chat binds the bridge's link id (refactor 4.17, Phase 3).
     expect(repos.chats.update).toHaveBeenCalledWith(CHAT_ID, expect.objectContaining({ storyBackgroundImageId: 'link-1' }))
-    expect(repos.chats.update).not.toHaveBeenCalledWith(CHAT_ID, expect.objectContaining({ storyBackgroundImageId: options.id }))
     expect(jest.mocked(postLanternImageNotification)).toHaveBeenCalledWith(expect.objectContaining({ linkId: 'link-1' }))
   })
 })
@@ -242,7 +231,7 @@ describe('story-background handler — orientation + measured dimensions', () =>
 
     await handleStoryBackgroundGeneration(makeJob())
 
-    const arg = filesCreate.mock.calls[0][0] as { width: number | null; height: number | null }
+    const arg = (mockWriteLantern.mock.calls[0][0] as { meta: { width: number | null; height: number | null } }).meta
     expect(arg.width).toBe(1280)
     expect(arg.height).toBe(720)
     // The old hard-coded 1792x1024 must be gone.
@@ -290,13 +279,10 @@ describe('story-background handler — link meta beside the link (refactor 4.17 
 
     expect(mockWriteLantern).toHaveBeenCalledTimes(1)
     const arg = mockWriteLantern.mock.calls[0][0] as { meta?: Record<string, unknown>; subjects?: string[] }
-    const row = filesCreate.mock.calls[0][0] as Record<string, unknown>
     expect(arg.meta).toEqual(expectedMeta(1280, 720))
     expect(arg.meta).toHaveProperty('generationModeration')
-    expect(arg.meta!.generationModeration).toEqual(row.generationModeration ?? null)
-    expect(arg.meta!.generationPrompt).toBe(row.generationPrompt)
     expect(arg.subjects).toEqual([CHAT_ID, 'char-a', 'char-b'])
-    expect(row.linkedTo).toEqual(arg.subjects)
+    expect(filesCreate).not.toHaveBeenCalled()
   })
 
   it('passes the project store upload the same meta and subjects when the chat is in a project', async () => {
