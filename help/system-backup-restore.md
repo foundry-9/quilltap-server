@@ -31,7 +31,7 @@ A full backup includes:
 - **API keys.** They are encrypted for this computer and cannot move to another. Your connection profiles are restored but their keys are empty, so open each profile after a restore and enter its key again. Plugin settings that a plugin marks as secret (for example the server list of an MCP plugin) are left out too.
 - **The encryption key file** (`data/quilltap.dbkey`). Keep it backed up separately. See the Database Protection page.
 - **Background jobs.** Queued or running jobs, such as memory extraction, are not saved. They are started again when needed.
-- **Terminal sessions** from Ariel (the terminals you can open in a chat). A shell cannot be restored, and a transcript could contain passwords that scrolled past. Messages from Ariel that were posted into a chat are ordinary messages and are included.
+- **Terminal sessions** from Ariel (the terminals you can open in a chat). A shell cannot be restored, and a transcript could contain passwords that scrolled past. Messages from Ariel that were posted into a chat are ordinary messages and are included. The `terminals/` folder where a terminal starts is not included either; copy anything you made there yourself.
 - **Open Storyteller rounds.** A round's bids are discarded when the round closes, so one still open at backup time is dropped.
 - **The progress of a chat that was still being opened.** A restored chat is treated as fully opened and waits for you to write.
 - **Built-in plugins and built-in themes.** They come with Quilltap.
