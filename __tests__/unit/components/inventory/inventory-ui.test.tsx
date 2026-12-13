@@ -37,6 +37,7 @@ function obj(id: string, fields: Partial<ResolvedInventoryItem> = {}): ResolvedI
     title: null,
     description: null,
     imageDescription: null,
+    showInAvatar: false,
     equippedByDefault: false,
     maxEquipped: 1,
     canCopy: false,
@@ -180,7 +181,7 @@ describe('InventoryBrowser', () => {
 describe('the instance editor', () => {
   it('shows the archetype value greyed under Inherit; unticking makes it an override, re-ticking clears it', async () => {
     const instance = obj('i-1', { parentId: 'bow', name: 'magic bow', description: 'Never misses.', overriddenFields: ['title'], title: 'Heartseeker', parentName: 'magic bow' })
-    const update = jest.fn(async () => instance)
+    const update = jest.fn(async (_container: unknown, _id: string, _patch: unknown) => instance)
     const clearOverrides = jest.fn(async () => instance)
     const actions = makeActions({ mutations: { update, clearOverrides, pending: false } as never })
     renderWithQuery(

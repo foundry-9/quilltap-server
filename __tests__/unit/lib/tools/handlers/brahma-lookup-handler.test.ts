@@ -94,7 +94,7 @@ function makeRepos() {
       ),
       findAll: jest.fn(async () => [CHAT_A, CHAT_B, HELP_CHAT]),
       findById: jest.fn(async (id: string) => [CHAT_A, CHAT_B, HELP_CHAT].find(c => c.id === id) ?? null),
-      searchMessagesGlobal: jest.fn(async () => [] as unknown[]),
+      searchMessagesGlobal: jest.fn(async (_ids: string[], _query: string, _limit?: number, _options?: unknown) => [] as unknown[]),
       getMessages: jest.fn(async () => [] as unknown[]),
     },
     groupCharacterMembers: {
@@ -215,7 +215,8 @@ describe('lookup_memories', () => {
     expect(mockSearchMemories.mock.calls.map(c => c[0]).sort()).toEqual(['char-friday', 'char-laura'])
     // One shared embedding memo for the sweep.
     expect(mockSearchMemories.mock.calls[0][2].embeddingMemo).toBe(mockSearchMemories.mock.calls[1][2].embeddingMemo)
-    const ids = (result as { memories: Array<{ memoryId: string }> }).memories.map(m => m.memoryId)
+    // The result union has no named success shape; the test reads the success body directly.
+    const ids = (result as unknown as { memories: Array<{ memoryId: string }> }).memories.map(m => m.memoryId)
     expect(ids).toEqual(['high', 'low'])
   })
 
@@ -264,7 +265,7 @@ describe('lookup_messages', () => {
     expect(repos.chats.searchMessagesGlobal).toHaveBeenNthCalledWith(1, ['chat-a', 'chat-b'], 'Packard dirigible', 200)
     expect(repos.chats.searchMessagesGlobal).toHaveBeenNthCalledWith(2, ['chat-a', 'chat-b'], 'dirigible', 200)
     expect(result).toMatchObject({ success: true, totalHits: '1', matchedAs: expect.stringContaining('every word') })
-    expect((result as { hits: Array<{ messageId: string }> }).hits.map(h => h.messageId)).toEqual(['msg-sell'])
+    expect((result as unknown as { hits: Array<{ messageId: string }> }).hits.map(h => h.messageId)).toEqual(['msg-sell'])
   })
 
   it('does not fall back for a single word', async () => {
@@ -286,7 +287,7 @@ describe('lookup_messages', () => {
       window: { from: '2026-09-15T00:00:00.000Z', to: '9999-12-31T23:59:59.999Z' },
       participantIds: ['seat-laura'],
     })
-    const ids = (result as { hits: Array<{ messageId: string }> }).hits.map(h => h.messageId)
+    const ids = (result as unknown as { hits: Array<{ messageId: string }> }).hits.map(h => h.messageId)
     expect(ids).toEqual(['by-laura'])
     expect(result).toMatchObject({ totalHits: '1' })
   })
@@ -320,7 +321,7 @@ describe('read_messages', () => {
   it('reads the last lines with a negative offset', async () => {
     repos.chats.getMessages.mockResolvedValue(lines)
     const result = await executeReadMessagesTool({ conversation_id: 'chat-a', offset: -2 }, ctx)
-    const ids = (result as { messages: Array<{ messageId: string }> }).messages.map(m => m.messageId)
+    const ids = (result as unknown as { messages: Array<{ messageId: string }> }).messages.map(m => m.messageId)
     expect(ids).toEqual(['l3', 'l4'])
   })
 

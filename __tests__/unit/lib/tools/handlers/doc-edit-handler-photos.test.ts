@@ -506,7 +506,7 @@ describe('photo album handlers', () => {
         }
         return null;
       });
-      mockGetCharacterVaultStore.mockImplementation(async (id: string) =>
+      mockGetCharacterVaultStore.mockImplementation(async (id: string | null | undefined) =>
         (id === 'char-amy' ? amyVault : fridayVault) as never);
       mockRepos.chats.findById.mockResolvedValue({
         id: 'chat-1',

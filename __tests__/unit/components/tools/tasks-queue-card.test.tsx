@@ -95,8 +95,8 @@ function mockQueueNetwork(
   failJobActions = false,
 ) {
   let queueGetCount = 0
-  return jest.spyOn(global as any, 'fetch').mockImplementation((input: RequestInfo, init?: RequestInit) => {
-    const url = typeof input === 'string' ? input : input.url
+  return jest.spyOn(global as unknown as { fetch: typeof fetch }, 'fetch').mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
     const method = init?.method ?? 'GET'
 
     // v1 system tools endpoint for tasks-queue

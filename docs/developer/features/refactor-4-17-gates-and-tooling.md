@@ -474,3 +474,13 @@ Departures:
 - `routes/wardrobe-route-factory.test.ts` mocks `@/lib/api/middleware` and keeps its three-argument handler calls, through one local `asMocked()` helper, as parts 1 and 2 did.
 - Wardrobe item fixtures written before folders gained `folder: ''`, and some `replace: false`. `ForeignWardrobeImageError` is built with its real two arguments; a `DatabaseStoreError` code `'IO_ERROR'`, no longer a code, became `'CONFLICT'` (the code under test reads only the message).
 - `folder-filing.test.ts` keeps an outfit typed `['top', 'bottom', 'head']`; `'head'` is not a current slot, and filing never reads the types. Typed once as `HEAD_TYPE`, with a comment.
+
+### Phase 7 (S14.P7), part 6, 2026-12-12
+
+`__tests__/unit/components/` and `__tests__/unit/lib/tools/` (103 errors, 32 files) are clean: the baseline fell from 621 errors in 150 files to 518 in 118. The two directories' 371 suites and 3,874 tests passed before and after. No application source changed.
+
+Departures:
+
+- Fixtures given the fields their types gained since they were written (homepage chat, project and character cards, inventory `showInAvatar`, image-profile `parameters`, theme drafts' `styles`, wardrobe `folder`, history `actorToolName`); fields the types dropped were removed where no assertion read them. `help-search-handler.test.ts` mocked `extractSearchTerms` with a shape the source no longer returns; it now returns the real one.
+- Three stale values kept, each typed once with a named constant and a comment: a `'help'` workspace tab kind (`qtap-link-provider.test.ts`), a `{ chatId }` dialog context (`disguises-library.test.tsx`) and a `'personas'` export type (`useExportData.test.ts`).
+- `doc-edit-policy-gates.test.ts` had four `beforeEach(() => jest.clearAllMocks())` arrows returning `jest`; they are block bodies now.

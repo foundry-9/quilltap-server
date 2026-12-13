@@ -167,7 +167,9 @@ function createMockRecentChat(overrides: Partial<RecentChat> = {}): RecentChat {
   return {
     id: 'chat-1',
     title: 'Test Chat',
+    createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
+    lastMessageAt: null,
     participants: [
       {
         id: 'p1',
@@ -177,11 +179,9 @@ function createMockRecentChat(overrides: Partial<RecentChat> = {}): RecentChat {
         character: {
           id: 'c1',
           name: 'Alice',
-          avatarUrl: undefined,
           defaultImageId: undefined,
           defaultImage: null,
         },
-        persona: null,
       },
     ],
     _count: { messages: 42 },
@@ -199,7 +199,7 @@ function createMockProject(overrides: Partial<HomepageProject> = {}): HomepagePr
     color: '#ff0000',
     icon: null,
     chatCount: 5,
-    updatedAt: new Date().toISOString(),
+    lastActivity: new Date().toISOString(),
     ...overrides,
   }
 }
@@ -209,10 +209,12 @@ function createMockCharacter(overrides: Partial<HomepageCharacter> = {}): Homepa
     id: 'char-1',
     name: 'Test Character',
     title: 'Test Title',
-    avatarUrl: '/avatar.jpg',
     defaultImageId: null,
     defaultImage: null,
     tags: [],
+    isFavorite: false,
+    npc: false,
+    chatCount: 0,
     ...overrides,
   }
 }
@@ -383,11 +385,9 @@ describe('RecentChatItem', () => {
           character: {
             id: 'c1',
             name: 'Alice',
-            avatarUrl: undefined,
             defaultImageId: undefined,
             defaultImage: null,
           },
-          persona: null,
         },
       ],
     })
@@ -406,11 +406,9 @@ describe('RecentChatItem', () => {
           character: {
             id: 'c1',
             name: 'Alice',
-            avatarUrl: undefined,
             defaultImageId: undefined,
             defaultImage: null,
           },
-          persona: null,
         },
         {
           id: 'p2',
@@ -420,11 +418,9 @@ describe('RecentChatItem', () => {
           character: {
             id: 'c2',
             name: 'Bob',
-            avatarUrl: undefined,
             defaultImageId: undefined,
             defaultImage: null,
           },
-          persona: null,
         },
       ],
     })
@@ -449,11 +445,9 @@ describe('RecentChatItem', () => {
           character: {
             id: 'c1',
             name: 'Alice',
-            avatarUrl: undefined,
             defaultImageId: undefined,
             defaultImage: null,
           },
-          persona: null,
         },
       ],
     })
@@ -524,11 +518,9 @@ describe('RecentChatItem', () => {
           character: {
             id: 'c2',
             name: 'Bob',
-            avatarUrl: undefined,
             defaultImageId: undefined,
             defaultImage: null,
           },
-          persona: null,
         },
         {
           id: 'p1',
@@ -538,11 +530,9 @@ describe('RecentChatItem', () => {
           character: {
             id: 'c1',
             name: 'Alice',
-            avatarUrl: undefined,
             defaultImageId: undefined,
             defaultImage: null,
           },
-          persona: null,
         },
       ],
     })
@@ -833,7 +823,6 @@ describe('ChatsBand', () => {
           isActive: true,
           displayOrder: 0,
           character: { id: 'c1', name: 'Alice', defaultImage: null, tags: ['normal-tag'] },
-          persona: null,
         }],
       }),
       createMockRecentChat({
@@ -845,7 +834,6 @@ describe('ChatsBand', () => {
           isActive: true,
           displayOrder: 0,
           character: { id: 'c2', name: 'Bob', defaultImage: null, tags: ['hidden-tag'] },
-          persona: null,
         }],
       }),
     ]
@@ -893,7 +881,6 @@ describe('ChatsBand', () => {
             isActive: true,
             displayOrder: 0,
             character: { id: 'c1', name: 'Alice', defaultImage: null, tags: ['tag-a', 'tag-b'] },
-            persona: null,
           },
           {
             id: 'p2',
@@ -901,7 +888,6 @@ describe('ChatsBand', () => {
             isActive: true,
             displayOrder: 1,
             character: { id: 'c2', name: 'Bob', defaultImage: null, tags: ['tag-c'] },
-            persona: null,
           },
         ],
       }),

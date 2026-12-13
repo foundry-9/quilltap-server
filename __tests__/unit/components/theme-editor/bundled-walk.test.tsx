@@ -55,6 +55,7 @@ describe.each(THEMES)('the bundled theme %s', (id) => {
       revision: 'rev-1',
       uri: `qtap://Quilltap General/Themes/${id}-copy`,
       compiled: { fontFaces: '', icons: '', custom: '' },
+      styles: null,
       subsystems: {},
       issues: [],
       images: [],

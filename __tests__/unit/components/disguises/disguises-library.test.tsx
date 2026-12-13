@@ -188,7 +188,9 @@ describe('the panel', () => {
 describe('the layout-level dialog', () => {
   it('opens on the shelf its opener names, General when none', async () => {
     expect(itemContainerForContext(null)).toEqual({ scope: 'general', id: null })
-    expect(itemContainerForContext({ chatId: 'x' })).toEqual({ scope: 'general', id: null })
+    // A context naming only a chat, which the current context type no longer carries.
+    const CHAT_ONLY_CONTEXT = { chatId: 'x' } as unknown as Parameters<typeof itemContainerForContext>[0]
+    expect(itemContainerForContext(CHAT_ONLY_CONTEXT)).toEqual({ scope: 'general', id: null })
     expect(itemContainerForContext({ groupId: 'g' })).toEqual({ scope: 'group', id: 'g' })
     expect(itemContainerForContext({ characterId: 'c', projectId: 'p' })).toEqual({ scope: 'character', id: 'c' })
 

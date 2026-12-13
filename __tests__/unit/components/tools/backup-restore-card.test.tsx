@@ -53,8 +53,8 @@ describe('BackupRestoreCard', () => {
       counts: { characters: 5, chats: 10 }
     }
 
-    const fetchMock = jest.spyOn(global as any, 'fetch').mockImplementation((input: RequestInfo) => {
-      const url = typeof input === 'string' ? input : input.url
+    const fetchMock = jest.spyOn(global as unknown as { fetch: typeof fetch }, 'fetch').mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
       if (url === '/api/v1/system/backup') {
         return jsonResponse({ success: true, backupId: mockBackupId, manifest: mockManifest }, true)
       }

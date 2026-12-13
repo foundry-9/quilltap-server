@@ -62,9 +62,9 @@ import {
 // Cast to jest.Mock for type-safe mock method access
 const mockedGetRepositories = getRepositories as jest.Mock
 const mockedGenerateEmbeddingForUser = generateEmbeddingForUser as jest.Mock
-const mockedExtractSearchTerms = extractSearchTerms as jest.Mock
+const mockedExtractSearchTerms = jest.mocked(extractSearchTerms)
 const mockedTextSimilarity = textSimilarity as jest.Mock
-const mockedCosineSimilarity = cosineSimilarity as jest.Mock
+const mockedCosineSimilarity = jest.mocked(cosineSimilarity)
 
 // Test help doc data
 const mockHelpDocs = [
@@ -129,14 +129,14 @@ describe('executeHelpSearchTool', () => {
     mockedExtractSearchTerms.mockReset()
     mockedExtractSearchTerms.mockImplementation((query: string) => {
       const words = query.toLowerCase().split(/\s+/).filter((w: string) => w.length > 2)
-      return { terms: words, phrases: [] }
+      return { usedEmbedding: false as const, keywords: words, exactPhrases: [] }
     })
 
     mockedTextSimilarity.mockReset()
     mockedTextSimilarity.mockReturnValue(0.5)
 
     mockedCosineSimilarity.mockReset()
-    mockedCosineSimilarity.mockImplementation((a: number[], b: number[]) => {
+    mockedCosineSimilarity.mockImplementation((a: ArrayLike<number>, b: ArrayLike<number>) => {
       let sum = 0
       for (let i = 0; i < a.length && i < b.length; i++) {
         sum += a[i] * b[i]

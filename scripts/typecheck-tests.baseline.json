@@ -38,82 +38,6 @@
   "__tests__/unit/client-logger.test.ts": {
     "TS2322": 1
   },
-  "__tests__/unit/components/chat/ParticipantCard.test.tsx": {
-    "TS2352": 1,
-    "TS2741": 1
-  },
-  "__tests__/unit/components/chat/PendingInformChips.test.tsx": {
-    "TS2353": 1
-  },
-  "__tests__/unit/components/code-editor/CodeEditor.test.tsx": {
-    "TS2345": 6
-  },
-  "__tests__/unit/components/disguises/disguises-library.test.tsx": {
-    "TS2353": 1
-  },
-  "__tests__/unit/components/homepage/homepage-components.test.tsx": {
-    "TS2353": 13
-  },
-  "__tests__/unit/components/inventory/inventory-ui.test.tsx": {
-    "TS2322": 1,
-    "TS2493": 1
-  },
-  "__tests__/unit/components/item-browser/item-control-shared.test.tsx": {
-    "TS2739": 1
-  },
-  "__tests__/unit/components/item-browser/useFolderBrowserState.test.tsx": {
-    "TS2322": 1
-  },
-  "__tests__/unit/components/memory/memory-card.test.tsx": {
-    "TS2322": 2
-  },
-  "__tests__/unit/components/providers/qtap-link-provider.test.ts": {
-    "TS2345": 1
-  },
-  "__tests__/unit/components/settings/ImpersonationVoiceSettings.test.tsx": {
-    "TS2554": 2
-  },
-  "__tests__/unit/components/settings/WardrobeImageSettings.test.tsx": {
-    "TS2741": 5
-  },
-  "__tests__/unit/components/settings/connection-profiles-tab.test.tsx": {
-    "TS2769": 1
-  },
-  "__tests__/unit/components/theme-editor/asset-sections.test.tsx": {
-    "TS2322": 1
-  },
-  "__tests__/unit/components/theme-editor/bundled-walk.test.tsx": {
-    "TS2741": 1
-  },
-  "__tests__/unit/components/theme-editor/calliope.test.tsx": {
-    "TS2322": 1
-  },
-  "__tests__/unit/components/theme-editor/editor-structure.test.tsx": {
-    "TS2741": 1
-  },
-  "__tests__/unit/components/theme-editor/go-to-token.test.tsx": {
-    "TS2741": 1
-  },
-  "__tests__/unit/components/theme-specimens/coverage.test.tsx": {
-    "TS2345": 1
-  },
-  "__tests__/unit/components/tools/backup-restore-card.test.tsx": {
-    "TS2345": 1
-  },
-  "__tests__/unit/components/tools/import-export/hooks/useExportData.test.ts": {
-    "TS2322": 1,
-    "TS2345": 1
-  },
-  "__tests__/unit/components/tools/import-export/hooks/useImportData.test.ts": {
-    "TS2339": 1
-  },
-  "__tests__/unit/components/tools/tasks-queue-card.test.tsx": {
-    "TS2339": 2,
-    "TS2345": 1
-  },
-  "__tests__/unit/components/wardrobe/wardrobe-wear-ledger-ui.test.tsx": {
-    "TS2352": 1
-  },
   "__tests__/unit/context-management.test.ts": {
     "TS2322": 6,
     "TS2561": 2,
@@ -425,33 +349,6 @@
   },
   "__tests__/unit/lib/themes/engine-values.test.ts": {
     "TS2345": 1
-  },
-  "__tests__/unit/lib/tools/handlers/brahma-lookup-handler.test.ts": {
-    "TS2345": 1,
-    "TS2352": 4
-  },
-  "__tests__/unit/lib/tools/handlers/doc-edit-handler-photos.test.ts": {
-    "TS2345": 1
-  },
-  "__tests__/unit/lib/tools/handlers/doc-edit-managed-field-gates.test.ts": {
-    "TS2353": 1
-  },
-  "__tests__/unit/lib/tools/handlers/doc-edit-policy-gates.test.ts": {
-    "TS2322": 4
-  },
-  "__tests__/unit/lib/tools/handlers/help-search-handler.test.ts": {
-    "TS2345": 2
-  },
-  "__tests__/unit/lib/tools/handlers/search-scriptorium-handler.test.ts": {
-    "TS2345": 4
-  },
-  "__tests__/unit/lib/tools/handlers/wardrobe-history-rollback-handlers.test.ts": {
-    "TS2322": 1
-  },
-  "__tests__/unit/lib/tools/handlers/whisper-handler.test.ts": {
-    "TS18046": 7,
-    "TS2345": 25,
-    "TS2571": 1
   },
   "__tests__/unit/lib/workspace/workspace-reducer.test.ts": {
     "TS2345": 31

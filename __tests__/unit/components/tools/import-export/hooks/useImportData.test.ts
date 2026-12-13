@@ -387,7 +387,7 @@ describe('useImportData', () => {
       // Verify no import-related fetch was made when there's no export data
       // (logging calls to /api/logs are expected)
       const importCalls = mockFetch.mock.calls.filter(
-        call => call[0].includes('/api/tools/quilltap-import')
+        call => String(call[0]).includes('/api/tools/quilltap-import')
       );
       expect(importCalls).toHaveLength(0);
       expect(result.current.state.importing).toBe(false);

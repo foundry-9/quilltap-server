@@ -37,7 +37,9 @@ import { useItemOverlays } from '@/components/item-browser/useItemOverlays'
 import { showConfirmation } from '@/lib/alert'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 
-const KINDS: ItemControlKind[] = ['wardrobe', 'inventory']
+// The two families this file exercises (the control kinds also include atlas and disguises).
+type TestedKind = Extract<ItemControlKind, 'wardrobe' | 'inventory'>
+const KINDS: TestedKind[] = ['wardrobe', 'inventory']
 
 describe.each(KINDS)('useItemControlState (%s)', (kind) => {
   it('starts on the opener’s container, else the first character', () => {
@@ -109,7 +111,7 @@ describe.each(KINDS)('ItemControlDialogShell (%s)', (kind) => {
   })
 })
 
-const WORDING: Record<ItemControlKind, ItemFolderPickerWording> = {
+const WORDING: Record<TestedKind, ItemFolderPickerWording> = {
   wardrobe: {
     rootLabel: 'Wardrobe (top level)',
     noun: 'item',
