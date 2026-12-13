@@ -63,6 +63,7 @@
 
 #### Docs: 4.18.0 documentation pass
 
+- The 4.18.0 release checklist ledger records the walk commit (ebb8da37e) and the release notes commit (9a7335491); #663 filed for stale workspace tabs across instances.
 - `docs/developer/FILE_SYSTEM_IMPLEMENTATION.md` describes a stored file as its link, link meta and subjects, names the remaining `files` row writers, and points deletes at `deleteStoredFile`.
 - `docs/developer/rules/tools-and-consoles.md` gains "The Help chat's profile", and the rules index lists every section of every rules file.
 - `help/system-import-export.md` says a project-less imported file keeps its folder under `imported/`.
