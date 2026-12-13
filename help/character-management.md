@@ -123,7 +123,7 @@ From the command line, `quilltap characters export <name>` writes an archived ch
 
 ## Delete a Character
 
-Deleting is permanent and cannot be undone. If you only want a character out of the way, consider archiving them, or hiding them with a tag. See [Organizing Characters](character-organization.md). If you may want them again, export them first with **⋯** then **Export…**, which downloads a JSON file.
+Deleting is permanent and cannot be undone. If you only want a character out of the way, consider archiving them, or hiding them with a tag. See [Organizing Characters](character-organization.md). If you may want them again, export them first with **⋯** then **Export SillyTavern JSON**, which downloads a JSON file. For everything, including memories and photos, use a `.qtap` export instead; see [Importing and Exporting Characters](character-import-export.md).
 
 To delete a character:
 

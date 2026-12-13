@@ -43,7 +43,8 @@ export interface CharacterHeaderProps {
   onAIWizard: () => void
   onOptimize: () => void
   onExternalPrompt: () => void
-  onExport: () => void
+  /** Download a SillyTavern card: `json` or a `png` with the card inside. */
+  onExport: (format: 'json' | 'png') => void
   onToggleNpc: () => void
   onToggleFavorite: () => void
   onArchive: () => void
@@ -392,7 +393,8 @@ export function CharacterHeader(props: CharacterHeaderProps) {
               className: 'qt-button-secondary',
             }}
             entries={[
-              !archived && { key: 'export', label: 'Export…', onSelect: props.onExport },
+              !archived && { key: 'export', label: 'Export SillyTavern JSON', onSelect: () => props.onExport('json') },
+              !archived && { key: 'export-png', label: 'Export SillyTavern PNG card', onSelect: () => props.onExport('png') },
               !archived && {
                 key: 'npc',
                 label: character.npc ? 'Convert to character' : 'Convert to NPC',

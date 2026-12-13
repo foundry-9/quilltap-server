@@ -135,6 +135,11 @@ function hydratedGetHandlers(
         const { searchParams } = req.nextUrl;
         const format = searchParams.get('format') || 'json';
 
+        // Cards carry tag names; Quilltap stores tag ids.
+        const tagIds = Array.isArray(character.tags) ? character.tags : [];
+        const tagNames = tagIds.length > 0 ? (await repos.tags.findByIds(tagIds)).map((tag) => tag.name) : [];
+        logger.debug('[Characters v1] Exporting SillyTavern card', { characterId: id, format, tagCount: tagNames.length });
+
         if (format === 'png') {
           let avatarBuffer: Buffer | undefined;
           if (character.defaultImageId) {
@@ -150,7 +155,7 @@ function hydratedGetHandlers(
             }
           }
 
-          const pngBuffer = await createSTCharacterPNG(character, avatarBuffer);
+          const pngBuffer = await createSTCharacterPNG(character, avatarBuffer, { tagNames });
 
           return new NextResponse(new Uint8Array(pngBuffer), {
             headers: {
@@ -160,7 +165,7 @@ function hydratedGetHandlers(
           });
         }
 
-        const stCharacter = exportSTCharacter(character);
+        const stCharacter = exportSTCharacter(character, { tagNames });
         return new NextResponse(JSON.stringify(stCharacter, null, 2), {
           headers: {
             'Content-Type': 'application/json',

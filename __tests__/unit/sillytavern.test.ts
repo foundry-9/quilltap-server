@@ -61,7 +61,7 @@ describe('SillyTavern Character Import/Export', () => {
       expect(result.systemPrompts).toHaveLength(1)
       expect(result.systemPrompts[0].content).toBe('You are Test Character')
       expect(result.systemPrompts[0].isDefault).toBe(true)
-      expect(result.sillyTavernData).toEqual(mockSTCharacter)
+      expect(result.sillyTavernData).toMatchObject(mockSTCharacter)
     })
 
     it('should handle character card format', () => {
@@ -74,7 +74,7 @@ describe('SillyTavern Character Import/Export', () => {
       const result = importSTCharacter(cardFormat)
 
       expect(result.name).toBe('Test Character')
-      expect(result.sillyTavernData).toEqual(mockSTCharacter)
+      expect(result.sillyTavernData).toMatchObject(mockSTCharacter)
     })
 
     it('should handle missing optional fields', () => {

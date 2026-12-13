@@ -263,7 +263,8 @@ Routes: [`characters`](#characters).
 
 #### Import and the AI wizard
 
-- `POST /api/v1/characters?action=import` takes a multipart `file` (a SillyTavern PNG card or a `.json` file) or a JSON body (`{ characterData }` or the card object itself). A PNG card's image becomes the new character's avatar in its vault.
+- `POST /api/v1/characters?action=import` takes a multipart `file` (a PNG card, a `.charx` archive or a `.json` card: Character Card V3, V2, V1 or Pygmalion; the format is read from the bytes, not the name) or a JSON body (`{ characterData }` or the card object itself). A PNG card's image, or a CharX archive's main icon, becomes the new character's avatar in its vault. The card's tags become tags by name (`tags.findOrCreateByName`). An unreadable file or a card with no name is a 400.
+- `GET /api/v1/characters/[id]?action=export&format=json|png`: `json` is a V2 card with the V1 fields mirrored at the top level (what SillyTavern exports); `png` is the avatar (converted to PNG, or a placeholder) carrying base64 `chara` (V2) and `ccv3` (V3) tEXt chunks.
 - `?action=ai-wizard` generates `name` first when it is requested; the other fields then run in parallel, at most `characterGeneration.maxParallelCalls` at a time (`GET /api/v1/settings/character-generation`). `generated` lists fields in request order.
 - `?action=ai-wizard-stream` sends one `data: {...}` line per wizard progress event and closes when generation finishes. Several `field_start` events can arrive before the first `field_complete` / `field_error`, and fields settle in any order.
 - On both wizard actions `imageId` and `documentId` are stored files' link ids (an upload or a gallery entry answers one); any other id is a 400 naming the field.
@@ -1508,7 +1509,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `9a1f1ab37e4bc510f5e46866b0170881d5fd45e5c74e0dde6464c267fca700a1`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `3181d6adda4b4e9f425750164e9b9a4ea64270f4b68e65b84e72634e638cb615`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -1745,7 +1746,7 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 | POST | — | write | Create a character from the full set of writable fields |  | json |
 | POST | `ai-wizard` | read | Generate character fields with the AI wizard; calls the LLM provider and saves nothing |  | json |
 | POST | `ai-wizard-stream` | read | Generate character fields with the AI wizard as an event stream; calls the LLM provider and saves nothing |  | sse |
-| POST | `import` | write | Import a SillyTavern character from a PNG card, a JSON file or a JSON body |  | json |
+| POST | `import` | write | Import a SillyTavern character from a PNG card, a CharX archive, a JSON file or a JSON body |  | json |
 | POST | `quick-create` | write | Create a character with only a name and an optional connection profile | yes | json |
 | POST | `reset-builtins` | destructive | Delete the built-in characters and import them again under their old ids |  | json |
 

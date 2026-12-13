@@ -167,10 +167,12 @@ async function handleExport(
       createdAt: new Date(msg.createdAt),
       updatedAt: new Date(msg.createdAt),
       swipeGroupId: msg.swipeGroupId || null,
-      swipeIndex: msg.swipeIndex || null,
+      swipeIndex: msg.swipeIndex ?? null,
       tokenCount: msg.tokenCount || null,
       rawResponse: msg.rawResponse || null,
       participantId: msg.participantId || null,
+      reasoningContent: msg.reasoningContent || null,
+      modelName: msg.modelName || null,
     }));
 
     const chatForExport = {

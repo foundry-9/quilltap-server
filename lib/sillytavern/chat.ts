@@ -111,6 +111,28 @@ export function importSTChat(
 }
 
 /**
+ * A message's `extra` for SillyTavern: whatever came in with it (an imported
+ * message keeps SillyTavern's own `extra` in `rawResponse`), plus the
+ * reasoning and model Quilltap recorded, under the keys SillyTavern reads.
+ */
+function exportExtra(msg: any): Record<string, any> | undefined {
+  const base: Record<string, any> =
+    msg.rawResponse && typeof msg.rawResponse === 'object' && !Array.isArray(msg.rawResponse)
+      ? { ...msg.rawResponse }
+      : {}
+  // Quilltap's own bookkeeping on imported messages, not SillyTavern's.
+  delete base.speakerName
+  delete base.swipe_info
+  if (typeof msg.reasoningContent === 'string' && msg.reasoningContent) {
+    base.reasoning = msg.reasoningContent
+  }
+  if (typeof msg.modelName === 'string' && msg.modelName) {
+    base.model = msg.modelName
+  }
+  return Object.keys(base).length > 0 ? base : undefined
+}
+
+/**
  * Export internal chat to SillyTavern format
  *
  * `participantNames` maps a message's `participantId` to the speaker's name and
@@ -184,7 +206,13 @@ export function exportSTChat(
               .content,
             swipes,
             swipe_id: currentSwipeIndex >= 0 ? currentSwipeIndex : 0,
-            extra: msg.rawResponse || undefined,
+            swipe_info: groupMessages.map((m) => ({
+              send_date: m.createdAt.getTime(),
+              gen_started: m.createdAt.getTime(),
+              gen_finished: m.createdAt.getTime(),
+              extra: exportExtra(m) ?? {},
+            })),
+            extra: exportExtra(msg),
           })
         }
       } else {
@@ -195,7 +223,7 @@ export function exportSTChat(
           is_name: true,
           send_date: msg.createdAt.getTime(),
           mes: msg.content,
-          extra: msg.rawResponse || undefined,
+          extra: exportExtra(msg),
         })
       }
     })

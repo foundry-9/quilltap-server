@@ -241,7 +241,7 @@ Timestamps use the chat's own clock: fictional time if the chat uses it, otherwi
 
 ## Importing a SillyTavern chat
 
-On the **Chats** page, press **Import SillyTavern Chat**. Choose a SillyTavern `.jsonl` file, match each speaker to a Quilltap character, and the chat is created.
+On the **Chats** page, press **Import SillyTavern Chat**. Choose a SillyTavern `.jsonl` file, match each speaker to a Quilltap character, and the chat is created. Each message is credited to the character you matched its speaker to. If the message carries the model's reasoning or the model's name, those come across too. Two speakers matched to the same character share that character's place in the chat.
 
 If you tick **Analyze messages for memories**, a final dialog offers to read the whole conversation for the Commonplace Book, turn by turn, for every character in the chat. It uses whichever connection profile the chat would use. The dialog shows how many turns there are and how many were queued, and the work then runs in the background.
 

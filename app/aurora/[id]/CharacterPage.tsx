@@ -429,10 +429,10 @@ function LoadedCharacterPage({
           onAIWizard={() => setShowWizard(true)}
           onOptimize={() => setShowOptimizer(true)}
           onExternalPrompt={() => setShowExternalPrompt(true)}
-          onExport={() =>
+          onExport={(format) =>
             void triggerUrlDownload(
-              `/api/v1/characters/${characterId}?action=export&format=json`,
-              `${character.name.replace(/[^\w.-]+/g, '_') || 'character'}.json`,
+              `/api/v1/characters/${characterId}?action=export&format=${format}`,
+              `${character.name.replace(/[^\w.-]+/g, '_') || 'character'}.${format}`,
             )
           }
           onToggleNpc={() =>

@@ -35,6 +35,21 @@ export class TagsRepository extends AbstractBaseRepository<Tag> {
   }
 
   /**
+   * The tag with this name (case-insensitive), created if there is none.
+   * Callers that bring tags in by name (an import) use this rather than a
+   * find-then-create of their own.
+   */
+  async findOrCreateByName(name: string): Promise<Tag> {
+    const trimmed = name.trim();
+    const existing = await this.findByName(trimmed);
+    if (existing) {
+      return existing;
+    }
+    logger.debug('Creating tag by name', { name: trimmed });
+    return this.create({ name: trimmed, nameLower: trimmed.toLowerCase(), quickHide: false });
+  }
+
+  /**
    * Find tags by multiple IDs
    */
   async findByIds(ids: string[]): Promise<Tag[]> {
