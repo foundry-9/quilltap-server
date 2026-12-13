@@ -427,39 +427,6 @@
   "__tests__/unit/lib/memory/scoring/protection-and-age.test.ts": {
     "TS2322": 1
   },
-  "__tests__/unit/lib/mount-index/database-store-folders.test.ts": {
-    "TS2353": 1
-  },
-  "__tests__/unit/lib/mount-index/document-search.test.ts": {
-    "TS2345": 28,
-    "TS2352": 28
-  },
-  "__tests__/unit/lib/mount-index/embedding-scheduler.test.ts": {
-    "TS2345": 3,
-    "TS2352": 14
-  },
-  "__tests__/unit/lib/mount-index/ensure-store-raw-fk.test.ts": {
-    "TS2322": 2,
-    "TS2554": 5
-  },
-  "__tests__/unit/lib/mount-index/scan-runner.test.ts": {
-    "TS2352": 14
-  },
-  "__tests__/unit/lib/mount-index/scanner-safety.test.ts": {
-    "TS2352": 1
-  },
-  "__tests__/unit/lib/mount-index/scenario-item-route-factory.test.ts": {
-    "TS2554": 29
-  },
-  "__tests__/unit/lib/mount-index/store-write-guard-conversion.test.ts": {
-    "TS2352": 1
-  },
-  "__tests__/unit/lib/mount-index/store-write-guard-entry-points.test.ts": {
-    "TS2352": 1
-  },
-  "__tests__/unit/lib/mount-index/tiered-mount-pool.test.ts": {
-    "TS2345": 13
-  },
   "__tests__/unit/lib/pascal/custom-tools-effects.test.ts": {
     "TS2322": 1
   },

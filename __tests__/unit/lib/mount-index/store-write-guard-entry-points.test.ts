@@ -100,12 +100,13 @@ function makeStore(id: string, name: string, mountType: DocMountPoint['mountType
     enabled: true,
     scanStatus: 'idle',
     conversionStatus: 'idle',
+    formerNames: [],
     fileCount: 0,
     chunkCount: 0,
     totalSizeBytes: 0,
     createdAt: '2026-12-03T00:00:00.000Z',
     updatedAt: '2026-12-03T00:00:00.000Z',
-  } as DocMountPoint;
+  };
 }
 
 async function seedDoc(mountPointId: string, relativePath: string, content: string) {

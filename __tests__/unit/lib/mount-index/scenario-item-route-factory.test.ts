@@ -80,14 +80,29 @@ const mockMove = jest.mocked(moveDatabaseDocument);
 const MOUNT = 'mount-1';
 let stores: FakeScenarioStores;
 
+type ItemParams = { id: string; scenarioPath: string };
+
+/**
+ * `@/lib/api/middleware` is mocked above, so `createContextParamsHandler` hands
+ * back the bare handler: it takes the request, the request context and the
+ * params directly, not the `{ params: Promise }` the real wrapper takes.
+ */
+type MockedItemHandler = (req: never, ctx: never, params: ItemParams) => Promise<Response>;
+
+function asMockedHandlers(real: ReturnType<typeof createScenarioItemHandlers<ItemParams>>) {
+  return real as unknown as Record<'GET' | 'PUT' | 'POST' | 'DELETE', MockedItemHandler>;
+}
+
 function handlers() {
-  return createScenarioItemHandlers<{ id: string; scenarioPath: string }>({
-    contract: scenarioItemRoute(),
-    scope: 'project',
-    ownerLabel: 'Project',
-    logTag: '[Projects v1]',
-    logIdKey: 'projectId',
-  });
+  return asMockedHandlers(
+    createScenarioItemHandlers<ItemParams>({
+      contract: scenarioItemRoute(),
+      scope: 'project',
+      ownerLabel: 'Project',
+      logTag: '[Projects v1]',
+      logIdKey: 'projectId',
+    }),
+  );
 }
 
 /** The request shape the handlers actually read: `url`, `nextUrl` and `json()`. */
@@ -210,14 +225,16 @@ describe('folder repair', () => {
     const afterEnsure = jest.fn();
     stores.put('group-mount', 'Scenarios/tea.md', 'Tea.');
     mockEnsureOwnerOfficialStore.mockResolvedValue({ mountPointId: 'group-mount', created: false });
-    const { DELETE } = createScenarioItemHandlers<{ id: string; scenarioPath: string }>({
-      contract: scenarioItemRoute(),
-      scope: 'group',
-      ownerLabel: 'Group',
-      logTag: '[Groups v1]',
-      logIdKey: 'groupId',
-      afterEnsure,
-    });
+    const { DELETE } = asMockedHandlers(
+      createScenarioItemHandlers<ItemParams>({
+        contract: scenarioItemRoute(),
+        scope: 'group',
+        ownerLabel: 'Group',
+        logTag: '[Groups v1]',
+        logIdKey: 'groupId',
+        afterEnsure,
+      }),
+    );
 
     await DELETE(req('https://x.test/'), ctx(), { id: 'group-1', scenarioPath: 'tea' });
 
@@ -429,13 +446,15 @@ describe('DELETE', () => {
 
 describe('the tier label follows the config', () => {
   it('says Group when built for the group tier', async () => {
-    const { GET } = createScenarioItemHandlers<{ id: string; scenarioPath: string }>({
-      contract: scenarioItemRoute(),
-      scope: 'group',
-      ownerLabel: 'Group',
-      logTag: '[Groups v1]',
-      logIdKey: 'groupId',
-    });
+    const { GET } = asMockedHandlers(
+      createScenarioItemHandlers<ItemParams>({
+        contract: scenarioItemRoute(),
+        scope: 'group',
+        ownerLabel: 'Group',
+        logTag: '[Groups v1]',
+        logIdKey: 'groupId',
+      }),
+    );
 
     const res = await GET(req('https://x.test/'), ctx(), { id: 'group-nope', scenarioPath: 'tea' });
 

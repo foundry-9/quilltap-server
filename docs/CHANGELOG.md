@@ -35,6 +35,7 @@
 
 #### Tooling
 
+- Test type errors in `__tests__/unit/lib/mount-index/` fixed (S14.P7 part 2): the `typecheck:tests` baseline falls from 1,135 errors in 213 files to 995 in 203. Test-only; the same tests run and pass.
 - Test type errors in `__tests__/unit/app/` and `__tests__/unit/lib/api/` fixed (S14.P7 part 1): the `typecheck:tests` baseline falls from 1,323 errors in 245 files to 1,135 in 213. Test-only; the same tests run and pass.
 - Dependencies updated before 4.18.0 (`npm update -S` in the root and `packages/quilltap`): `openai` 7.74.0, `tar` 8.1.8, `tsx` 4.23.16. The plugin SDK type-checks and builds unchanged; no plugin bundle changed. Nothing was version-bumped for it.
 - Added: `/commit docs-only` (or `--docs-only`) commits documentation with `git commit --no-verify`, so the pre-commit hook can no longer sweep plugin bundles, `package.json` or the lockfile into a docs commit, and the dev server keeps running. It checks the index with `scripts/docs-only.sh --staged` first and stops if anything staged is not documentation. Only the spelling sweep runs. A plain `/commit` whose staged files are all documentation takes the same path.

@@ -42,13 +42,13 @@ function makeRepos(opts: {
 }) {
   const entityRepo = {
     findByIdRaw: jest.fn(async () => opts.rawRow),
-    setOfficialMountPointId: jest.fn(async () => undefined),
+    setOfficialMountPointId: jest.fn(async (_id: string, _mountPointId: string) => undefined),
     update: jest.fn(async () => opts.rawRow),
   };
   const linksRepo = {
     findByGroupId: jest.fn(async () => opts.links ?? []),
     findByProjectId: jest.fn(async () => opts.links ?? []),
-    link: jest.fn(async () => undefined),
+    link: jest.fn(async (_ownerId: string, _mountPointId: string) => undefined),
   };
   const docMountPoints = {
     findById: jest.fn(async (id: string) => opts.mountPointsById?.[id] ?? null),
@@ -69,7 +69,9 @@ function makeRepos(opts: {
 }
 
 describe('ensureOwnerOfficialStore(group) — raw FK write contract', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
 
   it('creates a fresh store and persists the FK via setOfficialMountPointId, not update', async () => {
     const { entityRepo, docMountPoints, linksRepo } = makeRepos({
@@ -126,7 +128,9 @@ describe('ensureOwnerOfficialStore(group) — raw FK write contract', () => {
 });
 
 describe('ensureOwnerOfficialStore(project) — raw FK write contract', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
 
   it('creates a fresh store and persists the FK via setOfficialMountPointId, not update', async () => {
     const { entityRepo, docMountPoints, linksRepo } = makeRepos({

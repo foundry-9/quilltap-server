@@ -433,3 +433,12 @@ Departures:
 - Parts land as commits on `main`, not one pull request per directory: the owner's checkout commits on `main` under stage 14's standing instruction.
 - Five route tests (`system/home`, `system/dynamic-backgrounds`, `system/restore`, `documents`, `chats/[id]/qtap-target`) mock `@/lib/api/middleware`, so the exported handler takes the request context the real handler type does not have. Each keeps one local cast of the route export describing the mock's signature. A typed middleware mock in `__tests__/helpers/` would remove the five casts; it belongs with the shared repository-mock kit follow-up (§3).
 - Stale fixtures brought up to date with the real shapes, found once the types were checked: API-key fixtures use `key_value`, tag fixtures `nameLower` and `quickHide`; file and character fixtures come from `createMockFileEntry` and `createMockCharacter`; the pause-sync test no longer passes `triggerContinueModeRef`, which `useChatControls` stopped taking.
+
+### Phase 7 (S14.P7), part 2, 2026-12-12
+
+`__tests__/unit/lib/mount-index/` (140 errors, 10 files) is clean: the baseline fell from 1,135 errors in 213 files to 995 in 203. The same tests ran and passed before and after. No application source changed.
+
+Departures:
+
+- `scenario-item-route-factory.test.ts` mocks `@/lib/api/middleware` too; it keeps one local helper typing the handlers as the mock leaves them, as part 1's five route tests do.
+- Stale fixtures given the fields their types gained: `DocMountPoint` fixtures gained `formerNames`, the three counters and the timestamps (and lost their `as DocMountPoint` casts); `enqueueEmbeddingGenerate` results gained `jobId`. Query vectors in `document-search.test.ts` are real `Float32Array`s.

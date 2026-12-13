@@ -183,7 +183,13 @@ function store(basePath: string): DocMountPoint {
     enabled: true,
     scanStatus: 'idle',
     conversionStatus: 'idle',
-  } as DocMountPoint;
+    formerNames: [],
+    fileCount: 0,
+    chunkCount: 0,
+    totalSizeBytes: 0,
+    createdAt: '2026-12-03T00:00:00.000Z',
+    updatedAt: '2026-12-03T00:00:00.000Z',
+  };
 }
 
 async function put(relativePath: string, content: string): Promise<void> {
