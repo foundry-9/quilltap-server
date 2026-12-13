@@ -71,7 +71,7 @@ For the questions people ask most, the Console has ready-made lookups. You do no
 
 - **lookup_character** gives a character's name, aliases, pronouns, core description, vault outline (a vault is the document store Quilltap keeps for a character), groups, projects, wardrobe size, memory count and the chats they have been in.
 - **lookup_memories** searches characters' memories by meaning. You can limit it to one character, to memories about one person, or to a range of dates. Each result shows who holds the memory, when it happened and which conversation it came from.
-- **lookup_messages** searches the text of all conversations. It can be limited to one chat, to chats a character attended, or to a character's own lines. It can also count hits per conversation, which is the quickest way to answer "where did they talk about the airship?"
+- **lookup_messages** searches the text of all conversations. It can be limited to one chat, to chats a character attended, or to a character's own lines. It can also count hits per conversation, which is the quickest way to answer "where did they talk about the airship?" It returns the newest matches first unless asked for the oldest, which answers "when did she first mention the airship?" in one search.
 - **read_messages** fetches the lines around a hit so the Console can confirm what was said.
 - **lookup_conversations** lists conversations by title, attendee or date, or summarizes a single one.
 - **lookup_group** and **lookup_project** give descriptions, members, linked document stores and (for a project) its conversations.

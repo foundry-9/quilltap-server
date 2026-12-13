@@ -53,8 +53,15 @@ export const lookupMessagesToolInputSchema = z.object({
       'per message — the way to answer "which conversation".'
     )
     .optional(),
+  order: z
+    .enum(['newest', 'oldest'])
+    .describe(
+      'Which matches to return: "newest" first (the default) or "oldest" first. Use "oldest" to find the ' +
+      'first time something was said or happened.'
+    )
+    .optional(),
   limit: llmNumber(
-    z.number().int().min(1).max(30).describe('How many hits to return, newest first (default 10, max 30).')
+    z.number().int().min(1).max(30).describe('How many hits to return, in `order` (default 10, max 30).')
   )
     .default(10)
     .optional(),
@@ -74,8 +81,9 @@ export const lookupMessagesToolDefinition = {
       'Full-text search across every conversation. Each hit gives the conversation (id, title, ' +
       'date), the message id, when it was written, who said it, and a snippet around the match. ' +
       'Use `group_by: "conversation"` to answer "in which conversation did X happen?", `conversation` ' +
-      'to search inside one, then read_messages to see the surrounding lines. To look for a detail, ' +
-      'search the conversation; do not read it whole.',
+      'to search inside one, `order: "oldest"` for the first time something was said, then ' +
+      'read_messages to see the surrounding lines. To look for a detail, search the conversation; ' +
+      'do not read it whole.',
     parameters: zodToOpenAISchema(lookupMessagesToolInputSchema),
   },
 };
