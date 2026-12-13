@@ -71,6 +71,7 @@ import {
   DocMountFileLinksRepository,
   removeLinkTx,
   removeLinksTx,
+  type RemovedLink,
 } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { DocMountFilesRepository } from '@/lib/database/repositories/doc-mount-files.repository';
 import { DocMountFoldersRepository } from '@/lib/database/repositories/doc-mount-folders.repository';
@@ -232,7 +233,7 @@ describe('removeLinkTx — the one way a link leaves', () => {
     addChunk(a.id, MP_A);
     addChunk(b.id, MP_B);
 
-    const removed = db.transaction(() => removeLinksTx(db, [a.id, b.id, 'missing']))();
+    const removed: RemovedLink[] = db.transaction(() => removeLinksTx(db, [a.id, b.id, 'missing']))();
 
     expect(removed.map(r => r.mountPointId).sort()).toEqual([MP_A, MP_B].sort());
     expect(removed.every(r => r.fileCollected)).toBe(true);

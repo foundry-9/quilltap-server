@@ -65,6 +65,7 @@ function makeProfile(overrides: Partial<EmbeddingProfile> = {}): EmbeddingProfil
     baseUrl: 'https://api.openai.com/v1',
     modelName: 'text-embedding-3-small',
     dimensions: 1536,
+    normalizeL2: false,
     isDefault: true,
     tags: [],
     createdAt: now,

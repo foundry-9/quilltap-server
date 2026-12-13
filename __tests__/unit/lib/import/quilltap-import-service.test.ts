@@ -11,7 +11,6 @@
 import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
 import {
   createMockCharacter,
-  createMockPersona,
   createMockChat,
   createMockChatParticipant,
   createMockTag,
@@ -22,10 +21,8 @@ import {
   createMockRoleplayTemplate,
   createMockMessage,
   createMockExportedCharacter,
-  createMockExportedPersona,
   createMockExportedChat,
   createMockQuilltapExport,
-  createMockPersonasExport,
   createMockChatsExport,
   createMockTagsExport,
   createMockConnectionProfilesExport,
@@ -92,7 +89,6 @@ describe('quilltap-import-service', () => {
 
     // Configure default create behavior to return input with generated ID
     configureCreate(mockUserRepos.characters.create);
-    configureCreate(mockUserRepos.personas.create);
     configureCreate(mockUserRepos.chats.create);
     configureCreate(mockUserRepos.tags.create);
     configureCreate(mockUserRepos.memories.create);

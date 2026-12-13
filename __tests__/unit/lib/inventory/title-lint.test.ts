@@ -241,9 +241,9 @@ describe('fail closed', () => {
   it('a tier whose read fails refuses, naming the store', async () => {
     const find = getFakeRepos().docMountDocuments.findManyByMountPointsInFolder
     const original = find.getMockImplementation()!
-    find.mockImplementation(async (mps: string[], ...rest: unknown[]) => {
+    find.mockImplementation(async (mps: string[], folder: string, extension?: string, options?: { recursive?: boolean }) => {
       if (mps.includes(GENERAL_MP)) throw new Error('disk on fire')
-      return (original as (...args: unknown[]) => unknown)(mps, ...rest)
+      return original(mps, folder, extension, options)
     })
     try {
       const error = await refusalOf(createInventoryItem(repos(), await loc('project', 'project-1'), body({ name: 'key', title: 'Brass Key' })))

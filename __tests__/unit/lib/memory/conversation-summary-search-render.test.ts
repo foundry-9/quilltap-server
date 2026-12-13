@@ -16,8 +16,8 @@ describe('renderRelevantConversationsBlock', () => {
 
   it('renders one entry per match with the conversation UUID in backticks', () => {
     const out = renderRelevantConversationsBlock([
-      { conversationId: 'id-1', conversationTitle: 'Tea on the Verandah', relativePath: 'a.md', score: 0.9 },
-      { conversationId: 'id-2', conversationTitle: 'A Carriage Ride', relativePath: 'b.md', score: 0.8 },
+      { conversationId: 'id-1', conversationTitle: 'Tea on the Verandah', relativePath: 'a.md', score: 0.9, firstMessageAt: null, lastMessageAt: null },
+      { conversationId: 'id-2', conversationTitle: 'A Carriage Ride', relativePath: 'b.md', score: 0.8, firstMessageAt: null, lastMessageAt: null },
     ])
     expect(out).toContain('### Relevant Past Conversations')
     expect(out).toContain('#### Tea on the Verandah (`id-1`)')

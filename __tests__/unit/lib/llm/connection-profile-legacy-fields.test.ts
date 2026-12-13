@@ -6,30 +6,35 @@
 
 import { seedLegacyConnectionProfileFields } from '@/lib/llm/connection-profile-legacy-fields'
 import { profileUsesNamePrefill } from '@/lib/llm/multi-character-prefill'
+import type { ConnectionProfile } from '@/lib/schemas/types'
+
+// The helper returns the type it is given; the tests read the seeded columns.
+const seed = (profile: Partial<ConnectionProfile>): Partial<ConnectionProfile> =>
+  seedLegacyConnectionProfileFields(profile)
 
 describe('seedLegacyConnectionProfileFields', () => {
   describe('supportsImageUpload (4.3+, DEFAULT 0)', () => {
     it.each(['OPENAI', 'ANTHROPIC', 'GOOGLE', 'GROK'])(
       'seeds true for %s, which had the capability before the flag existed',
       (provider) => {
-        expect(seedLegacyConnectionProfileFields({ provider }).supportsImageUpload).toBe(true)
+        expect(seed({ provider }).supportsImageUpload).toBe(true)
       }
     )
 
     it.each(['OLLAMA', 'OPENROUTER', 'CUSTOM'])(
       'seeds false for %s, which did not',
       (provider) => {
-        expect(seedLegacyConnectionProfileFields({ provider }).supportsImageUpload).toBe(false)
+        expect(seed({ provider }).supportsImageUpload).toBe(false)
       }
     )
 
     it('never overrides a stored false on an image-capable provider', () => {
-      const seeded = seedLegacyConnectionProfileFields({ provider: 'OPENAI', supportsImageUpload: false })
+      const seeded = seed({ provider: 'OPENAI', supportsImageUpload: false })
       expect(seeded.supportsImageUpload).toBe(false)
     })
 
     it('never overrides a stored true on a provider outside the historic map', () => {
-      const seeded = seedLegacyConnectionProfileFields({ provider: 'OLLAMA', supportsImageUpload: true })
+      const seeded = seed({ provider: 'OLLAMA', supportsImageUpload: true })
       expect(seeded.supportsImageUpload).toBe(true)
     })
 
@@ -39,12 +44,12 @@ describe('seedLegacyConnectionProfileFields', () => {
         // ProviderEnum is z.string().min(1) — a plugin-supplied id, not a closed
         // enum — so an archive can carry any casing. An exact-case match would
         // quietly seed these to false and strip vision from a profile that had it.
-        expect(seedLegacyConnectionProfileFields({ provider }).supportsImageUpload).toBe(true)
+        expect(seed({ provider }).supportsImageUpload).toBe(true)
       }
     )
 
     it('seeds false rather than throwing when the archive carries no provider', () => {
-      expect(seedLegacyConnectionProfileFields({}).supportsImageUpload).toBe(false)
+      expect(seed({}).supportsImageUpload).toBe(false)
     })
 
     it.each([
@@ -57,7 +62,7 @@ describe('seedLegacyConnectionProfileFields', () => {
       // anything else reached `.toUpperCase` and threw a TypeError out of a
       // helper the import loop called outside its per-item try — one bad
       // record aborted the whole import.
-      const seeded = seedLegacyConnectionProfileFields({ provider } as never)
+      const seeded = seed({ provider } as never)
       expect(seeded.supportsImageUpload).toBe(false)
     })
   })
@@ -66,18 +71,18 @@ describe('seedLegacyConnectionProfileFields', () => {
     it('seeds an explicit null so the column reads as "never chosen"', () => {
       // Absent would let SQLite's DEFAULT 1 decide; null is the tri-state's
       // third value and the only one profileUsesNamePrefill() defers on.
-      const seeded = seedLegacyConnectionProfileFields({ provider: 'ANTHROPIC' })
+      const seeded = seed({ provider: 'ANTHROPIC' })
       expect(seeded.multiCharacterPrefill).toBeNull()
     })
 
     it('leaves an unset profile resolving to the default (prefill off), whatever the provider', () => {
       // Not the table's DEFAULT 1, which nobody picked.
-      expect(profileUsesNamePrefill(seedLegacyConnectionProfileFields({ provider: 'ANTHROPIC' }))).toBe(false)
-      expect(profileUsesNamePrefill(seedLegacyConnectionProfileFields({ provider: 'OPENAI' }))).toBe(false)
+      expect(profileUsesNamePrefill(seed({ provider: 'ANTHROPIC' }))).toBe(false)
+      expect(profileUsesNamePrefill(seed({ provider: 'OPENAI' }))).toBe(false)
     })
 
     it.each([true, false])('never overrides a stored %s', (stored) => {
-      const seeded = seedLegacyConnectionProfileFields({
+      const seeded = seed({
         provider: 'ANTHROPIC',
         multiCharacterPrefill: stored,
       })
@@ -86,7 +91,7 @@ describe('seedLegacyConnectionProfileFields', () => {
     })
 
     it('never overrides a stored null', () => {
-      const seeded = seedLegacyConnectionProfileFields({
+      const seeded = seed({
         provider: 'OPENAI',
         multiCharacterPrefill: null,
       })
@@ -96,31 +101,31 @@ describe('seedLegacyConnectionProfileFields', () => {
 
   describe('maxImagesPerRequest (4.12+, DEFAULT 4)', () => {
     it('seeds the default cap for an archive that predates the column', () => {
-      expect(seedLegacyConnectionProfileFields({ provider: 'OPENAI' }).maxImagesPerRequest).toBe(4)
+      expect(seed({ provider: 'OPENAI' }).maxImagesPerRequest).toBe(4)
     })
 
     it('never overrides a stored cap', () => {
       expect(
-        seedLegacyConnectionProfileFields({ provider: 'OPENAI', maxImagesPerRequest: 10 }).maxImagesPerRequest
+        seed({ provider: 'OPENAI', maxImagesPerRequest: 10 }).maxImagesPerRequest
       ).toBe(10)
     })
   })
 
   describe('toolResultVerbatimTurns (4.13+, DEFAULT 3)', () => {
     it('seeds the previous fixed window for an archive that predates the column', () => {
-      expect(seedLegacyConnectionProfileFields({ provider: 'ANTHROPIC' }).toolResultVerbatimTurns).toBe(3)
+      expect(seed({ provider: 'ANTHROPIC' }).toolResultVerbatimTurns).toBe(3)
     })
 
     it('never overrides a stored window, including 0 (never elide)', () => {
       expect(
-        seedLegacyConnectionProfileFields({ provider: 'ANTHROPIC', toolResultVerbatimTurns: 0 }).toolResultVerbatimTurns
+        seed({ provider: 'ANTHROPIC', toolResultVerbatimTurns: 0 }).toolResultVerbatimTurns
       ).toBe(0)
     })
   })
 
   describe('usage ledgers (4.14.2)', () => {
     it('maps the old combined total to the chat ledger and drops the old keys', () => {
-      const seeded = seedLegacyConnectionProfileFields({
+      const seeded = seed({
         provider: 'OPENAI',
         totalTokens: 1500,
         totalPromptTokens: 1000,
@@ -134,19 +139,19 @@ describe('seedLegacyConnectionProfileFields', () => {
     })
 
     it('keeps ledgers an archive already carries', () => {
-      const seeded = seedLegacyConnectionProfileFields({ provider: 'OPENAI', chatCallCount: 3, messageCount: 99 } as never)
+      const seeded = seed({ provider: 'OPENAI', chatCallCount: 3, messageCount: 99 } as never)
       expect(seeded.chatCallCount).toBe(3)
     })
 
     it('reads junk as zero', () => {
-      const seeded = seedLegacyConnectionProfileFields({ provider: 'OPENAI', messageCount: 'lots' } as never)
+      const seeded = seed({ provider: 'OPENAI', messageCount: 'lots' } as never)
       expect(seeded.chatCallCount).toBe(0)
     })
   })
 
   it('returns a copy and leaves the archive record untouched', () => {
     const archived = { provider: 'OPENAI', name: 'A Profile' }
-    const seeded = seedLegacyConnectionProfileFields(archived)
+    const seeded = seed(archived)
 
     expect(seeded).not.toBe(archived)
     expect(archived).toEqual({ provider: 'OPENAI', name: 'A Profile' })

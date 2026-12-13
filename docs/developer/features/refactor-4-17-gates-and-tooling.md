@@ -505,3 +505,14 @@ Departures:
 - The "custom manifest metadata" test keeps `exportedBy` and `exportedAt`, which `QuilltapExportManifest` no longer has: the test checks that the parser passes extra manifest keys through. Typed once with a comment.
 - `quilltap-import-service.test.ts` reads `characters.create` and `memories.create` through two local views typed with the real `(data, { id })` signature; the shared mock in `mock-repositories.ts` is itself in the baseline and still types one parameter (the repository-mock kit follow-up, §3).
 - Fixtures moved onto the current types: `EffectSubjects` gained `now`, gate conditions `subject`, draft effects come from `newDraftEffect('write')`, and `createMockRoleplayTemplate` lost the `pluginName` the type dropped.
+
+### Phase 7 (S14.P7), part 9, 2026-12-12
+
+The rest of `__tests__/unit/lib/` (177 errors, 54 files) is clean, with the shared fixtures: the baseline fell from 320 errors in 89 files to 143 in 35. The directory's 1,243 suites and 17,937 tests passed before and after, and the whole unit suite (34,218 passed, 2 skipped) and the integration suites (567) are unchanged. No application source changed.
+
+Departures:
+
+- `__tests__/unit/lib/fixtures/test-factories.ts` and `mock-repositories.ts` match the current domain types. The persona factories and the `personas` mock repository went with the `Persona` type; nothing used them but unused imports. Character, chat, chat-participant, memory, connection-profile, image-profile, embedding-profile and roleplay-template factories gained their required fields with neutral defaults, and no existing default changed. Where a field had no default before (so a test read `undefined`), the factory uses the falsy value rather than the schema default, to keep behaviour: `courierDeltaMode`, `normalizeL2` and `markdownAsterisks` are `false` in the factories though the schema defaults them to `true`.
+- `chat-utils.test.ts` iterated four Concierge states of which three are gone; it now uses the current three and keeps `'uncensored'` as a named legacy fourth case, which the transforms pass through.
+- Fixtures moved onto current shapes where no assertion reads the field (physical descriptions, wardrobe items, atlas views, help contexts, conversation matches, fold results, recall inputs, memory makers, a disguise seat). `photos/chat-gallery.test.ts` uses `'UPLOADED'` for the retired `'UPLOAD'` source; the gallery treats every non-generated source alike. `operator-doc-view-targets.test.ts` calls `writeDocumentFile` with its real two arguments.
+- Left as found: `logging/create-logger.test.ts` guards its child-logger check with `if (typeof logger.child === 'function')`, and the mocked logger has no `child`, so the check's body probably never runs; the call inside it now uses the real signature.

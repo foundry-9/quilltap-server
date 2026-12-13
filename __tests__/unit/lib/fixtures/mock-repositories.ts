@@ -8,7 +8,6 @@
 import { jest } from '@jest/globals';
 import type {
   Character,
-  Persona,
   ChatMetadata,
   Tag,
   Memory,
@@ -35,14 +34,6 @@ export interface MockCharactersRepository {
   findAllRaw: jest.Mock<() => Promise<Character[]>>;
   create: jest.Mock<(data: Partial<Character>) => Promise<Character>>;
   update: jest.Mock<(id: string, data: Partial<Character>) => Promise<Character | null>>;
-  delete: jest.Mock<(id: string) => Promise<boolean>>;
-}
-
-export interface MockPersonasRepository {
-  findById: jest.Mock<(id: string) => Promise<Persona | null>>;
-  findAll: jest.Mock<() => Promise<Persona[]>>;
-  create: jest.Mock<(data: Partial<Persona>) => Promise<Persona>>;
-  update: jest.Mock<(id: string, data: Partial<Persona>) => Promise<Persona | null>>;
   delete: jest.Mock<(id: string) => Promise<boolean>>;
 }
 
@@ -176,7 +167,6 @@ export interface MockPluginConfigsRepository {
 
 export interface MockUserRepositories {
   characters: MockCharactersRepository;
-  personas: MockPersonasRepository;
   chats: MockChatsRepository;
   tags: MockTagsRepository;
   memories: MockMemoriesRepository;
@@ -245,19 +235,6 @@ export function createMockCharactersRepository(): MockCharactersRepository {
     findAllRaw,
     create: jest.fn<(data: Partial<Character>) => Promise<Character>>(),
     update: jest.fn<(id: string, data: Partial<Character>) => Promise<Character | null>>().mockResolvedValue(null),
-    delete: jest.fn<(id: string) => Promise<boolean>>().mockResolvedValue(true),
-  };
-}
-
-/**
- * Create a mock personas repository
- */
-export function createMockPersonasRepository(): MockPersonasRepository {
-  return {
-    findById: jest.fn<(id: string) => Promise<Persona | null>>().mockResolvedValue(null),
-    findAll: jest.fn<() => Promise<Persona[]>>().mockResolvedValue([]),
-    create: jest.fn<(data: Partial<Persona>) => Promise<Persona>>(),
-    update: jest.fn<(id: string, data: Partial<Persona>) => Promise<Persona | null>>().mockResolvedValue(null),
     delete: jest.fn<(id: string) => Promise<boolean>>().mockResolvedValue(true),
   };
 }
@@ -462,7 +439,6 @@ export function createMockPluginConfigsRepository(): MockPluginConfigsRepository
 export function createMockUserRepositories(): MockUserRepositories {
   return {
     characters: createMockCharactersRepository(),
-    personas: createMockPersonasRepository(),
     chats: createMockChatsRepository(),
     tags: createMockTagsRepository(),
     memories: createMockMemoriesRepository(),
@@ -660,7 +636,6 @@ export function createMockBackgroundJobsRepository(): MockBackgroundJobsReposito
 
 export interface MockRepositoryContainer {
   characters: MockCharactersRepository;
-  personas: MockPersonasRepository;
   chats: MockChatsRepository;
   tags: MockTagsRepository;
   users: MockUsersRepository;
@@ -690,7 +665,6 @@ export interface MockRepositoryContainer {
 export function createMockRepositoryContainer(): MockRepositoryContainer {
   return {
     characters: createMockCharactersRepository(),
-    personas: createMockPersonasRepository(),
     chats: createMockChatsRepository(),
     tags: createMockTagsRepository(),
     users: createMockUsersRepository(),

@@ -76,7 +76,6 @@ function file(overrides: Partial<StoredFixture> & { id: string }): StoredFixture
 
 function character(overrides: Partial<Character> & { id: string }): Character {
   return {
-    id: overrides.id,
     name: overrides.id,
     avatarOverrides: [],
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -88,7 +87,6 @@ function character(overrides: Partial<Character> & { id: string }): Character {
 function message(overrides: Partial<ChatEvent> & { id: string }): ChatEvent {
   return {
     type: 'message',
-    id: overrides.id,
     role: 'ASSISTANT',
     content: '',
     attachments: [],
@@ -248,7 +246,7 @@ function bySource(entries: ChatGalleryEntry[], source: string): ChatGalleryEntry
 
 describe('listChatGallery — the nine ways an image reaches a chat', () => {
   it('#1 a user upload, linked to the chat', async () => {
-    const repos = makeRepos({ files: [file({ id: 'upload-1', source: 'UPLOAD' })] });
+    const repos = makeRepos({ files: [file({ id: 'upload-1', source: 'UPLOADED' })] });
     const entries = await listChatGallery(CHAT_ID, repos);
 
     expect(entries).toHaveLength(1);

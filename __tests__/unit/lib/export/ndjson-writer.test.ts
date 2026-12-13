@@ -97,8 +97,8 @@ function makeUserRepos(): WriterUserRepos {
       // Raw variants delegate to the non-raw mocks so existing test setups
       // that configure findById / findAll automatically apply to findByIdRaw
       // and findAllRaw as well.
-      const findByIdRaw = jest.fn<(id: string) => Promise<unknown>>()
-        .mockImplementation((id: string) => (findById as unknown as (id: string) => Promise<unknown>)(id));
+      const findByIdRaw = jest.fn<(id: unknown) => Promise<unknown>>()
+        .mockImplementation((id: unknown) => (findById as unknown as (id: unknown) => Promise<unknown>)(id));
       const findAllRaw = jest.fn<() => Promise<unknown[]>>()
         .mockImplementation(() => (findAll as unknown as () => Promise<unknown[]>)());
       return { findById, findAll, findByIdRaw, findAllRaw };
@@ -269,8 +269,8 @@ describe('ndjson-writer', () => {
 
       expect(records.length).toBeGreaterThanOrEqual(2);
 
-      const first = records[0] as Record<string, unknown>;
-      const last = records[records.length - 1] as Record<string, unknown>;
+      const first = records[0] as unknown as Record<string, unknown>;
+      const last = records[records.length - 1] as unknown as Record<string, unknown>;
 
       expect(first.kind).toBe('__envelope__');
       expect(first.format).toBe('qtap-ndjson');
@@ -301,7 +301,7 @@ describe('ndjson-writer', () => {
 
     it('populates the footer counts with the emitted record counts', async () => {
       const character = createMockCharacter();
-      userRepos.characters.findById.mockImplementation(async (id: string) =>
+      userRepos.characters.findById.mockImplementation(async (id: unknown) =>
         id === character.id ? character : null
       );
 
@@ -346,7 +346,7 @@ describe('ndjson-writer', () => {
       const mem1 = createMockMemory({ characterId: character.id });
       const mem2 = createMockMemory({ characterId: character.id });
 
-      userRepos.characters.findById.mockImplementation(async (id: string) =>
+      userRepos.characters.findById.mockImplementation(async (id: unknown) =>
         id === character.id ? character : null
       );
       userRepos.memories.findByCharacterId.mockResolvedValue([mem1, mem2]);
@@ -358,7 +358,7 @@ describe('ndjson-writer', () => {
           selectedIds: [character.id],
           includeMemories: true,
         })
-      )) as Array<Record<string, unknown>>;
+      )) as unknown as Array<Record<string, unknown>>;
 
       const kinds = records.map((r) => r.kind);
       const charIdx = kinds.indexOf('character');
@@ -380,7 +380,7 @@ describe('ndjson-writer', () => {
   describe('streamExportRecords() - wardrobe items', () => {
     it('never carries the read-time origin annotation into a wardrobe_item record', async () => {
       const character = createMockCharacter();
-      userRepos.characters.findById.mockImplementation(async (id: string) =>
+      userRepos.characters.findById.mockImplementation(async (id: unknown) =>
         id === character.id ? character : null
       );
       globalRepos.wardrobe.findByCharacterId.mockResolvedValue([
@@ -400,7 +400,7 @@ describe('ndjson-writer', () => {
           selectedIds: [character.id],
           includeMemories: false,
         })
-      )) as Array<Record<string, unknown>>;
+      )) as unknown as Array<Record<string, unknown>>;
 
       const wardrobe = records.filter((r) => r.kind === 'wardrobe_item');
       expect(wardrobe).toHaveLength(1);
@@ -411,7 +411,7 @@ describe('ndjson-writer', () => {
 
     it("carries a character-owned item's imageFileId and no _imageFiles (refactor 4.17 Phase 10)", async () => {
       const character = createMockCharacter();
-      userRepos.characters.findById.mockImplementation(async (id: string) =>
+      userRepos.characters.findById.mockImplementation(async (id: unknown) =>
         id === character.id ? character : null
       );
       globalRepos.wardrobe.findByCharacterId.mockResolvedValue([
@@ -429,7 +429,7 @@ describe('ndjson-writer', () => {
           selectedIds: [character.id],
           includeMemories: false,
         })
-      )) as Array<Record<string, unknown>>;
+      )) as unknown as Array<Record<string, unknown>>;
 
       const data = records.find((r) => r.kind === 'wardrobe_item')!.data as Record<string, unknown>;
       expect(findByLinkedTo).not.toHaveBeenCalled();
@@ -497,13 +497,13 @@ describe('ndjson-writer', () => {
         ...createMockCharacter(),
         characterDocumentMountPointId: vaultId,
       };
-      userRepos.characters.findById.mockImplementation(async (id: string) =>
+      userRepos.characters.findById.mockImplementation(async (id: unknown) =>
         id === character.id ? character : null
       );
       globalRepos.wardrobe.findByCharacterId.mockResolvedValue([
         { id: COAT_ID, characterId: character.id, title: 'Coat', types: ['top'] },
       ]);
-      globalRepos.docMountPoints.findById.mockImplementation(async (id: string) =>
+      globalRepos.docMountPoints.findById.mockImplementation(async (id: unknown) =>
         id === vaultId ? mountPoint(vaultId) : null
       );
       globalRepos.docMountDocuments.findByMountPointId.mockResolvedValue([
@@ -519,7 +519,7 @@ describe('ndjson-writer', () => {
           scope: 'selected',
           selectedIds: [character.id],
         })
-      )) as Array<Record<string, unknown>>;
+      )) as unknown as Array<Record<string, unknown>>;
 
       const requested = globalRepos.wardrobeWear.findRowsForItems.mock.calls[0][0] as string[];
       expect([...requested].sort()).toEqual([COAT_ID, HAT_ID].sort());
@@ -553,7 +553,7 @@ describe('ndjson-writer', () => {
           scope: 'selected',
           selectedIds: [storeId],
         })
-      )) as Array<Record<string, unknown>>;
+      )) as unknown as Array<Record<string, unknown>>;
 
       expect(globalRepos.wardrobeWear.findRowsForItems).toHaveBeenCalledWith([SCARF_ID]);
       expect(records.filter((r) => r.kind === 'wardrobe_wear')).toHaveLength(1);
@@ -574,7 +574,7 @@ describe('ndjson-writer', () => {
           scope: 'selected',
           selectedIds: [storeId],
         })
-      )) as Array<Record<string, unknown>>;
+      )) as unknown as Array<Record<string, unknown>>;
 
       expect(globalRepos.wardrobeWear.findRowsForItems).toHaveBeenCalledWith([SCARF_ID, COAT_ID]);
       expect(records.filter((r) => r.kind === 'wardrobe_wear')).toHaveLength(2);
@@ -593,7 +593,7 @@ describe('ndjson-writer', () => {
           scope: 'selected',
           selectedIds: [storeId],
         })
-      )) as Array<Record<string, unknown>>;
+      )) as unknown as Array<Record<string, unknown>>;
 
       expect(globalRepos.wardrobeWear.findRowsForItems).not.toHaveBeenCalled();
       expect(records.some((r) => r.kind === 'wardrobe_wear')).toBe(false);
@@ -613,7 +613,7 @@ describe('ndjson-writer', () => {
           scope: 'selected',
           selectedIds: [storeId],
         })
-      )) as Array<Record<string, unknown>>;
+      )) as unknown as Array<Record<string, unknown>>;
 
       expect(records[records.length - 1].kind).toBe('__footer__');
       expect(records.some((r) => r.kind === 'wardrobe_wear')).toBe(false);
@@ -653,7 +653,7 @@ describe('ndjson-writer', () => {
   describe('createNdjsonStream()', () => {
     it('returns bytes that round-trip line-by-line back to the generator output', async () => {
       const character = createMockCharacter();
-      userRepos.characters.findById.mockImplementation(async (id: string) =>
+      userRepos.characters.findById.mockImplementation(async (id: unknown) =>
         id === character.id ? character : null
       );
 
@@ -775,7 +775,7 @@ describe('ndjson-writer', () => {
           scope: 'selected',
           selectedIds: [mountPointId],
         })
-      )) as Array<Record<string, unknown>>;
+      )) as unknown as Array<Record<string, unknown>>;
 
       const kinds = records.map((r) => r.kind as string);
 
@@ -861,7 +861,7 @@ describe('ndjson-writer', () => {
           scope: 'selected',
           selectedIds: [mountPointId],
         })
-      )) as Array<Record<string, unknown>>;
+      )) as unknown as Array<Record<string, unknown>>;
 
       const blobMetaRec = records.find(
         (r) => (r.kind as string) === 'doc_mount_blob'
@@ -948,7 +948,7 @@ describe('ndjson-writer', () => {
     async function exportStore(storeId: string) {
       return (await drain(
         streamExportRecords({ type: 'document-stores', scope: 'selected', selectedIds: [storeId] })
-      )) as Array<Record<string, unknown>>;
+      )) as unknown as Array<Record<string, unknown>>;
     }
 
     const pathsOf = (records: Array<Record<string, unknown>>, kind: string, field: string) =>

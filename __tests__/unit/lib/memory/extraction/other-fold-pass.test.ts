@@ -231,7 +231,7 @@ describe("runFoldPass('other-fold') — route and project (bugs 213, 222)", () =
   it('hands the cheap-LLM call the uncensored fallback and the project, and stamps the project on the rows', async () => {
     const ctx = ctxFor(allMessages, { projectId: 'proj-1', projectDescription: 'A gaslit mystery' })
     const fallback = { conciergePolicy: {}, availableProfiles: [], isDangerousChat: true }
-    ;(ctx.route as AnyRecord).uncensoredFallback = fallback
+    ;(ctx.route as unknown as AnyRecord).uncensoredFallback = fallback
 
     await runFoldPass(ctx, 'other-fold', { windowMessages: allMessages })
 

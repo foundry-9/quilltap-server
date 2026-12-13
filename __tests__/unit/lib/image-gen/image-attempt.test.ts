@@ -39,7 +39,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   generateImage = jest.fn().mockResolvedValue({ images: [{ data: 'AAAA', revisedPrompt: 'a revised prompt' }] })
   mockCreateProvider.mockReturnValue({ generateImage } as never)
-  mockBuild.mockImplementation((opts) => ({ params: { prompt: opts.prompt, built: opts.profile.id } } as never))
+  mockBuild.mockImplementation((opts) => ({ params: { prompt: opts.prompt, built: (opts.profile as ImageProfile).id } } as never))
   mockLog.mockResolvedValue(null)
 })
 

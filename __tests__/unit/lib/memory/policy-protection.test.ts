@@ -195,7 +195,7 @@ describe('retireChatMemories (bug 201)', () => {
   })
 
   it('looks up every spared digest\'s members in one query', async () => {
-    const findByIds = jest.fn(async () => [])
+    const findByIds = jest.fn(async (_ids: string[]) => [])
     const inChat = [
       row('d1', { source: 'CONSOLIDATED', consolidatedFrom: ['a', 'b'] }),
       row('d2', { source: 'CONSOLIDATED', consolidatedFrom: ['b', 'c'] }),

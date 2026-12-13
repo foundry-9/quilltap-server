@@ -326,6 +326,7 @@ describe('image prompt expansion utilities', () => {
         {
           placeholder: '{{Mirel}}',
           name: 'Mirel',
+          type: 'character' as const,
           descriptions: [mockDescription],
         },
       ],

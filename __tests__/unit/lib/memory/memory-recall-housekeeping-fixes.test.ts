@@ -198,7 +198,7 @@ describe('F8 — retireMemories count', () => {
   it('scrubs neighbours (a merge survivor included) with a removal delta, never a stale list', async () => {
     dbMock.rawQuery.mockImplementation(async () => [{ id: 'a', characterId: 'char-1' }])
     const bulkDeleteUnsafe = jest.fn(async () => 1)
-    const removeRelatedMemoryIdsEverywhere = jest.fn(async () => 2)
+    const removeRelatedMemoryIdsEverywhere = jest.fn(async (_ids: string[]) => 2)
     factoryMock.getRepositories.mockReturnValue({
       memories: { updateForCharacter, bulkDeleteUnsafe, removeRelatedMemoryIdsEverywhere, ...noDigestScrub() },
     })

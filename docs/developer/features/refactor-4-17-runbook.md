@@ -331,7 +331,7 @@ S11.P12 touches most files in `lib/`, `app/` and `components/`, so it runs after
 | Row | Phase | Needs | Flags | Closes | Done |
 |---|---|---|---|---|---|
 | S11.P12 | The error-message codemod, batches 12a to 12e *(parts)* | S11.P11 | n | | 2026-12-11 (12a: database, start-up, backup, import, export; 12b: services, memory, tools, background jobs; 12c: the rest of `lib/`; 12d: `app/`, `first-startup/`; 12e: `components/`, `hooks/`, the ESLint rule) |
-| S14.P7 | The test type-error burn-down, a directory at a time *(parts)* | S14.P4 | n | | part 1 (`app/`, `lib/api/`) 2026-12-12; part 2 (`lib/mount-index/`) 2026-12-12; part 3 (`lib/backup/`) 2026-12-12; part 4 (`lib/services/`) 2026-12-12; part 5 (`lib/wardrobe/`) 2026-12-12; part 6 (`components/`, `lib/tools/`) 2026-12-12; part 7 (`lib/chat/`, `lib/background-jobs/`) 2026-12-12; part 8 (`lib/pascal/`, `lib/import/`, `lib/workspace/`) 2026-12-12 |
+| S14.P7 | The test type-error burn-down, a directory at a time *(parts)* | S14.P4 | n | | part 1 (`app/`, `lib/api/`) 2026-12-12; part 2 (`lib/mount-index/`) 2026-12-12; part 3 (`lib/backup/`) 2026-12-12; part 4 (`lib/services/`) 2026-12-12; part 5 (`lib/wardrobe/`) 2026-12-12; part 6 (`components/`, `lib/tools/`) 2026-12-12; part 7 (`lib/chat/`, `lib/background-jobs/`) 2026-12-12; part 8 (`lib/pascal/`, `lib/import/`, `lib/workspace/`) 2026-12-12; part 9 (the rest of `lib/`, shared fixtures) 2026-12-12 |
 
 ### Stage 13a: open bugs, for 4.18
 
@@ -496,6 +496,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-12 — S14.P7 part 9 (the rest of `__tests__/unit/lib/`, with the shared fixtures) landed: baseline 320 → 143, same tests. One part left: the top-level tests, `hooks/`, `services/`, `plugins/`, `image-gen/` and the eval.
 - 2026-12-12 — S14.P7 part 8 (`__tests__/unit/lib/pascal/`, `lib/import/`, `lib/workspace/`) landed: baseline 425 → 320, same tests.
 - 2026-12-12 — S14.P7 part 7 (`__tests__/unit/lib/chat/`, `__tests__/unit/lib/background-jobs/`) landed: baseline 518 → 425, same tests.
 - 2026-12-12 — S14.P7 part 6 (`__tests__/unit/components/`, `__tests__/unit/lib/tools/`) landed: baseline 621 → 518, same tests.

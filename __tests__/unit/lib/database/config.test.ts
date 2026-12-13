@@ -417,7 +417,7 @@ describe('Database Configuration Module', () => {
 
       if (config.backend === 'sqlite') {
         expect(config.sqlite).toBeDefined();
-        expect(config.mongodb).toBeUndefined();
+        expect(Reflect.get(config, 'mongodb')).toBeUndefined();
       }
 
       resetDatabaseConfig();
@@ -435,7 +435,7 @@ describe('Database Configuration Module', () => {
       expect(config.backend).toBe('sqlite');
       expect(config.sqlite).toBeDefined();
       expect(config.sqlite?.path).toBeDefined();
-      expect(config.mongodb).toBeUndefined();
+      expect(Reflect.get(config, 'mongodb')).toBeUndefined();
     });
 
     it('should default to SQLite when no backend specified', async () => {

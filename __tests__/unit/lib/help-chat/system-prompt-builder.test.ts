@@ -113,7 +113,7 @@ describe('buildHelpChatSystemPrompt', () => {
 
   it('includes page context with title and URL', () => {
     const character = createMockCharacter()
-    const pageContext = { title: 'Characters Guide', url: '/aurora', content: 'Learn about characters' }
+    const pageContext = { title: 'Characters Guide', url: '/aurora', content: 'Learn about characters', matchType: 'exact' as const }
     const result = buildHelpChatSystemPrompt({ character, pageContext })
     expect(result).toContain('## Current Page Context')
     expect(result).toContain('Characters Guide')
@@ -122,7 +122,7 @@ describe('buildHelpChatSystemPrompt', () => {
 
   it('includes page content in documentation section', () => {
     const character = createMockCharacter()
-    const pageContext = { title: 'Help', url: '/help', content: 'This is help content' }
+    const pageContext = { title: 'Help', url: '/help', content: 'This is help content', matchType: 'exact' as const }
     const result = buildHelpChatSystemPrompt({ character, pageContext })
     expect(result).toContain('### Page Documentation')
     expect(result).toContain('This is help content')
@@ -137,8 +137,8 @@ describe('buildHelpChatSystemPrompt', () => {
   it('includes additional page contexts', () => {
     const character = createMockCharacter()
     const additionalPageContexts = [
-      { title: 'Sidebar', url: '/sidebar', content: 'Sidebar help' },
-      { title: 'Search', url: '/search', content: 'Search help' }
+      { title: 'Sidebar', url: '/sidebar', content: 'Sidebar help', matchType: 'exact' as const },
+      { title: 'Search', url: '/search', content: 'Search help', matchType: 'exact' as const }
     ]
     const result = buildHelpChatSystemPrompt({ character, additionalPageContexts })
     expect(result).toContain('### Additional Context: Sidebar')
@@ -211,8 +211,8 @@ describe('buildHelpChatSystemPrompt', () => {
       pronouns: { subject: 'they', object: 'them', possessive: 'their' }
     })
     const persona = { name: 'Writer', description: 'Creative person' }
-    const pageContext = { title: 'Guide', url: '/guide', content: 'Guide content' }
-    const additionalPageContexts = [{ title: 'Sidebar', url: '/sidebar', content: 'More' }]
+    const pageContext = { title: 'Guide', url: '/guide', content: 'Guide content', matchType: 'exact' as const }
+    const additionalPageContexts = [{ title: 'Sidebar', url: '/sidebar', content: 'More', matchType: 'exact' as const }]
     const otherCharacterNames = ['Helper']
     const toolInstructions = '## Tools\nAvailable tools'
 

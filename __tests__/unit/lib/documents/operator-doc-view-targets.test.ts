@@ -144,7 +144,7 @@ describe('opening and writing a viewed file', () => {
   it('refuses an editor write to it', async () => {
     ;(resolveDocEditPath as jest.Mock).mockResolvedValue(resolved('uploads/scan.pdf'))
     await expect(
-      writeDocumentFile(STANDALONE_ACCESS_CONTEXT, {} as never, {
+      writeDocumentFile(STANDALONE_ACCESS_CONTEXT, {
         scope: 'document_store',
         filePath: 'uploads/scan.pdf',
         mountPoint: 'Archive',

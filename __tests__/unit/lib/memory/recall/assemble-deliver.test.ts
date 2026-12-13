@@ -222,7 +222,7 @@ describe('assembleRecall', () => {
     })
     expect(mockEmbed).toHaveBeenCalledTimes(3)
     const ctx = buildTurnRecallContext({
-      chat: { id: 'chat-1' }, recallSettings: { scopePolicy: 'down-weight', expandRelated: false },
+      chat: { id: 'chat-1' }, characterId: LYRA, recallSettings: { scopePolicy: 'down-weight', expandRelated: false },
       turnContext: null, turnTemporal: null, turnRetrospective: true, nowMs: NOW,
     })
     const { candidates, trace } = await searchRecall(LYRA, query, { limit: 30, minImportance: 0.3, recallContext: ctx })
@@ -258,7 +258,7 @@ describe('assembleRecall', () => {
         signals: { keywords: ['pool'], paraphrase: 'They remember the pool.', retrospective, entities: [], timeRange: window },
       })
       const ctx = buildTurnRecallContext({
-        chat: { id: 'chat-1' }, recallSettings: { scopePolicy: 'down-weight', expandRelated: false },
+        chat: { id: 'chat-1' }, characterId: LYRA, recallSettings: { scopePolicy: 'down-weight', expandRelated: false },
         turnContext: null, turnTemporal: null, turnRetrospective: retrospective, nowMs: NOW,
       })
       const { candidates } = await searchRecall(LYRA, query, { limit: 30, recallContext: ctx })
