@@ -58,3 +58,26 @@ export function isTruncatedFinishReason(reason: string | null | undefined): bool
   const r = reason.toLowerCase();
   return r === 'max_tokens' || r === 'max_output_tokens' || r === 'length' || r === 'model_length';
 }
+
+/**
+ * The provider's own refusal sentence from the raw response on the final
+ * chunk, when it gave one: `choices[0].message.refusal`, the field OpenAI's
+ * chat shape keeps it in (the OpenAI and Grok plugins write it there for a
+ * refused Responses API call, streamed or not — #640). `null` when absent or
+ * blank.
+ *
+ * The sentence is the provider's text and may quote the request: it belongs
+ * in the operator's notice and the route trail, never a character's context.
+ */
+export function extractRefusalText(raw: unknown): string | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const choices = (raw as Record<string, unknown>).choices;
+  if (!Array.isArray(choices) || choices.length === 0) return null;
+  const message = (choices[0] as Record<string, unknown> | undefined)?.message as
+    | Record<string, unknown>
+    | undefined;
+  const refusal = message?.refusal;
+  if (typeof refusal !== 'string') return null;
+  const trimmed = refusal.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}

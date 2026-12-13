@@ -402,6 +402,7 @@ export async function executeLookupMessagesTool(
   if (!parsed.success) return invalid('lookup_messages', parsed.error.issues)
   const { query, character, speaker, since, until, conversation, group_by } = parsed.data
   const limit = parsed.data.limit ?? 10
+  const order = parsed.data.order ?? 'newest'
 
   try {
     const repos = getRepositories()
@@ -449,8 +450,15 @@ export async function executeLookupMessagesTool(
     const speakerSeatIds = speakerCharacterId
       ? [...new Set(chats.flatMap(chat => chat.participants.filter(p => p.characterId === speakerCharacterId).map(p => p.id)))]
       : undefined
-    const filters: GlobalMessageSearchFilters | null = window || speakerSeatIds
-      ? { ...(window ? { window } : {}), ...(speakerSeatIds ? { participantIds: speakerSeatIds } : {}) }
+    // The order goes to the query's ORDER BY (#638), so the over-fetch cap
+    // keeps the oldest matches inside the window and speaker when asked.
+    const oldest = order === 'oldest'
+    const filters: GlobalMessageSearchFilters | null = window || speakerSeatIds || oldest
+      ? {
+          ...(window ? { window } : {}),
+          ...(speakerSeatIds ? { participantIds: speakerSeatIds } : {}),
+          ...(oldest ? { order } : {}),
+        }
       : null
     // With no filter the search is called exactly as before.
     const search = (term: string) => filters
@@ -495,8 +503,12 @@ export async function executeLookupMessagesTool(
           if (hit.createdAt > g.last) g.last = hit.createdAt
         }
       }
+      // Ties go to the most recent conversation, or with `order: "oldest"`
+      // to the one that holds the earliest hit.
       const grouped = [...groups.entries()]
-        .sort((a, b) => b[1].hits - a[1].hits || b[1].last.localeCompare(a[1].last))
+        .sort((a, b) => b[1].hits - a[1].hits || (oldest
+          ? a[1].first.localeCompare(b[1].first)
+          : b[1].last.localeCompare(a[1].last)))
         .slice(0, limit)
         .map(([chatId, g]) => ({
           conversation: conversationRef(chatById.get(chatId), chatId),
@@ -511,11 +523,13 @@ export async function executeLookupMessagesTool(
         matchingHits: matching.length,
         conversations: groups.size,
         returned: grouped.length,
+        order,
       })
       return capRecords(
         {
           success: true as const,
           query,
+          ...(oldest ? { order } : {}),
           totalHits: totalLabel,
           ...matchedAs,
           conversationCount: groups.size,
@@ -557,12 +571,14 @@ export async function executeLookupMessagesTool(
       returned: hits.length,
       windowed: !!window,
       speakerSeats: speakerSeatIds?.length,
+      order,
     })
 
     return capRecords(
       {
         success: true as const,
         query,
+        ...(oldest ? { order } : {}),
         count: hits.length,
         totalHits: totalLabel,
         ...matchedAs,
@@ -570,7 +586,7 @@ export async function executeLookupMessagesTool(
         ...(hits.length === 0
           ? { note: 'No matches. Try fewer or different words, a word stem (e.g. "birth" finds "birthday"), or drop a filter.' }
           : matching.length > UNGROUPED_HIT_NOTE_OVER && !conversation
-            ? { note: `${totalLabel} messages match; these are the newest ${hits.length}. To find which conversation, ask again with group_by: "conversation".` }
+            ? { note: `${totalLabel} messages match; these are the ${order} ${hits.length}. To find which conversation, ask again with group_by: "conversation".` }
             : {}),
       },
       'hits',

@@ -118,6 +118,8 @@ The Concierge retries on the uncensored desk when a provider refuses on content 
 
 A provider has to say that it refused. Some providers (Z.AI, OpenAI, Azure, Google) have their own filters. They may return an empty reply marked with a reason such as `sensitive`, `content_filter`, `refusal` or `SAFETY`, or they may return an error such as "rejected as a result of our safety system". Quilltap reads both as refusals and tells you which provider, which model and which word it used.
 
+OpenAI and Grok also send a sentence of their own when they refuse, such as "I can't help with that." Quilltap does not show that sentence as the character's reply, because a reply with text in it would not count as a refusal. Instead it appears in two places that only you see: the message that explains why a reply came back empty, and the hover text on the declined profile in a rerouted reply's list. It is not added to the Concierge's note in the chat, and the characters never see it. The sentence is the provider's own wording and may quote part of your request.
+
 Resending the same message to a provider that refused it will be refused again, so the message does not suggest it. What works is the uncensored desk or changing what you ask for. A refusal sometimes concerns one phrase or one attached picture rather than the whole scene.
 
 For a text reply, the Concierge tries the profile you named on the desk first, then any profile ticked **Uncensored-compatible**, and only then the refused profile's own fallback chain, limited to profiles cleared for that content.

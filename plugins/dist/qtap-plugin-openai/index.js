@@ -351,6 +351,13 @@ var OpenAIProvider = class {
         dropped: nameless
       });
     }
+    const refusal = this.refusalOf(response);
+    if (refusal.refused) {
+      logger.debug("Provider refused; its sentence travels on the raw response", {
+        context: "OpenAIProvider.buildRawResponse",
+        refusalLength: refusal.text.length
+      });
+    }
     return {
       id: response.id,
       object: "chat.completion",
@@ -361,7 +368,11 @@ var OpenAIProvider = class {
         message: {
           role: "assistant",
           content: this.extractOutputText(response),
-          tool_calls: toolCalls.length > 0 ? toolCalls : void 0
+          tool_calls: toolCalls.length > 0 ? toolCalls : void 0,
+          // The provider's own sentence when it refused, where OpenAI's chat
+          // shape keeps it — beside the reply, never in it: the host reads a
+          // stated refusal only on an empty reply (#640).
+          refusal: refusal.text || void 0
         },
         // The real reason, not a guess: `content_filter` on an incomplete
         // response and `refusal` on a refused one are what tell the host a
@@ -406,17 +417,27 @@ var OpenAIProvider = class {
     return { type: "function", name: toolChoice.function.name };
   }
   /**
-   * Whether the model refused: a `refusal` output item, or a `refusal` content
-   * part inside a message item (the Responses API's two shapes for it).
+   * Whether the model refused, and what it said: a `refusal` output item, or a
+   * `refusal` content part inside a message item (the Responses API's two
+   * shapes for it). The text is every refusal's sentence joined, trimmed;
+   * empty when the provider refused without a word.
    */
-  hasRefusal(response) {
+  refusalOf(response) {
+    const texts = [];
+    let refused = false;
+    const take = (part) => {
+      refused = true;
+      if (typeof part.refusal === "string" && part.refusal.trim()) texts.push(part.refusal.trim());
+    };
     for (const item of response.output) {
-      if (item.type === "refusal") return true;
-      if (item.type === "message" && Array.isArray(item.content) && item.content.some((part) => part?.type === "refusal")) {
-        return true;
+      if (item.type === "refusal") take(item);
+      if (item.type === "message" && Array.isArray(item.content)) {
+        for (const part of item.content) {
+          if (part?.type === "refusal") take(part);
+        }
       }
     }
-    return false;
+    return { refused, text: texts.join(" ") };
   }
   /**
    * Determine finish reason from response
@@ -428,7 +449,7 @@ var OpenAIProvider = class {
         return "tool_calls";
       }
     }
-    if (this.hasRefusal(response)) return "refusal";
+    if (this.refusalOf(response).refused) return "refusal";
     if (response.status === "completed") return "stop";
     if (response.status === "failed") return "error";
     return "stop";
