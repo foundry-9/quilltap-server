@@ -63,6 +63,8 @@ export const HOST_OWNED_PARAMETER_KEYS: ReadonlySet<string> = new Set([
   'loras',
 ]);
 
+export { applyParameterOverrides } from './parameter-overrides';
+
 /** The slice of an image profile the builder actually reads. */
 export interface ImageProfileLike {
   provider: string;

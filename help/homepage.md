@@ -19,7 +19,7 @@ Four buttons sit next to the greeting. On a narrow window they use shorter label
 - **Start a Chat** opens the new-chat screen, where you choose characters and a connection profile.
 - **Start Autonomous Room** opens the same screen set up for an autonomous room: a conversation between characters that runs on its own, on a schedule or on demand. See [Autonomous Rooms](autonomous-rooms.md).
 - **New Project** asks for a name and description and creates a project, which keeps related chats and files together. See [Projects](projects.md).
-- **Generate Image** opens the image generator, which makes a picture outside any chat.
+- **Generate Image** opens the image generator, which makes pictures outside any chat. See [Generate Image](generate-image.md).
 
 ## Where You Left Off
 

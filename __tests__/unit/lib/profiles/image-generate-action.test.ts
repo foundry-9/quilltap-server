@@ -22,6 +22,7 @@ import { executeImageGenerationTool } from '@/lib/tools/handlers/image-generatio
 import { getServerSession } from '@/lib/auth/session'
 import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory'
 import { createMockRepositoryContainer, setupAuthMocks } from '../fixtures/mock-repositories'
+import { __resetOperationProgressForTests, subscribeOperationProgress } from '@/lib/progress/operation-progress'
 
 jest.mock('@/lib/tools/handlers/image-generation-handler', () => ({ executeImageGenerationTool: jest.fn() }))
 
@@ -178,6 +179,9 @@ describe('a refused picture says why (#630)', () => {
     expect(await response.json()).toEqual({
       error: 'Image generation failed: models/imagen-old is not found for API version v1beta',
       code: 'PROVIDER_ERROR',
+      // The attempt record's profile facts ride beside the sentence (#595).
+      provider: 'GOOGLE',
+      model: 'imagen-old',
     })
   })
 
@@ -205,5 +209,92 @@ describe('a refused picture says why (#630)', () => {
 
     expect(response.status).toBe(400)
     expect((await response.json()).error).toBe('No API key configured')
+  })
+})
+
+describe('the Generate Image dialog\'s session (#592–#595)', () => {
+  const PROGRESS_ID = '5f0b7a2c-1d3e-4f5a-8b6c-7d8e9f0a1b2c'
+
+  afterEach(() => __resetOperationProgressForTests())
+
+  it('passes the options, the unfiled flag and "Use the scene" through to the image tool', async () => {
+    mockRepos.chats.findById.mockResolvedValue({ id: CHAT_ID, participants: [], impersonatingParticipantIds: [] })
+
+    await generate({
+      prompt: 'the two of them at the window',
+      chatId: CHAT_ID,
+      parameters: { quality: 'hd', style: null },
+      fileForChat: false,
+      useScene: true,
+    })
+
+    const [, context] = jest.mocked(executeImageGenerationTool).mock.calls[0]
+    expect(context.parameterOverrides).toEqual({ quality: 'hd', style: null })
+    expect(context.fileForChat).toBe(false)
+    expect(context.useScene).toBe(true)
+  })
+
+  it('leaves them out when the caller does not send them, so an agent\'s call is as before', async () => {
+    await generate({ prompt: 'a lighthouse at dusk' })
+
+    const [, context] = jest.mocked(executeImageGenerationTool).mock.calls[0]
+    expect(context).not.toHaveProperty('parameterOverrides')
+    expect(context).not.toHaveProperty('fileForChat')
+    expect(context).not.toHaveProperty('useScene')
+  })
+
+  it('refuses "Use the scene" without a chat', async () => {
+    const response = await generate({ prompt: 'at the window', useScene: true })
+
+    expect(response.status).toBe(400)
+    expect(executeImageGenerationTool).not.toHaveBeenCalled()
+  })
+
+  it('relays each stage on the progress bus under the progressId, then done', async () => {
+    jest.mocked(executeImageGenerationTool).mockImplementation((async (_input: unknown, context: { onStage?: (s: string) => void }) => {
+      context.onStage?.('preparing')
+      context.onStage?.('painting')
+      return { success: true, images: [], provider: 'OPENAI', model: 'img-a', durationMs: 12 }
+    }) as never)
+
+    await generate({ prompt: 'a lighthouse at dusk', progressId: PROGRESS_ID })
+
+    const { replay, unsubscribe } = subscribeOperationProgress<{ kind: string; ts: number; stage?: string; label?: string }>(PROGRESS_ID, () => {})
+    unsubscribe()
+    expect(replay.map((e) => [e.kind, e.stage, e.label])).toEqual([
+      ['stage', 'preparing', 'Checking the profile'],
+      ['stage', 'painting', 'Waiting on the provider'],
+      ['done', undefined, undefined],
+    ])
+  })
+
+  it('answers a failure\'s record beside the sentence, and ends the progress channel with an error', async () => {
+    const failure = {
+      stage: 'painting',
+      kind: 'timeout',
+      summary: 'The provider did not answer in time.',
+      detail: 'Request timed out.',
+      durationMs: 33_000,
+      profilesTried: 1,
+    }
+    jest.mocked(executeImageGenerationTool).mockResolvedValue({
+      success: false,
+      error: 'PROVIDER_ERROR',
+      code: 'PROVIDER_ERROR',
+      message: 'Image generation failed: Request timed out.',
+      provider: 'OPENAI',
+      model: 'img-a',
+      profileName: 'Brass Lens',
+      failure: failure as never,
+    })
+
+    const response = await generate({ prompt: 'a lighthouse at dusk', progressId: PROGRESS_ID })
+
+    expect(response.status).toBe(400)
+    const body = await response.json()
+    expect(body).toMatchObject({ code: 'PROVIDER_ERROR', profileName: 'Brass Lens', failure })
+    const { replay, unsubscribe } = subscribeOperationProgress<{ kind: string; ts: number }>(PROGRESS_ID, () => {})
+    unsubscribe()
+    expect(replay[replay.length - 1].kind).toBe('error')
   })
 })

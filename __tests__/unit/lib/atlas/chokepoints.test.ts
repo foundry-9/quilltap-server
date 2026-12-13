@@ -55,7 +55,7 @@ it('nothing outside lib/atlas/match.ts builds an Atlas matcher', () => {
   const foldsCaseForPeople = [
     'lib/chat/turn-manager/skip-signal.ts',
     'lib/memory/about-character-resolution.ts',
-    'lib/background-jobs/handlers/story-background.ts',
+    'lib/services/scene-picture/prepare.ts',
   ]
   const builders = grep('caseInsensitive:[[:space:]]*true', SOURCE)
   expect(builders).toContain('lib/atlas/match.ts')

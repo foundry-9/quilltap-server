@@ -83,6 +83,7 @@ export const HELP_CATEGORIES: readonly HelpCategory[] = [
       'api-keys-settings',
       'connection-profiles',
       'image-generation-profiles',
+      'generate-image',
       'tools',
       'tools-settings',
       'tools-usage',

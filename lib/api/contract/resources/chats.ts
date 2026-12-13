@@ -58,6 +58,7 @@ import {
   StorytellerLieRequestSchema,
   toggleAgentModeSchema,
   toolResultSchema,
+  keepGeneratedImagesSchema,
   updateToolSettingsSchema,
   wardrobeHistoryQuery,
 } from '../schemas/chats';
@@ -139,6 +140,7 @@ export const chats = defineResource({
           'remove-avatar': write("Remove a character's avatar override in this chat", { input: removeAvatarSchema }),
           disguise: write("Put on, take off, change or refresh a seat's disguise, or set who is in on it", { input: disguiseActionSchema }),
           'add-tool-result': write('Add a tool result message to the chat', { input: toolResultSchema }),
+          'keep-generated-images': write('File pictures chosen in the Generate Image dialog for the chat (its subject and tags, the Lantern\'s notice) and enter them in the transcript as the user\'s generate_image result', { input: keepGeneratedImagesSchema }),
           'queue-memories': write('Queue memory extraction for every turn of the chat; the jobs call the LLM and embedding providers'),
           'reextract-memories': destructive("Wipe the chat's extracted memories and queue their rebuild; refuses first when it cannot extract"),
           'extract-memories-dry-run': read('Stream an NDJSON dry run of memory extraction, writing nothing; calls the LLM provider', { returns: 'bytes', query: extractMemoriesDryRunQuery }),

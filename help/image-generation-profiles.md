@@ -226,10 +226,10 @@ On the new-chat form, the same choice is **Image Generation Profile (Optional)**
 
 Ask a character for a picture in the chat, for example "Generate a portrait of a fantasy character with purple hair." The character calls the image tool (`generate_image`), the picture appears in the chat, and it is saved in the chat's history and gallery. You can ask the character to change it or make variations.
 
-Two other ways to make pictures:
+Two other ways to make pictures, both described in [Generate Image](generate-image.md):
 
-- The **Generate image** camera button in the composer, which opens a standalone image dialog.
-- The **Generate Image** page (button on the home page), where you choose an image profile, write a prompt and generate. The search box under the prompt inserts a character by name, such as `{{Ariadne}}`. The page is not part of a chat, so `{{me}}`, `{{I}}` and `{{char}}` stand for no one there; name the character instead.
+- The **Generate image** button in the composer, which opens the image generator inside the chat. You can try as many times as you like, change the profile's settings for one picture, build the picture from the chat's current scene with **Use the scene**, and attach only the pictures you choose.
+- The **Generate Image** page (button on the home page), the same generator outside any chat. **Other Characters...** inserts a character by name, such as `{{Ariadne}}`. The page is not part of a chat, so `{{me}}`, `{{I}}` and `{{char}}` stand for no one there; name the character instead.
 
 ### Placeholders in the chat's image dialog
 
@@ -329,7 +329,7 @@ The built-in list may be out of date. Select the key and click **Fetch Models** 
 
 ### Other common errors
 
-The toast and the notice above the composer show the provider's own message. When a picture from the chat's **Generate image** dialog or the **Generate Image** page fails, the toast shows the provider's reason, for example that the model is no longer available. Typical ones:
+The toast and the notice above the composer show the provider's own message. When a picture from the chat's **Generate image** dialog or the **Generate Image** page fails, its entry in the **Attempts** list shows the step it failed at, what went wrong in plain words and the provider's own message, for example that the model is no longer available (see [Generate Image](generate-image.md)). Typical messages:
 
 - "Invalid API key": the key is wrong or expired.
 - "Insufficient credits": the provider account is out of money.
@@ -375,6 +375,7 @@ To go to the wardrobe picture setting:
 
 ## Related Pages
 
+- [Generate Image](generate-image.md) — the image generator on the home page and in a chat's composer
 - [API Keys](api-keys-settings.md) — store credentials for image providers
 - [The Concierge](the-concierge.md) — chooses the uncensored image profile and the image-prompt crafter, and reroutes refused pictures
 - [Wardrobe Images](wardrobe-images.md) — the profile that draws wardrobe pictures

@@ -255,6 +255,21 @@ export const toolResultSchema = z.object({
   })).optional(),
 });
 
+/**
+ * `POST /api/v1/chats/[id]?action=keep-generated-images` (#593): the pictures
+ * the user chose in the Generate Image dialog, filed for the chat and entered
+ * in the transcript as the user's `generate_image` result.
+ */
+export const keepGeneratedImagesSchema = z.object({
+  /** The prompt the pictures were made from (the crafted one, when there was one). */
+  prompt: z.string().max(20000).optional(),
+  images: z.array(z.object({
+    /** The stored picture's link id, as the generate action answered it. */
+    id: z.string().min(1),
+    filename: z.string(),
+  })).min(1).max(40),
+});
+
 const STAFF_SENDER_ENUM = z.enum([
   'lantern',
   'aurora',

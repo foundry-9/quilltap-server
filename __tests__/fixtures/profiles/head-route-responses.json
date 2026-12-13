@@ -638,7 +638,7 @@
   {
     "name": "image GET an unknown action",
     "status": 400,
-    "body": "{\"error\":\"Unknown action: zzz\",\"availableActions\":[\"list-providers\",\"list-models\",\"options-schema\"]}",
+    "body": "{\"error\":\"Unknown action: zzz\",\"availableActions\":[\"list-providers\",\"list-models\",\"options-schema\",\"generate-progress\"]}",
     "effects": []
   },
   {

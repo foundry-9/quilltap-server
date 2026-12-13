@@ -52,7 +52,7 @@ const LIB_READERS: Partial<Record<ApiPath, Array<{ file: string; names: string[]
   '/api/v1/groups/[id]/scenarios': [{ file: 'lib/mount-index/scenario-item-route-factory.ts', names: ['includeArchived'] }],
   '/api/v1/groups/[id]/scenarios/[scenarioPath]': [{ file: 'lib/mount-index/scenario-item-route-factory.ts', names: ['includeArchived'] }],
   '/api/v1/groups/[id]/wardrobe': [{ file: 'lib/wardrobe/routes/wardrobe-route-factory.ts', names: ['includeArchived'] }],
-  '/api/v1/image-profiles': [{ file: 'lib/profiles/routes/descriptors.ts', names: ['sortByCharacter', 'provider', 'apiKeyId', 'model'] }],
+  '/api/v1/image-profiles': [{ file: 'lib/profiles/routes/descriptors.ts', names: ['sortByCharacter', 'provider', 'apiKeyId', 'model', 'id'] }],
   '/api/v1/inventory': [{ file: 'lib/inventory/routes/inventory-route-factory.ts', names: ['includeArchived', 'projectId', 'chatId'] }],
   '/api/v1/inventory/[itemId]': [{ file: 'lib/inventory/routes/inventory-route-factory.ts', names: ['projectId', 'chatId', 'force'] }],
   '/api/v1/inventory/[itemId]/images': [{ file: 'lib/mount-index/item-images-route.ts', names: ['scope', 'id'] }],

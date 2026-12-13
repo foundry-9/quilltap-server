@@ -11,8 +11,13 @@ import { userSeatOf } from '@/lib/schemas/chat.types'
 
 jest.mock('@/components/images/generate-image', () => ({
   insertAtCursor: jest.fn(),
-  useGenerateImage: () => ({ isPending: false, mutateAsync: jest.fn() }),
+  requestImageGeneration: jest.fn(),
+  readGenerateProgress: jest.fn(),
+  generationFailureOf: jest.fn(),
 }))
+// The shared generator's profile list and options panel are server state; neither is under test here.
+jest.mock('@/lib/hooks/use-profiles', () => ({ useImageProfilesQuery: () => ({ data: [] }) }))
+jest.mock('@/components/images/generator/GenerationOptionsPanel', () => ({ GenerationOptionsPanel: () => null }))
 jest.mock('@/components/image-profiles/ImageProfilePicker', () => ({ ImageProfilePicker: () => null }))
 jest.mock('@/components/chat/useEntitySearch', () => ({
   useEntitySearch: () => ({

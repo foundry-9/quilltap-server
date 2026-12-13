@@ -4,6 +4,7 @@
  * Supports OpenAI and Anthropic format conversions
  */
 
+import type { ImageGenerationFailure } from '@/lib/image-gen/generation-record';
 import type { ToolEffectSpec } from './effect-types';
 import type { RouteAttempt } from '@/lib/schemas/chat.types';
 import { z } from 'zod';
@@ -119,6 +120,16 @@ export interface ImageGenerationToolOutput {
    * onto the TOOL message so the Salon can show it.
    */
   routeTrail?: RouteAttempt[];
+  /**
+   * On failure: the stage it failed at, what kind of failure it was in plain
+   * words, the provider's own message, how long it ran and how many profiles
+   * were tried (#595). The generate route answers it beside the sentence.
+   */
+  failure?: ImageGenerationFailure;
+  /** From the start of the call to its end, success or failure. */
+  durationMs?: number;
+  /** The name of the image profile that answered (or was asked, on failure). */
+  profileName?: string;
 }
 
 /**

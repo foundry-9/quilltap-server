@@ -788,7 +788,7 @@ The body is `ImageProfileCreateSchema` (`lib/image-gen/image-profile-input.ts`),
 
 #### Generation
 
-`POST /api/v1/image-profiles/[id]?action=generate` takes `{ prompt, count?, size?, quality?, style?, aspectRatio?, negativePrompt?, chatId? }`. With a `chatId`, `{{me}}`, `{{I}}` and `{{char}}` are the user's seat in that chat: the first seat the user owns (the one the Generate Image dialog's Quick Insert names), else a seat the user is impersonating; `{{user}}` is then the first seat the model plays. A chat with no such seat has no caller, and those placeholders take the chat's first character (logged at `warn`). Success is `201` `{ success, data, expandedPrompt, metadata }`. A failed or refused generation is a `400` with the image tool's sentence (for a provider failure, `Image generation failed: <the provider's reason>`) in `error` and its code (`PROVIDER_ERROR`, `STORAGE_ERROR`, `UNKNOWN_ERROR` and the like) in `details.code`.
+`POST /api/v1/image-profiles/[id]?action=generate` takes `{ prompt, count?, size?, quality?, style?, aspectRatio?, negativePrompt?, chatId?, parameters?, fileForChat?, useScene?, progressId? }`. `parameters` overrides the profile's stored `parameters` for this call only (`null` clears one; `loras`, `model`, `prompt` and `n` are ignored), and never applies to a Concierge understudy. `fileForChat: false` stores the pictures with no chat subject, tags or Lantern notice; `POST /api/v1/chats/[id]?action=keep-generated-images` files the ones the user keeps. `useScene: true` (needs `chatId`) treats the prompt as the brief for a picture built from the chat's scene (`prepareScenePicture`); `{{placeholders}}` in it pin figures. With a `progressId` (a UUID), the stages (`preparing`, `reading-scene`, `expanding`, `crafting`, `painting`, `saving`) are published as `{ kind: 'stage', stage, label, ts }` events, then `done` or `error`, readable at `GET /api/v1/image-profiles?action=generate-progress&id=<progressId>` (SSE, buffered per id, so a reader opened late misses nothing). With a `chatId`, `{{me}}`, `{{I}}` and `{{char}}` are the user's seat in that chat: the first seat the user owns (the one the Generate Image dialog's Quick Insert names), else a seat the user is impersonating; `{{user}}` is then the first seat the model plays. A chat with no such seat has no caller, and those placeholders take the chat's first character (logged at `warn`). Success is `201` `{ success, data, expandedPrompt, metadata }`; `expandedPrompt` is the prompt sent (expanded, or crafted from the scene) and `metadata` adds `profileName` (the profile that answered), `durationMs` and, after a reroute, `routeTrail`. A failed or refused generation is a `400` with the image tool's sentence (for a provider failure, `Image generation failed: <the provider's reason>`) in `error`, its code (`PROVIDER_ERROR`, `STORAGE_ERROR`, `NO_PROMPT`, `NO_SCENE`, `UNKNOWN_ERROR` and the like) in `code`, and beside them `provider`, `model`, `profileName` and `failure`: `{ stage, kind, summary, detail?, durationMs, profilesTried }` (`ImageGenerationFailure`, `lib/image-gen/generation-record.ts`). `kind` is one of `timeout`, `unreachable`, `refused`, `rejected-request`, `bad-key`, `rate-limited`, `provider-error`, `no-key`, `profile-unavailable`, `invalid-request`, `no-prompt`, `storage`, `unknown`.
 
 ### Notes: images
 
@@ -1508,7 +1508,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `eeb2cc6d904b584daedfbd10a4562864e17206665bed897908d494fa9f35995d`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `9a1f1ab37e4bc510f5e46866b0170881d5fd45e5c74e0dde6464c267fca700a1`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -2118,6 +2118,7 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 | POST | `inventory-give` | write | Hand one of a character's own objects to another seated character |  | json |
 | POST | `inventory-reset-defaults` | write | Return a character's carried Inventory to the equipped-by-default set |  | json |
 | POST | `inventory-unequip` | write | Set down Inventory objects or kits for a character |  | json |
+| POST | `keep-generated-images` | write | File pictures chosen in the Generate Image dialog for the chat (its subject and tags, the Lantern's notice) and enter them in the transcript as the user's generate_image result |  | json |
 | POST | `merge-conversation` | write | Bring another chat's characters and summary into this chat |  | json |
 | POST | `open` | write | Run the opening of a chat cast but not yet opened, answering when it is done; calls the LLM provider |  | json |
 | POST | `open-document` | write | Open a document beside the chat, creating it when new; the Librarian announces it |  | json |
@@ -2195,6 +2196,7 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 - `POST ?action=inventory-give` body: `characterId` string, required; `itemId` string (uuid), required; `toCharacterId` string, required
 - `POST ?action=inventory-reset-defaults` body: `characterId` string, required
 - `POST ?action=inventory-unequip` body: `characterId` string, required; `ids` (string (uuid))[], required
+- `POST ?action=keep-generated-images` body: `prompt` string; `images` object[], required
 - `POST ?action=merge-conversation` body: `sourceChatId` string (uuid), required; `characterIds` (string (uuid))[]; `outfitSelections` object[]; `disguiseSelections` object[]
 - `POST ?action=raise-hand` body: `raised` boolean
 - `POST ?action=regenerate-avatar` body: `characterId` string, required; `imageProfileId` string; `equippedSlots` object
@@ -2739,15 +2741,17 @@ The bundled help documents the Guide shows and searches.
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | List image profiles with their keys and tags; `sortByCharacter` puts those matching a character's tags first |  | json |
+| GET | `generate-progress` | read | Stream the stages of a generation started with this `progressId` (SSE: `stage` events, then `done` or `error`) |  | sse |
 | GET | `list-models` | write | List a provider's image models, live with a key (or none, for a provider that needs none) or its built-in list, and cache a live list (the provider door's image list); calls the image provider | yes | json |
 | GET | `list-providers` | read | List the image providers with their declared models and legacy names (the provider catalogue, filtered) | yes | json |
-| GET | `options-schema` | read | Get the option fields and LoRA support the profile editor shows for a provider and model |  | json |
+| GET | `options-schema` | read | Get the option fields and LoRA support the profile editor and the Generate Image dialog show for a provider and model |  | json |
 | POST | — | write | Create an image profile; 409 when the name is taken; 400 when a named key was saved for another provider |  | json |
 | POST | `lora-metadata` | read | Ask HuggingFace what it knows about a LoRA source; renders no verdict |  | json |
 | POST | `validate-key` | read | Check a stored key by listing the provider's models (the provider door's image probe); calls the image provider | yes | json |
 
 - `GET` query: `sortByCharacter` string
 - `GET` response: `ImageProfileListResponse`
+- `GET ?action=generate-progress` query: `id` string
 - `GET ?action=list-models` query: `provider` string; `apiKeyId` string
 - `GET ?action=options-schema` query: `provider` string; `model` string
 - `POST` response: `ImageProfileCreatedResponse`
@@ -2757,7 +2761,7 @@ The bundled help documents the Guide shows and searches.
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | Get one image profile with its key information and tags |  | json |
-| POST | `generate` | write | Generate images with this profile and store them; calls the image provider, and the LLM provider to expand placeholders |  | json |
+| POST | `generate` | write | Generate images with this profile and store them; calls the image provider, and the LLM provider to expand placeholders or (`useScene`) to craft the prompt from the chat's scene. `parameters` overrides the profile's options for this call only; `fileForChat: false` leaves the pictures unfiled until kept; a failure answers `failure` (stage, kind, the provider's message, duration) |  | json |
 | PUT | — | write | Update an image profile; any subset of fields, `null` clears one; 409 when the new name is taken; 400 when a named key was saved for another provider |  | json |
 | DELETE | — | destructive | Delete an image profile |  | json |
 
