@@ -8,7 +8,7 @@
  * the parent, from the routes; drafting calls the model from the route, like
  * a swipe.
  *
- * Design of record: docs/developer/features/scene-closing-and-history.md
+ * Design of record: docs/developer/features/complete/scene-closing-and-history.md
  *
  * @module scene-close/service
  */

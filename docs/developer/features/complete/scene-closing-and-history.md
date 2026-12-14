@@ -1,6 +1,6 @@
 # Feature: The running history, and scene closing
 
-**Status:** Designed 2026-12-10, restructured 2026-12-14. Implemented 2026-12-14 (all five phases, 4.19-dev); not yet tried on a live instance. The first design made the operator close every scene by hand and choose how far each item reached. On 2026-12-14 the operator turned it round: the history is kept automatically by a daily sweep, and closing a scene is the manual override. The answers from both days are the [decisions of record](#decisions-of-record) at the end; the ones the restructure replaced are marked. The code survey behind [Known state](#known-state) is partial: the points under [To verify at implementation](#to-verify-at-implementation) must be checked before the phase that relies on them.
+**Status:** Designed 2026-12-10, restructured 2026-12-14. Implemented 2026-12-14 (all five phases, 4.19-dev), and tried on a live instance the same day, where it worked as designed. The first design made the operator close every scene by hand and choose how far each item reached. On 2026-12-14 the operator turned it round: the history is kept automatically by a daily sweep, and closing a scene is the manual override. The answers from both days are the [decisions of record](#decisions-of-record) at the end; the ones the restructure replaced are marked. The code survey behind [Known state](#known-state) is partial: the points under [To verify at implementation](#to-verify-at-implementation) must be checked before the phase that relies on them.
 
 A project or a group can **keep a history**. Once a day a **sweep** reads what is new in the chats that history draws on, asks a model what in them is significant by the history's own written **rubric**, and files the answer as one dated **entry**: an ordinary document in the history's folder. The characters in scope are given the entries afterwards. The operator reviews what was filed after the fact, and edits, deletes or corrects it like any document.
 
@@ -51,13 +51,13 @@ Surveyed 2026-12-10 and 2026-12-14.
 
 **Who heard what.** `lib/memory/extraction/window.ts` has the two visibility helpers a stretch pass may use. `stretchHeardByRoom` leaves out every whisper. `stretchHeardBy(seat)` leaves out the whispers that seat neither sent nor received. Neither knows when a character arrived or left, and no table records it. The Host's arrival and departure events in the transcript are the likely source.
 
-**Daily maintenance.** `lib/background-jobs/scheduled-maintenance.ts` runs once every 24 hours, and five minutes after boot unless a run succeeded in the last 20 hours. The fold catch-up shows the pattern a sweep follows: the tick finds chats idle for more than two hours whose cursor is behind and enqueues jobs; the model calls run in the job child; each job reads a bounded number of slices and continues itself; a chat with a job already queued or running is skipped. In the child, writes are buffered and applied by the parent, so a handler never reads its own writes ([data-and-jobs.md](../rules/data-and-jobs.md)).
+**Daily maintenance.** `lib/background-jobs/scheduled-maintenance.ts` runs once every 24 hours, and five minutes after boot unless a run succeeded in the last 20 hours. The fold catch-up shows the pattern a sweep follows: the tick finds chats idle for more than two hours whose cursor is behind and enqueues jobs; the model calls run in the job child; each job reads a bounded number of slices and continues itself; a chat with a job already queued or running is skipped. In the child, writes are buffered and applied by the parent, so a handler never reads its own writes ([data-and-jobs.md](../../rules/data-and-jobs.md)).
 
 **The summary fold.** `generateContextSummary` (`lib/chat/context-summary.ts`) counts turns, not tokens. A fold fires when ten turns have gathered past the last fold, folds the next five and always leaves the latest five verbatim: it folds through turn `min(lastFoldedTurn + 5, currentTurn - 5)`.
 
 **Reading a transcript.** `read_conversation` takes a conversation id and an optional `interchange_start` / `interchange_end`. Interchange numbers shift when earlier messages are deleted, so they are not a stable address. A character who asks for a chat other than the one they are in is refused unless they are one of that chat's participants (`lib/tools/handlers/read-conversation-handler.ts`).
 
-**Memory doors.** An automatic memory is created only through `admitCandidate` (`lib/memory/admission/`) and deleted only through `retireMemories` (`lib/memory/retire.ts`) ([memory.md](../rules/memory.md)).
+**Memory doors.** An automatic memory is created only through `admitCandidate` (`lib/memory/admission/`) and deleted only through `retireMemories` (`lib/memory/retire.ts`) ([memory.md](../../rules/memory.md)).
 
 **Knowledge folders.** A `Knowledge/` folder is searched at four tiers (character vault, the character's groups, the chat's project, Quilltap General) on every turn by `lib/chat/context/knowledge-injector.ts`. A file of up to about 500 tokens arrives whole; a longer one arrives as a pointer with a 120-character teaser and a `doc_read_file` call. Whether a file is embedded and whether characters may read or write it come from `policyFor` (`lib/doc-edit/document-policy.ts`), which reads the frontmatter flags `embed`, `character_read` and `character_write`.
 
@@ -65,7 +65,7 @@ Surveyed 2026-12-10 and 2026-12-14.
 
 **The opening recap.** `lib/memory/recall/recap.ts` builds *Relevant Past Conversations* and *Recent Conversations* from the summaries in the character's vault.
 
-**Reach and writing.** Which store belongs to an owner, and what a cast can reach, is `lib/mount-index/reach.ts`. A document is created and written only through `lib/documents/core/` (`ensureDocument`, `writeDocument` with `expectedMtime`), behind `guardDocumentWrite` ([document-stores.md](../rules/document-stores.md)). The core may be called from the job child; a database store's chunks are then built by the parent after the job's batch commits.
+**Reach and writing.** Which store belongs to an owner, and what a cast can reach, is `lib/mount-index/reach.ts`. A document is created and written only through `lib/documents/core/` (`ensureDocument`, `writeDocument` with `expectedMtime`), behind `guardDocumentWrite` ([document-stores.md](../../rules/document-stores.md)). The core may be called from the job child; a database store's chunks are then built by the parent after the job's batch commits.
 
 **Groups and projects are unrelated.** A group (`lib/schemas/group.types.ts`) has members, a store, instructions and state. It has no reference to any project.
 
@@ -306,7 +306,7 @@ All under `/api/v1/`, dispatched by `?action=`, declared in the contract.
 
 - **Migrations.** `histories`, `history_sweep_cursors`, `history_filings`, `chat_scene_closes`, and `memories.sceneCloseId`. Each needs a pretty label in `lib/startup/prettify.ts`, and `npm run build:cli-migrations` afterwards. No table has a `userId`.
 - **`DDL.md`** gains the tables and the column.
-- **The job.** `HISTORY_SWEEP` is a new job type; the new repositories' methods are classified for the job child ([data-and-jobs.md](../rules/data-and-jobs.md)).
+- **The job.** `HISTORY_SWEEP` is a new job type; the new repositories' methods are classified for the job child ([data-and-jobs.md](../../rules/data-and-jobs.md)).
 - **Backup and restore.** All four tables are backed up. The cursors must be, or a restored instance would sweep the same messages again. `ID_FIELDS` gains every id column, and bespoke entries for the ids inside `sourceProjectIds`, `sources` and `record`.
 - **Export.** A chat's `.qtap` export carries its closes. It does not carry histories, cursors or filings.
 - **Deletion.** Deleting a chat deletes its closes and its sweep cursors. Deleting a project or a group deletes its history row, cursors and filings. Filed documents stay or go with their store.
@@ -353,12 +353,12 @@ Each phase ships with its help pages and tests.
 
 - **Help.** New pages for histories and for closing a scene; updates to the pages on episodic memory, the Scriptorium's Knowledge folders, projects, groups, chats and tool use.
 - **`docs/FEATURES.md`**, **`docs/developer/GLOSSARY.md`**, **`DDL.md`**, **`BACKGROUND_JOBS_CHILD.md`** and the generated **`API.md`**.
-- **Rules.** [data-and-jobs.md](../rules/data-and-jobs.md) for the sweep job; [memory.md](../rules/memory.md) for the `scene-close` pass and the new visibility helper; [salon-turn.md](../rules/salon-turn.md) for the standing-facts section; a section for `lib/history/` and `lib/scene-close/` in the file that fits best.
+- **Rules.** [data-and-jobs.md](../../rules/data-and-jobs.md) for the sweep job; [memory.md](../../rules/memory.md) for the `scene-close` pass and the new visibility helper; [salon-turn.md](../../rules/salon-turn.md) for the standing-facts section; a section for `lib/history/` and `lib/scene-close/` in the file that fits best.
 - **`docs/CHANGELOG.md`** per phase.
 
 ## To verify at implementation
 
-- Which function resolves "the chat's own main profile" outside a turn, and the Concierge's routing door for a call about an Unmoderated chat ([concierge-and-images.md](../rules/concierge-and-images.md)).
+- Which function resolves "the chat's own main profile" outside a turn, and the Concierge's routing door for a call about an Unmoderated chat ([concierge-and-images.md](../../rules/concierge-and-images.md)).
 - That `ensureDocument` and `writeDocument` behave in the job child as the sweep needs, for a database store and for a folder store.
 - Whether the Librarian's line, posted in an idle chat by the sweep, counts as activity: whether it reorders chat lists, wakes the fold catch-up or holds off the next sweep's two-hour wait.
 - Whether the Host's arrival and departure events are complete enough to rebuild who was present for each message, before phase 3. If not, presence must be recorded from then on, and older stretches fall back to the participants of the chat.

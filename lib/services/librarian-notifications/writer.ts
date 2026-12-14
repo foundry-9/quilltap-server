@@ -919,7 +919,7 @@ export async function postLibrarianSummaryAnnouncement(
 }
 
 // ============================================================================
-// Running histories (docs/developer/features/scene-closing-and-history.md)
+// Running histories (docs/developer/features/complete/scene-closing-and-history.md)
 // ============================================================================
 
 export interface LibrarianHistoryFilingAnnouncement {

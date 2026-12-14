@@ -539,7 +539,7 @@ export const DEFAULT_RECENT_HISTORY_ENTRIES = 5;
 
 /**
  * The running history's instance-wide settings
- * (docs/developer/features/scene-closing-and-history.md). Whether a history is
+ * (docs/developer/features/complete/scene-closing-and-history.md). Whether a history is
  * swept, and from which projects, is set on the history's own card.
  */
 export const HistorySettingsSchema = z.object({

@@ -1096,7 +1096,7 @@ cannot change what is read. General is never swept. Written only by
 `lib/history/` (`upsertForOwner` behind the unique owner index); deleting a
 project or a group deletes its row, cursors and filings
 (`deleteHistoryOfOwner`). Design of record:
-[scene-closing-and-history.md](features/scene-closing-and-history.md).
+[scene-closing-and-history.md](features/complete/scene-closing-and-history.md).
 
 ### history_sweep_cursors
 

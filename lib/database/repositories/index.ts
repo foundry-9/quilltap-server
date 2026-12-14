@@ -242,7 +242,7 @@ export function createRepositories(): RepositoryContainer {
       groupCharacterMembers: new GroupCharacterMembersRepository(),
       chatDocuments: new ChatDocumentsRepository(),
       chatInforms: new ChatInformsRepository(),
-      // The running history and scene closes (docs/developer/features/scene-closing-and-history.md).
+      // The running history and scene closes (docs/developer/features/complete/scene-closing-and-history.md).
       histories: new HistoriesRepository(),
       historySweepCursors: new HistorySweepCursorsRepository(),
       historyFilings: new HistoryFilingsRepository(),

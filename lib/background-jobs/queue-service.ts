@@ -484,7 +484,7 @@ export async function enqueueSceneStateTracking(
 
 /**
  * Payload for a history sweep: read what is new in one history's source chats
- * and file an entry by its rubric (docs/developer/features/scene-closing-and-history.md).
+ * and file an entry by its rubric (docs/developer/features/complete/scene-closing-and-history.md).
  */
 export interface HistorySweepPayload {
   historyId: string;

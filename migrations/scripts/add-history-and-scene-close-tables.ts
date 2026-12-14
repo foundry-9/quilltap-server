@@ -2,7 +2,7 @@
  * Migration: Add History and Scene Close Tables
  *
  * Creates the four tables behind the running history and scene closing
- * (docs/developer/features/scene-closing-and-history.md):
+ * (docs/developer/features/complete/scene-closing-and-history.md):
  *
  *  - `histories`: one per owner (project, group, Quilltap General), with the
  *    daily sweep's settings.

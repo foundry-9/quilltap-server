@@ -2,7 +2,7 @@
  * @jest-environment node
  *
  * The running history and scene closing keep three doors
- * (docs/developer/features/scene-closing-and-history.md):
+ * (docs/developer/features/complete/scene-closing-and-history.md):
  *
  *  - only `lib/history/` and `lib/scene-close/` write the three history
  *    tables (backup restore writes rows back, and the repositories are the

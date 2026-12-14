@@ -12,7 +12,7 @@
  * reviewed from the files, because the operator and the characters are free
  * to edit them.
  *
- * Design of record: docs/developer/features/scene-closing-and-history.md
+ * Design of record: docs/developer/features/complete/scene-closing-and-history.md
  *
  * @module schemas/history.types
  */
