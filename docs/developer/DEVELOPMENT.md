@@ -493,7 +493,7 @@ links to it. See [rules/workflow.md](rules/workflow.md#filing-enhancements).
 ## The GitHub wiki
 
 The [wiki](https://github.com/foundry-9/quilltap-server/wiki) carries a one-way copy of the developer
-guides. `WIKI_PAGES` in [`scripts/sync-wiki.ts`](../../scripts/sync-wiki.ts) lists the mirrored pages,
+guides and the feature specs. `WIKI_PAGES` in [`scripts/sync-wiki.ts`](../../scripts/sync-wiki.ts) lists the mirrored guides,
 their wiki names and the sidebar sections; the `Wiki sync` workflow
 (`.github/workflows/wiki-sync.yml`) runs it on every push to `main` that touches `docs/developer/` and
 pushes the result to the wiki. It can also be run by hand from the Actions tab.
@@ -508,6 +508,12 @@ pushes the result to the wiki. It can also be run by hand from the Actions tab.
   touched.
 - **The Home page** is [README.md](README.md) in this folder, the index of the developer docs. Add a new
   guide to it as well as to `WIKI_PAGES`.
+- **Feature specs publish themselves.** Every `.md` file in [features/](features/) and
+  `features/complete/` is mirrored without being listed (`featurePages`): the roadmap as `Roadmap`,
+  each spec as `Feature-<file name>` under the sidebar's **Features** or **Completed features**
+  section, titled by its first `# ` heading less any `Feature:` prefix. The page name ignores the
+  folder, so a spec keeps its wiki URL when it moves to `complete/`. A new spec goes up on the next
+  push to `main`; a deleted one comes down.
 - **To publish another guide,** add it to `WIKI_PAGES`. To try a change locally, clone the wiki and run
   `npx tsx scripts/sync-wiki.ts <wiki-checkout>`; it only writes files.
 

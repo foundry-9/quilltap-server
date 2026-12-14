@@ -14,10 +14,15 @@ import {
   HOME_PAGE,
   MIRROR_MARKER,
   REPO_URL,
+  FEATURES_COMPLETE_SECTION,
+  FEATURES_SECTION,
   WIKI_PAGES,
+  allWikiPages,
+  featurePages,
   renderPage,
   renderSidebar,
   rewriteLinks,
+  specTitle,
   syncWiki,
   type WikiPage,
 } from '../../../scripts/sync-wiki'
@@ -151,5 +156,62 @@ describe('WIKI_PAGES', () => {
   it('names only files that exist, each under its own page name', () => {
     for (const page of WIKI_PAGES) expect(fs.existsSync(path.join(ROOT, page.source))).toBe(true)
     expect(new Set(WIKI_PAGES.map((p) => p.page)).size).toBe(WIKI_PAGES.length)
+  })
+})
+
+describe('featurePages', () => {
+  let repo: string
+
+  beforeEach(() => {
+    repo = fs.mkdtempSync(path.join(os.tmpdir(), 'sync-wiki-features-'))
+    fs.mkdirSync(path.join(repo, 'docs/developer/features/complete'), { recursive: true })
+    const write = (rel: string, body: string) => fs.writeFileSync(path.join(repo, 'docs/developer/features', rel), body)
+    write('ROADMAP.md', '# Quilltap Roadmap\n')
+    write('zebra.md', '# Feature: Zebra crossings\n')
+    write('apple.md', 'No heading here.\n')
+    write('notes.txt', 'Not markdown.\n')
+    write('complete/done.md', '# Feature: The `done` thing\n\n[open](../apple.md)\n')
+  })
+
+  afterEach(() => fs.rmSync(repo, { recursive: true, force: true }))
+
+  it('lists the roadmap first, then open specs, then finished ones, by file name', () => {
+    expect(featurePages(repo)).toEqual([
+      { source: 'docs/developer/features/ROADMAP.md', page: 'Roadmap', title: 'Roadmap', section: FEATURES_SECTION },
+      { source: 'docs/developer/features/apple.md', page: 'Feature-apple', title: 'apple', section: FEATURES_SECTION },
+      { source: 'docs/developer/features/zebra.md', page: 'Feature-zebra', title: 'Zebra crossings', section: FEATURES_SECTION },
+      {
+        source: 'docs/developer/features/complete/done.md',
+        page: 'Feature-done',
+        title: 'The done thing',
+        section: FEATURES_COMPLETE_SECTION,
+      },
+    ])
+  })
+
+  it('links one spec to another as wiki pages', () => {
+    const pages = featurePages(repo)
+    const done = pages.find((p) => p.page === 'Feature-done')!
+    expect(renderPage('[open](../apple.md)', done, pages)).toContain('[open](Feature-apple)')
+  })
+
+  it('finds nothing when the folder is missing', () => {
+    expect(featurePages(os.tmpdir() + '/no-such-repo-' + Date.now())).toEqual([])
+  })
+})
+
+describe('specTitle', () => {
+  it('takes the first heading, without a Feature: prefix', () => {
+    expect(specTitle('Intro\n# Feature: Disguises\n## Later\n', 'x')).toBe('Disguises')
+    expect(specTitle('## Only a subheading\n', 'fallback')).toBe('fallback')
+  })
+})
+
+describe('allWikiPages', () => {
+  it('adds every spec in this repository, each under its own page name', () => {
+    const pages = allWikiPages(ROOT)
+    expect(pages.length).toBeGreaterThan(WIKI_PAGES.length)
+    expect(pages.some((p) => p.source === 'docs/developer/features/ROADMAP.md')).toBe(true)
+    expect(new Set(pages.map((p) => p.page)).size).toBe(pages.length)
   })
 })

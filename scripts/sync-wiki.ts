@@ -14,7 +14,9 @@
  *     it deletes;
  *   - `_Sidebar.md`, but only while it carries MIRROR_MARKER (or is absent) —
  *     a hand-written sidebar is left alone.
- * Every other wiki page belongs to whoever wrote it. The wiki's Home page is
+ * Every other wiki page belongs to whoever wrote it. Besides WIKI_PAGES, every
+ * spec under docs/developer/features/ is mirrored (see featurePages), found
+ * by walking the folder rather than listed by hand. The wiki's Home page is
  * mirrored from docs/developer/README.md (the WIKI_PAGES entry whose page is
  * HOME_PAGE); the sidebar links it first rather than under a section.
  *
@@ -59,6 +61,58 @@ export const WIKI_PAGES: WikiPage[] = [
   { source: 'docs/developer/API.md', page: 'API', title: 'HTTP API', section: 'Reference' },
   { source: 'docs/developer/CLI.md', page: 'CLI', title: 'CLI internals', section: 'Reference' },
 ]
+
+/** The roadmap and design specs, mirrored by walking the folder. */
+export const FEATURES_DIR = 'docs/developer/features'
+/** Where finished specs move; mirrored under their own sidebar section. */
+export const FEATURES_COMPLETE_DIR = `${FEATURES_DIR}/complete`
+export const FEATURES_SECTION = 'Features'
+export const FEATURES_COMPLETE_SECTION = 'Completed features'
+
+/** A spec's sidebar title: its first `# ` heading, less any `Feature:` prefix. */
+export function specTitle(markdown: string, fallback: string): string {
+  const heading = /^#\s+(.+?)\s*#*\s*$/m.exec(markdown)
+  if (!heading) return fallback
+  return heading[1].replace(/^Feature:\s*/i, '').replace(/`/g, '') || fallback
+}
+
+/**
+ * One WikiPage per markdown file in docs/developer/features/ (section
+ * FEATURES_SECTION, the roadmap first) and in its complete/ folder (section
+ * FEATURES_COMPLETE_SECTION). A spec's wiki page is `Feature-<file name>`
+ * whichever folder it is in, so its wiki URL survives the move to complete/;
+ * the roadmap is `Roadmap`. Files are listed alphabetically within a section.
+ */
+export function featurePages(repoRoot: string): WikiPage[] {
+  const pagesIn = (dir: string, section: string): WikiPage[] => {
+    const full = path.join(repoRoot, dir)
+    if (!fs.existsSync(full)) return []
+    return fs
+      .readdirSync(full, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith('.md'))
+      .map((entry) => entry.name)
+      .sort((a, b) => (a === 'ROADMAP.md' ? -1 : b === 'ROADMAP.md' ? 1 : a.localeCompare(b)))
+      .map((name) => {
+        const stem = name.slice(0, -'.md'.length)
+        const source = `${dir}/${name}`
+        const isRoadmap = name === 'ROADMAP.md'
+        return {
+          source,
+          page: isRoadmap ? 'Roadmap' : `Feature-${stem}`,
+          title: isRoadmap ? 'Roadmap' : specTitle(fs.readFileSync(path.join(full, name), 'utf8'), stem),
+          section,
+        }
+      })
+  }
+  const pages = [...pagesIn(FEATURES_DIR, FEATURES_SECTION), ...pagesIn(FEATURES_COMPLETE_DIR, FEATURES_COMPLETE_SECTION)]
+  debug(`found ${pages.length} feature pages`)
+  return pages
+}
+
+/** Everything the sync mirrors: WIKI_PAGES, then the feature specs. */
+export function allWikiPages(repoRoot: string): WikiPage[] {
+  return [...WIKI_PAGES, ...featurePages(repoRoot)]
+}
 
 const debug = (message: string): void => {
   if (process.env.SYNC_WIKI_DEBUG) console.log(`[sync-wiki] ${message}`)
@@ -200,5 +254,6 @@ if (/sync-wiki\.ts$/.test(process.argv[1] ?? '')) {
     console.error('usage: tsx scripts/sync-wiki.ts <wiki-checkout-dir>')
     process.exit(2)
   }
-  syncWiki(path.resolve(__dirname, '..'), path.resolve(wikiDir))
+  const repoRoot = path.resolve(__dirname, '..')
+  syncWiki(repoRoot, path.resolve(wikiDir), allWikiPages(repoRoot))
 }

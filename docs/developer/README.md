@@ -78,6 +78,6 @@ Quilltap is built on **chokepoints**: for most decisions (deleting a memory, bui
 
 ## Keeping these documents true
 
-- **The repository is the source of truth.** Some of these guides are mirrored to the [GitHub wiki](https://github.com/foundry-9/quilltap-server/wiki), this page among them, but every edit made on the wiki is overwritten by the next sync. Edit the file in `docs/developer/`.
+- **The repository is the source of truth.** Some of these guides, this page among them, and every spec in `features/` are mirrored to the [GitHub wiki](https://github.com/foundry-9/quilltap-server/wiki), but every edit made on the wiki is overwritten by the next sync. Edit the file in `docs/developer/`.
 - **Generated files are not edited by hand.** THEME_TOKENS.md, THEME_HOOKS.md and the endpoint reference in API.md each say at the top which command regenerates them, and `npm run lint` fails when one is stale.
 - **A change that alters behavior updates its documentation in the same commit**: the guide here, the rules file for its area, the help page a user would read, and the changelog.
