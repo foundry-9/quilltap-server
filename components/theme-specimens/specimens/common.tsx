@@ -9,6 +9,7 @@
  * @module components/theme-specimens/specimens/common
  */
 
+import type { CSSProperties } from 'react'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Icon } from '@/components/ui/icon'
 import { QuillAnimation } from '@/components/chat/QuillAnimation'
@@ -323,4 +324,43 @@ export const COMMON_SPECIMENS: SpecimenTable = {
       </div>
     ),
   },
+  'qt-model-badge-wrap': {
+    render: ({ el }) => (
+      <div style={{ maxWidth: '18rem' }}>
+        <span {...el}>
+          <Icon name="sparkles" className="h-3.5 w-3.5 shrink-0" />
+          <span className="qt-model-badge-wrap-name">An Invented Connection Profile With a Name Long Enough to Wrap</span>
+        </span>
+      </div>
+    ),
+    note: 'The provider icon is a stand-in; in the app it is the provider\'s own.',
+  },
+  'qt-group-badge': {
+    render: ({ el }) => (
+      <a {...el} href="#specimen">
+        {el['data-overflow'] ? (
+          <span className="qt-group-badge-name">+2</span>
+        ) : (
+          <>
+            <span className="qt-group-badge-swatch" aria-hidden="true">🎭</span>
+            <span className="qt-group-badge-name">The Specimen Society</span>
+          </>
+        )}
+      </a>
+    ),
+  },
+  'qt-group-badge-swatch': { render: ({ el }) => <GroupBadge swatch={el} /> },
+  'qt-group-badge-name': { render: ({ el }) => <GroupBadge name={el} /> },
+}
+
+/** A group badge with one of its parts hooked; the swatch wears an invented colour. */
+function GroupBadge({ swatch, name }: { swatch?: HookElementProps; name?: HookElementProps }) {
+  return (
+    <a className="qt-group-badge" href="#specimen">
+      <span {...(swatch ?? { className: 'qt-group-badge-swatch' })} aria-hidden="true" style={{ '--qt-group-color': '#c9a227' } as CSSProperties}>
+        🎩
+      </span>
+      <span {...(name ?? { className: 'qt-group-badge-name' })}>The Invented Club</span>
+    </a>
+  )
 }

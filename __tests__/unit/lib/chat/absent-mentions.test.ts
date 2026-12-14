@@ -159,4 +159,17 @@ describe('findAbsentMentions with names that share a word', () => {
     expect(found.map(f => [f.characterId, f.messageId])).toEqual([['marie', 'm2']])
     expect(found[0].longer).toEqual(['Marie Black'])
   })
+
+  it('tells the operator that a character named here is present in disguise, and under what name', () => {
+    const wearer = candidate({ id: 'wearer', name: 'Vesper', identity: 'Keeps a lighthouse.' })
+    const seated = [{ participant: { id: 'p9', characterId: 'wearer' }, outward: { knownCharacterId: null, name: 'Marie Black' } }]
+    const cast = {
+      seated: () => seated,
+      termsFor: () => ['Marie Black', 'The Widow'],
+    } as unknown as Parameters<typeof findAbsentMentions>[0]['cast']
+    const messages = [line('m1', 'Has anyone seen Vesper?'), line('m2', 'Abby wrote.')]
+    const found = findAbsentMentions({ messages, candidates: [wearer, abigail], isInRoom: () => false, cast })
+    expect(found.map(f => [f.characterId, f.disguisedAs])).toEqual([['wearer', 'Marie Black'], ['abigail', undefined]])
+    expect(JSON.stringify(found[0].card)).not.toContain('Marie Black')
+  })
 })

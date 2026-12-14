@@ -16,7 +16,7 @@
  *
  * `upsertRows` is for restore, import and a continuation's copy.
  *
- * Design of record: docs/developer/features/disguises.md ("The ledger").
+ * Design of record: docs/developer/features/complete/disguises.md ("The ledger").
  */
 
 import { randomUUID } from 'node:crypto';

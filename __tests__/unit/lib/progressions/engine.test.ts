@@ -20,6 +20,7 @@ import {
   parseReportPeriodMs,
   progressionPlaceholders,
   renderProgressionReport,
+  renderProgressionSummaryLine,
   renderPublicProgressionLine,
   shouldReportProgression,
 } from '@/lib/progressions/engine'
@@ -674,5 +675,27 @@ describe('public progressions', () => {
   it('exposes the flag to Pascal', () => {
     const sheet = flattenProgressions({ progressions: { cannon: { ...base, public: false } } }, NOW)
     expect(sheet['cannon.public']).toBe(false)
+  })
+
+  describe('renderProgressionSummaryLine (the same wording, ungated)', () => {
+    it('renders a private entry in the words a public one is shown in', () => {
+      const p = ProgressionSchema.parse({ ...base, public: false })
+      expect(renderProgressionSummaryLine(p, deriveProgression('cannon', p, NOW))).toBe(
+        'Cannon recharge: 5 minutes elapsed, 5 minutes remaining, 50% complete.',
+      )
+    })
+
+    it('still speaks after a once-only finish, and agrees with the public line wherever that speaks', () => {
+      const once = ProgressionSchema.parse({ ...base, onComplete: 'once' })
+      const later = Date.parse('2026-09-08T14:13:00Z')
+      expect(renderProgressionSummaryLine(once, deriveProgression('c', once, later))).toBe(
+        'Cannon recharge: complete; 3 minutes since it finished.',
+      )
+      const p = ProgressionSchema.parse(base)
+      for (const now of [Date.parse('2026-09-08T13:58:00Z'), NOW, later]) {
+        const d = deriveProgression('c', p, now)
+        expect(renderPublicProgressionLine(p, d)).toBe(renderProgressionSummaryLine(p, d))
+      }
+    })
   })
 })

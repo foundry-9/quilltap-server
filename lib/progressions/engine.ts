@@ -398,10 +398,20 @@ export function defaultInProgressTemplate(p: Progression): string {
  */
 export function renderPublicProgressionLine(p: Progression, d: DerivedProgression): string | null {
   if (!p.public) return null;
+  if (d.state === 'complete' && p.onComplete === 'once') return null;
+  return renderProgressionSummaryLine(p, d);
+}
+
+/**
+ * The neutral third-person line for a progression, with no gate: the wording
+ * {@link renderPublicProgressionLine} shows other people, for a reader who may
+ * see every entry — the operator, on the home page's portrait card, where a
+ * private progression is listed too. One door for the wording, so the two
+ * never drift apart.
+ */
+export function renderProgressionSummaryLine(p: Progression, d: DerivedProgression): string {
   if (d.state === 'pending') return `${p.name}: begins in ${d.remaining}.`;
-  if (d.state === 'complete') {
-    return p.onComplete === 'once' ? null : `${p.name}: complete; ${d.elapsed} since it finished.`;
-  }
+  if (d.state === 'complete') return `${p.name}: complete; ${d.elapsed} since it finished.`;
   return substitute(publicInProgressTemplate(p), progressionPlaceholders(p, d));
 }
 

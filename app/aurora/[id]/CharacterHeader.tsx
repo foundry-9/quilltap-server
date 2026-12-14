@@ -20,13 +20,13 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { Icon } from '@/components/ui/icon'
-import { Glyph } from '@/components/ui/glyph'
 import { ItemActionMenu } from '@/components/item-browser/ItemActionMenu'
 import type { AvatarDisplayStyle } from '@/lib/avatar-styles'
 import { getAvatarClasses } from '@/lib/avatar-styles'
 import { characterAvatarSrc } from '@/lib/characters/avatar-src'
 import { ageOn, dateStampIn } from '@/lib/characters/birthday'
 import { isAssistantCharacter } from '@/lib/characters/kind'
+import { GroupMembershipBadge } from '@/components/characters/GroupMembershipBadge'
 import type { CharacterPageSection } from '@/lib/characters/page-sections'
 import { SaveStatusChip } from './components/SaveStatusChip'
 import { useCharacterPage } from './CharacterPageContext'
@@ -297,21 +297,12 @@ export function CharacterHeader(props: CharacterHeaderProps) {
                 <Badge key={`${alias}-${i}`}>{alias}</Badge>
               ))}
               {groups.map((g) => (
-                <Link
+                <GroupMembershipBadge
                   key={g.id}
+                  group={g}
                   href={`/aurora/groups/${g.id}`}
-                  title={`${g.description?.trim() || g.name} — membership is managed on the group's page`}
-                  className="group inline-flex items-center gap-1.5 rounded-full border qt-border-default qt-bg-muted px-2 py-0.5 text-xs font-medium qt-text transition hover:qt-border-primary/50"
-                >
-                  <span
-                    className="flex h-4 w-4 items-center justify-center rounded-full text-[10px] leading-none"
-                    style={{ backgroundColor: g.color || 'var(--color-muted)' }}
-                  >
-                    <Glyph svg={g.iconSvg} emoji={g.icon} size="inherit" />
-                  </span>
-                  <span>{g.name}</span>
-                  <span className="hidden qt-text-secondary group-hover:inline">Manage ↗</span>
-                </Link>
+                  note="Membership is managed on the group's page."
+                />
               ))}
             </div>
           )}

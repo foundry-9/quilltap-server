@@ -21,7 +21,7 @@ New planned work is filed as a GitHub issue with the Enhancement form, which fol
 
 - [ ] Character checkpointing (backups of a character at a certain point in time)
 - [ ] Scene closing and the running history — close a stretch of a chat at any time; a model drafts what happened as items and the operator says how far each one reaches (present only, a group, the project, Quilltap General); wider items are filed to a `Knowledge/History/` folder, and a world change's bare fact goes to standing facts that every character in scope carries (design: [scene-closing-and-history.md](scene-closing-and-history.md))
-- [x] Disguises — a "virtual character" kept in a tiered `Disguises/` folder that the operator puts on a seated character for one chat: the room meets another name, identity, description, appearance and portrait, announced by the Host as a departure and an arrival or as a reveal; offered in the Salon and in New Chat, Add Character and Merge From; with an optional outfit, a redrawn avatar and its own post. Begins with one door for a character's outward facts, a refactor that stands alone (design: [disguises.md](disguises.md)) — designed and implemented 2026-12-02
+- [x] Disguises — a "virtual character" kept in a tiered `Disguises/` folder that the operator puts on a seated character for one chat: the room meets another name, identity, description, appearance and portrait, announced by the Host as a departure and an arrival or as a reveal; offered in the Salon and in New Chat, Add Character and Merge From; with an optional outfit, a redrawn avatar and its own post. Begins with one door for a character's outward facts, a refactor that stands alone (design: [disguises.md](complete/disguises.md)) — designed and implemented 2026-12-02
 - [ ] "Visual Novel" options
 - [X] Almost everything needs a way to handle "dangerous" (largely uncensored) content
   - [ ] Further: user-determined danger paths (e.g., this talks about politics, I don't want to talk about politics) in addition to the general "most providers won't handle this" rails
@@ -48,7 +48,7 @@ New planned work is filed as a GitHub issue with the Enhancement form, which fol
 
 ### Characters (Aurora)
 
-- [ ] The home page portrait card: the full connection-profile name (no longer cut off at six rem), group badges with Quilltap tooltips through one `GroupMembershipBadge` shared with the Aurora header, and the progressions under way with a meter and the time left (design: [portrait-card-groups-progressions.md](portrait-card-groups-progressions.md))
+- [x] The home page portrait card: the full connection-profile name (no longer cut off at six rem), group badges with Quilltap tooltips through one `GroupMembershipBadge` shared with the Aurora header, and the progressions under way with a meter and the time left (design: [portrait-card-groups-progressions.md](portrait-card-groups-progressions.md)) — implemented 4.19-dev, 2026-12-13
 - [x] Pronoun guidance from the Wardrobe row menu — a **Pronoun guidance** submenu on a wardrobe item's `⋮` menu sets who the item is offered to without opening the editor; on an outfit, a prompt offers to make the same change to its pieces (design: [wardrobe-pronoun-guidance-menu.md](complete/wardrobe-pronoun-guidance-menu.md)) — implemented 4.16-dev, 2026-12-02
 - [X] AI direct character edit
   - [X] Optionally can adjust or delete memories

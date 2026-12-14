@@ -4,7 +4,7 @@
  * A letter addressed to a disguise that nobody is wearing waits here until
  * someone puts the disguise on (`releaseHeldMail`, lib/post-office/). The
  * migration and the repository tests share these statements; nothing else
- * spells them. See docs/developer/features/disguises.md ("The post").
+ * spells them. See docs/developer/features/complete/disguises.md ("The post").
  *
  * @module database/backends/sqlite/held-mail-ddl
  */

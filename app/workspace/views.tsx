@@ -51,7 +51,7 @@ import { GenerateImageView } from '@/app/generate-image/GenerateImageView'
 import { StandaloneDocumentView } from '@/components/workspace/StandaloneDocumentView'
 import { NewCharacterView } from '@/app/aurora/new/NewCharacterView'
 import { CharacterPage } from '@/app/aurora/[id]/CharacterPage'
-import { isCharacterPageSection } from '@/lib/characters/page-sections'
+import { isCharacterPageSection, resolveCharacterPageAnchor } from '@/lib/characters/page-sections'
 import { useCloseSelfTab } from '@/components/workspace/useCloseSelfTab'
 import { SettingsWizardView } from '@/app/settings/wizard/SettingsWizardView'
 import { CustomToolsView } from '@/app/custom-tools/CustomToolsView'
@@ -64,12 +64,13 @@ import { SpecimenGalleryView } from '@/app/calliope/specimens/SpecimenGalleryVie
  * (returning focus to the kept-alive tab it was opened from) rather than
  * navigating, keeping the workspace mounted.
  */
-function CharacterTab({ characterId, section }: { characterId: string; section?: string }) {
+function CharacterTab({ characterId, section, anchor }: { characterId: string; section?: string; anchor?: string }) {
   const closeSelf = useCloseSelfTab()
   return (
     <CharacterPage
       characterId={characterId}
       initialSection={isCharacterPageSection(section) ? section : undefined}
+      initialAnchor={resolveCharacterPageAnchor(anchor)}
       onBack={() => { closeSelf() }}
     />
   )
@@ -121,7 +122,7 @@ export const WORKSPACE_VIEWS: WorkspaceViewMap = {
   'character-new': () => <NewCharacterView />,
   character: (tab) => {
     const payload = tab.payload as CharacterTabPayload
-    return <CharacterTab characterId={payload.characterId} section={payload.section} />
+    return <CharacterTab characterId={payload.characterId} section={payload.section} anchor={payload.anchor} />
   },
   'settings-wizard': () => <SettingsWizardView />,
   'custom-tools': (tab) => <CustomToolsView payload={tab.payload as CustomToolsTabPayload | undefined} />,

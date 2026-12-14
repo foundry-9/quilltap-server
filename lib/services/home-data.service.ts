@@ -16,6 +16,7 @@ import { enrichWithDefaultImage } from '@/lib/api/middleware'
 import { enrichChatsForList, cleanEnrichedChats } from '@/lib/services/chat-enrichment.service'
 import { summaryExcerpt } from '@/lib/chat/summary-excerpt'
 import { logger } from '@/lib/logger'
+import { getErrorMessage } from '@/lib/error-utils'
 import type {
   RecentChat,
   HomepageProject,
@@ -24,6 +25,9 @@ import type {
 } from './home-data.types'
 import { compareTitles } from '@/lib/utils/title-sort'
 import { findProjectFileStats } from '@/lib/projects/project-file-stats'
+import { toGroupBadge, type GroupBadge } from '@/lib/groups/group-badge.types'
+import { parseProgressions } from '@/lib/progressions/engine'
+import { parseIsoInstant, type Progression } from '@/lib/progressions/schema'
 
 /** Chats sent to the home page: more than it shows, so quick-hide has spares. */
 const RECENT_CHAT_LIMIT = 12
@@ -57,6 +61,78 @@ async function computeProjectFileStats(
   }
   logger.debug('Home data: project file activity', { projects: projectIds.length, withActivity: stats.size })
   return stats
+}
+
+/**
+ * Each sent character's groups, ordered by name: one read of the membership
+ * join table and one hydration of the distinct groups, never a query per
+ * portrait. A degraded mount index reads as no memberships; a group that does
+ * not hydrate is left off with a warning. Never throws.
+ */
+async function computeCharacterGroups(
+  repos: Repos,
+  characterIds: readonly string[]
+): Promise<Map<string, GroupBadge[]>> {
+  const byCharacter = new Map<string, GroupBadge[]>()
+  if (characterIds.length === 0) return byCharacter
+
+  const wanted = new Set(characterIds)
+  const memberships = (await repos.groupCharacterMembers.findAll()).filter((m) => wanted.has(m.characterId))
+  const groupIds = [...new Set(memberships.map((m) => m.groupId))]
+
+  let badges = new Map<string, GroupBadge>()
+  if (groupIds.length > 0) {
+    try {
+      const groups = await repos.groups.findByIds(groupIds)
+      badges = new Map(groups.map((g) => [g.id, toGroupBadge(g)]))
+      for (const groupId of groupIds) {
+        if (!badges.has(groupId)) {
+          logger.warn('[home-data] A group did not hydrate; leaving its badge off', { groupId })
+        }
+      }
+    } catch (error) {
+      logger.warn('[home-data] Could not hydrate the characters\' groups; the portraits go without badges', {
+        groups: groupIds.length,
+        error: getErrorMessage(error),
+      })
+    }
+  }
+
+  for (const membership of memberships) {
+    const badge = badges.get(membership.groupId)
+    if (!badge) continue
+    const list = byCharacter.get(membership.characterId) ?? []
+    if (!list.some((b) => b.id === badge.id)) list.push(badge)
+    byCharacter.set(membership.characterId, list)
+  }
+  for (const list of byCharacter.values()) list.sort((a, b) => compareTitles(a.name, b.name))
+
+  logger.debug('[home-data] character groups', { memberships: memberships.length, groups: badges.size })
+  return byCharacter
+}
+
+/**
+ * A character's progressions that have not ended at `nowMs` (pending or
+ * active), parsed and validated; malformed entries drop through a debug log.
+ * Nothing else of `metadata` leaves the server.
+ */
+function unfinishedProgressions(
+  characterId: string,
+  metadata: unknown,
+  nowMs: number
+): Record<string, Progression> {
+  const parsed = parseProgressions(metadata, (id, issue) => {
+    logger.debug('[home-data] Leaving a malformed progression off the portrait card', {
+      characterId,
+      progressionId: id,
+      issue,
+    })
+  })
+  const kept: Record<string, Progression> = {}
+  for (const [id, progression] of Object.entries(parsed)) {
+    if (parseIsoInstant(progression.endTime) > nowMs) kept[id] = progression
+  }
+  return kept
 }
 
 /**
@@ -235,6 +311,9 @@ export async function getHomeData(
     })
     .slice(0, CHARACTER_LIMIT)
 
+  const groupsByCharacter = await computeCharacterGroups(repos, sortedCharacters.map((c) => c.id))
+  const nowMs = Date.now()
+
   // Add default images to sorted characters
   const characters: HomepageCharacter[] = await Promise.all(
     sortedCharacters.map(async (char) => {
@@ -252,6 +331,8 @@ export async function getHomeData(
         chatCount: characterChatCounts.get(char.id) ?? 0,
         defaultConnectionProfileId: char.defaultConnectionProfileId || null,
         latestChat: latestChatByCharacter.get(char.id) ?? null,
+        groups: groupsByCharacter.get(char.id) ?? [],
+        progressions: unfinishedProgressions(char.id, char.metadata, nowMs),
       }
     })
   )

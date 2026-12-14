@@ -8,7 +8,7 @@
  * disguise in the parent; in the job child its deliveries and deletes are
  * buffered together and a letter is never read back.
  *
- * Design of record: docs/developer/features/disguises.md ("The post").
+ * Design of record: docs/developer/features/complete/disguises.md ("The post").
  */
 
 import { rawQuery } from '../manager';

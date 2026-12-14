@@ -12,6 +12,9 @@
  * named by when that is not the name; it opens the same card as the chip on
  * hover or focus, and on click asks the Salon to reveal the first mention
  * (`requestMessageReveal`, which also expands a collapsed announcement).
+ * A character who is in the room under a disguise the room cannot see through
+ * is "not here" to everyone else; their row tells the operator "present,
+ * disguised as P".
  *
  * The lists are the chips' own reads (`useChatAbsentMentions`,
  * `useChatAtlasMentions`), passed in by the sidebar so the card is drawn only
@@ -45,6 +48,7 @@ function ConceptRow({
   fallbackIcon,
   glyph = null,
   card,
+  disguisedAs,
   onRevealed,
 }: {
   chatId: string
@@ -57,6 +61,8 @@ function ConceptRow({
   /** An Atlas entry's glyph: this list is a compact place, so the glyph leads when there is one. */
   glyph?: ReactNode
   card: ReactNode
+  /** The name they go by here, when present in disguise. */
+  disguisedAs?: string
   onRevealed?: () => void
 }) {
   return (
@@ -89,6 +95,7 @@ function ConceptRow({
           <span className="qt-chat-concepts-text">
             <span className="qt-chat-concepts-name">{name}</span>
             {namedOtherwise(text, name) && <span className="qt-chat-concepts-term">as “{text}”</span>}
+            {disguisedAs && <span className="qt-chat-concepts-term">present, disguised as {disguisedAs}</span>}
           </span>
         </button>
       </Tooltip>
@@ -135,6 +142,7 @@ export function ChatConceptsNamed({
             imageSrc={m.avatarUrl}
             fallbackIcon="user"
             card={<AbsentCharacterCardView card={m.card} hint={REVEAL_HINT} />}
+            disguisedAs={m.disguisedAs}
             onRevealed={onRevealed}
           />
         ))}

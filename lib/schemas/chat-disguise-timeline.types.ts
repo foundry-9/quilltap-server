@@ -6,7 +6,7 @@
  * Written at runtime only by `ChatDisguiseTimelineRepository.record`, reached
  * only from `lib/disguises/wear.ts` and the arrival step (`seatArrivals`).
  *
- * Design of record: docs/developer/features/disguises.md ("The ledger").
+ * Design of record: docs/developer/features/complete/disguises.md ("The ledger").
  *
  * Client-safe.
  *

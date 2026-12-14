@@ -68,6 +68,8 @@ The **Members** card lists the characters in the Group. To add one, choose them 
 
 Membership gives access to the Group's stores. It does not decide who may be invited to a chat. A character can belong to as many Groups as you like, and their Groups' stores are pooled.
 
+A member's Groups appear as badges at the top of the character's page and on the card that opens when you rest the pointer on their portrait on the [homepage](homepage.md). Rest the pointer on a badge to read the Group's description. Click it to open the Group.
+
 Removing a member takes effect on their next turn.
 
 ### The Scriptorium (linked stores)

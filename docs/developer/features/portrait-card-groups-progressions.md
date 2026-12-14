@@ -1,6 +1,6 @@
 # Feature: The portrait card — room to read, group badges, progressions under way
 
-**Status:** Designed 2026-12-12 for 4.18-dev. Not started. The operator confirmed all four open questions the same day; the answers are the [decisions of record](#decisions-of-record) at the end.
+**Status:** Designed 2026-12-12 for 4.18-dev. Implemented 2026-12-13 (4.19-dev). The operator confirmed all four open questions the same day; the answers are the [decisions of record](#decisions-of-record) at the end.
 
 When the pointer rests on a portrait on the home page's character wall (The Company), or the Tab key reaches it, a small card opens with the character's name, title and model, a link back into their latest chat and a link to their Aurora page. This spec makes three changes to that card:
 
@@ -198,6 +198,18 @@ Confirmed by the operator on 2026-12-12.
 2. **Private progressions are shown on the card, with a lock.** `public` governs what other characters see. The home page is the operator's own view.
 3. **Quick-hide: no change.** Hidden characters are already gone from the wall, and a character still on it shows their badges and progressions.
 4. **Group descriptions are sent as a 240-character excerpt, to the home page and to Aurora alike.** The tooltip is the only reader on both surfaces.
+
+## As built (2026-12-13)
+
+Where the implementation departs from or adds to the design above:
+
+- **The card measures against what can be seen, not only the window.** On the home tab the card sits inside the workspace pane's scroller, which clips it well inside the viewport, so `visibleBounds` intersects the viewport with every ancestor that clips overflow. When neither side of the portrait has room (a 380px card with 240px free on each side is common on a laptop), the card takes the side with more room and slides back over the portrait by the overrun through a second inline property, `--qt-character-card-nudge-y`.
+- **The private lock's tooltip is the row's tooltip.** A tooltip on the lock inside the row's own tooltip would open two bubbles at once, so the row's tooltip leads with "Private: only {name} is told of this." The lock itself is decorative, with "Private:" as screen-reader text before the name.
+- **`lock` is a new icon** (`lib/icons/registry.ts`, `public/images/icons/lock.svg`).
+- **The "+N" badge is `qt-group-badge[data-overflow="true"]`.** `data-kind` already names other variants on the home page, and the hook lint holds a variant attribute to one value set per file.
+- **The meter's track is outlined** (`inset` box-shadow in `--color-border`) on the card. `--qt-progress-track` is a registry token set to `--color-muted`, which is the popover's own colour in the default dark theme, so the track vanished. The theme's lever over the track colour is unchanged.
+- **The anchor rides the tab payload** (`CharacterTabPayload.anchor`), in the `?open=` intent, the href-to-intent parser and the workspace address. `CharacterPage` serves it once per arrival (a sequence number), so a re-targeted tab with a new anchor scrolls again.
+- Live-checked on V4test (:3005) with invented groups and progressions: a middle-column card on a phone-width wall, a desktop first-row card that had room on neither side, the group tooltip, and the deep link scrolling to the progressions card.
 
 ## Out of scope
 

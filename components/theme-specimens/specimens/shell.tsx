@@ -336,6 +336,27 @@ export const SHELL_SPECIMENS: SpecimenTable = {
     ),
     note: 'Drawn open; in the app it appears when a portrait is rested on or focused.',
   },
+  'qt-character-card-groups': {
+    render: ({ el }) => (
+      <div className="qt-characters-grid" style={{ minHeight: '22rem' }}>
+        <CharacterCard name="Miss Specimen" popover={{ className: 'qt-character-card-popover' }} groups={el} />
+      </div>
+    ),
+  },
+  'qt-character-card-progressions': {
+    render: ({ el }) => (
+      <div className="qt-characters-grid" style={{ minHeight: '22rem' }}>
+        <CharacterCard name="Miss Specimen" popover={{ className: 'qt-character-card-popover' }} progressions={el} />
+      </div>
+    ),
+  },
+  'qt-character-card-progression': {
+    render: ({ el }) => (
+      <div className="qt-characters-grid" style={{ minHeight: '22rem' }}>
+        <CharacterCard name="Miss Specimen" popover={{ className: 'qt-character-card-popover' }} progression={el} />
+      </div>
+    ),
+  },
 
   // --- Left rail
   'qt-left-sidebar': {
@@ -475,7 +496,29 @@ function ResumeCard({ part, el }: { part: 'picture' | 'title'; el: Record<string
   )
 }
 
-function CharacterCard({ name, el, popover }: { name: string; el?: Record<string, string> & { className: string }; popover?: Record<string, string> & { className: string } }) {
+type El = Record<string, string> & { className: string }
+
+/** One invented progression row; `el` hooks it, `isPrivate` gives it the lock. */
+function ProgressionRow({ el, label, percent, line, isPrivate }: { el?: El; label: string; percent: number; line: string; isPrivate?: boolean }) {
+  return (
+    <li {...(el ?? { className: 'qt-character-card-progression', ...(isPrivate ? { 'data-private': 'true' } : {}) })}>
+      <span className="qt-tooltip-anchor">
+        <span className="qt-character-card-progression-body">
+          <span className="qt-character-card-progression-name">
+            {(isPrivate || el?.['data-private']) && <Icon name="lock" className="qt-character-card-progression-lock w-3 h-3 shrink-0" />}
+            <span>{label}</span>
+          </span>
+          <span className="qt-progress qt-progress-sm" role="progressbar" aria-label={label} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
+            <span className="qt-progress-fill" style={{ width: `${percent}%` }} />
+          </span>
+          <span className="qt-text-xs qt-text-secondary">{line}</span>
+        </span>
+      </span>
+    </li>
+  )
+}
+
+function CharacterCard({ name, el, popover, groups, progressions, progression }: { name: string; el?: El; popover?: El; groups?: El; progressions?: El; progression?: El }) {
   return (
     <div {...(el ?? { className: 'qt-character-card' })}>
       <button type="button" className="qt-character-card-button">
@@ -488,6 +531,27 @@ function CharacterCard({ name, el, popover }: { name: string; el?: Record<string
         <div {...popover} data-align="start" data-placement="below">
           <p className="qt-card-title">{name}</p>
           <p className="qt-card-subtitle italic">A title invented for the gallery</p>
+          <span className="qt-model-badge-wrap qt-text-secondary text-xs">
+            <Icon name="sparkles" className="h-3.5 w-3.5 shrink-0" />
+            <span className="qt-model-badge-wrap-name">An Invented Connection Profile, Named at Some Length</span>
+          </span>
+          <div {...(groups ?? { className: 'qt-character-card-groups' })}>
+            <a className="qt-group-badge" href="#specimen">
+              <span className="qt-group-badge-swatch" aria-hidden="true">🎭</span>
+              <span className="qt-group-badge-name">The Specimen Society</span>
+            </a>
+            <a className="qt-group-badge" href="#specimen">
+              <span className="qt-group-badge-swatch" aria-hidden="true">🎩</span>
+              <span className="qt-group-badge-name">The Invented Club</span>
+            </a>
+          </div>
+          <div {...(progressions ?? { className: 'qt-character-card-progressions' })}>
+            <p className="qt-character-card-progressions-label">Under way</p>
+            <ul>
+              <ProgressionRow el={progression} label="Restoring the clockwork aviary" percent={40} line="3 days, 4 hours to go · 40%" />
+              <ProgressionRow label="An invented secret errand" percent={75} line="6 hours, 10 minutes to go" isPrivate />
+            </ul>
+          </div>
           <div className="qt-character-card-links">
             <a href="#specimen" className="qt-character-card-link">Open {name}&rsquo;s page</a>
           </div>

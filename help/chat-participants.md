@@ -209,7 +209,7 @@ Characters whose **System Transparency** is off do not see these notices, though
 
 ### Concepts Named
 
-This drawer appears once the chat has mentioned a character who is not in it, or an entry from [the Atlas](atlas.md) (named things that are not characters). Its header counts them, for example "1 character not here · 2 from the Atlas". It has two lists, **Characters not here** and **From the Atlas**, each in the order they were first mentioned. Each row shows a picture, the name, and the word the chat used if it differs ("as 'Grandma'"). Hover over a row to see its card. Click a row to scroll the chat to the message that first named it. See [Host Introductions](salon-host-introductions.md).
+This drawer appears once the chat has mentioned a character who is not in it, or an entry from [the Atlas](atlas.md) (named things that are not characters). Its header counts them, for example "1 character not here · 2 from the Atlas". It has two lists, **Characters not here** and **From the Atlas**, each in the order they were first mentioned. Each row shows a picture, the name, and the word the chat used if it differs ("as 'Grandma'"). Hover over a row to see its card. Click a row to scroll the chat to the message that first named it. A character who is actually in the chat wearing a disguise the others haven't seen through is "not here" to everyone else, so they can be listed too; for you, their row adds "present, disguised as" and the name they are going by (see [Disguises](disguises.md)). See [Host Introductions](salon-host-introductions.md).
 
 ### Chat
 

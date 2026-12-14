@@ -101,6 +101,7 @@ export const ICON_REGISTRY = {
   'ban':           { defaultFile: '/images/icons/ban.svg',           defaultMode: 'mask' },
   'clock':         { defaultFile: '/images/icons/clock.svg',         defaultMode: 'mask' },
   'calendar':      { defaultFile: '/images/icons/calendar.svg',      defaultMode: 'mask' },
+  'lock':          { defaultFile: '/images/icons/lock.svg',          defaultMode: 'mask' },
 
   // --- media & gallery ---
   'image':         { defaultFile: '/images/icons/image.svg',         defaultMode: 'mask' },

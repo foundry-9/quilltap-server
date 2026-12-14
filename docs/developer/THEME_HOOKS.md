@@ -2,7 +2,7 @@
 
 <!-- GENERATED FILE — DO NOT EDIT BY HAND. Source: lib/themes/hooks/. Regenerate with `npm run generate:theme-hooks-doc`. -->
 
-The structural hooks a theme's custom CSS may rely on — catalogue version **2**, 238 hooks. Anything not listed here is an implementation detail and may change without notice. The catalogue lives in `lib/themes/hooks/`; `npm run lint` fails when the markup and the catalogue drift apart.
+The structural hooks a theme's custom CSS may rely on — catalogue version **3**, 245 hooks. Anything not listed here is an implementation detail and may change without notice. The catalogue lives in `lib/themes/hooks/`; `npm run lint` fails when the markup and the catalogue drift apart.
 
 ## Conventions
 
@@ -73,7 +73,10 @@ The catalogue version rises by one in any change that removes a hook, removes a 
 | `.qt-homepage-resume-title` | Resume card title. The title, in full, of the conversation last touched. | `.qt-homepage-section-content` |  |  |
 | `.qt-characters-grid` | Character portrait wall | `.qt-homepage-section-content` |  |  |
 | `.qt-character-card` | Character portrait. One character on the home page: a portrait and a name. The last place on the wall, for everyone who did not fit, wears it too. | `.qt-characters-grid` |  |  |
-| `.qt-character-card-popover` | Character portrait card. The card that opens on a portrait at rest or in focus: title, model, the latest conversation and the character's page. | `.qt-character-card` |  |  |
+| `.qt-character-card-popover` | Character portrait card. The card that opens on a portrait at rest or in focus: title, model, groups, progressions under way, the latest conversation and the character's page. | `.qt-character-card` |  |  |
+| `.qt-character-card-groups` | Portrait card groups. The wrapping row of `qt-group-badge`s on the portrait card. | `.qt-character-card-popover` |  |  |
+| `.qt-character-card-progressions` | Portrait card progressions. The progressions under way on the portrait card, with their "Under way" label and, past three, the "and N more" link. | `.qt-character-card-popover` |  |  |
+| `.qt-character-card-progression` | Portrait card progression. One progression under way: its name, a slim `qt-progress` meter and the time left. A private one carries `data-private="true"` and a lock. | `.qt-character-card-progressions` | `data-private`: `true` |  |
 
 ## Left rail
 
@@ -172,7 +175,7 @@ The catalogue version rises by one in any change that removes a hook, removes a 
 | `.qt-character-header` | Character header. The sticky header: back link, avatar, name and meta, actions. | `.qt-character-page` |  |  |
 | `.qt-character-avatar` | Character avatar. The avatar region; a menu button for changing the picture. | `.qt-character-header` |  |  |
 | `.qt-character-identity` | Character name and meta. Name, favourite star, title, pronouns, age, kind badges, then tags and stats. | `.qt-character-header` |  |  |
-| `.qt-character-tags` | Character tags. Alias and group pills. | `.qt-character-identity` |  |  |
+| `.qt-character-tags` | Character tags. Alias pills and the character's groups, as `qt-group-badge`s. | `.qt-character-identity` |  |  |
 | `.qt-character-stats` | Character stats. The counts line (chats, memories, photos, …). | `.qt-character-identity` |  |  |
 | `.qt-character-actions` | Character actions. Start a chat, and the action menus. | `.qt-character-header` |  |  |
 | `.qt-character-archived-banner` | Archived banner. Shown when the character rests in the archive. | `.qt-character-page` |  |  |
@@ -298,6 +301,10 @@ The catalogue version rises by one in any change that removes a hook, removes a 
 | `.qt-code-inline` | Inline code |  |  |  |
 | `.qt-progress` | Progress bar. The track. |  |  |  |
 | `.qt-progress-fill` | Progress bar fill. The filled part of a progress bar. | `.qt-progress` |  | `.qt-progress-fill-success` — Finished well<br>`.qt-progress-fill-danger` — Failed<br>`.qt-progress-fill-idle` — Waiting |
+| `.qt-model-badge-wrap` | Model badge, wrapping. A provider icon and the full connection-profile name on a row of its own, wrapping to two lines; the home page's portrait card draws one. |  |  |  |
+| `.qt-group-badge` | Group badge. A character's membership in a group: a pill with the group's emoji on a swatch, then its name. On the Aurora character header and the home page's portrait card; the card's "+N" badge for the groups that did not fit wears it too. |  | `data-overflow`: `true` |  |
+| `.qt-group-badge-swatch` | Group badge swatch. The round swatch holding the group's emoji. Its colour is `--qt-group-color`, set inline from the group. | `.qt-group-badge` |  |  |
+| `.qt-group-badge-name` | Group badge name | `.qt-group-badge` |  |  |
 
 ## Removed hooks
 

@@ -16,7 +16,7 @@
  *
  * A missing or unparsable `at` reads as "now", as in `avatarAt`.
  *
- * Design of record: docs/developer/features/disguises.md ("The ledger").
+ * Design of record: docs/developer/features/complete/disguises.md ("The ledger").
  *
  * @module disguises/ledger
  */

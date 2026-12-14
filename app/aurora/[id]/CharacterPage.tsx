@@ -91,6 +91,11 @@ export interface CharacterPageProps {
   onBack: () => void
   /** Section to open on (a `?section=` deep link, already resolved). */
   initialSection?: CharacterPageSection
+  /**
+   * A card to reveal and scroll to on first render (a `?anchor=` deep link,
+   * already checked) — inside `initialSection` when that is given.
+   */
+  initialAnchor?: string
   /** Called when the user switches section (the route keeps `?section=` in step). */
   onSectionChange?: (section: CharacterPageSection) => void
   /** Open the New Chat modal once the character loads (`?action=chat`). */
@@ -114,6 +119,7 @@ function LoadedCharacterPage({
   characterId,
   onBack,
   initialSection,
+  initialAnchor,
   onSectionChange,
   openChatOnMount,
 }: CharacterPageProps & { character: Character }) {
@@ -134,6 +140,13 @@ function LoadedCharacterPage({
   const [section, setSection] = useState<CharacterPageSection>(initialSection ?? DEFAULT_CHARACTER_PAGE_SECTION)
   const [externalToken, setExternalToken] = useState(0)
   const pendingAnchor = useRef<string | null>(null)
+  // A deep link's anchor (`?anchor=`): revealed and scrolled to on first
+  // render, and again whenever a re-targeted tab brings a new one. `seq` tells
+  // the effect below a request it has not yet served.
+  const [linkAnchor, setLinkAnchor] = useState<{ id: string; seq: number } | null>(
+    initialAnchor ? { id: initialAnchor, seq: 1 } : null,
+  )
+  const servedLinkAnchor = useRef(0)
 
   const [showAvatarSelector, setShowAvatarSelector] = useState(false)
   const [showUpload, setShowUpload] = useState(false)
@@ -154,9 +167,14 @@ function LoadedCharacterPage({
   // re-targeted from a link) moves to its section — adjusted during render,
   // React's pattern for state that follows a prop.
   const [seenInitialSection, setSeenInitialSection] = useState(initialSection)
+  const [seenInitialAnchor, setSeenInitialAnchor] = useState(initialAnchor)
   if (initialSection !== seenInitialSection) {
     setSeenInitialSection(initialSection)
     if (initialSection) setSection(initialSection)
+  }
+  if (initialAnchor !== seenInitialAnchor) {
+    setSeenInitialAnchor(initialAnchor)
+    if (initialAnchor) setLinkAnchor((prev) => ({ id: initialAnchor, seq: (prev?.seq ?? 0) + 1 }))
   }
 
   // The New Chat dialog is the workspace's one mount; outside the workspace,
@@ -214,9 +232,13 @@ function LoadedCharacterPage({
   )
 
   useEffect(() => {
-    const anchor = pendingAnchor.current
-    if (!anchor) return
+    let anchor = pendingAnchor.current
     pendingAnchor.current = null
+    if (!anchor && linkAnchor && linkAnchor.seq !== servedLinkAnchor.current) {
+      servedLinkAnchor.current = linkAnchor.seq
+      anchor = linkAnchor.id
+    }
+    if (!anchor) return
     requestAnimationFrame(() => {
       // A collapsed card opens itself before it is scrolled to.
       revealAnchor(anchor)
@@ -224,7 +246,7 @@ function LoadedCharacterPage({
         document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
       })
     })
-  }, [section, anchorRequest])
+  }, [section, anchorRequest, linkAnchor])
 
   const context: CharacterPageContextValue = useMemo(
     () => ({

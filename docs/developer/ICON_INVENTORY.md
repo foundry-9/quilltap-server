@@ -63,6 +63,7 @@ Source of truth for the *implemented* set: [`lib/icons/registry.ts`](../../lib/i
 | `shield` | NEW | shield+tick | optimizer "analysis complete" |
 | `clock` | NEW | clock | pending task, autonomous/scheduled |
 | `calendar` | NEW | calendar grid | LLM logs, memory-dedup, card headers |
+| `lock` | NEW | padlock | a private progression on the home page's portrait card |
 
 ### Media & gallery
 | Name | Status | Glyph | Notes |
