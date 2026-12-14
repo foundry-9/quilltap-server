@@ -44,6 +44,7 @@
 
 #### Docs
 
+- Native share: the shell contract's by-hand checklist (§8) was walked on macOS against quilltap-shell 4.2.8 and passed. The contract moved to `docs/developer/features/complete/native-share-shell-contract.md`; references in `frontend.md`, `/update-documentation`, `lib/share-utils.ts` and `types/quilltap-bridge.d.ts` point there.
 - Draft stub of the 4.19.0 release notes (`docs/releases/4.19.0.md`, `draft: true`): a Repairs line and an Upgrading note for shell 4.2.12, which keeps its own per-version server cache under `shell-standalone/` and removes the old shared `standalone/` folder, and the Installation section with 4.2.12 as the recommended shell.
 - Five help links that pointed at a section (`#heading` or `page.md#heading`), which the help viewer cannot follow, now name the section in the sentence. New `__tests__/unit/help/no-section-links.test.ts` fails on any such link.
 - The 4.17 refactor is complete. Its index, runbook and fourteen specs moved to `docs/developer/features/complete/`, and every reference to them (docs, `/refactor-4-17`, code comments, gate messages) points there.

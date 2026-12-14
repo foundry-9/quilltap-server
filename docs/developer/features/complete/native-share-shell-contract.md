@@ -1,6 +1,6 @@
 # Native share: the shell's contract
 
-Status: **built, not yet checked by hand** 2026-11-30 (quilltap-server 4.15-dev; quilltap-shell 4.2.8, `1e3abfa`). Both sides type-check and the server side is unit-tested; the §8 hand checklist has not been walked. This page is for whoever builds the share capability in [quilltap-shell](https://github.com/foundry-9/quilltap-shell). It says what the shell must supply, what the page sends, and how the two behave together. Read it on its own; it does not depend on the server's code. File references to the shell are to quilltap-shell 4.2.7 (`486e2e8`).
+Status: **complete** 2026-12-13. Built 2026-11-30 (quilltap-server 4.15-dev; quilltap-shell 4.2.8, `1e3abfa`); both sides type-check and the server side is unit-tested. The §8 hand checklist was walked on macOS and passed 2026-12-13. This page is for whoever builds the share capability in [quilltap-shell](https://github.com/foundry-9/quilltap-shell). It says what the shell must supply, what the page sends, and how the two behave together. Read it on its own; it does not depend on the server's code. File references to the shell are to quilltap-shell 4.2.7 (`486e2e8`).
 
 ---
 
@@ -191,16 +191,16 @@ Docker and remote modes need nothing extra. The shell downloads from the same or
 - [x] `NATIVE_SHARE` is in `SHELL_CAPABILITIES` on macOS only.
 - [x] `CLAUDE.md`, `README.md` and `CHANGELOG.md` are updated; `npm run typecheck` passes.
 
-To check it by hand on macOS, with `npm run electron:dev` against a server that has Share:
+Checked by hand on macOS (all passed 2026-12-13), with `npm run electron:dev` against a server that has Share:
 
-1. Open a picture full-screen and press Share. The share menu opens at the button. Send it to Notes or AirDrop; the file arrives under its real name with the right extension.
-2. In the Scriptorium, choose **Share…** from a Markdown file's ⋮ menu, then from a PDF in a database-backed store. Both arrive intact.
-3. Open a diagram's lightbox and press Share PNG. A PNG arrives.
-4. Tab to a Share button and press Enter with the mouse elsewhere. The menu still opens at the button.
-5. Set the zoom to 125% (View → Zoom In) and repeat step 1. The menu is still at the button.
-6. Right-click an avatar, a thumbnail and a picture inside a message. Each offers **Share…** and shares the picture.
-7. Right-click selected text. The menu is as before, with no Share entry.
-8. Quit the app. `<temp>/quilltap-share` is gone.
+- [x] 1. Open a picture full-screen and press Share. The share menu opens at the button. Send it to Notes or AirDrop; the file arrives under its real name with the right extension.
+- [x] 2. In the Scriptorium, choose **Share…** from a Markdown file's ⋮ menu, then from a PDF in a database-backed store. Both arrive intact.
+- [x] 3. Open a diagram's lightbox and press Share PNG. A PNG arrives.
+- [x] 4. Tab to a Share button and press Enter with the mouse elsewhere. The menu still opens at the button.
+- [x] 5. Set the zoom to 125% (View → Zoom In) and repeat step 1. The menu is still at the button.
+- [x] 6. Right-click an avatar, a thumbnail and a picture inside a message. Each offers **Share…** and shares the picture.
+- [x] 7. Right-click selected text. The menu is as before, with no Share entry.
+- [x] 8. Quit the app. `<temp>/quilltap-share` is gone.
 
 ## 9. Where the server side lives
 
@@ -211,5 +211,5 @@ For reference only; the shell needs none of these files.
 | Bridge declaration | `types/quilltap-bridge.d.ts` |
 | The one door for sharing (shell, then the browser's Web Share API, then nothing) | `lib/share-utils.ts` |
 | The hook the buttons use | `hooks/useShare.ts` |
-| The rule that nothing else calls `navigator.share` or `quilltap.share` | `__tests__/unit/lib/share-chokepoint.test.ts`, [frontend.md](../rules/frontend.md) |
+| The rule that nothing else calls `navigator.share` or `quilltap.share` | `__tests__/unit/lib/share-chokepoint.test.ts`, [frontend.md](../../rules/frontend.md) |
 | The bytes a share downloads | `lib/api/serve-stored-bytes.ts` (the same routes Download uses) |
