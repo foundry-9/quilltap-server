@@ -89,12 +89,19 @@ function makeRepos(data: {
   projects?: AnyRecord[]
   characters?: AnyRecord[]
   files?: Array<{ id: string; projectId: string; updatedAt: string }>
+  memberships?: Array<{ groupId: string; characterId: string }>
+  groups?: AnyRecord[]
 }) {
+  const groups = data.groups ?? []
   return {
     users: { findById: jest.fn(async () => data.user ?? null) },
     chats: { findAll: jest.fn(async () => data.chats ?? []) },
     projects: { findAll: jest.fn(async () => data.projects ?? []) },
     characters: { findAll: jest.fn(async () => data.characters ?? []) },
+    groupCharacterMembers: { findAll: jest.fn(async () => data.memberships ?? []) },
+    groups: {
+      findByIds: jest.fn(async (ids: string[]) => groups.filter((g) => ids.includes(g.id as string))),
+    },
     __files: data.files ?? [],
   } as never
 }
@@ -626,5 +633,145 @@ describe('getHomeData — characters', () => {
     const [c] = (await getHomeData(repos, { userId: 'u1' })).characters
 
     expect(c).toMatchObject({ title: null, tags: [], isFavorite: false, npc: false })
+  })
+})
+
+describe('getHomeData — groups on the portrait card', () => {
+  const group = (id: string, name: string, over: AnyRecord = {}): AnyRecord => ({
+    id, name, description: null, color: '#123456', icon: '🎭', ...over,
+  })
+
+  it('gives each character their groups, ordered by name', async () => {
+    const repos = makeRepos({
+      characters: [character({ id: 'a', name: 'Aster' }), character({ id: 'b', name: 'Bramble' })],
+      memberships: [
+        { groupId: 'g-zeta', characterId: 'a' },
+        { groupId: 'g-alpha', characterId: 'a' },
+        { groupId: 'g-alpha', characterId: 'b' },
+        { groupId: 'g-other', characterId: 'someone-not-sent' },
+      ],
+      groups: [group('g-zeta', 'Zeta Lodge'), group('g-alpha', 'The Alpha Society'), group('g-other', 'Elsewhere')],
+    })
+
+    const { characters } = await getHomeData(repos, { userId: 'u1' })
+    const byId = Object.fromEntries(characters.map((c) => [c.id, c]))
+
+    expect(byId.a.groups.map((g) => g.name)).toEqual(['The Alpha Society', 'Zeta Lodge'])
+    expect(byId.b.groups).toEqual([
+      { id: 'g-alpha', name: 'The Alpha Society', description: null, color: '#123456', icon: '🎭' },
+    ])
+  })
+
+  it('reads memberships once and hydrates the distinct groups once', async () => {
+    const repos = makeRepos({
+      characters: [character({ id: 'a' }), character({ id: 'b', name: 'Bramble' })],
+      memberships: [
+        { groupId: 'g1', characterId: 'a' },
+        { groupId: 'g1', characterId: 'b' },
+        { groupId: 'g2', characterId: 'b' },
+      ],
+      groups: [group('g1', 'One'), group('g2', 'Two')],
+    }) as unknown as { groupCharacterMembers: { findAll: jest.Mock }; groups: { findByIds: jest.Mock } }
+
+    await getHomeData(repos as never, { userId: 'u1' })
+
+    expect(repos.groupCharacterMembers.findAll).toHaveBeenCalledTimes(1)
+    expect(repos.groups.findByIds).toHaveBeenCalledTimes(1)
+    expect([...repos.groups.findByIds.mock.calls[0][0]].sort()).toEqual(['g1', 'g2'])
+  })
+
+  it('cuts a long description to a 240-character excerpt at a word boundary', async () => {
+    const description = 'An invented fellowship of clockmakers and aeronauts. '.repeat(10)
+    const repos = makeRepos({
+      characters: [character({ id: 'a' })],
+      memberships: [{ groupId: 'g1', characterId: 'a' }],
+      groups: [group('g1', 'The Guild', { description })],
+    })
+
+    const [c] = (await getHomeData(repos, { userId: 'u1' })).characters
+    const excerpt = c.groups[0].description as string
+
+    expect(excerpt.length).toBeLessThanOrEqual(240)
+    expect(excerpt.endsWith('…')).toBe(true)
+    expect(description.startsWith(excerpt.slice(0, -1))).toBe(true)
+    expect(description[excerpt.length - 1]).toMatch(/[\s.]/)
+  })
+
+  it('leaves the badges off, without throwing, when the mount index is degraded', async () => {
+    const repos = makeRepos({ characters: [character({ id: 'a' })] }) as unknown as {
+      groupCharacterMembers: { findAll: jest.Mock }
+      groups: { findByIds: jest.Mock }
+    }
+    // A degraded repo answers its safeQuery fallback: no memberships.
+    repos.groupCharacterMembers.findAll.mockResolvedValue([])
+
+    const [c] = (await getHomeData(repos as never, { userId: 'u1' })).characters
+
+    expect(c.groups).toEqual([])
+    expect(repos.groups.findByIds).not.toHaveBeenCalled()
+  })
+
+  it('drops a group that does not hydrate, and survives a hydration that throws', async () => {
+    const repos = makeRepos({
+      characters: [character({ id: 'a' })],
+      memberships: [
+        { groupId: 'g1', characterId: 'a' },
+        { groupId: 'g-gone', characterId: 'a' },
+      ],
+      groups: [group('g1', 'One')],
+    }) as unknown as { groups: { findByIds: jest.Mock } }
+
+    const [c] = (await getHomeData(repos as never, { userId: 'u1' })).characters
+    expect(c.groups.map((g) => g.id)).toEqual(['g1'])
+
+    repos.groups.findByIds.mockRejectedValue(new Error('store unreadable'))
+    const [again] = (await getHomeData(repos as never, { userId: 'u1' })).characters
+    expect(again.groups).toEqual([])
+  })
+})
+
+describe('getHomeData — progressions on the portrait card', () => {
+  const NOW = Date.parse('2026-12-13T12:00:00Z')
+  beforeEach(() => {
+    jest.useFakeTimers({ now: NOW, doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] })
+  })
+  afterEach(() => {
+    jest.useRealTimers()
+  })
+
+  const entry = (startTime: string, endTime: string, over: AnyRecord = {}): AnyRecord => ({
+    name: 'An invented errand', startTime, endTime, timeIncrement: 'day', ...over,
+  })
+
+  it('keeps pending and active entries, drops completed and malformed ones, and sends nothing else of metadata', async () => {
+    const repos = makeRepos({
+      characters: [
+        character({
+          id: 'a',
+          metadata: {
+            secretNotes: 'never sent',
+            progressions: {
+              pending: entry('2026-12-20T00:00:00Z', '2026-12-30T00:00:00Z'),
+              active: entry('2026-12-01T00:00:00Z', '2026-12-25T00:00:00Z', { public: false }),
+              complete: entry('2026-11-01T00:00:00Z', '2026-12-01T00:00:00Z'),
+              broken: { name: 'No times at all' },
+            },
+          },
+        }),
+      ],
+    })
+
+    const [c] = (await getHomeData(repos, { userId: 'u1' })).characters
+
+    expect(Object.keys(c.progressions).sort()).toEqual(['active', 'pending'])
+    expect(c.progressions.active.public).toBe(false)
+    expect(c).not.toHaveProperty('metadata')
+    expect(JSON.stringify(c)).not.toContain('never sent')
+  })
+
+  it('sends an empty record for a character with no progressions', async () => {
+    const repos = makeRepos({ characters: [character({ id: 'a' })] })
+    const [c] = (await getHomeData(repos, { userId: 'u1' })).characters
+    expect(c.progressions).toEqual({})
   })
 })

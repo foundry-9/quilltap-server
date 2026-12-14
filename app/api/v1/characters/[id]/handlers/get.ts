@@ -43,6 +43,7 @@ import { deriveScriptoriumStatus } from '@/lib/scriptorium/status';
 import { resolveInventoryLocation } from '@/lib/inventory/location';
 import { API } from '@/lib/api/contract';
 import { toError } from '@/lib/error-utils';
+import { toGroupBadge } from '@/lib/groups/group-badge.types';
 
 
 /** The GET actions that answer from the hydrated character. */
@@ -468,13 +469,8 @@ function hydratedGetHandlers(
         // color/icon come from each group's document store via findByIds).
         const groupIds = [...new Set(memberships.map((m) => m.groupId))];
         const groupRecords = groupIds.length > 0 ? await repos.groups.findByIds(groupIds) : [];
-        const groups = groupRecords.map((g) => ({
-          id: g.id,
-          name: g.name,
-          description: g.description ?? null,
-          color: g.color ?? null,
-          icon: g.icon ?? null,
-        }));
+        // The description travels as an excerpt: the badge's tooltip is its only reader.
+        const groups = groupRecords.map(toGroupBadge);
 
         const stats = {
           memories: memoryCount,

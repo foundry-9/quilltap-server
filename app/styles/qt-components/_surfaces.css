@@ -149,17 +149,20 @@
   }
 
   /**
-   * The card that opens on a portrait at rest or in focus: title, model, the
-   * way back into the latest conversation, the character's page. It touches
-   * the portrait (no gap) so the pointer can cross into it, and opens away
-   * from the wall - above every row but the last - so it never covers a
-   * portrait.
+   * The card that opens on a portrait at rest or in focus: title, model,
+   * groups, progressions under way, the way back into the latest
+   * conversation, the character's page. It touches the portrait (no gap) so
+   * the pointer can cross into it, and opens away from the wall - above every
+   * row but the last - so it never covers a portrait, unless that side has no
+   * room on the screen. `--qt-character-card-nudge` (and, when neither side
+   * has room, `--qt-character-card-nudge-y`) is set inline when the card
+   * measures itself past an edge it can be seen within.
    */
   .qt-character-card-popover {
     @apply absolute flex flex-col items-start gap-1.5 p-3 rounded-lg text-left;
     z-index: 20;
-    width: 16rem;
-    max-width: 80vw;
+    width: 20rem;
+    max-width: calc(100vw - 1rem);
     background: var(--color-popover);
     color: var(--color-popover-foreground);
     border: 1px solid var(--color-border);
@@ -167,19 +170,147 @@
   }
 
   .qt-character-card-popover[data-placement="below"] {
-    top: 100%;
+    top: calc(100% + var(--qt-character-card-nudge-y, 0px));
   }
 
   .qt-character-card-popover[data-placement="above"] {
-    bottom: 100%;
+    bottom: calc(100% - var(--qt-character-card-nudge-y, 0px));
   }
 
   .qt-character-card-popover[data-align="start"] {
-    left: 0;
+    left: var(--qt-character-card-nudge, 0px);
   }
 
   .qt-character-card-popover[data-align="end"] {
-    right: 0;
+    right: calc(-1 * var(--qt-character-card-nudge, 0px));
+  }
+
+  /** The group badges on the card: a wrapping row. */
+  .qt-character-card-groups {
+    @apply flex flex-wrap items-center gap-1 w-full pt-0.5;
+  }
+
+  /** The progressions under way on the card, with their "Under way" label. */
+  .qt-character-card-progressions {
+    @apply flex flex-col gap-1.5 w-full pt-1;
+  }
+
+  .qt-character-card-progressions > ul {
+    @apply flex flex-col gap-2 w-full;
+  }
+
+  .qt-character-card-progressions-label {
+    @apply text-xs font-semibold uppercase tracking-wide;
+    color: var(--color-muted-foreground);
+  }
+
+  .qt-character-card-progressions-more {
+    @apply text-xs;
+    color: var(--color-muted-foreground);
+  }
+
+  .qt-character-card-progressions-more:hover {
+    @apply underline;
+  }
+
+  /** One progression under way: its name, a slim meter, the time left. */
+  .qt-character-card-progression {
+    @apply w-full;
+  }
+
+  .qt-character-card-progression > .qt-tooltip-anchor {
+    @apply flex w-full;
+  }
+
+  .qt-character-card-progression-body {
+    @apply flex flex-col gap-1 w-full min-w-0;
+  }
+
+  .qt-character-card-progression-name {
+    @apply flex items-start gap-1 text-sm;
+    overflow-wrap: anywhere;
+  }
+
+  .qt-character-card-progression-lock {
+    margin-top: 0.2rem;
+    color: var(--color-muted-foreground);
+  }
+
+  /*
+   * The muted track can be the popover's own colour, so on the card the track
+   * is outlined in the border colour the popover already wears; its fill
+   * stays the theme's `--qt-progress-track`.
+   */
+  .qt-character-card-progression .qt-progress {
+    @apply block w-full;
+    box-shadow: inset 0 0 0 1px var(--color-border);
+  }
+
+  .qt-character-card-progression .qt-progress-fill {
+    @apply block;
+  }
+
+  /**
+   * A provider and model name with room to read it: a full-width row whose
+   * name wraps (breaking a slash-joined id with no spaces too), cut at two
+   * lines; the tooltip carries the rest.
+   */
+  .qt-model-badge-wrap {
+    @apply flex items-start gap-1 w-full min-w-0;
+  }
+
+  .qt-model-badge-wrap > .qt-icon,
+  .qt-model-badge-wrap > svg,
+  .qt-model-badge-wrap > img {
+    margin-top: 0.1rem;
+  }
+
+  .qt-model-badge-wrap-name {
+    @apply min-w-0;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+
+  /** The tooltip anchor around a wrapping model badge keeps its full width. */
+  .qt-model-badge-wrap-anchor {
+    @apply flex w-full min-w-0;
+  }
+
+  /**
+   * A character's membership in a group: a pill with the group's emoji on a
+   * swatch of its colour (`--qt-group-color`, set inline), then its name.
+   * Drawn on the Aurora character header and the home page's portrait card.
+   */
+  .qt-group-badge {
+    @apply inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium;
+    max-width: 100%;
+    min-width: 0;
+    color: var(--color-foreground);
+    background: var(--color-muted);
+    border: 1px solid var(--color-border);
+    transition: border-color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  a.qt-group-badge:hover,
+  a.qt-group-badge:focus-visible {
+    border-color: color-mix(in srgb, var(--color-primary) 50%, transparent);
+  }
+
+  .qt-group-badge-swatch {
+    @apply flex shrink-0 items-center justify-center rounded-full;
+    width: 1rem;
+    height: 1rem;
+    font-size: 10px;
+    line-height: 1;
+    background: var(--qt-group-color, var(--color-muted));
+  }
+
+  .qt-group-badge-name {
+    @apply truncate min-w-0;
   }
 
   .qt-character-card-links {

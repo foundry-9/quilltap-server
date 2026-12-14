@@ -247,4 +247,35 @@ export const COMMON_HOOKS: readonly HookDef[] = [
     ],
     since: 1,
   },
+  {
+    className: 'qt-model-badge-wrap',
+    surface: 'common',
+    label: 'Model badge, wrapping',
+    description: 'A provider icon and the full connection-profile name on a row of its own, wrapping to two lines; the home page\'s portrait card draws one.',
+    since: 3,
+  },
+  {
+    className: 'qt-group-badge',
+    surface: 'common',
+    label: 'Group badge',
+    description:
+      'A character\'s membership in a group: a pill with the group\'s emoji on a swatch, then its name. On the Aurora character header and the home page\'s portrait card; the card\'s "+N" badge for the groups that did not fit wears it too.',
+    variants: [{ attribute: 'data-overflow', values: ['true'], description: 'The "+N" badge standing for the groups that did not fit.' }],
+    since: 3,
+  },
+  {
+    className: 'qt-group-badge-swatch',
+    surface: 'common',
+    label: 'Group badge swatch',
+    description: 'The round swatch holding the group\'s emoji. Its colour is `--qt-group-color`, set inline from the group.',
+    within: ['qt-group-badge'],
+    since: 3,
+  },
+  {
+    className: 'qt-group-badge-name',
+    surface: 'common',
+    label: 'Group badge name',
+    within: ['qt-group-badge'],
+    since: 3,
+  },
 ]

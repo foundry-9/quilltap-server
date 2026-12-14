@@ -1275,6 +1275,8 @@ The Almanack (system report) is served by the `capabilities-report-*` actions; t
 - `recentChats`: Salon chats only, newest first, up to 12 (more than the page shows, so quick-hide has spares). `summaryExcerpt` is one plain line from `summaryExcerpt()` (`lib/chat/summary-excerpt.ts`) over the context summary; the summary itself is not sent.
 - `projects`: most recently active first, up to 12.
 - `characters`: favorites, then most used, up to 48; NPCs and user-controlled characters are left out. `latestChat` is the newest Salon chat the character is in, with what quick-hide needs, or `null`. `characterTotal` counts every character the page could show.
+- `characters[].groups`: the character's groups as `GroupBadge`s (`lib/groups/group-badge.types.ts`), ordered by name, the description cut to a 240-character excerpt (`groupDescriptionExcerpt`). One read of the membership table and one `groups.findByIds` for all characters; a degraded mount index gives `[]`.
+- `characters[].progressions`: the parsed progressions (`parseProgressions`) whose end is still ahead, pending or active, keyed by id. Nothing else of `metadata` is sent. The portrait card keeps the ones active when it opens.
 - There is no "continue last chat" id: only the client can decide which chat quick-hide allows.
 
 #### Dynamic backgrounds

@@ -135,6 +135,10 @@ A private progression is reported to the character only. The card shows **privat
 
 A pregnancy at six months is obvious to everyone, so public suits it. A curse that lifts at the full moon may be a secret, so make it private.
 
+## On the Homepage
+
+When you rest the pointer on a character's portrait on the [homepage](homepage.md), the card that opens lists up to three of their progressions that are under way: started and not yet ended. Progressions that have not begun and finished ones are left out. Each shows a bar and the time left, and the one ending soonest comes first. Private progressions are listed with a lock, because only you see the homepage. Rest the pointer on one to see the line other characters are shown and its start and end dates.
+
 ## Progressions and Custom Tools
 
 Progressions are stored in the character's `metadata.json` file in their vault (the document store Quilltap keeps for that character). [Custom tools](custom-tools.md) (tools you build in Pascal's Workbench) can read and change them. A tool can:

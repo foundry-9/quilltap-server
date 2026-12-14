@@ -75,7 +75,7 @@ export const CHARACTER_HOOKS: readonly HookDef[] = [
     className: 'qt-character-tags',
     surface: 'character',
     label: 'Character tags',
-    description: 'Alias and group pills.',
+    description: 'Alias pills and the character\'s groups, as `qt-group-badge`s.',
     within: ['qt-character-identity'],
     since: 1,
   },

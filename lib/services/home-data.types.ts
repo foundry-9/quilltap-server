@@ -9,6 +9,8 @@
 
 import type { ConciergeProvenance, ConciergeState } from '@/lib/concierge/chat-override'
 import type { ConciergeModeReason } from '@/lib/schemas/chat.types'
+import type { GroupBadge } from '@/lib/groups/group-badge.types'
+import type { Progression } from '@/lib/progressions/schema'
 
 /** Lightweight chat data for homepage display */
 export interface RecentChat {
@@ -84,6 +86,13 @@ export interface HomepageCharacter {
   defaultConnectionProfileId?: string | null
   /** The most recently active chat this character sits in, for "resume" */
   latestChat?: HomepageCharacterLatestChat | null
+  /** The groups the character belongs to, ordered by name. */
+  groups: GroupBadge[]
+  /**
+   * Progressions not yet complete when the payload was built (pending or
+   * active), keyed by id. The card keeps the `active` ones at the moment it opens.
+   */
+  progressions: Record<string, Progression>
 }
 
 /**
