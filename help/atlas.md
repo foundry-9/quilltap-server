@@ -108,7 +108,7 @@ In the **Emoji** field you can type a colon and part of an emoji's name, such as
 
 An SVG is a small drawing stored as text. Paste its code into the **SVG** box, or choose **Choose file…** to load a `.svg` file from your computer; the file is read in your browser and nothing is uploaded. It can be at most 16 KB, and the meter under the preview shows how much you are using. When it saves, Quilltap removes anything that could run or load from elsewhere: scripts, styles, embedded web content, event handlers and links to outside files. An SVG drawn in one color using `currentColor` (or with no color set) takes the color of the text around it, so it suits light and dark themes; one with its own colors keeps them. **Clear** removes the SVG. The emoji is kept when you add an SVG and is still used wherever only text can appear.
 
-The glyph is for you only. It is not told to characters and no tool reads or changes it. It is stored in the entry's file as `emoji` and `svg` in the frontmatter, written only when set.
+The glyph is for you only. It is not told to characters and no tool reads or changes it. A character who opens the entry's file with its document tools sees `[an SVG glyph, not shown]` in place of the SVG, and if it saves the file back, the SVG is kept. It is stored in the entry's file as `emoji` and `svg` in the frontmatter, written only when set.
 
 ## Always-on entries
 

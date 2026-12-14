@@ -43,6 +43,7 @@ import {
 import { resolveStoreArg, storesInScope, withOwners, type ResearchScope } from './scope'
 import { inFolder, outlineRows, storeAddress } from './outline'
 import { getErrorMessage } from '@/lib/error-utils'
+import { hideGlyphSvg } from '@/lib/doc-edit/glyph-redaction'
 
 export { COLLAPSE_FOLDER_OVER, BINARY_FOLDERS, outlineRows, storeOutline } from './outline'
 
@@ -232,6 +233,8 @@ export async function findDocuments(
       content = await readFromDisk(scope, store, row.relativePath)
       if (content == null) continue
     }
+    // An item file's glyph SVG is never searched or shown.
+    content = hideGlyphSvg(row.relativePath, content)
     if (!containsAll(content, terms)) continue
     const { count, snippets } = snippetsFor(content, terms)
     matched.push({ row, count, snippets })

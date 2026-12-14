@@ -40,6 +40,7 @@ import {
   publishedMountPoint,
 } from './shared';
 import { getErrorMessage } from '@/lib/error-utils';
+import { hideGlyphSvg } from '@/lib/doc-edit/glyph-redaction';
 
 // --- doc_read_frontmatter ---
 
@@ -61,7 +62,8 @@ export async function handleReadFrontmatter(
 
   const uri = await uriForResolvedPath(resolved);
   const { content } = await readDocument(resolved);
-  const parsed = parseFrontmatter(content);
+  // An Atlas entry's glyph SVG never reaches a model.
+  const parsed = parseFrontmatter(hideGlyphSvg(resolved.relativePath, content));
 
   if (parsed.data === null) {
     return {
