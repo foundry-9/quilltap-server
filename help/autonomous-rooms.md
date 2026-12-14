@@ -133,7 +133,7 @@ An autonomous room plays nobody for you. If you take a character in one, it stop
 
 Before it happens, Quilltap asks you to confirm with **Make it an ordinary chat**. If you confirm:
 
-- A run in progress stops at once.
+- A run in progress stops. If a character is already writing a turn, that turn finishes and is kept, and nothing runs after it.
 - The room's schedule and limits are cleared, so it never runs on its own again.
 - The chat leaves the autonomous-rooms list and the toolbar badges, and shows in your ordinary chat list.
 - The Host posts a message in the chat saying the room is now an ordinary chat and which character you play.

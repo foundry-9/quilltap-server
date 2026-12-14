@@ -10,7 +10,7 @@
  * Every operator-post route calls {@link refuseSeatlessOperatorPost} before it
  * writes; the client draws the same condition as the composer's notice.
  *
- * Design of record: docs/developer/features/new-chat-chat-as-or-autonomous.md
+ * Design of record: docs/developer/features/complete/new-chat-chat-as-or-autonomous.md
  *
  * @module api/operator-seat
  */

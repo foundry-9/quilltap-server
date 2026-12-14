@@ -12,9 +12,7 @@ New planned work is filed as a GitHub issue with the Enhancement form. A design 
 
 ## Now
 
-| Item | What is left | Design |
-|---|---|---|
-| **Chat as a character, or an autonomous room, from New Chat** | Implemented in 4.19-dev. It needs the hand pass on a scratch instance listed in the spec; the spec then moves to `complete/` and #671 closes. | [new-chat-chat-as-or-autonomous.md](new-chat-chat-as-or-autonomous.md) · [#671](https://github.com/foundry-9/quilltap-server/issues/671) |
+Nothing is under way at present.
 
 ## Next
 

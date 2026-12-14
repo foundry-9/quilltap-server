@@ -6,7 +6,7 @@
  *
  * Pure and client-safe.
  *
- * Design of record: docs/developer/features/new-chat-chat-as-or-autonomous.md
+ * Design of record: docs/developer/features/complete/new-chat-chat-as-or-autonomous.md
  *
  * @module components/new-chat/new-chat-blocker
  */
