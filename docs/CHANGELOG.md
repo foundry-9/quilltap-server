@@ -44,6 +44,7 @@
 
 #### Docs
 
+- Standalone cache: quilltap-shell 4.2.12 implements the shell's side of the contract (its own `shell-standalone` root, per-version folders, atomic install, in-use markers, pruning, removal of the old shared `standalone` folder). The contract moved to `docs/developer/features/complete/standalone-cache-shell-contract.md`, its status is Complete, and "The shell's work" is now "The shell's implementation". References in `CLI.md`, `/update-documentation` and `packages/quilltap/lib/download-manager.js` point there.
 - The emoji fields and SVG glyphs spec and the portrait card spec, both built in 4.19-dev, moved to `docs/developer/features/complete/`. References in `ROADMAP.md` (the emoji entry is now ticked), `/update-documentation`, `components/homepage/CharacterCard.tsx` and this changelog point there; the emoji spec's links to `API.md`, `DDL.md` and the rules files go up one more level.
 - The developer docs home page (`docs/developer/README.md`, mirrored as the wiki Home) lists quilltap.ai first under "Where to look instead": who makes Quilltap and why, its history in the Folio, how it keeps data yours, the feature tour, getting started, release notes and how to take part.
 - Native share: the shell contract's by-hand checklist (§8) was walked on macOS against quilltap-shell 4.2.8 and passed. The contract moved to `docs/developer/features/complete/native-share-shell-contract.md`; references in `frontend.md`, `/update-documentation`, `lib/share-utils.ts` and `types/quilltap-bridge.d.ts` point there.

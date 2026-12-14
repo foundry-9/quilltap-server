@@ -634,7 +634,7 @@ writes or deletes it (#507).
   (`QUILLTAP_DOWNLOAD_NOT_HTTPS`); nothing is left on disk, and `ensureStandalone` does not retry it.
 
 The shell follows the same rules in its own root:
-[standalone-cache-shell-contract.md](features/standalone-cache-shell-contract.md). Tests:
+[standalone-cache-shell-contract.md](features/complete/standalone-cache-shell-contract.md). Tests:
 `packages/quilltap/lib/__tests__/download-manager-cache.test.js` (the cache) and
 `download-stall.test.js` and `download-https-only.test.js` (the download itself).
 

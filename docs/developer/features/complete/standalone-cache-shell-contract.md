@@ -1,6 +1,6 @@
 # Standalone cache: the shell's contract
 
-Status: **CLI side built** 2026-12-07 (quilltap-server 4.17-dev, #507). The desktop shell's side is its own work, in [quilltap-shell](https://github.com/foundry-9/quilltap-shell). This page is for whoever changes the shell's server downloader. It says how each program keeps the server it downloads so that neither deletes the other's copy. Read it on its own; it does not depend on the server's code.
+Status: **Complete.** CLI side built 2026-12-07 (quilltap-server 4.17-dev, #507); shell side shipped in [quilltap-shell](https://github.com/foundry-9/quilltap-shell) 4.2.12 (2026-12-13). This page is for whoever changes either program's server downloader. It says how each program keeps the server it downloads so that neither deletes the other's copy. Read it on its own; it does not depend on the server's code.
 
 ## Why
 
@@ -22,7 +22,12 @@ The npm CLI and the desktop shell both cached the server in one folder (`~/Libra
 
 `packages/quilltap/lib/download-manager.js`: `getCacheRoot`, `versionDir`, `isVersionComplete`, `ensureStandalone` (rules 3 and 7), `markInUse` / `clearInUse` / `livePidsInUse` (rule 4) and `pruneCache` (rule 5). `packages/quilltap/bin/quilltap.js` marks the version with the launcher's own PID as soon as the version is ready, replaces that with the server's PID once the server is forked, prunes, and removes its markers when it exits. Pruning renames a version aside to `.stale-<version>-<pid>` before deleting it, so no other process sees a half-deleted version. The tests are `packages/quilltap/lib/__tests__/download-manager-cache.test.js`.
 
-## The shell's work
+## The shell's implementation
 
-1. Move the shell's cache from `…/standalone/` to a root of its own (not `cli-standalone`), and follow rules 2 to 7 there.
-2. Delete the old `…/standalone/` folder once, after the move. The CLI no longer reads, writes or deletes it, so until the shell does, it stays on disk. A user without the desktop app may delete it by hand.
+Shipped in quilltap-shell 4.2.12 (commit `3ac6fc5`). The shell's root is `<OS cache>/Quilltap/shell-standalone` (`STANDALONE_CACHE_ROOT` in `electron/constants.ts`).
+
+- `electron/standalone-cache.ts`: `versionDir`, `isVersionComplete` (rule 2), `installExtract` (rules 3 and 7), `markInUse` / `clearInUse` / `livePidsInUse` (rule 4), `pruneCache` (rule 5) and `removeLegacyStandaloneCache`.
+- `electron/standalone-download-manager.ts` downloads to `.download-<version>-<pid>.tar.gz`, extracts to `.extract-<version>-<pid>/`, writes `.version` last and installs the extract. A forced re-download is refused with `VersionInUseError` while the version runs. Native module injection targets the version folder (rule 6).
+- `electron/main.ts` and `electron/embedded-manager.ts` mark the version with the shell's PID until the server forks, then with the server's PID while it runs, and prune after a successful start.
+- The old shared `…/standalone/` folder is renamed aside and deleted in the background at launch; `scripts/clean-server-cache.ts` removes it too.
+- Tests: `tests/standalone-cache.test.ts` (`npm test`).
