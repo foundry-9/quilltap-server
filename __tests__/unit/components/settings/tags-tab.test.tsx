@@ -119,6 +119,22 @@ describe('TagsTab (#251)', () => {
     expect(putBodies(spy)[0].visualStyle).toMatchObject({ emoji: '🦹🔥' })
   })
 
+  it('saves a pasted SVG once, on blur, and an SVG alone enables Show icon only', async () => {
+    const spy = stubTags()
+    renderWithQuery(<TagsTab />)
+    const box = (await screen.findByLabelText('SVG')) as HTMLTextAreaElement
+    const iconOnly = screen.getByRole('checkbox', { name: 'Show icon only' }) as HTMLInputElement
+    expect(iconOnly.disabled).toBe(true)
+
+    const svg = '<svg><path d="M0 0" fill="currentColor"/></svg>'
+    fireEvent.change(box, { target: { value: svg } })
+    expect(putBodies(spy)).toHaveLength(0)
+    fireEvent.blur(box)
+    await waitFor(() => expect(putBodies(spy)).toHaveLength(1))
+    expect(putBodies(spy)[0].visualStyle).toMatchObject({ svg, emoji: null })
+    await waitFor(() => expect(iconOnly.disabled).toBe(false))
+  })
+
   it('shows a load failure with a retry', async () => {
     stubTags(false)
     renderWithQuery(<TagsTab />)

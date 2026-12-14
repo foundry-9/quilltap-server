@@ -22,6 +22,7 @@ describe('mergeWithDefaultTagStyle', () => {
 
     expect(merged).toEqual({
       emoji: '🔥',
+      svg: null,
       foregroundColor: '#ffffff',
       backgroundColor: DEFAULT_TAG_STYLE.backgroundColor,
       emojiOnly: DEFAULT_TAG_STYLE.emojiOnly,
@@ -29,6 +30,11 @@ describe('mergeWithDefaultTagStyle', () => {
       italic: true,
       strikethrough: DEFAULT_TAG_STYLE.strikethrough,
     })
+  })
+
+  it('carries an SVG glyph, and normalises an empty one to null', () => {
+    expect(mergeWithDefaultTagStyle({ svg: '<svg/>' }).svg).toBe('<svg/>')
+    expect(mergeWithDefaultTagStyle({ svg: '' }).svg).toBeNull()
   })
 
   it('should normalize falsy emoji values to null', () => {

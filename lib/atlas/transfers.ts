@@ -27,6 +27,7 @@ import {
 } from '@/lib/atlas/item-images';
 import type { AtlasLocation } from '@/lib/atlas/location';
 import { withOrigin } from '@/lib/atlas/pool';
+import { withCleanAtlasGlyph } from '@/lib/atlas/item-mutations';
 
 export type TransferAtlasEntryParams = ItemTransferParams<AtlasRecord, AtlasLocation>;
 
@@ -51,6 +52,7 @@ const transfer = createItemTransfer<AtlasRecord, AtlasLocation, AtlasEntryWithOr
   },
   nameOf: (record) => record.name,
   plannedOverrides: { fileStem: undefined },
+  cleanPlanned: withCleanAtlasGlyph,
   images: {
     carry: (repos, args) => carryAtlasEntryImages(repos, args),
     commitMoved: (itemId, pending) => commitMovedAtlasEntryImages(itemId, pending),

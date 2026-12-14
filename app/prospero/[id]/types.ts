@@ -95,6 +95,8 @@ export interface Project {
   webSearchProviderName?: string | null
   color?: string | null
   icon?: string | null
+  /** An SVG glyph, drawn instead of `icon` wherever a picture can be. */
+  iconSvg?: string | null
   characterRoster: ProjectCharacter[]
   defaultDisabledTools?: string[]
   defaultDisabledToolGroups?: string[]
@@ -106,10 +108,14 @@ export interface Project {
   updatedAt: string
 }
 
-/** The header's draft: the two fields its Edit form saves. */
+/** The header's draft: the fields its Edit form saves. */
 export interface HeaderDraft {
   name: string
   description: string
+  /** The project's emoji icon. */
+  icon: string
+  /** The project's SVG glyph, drawn instead of `icon` wherever a picture can be. */
+  iconSvg: string
 }
 
 export type TabType = 'chats' | 'files' | 'characters' | 'settings'

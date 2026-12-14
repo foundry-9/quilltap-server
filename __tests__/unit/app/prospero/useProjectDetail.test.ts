@@ -51,17 +51,17 @@ describe('useProjectDetail drafts (#170)', () => {
     await waitFor(() => expect(result.current.instructionsDraft).toBe('from another tab'))
   })
 
-  it('header save sends only name and description, and leaves an instructions draft alone', async () => {
+  it('header save sends only name, description and icon, and leaves an instructions draft alone', async () => {
     const { wrapper } = createQueryWrapper()
     const { result } = renderHook(() => useProjectDetail('p1'), { wrapper })
     await waitFor(() => expect(result.current.project?.name).toBe('Gatsby'))
 
     act(() => { result.current.setInstructionsDraft('typed, unsaved') })
     act(() => { result.current.startEditing() })
-    act(() => { result.current.setHeaderDraft({ name: 'Nick', description: '' }) })
+    act(() => { result.current.setHeaderDraft({ name: 'Nick', description: '', icon: '🗺️', iconSvg: '' }) })
     await act(async () => { await result.current.handleSaveHeader() })
 
-    expect(puts).toEqual([{ name: 'Nick', description: null }])
+    expect(puts).toEqual([{ name: 'Nick', description: null, icon: '🗺️', iconSvg: null }])
     expect(result.current.isEditing).toBe(false)
     expect(result.current.instructionsDraft).toBe('typed, unsaved')
   })

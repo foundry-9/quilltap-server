@@ -87,6 +87,7 @@ async function handleCreateGroup(req: NextRequest, { repos }: RequestContext) {
     instructions: validatedData.instructions || null,
     color: validatedData.color || null,
     icon: validatedData.icon || null,
+    iconSvg: validatedData.iconSvg || null,
     state: {},
   });
 

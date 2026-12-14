@@ -2,6 +2,7 @@ import type { TagVisualStyle } from '@/lib/schemas/types';
 
 export const DEFAULT_TAG_STYLE: TagVisualStyle = {
   emoji: null,
+  svg: null,
   foregroundColor: '#1f2937',
   backgroundColor: '#e5e7eb',
   emojiOnly: false,
@@ -17,6 +18,7 @@ export function mergeWithDefaultTagStyle(style?: Partial<TagVisualStyle> | null)
 
   return {
     emoji: typeof style.emoji === 'string' && style.emoji.length > 0 ? style.emoji : null,
+    svg: typeof style.svg === 'string' && style.svg.length > 0 ? style.svg : null,
     foregroundColor: style.foregroundColor || DEFAULT_TAG_STYLE.foregroundColor,
     backgroundColor: style.backgroundColor || DEFAULT_TAG_STYLE.backgroundColor,
     emojiOnly: style.emojiOnly ?? DEFAULT_TAG_STYLE.emojiOnly,

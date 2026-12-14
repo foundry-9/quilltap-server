@@ -54,6 +54,7 @@ export function ProjectDetailView({ projectId, onBack }: ProjectDetailViewProps)
     error,
     headerDraft,
     setHeaderDraft,
+    headerSvgError,
     instructionsDraft,
     setInstructionsDraft,
     instructionsDirty,
@@ -149,6 +150,7 @@ export function ProjectDetailView({ projectId, onBack }: ProjectDetailViewProps)
         isEditing={isEditing}
         draft={headerDraft}
         onDraftChange={setHeaderDraft}
+        svgError={headerSvgError}
         onEditClick={startEditing}
         onCancelEdit={cancelEditing}
         onSave={handleSaveHeader}

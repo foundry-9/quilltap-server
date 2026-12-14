@@ -1509,7 +1509,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `c0a2f49cd0f70f92b195b956c5bb43bcde5e0aab49a64de5adfba719adcbeed5`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `9a368de61d398298646f217428e1a9e78312005eeb59fbe8b9c31f9c4c6f16b3`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -2508,7 +2508,7 @@ Character groups: members, standing instructions, state, and a document store wi
 
 - `GET` query: `characterIds` string
 - `GET ?action=scenarios` query: `characterIds` string; `includeArchived` string
-- `POST` body: `name` string, required; `description` string | null; `instructions` string | null; `color` string | null; `icon` string | null
+- `POST` body: `name` string, required; `description` string | null; `instructions` string | null; `color` string | null; `icon` string | null; `iconSvg` string | null
 
 #### `/api/v1/groups/[id]`
 
@@ -2525,7 +2525,7 @@ Character groups: members, standing instructions, state, and a document store wi
 | DELETE | `reset-state` | destructive | Clear the group's state, returning the previous state |  | json |
 
 - `POST ?action=addMember` body: `characterId` string (uuid), required
-- `PUT` body: `name` string; `description` string | null; `instructions` string | null; `color` string | null; `icon` string | null
+- `PUT` body: `name` string; `description` string | null; `instructions` string | null; `color` string | null; `icon` string | null; `iconSvg` string | null
 - `DELETE ?action=removeMember` body: `characterId` string (uuid), required
 
 #### `/api/v1/groups/[id]/atlas`
@@ -3204,7 +3204,7 @@ Stored files as gallery entries: the /photos view, the user's saved pictures and
 | GET | — | read | List projects, newest first, with chat, file and character counts |  | json |
 | POST | — | write | Create a project with its document store and Scenarios folder |  | json |
 
-- `POST` body: `name` string, required; `description` string | null; `instructions` string | null; `allowAnyCharacter` boolean; `characterRoster` (string (uuid))[]; `color` string | null; `icon` string | null
+- `POST` body: `name` string, required; `description` string | null; `instructions` string | null; `allowAnyCharacter` boolean; `characterRoster` (string (uuid))[]; `color` string | null; `icon` string | null; `iconSvg` string | null
 
 #### `/api/v1/projects/[id]`
 
@@ -3236,7 +3236,7 @@ Stored files as gallery entries: the /photos view, the user's saved pictures and
 - `POST ?action=add-chat` body: `chatId` string (uuid), required
 - `POST ?action=add-file` body: `linkId` string, required; `fileId` refused (400)
 - `POST ?action=update-tool-settings` body: `defaultDisabledTools` string[], required; `defaultDisabledToolGroups` string[], required
-- `PUT` body: `name` string; `description` string | null; `instructions` string | null; `allowAnyCharacter` boolean; `characterRoster` (string (uuid))[]; `color` string | null; `icon` string | null; `defaultAgentModeEnabled` boolean | null; `defaultAvatarGenerationEnabled` boolean | null; `defaultImageProfileId` string (uuid) | null; `defaultRoleplayTemplateId` string (uuid) | null; `defaultAlertCharactersOfLanternImages` boolean | null; `answerConfirmationOverride` 'ON' | 'OFF' | null; `brahmaConnectionProfileId` string (uuid) | null; `webSearchProviderName` string | null; `backgroundDisplayMode` 'latest_chat' | 'theme'
+- `PUT` body: `name` string; `description` string | null; `instructions` string | null; `allowAnyCharacter` boolean; `characterRoster` (string (uuid))[]; `color` string | null; `icon` string | null; `iconSvg` string | null; `defaultAgentModeEnabled` boolean | null; `defaultAvatarGenerationEnabled` boolean | null; `defaultImageProfileId` string (uuid) | null; `defaultRoleplayTemplateId` string (uuid) | null; `defaultAlertCharactersOfLanternImages` boolean | null; `answerConfirmationOverride` 'ON' | 'OFF' | null; `brahmaConnectionProfileId` string (uuid) | null; `webSearchProviderName` string | null; `backgroundDisplayMode` 'latest_chat' | 'theme'
 - `PUT ?action=aesthetic` query: `kind` string
 - `DELETE ?action=remove-character` body: `characterId` string (uuid), required
 - `DELETE ?action=remove-chat` body: `chatId` string (uuid), required

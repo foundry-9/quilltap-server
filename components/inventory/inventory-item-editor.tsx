@@ -24,11 +24,12 @@ import { BaseModal } from '@/components/ui/BaseModal'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { queryKeys } from '@/lib/query/keys'
 import {
-  INVENTORY_SVG_MAX_BYTES,
   type InventoryInheritableField,
   type ResolvedInventoryItem,
 } from '@/lib/schemas/inventory.types'
-import { inventorySvgDataUri } from '@/lib/inventory/svg'
+import { GlyphEditor, glyphSvgRefusal } from '@/components/ui/glyph-editor'
+import { glyphSvgBytes } from '@/lib/glyph/svg'
+import { GLYPH_SVG_MAX_BYTES } from '@/lib/schemas/glyph.types'
 import {
   GENERAL_INVENTORY_CONTAINER,
   inventoryImagesUrl,
@@ -133,6 +134,7 @@ export function InventoryItemEditor({
   })
   const [touched, setTouched] = useState<Set<keyof Draft>>(new Set())
   const [saving, setSaving] = useState(false)
+  const [svgError, setSvgError] = useState<string | null>(null)
   const parent = useMemo(() => (item?.parentId ? poolItems.find((p) => p.id === item.parentId) ?? null : null), [item, poolItems])
   const { folders } = useInventoryFolders(container)
 
@@ -178,7 +180,7 @@ export function InventoryItemEditor({
     }
   }
 
-  const svgBytes = new TextEncoder().encode(draft.svg).length
+  const svgBytes = glyphSvgBytes(draft.svg)
   const inherited = (key: keyof Draft): boolean => {
     const field = DRAFT_FIELD[key]
     return isInstance && !!field && inherit.has(field)
@@ -236,8 +238,8 @@ export function InventoryItemEditor({
       showErrorToast('An object needs a name')
       return
     }
-    if (svgBytes > INVENTORY_SVG_MAX_BYTES) {
-      showErrorToast(`An SVG glyph may be at most ${INVENTORY_SVG_MAX_BYTES / 1024} KB`)
+    if (svgBytes > GLYPH_SVG_MAX_BYTES) {
+      showErrorToast(`An SVG glyph may be at most ${GLYPH_SVG_MAX_BYTES / 1024} KB`)
       return
     }
     const body = buildBody()
@@ -257,6 +259,7 @@ export function InventoryItemEditor({
       }
       onSaved()
     } catch (error) {
+      setSvgError(glyphSvgRefusal(error))
       showErrorToast(describeInventoryRefusal(error, 'The object would not be saved'))
     } finally {
       setSaving(false)
@@ -280,7 +283,7 @@ export function InventoryItemEditor({
     )
   }
 
-  const textField = (key: 'name' | 'title' | 'emoji', label: string, placeholder?: string) => (
+  const textField = (key: 'name' | 'title', label: string, placeholder?: string) => (
     <div className="space-y-1">
       <div className="flex items-center justify-between">
         <label className="text-sm qt-text" htmlFor={`inventory-${key}`}>{label}</label>
@@ -417,8 +420,7 @@ export function InventoryItemEditor({
             </div>
           </div>
         )}
-        <div className="grid md:grid-cols-2 gap-3">
-          {textField('emoji', 'Emoji glyph', isKit ? '🎒' : '🗡️')}
+        <div className="space-y-1">
           <ItemFolderField
             id="inventory-folder"
             folders={folders}
@@ -433,30 +435,25 @@ export function InventoryItemEditor({
           />
         </div>
         <div className="space-y-1">
-          <div className="flex items-center justify-between">
-            <label className="text-sm qt-text" htmlFor="inventory-svg">SVG glyph</label>
-            {inheritToggle('svg')}
-          </div>
-          <div className="flex items-start gap-3">
-            <textarea
-              id="inventory-svg"
-              rows={3}
-              className={`qt-textarea flex-1 font-mono text-xs ${inherited('svg') ? 'opacity-60' : ''}`}
-              value={inherited('svg') ? parentValue('svg') : draft.svg}
-              placeholder="<svg viewBox='0 0 24 24'>…</svg>"
-              onChange={(e) => set('svg', e.target.value)}
-            />
-            <div className="flex flex-col items-center gap-1">
-              <span className="inline-flex items-center justify-center w-12 h-12 rounded border qt-border-default qt-bg-muted">
-                {(inherited('svg') ? parentValue('svg') : draft.svg).trim().startsWith('<svg') && (
-                  <img src={inventorySvgDataUri(inherited('svg') ? parentValue('svg') : draft.svg)} alt="" className="w-10 h-10 object-contain" />
-                )}
-              </span>
-              <span className={`qt-text-xs ${svgBytes > INVENTORY_SVG_MAX_BYTES ? 'qt-text-destructive' : 'qt-text-secondary'}`}>
-                {(svgBytes / 1024).toFixed(1)} / {INVENTORY_SVG_MAX_BYTES / 1024} KB
-              </span>
-            </div>
-          </div>
+          <div className="text-sm qt-text">Glyph</div>
+          <GlyphEditor
+            emoji={inherited('emoji') ? parentValue('emoji') : draft.emoji}
+            svg={inherited('svg') ? parentValue('svg') : draft.svg}
+            emojiDimmed={inherited('emoji')}
+            svgDimmed={inherited('svg')}
+            emojiHeader={inheritToggle('emoji')}
+            svgHeader={inheritToggle('svg')}
+            emojiPlaceholder={isKit ? '🎒' : '🗡️'}
+            svgError={svgError}
+            onChange={(patch) => {
+              if (patch.emoji !== undefined) set('emoji', patch.emoji)
+              // A blur that changed nothing must not end an inheritance.
+              if (patch.svg !== undefined && patch.svg !== (inherited('svg') ? parentValue('svg') : draft.svg)) {
+                setSvgError(null)
+                set('svg', patch.svg)
+              }
+            }}
+          />
         </div>
         {areaField('metadataText', 'Metadata', 'Free-form JSON object for anything else (weight, value, charges…).', 3)}
         {item && <ItemPicturesSection spec={INVENTORY_PICTURES} container={container} itemId={item.id} itemTitle={item.title || item.name} />}

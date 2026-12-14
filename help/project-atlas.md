@@ -21,7 +21,7 @@ Open a project in Prospero (the projects screen) and expand the card titled **Th
 ## Rules for the project's Atlas
 
 - **The project roster does not apply.** The roster limits what a character can take from a project, such as its files, its wardrobe and its Inventory shelf. Nothing is taken from the Atlas, so every character in the project can be told its entries, whether or not they are on the roster. See [Project Characters](project-characters.md).
-- **Everything else works as in the main Atlas.** Names, aliases, the graphic prompt and its 200-character warning, knowledge, pictures, folders, moving and copying between shelves, archiving and drafting with Brahma all work as described in [The Atlas](atlas.md).
+- **Everything else works as in the main Atlas.** Names, aliases, the graphic prompt and its 200-character warning, knowledge, the glyph (an emoji or SVG icon), pictures, folders, moving and copying between shelves, archiving and drafting with Brahma all work as described in [The Atlas](atlas.md).
 
 ## If something goes wrong
 

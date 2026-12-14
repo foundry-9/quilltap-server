@@ -12,10 +12,15 @@ Settings are spread over cards on the project page. Open **Library**, choose **P
 
 ## Project Name and Description
 
-Click **Edit** in the project header. The name and description turn into text boxes.
+Click **Edit** in the project header. The name and description turn into text boxes, and an **Icon** editor opens below them.
 
 - **Name.** Required, up to 100 characters.
 - **Description.** Up to 2,000 characters. It is shown on the project page and on the project's card in the list.
+- **Icon.** An **Emoji** and, if you like, an **SVG** drawing shown in its place. The icon appears on the project's card, in the page header and in the file picker's list of projects. A project with no icon shows a folder.
+
+In the **Emoji** field you can type a colon and part of an emoji's name, such as `:mask`, and pick from the list that opens (arrow keys and Enter or Tab, or click), or type the full name with a closing colon, such as `:performing_arts:`, to insert it at once. Any short text up to 16 characters is also accepted.
+
+An SVG is a small drawing stored as text. Paste its code into the **SVG** box, or choose **Choose file…** to load a `.svg` file from your computer; the file is read in your browser and nothing is uploaded. It can be at most 16 KB, and the meter under the preview shows how much you are using. When it saves, Quilltap removes anything that could run or load from elsewhere: scripts, styles, embedded web content, event handlers and links to outside files. An SVG drawn in one color using `currentColor` (or with no color set) takes the color of the text around it, so it suits light and dark themes; one with its own colors keeps them. **Clear** removes the SVG. The emoji is kept when you add an SVG and is still used wherever only text can appear. If the SVG cannot be used, a message appears under the box and the change is not saved.
 
 Click **Save** to keep the change or **Cancel** to throw it away.
 

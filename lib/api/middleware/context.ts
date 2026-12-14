@@ -11,7 +11,7 @@ import { getServerSession, type ExtendedSession } from '@/lib/auth/session';
 import { getRepositoriesSafe, type RepositoryContainer } from '@/lib/repositories/factory';
 import { startupState, type StartupStop } from '@/lib/startup/startup-state';
 import { logger } from '@/lib/logger';
-import { validationError, serverError, badRequest, errorResponse } from '@/lib/api/responses';
+import { validationError, serverError, badRequest, errorResponse, glyphSvgErrorResponse } from '@/lib/api/responses';
 import { guardRequestBodyParsers, RequestBodyParseError } from '@/lib/api/request-body';
 import type { User } from '@/lib/schemas/types';
 import { ProjectStoreUnavailableError } from '@/lib/projects/project-store/schema';
@@ -293,6 +293,9 @@ async function handleRouteError(
       });
       return badRequest(error.message);
     }
+    // A glyph SVG the sanitiser refused, from any surface's write.
+    const glyphRefusal = glyphSvgErrorResponse(error);
+    if (glyphRefusal) return glyphRefusal;
     const method = request.method;
     const url = new URL(request.url).pathname;
     // A project/group/character whose backing document store (or character vault)

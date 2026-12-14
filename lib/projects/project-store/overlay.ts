@@ -25,12 +25,15 @@ import {
   ProjectStoreUnavailableError,
 } from './schema';
 
+import { withReadableGlyphSvg } from '@/lib/glyph/write';
+
 const overlay = createDocumentStoreOverlay<Project, ProjectProperties>({
   entityLabel: 'project',
   entityLabelCapitalized: 'Project',
   idLogKey: 'projectId',
   propertyKeys: Object.keys(ProjectPropertiesSchema.shape),
-  parseProperties: (value) => ProjectPropertiesSchema.parse(value),
+  // A hand-edited over-cap glyph SVG is treated as absent, not a broken store.
+  parseProperties: (value) => ProjectPropertiesSchema.parse(withReadableGlyphSvg(value, 'iconSvg', { surface: 'project' })),
   managedFields: PROJECT_STORE_MANAGED_FIELDS,
   paths: {
     properties: PROJECT_PROPERTIES_JSON_PATH,

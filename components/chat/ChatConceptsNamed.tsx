@@ -20,6 +20,7 @@
 
 import type { ReactNode } from 'react'
 import { Icon } from '@/components/ui/icon'
+import { Glyph } from '@/components/ui/glyph'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { AbsentCharacterCardView, AtlasCardView } from '@/components/chat/MentionChip'
 import { requestMessageReveal } from '@/lib/chat/message-navigation'
@@ -42,6 +43,7 @@ function ConceptRow({
   text,
   imageSrc,
   fallbackIcon,
+  glyph = null,
   card,
   onRevealed,
 }: {
@@ -52,6 +54,8 @@ function ConceptRow({
   /** The picture's URL, if there is one. */
   imageSrc: string | null | undefined
   fallbackIcon: 'atlas' | 'user'
+  /** An Atlas entry's glyph: this list is a compact place, so the glyph leads when there is one. */
+  glyph?: ReactNode
   card: ReactNode
   onRevealed?: () => void
 }) {
@@ -67,7 +71,11 @@ function ConceptRow({
           }}
           aria-label={`${name}: go to where it is first named`}
         >
-          {imageSrc ? (
+          {glyph ? (
+            <span className="qt-chat-concepts-thumb qt-chat-concepts-thumb-empty" aria-hidden="true">
+              {glyph}
+            </span>
+          ) : imageSrc ? (
             <img
               className="qt-chat-concepts-thumb"
               src={imageSrc}
@@ -141,6 +149,7 @@ export function ChatConceptsNamed({
             text={m.text}
             imageSrc={m.card.imageFileId ? `/api/v1/files/${m.card.imageFileId}?action=thumbnail` : null}
             fallbackIcon="atlas"
+            glyph={m.card.emoji || m.card.svg ? <Glyph svg={m.card.svg} emoji={m.card.emoji} size="inherit" /> : null}
             card={<AtlasCardView card={m.card} hint={REVEAL_HINT} />}
             onRevealed={onRevealed}
           />

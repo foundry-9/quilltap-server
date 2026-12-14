@@ -22,7 +22,7 @@ jest.mock('@/lib/memory/cheap-llm-tasks', () => ({ stripToolArtifacts: (s: strin
 
 import { addCharacter, getFakeRepos, resetStore } from '@/__tests__/helpers/inventory-fake-store'
 import { resolveAtlasLocation, type AtlasLocation } from '@/lib/atlas/location'
-import { createAtlasEntry } from '@/lib/atlas/item-mutations'
+import { createAtlasEntry, updateAtlasEntry } from '@/lib/atlas/item-mutations'
 import { loadAtlasPool } from '@/lib/atlas/pool'
 import {
   ATLAS_LORE_CUT_MARK,
@@ -129,6 +129,19 @@ describe('the recent window', () => {
     const events = [scenarioRow, line('m1', 'p-b')]
     const section = await build('c-b', 'p-b', { events, recent: ['By the lighthouse.'] })
     expect(section).toContain('### Lighthouse\nAppearance: A white tower.')
+  })
+})
+
+describe('the glyph', () => {
+  it('reaches no prompt: an entry renders the same with or without one', async () => {
+    const events = [scenarioRow, line('m1', 'p-b')]
+    const before = await build('c-b', 'p-b', { events, recent: ['By the lighthouse.'] })
+    const general = await at('general', null)
+    const [lighthouse] = (await general.readEntries(true)).filter((e) => e.name === 'Lighthouse')
+    await updateAtlasEntry(general, lighthouse, { emoji: '🗼', svg: '<svg><circle r="2" fill="currentColor"/></svg>' })
+    const after = await build('c-b', 'p-b', { events, recent: ['By the lighthouse.'] })
+    expect(after).toBe(before)
+    expect(after).not.toMatch(/🗼|<svg/)
   })
 })
 

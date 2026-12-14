@@ -36,6 +36,8 @@ const record = (fields: Partial<AtlasRecord> = {}): AtlasRecord => ({
   graphicPrompt: "A 1930's roadster, silver.",
   knowledge: '## History\n\nBought in *Monaco*.\n\n- fast\n- loud',
   imageFileId: null,
+  emoji: null,
+  svg: null,
   metadata: { era: 'jazz' },
   folder: '',
   archivedAt: null,
@@ -75,6 +77,30 @@ describe('round trip', () => {
     const always = serializeAtlasRecord(record({ alwaysOn: true }))
     expect(always).toContain('\nalwaysOn: true\n')
     expect(parseAtlasEntryFile({ relativePath: 'Atlas/C.md', content: always })?.alwaysOn).toBe(true)
+  })
+
+  it('writes the glyph only when it is set, and round-trips an emoji and a multi-line SVG', () => {
+    const plain = serializeAtlasRecord(record())
+    expect(plain).not.toMatch(/\nemoji:|\nsvg:/)
+    const svg = '<svg viewBox="0 0 24 24">\n  <path d="M0 0L4 4" stroke="currentColor"/>\n</svg>'
+    const withGlyph = serializeAtlasRecord(record({ emoji: '🚗', svg }))
+    const back = parseAtlasEntryFile({ relativePath: 'Atlas/C.md', content: withGlyph })
+    expect(back?.emoji).toBe('🚗')
+    expect(back?.svg).toBe(svg)
+  })
+
+  it('reads a file without the glyph keys as having none', () => {
+    const back = parseAtlasEntryFile({ relativePath: 'Atlas/C.md', content: serializeAtlasRecord(record()) })
+    expect(back).toMatchObject({ emoji: null, svg: null })
+  })
+
+  it('treats a hand-written over-cap SVG as absent rather than skipping the entry', () => {
+    const huge = `<svg>${'<path d="M0 0"/>'.repeat(2000)}</svg>`
+    const text = serializeAtlasRecord(record({ emoji: '🚗' })).replace('\nemoji:', `\nsvg: '${huge}'\nemoji:`)
+    const back = parseAtlasEntryFile({ relativePath: 'Atlas/C.md', content: text })
+    expect(back).not.toBeNull()
+    expect(back?.svg).toBeNull()
+    expect(back?.emoji).toBe('🚗')
   })
 
   it('reads an empty body as no knowledge', () => {

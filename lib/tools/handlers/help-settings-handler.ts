@@ -25,6 +25,17 @@ const logger_ = logger.child({ module: 'help-settings-handler' })
 /**
  * Context required for help settings execution
  */
+
+/** The legacy tag-style map with each style's SVG glyph left out. */
+function withoutGlyphSvgs(styles: Record<string, Record<string, unknown>>): Record<string, Record<string, unknown>> {
+  return Object.fromEntries(
+    Object.entries(styles).map(([tagId, style]) => {
+      const { svg: _svg, ...rest } = style;
+      return [tagId, rest];
+    }),
+  );
+}
+
 export interface HelpSettingsToolContext {
   /** User ID for scoping queries */
   userId: string
@@ -160,7 +171,8 @@ async function fetchCategorySettings(
         themePreference: settings?.themePreference || null,
         avatarDisplayMode: settings?.avatarDisplayMode || null,
         avatarDisplayStyle: settings?.avatarDisplayStyle || null,
-        tagStyles: settings?.tagStyles || null,
+        // A tag style's SVG glyph never reaches a model; its emoji is what stands for it in text.
+        tagStyles: settings?.tagStyles ? withoutGlyphSvgs(settings.tagStyles) : null,
         dynamicBackgrounds: settings?.dynamicBackgrounds || null,
       }
     }

@@ -172,4 +172,5 @@ export interface GroupBadge {
   description?: string | null
   color?: string | null
   icon?: string | null
+  iconSvg?: string | null
 }

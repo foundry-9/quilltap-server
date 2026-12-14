@@ -56,7 +56,8 @@ export type AtlasWriteGuard = ItemWriteGuard<AtlasRecord>;
 
 /**
  * The file a record serialises to: frontmatter carrying
- * {@link ATLAS_FRONTMATTER_KEYS} in schema order (`alwaysOn` only when true),
+ * {@link ATLAS_FRONTMATTER_KEYS} in schema order (`alwaysOn` only when true,
+ * the glyph's `emoji` and `svg` only when set),
  * then a blank line and the knowledge verbatim as the body.
  */
 export function serializeAtlasRecord(record: AtlasRecord): string {
@@ -65,6 +66,8 @@ export function serializeAtlasRecord(record: AtlasRecord): string {
   for (const key of ATLAS_FRONTMATTER_KEYS) {
     // `alwaysOn` is written only when set, so an ordinary entry's file is unchanged by the field.
     if (key === 'alwaysOn' && source[key] !== true) continue;
+    // So is the glyph: an entry without one keeps the file it had.
+    if ((key === 'emoji' || key === 'svg') && (source[key] === null || source[key] === '')) continue;
     if (source[key] !== undefined) front[key] = source[key];
   }
   const knowledge = record.knowledge?.replace(/\s+$/, '') ?? '';

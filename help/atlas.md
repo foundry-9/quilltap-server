@@ -40,6 +40,7 @@ Click **+ New Entry** to create one. The editor has these fields:
 - **Graphic prompt.** What the thing looks like, in a sentence or two. It is used as a reference for image models and for a character asked to describe the thing. A counter warns you when it passes 200 characters, because image models work best with short descriptions. It never stops you saving a longer one.
 - **Knowledge.** Everything else, in Markdown: history, quirks, who owns it, what is hidden under the floor. It uses the same editor as the rest of Quilltap.
 - **Always on.** Off by default. When ticked, the entry is passed to every character who can reach it on every turn, whether or not anyone names it. Use it for the few facts a character must never lose track of, such as the rules of the setting or the state of the world. See the **Always-on entries** section below. The entry's row in the Atlas shows "Always on" before its appearance.
+- **Glyph.** An optional **Emoji**, and an **SVG** drawing shown in its place, for small spaces. See "An entry's glyph" below.
 - **Folder** and **Pictures**, described below.
 
 Below the name and aliases, the editor can show a notice in two cases. The first is when another entry within reach also answers to one of your words. The nearer shelf wins that word. The second is when a word is a character's name or alias. People always take priority over things, so a word that a character answers to never brings up an entry. Rename one of them if you meant otherwise.
@@ -98,6 +99,16 @@ To see a picture full screen, click the thumbnail on the entry's row, or click a
 - **Copy** copies the image to the clipboard.
 
 None of these change the entry's own gallery.
+
+## An entry's glyph
+
+A glyph is a small mark for an entry in places with no room for a picture. The entry's picture still comes first: the entry's row shows its current picture, and shows the glyph only when the entry has no picture (and the Atlas icon when it has neither). The **Concepts Named** list in the chat sidebar shows the glyph when there is one, and the chip's card shows it beside the name.
+
+In the **Emoji** field you can type a colon and part of an emoji's name, such as `:mask`, and pick from the list that opens (arrow keys and Enter or Tab, or click), or type the full name with a closing colon, such as `:performing_arts:`, to insert it at once. Any short text up to 16 characters is also accepted.
+
+An SVG is a small drawing stored as text. Paste its code into the **SVG** box, or choose **Choose file…** to load a `.svg` file from your computer; the file is read in your browser and nothing is uploaded. It can be at most 16 KB, and the meter under the preview shows how much you are using. When it saves, Quilltap removes anything that could run or load from elsewhere: scripts, styles, embedded web content, event handlers and links to outside files. An SVG drawn in one color using `currentColor` (or with no color set) takes the color of the text around it, so it suits light and dark themes; one with its own colors keeps them. **Clear** removes the SVG. The emoji is kept when you add an SVG and is still used wherever only text can appear.
+
+The glyph is for you only. It is not told to characters and no tool reads or changes it. It is stored in the entry's file as `emoji` and `svg` in the frontmatter, written only when set.
 
 ## Always-on entries
 

@@ -110,6 +110,11 @@ export interface ItemTransferConfig<R extends TransferableItem, L extends ItemTr
    */
   remapReferences?(planned: R, idMap: ReadonlyMap<string, string>): R;
   /**
+   * Clean a planned record before it is written at the destination (an Atlas
+   * entry's glyph SVG through its sanitiser). Called for every traveller.
+   */
+  cleanPlanned?(planned: R): R;
+  /**
    * An item with no current picture keeps its stored `imageFileId` as it is
    * (true), rather than writing null (the default).
    */
@@ -206,6 +211,7 @@ export function createItemTransfer<R extends TransferableItem, L extends ItemTra
         ...overrides,
       } as R;
       if (companions && config.remapReferences) planned = config.remapReferences(planned, idMap);
+      if (config.cleanPlanned) planned = config.cleanPlanned(planned);
       return { original, planned, mode, guard: destinationRules(planned, { ...meta, travellerId: original.id }) };
     });
 

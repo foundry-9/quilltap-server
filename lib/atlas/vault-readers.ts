@@ -24,6 +24,7 @@ import type { DocMountDocumentWithLink as DocMountDocument } from '@/lib/databas
 import { parseFrontmatter } from '@/lib/doc-edit/markdown-parser';
 import { ATLAS_FOLDER, folderOfAtlasPath, isAtlasEntryDocumentPath, joinFolder } from '@/lib/atlas/folders';
 import { sanitizeFileName } from '@/lib/mount-index/sanitize-file-name';
+import { withReadableGlyphSvg } from '@/lib/glyph/write';
 import {
   ATLAS_FRONTMATTER_KEYS,
   AtlasEntrySchema,
@@ -104,7 +105,8 @@ export function parseAtlasEntryFile(
   }
   cleaned.knowledge = atlasKnowledgeOfBody(content.slice(parsed.bodyStartOffset));
 
-  const result = AtlasEntrySchema.omit({ folder: true }).safeParse(cleaned);
+  const readable = withReadableGlyphSvg(cleaned, 'svg', { surface: 'atlas', id: raw.id });
+  const result = AtlasEntrySchema.omit({ folder: true }).safeParse(readable);
   if (!result.success) {
     warn('Atlas entry failed validation; skipped', {
       entryId: raw.id,

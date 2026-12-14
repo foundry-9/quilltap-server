@@ -77,6 +77,7 @@ export const POST = createContextHandler(async (req: NextRequest, { repos }) => 
     characterRoster: validatedData.characterRoster,
     color: validatedData.color || null,
     icon: validatedData.icon || null,
+    iconSvg: validatedData.iconSvg || null,
     defaultDisabledTools: [],
     defaultDisabledToolGroups: [],
     state: {},

@@ -8,6 +8,7 @@
  */
 
 import { z } from 'zod';
+import { GlyphEmojiSchema, GlyphSvgSchema } from './glyph.types';
 
 // Re-export theme types for convenience
 export { ThemePreferenceSchema, type ThemePreference } from '@/lib/themes/types';
@@ -80,7 +81,9 @@ export const HexColorSchema = z.string().regex(/^#(?:[0-9a-fA-F]{3}){1,2}$/);
 
 // Tag visual style for customization
 export const TagVisualStyleSchema = z.object({
-  emoji: z.string().max(8).optional().nullable(),
+  emoji: GlyphEmojiSchema.optional().nullable(),
+  /** An SVG glyph, drawn instead of the emoji wherever a picture can be (sanitised on write). */
+  svg: GlyphSvgSchema.optional().nullable(),
   foregroundColor: HexColorSchema.default('#1f2937'),
   backgroundColor: HexColorSchema.default('#e5e7eb'),
   emojiOnly: z.boolean().default(false),

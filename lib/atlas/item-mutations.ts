@@ -20,6 +20,7 @@
 import { archivedPatch, foldItemName, nextCopyTitle } from '@/lib/mount-index/item-rules';
 import { randomUUID } from 'crypto';
 import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import {
   normalizeAtlasAliases,
@@ -37,6 +38,7 @@ import { moveItemsToFolderIn, type ItemFolderKind } from '@/lib/mount-index/item
 import { AtlasNameTakenError, AtlasRefusal, AtlasShapeError } from '@/lib/atlas/errors';
 import type { AtlasLocation, AtlasWriteGuard } from '@/lib/atlas/location';
 import { cleanupAtlasEntryImages } from '@/lib/atlas/item-images';
+import { sanitizeGlyphSvgForWrite } from '@/lib/glyph/write';
 
 /** The Atlas's folder kind: its rules and its path error. */
 export const ATLAS_FOLDER_KIND: ItemFolderKind = {
@@ -60,6 +62,36 @@ function logOp(op: string, location: AtlasLocation, meta: Record<string, unknown
 }
 
 /** Text fields: an empty or whitespace-only value is no value. */
+/** An entry's emoji as stored: trimmed, empty is none. */
+function cleanEmoji(value: string | null | undefined): string | null {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : null;
+}
+
+/** An entry's glyph SVG as stored: cleaned (a 400 when it will not do), empty is none. */
+function cleanSvg(value: string | null | undefined, id: string | null): string | null {
+  return sanitizeGlyphSvgForWrite(value ?? null, { surface: 'atlas', id }) ?? null;
+}
+
+/**
+ * A record about to be written somewhere new (a duplicate, a copy, a
+ * transfer) with its glyph SVG cleaned again: it may have come from a file
+ * edited by hand. One that will not clean is dropped with a warning rather
+ * than refusing the copy.
+ */
+export function withCleanAtlasGlyph<R extends Pick<AtlasRecord, 'id' | 'svg'>>(record: R): R {
+  if (!record.svg) return record;
+  try {
+    return { ...record, svg: cleanSvg(record.svg, record.id) };
+  } catch (error) {
+    logger.warn('[AtlasMutations] Dropped a glyph SVG that would not clean on copy', {
+      entryId: record.id,
+      error: getErrorMessage(error),
+    });
+    return { ...record, svg: null };
+  }
+}
+
 function cleanText(value: string | null | undefined): string | null {
   if (value === null || value === undefined) return null;
   const trimmed = value.replace(/\s+$/, '');
@@ -111,6 +143,8 @@ async function newEntryRecord(
     graphicPrompt: cleanText(body.graphicPrompt),
     knowledge: cleanText(body.knowledge),
     imageFileId: opts.preserve?.imageFileId ?? null,
+    emoji: cleanEmoji(body.emoji),
+    svg: cleanSvg(body.svg, opts.preserve?.id ?? null),
     metadata: body.metadata ?? {},
     folder: body.folder ? await resolveFolder(body.folder) : '',
     archivedAt,
@@ -207,6 +241,8 @@ export async function updateAtlasEntry(
   if (fields.alwaysOn !== undefined) patch.alwaysOn = fields.alwaysOn;
   if (fields.graphicPrompt !== undefined) patch.graphicPrompt = cleanText(fields.graphicPrompt);
   if (fields.knowledge !== undefined) patch.knowledge = cleanText(fields.knowledge);
+  if (fields.emoji !== undefined) patch.emoji = cleanEmoji(fields.emoji);
+  if (fields.svg !== undefined) patch.svg = cleanSvg(fields.svg, current.id);
   if (fields.metadata !== undefined) patch.metadata = fields.metadata;
   if (body.imageFileId !== undefined) patch.imageFileId = body.imageFileId;
   if (folder !== undefined && !isSameFolder(folder, current.folder)) patch.folder = await location.resolveFolder(folder);
@@ -250,7 +286,7 @@ export async function deleteAtlasEntry(
 /** The record a copy writes: a new id and timestamps, nothing archived, no picture. */
 function copyRecord(source: AtlasRecord, folder: string, name?: string): AtlasRecord {
   const now = new Date().toISOString();
-  return {
+  return withCleanAtlasGlyph({
     ...source,
     id: randomUUID(),
     folder,
@@ -260,7 +296,7 @@ function copyRecord(source: AtlasRecord, folder: string, name?: string): AtlasRe
     createdAt: now,
     updatedAt: now,
     fileStem: undefined,
-  };
+  });
 }
 
 /** Duplicate one entry beside itself, named `(copy)`. */

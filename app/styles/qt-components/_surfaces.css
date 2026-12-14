@@ -1503,6 +1503,19 @@
     right: 0;
   }
 
+  /* The anchor an emoji field (`EmojiField`, components/ui/emoji-field.tsx)
+     puts on <body> over its input, for the same menu. It passes the pointer
+     through to the input under it; the menu takes it back. */
+  .qt-emoji-field-anchor {
+    position: fixed;
+    pointer-events: none;
+    z-index: 200;
+  }
+
+  .qt-emoji-field-anchor > .qt-typeahead-menu {
+    pointer-events: auto;
+  }
+
   /* The `#` document menu: a row is a path and the store it lives in, both
      long. The menu is wider, and the store name is what truncates — the path
      is what the writer is choosing by. */

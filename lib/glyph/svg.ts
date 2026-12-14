@@ -1,11 +1,12 @@
 /**
- * Inventory SVG glyphs — the sanitiser every write passes an object's inline
- * `svg` through.
+ * Glyph SVGs — the one sanitiser every stored glyph SVG passes through on
+ * write (tags, groups, projects, Atlas entries, Inventory objects), and the
+ * helpers `<Glyph>` draws with.
  *
  * A glyph is an icon, not a document: it is rendered through an `<img>` data
- * URI (where no script can run anyway), but it is also stored, exported and
- * shown in the Scriptorium, so it is cleaned on write. The sanitiser is an
- * allowlist over a small tokenizer — no DOM on the server:
+ * URI or a CSS mask (where no script can run anyway), but it is also stored,
+ * exported and shown in the Scriptorium, so it is cleaned on write. The
+ * sanitiser is an allowlist over a small tokenizer — no DOM on the server:
  *
  *   - the root must be `<svg>`; comments, CDATA, processing instructions and
  *     `<!DOCTYPE>` (and with it any entity declaration) are dropped;
@@ -14,20 +15,23 @@
  *   - `on*` attributes are dropped, as is `href` / `xlink:href` unless it
  *     names a fragment (`#id`), any value carrying `javascript:` or a
  *     `url(` that is not `url(#…)`, and `style` carrying `url(` at all;
- *   - the result may be at most {@link INVENTORY_SVG_MAX_BYTES}.
+ *   - the result may be at most {@link GLYPH_SVG_MAX_BYTES}.
+ *
+ * `data:image/svg+xml` for a stored glyph is built here and nowhere else
+ * (`__tests__/unit/lib/glyph/glyph-chokepoint.test.ts`).
  *
  * Client-safe: pure.
  *
- * @module lib/inventory/svg
+ * @module lib/glyph/svg
  */
 
-import { INVENTORY_SVG_MAX_BYTES } from '@/lib/schemas/inventory.types';
+import { GLYPH_SVG_MAX_BYTES } from '@/lib/schemas/glyph.types';
 
 /** The glyph is not an SVG, or is too large once cleaned (a 400 at the route). */
-export class InventorySvgError extends Error {
+export class GlyphSvgError extends Error {
   constructor(message: string) {
     super(message);
-    this.name = 'InventorySvgError';
+    this.name = 'GlyphSvgError';
   }
 }
 
@@ -73,10 +77,10 @@ function cleanStartTag(name: string, rawAttributes: string, selfClosing: boolean
 
 /**
  * Clean an operator's SVG. Returns null for an empty input, the cleaned
- * markup otherwise; throws {@link InventorySvgError} when the input is not an
+ * markup otherwise; throws {@link GlyphSvgError} when the input is not an
  * `<svg>` or the result is over the cap.
  */
-export function sanitizeInventorySvg(input: string | null | undefined): string | null {
+export function sanitizeGlyphSvg(input: string | null | undefined): string | null {
   if (input == null) return null;
   const source = input.trim();
   if (source.length === 0) return null;
@@ -155,7 +159,7 @@ export function sanitizeInventorySvg(input: string | null | undefined): string |
     const rawAttributes = rawTag.slice(name.length, selfClosing ? -1 : undefined);
 
     if (!sawRoot) {
-      if (lower !== 'svg') throw new InventorySvgError('An SVG glyph must start with an <svg> element');
+      if (lower !== 'svg') throw new GlyphSvgError('An SVG glyph must start with an <svg> element');
       sawRoot = true;
     }
 
@@ -178,10 +182,10 @@ export function sanitizeInventorySvg(input: string | null | undefined): string |
     else out.push(`</${top}>`);
   }
 
-  if (!sawRoot) throw new InventorySvgError('An SVG glyph must start with an <svg> element');
+  if (!sawRoot) throw new GlyphSvgError('An SVG glyph must start with an <svg> element');
   const cleaned = out.join('').trim();
-  if (new TextEncoder().encode(cleaned).length > INVENTORY_SVG_MAX_BYTES) {
-    throw new InventorySvgError(`An SVG glyph may be at most ${INVENTORY_SVG_MAX_BYTES / 1024} KB`);
+  if (new TextEncoder().encode(cleaned).length > GLYPH_SVG_MAX_BYTES) {
+    throw new GlyphSvgError(`An SVG glyph may be at most ${GLYPH_SVG_MAX_BYTES / 1024} KB`);
   }
   return cleaned;
 }
@@ -217,7 +221,73 @@ function escapeText(text: string): string {
   return text.replace(/&(?![a-z0-9#]+;)/gi, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-/** The `<img src>` a glyph renders through. */
-export function inventorySvgDataUri(svg: string): string {
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+
+/**
+ * The markup with the SVG namespace on its root. Inline in HTML an `<svg>`
+ * needs none, so pasted icons often lack it; as an image (an `<img>` or a
+ * mask) a browser draws nothing without it.
+ */
+function withSvgNamespace(svg: string): string {
+  const root = /<svg\b[^>]*>/i.exec(svg);
+  if (!root || /\sxmlns\s*=/i.test(root[0])) return svg;
+  const at = root.index + 4;
+  return `${svg.slice(0, at)} xmlns="${SVG_NAMESPACE}"${svg.slice(at)}`;
+}
+
+/** The `<img src>` (or mask image) a glyph renders through. */
+export function glyphSvgDataUri(svg: string): string {
+  return `data:image/svg+xml;utf8,${encodeURIComponent(withSvgNamespace(svg))}`;
+}
+
+/** The size of an SVG in UTF-8 bytes, which is what the cap counts. */
+export function glyphSvgBytes(svg: string): number {
+  return new TextEncoder().encode(svg).length;
+}
+
+/**
+ * A stored SVG as a reader should use it: null when absent, empty, or over
+ * the cap. A file edited by hand bypassed the write-time sanitiser and its
+ * cap; an over-cap one is treated as no glyph rather than failing the read.
+ * The SVG is still never inlined, so nothing in it can run.
+ */
+export function glyphSvgForRead(svg: string | null | undefined): string | null {
+  if (typeof svg !== 'string' || svg.trim().length === 0) return null;
+  return glyphSvgBytes(svg) > GLYPH_SVG_MAX_BYTES ? null : svg;
+}
+
+const PAINT_PROPERTIES = ['fill', 'stroke', 'stop-color', 'color'];
+const PAINT_ATTRIBUTE_RE = /\s(fill|stroke|stop-color|color)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+const STYLE_ATTRIBUTE_RE = /\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+const NON_MONOCHROME_ELEMENT_RE = /<\s*(lineargradient|radialgradient|pattern)\b/i;
+
+/** True for a paint value that follows the text colour or paints nothing. */
+function isMonochromePaint(value: string): boolean {
+  const v = value.trim().toLowerCase();
+  return v === 'currentcolor' || v === 'none';
+}
+
+/**
+ * True when an SVG paints only in `currentColor` (or not at all): every
+ * `fill`, `stroke`, `stop-color` and `color`, as an attribute or inside a
+ * `style` attribute, is `currentColor` or `none` or absent, and there is no
+ * gradient or pattern. Such an SVG is drawn as a mask in the surrounding text
+ * colour; any other is drawn as it is. Computed from the markup, never stored.
+ */
+export function glyphSvgIsMonochrome(svg: string): boolean {
+  if (NON_MONOCHROME_ELEMENT_RE.test(svg)) return false;
+  for (const match of svg.matchAll(PAINT_ATTRIBUTE_RE)) {
+    if (!isMonochromePaint(match[2] ?? match[3] ?? '')) return false;
+  }
+  for (const match of svg.matchAll(STYLE_ATTRIBUTE_RE)) {
+    const declarations = (match[1] ?? match[2] ?? '').split(';');
+    for (const declaration of declarations) {
+      const colon = declaration.indexOf(':');
+      if (colon < 0) continue;
+      const property = declaration.slice(0, colon).trim().toLowerCase();
+      if (!PAINT_PROPERTIES.includes(property)) continue;
+      if (!isMonochromePaint(declaration.slice(colon + 1))) return false;
+    }
+  }
+  return true;
 }

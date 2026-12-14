@@ -37,6 +37,8 @@ const CONVERTIBLE: AtlasEntryWithOrigin = {
   graphicPrompt: 'A cream 1930s roadster',
   knowledge: null,
   imageFileId: null,
+  emoji: null,
+  svg: null,
   metadata: {},
   folder: '',
   archivedAt: null,

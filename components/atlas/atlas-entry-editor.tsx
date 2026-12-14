@@ -21,6 +21,7 @@
 
 import { useId, useMemo, useState } from 'react'
 import { BaseModal } from '@/components/ui/BaseModal'
+import { GlyphEditor, glyphSvgRefusal } from '@/components/ui/glyph-editor'
 import MarkdownLexicalEditor from '@/components/markdown-editor/MarkdownLexicalEditor'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { queryKeys } from '@/lib/query/keys'
@@ -68,6 +69,8 @@ interface Draft {
   knowledge: string
   alwaysOn: boolean
   folder: string
+  emoji: string
+  svg: string
 }
 
 function draftOf(entry: AtlasEntryWithOrigin | null, folder: string, prefill?: AtlasLoreDraft): Draft {
@@ -79,6 +82,8 @@ function draftOf(entry: AtlasEntryWithOrigin | null, folder: string, prefill?: A
     knowledge: source?.knowledge ?? '',
     alwaysOn: entry?.alwaysOn ?? false,
     folder: entry?.folder ?? folder,
+    emoji: entry?.emoji ?? '',
+    svg: entry?.svg ?? '',
   }
 }
 
@@ -141,6 +146,7 @@ export function AtlasEntryEditor({
   const [draft, setDraft] = useState<Draft>(() => draftOf(entry, initialFolder, entry ? undefined : initialDraft))
   const [saving, setSaving] = useState(false)
   const [nameRefusal, setNameRefusal] = useState<string | null>(null)
+  const [svgError, setSvgError] = useState<string | null>(null)
   const { folders } = useAtlasFolders(container)
   const { overlaps } = useAtlasOverlaps(entry ? container : null)
 
@@ -170,6 +176,8 @@ export function AtlasEntryEditor({
       knowledge: orNull(draft.knowledge),
       alwaysOn: draft.alwaysOn,
       folder: draft.folder,
+      emoji: draft.emoji.trim() || null,
+      svg: draft.svg.trim() || null,
     }
     setSaving(true)
     try {
@@ -182,6 +190,7 @@ export function AtlasEntryEditor({
       }
       onSaved()
     } catch (error) {
+      setSvgError(glyphSvgRefusal(error))
       if (error instanceof AtlasRequestError && error.code === 'NAME_TAKEN') {
         setNameRefusal(describeAtlasRefusal(error, 'That name is taken'))
       } else {
@@ -295,6 +304,28 @@ export function AtlasEntryEditor({
             </span>
           </span>
         </label>
+
+        <div className="space-y-1">
+          <span className="text-sm qt-text block">Glyph</span>
+          <p className="qt-text-xs qt-text-secondary">
+            A small mark for the cramped places — chips and lists — and for a row when the entry has no picture.
+            For your eyes only: no character is told of it.
+          </p>
+          <GlyphEditor
+            emoji={draft.emoji}
+            svg={draft.svg}
+            svgError={svgError}
+            disabled={saving}
+            emojiPlaceholder="🗺️"
+            onChange={(patch) => {
+              if (patch.emoji !== undefined) set('emoji', patch.emoji)
+              if (patch.svg !== undefined) {
+                setSvgError(null)
+                set('svg', patch.svg)
+              }
+            }}
+          />
+        </div>
 
         <ItemFolderField
           id={`${fieldId}-folder`}

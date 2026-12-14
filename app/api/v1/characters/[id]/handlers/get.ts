@@ -474,6 +474,7 @@ function hydratedGetHandlers(
           description: g.description ?? null,
           color: g.color ?? null,
           icon: g.icon ?? null,
+          iconSvg: g.iconSvg ?? null,
         }));
 
         const stats = {

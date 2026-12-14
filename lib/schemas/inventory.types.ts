@@ -24,15 +24,13 @@ import { z } from 'zod';
 import { isValidInventoryFolderPath, INVENTORY_FOLDER, INVENTORY_FOLDER_MAX_DEPTH } from '@/lib/inventory/folders';
 import { patchSchemaOf } from './patch-schema';
 import { UUIDSchema, TimestampSchema } from './common.types';
+import { GlyphEmojiSchema, GlyphSvgSchema } from './glyph.types';
 
 export { INVENTORY_FOLDER };
 
 /** `item` is one object; a `kit` names a list of objects equipped as one. */
 export const InventoryKindSchema = z.enum(['item', 'kit']);
 export type InventoryKind = z.infer<typeof InventoryKindSchema>;
-
-/** The inline SVG glyph cap, in bytes. */
-export const INVENTORY_SVG_MAX_BYTES = 16 * 1024;
 
 /** The most members a kit may name. */
 export const INVENTORY_KIT_MAX_MEMBERS = 200;
@@ -80,9 +78,9 @@ export const InventoryItemSchema = z
     /** A kit's members; `[]` for an item. */
     itemIds: z.array(UUIDSchema).max(INVENTORY_KIT_MAX_MEMBERS).default([]),
     /** An emoji (or short code) glyph. */
-    emoji: z.string().max(16).nullable().optional(),
+    emoji: GlyphEmojiSchema.nullable().optional(),
     /** An inline SVG glyph, sanitised on write. */
-    svg: z.string().max(INVENTORY_SVG_MAX_BYTES).nullable().optional(),
+    svg: GlyphSvgSchema.nullable().optional(),
     /** The current picture among the object's own images. */
     imageFileId: UUIDSchema.nullable().optional(),
     /** Free-form data; every other top-level key is reserved. */

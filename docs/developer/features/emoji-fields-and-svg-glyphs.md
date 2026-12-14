@@ -1,6 +1,6 @@
 # Feature: Emoji fields and SVG glyphs — shortcodes in every emoji field, and an SVG wherever an emoji stands for a thing
 
-**Status:** Specified 2026-12-11. Not started; to be built after the 4.17 refactor lands. The file paths below were surveyed on 2026-12-11 and the refactor may move some of them, so re-survey before starting. The questions raised while writing this were answered by the operator the same day; they and the choices made at drafting are the [decisions of record](#decisions-of-record) at the end.
+**Status:** Specified 2026-12-11; built 2026-12-13 on branch `claude/emoji-fields-svg-glyphs-775ab9`. The questions raised while writing this were answered by the operator the same day; they and the choices made at drafting are the [decisions of record](#decisions-of-record) at the end. Departures from the text below are listed under [As built](#as-built).
 
 Two changes, built on one shared control:
 
@@ -270,3 +270,16 @@ Chosen at drafting, open to correction:
 10. No SVG reaches a model, and the Atlas glyph reaches no prompt or tool.
 11. Monochrome is computed at render, not stored.
 12. A chosen `.svg` file is read in the browser into the paste box; it is not uploaded or kept as a file.
+
+## As built
+
+Built 2026-12-13. Where the build differs from the text above:
+
+- **Cap constants** live in `lib/schemas/glyph.types.ts` (with the Zod fields), not `lib/glyph/svg.ts`, so the caps have one home in the data layer. `lib/glyph/svg.ts` imports them.
+- **Write-side logging** is its own door, `lib/glyph/write.ts`: `sanitizeGlyphSvgForWrite` (debug on clean, warn on refusal), `sanitizeGlyphSvgOrDrop` (imports) and `withReadableGlyphSvg` (an over-cap stored SVG reads as absent before a strict schema parse, so a hand-edited `properties.json`, Atlas or Inventory file still loads).
+- **The 400** is mapped for every route in the API middleware (`glyphSvgErrorResponse` in `lib/api/responses.ts`); the Inventory's item error mapping asks the same function.
+- **Groups and projects** clean in a new `cleanWrite` hook on `AbstractStoreBackedRepository`; **Atlas transfers** through a new `cleanPlanned` hook on the item-transfer kernel.
+- **`GlyphEditor`'s API** is `{ emoji, svg, onChange(patch, { final }), svgError, emojiHeader, svgHeader, emojiDimmed, svgDimmed, previewSize, disabled }`. The SVG is controlled and reported on every edit; `final` marks blur, a chosen file and Clear, which is when the tags tab saves.
+- **The Concepts Named list** shows the glyph ahead of the picture (it is a compact list); the chip's card shows the glyph beside the name and keeps the picture.
+- **The help-settings tool** strips `svg` from the legacy `tagStyles` it reports.
+- **Not done:** an Atlas or Inventory file read whole through a character's document tools (`doc_read` on a project or General store) still shows its `svg` frontmatter or JSON key, as the Inventory's already did before this change. Character vaults hide both folders from their own character.

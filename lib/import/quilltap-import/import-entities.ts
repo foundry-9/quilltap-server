@@ -30,6 +30,7 @@ import { importResolver } from './reconcile';
 import { remapEntity, type IdTarget } from '@/lib/backup/id-fields';
 import { withoutLegacyOwner } from '@/lib/database/legacy-owner-columns';
 import { getErrorMessage } from '@/lib/error-utils';
+import { withImportedGlyph, withImportedTagGlyph } from './import-glyphs';
 
 const CHARACTER_TARGETS = { side: 'import' as const, targets: new Set<IdTarget>(['character']) };
 
@@ -44,7 +45,11 @@ export async function importTags(
 ): Promise<ImportCounts> {
   const tally = new OutcomeTally();
   for (const tag of tags) {
-    const { id: _, createdAt, updatedAt, ...tagData } = withoutLegacyOwner(tag);
+    const { id: _, createdAt, updatedAt, ...tagData } = withImportedTagGlyph(
+      withoutLegacyOwner(tag),
+      `the tag "${tag.name}"`,
+      warnings,
+    );
     noteWritten(idMaps, tally.add(await insertUnderPolicy<Tag>({
       kind: 'tag',
       label: tag.name,
@@ -157,7 +162,12 @@ export async function importProjects(
     // updatedAt / officialMountPointId are excluded so create() generates
     // fresh values and provisions a new store — and an overwrite keeps the
     // store the project already has.
-    const { id: _, createdAt, updatedAt, officialMountPointId: ___, ...projectData } = project;
+    const { id: _, createdAt, updatedAt, officialMountPointId: ___, ...projectData } = withImportedGlyph(
+      project,
+      'iconSvg',
+      { surface: 'project', id: project.id, label: `the project "${project.name}"` },
+      warnings,
+    );
     noteWritten(idMaps, tally.add(await insertUnderPolicy<Project>({
       kind: 'project',
       label: project.name,
@@ -198,7 +208,12 @@ export async function importGroups(
       _memberCharacterIds: _members,
       _linkedStoreMountPointIds: _links,
       ...groupData
-    } = group as Group & { _memberCharacterIds?: string[]; _linkedStoreMountPointIds?: string[] };
+    } = withImportedGlyph(
+      group as Group & { _memberCharacterIds?: string[]; _linkedStoreMountPointIds?: string[] },
+      'iconSvg',
+      { surface: 'group', id: group.id, label: `the group "${group.name}"` },
+      warnings,
+    );
     noteWritten(idMaps, tally.add(await insertUnderPolicy<Group>({
       kind: 'group',
       label: group.name,

@@ -14,6 +14,7 @@ import {
   HexColorSchema,
   JsonSchema,
 } from './common.types';
+import { GlyphSvgSchema } from './glyph.types';
 
 // ============================================================================
 // PROJECT
@@ -75,6 +76,8 @@ export const ProjectPropertiesSchema = z.object({
   // Display customization
   color: HexColorSchema.nullable().optional(), // Accent color for sidebar/UI
   icon: z.string().max(50).nullable().optional(), // Icon identifier (emoji or icon name)
+  /** An SVG glyph, drawn instead of `icon` wherever a picture can be (sanitised on write). */
+  iconSvg: GlyphSvgSchema.nullable().optional(),
 
   // Default tool settings for new chats
   /** Default list of tool IDs that are disabled for new chats in this project */
@@ -210,6 +213,7 @@ export const PROJECT_STORE_MANAGED_FIELDS: ReadonlySet<keyof Project> = new Set<
   'characterRoster',
   'color',
   'icon',
+  'iconSvg',
   'defaultDisabledTools',
   'defaultDisabledToolGroups',
   'defaultAgentModeEnabled',

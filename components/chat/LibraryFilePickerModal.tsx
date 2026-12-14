@@ -25,6 +25,7 @@ import { useDocumentStoresQuery } from '@/lib/hooks/use-document-stores'
 import { useProjectsQuery } from '@/lib/hooks/use-projects'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { BaseModal } from '@/components/ui/BaseModal'
+import { Glyph } from '@/components/ui/glyph'
 import { LibraryBrowser } from '@/components/library/LibraryBrowser'
 import type { LibraryEntry } from '@/components/library/useLibrarySource'
 import { characterAlbumView, photosView, projectFilesView, storeView } from '@/lib/library/views'
@@ -46,6 +47,7 @@ interface Project {
   id: string
   name: string
   icon?: string
+  iconSvg?: string | null
   color?: string
 }
 
@@ -378,6 +380,7 @@ function ScopePicker({
             <ScopeCard
               key={project.id}
               icon={project.icon || '📂'}
+              iconSvg={project.iconSvg}
               title={project.name}
               onClick={() => onPickProject(project.id, project.name)}
             />
@@ -413,11 +416,14 @@ function ScopePicker({
 
 function ScopeCard({
   icon,
+  iconSvg,
   title,
   subtitle,
   onClick,
 }: {
   icon: string
+  /** A project's SVG glyph, drawn in place of `icon` when it has one. */
+  iconSvg?: string | null
   title: string
   subtitle?: string
   onClick: () => void
@@ -427,7 +433,9 @@ function ScopeCard({
       onClick={onClick}
       className="qt-card w-full text-left p-4 hover:qt-bg-surface-hover transition-colors cursor-pointer flex items-center gap-3"
     >
-      <span className="text-xl">{icon}</span>
+      <span className="text-xl inline-flex">
+        <Glyph svg={iconSvg} emoji={icon} size="inherit" />
+      </span>
       <div>
         <div className="font-medium qt-text">{title}</div>
         {subtitle && <div className="qt-text-muted text-sm">{subtitle}</div>}

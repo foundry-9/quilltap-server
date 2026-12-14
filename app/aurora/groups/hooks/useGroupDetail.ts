@@ -18,6 +18,7 @@ import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useDraft, type SetDraft } from '@/lib/hooks/use-draft'
+import { glyphSvgRefusal } from '@/components/ui/glyph-editor'
 import type { Group } from '../../types'
 
 export interface GroupForm {
@@ -26,6 +27,7 @@ export interface GroupForm {
   instructions: string
   color: string
   icon: string
+  iconSvg: string
 }
 
 export interface UseGroupDetailReturn {
@@ -35,6 +37,8 @@ export interface UseGroupDetailReturn {
   formData: GroupForm
   setFormData: SetDraft<GroupForm>
   saving: boolean
+  /** The server's refusal of the glyph SVG on the last save, if that is why it failed. */
+  svgError: string | null
   /** Save the form; toasts the outcome. Resolves true on success. */
   save: () => Promise<boolean>
 }
@@ -45,6 +49,7 @@ const toForm = (g: Group | null): GroupForm => ({
   instructions: g?.instructions || '',
   color: g?.color || '',
   icon: g?.icon || '',
+  iconSvg: g?.iconSvg || '',
 })
 
 export function useGroupDetail(groupId: string): UseGroupDetailReturn {
@@ -72,6 +77,7 @@ export function useGroupDetail(groupId: string): UseGroupDetailReturn {
           instructions: form.instructions || null,
           color: form.color || null,
           icon: form.icon || null,
+          iconSvg: form.iconSvg.trim() || null,
         }),
       }),
     onSuccess: (data) => {
@@ -105,6 +111,7 @@ export function useGroupDetail(groupId: string): UseGroupDetailReturn {
     formData,
     setFormData,
     saving,
+    svgError: glyphSvgRefusal(mutation.error),
     save,
   }
 }

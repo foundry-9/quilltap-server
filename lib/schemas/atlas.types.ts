@@ -24,6 +24,7 @@ import { z } from 'zod';
 import { ATLAS_FOLDER, ATLAS_FOLDER_MAX_DEPTH, isValidAtlasFolderPath } from '@/lib/atlas/folders';
 import { patchSchemaOf } from './patch-schema';
 import { UUIDSchema, TimestampSchema } from './common.types';
+import { GlyphEmojiSchema, GlyphSvgSchema } from './glyph.types';
 import { foldName } from '@/lib/utils/fold-name';
 
 export { ATLAS_FOLDER };
@@ -66,6 +67,14 @@ export const AtlasEntrySchema = z
     knowledge: z.string().nullable().default(null),
     /** The current picture among the entry's own images. */
     imageFileId: UUIDSchema.nullable().default(null),
+    /**
+     * A glyph for compact places with no room for the picture (and for a row
+     * whose entry has no picture): an emoji, and an SVG drawn instead of it
+     * wherever a picture can be (sanitised on write). Display only — no
+     * prompt section or tool reads them. Written to frontmatter only when set.
+     */
+    emoji: GlyphEmojiSchema.nullable().default(null),
+    svg: GlyphSvgSchema.nullable().default(null),
     /** Free-form data; every other top-level key is reserved. */
     metadata: z.record(z.string(), z.unknown()).default({}),
     /** Derived from the file's path, never stored. */
@@ -209,6 +218,9 @@ export interface AtlasCard {
   knowledge: string | null;
   origin: AtlasOrigin;
   imageFileId: string | null;
+  /** The entry's glyph, for a chip or a compact list. */
+  emoji: string | null;
+  svg: string | null;
 }
 
 /** One chip: the first message that names an entry of the cast view. */

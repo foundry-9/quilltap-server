@@ -36,7 +36,7 @@ The new project appears as a card on the Projects page. Each card shows the name
 
 ## The Project Page
 
-The page opens with a header. It has a **← Projects** link back to the list, the project name and description, a **New Chat** button and an **Edit** button. **Edit** turns the name and description into text boxes. Click **Save** to keep your changes or **Cancel** to discard them.
+The page opens with a header. It has a **← Projects** link back to the list, the project name and description, a **New Chat** button and an **Edit** button. **Edit** turns the name and description into text boxes and opens an **Icon** editor for the project's emoji or SVG icon (see Project Settings). Click **Save** to keep your changes or **Cancel** to discard them.
 
 Below the header is a grid of cards. Click a card's title to open or close it. The first time you visit a project every card is open. On later visits every card starts closed, so click a title to open the one you need.
 

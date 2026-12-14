@@ -48,9 +48,17 @@ Open a Group from its card. The page is titled **Edit Group**.
 - **Group Name** and **Description**.
 - **Group Instructions** (optional): the standing instructions, in a Markdown editor.
 - **Color**: pick a color or type a hex value such as `#808080`.
-- **Icon (emoji)**: one emoji, at most two characters.
+- **Icon**: an **Emoji** and, if you like, an **SVG** drawing shown in its place on the Group's card and on the Group badges of its members' pages. See "The Group's icon" below.
 
 Click **Save Changes** to save. The **Group State** button next to it opens the Group's shared state for editing.
+
+### The Group's icon
+
+In the **Emoji** field you can type a colon and part of an emoji's name, such as `:mask`, and pick from the list that opens (arrow keys and Enter or Tab, or click), or type the full name with a closing colon, such as `:performing_arts:`, to insert it at once. Any short text up to 16 characters is also accepted. Flags, skin tones and family emoji all fit.
+
+An SVG is a small drawing stored as text. Paste its code into the **SVG** box, or choose **Choose file…** to load a `.svg` file from your computer; the file is read in your browser and nothing is uploaded. It can be at most 16 KB, and the meter under the preview shows how much you are using. When it saves, Quilltap removes anything that could run or load from elsewhere: scripts, styles, embedded web content, event handlers and links to outside files. An SVG drawn in one color using `currentColor` (or with no color set) takes the color of the text around it, so it suits light and dark themes; one with its own colors keeps them. **Clear** removes the SVG. The emoji is kept when you add an SVG and is still used wherever only text can appear.
+
+The icon is saved with the rest of the form when you click **Save Changes**. If the SVG cannot be used (it is not an SVG, or it is still over 16 KB after cleaning), a message appears under the box and nothing is saved.
 
 Below the form are three collapsible cards.
 

@@ -29,6 +29,7 @@ import {
   joinFolder,
 } from '@/lib/inventory/folders';
 import { sanitizeFileName } from '@/lib/mount-index/sanitize-file-name';
+import { withReadableGlyphSvg } from '@/lib/glyph/write';
 import {
   INVENTORY_FILE_KEYS,
   InventoryItemFileSchema,
@@ -118,7 +119,9 @@ export function parseInventoryItemFile(
   cleaned.updatedAt ??= cleaned.createdAt;
 
   const isInstance = typeof cleaned.parentId === 'string' && cleaned.parentId.length > 0;
-  const parsed = isInstance ? InventoryItemFileSchema.safeParse(cleaned) : FullFileSchema.safeParse(cleaned);
+  // A hand-edited over-cap glyph SVG is treated as absent, not a broken file.
+  const readable = withReadableGlyphSvg(cleaned, 'svg', { surface: 'inventory', id: raw.id });
+  const parsed = isInstance ? InventoryItemFileSchema.safeParse(readable) : FullFileSchema.safeParse(readable);
   if (!parsed.success) {
     warn('Inventory file failed validation; skipped', {
       itemId: raw.id,

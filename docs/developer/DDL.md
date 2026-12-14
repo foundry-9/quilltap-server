@@ -1452,7 +1452,7 @@ columns. Everything else lives in the project's **official document store**
 | `description` | `description.md` | Markdown body |
 | `instructions` | `instructions.md` | Markdown body |
 | `state` | `state.json` | the JSON object |
-| `allowAnyCharacter`, `characterRoster`, `color`, `icon`, `defaultDisabledTools`, `defaultDisabledToolGroups`, `defaultAgentModeEnabled`, `defaultAvatarGenerationEnabled`, `defaultImageProfileId`, `defaultRoleplayTemplateId`, `defaultAlertCharactersOfLanternImages`, `answerConfirmationOverride`, `brahmaConnectionProfileId` (4.12, inline `@Brahma` profile override), `webSearchProviderName` (4.16, the `search_web` provider for the project's chats), `staticBackgroundImageId`, `storyBackgroundImageId`, `backgroundDisplayMode` | `properties.json` | one flat JSON object |
+| `allowAnyCharacter`, `characterRoster`, `color`, `icon`, `iconSvg` (4.19, the icon's SVG glyph: sanitised on write by `sanitizeGlyphSvg`, at most 16 KB, read as absent when over), `defaultDisabledTools`, `defaultDisabledToolGroups`, `defaultAgentModeEnabled`, `defaultAvatarGenerationEnabled`, `defaultImageProfileId`, `defaultRoleplayTemplateId`, `defaultAlertCharactersOfLanternImages`, `answerConfirmationOverride`, `brahmaConnectionProfileId` (4.12, inline `@Brahma` profile override), `webSearchProviderName` (4.16, the `search_web` provider for the project's chats), `staticBackgroundImageId`, `storyBackgroundImageId`, `backgroundDisplayMode` | `properties.json` | one flat JSON object |
 
 The repository (`projects.repository.ts`) overlays these files on read
 (`applyProjectStoreOverlay`) and routes them back to the store on write, so the
@@ -1487,7 +1487,7 @@ else lives in the group's **official document store** (the mount point
 | `description` | `description.md` | Markdown body |
 | `instructions` | `instructions.md` | Markdown body |
 | `state` | `state.json` | the JSON object |
-| `color`, `icon` | `properties.json` | one flat JSON object |
+| `color`, `icon`, `iconSvg` (4.19, the icon's SVG glyph, as for projects) | `properties.json` | one flat JSON object |
 
 The repository (`groups.repository.ts`) overlays these files on read
 (`applyGroupStoreOverlay`) and routes them back to the store on write, so the
@@ -1735,7 +1735,7 @@ CREATE TABLE "tags" (
   "name" TEXT NOT NULL,
   "nameLower" TEXT NOT NULL,
   "quickHide" INTEGER DEFAULT 0,
-  "visualStyle" TEXT,
+  "visualStyle" TEXT,  -- JSON TagVisualStyle: {emoji (≤16 UTF-16 units), svg (4.19, SVG glyph, sanitised on write, ≤16 KB), foregroundColor, backgroundColor, emojiOnly, bold, italic, strikethrough}; no migration for svg
   "createdAt" TEXT NOT NULL,
   "updatedAt" TEXT NOT NULL,
   UNIQUE("userId", "nameLower")

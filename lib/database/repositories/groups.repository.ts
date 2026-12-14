@@ -28,6 +28,7 @@ import {
   applyGroupStoreWriteOverlay,
   writeGroupStoreManagedFields,
 } from '@/lib/groups/group-store/write-overlay';
+import { sanitizeGlyphSvgForWrite } from '@/lib/glyph/write';
 import { ensureOwnerOfficialStore } from '@/lib/mount-index/ensure-owner-store';
 
 /**
@@ -49,4 +50,10 @@ export class GroupsRepository extends AbstractStoreBackedRepository<Group> {
     writeManagedFields: writeGroupStoreManagedFields,
     ensureOfficialStore: (group) => ensureOwnerOfficialStore('group', group.id, group.name),
   };
+
+  /** The group's glyph SVG is cleaned on every create and update (a 400 when it will not do). */
+  protected cleanWrite<T extends Partial<Group>>(data: T, id: string | null): T {
+    if (data.iconSvg === undefined) return data;
+    return { ...data, iconSvg: sanitizeGlyphSvgForWrite(data.iconSvg, { surface: 'group', id }) };
+  }
 }

@@ -71,6 +71,8 @@ export interface NamedItemRowProps<T extends NamedItem> {
   borrowedLabel?: string | null
   /** The family's own chips, after *archived*; null for none. */
   extraChips?: ReactNode
+  /** With no picture, the item's glyph in the placeholder, in place of the family's icon. */
+  placeholderGlyph?: ReactNode
 }
 
 export function NamedItemRow<T extends NamedItem>({
@@ -83,6 +85,7 @@ export function NamedItemRow<T extends NamedItem>({
   detail,
   borrowedLabel = null,
   extraChips = null,
+  placeholderGlyph = null,
 }: Readonly<NamedItemRowProps<T>>) {
   const run = (fn: (i: T) => void) => () => fn(item)
   const aliases = item.aliases ?? []
@@ -113,6 +116,7 @@ export function NamedItemRow<T extends NamedItem>({
         openLabel={`View the ${noun} of ${item.name} full size`}
         openTestId={family.openTestId}
         placeholderIcon={family.placeholderIcon}
+        placeholderGlyph={placeholderGlyph}
       />
       <div className="flex-1 min-w-0">
         <div className="text-sm qt-text truncate" title={item.name}>

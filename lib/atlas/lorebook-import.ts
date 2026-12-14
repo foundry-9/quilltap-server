@@ -82,6 +82,8 @@ export async function importLorebookIntoAtlas(
         alwaysOn: item.alwaysOn,
         knowledge: item.knowledge,
         graphicPrompt: null,
+        emoji: null,
+        svg: null,
         metadata: item.metadata,
         folder,
       },

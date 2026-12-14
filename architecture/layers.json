@@ -48,6 +48,7 @@
     "data": [
       "auth",
       "database",
+      "glyph",
       "instance-settings",
       "query",
       "realtime",

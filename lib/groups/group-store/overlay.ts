@@ -25,12 +25,15 @@ import {
   GroupStoreUnavailableError,
 } from './schema';
 
+import { withReadableGlyphSvg } from '@/lib/glyph/write';
+
 const overlay = createDocumentStoreOverlay<Group, GroupProperties>({
   entityLabel: 'group',
   entityLabelCapitalized: 'Group',
   idLogKey: 'groupId',
   propertyKeys: Object.keys(GroupPropertiesSchema.shape),
-  parseProperties: (value) => GroupPropertiesSchema.parse(value),
+  // A hand-edited over-cap glyph SVG is treated as absent, not a broken store.
+  parseProperties: (value) => GroupPropertiesSchema.parse(withReadableGlyphSvg(value, 'iconSvg', { surface: 'group' })),
   managedFields: GROUP_STORE_MANAGED_FIELDS,
   paths: {
     properties: GROUP_PROPERTIES_JSON_PATH,

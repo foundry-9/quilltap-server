@@ -62,6 +62,8 @@ The formatting toolbar also has an emoji button (a small smiley) that opens a se
 
 The **Emoji shortcuts** checkbox is on by default. Turn it off if you often type colons in scripts, ratios or timestamps and the menu gets in the way. The colon menu, the emoji button and the symbol menu below also work in the other Markdown editors in Quilltap, such as character fields, system prompts, scenarios, memories, announcements and letters to the Post Office, and in Document Mode. The `#` document menu works in the Salon composer and in Document Mode. The `/` command menu and the `@` character menu work only in the Salon composer. The emoji list is downloaded the first time you use it. If it cannot load, the menu stays closed and the picker says so.
 
+This checkbox affects only the composer and the Markdown editors. Fields whose only purpose is an emoji, such as a tag's emoji, a Group's or project's icon, and an Inventory item's or Atlas entry's emoji, always offer the colon menu, whether or not **Emoji shortcuts** is on.
+
 ## Symbol Shortcuts
 
 Type a backslash and a name, and the matching symbol is offered: `\to` gives →, `\phi` gives φ, `\leq` gives ≤, `\infty` gives ∞. The names are LaTeX command names, the same ones used in mathematics papers. About 3,200 symbols have names. You can also describe a symbol in words (`\right arrow`, `\em dash`) or type its Unicode number (`\u2192`, `\u+2192` or `\u{1D538}`), which reaches any Unicode character, named or not.

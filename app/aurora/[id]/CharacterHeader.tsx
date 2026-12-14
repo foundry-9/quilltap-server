@@ -20,6 +20,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { Icon } from '@/components/ui/icon'
+import { Glyph } from '@/components/ui/glyph'
 import { ItemActionMenu } from '@/components/item-browser/ItemActionMenu'
 import type { AvatarDisplayStyle } from '@/lib/avatar-styles'
 import { getAvatarClasses } from '@/lib/avatar-styles'
@@ -306,7 +307,7 @@ export function CharacterHeader(props: CharacterHeaderProps) {
                     className="flex h-4 w-4 items-center justify-center rounded-full text-[10px] leading-none"
                     style={{ backgroundColor: g.color || 'var(--color-muted)' }}
                   >
-                    {g.icon || ''}
+                    <Glyph svg={g.iconSvg} emoji={g.icon} size="inherit" />
                   </span>
                   <span>{g.name}</span>
                   <span className="hidden qt-text-secondary group-hover:inline">Manage ↗</span>

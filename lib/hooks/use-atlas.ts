@@ -136,7 +136,7 @@ export function fetchAtlasLorebookExport(container: AtlasContainer, folder: stri
 
 /** The body the editor sends for a create or an edit. */
 export type AtlasEntryBody = Partial<
-  Pick<AtlasEntryWithOrigin, 'name' | 'aliases' | 'alwaysOn' | 'graphicPrompt' | 'knowledge' | 'metadata' | 'folder' | 'imageFileId'>
+  Pick<AtlasEntryWithOrigin, 'name' | 'aliases' | 'alwaysOn' | 'graphicPrompt' | 'knowledge' | 'emoji' | 'svg' | 'metadata' | 'folder' | 'imageFileId'>
 > & { archived?: boolean }
 
 /**
