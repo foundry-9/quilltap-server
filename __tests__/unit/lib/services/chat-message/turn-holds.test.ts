@@ -33,6 +33,7 @@ jest.mock('@/lib/chat/turn-manager', () => ({
 
 import {
   finishHeldPost,
+  leaveFloorWithOperator,
   maybePauseForUserSeatTurn,
   qualifiesForFairRotationCheck,
   resolveTurnHold,
@@ -193,6 +194,85 @@ describe('maybePauseForUserSeatTurn', () => {
     })
     expect(result).toBeNull()
     expect(recordOperatorPost).not.toHaveBeenCalled()
+  })
+})
+
+describe('leaveFloorWithOperator (#672)', () => {
+  // The only character present is one the operator has taken over: the
+  // overlay names the seat, and its `controlledBy` stays `'llm'`.
+  const chat = {
+    id: 'chat-1',
+    isPaused: false,
+    participants: [seat('a', 'llm')],
+    impersonatingParticipantIds: ['a'],
+  } as never
+  const floor = { reason: 'no-model-seat', seatId: null } as const
+  const repos = { chats: { update: jest.fn() } }
+  const frames = (controller: { enqueue: jest.Mock }) =>
+    controller.enqueue.mock.calls.map(([bytes]) => new TextDecoder().decode(bytes as Uint8Array)).join('')
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    jest.mocked(getInstanceSettings).mockResolvedValue({ autoDetectRng: true } as never)
+  })
+
+  const run = (options: Record<string, unknown>, hold: 'paused' | 'storyteller' | null, controller: { enqueue: jest.Mock }) =>
+    leaveFloorWithOperator({
+      repos: repos as never,
+      chatId: 'chat-1',
+      chat,
+      userId: 'user-1',
+      options: options as never,
+      speakingAsParticipantId: 'a',
+      hold,
+      floor,
+      ledger: newSubmissionLedger(),
+      controller: controller as never,
+      encoder: new TextEncoder(),
+    })
+
+  it('records the whole post as the seat the operator plays and tells the Salon nobody answers', async () => {
+    const controller = { enqueue: jest.fn() }
+    const pendingToolResults = [{ tool: 'rng', success: true, result: '4', prompt: '1d6', arguments: {}, createdAt: 'now' }]
+    const result = await run({ content: 'Steady as she goes.', fileIds: ['f1'], pendingToolResults }, null, controller)
+
+    expect(recordOperatorPost).toHaveBeenCalledTimes(1)
+    expect(jest.mocked(recordOperatorPost).mock.calls[0][0]).toMatchObject({
+      content: 'Steady as she goes.',
+      fileIds: ['f1'],
+      attachedFiles: [{ id: 'f1' }],
+      pendingToolResults,
+      poster: { participantId: 'a' },
+    })
+    expect(repos.chats.update).toHaveBeenCalledWith('chat-1', { lastTurnParticipantId: null })
+    const sent = frames(controller)
+    expect(sent).toContain('"reason":"user_turn"')
+    expect(sent).toContain('"heldUserTurn":true')
+    expect(sent).not.toContain('"paused":true')
+    expect(result).toEqual({
+      isMultiCharacter: true,
+      hasContent: false,
+      messageId: 'msg-user',
+      userParticipantId: 'a',
+      isPaused: false,
+    })
+  })
+
+  it('a paused chat closes the post as it closes any held one', async () => {
+    const controller = { enqueue: jest.fn() }
+    const result = await run({ content: 'hello' }, 'paused', controller)
+    expect(recordOperatorPost).toHaveBeenCalledTimes(1)
+    expect(frames(controller)).toContain('"paused":true')
+    expect(result).toMatchObject({ isPaused: true, hasContent: false, messageId: 'msg-user' })
+  })
+
+  it('a summons records nothing and ends without a frame', async () => {
+    const controller = { enqueue: jest.fn() }
+    const result = await run({ continueMode: true, respondingParticipantId: 'a', nudge: true }, null, controller)
+    expect(recordOperatorPost).not.toHaveBeenCalled()
+    expect(repos.chats.update).not.toHaveBeenCalled()
+    expect(controller.enqueue).not.toHaveBeenCalled()
+    expect(result).toMatchObject({ hasContent: false, messageId: null })
   })
 })
 

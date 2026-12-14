@@ -9,7 +9,7 @@
  * The mode is the hook's `autonomousEnabled`; a tick is a played seat
  * (`setSeatPlayed`). Everything comes from {@link useNewChatForm}.
  *
- * Design of record: docs/developer/features/new-chat-chat-as-or-autonomous.md
+ * Design of record: docs/developer/features/complete/new-chat-chat-as-or-autonomous.md
  *
  * @module components/new-chat/ChatModeCard
  */

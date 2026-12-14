@@ -14,7 +14,7 @@
  * - taking over a character, which turns the room into an ordinary chat for
  *   good — the caller confirms that before anything changes.
  *
- * Design of record: docs/developer/features/new-chat-chat-as-or-autonomous.md
+ * Design of record: docs/developer/features/complete/new-chat-chat-as-or-autonomous.md
  *
  * @module app/salon/[id]/components/AutonomousRoomComposerNotice
  */

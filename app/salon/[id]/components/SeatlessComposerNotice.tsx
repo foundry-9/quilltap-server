@@ -9,7 +9,7 @@
  * character the operator plays. The chat still reads, scrolls, exports and
  * continues elsewhere as before.
  *
- * Design of record: docs/developer/features/new-chat-chat-as-or-autonomous.md
+ * Design of record: docs/developer/features/complete/new-chat-chat-as-or-autonomous.md
  *
  * @module app/salon/[id]/components/SeatlessComposerNotice
  */

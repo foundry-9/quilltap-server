@@ -272,6 +272,10 @@ export function useSSEStreaming({
     if (!isPaused) heldTurnAnnouncedRef.current = false
   }, [isPaused])
 
+  // The operator plays every character present, so a send draws no reply
+  // (#672). Said once a visit: after that they know why the room is quiet.
+  const operatorFloorAnnouncedRef = useRef(false)
+
   // Turns mode: the first round to close in a visit says why the room went
   // quiet and how to carry on; later rounds close without a word.
   const roundCloseAnnouncedRef = useRef(false)
@@ -289,12 +293,22 @@ export function useSSEStreaming({
    * and still looks exactly like a send that broke. Announced once per pause —
    * the user knows they are paused, they just need telling that this is why
    * nothing happened, and how to get a turn out of it.
+   *
+   * #672 adds a third: a line sent where the operator plays every character
+   * present is recorded and answered by nobody, because there is nobody left
+   * for the model to answer as.
    */
   const announceChainPause = useCallback((event: { reason: string; paused: boolean; heldUserTurn?: boolean }) => {
     if (event.reason === 'turn_complete') {
       if (roundCloseAnnouncedRef.current) return
       roundCloseAnnouncedRef.current = true
       showInfoToast('The round is complete — everyone has had their say. Post a line, or press Next Round in the sidebar.')
+      return
+    }
+    if (event.heldUserTurn && !event.paused) {
+      if (operatorFloorAnnouncedRef.current) return
+      operatorFloorAnnouncedRef.current = true
+      showInfoToast('Your line is in the record. Every character present is yours to play, so nobody answers — stop speaking as one of them, or bring in another, should you want company.')
       return
     }
     if (!event.paused) return

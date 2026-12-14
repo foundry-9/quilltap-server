@@ -104,7 +104,7 @@ Chats made before this rule, chats imported from SillyTavern, and chats where yo
 
 In place of the message box, a notice offers two ways in:
 
-- **Take over a character.** Choose one of the AI's characters from the list and press the button. You write for that character from now on, as with the **Speak as** button on its card in the **Participants** list. See [Impersonation Voice](impersonation-voice.md).
+- **Take over a character.** Choose one of the AI's characters from the list and press the button. You write for that character from now on, as with the **Speak as** button on its card in the **Participants** list. See [Impersonation Voice](impersonation-voice.md). If that was the chat's only AI character, your messages are saved and nobody replies until you add another character or stop speaking as this one.
 - **Add a character you play.** Opens **Add Character** with **User (you will type for this character)** already chosen under **Controlled By**.
 
 As soon as you have a character, the message box returns. Giving up your last character later is allowed; the notice comes back.

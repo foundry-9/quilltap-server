@@ -155,6 +155,9 @@ export function ParticipantCard({
 
   // Check if this is a user-controlled character (not LLM-controlled)
   const isUserControlledCharacter = participant.controlledBy === 'user'
+  // A seat the operator plays right now: their own, or one they have taken
+  // over. The model is never nudged to speak for it (#672).
+  const isOperatorPlayed = isUserControlledCharacter || isImpersonating
 
   // Handle nudge/queue button click
   const handleActionClick = () => {
@@ -164,7 +167,7 @@ export function ParticipantCard({
     } else if (roomIsGenerating) {
       // Someone is actively generating - add to queue for later
       onQueue(participant.id)
-    } else if (!isUserControlledCharacter) {
+    } else if (!isOperatorPlayed) {
       // Not generating and this is an LLM-controlled character - nudge for immediate response
       // Only LLM-controlled characters can be nudged for AI response
       onNudge(participant.id)
@@ -222,9 +225,9 @@ export function ParticipantCard({
     if (queuePosition > 0) return 'Dequeue'
     if (isGenerating && isCurrentTurn) return 'Speaking...'
     if (roomIsGenerating) return 'Queue'
-    if (isCurrentTurn) return isUserControlledCharacter ? 'Queue' : 'Nudge' // Their turn but not yet generating - can nudge to start (LLM only)
-    // Only LLM-controlled characters show "Nudge", user-controlled show "Queue"
-    return !isUserControlledCharacter ? 'Nudge' : 'Queue'
+    if (isCurrentTurn) return isOperatorPlayed ? 'Queue' : 'Nudge' // Their turn but not yet generating - can nudge to start (LLM only)
+    // Only LLM-controlled characters show "Nudge"; a seat the operator plays shows "Queue"
+    return !isOperatorPlayed ? 'Nudge' : 'Queue'
   }
 
   // Determine if button should be disabled - only disabled while actively generating

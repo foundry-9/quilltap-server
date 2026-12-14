@@ -61,6 +61,52 @@ export interface AllParticipantsData {
   participantCharacters: Map<string, Character>
 }
 
+/** Why a send or a summons draws no model reply: the floor is the operator's. */
+export interface OperatorFloor {
+  /**
+   * `no-model-seat`: every present character is one the operator plays.
+   * `operator-seat`: the seat named to answer is one the operator plays.
+   */
+  reason: 'no-model-seat' | 'operator-seat'
+  /** The operator's seat that was named to answer, when one was. */
+  seatId: string | null
+}
+
+/**
+ * Decide whether the model has anybody to answer as (pure).
+ *
+ * A seat the operator plays — their own, or one they have taken over
+ * (`isUserDrivenSeat`, which reads the impersonation overlay) — is never
+ * voiced by the model on a send or a summons. When the seat named to answer is
+ * such a seat, or nobody is named and no present seat is the model's, the
+ * answer is an `OperatorFloor` and the turn path records the post (if there is
+ * one) and stops: `resolveRespondingParticipant` is not called (#672).
+ *
+ * A room with no present character at all is not this case; the resolver
+ * reports it as the error it is.
+ */
+export function resolveOperatorFloor(
+  chat: Pick<ChatMetadataBase, 'participants' | 'impersonatingParticipantIds'>,
+  requestedRespondingParticipantId?: string
+): OperatorFloor | null {
+  const presentSeats = getPresentCharacterSeats(chat.participants)
+  if (presentSeats.length === 0) return null
+
+  const requested = requestedRespondingParticipantId
+    ? presentSeats.find(p => p.id === requestedRespondingParticipantId)
+    : undefined
+  if (requested) {
+    return isUserDrivenSeat(requested, chat.impersonatingParticipantIds)
+      ? { reason: 'operator-seat', seatId: requested.id }
+      : null
+  }
+
+  const hasModelSeat = presentSeats.some(
+    p => !isUserDrivenSeat(p, chat.impersonatingParticipantIds)
+  )
+  return hasModelSeat ? null : { reason: 'no-model-seat', seatId: null }
+}
+
 /**
  * Resolve the responding participant for a chat message
  */
@@ -110,8 +156,11 @@ export async function resolveRespondingParticipant(
         chatId: chat.id,
         requestedParticipantId: requestedRespondingParticipantId,
       })
-      // Fall back to first active character (only for non-continue mode)
-      characterParticipant = presentSeats[0]
+      // Fall back to the first present character the model voices (only for
+      // non-continue mode); a seat the operator plays is the last resort.
+      characterParticipant = presentSeats.find(
+        p => !isUserDrivenSeat(p, chat.impersonatingParticipantIds)
+      ) ?? presentSeats[0]
     }
   } else {
     // Normal mode or continue mode without specific participant — pick the
@@ -127,9 +176,15 @@ export async function resolveRespondingParticipant(
     )
 
     if (llmCandidates.length === 0) {
-      // No LLM characters present (e.g. solo user-character chat). Fall back
-      // to the original first-active-character behaviour so downstream code
-      // sees a recognisable error rather than a silent null pick.
+      // Every present character is one the operator plays. A send or a
+      // summons never gets here — `resolveOperatorFloor` stops it first
+      // (#672). What does is regenerating an old line that recorded no seat:
+      // the operator asked for that line again, so the first present character
+      // writes it.
+      logger.debug('No model-voiced seat present; using the first present character', {
+        chatId: chat.id,
+        participantId: presentSeats[0]?.id,
+      })
       characterParticipant = presentSeats[0]
     } else if (llmCandidates.length === 1) {
       characterParticipant = llmCandidates[0]

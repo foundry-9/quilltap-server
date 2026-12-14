@@ -109,6 +109,7 @@ If you speak as a character (your own or one you took over), that character hold
 - Type your reply and send it as normal.
 - Or click **Skip** to count that character's turn as taken, with no message, and let the next character respond. See [Turn Skipping](turn-skipping.md).
 - If you control two characters, a message from one of them gives the floor straight to the other, without calling a model. The banner names whose turn it is.
+- If you control every character in the chat, no model is called at all. Each message you send is saved, and the floor stays with you. Stop speaking as one of the characters, or add another, when you want replies again.
 - When the order reaches a character you control, the composer switches the "speaking as" voice to that character for you. A voice you pick by hand stays for that turn.
 - A paused chat grants a **Skip** one turn and then stays paused.
 - Taking over a character gives it the floor at once.

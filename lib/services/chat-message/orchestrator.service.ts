@@ -38,6 +38,7 @@ import type { SendMessageOptions, ToolMessage, GeneratedImage, ProcessMessageRes
 import { isOperatorWhisperSend } from './whisper-send'
 import {
   resolveRespondingParticipant,
+  resolveOperatorFloor,
   loadAllParticipantData,
   getRoleplayTemplate,
 } from './participant-resolver.service'
@@ -91,6 +92,7 @@ import {
   maybePauseForUserSeatTurn,
   qualifiesForFairRotationCheck,
   resolveTurnHold,
+  leaveFloorWithOperator,
 } from './turn-holds.service'
 import {
   reinjectProsperoContext,
@@ -558,6 +560,18 @@ async function processMessage(
   // A whisper's target answers it (not the default first character).
   const respondingId = options.respondingParticipantId
     || (options.targetParticipantIds?.length ? options.targetParticipantIds[0] : undefined)
+
+  // The model answers only as a seat it voices. When the seat named is one the
+  // operator plays, or nobody is named and they play every character present,
+  // the post is recorded and the turn ends here (#672). A storyteller bid or
+  // turn is for a seat the round's own invitation drew.
+  const operatorFloor = !isBid && !storytellerTurn ? resolveOperatorFloor(chat, respondingId) : null
+  if (operatorFloor) {
+    return leaveFloorWithOperator({
+      repos, chatId, chat, userId, options, speakingAsParticipantId, hold,
+      floor: operatorFloor, ledger, controller, encoder,
+    })
+  }
 
   const {
     characterParticipant,
