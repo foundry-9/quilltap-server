@@ -142,6 +142,18 @@ There is no way to turn it back into an autonomous room in place. To have a room
 
 ## Where you control your rooms
 
+### In the room itself
+
+An autonomous room has no message box. Where the composer would be in an ordinary chat, the room shows a panel with its state (**Idle**, **Running**, **Paused**, **Stopped**, **Out of budget** or **Error**), the reason the room last stopped if there is one, and these buttons:
+
+- **Start**, **Pause** or **Resume**, and **Stop**. These work as described in "Pause, resume, start and stop" above. The first button reads **Pause** while the room runs, **Resume** when it is paused, and **Start** otherwise. It is greyed out in the **error** state. A room with no schedule that has stopped or run out of budget can be started again here, even after it has left the toolbar and the management list.
+- **Edit Enclave** opens the room's settings, the same dialog as in the sidebar.
+- **Inform the cast** opens the Inform panel. In a room, what you write is a note to the characters you choose, not a line anyone speaks. See [Inform](inform.md).
+- **Insert announcement** and **Generate image** work as they do from the composer in an ordinary chat.
+- **Take over a character**, with a list of the room's characters beside it. This makes the room an ordinary chat for good, after you confirm. See "Take a character in a room" above.
+
+The buttons that add something to the chat (Inform, announcement, image, take over) are greyed out while a reply is being written in the chat window. The run buttons are always available.
+
 ### Toolbar badges
 
 When any autonomous room is idle, paused or running, a small badge for each appears in the page toolbar, to the left of the background-job indicators. Each badge shows:
@@ -156,7 +168,7 @@ Green means running. Grey-blue means idle or paused. Hover over a badge for the 
 
 Open **Settings**, go to the **Games & Tools** group and open the **Scheduled Autonomous Rooms** card. It lists your rooms with their state, last run, next run, turns and tokens used (and estimated spend against the cap, for a room that has one), plus **Pause**, **Resume**, **Start**, **Stop** and **Edit** buttons. The first button reads **Pause** while the room runs, **Resume** when it is paused, and **Start** otherwise (a room that is out of budget gets **Start**, which begins a new run). It is greyed out for a room in the **error** state.
 
-Scheduled rooms always appear. Rooms with no schedule appear only while idle, running or paused. Once such a room is stopped, out of budget or in error it drops off this list and the toolbar, and Quilltap has no other screen with a start button for it. If you want a room you can restart whenever you like, give it a schedule (even one that rarely fires), or leave it paused rather than stopping it.
+Scheduled rooms always appear. Rooms with no schedule appear only while idle, running or paused. Once such a room is stopped, out of budget or in error it drops off this list and the toolbar. You can still start it again from the panel inside the room's own chat (see "In the room itself" above). If you want a room you can restart from the toolbar or this list, give it a schedule (even one that rarely fires), or leave it paused rather than stopping it.
 
 ## Who can see a room
 

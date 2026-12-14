@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useRealtimeRefetchInterval } from '@/hooks/useRealtime'
-import { useAutonomousRoomAction } from '@/hooks/useAutonomousRoomAction'
+import { primaryRoomVerb, ROOM_VERB_LABEL, useAutonomousRoomAction } from '@/hooks/useAutonomousRoomAction'
 import { EditEnclaveModal } from '@/components/new-chat/EditEnclaveModal'
 import type { AutonomousRoomListResponse, AutonomousRoomRow } from '@/lib/api/contract/responses/system'
 
@@ -88,8 +88,7 @@ export function AutonomousRoomsCard() {
     <div className="space-y-3">
       {rooms.map((room) => {
         const state = room.runState ?? 'idle'
-        const isRunning = state === 'running'
-        const canStart = state === 'idle' || state === 'paused' || state === 'budgetExhausted' || state === 'stopped'
+        const verb = primaryRoomVerb(state)
         return (
           <div key={room.id} className="border qt-border-default rounded p-3">
             <div className="flex items-start justify-between gap-3">
@@ -133,10 +132,10 @@ export function AutonomousRoomsCard() {
               <div className="flex flex-col gap-1 shrink-0">
                 <button
                   className="qt-button-secondary text-xs px-2 py-1"
-                  onClick={() => action(room.id, isRunning ? 'pause' : state === 'paused' ? 'resume' : 'start')}
-                  disabled={busyChatId === room.id || (!isRunning && !canStart)}
+                  onClick={() => verb && action(room.id, verb)}
+                  disabled={busyChatId === room.id || !verb}
                 >
-                  {isRunning ? 'Pause' : state === 'paused' ? 'Resume' : 'Start'}
+                  {ROOM_VERB_LABEL[verb ?? 'start']}
                 </button>
                 <button
                   className="qt-button-secondary text-xs px-2 py-1"

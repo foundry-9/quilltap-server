@@ -85,6 +85,7 @@ import { toTurnEvents } from './turn-events'
 import { appendMessageOnce } from './hooks/useSSEStreaming'
 import { useSalonAvatars } from './hooks/useSalonAvatars'
 import { useMessageReveal } from './hooks/useMessageReveal'
+import { useRoomRunControls } from './hooks/useRoomRunControls'
 import { continueAllLLMRoom } from './hooks/all-llm-pause-actions'
 import { buildRenderItems, insertGreenRoomItems } from './announcement-render-items'
 import { isOffSceneMentionIntroduction } from '@/lib/services/host-notifications/off-scene-kinds'
@@ -104,6 +105,7 @@ import type { ComposerEditorHandle } from '@/components/chat/lexical/types'
 import {
   ChatComposer,
   SeatlessComposerNotice,
+  AutonomousRoomComposerNotice,
   VirtualizedMessageList,
   ChatModals,
 } from './components'
@@ -763,6 +765,10 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
   // in their voice, so the composer gives way to a notice that offers a seat.
   const seatless = !!chat && (chat.chatType ?? 'salon') === 'salon'
     && participantsWithImpersonation.controlledCharacters.length === 0
+  // An autonomous room: nobody has a seat and the runner never waits for the
+  // operator, so the composer gives way to the room's own controls (#670).
+  const isAutonomousRoom = chat?.chatType === 'autonomous'
+  const roomRun = useRoomRunControls(id, isAutonomousRoom, chat)
 
   const handleImpersonateAndTakeTurn = useCallback(async (participantId: string) => {
     await impersonation.handleStartImpersonation(participantId)
@@ -1719,9 +1725,24 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
             researcher is doing while this chat waits on it. Empty otherwise. */}
         <AgentRunLog scope={id} variant="strip" />
 
-        {/* Chat Composer — or, where the operator plays nobody in an ordinary
-            chat, the notice that offers them a seat (#671). */}
-        {seatless ? (
+        {/* Chat Composer — or, in an autonomous room, the room's controls
+            (#670); or, where the operator plays nobody in an ordinary chat,
+            the notice that offers them a seat (#671). */}
+        {isAutonomousRoom ? (
+          <AutonomousRoomComposerNotice
+            runState={roomRun.runState}
+            runStateMessage={roomRun.runStateMessage}
+            runBusy={roomRun.busy}
+            onRunAction={roomRun.run}
+            llmSeats={participantsWithImpersonation.llmParticipants.map((p) => ({ id: p.id, name: p.characterName }))}
+            onTakeOver={handleImpersonateAndTakeTurn}
+            onInform={modals.openInform}
+            onInsertAnnouncement={modals.openInsertAnnouncement}
+            onGenerateImage={modals.openStandaloneGenerateImage}
+            onEditRoom={modals.openEditEnclave}
+            disabled={isGenerating}
+          />
+        ) : seatless ? (
           <SeatlessComposerNotice
             llmSeats={participantsWithImpersonation.llmParticipants.map((p) => ({ id: p.id, name: p.characterName }))}
             onTakeOver={handleImpersonateAndTakeTurn}
@@ -1850,7 +1871,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
             handRaised={sseStreaming.handRaised}
             handStatus={sseStreaming.handStatus}
             onDismissHandStatus={sseStreaming.dismissHandStatus}
-            canRaiseHand={!participantsWithImpersonation.isSingleCharacterChat && chat?.chatType !== 'autonomous'}
+            canRaiseHand={!participantsWithImpersonation.isSingleCharacterChat && !isAutonomousRoom}
             stopping={sseStreaming.stopping}
             onPendingToolResult={handleAddPendingToolResult}
             narrationDelimiters={narrationDelimiters}
@@ -2078,7 +2099,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
           onRebuildSummaryClick={summaryActions.handleRebuildSummary}
           galleryCount={chatGalleryTotal}
           onGalleryClick={modals.openGallery}
-          isAutonomousRoom={chat?.chatType === 'autonomous'}
+          isAutonomousRoom={isAutonomousRoom}
           onEditEnclaveClick={modals.openEditEnclave}
           // Edit Content section
           onSearchReplaceClick={modals.openSearchReplace}

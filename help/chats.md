@@ -157,6 +157,8 @@ Then the opening line streams in like any other reply, written with the characte
 
 The composer is where you type.
 
+An [autonomous room](autonomous-rooms.md) has no composer, because nobody types there. In its place is a panel with the room's run controls, **Inform the cast**, **Insert announcement**, **Generate image** and **Take over a character**.
+
 - Press **Enter** to send, and **Shift+Enter** for a new line. A chat can instead start in composition mode, where **Enter** adds a new line and **Ctrl+Enter** (**Cmd+Enter** on a Mac) sends. See [Composer Settings](chat-settings-composer.md).
 - Buttons beside the editor attach a file (**Attach file**, or **Attach file from library**), **Generate image**, **Insert announcement** (see [Insert Announcement](insert-announcement.md)), **Post a letter** (see [The Post Office](post-office.md)) and **Inform the cast** (see [Inform](inform.md)). Others switch between chat and composition mode, open a document, or open a terminal.
 - Type `@` and the start of a name to choose a character from a list. The list shows characters in this chat first, and each letter you type narrows it (any word of a name matches, so `@ar` finds "Lady Arabella"). **Enter**, **Tab** or a click takes the highlighted name. **Space** does too, once you have typed at least one letter. **Escape** closes the list. The `@` is replaced by the plain name, so `see @ari` becomes `see Aristarchus`. An `@` followed by a space, or inside an address like `name@example.com`, is left alone. The first time, the list may say "Consulting the register…" while it loads, and **Enter** waits rather than sending your half-typed name.
