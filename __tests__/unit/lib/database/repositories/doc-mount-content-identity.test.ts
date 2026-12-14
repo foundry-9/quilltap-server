@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A content row (`doc_mount_files`) is the bytes, where they are kept and
  * their kind — nothing a location decides (#398).
  *

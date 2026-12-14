@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Theme drafts (Calliope Live, Spec D §1.4): create, read, save, delete and
  * install, over an in-memory Quilltap General (the store module is the
  * drafts' only door to it). The registry, the loader, the compiler, the

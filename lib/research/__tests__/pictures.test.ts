@@ -2,8 +2,6 @@
  * `lookup_pictures` (#660): one picture by its link id or an older alias id,
  * and lists narrowed by owner, place and date, read through the album, Avatar
  * Rolls, My Photos and chat-gallery doors.
- *
- * @jest-environment node
  */
 
 const mockResolveStoredFile = jest.fn()

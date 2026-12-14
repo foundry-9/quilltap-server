@@ -9,8 +9,6 @@
  *
  * The release host is a local server here: the `https` module is replaced by
  * one that sends every request to it over plain HTTP.
- *
- * @jest-environment node
  */
 
 'use strict';

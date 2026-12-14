@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The atomic-write door logs what it logged before its body moved into the
  * logger-free core (refactor-4-17-instance-core.md §6 Phase 11): the server's
  * logger, at debug, with the same message and the same fields, on a write

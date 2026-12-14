@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * One sync per store per process, whichever bundle copy starts it
  * (docs/developer/features/complete/refactor-4-17-layering.md §5.4, §7).
  *

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The themes collection route's POST actions: each JSON body is read against
  * its schema (a body that is not an object, or lacks a field, is a 400 in the
  * route's own words, never a 500), and an uploaded bundle is written under

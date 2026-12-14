@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The stuck-job sweep and the compare-and-set completion (#412), against a
  * real in-memory SQLite database and the real claim SQL:
  *

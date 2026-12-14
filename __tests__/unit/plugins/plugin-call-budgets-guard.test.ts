@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Every provider call a bundled plugin makes has a time limit (#484).
  *
  * The chat path has carried a budget (`LLMParams.requestTimeoutMs`) for a long

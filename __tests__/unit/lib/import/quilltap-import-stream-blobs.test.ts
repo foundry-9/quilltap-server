@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Regression tests for multi-chunk blob reassembly in the NDJSON importer.
  *
  * The chunk accumulator is a pre-sized sparse array, and `every` skips holes —

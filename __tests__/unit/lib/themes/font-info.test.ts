@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Reading a font (Calliope Live, Spec F decision 1) and encoding one as WOFF2
  * (decision 2). The fonts are the repository's own: Lora Bold Italic (static)
  * from Madman's Box and Rethink Sans (variable, `wght`) from the version 2

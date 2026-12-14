@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Case-collision repair for database-backed vaults: sibling folders, file
  * links, and mount-point names may never match a peer except for casing.
  * Runs the real repair helpers against a real in-memory SQLite DB (mirrors

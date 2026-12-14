@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * GET /api/v1/system/status (API-contract spec §5.7): which Quilltap answers
  * on a port, whether it is ready or locked, and which instance-lock record it
  * holds. It answers before start-up finishes and while the database waits for

@@ -5,8 +5,6 @@
  * version is the one installed. Without one, the newest published version
  * whose `package.json` contract stamp passes is chosen from the packument
  * (S1.P8), and an unstamped (contract-0) package is refused.
- *
- * @jest-environment node
  */
 
 import fs from 'fs';

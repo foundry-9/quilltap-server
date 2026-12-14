@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `GET /api/v1/providers` is built from the provider catalogue
  * (`lib/plugins/provider-catalogue.ts`). The rebuild keeps every field the
  * route answered before it (pinned from the bundled plugins in

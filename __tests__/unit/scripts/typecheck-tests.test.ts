@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * #525: scripts/typecheck-tests.mjs compares tsc's errors in __tests__/ and
  * scripts/ with a baseline that may only shrink. These cases feed its parser
  * and comparer canned `tsc --pretty false` output; tsc itself never runs.

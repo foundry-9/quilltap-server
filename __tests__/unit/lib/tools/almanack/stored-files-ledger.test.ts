@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The Almanack's stored-files ledger (`collectStorageStats`) counts the files
  * Quilltap filed in stores from the links that carry link meta, run against a
  * real in-memory SQLite database so the SQL is exercised. It reads no `files`

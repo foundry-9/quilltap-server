@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Inventory mutations over the in-memory store (spec §5.5): instantiate,
  * edit-the-archetype-reaches-every-instance, detach, forced delete,
  * the archived-dependent refusal, kit-member scrubbing and canCopy.

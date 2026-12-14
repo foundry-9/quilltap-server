@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Calliope's tool handlers (Spec J §2.2): each reads the conversation's draft
  * fresh, answers only inside a Calliope conversation, and never writes.
  */

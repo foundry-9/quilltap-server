@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Casting (`castChat`, D1/D5 of the opening spec): the quick half of starting a
  * chat. It resolves every default once, creates the row `'pending'` with the
  * operator's outfit choices kept for the opening, applies the Concierge state

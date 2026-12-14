@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The console picture gate (#657): a picture a `pictureConsent` persona's model
  * cannot read goes to one describer per Send — the one the composer named —
  * and nothing is stored or sent when the name is stale or the describer fails.

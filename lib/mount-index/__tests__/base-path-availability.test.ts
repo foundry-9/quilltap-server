@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Base path availability — the check standing between a recursive `mkdir` and
  * an absent mount root.
  *

@@ -1,3 +1,7 @@
+/**
+ * @jest-environment jsdom
+ */
+
 import { act, renderHook } from '@testing-library/react'
 import { useDraft, jsonEqual } from '@/lib/hooks/use-draft'
 

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The item-store kernel (Refactor 4.13, item-family kernel): tier reads that
  * remember what they could not read, one shadowing rule, one name fold.
  */

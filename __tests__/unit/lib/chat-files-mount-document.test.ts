@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Bug 38 — a native-text document attached from a database store must reach the
  * LLM.
  *

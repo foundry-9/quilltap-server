@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Ariel's terminal sessions stay out of the archive on purpose.
  *
  * `terminal_sessions` rows and the transcripts under `logs/terminals/` are

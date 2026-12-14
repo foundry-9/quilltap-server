@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The drafts' door to Quilltap General (`lib/themes/drafts/store.ts`): an id
  * is checked before it reaches a path, a file is resolved inside its draft
  * folder, and the result is handed to the operator's own path resolver — so

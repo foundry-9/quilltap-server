@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * #579: a search provider is called with its base URL. No setting holds a
  * search base URL today, so the URL is the plugin's declared default: its
  * manifest's `searchProviderConfig.baseUrlDefault`, else the `baseUrlDefault`

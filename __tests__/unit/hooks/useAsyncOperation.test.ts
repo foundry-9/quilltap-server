@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * Unit tests for useAsyncOperation hook
  */
 

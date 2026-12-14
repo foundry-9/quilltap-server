@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * What an upload into a theme draft may be, and where it goes (Calliope
  * Live, Spec F decisions 8 and 9).
  */

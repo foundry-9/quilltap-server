@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The browser's pre-upload content check (#659): hash the file, ask the
  * server where those bytes are stored; never block an upload on a failure.
  */

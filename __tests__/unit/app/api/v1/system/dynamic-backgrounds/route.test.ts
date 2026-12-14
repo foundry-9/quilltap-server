@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * GET /api/v1/system/dynamic-backgrounds — strict query validation, the
  * setting's off switch and the floor, and the rule that the uncensored
  * decision is never read from the query (spec §3.2).

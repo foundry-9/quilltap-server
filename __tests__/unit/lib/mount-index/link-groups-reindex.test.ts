@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Bug 15 — `reindexLinkGroupSiblings` must actually fan a write out to the rest
  * of a hard-link group.
  *

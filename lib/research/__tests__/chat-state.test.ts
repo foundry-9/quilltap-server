@@ -2,8 +2,6 @@
  * `lookup_chat_state` reads what a person carries and wears from the chat's
  * equipped records — never from an object's own file — and defaults to the
  * conversation the call came from.
- *
- * @jest-environment node
  */
 
 const mockFindChat = jest.fn()

@@ -1,7 +1,3 @@
-/**
- * @jest-environment node
- */
-
 import { TerminalScreen, renderTranscript } from '@/lib/terminal/screen'
 
 const ESC = '\x1B'

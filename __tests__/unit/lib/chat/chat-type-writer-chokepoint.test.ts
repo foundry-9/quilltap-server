@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * One door for `chatType` on an existing chat (#671): only
  * `ChatsRepository.convertAutonomousRoomToSalon` writes it. A chat is cast
  * with its type (`castChat`, the help and console creators) and keeps it,

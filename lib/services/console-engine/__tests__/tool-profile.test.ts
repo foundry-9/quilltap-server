@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `findToolEnabledProfile`: the fallback profile of a tool-driven surface is
  * the default only if it allows tools, else the first profile that does.
  * `profileAllowsTools` is the rule; `findToolEnabledProfileOrDefault` is the

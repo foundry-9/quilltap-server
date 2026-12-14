@@ -7,8 +7,6 @@
  * for a rehearsal only and the command needs --write; --dry-run answers the
  * rehearsal; --write applies at once; a rehearsal with nothing to match
  * changes nothing and exits 0.
- *
- * @jest-environment node
  */
 
 'use strict';

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The two #414 migrations against a real in-memory SQLite database:
  *
  *   - `collapse-duplicate-provider-models-v1` clears blank base URLs and NULL

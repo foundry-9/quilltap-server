@@ -7,8 +7,6 @@
  * setting it reported chats idle 30 to 90 days as stale, which the server's
  * sweeps will not touch. It now reads the row with the server's
  * `staleChatDaysFromSetting`, from the core bundle.
- *
- * @jest-environment node
  */
 
 'use strict';

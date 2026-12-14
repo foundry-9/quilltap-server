@@ -100,7 +100,28 @@ const REGEX_PRECEDERS = '(,=:[!&|?{};+-*%<>~^'
  * cite a line number.
  */
 export function stripComments(text: string): string {
-  let out = ''
+  let stripped = strippedByText.get(text)
+  if (stripped === undefined) {
+    stripped = stripCommentsUncached(text)
+    strippedByText.set(text, stripped)
+  }
+  return stripped
+}
+
+/**
+ * A grep-test usually strips the same files in several of its cases. The
+ * function is pure, so one answer per text serves the whole test file (Jest
+ * gives each test file its own copy of this module, and so of this map).
+ */
+const strippedByText = new Map<string, string>()
+
+function stripCommentsUncached(text: string): string {
+  // Only comments change, so the output is built from slices of the input:
+  // everything since `copiedTo` is copied whole when the next comment starts.
+  // A hundred grep-tests each run this over most of the tree, so it is written
+  // for speed: no per-character append and no per-character regular expression.
+  const parts: string[] = []
+  let copiedTo = 0
   let i = 0
   const n = text.length
   // Each open template literal records the brace depth of its `${` expressions.
@@ -108,7 +129,11 @@ export function stripComments(text: string): string {
   let braceDepth = 0
   let lastSignificant = ''
 
-  const blank = (s: string) => s.replace(/[^\n]/g, ' ')
+  const blankTo = (end: number) => {
+    parts.push(text.slice(copiedTo, i), text.slice(i, end).replace(/[^\n]/g, ' '))
+    copiedTo = end
+    i = end
+  }
 
   while (i < n) {
     const c = text[i]
@@ -117,15 +142,13 @@ export function stripComments(text: string): string {
     if (c === '/' && next === '/') {
       let end = text.indexOf('\n', i)
       if (end === -1) end = n
-      out += blank(text.slice(i, end))
-      i = end
+      blankTo(end)
       continue
     }
     if (c === '/' && next === '*') {
       let end = text.indexOf('*/', i + 2)
       end = end === -1 ? n : end + 2
-      out += blank(text.slice(i, end))
-      i = end
+      blankTo(end)
       continue
     }
     if (c === '"' || c === "'") {
@@ -134,14 +157,12 @@ export function stripComments(text: string): string {
         if (text[j] === '\\') j++
         j++
       }
-      j = Math.min(j + 1, n)
-      out += text.slice(i, j)
-      i = j
+      i = Math.min(j + 1, n)
       lastSignificant = c
       continue
     }
     if (c === '`') {
-      // A template literal: copy up to the closing backtick or the first `${`.
+      // A template literal: skip to the closing backtick or the first `${`.
       let j = i + 1
       while (j < n && text[j] !== '`' && !(text[j] === '$' && text[j + 1] === '{')) {
         if (text[j] === '\\') j++
@@ -154,7 +175,6 @@ export function stripComments(text: string): string {
       } else {
         j = Math.min(j + 1, n)
       }
-      out += text.slice(i, j)
       i = j
       lastSignificant = '`'
       continue
@@ -177,14 +197,13 @@ export function stripComments(text: string): string {
         } else {
           j = Math.min(j + 1, n)
         }
-        out += text.slice(i, j)
         i = j
         lastSignificant = '`'
         continue
       }
     }
     if (c === '/' && (lastSignificant === '' || REGEX_PRECEDERS.includes(lastSignificant))) {
-      // A regular-expression literal: copy it whole so quotes inside it do not open a string.
+      // A regular-expression literal: skip it whole so quotes inside it do not open a string.
       let j = i + 1
       let inClass = false
       while (j < n && text[j] !== '\n') {
@@ -199,18 +218,29 @@ export function stripComments(text: string): string {
       }
       if (text[j] === '/') {
         j++
-        while (j < n && /[a-z]/i.test(text[j])) j++
-        out += text.slice(i, j)
+        while (j < n && isAsciiLetter(text.charCodeAt(j))) j++
         i = j
         lastSignificant = '/'
         continue
       }
     }
-    out += c
-    if (!/\s/.test(c)) lastSignificant = c
+    if (!isWhitespace(c)) lastSignificant = c
     i++
   }
-  return out
+  parts.push(text.slice(copiedTo))
+  return parts.join('')
+}
+
+function isAsciiLetter(code: number): boolean {
+  return (code >= 97 && code <= 122) || (code >= 65 && code <= 90)
+}
+
+/** `/\s/.test(c)` for one character, without running a regular expression on nearly all of them. */
+function isWhitespace(c: string): boolean {
+  const code = c.charCodeAt(0)
+  if (code > 32 && code < 127) return false
+  if (code === 32 || code === 10 || code === 9 || code === 13) return true
+  return /\s/.test(c)
 }
 
 export interface BaselineComparison {

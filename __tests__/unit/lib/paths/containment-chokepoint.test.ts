@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Two chokepoints, held by grep:
  *
  *  - Path containment. Every module below turns a caller- or manifest-supplied

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * No `context-summary` rows (refactor 4.17, data-model leftovers §5.2,
  * Phase 4). The summary fold used to write a `type: 'context-summary'` row
  * to `chat_messages` beside `chats.contextSummary`; nothing read it, and

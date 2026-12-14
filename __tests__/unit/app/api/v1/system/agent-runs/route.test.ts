@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * GET /api/v1/system/agent-runs: the tool loops with no stream of their own
  * that are under way in one scope, read from the in-memory registry.
  */

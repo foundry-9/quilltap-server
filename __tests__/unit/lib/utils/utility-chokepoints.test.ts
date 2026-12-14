@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The shared-helper gates (refactor-4-17-shared-utilities.md §7; the rules are
  * "Shared helpers (`lib/utils/`)" in docs/developer/rules/platform.md).
  *

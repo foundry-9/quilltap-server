@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The built-in Novel template and the template capabilities it is built from:
  * unmarked narration, an unmarked-text style, Markdown asterisks taken away,
  * curly-tolerant and open-ended wrap delimiters, and nested inline rules.

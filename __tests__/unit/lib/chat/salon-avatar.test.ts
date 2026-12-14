@@ -1,8 +1,6 @@
 /**
  * `avatarAt`: which avatar a bubble shows at a moment, and the fallback when
  * an image has since gone.
- *
- * @jest-environment node
  */
 
 import { avatarAt, indexAvatarTimeline, type SalonAvatarSegment } from '@/lib/chat/salon-avatar'

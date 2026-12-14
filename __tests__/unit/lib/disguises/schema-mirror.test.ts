@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The published mirror `public/schemas/qtap-disguise.schema.json` agrees with
  * `DisguiseEntrySchema`, the runtime source of truth: what one accepts the
  * other accepts, and what one refuses the other refuses. Formats are not

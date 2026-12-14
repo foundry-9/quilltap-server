@@ -1,8 +1,4 @@
 /**
- * @jest-environment node
- */
-
-/**
  * What the host gives a plugin, through the plugin SDK
  * (refactor-4-17-plugin-contract.md §5.1, §7 Phase 5; the rules of
  * host-services-contract.test.ts, for `@quilltap/plugin-sdk`).

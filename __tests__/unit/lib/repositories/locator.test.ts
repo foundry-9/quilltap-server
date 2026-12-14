@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The repository locator and its composition root
  * (docs/developer/features/complete/refactor-4-17-layering.md §5.3, Phase 12).
  *

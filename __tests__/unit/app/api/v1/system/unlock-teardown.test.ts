@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Regression coverage for bug 64 — the unlock route's teardown wiring.
  *
  * First-run setup and auto-lock both had to close the database: setup because

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The boot step `settleLegacyFileReferences` (refactor 4.17 file identity
  * spec §5.4, Phase 4): files each disk-keyed retired `files` row (read through
  * `migrations/lib/legacy-file-rows.ts`, never written) into a store, records

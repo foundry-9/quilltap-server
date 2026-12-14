@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * The tool-settings draft shared by the chat and project dialogs, and the
  * group-id collector the content panel expands from.
  */

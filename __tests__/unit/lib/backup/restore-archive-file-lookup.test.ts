@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Regression tests for `getFileFromExtractedBackup`'s format gate.
  *
  * The storageKey layout landed in backupFormat 2 and the lookup tested for it

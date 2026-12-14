@@ -8,8 +8,6 @@
  * the real full-text index, and the fixtures hold more matches than the cap.
  *
  * Uses the global `jest` and bare mock factories, per repo test conventions.
- *
- * @jest-environment node
  */
 
 import path from 'path'

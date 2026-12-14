@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Persistent target — the check that stops deconvert and sync from writing a
  * store into the container's own layer.
  *

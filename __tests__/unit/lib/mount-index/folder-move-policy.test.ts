@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A folder move carries each link's policy with its path.
  *
  * `Disguises/` is closed to every character by path: a link moved under it

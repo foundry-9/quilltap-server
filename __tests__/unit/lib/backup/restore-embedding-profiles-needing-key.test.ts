@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The restore summary names the embedding profiles that need an API key
  * (#648).
  *

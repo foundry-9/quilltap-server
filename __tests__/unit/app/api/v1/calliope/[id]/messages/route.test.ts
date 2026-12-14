@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Calliope messages route: POST streams SSE (attachments validated), GET loads
  * messages with proposals judged against the draft.
  */

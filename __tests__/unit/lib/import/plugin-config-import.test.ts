@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A `.qtap` import and plugin settings.
  *
  *  - An import never switches a plugin on; switching one off is kept.

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Calliope's references and proposals (Calliope Live, Spec J, Stage 0): the
  * styled-by table's builder, applying and describing a change set, judging
  * one against a draft, and the bounded renderings she is told.

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Add Participant hands every arriving seat to the one arrival
  * (`seatArrival`, D4 of the opening spec): a new seat is dressed fresh, a
  * returning seat keeps what it had on unless a new outfit was sent, and a

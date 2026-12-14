@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `checkProfileKeyReference` (lib/profiles/key-reference.ts): the one check
  * every profile kind makes of the API key a save names. The key must be
  * stored, and saved for the profile's provider; a legacy provider name and

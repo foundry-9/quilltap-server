@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Process-wide state (docs/developer/features/complete/refactor-4-17-layering.md §5.4;
  * "Process-wide state" in docs/developer/rules/platform.md).
  *

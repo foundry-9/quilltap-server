@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The title lint at the document-write layer: an `Inventory/` file edited
  * with ordinary document tools — no Inventory mutation called — is linted
  * from its prior state, refused on a shadowing title, rung on a leaving one,

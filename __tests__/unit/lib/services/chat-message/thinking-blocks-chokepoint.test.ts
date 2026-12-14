@@ -23,8 +23,6 @@
  *     of it passes `thinkingBlocks` — and the response's `reasoningContent`
  *     and `thoughtSignature` beside them (#654), which DeepSeek and Gemini
  *     need back on the same turn.
- *
- * @jest-environment node
  */
 
 import { readSourceFiles, stripComments } from '../../../../helpers/source-tree'

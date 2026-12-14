@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * What `quilltap db --lock-status`, `--lock-clean` and `--lock-override` print,
  * case by case.
  *

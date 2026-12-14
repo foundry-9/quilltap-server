@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The item transfer kernel's companions (`createItemTransfer`): items that
  * travel with the one transferred, as a wardrobe outfit's components do.
  * Every traveller is planned before anything is written, references are

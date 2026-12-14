@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `ChatsRepository.delete` ends the chat's live terminals. The FK cascade
  * removes their `terminal_sessions` rows, so a shell left running would keep
  * writing a transcript nothing names (bug 268).

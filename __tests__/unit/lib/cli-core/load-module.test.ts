@@ -7,8 +7,6 @@
  * Jest replaces Node's module system (a cleared require cache and a patched
  * `Module._resolveFilename` are invisible in-process), so the loads run in a
  * plain Node child through `tsx`, as `lent-modules.test.ts` does.
- *
- * @jest-environment node
  */
 
 import { spawnSync } from 'child_process';

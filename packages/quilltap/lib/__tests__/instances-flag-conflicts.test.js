@@ -4,8 +4,6 @@
  * `default <name> --clear`. Before the catalogue, `restore-key` refused `-i`
  * and `default` read only its first word, so neither could pick one of two
  * answers silently.
- *
- * @jest-environment node
  */
 
 'use strict';

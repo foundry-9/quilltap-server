@@ -5,8 +5,6 @@
  * refactor 4.17 Phase 8), captions each with the item's title and tier, flags
  * archived items and the item's current pick, and sorts newest first. A
  * missing character throws; an archived one returns nothing.
- *
- * @jest-environment node
  */
 
 jest.mock('@/lib/logger', () => {

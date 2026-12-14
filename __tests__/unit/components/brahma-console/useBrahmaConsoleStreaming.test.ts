@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * useBrahmaConsoleStreaming reading the console engine's frame stream (the
  * Brahma console and Calliope): content, cumulative reasoning, live tool
  * calls with one batch mark per `toolsDetected`, status, `done` reloading the

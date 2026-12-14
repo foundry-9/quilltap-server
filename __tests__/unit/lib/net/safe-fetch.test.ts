@@ -1,6 +1,3 @@
-/**
- * @jest-environment node
- */
 import http from 'node:http';
 import zlib from 'node:zlib';
 import type { AddressInfo } from 'node:net';

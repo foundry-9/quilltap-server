@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * drop-chat-settings-table-v1 — drops the `chat_settings` table the 4.17 fold
  * froze, with its two indexes (refactor 4.17 spec 6, §5.3 and Phase 7),
  * against a real SQLite database whose table and rows are written the way the

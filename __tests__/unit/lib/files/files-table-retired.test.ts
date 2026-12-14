@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Refactor 4.17 Phase 11 (file identity spec §6 item 11, §7): the `files`
  * table is retired. A stored file is its document-store link, the link's meta
  * and its subjects; an archived character's bundle is described by its

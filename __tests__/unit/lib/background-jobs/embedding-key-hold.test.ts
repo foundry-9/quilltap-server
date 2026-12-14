@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Embedding jobs that wait for an API key (#648).
  *
  * A backup leaves API keys out, so a restore into another instance brings

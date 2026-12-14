@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Unit tests for the shared tool-call threading primitives used by BOTH the
  * Salon's native-tool loop and the Brahma Console orchestrator. These encode
  * the rule whose absence made the console loop: an assistant tool-call turn

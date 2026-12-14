@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Tests for file overwrite utilities (refactor 4.17 Phase 8 part 2).
  *
  * `findAndPrepareOverwrite` finds a stored file Quilltap filed with meta under

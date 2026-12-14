@@ -6,8 +6,6 @@
  * Walks the static value-import graph (type-only imports skipped, as webpack
  * skips them for the client chunk) and reports the chain to the first
  * forbidden specifier.
- *
- * @jest-environment node
  */
 
 import fs from 'fs'

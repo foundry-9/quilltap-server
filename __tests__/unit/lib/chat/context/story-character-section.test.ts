@@ -10,8 +10,6 @@
  *    neither the stack's builder version nor its goldens move.
  *  - **The trust line.** Opposition to {{user}} is allowed; governance is not.
  *  - **Wording.** The text talks about the character, never about the model.
- *
- * @jest-environment node
  */
 
 import fs from 'fs'

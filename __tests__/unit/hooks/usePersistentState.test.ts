@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * usePersistentState — a localStorage-mirrored state: read after mount,
  * written back once read, replaced by another tab's write.
  */

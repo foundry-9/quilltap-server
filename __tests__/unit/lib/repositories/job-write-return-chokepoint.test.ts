@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Code a job reaches must not branch on what a repository write returns.
  *
  * In the forked job child a write is buffered for the parent and hands back a

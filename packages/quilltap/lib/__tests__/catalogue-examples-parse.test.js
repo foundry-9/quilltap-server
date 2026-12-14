@@ -14,8 +14,6 @@
  * old spellings, which are now hidden aliases: each still reaches its new
  * command, with what the old one received, so this file also pins the
  * aliases. The catalogue's own examples use the new spellings.
- *
- * @jest-environment node
  */
 
 'use strict';

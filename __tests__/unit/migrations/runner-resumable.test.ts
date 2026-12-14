@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The migration runner's failure rules (bug 175). An ordinary migration that
  * fails stops the run, and `instrumentation.ts` exits on a failed run. A
  * migration marked `resumable` is logged, written to no ledger, deferred to

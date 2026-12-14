@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The memory graph repair (memory refactor Phase G, `quilltap memories
  * validate --repair`): `findDanglingLinks` finds links in all three link
  * columns that name a row which no longer exists (real SQL on an in-memory

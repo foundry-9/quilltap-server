@@ -5,8 +5,6 @@
  * An assistant-kind answerer's block is byte-identical to what it was before
  * kinds reached Carina. A roleplay answerer is also told to look first and
  * then answer with particulars instead of pleading ignorance.
- *
- * @jest-environment node
  */
 
 import {

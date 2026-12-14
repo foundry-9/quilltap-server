@@ -92,15 +92,15 @@ jobs:
           fi
           echo "✅ Build directory created ($(du -sh .next/ | cut -f1))"
 
-  # Pushes to main and bugfix run the unit suite under coverage; pull requests
-  # into them run it without coverage. Both run the integration suites, even
-  # when the unit run failed. A pull request that changes only docs (files
-  # under docs/, or .md files outside help/ and plugins/) skips the suites; the
-  # job still
-  # succeeds.
-  test:
-    name: Test
+  # A pull request that changes only docs (files under docs/, or .md files
+  # outside help/ and plugins/) skips the suites. scripts/docs-only.sh is the
+  # one rule for "docs only", shared with /commit's docs-only mode; a script
+  # error counts as not docs-only, so the suites run. Pushes never skip.
+  scope:
+    name: Scope
     runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.scope.outputs.docs_only }}
     steps:
       # A pull request's scope is found by diffing its head against the merge
       # base with the target branch, so the checkout needs both histories.
@@ -109,10 +109,8 @@ jobs:
         with:
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
 
-      # scripts/docs-only.sh is the one rule for "docs only", shared with
-      # /commit's docs-only mode; a script error counts as not docs-only, so
-      # the suites run. Pushes never skip. The base ref comes through the
-      # environment, never through ${{ }} interpolation into the shell.
+      # The base ref comes through the environment, never through ${{ }}
+      # interpolation into the shell.
       - name: Detect a docs-only pull request
         id: scope
         env:
@@ -133,20 +131,44 @@ jobs:
           echo "docs_only=$docs_only"
           echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
 
+  # The unit suite, cut into shards that run on separate runners at once
+  # (`jest --shard`): one runner took 6 minutes for a pull request and 18 to 27
+  # under coverage for a push, and the wall time is now that of the slowest
+  # shard. Pushes to main and bugfix run under coverage and the Coverage job
+  # merges the shards' reports; pull requests run without coverage.
+  #
+  # To change the shard count, change `shard`, `SHARDS`, the job name and the
+  # count the Coverage job checks, together. If a coverage shard runs out of
+  # heap, add shards.
+  test:
+    name: Test (unit ${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
+    strategy:
+      # One red shard must not hide another's failures.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      SHARDS: 4
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
       - uses: ./.github/actions/setup
-        if: steps.scope.outputs.docs_only != 'true'
 
       # The CLI's completion suite hands the zsh template to `zsh -n`, and the
       # ubuntu runner image ships without zsh. Absent it the test skips itself
       # rather than failing, so install it here to keep the check honest —
-      # this is the only place that check ever runs unattended.
+      # this is the only place that check ever runs unattended. Which shard
+      # gets that suite is Jest's choice, so every shard installs it.
       #
       # The runner's Ubuntu mirror (azure.archive.ubuntu.com) has gone
       # unresolvable for hours at a time, which used to fail the whole Test job
       # before a single test ran. Retry a few times; if the mirror is still
       # down, warn loudly and let the suite run with that one check skipped.
       - name: Install zsh (for the completion-template parse check)
-        if: steps.scope.outputs.docs_only != 'true'
         run: |
           for attempt in 1 2 3; do
             if sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 update \
@@ -159,35 +181,93 @@ jobs:
           done
           echo "::warning title=zsh not installed::apt mirror unreachable; the zsh completion-template parse check will be skipped in this run"
 
-      # test:coverage runs the suite in sequential Jest shards
-      # (scripts/test-coverage-sharded.mjs) and merges their coverage into one
-      # report. With the v8 provider every worker sends back each loaded
-      # module's coverage plus its original and transformed source, and the
-      # Jest parent holds all of it until the run ends: at ~2,400 test files a
-      # single run outgrew even a 12 GB parent heap (exit 134). Each shard is
-      # its own parent and holds only its share. If a shard runs out of heap,
-      # raise COVERAGE_SHARDS in package.json's test:coverage script.
+      # The repository-locator test transpiles the whole tree to read its
+      # import graph, about half a minute; __tests__/helpers/import-graph.ts
+      # keeps the answers under .cache/, keyed by each file's content. A stale
+      # or missing cache costs only that half minute.
+      - name: Restore the grep-tests' import-graph cache
+        uses: actions/cache@v5
+        with:
+          path: .cache/quilltap-tests
+          key: quilltap-tests-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            quilltap-tests-${{ runner.os }}-
+
+      # With the v8 provider every worker sends back each loaded module's
+      # coverage plus its original and transformed source, and the Jest parent
+      # holds all of it until the run ends: at ~2,400 test files a single run
+      # outgrew even a 12 GB parent heap (exit 134). Each shard is its own
+      # parent and holds only its share.
       - name: Run unit tests with coverage
-        if: github.event_name == 'push' && steps.scope.outputs.docs_only != 'true'
-        run: npm run test:coverage
+        if: github.event_name == 'push'
+        run: node scripts/test-coverage-sharded.mjs --only-shard=${{ matrix.shard }}/${{ env.SHARDS }}
+
+      - name: Upload this shard's coverage
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-shard-${{ matrix.shard }}
+          path: coverage/shards/${{ matrix.shard }}/coverage-final.json
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Run unit tests
-        if: github.event_name == 'pull_request' && steps.scope.outputs.docs_only != 'true'
-        run: npm run test:unit
+        if: github.event_name == 'pull_request'
+        run: npm run test:unit -- --shard=${{ matrix.shard }}/${{ env.SHARDS }}
 
-      # !cancelled() keeps this step running after a failed unit run, so one
-      # red run reports both; it still skips when the run is cancelled.
+  integration:
+    name: Test (integration)
+    runs-on: ubuntu-latest
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - uses: ./.github/actions/setup
+
       - name: Run integration tests
-        if: ${{ !cancelled() && steps.scope.outputs.docs_only != 'true' }}
         run: npm run test:integration
 
-      - name: Docs-only pull request
-        if: steps.scope.outputs.docs_only == 'true'
+  # One report from the shards' coverage, on pushes only.
+  coverage:
+    name: Coverage
+    runs-on: ubuntu-latest
+    needs: test
+    if: github.event_name == 'push'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      # The merge reads istanbul JSON with the libraries Jest itself ships.
+      - uses: ./.github/actions/setup
+
+      # Each artifact holds one coverage-final.json and unpacks into a folder
+      # named after it; the merge looks in coverage/shards/<n>/.
+      - name: Download the shards' coverage
+        uses: actions/download-artifact@v8
+        with:
+          pattern: coverage-shard-*
+          path: coverage-artifacts
+
+      - name: Lay the shards out for the merge
         run: |
-          echo "Docs-only pull request: suites skipped"
+          set -euo pipefail
+          for dir in coverage-artifacts/coverage-shard-*; do
+            shard="${dir##*-}"
+            mkdir -p "coverage/shards/$shard"
+            mv "$dir/coverage-final.json" "coverage/shards/$shard/coverage-final.json"
+          done
+          found=$(find coverage/shards -name coverage-final.json | wc -l)
+          if [ "$found" -ne 4 ]; then
+            echo "❌ Expected coverage from 4 shards, found $found"
+            exit 1
+          fi
+
+      - name: Merge into one report
+        run: node scripts/test-coverage-sharded.mjs --merge-only
 
       - name: Upload coverage report
-        if: github.event_name == 'push' && steps.scope.outputs.docs_only != 'true'
         uses: actions/upload-artifact@v7
         with:
           name: coverage-report
@@ -197,7 +277,6 @@ jobs:
       # A green suite that produced no coverage summary means the jest config
       # is broken, which is a failure and not a warning — treat it as one.
       - name: Coverage summary
-        if: github.event_name == 'push' && steps.scope.outputs.docs_only != 'true'
         run: |
           if [ ! -f coverage/coverage-summary.json ]; then
             echo "❌ Tests passed but coverage/coverage-summary.json is missing — check the jest config"
@@ -382,16 +461,40 @@ jobs:
   report:
     name: CI Summary
     runs-on: ubuntu-latest
-    needs: [lint, build, test, sample-plugin]
+    needs: [lint, build, scope, test, integration, coverage, sample-plugin]
     if: always()
     steps:
       - name: Check all jobs status
+        env:
+          DOCS_ONLY: ${{ needs.scope.outputs.docs_only }}
+          EVENT_NAME: ${{ github.event_name }}
+          LINT: ${{ needs.lint.result }}
+          BUILD: ${{ needs.build.result }}
+          SCOPE: ${{ needs.scope.result }}
+          UNIT: ${{ needs.test.result }}
+          INTEGRATION: ${{ needs.integration.result }}
+          COVERAGE: ${{ needs.coverage.result }}
+          SAMPLE: ${{ needs.sample-plugin.result }}
         run: |
-          status() {
-            case "$1" in
-              success) echo "✅ Passed" ;;
-              skipped) echo "⚠️ Skipped" ;;
-              *)       echo "❌ Failed" ;;
+          # A job may be skipped only for the reason it is built to skip for:
+          # the suites on a docs-only pull request, coverage on any pull
+          # request. Anything else that is not "success" fails the run.
+          suites_may_skip=false
+          if [ "$DOCS_ONLY" = "true" ]; then suites_may_skip=true; fi
+          coverage_may_skip=false
+          if [ "$EVENT_NAME" != "push" ]; then coverage_may_skip=true; fi
+
+          failed=false
+          row() { # name, result, may-skip
+            case "$2" in
+              success) echo "| $1 | ✅ Passed |" ;;
+              skipped)
+                if [ "$3" = "true" ]; then
+                  echo "| $1 | ⚠️ Skipped |"
+                else
+                  echo "| $1 | ❌ Skipped unexpectedly |"; failed=true
+                fi ;;
+              *) echo "| $1 | ❌ Failed |"; failed=true ;;
             esac
           }
           {
@@ -399,17 +502,18 @@ jobs:
             echo ""
             echo "| Job | Status |"
             echo "|-----|--------|"
-            echo "| Lint | $(status '${{ needs.lint.result }}') |"
-            echo "| Build | $(status '${{ needs.build.result }}') |"
-            echo "| Test | $(status '${{ needs.test.result }}') |"
-            echo "| Sample plugin | $(status '${{ needs.sample-plugin.result }}') |"
-            echo ""
           } >> "$GITHUB_STEP_SUMMARY"
+          # row() sets `failed`, so it must not run in a subshell.
+          row "Lint" "$LINT" false >> "$GITHUB_STEP_SUMMARY"
+          row "Build" "$BUILD" false >> "$GITHUB_STEP_SUMMARY"
+          row "Scope" "$SCOPE" false >> "$GITHUB_STEP_SUMMARY"
+          row "Unit tests (all shards)" "$UNIT" "$suites_may_skip" >> "$GITHUB_STEP_SUMMARY"
+          row "Integration tests" "$INTEGRATION" "$suites_may_skip" >> "$GITHUB_STEP_SUMMARY"
+          row "Coverage" "$COVERAGE" "$coverage_may_skip" >> "$GITHUB_STEP_SUMMARY"
+          row "Sample plugin" "$SAMPLE" false >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
 
-          if [ "${{ needs.lint.result }}" != "success" ] \
-            || [ "${{ needs.build.result }}" != "success" ] \
-            || [ "${{ needs.test.result }}" != "success" ] \
-            || [ "${{ needs.sample-plugin.result }}" != "success" ]; then
+          if [ "$failed" = "true" ]; then
             echo "❌ **CI Pipeline Failed**" >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi

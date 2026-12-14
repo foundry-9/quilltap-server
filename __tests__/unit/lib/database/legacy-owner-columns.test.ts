@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The legacy owner column is filled at insert (refactor-4-17-data-model-leftovers
  * §5.7, U3). No schema declares `userId` any more, so the insert builders —
  * `SQLiteCollection.insertOne` / `insertMany` — set it to the single user's id

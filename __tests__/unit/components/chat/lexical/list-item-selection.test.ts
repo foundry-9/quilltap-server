@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * The indent/outdent affordances light up whenever the caret is *anywhere*
  * inside a list item — not only where it happens to land first.
  */

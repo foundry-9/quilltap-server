@@ -8,8 +8,6 @@
  *
  * Guards:
  *   - lib/mount-index/sync/manifest.ts
- *
- * @jest-environment node
  */
 
 import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';

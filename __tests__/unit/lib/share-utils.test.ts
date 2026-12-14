@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * The one door to the system share sheet (`lib/share-utils.ts`): which route
  * is taken (the Electron shell's bridge, the browser's Web Share API, or
  * none), what each is sent, and how a browser's refusals are read — a closed

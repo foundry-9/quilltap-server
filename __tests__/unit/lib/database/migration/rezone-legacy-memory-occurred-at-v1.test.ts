@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * rezone-legacy-memory-occurred-at-v1 (review of PR 90, finding 1): before
  * bug 212, a resolved `when` phrase was stamped at UTC midnight of its day.
  * The anchor line and the day windows now read occurredAt on the instance's

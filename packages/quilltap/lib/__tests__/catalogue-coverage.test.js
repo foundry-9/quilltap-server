@@ -3,8 +3,6 @@
  * every handler it names exists, every handler a command module exports is
  * named by an entry, every command the CLI had before it is in it, bin/ has no
  * command-name switch, and nothing in lib/ reads the command line itself.
- *
- * @jest-environment node
  */
 
 'use strict';

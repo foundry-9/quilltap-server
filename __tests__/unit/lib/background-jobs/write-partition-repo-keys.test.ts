@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The write partitioner's repository-key sets must match what the
  * repositories themselves declare.
  *

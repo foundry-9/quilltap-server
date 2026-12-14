@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Calliope Live, Spec G Stage 1: a draft's issues name their file and line,
  * the custom stylesheet is attached, detached and saved, and a `.qtap-theme`
  * archive opens as a new draft, and a draft exports as one — over an in-memory Quilltap General, with the

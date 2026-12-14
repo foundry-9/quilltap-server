@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Stray files: bytes loose in the instance's files directory, in no store.
  * `lib/files/stray-files.ts` is the one place that says which files are
  * stray and what filing or discarding them does. From refactor 4.17 Phase 11

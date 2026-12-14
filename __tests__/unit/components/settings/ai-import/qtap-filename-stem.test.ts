@@ -1,6 +1,3 @@
-/**
- * @jest-environment node
- */
 import { qtapFilenameStem } from '@/components/settings/ai-import/hooks/useAIImport';
 
 describe('qtapFilenameStem', () => {

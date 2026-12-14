@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `readServerSentEvents` (`@quilltap/plugin-sdk/runtime`): a
  * `text/event-stream` body read as events, wherever the byte chunks fall
  * (refactor-4-17-first-party-plugins.md §5.10).

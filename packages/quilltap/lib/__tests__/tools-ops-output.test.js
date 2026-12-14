@@ -2,8 +2,6 @@
  * The operational commands on the output module and exit-code table (spec
  * 4.17 CLI surface, §5.4): logs, sync, migrations run, completion,
  * file-verify. Each runs through the real dispatcher in-process.
- *
- * @jest-environment node
  */
 
 'use strict';

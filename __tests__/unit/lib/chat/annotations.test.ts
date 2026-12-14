@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Unit tests for kind-aware delimiter derivation in lib/chat/annotations.
  */
 

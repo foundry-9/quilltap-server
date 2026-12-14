@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The staff's opening posts check for their own row only when the opening is
  * resuming. A continuation's replayed history carries the source chat's Host
  * scenario and Prospero rows; a first opening must still post its own (found

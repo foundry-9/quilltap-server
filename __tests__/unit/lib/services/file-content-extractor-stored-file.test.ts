@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `extractFileContent` reads a stored file from its link and meta (refactor
  * 4.17 Phase 8 part 2): a file stored with no `files` row (the wizard's and
  * AI Import's uploads from then on) extracts the same as one with a row. From

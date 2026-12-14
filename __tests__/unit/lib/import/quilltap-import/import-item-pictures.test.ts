@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Item pictures on import (refactor 4.17 file identity spec §5.9, Phase 10):
  * an Inventory, Atlas or Disguises item filed in a store the import wrote
  * names its picture by the bundle's id; `repointImportedItemPictures` points

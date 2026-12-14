@@ -3,8 +3,6 @@
  * hand (`OPERATOR_JOB_PAYLOAD_SCHEMAS`, `lib/schemas/job.types.ts`), each with
  * its payload parsed by the type's schema. Runs through the real request
  * middleware and the real queue service, with the repositories mocked.
- *
- * @jest-environment node
  */
 
 import { describe, it, expect, beforeEach } from '@jest/globals';

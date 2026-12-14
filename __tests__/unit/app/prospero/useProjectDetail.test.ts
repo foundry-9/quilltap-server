@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * #170 — a refetch of the project must not overwrite typed instructions, and
  * each editor saves only its own fields.
  */

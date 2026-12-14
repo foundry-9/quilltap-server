@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `resolveProviderTarget` (lib/plugins/provider-target.ts): the one check of
  * a provider request's target — provider name, stored key, base URL — shared
  * by the models and embedding-profiles routes.

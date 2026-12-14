@@ -3,8 +3,6 @@
  * symlink there to a plugin's build folder is followed. A symlink anywhere
  * else is still skipped. A plugin found in the dev folder is reported as
  * `linked` (no Uninstall button), however its package.json is named.
- *
- * @jest-environment node
  */
 
 import fs from 'fs';

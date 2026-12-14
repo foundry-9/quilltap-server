@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * filterForCollage (lib/dynamic-backgrounds/eligibility.ts): the one judge of
  * whether a picture may hang in a collage (spec §5).
  */

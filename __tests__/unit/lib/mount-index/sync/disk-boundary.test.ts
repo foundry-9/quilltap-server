@@ -9,8 +9,6 @@
  * Guards:
  *   - lib/mount-index/sync/apply-disk.ts (readDiskFile)
  *   - lib/mount-index/sync/*.ts (only the adapter modules import fs)
- *
- * @jest-environment node
  */
 
 import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';

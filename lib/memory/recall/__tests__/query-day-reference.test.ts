@@ -1,8 +1,4 @@
 /**
- * @jest-environment node
- */
-
-/**
  * The deterministic day-reference merge inside `extractMemorySearchKeywords`
  * (Fix 1 of the day-references + fresh-boost work).
  *

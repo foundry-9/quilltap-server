@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * lib/llm/pricing-fetcher.ts — an OpenRouter profile's prices, read with its
  * own key through the same bounded `GET /api/v1/models` fetch as the public
  * catalog (refactor 4.17, spec 2 Phase 4). Before, this went through the

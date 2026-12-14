@@ -1,8 +1,4 @@
 /**
- * @jest-environment node
- */
-
-/**
  * Admission from the job child goes to the parent (memory refactor Phase C).
  *
  * The child extracts and embeds; `admitMemory` over host-RPC searches, decides

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Bug 117 — a chat upload must report the hash of the bytes that were
  * actually stored. From refactor 4.17 Phase 8 part 2 no `files` row is
  * written: the upload's record is its link and meta, and its answer reports

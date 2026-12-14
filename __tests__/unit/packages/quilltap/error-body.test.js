@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The CLI reads a server's error body by the server's own rule: the shared
  * table of bodies, __tests__/unit/lib/api/error-body-cases.fixture.json, run
  * against `errorSentence` and `httpError` in

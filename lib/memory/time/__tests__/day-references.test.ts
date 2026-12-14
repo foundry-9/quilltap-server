@@ -1,8 +1,4 @@
 /**
- * @jest-environment node
- */
-
-/**
  * Unit tests for the deterministic day-reference resolver
  * (lib/memory/day-references.ts).
  *

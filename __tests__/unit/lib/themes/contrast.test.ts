@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Contrast (Calliope Live, Spec D 0.2): WCAG luminance and ratio, the
  * registry's pairs, and the engine's check — pass, fail and "not checked".
  */

@@ -14,8 +14,6 @@
  * looks the store up itself decides for itself what a disabled or missing
  * store means, which is how a `doc_write_file` came to land in a directory no
  * store indexes while an upload went to a sibling store.
- *
- * @jest-environment node
  */
 
 import fs from 'fs'

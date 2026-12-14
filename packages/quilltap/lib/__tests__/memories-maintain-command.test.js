@@ -1,8 +1,6 @@
 /**
  * `quilltap memories maintain` and `validate --repair`: flag parsing, phase
  * validation, request bodies, report rendering, and the integrity scan.
- *
- * @jest-environment node
  */
 
 'use strict';

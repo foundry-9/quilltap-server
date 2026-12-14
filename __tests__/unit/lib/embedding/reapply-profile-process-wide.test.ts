@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Two embedding re-apply passes never overlap, whichever bundle copy starts
  * them (docs/developer/features/complete/refactor-4-17-layering.md §5.4, §7).
  *

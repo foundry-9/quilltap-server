@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Regression coverage for #422 — locking an instance gave up the instance
  * lock while the server kept running.
  *

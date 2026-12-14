@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The item-store kernel's pictures (`createItemImages`): a parent's pictures
  * show through for an item with none, the error classes carry the family's
  * names, and deleting the current picture promotes the next-newest.

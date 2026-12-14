@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The filesystem boundary (release checklist item 1).
  *
  * Feature code never reaches for `fs` itself: it goes through the file

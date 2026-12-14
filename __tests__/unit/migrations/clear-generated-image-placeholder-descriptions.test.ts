@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Exercise of the `clear-generated-image-placeholder-descriptions-v1` migration
  * against in-memory SQLite databases (bug 132).
  *

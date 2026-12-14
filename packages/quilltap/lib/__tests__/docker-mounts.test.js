@@ -5,8 +5,6 @@
  * more than its happy path: a nested store that shadows its parent, a missing
  * path that Docker would helpfully materialise as an empty directory, or a
  * Windows host where the whole path-identical scheme cannot work.
- *
- * @jest-environment node
  */
 
 'use strict';

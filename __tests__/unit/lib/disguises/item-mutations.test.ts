@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Disguise mutations, the shelf location and the file reference (disguises
  * spec, "Modules"): the per-shelf name rule run inside the write chain, the
  * `disguises` topic on every write and never on a read, deleting held mail,

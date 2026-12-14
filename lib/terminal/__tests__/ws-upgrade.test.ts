@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The terminal stream's WebSocket upgrade authenticates before it looks at
  * the session: an upgrade that does not pass gets the same policy close
  * whether or not the session exists, and nothing else.

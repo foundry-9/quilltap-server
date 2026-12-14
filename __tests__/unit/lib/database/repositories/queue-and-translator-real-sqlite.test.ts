@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Refactor 4.13 (queue and query translator), against a real in-memory SQLite
  * database. The repositories' collections are real `SQLiteCollection`s over
  * tables built from the Zod schemas, so every filter here runs as SQL — the

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `AbstractDedicatedDbRepository` — the one `getCollection()` / raw-SQL
  * preamble every mount-index and LLM-logs repository used to carry a private
  * copy of.

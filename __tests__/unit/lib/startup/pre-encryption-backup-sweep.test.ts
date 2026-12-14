@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `sweepPreEncryptionBackup` removes the copy `convertDatabaseToEncrypted`
  * keeps of a database from before encryption, and only when the database is
  * encrypted and opens with the key at a later start. Real files, real driver.

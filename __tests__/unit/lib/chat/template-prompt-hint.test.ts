@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Unit tests for the formatting prompt-hint generator (§7 editor helper).
  */
 

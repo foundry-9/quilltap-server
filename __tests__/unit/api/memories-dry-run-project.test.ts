@@ -1,7 +1,4 @@
 /**
- * @jest-environment node
- */
-/**
  * extract-memories-dry-run: the preview runs the live pipeline's own
  * extraction context in dry-run mode, so the extractor sees the chat's project
  * description and running summary and its candidates carry the project id,

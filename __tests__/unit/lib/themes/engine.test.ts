@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The version 2 theme engine (Calliope Live, Spec A Stage 3): schema
  * acceptance and every rejection in 3.1 and 3.3, resolve provenance, the
  * emitted and scoped CSS (snapshots), and escaping of manifest strings.

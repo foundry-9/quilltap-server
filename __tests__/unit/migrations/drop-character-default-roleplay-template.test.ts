@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * drop-character-default-roleplay-template-v1 — drops the never-read
  * `characters.defaultRoleplayTemplateId` column against a real SQLite
  * database. Every other column and every row survive; a database without the

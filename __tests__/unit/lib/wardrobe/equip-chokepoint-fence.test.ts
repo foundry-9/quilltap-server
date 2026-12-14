@@ -6,8 +6,6 @@
  * diffs against the prior slots and credits the wears. A direct caller would
  * dress a character without the ledger ever hearing of it. The only
  * sanctioned caller is the chokepoint itself.
- *
- * @jest-environment node
  */
 
 import fs from 'fs'

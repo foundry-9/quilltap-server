@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `resolveInside` is the one containment check for caller-supplied relative
  * paths: absolute and NUL-bearing paths are refused, `..` may not climb out,
  * a sibling directory sharing the base's prefix is outside, and with

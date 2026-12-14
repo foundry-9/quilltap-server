@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The Atlas's grep fences (atlas spec §7): one writer of `Atlas/` files, one
  * builder of Atlas matchers, one door for the chat path and one for image
  * code, and no Atlas in avatars.

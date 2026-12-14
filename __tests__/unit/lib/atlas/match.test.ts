@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Atlas matching (atlas spec §5.3): case-insensitive whole words, Unicode
  * letter bounds, longest term first, name beats alias, tier order, excluded
  * terms. Also the `caseInsensitive` option on the shared name matcher, whose

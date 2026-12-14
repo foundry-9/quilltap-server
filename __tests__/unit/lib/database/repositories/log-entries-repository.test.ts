@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `LogEntriesRepository` and the `regexp()` SQL function, against a real
  * in-memory SQLite database standing in for the LLM logs file: the generated
  * table and its extra indexes, the filtered newest-first read, the regex

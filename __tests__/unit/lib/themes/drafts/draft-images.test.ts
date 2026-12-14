@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A theme draft's images are kept as written (Spec D, decision 11): a PNG
  * under `Themes/` in Quilltap General is stored byte for byte by both blob
  * chokepoints, while the same PNG anywhere else — elsewhere in General, or

@@ -2,8 +2,6 @@
  * Examples use invented instance names (spec 4.17 CLI surface §5.11): every
  * `--instance` / `-i` value in the catalogue's examples, the package README
  * and the help/cli-*.md pages is `Sandbox`, `Novel` or a `<placeholder>`.
- *
- * @jest-environment node
  */
 
 'use strict';

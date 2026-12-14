@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Aurora's prompt for Import from Instructions: the research section per
  * reach, the output shape, and the revision block. Also the request schema.
  */

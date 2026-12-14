@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Inform rows go into the archive and come back out again.
  *
  * `chat_informs` has no `userId` column (single-user), so nothing in the

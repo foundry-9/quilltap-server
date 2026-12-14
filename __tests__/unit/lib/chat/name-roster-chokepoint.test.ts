@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The name roster's grep fence: a scan for people goes through
  * `lib/chat/name-roster.ts`. A matcher built per person lets "Marie" claim the
  * first word of "Marie Red Cloud", which is how two characters who share part

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The Atlas as lore (atlas spec §5.5 and §10): empty is absent, the recent
  * window, the first-turn scenario rule, regeneration, the cap and the budget,
  * the per-character audience, the recall source, and never throwing.

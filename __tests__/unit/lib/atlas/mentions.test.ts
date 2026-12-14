@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Atlas chips (atlas spec §5.7): first mention per entry, scanning spoken
  * lines and the Host's scenario rows, people's terms excluded.
  */

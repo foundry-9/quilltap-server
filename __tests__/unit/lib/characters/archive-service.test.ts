@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The archive service imports the character-vault module chain, which reaches
  * the real better-sqlite3 binding; under jsdom that binding segfaults at
  * worker teardown (established convention: real-binding suites run in node).

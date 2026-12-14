@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * #207 — the find-then-create upserts behind `embedding_status`, against a
  * real in-memory SQLite database (the `chat_settings` repository's went with
  * its table in 4.18, `drop-chat-settings-table-v1`):

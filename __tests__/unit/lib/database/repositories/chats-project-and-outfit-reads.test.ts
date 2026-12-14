@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Two `ChatsRepository` reads that used to walk every chat in the instance:
  *
  * - `findByProjectId` — a project's chats come from the indexed `projectId`

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Project `add-file` / `remove-file` are store moves (refactor 4.17 Phase 8):
  * `add-file` moves a link from Quilltap Uploads or another project's own store
  * into the project's own store (the one `list-files` lists) through the store

@@ -18,8 +18,6 @@
  * The scan is stubbed to return fixture plugins written to a temp folder;
  * each fixture module records its own evaluation by appending its name to a
  * file there. The rest of the load is the real loader.
- *
- * @jest-environment node
  */
 
 import fs from 'fs';

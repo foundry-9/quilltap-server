@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * SillyTavern lorebooks (`lib/sillytavern/lorebook.ts`): reading a World Info
  * file and a card's `character_book`, mapping them onto Atlas entries, and
  * writing a World Info file back. Fixtures are invented, in the shapes

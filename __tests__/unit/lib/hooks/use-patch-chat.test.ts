@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * usePatchChat — the one component-side chat writer (#176).
  */
 import { act, renderHook } from '@testing-library/react'

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * One link per (owner, store) in the owner-link tables
  * (`project_doc_mount_links`, `group_doc_mount_links`).
  *

@@ -9,8 +9,6 @@
  *
  * Uses the global `jest` (no `@jest/globals` import) and bare mock factories,
  * per repo test conventions.
- *
- * @jest-environment node
  */
 
 jest.mock('@/lib/logger', () => ({

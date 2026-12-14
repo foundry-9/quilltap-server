@@ -8,8 +8,6 @@
  *   prerelease.
  * - Prereleases order below their release, so the choice never depends on
  *   the order the packument lists the versions in.
- *
- * @jest-environment node
  */
 
 import { stampPackageJson } from '@quilltap/plugin-sdk';

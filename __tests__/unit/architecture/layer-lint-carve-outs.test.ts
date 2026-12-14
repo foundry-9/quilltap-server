@@ -1,8 +1,4 @@
 /**
- * @jest-environment node
- */
-
-/**
  * The ESLint layer rule honours path rules that sit inside a higher layer's
  * directory (#554).
  *

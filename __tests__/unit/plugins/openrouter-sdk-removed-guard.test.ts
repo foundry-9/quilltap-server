@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Refactor 4.17, spec 2 Phase 4: OpenRouter's SDK is gone from the tree. The
  * plugin and the host's pricing fetch speak to OpenRouter over bounded `fetch`
  * calls (#484), and the package is no root dependency, Jest mapping, Next.js

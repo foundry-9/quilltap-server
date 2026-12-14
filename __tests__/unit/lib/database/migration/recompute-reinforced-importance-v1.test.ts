@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * recompute-reinforced-importance-v1 (bug 216, locked decision 6) rewrites
  * every memory's reinforcedImportance with min(1, i + log2(n) × 0.05), so a
  * count-1 row equals its importance. Real in-memory SQLite.

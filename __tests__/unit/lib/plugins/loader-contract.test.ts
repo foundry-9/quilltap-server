@@ -9,8 +9,6 @@
  *
  * The scan is stubbed with fixture plugins written to a temp folder; the rest
  * of the load is the real code.
- *
- * @jest-environment node
  */
 
 import fs from 'fs';

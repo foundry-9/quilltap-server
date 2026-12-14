@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * An operator reindex and a conversion to a database store both read a
  * folder-backed store's files by the paths its index rows name. What is at a
  * path on disk need not be what was indexed there, so both place the path

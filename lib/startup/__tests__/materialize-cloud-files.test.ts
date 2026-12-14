@@ -1,6 +1,3 @@
-/**
- * @jest-environment node
- */
 import { EventEmitter } from 'events';
 import { materializeDataDirFiles } from '../materialize-cloud-files';
 import fs from 'fs';

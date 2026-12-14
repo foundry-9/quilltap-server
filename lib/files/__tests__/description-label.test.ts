@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `isDescriptionLabel` (#661): the one predicate for "this caption is a
  * label, not a description" — the stub forms bug 132 found on generated
  * pictures. `describe_image` with `look: true` looks past a label.

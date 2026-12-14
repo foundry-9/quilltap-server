@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A document-store chunk's text is fixed for the life of its id.
  *
  * An indexer never edits a chunk: `docMountChunks.replaceForLink` drops a

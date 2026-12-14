@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * loadCollagePool (lib/dynamic-backgrounds/pools.ts): which pictures each
  * page's collage may draw from (spec §3.1), read from links, their meta and
  * their subjects.

@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * Unit tests for useImportData hook
  * Tests import data management, file handling, and import workflow
  */

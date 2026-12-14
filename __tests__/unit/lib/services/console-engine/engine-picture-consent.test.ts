@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The console engine passes the describer's single-attempt option only for a
  * persona that asks before a picture goes to a describer (`pictureConsent`,
  * Calliope; #657), with the picture gate's descriptions for reuse. Any other

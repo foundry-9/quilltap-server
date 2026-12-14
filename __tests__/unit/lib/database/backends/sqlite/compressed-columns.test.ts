@@ -6,8 +6,6 @@
  * SQLiteCollection hydration decodes, that a column which is both JSON and
  * compressed survives the double transform, and that legacy plaintext rows
  * written before the column was registered still read correctly.
- *
- * @jest-environment node
  */
 
 import path from 'path'

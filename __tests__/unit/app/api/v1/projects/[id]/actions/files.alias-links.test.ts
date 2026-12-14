@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Project file association for files filed for a project by subject
  * (refactor 4.17 Phase 11: an older `files` row's `projectId` became its
  * link's subject). The listing a store-less project falls back to answers

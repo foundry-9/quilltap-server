@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * Bug 169: a click inside a body-portaled dialog must not collapse the
  * narrow-pane sidebar overlay that opened it.
  */

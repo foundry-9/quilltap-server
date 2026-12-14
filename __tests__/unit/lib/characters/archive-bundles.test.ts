@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Archive bundles on disk and their `bundle.json` sidecars (refactor 4.17
  * file identity spec §5.7, decision 12), on a real temp `files/` directory.
  */

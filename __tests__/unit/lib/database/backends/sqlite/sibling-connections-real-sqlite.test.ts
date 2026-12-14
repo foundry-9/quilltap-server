@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * What the real driver reports for the two sibling connections — the mount
  * index and the LLM logs — opened the way the server opens them: through
  * their client modules, with the config their loaders produce, keyed.

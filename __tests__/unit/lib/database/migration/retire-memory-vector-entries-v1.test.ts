@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * retire-memory-vector-entries-v1 (memory refactor Phase B) — `memories.embedding`
  * becomes the only copy of a memory's vector. Before dropping the
  * `vector_entries` / `vector_indices` mirror, the migration copies any vector

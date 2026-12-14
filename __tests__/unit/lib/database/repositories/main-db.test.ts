@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The main database's guard and transaction helper
  * (`lib/database/repositories/main-db.ts`): one "is it open?" check, with the
  * caller named in the refusal, for the repositories that write through the

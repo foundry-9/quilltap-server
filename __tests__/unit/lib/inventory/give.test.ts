@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `giveInventoryItem` — the one hand-over, as the operator makes it from the
  * Inventory dialog (`?action=inventory-give`): by ids, announced by Pascal in
  * the chat, and refused in words when the object is not the giver's own, is

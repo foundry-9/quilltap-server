@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The theme snapshot: what every custom property resolves to on <html> for
  * the default theme and each bundled theme, light and dark, compared with the
  * committed fixtures. This is the "no visual change" guard for Calliope Live

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The pure parts of scene closing: who heard what, the close drafter's
  * parser, which automatic episodes a close replaces, and where a summary fold
  * stops at a close.

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The Inventory's shared chokepoints, over the in-memory store: every write
  * through a location publishes the `inventory` topic (reads never do), a
  * write parses the folder once, carried-set writes publish the chat's topic

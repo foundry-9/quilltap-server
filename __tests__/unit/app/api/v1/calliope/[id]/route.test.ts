@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Calliope item route: GET, rename, set-model, keep / try / discard, delete.
  * Keep and discard only RECORD the decision (recordProposalDecision); the
  * route never writes the theme draft.

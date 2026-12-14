@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * Preparing a drawing for Copy PNG: the three things an SVG image cannot see
  * of the page — HTML labels in <foreignObject>, web fonts, and inherited
  * colour — and the canvas-size ceiling. The paint itself needs a real canvas

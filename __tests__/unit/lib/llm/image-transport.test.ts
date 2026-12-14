@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `providerCanTransportImages` reads the plugin's own attachment declaration
  * through the provider catalogue (the live plugin registry). Bug 91 made that
  * predicate load-bearing — it gates the describe-fallback, the

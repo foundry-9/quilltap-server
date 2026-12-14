@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The global Search & Replace actions on `/api/v1/search-replace`: a body is
  * strict (the middleware answers a thrown ZodError with a 400, so a bad body
  * must throw one and never reach the engine), a second replace while one is

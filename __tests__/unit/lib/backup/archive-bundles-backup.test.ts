@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Backups and archive bundles once the `files` table is gone (refactor 4.17
  * file identity §5.7 and §5.9, Phase 11).
  *

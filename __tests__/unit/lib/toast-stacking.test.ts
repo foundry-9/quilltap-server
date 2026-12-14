@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * Regression: toasts raised from inside a dialog were hidden behind it.
  *
  * The toast container sat at z-index 50, below every dialog overlay

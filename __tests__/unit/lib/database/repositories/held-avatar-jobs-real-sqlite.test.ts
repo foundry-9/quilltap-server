@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Held avatar refreshes (#598) against a real in-memory SQLite database: the
  * real enqueue, release and cancel helpers write the rows, and the real
  * repository SQL claims, counts and sweeps them. Same harness as

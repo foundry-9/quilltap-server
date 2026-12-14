@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Writing Assistant context resolution and the manifest: resolution per kind,
  * de-duplication, archived characters without a vault, missing refs reported,
  * empty-is-absent, real store names (never `self`), and no source content.

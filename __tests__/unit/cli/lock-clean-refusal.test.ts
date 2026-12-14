@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * What `quilltap db --lock-clean` *says* when it refuses.
  *
  * The refusals were covered by whether they refused; nothing read the

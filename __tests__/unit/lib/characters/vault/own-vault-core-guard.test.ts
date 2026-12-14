@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The own-vault core guard: an opaque character's `doc_*` tools cannot reach
  * the core folders of their own vault — `Atlas/` among them, like `Wardrobe/`
  * and `Inventory/` (atlas spec §5.11).

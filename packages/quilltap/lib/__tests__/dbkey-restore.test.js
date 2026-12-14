@@ -7,8 +7,6 @@
  * then reports an intact database as corrupt. So the proof runs against real
  * SQLCipher files, not the suite's `better-sqlite3` mock — the mock would open
  * anything.
- *
- * @jest-environment node
  */
 
 'use strict';

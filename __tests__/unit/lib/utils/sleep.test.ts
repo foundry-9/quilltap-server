@@ -1,8 +1,4 @@
 /**
- * @jest-environment node
- */
-
-/**
  * `sleepSync` (refactor 4.17 spec §5.8, Phase 10): blocks for at least the
  * time asked without spinning a core, and returns at once for nothing to wait.
  */

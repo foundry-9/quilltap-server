@@ -2,8 +2,6 @@
  * The wardrobe wear ledger against a real SQLite connection: the atomic
  * upsert-and-increment, the COALESCE unique index, the fold a character's
  * deletion performs, and the `commitEquippedOutfit` chokepoint's diff.
- *
- * @jest-environment node
  */
 
 jest.mock('@/lib/logger', () => {

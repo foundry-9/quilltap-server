@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Unit tests for lib/llm/tool-reliability.ts — reading whether native tool
  * calls have worked on a route from its LLM log rows.
  */

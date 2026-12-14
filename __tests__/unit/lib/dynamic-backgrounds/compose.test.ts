@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * composeCollage (lib/dynamic-backgrounds/compose.ts), with real sharp on tiny
  * generated pictures (spec §4.3).
  */

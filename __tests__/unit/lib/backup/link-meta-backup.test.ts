@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Link meta and subjects (`doc_mount_link_meta`, `doc_mount_link_subjects`,
  * refactor 4.17 file identity Phase 7) travel with a backup and come back on
  * restore.

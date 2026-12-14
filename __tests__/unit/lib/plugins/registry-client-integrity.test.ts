@@ -6,8 +6,6 @@
  * entries; the strongest of sha512, sha384 and sha256 present is used) is
  * compared first; only when it is absent is `dist.shasum` (sha1, hex). A
  * mismatch, or neither value, refuses the install and nothing is extracted.
- *
- * @jest-environment node
  */
 
 import crypto from 'crypto';

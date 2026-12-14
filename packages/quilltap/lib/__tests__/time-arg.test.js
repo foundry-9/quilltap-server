@@ -4,8 +4,6 @@
  * The raw value used to be compared as a string with the ISO `createdAt`
  * column, so `--since yesterday` (`'y'` sorts after `'2'`) matched nothing and
  * the command exited 0 with an empty list.
- *
- * @jest-environment node
  */
 
 'use strict';

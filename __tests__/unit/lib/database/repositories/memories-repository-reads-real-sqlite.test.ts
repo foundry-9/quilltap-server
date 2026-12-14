@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * MemoriesRepository reads and stamps against a real in-memory SQLite
  * database (tables built from the Zod schema, real `SQLiteCollection`s, raw
  * SQL run as written):

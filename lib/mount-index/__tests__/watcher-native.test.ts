@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The document-store watcher's domain on the shared recursive watcher core.
  * What the core itself does (debounce, ignore, lstat dispatch, symlinks, the
  * cloud guard, polling and its fallback) is pinned once, in

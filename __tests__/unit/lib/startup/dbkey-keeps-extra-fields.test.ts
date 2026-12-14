@@ -10,8 +10,6 @@
  *
  * Real files in a real temp directory; each test refuses to run if the key
  * file would resolve outside it.
- *
- * @jest-environment node
  */
 
 import fs from 'fs';

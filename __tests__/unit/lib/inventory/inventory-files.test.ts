@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Inventory files — the parser, the predicate pair, the serialiser and the
  * object shape rules (spec §5.2–5.3).
  */

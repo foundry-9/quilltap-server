@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Restore's `storedFiles` map (refactor 4.17 file identity spec §5.9, Phases
  * 5 and 10) against real SQLite: a main database and a mount index, as a
  * restore leaves them. The map is folded from the backup's own rows, links,

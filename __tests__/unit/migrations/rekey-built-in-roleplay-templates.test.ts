@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * rekey-built-in-roleplay-templates-v1 — gives each built-in roleplay template
  * its fixed UUIDv5 id and re-points every main-database pointer to it (#190).
  * Real SQLite, so the UPDATEs and the participants JSON rewrite are exercised.

@@ -11,8 +11,6 @@
  * running the generated bash functions, not by reading them.
  *
  * completion-behavior.test.js drives whole lines through the bash script.
- *
- * @jest-environment node
  */
 
 'use strict';

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * WP A2: a `characters` export carries each character's vault.
  *
  * Before this, `streamCharacters` emitted the row, wardrobe, plugin data and

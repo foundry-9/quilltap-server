@@ -14,8 +14,6 @@
  *
  * `doctor`'s key check shows which passphrase reached the key file: it opens
  * the instance's `.dbkey` with the passphrase the command was given.
- *
- * @jest-environment node
  */
 
 'use strict';

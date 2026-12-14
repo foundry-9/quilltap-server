@@ -1,7 +1,4 @@
 /**
- * @jest-environment node
- */
-/**
  * #242: "Re-extract memories" used to delete a chat's memories from the client
  * and only then ask the server to queue extraction, so a refusal (no
  * extraction profile, no turns) left the chat with nothing. The action now

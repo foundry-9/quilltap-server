@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * An autonomous room becomes an ordinary chat when the operator takes a
  * character in it (#671): the run is stopped, its queued turns cancelled, and
  * the chats repository's one door sets `chatType: 'salon'` with every field of

@@ -2,8 +2,6 @@
  * The --json envelope and the output module (spec 4.17 CLI surface, §5.4):
  * its shape, the streams, `page`, truncation in lists, BLOBs, the compact
  * table, and the DEFAULT_INSTANCE warning.
- *
- * @jest-environment node
  */
 
 'use strict';

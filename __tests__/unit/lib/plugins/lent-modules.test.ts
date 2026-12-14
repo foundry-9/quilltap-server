@@ -12,8 +12,6 @@
  * One module lends: `lib/cli-core/plugins/load-module.ts`, through which the
  * plugin loader (`lib/plugins/loader.ts`) requires every plugin
  * (`plugin-loader-chokepoint.test.ts` holds that).
- *
- * @jest-environment node
  */
 
 import { spawnSync } from 'child_process';

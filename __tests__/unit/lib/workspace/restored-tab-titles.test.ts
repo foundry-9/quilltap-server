@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A restored layout takes static tab titles from the label table
  * (docs/developer/features/complete/refactor-4-17-dialogs-feedback-wording.md §5.5,
  * Phase 5). A saved title for a tab whose view does not name it is a cache of

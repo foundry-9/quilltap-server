@@ -3,8 +3,6 @@
  * silently truncate an existing file — one that loses more than half its bytes
  * AND more than 20 lines — unless the call passes `allow_shrink: true`. A new
  * file, a small edit, or a shrink under either threshold goes through.
- *
- * @jest-environment node
  */
 
 import { describe, it, expect, beforeEach } from '@jest/globals';

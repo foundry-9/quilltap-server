@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Cloud placeholder detection: the broad "fault it in" rule and the narrow
  * "leave it alone" rule must not be confused. A store pointed at an
  * iCloud-synced ~/Documents read every evicted file and held the startup

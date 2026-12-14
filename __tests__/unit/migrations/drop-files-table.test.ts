@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Refactor 4.17 Phase 11 (file identity spec §6 item 11, §8 decision 19, the
  * owner's decisions of 2026-12-13): `move-file-row-facts-onto-links-v1` moves
  * what a `files` row still knew onto its link (caption, project subject,
