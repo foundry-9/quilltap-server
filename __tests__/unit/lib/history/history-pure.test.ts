@@ -182,6 +182,15 @@ describe('pickRecentHistory', () => {
     ], 1)
     expect(picked.map(p => p.leads)).toEqual([['Two']])
   })
+
+  it('dates a place by the days its entries are about, not the day they were filed', () => {
+    const picked = pickRecentHistory([
+      filing('f1', '2026-12-14T09:00:00.000Z', ['An envelope'], { runId: 'run-1', path: 'Knowledge/History/2026-10-19.md' }),
+      filing('f2', '2026-12-14T09:00:00.000Z', ['A disguise'], { runId: 'run-1', path: 'Knowledge/History/2026-12-05-2.md' }),
+      filing('f3', '2026-12-14T08:00:00.000Z', ['A renamed file'], { path: 'Knowledge/History/notes.md' }),
+    ], 5)
+    expect(picked.map(p => p.days)).toEqual([['2026-10-19', '2026-12-05'], ['2026-12-14']])
+  })
 })
 
 describe('standing facts', () => {

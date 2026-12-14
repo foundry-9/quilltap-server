@@ -169,3 +169,13 @@ export const ChatSceneCloseSchema = z.object({
   updatedAt: TimestampSchema,
 });
 export type ChatSceneClose = z.infer<typeof ChatSceneCloseSchema>;
+
+/**
+ * The day an entry is about, read from its file name: `<day>.md`, or
+ * `<day>-<n>.md` when that day already had one (`chooseEntryPath` in
+ * `lib/history/entry.ts` writes these). Null for any other name.
+ */
+export function historyEntryDay(path: string): string | null {
+  const match = /(\d{4}-\d{2}-\d{2})(?:-\d+)?\.md$/.exec(path)
+  return match ? match[1] : null
+}

@@ -58,7 +58,7 @@ You can also edit `standing.md` by hand in the Scriptorium.
 ## What Characters Are Given
 
 - **Standing facts** are part of every reply for every character in scope, for the whole chat.
-- **Recent History.** At the start of a chat, each character is shown the newest entries from the histories they share, by their lead lines.
+- **Recent History.** At the start of a chat, each character is shown the newest entries from the histories they share, by their lead lines. Each line is dated by the day the entry is about, which is the date in its file name, not the day it was filed.
 - **Older entries** are recalled when they are relevant, like any file in a `Knowledge` folder.
 
 A project's history is seen only in that project's chats. A group's history follows its members into any chat. Quilltap General can also keep a history, which everyone sees; it is filled only by closing scenes, never by a sweep.

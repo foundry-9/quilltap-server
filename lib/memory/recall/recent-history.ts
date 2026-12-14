@@ -18,7 +18,7 @@
 import { getRepositories } from '@/lib/repositories/factory'
 import { getHistorySettings } from '@/lib/instance-settings'
 import { memoryDateStamp } from '@/lib/memory/time/clock'
-import type { History, HistoryFiling } from '@/lib/schemas/history.types'
+import { historyEntryDay, type History, type HistoryFiling } from '@/lib/schemas/history.types'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import { compareText, compareTitles } from '@/lib/utils/title-sort'
@@ -59,8 +59,8 @@ export async function historiesInReach(input: {
 export function pickRecentHistory(
   filings: readonly HistoryFiling[],
   limit: number,
-): Array<{ filing: HistoryFiling; leads: string[] }> {
-  const places = new Map<string, { filing: HistoryFiling; leads: string[] }>()
+): Array<{ filing: HistoryFiling; leads: string[]; days: string[] }> {
+  const places = new Map<string, { filing: HistoryFiling; leads: string[]; days: string[] }>()
   const seenLeads = new Set<string>()
   const ordered = [...filings].sort((a, b) => Date.parse(b.filedAt) - Date.parse(a.filedAt) || b.id.localeCompare(a.id))
   for (const filing of ordered) {
@@ -68,9 +68,11 @@ export function pickRecentHistory(
     let place = places.get(key)
     if (!place) {
       if (places.size >= limit) continue
-      place = { filing, leads: [] }
+      place = { filing, leads: [], days: [] }
       places.set(key, place)
     }
+    const day = (filing.path ? historyEntryDay(filing.path) : null) ?? memoryDateStamp(filing.filedAt)
+    if (day && !place.days.includes(day)) place.days.push(day)
     for (const lead of filing.leads) {
       const fold = lead.trim().toLowerCase()
       if (!fold || seenLeads.has(fold)) continue
@@ -78,7 +80,9 @@ export function pickRecentHistory(
       place.leads.push(lead.trim())
     }
   }
-  return [...places.values()].filter(p => p.leads.length > 0)
+  return [...places.values()]
+    .filter(p => p.leads.length > 0)
+    .map(p => ({ ...p, days: [...p.days].sort() }))
 }
 
 /** The *Recent History* block, or '' when there is nothing in reach. */
@@ -95,8 +99,11 @@ export async function buildRecentHistoryBlock(input: {
     const filings = await getRepositories().historyFilings.findRecentEntries([...names.keys()], recentEntries)
     const picked = pickRecentHistory(filings, recentEntries)
     if (picked.length === 0) return ''
-    const lines = picked.map(({ filing, leads }) => {
-      const day = memoryDateStamp(filing.filedAt) ?? 'Undated'
+    const lines = picked.map(({ filing, leads, days }) => {
+      // The days the entries are about, not the day they were filed.
+      const first = days[0]
+      const last = days[days.length - 1]
+      const day = !first ? 'Undated' : first === last ? first : `${first} – ${last}`
       return `- ${day}, ${names.get(filing.historyId) ?? 'History'}: ${leads.join('; ')}`
     })
     recentHistoryLogger.debug('Recent History built', {
