@@ -38,6 +38,7 @@
 
 #### Docs
 
+- Draft stub of the 4.19.0 release notes (`docs/releases/4.19.0.md`, `draft: true`): a Repairs line and an Upgrading note for shell 4.2.12, which keeps its own per-version server cache under `shell-standalone/` and removes the old shared `standalone/` folder, and the Installation section with 4.2.12 as the recommended shell.
 - Five help links that pointed at a section (`#heading` or `page.md#heading`), which the help viewer cannot follow, now name the section in the sentence. New `__tests__/unit/help/no-section-links.test.ts` fails on any such link.
 - The 4.17 refactor is complete. Its index, runbook and fourteen specs moved to `docs/developer/features/complete/`, and every reference to them (docs, `/refactor-4-17`, code comments, gate messages) points there.
 - New `docs/developer/README.md` is the home page of the developer docs: what they are for and who they are for, where user, install and release docs live instead, a start-here list by task, a map of every guide by section, and how the docs are kept true. The wiki sync mirrors it as the wiki's `Home` page, replacing the hand-written one; the sidebar lists Home first and not again under a section (`HOME_PAGE` in `scripts/sync-wiki.ts`).
