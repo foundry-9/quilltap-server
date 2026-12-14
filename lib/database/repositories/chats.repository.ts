@@ -83,6 +83,35 @@ function readOpeningPlan(value: unknown): unknown {
 }
 
 /**
+ * The autonomous block of a chat row as a new ordinary chat has it: no
+ * budgets, no schedule, no run. What `convertAutonomousRoomToSalon` writes.
+ */
+const ORDINARY_CHAT_AUTONOMOUS_FIELDS = {
+  budgetMaxTurns: null,
+  budgetMaxTokens: null,
+  budgetMaxWallClockMs: null,
+  budgetEstimatedSpendCapUSD: null,
+  scheduleCron: null,
+  scheduleFreshnessWindowMs: null,
+  scheduleNextRunAt: null,
+  scheduleLastRunAt: null,
+  runState: null,
+  currentRunId: null,
+  runStateMessage: null,
+  runStartedAt: null,
+  runEndedAt: null,
+  runPausedAt: null,
+  runPausedAccumMs: null,
+  runTurnsConsumed: null,
+  runTokensConsumed: null,
+  runSpendUSD: null,
+  runMilestonesAnnounced: 0,
+  runDestructiveToolsAllowed: 0,
+  budgetExcludeCacheHits: 1,
+  runVisibility: null,
+} as const;
+
+/**
  * Chats repository with database abstraction layer backend
  */
 export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
@@ -286,6 +315,26 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
       }
     }
     return this._update(id, data);
+  }
+
+  /**
+   * Turn an autonomous room into an ordinary chat, for good (#671): the only
+   * code that writes `chatType` on an existing chat (a grep-test holds it).
+   * In one write it sets `chatType: 'salon'` and puts every field of the
+   * autonomous block (budgets, schedule, run state and counters, visibility)
+   * back to what a new ordinary chat has, so nothing schedules or runs it
+   * again. The run itself is stopped and its jobs cancelled first, by
+   * `convertAutonomousRoomForOperator` (`autonomous-room.service.ts`).
+   */
+  async convertAutonomousRoomToSalon(chatId: string): Promise<ChatMetadata | null> {
+    const chat = await this.findById(chatId);
+    if (!chat) return null;
+    if (chat.chatType !== 'autonomous') {
+      logger.debug('[ChatsRepository] convertAutonomousRoomToSalon: not an autonomous room', { chatId, chatType: chat.chatType });
+      return chat;
+    }
+    logger.info('[ChatsRepository] Converting an autonomous room to an ordinary chat', { chatId });
+    return this.update(chatId, { chatType: 'salon', ...ORDINARY_CHAT_AUTONOMOUS_FIELDS } as Partial<ChatMetadata>);
   }
 
   /**

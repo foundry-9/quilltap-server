@@ -34,26 +34,26 @@ There are three ways to open the New Chat dialog.
 In the dialog:
 
 1. Choose the characters. The picker is hidden when you start from a character. Press **+ Add another character** to show it and add more.
-2. Choose a **Connection Profile** for each LLM-controlled character. It is required.
-3. Optionally choose a character to **Play As**, and a project to file the chat under.
-4. Press **More options** if you want to change anything else (see the next section).
-5. Press **Start Chat**.
+2. Under **Your Part in the Proceedings**, below the character list, tick each character you will write yourself under **Chat as…**. Or choose **Autonomous room** to let the characters talk without you. See "Choosing who you play" below.
+3. Choose a **Connection Profile** for each character the AI plays. It is required.
+4. Optionally choose a project to file the chat under.
+5. Press **More options** if you want to change anything else (see the next section).
+6. Press **Start Chat**. If it is greyed out, the reason is shown beside it.
 
 The dialog closes at once and the chat opens. Starting a chat is free, but the opening line and every reply after it are paid calls to your provider (see [Connection Profiles](connection-profiles.md)). If the character has a **First Message**, an opening line the character sends when a chat begins, Quilltap says it word for word, with `{{user}}` and `{{char}}` replaced by names. Otherwise the character writes an opening line.
 
 ## The New Chat dialog options
 
-The dialog always shows four things: the character picker, the **Connection Profile**, **Play As (Optional)** and **File this chat under a project**. Everything else is folded under **More options**. Press it to open or close the fold. Quilltap remembers whether you left it open, in this browser, for the next time you start a chat.
+The dialog always shows the character picker with the **Your Part in the Proceedings** card, the **Connection Profile** and **File this chat under a project**. Everything else is folded under **More options**. Press it to open or close the fold. Quilltap remembers whether you left it open, in this browser, for the next time you start a chat.
 
 The always-shown options are:
 
 - **Connection Profile.** The AI provider and model the character uses. When the picker is showing, each character's profile is chosen beside the character instead.
-- **Play As (Optional).** Choose a character that you will write yourself. See "Playing as a character" below.
+- **Chatting as.** When the picker is hidden, this line names the characters you play. Press **Change** to open the picker and choose differently.
 - **File this chat under a project.** Choose a project or **None (General)**. When you start from a project, the dialog shows the project instead of a list.
 
 **More options** holds, in this order:
 
-- **Make this an autonomous room.** Turns the chat into an autonomous room. This is unavailable while any character is set to **Play As**. While it is ticked, **More options** stays open, because the room's own settings are in it. Untick it and the fold goes back to how you left it.
 - **System Prompt.** For a single character with more than one system prompt, choose which one to use. **Use Default** keeps the character's default. A system prompt is the standing instructions a model is given about who it is and how to behave.
 - **Subprompts.** Smaller instruction fragments for the character. See [Character Subprompts](character-subprompts.md).
 - **Roleplay Template.** The formatting style for prose, dialogue and asides. It starts at the project's template, or your default from Settings, or **No Template**. The option that would have been chosen is marked **(default)**. This control appears only if you have roleplay templates. See [Roleplay Templates](roleplay-templates.md).
@@ -62,26 +62,52 @@ The always-shown options are:
 - **Starting Scenario (Optional).** The scene the chat begins in. See "Scenes" below.
 - **Starting Outfit** and **Arrives as.** How each character is dressed when the chat begins, and, for each character who can reach a disguise, whether they start the chat as themself or wearing a disguise. See [Wardrobe](wardrobe.md) and [Disguises](disguises.md).
 - **Auto-generate character avatars.** Makes new portraits when outfits change. This uses your image provider, which may cost money.
-- **Date and time.** The timestamp settings. These control whether, how and in what time zone the current date and time is shown to the characters, and whether the chat runs on a fictional clock. See [Chat Settings](chat-settings.md). For an autonomous room this card is replaced by the **Autonomous Room** card.
+- **Date and time.** The timestamp settings. These control whether, how and in what time zone the current date and time is shown to the characters, and whether the chat runs on a fictional clock. See [Chat Settings](chat-settings.md). For an autonomous room this card is replaced by the **Autonomous Room** card. While **Autonomous room** is chosen, **More options** stays open, because the room's own settings are in it. Choose **Chat as…** again and the fold goes back to how you left it.
 
 Options in the fold count whether you open it or not: the chat starts with whatever they hold. Some may already be filled in for you, for example a project's scenario or roleplay template, or a character's chat defaults. While **More options** is closed, a line under it names every folded option that holds something, for example "Set inside: Roleplay Template, Starting Scenario". Most options can be changed later in the Chat Sidebar.
 
 If you have typed starting-scenario notes, or typed in a date-and-time field such as a custom format, a fictional start or a time zone, pressing **Escape** asks "Discard changes?" before the dialog closes. Click **Keep editing** to go back to the form. **Cancel** at the bottom of the dialog closes it without asking. A click outside the dialog never closes it.
 
-## Playing as a character
+## Choosing who you play
 
-By default you take part as yourself, with no character. The models then know nothing about who you are. While no character is set to **Play As**, the New Chat dialog shows a warning under that control. The warning does not appear for an autonomous room, which has no human. To write as one of your characters instead:
+Every chat is one of two kinds. Either you play one or more of the characters in it, or it is an autonomous room, where the characters talk among themselves and you play nobody (see [Autonomous Rooms](autonomous-rooms.md)). You make this choice in the **Your Part in the Proceedings** card, under the character list in the New Chat dialog.
 
-1. In the New Chat dialog, add that character to the cast, as you would any other.
-2. Open **Play As (Optional)** and choose the character.
+Under **Chat as…**, the card lists the characters you have selected, each with a checkbox. A ticked character is yours to write: no model answers for it, so it needs no connection profile, and in the **Selected Characters** list it says "You play this character." An unticked character is played by the AI. You can tick any character, and you can tick more than one. When you send a message, you choose which of your characters is speaking (see [Multi-Character Chats](chat-multi-character.md)).
 
-If you pick a character you play (some apps call this a persona), one with **You play this character** turned on, while no one is set to **Play As**, it takes the **Play As** seat for you. With a **Play As** character already chosen, or in an autonomous room, it joins the cast as an AI-played character.
+When you untick a character, it goes back to the AI with its usual connection profile. If you switch to **Autonomous room** and back, the characters you had ticked are ticked again.
 
-If the AI character you chose has a default conversation partner, that partner is set to **Play As** for you. This happens whether you open the dialog from Home or with **Start Chat** on a character's page. See [Character Management](character-management.md).
+### Who is ticked for you
 
-That character is now yours to write. No model answers for it, so it does not need a connection profile. Choose **Chat as yourself** to hand it back to the model. You will then need to give it a connection profile.
+If you have not chosen yet, the dialog picks for you, in this order:
 
-A chat that has a character under your control cannot be made an autonomous room, because autonomous rooms have no human.
+1. Any selected character with **You play this character** turned on is ticked. A character like this is also ticked when you add it to the cast, even if you already play someone else. (Some apps call such a character a persona. See [Character Management](character-management.md).)
+2. If the cast is a single character with a default conversation partner, the partner is added and ticked.
+3. If exactly one of your characters has **You play this character** turned on, that character is added and ticked.
+4. Otherwise nothing is ticked, and the dialog waits for you to choose.
+
+When you start from a character's **Start Chat** and the dialog found someone for you to play, the picker stays hidden and the **Chatting as** line names them. If it found nobody, the picker opens so you can choose. A character you remove from the cast is not added back.
+
+### Why Start Chat is greyed out
+
+The reason is shown beside the button. It is one of these:
+
+- **Add an AI provider to start a chat.** You have no connection profiles yet. See [Connection Profiles](connection-profiles.md).
+- **Choose the characters for this chat.** Nobody is selected.
+- **Choose at least one character to chat as.** Under **Chat as…**, nobody is ticked. Tick a character, or choose **Autonomous room**.
+- **Add at least one character for the AI to play.** Every character is ticked. Untick one, or add another character.
+- **An autonomous room needs at least two characters.**
+- **Choose a connection profile for…** One of the AI's characters has no connection profile.
+
+## Chats where you play nobody
+
+Chats made before this rule, chats imported from SillyTavern, and chats where you removed or gave back your last character can be left with no character for you. You can still open, read, export and continue such a chat elsewhere, and you can still ask the characters to go on. You cannot write in it until you take a character.
+
+In place of the message box, a notice offers two ways in:
+
+- **Take over a character.** Choose one of the AI's characters from the list and press the button. You write for that character from now on, as with the **Speak as** button on its card in the **Participants** list. See [Impersonation Voice](impersonation-voice.md).
+- **Add a character you play.** Opens **Add Character** with **User (you will type for this character)** already chosen under **Controlled By**.
+
+As soon as you have a character, the message box returns. Giving up your last character later is allowed; the notice comes back.
 
 ## Moderation posture
 
@@ -268,7 +294,7 @@ If the scene came from a saved scenario, a line above it reads **From:** followe
 When a chat has outgrown its setting, you can move it to a new chat with a new project, scene or cast, and keep the history.
 
 1. In the Chat Sidebar, expand **Organize** and press **Continue Elsewhere**.
-2. The New Chat dialog opens with the current project and cast filled in. Change the project, characters, scenario or image profile as you like.
+2. The New Chat dialog opens with the current project and cast filled in. Every character you play in this chat is ticked under **Chat as…**. If you play nobody but have taken over characters, those are ticked instead. Change the project, characters, who you play, scenario or image profile as you like.
 3. Press **Continue**.
 
 Quilltap then:
@@ -283,7 +309,7 @@ Quilltap then:
 
 The old chat is not deleted. The new chat becomes the main thread.
 
-You can also turn the chat into an autonomous room here. Remove the character you play, turn on the autonomous controls, and press **Continue**. An autonomous room needs at least two LLM-controlled characters and no character you play, and the dialog checks this.
+To continue as an autonomous room instead, choose **Autonomous room** under **Your Part in the Proceedings** before you press **Continue**. Your characters are handed to the AI, and the room's settings appear under **More options**. An autonomous room needs at least two characters. Continuing an autonomous room opens the dialog with **Autonomous room** already chosen.
 
 ## Merging another conversation in
 

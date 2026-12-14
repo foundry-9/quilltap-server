@@ -1,8 +1,8 @@
 /**
  * useNewChat — the default partner takes the operator's chair (#466).
  *
- * From Home, picking a character seated their default partner as "Play As
- * (User)"; from a character page's Start Chat (a seeded form) it did not,
+ * From Home, picking a character seated their default partner as the
+ * operator's seat; from a character page's Start Chat (a seeded form) it did not,
  * because the seed read the partner once from the roster as it first landed
  * and the partner rule stood aside for seeded forms. This suite pins that a
  * seeded form gets the partner too — including when the roster first lands
@@ -91,11 +91,14 @@ describe('useNewChat — the default partner on a seeded form (#466)', () => {
   })
 
   it('seats the partner once a roster refresh brings it, after a seed from a row without one', async () => {
-    roster = [heroWith(null), PERSONA]
+    // Two personas, so no sole one is added while the partner is missing.
+    const mina: Character = { id: '55555555-5555-4555-8555-555555555555', name: 'Mina', controlledBy: 'user' }
+    roster = [heroWith(null), PERSONA, mina]
     const { result, queryClient } = await renderLoaded({ initialCharacterId: HERO_ID })
-    await waitFor(() => expect(seats(result)).toEqual([[HERO_ID, 'llm']]))
+    await waitFor(() => expect(result.current.castSeeded).toBe(true))
+    expect(seats(result)).toEqual([[HERO_ID, 'llm']])
 
-    roster = [heroWith(PERSONA_ID), PERSONA]
+    roster = [heroWith(PERSONA_ID), PERSONA, mina]
     await act(async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.characters.all })
     })
@@ -129,7 +132,7 @@ describe('useNewChat — the default partner on a seeded form (#466)', () => {
     const { result } = await renderLoaded({
       continuationFromChatId: 'source-chat',
       initialSelectedCharacterIds: [HERO_ID],
-      initialUserCharacterId: null,
+      initialUserCharacterIds: [],
     })
     await waitFor(() => expect(seats(result)).toEqual([[HERO_ID, 'llm']]))
     // Give the partner effect a chance to (wrongly) fire.
@@ -153,5 +156,58 @@ describe('useNewChat — the default partner on a seeded form (#466)', () => {
         [PERSONA_ID, 'user'],
       ]),
     )
+  })
+})
+
+describe('useNewChat — the default seat rule and continuations (#671)', () => {
+  const PELL: Character = { id: '33333333-3333-4333-8333-333333333333', name: 'Pell', controlledBy: 'llm' }
+
+  it("adds the instance's only persona when the character has no partner", async () => {
+    roster = [heroWith(null), PERSONA, PELL]
+    const { result } = await renderLoaded({ initialCharacterId: HERO_ID })
+    await waitFor(() => expect(seats(result)).toEqual([[HERO_ID, 'llm'], [PERSONA_ID, 'user']]))
+    expect(result.current.castSeeded).toBe(true)
+  })
+
+  it('leaves the choice to the operator when there is no partner and no sole persona', async () => {
+    roster = [heroWith(null), PELL, PERSONA, { ...PERSONA, id: '44444444-4444-4444-8444-444444444444', name: 'Mina' }]
+    const { result } = await renderLoaded({ initialCharacterId: HERO_ID })
+    await waitFor(() => expect(result.current.castSeeded).toBe(true))
+    expect(seats(result)).toEqual([[HERO_ID, 'llm']])
+    expect(result.current.blocker).toBe('Choose at least one character to chat as.')
+  })
+
+  it('ticks a persona already in a cast picked by hand', async () => {
+    roster = [heroWith(null), PERSONA, PELL]
+    const { result } = await renderLoaded({})
+    await waitFor(() => expect(result.current.castSeeded).toBe(true))
+    act(() => {
+      result.current.setSelectedCharacters([
+        { character: heroWith(null), connectionProfileId: PROFILE_ID, controlledBy: 'llm' },
+        { character: PERSONA, connectionProfileId: PROFILE_ID, controlledBy: 'llm' },
+      ])
+    })
+    await waitFor(() => expect(seats(result)).toEqual([[HERO_ID, 'llm'], [PERSONA_ID, 'user']]))
+  })
+
+  it('carries every played seat of a continuation, ticked', async () => {
+    roster = [heroWith(null), PERSONA, PELL]
+    const { result } = await renderLoaded({
+      continuationFromChatId: 'source-chat',
+      initialSelectedCharacterIds: [HERO_ID],
+      initialUserCharacterIds: [PERSONA_ID, PELL.id],
+    })
+    await waitFor(() => expect(seats(result)).toEqual([[HERO_ID, 'llm'], [PERSONA_ID, 'user'], [PELL.id, 'user']]))
+  })
+
+  it("opens an autonomous room's continuation as a room, with nobody played", async () => {
+    roster = [heroWith(null), PERSONA, PELL]
+    const { result } = await renderLoaded({
+      continuationFromChatId: 'source-chat',
+      initialSelectedCharacterIds: [HERO_ID, PELL.id],
+      initialAutonomous: true,
+    })
+    await waitFor(() => expect(seats(result)).toEqual([[HERO_ID, 'llm'], [PELL.id, 'llm']]))
+    expect(result.current.state.autonomous.enabled).toBe(true)
   })
 })

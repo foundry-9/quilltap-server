@@ -1,6 +1,7 @@
 export { StreamingMessage } from './StreamingMessage'
 export { MessageRow } from './MessageRow'
 export { ChatComposer } from './ChatComposer'
+export { SeatlessComposerNotice } from './SeatlessComposerNotice'
 export { VirtualizedMessageList } from './VirtualizedMessageList'
 export { ChatModals } from './ChatModals'
 export { SpeakingAsAvatar } from './SpeakingAsAvatar'

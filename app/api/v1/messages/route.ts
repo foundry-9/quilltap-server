@@ -24,6 +24,7 @@ import {
 import { logger } from '@/lib/logger';
 import { notFound, badRequest, serverError, successResponse } from '@/lib/api/responses';
 import { scrubUserAgent } from '@/lib/utils/user-agent';
+import { refuseSeatlessOperatorPost } from '@/lib/api/operator-seat';
 import { API } from '@/lib/api/contract';
 import { toError } from '@/lib/error-utils';
 
@@ -171,6 +172,12 @@ export const POST = createContextHandler(async (req, { user, repos }) => {
   // Parse request body
   const body = await req.json();
   const isContinueMode = body.continueMode === true;
+
+  // A send is the operator's voice; asking the cast to continue is not.
+  if (!isContinueMode) {
+    const refusal = refuseSeatlessOperatorPost(chat, 'message');
+    if (refusal) return refusal;
+  }
 
   // Capture browser User-Agent for tool use (e.g., curl), scrubbing
   // Electron/Quilltap tokens so it looks like a normal browser.

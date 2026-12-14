@@ -944,6 +944,28 @@ export function userSeatOf<P extends {
       isUserDrivenSeat({ id: p.id, controlledBy: p.controlledBy ?? 'llm' }, impersonatingParticipantIds));
 }
 
+/**
+ * True when the operator has a seat in the chat: a present participant they
+ * own or are impersonating ({@link isUserDrivenSeat}). A taken-over seat
+ * counts the same as a played one. In an ordinary chat (`chatType: 'salon'`)
+ * without one, nothing can be posted in the operator's voice until they take
+ * a seat (`refuseSeatlessOperatorPost`, `lib/api/operator-seat.ts`).
+ */
+export function operatorHasSeat(chat: {
+  participants: ReadonlyArray<{ id: string; controlledBy?: ChatParticipantBase['controlledBy'] | null; status?: ParticipantStatus | null; removedAt?: string | null }>;
+  impersonatingParticipantIds?: readonly string[] | null;
+}): boolean {
+  return chat.participants.some((p) =>
+    !p.removedAt
+    && isParticipantPresent(p.status ?? 'active')
+    && isUserDrivenSeat({ id: p.id, controlledBy: p.controlledBy ?? 'llm' }, chat.impersonatingParticipantIds));
+}
+
+/** An ordinary chat whose operator plays nobody in it (see {@link operatorHasSeat}). */
+export function isSeatlessOrdinaryChat(chat: Parameters<typeof operatorHasSeat>[0] & { chatType?: string | null }): boolean {
+  return (chat.chatType ?? 'salon') === 'salon' && !operatorHasSeat(chat);
+}
+
 /** The same schema as `ChatParticipantBaseSchema`; both names are imported widely. */
 export const ChatParticipantSchema = ChatParticipantBaseSchema;
 

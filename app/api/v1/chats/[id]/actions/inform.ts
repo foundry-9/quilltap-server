@@ -20,6 +20,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { badRequest, created, notFound, successResponse } from '@/lib/api/responses';
+import { refuseSeatlessOperatorPost } from '@/lib/api/operator-seat';
 import { postInformRecord } from '@/lib/services/announcer/writer';
 import { resolveAnnouncementAudience } from '@/lib/services/announcer/audience';
 import { publishRealtime } from '@/lib/realtime/bus';
@@ -63,6 +64,8 @@ export async function handleInform(
   if (!chat) {
     return notFound('Chat');
   }
+  const seatRefusal = refuseSeatlessOperatorPost(chat, 'inform');
+  if (seatRefusal) return seatRefusal;
 
   const eligibleIds = chat.participants.filter(isEligibleSeat).map((p) => p.id);
   if (eligibleIds.length === 0) {

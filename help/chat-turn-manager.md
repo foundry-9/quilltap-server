@@ -115,7 +115,7 @@ If you speak as a character (your own or one you took over), that character hold
 
 ## Chats with only AI characters
 
-When no character is controlled by you and you have not posted yet, the characters talk to each other. To keep this from running up costs, Quilltap pauses the chat after 3 turns, then 6, 12, 24, 48 and so on, doubling each time. A dialog titled "All Characters Controlled by AI" appears with these choices:
+A new chat always has a character you play, but an older chat may have none (see the **Chats where you play nobody** section of [Chats](chats.md)). When no character is controlled by you and you have not posted yet, the characters talk to each other. To keep this from running up costs, Quilltap pauses the chat after 3 turns, then 6, 12, 24, 48 and so on, doubling each time. A dialog titled "All Characters Controlled by AI" appears with these choices:
 
 - **Continue (N more turns).** Carries on until the next pause.
 - **Stop.** Leaves the chat paused.

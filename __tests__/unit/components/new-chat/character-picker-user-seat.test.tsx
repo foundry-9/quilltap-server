@@ -1,8 +1,10 @@
 /**
  * Picking a persona the operator plays in the New Chat picker seated it as an
- * LLM character with a connection profile (#466). A user-controlled character
- * takes the empty operator's chair; with the chair already filled, or in an
- * autonomous room (no operator), it is seated as an LLM character.
+ * LLM character with a connection profile (#466). In *Chat as* mode a
+ * "You play this character" character arrives ticked, however many seats are
+ * already played (#671); in an autonomous room it is seated as an LLM
+ * character. A played seat shows who plays it, with no AI controls, and the
+ * mode card under Select Characters ticks and unticks seats and switches mode.
  */
 
 import React from 'react'
@@ -17,6 +19,8 @@ const pell: Character = { id: 'c3', name: 'Pell Marchetti', controlledBy: 'user'
 let selected: SelectedCharacter[] = []
 let autonomous = false
 const setSelectedCharacters = jest.fn()
+const setSeatPlayed = jest.fn()
+const setAutonomousEnabled = jest.fn()
 
 jest.mock('@/components/new-chat/NewChatFormContext', () => ({
   useNewChatForm: () => ({
@@ -24,6 +28,8 @@ jest.mock('@/components/new-chat/NewChatFormContext', () => ({
     profiles: [{ id: 'p1', name: 'Profile', provider: 'ANTHROPIC', modelName: 'claude-haiku-5-5' }],
     selectedCharacters: selected,
     setSelectedCharacters,
+    setSeatPlayed,
+    setAutonomousEnabled,
     handleCastChanged: jest.fn(),
     creating: false,
     state: { autonomous: { enabled: autonomous } },
@@ -45,6 +51,8 @@ function pick(name: string): SelectedCharacter[] {
 
 beforeEach(() => {
   setSelectedCharacters.mockReset()
+  setSeatPlayed.mockReset()
+  setAutonomousEnabled.mockReset()
   autonomous = false
   selected = [{ character: hero, connectionProfileId: 'p1', controlledBy: 'llm' }]
 })
@@ -55,10 +63,10 @@ describe('CharacterPickerPanel — seating a persona (#466)', () => {
     expect(next[1]).toMatchObject({ character: wren, controlledBy: 'user', connectionProfileId: '' })
   })
 
-  it('seats a user-controlled character as an LLM character when the chair is filled', () => {
+  it('seats a second user-controlled character ticked as well', () => {
     selected = [...selected, { character: wren, connectionProfileId: '', controlledBy: 'user' }]
     const next = pick('Pell Marchetti')
-    expect(next[2]).toMatchObject({ character: pell, controlledBy: 'llm', connectionProfileId: 'p1' })
+    expect(next[2]).toMatchObject({ character: pell, controlledBy: 'user', connectionProfileId: '' })
   })
 
   it('seats a user-controlled character as an LLM character in an autonomous room', () => {
@@ -71,5 +79,52 @@ describe('CharacterPickerPanel — seating a persona (#466)', () => {
     selected = []
     const next = pick('Captain Ostrander')
     expect(next[0]).toMatchObject({ character: hero, controlledBy: 'llm', connectionProfileId: 'p1' })
+  })
+})
+
+describe('CharacterPickerPanel — played seats and the mode card (#671)', () => {
+  const played = { character: wren, connectionProfileId: '', controlledBy: 'user' as const }
+
+  it('shows a played seat as the operator\'s, with no connection profile control', () => {
+    selected = [selected[0], played]
+    render(<CharacterPickerPanel />)
+    expect(screen.getAllByTestId('new-chat-played-seat')).toHaveLength(1)
+    expect(screen.getAllByRole('combobox', { name: 'Connection Profile' })).toHaveLength(1)
+    expect(screen.queryByRole('option', { name: /Play As/i })).not.toBeInTheDocument()
+  })
+
+  it('ticks the played seats under Chat as, and hands a tick to setSeatPlayed', () => {
+    selected = [selected[0], played]
+    render(<CharacterPickerPanel />)
+    const card = screen.getByTestId('new-chat-mode-card')
+    expect(screen.getByRole('radio', { name: /Chat as/ })).toBeChecked()
+    const wrenBox = screen.getByRole('checkbox', { name: 'Wren Ashdown' })
+    const heroBox = screen.getByRole('checkbox', { name: 'Captain Ostrander' })
+    expect(wrenBox).toBeChecked()
+    expect(heroBox).not.toBeChecked()
+    expect(card).toContainElement(heroBox)
+    fireEvent.click(heroBox)
+    expect(setSeatPlayed).toHaveBeenCalledWith('c1', true)
+    fireEvent.click(wrenBox)
+    expect(setSeatPlayed).toHaveBeenCalledWith('c2', false)
+  })
+
+  it('switches to an autonomous room, where no ticks are offered', () => {
+    render(<CharacterPickerPanel />)
+    fireEvent.click(screen.getByRole('radio', { name: /Autonomous room/ }))
+    expect(setAutonomousEnabled).toHaveBeenCalledWith(true)
+  })
+
+  it('offers no ticks in autonomous mode', () => {
+    autonomous = true
+    render(<CharacterPickerPanel />)
+    expect(screen.getByRole('radio', { name: /Autonomous room/ })).toBeChecked()
+    expect(screen.queryByRole('checkbox', { name: 'Captain Ostrander' })).not.toBeInTheDocument()
+  })
+
+  it('hints at picking characters while the cast is empty', () => {
+    selected = []
+    render(<CharacterPickerPanel />)
+    expect(screen.getByTestId('new-chat-mode-empty-cast')).toBeInTheDocument()
   })
 })

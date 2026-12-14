@@ -158,7 +158,7 @@ An AI-controlled character can name the character you usually play opposite them
 1. Open the character's page and click **Chat Defaults**.
 2. In the **Conversation partner** card, choose a character, or **No default partner**.
 
-It saves at once. When you start a new chat with this character, the **Play As (Optional)** menu in the New Chat dialog starts on that partner. You can still choose someone else, or **Chat as yourself**, for any chat. Changing the partner does not affect chats that already exist.
+It saves at once. When you start a new chat with this character alone, the New Chat dialog adds the partner to the cast and ticks them under **Chat as…**, so you play the partner. You can untick them and tick someone else for any chat. Changing the partner does not affect chats that already exist. See the **Choosing who you play** section of [Chats](chats.md).
 
 Some points to know:
 

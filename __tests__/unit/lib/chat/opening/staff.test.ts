@@ -141,4 +141,19 @@ describe("the Host's introduction of the operator's character", () => {
       userCharacterDescription: 'CANARY-DESCRIPTION: speaks in clipped sentences.',
     })
   })
+
+  it('introduces every played seat, in cast order', async () => {
+    ;(loadDisguiseLedger as jest.Mock).mockResolvedValue(buildDisguiseLedger([]))
+    const twoPlayed = {
+      id: 'chat-3',
+      projectId: null,
+      participants: [
+        { ...seats[1], displayOrder: 2 },
+        { ...seats[0], controlledBy: 'user', displayOrder: 1 },
+      ],
+    } as never
+    await postHostUserCharacterOpening(repos, twoPlayed, { resuming: false })
+    expect((postHostUserCharacterAnnouncement as jest.Mock).mock.calls.map((c) => c[0].userCharacterName))
+      .toEqual(['Kit', 'Wilhelmina'])
+  })
 })

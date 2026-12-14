@@ -37,7 +37,8 @@ export interface NewChatModalOptions {
   projectId?: string
   continuationFromChatId?: string
   initialSelectedCharacterIds?: string[]
-  initialUserCharacterId?: string | null
+  /** The characters the operator played in the source chat (continuation mode). */
+  initialUserCharacterIds?: string[]
   initialImageProfileId?: string | null
   initialAvatarGenerationEnabled?: boolean
   /** Timestamp config to pre-fill (continuation mode). */
@@ -84,7 +85,7 @@ export function NewChatProvider({ children }: { children: ReactNode }) {
             projectId={opts.projectId}
             continuationFromChatId={opts.continuationFromChatId}
             initialSelectedCharacterIds={opts.initialSelectedCharacterIds}
-            initialUserCharacterId={opts.initialUserCharacterId}
+            initialUserCharacterIds={opts.initialUserCharacterIds}
             initialImageProfileId={opts.initialImageProfileId}
             initialAvatarGenerationEnabled={opts.initialAvatarGenerationEnabled}
             initialTimestampConfig={opts.initialTimestampConfig}

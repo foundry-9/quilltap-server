@@ -23,7 +23,7 @@ Long runs stay affordable. As a run goes on, Quilltap folds older exchanges into
 ## Create a room
 
 1. Open the Salon list and click **New Autonomous Room**, next to **New Chat**. Or, on the home page, click **Start Autonomous Room** in the quick-actions row.
-2. The ordinary new-chat form opens with **Make this an autonomous room** already ticked. The box sits under **More options**, which stays open while it is ticked. You can also tick it there in an ordinary New Chat dialog.
+2. The ordinary New Chat dialog opens with **Autonomous room** already chosen in the **Your Part in the Proceedings** card, under the character list. **More options** stays open, because the room's settings are in it. You can also choose **Autonomous room** in an ordinary New Chat dialog.
 3. Choose the characters. You need at least two characters controlled by an LLM (a large language model, the AI that writes a character's replies), and each one needs a connection profile (the saved link between a character and an AI provider).
 4. Fill in the **Autonomous Room** card on the right (described in the next sections).
 5. Submit the form.
@@ -33,7 +33,7 @@ What happens next depends on the schedule:
 - **No schedule (an ad-hoc room).** The first run starts at once.
 - **A schedule (cron expression).** The room sits idle until the first scheduled time.
 
-The **Play As** choice disappears on this form, because an autonomous room has no character you play (some apps call this a persona). The reverse also holds: if you set a character to **Play As** on an ordinary new-chat form, **Make this an autonomous room** is greyed out until you set that character back to "Chat as yourself". The form will not submit with fewer than two LLM characters or with a character you play.
+An autonomous room has no character you play, so choosing **Autonomous room** hands every character to the AI and hides the **Chat as…** ticks. If you switch back to **Chat as…** before you start, the characters you had ticked are ticked again. The form will not submit with fewer than two characters; the reason is shown beside the button.
 
 Every turn is a paid call to your AI provider (unless you use a free or local model), and nobody is watching it happen. Set at least one limit before you start. A room with no limits has no built-in stopping point.
 
@@ -122,6 +122,23 @@ Things to know:
 - A title you set here is kept. The automatic titler no longer renames the room.
 - Changing the schedule recalculates the next run at once. Clearing it makes the room manual-only. An expression Quilltap cannot read is refused and the old schedule stays.
 - The dialog does not change who is in the room. To change characters or the model each one uses, use the **Participants** card in the same chat sidebar.
+
+## Take a character in a room
+
+An autonomous room plays nobody for you. If you take a character in one, it stops being an autonomous room and becomes an ordinary chat, permanently. Any of these takes a character:
+
+- The **Speak as** button (the person icon) on a character's card in the **Participants** list.
+- Changing a character's control to **User (you type)** in the **Participants** list.
+- **Add Character** with **User (you will type for this character)** chosen under **Controlled By**.
+
+Before it happens, Quilltap asks you to confirm with **Make it an ordinary chat**. If you confirm:
+
+- A run in progress stops at once.
+- The room's schedule and limits are cleared, so it never runs on its own again.
+- The chat leaves the autonomous-rooms list and the toolbar badges, and shows in your ordinary chat list.
+- The Host posts a message in the chat saying the room is now an ordinary chat and which character you play.
+
+There is no way to turn it back into an autonomous room in place. To have a room that runs by itself again, open the chat sidebar's **Organize** section, press **Continue Elsewhere**, and choose **Autonomous room** in the dialog.
 
 ## Where you control your rooms
 

@@ -1,6 +1,8 @@
 # Feature: Chat as a character, or run an autonomous room
 
-**Status:** Designed 2026-12-14. Not implemented and not scheduled. The operator's answers are the [decisions of record](#decisions-of-record).
+**Status:** Designed 2026-12-14. Implemented 2026-12-14 (all five phases, 4.19-dev, #671); not yet tried by hand on a live instance. The operator's answers are the [decisions of record](#decisions-of-record).
+
+**As built.** The SillyTavern import creates its chat without `castChat`, so the `allowSeatless` option and its grep-test were not needed and were not added. `seatlessOperatorRoundAnswered` and the seatless user-presence branches stay: asking the cast to continue in an older seatless chat reaches them. The default seat rule also never adds back a character the operator removed from the cast in that dialog. The room's conversion stops the run through `stopAutonomousRoom` and cancels pending `AUTONOMOUS_ROOM_TURN` jobs in `convertAutonomousRoomForOperator`; the repository door writes `chatType` and the reset. The client re-reads the chat after a conversion; the autonomous-rooms list follows the `autonomousRooms` realtime topic.
 
 Every Salon chat is one of two things. Either the operator **chats as** one or more characters in it, or it is an **autonomous room** and the operator plays nobody. The third state that exists today, "chat as yourself" (an ordinary chat where the operator has no character), is retired: it cannot be created, and a chat already in that state cannot be written in until the operator takes a character.
 

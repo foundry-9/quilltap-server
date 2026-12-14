@@ -95,7 +95,7 @@ When you take over a character's seat with the **Impersonate** button, you can h
 - **Ask each time**: a window opens showing your draft. No model is called until you choose **Restate in their voice**. **Send as written** (or Cmd/Ctrl+Enter) posts your own words.
 - **Always restate**: the window opens and the character starts restating your draft immediately. You can still choose **Send as written**.
 
-The window only appears for seats you took with **Impersonate**. It does not appear when you speak as yourself, when a seat is set to *User (you type)*, when you send only attachments or tool results, or when a line begins with a Carina address such as `@Name:`. Restating calls the character's own model, so it uses tokens and can cost money. See [Impersonation Voice](impersonation-voice.md) for what the character is told and how to review the result.
+The window only appears for seats you took with **Impersonate**. It does not appear when you speak as a character you play (a seat set to *User (you type)*), when you send only attachments or tool results, or when a line begins with a Carina address such as `@Name:`. Restating calls the character's own model, so it uses tokens and can cost money. See [Impersonation Voice](impersonation-voice.md) for what the character is told and how to review the result.
 
 ## Slash Commands
 

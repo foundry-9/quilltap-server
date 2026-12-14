@@ -2,8 +2,8 @@
 
 /**
  * The New Chat dialog's body — the continuation's project picker, the cast
- * picker and the form — shared by the workspace modal and the `/salon/new`
- * full-page fallback. Everything it shows comes from {@link useNewChatForm}.
+ * picker (with the mode card) and the form. Everything it shows comes from
+ * {@link useNewChatForm}; whether the chat can start is the hook's `blocker`.
  *
  * @module components/new-chat/NewChatDialogBody
  */
@@ -13,13 +13,15 @@ import { CharacterPickerPanel } from './CharacterPickerPanel'
 import { useNewChatForm } from './NewChatFormContext'
 
 interface NewChatDialogBodyProps {
-  /** Show the cast picker (the modal can collapse it; the page always shows it). */
+  /** Show the cast picker (the modal can collapse it). */
   pickerExpanded: boolean
+  /** Opens a folded picker (the form's **Change** beside who the operator chats as). */
+  onExpandPicker?: () => void
   /** Focus the picker's search box on mount. */
   autoFocusSearch?: boolean
 }
 
-export function NewChatDialogBody({ pickerExpanded, autoFocusSearch }: NewChatDialogBodyProps) {
+export function NewChatDialogBody({ pickerExpanded, onExpandPicker, autoFocusSearch }: NewChatDialogBodyProps) {
   const { continuationFromChatId, selectedProjectId, setSelectedProjectId, availableProjects, creating } =
     useNewChatForm()
 
@@ -52,23 +54,10 @@ export function NewChatDialogBody({ pickerExpanded, autoFocusSearch }: NewChatDi
 
       {pickerExpanded && <CharacterPickerPanel autoFocusSearch={autoFocusSearch} />}
 
-      <NewChatForm showSingleCharacterControls={!pickerExpanded} />
+      <NewChatForm
+        showSingleCharacterControls={!pickerExpanded}
+        onExpandPicker={pickerExpanded ? undefined : onExpandPicker}
+      />
     </div>
   )
-}
-
-/** Whether the cast can be submitted as it stands. */
-export function useNewChatCanSubmit(): boolean {
-  const { creating, selectedCharacters, profiles, state } = useNewChatForm()
-  if (creating || selectedCharacters.length === 0 || profiles.length === 0) return false
-  const llm = selectedCharacters.filter((sc) => sc.controlledBy === 'llm')
-  if (llm.length === 0) return false
-  if (llm.some((sc) => !sc.connectionProfileId)) return false
-  // An autonomous room runs character-to-character: at least two LLM cast and
-  // no user-controlled character.
-  if (state.autonomous.enabled) {
-    const hasUserCharacter = selectedCharacters.some((sc) => sc.controlledBy === 'user')
-    if (llm.length < 2 || hasUserCharacter) return false
-  }
-  return true
 }

@@ -43,6 +43,8 @@ export function useModalState() {
   const [mergeConversationModalOpen, setMergeConversationModalOpen] = useState(false)
   const [renameModalOpen, setRenameModalOpen] = useState(false)
   const [addCharacterDialogOpen, setAddCharacterDialogOpen] = useState(false)
+  // Opened from the seatless notice: the operator's control is chosen for them.
+  const [addCharacterAsUser, setAddCharacterAsUser] = useState(false)
   const [searchReplaceModalOpen, setSearchReplaceModalOpen] = useState(false)
   const [bulkReplaceModalOpen, setBulkReplaceModalOpen] = useState(false)
   const [toolSettingsModalOpen, setToolSettingsModalOpen] = useState(false)
@@ -82,7 +84,14 @@ export function useModalState() {
   const closeMergeConversation = useCallback(() => setMergeConversationModalOpen(false), [])
   const openRename = useCallback(() => setRenameModalOpen(true), [])
   const closeRename = useCallback(() => setRenameModalOpen(false), [])
-  const openAddCharacter = useCallback(() => setAddCharacterDialogOpen(true), [])
+  const openAddCharacter = useCallback(() => {
+    setAddCharacterAsUser(false)
+    setAddCharacterDialogOpen(true)
+  }, [])
+  const openAddCharacterAsUser = useCallback(() => {
+    setAddCharacterAsUser(true)
+    setAddCharacterDialogOpen(true)
+  }, [])
   const closeAddCharacter = useCallback(() => setAddCharacterDialogOpen(false), [])
   const openSearchReplace = useCallback(() => setSearchReplaceModalOpen(true), [])
   const closeSearchReplace = useCallback(() => setSearchReplaceModalOpen(false), [])
@@ -128,6 +137,7 @@ export function useModalState() {
     mergeConversationModalOpen,
     renameModalOpen,
     addCharacterDialogOpen,
+    addCharacterAsUser,
     searchReplaceModalOpen,
     bulkReplaceModalOpen,
     toolSettingsModalOpen,
@@ -151,7 +161,7 @@ export function useModalState() {
     openContinueChat, closeContinueChat,
     openMergeConversation, closeMergeConversation,
     openRename, closeRename,
-    openAddCharacter, closeAddCharacter,
+    openAddCharacter, openAddCharacterAsUser, closeAddCharacter,
     openSearchReplace, closeSearchReplace,
     openBulkReplace, closeBulkReplace,
     openToolSettings, closeToolSettings,

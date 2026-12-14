@@ -15,12 +15,12 @@ New planned work is filed as a GitHub issue with the Enhancement form. A design 
 | Item | What is left | Design |
 |---|---|---|
 | **Running history and scene closing** | Implemented in 4.19-dev. It has to run on a live instance before it is called done; the spec then moves to `complete/`. | [scene-closing-and-history.md](scene-closing-and-history.md) |
+| **Chat as a character, or an autonomous room, from New Chat** | Implemented in 4.19-dev. It needs the hand pass on a scratch instance listed in the spec; the spec then moves to `complete/` and #671 closes. | [new-chat-chat-as-or-autonomous.md](new-chat-chat-as-or-autonomous.md) · [#671](https://github.com/foundry-9/quilltap-server/issues/671) |
 
 ## Next
 
 | Item | What it is | Design |
 |---|---|---|
-| **Chat as a character, or an autonomous room, from New Chat** | The New Chat dialog lets the operator choose to speak as one or more characters, or to start a room that runs on its own. | [new-chat-chat-as-or-autonomous.md](new-chat-chat-as-or-autonomous.md) · [#671](https://github.com/foundry-9/quilltap-server/issues/671) |
 | **Hide the composer in an autonomous room** | A room that runs itself should not present a message box as though it were waiting for the operator. The problem is clear; the design is not. | [#670](https://github.com/foundry-9/quilltap-server/issues/670) |
 
 ## Later

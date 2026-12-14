@@ -26,6 +26,9 @@ jest.mock('@/components/new-chat/NewChatFormContext', () => ({
     setSelectedCharacters: jest.fn(),
     handleCastChanged: jest.fn(),
     creating: false,
+    state: { autonomous: { enabled: false } },
+    setSeatPlayed: jest.fn(),
+    setAutonomousEnabled: jest.fn(),
   }),
 }))
 jest.mock('@/hooks/useAvatarDisplay', () => ({ useAvatarDisplay: () => ({ style: 'CIRCULAR' }) }))

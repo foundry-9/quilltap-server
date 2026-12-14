@@ -85,6 +85,14 @@ export const setScenarioSchema = z.object({
   generalScenarioPath: z.string().max(500).nullish(),
 });
 
+/**
+ * In an autonomous room, taking a character (impersonating one, adding one the
+ * operator plays, or handing one to the operator) turns the room into an
+ * ordinary chat for good. `true` confirms it; without it the action is refused
+ * with 409 `AUTONOMOUS_ROOM_CONVERSION_REQUIRED` and nothing changes (#671).
+ */
+const convertToSalonField = z.boolean().optional();
+
 export const updateParticipantSchema = z.object({
   participantId: z.uuid(),
   connectionProfileId: z.uuid().optional(),
@@ -103,6 +111,7 @@ export const updateParticipantSchema = z.object({
    * override and inherit from the character record again.
    */
   talkativeness: z.number().min(0.1).max(1.0).nullish(),
+  convertToSalon: convertToSalonField,
 });
 
 export const addParticipantSchema = z.object({
@@ -114,6 +123,7 @@ export const addParticipantSchema = z.object({
   hasHistoryAccess: z.boolean().optional(),
   joinScenario: z.string().nullish(),
   controlledBy: z.enum(['llm', 'user']).optional(),
+  convertToSalon: convertToSalonField,
   /**
    * Starting outfit selection for the added character. When omitted, the seat
    * arrives in the one default mode (`defaultOutfitMode`,
@@ -201,6 +211,7 @@ export const removeTagSchema = z.object({
 
 export const impersonateSchema = z.object({
   participantId: z.uuid(),
+  convertToSalon: convertToSalonField,
 });
 
 export const stopImpersonateSchema = z.object({

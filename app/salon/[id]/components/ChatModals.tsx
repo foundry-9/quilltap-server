@@ -101,7 +101,7 @@ export function ChatModals({
     galleryOpen, closeGallery,
     chatProjectModalOpen, closeChatProject,
     renameModalOpen, closeRename,
-    addCharacterDialogOpen, closeAddCharacter,
+    addCharacterDialogOpen, addCharacterAsUser, closeAddCharacter,
     searchReplaceModalOpen, closeSearchReplace,
     bulkReplaceModalOpen, closeBulkReplace,
     toolSettingsModalOpen, closeToolSettings,
@@ -259,6 +259,8 @@ export function ChatModals({
         existingCharacterIds={participantCharacterIds}
         onCharacterAdded={onCharacterAdded}
         onArrivalStream={onArrivalStream}
+        presetUserControl={addCharacterAsUser}
+        isAutonomousRoom={chat?.chatType === 'autonomous'}
       />
 
       {insertAnnouncementOpen && (

@@ -524,6 +524,20 @@ export function buildUserCharacterOpaqueContent(
   ].join('\n');
 }
 
+/**
+ * An autonomous room became an ordinary chat because the operator took a
+ * character in it (#671). Names who the operator now plays.
+ */
+export function buildRoomConvertedContent(characterNames: readonly string[]): string {
+  const who = characterNames.length > 0 ? characterNames.join(' and ') : 'a member of the company'
+  return `The Host announces that this room no longer runs on its own: the user has taken a seat as ${who}, and from here on it is an ordinary conversation.`;
+}
+
+export function buildRoomConvertedOpaqueContent(characterNames: readonly string[]): string {
+  const who = characterNames.length > 0 ? characterNames.join(' and ') : 'a member of the company'
+  return `This room is now an ordinary conversation. The user plays ${who}.`;
+}
+
 export function buildSilentModeEntryContent(characterName: string): string {
   return [
     `The Host whispers a private note to ${characterName} alone:`,
@@ -711,6 +725,20 @@ export async function postHostUserCharacterAnnouncement(
     buildUserCharacterContent(params.userCharacterName, params.userCharacterDescription),
     buildUserCharacterOpaqueContent(params.userCharacterName, params.userCharacterDescription),
     'user-character',
+    null,
+  );
+}
+
+/** The Host's notice that an autonomous room is now an ordinary chat (#671). */
+export async function postHostRoomConvertedAnnouncement(params: {
+  chatId: string;
+  characterNames: readonly string[];
+}): Promise<MessageEvent | null> {
+  return postHostMessageWithTargets(
+    params.chatId,
+    buildRoomConvertedContent(params.characterNames),
+    buildRoomConvertedOpaqueContent(params.characterNames),
+    'room-converted',
     null,
   );
 }

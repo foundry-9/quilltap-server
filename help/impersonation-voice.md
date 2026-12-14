@@ -30,7 +30,7 @@ The panel appears only when all of these are true:
 
 The panel does not appear in these cases, and the line goes into the chat unchanged:
 
-- You are speaking as yourself, or as a seat you have set to **User (you type)**. Those seats have no model voice to consult.
+- You are speaking as a character you play (one ticked under **Chat as…**, or set to **User (you type)**). Those seats have no model voice to consult.
 - You send only attachments or tool results.
 - The line is a Carina address, such as `@Evangeline:` or `@Evangeline?`. Those are requests for a quick answer from another character, and rewriting one would turn it into something else. See [Carina](carina.md).
 - The line is being sent as an established fact (see [Deus Ex Machina](deus-ex-machina.md)). The exact words are what is true, so they are never rewritten.
@@ -90,7 +90,7 @@ A model wrote the restated line, so read it. A model asked to preserve the meani
 
 ## Common questions
 
-**The panel never appears.** Check the setting is not **Never**. Then check that you are speaking as a model-controlled character, not as yourself, and that your line is not a Carina address or attachment-only.
+**The panel never appears.** Check the setting is not **Never**. Then check that you are speaking as a model-controlled character you took over, not one you play, and that your line is not a Carina address or attachment-only.
 
 **I only want it sometimes.** Use **Ask each time**. The panel appears, and you click **Restate in their voice** only on the lines you want rewritten.
 

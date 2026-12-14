@@ -16,7 +16,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { getRepositories } from '@/lib/repositories/factory';
-import { enqueueAutonomousRoomTurn } from '@/lib/background-jobs/queue-service';
+import { cancelJob, enqueueAutonomousRoomTurn, getPendingJobsForChat } from '@/lib/background-jobs/queue-service';
 import { beginAutonomousRun } from '@/lib/background-jobs/handlers/autonomous-run-start';
 import { logger } from '@/lib/logger';
 import { publishRealtime } from '@/lib/realtime/bus';
@@ -182,6 +182,49 @@ export async function stopAutonomousRoom(
   logger.info('Autonomous-room: stopped', { context: HANDLER, chatId });
   publishRealtime('autonomousRooms');
   return { ok: true };
+}
+
+/**
+ * The operator took a character in an autonomous room (#671): the room becomes
+ * an ordinary chat for good. A run in progress is stopped through the same
+ * path the Stop control uses, the room's queued turns are cancelled (a turn
+ * already working exits on the stale-run guard), and the chats repository's
+ * one door, `convertAutonomousRoomToSalon`, sets `chatType` and clears the
+ * schedule, budgets and run state. The caller makes the seat change and posts
+ * the Host's notice. Not an autonomous room: nothing to do.
+ */
+export async function convertAutonomousRoomForOperator(
+  chatId: string,
+): Promise<{ ok: true; converted: boolean } | { ok: false; message: string }> {
+  const repos = getRepositories();
+  const chat = await repos.chats.findById(chatId);
+  if (!chat) return { ok: false, message: 'Chat not found.' };
+  if (chat.chatType !== 'autonomous') return { ok: true, converted: false };
+
+  if (chat.runState === 'running' || chat.runState === 'paused') {
+    await stopAutonomousRoom(chatId);
+  }
+
+  let cancelled = 0;
+  try {
+    for (const job of await getPendingJobsForChat(chatId)) {
+      if (job.type === 'AUTONOMOUS_ROOM_TURN' && job.status === 'PENDING' && (await cancelJob(job.id))) cancelled++;
+    }
+  } catch (error) {
+    // The run is already stopped, so a queued turn would exit on the
+    // stale-run guard anyway; cancelling is tidiness, not safety.
+    logger.warn('Autonomous-room: could not cancel queued turns while converting', {
+      context: HANDLER,
+      chatId,
+      error: getErrorMessage(error),
+    });
+  }
+
+  const converted = await repos.chats.convertAutonomousRoomToSalon(chatId);
+  if (!converted) return { ok: false, message: 'Failed to convert the room.' };
+  logger.info('Autonomous-room: converted to an ordinary chat', { context: HANDLER, chatId, cancelledTurns: cancelled });
+  publishRealtime('autonomousRooms');
+  return { ok: true, converted: true };
 }
 
 /**

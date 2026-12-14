@@ -355,7 +355,7 @@ The file's chat is the first of its link's subjects (`doc_mount_link_subjects`, 
 
 ### Notes: chats
 
-Only the chat actions for wardrobe-adjacent families are noted here.
+Only the chat actions for wardrobe-adjacent families and the operator's seat are noted here.
 
 #### Inventory in a chat
 
@@ -366,6 +366,12 @@ Only the chat actions for wardrobe-adjacent families are noted here.
 #### Atlas mentions
 
 `GET /api/v1/chats/[id]?action=atlas-mentions` searches every entry in the cast's view (present seats' vaults, the cast's groups, the project, General; shadowed by name) and returns, per entry, the first spoken line or Host `scenario` / `scenario-change` row that names it, with a card. Terms a workspace character answers to are excluded.
+
+#### Who the operator plays
+
+- `POST /api/v1/chats` refuses (400) an ordinary chat whose resolved seats include no character the operator plays, and an autonomous room with one; a seat that omits `controlledBy` takes the character's own (#671).
+- A chat where the operator plays nobody (`chatType: 'salon'`, no present played or impersonated seat) refuses an operator post with 409 `OPERATOR_SEAT_REQUIRED`: a send on `POST /api/v1/chats/[id]/messages` or `POST /api/v1/messages` (continue mode is not a post), `inform`, `announcement` and `send-mail`.
+- In an autonomous room, `impersonate`, `add-participant` (a seat played by `controlledBy: 'user'` or by the character's own flag) and `update-participant` to `controlledBy: 'user'` need `convertToSalon: true`; without it they answer 409 `AUTONOMOUS_ROOM_CONVERSION_REQUIRED` and change nothing. With it the room's run stops, its queued turns are cancelled, the chat becomes `chatType: 'salon'` with its schedule and budgets cleared, and the Host posts a `room-converted` notice.
 
 #### Disguises in a chat
 
@@ -1511,7 +1517,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `9d6e35c2239846443c073112e9039d84ae84f912b0e8f5c0165ed4fce7718773`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `43e0689079c8c266d9aa4fafcb6a674466d7ef0f0841da3233d44afa869f61ca`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -2197,7 +2203,7 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 - `GET ?action=mailbox` query: `characterId` string
 - `GET ?action=run-tool-choices` query: `tool` string, required; `characterId` string; `args` string
 - `GET ?action=wardrobe-history` query: `characterId` string
-- `POST ?action=add-participant` body: `type` 'CHARACTER', required; `characterId` string (uuid), required; `connectionProfileId` string (uuid); `imageProfileId` string (uuid) | null; `displayOrder` number; `hasHistoryAccess` boolean; `joinScenario` string | null; `controlledBy` 'llm' | 'user'; `outfitSelection` object; `disguiseSelection` object; `narrate` boolean
+- `POST ?action=add-participant` body: `type` 'CHARACTER', required; `characterId` string (uuid), required; `connectionProfileId` string (uuid); `imageProfileId` string (uuid) | null; `displayOrder` number; `hasHistoryAccess` boolean; `joinScenario` string | null; `controlledBy` 'llm' | 'user'; `convertToSalon` boolean; `outfitSelection` object; `disguiseSelection` object; `narrate` boolean
 - `POST ?action=add-tag` body: `tagId` string (uuid), required
 - `POST ?action=add-tool-result` body: `tool` string, required; `initiatedBy` 'user' | 'character'; `prompt` string; `result` any; `images` object[]
 - `POST ?action=announcement` body: `contentMarkdown` string, required; `sender` object, required; `targetParticipantIds` (string (uuid))[] | null
@@ -2209,7 +2215,7 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 - `POST ?action=disguise` body: `participantId` string, required; `op` 'put-on' | 'take-off' | 'change' | 'refresh' | 'set-audience', required; `disguise` object; `announce` 'swap' | 'reveal' | 'none'; `knownTo` 'everyone' | string[]; `dress` boolean; `changeBack` boolean
 - `POST ?action=equip` body: `characterId` string, required; `mode` 'wear' | 'replace' | 'equip' | 'add_to_slot' | 'remove_from_slot' | 'clear_slot' | 'set_all', required; `slot` 'top' | 'bottom' | 'footwear' | 'accessories' | 'hair'; `itemId` string | null; `slots` object; `wornBundleIds` string[]
 - `POST ?action=extract-memories-dry-run` query: `concurrency` string
-- `POST ?action=impersonate` body: `participantId` string (uuid), required
+- `POST ?action=impersonate` body: `participantId` string (uuid), required; `convertToSalon` boolean
 - `POST ?action=impersonation-voice-preview` body: `participantId` string (uuid), required; `seedMarkdown` string, required; `connectionProfileId` string (uuid); `systemPromptId` string (uuid)
 - `POST ?action=inform` body: `contentMarkdown` string, required; `targetParticipantIds` (string (uuid))[] | null, required; `permanent` boolean
 - `POST ?action=inventory-equip` body: `characterId` string, required; `ids` (string (uuid))[], required
