@@ -25,7 +25,7 @@
  * A link's policy is a function of its path as well as its content:
  * {@link policyFor} is the one door every indexer and writer asks. A file under
  * a store's `Disguises/` folder is closed to characters and never embedded,
- * whatever its type or frontmatter says (`docs/developer/features/disguises.md`,
+ * whatever its type or frontmatter says (`docs/developer/features/complete/disguises.md`,
  * "Keeping characters out of `Disguises/`"). `policyFromContent` is its
  * frontmatter half, called from nowhere else (a grep-test holds it).
  *

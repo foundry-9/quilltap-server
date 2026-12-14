@@ -1,5 +1,5 @@
 /**
- * The disguise editor (docs/developer/features/disguises.md, "The library"):
+ * The disguise editor (docs/developer/features/complete/disguises.md, "The library"):
  *
  *  - a new disguise saves every outward field it was given — pronouns from
  *    the shared picker, a fixed age, the three texts, the image prompts, the

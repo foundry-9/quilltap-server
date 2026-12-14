@@ -42,6 +42,12 @@ export interface AbsentMention {
    * its own, so the chip passes over it (`lib/chat/mention-markers.ts`).
    */
   longer?: string[]
+  /**
+   * The name the character goes by in this room, when they are here in a
+   * disguise the room does not see through. For the operator's Concepts Named
+   * row only ("present, disguised as P"); never part of the card.
+   */
+  disguisedAs?: string
   card: OffSceneCardFields
 }
 
@@ -110,6 +116,14 @@ export function findAbsentMentions(input: {
     const [name, ...aliases] = input.cast!.termsFor(seat.participant.id)
     if (name) people.push({ id: `seat:${seat.participant.id}`, name, aliases, inRoom: true, character: null })
   }
+  // Characters on a seat under a disguise the room cannot place: absent to the
+  // room, but the operator is told the face they wear.
+  const disguisedAs = new Map<string, string>()
+  for (const seat of input.cast?.seated() ?? []) {
+    if (seat.outward.knownCharacterId !== null || !seat.participant.characterId) continue
+    const worn = seat.outward.name || input.cast!.termsFor(seat.participant.id)[0]
+    if (worn && !disguisedAs.has(seat.participant.characterId)) disguisedAs.set(seat.participant.characterId, worn)
+  }
   const roster = buildNameRoster(people)
   const pending = new Set(people.filter(p => p.character && !p.inRoom).map(p => p.id))
 
@@ -131,6 +145,7 @@ export function findAbsentMentions(input: {
         characterId: c.id,
         text: hit.text,
         ...(longer.length > 0 ? { longer } : {}),
+        ...(disguisedAs.has(c.id) ? { disguisedAs: disguisedAs.get(c.id)! } : {}),
         card: offSceneCardFields({ id: c.id, outward: outwardOf(c, OPERATOR_VIEWER) }, input.userCharacterName),
       })
     }
@@ -141,6 +156,7 @@ export function findAbsentMentions(input: {
     messages: input.messages.length,
     candidates: input.candidates.length,
     found: found.length,
+    disguised: found.filter(f => f.disguisedAs).length,
   })
   return found
 }

@@ -6,7 +6,7 @@
  * GET ?action=disguise-ledger — the chat's ledger rows (operator view), with
  * the portraits resolved, for the Salon's names and faces.
  *
- * Design of record: docs/developer/features/disguises.md ("API").
+ * Design of record: docs/developer/features/complete/disguises.md ("API").
  */
 
 import { NextRequest, NextResponse } from 'next/server';

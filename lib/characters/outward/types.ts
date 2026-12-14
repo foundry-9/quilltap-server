@@ -9,7 +9,7 @@
  * pointer: a reader that used to follow the character into the vault cannot do
  * it by accident.
  *
- * Design of record: `docs/developer/features/disguises.md` (Phase 0).
+ * Design of record: `docs/developer/features/complete/disguises.md` (Phase 0).
  *
  * @module characters/outward/types
  */

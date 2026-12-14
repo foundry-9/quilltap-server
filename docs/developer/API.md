@@ -637,7 +637,7 @@ Routes: [`custom-tools`](#custom-tools).
 
 ### Notes: disguises
 
-Routes: [`disguises`](#disguises). One `.md` file per disguise under a tier's `Disguises/` folder (body headings `## Identity`, `## Description`, `## Physical description`, `## Notes for the wearer`); four tiers, one factory (`lib/disguises/routes/disguise-route-factory.ts`). Design of record: [features/disguises.md](features/disguises.md).
+Routes: [`disguises`](#disguises). One `.md` file per disguise under a tier's `Disguises/` folder (body headings `## Identity`, `## Description`, `## Physical description`, `## Notes for the wearer`); four tiers, one factory (`lib/disguises/routes/disguise-route-factory.ts`). Design of record: [features/complete/disguises.md](features/complete/disguises.md).
 
 #### Refusals and cascades
 

@@ -1,6 +1,6 @@
 # Feature: Disguises — a face a character can wear and discard
 
-**Status:** Designed and implemented 2026-12-02 for 4.16-dev. Every question raised while writing this was answered by the operator the same day; the answers are the [decisions of record](#decisions-of-record) at the end. Gaps left at implementation: the Concepts Named row for the operator does not yet say "present, disguised as P".
+**Status:** Designed and implemented 2026-12-02 for 4.16-dev. Every question raised while writing this was answered by the operator the same day; the answers are the [decisions of record](#decisions-of-record) at the end. The one gap left at implementation, the operator's Concepts Named row saying "present, disguised as P", was closed 2026-12-13 (4.19-dev).
 
 The operator can put a **disguise** on one seated character in a Salon chat. While it is worn, everyone else in that chat — the other characters' prompts, the Staff's announcements, the image pipelines, the summaries, the tools, the post — meets a different person: another name, other aliases, pronouns, age, identity, description, body and portrait. Nothing of the wearer shows through, so a disguise can be a change of sex or of shape as easily as a false moustache. The character underneath is unchanged and knows who they are. The operator takes the disguise off again when they please.
 

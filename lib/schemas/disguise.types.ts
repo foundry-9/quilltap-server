@@ -8,7 +8,7 @@
  * `## Notes for the wearer`. Identity is the frontmatter `id`, never the path.
  *
  * A disguise replaces every outward fact of its wearer: a field left empty is
- * empty for the room. Design of record: `docs/developer/features/disguises.md`.
+ * empty for the room. Design of record: `docs/developer/features/complete/disguises.md`.
  *
  *   - **{@link DisguiseEntrySchema}** — the full disguise, every field present.
  *   - **{@link DisguiseRecord}** — a parsed file with its `folder` and current

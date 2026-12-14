@@ -9,7 +9,7 @@
  *
  * `send_mail` and the Salon's Compose Mail both go through these.
  *
- * Design of record: docs/developer/features/disguises.md ("The post").
+ * Design of record: docs/developer/features/complete/disguises.md ("The post").
  *
  * @module post-office/address
  */

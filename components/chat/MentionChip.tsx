@@ -36,6 +36,8 @@ export interface AbsentMentionChip {
   text: string
   /** Longer names that hold `text` inside them; the chip passes over an occurrence within one. */
   longer?: string[]
+  /** The name they go by here, when they are in the room in disguise (the operator's sidebar row only). */
+  disguisedAs?: string
   card: {
     name: string
     aliases: string[]
