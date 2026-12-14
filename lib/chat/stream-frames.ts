@@ -264,7 +264,11 @@ export const StreamFrameSchema = z.discriminatedUnion('kind', [
      * alone cannot say so (bug 123).
      */
     paused: z.boolean().optional(),
-    /** The stop IS the user's own message: a paused room recorded it (bug 137). */
+    /**
+     * The stop IS the user's own message, recorded and answered by nobody: a
+     * paused room held it (bug 137, with `paused`), or the operator plays
+     * every character there is to answer (#672, without).
+     */
     heldUserTurn: z.boolean().optional(),
     ...seat,
   }),

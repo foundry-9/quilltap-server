@@ -136,8 +136,10 @@ export function useTurnManagement(
     // Find participant to validate it's LLM-controlled
     const participantBase = participantsAsBase.find(p => p.id === participantId)
 
-    // Safety check: Only LLM-controlled characters can be nudged for AI response
-    if (participantBase?.controlledBy === 'user') {
+    // Safety check: only a character the model voices can be nudged for an AI
+    // response. A seat the operator has taken over counts as theirs (the
+    // overlay; its `controlledBy` stays `'llm'`, #672).
+    if (participantBase && isUserDrivenSeat(participantBase, impersonatingParticipantIds)) {
       showErrorToast('A character you play cannot be nudged for an AI response. Use Queue instead.')
       return
     }
@@ -161,7 +163,7 @@ export function useTurnManagement(
     // and generate a second (duplicate) response.
     // Nudge is an explicit summon → withhold the "nothing to add" skip option.
     triggerContinueMode(participantId, true)
-  }, [turnState, participantsAsBase, setTurnState, triggerContinueMode])
+  }, [turnState, participantsAsBase, setTurnState, triggerContinueMode, impersonatingParticipantIds])
 
   const handleQueue = useCallback(async function queue(participantId: string) {
     // Optimistic local update for immediate UI feedback
@@ -221,12 +223,16 @@ export function useTurnManagement(
     // The operator's own seat (or another seat they drive) is on deck: nothing
     // to summon. Next Round in Turns mode lands here whenever a fresh round
     // opens on the operator.
-    if (nextSpeakerId === userParticipantId || nextSpeakerControlledBy === 'user') {
+    if (
+      nextSpeakerId === userParticipantId
+      || nextSpeakerControlledBy === 'user'
+      || impersonatingParticipantIds.includes(nextSpeakerId)
+    ) {
       showInfoToast('The floor is yours — post a line, or skip your turn.')
       return
     }
     triggerContinueMode(nextSpeakerId)
-  }, [chatId, hasActiveCharacters, userParticipantId, turnState, setTurnState, setTurnSelectionResult, triggerContinueMode])
+  }, [chatId, hasActiveCharacters, userParticipantId, turnState, setTurnState, setTurnSelectionResult, triggerContinueMode, impersonatingParticipantIds])
 
   // Skip is offered whenever the human can type as a seat — their own character
   // OR one they are impersonating — whether or not the rotation has formally

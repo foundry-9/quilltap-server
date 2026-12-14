@@ -191,6 +191,8 @@ You cannot remove a character while they are generating a reply, and the X is hi
 Impersonating means you type a character's lines yourself. Click the person icon (tooltip "Speak as") on a card. The card shows **Speaking as** or **You**, and the composer shows the character's portrait. When it is their turn, the chat waits for you.
 
 - If you impersonate more than one character, a speaker selector above the composer lets you choose which voice your next message uses. When the turn rotation reaches one of your characters, the selector switches to that character on its own, unless you picked a different voice for the current turn.
+- A character you impersonate is never written by the model. Its card's button reads **Queue**, not **Nudge**, and a message you send as that character is not followed by a model-written line for it.
+- If you impersonate every character in the chat, nobody is left to answer. Your messages are saved and no reply comes; a notice says so the first time. To get replies again, stop impersonating one of the characters or add another character.
 - To stop, click the icon again (tooltip "Stop speaking as"). If the character has no connection profile of its own, the **Hand Off Character to AI** dialog asks you to choose one; click **Assign & Hand Off**. The character answers for themselves from then on.
 
 An optional setting, **Impersonated lines in the character's own words**, can restate your typed line in the character's voice before it is posted, using that character's own model, so it costs a model call per line. It is off by default. To turn it on, open **Settings**, go to the **Composer & Display** group, and open the **Composer** card. See [In their own words](impersonation-voice.md).
@@ -266,7 +268,10 @@ It may be collapsed into the strip at the right edge. Click the arrow, or any av
 Talkativeness only affects who lands early in each round. With one AI character, queued characters, or equal values, you may see no difference. The order is set at the start of each round, so a change takes effect from the next round. See [Turn Manager](chat-turn-manager.md).
 
 ### Nudge does nothing, or the button says Queue.
-Someone is already speaking. Wait for the reply to finish, or use **Queue** to line the character up. A character who is silent still gets turns, but an absent one does not, so set an absent character back to **Active** first.
+Someone is already speaking, or the character is one you play or are impersonating (the model does not write for those). Wait for the reply to finish, or use **Queue** to line the character up. A character who is silent still gets turns, but an absent one does not, so set an absent character back to **Active** first.
+
+### I sent a message and nobody answered.
+Check the **Turn mode**: **Manual** saves your messages without a reply. Otherwise, you may be playing or impersonating every character in the chat, which leaves no AI character to answer. Stop impersonating one (the person icon on its card), or add another character.
 
 ### I cannot remove a character.
 The character is still generating, or they are the only AI-controlled character left. Wait for the reply, or add another character first.
