@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * Unit tests for useWizardState hook
  * Tests wizard/multi-step dialog navigation
  */

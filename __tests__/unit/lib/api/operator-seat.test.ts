@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The seatless-chat guard (#671): in an ordinary chat where the operator plays
  * nobody, a post in their voice is refused with 409 OPERATOR_SEAT_REQUIRED. A
  * taken-over seat counts as a seat; an autonomous room is not an ordinary chat;

@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * Keeping the reader's place while a diagram is in the lightbox: the diagram
  * goes back to the same spot in its scrolling container, whatever moved
  * meanwhile, and focus returns to it without a scroll.

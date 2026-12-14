@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Regression test for bug 178 — PDF text extraction failed in every packaged
  * build with `DOMMatrix is not defined`. pdfjs-dist finds `@napi-rs/canvas`
  * (its DOMMatrix polyfill) through `createRequire(import.meta.url)`; when

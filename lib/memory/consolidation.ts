@@ -665,7 +665,10 @@ export async function consolidate(
   const memoryTimeZoneForPrompts = route ? await refreshMemoryTimeZone() : undefined
 
   for (let i = 0; route && i < selection.selected.length; i++) {
-    if (opts.timeBudgetMs !== undefined && Date.now() - startedMs > opts.timeBudgetMs) {
+    // `>=`, not `>`: a budget the fold already spent arrives here as 0, and a
+    // run that reaches this line inside the same millisecond must not issue a
+    // call on the strength of the clock not having ticked yet.
+    if (opts.timeBudgetMs !== undefined && Date.now() - startedMs >= opts.timeBudgetMs) {
       stats.budgetExhausted = true
       stats.clustersDeferred += selection.selected.length - i
       log.info('Consolidation time budget spent; remaining clusters wait for the next run', {

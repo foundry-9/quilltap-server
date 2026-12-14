@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * Unit tests for useClickOutside hook
  * Tests click outside detection and escape key handling
  */

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The start-up phase table and its runner (refactor-4-17-layering.md §5.7;
  * docs/developer/rules/platform.md, "Start-up phases").
  *

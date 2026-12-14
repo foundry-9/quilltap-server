@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The Salon avatar timeline (`chat_avatar_timeline`, 4.13) goes into the
  * archive and comes back out again.
  *

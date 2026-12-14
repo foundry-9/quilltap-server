@@ -1,8 +1,4 @@
 /**
- * @jest-environment node
- */
-
-/**
  * One definition of what the host provides to plugins.
  *
  * A plugin is bundled with its own copy of the plugin SDK, so the host cannot

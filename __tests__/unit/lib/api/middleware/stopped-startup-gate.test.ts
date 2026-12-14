@@ -8,8 +8,6 @@
  * Retry-After (#611).
  *
  * Uses the real start-up state.
- *
- * @jest-environment node
  */
 
 import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';

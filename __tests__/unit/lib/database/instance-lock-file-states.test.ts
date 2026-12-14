@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The instance lock against a real directory: what happens when the lock file
  * is there but is not a readable lock record.
  *

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A provider's registry view is process-wide, like the loader's state
  * (docs/developer/features/complete/refactor-4-17-layering.md §5.4).
  *

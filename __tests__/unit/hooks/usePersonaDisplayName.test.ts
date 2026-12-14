@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * Unit tests for usePersonaDisplayName hook
  * Tests character display name formatting with disambiguation
  */

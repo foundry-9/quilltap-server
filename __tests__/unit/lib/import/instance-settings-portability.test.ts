@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The complete Instance Settings export (refactor 4.17 spec 6, §5.5; #514).
  *
  * Two instances, each an in-memory `instance_settings` table and its own

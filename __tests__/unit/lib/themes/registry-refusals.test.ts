@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The theme registry turns away what it cannot wear: a version 1 bundle is
  * recorded as refused, never registered, so it never reaches the injector.
  */

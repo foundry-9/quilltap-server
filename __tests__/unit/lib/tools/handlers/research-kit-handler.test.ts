@@ -1,5 +1,3 @@
-/** @jest-environment node */
-
 import {
   RESEARCH_DOCUMENT_HANDLERS,
   RESEARCH_KIT_HANDLERS,

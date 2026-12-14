@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The outward door with a wearing on (disguises spec, "What the door does
  * with a wearing", "The Host's announcements", "The wearer's prompt"), and the
  * standing leak check at the door: for a seat not in on it, nothing of the

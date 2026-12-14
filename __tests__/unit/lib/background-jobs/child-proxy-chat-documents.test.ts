@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Document Mode in the job child (#417).
  *
  * An autonomous room's turn runs `doc_open_document` and `doc_focus` in the

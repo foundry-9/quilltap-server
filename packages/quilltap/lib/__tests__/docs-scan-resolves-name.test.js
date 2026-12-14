@@ -7,8 +7,6 @@
  * "Mount point not found". It now resolves the argument against the instance's
  * mount index first, and sends the store's id. With no server answering it
  * still stops with exit 6 (docs-writes-need-server.test.js).
- *
- * @jest-environment node
  */
 
 'use strict';

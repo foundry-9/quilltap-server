@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The SDK's shared embedding client, `createOpenAIStyleEmbeddingProvider`
  * (refactor-4-17-first-party-plugins.md §5.8, §7 Phase 9), and NanoGPT on it.
  *

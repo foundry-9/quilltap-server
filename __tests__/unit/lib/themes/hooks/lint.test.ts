@@ -1,8 +1,4 @@
 /**
- * @jest-environment node
- */
-
-/**
  * Theme hook catalogue lint (lib/themes/hooks/lint.ts): the catalogue
  * well-formedness check, the markup check, and the report-only check of a
  * theme's selectors. Fixtures are small hand-made catalogues so each rule is

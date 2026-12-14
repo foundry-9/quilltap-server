@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Mount-chunk cache invalidation reaches the job child.
  *
  * `invalidateMountPoint` (`lib/mount-index/mount-chunk-cache.ts`) is the one

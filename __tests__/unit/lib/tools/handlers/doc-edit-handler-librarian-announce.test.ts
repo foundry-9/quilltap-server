@@ -7,8 +7,6 @@
  * The announcement *content* logic (kind labels, empty-diff skip, truncation)
  * is pinned separately in librarian-notifications-doc-changes.test.ts; here we
  * pin the handler → poster wiring and the arguments handed across.
- *
- * @jest-environment node
  */
 
 import { describe, it, expect, beforeEach } from '@jest/globals';

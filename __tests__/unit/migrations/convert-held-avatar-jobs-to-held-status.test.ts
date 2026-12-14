@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * convert-held-avatar-jobs-to-held-status-v1 (#598) — an avatar refresh held
  * for its chat's next turn used to be a PENDING row scheduled at the year-9999
  * sentinel with `payload.awaitingTurn` true. The pass gives those rows the

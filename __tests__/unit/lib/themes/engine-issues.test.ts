@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Structured issues (Calliope Live, Spec G decision 6): the scoper, the
  * validator and the bundle loader give each message's file and line beside
  * it, and the message text is what it always was.

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `POST /api/v1/image-profiles/[id]?action=generate` (the Generate Image
  * dialog's call, `handleGenerate` in `lib/profiles/routes/descriptors.ts`).
  *

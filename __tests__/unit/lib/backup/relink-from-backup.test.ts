@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `relinkFromBackup` against real SQLite: a main database, a mount index and
  * an older backup, each in memory.
  *

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The one place `ENCRYPTION_MASTER_PEPPER` becomes a key pragma.
  *
  * Every connection to an encrypted Quilltap database — main, mount-index,

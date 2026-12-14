@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * One file transport per log directory per process, and rotation that a
  * burst of un-awaited writes cannot race (#475).
  *

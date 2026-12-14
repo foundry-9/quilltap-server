@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Inventory effects (inventory-tools-and-pascal §5.6) over the in-memory
  * Inventory store: a pick-up creates and equips an instance; a reference
  * naming nothing lands nothing; a cap breach skips that gesture before any

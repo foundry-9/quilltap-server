@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The plugin API route table is process-wide
  * (docs/developer/features/complete/refactor-4-17-layering.md §5.4).
  *

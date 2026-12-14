@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The repository locator's two rules ("Repositories" in
  * docs/developer/rules/data-and-jobs.md; refactor-4-17-layering.md §5.3).
  *

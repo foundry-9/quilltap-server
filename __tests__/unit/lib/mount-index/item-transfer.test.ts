@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The item transfer kernel (`createItemTransfer`), through the Atlas's
  * binding over the in-memory store: the destination's name rule is decided
  * inside its write chain, so two concurrent transfers of one name to one tier

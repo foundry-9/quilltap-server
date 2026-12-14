@@ -1,7 +1,4 @@
 /**
- * @jest-environment node
- */
-/**
  * listAllPhotoAlbumOptions — every store a wardrobe picture may be filed in.
  */
 

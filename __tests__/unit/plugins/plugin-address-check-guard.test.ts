@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * No bundled plugin resolves names or classifies addresses itself
  * (refactor-4-17-first-party-plugins.md §5.9, §7 Phase 7).
  *

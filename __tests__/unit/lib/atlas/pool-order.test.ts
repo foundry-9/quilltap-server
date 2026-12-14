@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The Atlas pool and cast view (atlas spec §5.4): shadowing by canonical name
  * (character > group > project > general), archived entries dropped per tier
  * before shadowing, and the cast view's seat order.

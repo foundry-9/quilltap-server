@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * End-to-end exercise of the `collapse-duplicate-folders-v1` migration against
  * a real in-memory SQLite database (bug 114). The migration collapses each
  * (userId, COALESCE(projectId, ''), path) group down to its oldest row,

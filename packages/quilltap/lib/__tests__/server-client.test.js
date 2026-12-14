@@ -7,8 +7,6 @@
  * in a child Node process (helpers/server-client-runner.js), because the Jest
  * setup replaces this process's `fetch`; the stub HTTP servers run here, so
  * the child is spawned without blocking.
- *
- * @jest-environment node
  */
 
 'use strict';

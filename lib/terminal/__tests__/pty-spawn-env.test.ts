@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `ptyManager.spawn` hands the shell the server's environment less the
  * variables `childProcessEnv` withholds, with the instance's data directory
  * set.

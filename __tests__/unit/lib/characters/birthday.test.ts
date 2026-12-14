@@ -1,7 +1,5 @@
 /**
  * Character birthdays — the date rule and the age it implies.
- *
- * @jest-environment node
  */
 
 import { BirthdaySchema, ageOn, birthdayOrNull, currentAge, dateStampIn } from '@/lib/characters/birthday'

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `DocMountLinkMetaRepository` (refactor 4.17 file identity spec §5.5,
  * Phase 7) on real SQLite: `doc_mount_link_meta` and `doc_mount_link_subjects`
  * in a mount-index database, made by the repository on first use.

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The two Responses-API providers (OpenAI and Grok) stream, answer and ask
  * exactly as they did before they moved onto the plugin SDK
  * (refactor-4-17-first-party-plugins.md §7 Phase 10: "the Phase 8 and 9

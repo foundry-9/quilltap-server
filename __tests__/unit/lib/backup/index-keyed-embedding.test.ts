@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Bug 181: backups written before the fix carry memory embeddings as
  * JSON.stringify(Float32Array) output — an index-keyed object. The restore
  * decodes exactly that shape and leaves everything else for MemorySchema.

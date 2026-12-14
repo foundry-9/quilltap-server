@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The opening (`runOpening`, D1/D6/D10 of the opening spec): a resumable walk
  * over OPENING_PHASES that skips what does not apply to the chat's flavour,
  * resumes after the last phase it recorded, stops short of the greeting when

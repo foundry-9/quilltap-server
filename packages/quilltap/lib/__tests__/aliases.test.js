@@ -8,8 +8,6 @@
  *
  * What each old spelling hands its command is also pinned, line by line,
  * against the 4.16 parsers in catalogue-examples-parse.test.js.
- *
- * @jest-environment node
  */
 
 'use strict';

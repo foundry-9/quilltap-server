@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A document-store chunk is embedded once, however many passes ask for it.
  *
  * Every write to a store ends in `enqueueEmbeddingJobsForMountPoint`, which

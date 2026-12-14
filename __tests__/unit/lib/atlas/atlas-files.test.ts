@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The Atlas's files (atlas spec §5.1–5.2): one Markdown file per entry,
  * frontmatter for the fields and the body for the knowledge; a note and a
  * duplicate-id file survive every write; unknown keys are dropped.

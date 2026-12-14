@@ -1,8 +1,4 @@
 /**
- * @jest-environment node
- */
-
-/**
  * Backup Parser Unit Tests
  *
  * Comprehensive tests for backup ZIP parsing and restoration utilities.

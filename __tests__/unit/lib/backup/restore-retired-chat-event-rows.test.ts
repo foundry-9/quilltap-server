@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A backup carrying a retired `context-summary` row (4.17 data-model
  * leftovers, Phase 4).
  *

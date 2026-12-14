@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `createSystemPromptPlugin` (`@quilltap/plugin-sdk/runtime`) keeps the
  * `dispose` it is given (#580): contract 1 calls a capability export's
  * `dispose()` when the plugin leaves the registry, and a plugin built on the

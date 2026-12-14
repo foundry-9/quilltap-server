@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * #602: a tool plugin's manifest `configSchema` defaults were shown by the
  * settings form (`get-config`) but never reached a tool call, which got the
  * saved settings, else `getDefaultConfig()`, else `{}`. Both now come from

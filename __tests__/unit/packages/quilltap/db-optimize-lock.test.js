@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `quilltap db optimize` VACUUMs every database, so it is a writer: it must
  * hold the instance lock for the whole run, as `maintenance run` does, not
  * merely check that nobody holds it (a server starting between the check and

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Bug 43 — orphaned-thumbnail sweep.
  *
  * `_thumbnails/{linkId}_{size}.webp` is a derived cache that only ever grew:

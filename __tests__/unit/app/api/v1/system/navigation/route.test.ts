@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * GET /api/v1/system/navigation (navigation-menus §6): the registry as the
  * Electron shell reads it — ids, labels, kinds and hrefs, no icon or
  * activator detail.

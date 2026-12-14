@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Refactor 4.13 — one delete path for the mount index. Every way a file
  * leaves a store goes through `removeLinkTx` / `removeLinksTx`
  * (`doc-mount-file-links.repository.ts`): the link's chunks go explicitly,

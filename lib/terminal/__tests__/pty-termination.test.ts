@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `ptyManager.terminate` / `disposeChatSessions` — an interactive bash ignores
  * SIGTERM, so a session is ended with SIGHUP and escalated to SIGKILL if it is
  * still running after the grace period. A deleted chat's sessions are

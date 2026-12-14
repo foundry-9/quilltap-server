@@ -8,9 +8,7 @@
  * a table called `messages`, which does not exist (`chat_messages` does).
  *
  * The count itself, against a real database, is checked in
- * __tests__/unit/packages/quilltap/db-count-verb-table.integration.test.js.
- *
- * @jest-environment node
+ * __tests__/integration/packages/quilltap/db-count-verb-table.integration.test.js.
  */
 
 'use strict';

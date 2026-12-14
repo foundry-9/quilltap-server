@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The running history and scene closing keep three doors
  * (docs/developer/features/complete/scene-closing-and-history.md):
  *

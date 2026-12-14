@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * add-profile-max-images-per-request-v1 — adds
  * `connection_profiles.maxImagesPerRequest` and backfills existing rows to the
  * documented default of 4, idempotently. Real SQLite, so the backfill UPDATE

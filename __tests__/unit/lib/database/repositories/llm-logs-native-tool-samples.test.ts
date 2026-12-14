@@ -3,8 +3,6 @@
  * connection with compressed `request` / `response` columns: only the given
  * profiles' rows, only requests that sent native tools, newest first, and the
  * response fields observed tool reliability reads.
- *
- * @jest-environment node
  */
 
 import path from 'path'

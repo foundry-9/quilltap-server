@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The atomic-write core's folder flush (refactor-4-17-instance-core.md §6
  * Phase 11): off by default, so no existing caller changes; on, the folder is
  * opened and flushed after the rename; a folder that cannot be opened or

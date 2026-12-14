@@ -1,4 +1,3 @@
-/** @jest-environment node */
 /**
  * add-chat-disguise-timeline-character-index-v1 — puts the characterId index
  * on a disguise ledger created before the index joined its DDL, against a

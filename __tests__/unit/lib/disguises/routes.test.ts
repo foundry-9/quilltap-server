@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The Disguise routes (disguises spec, "API") over the in-memory store: the
  * factory's action dispatch, strict bodies, NAME_TAKEN as a 409 with its code,
  * Copy from a Character, a GET that never provisions, the character

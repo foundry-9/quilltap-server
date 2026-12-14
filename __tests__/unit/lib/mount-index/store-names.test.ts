@@ -2,8 +2,6 @@
  * Document-store naming rules (bug 186): one case-insensitive namespace, each
  * live vault named after its character, every unlinked vault retired to
  * "<Name> Version <timestamp> Store".
- *
- * @jest-environment node
  */
 
 import {

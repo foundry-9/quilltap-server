@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `linkBlobContent` over an existing path: when the bytes change, what was
  * derived from the old bytes goes with them.
  *

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The in-tree build of the bundled plugins (refactor-4-17-first-party-plugins.md
  * §5.1–§5.3, #528): the import guard, the node_modules refusal, `--check`, the
  * manifest stamp, the host-imported plugin's SDK rule, `VENDOR_PACKAGES`

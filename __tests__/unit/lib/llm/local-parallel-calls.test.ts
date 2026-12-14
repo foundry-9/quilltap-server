@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * #435: more than one call at a time to a local background model is warned
  * about — in the log at the gate, once per profile and limit, and through the
  * settings card's `backgroundRoute` — and never clamped.

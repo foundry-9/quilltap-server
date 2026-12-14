@@ -1,6 +1,3 @@
-/**
- * @jest-environment node
- */
 import { ApiFetchError, apiErrorMessage } from '@/lib/query/fetcher'
 import { errorSentence } from '@/lib/api/contract/errors'
 import errorBodyCases from '../api/error-body-cases.fixture.json'

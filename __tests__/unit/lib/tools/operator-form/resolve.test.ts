@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The Run Tool form's choices, over the in-memory Inventory store and the
  * real pool: what each `inventory_*` field offers is what its tool accepts,
  * an object goes by its own words when they land on it alone and by its id

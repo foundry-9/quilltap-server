@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Tests for the EMBEDDING_REINDEX_ALL handler's fan-out:
  *  - characters come from memories.findDistinctCharacterIds (NOT the
  *    characters repo, whose vault-failure semantics silently drop rows),

@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * The inspector's page reader (Calliope Live, Spec H, Stage 0): an element's
  * facts without its text, and the rules that match it now or on hover,
  * read from every stylesheet, the theme's own style element told apart.

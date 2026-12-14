@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The migration `retarget-file-references-to-links-v1` and then the boot step
  * `settleLegacyFileReferences`, on one real-SQLite fixture (refactor 4.17
  * file identity, Phase 4). The boot step reads and writes the aliases the

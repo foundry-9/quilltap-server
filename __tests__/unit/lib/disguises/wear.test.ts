@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Wearing a disguise (disguises spec, "Wearing"): a refresh finds the
  * disguise by its id in the wearer's reach (so a rename or a move is
  * followed), a refresh that becomes a rename keeps who is in on it, the

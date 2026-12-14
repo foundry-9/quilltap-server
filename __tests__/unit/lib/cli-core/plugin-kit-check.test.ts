@@ -4,8 +4,6 @@
  * check itself runs through the CLI against fixtures in
  * `packages/quilltap/lib/__tests__/plugin-commands.test.js`, since it patches
  * Node's resolver, which Jest's module system hides.
- *
- * @jest-environment node
  */
 
 import fs from 'fs';

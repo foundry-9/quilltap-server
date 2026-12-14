@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Inform rows survive a `.qtap` round-trip, consumed ones included.
  *
  * A consumed row is not dead weight: it is the only record of what a past

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The EMBEDDING_REAPPLY_PROFILE job against real SQLite files (#430).
  *
  * The handler runs in the job child, where every connection is read-only and

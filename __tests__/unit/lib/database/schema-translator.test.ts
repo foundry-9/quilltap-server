@@ -1,8 +1,4 @@
 /**
- * @jest-environment node
- */
-
-/**
  * Schema Translator Unit Tests
  *
  * Comprehensive tests for schema translation from Zod schemas to SQLite DDL.

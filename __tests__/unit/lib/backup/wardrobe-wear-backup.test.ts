@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The wardrobe wear ledger (`wardrobe_wear_stats`) goes into the archive and
  * comes back out again (wardrobe-wear-ledger.md §6).
  *

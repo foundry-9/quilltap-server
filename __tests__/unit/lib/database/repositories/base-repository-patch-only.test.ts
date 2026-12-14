@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `AbstractBaseRepository._update` and `patchOnlyFields()` — a whole-row
  * update rebuilds the row from a snapshot it read a moment earlier, so any
  * field it writes back can rewind a newer value written in between. A

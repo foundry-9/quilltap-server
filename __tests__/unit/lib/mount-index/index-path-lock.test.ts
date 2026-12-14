@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * One indexer at a time per file (#400). Two passes over the same file used
  * to interleave their awaits; the lock runs them one after the other, and
  * leaves other files alone.

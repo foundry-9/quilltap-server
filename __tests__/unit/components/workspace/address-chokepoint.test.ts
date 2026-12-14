@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The address door (docs/developer/features/complete/refactor-4-17-workspace-navigation.md
  * §5.2; "The workspace address" in docs/developer/rules/frontend.md).
  *

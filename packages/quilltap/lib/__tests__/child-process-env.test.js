@@ -12,8 +12,6 @@
  *   `pidLooksLikeNode`) gets the trimmed environment, which still has PATH.
  * - Every other `child_process` call in the CLI's own code passes it, except
  *   the one that starts the server.
- *
- * @jest-environment node
  */
 
 'use strict';

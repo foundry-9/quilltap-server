@@ -7,7 +7,7 @@
  * No mocking of the module's (many) transitive imports is needed: the guard
  * runs at the very top of `executeToolCallWithContext`, before any registry
  * lookup, so this is just as lightweight as the existing
- * `__tests__/unit/tool-executor.test.ts`, which also imports the module
+ * `__tests__/unit/lib/chat/tool-executor.test.ts`, which also imports the module
  * directly with no mocks.
  */
 

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * scripts/sync-wiki.ts: the one-way mirror of the developer guides into the
  * GitHub wiki. Links must survive the wiki's flat namespace, code must be
  * left as written, and the sync must only ever touch pages it owns.

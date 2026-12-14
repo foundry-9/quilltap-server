@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * rekey-avatar-rolls-prompt-only-v1 — gives every cached avatar the key of its
  * prompt alone, so rolls painted by different image profiles share one
  * configuration. Real SQLite, so the UPDATE is exercised.

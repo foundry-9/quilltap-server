@@ -4,8 +4,6 @@
  * is the envelope's `data`, their failures carry codes from the exit-code
  * table, and `start` ends with the server's own exit status (spec 4.17 CLI
  * surface, §5.4).
- *
- * @jest-environment node
  */
 
 'use strict';

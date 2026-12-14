@@ -1,4 +1,8 @@
-/** #324: a late response for an earlier search never replaces the current preview. */
+/**
+ * @jest-environment jsdom
+ *
+ * #324: a late response for an earlier search never replaces the current preview.
+ */
 import { renderHook, act } from '@testing-library/react'
 import { useSearchReplace } from '@/components/tools/search-replace/hooks/useSearchReplace'
 

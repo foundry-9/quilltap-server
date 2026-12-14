@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * #578: a tool plugin's saved configuration is stored under the plugin's
  * manifest name (Settings > Plugins > Configure saves it there), and must be
  * found under that name when the tool runs, whatever the tool is called. The

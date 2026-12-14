@@ -3,8 +3,6 @@
  * SQLite connection: the portraits the archive prune must keep are those in
  * the snapshots of rows the character wore, or whose disguise came from the
  * character's own store.
- *
- * @jest-environment node
  */
 
 jest.mock('@/lib/logger', () => {

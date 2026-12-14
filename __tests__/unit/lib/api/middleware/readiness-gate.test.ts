@@ -4,8 +4,6 @@
  * with a context (through `buildRequestContext`) and by the plugin-routes
  * catch-all, which runs plugin code and so must not run it while the instance
  * is starting, locked or awaiting setup (S1.P14).
- *
- * @jest-environment node
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';

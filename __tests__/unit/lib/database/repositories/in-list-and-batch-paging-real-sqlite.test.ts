@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Against a real in-memory SQLite database:
  *
  *   - #205: an `$in` over more ids than SQLite's 32,766-variable limit returns

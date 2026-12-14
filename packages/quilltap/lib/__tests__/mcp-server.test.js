@@ -9,8 +9,6 @@
  * stdout check and the start-up refusals spawn the binary against an empty
  * temporary instance (no database is opened). What the tools answer on a real
  * instance, through the SDK's client, is mcp-conformance.integration.test.js.
- *
- * @jest-environment node
  */
 
 'use strict';

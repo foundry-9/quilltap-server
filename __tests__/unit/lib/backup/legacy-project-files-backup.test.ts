@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Backups carry the legacy `files/<projectId>/` directory of a project that
  * names no official document store (refactor 4.17 Phase 11, F5).
  *

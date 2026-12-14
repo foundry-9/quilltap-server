@@ -7,8 +7,6 @@
  * Every command module the catalogue names is replaced by a stand-in that
  * records being loaded, and the instance, lock, database and driver doors
  * throw, so anything that ran would be seen.
- *
- * @jest-environment node
  */
 
 'use strict';

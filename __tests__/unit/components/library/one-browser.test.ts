@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * One browser for stored files (refactor 4.17 spec 7 §5.10; "The Library
  * browser" in docs/developer/rules/document-stores.md). A screen that browses
  * a store is `LibraryBrowser` (`components/library/`) handed a view from

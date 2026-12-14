@@ -17,8 +17,6 @@
  * Node child (through `tsx`, from the repository root) against handler files
  * in the OS temp folder, where no `node_modules` sits above them, so a plain
  * `require('zod')` there can only succeed through the lent copy.
- *
- * @jest-environment node
  */
 
 import { spawnSync } from 'child_process';

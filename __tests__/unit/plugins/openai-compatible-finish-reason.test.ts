@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * #540: every OpenAI-style provider's final stream chunk carries the finish
  * reason on `rawResponse`, where the host reads it (`extractFinishReason`),
  * so a text-only turn cut off at the token limit is flagged as cut off. Before

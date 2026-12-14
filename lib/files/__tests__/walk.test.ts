@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The shared recursive readdir skeleton under the storage layer's walkers,
  * against a real temporary directory.
  */

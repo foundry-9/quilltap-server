@@ -7,8 +7,6 @@
  * authority (`self`, `project`, `general`, in any case) is printed by its id,
  * as one with an ambiguous name is, because the server reads
  * `qtap://Project/…` as the chat's project scope, not as the store.
- *
- * @jest-environment node
  */
 
 'use strict';

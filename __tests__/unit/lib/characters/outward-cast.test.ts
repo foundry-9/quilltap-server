@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The outward door's room reads: `loadOutwardCast`'s `charactersOnly` (exactly
  * the characters handed in, no top-up read) and the `{{user}}` binding — a
  * present user seat wins over one that has left, and the "speaking as" choice

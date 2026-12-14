@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Item pictures whose `files` rows record no link (refactor 4.17 Phase 5).
  *
  * Most pictures made before 4.17 have a row with no `mountLinkId`; their link

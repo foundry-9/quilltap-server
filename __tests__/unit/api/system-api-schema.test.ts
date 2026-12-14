@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * GET /api/v1/system/api-schema (API-contract spec §5.5): the registry as
  * JSON. The endpoint answers `buildApiSchema()`; every operation the registry
  * declares appears once, and every declared body and query schema converts to

@@ -17,8 +17,6 @@
  *
  * `quilltap plugins validate` for a plugin folder with SDK 1.0.0 installed is
  * in `packages/quilltap/lib/__tests__/plugin-commands.test.js`.
- *
- * @jest-environment node
  */
 
 import { spawnSync } from 'child_process';

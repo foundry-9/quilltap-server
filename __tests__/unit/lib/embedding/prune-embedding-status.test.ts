@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `pruneEmbeddingStatus` (#624): status rows for retired mount chunks and
  * deleted embedding profiles go; rows for live ones stay; an unreadable mount
  * index deletes nothing.

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The disguise ledger's selectors (disguises spec, "Tests": ledger selectors):
  * wearings, `knownTo` growth, a reveal closing a covert wearing, "everyone"
  * covering a later arrival, baseline rows, and names by time (rule 1).

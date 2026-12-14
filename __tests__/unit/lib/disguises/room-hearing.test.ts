@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * What the room heard (disguises spec, rule 2), found live in V4test:
  *
  * - The scene state's stored action for a seat, told before a disguise came

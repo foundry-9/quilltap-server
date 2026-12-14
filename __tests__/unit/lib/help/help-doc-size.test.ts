@@ -1,8 +1,4 @@
 /**
- * @jest-environment node
- */
-
-/**
  * Help Doc Size Guard
  *
  * Every help document is embedded section by section, and a document's own

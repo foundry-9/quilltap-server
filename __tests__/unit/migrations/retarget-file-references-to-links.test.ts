@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `retarget-file-references-to-links-v1` (refactor 4.17 file identity spec
  * §5.4, Phase 4) against real SQLite: a main database and an encrypted
  * mount-index file, as the migration opens them.

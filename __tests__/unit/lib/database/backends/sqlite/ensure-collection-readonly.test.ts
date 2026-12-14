@@ -10,8 +10,6 @@
  * column registration, leaving the child's later reads of that collection
  * misparsed. A read-only connection now skips the DDL (the parent owns it) and
  * still registers the columns.
- *
- * @jest-environment node
  */
 
 import fs from 'fs'

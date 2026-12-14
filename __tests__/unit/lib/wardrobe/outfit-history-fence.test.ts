@@ -7,8 +7,6 @@
  * - `settle` is a buffered write in the job child.
  * - The per-turn wardrobe containers are made only by
  *   `newWardrobeTurnContainers`, so no orchestrator forgets the history map.
- *
- * @jest-environment node
  */
 
 import fs from 'fs'

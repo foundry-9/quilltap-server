@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * curl over the host's guarded fetch (refactor-4-17-first-party-plugins.md
  * §5.9, Phase 7). curl no longer resolves names, classifies addresses,
  * follows redirects or caps its reads: it hands the request to `hostFetch`

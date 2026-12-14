@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The carrying phrase: an object whose `imageDescription` is null, empty or
  * whitespace is not depicted, and a phrase with nothing depicted is null.
  */

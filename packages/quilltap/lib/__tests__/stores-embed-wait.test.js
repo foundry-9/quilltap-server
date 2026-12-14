@@ -8,8 +8,6 @@
  *
  * The server is a stand-in (helpers/server-stub.js) that answers the embed
  * action and then each job's polls from a script of statuses.
- *
- * @jest-environment node
  */
 
 'use strict';

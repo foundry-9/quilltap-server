@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Round-trip regression test for the LIVE export/import path.
  *
  * Exports a chat that carries a conversation annotation and a chat document

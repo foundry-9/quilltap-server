@@ -6,8 +6,6 @@
  * `isAssistantCharacter`. A hand comparison against a kind literal is how a
  * default drifts: one site treats an absent value as roleplay, another as
  * assistant, and a third kind is missed in half the places that branch.
- *
- * @jest-environment node
  */
 
 import { readSourceFiles } from '../../../helpers/source-tree'

@@ -1,7 +1,4 @@
 /**
- * @jest-environment node
- */
-/**
  * Concierge overhaul, phase 1 — each image plugin turns its provider's own
  * refusal into `ModerationRejectionError` (`code: 'MODERATION_REJECTED'`), and
  * leaves every other failure exactly as thrown; the streaming text paths carry

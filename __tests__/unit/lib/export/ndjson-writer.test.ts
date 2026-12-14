@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Unit tests for the NDJSON export writer.
  *
  * Approach: mock only the repositories the writer actually touches for the

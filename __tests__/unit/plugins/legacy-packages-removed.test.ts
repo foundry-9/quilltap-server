@@ -1,8 +1,4 @@
 /**
- * @jest-environment node
- */
-
-/**
  * The two packages the plugin SDK replaced are gone
  * (refactor-4-17-plugin-contract.md §6 Phase 9, §7).
  *

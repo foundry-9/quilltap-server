@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The isDangerousChat exception (spec §5): classifier telemetry is read for
  * dynamic backgrounds in exactly one place, `lib/dynamic-backgrounds/eligibility.ts`.
  */

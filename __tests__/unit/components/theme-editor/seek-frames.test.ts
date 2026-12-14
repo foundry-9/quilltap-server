@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * seekFrames: a step tried once a frame until it answers true or the frames run out.
  */
 

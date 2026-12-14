@@ -368,7 +368,7 @@ Verified with `npx tsc` (exit 0), `eslint` on every changed file (clean), `npm r
 | File | Why it was dead |
 |------|-----------------|
 | `lib/database/meta.ts` (+ `__tests__/unit/lib/database/migration/meta.test.ts`) | The Mongo-era "preferred backend" store. No production importer; the only thing that ever created or read the `quilltap_meta` table was this module, and `highest_app_version` (the one value the docs attribute to it) actually lives in `instance_settings` (`lib/startup/version-guard.ts`). It had been kept compiling by the `applySqlcipherKey` refactor, which is why it showed up in the since-set. `docs/developer/features/native-port-phase-0.md` used it as the worked example of the SQLCipher key path; that pointer now names `sqlcipher-key.ts`. |
-| `lib/sillytavern/persona.ts` (+ the persona `describe` in `__tests__/unit/sillytavern.test.ts`) | `importSTPersona` (already `@deprecated`), `importSTPersonaAsCharacter` (the thing it was deprecated in favour of) and `exportSTPersona` had no importer outside the test. Character and chat import/export in the same directory are live and untouched. |
+| `lib/sillytavern/persona.ts` (+ the persona `describe` in `__tests__/unit/lib/sillytavern/sillytavern.test.ts`) | `importSTPersona` (already `@deprecated`), `importSTPersonaAsCharacter` (the thing it was deprecated in favour of) and `exportSTPersona` had no importer outside the test. Character and chat import/export in the same directory are live and untouched. |
 | `hooks/useNavbarCollapse.ts` (+ `__tests__/unit/hooks/useNavbarCollapse.test.ts`) | ResizeObserver overflow hook for a navbar that no longer exists; last touched 2026-01-23, referenced by nothing but its 357-line test. |
 
 ### Removed — functions / consts / types

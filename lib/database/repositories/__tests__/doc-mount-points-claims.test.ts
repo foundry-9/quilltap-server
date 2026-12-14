@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The store repository's claims, on a real (in-memory) database:
  * `beginConversion` and `beginScan` are compare-and-set, so of two callers
  * that both saw an idle store only one takes it (#428).

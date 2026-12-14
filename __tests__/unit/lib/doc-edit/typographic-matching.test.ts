@@ -10,8 +10,6 @@
  *      caller named, curly characters and all.
  *   2. **The fold never outranks an exact reading.** A file carrying both
  *      spellings has one right answer, and it is the one the caller typed.
- *
- * @jest-environment node
  */
 
 import { describe, expect, it } from '@jest/globals'

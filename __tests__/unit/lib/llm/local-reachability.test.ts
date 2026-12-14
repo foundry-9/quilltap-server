@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * "Fallback to Local" (#421): the cached answer to "is this local profile's
  * server up?", and the cheap-LLM ladder through a real caller.
  */

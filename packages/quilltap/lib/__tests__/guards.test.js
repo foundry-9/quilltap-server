@@ -20,9 +20,7 @@
  *     `db repl` and any question.
  *
  * What the real commands preview and leave untouched is driven through the
- * binary in __tests__/unit/packages/quilltap/guards.integration.test.js.
- *
- * @jest-environment node
+ * binary in __tests__/integration/packages/quilltap/guards.integration.test.js.
  */
 
 'use strict';

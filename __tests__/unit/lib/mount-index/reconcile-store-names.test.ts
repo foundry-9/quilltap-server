@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * reconcileStoreNames applies the naming plan to the mount-index database in
  * one transaction, under the unique name index — including a swap of names
  * between two stores, which a one-pass rename would trip over (bug 186). It

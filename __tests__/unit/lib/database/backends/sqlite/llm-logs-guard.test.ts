@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The gate the LLM logs repositories open with — the twin of
  * `mount-index-guard.test.ts`. A degraded logs database must refuse rather
  * than answer, and the two refusals are told apart so an operator knows

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `ensureProcessorRunning()` does not fork the background-job child while
  * this process's start-up has not run its database migrations. The child
  * loads the plugins for itself, reading the saved on/off choices from the

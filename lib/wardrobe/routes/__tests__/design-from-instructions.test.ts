@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Tests for the Import from Instructions handlers
  * (`/api/v1/wardrobe?action=design-from-instructions | design-defaults`).
  *

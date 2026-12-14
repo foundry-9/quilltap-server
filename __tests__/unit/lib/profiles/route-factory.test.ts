@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The profile route factory (refactor 4.17 profile kernel, §5.4, Phase 9),
  * held to the bytes the six hand-written routes answered before it.
  *

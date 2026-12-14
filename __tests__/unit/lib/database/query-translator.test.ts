@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Unit Tests for SQLite Query Translator
  * Tests lib/database/backends/sqlite/query-translator.ts
  * v2.7-dev: Query Translation Utilities

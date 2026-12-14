@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Restoring the instance-wide preferences once the `chat_settings` row has
  * folded into `instance_settings` keys (refactor 4.17 spec 6, §5.4).
  *

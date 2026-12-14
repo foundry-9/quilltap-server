@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Bugs 231 and 234: related links and reinforcement footnotes are written as
  * deltas against the row as it stands at write time, never as whole values
  * built from a caller's earlier read. These run the repository's real SQL

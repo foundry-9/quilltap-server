@@ -1,4 +1,3 @@
-/** @jest-environment node */
 /**
  * add-dynamic-backgrounds-settings-field-v1 — adds `chat_settings.dynamicBackgrounds` against a real in-memory SQLite database.
  */

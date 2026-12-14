@@ -8,8 +8,6 @@
  * The database openers and the lock are mocked, so a verb that runs is seen
  * calling them; the data directory holds a file for each database, so a verb
  * that runs does not skip them as missing.
- *
- * @jest-environment node
  */
 
 'use strict';

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The two lookups behind the document core's `chat_documents` sweep match a
  * path the same way: case-insensitively. Every store treats `notes` and
  * `Notes` as one path — the database store's NOCASE rows and a

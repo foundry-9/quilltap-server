@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The dynamic-backgrounds settings: schema defaults and bounds, and the one
  * server-side reader (lib/dynamic-backgrounds/settings.ts).
  */

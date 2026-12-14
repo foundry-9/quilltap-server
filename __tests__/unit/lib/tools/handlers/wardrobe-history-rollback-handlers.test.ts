@@ -3,8 +3,6 @@
  * rollbackWardrobe and reports refusals as errors; history windows to the last
  * `limit` entries, keeps the current one when it falls outside, and labels who
  * made each change.
- *
- * @jest-environment node
  */
 
 jest.mock('@/lib/logger', () => {

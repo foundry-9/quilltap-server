@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * (node env: the orchestrator returns a `ReadableStream`, which jsdom lacks but
  * Node provides as a global.)
  *

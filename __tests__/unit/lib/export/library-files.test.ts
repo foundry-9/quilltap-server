@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The stored files a `files` export carries (refactor 4.17 file identity
  * §5.9, Phase 10): every live link with meta, wherever it sits, as a
  * `library_file` record keyed by link id. Nothing here reads a `files` row

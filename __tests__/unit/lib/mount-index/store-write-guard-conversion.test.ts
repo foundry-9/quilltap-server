@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The conversions run to the end while every other writer is turned away.
  *
  * A store is marked `converting` / `deconverting` for as long as its bytes are

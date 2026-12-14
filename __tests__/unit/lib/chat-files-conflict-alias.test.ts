@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A project chat upload that collides with a file the project already holds
  * (refactor 4.17 Phase 8 part 2): what counts is a file filed in the project's
  * own store (a live link with meta there) or a link filed for the project by

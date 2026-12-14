@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The description on file for a stored image (refactor 4.17 Phase 8 part 2):
  * the generation's revised prompt, then its prompt (both from the link's
  * meta), then the link's caption. From Phase 11 no `files` row is read (the

@@ -11,8 +11,6 @@
  * (e) The New Chat dialog reads through TanStack Query, never a raw fetch.
  * (f) A test of the chats collection route mocks at most five modules; the
  *     cases it used to drive through `handleCreate` live with their modules.
- *
- * @jest-environment node
  */
 
 import { readSourceFiles } from '../../../../helpers/source-tree'

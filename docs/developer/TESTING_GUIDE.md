@@ -6,6 +6,7 @@ This guide documents testing conventions, patterns, and infrastructure for Quill
 
 - [Overview](#overview)
 - [Test Infrastructure](#test-infrastructure)
+- [What a test must do](#what-a-test-must-do)
 - [Writing Tests](#writing-tests)
 - [Mock Patterns](#mock-patterns)
 - [Test Organization](#test-organization)
@@ -22,13 +23,13 @@ Quilltap uses Jest for unit testing with the following goals:
 - **Comprehensive coverage** of business logic, utilities, and critical paths
 - **Fast execution** through effective mocking and parallelization
 - **Maintainable tests** using factories, centralized mocks, and clear patterns
-- **Gated before work lands:** [`/commit`](../../.claude/commands/commit.md) step 7 runs `npm run lint`, `npx tsc`, `npm run typecheck:tests`, `npm run test:unit` and `npm run test:integration`. CI (`.github/workflows/ci.yml`) runs lint and both type-checks on every push to and pull request into `main` and `bugfix`, the unit suite (plain on pull requests, under coverage on pushes) and the integration suites. A pull request that changes only docs skips the suites. The pre-commit hook runs no tests (see [Pre-commit Hook](#pre-commit-hook)).
+- **Gated before work lands:** [`/commit`](../../.claude/commands/commit.md) step 7 runs `npm run lint`, `npx tsc`, `npm run typecheck:tests`, `npm run test:unit` and `npm run test:integration`. CI (`.github/workflows/ci.yml`) runs lint and both type-checks on every push to and pull request into `main` and `bugfix`, the unit suite in four shards on four runners at once (plain on pull requests, under coverage on pushes, with one merged report) and the integration suites in a job of their own. A pull request that changes only docs skips the suites. The pre-commit hook runs no tests (see [Pre-commit Hook](#pre-commit-hook)).
 
 ### Test Types
 
-- **Unit tests** (`__tests__/unit/`) - Test individual functions, classes, and modules in isolation
-- **Integration tests** (`__tests__/integration/` and any `*.integration.test.*`) - Test API routes, migrations and multi-module interactions against real SQLite, under `jest.integration.config.ts`
-  - A suite that needs the whole data layer (every migration, all three databases, `getRepositories()`) starts a throwaway instance with `startRealInstance` (`__tests__/helpers/real-instance.ts`) and copies the mock block from `__tests__/unit/lib/repositories/single-user-equivalence.integration.test.ts` (the real `better-sqlite3` by absolute path, the manager and repository factory unmocked, the checkpoint timers and instance lock stubbed). That suite's snapshot is the proof that the `userId` refactor phases change nothing a user sees.
+- **Unit tests** (`__tests__/unit/`, and `__tests__/` folders beside the source under `lib/`, `components/`, `app/` and `packages/`) - Test individual functions, classes, and modules in isolation
+- **Integration tests** (`__tests__/integration/`, named `*.integration.test.*`) - Test migrations, repositories, the CLI and multi-module interactions against real SQLite, under `jest.integration.config.ts`. None lives in the unit tree (`__tests__/unit/helpers/tests-exercise-source-guard.test.ts` fails if one does)
+  - A suite that needs the whole data layer (every migration, all three databases, `getRepositories()`) starts a throwaway instance with `startRealInstance` (`__tests__/helpers/real-instance.ts`) and copies the mock block from `__tests__/integration/lib/repositories/single-user-equivalence.integration.test.ts` (the real `better-sqlite3` by absolute path, the manager and repository factory unmocked, the checkpoint timers and instance lock stubbed). That suite's snapshot is the proof that the `userId` refactor phases change nothing a user sees.
 
 This guide focuses on **unit tests**.
 
@@ -36,25 +37,25 @@ This guide focuses on **unit tests**.
 
 ### Configuration
 
-Tests are configured in [jest.config.ts](../jest.config.ts):
+Tests are configured in [jest.config.ts](../../jest.config.ts):
 
-- **Environment**: jsdom (for React component testing)
-- **Setup file**: [jest.setup.ts](../jest.setup.ts) - Global mocks and test utilities
-- **Integration suites**: [jest.integration.config.ts](../jest.integration.config.ts) adds [jest.integration.setup.ts](../jest.integration.setup.ts), which turns off the root `__mocks__/better-sqlite3.ts` stand-in, and maps a bare `better-sqlite3` to the real driver. CLI code run in-process under these suites gets the real driver even where the CLI's own `node_modules` is not installed (CI); it needs no per-file `jest.mock`.
+- **Two projects, chosen by file name**: a `*.test.ts` or `*.test.js` file runs in the `node` project (the node environment); a `*.test.tsx` or `*.test.jsx` file runs in the `dom` project (jsdom). A `.ts` test that needs a DOM without JSX (a hook under `renderHook`, a module that reads `window` or `document`) starts with a `@jest-environment jsdom` docblock. Never write `@jest-environment node`: it is the default for a `.ts` test. `--selectProjects node` or `--selectProjects dom` runs one project.
+- **Workers**: `maxWorkers: '100%'`. Jest's default leaves one core idle, which on a 4-core runner is a quarter of the machine.
+- **Setup file**: [jest.setup.ts](../../jest.setup.ts) - Global mocks and test utilities. It loads [jest.setup.dom.ts](../../jest.setup.dom.ts) (Testing Library, the jest-dom matchers, the 10-second `findBy`/`waitFor` ceiling) only when the test has a DOM
+- **Integration suites**: [jest.integration.config.ts](../../jest.integration.config.ts) adds [jest.integration.setup.ts](../../jest.integration.setup.ts), which turns off the root `__mocks__/better-sqlite3.ts` stand-in, and maps a bare `better-sqlite3` to the real driver. CLI code run in-process under these suites gets the real driver even where the CLI's own `node_modules` is not installed (CI); it needs no per-file `jest.mock`.
 - **Coverage**: v8 provider with text, lcov, and json-summary reporters
 - **Transform**: Handles TypeScript, JSX, and ESM modules
 
 ### Global Mocks
 
-[jest.setup.ts](../jest.setup.ts) provides mocked versions of:
+[jest.setup.ts](../../jest.setup.ts) provides mocked versions of:
 
-- **LLM Providers**: OpenAI, Anthropic, Google, AWS Bedrock
-- **Authentication**: Arctic, jose, openid-client
-- **Database**: MongoDB client and connections
-- **Storage**: File storage manager, vector store
-- **Infrastructure**: Session utilities, encryption, repositories
+- **LLM**: the `openai` and `@anthropic-ai/sdk` packages, `@/lib/llm`, `@/lib/llm/plugin-factory`, `@/lib/plugins/provider-validation`, `@/lib/services/llm-logging.service`
+- **Database**: `@/lib/repositories/factory`, `@/lib/database/manager` (and `better-sqlite3` through `moduleNameMapper`)
+- **Storage**: `@/lib/file-storage/manager`, the three document-store bridges, `@/lib/embedding/embedding-service`, `@/lib/embedding/vector-store`, `@/lib/files/tag-inheritance`
+- **Infrastructure**: `@/lib/auth/session`, `@/lib/startup/startup-state`, `@/lib/encryption`, `next/server`'s `NextResponse`, the session provider, `fetch`
 
-These mocks are available in all tests automatically.
+These mocks apply to every test file. A suite whose subject is one of these modules must take the real one back first (`jest.unmock('@/lib/encryption')`, or `jest.requireActual`): without that it asserts on the mock. See [What a test must do](#what-a-test-must-do).
 
 ### Test Fixtures
 
@@ -117,11 +118,26 @@ Available utilities:
 - `configureUpdate()` - Set up update mock responses
 - `configureDelete()` - Set up delete mock responses
 
+## What a test must do
+
+A test exists to fail when the code is wrong. These rules are what makes that possible; ten test files that broke them were removed on 2026-12-14, and several had gone on passing long after the module they described was deleted.
+
+1. **Run the code under test.** Import the module and call it. Never paste the function into the test file, write a class "matching the implementation", or describe the logic in a comment and assert on a literal built two lines above. If the logic is private, test it through the exported function that uses it, or export it.
+2. **Never assert on your own mock.** `mock.mockReturnValue(x); expect(mock()).toBe(x)` tests Jest. A mock stands in for a dependency of the subject; the assertion is on what the subject did with it.
+3. **Never mock the subject.** `jest.mock` of the module under test (or leaving a global mock from `jest.setup.ts` in place over it) replaces everything the test is about.
+4. **A test must be able to fail.** Before you commit a new test, break the code it covers and watch it go red.
+5. **No dependence on speed.** A test that passes only because a millisecond went by, or fails when the machine is busy, is wrong: control the clock (`jest.useFakeTimers`, a `now` parameter) or fix the comparison.
+6. **When code is deleted, delete its tests** in the same commit, and when a test is the only thing that still imports a module, ask whether the module is dead.
+
+`__tests__/unit/helpers/tests-exercise-source-guard.test.ts` enforces the floor of rule 1: every test file loads something from the application, reads the source tree, or drives a helper that does. It cannot see rules 2 to 5; a reviewer has to.
+
 ## Writing Tests
 
 ### File Structure
 
-Tests mirror the source structure with `.test.ts` or `.test.tsx` suffix:
+A unit test goes under `__tests__/unit/` at the path of its subject, with a `.test.ts` or `.test.tsx` suffix. Nothing sits loose in `__tests__/unit/` itself (the guard above fails if a file does). Existing tests in a `__tests__/` folder beside their source (`lib/memory/__tests__/`, for one) stay where they are, and a new test for the same module may join them.
+
+The suffix picks the environment: `.test.tsx` renders in jsdom, `.test.ts` runs in node ([Configuration](#configuration)).
 
 ```
 Source:                         Test:
@@ -460,13 +476,14 @@ A grep-test reads the source tree and fails when a pattern appears where it shou
 - **Comments:** when a comment could match the pattern (a docblock naming the thing the fence forbids), run the text through `stripComments`. It blanks `//` and block comments outside strings, templates and regular expressions, and keeps the line breaks, so a failure can still cite a line number.
 - **A ratchet** computes `{ file: count }`, keeps its baseline as a literal object in the test file, and passes both to `compareWithBaseline`, which returns `added`, `grown`, `shrunk` and `gone`. The test fails on any non-empty list, naming the files: new or grown violations are fixed; shrunk or gone ones come out of the baseline in the same commit. The baseline always equals the tree. One exception: the layer ratchet (`__tests__/unit/architecture/layering.test.ts`) keeps its baseline in `architecture/baseline.json`, keyed by file edge, because ESLint reads it too ("Layers" in [platform.md](rules/platform.md#layers)).
 - **Prove the fence can fail.** A fence that scans nothing passes forever: assert the file count is above a floor, or that a known file is in the list, and add a case that shows the pattern catches what it should.
+- **Cost.** A grep-test reads thousands of files, and there are about a hundred of them: before 2026-12-14 they were a fifth of the unit suite's CPU time. `stripComments` keeps one answer per text for the life of a test file, so call it freely, but read the tree once (in `beforeAll` or a module-level constant) and share it between cases. `buildImportGraph(roots, { emitted: true })` transpiles every file, about half a minute for the whole tree; it keeps each file's answer in `.cache/quilltap-tests/` (ignored by git), keyed by the file's content, and CI restores that folder.
 - **One walker.** `__tests__/unit/helpers/source-tree.test.ts` fails if another test both walks a directory and reads source under `lib/`, `app/`, `components/`, `hooks/`, `migrations/`, `packages/` or `plugins/`. A test that walks a temporary directory it built, or a folder that is not source, goes on that test's allowlist with a reason. A new grep-test is not an exception.
 
 ## Type-checking tests
 
 Jest's SWC transform strips types without checking them, and `tsconfig.json` (what `npx tsc` checks) excludes `__tests__/` and `scripts/`. A second project, [`tsconfig.tests.json`](../../tsconfig.tests.json), checks them, and `npm run typecheck:tests` ([`scripts/typecheck-tests.mjs`](../../scripts/typecheck-tests.mjs)) runs it.
 
-- **What it checks:** `__tests__/**`, `scripts/**/*.ts`, `jest.setup.ts`, `jest.integration.setup.ts` and the `.d.ts` files under `types/` and `lib/`, with the same settings as the app plus three that match what Jest runs: `@quilltap/plugin-sdk` and its three other entries resolve to their source under `packages/plugin-sdk/src/` (as Jest's `moduleNameMapper` does), every file is a module (`moduleDetection: "force"`), and [`types/jest-dom-globals.d.ts`](../../types/jest-dom-globals.d.ts) declares the jest-dom matchers on `@jest/globals`'s `expect`. Only errors in files under `__tests__/` and `scripts/` count. Errors elsewhere are listed as "not counted": `lib/` and the rest of the app are `npx tsc`'s job, and plugin sources are checked by `npm run build:plugins`.
+- **What it checks:** `__tests__/**`, `scripts/**/*.ts`, `jest.setup.ts`, `jest.setup.dom.ts`, `jest.integration.setup.ts` and the `.d.ts` files under `types/` and `lib/`, with the same settings as the app plus three that match what Jest runs: `@quilltap/plugin-sdk` and its three other entries resolve to their source under `packages/plugin-sdk/src/` (as Jest's `moduleNameMapper` does), every file is a module (`moduleDetection: "force"`), and [`types/jest-dom-globals.d.ts`](../../types/jest-dom-globals.d.ts) declares the jest-dom matchers on `@jest/globals`'s `expect`. Only errors in files under `__tests__/` and `scripts/` count. Errors elsewhere are listed as "not counted": `lib/` and the rest of the app are `npx tsc`'s job, and plugin sources are checked by `npm run build:plugins`.
 - **The baseline:** [`scripts/typecheck-tests.baseline.json`](../../scripts/typecheck-tests.baseline.json) is empty (`{}`) since 2026-12-12: every test file type-checks. It held the errors the tests had when the check arrived, as `{ "<file>": { "TSnnnn": count } }`, with no line numbers, and the check passes only when the counts equal it exactly, so today any type error in a test fails it.
 - **A new error** (any count above the baseline, or a file or code not in it) fails with `baseline N, now M`, every diagnostic of that code in that file, and "Fix the new error. The baseline only shrinks." Fix it; don't raise the baseline.
 - **A fixed error** also fails: the baseline is stale. Run `npm run typecheck:tests -- --update` and commit the baseline with the fix. `--update` only lowers counts and removes entries; it refuses, writing nothing, if any count would rise or a new file or code would appear.
@@ -493,6 +510,12 @@ npm run test:coverage
 
 # Run specific test file
 npm run test:unit -- search.service.test.ts
+
+# Run one project: node (.ts and .js tests) or dom (.tsx tests)
+npm run test:unit -- --selectProjects node
+
+# Run one shard of four, as each CI runner does
+npm run test:unit -- --shard=1/4
 
 # Run tests matching pattern
 npm run test:unit -- --testNamePattern="should parse query"
@@ -542,6 +565,8 @@ open coverage/lcov-report/index.html
 ```
 
 `npm run test:coverage` runs `scripts/test-coverage-sharded.mjs`: the suite in sequential Jest shards (3 by default; set `COVERAGE_SHARDS` for another count), each its own Jest process, then one merged report in `coverage/`. A single unsharded coverage run holds every module's v8 coverage in the Jest parent until it ends, and at ~2,400 test files that outgrew a 12 GB heap. Arguments after `--` go to every shard (a path filter, for one). Every shard runs even after one fails; the command fails if any shard did, and writes the merged report only when all pass.
+
+CI does not run the shards in sequence: each of its four unit-test runners runs one with `node scripts/test-coverage-sharded.mjs --only-shard=<n>/4`, which leaves `coverage/shards/<n>/coverage-final.json`, and the Coverage job collects the four and runs `node scripts/test-coverage-sharded.mjs --merge-only`.
 
 ### Coverage Reports
 
@@ -650,8 +675,8 @@ expect(mockFunction).toHaveBeenCalled()
 ### 6. Mock External Dependencies Only
 
 ```typescript
-// Good - only mocks external dependencies
-jest.mock('@/lib/mongodb/client') // External
+// Good - only mocks the subject's dependencies
+jest.mock('@/lib/repositories/factory') // A dependency
 jest.mock('openai') // External
 
 // Avoid - mocking the module under test
@@ -796,13 +821,9 @@ If you see "Cannot use import statement outside a module":
 1. Check `jest.config.ts` has correct `transformIgnorePatterns`
 2. Add the package to the transform ignore patterns if needed
 
-#### MongoDB Mock Issues
+#### `document is not defined` / `window is not defined`
 
-If MongoDB mocks aren't working:
-
-1. Verify [jest.setup.ts](../jest.setup.ts) is being loaded
-2. Check the mock is defined before the test imports the module
-3. Clear the Jest cache: `npx jest --clearCache`
+The test is a `.ts` file, so it runs in node. If it renders or needs the DOM, rename it `.test.tsx` when it has JSX, or start it with a `@jest-environment jsdom` docblock when it does not (a hook under `renderHook`, for one).
 
 #### Type Errors in Tests
 
@@ -871,8 +892,8 @@ and fails in CI. Two rules come out of this:
 
 ### Internal References
 
-- [jest.config.ts](../jest.config.ts) - Jest configuration
-- [jest.setup.ts](../jest.setup.ts) - Global mocks and setup
+- [jest.config.ts](../../jest.config.ts) - Jest configuration
+- [jest.setup.ts](../../jest.setup.ts) - Global mocks and setup
 - [test-factories.ts](__tests__/unit/lib/fixtures/test-factories.ts) - Test data factories
 - [mock-repositories.ts](__tests__/unit/lib/fixtures/mock-repositories.ts) - Repository mocks
 - [__tests__/unit/](__tests__/unit/) - Example unit tests
@@ -886,5 +907,5 @@ and fails in CI. Two rules come out of this:
 
 ---
 
-**Last Updated**: 2026-11-16  
+**Last Updated**: 2026-12-14  
 **Maintainer**: Foundry-9 LLC

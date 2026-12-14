@@ -3,8 +3,6 @@
  * whatever it is called. The "Project Files: " name is only the heal heuristic
  * for a project that names none — picking by it would lose the store to a
  * rename.
- *
- * @jest-environment node
  */
 
 import { pickPrimaryProjectStore } from '@/lib/mount-index/project-store-naming'

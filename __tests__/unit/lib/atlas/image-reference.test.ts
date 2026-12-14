@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Pictures that mention things (atlas spec §5.8): references only for named
  * entries with a graphic prompt, the crafter's block, the append for a path
  * with no crafter, and `{{Name}}` placeholders (characters win).

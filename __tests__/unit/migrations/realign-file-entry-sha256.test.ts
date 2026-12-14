@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * End-to-end exercise of the `realign-file-entry-sha256-v1` migration against
  * real in-memory-ish SQLite databases (bug 117).
  *

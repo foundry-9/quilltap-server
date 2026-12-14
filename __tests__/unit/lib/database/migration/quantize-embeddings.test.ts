@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Unit tests for the quantize-embeddings-v1 migration, run against a real
  * in-memory SQLite database so the batched keyset pagination and transaction
  * behaviour are exercised for real.

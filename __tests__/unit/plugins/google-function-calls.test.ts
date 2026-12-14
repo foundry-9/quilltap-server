@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Google's streamed function calls and thought signatures, as the host reads
  * them (#544, #545; refactor-4-17-first-party-plugins.md §6 Phase 13).
  *

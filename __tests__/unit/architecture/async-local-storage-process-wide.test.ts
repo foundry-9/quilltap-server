@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Every module-level `AsyncLocalStorage` is held through `processSingleton`
  * (#643; "Process-wide state" in docs/developer/rules/platform.md).
  *

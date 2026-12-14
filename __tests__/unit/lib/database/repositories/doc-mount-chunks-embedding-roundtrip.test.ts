@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A doc-mount chunk's embedding must round-trip as a Float32 BLOB.
  *
  * `DocMountChunksRepository` names `embedding` as a blob column so the

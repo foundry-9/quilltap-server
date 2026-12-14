@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * 4.13 additions through a new-account restore that live outside their own
  * tables:
  *

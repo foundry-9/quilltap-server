@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * One name rule for every profile kind (refactor 4.17 profile kernel, §5.3,
  * Phase 8): an image or embedding profile name is unique within its kind,
  * ignoring capitals and surrounding spaces, as a connection profile's already

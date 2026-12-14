@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A child process the server starts gets its environment from
  * `childProcessEnv` (`lib/process/child-env.ts`), never by inheriting
  * `process.env` whole.

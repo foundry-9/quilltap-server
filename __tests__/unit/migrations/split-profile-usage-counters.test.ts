@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `split-profile-usage-counters-v1` against real SQLite: the old combined
  * totals become the chat ledger, the automatic ledger is backfilled from the
  * LLM logs (cache writes split out of `promptTokens`, except on Anthropic rows

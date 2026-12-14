@@ -10,8 +10,6 @@
  *
  * The home folder is a scratch folder (under Jest `os.homedir()` ignores a
  * test's HOME, so it is spied), so no real registry is read.
- *
- * @jest-environment node
  */
 
 'use strict';

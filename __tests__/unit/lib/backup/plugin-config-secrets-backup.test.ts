@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A backup leaves plugin config secrets behind, as it does API keys:
  * password-typed and `secret` fields are removed and named in
  * `_redactedKeys`. Drives the real `createBackup` and reads the staged

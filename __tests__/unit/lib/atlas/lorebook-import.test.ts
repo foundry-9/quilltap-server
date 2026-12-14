@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Lorebooks into the Atlas (`lib/atlas/lorebook-import.ts`), end to end over
  * the in-memory store: a SillyTavern World Info file and a card's
  * `character_book` both land as Atlas entries through the one batch create,

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Bug 210: the housekeeping cap counts demotable rows only — hot AUTO rows.
  * `MemoriesRepository.countCapBreakdown` runs its real SQL against a real
  * in-memory SQLite database here, so the tier/source split the watermark, the

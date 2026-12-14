@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The pure parts of the running history: the drafter's parser, entry
  * rendering and splitting, what a sweep reads in a chat, Recent History's
  * pick, and the standing-facts section.

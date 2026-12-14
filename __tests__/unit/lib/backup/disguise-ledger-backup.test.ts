@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The disguise ledger (`chat_disguise_timeline`) and held mail (`held_mail`)
  * go into the archive and come back out again.
  *

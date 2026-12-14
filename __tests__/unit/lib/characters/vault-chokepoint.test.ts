@@ -10,8 +10,6 @@
  *   (c) `writeCharacterVaultManagedFields` — the whole-character projection —
  *       has exactly its two sanctioned callers (never a raw row, #148);
  *   (d) no file hand-lists the managed fields as a literal set.
- *
- * @jest-environment node
  */
 
 import { readSourceFiles, stripComments as code } from '../../../helpers/source-tree'

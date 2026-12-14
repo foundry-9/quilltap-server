@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A browser that reloads or closes mid-request makes Node destroy the incoming
  * request with `Error('aborted')`, code `ECONNRESET`. Escaping its request's
  * promise chain, it reached the process-wide uncaughtException handler, which

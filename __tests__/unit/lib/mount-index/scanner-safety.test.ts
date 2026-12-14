@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * What a scan may delete. A scan removes from the index whatever it did not
  * find on disk, so "did not find" has to mean "is not there" and nothing
  * else. Each case here is a way it used to mean something else:

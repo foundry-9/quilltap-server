@@ -12,8 +12,6 @@
  * Jest replaces Node's module system, so the load runs in a plain Node child
  * (through `tsx`, from the repository root) against a plugin folder in the OS
  * temp directory, where no `node_modules` sits above it.
- *
- * @jest-environment node
  */
 
 import { spawnSync } from 'child_process';

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The Inventory through a new-account restore (inventory.md, "Export and
  * restore"). Objects are JSON files in vaults, so their ids — and the
  * `parentId` / kit `itemIds` that name each other — travel verbatim inside

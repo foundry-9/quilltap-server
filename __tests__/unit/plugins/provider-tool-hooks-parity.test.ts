@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A provider's tool hooks give the same answers after the move onto
  * `defineProvider` as its hand-written ones did
  * (refactor-4-17-first-party-plugins.md §5.6, §7 Phase 8).

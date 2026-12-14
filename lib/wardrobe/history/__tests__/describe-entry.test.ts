@@ -1,8 +1,6 @@
 /**
  * Outfit-history rendering: stale ids marked rather than dropped, a plain-text
  * one-line summary, and the "changed by" labels.
- *
- * @jest-environment node
  */
 
 import {

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Compact backup: opt-in, and it must actually leave the weight behind.
  *
  * Search indexes are the overwhelming majority of a well-used archive. A

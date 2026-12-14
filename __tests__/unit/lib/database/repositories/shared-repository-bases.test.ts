@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Two shared repository bases, exercised through their bindings with the
  * storage primitives stubbed (no database is opened):
  *

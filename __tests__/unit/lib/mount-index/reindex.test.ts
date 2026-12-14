@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Unit tests for lib/mount-index/reindex.ts
  *
  * `reindexLinks` is not an indexer (#426): it picks the links in scope, hands

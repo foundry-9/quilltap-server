@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The document-store watchers stop as a shutdown drain of the process
  * lifecycle. They used to prepend their own SIGTERM / SIGINT listeners: a
  * second signal ran them again, and the lock-loss and fatal ways out never ran

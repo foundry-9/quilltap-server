@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A burst of database-backed store writes refreshes the store's cached stats
  * once, after the debounce (#395). Writers that go straight through
  * `writeDatabaseDocument` (the character vault scaffold, prompts, wardrobe)

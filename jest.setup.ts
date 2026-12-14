@@ -1,14 +1,12 @@
-import '@testing-library/jest-dom'
 import fetchMock from 'jest-fetch-mock'
-import { configure } from '@testing-library/react'
 
-// Testing Library's findBy* / waitFor give up after 1 s by default. On CI,
-// under coverage and a full suite's worth of parallel workers, a render that
-// takes 200 ms locally can take several seconds, so the default fails tests
-// that are merely slow. Ten seconds sits well inside the 30 s per-test ceiling
-// in jest.config.ts. A call that passes its own `timeout` should only ever
-// raise this, never lower it.
-configure({ asyncUtilTimeout: 10000 })
+// Testing Library and the jest-dom matchers are loaded only where there is a
+// DOM: the `dom` project (every `.tsx` test) and any `.ts` test that asks for
+// jsdom in its docblock. Most test files run in node and never render, and
+// loading the two libraries cost each of them about 20 ms.
+if (typeof document !== 'undefined') {
+  require('./jest.setup.dom')
+}
 
 fetchMock.enableMocks()
 

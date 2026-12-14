@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Surface gate for the Brahma `run_sql` tool in the tool executor.
  *
  * The tool is OFFERED only when `sqlAccess` is true (Brahma builder), and is

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * #414 — the find-then-create upserts behind provider models, chat documents,
  * plugin configs, character plugin data, conversation annotations, TF-IDF
  * vocabularies and group memberships, all now on the base `upsertByKey`,

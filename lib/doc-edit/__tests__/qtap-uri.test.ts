@@ -4,8 +4,6 @@
  * The codec is pure string work — no DB, no resolution — so these tests need no
  * mocks. They cover every worked example in the spec (§2.3) and every edge case
  * called out for explicit testing (§3.4).
- *
- * @jest-environment node
  */
 
 import {

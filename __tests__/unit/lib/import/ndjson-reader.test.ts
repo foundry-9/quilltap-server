@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Unit tests for the NDJSON import reader.
  *
  * Covers:

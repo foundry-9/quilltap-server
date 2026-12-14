@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The `recompress-oversized-mount-blobs-v1` migration re-encodes a bitmap blob
  * to WebP. The `files` row pointing at it must follow the bytes on all three
  * columns — `sha256`, `mimeType` and `size`. The first release wrote only

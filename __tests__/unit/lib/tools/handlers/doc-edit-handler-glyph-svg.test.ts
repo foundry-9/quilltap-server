@@ -3,8 +3,6 @@
  * object's glyph SVG: `doc_read_file` reads a placeholder in its place, line
  * for line, and a whole-file `doc_write_file` that carries the placeholder
  * back writes the original SVG.
- *
- * @jest-environment node
  */
 
 import { describe, it, expect, beforeEach } from '@jest/globals';

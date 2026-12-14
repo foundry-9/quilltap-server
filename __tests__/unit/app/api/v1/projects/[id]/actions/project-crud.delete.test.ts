@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Deleting a project (`handleDeleteProject`): its chats stop naming it, and
  * every file filed for it by subject stops naming it too (refactor 4.17
  * Phase 11: an older `files` row's `projectId` became its link's subject, so

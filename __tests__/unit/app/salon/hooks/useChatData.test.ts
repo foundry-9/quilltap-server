@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * The Salon's chat-data hook — the memory-count subscription.
  *
  * Bug 128. The count was read exactly once, by a mount-only effect, and

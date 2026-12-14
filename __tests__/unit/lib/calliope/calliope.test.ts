@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Calliope on the server (Calliope Live, Spec J, Stage 2): proposals judged
  * for a draft and stored on her conversation, the contrast check, her tool
  * slate and permit, her prompt, and her chat type's answers.

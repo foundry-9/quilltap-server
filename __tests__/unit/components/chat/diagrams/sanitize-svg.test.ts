@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * The diagram SVG sanitizer against a hostile corpus. Every ```svg block a
  * model writes, and every Graphviz drawing, passes through it before it is
  * inlined into the Salon.

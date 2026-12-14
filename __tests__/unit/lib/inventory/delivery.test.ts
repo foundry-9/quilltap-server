@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Prompt and image delivery (spec §5.7) over the in-memory store: the
  * trailing section names what is carried by its `description`, kits never
  * appear, an object with only an `imageDescription` is silent to the model

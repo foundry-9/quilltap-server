@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The Anthropic provider streams, answers and asks exactly as it did before
  * it moved onto the plugin SDK (refactor-4-17-first-party-plugins.md §7
  * Phase 10: "the Phase 8 and 9 parity tests extended to the batch").

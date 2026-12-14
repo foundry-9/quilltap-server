@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The chord door (docs/developer/features/complete/refactor-4-17-workspace-navigation.md
  * §5.4; "The chord door" in docs/developer/rules/frontend.md).
  *

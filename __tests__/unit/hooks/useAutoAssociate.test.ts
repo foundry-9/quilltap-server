@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * Unit tests for useAutoAssociate hook
  * Tests auto-association of profiles with API keys
  */

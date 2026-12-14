@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * The lightbox's arithmetic: a drawing's natural size in each engine's
  * dialect, Fit, zooming about a point, and the wheel curve.
  */

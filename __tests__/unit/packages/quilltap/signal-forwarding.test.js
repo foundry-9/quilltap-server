@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `quilltap start` forks the server without `detached`, so it shares the
  * launcher's process group. A Ctrl-C in the terminal reaches both, so
  * forwarding that SIGINT as well made the server see a second signal and

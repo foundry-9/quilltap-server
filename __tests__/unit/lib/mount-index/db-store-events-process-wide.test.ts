@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Database-backed store events are process-wide.
  *
  * Next evaluates a module once per bundle. The emitter used to be a plain

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Bytes enter a database-backed store through the byte pipeline
  * (`storeMountFile`), which extracts text, chunks it, fires the store's event
  * and refreshes its stats. The legacy facade `docMountBlobs.create` goes

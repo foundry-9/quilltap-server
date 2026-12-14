@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * Unit tests for useImageNavigation hook
  * Tests keyboard navigation in image modals
  */

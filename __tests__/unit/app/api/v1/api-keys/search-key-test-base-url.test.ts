@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * #607: testing a search provider's key reaches the address its searches
  * reach. `POST /api/v1/api-keys/[id]?action=test` resolves a search
  * provider's base URL through `resolveSearchBaseUrl` (`lib/plugins/

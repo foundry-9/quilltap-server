@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A stored disguise snapshot is read tolerantly (#445): a key the schema does
  * not know is dropped rather than failing the whole snapshot (which would
  * read the seat as undisguised), while writing stays strict.

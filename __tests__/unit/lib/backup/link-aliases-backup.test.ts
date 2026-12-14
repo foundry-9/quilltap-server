@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The link alias table (`doc_mount_link_aliases`, refactor 4.17 file identity
  * Phase 4) travels with a backup and comes back on restore.
  *

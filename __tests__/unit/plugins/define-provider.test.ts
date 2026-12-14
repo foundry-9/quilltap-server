@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The provider plugin kit, `defineProvider` in the SDK's `/runtime`
  * (refactor-4-17-first-party-plugins.md §5.6).
  *

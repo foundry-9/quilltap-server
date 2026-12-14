@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Unit tests for the pure formatting-toolbar transforms. These back BOTH toolbar
  * paths (source textarea + Lexical APPLY_DELIMITER_COMMAND), so the edge cases
  * here are the contract for "the buttons behave consistently across edit kinds."

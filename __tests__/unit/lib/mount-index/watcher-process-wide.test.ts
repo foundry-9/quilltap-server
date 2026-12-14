@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A store's watcher is process-wide (#474).
  *
  * Next evaluates `watcher.ts` once per bundle. Start-up starts the watchers

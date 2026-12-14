@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A link's chunks are filed under the store the link lives in.
  *
  * `doc_mount_chunks.mountPointId` is denormalised off the link row, and both

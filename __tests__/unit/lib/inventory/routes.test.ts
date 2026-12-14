@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The Inventory routes (spec §5.8) over the in-memory store: the factory's
  * action dispatch (an unknown action is a 400), each refusal's 409 code,
  * `?force`, transfers (move keeps the id; copy refuses `canCopy: false`) and

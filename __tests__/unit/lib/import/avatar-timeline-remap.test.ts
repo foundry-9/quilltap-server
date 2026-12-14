@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * remapAvatarTimelineRows: ids follow the import's maps, rows for chats that
  * were not imported are dropped, and imageId follows the imported vault links.
  */

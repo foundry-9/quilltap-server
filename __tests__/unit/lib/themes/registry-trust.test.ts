@@ -1,8 +1,4 @@
 /**
- * @jest-environment node
- */
-
-/**
  * Registry trust: an index that fails verification under its source's key is
  * refused (fresh or cached), a cached index is re-verified rather than
  * trusted by its stored flag, and a signed bundle must verify before install.

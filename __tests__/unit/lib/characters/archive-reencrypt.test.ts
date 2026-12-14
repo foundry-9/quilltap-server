@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Passphrase-change re-encryption of archive bundles (§4.2c). Uses the real
  * crypto module and real bundles with `bundle.json` sidecars in a temp
  * `files/` directory, so the sweep is proven against what is on disk.

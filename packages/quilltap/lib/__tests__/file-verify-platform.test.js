@@ -4,8 +4,6 @@
  * The blocks*512 < size test also matches a sparse or compressed file on
  * Linux, and Windows reports no block count, so other platforms must never
  * flag a file. Mirrors the darwin gate in lib/startup/materialize-cloud-files.ts.
- *
- * @jest-environment node
  */
 
 'use strict';

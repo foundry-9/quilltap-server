@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Brahma Console attachments — the pure naming and placement rules.
  */
 

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The Wardrobe's location chokepoint, as the Inventory's is pinned in
  * `__tests__/unit/lib/inventory/chokepoints.test.ts`: every write through a
  * wardrobe location publishes the `wardrobe` realtime topic once it lands

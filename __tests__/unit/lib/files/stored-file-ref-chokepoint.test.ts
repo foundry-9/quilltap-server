@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * One door turns an id into a stored file: `resolveStoredFile`
  * (`lib/files/stored-file-ref.ts`; refactor 4.17, file identity spec §5.1).
  * Before it, every reader probed twice — "a link with this id, else a `files`

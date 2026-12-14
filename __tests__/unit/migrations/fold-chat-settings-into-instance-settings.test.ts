@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * fold-chat-settings-into-instance-settings-v1 — moves the instance-wide
  * preferences from the `chat_settings` row into 25 `instance_settings` keys
  * (refactor 4.17 spec 6, §5.3), against a real SQLite database whose

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The title door (docs/developer/features/complete/refactor-4-17-workspace-navigation.md
  * §5.1; "Tab titles" in docs/developer/rules/frontend.md).
  *
