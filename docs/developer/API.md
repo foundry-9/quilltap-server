@@ -1511,7 +1511,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `9a368de61d398298646f217428e1a9e78312005eeb59fbe8b9c31f9c4c6f16b3`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `9d6e35c2239846443c073112e9039d84ae84f912b0e8f5c0165ed4fce7718773`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -1555,7 +1555,7 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 | [`scenarios`](#scenarios) |  | Scenario files in the Quilltap General store's Scenarios folder, and the catalogue of every scenario in the instance | 2 |
 | [`search-replace`](#search-replace) |  | Search and replace: within one chat or character, or across the whole instance | 1 |
 | [`session`](#session) |  | The current session: always the instance's single user | 1 |
-| [`settings`](#settings) | The Foundry | Settings: chat settings, instance-wide settings, general state and text replacement rules | 12 |
+| [`settings`](#settings) | The Foundry | Settings: chat settings, instance-wide settings, general state and text replacement rules | 13 |
 | [`system`](#system) |  | The server itself: start-up, unlock, backup and restore, background jobs, plugins, export and import, and system tools | 22 |
 | [`tags`](#tags) |  | Tags on characters, chats, connection, image and embedding profiles, and files | 2 |
 | [`terminals`](#terminals) | Ariel | Terminal sessions opened in a chat | 2 |
@@ -2111,6 +2111,7 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 | GET | `photo-albums` | read | The photo albums an image from this chat can be saved to, one marked as the default |  | json |
 | GET | `run-tool-choices` | read | The choices Run Tool offers for a built-in tool's parameters |  | json |
 | GET | `scenario-source` | read | Where the chat's scene came from, and whether its source file has changed |  | json |
+| GET | `scene-closes` | read | The chat's scene closes in order, with where each filed its items |  | json |
 | GET | `storyteller-round` | read | Get the chat's open storyteller round, or else its latest closed one |  | json |
 | GET | `wardrobe-history` | read | One character's outfit timeline in this chat |  | json |
 | POST | `add-participant` | write | Add a character, or bring back a removed one, dressed and announced; narrate: true answers with an SSE stream |  | json |
@@ -2160,6 +2161,10 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 | POST | `run-tool` | write | Run a tool at the operator's request and post its result; the tool may call a provider |  | json |
 | POST | `save-image` | write | Save an image from the chat's gallery to a photo album |  | json |
 | POST | `scenario` | write | Change or clear the chat's scenario, recompile the cast's prompts and announce it |  | json |
+| POST | `scene-close` | write | Close the stretch through a message: file its items to witnesses and histories, or record a dismissal |  | json |
+| POST | `scene-close-dismiss-before` | write | Record a dismissal of everything before a message |  | json |
+| POST | `scene-close-draft` | write | Draft the items of one slice of the stretch through a message, for a scene close; calls the LLM provider |  | json |
+| POST | `scene-close-standing` | write | Propose standing facts for each history a close's world changes reach; calls the LLM provider |  | json |
 | POST | `send-mail` | write | Post a letter as a character the operator plays |  | json |
 | POST | `set-active-speaker` | write | Set the participant the operator types as; a user-controlled seat joins the impersonation |  | json |
 | POST | `set-avatar` | write | Set a character's avatar in this chat |  | json |
@@ -2184,6 +2189,7 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 | PATCH | `turn` | write | Record the last participant to take a turn |  | json |
 | DELETE | — | destructive | Delete the chat and cancel its held avatar refreshes |  | json |
 | DELETE | `reset-state` | destructive | Clear the chat's own state; answers with what it held |  | json |
+| DELETE | `scene-close` | destructive | Remove the chat's latest scene close and retire the memories it wrote; filed documents stay |  | json |
 | DELETE | `stop-impersonate` | write | Stop impersonating a participant, optionally giving the seat a connection profile |  | json |
 
 - `GET ?action=accessible-stores` query: `all` string
@@ -2222,6 +2228,10 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 - `POST ?action=rng` body: `type` integer | 'flip_coin' | 'spin_the_bottle', required; `rolls` integer; `preview` boolean
 - `POST ?action=run-tool` body: `toolName` string, required; `arguments` Record<string, any>; `characterId` string; `private` boolean
 - `POST ?action=scenario` body: `scenario` string | null; `scenarioRef` object | null; `reload` boolean; `scenarioId` string (uuid) | null; `projectScenarioPath` string | null; `groupScenarioPath` string | null; `groupScenarioGroupId` string (uuid) | null; `generalScenarioPath` string | null
+- `POST ?action=scene-close` body: `throughMessageId` string, required; `title` string; `dismiss` boolean; `items` object[]; `standing` object[]
+- `POST ?action=scene-close-dismiss-before` body: `beforeMessageId` string, required
+- `POST ?action=scene-close-draft` body: `throughMessageId` string, required; `afterMessageId` string | null
+- `POST ?action=scene-close-standing` body: `items` object[], required
 - `POST ?action=send-mail` body: `fromCharacterId` string (uuid), required; `toCharacterId` string (uuid); `toDisguiseId` string (uuid); `bodyMarkdown` string, required; `inReplyToPath` string | null
 - `POST ?action=set-active-speaker` body: `participantId` string (uuid), required
 - `POST ?action=set-avatar` body: `characterId` string, required; `imageId` string, required
@@ -2233,6 +2243,7 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 - `POST ?action=wardrobe-rollback` body: `characterId` string, required; `index` integer, required
 - `PUT` body: `chat` object; `updateParticipant` object; `addParticipant` object; `removeParticipantId` string (uuid); `roleplayTemplateId` string | null; `imageProfileId` string (uuid) | null; `conciergeState` 'moderated' | 'unmoderated' | 'locked'; `turnMode` 'rotation' | 'turns' | 'storyteller'
 - `PATCH ?action=turn` body: `lastTurnParticipantId` string (uuid) | null, required
+- `DELETE ?action=scene-close` query: `sceneCloseId` string
 - `DELETE ?action=stop-impersonate` body: `participantId` string (uuid), required; `newConnectionProfileId` string (uuid)
 
 #### `/api/v1/chats/[id]/autonomous-room`
@@ -2518,16 +2529,22 @@ Character groups: members, standing instructions, state, and a document store wi
 |---|---|---|---|---|---|
 | GET | — | read | Get one group with its member count |  | json |
 | GET | `get-state` | read | Get the group's own state |  | json |
+| GET | `history` | read | Read the group's running history, with the filings that want attention |  | json |
 | GET | `members` | read | List the group's member characters, archived ones flagged |  | json |
 | POST | `addMember` | write | Add a character to the group; archived characters are refused |  | json |
+| POST | `history-filing` | write | Mark a history entry reviewed, delete it, or accept or discard a standing-facts proposal (accepting may call a provider) |  | json |
+| POST | `history-sweep` | write | Queue a sweep of the group's history now; the sweep calls a provider |  | json |
 | PUT | — | write | Update a group's name, description, instructions, color or icon |  | json |
+| PUT | `history` | write | Start the group's running history, or change its sweep and the projects it reads |  | json |
 | PUT | `set-state` | write | Replace the group's state |  | json |
 | DELETE | — | destructive | Delete a group, its memberships and its store links; its own store is left orphaned |  | json |
 | DELETE | `removeMember` | write | Remove a character from the group |  | json |
 | DELETE | `reset-state` | destructive | Clear the group's state, returning the previous state |  | json |
 
 - `POST ?action=addMember` body: `characterId` string (uuid), required
+- `POST ?action=history-filing` body: `filingId` string (uuid), required; `op` 'mark-reviewed' | 'delete' | 'clear' | 'accept' | 'discard', required; `text` string
 - `PUT` body: `name` string; `description` string | null; `instructions` string | null; `color` string | null; `icon` string | null; `iconSvg` string | null
+- `PUT ?action=history` body: `start` boolean; `sweepEnabled` boolean; `sourceProjectIds` (string (uuid))[]; `sweepFrom` string
 - `DELETE ?action=removeMember` body: `characterId` string (uuid), required
 
 #### `/api/v1/groups/[id]/atlas`
@@ -3216,15 +3233,19 @@ Stored files as gallery entries: the /photos view, the user's saved pictures and
 | GET | `aesthetic` | read | Read the project's Lantern or Aurora aesthetic file |  | json |
 | GET | `get-background` | read | Get the project's story background URL according to its display mode |  | json |
 | GET | `get-state` | read | Get the project's state |  | json |
+| GET | `history` | read | Read the project's running history, with the filings that want attention |  | json |
 | GET | `list-characters` | read | List the project's roster characters | yes | json |
 | GET | `list-chats` | read | List the project's chats, most recent activity first, paged, with participants and tags |  | json |
 | GET | `list-files` | read | List the project's files from its document store, else from the files table |  | json |
 | POST | `add-character` | write | Add a character to the roster; archived characters are refused |  | json |
 | POST | `add-chat` | write | Move a chat into the project | yes | json |
 | POST | `add-file` | write | Move a file from Quilltap Uploads or another project's store into the project's store | yes | json |
+| POST | `history-filing` | write | Mark a history entry reviewed, delete it, or accept or discard a standing-facts proposal (accepting may call a provider) |  | json |
+| POST | `history-sweep` | write | Queue a sweep of the project's history now; the sweep calls a provider |  | json |
 | POST | `update-tool-settings` | write | Set the project's default disabled tools and tool groups |  | json |
 | PUT | — | write | Update a project's fields and defaults |  | json |
 | PUT | `aesthetic` | write | Write the project's Lantern or Aurora aesthetic file; an empty body deletes it |  | json |
+| PUT | `history` | write | Start the project's running history, or change its sweep |  | json |
 | PUT | `set-state` | write | Replace the project's state |  | json |
 | DELETE | — | destructive | Delete a project, detaching its chats and files |  | json |
 | DELETE | `remove-character` | write | Remove a character from the roster |  | json |
@@ -3237,9 +3258,11 @@ Stored files as gallery entries: the /photos view, the user's saved pictures and
 - `POST ?action=add-character` body: `characterId` string (uuid), required
 - `POST ?action=add-chat` body: `chatId` string (uuid), required
 - `POST ?action=add-file` body: `linkId` string, required; `fileId` refused (400)
+- `POST ?action=history-filing` body: `filingId` string (uuid), required; `op` 'mark-reviewed' | 'delete' | 'clear' | 'accept' | 'discard', required; `text` string
 - `POST ?action=update-tool-settings` body: `defaultDisabledTools` string[], required; `defaultDisabledToolGroups` string[], required
 - `PUT` body: `name` string; `description` string | null; `instructions` string | null; `allowAnyCharacter` boolean; `characterRoster` (string (uuid))[]; `color` string | null; `icon` string | null; `iconSvg` string | null; `defaultAgentModeEnabled` boolean | null; `defaultAvatarGenerationEnabled` boolean | null; `defaultImageProfileId` string (uuid) | null; `defaultRoleplayTemplateId` string (uuid) | null; `defaultAlertCharactersOfLanternImages` boolean | null; `answerConfirmationOverride` 'ON' | 'OFF' | null; `brahmaConnectionProfileId` string (uuid) | null; `webSearchProviderName` string | null; `backgroundDisplayMode` 'latest_chat' | 'theme'
 - `PUT ?action=aesthetic` query: `kind` string
+- `PUT ?action=history` body: `start` boolean; `sweepEnabled` boolean; `sourceProjectIds` (string (uuid))[]; `sweepFrom` string
 - `DELETE ?action=remove-character` body: `characterId` string (uuid), required
 - `DELETE ?action=remove-chat` body: `chatId` string (uuid), required
 - `DELETE ?action=remove-file` body: `linkId` string, required; `fileId` refused (400)
@@ -3584,6 +3607,13 @@ The current session: always the instance's single user.
 | GET | — | read | Read the instance-wide general state (the bottom tier of the state cascade) |  | json |
 | PUT | — | write | Replace the instance-wide general state |  | json |
 | DELETE | — | destructive | Reset the instance-wide general state to {} |  | json |
+
+#### `/api/v1/settings/history`
+
+| Verb | Action | Effect | Summary | Agent-only | Returns |
+|---|---|---|---|---|---|
+| GET | — | read | Read The running history's instance-wide settings |  | json |
+| PUT | — | write | Update The running history's instance-wide settings; the body is merged over the stored value and validated |  | json |
 
 #### `/api/v1/settings/taboo`
 

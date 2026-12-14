@@ -1,0 +1,235 @@
+/**
+ * The operator's side of a history, run in the parent from the routes:
+ * starting one, changing its sweep, **Sweep now**, and reviewing what was
+ * filed. Only `lib/history/` and `lib/scene-close/` write the history tables
+ * (a grep-test holds it).
+ *
+ * @module history/manage
+ */
+
+import { getRepositories } from '@/lib/repositories/factory'
+import { enqueueHistorySweep, isHistorySweepInFlight } from '@/lib/background-jobs/queue-service'
+import { getHistorySettings } from '@/lib/instance-settings'
+import { publishRealtime } from '@/lib/realtime/bus'
+import type { History, HistoryFiling, HistoryOwnerKind } from '@/lib/schemas/history.types'
+import { logger } from '@/lib/logger'
+import { getErrorMessage } from '@/lib/error-utils'
+import { HISTORY_RUBRIC_PATH, HISTORY_STANDING_PATH, blankStandingDocument, defaultRubricDocument } from './entry'
+import {
+  createHistoryDocument,
+  deleteHistoryDocument,
+  historyPathTaken,
+  historyStoreRefusal,
+  resolveHistoryOwnerStore,
+} from './store'
+import { countWords, readStandingFacts } from './standing'
+import type { HistoryFilingView, HistoryView } from './view-types'
+
+const moduleLogger = logger.child({ module: 'history.manage' })
+
+/** A refusal the operator can act on. */
+export class HistoryActionError extends Error {
+  constructor(message: string, readonly status: 400 | 404 | 409 = 400) {
+    super(message)
+    this.name = 'HistoryActionError'
+  }
+}
+
+export type { HistoryFilingView, HistoryView } from './view-types'
+
+async function ownerName(ownerKind: HistoryOwnerKind, ownerId: string | null): Promise<string> {
+  const repos = getRepositories()
+  if (ownerKind === 'general') return 'Quilltap General'
+  if (!ownerId) return ownerKind === 'project' ? 'Project' : 'Group'
+  const row = ownerKind === 'project' ? await repos.projects.findById(ownerId) : await repos.groups.findById(ownerId)
+  if (!row) throw new HistoryActionError(`No such ${ownerKind}.`, 404)
+  return row.name
+}
+
+/** The history card's view of one owner. */
+export async function readHistoryView(ownerKind: 'project' | 'group', ownerId: string): Promise<HistoryView> {
+  const repos = getRepositories()
+  await ownerName(ownerKind, ownerId)
+  const history = await repos.histories.findByOwner(ownerKind, ownerId)
+  const settings = await getHistorySettings()
+  if (!history) {
+    return {
+      history: null,
+      storeName: null,
+      storeMountPointId: null,
+      storeRefusal: null,
+      sweepInFlight: false,
+      filings: [],
+      standingWords: 0,
+      standingText: '',
+      standingCapWords: settings.standingFactsCapWords,
+    }
+  }
+  const store = await resolveHistoryOwnerStore(ownerKind, ownerId)
+  const [refusal, filings, inFlight, standing] = await Promise.all([
+    store ? historyStoreRefusal(store.mountPointId) : Promise.resolve('The history has no store.'),
+    repos.historyFilings.findWantingAttention(history.id),
+    isHistorySweepInFlight(history.id).catch(() => false),
+    store ? readStandingFacts(store.mountPointId) : Promise.resolve({ content: '', mtime: null }),
+  ])
+  const views: HistoryFilingView[] = []
+  for (const filing of filings) {
+    let documentPresent = true
+    if (filing.kind === 'entry' && filing.mountPointId && filing.path) {
+      documentPresent = await historyPathTaken(filing.mountPointId, filing.path).catch(() => false)
+    }
+    views.push({ ...filing, documentPresent })
+  }
+  return {
+    history,
+    storeName: store?.ownerName ?? null,
+    storeMountPointId: store?.mountPointId ?? null,
+    storeRefusal: refusal,
+    sweepInFlight: inFlight,
+    filings: views,
+    standingWords: standing.content ? countWords(standing.content) : 0,
+    standingText: standing.content,
+    standingCapWords: settings.standingFactsCapWords,
+  }
+}
+
+/**
+ * Start the owner's history (or return the one it keeps): the row, the
+ * folder, a default rubric and an empty standing-facts file. `sweepFrom` is
+ * now, so an old instance is not summarized wholesale on the first night.
+ */
+export async function startHistory(
+  ownerKind: HistoryOwnerKind,
+  ownerId: string | null,
+  opts: { sweepEnabled: boolean },
+): Promise<History> {
+  const repos = getRepositories()
+  const name = await ownerName(ownerKind, ownerId)
+  const store = await resolveHistoryOwnerStore(ownerKind, ownerId, { ensure: true })
+  if (!store) throw new HistoryActionError(`The ${ownerKind === 'general' ? 'Quilltap General store' : `${ownerKind}'s store`} could not be found or made.`, 409)
+  const refusal = await historyStoreRefusal(store.mountPointId)
+  if (refusal) throw new HistoryActionError(refusal, 409)
+
+  const now = new Date().toISOString()
+  const { row, created } = await repos.histories.upsertForOwner(ownerKind, ownerKind === 'general' ? null : ownerId, () => ({
+    ownerKind,
+    ownerId: ownerKind === 'general' ? null : ownerId,
+    sweepEnabled: ownerKind === 'general' ? false : opts.sweepEnabled,
+    sourceProjectIds: [],
+    sweepFrom: now,
+    lastSweptAt: null,
+  }))
+
+  // The rubric and standing facts, created only where nothing is.
+  try {
+    await createHistoryDocument(store.mountPointId, HISTORY_RUBRIC_PATH, defaultRubricDocument(name))
+    await createHistoryDocument(store.mountPointId, HISTORY_STANDING_PATH, blankStandingDocument(name))
+  } catch (error) {
+    moduleLogger.warn('Could not write the history\'s starting documents', {
+      historyId: row.id,
+      error: getErrorMessage(error),
+    })
+  }
+  moduleLogger.info(created ? 'History started' : 'History already kept', { historyId: row.id, ownerKind, ownerId })
+  publishRealtime('histories')
+  return row
+}
+
+/** Change a history's sweep: on or off, the group's project narrowing, and how far back it reads. */
+export async function updateHistorySweep(
+  ownerKind: 'project' | 'group',
+  ownerId: string,
+  patch: { sweepEnabled?: boolean; sourceProjectIds?: string[]; sweepFrom?: string },
+): Promise<History> {
+  const repos = getRepositories()
+  const history = await repos.histories.findByOwner(ownerKind, ownerId)
+  if (!history) throw new HistoryActionError('This keeps no history yet.', 404)
+  const next: Partial<History> = {}
+  if (patch.sweepEnabled !== undefined) next.sweepEnabled = patch.sweepEnabled
+  if (patch.sourceProjectIds !== undefined) {
+    if (ownerKind !== 'group') throw new HistoryActionError('Only a group\'s history reads from chosen projects.')
+    next.sourceProjectIds = [...new Set(patch.sourceProjectIds)]
+  }
+  if (patch.sweepFrom !== undefined) {
+    const ms = Date.parse(patch.sweepFrom)
+    if (!Number.isFinite(ms)) throw new HistoryActionError('That is not a date the sweep can read from.')
+    next.sweepFrom = new Date(ms).toISOString()
+  }
+  const updated = await repos.histories.update(history.id, next)
+  moduleLogger.info('History sweep settings changed', { historyId: history.id, ...patch })
+  publishRealtime('histories')
+  return updated ?? history
+}
+
+/** **Sweep now**: queue a sweep that ignores the two-hour wait. */
+export async function sweepHistoryNow(ownerKind: 'project' | 'group', ownerId: string): Promise<{ queued: boolean; reason?: string }> {
+  const repos = getRepositories()
+  const history = await repos.histories.findByOwner(ownerKind, ownerId)
+  if (!history) throw new HistoryActionError('This keeps no history yet.', 404)
+  if (await isHistorySweepInFlight(history.id)) {
+    return { queued: false, reason: 'A sweep is already queued or running.' }
+  }
+  await enqueueHistorySweep({ historyId: history.id, ignoreWait: true })
+  moduleLogger.info('Sweep now queued', { historyId: history.id })
+  publishRealtime('histories')
+  return { queued: true }
+}
+
+/** Load a filing that belongs to the owner's history, or refuse. */
+export async function filingOfOwner(ownerKind: 'project' | 'group', ownerId: string, filingId: string): Promise<HistoryFiling> {
+  const repos = getRepositories()
+  const history = await repos.histories.findByOwner(ownerKind, ownerId)
+  if (!history) throw new HistoryActionError('This keeps no history yet.', 404)
+  const filing = await repos.historyFilings.findById(filingId)
+  if (!filing || filing.historyId !== history.id) throw new HistoryActionError('No such filing in this history.', 404)
+  return filing
+}
+
+/** Mark an entry reviewed. */
+export async function markEntryReviewed(ownerKind: 'project' | 'group', ownerId: string, filingId: string): Promise<void> {
+  const filing = await filingOfOwner(ownerKind, ownerId, filingId)
+  if (filing.kind !== 'entry') throw new HistoryActionError('Only an entry is reviewed.')
+  await getRepositories().historyFilings.markSettled(filing.id, 'reviewed', new Date().toISOString())
+  publishRealtime('histories')
+}
+
+/**
+ * Delete an entry's document (through the documents core) and settle its row.
+ * An entry already gone from the store is only cleared.
+ */
+export async function deleteEntry(ownerKind: 'project' | 'group', ownerId: string, filingId: string): Promise<'deleted' | 'cleared'> {
+  const filing = await filingOfOwner(ownerKind, ownerId, filingId)
+  if (filing.kind !== 'entry') throw new HistoryActionError('Only an entry is deleted.')
+  let outcome: 'deleted' | 'cleared' = 'cleared'
+  if (filing.mountPointId && filing.path) {
+    const result = await deleteHistoryDocument(filing.mountPointId, filing.path)
+    if (result === 'deleted') outcome = 'deleted'
+  }
+  await getRepositories().historyFilings.markSettled(filing.id, 'reviewed', new Date().toISOString())
+  moduleLogger.info('History entry deleted', { filingId, outcome })
+  publishRealtime('histories')
+  return outcome
+}
+
+/** Clear an entry whose document is gone. */
+export async function clearGoneEntry(ownerKind: 'project' | 'group', ownerId: string, filingId: string): Promise<void> {
+  const filing = await filingOfOwner(ownerKind, ownerId, filingId)
+  await getRepositories().historyFilings.markSettled(filing.id, 'reviewed', new Date().toISOString())
+  publishRealtime('histories')
+}
+
+/** Delete an owner's history row, cursors and filings (the owner is being deleted). Filed documents stay or go with their store. */
+export async function deleteHistoryOfOwner(ownerKind: 'project' | 'group', ownerId: string): Promise<void> {
+  const repos = getRepositories()
+  const history = await repos.histories.findByOwner(ownerKind, ownerId).catch(() => null)
+  if (!history) return
+  await repos.historySweepCursors.deleteByHistoryId(history.id)
+  await repos.historyFilings.deleteByHistoryId(history.id)
+  await repos.histories.delete(history.id)
+  moduleLogger.info('History deleted with its owner', { historyId: history.id, ownerKind, ownerId })
+}
+
+/** Forget a chat's sweep cursors (the chat is being deleted). Its closes go by the chat's cascade. */
+export async function deleteHistoryCursorsOfChat(chatId: string): Promise<void> {
+  await getRepositories().historySweepCursors.deleteByChatId(chatId)
+}

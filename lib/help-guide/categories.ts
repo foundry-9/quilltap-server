@@ -74,7 +74,7 @@ export const HELP_CATEGORIES: readonly HelpCategory[] = [
   {
     id: 'memory-search',
     label: 'Commonplace Book',
-    documents: ['embedding-profiles', 'memory-maintenance', 'search', 'search-and-replace'],
+    documents: ['embedding-profiles', 'memory-maintenance', 'histories', 'scene-closing', 'search', 'search-and-replace'],
   },
   {
     id: 'ai-providers',

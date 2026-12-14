@@ -156,6 +156,7 @@ const PRETTY_LABELS: Record<string, string> = {
   'add-text-replacement-rules-table-v1': 'Building the autocorrect ledger',
   'add-chat-informs-table-v1': 'Laying out a tray for the notes you slip the cast',
   'add-chat-informs-permanent-v1': 'Pinning a place on the tray for the notes meant to stay put',
+  'add-history-and-scene-close-tables-v1': 'Binding a fresh chronicle and a ledger for scenes brought to a close',
   'add-wardrobe-wear-stats-table-v1': 'Ruling a ledger for who has worn what',
   'seed-wardrobe-wear-stats-v1': 'Taking stock of what the cast is wearing this minute',
   'add-chat-wardrobe-history-table-v1': 'Binding a ledger of every change of clothes',

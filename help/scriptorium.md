@@ -46,6 +46,8 @@ Characters call these tools on their own during a chat. You do not call them you
 
 Reads the rendered Markdown of a conversation. With no `conversationId` it reads the current chat. With a `conversationId` (for example, one found by the `search` tool) it reads any conversation in your archive. The `interchange_start` and `interchange_end` parameters read only a slice of a long conversation. Annotations (below) are included unless the character sets `exclude_annotations` to true.
 
+The `scene` parameter takes the id of a closed scene, which a memory written by [Closing a Scene](scene-closing.md) shows beside it. It reads just that scene's part of the conversation, and it works only for a character who took part in that chat.
+
 ### upsert_annotation
 
 A character can attach a short note (up to 2,000 characters) to a message, identified by its message number. Each character has at most one annotation per message. Calling `upsert_annotation` again on the same message replaces the earlier note. A character cannot remove a note, only replace it. Annotations appear in the rendered document as fenced blocks that name the character who wrote them.

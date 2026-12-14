@@ -2,6 +2,7 @@
 
 import { Icon } from '@/components/ui/icon'
 import { Tooltip } from '@/components/ui/Tooltip'
+import { useSceneCloseContext } from '@/components/chat/scene-close/scene-close-context'
 import { formatMessageTime } from '@/lib/format-time'
 import { TokenBadge } from '@/components/chat/TokenBadge'
 import { ConfirmationBadge } from './ConfirmationBadge'
@@ -72,6 +73,9 @@ export function MessageActionBar({
   onResend,
   onSwitchSwipe,
 }: MessageActionBarProps) {
+  // Scene closing: offered on a message that lies after the latest close.
+  const sceneClose = useSceneCloseContext()
+  const closable = !!sceneClose && !disabled && message.role !== 'TOOL' && sceneClose.isClosable(message)
   return (
     <div className={`qt-chat-message-action-bar${disabled ? ' qt-chat-message-action-bar-disabled' : ''}`}>
       <div className="qt-chat-message-action-bar-icons">
@@ -194,6 +198,30 @@ export function MessageActionBar({
               aria-label="Re-attribute to a different participant"
             >
               <Icon name="swap" />
+            </button>
+          </Tooltip>
+        )}
+        {closable && (
+          <Tooltip content="Close the scene through here">
+            <button
+              type="button"
+              onClick={() => sceneClose!.onCloseThrough(message.id)}
+              className="qt-chat-message-action-icon"
+              aria-label="Close the scene through here"
+            >
+              <Icon name="book" />
+            </button>
+          </Tooltip>
+        )}
+        {closable && (
+          <Tooltip content="Dismiss everything before here">
+            <button
+              type="button"
+              onClick={() => sceneClose!.onDismissBefore(message.id)}
+              className="qt-chat-message-action-icon"
+              aria-label="Dismiss everything before here"
+            >
+              <Icon name="eye-off" />
             </button>
           </Tooltip>
         )}

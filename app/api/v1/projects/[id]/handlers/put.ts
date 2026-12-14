@@ -10,6 +10,7 @@ import { dispatchAction } from '@/lib/api/middleware/actions';
 import { handlePutDefault, handleSetState, handlePutAesthetic } from '../actions';
 import type { RequestContext } from '@/lib/api/middleware';
 import { API } from '@/lib/api/contract';
+import { handleGetHistory, handleHistoryFiling, handleHistorySweepNow, handlePutHistory } from '@/lib/history/routes/owner-history-actions';
 
 
 /**
@@ -26,6 +27,7 @@ export async function handlePut(
     {
       'set-state': () => handleSetState(req, projectId, ctx),
       aesthetic: () => handlePutAesthetic(req, projectId, ctx),
+      history: () => handlePutHistory(req, 'project', projectId),
     },
     () => handlePutDefault(req, projectId, ctx)
   );

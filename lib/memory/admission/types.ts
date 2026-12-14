@@ -32,6 +32,8 @@ export interface AdmissionRow {
   projectId?: string | null
   source?: 'AUTO' | 'MANUAL' | 'CONSOLIDATED'
   sourceMessageId?: string | null
+  /** The scene close that wrote the memory (`chat_scene_closes.id`). */
+  sceneCloseId?: string | null
   /** Overrides the row's createdAt/updatedAt with the source message's time. */
   sourceMessageTimestamp?: string
   witnessedContext?: 'user_present' | 'autonomous_room' | 'manual' | null

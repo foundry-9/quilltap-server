@@ -143,6 +143,7 @@ export const CandidatePassEnum = z.enum([
   'carina',
   'manual',
   'established-fact',
+  'scene-close',
   'consolidation',
   'import',
 ])
@@ -176,6 +177,8 @@ export const MemoryCandidateSchema = z.object({
     /** The message clock (ms) the clock resolves `when` against; see {@link anchorTimeMsFrom}. */
     anchorTimeMs: z.number().finite(),
     pass: CandidatePassEnum,
+    /** The scene close that wrote this candidate; the memories of one close share it. */
+    sceneCloseId: Id.nullable().optional(),
   }),
 })
 export type MemoryCandidate = z.infer<typeof MemoryCandidateSchema>
@@ -271,6 +274,7 @@ export function toAdmissionRow(
     importance: candidate.importance,
     source: candidate.provenance.source,
     sourceMessageId: candidate.provenance.sourceMessageId ?? undefined,
+    sceneCloseId: candidate.provenance.sceneCloseId ?? null,
     sourceMessageTimestamp: resolved.sourceMessageTimestamp,
     witnessedContext: candidate.provenance.witnessedContext,
     occurredAt: resolved.occurredAt,

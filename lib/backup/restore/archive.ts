@@ -47,6 +47,7 @@ import type { LegacyChatSettingsRow } from '@/lib/instance-settings/legacy-row';
 import type { WardrobeItem, EquippedSlots } from '@/lib/schemas/wardrobe.types';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import type { ChatInform } from '@/lib/schemas/chat-inform.types';
+import type { History, HistorySweepCursor, HistoryFiling, ChatSceneClose } from '@/lib/schemas/history.types';
 import type { WardrobeWearStatsRow } from '@/lib/schemas/wardrobe-wear.types';
 import type { ChatWardrobeHistoryRow } from '@/lib/schemas/chat-wardrobe-history.types';
 import type { ChatAvatarTimelineRow } from '@/lib/schemas/chat-avatar-timeline.types';
@@ -314,6 +315,11 @@ export async function parseBackupZip(zipPath: string): Promise<{ data: BackupDat
     const chatDocuments = await readJsonArrayFileOptional<ChatDocument>(rootPath, 'data/chat-documents.json', []);
     // Inform rows (4.10) — optional, so a pre-4.10 archive just has none.
     const chatInforms = await readJsonArrayFileOptional<ChatInform>(rootPath, 'data/chat-informs.json', []);
+    // Running histories and scene closes (4.19) — optional, so an older archive just has none.
+    const histories = await readJsonArrayFileOptional<History>(rootPath, 'data/histories.json', []);
+    const historySweepCursors = await readJsonArrayFileOptional<HistorySweepCursor>(rootPath, 'data/history-sweep-cursors.json', []);
+    const historyFilings = await readJsonArrayFileOptional<HistoryFiling>(rootPath, 'data/history-filings.json', []);
+    const chatSceneCloses = await readJsonArrayFileOptional<ChatSceneClose>(rootPath, 'data/chat-scene-closes.json', []);
     const instanceSettings = await readJsonArrayFileOptional<InstanceSettingRow>(rootPath, 'data/instance-settings.json', []);
     const embeddingStatus = await readJsonArrayFileOptional<EmbeddingStatus>(rootPath, 'data/embedding-status.json', []);
     const conversationChunks = await readJsonArrayFileOptional<SerializedConversationChunk>(rootPath, 'data/conversation-chunks.json', []);
@@ -383,6 +389,10 @@ export async function parseBackupZip(zipPath: string): Promise<{ data: BackupDat
       conversationAnnotations,
       chatDocuments,
       chatInforms,
+      histories,
+      historySweepCursors,
+      historyFilings,
+      chatSceneCloses,
       instanceSettings,
       embeddingStatus,
       conversationChunks,

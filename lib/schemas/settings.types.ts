@@ -532,6 +532,27 @@ export const CalliopeSettingsSchema = z.object({
 
 export type CalliopeSettings = z.infer<typeof CalliopeSettingsSchema>;
 
+/** Default soft cap on a history's standing facts, in words. */
+export const DEFAULT_STANDING_FACTS_CAP_WORDS = 1000;
+/** Default number of entries in an opening recap's Recent History list. */
+export const DEFAULT_RECENT_HISTORY_ENTRIES = 5;
+
+/**
+ * The running history's instance-wide settings
+ * (docs/developer/features/scene-closing-and-history.md). Whether a history is
+ * swept, and from which projects, is set on the history's own card.
+ */
+export const HistorySettingsSchema = z.object({
+  /** The connection profile that drafts sweeps, closes and standing facts. Null: each chat's own main profile. */
+  profileId: UUIDSchema.nullable().optional(),
+  /** Soft cap on each history's standing facts, in words. */
+  standingFactsCapWords: z.number().int().min(100).max(10000).default(DEFAULT_STANDING_FACTS_CAP_WORDS),
+  /** Entries in an opening recap's Recent History list; 0 turns it off. */
+  recentEntries: z.number().int().min(0).max(10).default(DEFAULT_RECENT_HISTORY_ENTRIES),
+});
+
+export type HistorySettings = z.infer<typeof HistorySettingsSchema>;
+
 // ============================================================================
 // TABOO (instance-wide forbidden phrases)
 // ============================================================================

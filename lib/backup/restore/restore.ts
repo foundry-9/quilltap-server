@@ -1291,6 +1291,44 @@ export async function restore(
       restored: chatInformsTally.written,
     });
 
+    // 22i-iii. Running histories, the scene-close ledger, filings and sweep
+    // cursors. After the projects, groups and chats they point at; the
+    // cursors carry over so a restored instance does not sweep the same
+    // messages again.
+    const historiesTally = new OutcomeTally();
+    for (const history of data.histories || []) {
+      await restoreRow(historiesTally, 'history', String(history.id), history.id, async () => {
+        const { id, createdAt, updatedAt, ...row } = history;
+        await globalRepos.histories.create(row, { id: history.id, ...archivedTimestamps(history) });
+      });
+    }
+    const chatSceneClosesTally = new OutcomeTally();
+    for (const close of data.chatSceneCloses || []) {
+      await restoreRow(chatSceneClosesTally, 'scene close', String(close.id), close.id, async () => {
+        const { id, createdAt, updatedAt, ...row } = close;
+        await globalRepos.chatSceneCloses.create(row, { id: close.id, ...archivedTimestamps(close) });
+      });
+    }
+    const historyFilingsTally = new OutcomeTally();
+    for (const filing of data.historyFilings || []) {
+      await restoreRow(historyFilingsTally, 'history filing', String(filing.id), filing.id, async () => {
+        const { id, createdAt, updatedAt, ...row } = filing;
+        await globalRepos.historyFilings.create(row, { id: filing.id, ...archivedTimestamps(filing) });
+      });
+    }
+    const historySweepCursorsTally = new OutcomeTally();
+    for (const cursor of data.historySweepCursors || []) {
+      await restoreRow(historySweepCursorsTally, 'history sweep cursor', String(cursor.id), cursor.id, async () => {
+        await globalRepos.historySweepCursors.setCursor(cursor.historyId, cursor.chatId, cursor.lastMessageId, cursor.lastMessageAt);
+      });
+    }
+    moduleLogger.debug('Restored histories and scene closes', {
+      histories: historiesTally.written,
+      chatSceneCloses: chatSceneClosesTally.written,
+      historyFilings: historyFilingsTally.written,
+      historySweepCursors: historySweepCursorsTally.written,
+    });
+
     // 22k. Conversation chunks (semantic chunks with embeddings).
     const conversationChunksTally = new OutcomeTally();
     for (const chunk of data.conversationChunks || []) {
@@ -1727,6 +1765,10 @@ export async function restore(
       userInstalledThemes: userInstalledThemesRestored,
       chatDocuments: chatDocumentsTally.written,
       chatInforms: chatInformsTally.written,
+      histories: historiesTally.written,
+      historySweepCursors: historySweepCursorsTally.written,
+      historyFilings: historyFilingsTally.written,
+      chatSceneCloses: chatSceneClosesTally.written,
       instanceSettings: instanceSettingsRestored,
       embeddingStatus: embeddingStatusTally.written,
       conversationChunks: conversationChunksTally.written,

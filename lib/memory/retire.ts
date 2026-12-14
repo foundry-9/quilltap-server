@@ -73,6 +73,10 @@ export type RetireReason =
   | 'near-duplicate-fold'
   /** The graph repair retiring a digest every one of whose members is already gone. */
   | 'graph-repair'
+  /** A scene close retiring the automatic episodes inside its stretch (its own memories replace them). */
+  | 'scene-close'
+  /** Removing a scene close retires the memories that close wrote. */
+  | 'scene-close-removed'
 
 export interface RetireOptions {
   reason: RetireReason

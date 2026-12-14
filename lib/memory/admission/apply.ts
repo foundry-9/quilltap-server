@@ -52,6 +52,7 @@ export async function insertRow(row: AdmissionRow, embedding: Float32Array): Pro
       projectId: row.projectId ?? null,
       source: row.source || 'MANUAL',
       sourceMessageId: row.sourceMessageId || null,
+      sceneCloseId: row.sceneCloseId ?? null,
       witnessedContext: row.witnessedContext ?? null,
       occurredAt: row.occurredAt ?? null,
       narrativeTime: row.narrativeTime ?? null,

@@ -44,6 +44,13 @@ async function clearFormat3Entities(): Promise<void> {
     // deletion never reaches them; without this a replace-mode restore would
     // collide on the preserved primary keys, exactly as chat_documents does.
     'chat_informs',
+    // Running histories and scene closes (no userId). A replace-mode restore
+    // brings back the archive's own; the closes and cursors would go with
+    // their chats, the histories and filings with nothing.
+    'history_sweep_cursors',
+    'history_filings',
+    'histories',
+    'chat_scene_closes',
     // Fold-pass extraction cursors (no userId). The chat delete's cascade would
     // remove them, but clearing them here keeps a restore from merging cursors
     // of a chat id it is about to recreate.

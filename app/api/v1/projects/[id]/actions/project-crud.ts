@@ -6,6 +6,7 @@
  * DELETE /api/v1/projects/[id] - Delete project (default)
  */
 
+import { deleteHistoryOfOwner } from '@/lib/history/manage';
 import { NextRequest, NextResponse } from 'next/server';
 import { exists, enrichWithDefaultImage } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
@@ -146,6 +147,9 @@ export async function handleDeleteProject(
     // naming it. The files themselves stay where they are.
     const subjectsRemoved = await repos.docMountFileLinks.removeSubjectFromAllLinks(projectId);
     logger.debug('[Projects v1] Unfiled the project\'s files by subject', { projectId, subjectsRemoved });
+
+    // Its history row, cursors and filings go; the filed documents stay or go with the store.
+    await deleteHistoryOfOwner('project', projectId);
 
     // Delete the project
     await repos.projects.delete(projectId);

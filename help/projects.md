@@ -108,8 +108,13 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/prospero")`
 
+## Keeping a History
+
+A project can keep a running history: once a day Quilltap records what its chats' rubric calls significant, and every character in the project's chats knows about it. Start one on the project page's **History** card. See [Running Histories](histories.md).
+
 ## Related Pages
 
+- [Running Histories](histories.md) — a daily record of what happens in the project's chats
 - [Project Chats](project-chats.md) — What a chat gains from belonging to a project
 - [Project Files](project-files.md) — Adding, browsing and organizing project files
 - [Project Characters](project-characters.md) — The character roster and file access

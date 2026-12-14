@@ -16,6 +16,7 @@
  * clean finish over the hole (bug 107).
  */
 
+import { runSceneClosePass } from '@/lib/scene-close/pass';
 import { BackgroundJob } from '@/lib/schemas/types';
 import { getRepositories } from '@/lib/repositories/factory';
 import {
@@ -122,6 +123,17 @@ export async function extractionContextForJob(
 export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> {
   const payload = job.payload as unknown as MemoryExtractionPayload;
   const pass = memoryExtractionPassOf(payload);
+  if (pass === 'scene-close') {
+    // A close's confirmed items, admitted for their witnesses: no model call,
+    // so no extraction context to build.
+    if (!payload.sceneCloseId) {
+      logger.warn('[MemoryExtraction] scene-close pass without a close id; skipping', { jobId: job.id, chatId: payload.chatId });
+      return;
+    }
+    const result = await runSceneClosePass(payload.sceneCloseId);
+    logger.info('[MemoryExtraction] Scene-close pass processed', { jobId: job.id, chatId: payload.chatId, ...result });
+    return;
+  }
   const ctx = await extractionContextForJob(job, payload.chatId, payload.connectionProfileId, {
     backfill: payload.backfill === true,
   });

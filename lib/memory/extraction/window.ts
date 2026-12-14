@@ -380,3 +380,94 @@ export function foldPassRange<T extends { id: string }>(
   const gap = messages.reduce((n, m) => (inWindow.has(m.id) ? n : n + 1), 0)
   return { messages, applied: true, gap }
 }
+
+// ============================================================================
+// Who heard what (scene closes)
+// ============================================================================
+
+/** A seat as the presence walk needs it. */
+export interface PresenceSeat {
+  id: string
+  characterId: string | null | undefined
+  createdAt?: string | null
+}
+
+/** Whether a Host row moves a seat in or out of the room, and which way. */
+function presenceChange(m: MessageEvent): { participantId: string; present: boolean } | null {
+  if (m.type !== 'message' || m.systemSender !== 'host') return null
+  const participantId = m.hostEvent?.participantId
+  if (!participantId) return null
+  if (m.systemKind === 'add') return { participantId, present: true }
+  if (m.systemKind === 'remove') return { participantId, present: false }
+  if (m.systemKind === 'status-change' && m.hostEvent?.toStatus) {
+    const to = m.hostEvent.toStatus
+    return { participantId, present: to === 'active' || to === 'silent' }
+  }
+  return null
+}
+
+/**
+ * Who heard each message of a chat, by seat id: the seats present when it
+ * was spoken (rebuilt from the Host's arrival, departure and status rows),
+ * narrowed by the whisper rule — a whisper is heard by its sender and its
+ * targets only. A seat with no Host row is present from its own creation; a
+ * seat whose first Host row is an arrival is absent before it.
+ *
+ * `messages` is the chat's whole transcript, chronological. The answer has an
+ * entry for every message.
+ */
+export function heardByEachMessage(
+  messages: readonly MessageEvent[],
+  seats: readonly PresenceSeat[],
+): Map<string, Set<string>> {
+  const firstChange = new Map<string, boolean>()
+  for (const m of messages) {
+    const change = presenceChange(m)
+    if (change && !firstChange.has(change.participantId)) firstChange.set(change.participantId, change.present)
+  }
+  const present = new Map<string, boolean>()
+  for (const seat of seats) {
+    // A seat whose first Host row is an arrival was not there before it.
+    present.set(seat.id, firstChange.get(seat.id) !== true)
+  }
+  const created = new Map(seats.map(s => [s.id, s.createdAt ? Date.parse(s.createdAt) : NaN]))
+
+  const heard = new Map<string, Set<string>>()
+  for (const m of messages) {
+    const change = presenceChange(m)
+    if (change) present.set(change.participantId, change.present)
+    const at = m.createdAt ? Date.parse(m.createdAt) : NaN
+    const listeners = new Set<string>()
+    for (const seat of seats) {
+      if (!present.get(seat.id)) continue
+      const since = created.get(seat.id)
+      if (Number.isFinite(since) && Number.isFinite(at) && (since as number) > at) continue
+      if (hasWhisperTargets(m) && m.participantId !== seat.id && !(m.targetParticipantIds ?? []).includes(seat.id)) continue
+      listeners.add(seat.id)
+    }
+    // The speaker always hears their own line.
+    if (m.participantId) listeners.add(m.participantId)
+    heard.set(m.id, listeners)
+  }
+  return heard
+}
+
+/**
+ * The witnesses of a range of messages: the characters whose seats heard at
+ * least one message in it. Worked out by code, never by a model.
+ */
+export function witnessesOfRange(
+  messageIds: readonly string[],
+  heard: ReadonlyMap<string, ReadonlySet<string>>,
+  seats: readonly PresenceSeat[],
+): string[] {
+  const seatCharacter = new Map(seats.map(s => [s.id, s.characterId ?? null]))
+  const witnesses = new Set<string>()
+  for (const id of messageIds) {
+    for (const seatId of heard.get(id) ?? []) {
+      const characterId = seatCharacter.get(seatId)
+      if (characterId) witnesses.add(characterId)
+    }
+  }
+  return [...witnesses]
+}

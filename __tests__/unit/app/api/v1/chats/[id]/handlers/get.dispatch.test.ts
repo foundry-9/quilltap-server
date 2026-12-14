@@ -87,6 +87,7 @@ const GET_ACTIONS = [
   'get-avatars',
   'avatar-timeline',
   'disguise-ledger',
+  'scene-closes',
   'get-state',
   'outfit',
   'outfit-summary',

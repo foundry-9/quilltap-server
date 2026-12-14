@@ -128,6 +128,10 @@ import { ChatHeaderBreadcrumb } from '@/components/chat/ChatHeaderBreadcrumb'
 import { ReplyAnnouncer } from '@/components/chat/ReplyAnnouncer'
 import { resolveChatSetting } from '@/lib/settings/chat-ladder'
 import { getErrorMessage } from '@/lib/error-utils'
+import { useSceneCloses, type SceneCloseView } from '@/lib/hooks/use-scene-closes'
+import { SceneCloseProvider } from '@/components/chat/scene-close/scene-close-context'
+import { showConfirmation } from '@/lib/alert'
+import { apiErrorMessage } from '@/lib/query/fetcher'
 
 export interface SalonViewProps {
   /** The conversation this Salon tab renders. */
@@ -1307,6 +1311,42 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
     setConversationSearch,
   })
 
+  // --- Scene closing ---
+  // Help and console chats keep no history; Salon chats and autonomous rooms do.
+  const closesOffered = !!chat && (chat.chatType === 'salon' || chat.chatType === 'autonomous' || !chat.chatType)
+  const sceneCloses = useSceneCloses(closesOffered ? id : null)
+  const sceneCloseCharacterNames = useMemo(() => new Map(
+    participantsWithImpersonation.participantData
+      .filter(p => p.character?.id && p.character?.name)
+      .map(p => [p.character!.id, p.character!.name]),
+  ), [participantsWithImpersonation.participantData])
+  const handleCloseSceneThrough = useCallback((messageId: string) => modals.openSceneClose(messageId), [modals])
+  const handleDismissBefore = useCallback(async (messageId: string) => {
+    const ok = await showConfirmation({
+      body: 'Dismiss everything before this message? Nothing in it will be filed to any history or closed scene, and the daily sweeps will pass over it.',
+      confirmLabel: 'Dismiss earlier messages',
+      tone: 'danger',
+    })
+    if (!ok) return
+    try {
+      await sceneCloses.dismissBefore.mutateAsync(messageId)
+      showSuccessToast('Everything before that message is dismissed.')
+    } catch (err) {
+      showErrorToast(apiErrorMessage(err, 'The messages could not be dismissed'))
+    }
+  }, [sceneCloses.dismissBefore])
+  const handleRemoveClose = useCallback(async (close: SceneCloseView) => {
+    await sceneCloses.remove.mutateAsync(close.id)
+  }, [sceneCloses.remove])
+  const handleCloseSceneFromDrawer = useCallback(() => {
+    const last = [...messages].reverse().find(m => m.role !== 'TOOL')
+    if (!last) {
+      showErrorToast('There is nothing in this chat to close yet.')
+      return
+    }
+    modals.openSceneClose(last.id)
+  }, [messages, modals])
+
   // --- Reattribute handler ---
   const handleReattribute = useCallback((messageId: string) => {
     const message = messages.find(m => m.id === messageId)
@@ -1469,6 +1509,13 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
         {greenRoom.pinned && (
           <GreenRoomPanel state={greenRoom.pinned} onToggle={greenRoom.toggle} onClose={greenRoom.dock} />
         )}
+        <SceneCloseProvider
+          closes={closesOffered ? sceneCloses.closes : []}
+          onCloseThrough={handleCloseSceneThrough}
+          onDismissBefore={handleDismissBefore}
+          onRemoveClose={handleRemoveClose}
+          characterNames={sceneCloseCharacterNames}
+        >
         <VirtualizedMessageList
           messages={renderMessages}
           renderItems={renderItems}
@@ -1531,6 +1578,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
           showScrollToBottom={isSettled && !isAtBottom}
           onScrollToBottom={scrollToBottom}
         />
+        </SceneCloseProvider>
 
         {/* Speaker Selector - shown when controlling multiple characters */}
         {participantsWithImpersonation.controlledCharacters.length >= 2 && (
@@ -1973,6 +2021,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
           }}
           onToolSettingsClick={modals.openToolSettings}
           onRunToolClick={() => modals.openRunTool()}
+          onCloseSceneClick={closesOffered ? handleCloseSceneFromDrawer : undefined}
           storyBackgroundsEnabled={chatSettings?.storyBackgroundsSettings?.enabled ?? false}
           onRegenerateBackgroundClick={chatControls.handleRegenerateBackground}
           // Visibility section

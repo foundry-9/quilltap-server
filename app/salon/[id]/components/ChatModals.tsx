@@ -27,6 +27,7 @@ import StandaloneGenerateImageDialog from '@/components/chat/StandaloneGenerateI
 import { keepGeneratedImages, type KeptPictureGroup } from '@/components/images/generate-image'
 import InsertAnnouncementDialog from '@/components/chat/InsertAnnouncementDialog'
 import InformDialog from '@/components/chat/InformDialog'
+import { SceneCloseDialog } from '@/components/chat/scene-close/SceneCloseDialog'
 import ComposeMailDialog from '@/components/chat/ComposeMailDialog'
 import ImpersonationVoiceDialog from '@/components/chat/ImpersonationVoiceDialog'
 import { showErrorToast } from '@/lib/toast'
@@ -111,6 +112,7 @@ export function ChatModals({
     standaloneGenerateImageOpen, closeStandaloneGenerateImage,
     insertAnnouncementOpen, closeInsertAnnouncement,
     informOpen, closeInform,
+    sceneCloseThrough, closeSceneClose,
     composeMailOpen, closeComposeMail,
     allLLMPauseModalOpen, setAllLLMPauseModalOpen,
     reattributeDialogState, setReattributeDialogState,
@@ -383,6 +385,13 @@ export function ChatModals({
           }}
         />
       )}
+
+      <SceneCloseDialog
+        isOpen={sceneCloseThrough !== null}
+        onClose={closeSceneClose}
+        chatId={chatId}
+        throughMessageId={sceneCloseThrough}
+      />
 
       <RunToolModal
         isOpen={runToolModalOpen}

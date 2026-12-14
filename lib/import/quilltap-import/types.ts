@@ -66,6 +66,7 @@ export interface AnyExportData {
   conversationAnnotations?: import('@/lib/schemas/types').ConversationAnnotation[];
   chatDocuments?: import('@/lib/schemas/chat-document.types').ChatDocument[];
   chatInforms?: import('@/lib/schemas/chat-inform.types').ChatInform[];
+  chatSceneCloses?: import('@/lib/schemas/history.types').ChatSceneClose[];
   // Outfit-history rows for the bundle's chats
   wardrobeHistory?: import('@/lib/schemas/chat-wardrobe-history.types').ChatWardrobeHistoryRow[];
   // Avatar-timeline rows for the bundle's chats

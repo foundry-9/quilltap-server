@@ -106,8 +106,13 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/settings?group=context-memory")`
 
+## Episodes From a Closed Scene
+
+When you close a scene by hand, each item you confirm becomes an episode memory for the characters who witnessed it, and those memories replace the automatic episodes for that stretch. A memory from a closed scene names the scene, so the character can reopen it. See [Closing a Scene](scene-closing.md).
+
 ## Related Pages
 
+- [Closing a Scene](scene-closing.md) — filing a stretch of a chat by hand
 - [Recall Relevance](memory-recall-relevance.md) — how Quilltap chooses which memories to show each turn
 - [Memory Maintenance](memory-maintenance.md) — tidying memories, with some protection for episodes
 - [Regenerate Conversation Summaries](conversation-summary-regenerate.md) — the summaries that carry the Timeline

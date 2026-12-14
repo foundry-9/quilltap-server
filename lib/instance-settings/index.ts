@@ -52,6 +52,8 @@ import {
   type BrahmaConsoleSettings,
   CalliopeSettingsSchema,
   type CalliopeSettings,
+  HistorySettingsSchema,
+  type HistorySettings,
   CharacterGenerationSettingsSchema,
   type CharacterGenerationSettings,
   CharacterLogSettingsSchema,
@@ -90,6 +92,7 @@ const KEY_LAST_MAINTENANCE_SWEEP_AT = 'lastMaintenanceSweepAt';
 const KEY_DATA_RETENTION = 'dataRetention';
 const KEY_BRAHMA_CONSOLE = 'brahmaConsole';
 const KEY_CALLIOPE = 'calliope';
+const KEY_HISTORY = 'history';
 const KEY_TABOO = 'taboo';
 const KEY_CHARACTER_GENERATION = 'characterGeneration';
 const KEY_CHAT_PARALLEL_CALLS = 'chatParallelCalls';
@@ -113,6 +116,7 @@ const DEFAULT_MEMORY_EXTRACTION_MODE_SETTINGS =
 const DEFAULT_DATA_RETENTION_SETTINGS = DEFAULTS.dataRetention.default as DataRetentionSettings;
 const DEFAULT_BRAHMA_CONSOLE_SETTINGS = DEFAULTS.brahmaConsole.default as BrahmaConsoleSettings;
 const DEFAULT_CALLIOPE_SETTINGS = DEFAULTS.calliope.default as CalliopeSettings;
+const DEFAULT_HISTORY_SETTINGS = DEFAULTS.history.default as HistorySettings;
 const DEFAULT_CHARACTER_GENERATION_SETTINGS = DEFAULTS.characterGeneration.default as CharacterGenerationSettings;
 const DEFAULT_CHAT_PARALLEL_CALLS_SETTINGS = DEFAULTS.chatParallelCalls.default as ChatParallelCallsSettings;
 const DEFAULT_WEB_SEARCH_SETTINGS = DEFAULTS.webSearch.default as WebSearchSettings;
@@ -414,6 +418,16 @@ export async function setWebSearchSettings(value: WebSearchSettings): Promise<We
  */
 export async function getBrahmaConsoleSettings(): Promise<BrahmaConsoleSettings> {
   return readJsonSetting(KEY_BRAHMA_CONSOLE, BrahmaConsoleSettingsSchema, DEFAULT_BRAHMA_CONSOLE_SETTINGS);
+}
+
+/** The running history's settings: drafting profile, standing-facts cap, Recent History size. */
+export async function getHistorySettings(): Promise<HistorySettings> {
+  return readJsonSetting(KEY_HISTORY, HistorySettingsSchema, DEFAULT_HISTORY_SETTINGS);
+}
+
+/** Persist the running history's settings; returns exactly what was stored. */
+export async function setHistorySettings(value: HistorySettings): Promise<HistorySettings> {
+  return writeJsonSetting(KEY_HISTORY, HistorySettingsSchema, value);
 }
 
 /** Calliope's settings: her default engine and her turn budget (defaults when unwritten). */
@@ -807,6 +821,7 @@ export type {
 export {
   BrahmaConsoleSettingsSchema,
   CalliopeSettingsSchema,
+  HistorySettingsSchema,
   CharacterGenerationSettingsSchema,
   CharacterLogSettingsSchema,
   ChatParallelCallsSettingsSchema,
@@ -822,6 +837,7 @@ export {
 export type {
   BrahmaConsoleSettings,
   CalliopeSettings,
+  HistorySettings,
   CharacterGenerationSettings,
   CharacterLogSettings,
   ChatParallelCallsSettings,

@@ -394,6 +394,22 @@ async function* streamChats(
       });
     }
 
+    // Scene closes, after the messages their ranges point at. The histories,
+    // sweep cursors and filings stay behind: they belong to this instance.
+    try {
+      const closes = await getRepositories().chatSceneCloses.findByChatId(id);
+      for (const close of closes) {
+        yield { kind: 'chat_scene_close', chatId: id, data: close };
+        bump(counts, 'chatSceneCloses');
+      }
+      logger.debug('Exported scene closes', { chatId: id, count: closes.length });
+    } catch (error) {
+      logger.warn('Failed to load scene closes for export', {
+        chatId: id,
+        error: getErrorMessage(error),
+      });
+    }
+
     // Every character's outfit timeline in this chat, cursor included.
     try {
       const historyRows = await getRepositories().wardrobeHistory.findByChatId(id);

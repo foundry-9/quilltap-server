@@ -324,6 +324,8 @@ import { dropChatConciergeOverrideMigration } from './drop-chat-concierge-overri
 // Scriptorium: transcripts rendered on demand; drop the stored copy
 import { dropChatRenderedMarkdownMigration } from './drop-chat-rendered-markdown';
 import { addChatInformsPermanentMigration } from './add-chat-informs-permanent';
+// The running history and scene closes: histories, sweep cursors, filings, the close ledger
+import { addHistoryAndSceneCloseTablesMigration } from './add-history-and-scene-close-tables';
 // Impersonated lines: impersonationVoiceRewrite (on/off) → impersonationVoiceMode (off / ask / always)
 import { impersonationVoiceModeMigration } from './impersonation-voice-mode';
 // Add textReplacementsEnabled column to chat_settings (Layer 1.5 master toggle)
@@ -1118,6 +1120,8 @@ export const migrations: Migration[] = [
   moveFileRowFactsOntoLinksMigration,
   // Files: the retired files table goes, once every row is accounted for
   dropFilesTableMigration,
+  // The running history and scene closes: histories, sweep cursors, filings, the close ledger
+  addHistoryAndSceneCloseTablesMigration,
 ];
 
 export {
@@ -1628,5 +1632,6 @@ export {
   copyFileMetadataBesideLinksMigration,
   moveFileRowFactsOntoLinksMigration,
   dropFilesTableMigration,
+  addHistoryAndSceneCloseTablesMigration,
 };
 

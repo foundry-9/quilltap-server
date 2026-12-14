@@ -50,6 +50,7 @@
               "conversationAnnotations": { "type": "array", "items": { "$ref": "#/$defs/ConversationAnnotation" } },
               "chatDocuments": { "type": "array", "items": { "$ref": "#/$defs/ChatDocument" } },
               "chatInforms": { "type": "array", "items": { "$ref": "#/$defs/ChatInform" } },
+              "chatSceneCloses": { "type": "array", "items": { "$ref": "#/$defs/ChatSceneClose" } },
               "wardrobeHistory": { "type": "array", "items": { "$ref": "#/$defs/WardrobeHistory" } },
               "avatarTimeline": { "type": "array", "items": { "$ref": "#/$defs/AvatarTimeline" } },
               "disguiseTimeline": { "type": "array", "items": { "$ref": "#/$defs/DisguiseTimeline" } }
@@ -386,6 +387,7 @@
         "conversationAnnotations": { "type": "integer", "minimum": 0 },
         "chatDocuments": { "type": "integer", "minimum": 0 },
         "chatInforms": { "type": "integer", "minimum": 0 },
+        "chatSceneCloses": { "type": "integer", "minimum": 0 },
         "wardrobeHistory": { "type": "integer", "minimum": 0 },
         "avatarTimeline": { "type": "integer", "minimum": 0 },
         "disguiseTimeline": { "type": "integer", "minimum": 0 },
@@ -1235,6 +1237,25 @@
         "permanent": { "type": "boolean", "default": false, "description": "A standing inform: delivered on every generation this seat makes in this chat until withdrawn, never consumed. Absent means false (a one-shot inform)." },
         "consumedAt": { "anyOf": [{ "$ref": "#/$defs/Timestamp" }, { "type": "null" }], "description": "When the row was consumed; on a standing row, its first delivery only." },
         "consumedByMessageId": { "anyOf": [{ "$ref": "#/$defs/UUID" }, { "type": "null" }], "description": "The assistant message whose generation delivered this row (the first such, for a standing row)." },
+        "createdAt": { "$ref": "#/$defs/Timestamp" },
+        "updatedAt": { "$ref": "#/$defs/Timestamp" }
+      }
+    },
+
+    "ChatSceneClose": {
+      "type": "object",
+      "description": "One scene close: the operator marked a stretch of the chat finished. A filed close keeps its all-seeing record (each confirmed item with its range, witnesses, scopes and world-change fact); a dismissed close records that nothing in the stretch is to be filed. The stretch starts after the previous close's message.",
+      "required": ["id", "chatId", "seq", "kind", "throughMessageId", "throughAt", "createdAt", "updatedAt"],
+      "additionalProperties": true,
+      "properties": {
+        "id": { "$ref": "#/$defs/UUID" },
+        "chatId": { "$ref": "#/$defs/UUID" },
+        "seq": { "type": "integer", "minimum": 1, "description": "1-based position among the chat's closes." },
+        "kind": { "type": "string", "enum": ["filed", "dismissed"] },
+        "throughMessageId": { "type": "string", "description": "The last message of the stretch." },
+        "throughAt": { "$ref": "#/$defs/Timestamp", "description": "That message's time: the fallback address when the message is later deleted." },
+        "title": { "type": "string" },
+        "record": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
         "createdAt": { "$ref": "#/$defs/Timestamp" },
         "updatedAt": { "$ref": "#/$defs/Timestamp" }
       }

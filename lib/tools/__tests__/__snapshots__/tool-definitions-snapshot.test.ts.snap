@@ -2189,6 +2189,10 @@ exports[`tool definitions: derived OpenAI parameters readConversation: parameter
       "minimum": 1,
       "type": "integer",
     },
+    "scene": {
+      "description": "Optional id of a closed scene (shown beside a memory as a scene handle). Reads just that scene, from the conversation it belongs to. Only works for a conversation you took part in.",
+      "type": "string",
+    },
   },
   "type": "object",
 }

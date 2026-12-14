@@ -111,6 +111,8 @@ export interface QuilltapExportCounts {
   conversationAnnotations?: number;
   chatDocuments?: number;
   chatInforms?: number;
+  /** Scene closes (`chat_scene_closes`) for exported chats. */
+  chatSceneCloses?: number;
   /** Outfit-history rows (`chat_wardrobe_history`) for exported chats. */
   wardrobeHistory?: number;
   /** Avatar-timeline rows (`chat_avatar_timeline`) for exported chats. */
@@ -294,6 +296,11 @@ export interface ChatsExportData {
    * reason as conversationAnnotations.
    */
   chatInforms?: import('@/lib/schemas/chat-inform.types').ChatInform[];
+  /**
+   * Scene closes (`chat_scene_closes`) of any exported chat: the ledger with
+   * each close's record. Histories, sweep cursors and filings do not travel.
+   */
+  chatSceneCloses?: import('@/lib/schemas/history.types').ChatSceneClose[];
   /**
    * Outfit-history rows (`chat_wardrobe_history`) for any exported chat: each
    * character's numbered timeline and its cursor. Optional — bundles written
@@ -969,6 +976,17 @@ export interface QtapChatInformRecord {
 }
 
 /**
+ * One scene close streamed after its chat's messages: the ledger row with its
+ * all-seeing record. Its message ids point at messages already seen in this
+ * stream.
+ */
+export interface QtapChatSceneCloseRecord {
+  kind: 'chat_scene_close';
+  chatId: string;
+  data: import('@/lib/schemas/history.types').ChatSceneClose;
+}
+
+/**
  * One outfit-history row streamed alongside its parent chat: one entry of one
  * character's numbered timeline, `isCurrent` marking the cursor. Ids are
  * source-instance ids; the importer mints a fresh `id`, remaps `chatId`,
@@ -1178,6 +1196,7 @@ export type QtapRecord =
   | QtapChatRecord
   | QtapChatMessageRecord
   | QtapChatInformRecord
+  | QtapChatSceneCloseRecord
   | QtapWardrobeHistoryRecord
   | QtapAvatarTimelineRecord
   | QtapDisguiseTimelineRecord

@@ -1135,5 +1135,9 @@ module.exports = [
   {
     "id": "drop-files-table-v1",
     "description": "Files: drop the retired files table once every row is accounted for"
+  },
+  {
+    "id": "add-history-and-scene-close-tables-v1",
+    "description": "The running history and scene closes: histories, sweep cursors, filings, the close ledger"
   }
 ];

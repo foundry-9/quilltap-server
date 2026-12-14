@@ -212,6 +212,8 @@ export interface ChatSidebarProps {
   conciergeProvenance?: ConciergeProvenanceNote
   onToolSettingsClick?: () => void
   onRunToolClick?: () => void
+  /** Close the scene through the latest message (Salon chats and autonomous rooms). */
+  onCloseSceneClick?: () => void
   storyBackgroundsEnabled?: boolean
   onRegenerateBackgroundClick?: () => void
 
@@ -612,6 +614,7 @@ export function ChatSidebar(props: ChatSidebarProps) {
             conciergeProvenance={props.conciergeProvenance}
             onToolSettingsClick={props.onToolSettingsClick}
             onRunToolClick={props.onRunToolClick}
+            onCloseSceneClick={props.onCloseSceneClick}
             storyBackgroundsEnabled={props.storyBackgroundsEnabled}
             onRegenerateBackgroundClick={props.onRegenerateBackgroundClick}
             sectionOpen={openSection === 'chat'}
@@ -1087,6 +1090,8 @@ interface ChatSectionProps {
   conciergeProvenance?: ConciergeProvenanceNote
   onToolSettingsClick?: () => void
   onRunToolClick?: () => void
+  /** Close the scene through the latest message (Salon chats and autonomous rooms). */
+  onCloseSceneClick?: () => void
   storyBackgroundsEnabled?: boolean
   onRegenerateBackgroundClick?: () => void
   sectionOpen: boolean
@@ -1115,6 +1120,7 @@ function ChatSection({
   conciergeProvenance,
   onToolSettingsClick,
   onRunToolClick,
+  onCloseSceneClick,
   storyBackgroundsEnabled,
   onRegenerateBackgroundClick,
   sectionOpen,
@@ -1445,6 +1451,19 @@ function ChatSection({
         >
           <Icon name="wrench" className="w-4 h-4" />
           <span>Run Tool…</span>
+        </button>
+      )}
+
+      {/* Close the scene through the latest message */}
+      {onCloseSceneClick && (
+        <button
+          type="button"
+          onClick={onCloseSceneClick}
+          className="qt-tool-palette-button"
+          title="Close the scene through the latest message"
+        >
+          <Icon name="book" className="w-4 h-4" />
+          <span>Close Scene…</span>
         </button>
       )}
 

@@ -37,11 +37,18 @@ const logger = createServiceLogger('Scriptorium:RenderChat');
  */
 export async function renderChatConversation(
   chat: Pick<ChatMetadata, 'id' | 'title' | 'createdAt' | 'updatedAt' | 'participants'>,
+  options: {
+    /** Render only these events (a closed scene's stretch), numbered from its start. */
+    onlyEventIds?: ReadonlySet<string>;
+  } = {},
 ): Promise<RenderedConversation | null> {
   const repos = getRepositories();
   const startTime = Date.now();
 
-  const events = await repos.chats.getMessages(chat.id);
+  const allEvents = await repos.chats.getMessages(chat.id);
+  const events = options.onlyEventIds
+    ? allEvents.filter((e) => options.onlyEventIds!.has(e.id))
+    : allEvents;
   if (events.length === 0) {
     logger.debug('No events to render', { chatId: chat.id });
     return null;

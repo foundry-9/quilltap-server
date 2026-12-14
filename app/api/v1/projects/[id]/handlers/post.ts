@@ -12,6 +12,7 @@ import { dispatchAction } from '@/lib/api/middleware/actions';
 import { handleAddCharacter, handleAddChat, handleAddFile, handleUpdateToolSettings } from '../actions';
 import type { RequestContext } from '@/lib/api/middleware';
 import { API } from '@/lib/api/contract';
+import { handleGetHistory, handleHistoryFiling, handleHistorySweepNow, handlePutHistory } from '@/lib/history/routes/owner-history-actions';
 
 
 /**
@@ -27,5 +28,7 @@ export async function handlePost(
     'add-chat': () => handleAddChat(req, projectId, ctx),
     'add-file': () => handleAddFile(req, projectId, ctx),
     'update-tool-settings': () => handleUpdateToolSettings(req, projectId, ctx),
+    'history-sweep': () => handleHistorySweepNow('project', projectId),
+    'history-filing': () => handleHistoryFiling(req, 'project', projectId),
   });
 }

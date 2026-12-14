@@ -40,7 +40,9 @@
 // 4 — Standing-instructions section (project + group `instructions`) added
 //     between the Taboo section and the tool instructions; see
 //     lib/chat/context/standing-instructions.ts.
-export const PROMPT_CACHE_STRUCTURE_VERSION = 4
+// 5 — Standing-facts section (each history in scope's standing.md) added
+//     after the standing instructions; see lib/chat/context/standing-facts.ts.
+export const PROMPT_CACHE_STRUCTURE_VERSION = 5
 
 export function buildCharacterCacheKey(characterId: string | undefined): string | undefined {
   if (!characterId) return undefined

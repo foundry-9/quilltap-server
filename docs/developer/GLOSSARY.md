@@ -60,4 +60,11 @@ When a personified feature "speaks" via a synthetic message, its avatar lives at
 | Term | Meaning |
 |---|---|
 | **glyph** | The small mark that stands for a thing (a tag, a group, a project, an Atlas entry, an Inventory object) in a row, chip, badge or card: its SVG, else its emoji, else the surface's fallback. Drawn only by `<Glyph>` (`components/ui/glyph.tsx`), edited by `GlyphEditor`, sanitised by `lib/glyph/`. Display only: no glyph reaches a model. See [frontend.md](rules/frontend.md) and [item-families.md](rules/item-families.md). |
+| **history** | A project's, a group's or Quilltap General's running record: a `histories` row and the `Knowledge/History/` folder in the owner's store. Kept by `lib/history/`. See [scene-closing-and-history.md](features/scene-closing-and-history.md). |
+| **rubric** | `Knowledge/History/instructions.md`: the operator's plain-language note on what counts as significant for a history (`embed: false`). |
+| **sweep** | The daily `HISTORY_SWEEP` job that reads what is new in a history's source chats and files an entry (`lib/history/sweep.ts`). |
+| **entry** | One dated document in a history (`Knowledge/History/<date>.md`), recorded by a `history_filings` row. |
+| **standing facts** | `Knowledge/History/standing.md`: what is true now in a history's scope, carried in system block 1 by `lib/chat/context/standing-facts.ts`. Not the standing *instructions*. |
+| **scene close** | The operator marking a stretch of one chat finished (`chat_scene_closes`, `lib/scene-close/`): `filed` with an all-seeing record, or `dismissed`. |
+| **witnesses** | The characters who heard at least one message of an item's range, worked out by code (`heardByEachMessage` / `witnessesOfRange`, `lib/memory/extraction/window.ts`). |
 | **emoji field** | A plain input whose value is a glyph's emoji, with `:shortcode:` entry: `EmojiField` (`components/ui/emoji-field.tsx`). Not the Salon composer or any Lexical editor. |

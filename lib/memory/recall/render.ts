@@ -100,6 +100,16 @@ export function formatDigestProvenance(memory: Pick<Memory, 'source' | 'consolid
   return ` (from ${count} ${count === 1 ? 'note' : 'notes'})`
 }
 
+/**
+ * The handle a memory written by a scene close carries: the close id to pass
+ * as `read_conversation`'s `scene`, so the character can reopen the scene.
+ * Only memories carry it; a history entry (which reaches characters who were
+ * not there) never does.
+ */
+export function formatSceneHandle(memory: Pick<Memory, 'sceneCloseId'>): string {
+  return memory.sceneCloseId ? ` _(scene \`${memory.sceneCloseId}\`: pass as read_conversation's scene to reopen it)_` : ''
+}
+
 /** Is this keyword one of the targeting tags (`past`, `scope: narrow`, `history`, …)? */
 export function isTargetingKeyword(keyword: string): boolean {
   const kw = keyword.trim().toLowerCase()
@@ -161,7 +171,7 @@ export function renderArchive(
       : memory.summary?.trim() || memory.content?.trim() || ''
     if (!body) continue
     const prefix = formatMemorySubjectPrefix(memory.aboutCharacterId, subject)
-    const line = `- ${dateTag(memory)}${prefix}${body}${formatDigestProvenance(memory)}${formatKeywordsTag(memory.keywords)}`
+    const line = `- ${dateTag(memory)}${prefix}${body}${formatDigestProvenance(memory)}${formatSceneHandle(memory)}${formatKeywordsTag(memory.keywords)}`
     const lineTokens = estimateTokens(`${line}\n`, provider)
     if (tokens + lineTokens > maxTokens) break
     parts.push(line)
@@ -195,7 +205,7 @@ export function renderInnerCircle(
     const body = memory.content?.trim() || memory.summary?.trim() || ''
     if (!body) return []
     const prefix = formatMemorySubjectPrefix(memory.aboutCharacterId, subject)
-    const line = `- ${dateTag(memory)}${prefix}${body}${formatDigestProvenance(memory)}${formatKeywordsTag(memory.keywords)}`
+    const line = `- ${dateTag(memory)}${prefix}${body}${formatDigestProvenance(memory)}${formatSceneHandle(memory)}${formatKeywordsTag(memory.keywords)}`
     return [{ ...entry, body, line, tokens: estimateTokens(`${line}\n`, provider) }]
   })
   let tokens = headerTokens
@@ -258,7 +268,7 @@ export function renderHead(
       : memory.summary?.trim() || memory.content?.trim() || ''
     if (!body) continue
     const prefix = formatMemorySubjectPrefix(memory.aboutCharacterId, subject)
-    const line = `${ageTag(memory, now)} ${prefix}${body}${formatDigestProvenance(memory)}${formatKeywordsTag(memory.keywords)}`
+    const line = `${ageTag(memory, now)} ${prefix}${body}${formatDigestProvenance(memory)}${formatSceneHandle(memory)}${formatKeywordsTag(memory.keywords)}`
     const lineTokens = estimateTokens(`${line}\n`, provider)
     if (tokens + lineTokens > options.maxTokens) break
     entries.push(line)
@@ -370,7 +380,7 @@ export function renderInterCharacter(
     }
     for (const memory of ordered) {
       const body = memory.content?.trim() || memory.summary
-      const line = `- About ${name}: [${formatMemoryAge(memory, now)}] ${body}${formatDigestProvenance(memory)}${formatKeywordsTag(memory.keywords)}`
+      const line = `- About ${name}: [${formatMemoryAge(memory, now)}] ${body}${formatDigestProvenance(memory)}${formatSceneHandle(memory)}${formatKeywordsTag(memory.keywords)}`
       const lineTokens = estimateTokens(`${line}\n`, provider)
       if (tokens + lineTokens > maxTokens) break
       parts.push(line)

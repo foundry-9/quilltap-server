@@ -26,6 +26,8 @@ Which icons you see depends on the message:
 | Refresh | **Regenerate response** | Character messages |
 | Shield | **Try uncensored** | Character messages (not on a Locked chat) |
 | Swap | **Re-attribute to a different participant** | Chats with another participant to move the message to |
+| Book | **Close the scene through here** | Messages after the chat's latest scene close (Salon chats and autonomous rooms). See [Closing a Scene](scene-closing.md). |
+| Crossed-out eye | **Dismiss everything before here** | The same messages |
 | Chip | **View LLM request/response logs** | Character messages that have logs |
 | Send | **Resend this message** | Your last message, when no reply has followed it |
 | Arrows with a count such as 2/3 | **Previous response** / **Next response** | Character messages that have more than one version |

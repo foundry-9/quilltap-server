@@ -32,6 +32,7 @@ import type {
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import type { ChatInform } from '@/lib/schemas/chat-inform.types';
+import type { History, HistorySweepCursor, HistoryFiling, ChatSceneClose } from '@/lib/schemas/history.types';
 import type { TextReplacementRule } from '@/lib/schemas/text-replacement.types';
 import type { WardrobeWearStatsRow } from '@/lib/schemas/wardrobe-wear.types';
 import type { ChatWardrobeHistoryRow } from '@/lib/schemas/chat-wardrobe-history.types';
@@ -287,6 +288,11 @@ export interface BackupManifest {
     chatDocuments?: number;
     /** Number of ChatInform rows (out-of-character passages handed to seats) */
     chatInforms?: number;
+    /** Number of running-history rows, sweep cursors, filings and scene closes */
+    histories?: number;
+    historySweepCursors?: number;
+    historyFilings?: number;
+    chatSceneCloses?: number;
     /** Number of instance_settings key/value rows */
     instanceSettings?: number;
     /** Number of EmbeddingStatus entities */
@@ -451,6 +457,17 @@ export interface BackupData {
    * after a restore.
    */
   chatInforms?: ChatInform[];
+  /** Running histories (one per owner), with their sweep settings. */
+  histories?: History[];
+  /**
+   * Where each history's sweep has read each chat to. Carried so a restored
+   * instance does not sweep the same messages again.
+   */
+  historySweepCursors?: HistorySweepCursor[];
+  /** What each history filed (entries and standing-facts proposals) and their review state. */
+  historyFilings?: HistoryFiling[];
+  /** The ledger of scene closes, with each close's all-seeing record. */
+  chatSceneCloses?: ChatSceneClose[];
 
   /**
    * Array of instance_settings key/value pairs. Includes references to
@@ -743,6 +760,11 @@ export interface RestoreSummary {
   chatDocuments?: number;
   /** Number of ChatInform rows restored */
   chatInforms?: number;
+  /** Running-history rows, sweep cursors, filings and scene closes restored */
+  histories?: number;
+  historySweepCursors?: number;
+  historyFilings?: number;
+  chatSceneCloses?: number;
 
   /** Number of instance_settings rows restored */
   instanceSettings?: number;

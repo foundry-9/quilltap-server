@@ -13,6 +13,7 @@ import { useId, useState } from 'react'
 import { GroupMembersCard } from '../components/GroupMembersCard'
 import { GroupLinkedStoresCard } from '../components/GroupLinkedStoresCard'
 import { GroupScenariosCard } from '../components/GroupScenariosCard'
+import { HistoryCard } from '@/components/history/HistoryCard'
 import { useGroupDetail } from '../hooks/useGroupDetail'
 import { useGroupMembers } from '../hooks/useGroupMembers'
 import { useOwnerStoreLinks } from '@/lib/hooks/use-owner-store-links'
@@ -34,6 +35,7 @@ export function GroupDetailView({ groupId, onBack }: GroupDetailViewProps) {
   const [membersExpanded, setMembersExpanded] = useState(false)
   const [storesExpanded, setStoresExpanded] = useState(false)
   const [scenariosExpanded, setScenariosExpanded] = useState(false)
+  const [historyExpanded, setHistoryExpanded] = useState(false)
   const [showStateModal, setShowStateModal] = useState(false)
 
   // Every read here is a query under the `groups` prefix (or the character
@@ -216,6 +218,14 @@ export function GroupDetailView({ groupId, onBack }: GroupDetailViewProps) {
           groupId={groupId}
           expanded={scenariosExpanded}
           onToggle={() => setScenariosExpanded(!scenariosExpanded)}
+        />
+
+        <HistoryCard
+          ownerKind="group"
+          ownerId={groupId}
+          ownerName={group.name}
+          expanded={historyExpanded}
+          onToggle={() => setHistoryExpanded(!historyExpanded)}
         />
       </div>
 

@@ -18,7 +18,8 @@
  *     transcripts no row names (a chat delete cascades the rows away);
  *  7. orphaned thumbnail-cache entries whose source file is gone;
  *  8–9. the fold OTHER and episode catch-ups;
- *  10. the Built-in (TF-IDF) vocabulary drift check (`checkBuiltinRefit`).
+ *  10. the Built-in (TF-IDF) vocabulary drift check (`checkBuiltinRefit`);
+ *  11. the running histories' daily sweeps (`enqueueDueHistorySweeps`).
  *
  * ## Why parent-side, not a forked-child job
  * The asset collapse and orphan sweep bottom out in `deleteWithGC`, which opens
@@ -50,6 +51,7 @@ import { collapseStaleChatAssets } from './maintenance/collapse-stale-chat-asset
 import { collapseStaleChatCaches } from './maintenance/collapse-stale-chat-caches';
 import { sweepOrphanedThumbnails } from './maintenance/sweep-orphaned-thumbnails';
 import { enqueueFoldCatchups } from './maintenance/fold-catchup';
+import { enqueueDueHistorySweeps } from './maintenance/history-sweeps';
 import { checkBuiltinRefit } from '@/lib/embedding/builtin-refit-policy';
 import type { ExtractionCursorMap } from '@/lib/schemas/memory-extraction-cursor.types';
 import type { ChatMetadata } from '@/lib/schemas/types';
@@ -93,6 +95,8 @@ export interface MaintenanceSweepSummary {
   foldEpisodeCatchup: { enqueued: number; deferred: number };
   /** Why the Built-in (TF-IDF) vocabulary was refit this pass, if it was. */
   builtinRefit: { reason: string | null; enqueued: boolean };
+  /** History sweeps queued for histories with unread source chats. */
+  historySweeps: { enqueued: number; alreadyRunning: number };
   /** Sweeps that threw (and were swallowed so the rest could run). */
   failures: string[];
 }
@@ -193,6 +197,7 @@ export async function runScheduledMaintenance(): Promise<MaintenanceSweepSummary
     foldOtherCatchup: { enqueued: 0, deferred: 0 },
     foldEpisodeCatchup: { enqueued: 0, deferred: 0 },
     builtinRefit: { reason: null, enqueued: false },
+    historySweeps: { enqueued: 0, alreadyRunning: 0 },
     failures: [],
   };
 
@@ -294,6 +299,12 @@ export async function runScheduledMaintenance(): Promise<MaintenanceSweepSummary
   await runSweep(summary, 'builtin-refit', 'TF-IDF refit check failed — continuing',
     () => checkBuiltinRefit(),
     (result) => { summary.builtinRefit = { reason: result.reason, enqueued: result.enqueued }; });
+
+  // 11. Running histories: one HISTORY_SWEEP job per history with unread,
+  //     quiet source chats; the drafting runs in the job child.
+  await runSweep(summary, 'history-sweeps', 'History sweep step failed — continuing',
+    () => enqueueDueHistorySweeps(),
+    (result) => { summary.historySweeps = result; });
 
   try {
     await setLastMaintenanceSweepAt();

@@ -413,6 +413,7 @@ export async function assembleRecall(plan: RecallPlan): Promise<RecallBundle> {
           selection: plan.recap.selection,
           userId: plan.userId,
           chatId: plan.chat.id,
+          projectId: plan.chat.projectId ?? null,
           uncensoredFallback: plan.recap.uncensoredFallback,
           maxContext: plan.recap.maxContext,
           relevanceQuery: useTurnQuery ? query!.text : plan.recap.fallbackQuery,

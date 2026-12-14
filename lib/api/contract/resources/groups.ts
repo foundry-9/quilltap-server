@@ -18,6 +18,7 @@ import {
   removeMemberSchema,
   updateGroupSchema,
 } from '../schemas/groups';
+import { historyFilingActionSchema, updateHistorySchema } from '../schemas/history';
 
 export const groups = defineResource({
   name: 'groups',
@@ -38,12 +39,22 @@ export const groups = defineResource({
         actions: {
           members: read("List the group's member characters, archived ones flagged"),
           'get-state': read("Get the group's own state"),
+          history: read("Read the group's running history, with the filings that want attention"),
         },
       },
-      POST: { actions: { addMember: write('Add a character to the group; archived characters are refused', { input: addMemberSchema }) } },
+      POST: {
+        actions: {
+          addMember: write('Add a character to the group; archived characters are refused', { input: addMemberSchema }),
+          'history-sweep': write("Queue a sweep of the group's history now; the sweep calls a provider"),
+          'history-filing': write("Mark a history entry reviewed, delete it, or accept or discard a standing-facts proposal (accepting may call a provider)", { input: historyFilingActionSchema }),
+        },
+      },
       PUT: {
         default: write("Update a group's name, description, instructions, color or icon", { input: updateGroupSchema }),
-        actions: { 'set-state': write("Replace the group's state") },
+        actions: {
+          'set-state': write("Replace the group's state"),
+          history: write("Start the group's running history, or change its sweep and the projects it reads", { input: updateHistorySchema }),
+        },
       },
       DELETE: {
         default: destructive('Delete a group, its memberships and its store links; its own store is left orphaned'),

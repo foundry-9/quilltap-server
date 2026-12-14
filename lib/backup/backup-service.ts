@@ -260,6 +260,16 @@ async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; 
   );
   const chatInforms = chatInformsArrays.flat();
 
+  // Running histories, their sweep cursors and filings, and the scene-close
+  // ledger. The cursors must travel, or a restored instance would sweep the
+  // same messages again.
+  const [histories, historySweepCursors, historyFilings, chatSceneCloses] = await Promise.all([
+    globalRepos.histories.findAllOrThrow(),
+    globalRepos.historySweepCursors.findAllOrThrow(),
+    globalRepos.historyFilings.findAllOrThrow(),
+    globalRepos.chatSceneCloses.findAllOrThrow(),
+  ]);
+
   // Collect conversation chunks for every user chat, encoding embeddings as
   // number arrays so they survive JSON. Chunks include the embedding so the
   // restored instance does not have to re-embed an entire chat history.
@@ -437,6 +447,10 @@ async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; 
     conversationAnnotations,
     chatDocuments,
     chatInforms,
+    histories,
+    historySweepCursors,
+    historyFilings,
+    chatSceneCloses,
     instanceSettings,
     embeddingStatus,
     conversationChunks,
@@ -548,6 +562,10 @@ function createManifest(
       userInstalledThemes: countUserInstalledThemes(),
       chatDocuments: data.chatDocuments?.length || 0,
       chatInforms: data.chatInforms?.length || 0,
+      histories: data.histories?.length || 0,
+      historySweepCursors: data.historySweepCursors?.length || 0,
+      historyFilings: data.historyFilings?.length || 0,
+      chatSceneCloses: data.chatSceneCloses?.length || 0,
       instanceSettings: data.instanceSettings?.length || 0,
       embeddingStatus: data.embeddingStatus?.length || 0,
       conversationChunks: data.conversationChunks?.length || 0,
@@ -741,6 +759,11 @@ export async function createBackup(
     // Inform rows (4.10). Optional on the way back in, like every file above,
     // so an older restorer simply does not see it.
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'chat-informs.json'), data.chatInforms || []);
+    // Running histories and scene closes (4.19). Optional on the way back in.
+    await writeJsonArrayFile(path.join(stagingDir, 'data', 'histories.json'), data.histories || []);
+    await writeJsonArrayFile(path.join(stagingDir, 'data', 'history-sweep-cursors.json'), data.historySweepCursors || []);
+    await writeJsonArrayFile(path.join(stagingDir, 'data', 'history-filings.json'), data.historyFilings || []);
+    await writeJsonArrayFile(path.join(stagingDir, 'data', 'chat-scene-closes.json'), data.chatSceneCloses || []);
     // Derived embedding collections. A compact backup omits the files
     // outright rather than writing empty arrays — the restore reader treats
     // all of these as optional (`readJsonArrayFileOptional`), so an absent

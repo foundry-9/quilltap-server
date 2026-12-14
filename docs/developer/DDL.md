@@ -1069,6 +1069,124 @@ buffered job-child write could clobber.
 - Consumed rows are **kept**. They are tiny, they are what makes a swipe honest,
   and the chat's cascade removes them. There is no sweep.
 
+### histories
+
+```sql
+CREATE TABLE "histories" (
+  "id" TEXT PRIMARY KEY,
+  "ownerKind" TEXT NOT NULL,          -- 'project' | 'group' | 'general'
+  "ownerId" TEXT,                     -- the project's or group's id; NULL for Quilltap General
+  "sweepEnabled" INTEGER NOT NULL DEFAULT 0,
+  "sourceProjectIds" TEXT NOT NULL DEFAULT '[]',  -- JSON: a group's narrowing; empty = every chat
+  "sweepFrom" TEXT NOT NULL,          -- nothing spoken before this is ever swept
+  "lastSweptAt" TEXT,
+  "createdAt" TEXT NOT NULL,
+  "updatedAt" TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX "idx_histories_owner" ON "histories" ("ownerKind", COALESCE("ownerId", ''));
+```
+
+Added in 4.19 (`add-history-and-scene-close-tables-v1`): a project's, a
+group's or Quilltap General's **running history**, one per owner. The
+documents live in `Knowledge/History/` in the owner's store
+(`instructions.md` the rubric, `standing.md` the standing facts, dated
+entries); this row holds the daily sweep's settings, so editing the rubric
+cannot change what is read. General is never swept. Written only by
+`lib/history/` (`upsertForOwner` behind the unique owner index); deleting a
+project or a group deletes its row, cursors and filings
+(`deleteHistoryOfOwner`). Design of record:
+[scene-closing-and-history.md](features/scene-closing-and-history.md).
+
+### history_sweep_cursors
+
+```sql
+CREATE TABLE "history_sweep_cursors" (
+  "id" TEXT PRIMARY KEY,              -- "<historyId>:<chatId>"
+  "historyId" TEXT NOT NULL,
+  "chatId" TEXT NOT NULL,
+  "lastMessageId" TEXT NOT NULL,      -- the last message the sweep read
+  "lastMessageAt" TEXT NOT NULL,      -- its time: the fallback when the message is deleted
+  "createdAt" TEXT NOT NULL,
+  "updatedAt" TEXT NOT NULL,
+  UNIQUE ("historyId", "chatId"),
+  FOREIGN KEY ("chatId") REFERENCES "chats"("id") ON DELETE CASCADE
+);
+
+CREATE INDEX "idx_history_sweep_cursors_chat" ON "history_sweep_cursors" ("chatId");
+```
+
+Where each history's sweep has read each chat to. Moves only past messages
+that were read; a scene close (filed or dismissed) moves every history's cursor
+for its chat forward to the close's last message when it is behind, and
+nothing moves one back. `setCursor` is a one-statement upsert. Backed up (a
+restored instance must not sweep the same messages again); not exported.
+
+### history_filings
+
+```sql
+CREATE TABLE "history_filings" (
+  "id" TEXT PRIMARY KEY,
+  "historyId" TEXT NOT NULL,
+  "kind" TEXT NOT NULL,               -- 'entry' | 'standing-proposal'
+  "origin" TEXT NOT NULL,             -- 'sweep' | 'close'
+  "sceneCloseId" TEXT,                -- the close, when origin = 'close'
+  "mountPointId" TEXT,                -- the document written (an entry)
+  "path" TEXT,
+  "runId" TEXT,                       -- one sweep run's (or one close's) filings share it
+  "leads" TEXT NOT NULL DEFAULT '[]', -- JSON: the items' bold leads, read by Recent History
+  "sources" TEXT NOT NULL DEFAULT '[]', -- JSON: per chat, the first and last message read; never text
+  "itemCount" INTEGER NOT NULL DEFAULT 0,
+  "facts" TEXT NOT NULL DEFAULT '[]', -- JSON: a proposal's world-change facts
+  "proposedText" TEXT,                -- a proposal's whole standing-facts file
+  "baseMtime" REAL,                   -- the file's mtime the proposal was built against (NULL: no file)
+  "status" TEXT NOT NULL,             -- entry: 'unreviewed' | 'reviewed'; proposal: 'pending' | 'accepted' | 'discarded'
+  "filedAt" TEXT NOT NULL,
+  "settledAt" TEXT,
+  "createdAt" TEXT NOT NULL,
+  "updatedAt" TEXT NOT NULL
+);
+
+CREATE INDEX "idx_history_filings_history" ON "history_filings" ("historyId", "filedAt");
+CREATE INDEX "idx_history_filings_close" ON "history_filings" ("sceneCloseId");
+```
+
+What each history filed and whether the operator has reviewed it. Entries are
+filed first and reviewed after; a standing-facts proposal is reviewed first
+and accepted with `writeDocument` under `baseMtime` (a conflict proposes
+again). A later sweep that finds a pending proposal updates it in place with
+every fact not yet accepted. An entry a close wrote is `reviewed` from the
+start. The files may be edited or deleted freely; nothing infers state from
+them.
+
+### chat_scene_closes
+
+```sql
+CREATE TABLE "chat_scene_closes" (
+  "id" TEXT PRIMARY KEY,
+  "chatId" TEXT NOT NULL,
+  "seq" INTEGER NOT NULL,             -- 1-based position among the chat's closes
+  "kind" TEXT NOT NULL,               -- 'filed' | 'dismissed'
+  "throughMessageId" TEXT NOT NULL,   -- the stretch's last message
+  "throughAt" TEXT NOT NULL,          -- its time: the fallback address when it is deleted
+  "title" TEXT NOT NULL DEFAULT '',
+  "record" TEXT NOT NULL DEFAULT '[]', -- JSON: the confirmed items, whispers and all
+  "createdAt" TEXT NOT NULL,
+  "updatedAt" TEXT NOT NULL,
+  UNIQUE ("chatId", "seq"),
+  FOREIGN KEY ("chatId") REFERENCES "chats"("id") ON DELETE CASCADE
+);
+```
+
+The ledger of scene closes. A stretch's start is not stored: it is the message
+after the previous close's `throughMessageId`, or the chat's first message.
+`record` is the all-seeing account (each item's text, message range,
+witnesses, scopes and world-change fact); it is in no document store, so no
+character's document tools reach it. Written only by `lib/scene-close/`
+(file, dismiss, remove the latest); where each item went is in
+`history_filings` by `sceneCloseId`, and its witnesses' memories carry
+`memories.sceneCloseId`. Backed up and carried by a chat's `.qtap` export.
+
 ### terminal_sessions
 
 ```sql
@@ -1606,6 +1724,7 @@ CREATE TABLE "memories" (
   "embedding" BLOB,
   "source" TEXT DEFAULT 'MANUAL',
   "sourceMessageId" TEXT,
+  "sceneCloseId" TEXT,              -- the scene close that wrote it (4.19)
   "lastAccessedAt" TEXT,
   "createdAt" TEXT NOT NULL,
   "updatedAt" TEXT NOT NULL,
@@ -1635,7 +1754,10 @@ CREATE INDEX "idx_memories_reinforcedImportance" ON "memories" ("reinforcedImpor
 CREATE INDEX "idx_memories_character_tier" ON "memories" ("characterId", "tier");  -- added in 4.10 (add-memory-tiers-v1)
 CREATE INDEX "idx_memories_supersededById" ON "memories" ("supersededById") WHERE "supersededById" IS NOT NULL;  -- added in 4.10 (add-memories-superseded-by-index-v1): the delete chokepoint's "members of a deleted digest" lookup
 CREATE INDEX "idx_memories_keystone" ON "memories" ("characterId", "aboutCharacterId") WHERE "keystone" = 1;  -- added in 4.11 (add-memory-keystone-v1): the frozen archive's keystone reads (findKeystones / countKeystones)
+CREATE INDEX "idx_memories_sceneCloseId" ON "memories" ("sceneCloseId");  -- added in 4.19 (add-history-and-scene-close-tables-v1): a close's memories, retired when the close is removed
 ```
+
+`sceneCloseId` (4.19): the `chat_scene_closes` row whose `scene-close` pass admitted this memory. The memories of one close share it and are siblings (none is linked as a fragment of another); recall prints it as the handle `read_conversation` takes as `scene`. Removing the close retires them (`retireMemories`, reason `scene-close-removed`).
 
 `aboutCharacterId` semantics: the character the memory is *about*. Three buckets are valid:
 

@@ -8,6 +8,7 @@ import { handleOpenChat } from '../actions/open';
 import { handleVisit } from '../actions/visit';
 import { TURN_ACTION_KINDS } from '../actions/turn';
 import { NextRequest, NextResponse } from 'next/server';
+import { handleSceneClose, handleSceneCloseDismissBefore, handleSceneCloseDraft, handleSceneCloseStanding } from '@/lib/scene-close/routes/scene-close-actions';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { notFound } from '@/lib/api/responses';
 import { handleDisguise } from '../actions/disguise';
@@ -155,5 +156,9 @@ export async function handlePost(
     'storyteller-run': () => handleStorytellerRunAction(req, chatId, ctx),
     'storyteller-ask': () => handleStorytellerAsk(req, chatId, ctx),
     'storyteller-lie': () => handleStorytellerLie(req, chatId),
+    'scene-close-draft': () => handleSceneCloseDraft(req, chatId),
+    'scene-close-standing': () => handleSceneCloseStanding(req, chatId),
+    'scene-close': () => handleSceneClose(req, chatId),
+    'scene-close-dismiss-before': () => handleSceneCloseDismissBefore(req, chatId),
   });
 }

@@ -45,6 +45,7 @@ const TYPE_BADGE_CLASSES: Record<LLMLogType, string> = {
   STORYTELLER_BID: 'qt-bg-primary/15 qt-text-primary',
   ATLAS_LORE_DRAFT: 'qt-bg-info/15 qt-text-info',
   WARDROBE_INSTRUCTION_DESIGN: 'qt-bg-info/15 qt-text-info',
+  HISTORY: 'qt-bg-secondary/50 qt-text-secondary',
 }
 
 const TYPE_LABELS: Record<LLMLogType, string> = {
@@ -78,6 +79,7 @@ const TYPE_LABELS: Record<LLMLogType, string> = {
   STORYTELLER_BID: 'Bid',
   ATLAS_LORE_DRAFT: 'Atlas',
   WARDROBE_INSTRUCTION_DESIGN: 'Wardrobe',
+  HISTORY: 'History',
 }
 
 function formatTokens(log: LLMLog): string {

@@ -53,6 +53,8 @@ export const ALL_REALTIME_PREFIXES: readonly QueryKeyPrefix[] = [
   queryKeys.agentRuns.all,
   queryKeys.themes.all,
   queryKeys.themeDrafts.all,
+  queryKeys.histories.all,
+  queryKeys.chats.sceneClosesAll,
 ]
 
 /**
@@ -145,6 +147,10 @@ export function queryKeysForTopic(topic: string, id?: string): readonly QueryKey
     case 'agentRuns':
       // Scoped by the run's scope (a chat id, or the Workbench): that log re-reads.
       return id ? [queryKeys.agentRuns.scope(id)] : [queryKeys.agentRuns.all]
+
+    case 'histories':
+      // History cards, and the Salon's close dividers (a close publishes this).
+      return [queryKeys.histories.all, queryKeys.chats.sceneClosesAll]
 
     case 'themes':
       // Installed themes and the drafts (an install bumps a draft's version).

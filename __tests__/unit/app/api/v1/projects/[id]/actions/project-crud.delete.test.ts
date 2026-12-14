@@ -14,6 +14,10 @@ jest.mock('@/lib/logger', () => {
   return { logger }
 })
 
+jest.mock('@/lib/history/manage', () => ({
+  deleteHistoryOfOwner: jest.fn(async () => undefined),
+}))
+
 import { handleDeleteProject } from '@/app/api/v1/projects/[id]/actions/project-crud'
 
 const PROJECT_ID = 'project-1'

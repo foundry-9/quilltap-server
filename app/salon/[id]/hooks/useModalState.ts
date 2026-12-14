@@ -57,6 +57,8 @@ export function useModalState() {
   const [insertAnnouncementOpen, setInsertAnnouncementOpen] = useState(false)
   const [composeMailOpen, setComposeMailOpen] = useState(false)
   const [informOpen, setInformOpen] = useState(false)
+  /** The message a scene close runs through, while the close dialog is open. */
+  const [sceneCloseThrough, setSceneCloseThrough] = useState<string | null>(null)
   const [editEnclaveModalOpen, setEditEnclaveModalOpen] = useState(false)
   const [showPreview, setShowPreview] = useState(false)
   const [showParticipantSidebar, setShowParticipantSidebar] = useState(true)
@@ -69,6 +71,8 @@ export function useModalState() {
 
   // Convenience open/close helpers
   const openGallery = useCallback(() => setGalleryOpen(true), [])
+  const openSceneClose = useCallback((throughMessageId: string) => setSceneCloseThrough(throughMessageId), [])
+  const closeSceneClose = useCallback(() => setSceneCloseThrough(null), [])
   const closeGallery = useCallback(() => setGalleryOpen(false), [])
   const openChatProject = useCallback(() => setChatProjectModalOpen(true), [])
   const closeChatProject = useCallback(() => setChatProjectModalOpen(false), [])
@@ -164,6 +168,8 @@ export function useModalState() {
     openComposeMail, closeComposeMail,
     informOpen,
     openInform, closeInform,
+    sceneCloseThrough,
+    openSceneClose, closeSceneClose,
     editEnclaveModalOpen,
     openEditEnclave, closeEditEnclave,
   }

@@ -14,6 +14,7 @@ import * as S from '@/lib/schemas/types'
 import * as MI from '@/lib/schemas/mount-index.types'
 import { ChatDocumentSchema } from '@/lib/schemas/chat-document.types'
 import { ChatInformSchema } from '@/lib/schemas/chat-inform.types'
+import { HistorySchema, HistorySweepCursorSchema, HistoryFilingSchema, ChatSceneCloseSchema } from '@/lib/schemas/history.types'
 import { ChatWardrobeHistoryRowSchema } from '@/lib/schemas/chat-wardrobe-history.types'
 import { ChatAvatarTimelineRowSchema } from '@/lib/schemas/chat-avatar-timeline.types'
 import { ChatDisguiseTimelineRowSchema } from '@/lib/schemas/chat-disguise-timeline.types'
@@ -57,6 +58,10 @@ const SCHEMAS: Record<IdEntity, z.ZodType> = {
   pluginConfig: S.PluginConfigSchema,
   chatDocument: ChatDocumentSchema,
   chatInform: ChatInformSchema,
+  history: HistorySchema,
+  historySweepCursor: HistorySweepCursorSchema,
+  historyFiling: HistoryFilingSchema,
+  chatSceneClose: ChatSceneCloseSchema,
   conversationAnnotation: ConversationAnnotationSchema,
   conversationChunk: ConversationChunkSchema,
   wardrobeHistory: ChatWardrobeHistoryRowSchema,
@@ -162,6 +167,7 @@ describe('id-field table guard', () => {
       'conciergeSettings.uncensoredTextProfileId',
       'conciergeSettings.uncensoredVisionProfileId',
       'defaultRoleplayTemplateId',
+      'history.profileId',
       'imageDescriptionProfileId',
       'memoryConsolidation.connectionProfileId',
       'memoryMaintenance.perCharacterCapOverrides',

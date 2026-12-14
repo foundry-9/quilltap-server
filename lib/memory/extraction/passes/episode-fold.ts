@@ -12,9 +12,9 @@
  * @module memory/extraction/passes/episode-fold
  */
 
-import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
-import { admissionInserted, linkBothWays } from '../../admission'
+import { admissionInserted } from '../../admission'
+import { linkFragments } from '../fragments'
 import { parseEpisodeDrafts } from '../parse'
 import { buildEpisodeFoldMessages, FOLD_EPISODE_CAP } from '../prompts/episode'
 import { clockAt, type ExtractionContext } from '../context'
@@ -22,8 +22,7 @@ import type { AdmittedCandidate, ExtractionPass, PassCall } from '../run'
 import { stretchHeardByRoom, type TranscriptWindow } from '../window'
 import { getErrorMessage } from '@/lib/error-utils'
 
-/** Cap on fragment links attached to one episode (per character). */
-export const MAX_FRAGMENT_LINKS = 8
+export { MAX_FRAGMENT_LINKS } from '../fragments'
 
 /**
  * A fresh episode pass. It remembers the episodes it has written, so an
@@ -95,36 +94,4 @@ export function episodeFoldPass(): ExtractionPass {
       }
     },
   }
-}
-
-/**
- * Link a character's per-turn fragments from the stretch to its episode. Links
- * are deltas against the rows at commit (bug 231); only pairs not already
- * linked on both sides are written. The admitted row's `relatedMemoryIds` is
- * the post-link row, so links admission made are kept (bug 26). Episodes this
- * run wrote are siblings, not fragments (finding 10).
- */
-async function linkFragments(
-  characterId: string,
-  episodeId: string,
-  episodeLinks: readonly string[],
-  windowMessageIds: string[],
-  writtenEpisodeIds: ReadonlySet<string>,
-): Promise<number> {
-  const found = await getRepositories().memories.findByCharacterAndSourceMessageIds(characterId, windowMessageIds)
-  const fragments = found.filter(f => !writtenEpisodeIds.has(f.id) && f.id !== episodeId).slice(0, MAX_FRAGMENT_LINKS)
-  if (fragments.length === 0) return 0
-  const existing = new Set(episodeLinks)
-  const newlyLinked = fragments.filter(f => !(f.relatedMemoryIds ?? []).includes(episodeId))
-  const linkTo = fragments
-    .map(f => f.id)
-    .filter(id => !existing.has(id) || newlyLinked.some(f => f.id === id))
-  if (linkTo.length > 0) await linkBothWays(characterId, episodeId, linkTo)
-  logger.debug('[Memory] Episode fragments linked', {
-    characterId,
-    episodeId,
-    fragments: fragments.length,
-    newlyLinked: newlyLinked.length,
-  })
-  return newlyLinked.length
 }

@@ -47,6 +47,7 @@ import type {
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import type { ChatInform } from '@/lib/schemas/chat-inform.types';
+import type { History, HistorySweepCursor, HistoryFiling, ChatSceneClose } from '@/lib/schemas/history.types';
 import type { WardrobeWearStatsRow } from '@/lib/schemas/wardrobe-wear.types';
 import type { ChatWardrobeHistoryRow } from '@/lib/schemas/chat-wardrobe-history.types';
 import type { ChatAvatarTimelineRow } from '@/lib/schemas/chat-avatar-timeline.types';
@@ -390,7 +391,7 @@ function issueBackupRowIds(data: BackupData, remapper: UuidRemapper): void {
     data.embeddingProfiles, data.chats, data.memories, data.promptTemplates, data.roleplayTemplates,
     data.projects, data.groups, data.llmLogs, data.pluginConfigs,
     data.wardrobeItems, data.characterPluginData, data.conversationAnnotations, data.chatDocuments,
-    data.chatInforms, data.conversationChunks, data.tfidfVocabularies, data.embeddingStatus,
+    data.chatInforms, data.histories, data.historyFilings, data.chatSceneCloses, data.conversationChunks, data.tfidfVocabularies, data.embeddingStatus,
     data.docMountPoints, data.docMountFolders, data.docMountFiles, data.docMountFileLinks,
     data.docMountChunks, data.docMountDocuments, data.docMountBlobs, data.projectDocMountLinks,
     data.groupDocMountLinks, data.groupCharacterMembers, data.wardrobeWear, data.wardrobeHistory,
@@ -639,6 +640,13 @@ export function remapBackupData(
     batchId: inform.batchId ? remapper.remap(inform.batchId) : inform.batchId,
   })) as ChatInform[];
 
+  // Sweep cursors: the row id is `<historyId>:<chatId>`, rebuilt from the remapped pair.
+  const remappedHistorySweepCursors: HistorySweepCursor[] = [];
+  for (const cursor of data.historySweepCursors ?? []) {
+    const row = remapEntity('historySweepCursor', cursor, resolve, side).row;
+    if (row) remappedHistorySweepCursors.push({ ...row, id: `${row.historyId}:${row.chatId}` });
+  }
+
   // Embedding status — `entityId` is polymorphic (memory / file / help doc /
   // chunk); every row id was issued up front, so the table resolves it.
   const remappedTfidfVocabularies = remapRows('tfidfVocabulary', data.tfidfVocabularies);
@@ -737,6 +745,10 @@ export function remapBackupData(
     conversationAnnotations: remapRows('conversationAnnotation', data.conversationAnnotations) as ConversationAnnotation[],
     chatDocuments: remapRows('chatDocument', data.chatDocuments) as ChatDocument[],
     chatInforms: remappedChatInforms,
+    histories: remapRows('history', data.histories) as History[],
+    historySweepCursors: remappedHistorySweepCursors,
+    historyFilings: remapRows('historyFiling', data.historyFilings) as HistoryFiling[],
+    chatSceneCloses: remapRows('chatSceneClose', data.chatSceneCloses) as ChatSceneClose[],
     instanceSettings: data.instanceSettings,
     embeddingStatus: remappedEmbeddingStatus as EmbeddingStatus[],
     conversationChunks: remapRows('conversationChunk', data.conversationChunks) as SerializedConversationChunk[],

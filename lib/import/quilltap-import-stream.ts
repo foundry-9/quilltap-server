@@ -51,6 +51,7 @@ import type {
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import type { ChatInform } from '@/lib/schemas/chat-inform.types';
+import type { ChatSceneClose } from '@/lib/schemas/history.types';
 import type { WardrobeWearStatsRow } from '@/lib/schemas/wardrobe-wear.types';
 import type { ChatWardrobeHistoryRow } from '@/lib/schemas/chat-wardrobe-history.types';
 import type { ChatAvatarTimelineRow } from '@/lib/schemas/chat-avatar-timeline.types';
@@ -156,6 +157,7 @@ export async function assembleExportFromStream(
   const conversationAnnotations: ConversationAnnotation[] = [];
   const chatDocuments: ChatDocument[] = [];
   const chatInforms: ChatInform[] = [];
+  const chatSceneCloses: ChatSceneClose[] = [];
   const wardrobeWear: WardrobeWearStatsRow[] = [];
   const wardrobeHistory: ChatWardrobeHistoryRow[] = [];
   const avatarTimeline: ChatAvatarTimelineRow[] = [];
@@ -334,6 +336,12 @@ export async function assembleExportFromStream(
       // inserts anything.
       case 'chat_inform':
         chatInforms.push((record as { data: ChatInform }).data);
+        break;
+
+      // Scene closes, after the messages their ranges point at; the executor
+      // remaps them once the chat has landed.
+      case 'chat_scene_close':
+        chatSceneCloses.push((record as { data: ChatSceneClose }).data);
         break;
 
       // Wear-ledger rows. Source-instance ids throughout; the executor remaps
@@ -587,6 +595,7 @@ export async function assembleExportFromStream(
     conversationAnnotations,
     chatDocuments,
     chatInforms,
+    chatSceneCloses,
     wardrobeWear,
     wardrobeHistory,
     avatarTimeline,
@@ -632,6 +641,7 @@ interface CollectedArrays {
   conversationAnnotations: ConversationAnnotation[];
   chatDocuments: ChatDocument[];
   chatInforms: ChatInform[];
+  chatSceneCloses: ChatSceneClose[];
   wardrobeWear: WardrobeWearStatsRow[];
   wardrobeHistory: ChatWardrobeHistoryRow[];
   avatarTimeline: ChatAvatarTimelineRow[];
@@ -670,6 +680,7 @@ function buildExportDataForType(
         ...(c.conversationAnnotations.length > 0 && { conversationAnnotations: c.conversationAnnotations }),
         ...(c.chatDocuments.length > 0 && { chatDocuments: c.chatDocuments }),
         ...(c.chatInforms.length > 0 && { chatInforms: c.chatInforms }),
+        ...(c.chatSceneCloses.length > 0 && { chatSceneCloses: c.chatSceneCloses }),
         ...(c.wardrobeHistory.length > 0 && { wardrobeHistory: c.wardrobeHistory }),
         ...(c.avatarTimeline.length > 0 && { avatarTimeline: c.avatarTimeline }),
         ...(c.disguiseTimeline.length > 0 && { disguiseTimeline: c.disguiseTimeline }),

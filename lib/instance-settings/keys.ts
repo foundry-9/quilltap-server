@@ -29,6 +29,7 @@ import { z } from 'zod';
 import {
   BrahmaConsoleSettingsSchema,
   CalliopeSettingsSchema,
+  HistorySettingsSchema,
   CharacterGenerationSettingsSchema,
   CharacterLogSettingsSchema,
   ChatParallelCallsSettingsSchema,
@@ -94,6 +95,7 @@ export const SETTING_KEYS = [
   'dataRetention',
   'brahmaConsole',
   'calliope',
+  'history',
   'taboo',
   'characterGeneration',
   'chatParallelCalls',
@@ -303,6 +305,9 @@ export const INSTANCE_SETTING_KEYS: Readonly<Record<InstanceSettingKey, Instance
   ]),
   calliope: setting(CalliopeSettingsSchema, { maxAgentTurns: DEFAULT_CALLIOPE_MAX_AGENT_TURNS }, [
     { path: 'connectionProfileId', kind: 'connectionProfile' },
+  ]),
+  history: setting(HistorySettingsSchema, HistorySettingsSchema.parse({}), [
+    { path: 'profileId', kind: 'connectionProfile' },
   ]),
   taboo: setting(TabooSettingsSchema, { phrases: [] }),
   characterGeneration: setting(CharacterGenerationSettingsSchema, CharacterGenerationSettingsSchema.parse({})),

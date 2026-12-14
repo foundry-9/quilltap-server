@@ -248,6 +248,51 @@ interface FoldedTurn {
 }
 
 /**
+ * Where a fold of turns `fromTurn`..`throughTurn` stops when a scene close
+ * ends inside that batch: at the last whole turn that ends at or before the
+ * latest such close, as long as that folds at least one turn. Otherwise the
+ * batch's own end. A close's message that was deleted is placed by its time.
+ * Pure: exported for tests.
+ */
+export function foldStopAtClose(
+  turns: readonly FoldedTurn[],
+  allMessages: readonly ChatEvent[],
+  closes: ReadonlyArray<{ throughMessageId: string; throughAt: string }>,
+  fromTurn: number,
+  throughTurn: number,
+): number {
+  if (closes.length === 0 || throughTurn < fromTurn) return throughTurn
+  const position = new Map(allMessages.map((m, i) => [m.id, i]))
+  const turnEnd = (t: FoldedTurn) => Math.max(...t.ids.map(id => position.get(id) ?? -1))
+  const turnStart = (t: FoldedTurn) => Math.min(...t.ids.map(id => position.get(id) ?? Infinity))
+  const closePosition = (close: { throughMessageId: string; throughAt: string }): number => {
+    const at = position.get(close.throughMessageId)
+    if (at !== undefined) return at
+    const ms = Date.parse(close.throughAt)
+    let found = -1
+    allMessages.forEach((m, i) => {
+      const created = (m as { createdAt?: string }).createdAt
+      const t = created ? Date.parse(created) : NaN
+      if (Number.isFinite(t) && t <= ms) found = i
+    })
+    return found
+  }
+  const first = turns[fromTurn - 1]
+  const last = turns[throughTurn - 1]
+  if (!first || !last) return throughTurn
+  const batchStart = turnStart(first)
+  const batchEnd = turnEnd(last)
+  const inside = closes.map(closePosition).filter(p => p >= batchStart && p < batchEnd)
+  if (inside.length === 0) return throughTurn
+  const latest = Math.max(...inside)
+  let stop = fromTurn - 1
+  for (let t = fromTurn; t <= throughTurn; t++) {
+    if (turnEnd(turns[t - 1]) <= latest) stop = t
+  }
+  return stop >= fromTurn ? stop : throughTurn
+}
+
+/**
  * Walk chat history in chronological order, grouping messages into turns.
  * A turn begins on a USER message; trailing non-staff ASSISTANT messages
  * before the next USER message belong to that turn. Staff-authored messages
@@ -437,6 +482,29 @@ async function runContextSummaryFold(
     } else {
       foldFromTurn = lastFoldedTurn + 1
       foldThroughTurn = Math.min(lastFoldedTurn + FOLD_TURN_BATCH, currentTurn - FOLD_TAIL_FLOOR)
+      // A scene close that ends inside the batch stops the fold at the last
+      // whole turn that ends at or before it. The fold only ever stops short:
+      // it never reaches past its batch for a boundary.
+      if (foldThroughTurn >= foldFromTurn) {
+        try {
+          const closes = await repos.chatSceneCloses.findByChatId(chatId)
+          const stopped = foldStopAtClose(allTurns, allChatMessages, closes, foldFromTurn, foldThroughTurn)
+          if (stopped !== foldThroughTurn) {
+            logger.debug('[Context Summary] Fold stopped short at a scene close', {
+              chatId,
+              foldFromTurn,
+              batchThroughTurn: foldThroughTurn,
+              stoppedAtTurn: stopped,
+            })
+            foldThroughTurn = stopped
+          }
+        } catch (error) {
+          logger.warn('[Context Summary] Could not read scene closes; folding the whole batch', {
+            chatId,
+            error: getErrorMessage(error),
+          })
+        }
+      }
     }
 
     if (foldThroughTurn < foldFromTurn) {

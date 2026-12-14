@@ -28,6 +28,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import { handleListSceneCloses } from '@/lib/scene-close/routes/scene-close-actions';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { exportSTChatAsJSONL } from '@/lib/sillytavern/chat';
 import { getChatCostBreakdown, getDetailedChatCostBreakdown } from '@/lib/services/cost-estimation.service';
@@ -83,6 +84,7 @@ export async function handleGet(
       'get-avatars': () => handleGetAvatars(chatId, ctx),
       'avatar-timeline': () => handleGetAvatarTimeline(chatId, ctx),
       'disguise-ledger': () => handleGetDisguiseLedger(chatId, ctx),
+      'scene-closes': () => handleListSceneCloses(chatId),
       'get-state': () => handleGetState(chatId, ctx),
       'outfit': () => handleGetOutfit(chatId, ctx),
       'outfit-summary': () => handleGetOutfitSummary(chatId, ctx),

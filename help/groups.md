@@ -128,8 +128,13 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/aurora")`
 
+## Keeping a History
+
+A group can keep a running history of what happens in the chats its members take part in. Its entries and standing facts follow every member into any chat. Start one on the group page's **History** card. See [Running Histories](histories.md).
+
 ## Related Pages
 
+- [Running Histories](histories.md) — a daily record shared by every member
 - [Projects Overview](projects.md) — the file-and-chat counterpart to Groups
 - [The Scriptorium](mount-points.md) — where document stores are made and managed
 - [The Scenario Builder](scenario-builder.md) — asking the Host to draft a scene

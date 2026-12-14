@@ -9,6 +9,7 @@
  * @module app/prospero/[id]/ProjectDetailView
  */
 
+import { HistoryCard } from '@/components/history/HistoryCard'
 import { useImageProfilesQuery } from '@/lib/hooks/use-profiles'
 import { useOwnerStoreLinks } from '@/lib/hooks/use-owner-store-links'
 import type { DocumentStore } from '@/app/scriptorium/types'
@@ -201,6 +202,13 @@ export function ProjectDetailView({ projectId, onBack }: ProjectDetailViewProps)
           projectId={projectId}
           expanded={cardState.disguises}
           onToggle={() => toggleCard('disguises')}
+        />
+        <HistoryCard
+          ownerKind="project"
+          ownerId={projectId}
+          ownerName={project.name}
+          expanded={cardState.history}
+          onToggle={() => toggleCard('history')}
         />
         <CharactersCard
           project={project}

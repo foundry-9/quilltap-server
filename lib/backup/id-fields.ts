@@ -66,6 +66,10 @@ export type IdEntity =
   | 'pluginConfig'
   | 'chatDocument'
   | 'chatInform'
+  | 'history'
+  | 'historySweepCursor'
+  | 'historyFiling'
+  | 'chatSceneClose'
   | 'conversationAnnotation'
   | 'conversationChunk'
   | 'wardrobeHistory'
@@ -110,6 +114,8 @@ export type IdTarget =
   | 'docMountFile'
   | 'docMountFileLink'
   | 'terminalSession'
+  | 'history'
+  | 'sceneClose'
   | 'any';
 
 export type OnMissing = 'keep' | 'null' | 'drop-row';
@@ -260,6 +266,7 @@ export const ID_FIELDS: readonly IdField[] = [
   { entity: 'memory', path: 'projectId', target: 'project', onMissing: 'keep', bespoke: { import: IMPORT_MEMORY } },
   { entity: 'memory', path: 'tags[]', target: 'tag', onMissing: 'keep', bespoke: { import: IMPORT_MEMORY } },
   { entity: 'memory', path: 'sourceMessageId', target: 'message', onMissing: 'keep', bespoke: { import: IMPORT_MEMORY } },
+  { entity: 'memory', path: 'sceneCloseId', target: 'sceneClose', onMissing: 'keep', bespoke: { import: IMPORT_MEMORY } },
   { entity: 'memory', path: 'relatedMemoryIds[]', target: 'memory', onMissing: 'keep', bespoke: { import: IMPORT_MEMORY } },
   { entity: 'memory', path: 'supersededById', target: 'memory', onMissing: 'keep', bespoke: { import: IMPORT_MEMORY } },
   { entity: 'memory', path: 'consolidatedFrom[]', target: 'memory', onMissing: 'keep', bespoke: { import: IMPORT_MEMORY } },
@@ -296,6 +303,25 @@ export const ID_FIELDS: readonly IdField[] = [
   { entity: 'chatInform', path: 'participantId', target: 'participant', onMissing: 'keep', bespoke: { import: IMPORT_INFORM } },
   { entity: 'chatInform', path: 'recordMessageId', target: 'message', onMissing: 'keep', bespoke: { import: IMPORT_INFORM } },
   { entity: 'chatInform', path: 'consumedByMessageId', target: 'message', onMissing: 'keep', bespoke: { import: IMPORT_INFORM } },
+  // ── running histories and scene closes ────────────────────────────────
+  // A history's owner is a project or a group (by ownerKind); General's is null.
+  { entity: 'history', path: 'ownerId', target: 'any', onMissing: 'drop-row' },
+  { entity: 'history', path: 'sourceProjectIds[]', target: 'project', onMissing: 'keep' },
+  { entity: 'historySweepCursor', path: 'historyId', target: 'history', onMissing: 'drop-row' },
+  { entity: 'historySweepCursor', path: 'chatId', target: 'chat', onMissing: 'drop-row' },
+  { entity: 'historySweepCursor', path: 'lastMessageId', target: 'message', onMissing: 'keep' },
+  { entity: 'historyFiling', path: 'historyId', target: 'history', onMissing: 'drop-row' },
+  { entity: 'historyFiling', path: 'sceneCloseId', target: 'sceneClose', onMissing: 'null' },
+  { entity: 'historyFiling', path: 'mountPointId', target: 'mountPoint', onMissing: 'keep' },
+  { entity: 'historyFiling', path: 'sources[].chatId', target: 'chat', onMissing: 'keep' },
+  { entity: 'historyFiling', path: 'sources[].firstMessageId', target: 'message', onMissing: 'keep' },
+  { entity: 'historyFiling', path: 'sources[].lastMessageId', target: 'message', onMissing: 'keep' },
+  { entity: 'chatSceneClose', path: 'chatId', target: 'chat', onMissing: 'drop-row' },
+  { entity: 'chatSceneClose', path: 'throughMessageId', target: 'message', onMissing: 'keep' },
+  { entity: 'chatSceneClose', path: 'record[].firstMessageId', target: 'message', onMissing: 'keep' },
+  { entity: 'chatSceneClose', path: 'record[].lastMessageId', target: 'message', onMissing: 'keep' },
+  { entity: 'chatSceneClose', path: 'record[].witnessCharacterIds[]', target: 'character', onMissing: 'keep' },
+  { entity: 'chatSceneClose', path: 'record[].scopes[].id', target: 'any', onMissing: 'keep' },
   { entity: 'conversationAnnotation', path: 'chatId', target: 'chat', onMissing: 'drop-row' },
   { entity: 'conversationAnnotation', path: 'sourceMessageId', target: 'message', onMissing: 'null' },
   { entity: 'conversationChunk', path: 'chatId', target: 'chat', onMissing: 'drop-row' },

@@ -24,6 +24,7 @@ interface CardState {
   inventory: boolean
   atlas: boolean
   disguises: boolean
+  history: boolean
 }
 
 interface UseProjectCardStateReturn {
@@ -46,6 +47,7 @@ function allCards(expanded: boolean): CardState {
     inventory: expanded,
     atlas: expanded,
     disguises: expanded,
+    history: expanded,
   }
 }
 

@@ -385,6 +385,13 @@ export interface BuildSystemPromptOptions {
    * template-processed — a project/group prompt may address `{{char}}`.
    */
   standingInstructions?: string | null
+  /**
+   * Rendered standing-facts section (what is true now in the histories in
+   * scope, see `lib/chat/context/standing-facts.ts`), resolved by the async
+   * caller. Omitting it omits the section. Not template-processed: the facts
+   * are the world's.
+   */
+  standingFacts?: string | null
 }
 
 export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
@@ -401,6 +408,7 @@ export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
     precompiledIdentityStack,
     tabooPhrases,
     standingInstructions,
+    standingFacts,
     subprompts,
   } = options
 
@@ -486,6 +494,13 @@ export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
   // like the roleplay template so `{{char}}`/`{{user}}` resolve.
   if (standingInstructions && standingInstructions.trim().length > 0) {
     parts.push(processTemplate(standingInstructions, templateContext))
+  }
+
+  // Standing facts (each history in scope's standing-facts file). Stable until the
+  // operator accepts a change, so it lives in the cacheable prefix too, right
+  // after the standing instructions. Emits nothing when absent.
+  if (standingFacts && standingFacts.trim().length > 0) {
+    parts.push(standingFacts)
   }
 
   // Tool instructions (per-turn dynamic — varies with enabled tools, danger

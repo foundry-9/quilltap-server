@@ -79,6 +79,10 @@ export const queryKeys = {
      * answer, which is what stops them disagreeing (bug 129).
      */
     gallery: (id: string) => ['chats', id, 'gallery'] as const,
+    /** A chat's scene closes, for the transcript dividers (`?action=scene-closes`). */
+    sceneCloses: (id: string) => ['chats', 'scene-closes-all', id] as const,
+    /** Prefix of every chat's scene-close list; the `histories` topic refreshes them. */
+    sceneClosesAll: ['chats', 'scene-closes-all'] as const,
     /**
      * Pending Inform batches for one conversation, from `?action=informs`.
      * Drives the composer's "Informing …" chips. It rides the `chats` realtime
@@ -197,6 +201,12 @@ export const queryKeys = {
     /** Groups any of these characters belongs to; keyed by comma-joined, sorted ids. */
     byCharacters: (characterIdsKey: string) => ['groups', 'by-characters', characterIdsKey] as const,
   },
+  /** Running histories (`?action=history` on a project or a group). */
+  histories: {
+    all: ['histories'] as const,
+    /** One owner's history with the filings that want attention. */
+    byOwner: (ownerKind: 'project' | 'group', ownerId: string) => ['histories', ownerKind, ownerId] as const,
+  },
   /**
    * What a prospective cast would get if the operator changed nothing
    * (`GET /api/v1/chats?action=casting-defaults`) — the New Chat dialog's
@@ -230,6 +240,7 @@ export const queryKeys = {
     characterLog: ['settings', 'character-log'] as const,
     brahmaConsole: ['settings', 'brahma-console'] as const,
     calliope: ['settings', 'calliope'] as const,
+    history: ['settings', 'history'] as const,
     characterGeneration: ['settings', 'character-generation'] as const,
     chatParallelCalls: ['settings', 'chat-parallel-calls'] as const,
     webSearch: ['settings', 'web-search'] as const,
