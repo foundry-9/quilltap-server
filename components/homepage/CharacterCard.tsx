@@ -9,7 +9,7 @@
  * character's title and model, the groups they belong to, the progressions
  * under way, a way back into their latest conversation, and the door to their
  * page. Design of record:
- * `docs/developer/features/portrait-card-groups-progressions.md`.
+ * `docs/developer/features/complete/portrait-card-groups-progressions.md`.
  */
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'

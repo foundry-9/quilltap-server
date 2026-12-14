@@ -48,7 +48,7 @@ New planned work is filed as a GitHub issue with the Enhancement form, which fol
 
 ### Characters (Aurora)
 
-- [x] The home page portrait card: the full connection-profile name (no longer cut off at six rem), group badges with Quilltap tooltips through one `GroupMembershipBadge` shared with the Aurora header, and the progressions under way with a meter and the time left (design: [portrait-card-groups-progressions.md](portrait-card-groups-progressions.md)) — implemented 4.19-dev, 2026-12-13
+- [x] The home page portrait card: the full connection-profile name (no longer cut off at six rem), group badges with Quilltap tooltips through one `GroupMembershipBadge` shared with the Aurora header, and the progressions under way with a meter and the time left (design: [portrait-card-groups-progressions.md](complete/portrait-card-groups-progressions.md)) — implemented 4.19-dev, 2026-12-13
 - [x] Pronoun guidance from the Wardrobe row menu — a **Pronoun guidance** submenu on a wardrobe item's `⋮` menu sets who the item is offered to without opening the editor; on an outfit, a prompt offers to make the same change to its pieces (design: [wardrobe-pronoun-guidance-menu.md](complete/wardrobe-pronoun-guidance-menu.md)) — implemented 4.16-dev, 2026-12-02
 - [X] AI direct character edit
   - [X] Optionally can adjust or delete memories
@@ -68,7 +68,7 @@ New planned work is filed as a GitHub issue with the Enhancement form, which fol
 - [X] Retired `@quilltap/theme-storybook` and `create-quilltap-theme`: the Atelier and its specimen gallery replace the Storybook preset; `quilltap themes create` writes the Atelier's blank bundle itself; the qt-* layer is compiled in memory for the styled-by table only. Both packages deprecated on npm, nothing unpublished
 - [X] **The theme author's guide** — [help/making-a-theme.md](../../../help/making-a-theme.md) (2026-11-16). Written from the Atelier's reference page and the code; not yet walked through against a running instance
 - [ ] Layout variants — themes that change layout, not only appearance (no design yet)
-- [ ] Emoji fields and SVG glyphs — `:smile:` shortcodes, with the composer's suggestion menu, in every plain field that expects an emoji; and an optional SVG that stands in for the emoji on tags, groups, projects, Atlas entries and Inventory objects, through one sanitiser, one renderer and one editor. To be built after the 4.17 refactor (design: [emoji-fields-and-svg-glyphs.md](emoji-fields-and-svg-glyphs.md))
+- [x] Emoji fields and SVG glyphs — `:smile:` shortcodes, with the composer's suggestion menu, in every plain field that expects an emoji; and an optional SVG that stands in for the emoji on tags, groups, projects, Atlas entries and Inventory objects, through one sanitiser, one renderer and one editor (design: [emoji-fields-and-svg-glyphs.md](complete/emoji-fields-and-svg-glyphs.md))
 
 ### Refactor programmes
 

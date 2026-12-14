@@ -8,6 +8,7 @@ It explains how the system is put together, which rules the code follows and why
 
 | If you want… | Read |
 |---|---|
+| The story behind Quilltap: who makes it and why, its history and the reasoning behind it in the Folio's dispatches, how it keeps your data yours, a tour of each feature, getting started with a provider, the published release notes, and how to take part | [quilltap.ai](https://quilltap.ai/) |
 | To use Quilltap | The in-app help, whose source is [`help/`](../../help/) |
 | What Quilltap can do | [README](../../README.md) and [FEATURES.md](../FEATURES.md) |
 | To install or run it | [DEPLOYMENT.md](../DEPLOYMENT.md) and [BACKUP-RESTORE.md](../BACKUP-RESTORE.md) |

@@ -1,6 +1,6 @@
 # Feature: Emoji fields and SVG glyphs — shortcodes in every emoji field, and an SVG wherever an emoji stands for a thing
 
-**Status:** Specified 2026-12-11; built 2026-12-13 on branch `claude/emoji-fields-svg-glyphs-775ab9`. The questions raised while writing this were answered by the operator the same day; they and the choices made at drafting are the [decisions of record](#decisions-of-record) at the end. Departures from the text below are listed under [As built](#as-built).
+**Status:** Specified 2026-12-11; built 2026-12-13 on branch `claude/emoji-fields-svg-glyphs-775ab9` and merged to `main` (4.19-dev). The questions raised while writing this were answered by the operator the same day; they and the choices made at drafting are the [decisions of record](#decisions-of-record) at the end. Departures from the text below are listed under [As built](#as-built).
 
 Two changes, built on one shared control:
 
@@ -105,7 +105,7 @@ The glyph is decorative (`aria-hidden`); the thing's name is always beside it or
 
 The SVG is **never** inlined into the DOM, on any surface. That rule is what makes a hand-edited `properties.json` or Atlas file safe to render even though it bypassed the write-time sanitiser. A stored SVG over the cap is treated as absent on read, with a debug log.
 
-`qt-glyph` and `qt-glyph-mask` are new `qt-*` classes in `app/styles/qt-components/` (read [themes.md](../rules/themes.md) first). Before building the mask path, confirm the Content-Security-Policy lets a `data:` image be used as a mask; `<img>` glyphs already rely on `img-src data:`.
+`qt-glyph` and `qt-glyph-mask` are new `qt-*` classes in `app/styles/qt-components/` (read [themes.md](../../rules/themes.md) first). Before building the mask path, confirm the Content-Security-Policy lets a `data:` image be used as a mask; `<img>` glyphs already rely on `img-src data:`.
 
 `InventoryGlyph` stays as the Inventory's binding — it knows the `kind` fallback icon and the abbreviation — and draws through `<Glyph>`.
 
@@ -189,14 +189,14 @@ No data change. The editor moves to `GlyphEditor`, `InventoryGlyph` draws throug
 
 ### API
 
-No new routes. The existing create and update bodies for tags, groups, projects and Atlas entries accept the new field; responses return it sanitised. An SVG that is not an `<svg>` or is over the cap once cleaned is a 400. Update [API.md](../API.md).
+No new routes. The existing create and update bodies for tags, groups, projects and Atlas entries accept the new field; responses return it sanitised. An SVG that is not an `<svg>` or is over the cap once cleaned is a 400. Update [API.md](../../API.md).
 
 ### Data: export, import, backup
 
 - Nothing needs a migration: every new field lives in JSON or a vault file that already exists.
 - **Export and backup** carry the fields because they carry `visualStyle`, `properties.json` and Atlas files whole. Confirm the export schema does not enumerate `TagVisualStyle` or the properties objects field by field; if it does, add the fields.
 - **Import** is a write from an untrusted file: every imported glyph SVG goes through `sanitizeGlyphSvg`, and one that throws is dropped with a warning rather than failing the import. The legacy `tagStyles` instance setting uses `TagStyleMapSchema` and gets the same treatment.
-- Update [DDL.md](../DDL.md): the `properties.json` rows for groups and projects, the shape of `tags.visualStyle`, and the Atlas frontmatter keys.
+- Update [DDL.md](../../DDL.md): the `properties.json` rows for groups and projects, the shape of `tags.visualStyle`, and the Atlas frontmatter keys.
 
 ### Logging
 
@@ -245,10 +245,10 @@ Phases 1–4 change no stored data and can each be committed alone.
 
 ## Documentation
 
-- Help pages (plain voice, [rules](../rules/help-docs.md)): `tags-customization.md`, `groups.md`, `projects.md` or `project-settings.md` (wherever the header editor is described), `atlas.md` and `project-atlas.md`, `inventory.md`, and `chat-settings-composer.md` (the emoji setting does not apply to emoji fields). Each explains shortcode entry in one or two sentences and the SVG option: paste or choose a file, the 16 KB limit, what is removed for safety, the text-colour rule, and that the emoji is still used where only text fits.
+- Help pages (plain voice, [rules](../../rules/help-docs.md)): `tags-customization.md`, `groups.md`, `projects.md` or `project-settings.md` (wherever the header editor is described), `atlas.md` and `project-atlas.md`, `inventory.md`, and `chat-settings-composer.md` (the emoji setting does not apply to emoji fields). Each explains shortcode entry in one or two sentences and the SVG option: paste or choose a file, the 16 KB limit, what is removed for safety, the text-colour rule, and that the emoji is still used where only text fits.
 - `docs/CHANGELOG.md`.
-- [frontend.md](../rules/frontend.md): `<Glyph>`, `GlyphEditor` and `EmojiField` as the doors — no hand-rolled emoji input, no hand-built SVG data URI, no inlined glyph SVG.
-- [item-families.md](../rules/item-families.md): the glyph fields on Atlas entries and the picture-first rule; the Inventory's move to the shared library.
+- [frontend.md](../../rules/frontend.md): `<Glyph>`, `GlyphEditor` and `EmojiField` as the doors — no hand-rolled emoji input, no hand-built SVG data URI, no inlined glyph SVG.
+- [item-families.md](../../rules/item-families.md): the glyph fields on Atlas entries and the picture-first rule; the Inventory's move to the shared library.
 - `DDL.md`, `API.md`, and `GLOSSARY.md` for "glyph".
 
 ## Decisions of record
