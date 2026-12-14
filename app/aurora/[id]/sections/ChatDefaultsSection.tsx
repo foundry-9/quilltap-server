@@ -66,7 +66,12 @@ export function ChatDefaultsSection() {
       }
       return true
     }, 'The default partner could not be saved.')
-    if (!ok) void queryClient.invalidateQueries({ queryKey: queryKeys.characters.detail(characterId) })
+    if (ok) {
+      // New Chat seats a character's default partner from the character list.
+      autosave.refreshListsFor({ defaultPartnerId: partnerId || null })
+    } else {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.characters.detail(characterId) })
+    }
   }
 
   return (

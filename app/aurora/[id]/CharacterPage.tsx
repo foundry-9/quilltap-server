@@ -300,7 +300,10 @@ function LoadedCharacterPage({
   const toggleFavorite = async () => {
     const data = await autosave.run(() => postAction(characterId, 'favorite'), 'The favourite could not be saved.')
     const isFavorite = (data?.character as { isFavorite?: boolean } | undefined)?.isFavorite
-    if (isFavorite !== undefined) autosave.patchCache({ isFavorite })
+    if (isFavorite !== undefined) {
+      autosave.patchCache({ isFavorite })
+      autosave.refreshListsFor({ isFavorite })
+    }
   }
 
   const archive = async () => {

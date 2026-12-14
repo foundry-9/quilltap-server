@@ -506,8 +506,13 @@ export function useNewChat(options: UseNewChatOptions = {}): UseNewChatReturn {
   const initialSelectedKey = (initialSelectedCharacterIds || []).join(',')
   const initialUserKey = (initialUserCharacterIds || []).join(',')
   const isContinuationSeed = Boolean(initialSelectedKey || initialUserKey)
+  // The seat is chosen once, from the roster as it stands when the dialog
+  // opens. A cached roster with a re-read in flight (a partner or "You play
+  // this character" just changed on the character page) is waited out, or the
+  // seed would latch the old answer.
+  const rosterSettling = charactersQuery.isFetching
   useEffect(() => {
-    if (castSeededRef.current || loading) return
+    if (castSeededRef.current || loading || rosterSettling) return
     castSeededRef.current = true
     let seeded: SelectedCharacter[] = []
     if (isContinuationSeed) {
@@ -535,7 +540,7 @@ export function useNewChat(options: UseNewChatOptions = {}): UseNewChatReturn {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- a one-time seed from the asynchronously loaded roster, latched by castSeededRef
     if (seeded.length > 0) setSelectedCharacters(seeded)
     setCastSeeded(true)
-  }, [loading, characters, profiles, initialSelectedKey, initialUserKey, isContinuationSeed, initialCharacterId, initialAutonomous])
+  }, [loading, rosterSettling, characters, profiles, initialSelectedKey, initialUserKey, isContinuationSeed, initialCharacterId, initialAutonomous])
 
   // The default seat rule (`default-seat.ts`) for a cast changed by hand. It
   // fires once per (cast, mode, roster facts) key, so a seat the operator

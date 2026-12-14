@@ -159,13 +159,14 @@ jobs:
           done
           echo "::warning title=zsh not installed::apt mirror unreachable; the zsh completion-template parse check will be skipped in this run"
 
-      # test:coverage raises the Jest *parent's* heap (--max-old-space-size).
-      # With the v8 provider every worker sends back each loaded module's
-      # coverage plus its original and transformed source, and the parent holds
-      # all of it until the run ends — at ~1,300 test files that outgrew the
-      # default ~4 GB, and at ~2,000 (4.17) the final merge outgrew 8 GB, so it
-      # is 12 GB: by then the workers have exited, and the runner has 16 GB.
-      # If this bites again, shard the run.
+      # test:coverage runs the suite in sequential Jest shards
+      # (scripts/test-coverage-sharded.mjs) and merges their coverage into one
+      # report. With the v8 provider every worker sends back each loaded
+      # module's coverage plus its original and transformed source, and the
+      # Jest parent holds all of it until the run ends: at ~2,400 test files a
+      # single run outgrew even a 12 GB parent heap (exit 134). Each shard is
+      # its own parent and holds only its share. If a shard runs out of heap,
+      # raise COVERAGE_SHARDS in package.json's test:coverage script.
       - name: Run unit tests with coverage
         if: github.event_name == 'push' && steps.scope.outputs.docs_only != 'true'
         run: npm run test:coverage

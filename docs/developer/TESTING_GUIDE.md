@@ -541,6 +541,8 @@ npm run test:coverage
 open coverage/lcov-report/index.html
 ```
 
+`npm run test:coverage` runs `scripts/test-coverage-sharded.mjs`: the suite in sequential Jest shards (3 by default; set `COVERAGE_SHARDS` for another count), each its own Jest process, then one merged report in `coverage/`. A single unsharded coverage run holds every module's v8 coverage in the Jest parent until it ends, and at ~2,400 test files that outgrew a 12 GB heap. Arguments after `--` go to every shard (a path filter, for one). Every shard runs even after one fails; the command fails if any shard did, and writes the merged report only when all pass.
+
 ### Coverage Reports
 
 Coverage data is generated in multiple formats:

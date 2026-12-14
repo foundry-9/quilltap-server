@@ -13,6 +13,7 @@
  */
 
 import { act, renderHook, waitFor } from '@testing-library/react'
+import { QueryClient } from '@tanstack/react-query'
 import { createQueryWrapper } from '@/__tests__/helpers/renderWithQuery'
 import { queryKeys } from '@/lib/query/keys'
 import { useNewChat, type UseNewChatOptions } from '../hooks/useNewChat'
@@ -45,9 +46,14 @@ const heroWith = (partnerId: string | null): Character => ({
 
 /** The roster the stub serves; tests swap it to simulate a refreshed row. */
 let roster: Character[]
+/** How long the stub takes to answer a roster read. */
+let rosterDelayMs = 0
 
 function installFetchStub() {
   global.fetch = jest.fn(async (url: string) => {
+    if (rosterDelayMs && url.startsWith('/api/v1/characters') && !url.includes('action=')) {
+      await new Promise((resolve) => setTimeout(resolve, rosterDelayMs))
+    }
     const body = (() => {
       if (url.includes('action=casting-defaults')) return { defaults: null }
       if (url.startsWith('/api/v1/characters')) return { characters: roster }
@@ -75,6 +81,7 @@ const seats = (result: { current: ReturnType<typeof useNewChat> }) =>
 
 beforeEach(() => {
   jest.clearAllMocks()
+  rosterDelayMs = 0
   installFetchStub()
 })
 
@@ -109,6 +116,27 @@ describe('useNewChat — the default partner on a seeded form (#466)', () => {
         [PERSONA_ID, 'user'],
       ]),
     )
+  })
+
+  it('seats the partner the server has, not the one in a stale cached roster', async () => {
+    // The character page changed the partner from Mina to Wren just before
+    // the dialog opened: the cached list still names Mina and is being re-read.
+    const mina: Character = { id: '55555555-5555-4555-8555-555555555555', name: 'Mina', controlledBy: 'user' }
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity, staleTime: 0 } },
+    })
+    queryClient.setQueryData(queryKeys.characters.list(), { characters: [heroWith(mina.id), PERSONA, mina] })
+    roster = [heroWith(PERSONA_ID), PERSONA, mina]
+    // The re-read lands well after everything else the dialog loads.
+    rosterDelayMs = 150
+    const { wrapper } = createQueryWrapper(queryClient)
+    const { result } = renderHook(() => useNewChat({ initialCharacterId: HERO_ID }), { wrapper })
+
+    await waitFor(() => expect(result.current.castSeeded).toBe(true))
+    expect(seats(result)).toEqual([
+      [HERO_ID, 'llm'],
+      [PERSONA_ID, 'user'],
+    ])
   })
 
   it('leaves a chair the operator cleared by hand empty through a roster refresh', async () => {

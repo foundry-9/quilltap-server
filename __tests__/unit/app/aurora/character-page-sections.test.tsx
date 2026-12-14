@@ -46,7 +46,7 @@ function renderSection(node: React.ReactNode, overrides: Partial<CharacterPageCo
   const value: CharacterPageContextValue = {
     characterId: 'c1',
     character: blank,
-    autosave: { engine, saveNow, run: jest.fn(), patchCache: jest.fn(), flush: jest.fn() },
+    autosave: { engine, saveNow, run: jest.fn(), patchCache: jest.fn(), refreshListsFor: jest.fn(), flush: jest.fn() },
     readOnly: false,
     externalToken: 0,
     reload: jest.fn(),

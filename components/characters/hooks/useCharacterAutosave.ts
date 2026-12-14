@@ -147,7 +147,10 @@ async function putCharacter(
   }
 }
 
-const LIST_FIELDS = new Set(['name', 'title', 'aliases', 'npc', 'controlledBy', 'isFavorite', 'kind', 'tags'])
+// Fields the character lists carry, so a change to one re-reads them. The
+// New Chat dialog seats the cast from the list (`controlledBy`,
+// `defaultPartnerId`), so those two must be fresh when it opens.
+const LIST_FIELDS = new Set(['name', 'title', 'aliases', 'npc', 'controlledBy', 'defaultPartnerId', 'isFavorite', 'kind', 'tags'])
 
 export interface CharacterAutosave {
   engine: AutosaveEngine
@@ -164,6 +167,11 @@ export interface CharacterAutosave {
   run: <T>(fn: () => Promise<T>, failureMessage: string) => Promise<T | undefined>
   /** Merge a server-confirmed change into the cached row. */
   patchCache: (patch: Partial<Character>) => void
+  /**
+   * Re-read the character lists if `patch` touches a field they carry. For a
+   * write made outside `saveNow` and the engine, call it after the write lands.
+   */
+  refreshListsFor: (patch: Partial<Character>) => void
   /** Send every pending draft now (before a generator writes, say). */
   flush: () => Promise<void>
 }
@@ -171,6 +179,21 @@ export interface CharacterAutosave {
 export function useCharacterAutosave(characterId: string): CharacterAutosave {
   const queryClient = useQueryClient()
   const detailKey = useMemo(() => queryKeys.characters.detail(characterId), [characterId])
+
+  // Re-read the character lists when a saved field is one they carry. Call it
+  // once the write has landed: a re-read sent before it would cache the old
+  // value for the lists' whole stale window.
+  const refreshListsFor = useCallback(
+    (patch: Partial<Character>) => {
+      if (Object.keys(patch).some((key) => LIST_FIELDS.has(key))) {
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.characters.all,
+          predicate: (q) => q.queryKey[1] === 'list',
+        })
+      }
+    },
+    [queryClient],
+  )
 
   const patchCache = useCallback(
     (patch: Partial<Character>) => {
@@ -180,12 +203,6 @@ export function useCharacterAutosave(characterId: string): CharacterAutosave {
       queryClient.setQueryData<CharacterResponse>(detailKey, (prev) =>
         prev ? { ...prev, character: { ...prev.character, ...(patch as Partial<CharacterResponse['character']>) } } : prev,
       )
-      if (Object.keys(patch).some((key) => LIST_FIELDS.has(key))) {
-        void queryClient.invalidateQueries({
-          queryKey: queryKeys.characters.all,
-          predicate: (q) => q.queryKey[1] === 'list',
-        })
-      }
     },
     [queryClient, detailKey],
   )
@@ -212,6 +229,7 @@ export function useCharacterAutosave(characterId: string): CharacterAutosave {
             throw err
           }
           patchCache(cachePatch)
+          refreshListsFor(cachePatch)
         },
       }),
   )
@@ -222,6 +240,7 @@ export function useCharacterAutosave(characterId: string): CharacterAutosave {
       patchCache(patch)
       try {
         await engine.runImmediate(() => putCharacter(characterId, patch as Record<string, unknown>))
+        refreshListsFor(patch)
         return true
       } catch (err) {
         if (previous) queryClient.setQueryData(detailKey, previous)
@@ -235,7 +254,7 @@ export function useCharacterAutosave(characterId: string): CharacterAutosave {
         return false
       }
     },
-    [queryClient, detailKey, patchCache, engine, characterId],
+    [queryClient, detailKey, patchCache, refreshListsFor, engine, characterId],
   )
 
   const run = useCallback(
@@ -281,8 +300,8 @@ export function useCharacterAutosave(characterId: string): CharacterAutosave {
   }, [engine])
 
   return useMemo(
-    () => ({ engine, saveNow, run, patchCache, flush }),
-    [engine, saveNow, run, patchCache, flush],
+    () => ({ engine, saveNow, run, patchCache, refreshListsFor, flush }),
+    [engine, saveNow, run, patchCache, refreshListsFor, flush],
   )
 }
 
