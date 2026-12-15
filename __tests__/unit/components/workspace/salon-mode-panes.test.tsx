@@ -7,9 +7,9 @@
 
 import { useCallback, useState } from 'react'
 import { render, screen, fireEvent, within } from '@testing-library/react'
-import { SalonModePanes, type DocumentPaneDescriptor } from '@/app/salon/[id]/components/SalonModePanes'
+import { SalonModePanes, documentPaneFor, type DocumentPaneDescriptor } from '@/app/salon/[id]/components/SalonModePanes'
 import { WorkspaceProvider, useWorkspace } from '@/components/providers/workspace-provider'
-import { createInitialState, focusedActiveTab, workspaceReducer } from '@/lib/workspace/workspace-reducer'
+import { createInitialState, focusedActiveTab, paneOfTab, workspaceReducer } from '@/lib/workspace/workspace-reducer'
 import { serializeWorkspaceState, workspaceStorageKey } from '@/lib/workspace/workspace-persistence'
 import {
   WorkspaceTabProvider,
@@ -243,3 +243,106 @@ describe('SalonModePanes — a restored layout', () => {
   })
 })
 
+
+describe('SalonModePanes — where a new document tab opens', () => {
+  /** Saves a layout with the chat tab in `chatPane` (Home beside it when split). */
+  function saveLayout(chatPane: 'left' | 'right') {
+    let s = createInitialState('home')
+    s = workspaceReducer(s, {
+      type: 'OPEN_TAB',
+      id: 'salon-tab',
+      kind: 'salon',
+      payload: { chatId: 'c1' },
+      pane: chatPane,
+    })
+    window.localStorage.setItem(workspaceStorageKey(), serializeWorkspaceState(s))
+  }
+
+  function Layout() {
+    const { state } = useWorkspace()
+    const docPane = (docId: string) => {
+      const tab = Object.values(state.tabs).find(
+        (t) => t.kind === 'document' && (t.payload as { chatDocumentId?: string })?.chatDocumentId === docId
+      )
+      if (!tab) return 'none'
+      return paneOfTab(state, tab.id) ?? 'none'
+    }
+    return (
+      <div>
+        <div data-testid="split">{state.panes.right ? 'split' : 'unsplit'}</div>
+        <div data-testid="chat-pane">{paneOfTab(state, 'salon-tab') ?? 'none'}</div>
+        <div data-testid="d1-pane">{docPane('d1')}</div>
+        <div data-testid="d2-pane">{docPane('d2')}</div>
+      </div>
+    )
+  }
+
+  function Salon() {
+    const { hydrated } = useWorkspace()
+    const [docs, setDocs] = useState<DocumentPaneDescriptor[]>([])
+    if (!hydrated) return null
+    const open = (docId: string) =>
+      setDocs((prev) => [...prev, { docId, displayTitle: docId, content: <div>{`DOC-${docId}`}</div> }])
+    return (
+      <WorkspaceTabProvider tabId="salon-tab">
+        <SalonModePanes
+          {...baseProps}
+          chatContent={<div>CHAT-BODY</div>}
+          documentPanes={docs}
+          focusedDocId={docs[docs.length - 1]?.docId ?? null}
+          onCloseDocument={() => {}}
+        />
+        <button onClick={() => open('d1')}>open-d1</button>
+        <button onClick={() => open('d2')}>open-d2</button>
+      </WorkspaceTabProvider>
+    )
+  }
+
+  function renderSalon() {
+    return render(
+      <WorkspaceProvider>
+        <WorkspacePortalRegistryProvider>
+          <Salon />
+          <Layout />
+        </WorkspacePortalRegistryProvider>
+      </WorkspaceProvider>
+    )
+  }
+
+  beforeEach(() => window.localStorage.clear())
+
+  it('splits an unsplit workspace and puts the document on the right, the chat on the left', () => {
+    saveLayout('left')
+    renderSalon()
+    expect(screen.getByTestId('split').textContent).toBe('unsplit')
+
+    fireEvent.click(screen.getByText('open-d1'))
+    expect(screen.getByTestId('split').textContent).toBe('split')
+    expect(screen.getByTestId('chat-pane').textContent).toBe('left')
+    expect(screen.getByTestId('d1-pane').textContent).toBe('right')
+
+    // A second document joins the first, still opposite the chat.
+    fireEvent.click(screen.getByText('open-d2'))
+    expect(screen.getByTestId('d2-pane').textContent).toBe('right')
+  })
+
+  it('opens the document on the left when the chat is in the right pane', () => {
+    saveLayout('right')
+    renderSalon()
+    expect(screen.getByTestId('chat-pane').textContent).toBe('right')
+
+    fireEvent.click(screen.getByText('open-d1'))
+    expect(screen.getByTestId('chat-pane').textContent).toBe('right')
+    expect(screen.getByTestId('d1-pane').textContent).toBe('left')
+  })
+})
+
+describe('documentPaneFor', () => {
+  it('is the pane opposite the chat tab, and right when the chat tab is in no pane', () => {
+    let s = createInitialState('home')
+    expect(documentPaneFor(s, 'home')).toBe('right')
+    expect(documentPaneFor(s, 'missing')).toBe('right')
+    s = workspaceReducer(s, { type: 'OPEN_TAB', id: 'chat', kind: 'salon', payload: { chatId: 'c1' }, pane: 'right' })
+    expect(documentPaneFor(s, 'chat')).toBe('left')
+  })
+})
