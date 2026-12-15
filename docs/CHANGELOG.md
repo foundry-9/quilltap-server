@@ -145,6 +145,7 @@
 
 #### Maintenance
 
+- `/remove-old-dev-tags` also unpublishes the label's old prerelease versions of the `quilltap` CLI from npm (step 8). It works from npm's own version list, so versions left by earlier runs go too; in default mode it keeps the version kept in step 4 and the `dev` dist-tag's target. It checks `npm whoami` first, reports versions npm's unpublish policy refuses, and offers `npm deprecate` instead of retrying.
 - Dependencies updated within their ranges: `@anthropic-ai/sdk` 1.21.0 (the Anthropic plugin bundle rebuilt), `openai` 7.74.1, `@tanstack/react-virtual` 3.15.0, `@types/react` 19.3.4, plus lockfile-only patch releases (`typescript-eslint` 8.76.0, `rollup` 4.71.0, `hono` 4.13.27 and others). Majors still left behind: TypeScript 7, `@types/node` 26, `@testing-library/jest-dom` 8, `emojibase-data` 18, `fontkit` 3.
 - Removed four exports nothing called: `deleteHistoryCursorsOfChat` (a chat's sweep cursors already go with it by `ON DELETE CASCADE`), `hasReadableLines`, `isAfterLatestClose` and the `PictureRouteRequest` interface. `docs/developer/DEAD_CODE_REPORT.md` has the 4.19 sweep.
 
