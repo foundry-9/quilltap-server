@@ -300,11 +300,14 @@
     border-color: color-mix(in srgb, var(--color-primary) 50%, transparent);
   }
 
+  /* The glyph (sized by this font-size, `<Glyph size="inherit">`) fills most
+     of the swatch, leaving only a thin ring of the group's colour, so an SVG's
+     detail stays legible. */
   .qt-group-badge-swatch {
     @apply flex shrink-0 items-center justify-center rounded-full;
-    width: 1rem;
-    height: 1rem;
-    font-size: 10px;
+    width: 1.25rem;
+    height: 1.25rem;
+    font-size: 1rem;
     line-height: 1;
     background: var(--qt-group-color, var(--color-muted));
   }

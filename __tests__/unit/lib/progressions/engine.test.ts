@@ -19,6 +19,7 @@ import {
   parseProgressions,
   parseReportPeriodMs,
   progressionPlaceholders,
+  renderProgressionCardLine,
   renderProgressionReport,
   renderProgressionSummaryLine,
   renderPublicProgressionLine,
@@ -697,5 +698,43 @@ describe('public progressions', () => {
         expect(renderPublicProgressionLine(p, d)).toBe(renderProgressionSummaryLine(p, d))
       }
     })
+  })
+})
+
+describe('renderProgressionCardLine (the portrait card)', () => {
+  const MIDWAY = at('2026-09-08T14:05:00Z')
+
+  it('gives time left, then the percent the flag asks for', () => {
+    const p = progression()
+    expect(renderProgressionCardLine(p, deriveProgression('c', p, MIDWAY))).toBe('5 minutes to go · 50%')
+    const bare = progression({ percentageReport: false })
+    expect(renderProgressionCardLine(bare, deriveProgression('c', bare, MIDWAY))).toBe('5 minutes to go')
+  })
+
+  it('speaks in whole units of the chosen increment', () => {
+    const p = progression({
+      startTime: '2026-01-01T00:00:00Z',
+      endTime: '2026-10-01T00:00:00Z',
+      timeIncrement: 'week',
+      percentageReport: false,
+    })
+    const now = Date.parse('2026-10-01T00:00:00Z') - (20 * UNIT_MS.week + 2 * UNIT_MS.day)
+    expect(renderProgressionCardLine(p, deriveProgression('c', p, now))).toBe('20 weeks to go')
+  })
+
+  it('falls back to the finer unit under one whole unit, never "0 weeks"', () => {
+    const p = progression({
+      startTime: '2026-01-01T00:00:00Z',
+      endTime: '2026-10-01T00:00:00Z',
+      timeIncrement: 'week',
+      percentageReport: false,
+    })
+    const now = Date.parse('2026-10-01T00:00:00Z') - 3 * UNIT_MS.day
+    expect(renderProgressionCardLine(p, deriveProgression('c', p, now))).toBe('3 days to go')
+  })
+
+  it('does not use the second-person report template', () => {
+    const p = progression({ reportTemplate: 'You are {{elapsedWhole}} along', percentageReport: false })
+    expect(renderProgressionCardLine(p, deriveProgression('c', p, MIDWAY))).toBe('5 minutes to go')
   })
 })

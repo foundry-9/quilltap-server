@@ -71,6 +71,22 @@ const PLACEHOLDER_LEGEND: Array<[string, string]> = [
   ['{{increment}}', 'the unit word — “week”'],
 ]
 
+/** The placeholder names the template knows, from the legend's own tokens. */
+const PLACEHOLDER_NAMES = PLACEHOLDER_LEGEND.map(([token]) => token.slice(2, -2))
+
+/**
+ * A known placeholder name written with the wrong brackets — `((elapsed))`,
+ * `{elapsed}`, `[[elapsed]]` — which substitution leaves verbatim. Returns the
+ * first such name, so the editor can say what to type instead.
+ */
+export function misbracketedPlaceholder(template: string): string | null {
+  const pattern = /(\(\(|\[\[|(?<!\{)\{(?!\{))\s*([A-Za-z]+)\s*(\)\)|\]\]|(?<!\})\}(?!\}))/g
+  for (const match of template.matchAll(pattern)) {
+    if (PLACEHOLDER_NAMES.includes(match[2])) return match[2]
+  }
+  return null
+}
+
 export interface ProgressionEditorModalProps {
   /** The entry being edited, with its id. Null = creating a fresh one. */
   editing: { id: string; progression: Progression } | null
@@ -239,6 +255,8 @@ export function ProgressionEditorModal({
    * what the character reads, and what others are told (null when private or
    * gone quiet).
    */
+  const misbracketed = misbracketedPlaceholder(form.reportTemplate)
+
   const preview = useMemo(() => {
     const built = toProgression(form)
     if (!built.ok) return null
@@ -549,10 +567,15 @@ export function ProgressionEditorModal({
             maxLength={MAX_REPORT_TEMPLATE_LENGTH}
             onChange={(e) => set('reportTemplate', e.target.value)}
             rows={2}
-            placeholder="{{description}} You are {{elapsedWhole}} along; due in {{remaining}}."
+            placeholder="Empty — the default wording is used (see the preview below). For example: {{description}} You are {{elapsedWhole}} along."
             className="qt-textarea w-full"
           />
         </label>
+        {misbracketed && (
+          <p className="qt-text-small qt-text-destructive">
+            Placeholders take two curly braces: write {`{{${misbracketed}}}`}, or it is shown exactly as typed.
+          </p>
+        )}
         <details className="qt-text-small">
           <summary className="cursor-pointer qt-text-secondary">What you may write in it</summary>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 mt-2">

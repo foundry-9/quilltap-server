@@ -100,7 +100,7 @@ The report then shows the level next to the percentage, such as "(0.2/1.0 MJ)". 
 
 ## Custom Wording
 
-Leave **How it's told** blank to use the default wording, which is built from your description, the elapsed and remaining time, the percentage and the amount. Or write your own sentence (up to 500 characters). For example:
+Leave **How it's told** blank to use the default wording, which is built from your description, the elapsed and remaining time, the percentage and the amount. When the box is empty it shows faded example text; that text is not saved, and the preview below the box shows the wording that will actually be used. Or write your own sentence (up to 500 characters). For example:
 
 ```
 {{description}} You are {{elapsedWhole}} along; due in {{remaining}}.
@@ -119,7 +119,7 @@ Leave **How it's told** blank to use the default wording, which is built from yo
 | `{{start}}` and `{{end}}` | The date, with a time of day when the unit is smaller than a day, in the chat's time zone |
 | `{{increment}}` | The unit word, such as "week" |
 
-If you write a placeholder Quilltap does not know, it stays in the sentence exactly as typed. That lets you see which name is wrong.
+If you write a placeholder Quilltap does not know, it stays in the sentence exactly as typed. That lets you see which name is wrong. Placeholders need two curly braces on each side. If you write a known name with other brackets, such as `((elapsedWhole))` or `{elapsedWhole}`, it is also shown as typed, and the editor shows a red note under the box saying which one to fix.
 
 ## Public or Private
 
@@ -137,7 +137,7 @@ A pregnancy at six months is obvious to everyone, so public suits it. A curse th
 
 ## On the Homepage
 
-When you rest the pointer on a character's portrait on the [homepage](homepage.md), the card that opens lists up to three of their progressions that are under way: started and not yet ended. Progressions that have not begun and finished ones are left out. Each shows a bar and the time left, and the one ending soonest comes first. Private progressions are listed with a lock, because only you see the homepage. Rest the pointer on one to see the line other characters are shown and its start and end dates.
+When you rest the pointer on a character's portrait on the [homepage](homepage.md), the card that opens lists up to three of their progressions that are under way: started and not yet ended. Progressions that have not begun and finished ones are left out. Each shows a bar and the time left in whole units of the progression's time increment (a pregnancy kept in weeks shows "20 weeks to go", not "20 weeks, 2 days"), and the one ending soonest comes first. When less than one whole unit is left, it counts in the next smaller unit. Private progressions are listed with a lock, because only you see the homepage. Rest the pointer on one to see the line other characters are shown and its start and end dates.
 
 ## Progressions and Custom Tools
 

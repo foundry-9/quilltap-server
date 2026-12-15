@@ -28,6 +28,7 @@ import { characterPageHref } from '@/lib/characters/page-sections'
 import {
   deriveProgression,
   progressionPlaceholders,
+  renderProgressionCardLine,
   renderProgressionSummaryLine,
   type DerivedProgression,
 } from '@/lib/progressions/engine'
@@ -97,14 +98,6 @@ function activeProgressions(progressions: HomepageCharacter['progressions'], now
     .sort((a, b) => a.derived.endMs - b.derived.endMs)
 }
 
-/** The visible line under a meter: the engine's own strings, joined. */
-function progressionLine(p: Progression, values: Record<string, string>): string {
-  const parts = [`${values.remaining} to go`]
-  if (p.percentageReport) parts.push(`${values.percent}%`)
-  if (p.quantity) parts.push(values.quantity)
-  return parts.join(' · ')
-}
-
 /** One progression under way: name, slim meter, time left; the summary in its tooltip. */
 function ProgressionRow({ entry, characterName }: { entry: ActiveProgression; characterName: string }) {
   const { progression: p, derived: d } = entry
@@ -140,7 +133,7 @@ function ProgressionRow({ entry, characterName }: { entry: ActiveProgression; ch
           >
             <span className="qt-progress-fill" style={{ width: `${percent}%` }} />
           </span>
-          <span className="qt-text-xs qt-text-secondary">{progressionLine(p, values)}</span>
+          <span className="qt-text-xs qt-text-secondary">{renderProgressionCardLine(p, d)}</span>
         </span>
       </Tooltip>
     </li>

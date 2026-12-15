@@ -40,6 +40,10 @@
 
 #### Fixes
 
+- Portrait card: the time left under a progression's meter is in whole units of the progression's `timeIncrement` (`remainingWhole`: "20 weeks to go", not "20 weeks, 2 days"), falling back to the finer reading under one whole unit. New `renderProgressionCardLine` in `lib/progressions/engine.ts`; the card's own `progressionLine` is gone.
+- Progression editor: the empty **How it's told** box's placeholder said "{{description}} You are {{elapsedWhole}} along; due in {{remaining}}.", which in themes with a light placeholder colour read as a saved template that the preview then contradicted. It now says the box is empty and the default wording is used, and gives a shorter example.
+- Progression editor: a known placeholder written with the wrong brackets (`((elapsed))`, `{elapsed}`, `[[elapsed]]`) now gets a warning under **How it's told** naming the `{{…}}` form; substitution still leaves it verbatim (`misbracketedPlaceholder` in `ProgressionEditorModal.tsx`).
+- Group badges: the glyph now fills the colour swatch (swatch 1.25rem, glyph 1rem, was 1rem and 10px), so an SVG icon's detail is visible instead of being lost inside a thick ring of the group's colour.
 - The picture tools `keep_image` and `describe_image` follow the same read rules as the other document tools: a picture a character may not read is answered as not found.
 - Adding a memory by hand for an archived character now returns a clear 409 saying the character is archived, instead of a generic "memory was not saved" error. (#696)
 - `generate_image` in an autonomous room's job child no longer logs a false "Read after buffered write" warning when it makes more than one picture. It now reads the chat's tags, the requester's name and the Lantern alert setting before it writes anything. (#697)

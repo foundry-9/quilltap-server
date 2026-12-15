@@ -415,6 +415,24 @@ export function renderProgressionSummaryLine(p: Progression, d: DerivedProgressi
   return substitute(publicInProgressTemplate(p), progressionPlaceholders(p, d));
 }
 
+/**
+ * The short line under a progression's meter on the portrait card, for the
+ * operator. Time left is spoken in whole units of the progression's own
+ * increment — a pregnancy kept in weeks reads "20 weeks to go", not
+ * "20 weeks, 2 days", which would claim a precision the author did not choose.
+ * Under one whole unit it falls back to the finer reading so the line never
+ * says "0 weeks". The author's `reportTemplate` is not used: it is written to
+ * the character in the second person. In-progress only.
+ */
+export function renderProgressionCardLine(p: Progression, d: DerivedProgression): string {
+  const values = progressionPlaceholders(p, d);
+  const left = d.remainingMs >= UNIT_MS[p.timeIncrement] ? d.remainingWhole : d.remaining;
+  const parts = [`${left} to go`];
+  if (p.percentageReport) parts.push(`${values.percent}%`);
+  if (p.quantity) parts.push(values.quantity);
+  return parts.join(' · ');
+}
+
 /** The default in-progress wording without the second-person description. */
 function publicInProgressTemplate(p: Progression): string {
   const parts = ['{{name}}: {{elapsed}} elapsed, {{remaining}} remaining'];
