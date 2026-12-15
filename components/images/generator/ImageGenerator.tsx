@@ -15,7 +15,7 @@
  * @module components/images/generator/ImageGenerator
  */
 
-import { useCallback, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Icon } from '@/components/ui/icon'
 import { Spinner } from '@/components/ui/Spinner'
 import { ImageProfilePicker } from '@/components/image-profiles/ImageProfilePicker'
@@ -56,11 +56,16 @@ export interface GeneratorChat {
 interface ImageGeneratorProps {
   session: GenerationSession
   chat?: GeneratorChat
+  /**
+   * Told whether the prompt holds typed text, each time that changes, so a
+   * dialog drawing the generator can guard it with `dirty` (#682).
+   */
+  onPromptTypedChange?: (typed: boolean) => void
 }
 
 const NO_PROFILES: ImageProfileRow[] = []
 
-export function ImageGenerator({ session, chat }: ImageGeneratorProps) {
+export function ImageGenerator({ session, chat, onPromptTypedChange }: ImageGeneratorProps) {
   const fieldId = useId()
   const [profileId, setProfileId] = useState<string | null>(null)
   const [prompt, setPrompt] = useState('')
@@ -88,6 +93,11 @@ export function ImageGenerator({ session, chat }: ImageGeneratorProps) {
     entitySearch.setSearchTerm('')
     entitySearch.setIsDropdownOpen(false)
   }
+
+  const promptTyped = prompt.trim() !== ''
+  useEffect(() => {
+    onPromptTypedChange?.(promptTyped)
+  }, [promptTyped, onPromptTypedChange])
 
   const canGenerate = Boolean(profile) && prompt.trim() !== '' && !session.isRunning
 

@@ -21,6 +21,14 @@
  * are swapped together. That trio is the seam every downstream stage reads, so
  * finalization, token accounting and the tool loops continue on the stand-in's
  * own profile, tools and message array.
+ *
+ * A stand-in that streams prose and then dies is not a failure to step past:
+ * the operator has already read those words. `callSubstitute` keeps its
+ * partial (and credits the profile that spoke it), and every site stops there
+ * rather than asking the next stand-in, whose answer would either replace the
+ * text the client showed or be glued onto it (#691). The partial is what gets
+ * saved — by `preservePartialOnError` on the hard-error path, by the ordinary
+ * finalizer on the empty-response path.
  */
 
 import type { SeatNameTerms } from '@/lib/characters/outward/seat-names'
@@ -164,6 +172,12 @@ export interface SubstituteResult {
   outcome: 'answered' | 'empty' | 'error' | 'skipped' | 'client-gone'
   /** The thrown error (`error`), or why the candidate was passed over (`skipped`). */
   error?: unknown
+  /**
+   * `error` only: the stand-in streamed prose to the client before it failed.
+   * That partial is left in the buffers and its profile installed on the
+   * state; the caller must stop rather than call anyone else (#691).
+   */
+  partialKept?: boolean
 }
 
 /**
@@ -298,6 +312,23 @@ export async function callSubstitute(
       return { answered: false, outcome: 'client-gone' }
     }
   } catch (error) {
+    if (state.fullResponse.trim().length > 0) {
+      // The operator has already read this prose: it is the turn's reply
+      // now, cut short. Credit the profile that spoke it, so the saved row and
+      // its route trail name the right model, and let the caller stop (#691).
+      state.effectiveProfile = candidate.profile
+      state.effectiveApiKey = candidate.apiKey
+      state.effectiveCall = call
+      logger.warn('[Failover] Substitute failed after streaming prose; keeping its partial', {
+        chatId: turn.chatId,
+        profileId: candidate.profile.id,
+        provider: candidate.profile.provider,
+        kind: candidate.kind,
+        partialLength: state.fullResponse.length,
+        error: getErrorMessage(error),
+      })
+      return { answered: false, outcome: 'error', error, partialKept: true }
+    }
     return { answered: false, outcome: 'error', error }
   }
 
@@ -605,7 +636,16 @@ export async function attemptEmptyResponseRecovery(
       logger.error('[EmptyResponse] Same-provider retry failed', {
         chatId,
         error: retryMessage,
+        partialKept: retry.partialKept === true,
       })
+      if (retry.partialKept) {
+        // The retry streamed prose before it died, and the operator saw it.
+        // That partial is the reply: no uncensored desk or stand-in is asked
+        // to append to it or talk over it (#691). The finalizer saves it.
+        setRouteVia(state, 'retry')
+        await recordOpeningRefusal()
+        return flags()
+      }
     } else {
       // Classify BEFORE anything downstream resets the buffers: the finish
       // reason that tells a refusal from a plain empty body lives in
@@ -661,6 +701,17 @@ export async function attemptEmptyResponseRecovery(
     if (uncensored.understudyId) triedProfileIds.push(uncensored.understudyId)
     if (uncensored.clientGone) {
       clientGone = true
+      await recordOpeningRefusal()
+      return flags()
+    }
+    if (uncensored.partialKept) {
+      // The understudy streamed prose before it died; that partial stands as
+      // the reply, and the chain is not asked to replace it (#691).
+      logger.debug('[EmptyResponse] Keeping the uncensored understudy\'s partial; not walking the chain', {
+        chatId,
+        understudyId: uncensored.understudyId,
+        partialLength: state.fullResponse.length,
+      })
       await recordOpeningRefusal()
       return flags()
     }
@@ -739,6 +790,11 @@ export interface UncensoredRetryResult {
   understudyId?: string
   /** The client went away mid-call; the caller stops its walk. */
   clientGone?: boolean
+  /**
+   * It streamed prose and then failed. The partial is kept in `state` (it is
+   * the effective profile now) and the caller stops its walk (#691).
+   */
+  partialKept?: boolean
 }
 
 /**
@@ -861,7 +917,13 @@ export async function attemptUncensoredRetry(
     logger.error('[DangerousContent] Uncensored retry failed', {
       chatId,
       error: retryMessage,
+      partialKept: result.partialKept === true,
     })
+    if (result.partialKept) {
+      // Never reset: the operator read this prose. It stands as the reply.
+      setRouteVia(state, 'concierge')
+      return { attempted: true, recovered: false, understudyId: reroute.id, partialKept: true }
+    }
   }
 
   if (replace) resetStreamingBuffersForSwap(state)
@@ -1072,6 +1134,11 @@ export interface FallbackChainResult {
   tierPickWasOffered: boolean
   /** The client went away mid-call; the walk stopped without calling anyone else. */
   clientGone?: boolean
+  /**
+   * A stand-in streamed prose and then failed. Its partial is left in `state`
+   * for the caller to save, and nobody after it was called (#691).
+   */
+  partialKept?: boolean
 }
 
 /**
@@ -1083,7 +1150,10 @@ export interface FallbackChainResult {
  * the chain never re-offers the profile that just failed.
  *
  * On exhaustion the buffers are left empty — a stray fragment from a dead
- * understudy is not this character's words.
+ * understudy is not this character's words. The exception is prose that
+ * reached the client: a stand-in that streamed and then died ends the walk
+ * with its partial kept (`partialKept`), since the next stand-in would replace
+ * what the operator has already read (#691).
  */
 async function walkFallbackChain(
   opts: WalkFallbackChainOptions,
@@ -1189,6 +1259,18 @@ async function walkFallbackChain(
       trigger: understudyTrigger,
       error: understudyMessage,
     })
+
+    if (result.partialKept) {
+      setRouteVia(state, via)
+      logger.info('[Failover] Understudy streamed prose before failing; keeping its partial and ending the walk', {
+        chatId,
+        understudyId: understudy.id,
+        understudyName: understudy.name,
+        kind: candidate.kind,
+        partialLength: state.fullResponse.length,
+      })
+      return { recovered: false, attempts, tierPickWasOffered, partialKept: true }
+    }
   }
 
   logger.error('[Failover] Fallback chain exhausted', {
@@ -1355,6 +1437,16 @@ export async function attemptHardErrorFailover(
       if (uncensored.clientGone) {
         return { recovered: false, attempts: [openingAttempt], tierPickWasOffered: false, clientGone: true }
       }
+      if (uncensored.partialKept) {
+        // The understudy's prose reached the operator before it failed; the
+        // caller preserves it. No chain stand-in talks over it (#691).
+        logger.debug('[Failover] Keeping the uncensored understudy\'s partial; not walking the chain', {
+          chatId,
+          understudyId: uncensored.understudyId,
+          partialLength: state.fullResponse.length,
+        })
+        return { recovered: false, attempts: [openingAttempt], tierPickWasOffered: false, partialKept: true }
+      }
       if (uncensored.understudyId) alreadyTried.push(uncensored.understudyId)
 
       // `state.effectiveProfile` is still the profile that refused (the swap
@@ -1426,9 +1518,15 @@ export async function attemptHardErrorFailover(
       outcome: retry.outcome,
       error: retryMessage,
     })
-    if (state.hasStartedStreaming) {
+    if (retry.partialKept) {
       // The retry put prose in front of the user before failing; a stand-in
       // would talk over it. Leave the partial to the caller's preservation.
+      setRouteVia(state, 'retry')
+      return { recovered: false, attempts: [openingAttempt], tierPickWasOffered: false, partialKept: true }
+    }
+    if (state.hasStartedStreaming) {
+      // Something (whitespace) reached the client; a stand-in still must not
+      // stream after it.
       return { recovered: false, attempts: [openingAttempt], tierPickWasOffered: false }
     }
   }

@@ -120,18 +120,32 @@ export async function postHostScenarioOpening(repos: RepositoryContainer, chat: 
  * The Host introduces each of the operator's characters to the room, in cast
  * order. The room is told each seat's outward face — a disguised seat is
  * introduced by the disguise's name and description, never the wearer's. A
- * resumed opening skips the seats whose introductions are already posted.
+ * resumed opening skips each seat whose own introduction is already posted,
+ * matched by the row's `hostEvent.participantId` (#690): counting rows went
+ * wrong when a continuation's replayed history carried the source chat's
+ * introduction (no seat on it), or when a seat with no binding posted nothing.
  */
 export async function postHostUserCharacterOpening(repos: RepositoryContainer, chat: ChatMetadata, opts: StaffPhaseOptions): Promise<void> {
   const userSeats = findUserControlledParticipants(chat.participants)
     .filter((p) => p.type === 'CHARACTER' && !!p.characterId)
     .sort((a, b) => a.displayOrder - b.displayOrder)
   if (userSeats.length === 0) return
-  const posted = (await staffRows(repos, chat.id, opts))
-    .filter((m) => m.systemSender === 'host' && m.systemKind === 'user-character').length
-  if (posted >= userSeats.length) return
+  const introduced = new Set(
+    (await staffRows(repos, chat.id, opts))
+      .filter((m) => m.systemSender === 'host' && m.systemKind === 'user-character')
+      .map((m) => m.hostEvent?.participantId)
+      .filter((id): id is string => !!id),
+  )
+  const toIntroduce = userSeats.filter((seat) => !introduced.has(seat.id))
+  logger.debug('[Opening] Host user-character introductions to post', {
+    chatId: chat.id,
+    resuming: opts.resuming,
+    seats: userSeats.length,
+    alreadyIntroduced: userSeats.length - toIntroduce.length,
+  })
+  if (toIntroduce.length === 0) return
   const cast = await loadOutwardCast(chat, ROOM_VIEWER)
-  for (const userSeat of userSeats.slice(posted)) {
+  for (const userSeat of toIntroduce) {
     const binding = cast.userBinding({ participantId: userSeat.id })
     if (!binding) continue
     logger.debug('[Opening] The Host introduces the operator\'s character as the room sees it', {
@@ -141,6 +155,7 @@ export async function postHostUserCharacterOpening(repos: RepositoryContainer, c
     })
     await postHostUserCharacterAnnouncement({
       chatId: chat.id,
+      participantId: userSeat.id,
       userCharacterName: binding.name,
       userCharacterDescription: binding.description || null,
     })

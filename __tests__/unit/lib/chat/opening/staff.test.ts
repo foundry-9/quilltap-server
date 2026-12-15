@@ -123,6 +123,7 @@ describe("the Host's introduction of the operator's character", () => {
     await postHostUserCharacterOpening(repos, openingChat, { resuming: false })
     expect(postHostUserCharacterAnnouncement).toHaveBeenCalledWith({
       chatId: 'chat-2',
+      participantId: 'seat-o',
       userCharacterName: 'Count Orlov',
       userCharacterDescription: 'Laughs too loudly.',
     })
@@ -135,6 +136,7 @@ describe("the Host's introduction of the operator's character", () => {
     await postHostUserCharacterOpening(repos, openingChat, { resuming: false })
     expect(postHostUserCharacterAnnouncement).toHaveBeenCalledWith({
       chatId: 'chat-2',
+      participantId: 'seat-o',
       userCharacterName: 'Wilhelmina',
       userCharacterDescription: 'CANARY-DESCRIPTION: speaks in clipped sentences.',
     })
@@ -153,5 +155,45 @@ describe("the Host's introduction of the operator's character", () => {
     await postHostUserCharacterOpening(repos, twoPlayed, { resuming: false })
     expect((postHostUserCharacterAnnouncement as jest.Mock).mock.calls.map((c) => c[0].userCharacterName))
       .toEqual(['Kit', 'Wilhelmina'])
+  })
+
+  // #690: a resumed opening matches each seat to its own row instead of counting.
+  describe('when the opening resumes', () => {
+    const twoPlayed = {
+      id: 'chat-4',
+      projectId: null,
+      participants: [
+        { ...seats[0], controlledBy: 'user', displayOrder: 1 },
+        { ...seats[1], displayOrder: 2 },
+      ],
+    } as never
+    const introRow = (participantId?: string) => ({
+      type: 'message', role: 'ASSISTANT', systemSender: 'host', systemKind: 'user-character', content: 'Intro.',
+      hostEvent: participantId ? { participantId } : null,
+    })
+    const resumingRepos = (rows: unknown[]) => ({ chats: { getMessages: jest.fn(async () => rows) } }) as never
+
+    beforeEach(() => {
+      ;(loadDisguiseLedger as jest.Mock).mockResolvedValue(buildDisguiseLedger([]))
+    })
+
+    it("introduces both seats once when the only row is a replayed one with no seat on it", async () => {
+      await postHostUserCharacterOpening(resumingRepos([introRow()]), twoPlayed, { resuming: true })
+      expect((postHostUserCharacterAnnouncement as jest.Mock).mock.calls.map((c) => c[0].participantId))
+        .toEqual(['seat-f', 'seat-o'])
+    })
+
+    it('introduces only the seat whose own row is missing', async () => {
+      await postHostUserCharacterOpening(resumingRepos([introRow(), introRow('seat-o')]), twoPlayed, { resuming: true })
+      expect((postHostUserCharacterAnnouncement as jest.Mock).mock.calls.map((c) => c[0].participantId))
+        .toEqual(['seat-f'])
+    })
+
+    it('posts nothing when every seat has its own row', async () => {
+      await postHostUserCharacterOpening(
+        resumingRepos([introRow('seat-o'), introRow('seat-f')]), twoPlayed, { resuming: true },
+      )
+      expect(postHostUserCharacterAnnouncement).not.toHaveBeenCalled()
+    })
   })
 })

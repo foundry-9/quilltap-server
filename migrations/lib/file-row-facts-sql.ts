@@ -22,9 +22,14 @@
  * - **`mount-blob:` with no live link in an archived character's vault** —
  *   accounted for once the row is carried in that character's archive
  *   sidecar (`legacyFileRows`), so a rehydrate can still match it to the
- *   link the bundle brings back, or when the bundle's bytes are gone;
+ *   link the bundle brings back, or when the bundle's bytes are gone. Until
+ *   then it is **awaiting the last pass**, not unaccounted: the drop's own
+ *   `run` carries it before it drops, making the bundle's sidecar from the
+ *   bundle's bytes when it has none (#674);
  * - **`ARCHIVE`** — accounted for once its bundle has a sidecar
- *   (`files/<id>/bundle.json`), or when the bundle's bytes are gone;
+ *   (`files/<id>/bundle.json`), or when the bundle's bytes are gone; until
+ *   then it too is awaiting the last pass, which writes the sidecar from the
+ *   row or, failing that, from the bundle's bytes;
  * - **`BACKUP`** — always: nothing reads one (backups are downloads and
  *   `data/backups/`); a loose backup archive under `files/`, if any, is left
  *   for the Files page's stray-file tool;
@@ -64,7 +69,9 @@ import { isLegacyMountBlobKey, parseLegacyMountBlobKey } from '../../lib/files/l
 import {
   archiveBundleExistsSync,
   archiveBundlePath,
+  archiveSidecarFromBundleBytesSync,
   archiveSidecarFromLegacyRow,
+  type ArchiveBundleSidecar,
   isArchiveBundleId,
   readArchiveSidecarSync,
   writeArchiveSidecarSync,
@@ -192,6 +199,28 @@ function readArchivedVaults(mainDb: DatabaseType): Map<string, string> {
   return out;
 }
 
+/**
+ * Write the sidecar of a bundle that has none from its own bytes (#674): the
+ * last resort when no usable `ARCHIVE` row describes it. Null when the bytes
+ * are gone or the write fails (logged).
+ */
+function writeSidecarFromBundleBytes(bundleId: string, filesDir: string): ArchiveBundleSidecar | null {
+  try {
+    const sidecar = archiveSidecarFromBundleBytesSync(bundleId, filesDir);
+    if (!sidecar) return null;
+    writeArchiveSidecarSync(sidecar, filesDir);
+    logger.info('Wrote an archive bundle\'s missing sidecar from its own bytes', { context: LOG_CONTEXT, archiveFileId: bundleId, size: sidecar.size });
+    return sidecar;
+  } catch (error) {
+    logger.warn('An archive bundle has no sidecar and none could be made from its bytes', {
+      context: LOG_CONTEXT,
+      archiveFileId: bundleId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
+}
+
 /** The archived vault's bundle a `mount-blob:` row with no live link belongs to, or null. */
 function archivedBundleOf(row: RawRow, archivedVaults: ReadonlyMap<string, string>): string | null {
   const key = parseLegacyMountBlobKey(str(row.storageKey));
@@ -211,6 +240,8 @@ export interface MoveFileRowFactsResult {
   rowsMarked: number;
   /** Sidecars written for `ARCHIVE` rows whose bundle had none. */
   sidecarsWritten: number;
+  /** Sidecars written from a bundle's own bytes, for a bundle no usable `ARCHIVE` row describes. */
+  sidecarsFromBytes: number;
   /** `ARCHIVE` rows whose bundle's bytes are gone (no sidecar written). */
   archivesWithoutBytes: number;
   /** `ARCHIVE` rows that cannot make a sidecar (an odd id, hash or size). */
@@ -249,6 +280,7 @@ export function moveFileRowFacts(
     foldersWritten: 0,
     rowsMarked: 0,
     sidecarsWritten: 0,
+    sidecarsFromBytes: 0,
     archivesWithoutBytes: 0,
     archivesMalformed: 0,
     archivedVaultRowsCarried: 0,
@@ -294,12 +326,13 @@ export function moveFileRowFacts(
       );
       result.sidecarsWritten++;
     } catch (error) {
-      result.archivesMalformed++;
-      logger.warn('An archive row cannot make a sidecar; its bundle keeps none', {
+      logger.warn('An archive row cannot make a sidecar; making it from the bundle\'s bytes instead', {
         context: LOG_CONTEXT,
         archiveFileId: row.id,
         error: error instanceof Error ? error.message : String(error),
       });
+      if (writeSidecarFromBundleBytes(row.id, options.filesDir)) result.sidecarsFromBytes++;
+      else result.archivesMalformed++;
     }
   });
 
@@ -362,8 +395,19 @@ export function moveFileRowFacts(
       else byBundle.set(bundleId, [row]);
     }
     for (const [bundleId, carried] of byBundle) {
-      const sidecar = readArchiveSidecarSync(bundleId, options.filesDir);
-      if (!sidecar) continue;
+      // A bundle with no sidecar (no `ARCHIVE` row, or one that could not
+      // make one) gets one from its own bytes, so its rows can be carried
+      // and the bundle can be rehydrated at all (#674). Bytes gone: the rows
+      // are accounted for already, and there is nothing to carry them into.
+      let sidecar = readArchiveSidecarSync(bundleId, options.filesDir);
+      if (!sidecar && archiveBundleExistsSync(bundleId, options.filesDir)) {
+        sidecar = writeSidecarFromBundleBytes(bundleId, options.filesDir);
+        if (sidecar) result.sidecarsFromBytes++;
+      }
+      if (!sidecar) {
+        logger.debug('Archived vault rows not carried: their bundle has no sidecar', { context: LOG_CONTEXT, archiveFileId: bundleId, rows: carried.length });
+        continue;
+      }
       const held = new Set((sidecar.legacyFileRows ?? []).map(r => String(r.id)));
       const added = carried.filter(row => !held.has(row.id));
       if (added.length === 0) continue;
@@ -394,16 +438,25 @@ export function moveFileRowFacts(
 
 export interface FileRowAccounting {
   rows: number;
+  /** Rows that hold the drop: `looseNotYetFiled` + `noMountIndex`. */
   unaccounted: number;
-  /** Unaccounted, by why. */
+  /**
+   * Rows the drop's own last pass settles before it drops (`moveFileRowFacts`
+   * writes the sidecar or carries the row): `archiveWithoutSidecar` +
+   * `archivedVaultRowNotCarried`. They do not hold `shouldRun` — only `run`
+   * settles them, so holding it on them would wait forever (#674) — but `run`
+   * refuses to drop while any is left after its pass.
+   */
+  awaitingLastPass: number;
+  /** Not yet accounted for, by why. */
   reasons: {
-    /** An `ARCHIVE` row whose bundle is on disk without a sidecar. */
+    /** An `ARCHIVE` row whose bundle is on disk without a sidecar (awaiting the last pass). */
     archiveWithoutSidecar: number;
     /** A disk-keyed row with bytes, no live link, while the start-up filing has not finished. */
     looseNotYetFiled: number;
     /** A `mount-blob:` row while the mount-index database is missing: no link can be read. */
     noMountIndex: number;
-    /** A row of an archived character's vault no live link holds, not yet carried in its bundle's sidecar. */
+    /** A row of an archived character's vault no live link holds, not yet carried in its bundle's sidecar (awaiting the last pass). */
     archivedVaultRowNotCarried: number;
   };
 }
@@ -430,6 +483,7 @@ export function accountFileRows(
   const out: FileRowAccounting = {
     rows: rows.length,
     unaccounted: 0,
+    awaitingLastPass: 0,
     reasons: { archiveWithoutSidecar: 0, looseNotYetFiled: 0, noMountIndex: 0, archivedVaultRowNotCarried: 0 },
   };
 
@@ -460,7 +514,8 @@ export function accountFileRows(
     if (!retargetDone && diskBytesExist(filesDir, storageKey)) out.reasons.looseNotYetFiled++;
   }
   const r = out.reasons;
-  out.unaccounted = r.archiveWithoutSidecar + r.looseNotYetFiled + r.noMountIndex + r.archivedVaultRowNotCarried;
+  out.unaccounted = r.looseNotYetFiled + r.noMountIndex;
+  out.awaitingLastPass = r.archiveWithoutSidecar + r.archivedVaultRowNotCarried;
   logger.debug('Accounted for retired file rows', { context: LOG_CONTEXT, ...out, retargetDone });
   return out;
 }

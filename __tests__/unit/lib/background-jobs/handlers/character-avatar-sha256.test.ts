@@ -67,6 +67,7 @@ jest.mock('@/lib/files/webp-conversion', () => ({
 }))
 
 jest.mock('@/lib/services/lantern-notifications/writer', () => ({
+  readLanternImageAlert: jest.fn().mockResolvedValue(true),
   postLanternImageNotification: jest.fn().mockResolvedValue(undefined),
 }))
 

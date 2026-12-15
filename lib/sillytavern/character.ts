@@ -22,6 +22,7 @@ import { toError } from '@/lib/error-utils'
 import { assemblePng, isPng, readCardFromPng, writeCardToPng } from './png-card-chunks'
 import { isZip, readCharX } from './charx'
 import { buildCharacterBookFromAtlas, type ExportableAtlasEntry } from './lorebook'
+import { resolveDefaultSystemPrompt } from '@/lib/characters/default-system-prompt'
 
 /** One entry in an embedded lorebook (`character_book.entries`). */
 export interface STCharacterBookEntry {
@@ -288,11 +289,14 @@ export interface ExportSTOptions {
 
 /** Build the card `data` from a Quilltap character. */
 function buildCardData(character: any, options: ExportSTOptions = {}): STCharacterV2 {
-  let systemPromptContent = ''
-  if (character.systemPrompts && character.systemPrompts.length > 0) {
-    const defaultPrompt = character.systemPrompts.find((p: { isDefault: boolean }) => p.isDefault)
-    systemPromptContent = defaultPrompt?.content || character.systemPrompts[0]?.content || ''
-  }
+  // The card's one system prompt is the character's default, in the order every
+  // other reader uses (column, then flag, then first) — #676.
+  const defaultPrompt = resolveDefaultSystemPrompt<{ id: string; isDefault?: boolean; content?: string }>(character)
+  const systemPromptContent = defaultPrompt?.content || ''
+  logger.debug('[SillyTavern] Card system prompt resolved', {
+    characterId: character.id,
+    defaultSystemPromptId: defaultPrompt?.id ?? null,
+  })
 
   // Concatenate all scenarios into a single string for ST format
   const scenarioContent = character.scenarios?.length

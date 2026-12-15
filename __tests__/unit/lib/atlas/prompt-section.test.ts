@@ -55,6 +55,7 @@ function buildLore(characterId: string, participantId: string, opts: { recent?: 
     loadEvents: async () => opts.events ?? [scenarioRow],
     regenerationOfMessageIds: opts.regen ?? null,
     workspaceCharacters: Promise.resolve(opts.people ?? [{ name: 'Agatha' }, { name: 'Bertie' }]),
+    macros: { characterName: characterId === 'c-a' ? 'Agatha' : 'Bertie', userName: 'Wendell' },
     budgetTokens: opts.budget ?? 4000,
     provider: 'ANTHROPIC',
     repos: repos(),
@@ -244,6 +245,52 @@ describe('rendering and the budget', () => {
   })
 })
 
+describe('macros', () => {
+  const quiet = [scenarioRow, line('m1', 'p-b')]
+
+  it('{{char}} in a character-vault entry names that character, {{user}} the user', async () => {
+    await createAtlasEntry(await at('character', 'c-a'), {
+      name: 'Mill', aliases: [], alwaysOn: true, graphicPrompt: null,
+      knowledge: '{{char}} grew up in the mill by the river; {{user}} has never seen it.', metadata: {},
+    } as never)
+    const section = await build('c-a', 'p-a', { events: [scenarioRow, line('m1', 'p-a')] })
+    expect(section).toContain('Agatha grew up in the mill by the river; Wendell has never seen it.')
+    expect(section).not.toContain('{{')
+  })
+
+  it('{{char}} in a shared entry names the character being told', async () => {
+    await createAtlasEntry(await at('general', null), {
+      name: 'Oath', aliases: [], alwaysOn: true, graphicPrompt: '{{char}} in a grey coat.', knowledge: '{{char}} swore it.', metadata: {},
+    } as never)
+    const section = await build('c-b', 'p-b', { events: quiet })
+    expect(section).toContain('Appearance: Bertie in a grey coat.')
+    expect(section).toContain('Bertie swore it.')
+  })
+
+  it('the stored entry keeps the macro, so an export writes it back', async () => {
+    const general = await at('general', null)
+    await createAtlasEntry(general, {
+      name: 'Oath', aliases: [], alwaysOn: true, graphicPrompt: null, knowledge: '{{char}} swore it.', metadata: {},
+    } as never)
+    await build('c-b', 'p-b', { events: quiet })
+    const [stored] = (await general.readEntries(true)).filter((e) => e.name === 'Oath')
+    expect(stored.knowledge).toBe('{{char}} swore it.')
+  })
+
+  it('the recall source expands the entry and the matched passage', async () => {
+    const vault = await at('character', 'c-a')
+    await createAtlasEntry(vault, {
+      name: 'Mill', aliases: [], graphicPrompt: null, knowledge: '{{char}} grew up here.', metadata: {},
+    } as never)
+    const pool = await loadAtlasPool(repos(), { characterId: 'c-a', projectId: 'project-1' })
+    const mill = pool.entries.find((e) => e.name === 'Mill')!
+    const source = atlasRecallSourceFor(pool.entries, new Set(), { characterName: 'Agatha', userName: 'Wendell' })
+    const block = source.resolve({ mountPointId: mill.mountPointId, relativePath: `Atlas/${mill.fileStem}.md`, content: '{{user}} visited.' })
+    expect(block!.full).toContain('Agatha grew up here.')
+    expect(block!.excerpt).toContain('Wendell visited.')
+  })
+})
+
 describe('the recall source', () => {
   const hit = (mountPointId: string, relativePath: string, content = 'A passage.') => ({ mountPointId, relativePath, content })
 
@@ -303,6 +350,7 @@ it('never throws: a failure is no lore', async () => {
     recentLines: Promise.reject(new Error('boom')),
     loadEvents: async () => [],
     workspaceCharacters: Promise.resolve([]),
+    macros: { characterName: 'Agatha', userName: 'User' },
     budgetTokens: 1000,
     provider: 'ANTHROPIC',
     repos: repos(),

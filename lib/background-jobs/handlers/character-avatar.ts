@@ -40,7 +40,7 @@ import { resolveAesthetic, getProjectOfficialMountPointId } from '@/lib/image-ge
 import { buildImageGenParams } from '@/lib/image-gen/params-builder';
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
 import { linkMetaForGenerated, type GeneratedPicture } from '@/lib/files/generated-file-row';
-import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer';
+import { postLanternImageNotification, readLanternImageAlert } from '@/lib/services/lantern-notifications/writer';
 import { deriveAvatarCacheKey, lookupCachedAvatar } from '@/lib/image-gen/avatar-cache';
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 import { figureInCast, seatIdForCharacter } from '@/lib/image-gen/depicted-figure';
@@ -149,6 +149,12 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     });
     return;
   }
+
+  // What Aurora's announcement needs, read before this job writes the chat:
+  // in the job child a `chats` read after its own buffered writes (the image
+  // call's usage, the avatar binding) sees the pre-job snapshot and trips the
+  // read-your-writes warning (#693).
+  const lanternAlertEnabled = await readLanternImageAlert(chat);
 
   // 2. Load character
   const character = await repos.characters.findById(payload.characterId);
@@ -596,5 +602,6 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     kind: { kind: 'avatar', characterName: figure.outward.name },
     prompt,
     routeTrail: failover.trail,
+    alertEnabled: lanternAlertEnabled,
   });
 }

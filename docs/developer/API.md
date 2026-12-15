@@ -1517,7 +1517,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `43e0689079c8c266d9aa4fafcb6a674466d7ef0f0841da3233d44afa869f61ca`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `aa4d304777264270e1ed3099c8ec1a6d5ebb328e176d5b89d1e0188585cdf3ab`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -2247,7 +2247,7 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 - `POST ?action=toggle-agent-mode` body: `enabled` boolean | null
 - `POST ?action=update-tool-settings` body: `disabledTools` string[]; `disabledToolGroups` string[]
 - `POST ?action=wardrobe-rollback` body: `characterId` string, required; `index` integer, required
-- `PUT` body: `chat` object; `updateParticipant` object; `addParticipant` object; `removeParticipantId` string (uuid); `roleplayTemplateId` string | null; `imageProfileId` string (uuid) | null; `conciergeState` 'moderated' | 'unmoderated' | 'locked'; `turnMode` 'rotation' | 'turns' | 'storyteller'
+- `PUT` body: `chat` object; `removeParticipantId` string (uuid); `roleplayTemplateId` string | null; `imageProfileId` string (uuid) | null; `conciergeState` 'moderated' | 'unmoderated' | 'locked'; `turnMode` 'rotation' | 'turns' | 'storyteller'
 - `PATCH ?action=turn` body: `lastTurnParticipantId` string (uuid) | null, required
 - `DELETE ?action=scene-close` query: `sceneCloseId` string
 - `DELETE ?action=stop-impersonate` body: `participantId` string (uuid), required; `newConnectionProfileId` string (uuid)

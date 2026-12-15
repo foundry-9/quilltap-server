@@ -5,7 +5,7 @@
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals'
 import { getRepositories } from '@/lib/repositories/factory'
-import { postLanternImageNotification, postLanternRefusalNotification } from '@/lib/services/lantern-notifications/writer'
+import { postLanternImageNotification, postLanternRefusalNotification, readLanternImageAlert } from '@/lib/services/lantern-notifications/writer'
 
 jest.mock('@/lib/repositories/factory')
 jest.mock('@/lib/logger', () => ({
@@ -317,5 +317,52 @@ describe('postLanternRefusalNotification', () => {
       chatId: 'chat-1',
       refusal: { kind: 'background-refused', provider: 'GOOGLE', modelName: 'imagen-4' },
     })).resolves.toBeNull()
+  })
+})
+
+describe('read-ahead for job handlers (#693): no chats or projects read after the job writes', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+  })
+
+  it('readLanternImageAlert resolves the chat → project ladder from the chat it is given', async () => {
+    const repos = makeRepos({ project: { id: 'p1', defaultAlertCharactersOfLanternImages: true } })
+    mockGetRepositories.mockReturnValue(repos)
+    await expect(readLanternImageAlert({ id: 'c1', projectId: 'p1', alertCharactersOfLanternImages: null } as never)).resolves.toBe(true)
+    await expect(readLanternImageAlert({ id: 'c1', projectId: null, alertCharactersOfLanternImages: null } as never)).resolves.toBe(false)
+    expect((repos as unknown as { chats: { findById: jest.Mock } }).chats.findById).not.toHaveBeenCalled()
+  })
+
+  it('posts on a pre-read "on" without reading the chat or its project', async () => {
+    const addMessage = jest.fn<(...args: unknown[]) => Promise<unknown>>().mockResolvedValue(undefined)
+    const repos = makeRepos({ chat: null, addMessage: addMessage as never })
+    mockGetRepositories.mockReturnValue(repos)
+    await postLanternImageNotification({ chatId: 'c1', linkId: 'f1', kind: { kind: 'background' }, alertEnabled: true })
+    expect(addMessage).toHaveBeenCalledTimes(1)
+    const r = repos as unknown as { chats: { findById: jest.Mock }; projects: { findById: jest.Mock } }
+    expect(r.chats.findById).not.toHaveBeenCalled()
+    expect(r.projects.findById).not.toHaveBeenCalled()
+  })
+
+  it('stays silent on a pre-read "off" without reading the chat', async () => {
+    const addMessage = jest.fn()
+    const repos = makeRepos({ chat: { id: 'c1', alertCharactersOfLanternImages: true }, addMessage })
+    mockGetRepositories.mockReturnValue(repos)
+    await postLanternImageNotification({ chatId: 'c1', linkId: 'f1', kind: { kind: 'background' }, alertEnabled: false })
+    expect(addMessage).not.toHaveBeenCalled()
+    expect((repos as unknown as { chats: { findById: jest.Mock } }).chats.findById).not.toHaveBeenCalled()
+  })
+
+  it('the refusal writer skips its chat read when the caller holds the chat', async () => {
+    const addMessage = jest.fn<(...args: unknown[]) => Promise<unknown>>().mockResolvedValue(undefined)
+    const repos = makeRepos({ chat: null, addMessage: addMessage as never })
+    mockGetRepositories.mockReturnValue(repos)
+    const posted = await postLanternRefusalNotification({
+      chatId: 'chat-1',
+      refusal: { kind: 'background-refused', provider: 'GOOGLE', modelName: 'imagen-4' },
+      chatLoaded: true,
+    })
+    expect(posted).not.toBeNull()
+    expect((repos as unknown as { chats: { findById: jest.Mock } }).chats.findById).not.toHaveBeenCalled()
   })
 })

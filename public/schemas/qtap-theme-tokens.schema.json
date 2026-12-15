@@ -11286,7 +11286,7 @@
               "additionalProperties": false
             }
           ],
-          "description": "Roleplay button out-of-character background — color, group roleplay-annotation — default: hsl(152 60% 28%)"
+          "description": "Roleplay button out-of-character background — color, group roleplay-annotation — default: hsl(152 60% 26.5%)"
         },
         "--qt-rp-button-ooc-fg": {
           "anyOf": [
@@ -14198,7 +14198,7 @@
               "additionalProperties": false
             }
           ],
-          "description": "Border — color, group colors — default: hsl(225 10% 87%) — dark default: hsl(225 12% 20%)"
+          "description": "Border — color, group colors — default: hsl(225 10% 57.5%) — dark default: hsl(225 12% 43%)"
         },
         "--theme-card": {
           "anyOf": [
@@ -18670,7 +18670,7 @@
               "additionalProperties": false
             }
           ],
-          "description": "Warning — color, group colors — default: hsl(38 90% 32%) — dark default: hsl(38 85% 52%)"
+          "description": "Warning — color, group colors — default: hsl(38 90% 29%) — dark default: hsl(38 85% 52%)"
         },
         "--theme-warning-foreground": {
           "anyOf": [

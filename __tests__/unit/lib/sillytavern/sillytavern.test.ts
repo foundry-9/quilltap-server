@@ -124,6 +124,19 @@ describe('SillyTavern Character Import/Export', () => {
       expect(result.spec).toBe('chara_card_v2')
       expect(result.data.creator).toBe('Quilltap')
     })
+
+    it('exports the default the column names, not a disagreeing isDefault flag (#676)', () => {
+      const result = exportSTCharacter({
+        ...mockInternalCharacter,
+        defaultSystemPromptId: 'casual',
+        systemPrompts: [
+          { id: 'formal', name: 'Formal', content: 'Speak formally.', isDefault: true, createdAt: now, updatedAt: now },
+          { id: 'casual', name: 'Casual', content: 'Speak casually.', isDefault: false, createdAt: now, updatedAt: now },
+        ],
+      })
+
+      expect(result.data.system_prompt).toBe('Speak casually.')
+    })
   })
 })
 

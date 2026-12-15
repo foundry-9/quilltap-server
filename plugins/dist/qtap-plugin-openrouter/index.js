@@ -780,12 +780,11 @@ function imageRequestModalities(outputModalities) {
   }
   return ["image", "text"];
 }
+var outputsByModel = /* @__PURE__ */ new Map();
 var OpenRouterImageProvider = class {
   constructor() {
     this.provider = "OPENROUTER";
     this.supportedModels = [...FALLBACK_IMAGE_MODELS];
-    /** Each listed image model's output types, from the last listing this process made. */
-    this.outputsByModel = /* @__PURE__ */ new Map();
   }
   /** The image models OpenRouter lists, remembering each one's output types. */
   async listImageModels(apiKey) {
@@ -795,7 +794,7 @@ var OpenRouterImageProvider = class {
       const outputModalities = model.architecture?.output_modalities;
       if (Array.isArray(outputModalities) && outputModalities.includes("image")) {
         imageModels.push({ id: model.id, outputs: outputModalities });
-        this.outputsByModel.set(model.id, outputModalities);
+        outputsByModel.set(model.id, outputModalities);
       }
     }
     logger4.debug("Filtered OpenRouter model list for image output", {
@@ -828,8 +827,14 @@ Avoid the following in the image: ${params.negativePrompt}`;
 
 Use a ${params.style} artistic style.`;
     }
-    const known = this.outputsByModel.get(model);
+    const known = outputsByModel.get(model);
     const modalities = imageRequestModalities(known);
+    logger4.debug("Chose OpenRouter image request modalities", {
+      context: "OpenRouterImageProvider.generateImage",
+      model,
+      modalities,
+      outputsKnown: known !== void 0
+    });
     const body = {
       model,
       messages: [
@@ -858,19 +863,22 @@ Use a ${params.style} artistic style.`;
       if (!response.ok) {
         const errorText = await response.text();
         const firstStatus = response.status;
-        logger4.error("OpenRouter image generation API error", {
-          context: "OpenRouterImageProvider.generateImage",
-          status: response.status,
-          error: errorText,
-          model,
-          modalities
-        });
         const mayBeImageOnly = known === void 0 && modalities.length === 2 && response.status >= 400 && response.status < 500 && response.status !== 401 && response.status !== 429 && !isOpenRouterRefusalBody(errorText);
-        if (!mayBeImageOnly) throw httpError(response.status, errorText);
+        if (!mayBeImageOnly) {
+          logger4.error("OpenRouter image generation API error", {
+            context: "OpenRouterImageProvider.generateImage",
+            status: response.status,
+            error: errorText,
+            model,
+            modalities
+          });
+          throw httpError(response.status, errorText);
+        }
         logger4.debug("Retrying OpenRouter image generation with image output only", {
           context: "OpenRouterImageProvider.generateImage",
           model,
-          firstStatus
+          firstStatus,
+          firstError: errorText
         });
         response = await post({ ...body, modalities: ["image"] });
         if (!response.ok) {
@@ -883,7 +891,11 @@ Use a ${params.style} artistic style.`;
           });
           throw isOpenRouterRefusalBody(retryText) ? httpError(response.status, retryText) : httpError(firstStatus, errorText);
         }
-        this.outputsByModel.set(model, ["image"]);
+        outputsByModel.set(model, ["image"]);
+        logger4.debug("Remembered OpenRouter model as image-only", {
+          context: "OpenRouterImageProvider.generateImage",
+          model
+        });
       }
       const data = await response.json();
       logger4.debug("OpenRouter image generation raw response structure", {

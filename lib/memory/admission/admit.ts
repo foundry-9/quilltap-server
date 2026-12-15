@@ -17,8 +17,13 @@
  *     reinforces it instead of inserting a twin (bug 209), and the count moves
  *     only through the atomic `incrementReinforcement`.
  *
- * Three guards keep the parent half honest:
+ * Four guards keep the parent half honest:
  *
+ *  - **No memory for an archived holder.** Once a character's `archivedAt` is
+ *    set the archive prunes what its bundle carries; a memory admitted after
+ *    that is in no bundle and lands on a tombstone (#675). The parent reads
+ *    the holder's row afresh under the lock (a job child's read is buffered
+ *    and may be stale) and rejects the write (`holder-archived`).
  *  - **One admission per character at a time.** Search → decide → write spans
  *    several awaits; two jobs admitting for one character would each miss the
  *    other's new row and both insert. A per-character lock serialises them.
@@ -124,7 +129,7 @@ function neighbourProbe(row: AdmissionRow, userId: string): NeighbourProbe {
   return { text: `${row.summary}\n${row.content}`, userId }
 }
 
-function rejected(reason: 'embedding-failed' | 'empty', notes: string[], attempts: number): AdmissionOutcome {
+function rejected(reason: 'embedding-failed' | 'empty' | 'holder-archived', notes: string[], attempts: number): AdmissionOutcome {
   return {
     action: { kind: 'reject', reason },
     memory: null,
@@ -283,6 +288,21 @@ function recordAdmission(key: string, outcome: AdmissionOutcome, now: number): v
   }
 }
 
+/**
+ * Whether the holder is archived, read on the parent's own connection. A read
+ * that fails does not block admission (logged): the archive's prune keeps
+ * anything its bundle does not carry, so a memory let through is not lost.
+ */
+async function holderIsArchived(characterId: string): Promise<boolean> {
+  try {
+    const holder = await getRepositories().characters.findByIdRaw(characterId)
+    return !!holder?.archivedAt
+  } catch (error) {
+    log.debug('Could not read the holder before admission; admitting', { characterId, error: getErrorMessage(error) })
+    return false
+  }
+}
+
 /** Test hook. */
 export function resetAdmissionStateForTests(): void {
   admissionLedger.clear()
@@ -337,6 +357,13 @@ export async function admitPrepared(request: AdmitPreparedRequest): Promise<Admi
           trace: { ...earlier.trace, notes: [...earlier.trace.notes, 'already admitted by an earlier attempt of this job'] },
         }
       }
+    }
+
+    if (await holderIsArchived(characterId)) {
+      log.info('Memory not admitted: its holder is archived', { characterId, source: row.source, keyed: !!idempotencyKey })
+      const outcome = rejected('holder-archived', [...request.notes, 'holder is archived; nothing written'], request.embeddingAttempts)
+      if (idempotencyKey) recordAdmission(idempotencyKey, outcome, now)
+      return outcome
     }
 
     const notes = [...request.notes]

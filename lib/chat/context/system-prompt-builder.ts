@@ -9,6 +9,8 @@ import type { Character, TimestampConfig } from '@/lib/schemas/types'
 import { calculateCurrentTimestamp, shouldInjectTimestamp } from '@/lib/chat/timestamp-utils'
 import { processTemplate, type TemplateContext } from '@/lib/templates/processor'
 import { firstActiveScenarioContent } from '@/lib/characters/active-scenarios'
+import { resolveDefaultSystemPrompt } from '@/lib/characters/default-system-prompt'
+import { logger } from '@/lib/logger'
 import type { SubpromptForPrompt } from '@/lib/subprompts/subprompts'
 import { isHumanoid, pickPhysicalDescription } from '@/lib/characters/physical-description'
 import { outwardIdentityFacts, renderPublicIdentityFacts } from '@/lib/characters/public-identity'
@@ -167,7 +169,7 @@ export interface BuildIdentityStackOptions {
  * versions one function's output for OUR compiled-stack cache; colocation
  * with the function is deliberate so whoever edits the strings sees it.
  */
-export const IDENTITY_STACK_BUILDER_VERSION = 3
+export const IDENTITY_STACK_BUILDER_VERSION = 4
 
 /**
  * Build just the static character-identity portion of the system prompt,
@@ -193,7 +195,10 @@ export function buildIdentityStack(options: BuildIdentityStackOptions): string {
     templateContext
   ))
 
-  // Base system prompt — selected > default > nothing.
+  // Base system prompt — selected > the character's default > nothing. The
+  // default is `resolveDefaultSystemPrompt`'s answer (column, then flag, then
+  // first), never the flag alone: a hand-edited Prompts/ folder can flag a
+  // different file than the column names (#676).
   let systemPromptContent: string | null = null
   if (selectedSystemPromptId && character.systemPrompts) {
     const selectedPrompt = character.systemPrompts.find(p => p.id === selectedSystemPromptId)
@@ -201,9 +206,14 @@ export function buildIdentityStack(options: BuildIdentityStackOptions): string {
       systemPromptContent = selectedPrompt.content
     }
   }
-  if (!systemPromptContent && character.systemPrompts) {
-    const defaultPrompt = character.systemPrompts.find(p => p.isDefault)
+  if (!systemPromptContent) {
+    const defaultPrompt = resolveDefaultSystemPrompt(character)
     if (defaultPrompt) {
+      logger.debug('[SystemPromptBuilder] No usable selected prompt; using the character default', {
+        characterId: character.id,
+        selectedSystemPromptId: selectedSystemPromptId ?? null,
+        defaultSystemPromptId: defaultPrompt.id,
+      })
       systemPromptContent = defaultPrompt.content
     }
   }

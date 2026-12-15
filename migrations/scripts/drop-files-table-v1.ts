@@ -22,7 +22,13 @@
  * accounted for while the mount-index database is missing.
  * Until then `shouldRun` answers "not yet" (`skipMeansNotYet`) and the
  * start-up log names the count: an instance upgraded straight from before
- * 4.17 waits a boot or two for its loose files to be filed.
+ * 4.17 waits a boot or two for its loose files to be filed. An `ARCHIVE` row
+ * whose bundle has no sidecar, and an archived vault's row not yet carried,
+ * do not hold `shouldRun`: only this migration's own pass settles them (it
+ * writes the sidecar, from the bundle's own bytes when no usable row
+ * describes it, and carries the rows), so waiting on them would wait forever
+ * (#674). They are `awaitingLastPass`, and `run` refuses to drop while any
+ * is left after its pass.
  *
  * `run` first repeats `move-file-row-facts-onto-links-v1`'s pass (for rows
  * not yet marked, which the start-up filing gave a link since), and writes an alias for each row
@@ -88,7 +94,12 @@ export const dropFilesTableMigration: Migration = {
       });
       return false;
     }
-    logger.debug('Every retired files row is accounted for', { context: LOG_CONTEXT, rows: accounting.rows });
+    logger.debug('Every retired files row is accounted for, or settled by the drop\'s own pass', {
+      context: LOG_CONTEXT,
+      rows: accounting.rows,
+      awaitingLastPass: accounting.awaitingLastPass,
+      ...accounting.reasons,
+    });
     return true;
   },
 
@@ -115,8 +126,9 @@ export const dropFilesTableMigration: Migration = {
         }),
         accounting: accountFileRows(db, mountDb, filesDir),
       }));
-      if (accounting.unaccounted > 0) {
-        throw new Error(`${accounting.unaccounted} files row(s) are not accounted for after moving their facts (${JSON.stringify(accounting.reasons)})`);
+      const left = accounting.unaccounted + accounting.awaitingLastPass;
+      if (left > 0) {
+        throw new Error(`${left} files row(s) are not accounted for after moving their facts (${JSON.stringify(accounting.reasons)})`);
       }
       db.exec('DROP TABLE IF EXISTS "files"');
       const durationMs = Date.now() - startTime;
@@ -129,6 +141,7 @@ export const dropFilesTableMigration: Migration = {
           `Dropped the files table (${accounting.rows} row(s), every one accounted for); ` +
           `last pass: ${moved.captionsWritten} caption(s), ${moved.subjectsWritten} project subject(s), ` +
           `${moved.foldersWritten} re-filed folder(s), ${moved.sidecarsWritten} archive sidecar(s), ` +
+          `${moved.sidecarsFromBytes} archive sidecar(s) made from bundle bytes, ` +
           `${moved.archivedVaultRowsCarried} archived-vault row(s) carried, ` +
           `${moved.recordedAliasesWritten} alias(es) for links awaiting a rehydrate`,
         durationMs,

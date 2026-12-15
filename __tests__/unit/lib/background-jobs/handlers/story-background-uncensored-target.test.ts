@@ -46,6 +46,7 @@ import { postConciergeRefusalAnnouncement } from '@/lib/services/concierge-notif
 import {
   postLanternImageNotification,
   postLanternRefusalNotification,
+  readLanternImageAlert,
 } from '@/lib/services/lantern-notifications/writer'
 import { writeLanternBackgroundToMountStore } from '@/lib/file-storage/lantern-store-bridge'
 import {
@@ -116,6 +117,7 @@ jest.mock('@/lib/atlas/image-reference', () => ({
   loadImageAtlasView: jest.fn(async () => ({ entries: [], shadowedCount: 0 })),
 }))
 jest.mock('@/lib/services/lantern-notifications/writer', () => ({
+  readLanternImageAlert: jest.fn().mockResolvedValue(true),
   postLanternImageNotification: jest.fn().mockResolvedValue(undefined),
   postLanternRefusalNotification: jest.fn().mockResolvedValue(null),
 }))
@@ -731,6 +733,34 @@ describe('story-background handler — moderation reroute', () => {
     }))
   })
 
+  it('"Try uncensored" never fails over to a painter already on the trail when the forced one refuses too (#680)', async () => {
+    // Painter P refused, then desk D: the retry forces U, which refuses as
+    // well. The failover's understudy lookup must exclude U, the chat's own
+    // profile and D, never sending D the scene a second time.
+    markDangerous(true)
+    mockResolveReroute.mockResolvedValue({ profile: UNCENSORED, apiKey: 'sk-uncensored' } as never)
+    mockCreateImageProvider.mockImplementation(() => ({
+      generateImage: jest.fn().mockRejectedValue(new Error('Generated image rejected by content moderation.')),
+    }) as never)
+
+    await handleStoryBackgroundGeneration(makeJob([], { forceUncensored: true, excludeImageProfileIds: ['painter-p', 'desk-d'] }))
+
+    // First lookup: the forced painter. Second: the failover's understudy.
+    expect(mockResolveReroute).toHaveBeenCalledTimes(2)
+    const failoverExclude = (mockResolveReroute.mock.calls[1][0] as { exclude: string[] }).exclude
+    expect(failoverExclude).toEqual(expect.arrayContaining([UNCENSORED.id, 'profile-1', 'painter-p', 'desk-d']))
+  })
+
+  it('an ordinary job excludes only its primary from the failover\'s understudy', async () => {
+    mockResolveDanger.mockReturnValue(policyFor('moderated'))
+    rejectThenReroute()
+
+    await handleStoryBackgroundGeneration(makeJob())
+
+    const failoverExclude = (mockResolveReroute.mock.calls[0][0] as { exclude: string[] }).exclude
+    expect(failoverExclude).toEqual(['profile-1'])
+  })
+
   it('"Try uncensored" abandons quietly when there is no understudy at run time', async () => {
     mockResolveDanger.mockReturnValue(policyFor('moderated'))
     mockResolveReroute.mockResolvedValue(null as never)
@@ -846,5 +876,30 @@ describe('story-background handler — Atlas things (atlas spec §5.8)', () => {
     await handleStoryBackgroundGeneration(makeJob([], { sceneContext: 'the drawing room by the fire' }))
 
     expect(mockCraftPrompt.mock.calls[0][0]).not.toHaveProperty('knownThings')
+  })
+})
+
+describe('story-background handler — the Lantern\'s notices read nothing after the job writes the chat (#693)', () => {
+  it('reads the image alert before the first chat write and hands it to the announcement', async () => {
+    jest.mocked(readLanternImageAlert).mockResolvedValue(false)
+
+    await handleStoryBackgroundGeneration(makeJob())
+
+    const repos = mockGetRepositories() as never as { chats: { update: jest.Mock } }
+    expect(repos.chats.update).toHaveBeenCalled()
+    expect(jest.mocked(readLanternImageAlert).mock.invocationCallOrder[0])
+      .toBeLessThan(repos.chats.update.mock.invocationCallOrder[0])
+    expect(mockPostLantern).toHaveBeenCalledWith(expect.objectContaining({ alertEnabled: false }))
+  })
+
+  it('tells the refusal writer the chat is already loaded', async () => {
+    mockResolveDanger.mockReturnValue(policyFor('moderated', { enabled: false }))
+    mockCreateImageProvider.mockImplementation(() => ({
+      generateImage: jest.fn().mockRejectedValue(new Error('Generated image rejected by content moderation.')),
+    }) as never)
+
+    await handleStoryBackgroundGeneration(makeJob())
+
+    expect(mockPostLanternRefusal).toHaveBeenCalledWith(expect.objectContaining({ chatLoaded: true }))
   })
 })

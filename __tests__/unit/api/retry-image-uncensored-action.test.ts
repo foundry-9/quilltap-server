@@ -162,6 +162,23 @@ it('redraws on the understudy and posts a new TOOL message beside the original, 
   expect(repos.chats.setConciergeMode).not.toHaveBeenCalled()
 })
 
+it('keeps every painter on the refused picture\'s trail off the understudy should the forced one refuse too (#680)', async () => {
+  mockGate.mockResolvedValue({ ok: true, understudy: UNDERSTUDY as never })
+  mockGenerate.mockResolvedValue({ success: false, code: 'PROVIDER_ERROR', message: 'refused' } as never)
+  const twoRefusals = {
+    ...REFUSED_TOOL,
+    routeTrail: [
+      ...REFUSED_TOOL.routeTrail,
+      { profileId: 'desk-d', profileName: 'Desk', provider: 'GROK', modelName: 'grok-image', via: 'concierge', outcome: 'refused', profileKind: 'image' },
+    ],
+  }
+
+  await handleRetryImageUncensored(request({ toolMessageId: 'tool-1' }), 'chat-1', CHAT, ctx([twoRefusals]))
+
+  const context = mockGenerate.mock.calls[0][1] as { excludeImageProfileIds?: string[] }
+  expect(context.excludeImageProfileIds).toEqual(['img-profile-1', 'desk-d'])
+})
+
 it('a soft refusal (a picture that "succeeded") is redrawn without an announcement', async () => {
   mockGate.mockResolvedValue({ ok: true, understudy: UNDERSTUDY as never })
   mockGenerate.mockResolvedValue({

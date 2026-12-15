@@ -135,6 +135,18 @@ export function checkSeatRules(
   return null
 }
 
+/** The first characterId the request seats more than once, or null. */
+export function duplicateSeatCharacterId(
+  participants: ReadonlyArray<{ characterId: string }>,
+): string | null {
+  const seen = new Set<string>()
+  for (const { characterId } of participants) {
+    if (seen.has(characterId)) return characterId
+    seen.add(characterId)
+  }
+  return null
+}
+
 /** Cast a chat: create it, ready to be opened. */
 export async function castChat(
   input: CreateChatInput,
@@ -156,6 +168,15 @@ export async function castChat(
     const autonomous = validateAutonomousSchedule(input)
     if (!autonomous.ok) return refuse(400, autonomous.message)
     autonomousNextRunAt = autonomous.nextRunAt
+  }
+
+  // One seat per character (#689): the operator and the model must never both
+  // play one character, the seat rules count seats, and everything downstream
+  // finds a seat by its characterId.
+  const duplicate = duplicateSeatCharacterId(input.participants)
+  if (duplicate) {
+    logger.debug('[Casting] Refused a cast that seats one character twice', { characterId: duplicate })
+    return refuse(400, 'A character can take only one seat in a chat')
   }
 
   const built: BuiltSeat[] = []

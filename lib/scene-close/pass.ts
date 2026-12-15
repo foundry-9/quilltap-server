@@ -23,6 +23,10 @@
  * admission goes to the parent over its host-RPC as for every memory a job
  * forms. A `dismissed` close does none of this.
  *
+ * Also here: {@link runRemovedStretchEpisodes}, which writes the automatic
+ * episodes again for the stretch of a removed close once the episode cursor
+ * has already read past it (#677), without moving that cursor.
+ *
  * @module scene-close/pass
  */
 
@@ -37,6 +41,11 @@ import type { Memory } from '@/lib/schemas/types'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import { closeEndIndex, loadChatLedgerView } from './stretch'
+import { runFoldPass, type FoldResult } from '@/lib/memory/extraction/fold'
+import { memoryCursorStore } from '@/lib/memory/extraction/cursors'
+import { emptyPassResult } from '@/lib/memory/extraction/run'
+import type { ExtractionContext } from '@/lib/memory/extraction/context'
+import type { EpisodeRangePayload } from '@/lib/background-jobs/queue-service'
 
 const moduleLogger = logger.child({ module: 'scene-close.pass' })
 
@@ -72,6 +81,26 @@ export function episodesInsideStretch(
       return !!fragment?.sourceMessageId && beforeStretchIds.has(fragment.sourceMessageId)
     }))
     .map(m => m.id)
+}
+
+/**
+ * The holders who still keep automatic episodes inside a stretch (not
+ * straddling its start, as {@link episodesInsideStretch} counts them). A close
+ * retires a holder's episodes only when that holder got a close memory, so
+ * after the close is removed these holders need no new ones.
+ */
+export function holdersKeepingEpisodes(
+  memories: readonly Memory[],
+  stretchIds: ReadonlySet<string>,
+  beforeStretchIds: ReadonlySet<string>,
+): string[] {
+  const holderOf = new Map(memories.map(m => [m.id, m.characterId]))
+  const holders = new Set<string>()
+  for (const id of episodesInsideStretch(memories, stretchIds, beforeStretchIds)) {
+    const holder = holderOf.get(id)
+    if (holder) holders.add(holder)
+  }
+  return [...holders]
 }
 
 export async function runSceneClosePass(sceneCloseId: string): Promise<SceneClosePassResult> {
@@ -226,4 +255,70 @@ export async function runSceneClosePass(sceneCloseId: string): Promise<SceneClos
 
   moduleLogger.info('Scene-close memories admitted', { ...result, items: close.record.length })
   return result
+}
+
+function rangeSkipped(skippedReason: string): FoldResult {
+  return { ...emptyPassResult('episode-fold'), slices: 0, slicesDeferred: 0, cursorAdvancedTo: null, skippedReason }
+}
+
+/**
+ * Write the automatic episodes again for the stretch of a removed close
+ * (#677). Queued by `removeLatestClose` when the `episode-fold` cursor had
+ * already read past the close: moving the cursor back would re-read every
+ * later stretch too, so this reads only the removed one and never touches the
+ * chat's cursor. The fold runner reads through an in-memory cursor seeded at
+ * the range's start; `cursorAdvancedTo` on the result is how far the range
+ * was read, which a continuation starts after.
+ *
+ * Skips, doing nothing, when:
+ *  - `range-gone`: a message bounding the range was deleted;
+ *  - `closed-again`: a close now covers part of the range (its own memories
+ *    stand in for the episodes);
+ *  - `cursor-behind`: the chat's episode cursor has since moved back to or
+ *    before the range's end (a regenerate), so the ordinary pass reads it.
+ *
+ * Holders in `skipCharacterIds` still keep their episodes for the stretch and
+ * get none written.
+ */
+export async function runRemovedStretchEpisodes(ctx: ExtractionContext, range: EpisodeRangePayload): Promise<FoldResult> {
+  const chatId = ctx.chat.id
+  const log = { chatId, sceneCloseId: range.sceneCloseId, afterMessageId: range.afterMessageId, throughMessageId: range.throughMessageId }
+  const messages = await ctx.messages()
+  const throughIdx = messages.findIndex(m => m.id === range.throughMessageId)
+  const afterIdx = range.afterMessageId ? messages.findIndex(m => m.id === range.afterMessageId) : -1
+  if (throughIdx === -1 || (range.afterMessageId && afterIdx === -1)) {
+    moduleLogger.info('A removed close\'s stretch lost a bounding message; its episodes are not rewritten', log)
+    return rangeSkipped('range-gone')
+  }
+  const startIdx = afterIdx + 1
+  if (startIdx > throughIdx) return rangeSkipped('empty-window')
+
+  const repos = getRepositories()
+  const closes = await repos.chatSceneCloses.findByChatId(chatId)
+  const latestEnd = closeEndIndex(messages, closes[closes.length - 1] ?? null)
+  if (latestEnd >= startIdx) {
+    moduleLogger.info('A close covers the removed stretch again; its episodes are not rewritten', { ...log, latestEnd })
+    return rangeSkipped('closed-again')
+  }
+  const cursor = await repos.memoryExtractionCursors.findCursor(chatId, 'episode-fold')
+  const cursorIdx = cursor ? messages.findIndex(m => m.id === cursor) : -1
+  if (cursorIdx < throughIdx) {
+    moduleLogger.info('The episode cursor is back at or before the removed stretch; the ordinary pass will read it', { ...log, cursor })
+    return rangeSkipped('cursor-behind')
+  }
+
+  moduleLogger.debug('Writing the automatic episodes again for a removed close\'s stretch', {
+    ...log,
+    messages: throughIdx - startIdx + 1,
+    skipCharacterIds: range.skipCharacterIds.length,
+  })
+  const ranged: ExtractionContext = {
+    ...ctx,
+    cursors: memoryCursorStore(chatId, range.afterMessageId ? { 'episode-fold': range.afterMessageId } : {}),
+  }
+  return runFoldPass(ranged, 'episode-fold', {
+    windowMessages: messages.slice(startIdx, throughIdx + 1),
+    coverThroughMessageId: range.throughMessageId,
+    skipHolderIds: new Set(range.skipCharacterIds),
+  })
 }

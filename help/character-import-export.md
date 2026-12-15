@@ -63,7 +63,7 @@ A SillyTavern card can carry a lorebook (a list of places and things that SillyT
 
 - If the character's own shelf has no Atlas entries, the card keeps the lorebook it was imported with, unchanged, or has none.
 - Otherwise each Atlas entry becomes a lorebook entry. Its name becomes the title and a key, its aliases become the other keys, and its knowledge becomes the text. An archived entry goes out turned off, and an **Always on** entry goes out as "constant".
-- The Atlas wins over the lorebook the card was imported with. A lorebook entry with the same name as an Atlas entry is written from the Atlas entry, so your edits are what go out. A lorebook entry with no Atlas entry of that name is kept as it was. For example, if you brought in only some of a card's lorebook, the rest still goes out unchanged.
+- The Atlas wins over the lorebook the card was imported with. A lorebook entry with the same name as an Atlas entry is written from the Atlas entry, so your edits are what go out. If you rename an entry that came from the card's lorebook, the card carries it once, under the new name. A lorebook entry with no Atlas entry of that name is kept as it was. For example, if you brought in only some of a card's lorebook, the rest still goes out unchanged.
 - To leave an entry out of the card's lorebook, archive it rather than deleting it: an archived entry goes out turned off. Deleting an entry that the imported lorebook also had brings back the original lorebook entry.
 - An entry that came from a SillyTavern lorebook keeps the settings it came with, such as insertion order, position and secondary keys.
 

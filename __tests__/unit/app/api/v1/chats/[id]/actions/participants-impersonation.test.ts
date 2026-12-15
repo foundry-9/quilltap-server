@@ -8,6 +8,7 @@ const resolveParticipantCharacterName = jest.fn(async (..._args: unknown[]) => '
 const handleRemoveParticipant = jest.fn()
 const handleParticipantUpdate = jest.fn()
 const handleAddParticipant = jest.fn()
+const validateParticipantUpdate = jest.fn(async (..._args: unknown[]): Promise<unknown> => null)
 jest.mock('@/app/api/v1/chats/[id]/helpers', () => ({
   enrichParticipant: jest.fn(async (p: unknown) => p),
   handleAddParticipant: (...args: unknown[]) => handleAddParticipant(...args),
@@ -15,6 +16,7 @@ jest.mock('@/app/api/v1/chats/[id]/helpers', () => ({
   handleRemoveParticipant: (...args: unknown[]) => handleRemoveParticipant(...args),
   resolveParticipantCharacterName: (...args: unknown[]) => resolveParticipantCharacterName(...args),
   resolveSeatNameInForce: jest.fn(async (_chat: unknown, _participantId: unknown, fallback: string) => fallback),
+  validateParticipantUpdate: (...args: unknown[]) => validateParticipantUpdate(...args),
 }))
 
 const postHostRoomConvertedAnnouncement = jest.fn(async (..._args: unknown[]) => null)
@@ -300,5 +302,36 @@ describe('taking a character in an autonomous room converts it, after a confirma
       chatId, room(), { user: { id: 'u1' }, repos },
     )
     expect(res.status).toBe(409)
+  })
+
+  // #688: the conversion cannot be undone, so a refused seat change must be
+  // refused before the gate converts anything.
+  it('refuses a stale image profile before converting the room', async () => {
+    validateParticipantUpdate.mockResolvedValueOnce({ error: 'Image profile not found', status: 404 })
+    const repos: any = { chats: { findById: jest.fn().mockResolvedValue(room()) } }
+    const res = await handleUpdateParticipantAction(
+      makeRequest({
+        participantId: partA, controlledBy: 'user', convertToSalon: true,
+        imageProfileId: '55555555-5555-4555-8555-555555555555',
+      }),
+      chatId, { user: { id: 'u1' }, repos },
+    )
+    expect(res.status).toBe(404)
+    expect(convertAutonomousRoomForOperator).not.toHaveBeenCalled()
+    expect(handleParticipantUpdate).not.toHaveBeenCalled()
+    expect(postHostRoomConvertedAnnouncement).not.toHaveBeenCalled()
+  })
+
+  it('refuses an unknown character before converting the room', async () => {
+    const repos: any = { characters: { findById: jest.fn().mockResolvedValue(null) } }
+    const res = await handleAddParticipantAction(
+      makeRequest({
+        type: 'CHARACTER', characterId: '44444444-4444-4444-8444-444444444444', controlledBy: 'user', convertToSalon: true,
+      }),
+      chatId, room(), { user: { id: 'u1' }, repos },
+    )
+    expect(res.status).toBe(404)
+    expect(convertAutonomousRoomForOperator).not.toHaveBeenCalled()
+    expect(handleAddParticipant).not.toHaveBeenCalled()
   })
 })

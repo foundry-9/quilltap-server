@@ -195,8 +195,16 @@ describe('search-scriptorium-handler', () => {
         minScore: 0.3,
         query: 'blueprints',
         applyLiteralPhraseBoost: true,
+        seatHears: expect.any(Function),
       }
     )
+    // The character's hits are filtered by the one whisper rule (#692).
+    const { seatHears } = mockSearchConversationChunks.mock.calls[0][1] as {
+      seatHears: (seatId: string, message: Record<string, unknown>) => boolean
+    }
+    expect(seatHears('p-ada', { participantId: 'p-op', targetParticipantIds: ['p-basil'] })).toBe(false)
+    expect(seatHears('p-basil', { participantId: 'p-op', targetParticipantIds: ['p-basil'] })).toBe(true)
+    expect(seatHears('p-ada', { participantId: 'p-op' })).toBe(true)
   })
 
   it('continues with conversation results when memory search fails', async () => {

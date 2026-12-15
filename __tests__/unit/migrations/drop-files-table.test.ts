@@ -263,12 +263,24 @@ describe('move-file-row-facts-onto-links-v1', () => {
 });
 
 describe('drop-files-table-v1', () => {
-  it('waits while an archive bundle has no sidecar, and names the count', async () => {
+  it('does not wait on an archive bundle with no sidecar: its own pass writes one before it drops (#674)', async () => {
     expect(dropTable.skipMeansNotYet).toBe(true);
+    expect(await dropTable.shouldRun()).toBe(true);
+    expect(migrationLogger.debug).toHaveBeenCalledWith(
+      expect.stringContaining('settled by the drop\'s own pass'),
+      expect.objectContaining({ awaitingLastPass: 1, archiveWithoutSidecar: 1, looseNotYetFiled: 0, noMountIndex: 0 }),
+    );
+    expect((await dropTable.run()).success).toBe(true);
+    expect(fs.existsSync(path.join(filesDir, ROW_ARCHIVE, 'bundle.json'))).toBe(true);
+    expect(filesTableExists()).toBe(false);
+  });
+
+  it('waits on a loose file and names the count', async () => {
+    seedLooseFile();
     expect(await dropTable.shouldRun()).toBe(false);
     expect(migrationLogger.info).toHaveBeenCalledWith(
-      expect.stringContaining('1 of 7 row(s) are not accounted for'),
-      expect.objectContaining({ archiveWithoutSidecar: 1, looseNotYetFiled: 0, noMountIndex: 0, archivedVaultRowNotCarried: 0 }),
+      expect.stringContaining('1 of 8 row(s) are not accounted for'),
+      expect.objectContaining({ archiveWithoutSidecar: 1, looseNotYetFiled: 1, noMountIndex: 0, archivedVaultRowNotCarried: 0 }),
     );
   });
 
@@ -343,10 +355,11 @@ describe('drop-files-table-v1', () => {
     fs.writeFileSync(path.join(filesDir, ROW_ARCHIVE, 'bundle.json'), '{}');
     fs.rmSync(path.join(filesDir, ROW_ARCHIVE), { recursive: true, force: true });
 
-    expect(await dropTable.shouldRun()).toBe(false);
-    expect(migrationLogger.info).toHaveBeenLastCalledWith(
-      expect.stringContaining('row(s) are not accounted for'),
-      expect.objectContaining({ archivedVaultRowNotCarried: 1 }),
+    // Not carried yet, but the drop's own pass carries it: it does not wait.
+    expect(await dropTable.shouldRun()).toBe(true);
+    expect(migrationLogger.debug).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.objectContaining({ archivedVaultRowNotCarried: 1, awaitingLastPass: 1 }),
     );
     await moveFacts.run();
     const sidecar = JSON.parse(fs.readFileSync(path.join(filesDir, BUNDLE, 'bundle.json'), 'utf8'));
@@ -357,6 +370,45 @@ describe('drop-files-table-v1', () => {
     // A second pass does not carry it twice.
     await moveFacts.run();
     expect(JSON.parse(fs.readFileSync(path.join(filesDir, BUNDLE, 'bundle.json'), 'utf8')).legacyFileRows).toHaveLength(1);
+  });
+
+  it('makes the missing sidecar of an archived character\'s bundle from its bytes, carries the vault rows, and drops (#674)', async () => {
+    const BUNDLE = id(310);
+    const bytes = Buffer.from('an encrypted character bundle, as stored');
+    mainDb.exec(`CREATE TABLE "characters" ("id" TEXT PRIMARY KEY, "archivedAt" TEXT, "archiveFileId" TEXT, "characterDocumentMountPointId" TEXT)`);
+    mainDb.prepare('INSERT INTO characters VALUES (?, ?, ?, ?)').run(id(311), at(0), BUNDLE, 'mp-vault');
+    // The bundle on disk: no sidecar, and no ARCHIVE row to make one from.
+    fs.mkdirSync(path.join(filesDir, BUNDLE), { recursive: true });
+    fs.writeFileSync(path.join(filesDir, BUNDLE, 'character-archive.qtap'), bytes);
+    seedRow(id(131), { storageKey: 'mount-blob:mp-vault:blob-7', description: 'a portrait', createdAt: at(13) });
+
+    // As on an instance whose first pass ran before: nothing carried yet.
+    await moveFacts.run();
+    fs.rmSync(path.join(filesDir, BUNDLE, 'bundle.json'), { force: true });
+    expect(await dropTable.shouldRun()).toBe(true);
+    const result = await dropTable.run();
+    expect(result.success).toBe(true);
+    expect(filesTableExists()).toBe(false);
+
+    const sidecar = JSON.parse(fs.readFileSync(path.join(filesDir, BUNDLE, 'bundle.json'), 'utf8'));
+    expect(sidecar).toEqual(expect.objectContaining({
+      id: BUNDLE,
+      sha256: require('crypto').createHash('sha256').update(bytes).digest('hex'),
+      size: bytes.length,
+      originalFilename: 'character-archive.qtap',
+    }));
+    expect(sidecar.legacyFileRows).toEqual([
+      expect.objectContaining({ id: id(131), storageKey: 'mount-blob:mp-vault:blob-7', description: 'a portrait' }),
+    ]);
+  });
+
+  it('makes a sidecar from the bundle\'s bytes when its ARCHIVE row cannot make one (#674)', async () => {
+    mainDb.prepare(`UPDATE files SET sha256 = 'short' WHERE id = ?`).run(ROW_ARCHIVE);
+    await moveFacts.run();
+    const sidecar = JSON.parse(fs.readFileSync(path.join(filesDir, ROW_ARCHIVE, 'bundle.json'), 'utf8'));
+    expect(sidecar.sha256).toBe(require('crypto').createHash('sha256').update(Buffer.alloc(42, 7)).digest('hex'));
+    expect(sidecar.size).toBe(42);
+    expect(await dropTable.shouldRun()).toBe(true);
   });
 
   it('drops once the facts are moved, and writes an alias for a recorded link awaiting a rehydrate', async () => {

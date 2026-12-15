@@ -28,7 +28,13 @@
  *    keeps — nulling them is what took the face off old messages).
  * 4. Prune (idempotent, re-runnable): own memories, the vector store, then
  *    every vault link outside the keep-set, through the document-store delete
- *    paths so link-group orphan GC runs.
+ *    paths so link-group orphan GC runs. **Only what the bundle carries** is
+ *    pruned — the memory ids and link ids captured in the verified bundle
+ *    (#675). A memory or vault document written after the snapshot (a
+ *    memory extraction batch landing mid-archive) is in no bundle, so it
+ *    survives rather than being deleted unrecoverably. Admission refuses new
+ *    memories for a holder once `archivedAt` is set (parent side,
+ *    `lib/memory/admission/admit.ts`).
  *
  * A failure before step 3 removes the bundle it wrote and leaves the character
  * fully live. A failure during step 4 reports `pruneComplete: false`; calling
@@ -128,7 +134,8 @@ export async function archiveCharacter(
   // the bundle, and never touch the tombstone fields again.
   if (character.archivedAt) {
     logger.info('Character already archived; re-running the prune only', { characterId });
-    const pruneComplete = await pruneArchivedCharacterState(characterId);
+    const bundled = await readBundledIds(characterId, character.archiveFileId ?? null);
+    const pruneComplete = bundled ? await pruneArchivedCharacterState(characterId, bundled) : false;
     return {
       archived: true,
       archiveFileId: character.archiveFileId ?? null,
@@ -171,7 +178,7 @@ export async function archiveCharacter(
     // commit leaves every chat exactly as it was.
     await parkCharacterSeats(characterId);
 
-    const pruneComplete = await pruneArchivedCharacterState(characterId);
+    const pruneComplete = await pruneArchivedCharacterState(characterId, bundledIdsOf(bundle.exportData));
 
     return { archived: true, archiveFileId, pruneComplete };
   } catch (error) {
@@ -402,6 +409,74 @@ async function restoreArchiveBundle(
     },
     warnings: [...clobberWarnings, ...result.warnings],
   };
+}
+
+/**
+ * What a bundle carries, by id: the prune's whole delete-set is drawn from
+ * here (#675), never from a fresh read of the live rows, so nothing written
+ * after the bundle's snapshot is deleted without being in it.
+ */
+interface BundledIds {
+  memoryIds: ReadonlySet<string>;
+  linkIds: ReadonlySet<string>;
+  /** Vault paths (lower-cased) of bundled records that carry no link id (older writers). */
+  pathsWithoutLinkId: ReadonlySet<string>;
+}
+
+type ExportData = Awaited<ReturnType<typeof assembleExportFromStream>>;
+
+function bundledIdsOf(exportData: ExportData): BundledIds {
+  const data = exportData.data as Record<string, unknown> | undefined;
+  const list = (key: string): Array<Record<string, unknown>> => {
+    const value = data?.[key];
+    return Array.isArray(value) ? (value as Array<Record<string, unknown>>) : [];
+  };
+  const memoryIds = new Set<string>();
+  for (const memory of list('memories')) {
+    if (typeof memory.id === 'string') memoryIds.add(memory.id);
+  }
+  const linkIds = new Set<string>();
+  const pathsWithoutLinkId = new Set<string>();
+  for (const record of [...list('documents'), ...list('blobs')]) {
+    if (typeof record.linkId === 'string' && record.linkId.length > 0) linkIds.add(record.linkId);
+    else if (typeof record.relativePath === 'string') pathsWithoutLinkId.add(record.relativePath.toLowerCase());
+  }
+  logger.debug('Archive bundle carries', {
+    memories: memoryIds.size,
+    links: linkIds.size,
+    pathsWithoutLinkId: pathsWithoutLinkId.size,
+  });
+  return { memoryIds, linkIds, pathsWithoutLinkId };
+}
+
+/**
+ * Re-running the prune of an archived character: read back what its bundle
+ * carries. No bundle means nothing was packed, so nothing may be pruned (an
+ * empty delete-set). A bundle that cannot be read answers null: the prune
+ * cannot know what is safe to delete, so it does not run.
+ */
+async function readBundledIds(characterId: string, archiveFileId: string | null): Promise<BundledIds | null> {
+  if (!archiveFileId) {
+    logger.debug('Archived character has no bundle; the prune has nothing it may delete', { characterId });
+    return { memoryIds: new Set(), linkIds: new Set(), pathsWithoutLinkId: new Set() };
+  }
+  try {
+    const raw = await readArchiveBundleBytes(archiveFileId);
+    if (!raw) {
+      logger.warn('Archive prune not re-run: the bundle is missing from disk', { characterId, archiveFileId });
+      return null;
+    }
+    const plaintext = isEncryptedArchive(raw) ? decryptArchive(raw) : raw;
+    const exportData = await assembleExportFromStream(readNdjsonLines(bufferToByteStream(plaintext)));
+    return bundledIdsOf(exportData);
+  } catch (error) {
+    logger.warn('Archive prune not re-run: the bundle cannot be read', {
+      characterId,
+      archiveFileId,
+      error: getErrorMessage(error),
+    });
+    return null;
+  }
 }
 
 /** Wrap a buffer as the single-chunk byte stream the NDJSON reader expects. */
@@ -702,17 +777,18 @@ async function restoreCharacterSeats(characterId: string): Promise<void> {
 }
 
 /**
- * Idempotent prune of everything the bundle now carries (§4.2a).
+ * Idempotent prune of everything the bundle now carries (§4.2a) — and only
+ * that: `bundled` is the delete-set's outer bound (#675).
  *
  * Every step reports whether it succeeded and the result is their conjunction —
  * a caller must be able to tell "archived, prune incomplete" from "archived,
  * done", or the failure semantics are a fiction. Steps do not abort each other:
  * a vault link that refuses to delete should not also strand the memories.
  */
-async function pruneArchivedCharacterState(characterId: string): Promise<boolean> {
+async function pruneArchivedCharacterState(characterId: string, bundled: BundledIds): Promise<boolean> {
   const steps = [
-    await deleteOwnMemories(characterId),
-    await pruneVault(characterId),
+    await deleteOwnMemories(characterId, bundled),
+    await pruneVault(characterId, bundled),
   ];
   const complete = steps.every(Boolean);
   if (!complete) {
@@ -721,11 +797,20 @@ async function pruneArchivedCharacterState(characterId: string): Promise<boolean
   return complete;
 }
 
-async function deleteOwnMemories(characterId: string): Promise<boolean> {
+async function deleteOwnMemories(characterId: string, bundled: BundledIds): Promise<boolean> {
   const repos = getRepositories();
   const globalRepos = getRepositories();
   try {
-    const memories = await repos.memories.findByCharacterId(characterId);
+    const live = await repos.memories.findByCharacterId(characterId);
+    // Only what the bundle carries: a memory written after the snapshot is in
+    // no bundle, and deleting it would lose it for good.
+    const memories = live.filter((memory) => bundled.memoryIds.has(memory.id));
+    if (memories.length < live.length) {
+      logger.info('Archive prune keeps memories written after the bundle was made', {
+        characterId,
+        kept: live.length - memories.length,
+      });
+    }
     if (memories.length > 0) {
       // Through the deletion chokepoint, never a bare row delete: it scrubs
       // the retired ids out of every surviving row's links and evicts their
@@ -762,11 +847,14 @@ async function deleteOwnMemories(characterId: string): Promise<boolean> {
  * tears down the whole store, which is exactly what this revision stopped
  * doing. The mount point and `characterDocumentMountPointId` are never touched.
  *
+ * Only links the bundle carries are candidates (#675): a link written into
+ * the vault after the bundle's snapshot survives.
+ *
  * Honesty check: after the loop the surviving links are re-listed; any doomed
  * link still present (deleteWithGC swallows backend errors into a no-op)
  * fails the step so the caller reports "prune incomplete".
  */
-async function pruneVault(characterId: string): Promise<boolean> {
+async function pruneVault(characterId: string, bundled: BundledIds): Promise<boolean> {
   const globalRepos = getRepositories();
   try {
     // Raw read: the
@@ -803,9 +891,20 @@ async function pruneVault(characterId: string): Promise<boolean> {
       const path = link.relativePath.toLowerCase();
       return KEPT_MANAGED_PATHS.has(path) || keptPrefixes.some((prefix) => path.startsWith(prefix));
     };
+    const isBundled = (link: { id: string; relativePath: string }): boolean =>
+      bundled.linkIds.has(link.id) || bundled.pathsWithoutLinkId.has(link.relativePath.toLowerCase());
+    const isDoomed = (link: { id: string; relativePath: string }): boolean => !isKeptLink(link) && isBundled(link);
 
     const links = await globalRepos.docMountFileLinks.findByMountPointId(mountPointId);
-    const doomed = links.filter((link) => !isKeptLink(link));
+    const doomed = links.filter(isDoomed);
+    const unbundled = links.filter((link) => !isKeptLink(link) && !isBundled(link));
+    if (unbundled.length > 0) {
+      logger.info('Archive prune keeps vault files the bundle does not carry', {
+        characterId,
+        mountPointId,
+        kept: unbundled.length,
+      });
+    }
 
     for (const link of doomed) {
       // Chunk ids first: the delete cascades them away, and their
@@ -818,7 +917,7 @@ async function pruneVault(characterId: string): Promise<boolean> {
     }
 
     const survivors = await globalRepos.docMountFileLinks.findByMountPointId(mountPointId);
-    const undead = survivors.filter((link) => !isKeptLink(link));
+    const undead = survivors.filter(isDoomed);
     if (undead.length > 0) {
       logger.warn('Vault prune left doomed links behind', {
         characterId,

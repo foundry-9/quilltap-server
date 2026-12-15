@@ -10,13 +10,17 @@
  *  - `'other-fold'` / `'episode-fold'` — a fold pass's catch-up over the
  *    chat's backlog past that pass's cursor. A job that leaves slices unread
  *    enqueues its successor, keyed on the cursor it advanced to.
+ *  - `'episode-fold'` with `episodeRange` — the automatic episodes written
+ *    again for one removed scene close's stretch, the chat's cursor untouched
+ *    (#677). A job that leaves part of the range unread enqueues its
+ *    successor from where it stopped.
  *
  * A pass lost to a cheap-LLM timeout is work that never happened, and nothing
  * else re-queues it, so the job fails for a retry rather than reporting a
  * clean finish over the hole (bug 107).
  */
 
-import { runSceneClosePass } from '@/lib/scene-close/pass';
+import { runRemovedStretchEpisodes, runSceneClosePass } from '@/lib/scene-close/pass';
 import { BackgroundJob } from '@/lib/schemas/types';
 import { getRepositories } from '@/lib/repositories/factory';
 import {
@@ -139,6 +143,11 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
   });
   if (!ctx) return;
 
+  if (pass === 'episode-fold' && payload.episodeRange) {
+    await handleRemovedStretchEpisodes(job, payload, ctx);
+    return;
+  }
+
   if (pass !== 'turn') {
     const ignoreIdle = payload.ignoreIdle === true || payload.foldOtherIgnoreIdle === true;
     const result = await runFoldCatchup(ctx, pass, { ignoreIdle });
@@ -205,4 +214,59 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
   // The debug lines go on the turn's latest assistant message, where the
   // debug panel shows what the turn's extraction did.
   await finishExtractionJob(job, ctx, result, { taskLabel: 'memory-extraction', debugMessageId: result.sourceMessageId });
+}
+
+/**
+ * A ranged `episode-fold` job: a removed close's stretch given its automatic
+ * episodes again (`runRemovedStretchEpisodes`). Part of the range left unread
+ * (the slice cap, or a slice lost to a timeout after earlier ones were read)
+ * goes to a successor that starts where this one stopped, so the read slices
+ * are never written twice; a job that read nothing and lost a slice to a
+ * timeout fails for a retry as any extraction does.
+ */
+async function handleRemovedStretchEpisodes(
+  job: BackgroundJob,
+  payload: MemoryExtractionPayload,
+  ctx: ExtractionContext,
+): Promise<void> {
+  const range = payload.episodeRange!;
+  const result = await runRemovedStretchEpisodes(ctx, range);
+  logger.info('[MemoryExtraction] Removed close\'s stretch re-episoded', {
+    jobId: job.id,
+    chatId: payload.chatId,
+    sceneCloseId: range.sceneCloseId,
+    skippedReason: result.skippedReason ?? null,
+    slices: result.slices,
+    created: result.createdIds.length,
+    reinforced: result.reinforcedIds.length,
+    readThrough: result.cursorAdvancedTo,
+    slicesDeferred: result.slicesDeferred,
+    timedOut: result.timedOut,
+  });
+  const readThrough = result.cursorAdvancedTo;
+  const unfinished = (result.slicesDeferred > 0 || result.timedOut > 0)
+    && !!readThrough && readThrough !== range.throughMessageId;
+  if (!unfinished) {
+    await finishExtractionJob(job, ctx, result, { taskLabel: 'episode-fold-range' });
+    return;
+  }
+  await enqueueMemoryExtraction({
+    chatId: payload.chatId,
+    turnOpenerMessageId: null,
+    extractionAnchorMessageId: null,
+    connectionProfileId: payload.connectionProfileId,
+    pass: 'episode-fold',
+    episodeRange: { ...range, afterMessageId: readThrough },
+    backfill: true,
+  });
+  logger.debug('[MemoryExtraction] Removed close\'s stretch continues in a follow-up job', {
+    jobId: job.id,
+    chatId: payload.chatId,
+    sceneCloseId: range.sceneCloseId,
+    from: readThrough,
+    slicesDeferred: result.slicesDeferred,
+    timedOut: result.timedOut,
+  });
+  // The successor reads what timed out; this job's reads stand, so it does not fail.
+  await finishExtractionJob(job, ctx, { ...result, timedOut: 0 }, { taskLabel: 'episode-fold-range' });
 }

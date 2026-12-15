@@ -20,7 +20,7 @@ import { searchConversationChunks } from '@/lib/scriptorium/conversation-search'
 const mockRepos = getRepositories as jest.Mock
 
 function chat(id: string, createdAt: string, lastMessageAt: string | null, updatedAt = lastMessageAt ?? createdAt) {
-  return { id, title: `Chat ${id}`, createdAt, updatedAt, lastMessageAt }
+  return { id, title: `Chat ${id}`, createdAt, updatedAt, lastMessageAt, participants: [] }
 }
 
 const TODAY = { from: '2026-11-04T06:00:00.000Z', to: '2026-11-05T05:59:59.999Z' }
@@ -96,6 +96,8 @@ describe('searchConversationChunks — chatIds', () => {
           chat('in', '2026-11-03T22:00:00.000Z', '2026-11-03T23:00:00.000Z'),
           chat('out', '2026-09-03T22:00:00.000Z', '2026-09-03T23:00:00.000Z'),
         ]),
+        // A character's hits are checked against what its seat heard (#692).
+        getMessages: jest.fn(async () => []),
       },
       conversationChunks: {
         findWithEmbeddingsForChats: findWithEmbeddingsForChats,

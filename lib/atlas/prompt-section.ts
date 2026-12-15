@@ -37,6 +37,13 @@
  * Model-facing text is plain and never says "Atlas". Never in system blocks
  * 1–3, and no builder version is bumped.
  *
+ * Macros: an entry's knowledge and appearance may carry SillyTavern's
+ * `{{char}}` / `{{user}}` (an imported lorebook keeps them, so a card export
+ * writes them back). They are expanded here, at render time only
+ * ({@link expandAtlasLoreMacros}): `{{char}}` is the tier's character for a
+ * character-vault entry and the responding character otherwise; `{{user}}`
+ * is the user's name as the rest of the prompt has it.
+ *
  * Server-only.
  *
  * @module lib/atlas/prompt-section
@@ -55,6 +62,7 @@ import { estimateTokens } from '@/lib/tokens/token-counter';
 import { isHostScenarioPost } from '@/lib/services/host-notifications/scenario-kinds';
 import type { ChatParticipantBase, Provider } from '@/lib/schemas/types';
 import { loadOutwardCast, ROOM_VIEWER, seatViewer, type OutwardSubject } from '@/lib/characters/outward';
+import { processTemplate } from '@/lib/templates/processor';
 
 /** A workspace person full enough to stand on a seat in the cast. */
 function isOutwardSubject(p: { id?: string; name: string }): p is OutwardSubject {
@@ -71,6 +79,42 @@ export const ATLAS_LORE_MIN_CUT_TOKENS = 120;
 export const ATLAS_LORE_CUT_MARK = ' …';
 
 type RenderableEntry = Pick<PooledAtlasEntry, 'name' | 'aliases' | 'graphicPrompt' | 'knowledge'>;
+
+/** Who `{{char}}` and `{{user}}` name in a turn's lore. */
+export interface AtlasLoreMacros {
+  /** The responding character's name: `{{char}}` outside a character vault. */
+  characterName: string;
+  /** The user's name, as the rest of the prompt has it (`'User'` when none). */
+  userName: string;
+}
+
+/**
+ * Expand `{{char}}` / `{{user}}` in one piece of an entry's text, through the
+ * same `processTemplate` the character's own fields use. `{{char}}` is the
+ * tier's character for a character-vault entry (the card's `{{char}}` meant
+ * the card's character), the responding character for any other tier. The
+ * stored text is never touched: this runs at render time only, so an export
+ * writes the macro back as it came. Pure.
+ */
+export function expandAtlasLoreMacros(
+  text: string,
+  entry: Partial<Pick<PooledAtlasEntry, 'origin'>>,
+  macros: AtlasLoreMacros,
+): string {
+  if (!text.includes('{{')) return text;
+  const owner = entry.origin?.scope === 'character' && entry.origin.name ? entry.origin.name : macros.characterName;
+  return processTemplate(text, { char: owner, user: macros.userName });
+}
+
+/** An entry with its knowledge and appearance macro-expanded for the prompt. Pure. */
+function withLoreMacros<E extends RenderableEntry & Partial<Pick<PooledAtlasEntry, 'origin'>>>(
+  entry: E,
+  macros: AtlasLoreMacros | undefined,
+): E {
+  if (!macros) return entry;
+  const expand = (text: string | null | undefined) => (text ? expandAtlasLoreMacros(text, entry, macros) : text);
+  return { ...entry, knowledge: expand(entry.knowledge), graphicPrompt: expand(entry.graphicPrompt) };
+}
 
 /** Render one entry's block, or null when it has nothing to say. Pure. */
 export function renderAtlasEntryBlock(entry: RenderableEntry): string | null {
@@ -210,10 +254,15 @@ function passageKnowledge(content: string): string | null {
   }
 }
 
-/** The recall source over a pool, skipping the entries in `toldIds`. Pure. */
+/**
+ * The recall source over a pool, skipping the entries in `toldIds`; with
+ * `macros`, an entry's text and the matched passage are macro-expanded
+ * ({@link expandAtlasLoreMacros}). Pure.
+ */
 export function atlasRecallSourceFor(
   entries: ReadonlyArray<PooledAtlasEntry>,
   toldIds: ReadonlySet<string>,
+  macros?: AtlasLoreMacros,
 ): AtlasRecallSource {
   const byPath = new Map<string, PooledAtlasEntry>();
   for (const entry of entries) {
@@ -222,11 +271,13 @@ export function atlasRecallSourceFor(
   }
   return {
     resolve(hit) {
-      const entry = byPath.get(pathKey(hit.mountPointId, hit.relativePath));
-      if (!entry || toldIds.has(entry.id)) return null;
+      const stored = byPath.get(pathKey(hit.mountPointId, hit.relativePath));
+      if (!stored || toldIds.has(stored.id)) return null;
+      const entry = withLoreMacros(stored, macros);
       const full = renderAtlasEntryBlock(entry);
       if (!full) return null;
-      const passage = passageKnowledge(hit.content);
+      const raw = passageKnowledge(hit.content);
+      const passage = raw && macros ? expandAtlasLoreMacros(raw, stored, macros) : raw;
       return {
         entryId: entry.id,
         name: entry.name,
@@ -292,6 +343,8 @@ export interface BuildNamedAtlasLoreInput {
   regenerationOfMessageIds?: readonly string[] | null;
   /** The workspace's characters (shared with the referent ledger). */
   workspaceCharacters: Promise<ReadonlyArray<{ id?: string; name: string; aliases?: readonly string[] | null }>>;
+  /** Who `{{char}}` / `{{user}}` in an entry's text name ({@link expandAtlasLoreMacros}). */
+  macros: AtlasLoreMacros;
   /** What the named entries may spend: the turn's knowledge budget. */
   budgetTokens: number;
   provider: Provider;
@@ -348,14 +401,18 @@ export async function buildNamedAtlasLore(input: BuildNamedAtlasLoreInput): Prom
     const count = (text: string) => estimateTokens(text, input.provider);
     const budget = Math.max(0, input.budgetTokens);
 
+    // Macros are expanded as the entries are packed (render time), never in
+    // the pool or the store; the matcher reads names and aliases as stored.
+    const render = (entry: PooledAtlasEntry) => withLoreMacros(entry, input.macros);
+
     // Always-on entries first, every turn, from the same budget.
     const alwaysOn = pool.entries.filter((entry) => entry.alwaysOn);
     const alwaysOnIds = new Set(alwaysOn.map((entry) => entry.id));
-    const standing = packNamedAtlasEntries(alwaysOn, budget, count, Number.POSITIVE_INFINITY);
+    const standing = packNamedAtlasEntries(alwaysOn.map(render), budget, count, Number.POSITIVE_INFINITY);
 
     const named = findNamedEntries(texts, matcher).filter((hit) => !alwaysOnIds.has(hit.entry.id));
     const packed = packNamedAtlasEntries(
-      named.map((hit) => hit.entry),
+      named.map((hit) => render(hit.entry)),
       Math.max(0, budget - standing.tokens),
       count,
     );
@@ -384,6 +441,7 @@ export async function buildNamedAtlasLore(input: BuildNamedAtlasLoreInput): Prom
       tokens: packed.tokens,
       budgetTokens: input.budgetTokens,
       scenarioInScan,
+      macroCharacter: input.macros.characterName,
       op: 'named-lore',
       context: 'atlas',
     });
@@ -393,7 +451,11 @@ export async function buildNamedAtlasLore(input: BuildNamedAtlasLoreInput): Prom
       told: [...standing.told.map((entry) => ({ ...entry, alwaysOn: true as const })), ...packed.told],
       // Every always-on and named entry is spoken for, told or not: one left
       // out for room must not come back through the relevant search.
-      recall: atlasRecallSourceFor(pool.entries, new Set([...alwaysOnIds, ...named.map((hit) => hit.entry.id)])),
+      recall: atlasRecallSourceFor(
+        pool.entries,
+        new Set([...alwaysOnIds, ...named.map((hit) => hit.entry.id)]),
+        input.macros,
+      ),
     };
   } catch (error) {
     logger.warn('[AtlasLore] Failed to build the named entries; turn continues', {

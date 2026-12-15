@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals'
 
-import { OpenRouterImageProvider } from '@/plugins/dist/qtap-plugin-openrouter/image-provider'
+import {
+  clearKnownImageModelOutputs,
+  OpenRouterImageProvider,
+} from '@/plugins/dist/qtap-plugin-openrouter/image-provider'
 import type { ImageGenParams } from '@quilltap/plugin-sdk'
 
 // A free-text style, outside the SDK's 'vivid' | 'natural' union; the provider
@@ -22,6 +25,8 @@ describe('OpenRouterImageProvider', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
+    // What the provider learns of a model's outputs is process-wide (#695).
+    clearKnownImageModelOutputs()
     provider = new OpenRouterImageProvider()
     fetchMock = jest.fn()
     global.fetch = fetchMock as unknown as typeof fetch
@@ -268,6 +273,24 @@ describe('OpenRouterImageProvider', () => {
 
     // Remembered: the next picture asks for the image alone at once.
     await provider.generateImage({ prompt: 'a harbor', model: 'vendor/draws' }, apiKey)
+    expect(requestedModalities()).toEqual([['image', 'text'], ['image'], ['image']])
+  })
+
+  it('shares what one provider learned with the next, as the plugin builds one per call (#695)', async () => {
+    // A listing by one provider informs a picture drawn by another.
+    fetchMock.mockResolvedValueOnce(modelList([documentedModel('vendor/draws', ['text'], ['image'])]))
+    await new OpenRouterImageProvider().getAvailableModels(apiKey)
+    fetchMock.mockResolvedValue(pictureAnswer)
+    await new OpenRouterImageProvider().generateImage({ prompt: 'a lighthouse', model: 'vendor/draws' }, apiKey)
+    expect(requestedModalities()).toEqual([['image']])
+
+    // A fallback learned by one provider spares the next its failed first request.
+    fetchMock.mockReset()
+    fetchMock
+      .mockResolvedValueOnce({ ok: false, status: 404, text: async () => 'No endpoints found that support the requested output modalities: image, text' })
+      .mockResolvedValue(pictureAnswer)
+    await new OpenRouterImageProvider().generateImage({ prompt: 'a harbor', model: 'vendor/sketches' }, apiKey)
+    await new OpenRouterImageProvider().generateImage({ prompt: 'a harbor', model: 'vendor/sketches' }, apiKey)
     expect(requestedModalities()).toEqual([['image', 'text'], ['image'], ['image']])
   })
 

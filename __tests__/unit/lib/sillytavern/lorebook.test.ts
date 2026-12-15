@@ -240,6 +240,26 @@ describe('buildCharacterBookFromAtlas', () => {
     expect(out.entries[3]).toMatchObject({ keys: ['Copper Kettle', 'kettle'], enabled: true, position: 'before_char', use_regex: true })
   })
 
+  it('a renamed Atlas entry replaces the book entry it came from, not a second copy (#684)', () => {
+    const entries = fromPlan(planLorebookImport(parseLorebook(card)))
+    const renamed = entries.map((e) =>
+      e.name === 'Tide Tables' ? { ...e, name: 'Tide Almanac', knowledge: 'Corrected every spring and autumn.' } : e,
+    )
+    const out = buildCharacterBookFromAtlas(book, renamed, 'Mirabel Quayle') as { entries: Array<Record<string, unknown>> }
+    expect(out.entries).toHaveLength(3)
+    expect(out.entries.map((e) => e.comment)).toEqual(['Tide Almanac', 'harbour bell', 'Province'])
+    expect(out.entries[0]).toMatchObject({ id: 0, content: 'Corrected every spring and autumn.', insertion_order: 100 })
+  })
+
+  it('a new Atlas entry that takes a renamed entry\'s old name is added, not merged into it', () => {
+    const entries = fromPlan(planLorebookImport(parseLorebook(card)))
+    const renamed = entries.map((e) => (e.name === 'Tide Tables' ? { ...e, name: 'Tide Almanac' } : e))
+    const newcomer = { name: 'Tide Tables', aliases: [], knowledge: 'A fresh note.', alwaysOn: false, metadata: {}, archivedAt: null }
+    const out = buildCharacterBookFromAtlas(book, [...renamed, newcomer], 'Mirabel Quayle') as { entries: Array<Record<string, unknown>> }
+    expect(out.entries.map((e) => e.comment)).toEqual(['Tide Almanac', 'harbour bell', 'Province', 'Tide Tables'])
+    expect(out.entries[3]).toMatchObject({ content: 'A fresh note.' })
+  })
+
   it('makes a new book, named after the character, from World Info entries', () => {
     const entries = fromPlan(planLorebookImport(parseLorebook(worldInfo)))
     const out = buildCharacterBookFromAtlas(undefined, entries, 'Mirabel Quayle') as { name: string; entries: Array<Record<string, unknown>> }

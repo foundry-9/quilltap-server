@@ -7,8 +7,11 @@
  * ticked are kept with one button — filed for the chat, entered in the
  * transcript and attached to the next message (`onImagesKept`). Pictures not
  * ticked are left where the home page generator's pictures go, unfiled.
- * Closing keeps nothing for the chat.
+ * Closing keeps nothing for the chat, so while a prompt is typed or a picture
+ * ticked the dialog is `dirty`: Escape and the header close ask first (#682).
  */
+
+import { useState } from 'react'
 
 import { BaseModal } from '@/components/ui/BaseModal'
 import { Icon } from '@/components/ui/icon'
@@ -37,6 +40,10 @@ function GenerateImageSession({
 }: Omit<StandaloneGenerateImageDialogProps, 'isOpen'>) {
   const session = useGenerationSession()
   const chosenCount = session.selected.size
+  const [promptTyped, setPromptTyped] = useState(false)
+  // The prompt and the ticked pictures are lost on close (the pictures
+  // themselves are stored, but unfiled for the chat).
+  const hasWork = promptTyped || chosenCount > 0
 
   const keepChosen = () => {
     const groups = session.chosenGroups()
@@ -76,27 +83,18 @@ function GenerateImageSession({
       onClose={onClose}
       title="Generate Image"
       maxWidth="4xl"
-      closeOnClickOutside={false}
-      // Nothing here is lost by closing: every picture is stored as it is
-      // made, and an attempt still running finishes and is stored too. A
-      // stray backdrop click is already ignored (closeOnClickOutside).
-      dirty={false}
+      // While a prompt is typed or a picture ticked, the backdrop is ignored
+      // and Escape or the header close asks before discarding (#682). The
+      // footer's Close still closes at once, as a dialog's Cancel does.
+      dirty={hasWork}
+      showCloseButton
       footerClassName="qt-dialog-footer-default flex items-center justify-between"
-      headerActions={
-        <button
-          type="button"
-          aria-label="Close"
-          onClick={onClose}
-          className="qt-button qt-button-ghost p-2"
-        >
-          <Icon name="close" className="w-6 h-6" />
-        </button>
-      }
       footer={footer}
     >
       <ImageGenerator
         session={session}
         chat={{ chatId, participants, impersonatingParticipantIds }}
+        onPromptTypedChange={setPromptTyped}
       />
     </BaseModal>
   )

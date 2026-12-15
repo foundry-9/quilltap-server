@@ -613,14 +613,38 @@ function bookEntryOfAtlas(entry: ExportableAtlasEntry, id: number): Json {
 }
 
 /**
+ * Was this Atlas entry imported from this stored card-book entry? Its
+ * `metadata.sillyTavern` stash is the book entry as it came (less its
+ * content), so the pair share the entry's `id` / `uid`, keys and title. An
+ * entry with no id of its own is matched on keys and title alone.
+ */
+function sameBookEntry(atlas: ExportableAtlasEntry, raw: Json): boolean {
+  const stash = atlas.metadata?.[SILLYTAVERN_METADATA_KEY]
+  if (!isObject(stash) || stash.format !== 'character-book' || !isObject(stash.entry)) return false
+  const original = stash.entry
+  const idOf = (entry: Json): string | null => {
+    const value = entry.uid ?? entry.id
+    return typeof value === 'number' || (typeof value === 'string' && value.trim()) ? String(value) : null
+  }
+  if (idOf(original) !== idOf(raw)) return false
+  const sameKeys = (a: unknown, b: unknown) => JSON.stringify(readKeys(a)) === JSON.stringify(readKeys(b))
+  return sameKeys(original.keys ?? original.key, raw.keys ?? raw.key)
+    && sameKeys(original.secondary_keys, raw.secondary_keys)
+    && readTitle(original.name, original.comment) === readTitle(raw.name, raw.comment)
+}
+
+/**
  * A card's `character_book` with a character's own Atlas entries written in.
  *
  *   - No Atlas entries: the stored book unchanged (undefined when there is none).
- *   - Otherwise the Atlas wins by name: a stored entry whose imported name
- *     (the name `planLorebookImport` gives it) is an Atlas entry's name, live
- *     or archived, is written from the Atlas entry; a stored entry the Atlas
- *     does not hold is kept as it was; then the Atlas entries the stored book
- *     never had. An archived entry is written disabled, an always-on one
+ *   - Otherwise the Atlas wins: a stored entry is written from the Atlas
+ *     entry that was imported from it (its `metadata.sillyTavern` stash names
+ *     the same book entry — {@link sameBookEntry}), so a rename in the Atlas
+ *     replaces the entry rather than adding a second one (#684); failing
+ *     that, from the Atlas entry, live or archived, whose name is the stored
+ *     entry's imported name (the name `planLorebookImport` gives it). A
+ *     stored entry the Atlas does not hold is kept as it was; then the Atlas
+ *     entries the stored book never had. An archived entry is written disabled, an always-on one
  *     `constant`. Entries are numbered afresh. The book's own fields (name,
  *     description, scan depth, budget, extensions) are kept; a new book is
  *     named after the character.
@@ -643,12 +667,25 @@ export function buildCharacterBookFromAtlas(
     for (const item of planLorebookImport(parsed).items) plannedName.set(item.sourceId, item.name)
   }
 
+  // Pair each stored entry with the Atlas entry imported from it, before any
+  // name is consulted: a renamed entry no longer answers to its old name.
+  const importedFrom = new Map<number, ExportableAtlasEntry>()
+  const claimed = new Set<ExportableAtlasEntry>()
+  storedEntries.forEach((raw, index) => {
+    const atlas = entries.find((entry) => !claimed.has(entry) && sameBookEntry(entry, raw))
+    if (atlas) {
+      importedFrom.set(index, atlas)
+      claimed.add(atlas)
+    }
+  })
+
   const out: Json[] = []
   const written = new Set<string>()
   storedEntries.forEach((raw, index) => {
     const parsed = readEntry(raw, index, 'character-book')
     const name = plannedName.get(parsed.sourceId)
-    const atlas = name ? atlasByName.get(foldName(name)) : undefined
+    const byName = name ? atlasByName.get(foldName(name)) : undefined
+    const atlas = importedFrom.get(index) ?? (byName && !claimed.has(byName) ? byName : undefined)
     if (atlas && !written.has(foldName(atlas.name))) {
       written.add(foldName(atlas.name))
       out.push(bookEntryOfAtlas(atlas, out.length))

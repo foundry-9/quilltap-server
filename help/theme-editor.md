@@ -93,7 +93,7 @@ If a value does not suit the token's kind, the row says so, in the same words th
 
 ## Contrast checks
 
-A token that colors text, or a focus ring, is measured against the background it sits on. The row shows each pair with its ratio. The targets are at least 4.5 to 1 for text and 3 to 1 for a focus ring. A row that falls short says so. A pair the Atelier cannot measure, such as one on a gradient or an image, is marked **Unchecked** rather than passed, so judge it by eye.
+A token that colors text, or a focus ring, is measured against the background it sits on. The row shows each pair with its ratio. The targets are at least 4.5 to 1 for text and 3 to 1 for a focus ring or a border. A row that falls short says so. A pair the Atelier cannot measure, such as one on a gradient or an image, is marked **Unchecked** rather than passed, so judge it by eye.
 
 A low contrast pair is a warning only. It never stops you from saving or installing. Fix one by making either color of the pair lighter or darker, then check the other mode too, because a pair that passes in light mode can fail in dark.
 

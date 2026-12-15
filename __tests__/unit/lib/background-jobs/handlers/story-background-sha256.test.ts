@@ -71,6 +71,7 @@ jest.mock('@/lib/wardrobe/resolve-equipped', () => ({
   resolveEquippedOutfitForCharacter: jest.fn(),
 }))
 jest.mock('@/lib/services/lantern-notifications/writer', () => ({
+  readLanternImageAlert: jest.fn().mockResolvedValue(true),
   postLanternImageNotification: jest.fn().mockResolvedValue(undefined),
 }))
 

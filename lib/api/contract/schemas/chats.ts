@@ -175,11 +175,14 @@ export const mergeConversationSchema = z.object({
  * The whole `PUT` body. Strict: a chat field sent at the top level instead of
  * under `chat` is a 400, not a silent strip — that is how "Announce Generated
  * Images" never saved (#176). Clients write through `lib/chat/patch-chat.ts`.
+ *
+ * Seats are added and edited only through `?action=add-participant` and
+ * `?action=update-participant`, which hold the room-conversion gate and
+ * `seatArrival`; the PUT body has no `addParticipant` / `updateParticipant`
+ * (#687), and strictness turns either into a 400.
  */
 export const chatUpdateRequestSchema = z.strictObject({
   chat: updateChatSchema.optional(),
-  updateParticipant: updateParticipantSchema.optional(),
-  addParticipant: addParticipantSchema.optional(),
   removeParticipantId: z.uuid().optional(),
   roleplayTemplateId: z.string().nullish(),
   imageProfileId: z.uuid().nullish(), // Chat-level image profile (shortcut, same as chat.imageProfileId)

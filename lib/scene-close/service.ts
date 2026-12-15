@@ -21,7 +21,7 @@ import { isFoldEligibleMessage } from '@/lib/memory/extraction/window'
 import { memoryClockFor, memoryDateStamp } from '@/lib/memory/time/clock'
 import { retireMemories } from '@/lib/memory/retire'
 import { resolveProjectStore } from '@/lib/mount-index/reach'
-import { enqueueMemoryExtraction } from '@/lib/background-jobs/queue-service'
+import { enqueueMemoryExtraction, isSceneCloseJobInFlight, type MemoryExtractionPayload } from '@/lib/background-jobs/queue-service'
 import { pickExtractionConnectionProfileId } from '@/lib/memory/extraction/context'
 import { postLibrarianSceneCloseAnnouncement } from '@/lib/services/librarian-notifications/writer'
 import { publishRealtime } from '@/lib/realtime/bus'
@@ -47,6 +47,7 @@ import {
 } from './draft'
 import { SceneCloseError, closeEndIndex, loadChatLedgerView, stretchThrough, type ChatLedgerView } from './stretch'
 import { witnessesOfRange } from '@/lib/memory/extraction/window'
+import { holdersKeepingEpisodes } from './pass'
 import { compareTitles } from '@/lib/utils/title-sort'
 import { isEmptyDraftAnswer } from '@/lib/history/draft'
 
@@ -702,10 +703,21 @@ export async function fileClose(chatId: string, input: FileCloseInput): Promise<
 
 /**
  * Remove the chat's latest close. Only the latest, which keeps stretches
- * contiguous. Retires the memories it wrote; moves the `episode-fold` cursor
- * back to the previous close's last message (or clears it) so the daily
- * catch-up writes the automatic episodes again. Filed documents are left
- * alone, and the sweep cursors are not moved back.
+ * contiguous. Refused (409) while the close's memory job is queued or running
+ * (#678): the job admits as it goes and commits its episode retirement and
+ * cursor move at its end, so removing in between would strand memories naming
+ * a close that no longer exists. Retires the memories the close wrote. Filed
+ * documents are left alone, and the sweep cursors are not moved back.
+ *
+ * The removed stretch gets its automatic episodes again (#677), one of two
+ * ways:
+ *  - the `episode-fold` cursor is at or before the close's last message: it
+ *    moves back to the previous close's last message (or is cleared), and the
+ *    daily catch-up reads the stretch again. The one place it moves backwards.
+ *  - the cursor has read past the close: it stays, and a one-off ranged
+ *    `episode-fold` job reads only the stretch, for the holders whose
+ *    automatic episodes there the close had retired, so later stretches are
+ *    not read twice.
  */
 export async function removeLatestClose(chatId: string, sceneCloseId?: string | null): Promise<ChatSceneClose> {
   const repos = getRepositories()
@@ -713,18 +725,70 @@ export async function removeLatestClose(chatId: string, sceneCloseId?: string | 
   const latest = view.closes[view.closes.length - 1]
   if (!latest) throw new SceneCloseError('This chat has no close to remove.', 404)
   if (sceneCloseId && latest.id !== sceneCloseId) throw new SceneCloseError('Only the latest close can be removed.', 409)
+  if (await isSceneCloseJobInFlight(chatId, latest.id)) {
+    moduleLogger.info('Close removal refused: its memory job is still queued or running', { chatId, sceneCloseId: latest.id })
+    throw new SceneCloseError(
+      'This close\'s memories are still being written. Try removing it again once that work has finished.',
+      409,
+    )
+  }
 
-  const memories = (await repos.memories.findByChatId(chatId)).filter(m => m.sceneCloseId === latest.id)
+  const chatMemories = await repos.memories.findByChatId(chatId)
+  const memories = chatMemories.filter(m => m.sceneCloseId === latest.id)
   if (memories.length > 0) await retireMemories(memories.map(m => m.id), { reason: 'scene-close-removed' })
 
+  let episodeReread: 'cursor-reset' | 'ranged-job' | 'none' = 'none'
+  let rangedJob: MemoryExtractionPayload | null = null
   if (latest.kind === 'filed') {
     const previous = view.closes[view.closes.length - 2] ?? null
     const prevEnd = closeEndIndex(view.messages, previous)
-    if (prevEnd >= 0) await repos.memoryExtractionCursors.setCursor(chatId, 'episode-fold', view.messages[prevEnd].id)
-    else await repos.memoryExtractionCursors.clearCursor(chatId, 'episode-fold')
+    const endIdx = closeEndIndex(view.messages, latest)
+    const cursor = await repos.memoryExtractionCursors.findCursor(chatId, 'episode-fold')
+    const cursorIdx = cursor ? view.messages.findIndex(m => m.id === cursor) : -1
+    if (endIdx > prevEnd && cursorIdx > endIdx) {
+      const stretchIds = new Set(view.messages.slice(prevEnd + 1, endIdx + 1).map(m => m.id))
+      const beforeIds = new Set(view.messages.slice(0, prevEnd + 1).map(m => m.id))
+      const skipCharacterIds = holdersKeepingEpisodes(chatMemories, stretchIds, beforeIds)
+      const connectionProfileId = pickExtractionConnectionProfileId(view.chat)
+      if (connectionProfileId) {
+        rangedJob = {
+          chatId,
+          turnOpenerMessageId: null,
+          extractionAnchorMessageId: null,
+          connectionProfileId,
+          pass: 'episode-fold',
+          episodeRange: {
+            sceneCloseId: latest.id,
+            afterMessageId: prevEnd >= 0 ? view.messages[prevEnd].id : null,
+            throughMessageId: view.messages[endIdx].id,
+            skipCharacterIds,
+          },
+          backfill: true,
+        }
+        episodeReread = 'ranged-job'
+        moduleLogger.debug('Removed stretch to be read again for its automatic episodes; the episode cursor stays', {
+          chatId,
+          sceneCloseId: latest.id,
+          cursor,
+          stretchMessages: stretchIds.size,
+          skipCharacterIds: skipCharacterIds.length,
+        })
+      } else {
+        moduleLogger.warn('No connection profile on any seat; the removed stretch\'s automatic episodes are not rewritten', {
+          chatId,
+          sceneCloseId: latest.id,
+        })
+      }
+    } else {
+      if (prevEnd >= 0) await repos.memoryExtractionCursors.setCursor(chatId, 'episode-fold', view.messages[prevEnd].id)
+      else await repos.memoryExtractionCursors.clearCursor(chatId, 'episode-fold')
+      episodeReread = 'cursor-reset'
+    }
   }
   await repos.chatSceneCloses.delete(latest.id)
-  moduleLogger.info('Latest close removed', { chatId, sceneCloseId: latest.id, memoriesRetired: memories.length })
+  // Queued only once the row is gone: the job skips a range a close still covers.
+  if (rangedJob) await enqueueMemoryExtraction(rangedJob)
+  moduleLogger.info('Latest close removed', { chatId, sceneCloseId: latest.id, memoriesRetired: memories.length, episodeReread })
   publishRealtime('histories')
   publishRealtime('chats', chatId)
   return latest

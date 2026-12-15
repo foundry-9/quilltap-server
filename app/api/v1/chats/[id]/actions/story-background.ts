@@ -141,7 +141,9 @@ export async function handleRegenerateBackground(
         excludeImageProfileIds,
       });
     } else {
-      logger.info('[Chats v1] Story background generation already in progress', {
+      // Only a pending job of the same kind absorbs a request: a "Try
+      // uncensored" one is never folded into an ordinary one (#681).
+      logger.info('[Chats v1] Story background generation already queued; request absorbed', {
         chatId,
         jobId,
         imageProfileId,
@@ -152,6 +154,7 @@ export async function handleRegenerateBackground(
     return successResponse({
       message: isNew ? 'Story background regeneration queued' : 'Story background generation already in progress',
       queued: true,
+      isNew,
       jobId,
     });
   } catch (error) {

@@ -194,6 +194,19 @@ describe('generate_image — the bikini case', () => {
     expect((postLanternImageNotification as jest.Mock).mock.calls[0][0].linkId).toBe('link-b1')
   })
 
+  it('never hands a refused picture to an understudy the caller names as already refused (#680)', async () => {
+    const { house, kestrel } = wire()
+
+    const result = await executeImageGenerationTool(
+      { prompt: 'head-and-shoulders portrait of a woman in a bikini' },
+      { userId: USER, profileId: HOUSE.id, chatId: CHAT, excludeImageProfileIds: [KESTREL.id] },
+    )
+
+    expect(result.success).toBe(false)
+    expect(house.generateImage).toHaveBeenCalledTimes(1)
+    expect(kestrel.generateImage).not.toHaveBeenCalled()
+  })
+
   it('with the Concierge off duty, fails with the trail and announces nothing', async () => {
     const { kestrel } = wire('off-duty')
 

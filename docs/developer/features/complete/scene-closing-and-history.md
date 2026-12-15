@@ -210,7 +210,7 @@ The start of a stretch is not stored. It is the message after the previous close
 
 The ledger is written only by `lib/scene-close/`, through one function for each of: file a close, dismiss a stretch, remove the latest close. A grep-test holds other writers off the repository.
 
-**Removing a close.** Only a chat's latest close can be removed, which keeps stretches contiguous. Removing it deletes the row and retires the memories that close wrote (`retireMemories`). Filed documents are left alone. Closing retired the automatic episodes inside the stretch and moved the `episode-fold` cursor past it, so removing a `filed` close moves that cursor back to the previous close's last message, or clears it when there is none, and the daily catch-up writes the automatic episodes again. This is the one place that cursor moves backwards. The sweep's cursors are not moved back: what a close filed stays filed.
+**Removing a close.** Only a chat's latest close can be removed, which keeps stretches contiguous. Removing it deletes the row and retires the memories that close wrote (`retireMemories`). Filed documents are left alone. Removal is refused (409) while the close's `scene-close` job is queued or running: the job admits memories as it goes and commits its episode retirement and cursor move at its end, so a removal in between would leave memories naming a close that no longer exists (#678). Closing retired the automatic episodes inside the stretch and moved the `episode-fold` cursor past it, so removing a `filed` close gives the stretch its automatic episodes again, exactly once (#677). When the cursor is at or before the close's last message, it moves back to the previous close's last message, or is cleared when there is none, and the daily catch-up reads the stretch again; this is the one place that cursor moves backwards. When the cursor has already read past the close, moving it back would re-read every later stretch and write their episodes twice, so it stays where it is and a one-off ranged `episode-fold` job (`episodeRange` on the payload, `runRemovedStretchEpisodes` in `lib/scene-close/pass.ts`) reads only the removed stretch, through an in-memory cursor, writing episodes only for the holders whose automatic episodes the close had retired. That job does nothing if a new close covers the stretch again, a bounding message is deleted, or the chat's cursor has since moved back over the stretch. The sweep's cursors are not moved back: what a close filed stays filed.
 
 **Deleted and edited messages.** Editing, swiping or deleting messages inside a closed stretch is allowed and files nothing again.
 
@@ -344,7 +344,7 @@ Each phase ships with its help pages and tests.
 - **Review.** An entry unreviewed until marked; a deleted document shown as gone; a proposal changes nothing until accepted; a second proposal replaces a pending one; a conflict on accept proposes again.
 - **Delivery.** No history, byte-identical prompt; project, group and General scoping; the ceiling and its order; the section in a Carina query; *Recent History* ordered by `filedAt`, one place per run or close, no lead repeated.
 - **Witnesses.** A character who arrived partway is not a witness of earlier items; a whisper's witnesses are its parties; a hand-added item starts with everyone who heard the stretch.
-- **The close.** Stretches contiguous; removal for the latest only, with the episode cursor moved back; one memory per item per witness; a close or dismissal moves the sweep cursors forward and never back; the title drawn from what the room heard.
+- **The close.** Stretches contiguous; removal for the latest only, refused while its job is in flight, with the removed stretch re-episoded once (the cursor moved back, or a ranged job when the cursor is past the close); one memory per item per witness; a close or dismissal moves the sweep cursors forward and never back; the title drawn from what the room heard.
 - **Privacy.** A character who was not in the chat is refused `read_conversation` by `scene`; an entry body carries no tool pointer; the record is in no document store.
 - **The fold.** A close inside the batch stops the fold at the last whole turn before it; the five latest turns always kept.
 - **The card and the dialog**, as component tests, with scoped queries and generous waits.
@@ -363,7 +363,7 @@ Each phase ships with its help pages and tests.
 - Whether the Librarian's line, posted in an idle chat by the sweep, counts as activity: whether it reorders chat lists, wakes the fold catch-up or holds off the next sweep's two-hour wait.
 - Whether the Host's arrival and departure events are complete enough to rebuild who was present for each message, before phase 3. If not, presence must be recorded from then on, and older stretches fall back to the participants of the chat.
 - Whether `read_conversation`'s participant check still passes for a character who was in the stretch and has since been removed from the chat.
-- That the daily catch-up writes episodes for a stretch the running summary has already folded, once the `episode-fold` cursor is moved back.
+- That the daily catch-up writes episodes for a stretch the running summary has already folded, once the `episode-fold` cursor is moved back. (When the cursor had read past the removed close, the ranged job does it instead and later stretches are not re-read: #677.)
 - Whether the project tier of Knowledge recall is gated by the project roster. A history inherits whatever the answer is.
 - How the summary fold's turn arithmetic maps a close's message onto a whole turn, before phase 5.
 - What import does to the chat ids written in an entry's frontmatter. Ids in a document are not remapped; the worst case is a pointer that no longer resolves.
@@ -394,7 +394,7 @@ By the operator. Rows marked *replaced* were decided on 2026-12-10 and changed b
 | How does a history reach characters? | Standing facts always; the newest entries at the start of a chat; older ones by relevance. |
 | Does closing change the live context? | No. A fold stops short at a close that ends inside its batch of turns, and never reaches past the batch. (Mechanism 2026-12-14.) |
 | A stretch too long for one call? (2026-12-14) | Drafted slice by slice with visible progress, and *Dismiss everything before here*. |
-| What does removing a close do to episodes? (2026-12-14) | It moves the episode cursor back so the automatic pass writes them again. |
+| What does removing a close do to episodes? (2026-12-14) | It moves the episode cursor back so the automatic pass writes them again. Refined for #677: when the cursor has already read past the close, it stays, and a ranged job re-episodes only the removed stretch, for the holders whose episodes the close retired. |
 | One memory per close, or one per item? (2026-12-14) | One per item. |
 | How is an entry dated? (2026-12-14) | Named and sorted by the real day. A close's entry also carries the story's date. |
 | Established facts? (2026-12-14) | Offered by a close's drafter as possible world changes, with the toggle off. |

@@ -97,12 +97,23 @@ export function imageRequestModalities(outputModalities: readonly string[] | nul
   return ['image', 'text'];
 }
 
+/**
+ * Each image model's output types, as this process last learned them: from a
+ * listing (Fetch Models) or from an image-only retry that succeeded. Kept at
+ * module level, not on the provider, because the plugin builds a new provider
+ * for every call (#695): a per-instance map was always empty when a picture
+ * was drawn.
+ */
+const outputsByModel = new Map<string, readonly string[]>();
+
+/** Forget every model's output types (tests only). */
+export function clearKnownImageModelOutputs(): void {
+  outputsByModel.clear();
+}
+
 export class OpenRouterImageProvider implements ImageProvider {
   readonly provider = 'OPENROUTER';
   readonly supportedModels = [...FALLBACK_IMAGE_MODELS];
-
-  /** Each listed image model's output types, from the last listing this process made. */
-  private readonly outputsByModel = new Map<string, readonly string[]>();
 
   /** The image models OpenRouter lists, remembering each one's output types. */
   private async listImageModels(apiKey: string): Promise<Array<{ id: string; outputs: readonly string[] }>> {
@@ -114,7 +125,7 @@ export class OpenRouterImageProvider implements ImageProvider {
       const outputModalities = model.architecture?.output_modalities;
       if (Array.isArray(outputModalities) && outputModalities.includes('image')) {
         imageModels.push({ id: model.id, outputs: outputModalities });
-        this.outputsByModel.set(model.id, outputModalities);
+        outputsByModel.set(model.id, outputModalities);
       }
     }
 
@@ -159,8 +170,14 @@ export class OpenRouterImageProvider implements ImageProvider {
     // known when this process has listed the image models (Fetch Models);
     // otherwise the request asks for both and, if OpenRouter answers a 4xx
     // that is not a refusal, asks once more for the image alone.
-    const known = this.outputsByModel.get(model);
+    const known = outputsByModel.get(model);
     const modalities = imageRequestModalities(known);
+    logger.debug('Chose OpenRouter image request modalities', {
+      context: 'OpenRouterImageProvider.generateImage',
+      model,
+      modalities,
+      outputsKnown: known !== undefined,
+    });
     const body: Record<string, unknown> = {
       model,
       messages: [
@@ -194,22 +211,27 @@ export class OpenRouterImageProvider implements ImageProvider {
       if (!response.ok) {
         const errorText = await response.text();
         const firstStatus = response.status;
-        logger.error('OpenRouter image generation API error', {
-          context: 'OpenRouterImageProvider.generateImage',
-          status: response.status,
-          error: errorText,
-          model,
-          modalities,
-        });
         const mayBeImageOnly = known === undefined && modalities.length === 2
           && response.status >= 400 && response.status < 500 && response.status !== 401 && response.status !== 429
           && !isOpenRouterRefusalBody(errorText);
-        if (!mayBeImageOnly) throw httpError(response.status, errorText);
+        if (!mayBeImageOnly) {
+          logger.error('OpenRouter image generation API error', {
+            context: 'OpenRouterImageProvider.generateImage',
+            status: response.status,
+            error: errorText,
+            model,
+            modalities,
+          });
+          throw httpError(response.status, errorText);
+        }
 
+        // Expected for a model whose outputs this process has not learned yet:
+        // an image-only model rejects a request for text too. Not an error.
         logger.debug('Retrying OpenRouter image generation with image output only', {
           context: 'OpenRouterImageProvider.generateImage',
           model,
           firstStatus,
+          firstError: errorText,
         });
         response = await post({ ...body, modalities: ['image'] });
         if (!response.ok) {
@@ -223,7 +245,11 @@ export class OpenRouterImageProvider implements ImageProvider {
           // The first answer explains the failure better unless the retry was refused.
           throw isOpenRouterRefusalBody(retryText) ? httpError(response.status, retryText) : httpError(firstStatus, errorText);
         }
-        this.outputsByModel.set(model, ['image']);
+        outputsByModel.set(model, ['image']);
+        logger.debug('Remembered OpenRouter model as image-only', {
+          context: 'OpenRouterImageProvider.generateImage',
+          model,
+        });
       }
 
       const data = await response.json();

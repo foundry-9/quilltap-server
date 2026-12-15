@@ -203,7 +203,7 @@ export const ROLEPLAY_ANNOTATION_TOKENS: readonly TokenDef[] = [
     type: 'color',
     group: 'roleplay-annotation',
     label: "Roleplay button out-of-character background",
-    default: "hsl(152 60% 28%)",
+    default: "hsl(152 60% 26.5%)",
     visibility: 'standard',
   },
   {

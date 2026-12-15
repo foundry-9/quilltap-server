@@ -24,19 +24,37 @@ import { getErrorMessage } from '@/lib/error-utils'
 
 export { MAX_FRAGMENT_LINKS } from '../fragments'
 
+export interface EpisodeFoldPassOptions {
+  /**
+   * Holders (character ids) to write no episode for. Re-episoding a removed
+   * scene close's stretch skips the holders who still keep their automatic
+   * episodes there, so each holder has the stretch's episodes exactly once.
+   */
+  skipHolderIds?: ReadonlySet<string>
+}
+
 /**
  * A fresh episode pass. It remembers the episodes it has written, so an
  * episode is never linked as a fragment of a later one in the same run.
  */
-export function episodeFoldPass(): ExtractionPass {
+export function episodeFoldPass(options: EpisodeFoldPassOptions = {}): ExtractionPass {
   const writtenEpisodeIds = new Set<string>()
+  const skip = options.skipHolderIds
   return {
     name: 'episode-fold',
     candidatePass: 'episode-fold',
     taskType: 'fold-episode-extraction',
     async calls(ctx: ExtractionContext, window: TranscriptWindow): Promise<PassCall[]> {
       if (window.kind !== 'stretch' || window.messages.length === 0) return []
-      const holders = [...ctx.cast.values()].filter(m => m.participantId && m.present)
+      const present = [...ctx.cast.values()].filter(m => m.participantId && m.present)
+      const holders = skip && skip.size > 0 ? present.filter(m => !skip.has(m.characterId)) : present
+      if (holders.length < present.length) {
+        logger.debug('[Memory] Episode pass skips holders that keep their episodes for this stretch', {
+          chatId: ctx.chat.id,
+          present: present.length,
+          skipped: present.length - holders.length,
+        })
+      }
       if (holders.length === 0) return []
       // One call's episode goes to every holder, so it reads only what the
       // whole room heard: whispers are left out.

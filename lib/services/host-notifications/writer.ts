@@ -713,6 +713,12 @@ export async function postHostScenarioRevisionAnnouncement(
 
 export interface HostUserCharacterAnnouncement {
   chatId: string;
+  /**
+   * The played seat being introduced. Stamped on `hostEvent.participantId` so
+   * a resumed opening can tell which seats it has introduced, seat by seat
+   * (#690), rather than counting rows.
+   */
+  participantId: string;
   userCharacterName: string;
   userCharacterDescription?: string | null;
 }
@@ -720,12 +726,12 @@ export interface HostUserCharacterAnnouncement {
 export async function postHostUserCharacterAnnouncement(
   params: HostUserCharacterAnnouncement,
 ): Promise<MessageEvent | null> {
-  return postHostMessageWithTargets(
+  return postHostMessage(
     params.chatId,
     buildUserCharacterContent(params.userCharacterName, params.userCharacterDescription),
     buildUserCharacterOpaqueContent(params.userCharacterName, params.userCharacterDescription),
     'user-character',
-    null,
+    { participantId: params.participantId },
   );
 }
 

@@ -464,7 +464,7 @@
   --qt-rp-button-narration-fg: hsl(0 0% 100%);
   --qt-rp-button-internal-bg: hsl(270 45% 48%);
   --qt-rp-button-internal-fg: hsl(0 0% 100%);
-  --qt-rp-button-ooc-bg: hsl(152 60% 28%);
+  --qt-rp-button-ooc-bg: hsl(152 60% 26.5%);
   --qt-rp-button-ooc-fg: hsl(152 60% 80%);
 
   /* Roleplay-template palette (qt-roleplay-1..4): four distinct high-contrast

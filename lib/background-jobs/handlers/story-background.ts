@@ -29,6 +29,7 @@ import {
 import {
   postLanternImageNotification,
   postLanternRefusalNotification,
+  readLanternImageAlert,
 } from '@/lib/services/lantern-notifications/writer';
 import { composeRetryRouteTrail } from '@/lib/services/dangerous-content/retry-uncensored';
 import { prepareScenePicture } from '@/lib/services/scene-picture/prepare';
@@ -53,6 +54,11 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
   if (!chat) {
     throw new Error(`Chat not found: ${payload.chatId}`);
   }
+  // What the Lantern's announcement needs, read now: in the job child a read
+  // of `chats` after this job's own writes (the image call's usage, the
+  // backdrop binding) sees the pre-job snapshot and trips the read-your-writes
+  // warning (#693).
+  const lanternAlertEnabled = await readLanternImageAlert(chat);
 
   // 2. Get the image profile
   const imageProfile = await repos.imageProfiles.findById(payload.imageProfileId);
@@ -153,6 +159,21 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
     })(profile, key);
   };
 
+  // A "Try uncensored" job keeps every painter the forced one was chosen
+  // around (the chat's own profile and the refusal trail's) off the
+  // failover's understudy too, so a painter that already refused the scene
+  // is not paid to refuse it again (#680). An ordinary job excludes only its
+  // primary, as the chokepoint always does.
+  const excludeProfileIds = payload.forceUncensored
+    ? [...new Set([imageProfile.id, ...(payload.excludeImageProfileIds ?? [])])]
+    : [];
+  logger.debug('[StoryBackground] Understudy exclusions', {
+    context: 'background-jobs.story-background',
+    jobId: job.id,
+    forceUncensored: !!payload.forceUncensored,
+    excludeProfileIds,
+  });
+
   let failover;
   try {
     failover = await generateImageWithConciergeFailover(
@@ -167,6 +188,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
         primaryVia: forcedUnderstudy ? 'concierge' : 'primary',
         // The Lantern reports a refusal nobody got past in its own bubble.
         announceUnresolvedRefusal: false,
+        excludeProfileIds,
       },
     );
   } catch (error) {
@@ -188,6 +210,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
         chatId: payload.chatId,
         refusal: { kind: 'background-refused', provider: refused.provider, modelName: refused.modelName },
         routeTrail: trail,
+        chatLoaded: true,
       });
       return;
     }
@@ -345,5 +368,6 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
     routeTrail: forcedUnderstudy && failover.trail.length === 0
       ? composeRetryRouteTrail(null, activeImageProfile, 'image')
       : failover.trail,
+    alertEnabled: lanternAlertEnabled,
   });
 }

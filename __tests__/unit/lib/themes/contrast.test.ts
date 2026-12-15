@@ -4,7 +4,9 @@
  */
 
 import { compositeOver, contrastRatio, parseColor, relativeLuminance } from '@/lib/themes/color';
-import { checkContrast, contrastWarnings, resolveTheme } from '@/lib/themes/engine';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { checkContrast, contrastWarnings, resolveTheme, ThemeTokensDocumentSchema } from '@/lib/themes/engine';
 import { CONTRAST_PAIRS, isThemeToken } from '@/lib/themes/registry';
 import { THEME_REGISTRY_VIEW } from '@/lib/themes/theme-bundle';
 
@@ -87,5 +89,44 @@ describe('checkContrast', () => {
   it('uses the non-text threshold for the focus ring', () => {
     const finding = checkContrast(resolveTheme(EMPTY, THEME_REGISTRY_VIEW)).find((f) => f.pair.id === 'theme-ring/theme-background')!;
     expect(finding.threshold).toBe(3);
+  });
+});
+
+describe('the default and bundled themes (#694)', () => {
+  const bundledDir = path.join(process.cwd(), 'themes/bundled');
+  const exceptions: Array<{ theme: string; pair: string; mode: string }> = JSON.parse(
+    readFileSync(path.join(bundledDir, 'contrast-exceptions.json'), 'utf8'),
+  );
+  const themes: Array<[string, Parameters<typeof resolveTheme>[0]]> = [['default', EMPTY]];
+  for (const dir of readdirSync(bundledDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort()) {
+    const manifest = JSON.parse(readFileSync(path.join(bundledDir, dir, 'theme.json'), 'utf8')) as { id: string; tokensPath?: string };
+    const tokens = ThemeTokensDocumentSchema.parse(JSON.parse(readFileSync(path.join(bundledDir, dir, manifest.tokensPath ?? 'tokens.json'), 'utf8')));
+    themes.push([manifest.id, tokens]);
+  }
+
+  it('the pairs cover a focus ring on filled surfaces, hairline edges and the self-coloured buttons', () => {
+    const ids = new Set(CONTRAST_PAIRS.map((p) => p.id));
+    for (const id of [
+      'theme-ring/theme-accent',
+      'theme-ring/theme-secondary',
+      'theme-ring/theme-sidebar-background',
+      'theme-border/theme-background',
+      'theme-border/theme-card',
+      'qt-warning-box-fg/qt-warning-box-bg',
+      'qt-button-destructive-fg/qt-button-destructive-bg',
+      'qt-rp-button-ooc-fg/qt-rp-button-ooc-bg',
+      'theme-category-project-foreground/theme-background',
+      'theme-category-project-foreground/theme-card',
+    ]) {
+      expect(ids.has(id)).toBe(true);
+    }
+  });
+
+  it.each(themes)('%s meets every pair in both modes', (id, doc) => {
+    const failures = checkContrast(resolveTheme(doc, THEME_REGISTRY_VIEW))
+      .filter((f) => f.status !== 'pass')
+      .filter((f) => !exceptions.some((e) => e.theme === id && e.pair === f.pair.id && e.mode === f.mode))
+      .map((f) => `${f.mode} ${f.pair.id} ${f.status} ${f.ratio?.toFixed(2) ?? ''}`);
+    expect(failures).toEqual([]);
   });
 });

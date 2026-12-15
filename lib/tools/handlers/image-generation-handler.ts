@@ -124,6 +124,12 @@ export interface ImageToolExecutionContext {
   useScene?: boolean;
   /** Told each stage as it is entered (#595): the route relays it on the progress bus. */
   onStage?: (stage: ImageGenerationStage) => void;
+  /**
+   * Image profiles that already refused this picture ("Try uncensored" passes
+   * the refused tool row's trail): the Concierge's understudy, should
+   * `profileId` refuse too, is never one of them (#680).
+   */
+  excludeImageProfileIds?: readonly string[];
 }
 
 /**
@@ -416,6 +422,8 @@ interface ProviderGenerationOptions {
   honorProfileShape?: boolean;
   /** Told when the pictures have come back and are being stored. */
   onSaving?: () => void;
+  /** Image profiles the understudy may not be (they already refused this picture). */
+  excludeImageProfileIds?: readonly string[];
 }
 
 async function generateImagesWithProvider(options: ProviderGenerationOptions): Promise<ProviderGenerationResult & { sentPrompt: string }> {
@@ -429,6 +437,7 @@ async function generateImagesWithProvider(options: ProviderGenerationOptions): P
     primaryVia = 'primary',
     chat,
     promptFor,
+    excludeImageProfileIds,
   } = options;
   const fileForChat = options.fileForChat !== false;
   // One call against one profile. Owns everything profile-specific: the
@@ -465,7 +474,7 @@ async function generateImagesWithProvider(options: ProviderGenerationOptions): P
     outcome = await generateImageWithConciergeFailover(
       { profile: imageProfile as ImageProfile, apiKey: imageProfile.apiKey.key_value as string },
       attempt,
-      { userId, chatId, purpose: 'tool', conciergePolicy, chat, primaryVia },
+      { userId, chatId, purpose: 'tool', conciergePolicy, chat, primaryVia, excludeProfileIds: excludeImageProfileIds },
     );
   } catch (error) {
     const errorMessage = getErrorMessage(error);
@@ -1486,6 +1495,7 @@ async function runScenePictureGeneration(
     promptFor: plan.promptFor,
     honorProfileShape: context.userRequested === true,
     onSaving: () => tracker.enter('saving'),
+    excludeImageProfileIds: context.excludeImageProfileIds,
   });
 
   return {
@@ -1636,6 +1646,7 @@ async function runImageGenerationTool(
       fileForChat: context.fileForChat,
       honorProfileShape: context.userRequested === true,
       onSaving: () => tracker.enter('saving'),
+      excludeImageProfileIds: context.excludeImageProfileIds,
     });
 
     // 8. Return success response. Names the profile that actually answered —

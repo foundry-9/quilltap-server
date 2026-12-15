@@ -23,6 +23,8 @@ Each picture is a request to the image service, which usually charges for it. Mo
 
 The generator stays open when the pictures arrive. Change the profile, the options or the prompt and click **Generate Again** as many times as you like. Every try stays in the **Attempts** list below the form, newest first, until you close the generator.
 
+In a chat, if you have typed a prompt or ticked any pictures, pressing Escape or the X in the corner asks before discarding them. The **Close** button at the bottom closes the generator right away. Pictures you already generated are saved either way, but only the ones you attach are added to the chat.
+
 ## Options for this picture
 
 **Options for this picture** shows every setting the selected profile's image service accepts for its model, filled in with the values the profile was saved with. Which settings appear depends on the service and model: size, aspect ratio, quality, style, negative prompt (things to leave out of the picture), output format, background and so on. A service that accepts no settings shows "This provider offers no options beyond the prompt."

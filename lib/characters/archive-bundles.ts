@@ -16,8 +16,9 @@
  *
  * Written by the archive service when it writes a bundle, rewritten by the
  * passphrase re-encryption (`archive-reencrypt.ts`), written for an older
- * bundle by the migration `move-file-row-facts-onto-links-v1` (from its
- * `ARCHIVE` row) and by restore (from a backup's sidecar, or an older
+ * bundle by the migrations `move-file-row-facts-onto-links-v1` and
+ * `drop-files-table-v1` (from its `ARCHIVE` row, or from the bundle's own
+ * bytes when no usable row is left) and by restore (from a backup's sidecar, or an older
  * backup's `ARCHIVE` row). The listing (`GET /api/v1/files?category=ARCHIVE`),
  * the byte routes, the CLI (`packages/quilltap/lib/db-commands.js`, which
  * reads the same file by its own path) and backups read it.
@@ -29,6 +30,7 @@
  * @module characters/archive-bundles
  */
 
+import { createHash } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { z } from 'zod';
@@ -148,6 +150,52 @@ export function archiveSidecarFromLegacyRow(row: {
     createdAt: row.createdAt,
     updatedAt: row.updatedAt || row.createdAt,
   });
+}
+
+/**
+ * The sidecar a bundle on disk describes by itself, for a bundle with no
+ * sidecar and no `ARCHIVE` row to make one from (refactor 4.17 Phase 11,
+ * #674): `sha256` is the digest of the bytes as stored. For an encrypted
+ * bundle that is the ciphertext digest, which rehydration accepts and repairs
+ * to the plaintext digest after decrypting (the bug 69 self-heal in
+ * `archive-service.ts`); for a pre-encryption bundle it is the plaintext
+ * digest already. Null when the bundle's bytes are not there. Blocking
+ * (migrations); the bytes are hashed in chunks, never read whole.
+ */
+export function archiveSidecarFromBundleBytesSync(id: string, filesDir?: string): ArchiveBundleSidecar | null {
+  if (!isArchiveBundleId(id)) return null;
+  const target = archiveBundlePath(id, filesDir);
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(target);
+  } catch {
+    return null;
+  }
+  if (!stat.isFile()) return null;
+  const hash = createHash('sha256');
+  const fd = fs.openSync(target, 'r');
+  try {
+    const buffer = Buffer.alloc(1024 * 1024);
+    for (;;) {
+      const read = fs.readSync(fd, buffer, 0, buffer.length, null);
+      if (read === 0) break;
+      hash.update(buffer.subarray(0, read));
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  const createdAt = (stat.birthtimeMs > 0 ? stat.birthtime : stat.mtime).toISOString();
+  const sidecar = ArchiveBundleSidecarSchema.parse({
+    id,
+    sha256: hash.digest('hex'),
+    size: stat.size,
+    originalFilename: ARCHIVE_BUNDLE_FILENAME,
+    mimeType: ARCHIVE_BUNDLE_MIME_TYPE,
+    createdAt,
+    updatedAt: stat.mtime.toISOString(),
+  });
+  logger.debug('Made an archive bundle sidecar from the bundle\'s own bytes', { context: LOG_CONTEXT, archiveFileId: id, size: stat.size });
+  return sidecar;
 }
 
 /** Write (or replace) a bundle's sidecar. */

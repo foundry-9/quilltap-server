@@ -91,6 +91,13 @@ export interface ImageFailoverContext {
    * refusal and carries the retry — one bubble per refusal.
    */
   announceUnresolvedRefusal?: boolean
+  /**
+   * Image profiles that already refused this picture before the call (a "Try
+   * uncensored" retry passes its refusal trail). The understudy is never one
+   * of them, so a painter on the trail is not paid to refuse again (#680).
+   * The primary is always excluded besides.
+   */
+  excludeProfileIds?: readonly string[]
 }
 
 export interface ImageFailoverOutcome<T> {
@@ -328,7 +335,11 @@ export async function generateImageWithConciergeFailover<T>(
   }
 
   // 5. Who could stand in?
-  const exclude = [primary.profile.id]
+  const exclude = [...new Set([primary.profile.id, ...(ctx.excludeProfileIds ?? [])])]
+  logger.debug('Choosing an uncensored understudy', {
+    ...logContext,
+    excludedProfileIds: exclude,
+  })
   const understudy = await resolveUncensoredImageUnderstudy({
     userId: ctx.userId,
     conciergePolicy: ctx.conciergePolicy,

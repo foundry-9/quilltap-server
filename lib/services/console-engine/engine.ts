@@ -343,15 +343,18 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
   //
   // A persona that asks before a picture goes to a describer (`pictureConsent`)
   // has had this turn's pictures described by the picture gate already; the
-  // budget reuses those. A picture from an earlier message is never put to a
-  // describer again (no one named one for it this time): it gets a note. Any
-  // other picture the budget must describe gets one call, never the chain.
+  // budget reuses those. Every other picture gets a note and is never put to a
+  // describer: one from an earlier message (no one named a describer for it
+  // this time), and one from this message the gate left alone because the
+  // model reads pictures — the budget may still find it over the profile's
+  // image cap or byte budget, and the composer named no describer for it
+  // (#679). The single-attempt option stays as a backstop.
   if (attachmentPayloads.size > 0) {
     const describeOptions: ImageDescriptionOptions = persona.pictureConsent
       ? {
           chatId,
           singleAttempt: { tried: [] },
-          described: withEarlierPictureNotes(describedPictures, attachmentPayloads, currentMessageId),
+          described: withUnconsentedPictureNotes(describedPictures, attachmentPayloads, currentMessageId),
         }
       : { chatId }
     logger.debug('Console turn applying the image transport budget', {
@@ -588,28 +591,48 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
 export const EARLIER_PICTURE_NOTE = 'This picture came with an earlier message. It is not sent to a describer again; what was said about it then still stands.'
 
 /**
- * The gate's descriptions of this turn's pictures, plus a note for every
- * picture on an earlier message, so the transport budget never puts an
- * earlier picture to a describer the user was not shown this time.
+ * What stands in, on a `pictureConsent` persona's turn, for a picture on this
+ * message that the gate did not describe (the model reads pictures) and the
+ * transport budget cannot send (#679). No describer was named for it, so it
+ * is omitted with this note rather than described.
  */
-function withEarlierPictureNotes(
+export const CURRENT_PICTURE_OVER_BUDGET_NOTE = 'This picture was omitted: it is over the request budget, and no describer was named for it.'
+
+/**
+ * The gate's descriptions of this turn's pictures, plus a note for every
+ * other picture, so the transport budget never puts a picture to a describer
+ * the user was not shown: an earlier message's pictures get
+ * `EARLIER_PICTURE_NOTE`, and this message's pictures the gate left alone
+ * get `CURRENT_PICTURE_OVER_BUDGET_NOTE`. A picture within budget is sent as
+ * bytes and never looks its note up.
+ */
+function withUnconsentedPictureNotes(
   described: ReadonlyMap<string, FallbackResult> | undefined,
   payloads: ReadonlyMap<string, { attachments: unknown[] }>,
   currentMessageId: string,
 ): Map<string, FallbackResult> {
   const out = new Map<string, FallbackResult>(described ?? [])
+  let earlier = 0
+  let current = 0
   for (const [messageId, payload] of payloads) {
-    if (messageId === currentMessageId) continue
+    const isCurrent = messageId === currentMessageId
     for (const attachment of payload.attachments) {
       const a = attachment as { id?: unknown; filename?: unknown; mimeType?: unknown }
       if (typeof a.id !== 'string' || typeof a.mimeType !== 'string' || !a.mimeType.startsWith('image/') || out.has(a.id)) continue
       out.set(a.id, {
         type: 'unsupported',
-        error: EARLIER_PICTURE_NOTE,
+        error: isCurrent ? CURRENT_PICTURE_OVER_BUDGET_NOTE : EARLIER_PICTURE_NOTE,
         processingMetadata: { originalFilename: typeof a.filename === 'string' ? a.filename : 'picture', originalMimeType: a.mimeType },
       })
+      if (isCurrent) current++
+      else earlier++
     }
   }
+  logger.debug('Console turn noted pictures no describer was named for', {
+    describedByGate: described?.size ?? 0,
+    earlierNoted: earlier,
+    currentNoted: current,
+  })
   return out
 }
 

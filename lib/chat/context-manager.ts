@@ -670,6 +670,7 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
     loadEvents: transcript.events,
     regenerationOfMessageIds: options.regenerationOfMessageIds,
     workspaceCharacters,
+    macros: { characterName: character.name, userName },
     budgetTokens: budget.knowledgeBudget,
     provider,
     repos: getRepositories(),

@@ -16,7 +16,7 @@ import {
   updateParticipantSchema,
   removeParticipantSchema,
 } from '@/lib/api/contract/schemas/chats';
-import { enrichParticipant, handleAddParticipant, handleParticipantUpdate, handleRemoveParticipant, resolveParticipantCharacterName, resolveSeatNameInForce } from '../helpers';
+import { enrichParticipant, handleAddParticipant, handleParticipantUpdate, handleRemoveParticipant, resolveParticipantCharacterName, resolveSeatNameInForce, validateParticipantUpdate } from '../helpers';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import { isParticipantPresent } from '@/lib/schemas/types';
@@ -56,6 +56,10 @@ function narratedArrival(
  * nothing changes. With it, the room is converted here — the run stopped, its
  * turns cancelled, `chatType` and the schedule cleared — before the caller
  * makes the seat change. Any other chat passes untouched.
+ *
+ * The conversion cannot be undone, so a caller validates everything its seat
+ * change can be refused for (the character, the profiles) BEFORE calling this
+ * (#688): a refused seat change must leave the room autonomous.
  */
 async function gateSeatInAutonomousRoom(
   chat: ChatMetadata,
@@ -340,7 +344,14 @@ export async function handleAddParticipantAction(
   let newSeatGate: { converted: boolean } = { converted: false };
   if (chat.chatType === 'autonomous' && validatedData.characterId) {
     const joining = await repos.characters.findById(validatedData.characterId);
-    if ((validatedData.controlledBy || joining?.controlledBy || 'llm') === 'user') {
+    // Refuse an unknown character before the gate can convert the room (#688).
+    if (!joining) {
+      logger.debug('[Chats v1] Add-participant refused before the room gate: unknown character', {
+        chatId, characterId: validatedData.characterId,
+      });
+      return errorResponse('Character not found', 404);
+    }
+    if ((validatedData.controlledBy || joining.controlledBy || 'llm') === 'user') {
       const gate = await gateSeatInAutonomousRoom(chat, convertToSalon, 'add-participant');
       if ('refusal' in gate) return gate.refusal;
       newSeatGate = gate;
@@ -466,6 +477,15 @@ export async function handleUpdateParticipantAction(
   // Handing a seat to the operator in an autonomous room converts the room.
   let gate: { converted: boolean } = { converted: false };
   if (preChat && preParticipant && validatedData.controlledBy === 'user' && preParticipant.controlledBy !== 'user') {
+    // Refuse a stale profile before the gate converts the room for good (#688).
+    const invalid = await validateParticipantUpdate(validatedData, repos);
+    if (invalid) {
+      logger.warn('[Chats v1] Participant update refused before the room gate', {
+        chatId, participantId: validatedData.participantId, characterName,
+        error: invalid.error, status: invalid.status,
+      });
+      return errorResponse(invalid.error, invalid.status);
+    }
     const checked = await gateSeatInAutonomousRoom(preChat, convertToSalon, 'update-participant');
     if ('refusal' in checked) return checked.refusal;
     gate = checked;

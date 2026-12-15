@@ -382,3 +382,17 @@ describe('the seat rules, checked on the resolved seats', () => {
     expect(result).toEqual({ ok: false, refusal: { status: 400, message: 'At least one LLM-controlled CHARACTER participant is required' } })
   })
 })
+
+describe('one seat per character (#689)', () => {
+  it('refuses an ordinary chat where the operator and the model both play one character', async () => {
+    const { result, repos } = await cast({ participants: [played(ALICE), seat(ALICE)], asIs: true })
+    expect(result).toEqual({ ok: false, refusal: { status: 400, message: 'A character can take only one seat in a chat' } })
+    expect(repos.chats.create).not.toHaveBeenCalled()
+  })
+
+  it('refuses an autonomous room that lists one character twice to make up its two', async () => {
+    const { result, repos } = await cast({ participants: [seat(ALICE), seat(ALICE)], chatType: 'autonomous' })
+    expect(result).toEqual({ ok: false, refusal: { status: 400, message: 'A character can take only one seat in a chat' } })
+    expect(repos.chats.create).not.toHaveBeenCalled()
+  })
+})

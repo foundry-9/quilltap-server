@@ -70,7 +70,7 @@ export type AdmissionAction =
   | { kind: 'reinforce'; into: string }
   | { kind: 'absorb'; into: string; redirectedFrom?: string }
   | { kind: 'promote-and-reinforce'; into: string; withFootnotes: boolean }
-  | { kind: 'reject'; reason: 'embedding-failed' | 'empty' }
+  | { kind: 'reject'; reason: 'embedding-failed' | 'empty' | 'holder-archived' }
 
 export type AdmissionActionKind = AdmissionAction['kind']
 

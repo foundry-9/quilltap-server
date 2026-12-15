@@ -154,6 +154,8 @@ An entry is left out if it has no text, or if it has neither a title nor a plain
 
 ## What changes when a lorebook moves to the Atlas
 
+Lorebook entries often contain the placeholders `{{char}}` and `{{user}}`. Quilltap keeps them in the entry as written and replaces them only when the entry is given to a character: `{{char}}` becomes the character's name (for an entry on a character's own shelf, that character; for a shared entry, whichever character is being told), and `{{user}}` becomes your name. When you export the entries or the character's card, the placeholders go back out unchanged.
+
 The Atlas decides what a character is told differently from SillyTavern, so some lorebook settings have no effect after import. Quilltap keeps every original setting in the entry's file, so they go back out if you export the entries again. They just do nothing in Quilltap:
 
 - **Secondary keys** and their AND/NOT logic are ignored. The entry comes up when any of its keys or its name is said.

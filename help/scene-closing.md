@@ -68,7 +68,9 @@ A dismissed stretch writes no memories and no entries, and the daily sweeps pass
 
 Each close leaves a divider in the chat, such as **Scene closed: The fair**. Click it to see the title, the date, each item with its witnesses, and where items were filed.
 
-Only the latest close can be removed. Open its divider and click **Remove**. The memories it wrote are retired, and the automatic episode memories for that stretch are written again by the next daily maintenance. Entries it filed to a history stay; delete them from the history's card if you want them gone.
+Only the latest close can be removed. Open its divider and click **Remove**. The memories it wrote are retired, and the automatic episode memories for that stretch are written again, either by the next daily maintenance or, if the chat has already moved well past the close, by a short background job right away. Only the removed stretch is reread; later parts of the chat are not.
+
+If you remove a close right after filing it, Quilltap may ask you to wait, because the close's memories are still being written. Try again in a moment, once that work has finished. Entries it filed to a history stay; delete them from the history's card if you want them gone.
 
 Editing, swiping or deleting messages inside a closed stretch is allowed and files nothing again.
 

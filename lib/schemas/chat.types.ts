@@ -427,7 +427,7 @@ export const MessageEventSchema = z.object({
   /**
    * Structured payload on Host announcements (`systemSender = 'host'`).
    *
-   * Two shapes share this field today; both are optional and any combination
+   * Three shapes share this field today; all are optional and any combination
    * is permitted, but in practice each announcement uses exactly one:
    *
    * - **Presence transitions** (`systemKind` = add / remove / status-change):
@@ -442,6 +442,10 @@ export const MessageEventSchema = z.object({
    *   character IDs the Host introduced in this announcement. Consumed by the
    *   context builder to skip re-introducing the same characters on later
    *   turns.
+   * - **The operator's character introduced** (`systemKind` =
+   *   `user-character`): `participantId` names the played seat, so a resumed
+   *   opening skips exactly the seats already introduced (#690). A
+   *   continuation's replay drops it from the source chat's row.
    *
    * NULL on Host announcements with no structured payload (scenario, roster,
    * timestamp, silent-mode, join-scenario) and on every

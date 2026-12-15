@@ -47,7 +47,7 @@ jest.mock('@/lib/chat/image-transport-budget', () => ({
   applyImageTransportBudget: jest.fn(async (messages: unknown[]) => ({ messages, report: {} })),
 }))
 
-import { EARLIER_PICTURE_NOTE, runConsoleTurn } from '@/lib/services/console-engine/engine'
+import { CURRENT_PICTURE_OVER_BUDGET_NOTE, EARLIER_PICTURE_NOTE, runConsoleTurn } from '@/lib/services/console-engine/engine'
 import type { ConsolePersona } from '@/lib/services/console-engine/persona'
 import { buildTools, streamMessage } from '@/lib/services/chat-message/streaming.service'
 import { loadConsoleTurnAttachments } from '@/lib/services/console-engine/turn-attachments'
@@ -128,7 +128,27 @@ it('never puts a picture from an earlier message to a describer again', async ()
     error: EARLIER_PICTURE_NOTE,
     processingMetadata: { originalFilename: 'old.webp', originalMimeType: 'image/webp' },
   })
-  expect(described?.has('pic-1')).toBe(false)
+})
+
+it('notes, never describes, a picture on this message the gate left alone (a seeing model over the budget, #679)', async () => {
+  jest.mocked(loadConsoleTurnAttachments).mockImplementation(async ({ currentMessageId }) =>
+    new Map([[currentMessageId, {
+      attachments: [
+        { id: 'pic-1', filename: 'one.webp', mimeType: 'image/webp' },
+        { id: 'pic-5', filename: 'five.webp', mimeType: 'image/webp' },
+      ],
+      prefix: '',
+      addressLines: [],
+    }]]))
+  const gate = new Map<string, FallbackResult>([['pic-1', { type: 'image_description', imageDescription: 'a card' }]])
+  await drain(await runConsoleTurn(persona(true), repos() as never, 'chat-1', 'u1', { content: 'see', fileIds: ['pic-1', 'pic-5'], describedPictures: gate }))
+  const described = jest.mocked(applyImageTransportBudget).mock.calls[0][2].describeOptions?.described
+  expect(described?.get('pic-1')).toBe(gate.get('pic-1'))
+  expect(described?.get('pic-5')).toEqual({
+    type: 'unsupported',
+    error: CURRENT_PICTURE_OVER_BUDGET_NOTE,
+    processingMetadata: { originalFilename: 'five.webp', originalMimeType: 'image/webp' },
+  })
 })
 
 it('any other persona describes as the Salon does, with the full chain', async () => {

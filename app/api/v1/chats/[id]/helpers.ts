@@ -4,7 +4,6 @@
  * Shared helper functions for chat route handlers
  */
 
-import { outwardOf, ROOM_VIEWER } from '@/lib/characters/outward';
 import { nameOfSeatNow, type SpeakerNamesChat } from '@/lib/chat/speaker-names';
 import { z } from 'zod';
 import { enrichWithDefaultImage, enrichWithApiKey } from '@/lib/api/middleware';
@@ -19,11 +18,9 @@ import {
   withManualRenameFlag,
 } from '@/lib/api/contract/schemas/chats';
 import {
-  postHostAddAnnouncement,
   postHostStatusChangeAnnouncement,
   postHostRemoveAnnouncement,
   postHostSilentModeAnnouncement,
-  postHostJoinScenarioAnnouncement,
 } from '@/lib/services/host-notifications/writer';
 import { postProsperoConnectionProfileChangeAnnouncement } from '@/lib/services/prospero-notifications/writer';
 import { applyConciergeFlip } from '@/lib/services/dangerous-content/manual-flip';
@@ -146,6 +143,38 @@ export async function enrichParticipant(participant: ChatParticipantBase, repos:
 }
 
 /**
+ * Check the profiles a participant update names before anything is written.
+ * Exported so `?action=update-participant` can refuse a stale profile before
+ * the room-conversion gate converts an autonomous room for good (#688).
+ */
+export async function validateParticipantUpdate(
+  data: Pick<z.infer<typeof updateParticipantSchema>, 'connectionProfileId' | 'imageProfileId'>,
+  repos: Repos
+): Promise<{ error: string; status: number } | null> {
+  if (data.connectionProfileId) {
+    const profile = await repos.connections.findById(data.connectionProfileId);
+    if (!profile) {
+      logger.debug('[Chats v1] Participant update refused: unknown connection profile', {
+        connectionProfileId: data.connectionProfileId,
+      });
+      return { error: 'Connection profile not found', status: 404 };
+    }
+  }
+
+  if (data.imageProfileId) {
+    const profile = await repos.imageProfiles.findById(data.imageProfileId);
+    if (!profile) {
+      logger.debug('[Chats v1] Participant update refused: unknown image profile', {
+        imageProfileId: data.imageProfileId,
+      });
+      return { error: 'Image profile not found', status: 404 };
+    }
+  }
+
+  return null;
+}
+
+/**
  * Handle participant update with impersonation sync
  */
 export async function handleParticipantUpdate(
@@ -155,19 +184,8 @@ export async function handleParticipantUpdate(
 ): Promise<{ chat: ChatMetadata } | { error: string; status: number }> {
   const { participantId, ...participantData } = data;
 
-  if (participantData.connectionProfileId) {
-    const profile = await repos.connections.findById(participantData.connectionProfileId);
-    if (!profile) {
-      return { error: 'Connection profile not found', status: 404 };
-    }
-  }
-
-  if (participantData.imageProfileId) {
-    const profile = await repos.imageProfiles.findById(participantData.imageProfileId);
-    if (!profile) {
-      return { error: 'Image profile not found', status: 404 };
-    }
-  }
+  const invalid = await validateParticipantUpdate(participantData, repos);
+  if (invalid) return invalid;
 
   const chat = await repos.chats.findById(chatId);
   if (!chat) {
@@ -547,66 +565,9 @@ export async function processChatUpdates(
     // Keep it that way: a bare field update here would skip both.
   }
 
-  if (validatedData.updateParticipant) {
-    const result = await handleParticipantUpdate(chatId, validatedData.updateParticipant, repos);
-    if ('error' in result) return result;
-    updatedChat = result.chat;
-  }
-
-  if (validatedData.addParticipant) {
-    const result = await handleAddParticipant(
-      chatId,
-      validatedData.addParticipant,
-      updatedChat.participants.length,
-      repos
-    );
-    if ('error' in result) return result;
-    updatedChat = result.chat;
-
-    if (validatedData.addParticipant.characterId) {
-      const addedCharacter = await repos.characters.findById(validatedData.addParticipant.characterId);
-      if (addedCharacter) {
-        const newParticipant = updatedChat.participants.find(
-          (p) =>
-            p.type === 'CHARACTER' &&
-            p.characterId === validatedData.addParticipant?.characterId &&
-            p.status !== 'removed',
-        );
-
-        if (newParticipant) {
-          await postHostAddAnnouncement({
-            chatId,
-            character: outwardOf(addedCharacter, ROOM_VIEWER),
-            participantId: newParticipant.id,
-            initialStatus: newParticipant.status,
-          });
-        }
-
-        // Phase H: compile the identity stack for the new participant.
-        if (newParticipant) {
-          try {
-            await compileIdentityStackForParticipant(updatedChat, newParticipant.id);
-          } catch (error) {
-            logger.warn('[Chats v1] Failed to compile identity stack for added participant', {
-              chatId, participantId: newParticipant.id,
-              error: getErrorMessage(error),
-            });
-          }
-        }
-
-        const joinScenario = validatedData.addParticipant.joinScenario;
-        const hasHistoryAccess = validatedData.addParticipant.hasHistoryAccess ?? false;
-        if (joinScenario && !hasHistoryAccess && newParticipant) {
-          await postHostJoinScenarioAnnouncement({
-            chatId,
-            characterName: await resolveSeatNameInForce(updatedChat, newParticipant.id, addedCharacter.name),
-            targetParticipantId: newParticipant.id,
-            joinScenario,
-          });
-        }
-      }
-    }
-  }
+  // Seats are added and edited only through `?action=add-participant` /
+  // `?action=update-participant` (the room-conversion gate and `seatArrival`
+  // live there); the PUT body no longer carries them (#687).
 
   // Turn mode (rotation / storyteller). Patch-only: its own setter. Leaving
   // storyteller mode closes whatever round was still open.

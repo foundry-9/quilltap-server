@@ -271,20 +271,26 @@ function loadArchiveService() {
   };
 }
 
+/** A vault link the export writes as a blob (an image) rather than a text document. */
+const isBlobLink = (link: FixtureLink): boolean => link.relativePath.endsWith('.webp');
+
 /**
- * A bundle that agrees with the default live fixture: one character, one
- * memory, one vault holding two text documents and one blob, with footer counts
- * that match the records.
+ * A bundle that agrees with the live fixture at the moment it is made: one
+ * character, one memory, and the vault as `liveLinks` holds it — each text
+ * document and blob carrying its link id, as the export writes them — with
+ * footer counts that match the records.
  */
 function consistentBundle(overrides: { counts?: Record<string, number>; data?: Record<string, unknown> } = {}) {
+  const documents = liveLinks.filter((link) => !isBlobLink(link)).map((link) => ({ relativePath: link.relativePath, linkId: link.id }));
+  const blobs = liveLinks.filter(isBlobLink).map((link) => ({ sha256: 'c'.repeat(64), relativePath: link.relativePath, linkId: link.id }));
   return {
     manifest: {
       counts: {
         characters: 1,
         memories: 1,
         documentStores: 1,
-        documentStoreDocuments: 2,
-        documentStoreBlobs: 1,
+        documentStoreDocuments: documents.length,
+        documentStoreBlobs: blobs.length,
         ...overrides.counts,
       },
     },
@@ -292,8 +298,8 @@ function consistentBundle(overrides: { counts?: Record<string, number>; data?: R
       characters: [{ id: CHARACTER_ID }],
       memories: [{ id: 'memory-1', characterId: CHARACTER_ID }],
       mountPoints: [{ id: MOUNT_ID }],
-      documents: [{ relativePath: 'properties.json' }, { relativePath: 'Mail/letter.md' }],
-      blobs: [{ sha256: 'c'.repeat(64) }],
+      documents,
+      blobs,
       ...overrides.data,
     },
   };
@@ -349,16 +355,18 @@ function createDefaultMocks(mockGetRepositories: jest.Mock) {
   mockTimelineImageIds.mockResolvedValue([] as never);
   mockDisguisePortraitIds.mockResolvedValue([] as never);
 
-  // Live vault: two text documents and one blob (for bundle verification).
-  mockDocsByMountPoint.mockResolvedValue([
-    { fileType: 'markdown' },
-    { fileType: 'json' },
-  ] as never);
-  mockBlobsByMountPoint.mockResolvedValue([{ id: 'blob-1' }] as never);
-
   // Link listing reads the mutable live view; deleteWithGC mutates it, so the
   // service's post-prune honesty re-listing sees what actually happened.
   liveLinks = defaultVaultLinks();
+
+  // Live vault for bundle verification: the text documents and blobs of the
+  // live view.
+  mockDocsByMountPoint.mockImplementation(() =>
+    Promise.resolve(liveLinks.filter((link) => !isBlobLink(link)).map(() => ({ fileType: 'markdown' })))
+  );
+  mockBlobsByMountPoint.mockImplementation(() =>
+    Promise.resolve(liveLinks.filter(isBlobLink).map((link) => ({ id: `blob-${link.id}` })))
+  );
   mockLinksByMountPoint.mockImplementation(() => Promise.resolve(liveLinks.slice()));
   mockDeleteWithGC.mockImplementation((linkId: unknown) => {
     liveLinks = liveLinks.filter((link) => link.id !== linkId);
@@ -393,7 +401,8 @@ function createDefaultMocks(mockGetRepositories: jest.Mock) {
       },
     })
   );
-  mockAssembleExportFromStream.mockResolvedValue(consistentBundle() as never);
+  // Made when the export is read, so it holds the vault as it is then.
+  mockAssembleExportFromStream.mockImplementation(() => Promise.resolve(consistentBundle()));
   mockResolveArchivePassphrase.mockReturnValue('test-passphrase' as never);
   mockEncryptArchive.mockImplementation((plaintext: unknown) =>
     Buffer.concat([ENC_PREFIX, plaintext as Buffer])
@@ -716,6 +725,40 @@ describe('archiveCharacter — the prune', () => {
     expect(mockFolderDelete).not.toHaveBeenCalledWith('folder-photos');
   });
 
+  it('keeps a memory written after the bundle was made, and retires only the bundled ones (#675)', async () => {
+    const { archiveCharacter } = setup();
+    // A memory extraction batch lands between the bundle and the prune.
+    mockMemoriesFindByCharacterId
+      .mockResolvedValueOnce([{ id: 'memory-1' }] as never)
+      .mockResolvedValue([{ id: 'memory-1' }, { id: 'memory-late' }] as never);
+
+    const result = await archiveCharacter('user-1', CHARACTER_ID);
+
+    expect(result.pruneComplete).toBe(true);
+    expect(mockRetireMemories).toHaveBeenCalledWith(['memory-1'], { reason: 'character-archive' });
+    expect(mockEmbeddingStatusDeleteByEntity).not.toHaveBeenCalledWith('MEMORY', 'memory-late');
+  });
+
+  it('keeps a vault file written after the bundle was made (#675)', async () => {
+    const { archiveCharacter } = setup();
+    // A job writes into the vault while the tombstone commits.
+    mockUpdate.mockImplementation(() => {
+      liveLinks = [...liveLinks, { id: 'link-late-letter', relativePath: 'Mail/late-letter.md', fileId: 'file-late' }];
+      return Promise.resolve({ id: CHARACTER_ID });
+    });
+
+    const result = await archiveCharacter('user-1', CHARACTER_ID);
+
+    expect(result.pruneComplete).toBe(true);
+    expect(mockDeleteWithGC).not.toHaveBeenCalledWith('link-late-letter');
+    for (const doomedId of DOOMED_LINK_IDS) {
+      expect(mockDeleteWithGC).toHaveBeenCalledWith(doomedId);
+    }
+    expect(liveLinks.map((link) => link.id)).toContain('link-late-letter');
+    // Mail/ still shelters the late letter.
+    expect(mockFolderDelete).not.toHaveBeenCalledWith('folder-mail');
+  });
+
   it('reports pruneComplete: false when a doomed link survives the delete', async () => {
     const { archiveCharacter } = setup();
     // deleteWithGC swallows backend errors into a no-op — the honesty
@@ -785,6 +828,35 @@ describe('archiveCharacter — re-running after a failed prune', () => {
     expect(mockDeleteWithGC).not.toHaveBeenCalled();
     expect(mockRetireMemories).not.toHaveBeenCalled();
     expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it('prunes only what the bundle on disk carries (#675)', async () => {
+    const { archiveCharacter } = setup();
+    markArchived();
+    // The bundle as read back from disk carries memory-1 and the vault minus
+    // a letter written since; the live rows hold both.
+    mockAssembleExportFromStream.mockResolvedValue(consistentBundle() as never);
+    liveLinks = [...liveLinks, { id: 'link-late-letter', relativePath: 'Mail/late-letter.md', fileId: 'file-late' }];
+    mockMemoriesFindByCharacterId.mockResolvedValue([{ id: 'memory-1' }, { id: 'memory-late' }] as never);
+
+    const result = await archiveCharacter('user-1', CHARACTER_ID);
+
+    expect(result.pruneComplete).toBe(true);
+    expect(mockRetireMemories).toHaveBeenCalledWith(['memory-1'], { reason: 'character-archive' });
+    expect(mockDeleteWithGC).toHaveBeenCalledWith('link-mail');
+    expect(mockDeleteWithGC).not.toHaveBeenCalledWith('link-late-letter');
+  });
+
+  it('deletes nothing and reports pruneComplete: false when the bundle cannot be read back (#675)', async () => {
+    const { archiveCharacter } = setup();
+    markArchived();
+    fs.rmSync(path.join(filesDir, ARCHIVE_ID), { recursive: true, force: true });
+
+    const result = await archiveCharacter('user-1', CHARACTER_ID);
+
+    expect(result.pruneComplete).toBe(false);
+    expect(mockDeleteWithGC).not.toHaveBeenCalled();
+    expect(mockRetireMemories).not.toHaveBeenCalled();
   });
 
   it('treats a pre-revision tombstone (vault already gone) as fully pruned', async () => {
