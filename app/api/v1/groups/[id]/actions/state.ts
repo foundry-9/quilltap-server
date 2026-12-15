@@ -18,6 +18,7 @@ import { serverError, notFound } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
 import { createResetStateHandler, createSetStateHandler } from '@/lib/api/state-handlers';
 import { toError } from '@/lib/error-utils';
+import { readGroupStoreUnreadableState } from '@/lib/groups/group-store/overlay';
 
 const STATE_CFG = {
   entityName: 'Group',
@@ -38,9 +39,14 @@ export async function handleGetState(
       return notFound('Group');
     }
 
+    // The store's state.json may exist but read as `{}`: say so, with its
+    // raw text, so the State dialog never offers `{}` to save over it (#700).
+    const unreadable = await readGroupStoreUnreadableState(group);
+
     return NextResponse.json({
       success: true,
       state: (group.state ?? {}) as Record<string, unknown>,
+      unreadable,
     });
   } catch (error) {
     logger.error('[Groups v1] Error getting state', { groupId }, toError(error));

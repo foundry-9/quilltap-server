@@ -25,7 +25,7 @@ import {
   writeDatabaseDocument,
 } from '@/lib/mount-index/database-store';
 import { getErrorMessage } from '@/lib/error-utils';
-import { readStateJsonBody } from '@/lib/utils/state-json';
+import { readStateJsonBody, findUnreadableStateJson, type UnreadableStateJson } from '@/lib/utils/state-json';
 
 /** Relative path of the general state document inside the mount. */
 export const GENERAL_STATE_JSON_PATH = 'state.json';
@@ -98,6 +98,25 @@ export async function readGeneralState(): Promise<Record<string, unknown>> {
     });
     return {};
   }
+}
+
+/**
+ * General `state.json` when it exists but {@link readGeneralState} reads it as
+ * `{}` (unparseable, or not an object), with its raw text; `null` when it is
+ * absent, fine, or the mount is not provisioned (#700). Throws when the file
+ * cannot be read at all, so the caller never mistakes that for "fine".
+ */
+export async function readGeneralStateUnreadable(): Promise<UnreadableStateJson | null> {
+  const mountPointId = await getGeneralMountPointId();
+  if (!mountPointId) return null;
+  const content = await readDatabaseDocumentIfExists(mountPointId, GENERAL_STATE_JSON_PATH);
+  const unreadable = findUnreadableStateJson(content);
+  logger.debug('[GeneralState] state.json readability checked', {
+    mountPointId,
+    present: content !== null,
+    unreadable: unreadable !== null,
+  });
+  return unreadable;
 }
 
 /**

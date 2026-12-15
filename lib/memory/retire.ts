@@ -22,7 +22,9 @@
  *      the next consolidation can re-digest) — all as SQL removal deltas
  *      applied against the rows at commit, so two retirements in one job, or
  *      two jobs, compose (bug 234);
- *   4. deletes the rows and evicts their vectors through `memoryIndex.remove`;
+ *   4. deletes the rows, evicts their vectors through `memoryIndex.remove`,
+ *      and deletes their `embedding_status` rows (#702) — callers never
+ *      delete a retired memory's status rows themselves;
  *   5. in the parent, invalidates the holders' frozen archives, publishes
  *      `memories` and refreshes the Commonplace mirror of any digest it
  *      removed. In the job child every write above buffers, and the
@@ -99,6 +101,8 @@ export interface RetireReport {
   /** Digests retired because the retirement emptied their `consolidatedFrom`. */
   digestsRetiredWithLastMember: number
   vectorsRemoved: number
+  /** `embedding_status` rows deleted (in the job child: the ids asked for, since the delete buffers). */
+  statusRowsRemoved: number
   neighboursTouched: number
   digestLinksScrubbed: number
   charactersAffected: number
@@ -132,6 +136,7 @@ function emptyReport(requested: number): RetireReport {
     sparedBy: { keystone: 0, manual: 0, digest: 0, cold: 0 },
     digestsRetiredWithLastMember: 0,
     vectorsRemoved: 0,
+    statusRowsRemoved: 0,
     neighboursTouched: 0,
     digestLinksScrubbed: 0,
     charactersAffected: 0,
@@ -402,6 +407,32 @@ async function planRetirement(
   return { doomed, prefetchedDigests }
 }
 
+/**
+ * Delete the retired memories' `embedding_status` rows (#702). They are keyed
+ * by entity id, not a foreign key, so nothing cascades. Best effort: the
+ * memory rows are already gone, so a failure here must not fail the
+ * retirement; the rows it leaves are collected by `pruneEmbeddingStatus` at
+ * start-up and in the daily sweep.
+ */
+async function removeStatusRows(
+  repos: ReturnType<typeof getRepositories>,
+  characterId: string,
+  ids: string[],
+): Promise<number> {
+  try {
+    const result: unknown = await repos.embeddingStatus.deleteByEntityIds('MEMORY', ids)
+    // The job child buffers the delete and answers nothing: count what was asked.
+    return typeof result === 'number' && Number.isFinite(result) ? result : ids.length
+  } catch (error) {
+    log.warn('Could not delete retired memories\' embedding status rows; the prune will collect them', {
+      characterId,
+      count: ids.length,
+      error: getErrorMessage(error),
+    })
+    return 0
+  }
+}
+
 export async function retireMemories(ids: readonly string[], opts: RetireOptions): Promise<RetireReport> {
   const requestedIds = [...new Set(ids)]
   const report = emptyReport(requestedIds.length)
@@ -444,6 +475,7 @@ export async function retireMemories(ids: readonly string[], opts: RetireOptions
     const result: unknown = await repos.memories.bulkDeleteUnsafe(characterId, characterIds)
     report.retired += typeof result === 'number' && Number.isFinite(result) ? result : characterIds.length
     report.vectorsRemoved += await memoryIndex.remove(characterId, characterIds)
+    report.statusRowsRemoved += await removeStatusRows(repos, characterId, characterIds)
   }
   report.retiredIds = [...doomed.keys()]
 
@@ -456,6 +488,7 @@ export async function retireMemories(ids: readonly string[], opts: RetireOptions
     sparedBy: report.sparedBy,
     digestsRetiredWithLastMember: report.digestsRetiredWithLastMember,
     vectorsRemoved: report.vectorsRemoved,
+    statusRowsRemoved: report.statusRowsRemoved,
     neighboursTouched: report.neighboursTouched,
     digestLinksScrubbed: report.digestLinksScrubbed,
     charactersAffected: report.charactersAffected,

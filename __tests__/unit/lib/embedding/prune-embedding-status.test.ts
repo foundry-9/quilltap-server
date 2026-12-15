@@ -135,3 +135,39 @@ describe('pruneEmbeddingStatus', () => {
     )
   })
 })
+
+describe('schedulePruneEmbeddingStatus (#703)', () => {
+  const { getRepositories } = jest.requireMock('@/lib/repositories/factory') as { getRepositories: jest.Mock }
+
+  beforeEach(() => jest.useFakeTimers())
+  afterEach(() => jest.useRealTimers())
+
+  it('ten store passes one after another run the prune at most twice', async () => {
+    const { schedulePruneEmbeddingStatus, PRUNE_DEBOUNCE_MS } = await import('@/lib/embedding/prune-embedding-status')
+    const repos = makeRepos({ ids: { MOUNT_CHUNK: ['a'] }, existing: { MOUNT_CHUNK: new Set(['a']) } })
+    getRepositories.mockReturnValue(repos)
+
+    for (let i = 0; i < 10; i++) {
+      schedulePruneEmbeddingStatus()
+      // Each pass takes a second, longer than a prune; nothing overlaps.
+      await jest.advanceTimersByTimeAsync(1_000)
+    }
+    await jest.advanceTimersByTimeAsync(PRUNE_DEBOUNCE_MS + 1)
+
+    const runs = repos.embeddingStatus.listProfileIds.mock.calls.length
+    expect(runs).toBeGreaterThanOrEqual(1)
+    expect(runs).toBeLessThanOrEqual(2)
+  })
+
+  it('a steady stream cannot hold the prune off past the maximum wait', async () => {
+    const { schedulePruneEmbeddingStatus, PRUNE_MAX_WAIT_MS } = await import('@/lib/embedding/prune-embedding-status')
+    const repos = makeRepos({})
+    getRepositories.mockReturnValue(repos)
+
+    for (let t = 0; t <= PRUNE_MAX_WAIT_MS + 2_000; t += 1_000) {
+      schedulePruneEmbeddingStatus()
+      await jest.advanceTimersByTimeAsync(1_000)
+    }
+    expect(repos.embeddingStatus.listProfileIds.mock.calls.length).toBeGreaterThanOrEqual(1)
+  })
+})

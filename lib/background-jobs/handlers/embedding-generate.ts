@@ -177,8 +177,10 @@ export async function handleEmbeddingGenerate(job: BackgroundJob): Promise<void>
       jobId: job.id,
       memoryId: payload.entityId,
     });
-    // Mark status as failed
-    await repos.embeddingStatus.markAsFailed('MEMORY', payload.entityId, payload.profileId, 'Memory not found');
+    // The memory was retired before the job ran: its status row goes too.
+    // `markAsFailed` upserts, and would re-create a row for a memory that no
+    // longer exists (#702).
+    await repos.embeddingStatus.deleteByEntity('MEMORY', payload.entityId);
     return;
   }
 
@@ -523,7 +525,9 @@ async function handleHelpDocEmbedding(
       jobId: job.id,
       docId: payload.entityId,
     });
-    await repos.embeddingStatus.markAsFailed('HELP_DOC', payload.entityId, payload.profileId, 'Help doc not found');
+    // The page was dropped from the help set: its status row goes with it
+    // rather than an upserted FAILED row standing for good (#702).
+    await repos.embeddingStatus.deleteByEntity('HELP_DOC', payload.entityId);
     return;
   }
 

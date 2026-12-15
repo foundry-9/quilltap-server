@@ -695,7 +695,9 @@ describe('archiveCharacter — the prune', () => {
 
     await archiveCharacter('user-1', CHARACTER_ID);
 
-    expect(mockEmbeddingStatusDeleteByEntity).toHaveBeenCalledWith('MEMORY', 'memory-1');
+    // A memory's status rows go with it inside retireMemories (#702), never here.
+    expect(mockRetireMemories).toHaveBeenCalledWith(['memory-1'], { reason: 'character-archive' });
+    expect(mockEmbeddingStatusDeleteByEntity).not.toHaveBeenCalledWith('MEMORY', expect.anything());
     for (const doomedId of DOOMED_LINK_IDS) {
       expect(mockEmbeddingStatusDeleteByEntity).toHaveBeenCalledWith('MOUNT_CHUNK', `chunk-${doomedId}`);
     }
@@ -736,7 +738,7 @@ describe('archiveCharacter — the prune', () => {
 
     expect(result.pruneComplete).toBe(true);
     expect(mockRetireMemories).toHaveBeenCalledWith(['memory-1'], { reason: 'character-archive' });
-    expect(mockEmbeddingStatusDeleteByEntity).not.toHaveBeenCalledWith('MEMORY', 'memory-late');
+    expect(mockRetireMemories).not.toHaveBeenCalledWith(expect.arrayContaining(['memory-late']), expect.anything());
   });
 
   it('keeps a vault file written after the bundle was made (#675)', async () => {

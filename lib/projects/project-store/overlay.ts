@@ -52,4 +52,5 @@ export const applyProjectStoreOverlay = overlay.applyOverlay;
 export const applyProjectStoreOverlayOne = overlay.applyOverlayOne;
 export const readProjectStoreProperties = overlay.readProperties;
 export const writeProjectStoreManagedFields = overlay.writeManagedFields;
+export const readProjectStoreUnreadableState = overlay.readUnreadableState;
 export const applyProjectStoreWriteOverlay = overlay.applyWriteOverlay;

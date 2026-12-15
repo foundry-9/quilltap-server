@@ -726,6 +726,7 @@ On `DELETE /api/v1/files/[id]`, `force=true` also means `dissociate=true`, and f
 #### Group state
 
 - Groups are instance-global (existence check only). `GET /api/v1/groups/[id]?action=get-state` returns the group's own state with no parent tier; the cascade merge happens on the chat.
+- The group, project and General (`GET /api/v1/settings/general-state`) state reads also return `unreadable`: `null`, or `{ raw, error }` when the store's `state.json` exists but every reader treats it as `{}` (not valid JSON, or valid JSON that is not an object). `state` is then `{}`; the State dialog shows `raw` and refuses to save until it is edited (#700).
 - In the chat's `GET /api/v1/chats/[id]?action=get-state`, the cascade is chat → project → group → general, narrower tiers winning. The group tier is the union of groups across the chat's active character participants and merges only when exactly one applies: `groupTier.status` is `none`, `single` (merged, `appliedGroupId` set) or `ambiguous` (skipped from the merged view; edit per group). `projectState`, `groupState` and `generalState` are omitted when empty. `PUT ?action=set-state` on the chat replaces only the chat tier.
 
 #### Listing and membership

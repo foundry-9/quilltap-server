@@ -44,7 +44,7 @@ export function enqueueEmbeddingJobsForMountPoint(mountPointId: string): Promise
     logger.debug('Store embedding pass starting', { mountPointId });
     const enqueued = await runEmbeddingPass(mountPointId);
     // A pass follows a write to the store, which may have retired chunks;
-    // their embedding status rows go too (#624). Coalesced instance-wide.
+    // their embedding status rows go too (#624). Debounced instance-wide (#703).
     void schedulePruneEmbeddingStatus();
     return enqueued;
   });

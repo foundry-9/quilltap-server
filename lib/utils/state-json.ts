@@ -45,3 +45,30 @@ export function readStateJsonBody(raw: string): StateJsonReading {
   }
   return { kind: 'ok', state: parsed as Record<string, unknown> };
 }
+
+/**
+ * A `state.json` body the readers treat as empty but that is not empty: the
+ * raw text and why it could not be used (#700). The State dialog shows the
+ * raw text so the user can fix it, instead of `{}` that a save would write
+ * over the file.
+ */
+export interface UnreadableStateJson {
+  raw: string;
+  error: string;
+}
+
+/**
+ * {@link readStateJsonBody}'s verdict as "is this body unreadable?": `null`
+ * for a missing body or a usable one, otherwise the raw text and the reason.
+ * A valid body that is not an object counts as unreadable too: every reader
+ * of state treats it as empty, and saving `{}` over it would lose it.
+ */
+export function findUnreadableStateJson(raw: string | null | undefined): UnreadableStateJson | null {
+  if (raw === null || raw === undefined) return null;
+  const reading = readStateJsonBody(raw);
+  if (reading.kind === 'ok') return null;
+  return {
+    raw,
+    error: reading.kind === 'unparseable' ? reading.error : 'state.json is valid JSON but not an object',
+  };
+}

@@ -38,7 +38,7 @@ import {
   readDatabaseDocumentIfExists,
 } from '@/lib/mount-index/database-store';
 import { getErrorMessage } from '@/lib/error-utils';
-import { readStateJsonBody } from '@/lib/utils/state-json';
+import { readStateJsonBody, findUnreadableStateJson, type UnreadableStateJson } from '@/lib/utils/state-json';
 
 /** The minimal shape a store-backed row must expose to the overlay engine. */
 export interface StoreBackedRow {
@@ -90,6 +90,13 @@ export interface DocumentStoreOverlay<T extends StoreBackedRow, P> {
    */
   readProperties(mountPointId: string, entityId?: string): Promise<P | null>;
   writeManagedFields(mountPointId: string, entity: T): Promise<void>;
+  /**
+   * The row's store `state.json` when it exists but cannot be used (the
+   * overlay reads it as `{}`), with its raw text; `null` when it is absent or
+   * fine, or the row has no store (#700). Throws when the file cannot be read
+   * at all.
+   */
+  readUnreadableState(row: Pick<T, 'id' | 'officialMountPointId'>): Promise<UnreadableStateJson | null>;
   applyWriteOverlay(id: string, patch: Partial<T>): Promise<Partial<T>>;
 }
 
@@ -396,5 +403,21 @@ export function createDocumentStoreOverlay<T extends StoreBackedRow, P>(
     return dbPatch;
   }
 
-  return { applyOverlay, applyOverlayOne, readProperties, writeManagedFields, applyWriteOverlay };
+  async function readUnreadableState(
+    row: Pick<T, 'id' | 'officialMountPointId'>,
+  ): Promise<UnreadableStateJson | null> {
+    const mountPointId = row.officialMountPointId;
+    if (!mountPointId) return null;
+    const raw = await readDatabaseDocumentIfExists(mountPointId, paths.state);
+    const unreadable = findUnreadableStateJson(raw);
+    logger.debug(`${Label} state.json readability checked`, {
+      [idLogKey]: row.id,
+      officialMountPointId: mountPointId,
+      present: raw !== null,
+      unreadable: unreadable !== null,
+    });
+    return unreadable;
+  }
+
+  return { applyOverlay, applyOverlayOne, readProperties, writeManagedFields, readUnreadableState, applyWriteOverlay };
 }

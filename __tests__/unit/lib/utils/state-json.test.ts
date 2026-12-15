@@ -3,7 +3,7 @@
  * General state reader and the Almanack's content-problems check.
  */
 
-import { readStateJsonBody } from '@/lib/utils/state-json'
+import { readStateJsonBody, findUnreadableStateJson } from '@/lib/utils/state-json'
 
 describe('readStateJsonBody', () => {
   it('reads a JSON object as ok', () => {
@@ -31,5 +31,25 @@ describe('readStateJsonBody', () => {
     ['a boolean', 'true'],
   ])('calls %s not an object', (_label, body) => {
     expect(readStateJsonBody(body).kind).toBe('not-object')
+  })
+})
+
+describe('findUnreadableStateJson (#700)', () => {
+  it('answers null for a missing body or a usable one', () => {
+    expect(findUnreadableStateJson(null)).toBeNull()
+    expect(findUnreadableStateJson(undefined)).toBeNull()
+    expect(findUnreadableStateJson('{"lanternOil":12}')).toBeNull()
+    expect(findUnreadableStateJson('null')).toBeNull()
+  })
+
+  it('carries the raw text and the reason for an unparseable body', () => {
+    const raw = '{\n   lanternOil: 12\n}'
+    const found = findUnreadableStateJson(raw)
+    expect(found?.raw).toBe(raw)
+    expect(found?.error.length).toBeGreaterThan(0)
+  })
+
+  it('counts valid JSON that is not an object as unreadable', () => {
+    expect(findUnreadableStateJson('[1, 2]')).toEqual({ raw: '[1, 2]', error: expect.stringMatching(/not an object/) })
   })
 })

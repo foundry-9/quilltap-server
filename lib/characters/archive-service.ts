@@ -814,11 +814,8 @@ async function deleteOwnMemories(characterId: string, bundled: BundledIds): Prom
     if (memories.length > 0) {
       // Through the deletion chokepoint, never a bare row delete: it scrubs
       // the retired ids out of every surviving row's links and evicts their
-      // vectors (bug 200).
+      // vectors (bug 200), and deletes their embedding status rows (#702).
       await retireMemories(memories.map((memory) => memory.id), { reason: 'character-archive' });
-      for (const memory of memories) {
-        await globalRepos.embeddingStatus.deleteByEntity('MEMORY', memory.id);
-      }
     }
     // The vectors lived on those rows; drop whatever the cache still holds.
     memoryIndex.reload(characterId);

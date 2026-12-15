@@ -16,7 +16,8 @@
  * The one door for this: never add a second pruner beside it.
  *
  * Called at start-up, at the start of a full re-embedding (before every row is
- * marked pending), after a store's embedding pass (coalesced instance-wide),
+ * marked pending), after a store's embedding pass (debounced and coalesced
+ * instance-wide, #703),
  * by an embedding job that finds its chunk gone, and by the daily maintenance
  * sweep. Safe in the job child: the reads are reads and the deletes are
  * buffered writes the parent replays.
@@ -32,6 +33,7 @@
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getRepositories } from '@/lib/repositories/factory'
 import { createKeyedCoalescer } from '@/lib/utils/coalesce-by-key'
+import { processSingleton } from '@/lib/utils/process-singleton'
 import { getErrorMessage } from '@/lib/error-utils'
 import type { EmbeddableEntityType } from '@/lib/schemas/embedding-job.types'
 
@@ -138,10 +140,41 @@ export async function pruneEmbeddingStatus(
 
 const coalescePrune = createKeyedCoalescer('embedding.pruneStatus')
 
+/** Quiet time after the last request before the debounced prune runs (#703). */
+export const PRUNE_DEBOUNCE_MS = 5_000
+/** Longest a steady stream of requests may hold the prune off. */
+export const PRUNE_MAX_WAIT_MS = 60_000
+
+interface DebounceState {
+  timer: ReturnType<typeof setTimeout> | null
+  /** When the first request of the waiting batch arrived, or null when none waits. */
+  firstRequestAt: number | null
+}
+
+const debounce = processSingleton<DebounceState>('embedding.pruneStatus.debounce', () => ({
+  timer: null,
+  firstRequestAt: null,
+}))
+
 /**
- * {@link pruneEmbeddingStatus}, coalesced: one running and one queued behind
- * it, so a burst of store passes runs it at most twice.
+ * {@link pruneEmbeddingStatus}, debounced then coalesced (#703). Store passes
+ * at start-up run one after another, each longer than a prune, so a coalescer
+ * alone (which merges only overlapping calls) ran one prune per pass. Each
+ * request now pushes the run back to {@link PRUNE_DEBOUNCE_MS} after itself,
+ * up to {@link PRUNE_MAX_WAIT_MS} after the first waiting request, and the run
+ * goes through the coalescer, so a sequence of passes costs one prune.
  */
-export function schedulePruneEmbeddingStatus(): Promise<EmbeddingStatusPruneResult> {
-  return coalescePrune('all', () => pruneEmbeddingStatus())
+export function schedulePruneEmbeddingStatus(): void {
+  const now = Date.now()
+  if (debounce.firstRequestAt === null) debounce.firstRequestAt = now
+  if (debounce.timer) clearTimeout(debounce.timer)
+  const delay = Math.max(0, Math.min(PRUNE_DEBOUNCE_MS, debounce.firstRequestAt + PRUNE_MAX_WAIT_MS - now))
+  logger.debug('Embedding status prune requested; debounced', { delayMs: delay })
+  const timer = setTimeout(() => {
+    debounce.timer = null
+    debounce.firstRequestAt = null
+    void coalescePrune('all', () => pruneEmbeddingStatus())
+  }, delay)
+  timer.unref?.()
+  debounce.timer = timer
 }

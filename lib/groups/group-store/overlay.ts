@@ -52,4 +52,5 @@ export const applyGroupStoreOverlay = overlay.applyOverlay;
 export const applyGroupStoreOverlayOne = overlay.applyOverlayOne;
 export const readGroupStoreProperties = overlay.readProperties;
 export const writeGroupStoreManagedFields = overlay.writeManagedFields;
+export const readGroupStoreUnreadableState = overlay.readUnreadableState;
 export const applyGroupStoreWriteOverlay = overlay.applyWriteOverlay;

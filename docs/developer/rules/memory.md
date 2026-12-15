@@ -20,7 +20,7 @@ Read before changing anything under `lib/memory/`, or any code that creates, edi
 
 ## Deleting a memory: `retireMemories`
 
-**Memory deletion** goes through `retireMemories(ids, { reason, keep? })` (`lib/memory/retire.ts`) — the only caller of `MemoriesRepository.bulkDeleteUnsafe` (a test greps for others; `repos.memories.delete` throws). It scrubs the doomed ids from `relatedMemoryIds`, surviving digests' `consolidatedFrom` and surviving members' `supersededById`, retires a digest with its last member (not under `reason: 'retention'`), evicts the vectors, and in the parent invalidates archives, publishes `memories` and refreshes the Commonplace mirror. A chat wipe is `retireChatMemories` (`keep: 'manual'` spares MANUAL rows, cold rows and digests with a surviving member). Never hand-roll a delete or a vector removal beside it.
+**Memory deletion** goes through `retireMemories(ids, { reason, keep? })` (`lib/memory/retire.ts`) — the only caller of `MemoriesRepository.bulkDeleteUnsafe` (a test greps for others; `repos.memories.delete` throws). It scrubs the doomed ids from `relatedMemoryIds`, surviving digests' `consolidatedFrom` and surviving members' `supersededById`, retires a digest with its last member (not under `reason: 'retention'`), evicts the vectors, deletes the retired memories' `embedding_status` rows (#702: callers never delete `MEMORY` status rows themselves; a grep-test holds that), and in the parent invalidates archives, publishes `memories` and refreshes the Commonplace mirror. A chat wipe is `retireChatMemories` (`keep: 'manual'` spares MANUAL rows, cold rows and digests with a surviving member). Never hand-roll a delete or a vector removal beside it.
 
 ## Settings, time, scoring, recall and maintenance
 
