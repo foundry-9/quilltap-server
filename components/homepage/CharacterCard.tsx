@@ -25,9 +25,11 @@ import { Tooltip } from '@/components/ui/Tooltip'
 import { GroupMembershipBadge } from '@/components/characters/GroupMembershipBadge'
 import { useConnectionProfiles } from '@/hooks/useConnectionProfiles'
 import { characterPageHref } from '@/lib/characters/page-sections'
+import { compareTitles } from '@/lib/utils/title-sort'
 import {
   deriveProgression,
   progressionPlaceholders,
+  renderProgressionCardLine,
   renderProgressionSummaryLine,
   type DerivedProgression,
 } from '@/lib/progressions/engine'
@@ -89,23 +91,25 @@ interface ActiveProgression {
   derived: DerivedProgression
 }
 
-/** The progressions under way at `nowMs`, soonest end first. */
+/** The progressions under way at `nowMs`, soonest end first; open-ended ones (endMs Infinity) last, by name. */
 function activeProgressions(progressions: HomepageCharacter['progressions'], nowMs: number): ActiveProgression[] {
   return Object.entries(progressions ?? {})
     .map(([id, progression]) => ({ id, progression, derived: deriveProgression(id, progression, nowMs) }))
     .filter((entry) => entry.derived.state === 'active')
-    .sort((a, b) => a.derived.endMs - b.derived.endMs)
+    .sort((a, b) =>
+      a.derived.endMs === b.derived.endMs
+        ? compareTitles(a.progression.name, b.progression.name)
+        : a.derived.endMs < b.derived.endMs
+          ? -1
+          : 1,
+    )
 }
 
-/** The visible line under a meter: the engine's own strings, joined. */
-function progressionLine(p: Progression, values: Record<string, string>): string {
-  const parts = [`${values.remaining} to go`]
-  if (p.percentageReport) parts.push(`${values.percent}%`)
-  if (p.quantity) parts.push(values.quantity)
-  return parts.join(' · ')
-}
-
-/** One progression under way: name, slim meter, time left; the summary in its tooltip. */
+/**
+ * One progression under way: name, slim meter, progress line; the summary in
+ * its tooltip. An open-ended one has nothing to fill, so no meter: just the
+ * time since it began.
+ */
 function ProgressionRow({ entry, characterName }: { entry: ActiveProgression; characterName: string }) {
   const { progression: p, derived: d } = entry
   const values = progressionPlaceholders(p, d)
@@ -115,7 +119,7 @@ function ProgressionRow({ entry, characterName }: { entry: ActiveProgression; ch
       {!p.public && <span className="block">Private: only {characterName} is told of this.</span>}
       <span className="block">{renderProgressionSummaryLine(p, d)}</span>
       <span className="qt-tooltip-hint block">
-        {values.start} &rarr; {values.end}
+        {d.openEnded ? <>Since {values.start}</> : <>{values.start} &rarr; {values.end}</>}
       </span>
     </span>
   )
@@ -130,17 +134,19 @@ function ProgressionRow({ entry, characterName }: { entry: ActiveProgression; ch
               {p.name}
             </span>
           </span>
-          <span
-            className="qt-progress qt-progress-sm"
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={percent}
-            aria-label={p.name}
-          >
-            <span className="qt-progress-fill" style={{ width: `${percent}%` }} />
-          </span>
-          <span className="qt-text-xs qt-text-secondary">{progressionLine(p, values)}</span>
+          {!d.openEnded && (
+            <span
+              className="qt-progress qt-progress-sm"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={percent}
+              aria-label={p.name}
+            >
+              <span className="qt-progress-fill" style={{ width: `${percent}%` }} />
+            </span>
+          )}
+          <span className="qt-text-xs qt-text-secondary">{renderProgressionCardLine(p, d)}</span>
         </span>
       </Tooltip>
     </li>

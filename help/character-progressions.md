@@ -6,7 +6,7 @@ url: /aurora/:id?section=details
 
 > **[Open this page in Quilltap](/aurora)**
 
-A progression is a span of time that a character is going through: a pregnancy that began in August and is due in May, a ship's cannon that needs ten minutes to recharge, a curse that lifts at the next full moon. You give it a start, an end and a name. From then on, Quilltap works out how far along it is and tells the character at the start of each turn. This matters because AI models are poor at date arithmetic and do not notice that time has passed. Left alone, a model will invent a confident number.
+A progression is a span of time that a character is going through: a pregnancy that began in August and is due in May, a ship's cannon that needs ten minutes to recharge, a curse that lifts at the next full moon. You give it a start, an end and a name. A progression can also have no end and simply count the time since something happened, such as a child's age (see "Progressions With No End" below). From then on, Quilltap works out how far along it is and tells the character at the start of each turn. This matters because AI models are poor at date arithmetic and do not notice that time has passed. Left alone, a model will invent a confident number.
 
 Here is an example of what a character is told:
 
@@ -22,7 +22,7 @@ Quilltap calculates both lines from the clock. The model does not guess.
 2. Open the **Details** section of the character's page.
 3. Find the **Progressions** card, below the Dossier.
 
-Each entry shows its name, its identifier (the short name a custom tool uses), a badge (**not yet begun**, **in progress** or **complete**), a **private** badge if it is private, and the exact line the character will read. The line updates as time passes. What you see on the card is what the character is told.
+Each entry shows its name, its identifier (the short name a custom tool uses), a badge (**not yet begun**, **in progress**, **counting up** for one with no end, or **complete**), a **private** badge if it is private, and the exact line the character will read. The line updates as time passes. What you see on the card is what the character is told.
 
 An archived character's card is read-only. Rehydrate the character first.
 
@@ -44,7 +44,7 @@ To change an entry, click its pencil icon, make your edits and click **Save chan
 
 **Description** (up to 500 characters). One sentence in the second person, in your own words: "You are carrying a child." It is placed before the default wording so the character knows what the numbers are about.
 
-**Begins** and **Ends.** The start and end as a date and time, entered in your own timezone. The end must be after the start. The buttons **+10 minutes**, **+1 hour**, **+1 day**, **+1 week** and **+9 months** set the end relative to the start.
+**Begins** and **Ends.** The start and end as a date and time, entered in your own timezone. The end must be after the start. The buttons **+10 minutes**, **+1 hour**, **+1 day**, **+1 week** and **+9 months** set the end relative to the start. Tick **No end: count up from the start** for a progression that never finishes (see "Progressions With No End" below).
 
 **Spoken in.** The unit the report uses: seconds, minutes, hours, days, weeks, months or years. It changes only the wording. A report shows whole units plus a remainder in the next smaller unit, such as "20 weeks, 3 days".
 
@@ -84,6 +84,27 @@ Quilltap works out the pace from the character's own last turn in that chat. A c
 
 Before it starts, the report says "(name): begins in (time)." After it ends, it says "(name): complete; (time) since it finished." These two wordings are fixed. A custom wording applies only while the progression is running.
 
+## Progressions With No End
+
+Some things have a start but no end: a child's age, the years since a war, how long two characters have been married. Tick **No end: count up from the start** under **Ends**. The progression then only tells how much time has passed since it began:
+
+> *Wren's age: 3 years, 2 months.*
+
+A progression with no end:
+
+- Is never complete. Its badge reads **counting up** once it has begun.
+- Has no end date, no percentage and no amount. The editor hides **Once it finishes**, the percentage option and **It fills a measurable amount**.
+- Tells others the same line, if it is public.
+- Works well with **whenever the (unit) count changes**: an age kept in years is then mentioned once a year, on the anniversary.
+
+In a custom wording, `{{elapsed}}`, `{{elapsedWhole}}` and `{{start}}` work as usual. `{{remaining}}`, `{{remainingWhole}}`, `{{end}}`, `{{percent}}` and `{{quantity}}` have nothing to say and come out blank, and the editor shows a red note under the box if you use them. For example:
+
+```
+Your daughter Wren is {{elapsedWhole}} old.
+```
+
+To give it an end later, untick the box and choose an end date.
+
 ## Months and Years
 
 Quilltap counts a month as 30.436875 days and a year as 365.2425 days, which are the average lengths. A progression that began on the 31st does not change month on the 31st. The arithmetic is the same every time and needs no calendar.
@@ -100,7 +121,7 @@ The report then shows the level next to the percentage, such as "(0.2/1.0 MJ)". 
 
 ## Custom Wording
 
-Leave **How it's told** blank to use the default wording, which is built from your description, the elapsed and remaining time, the percentage and the amount. Or write your own sentence (up to 500 characters). For example:
+Leave **How it's told** blank to use the default wording, which is built from your description, the elapsed and remaining time, the percentage and the amount. When the box is empty it shows faded example text; that text is not saved, and the preview below the box shows the wording that will actually be used. Or write your own sentence (up to 500 characters). For example:
 
 ```
 {{description}} You are {{elapsedWhole}} along; due in {{remaining}}.
@@ -119,7 +140,7 @@ Leave **How it's told** blank to use the default wording, which is built from yo
 | `{{start}}` and `{{end}}` | The date, with a time of day when the unit is smaller than a day, in the chat's time zone |
 | `{{increment}}` | The unit word, such as "week" |
 
-If you write a placeholder Quilltap does not know, it stays in the sentence exactly as typed. That lets you see which name is wrong.
+If you write a placeholder Quilltap does not know, it stays in the sentence exactly as typed. That lets you see which name is wrong. Placeholders need two curly braces on each side. If you write a known name with other brackets, such as `((elapsedWhole))` or `{elapsedWhole}`, it is also shown as typed, and the editor shows a red note under the box saying which one to fix.
 
 ## Public or Private
 
@@ -137,13 +158,13 @@ A pregnancy at six months is obvious to everyone, so public suits it. A curse th
 
 ## On the Homepage
 
-When you rest the pointer on a character's portrait on the [homepage](homepage.md), the card that opens lists up to three of their progressions that are under way: started and not yet ended. Progressions that have not begun and finished ones are left out. Each shows a bar and the time left, and the one ending soonest comes first. Private progressions are listed with a lock, because only you see the homepage. Rest the pointer on one to see the line other characters are shown and its start and end dates.
+When you rest the pointer on a character's portrait on the [homepage](homepage.md), the card that opens lists up to three of their progressions that are under way: started and not yet ended. Progressions that have not begun and finished ones are left out. Each shows a bar and how far along it is out of its whole length, in whole units of its **Spoken in** unit: a pregnancy kept in weeks shows something like "18/39 weeks", and a wedding kept in days "3/7 days". A unit counts once it has fully passed, and the total is rounded to the nearest whole unit. The one ending soonest comes first. A progression with no end has no bar. It shows only the time since it began, such as "3 years", and is listed after the ones with an end. Private progressions are listed with a lock, because only you see the homepage. Rest the pointer on one to see the line other characters are shown and its start and end dates.
 
 ## Progressions and Custom Tools
 
 Progressions are stored in the character's `metadata.json` file in their vault (the document store Quilltap keeps for that character). [Custom tools](custom-tools.md) (tools you build in Pascal's Workbench) can read and change them. A tool can:
 
-- **Read one.** For example `progress.cannon.complete` or `progress.cannon.percent`. The other readable fields include `percent`, `elapsedMs`, `remainingMs`, `state`, `started` and `quantity`.
+- **Read one.** For example `progress.cannon.complete` or `progress.cannon.percent`. The other readable fields include `percent`, `elapsedMs`, `remainingMs`, `state`, `started`, `quantity` and `openEnded`. A progression with no end has no `percent`, `remainingMs`, `endTime` or `remaining`.
 - **Be hidden until a progression finishes.** A `fire_cannon` tool gated on `progress.cannon.complete` is not offered to the model while the cannon is charging. The model is never told the tool exists, so it cannot ask for it early.
 - **Re-arm one.** On a successful roll, a tool can write a new start and end, for example `{{now}}` and `{{now}} + 600000`. The character is told on the next turn.
 - **Create one.** Writing to an identifier that does not exist creates a new progression with sensible defaults.
@@ -184,6 +205,7 @@ Notes for hand editing:
 
 - `reportFrequency` is `turn`, `increment`, or a number plus `s`, `m`, `h`, `d` or `w` (for example `1h`).
 - `onComplete` is `keep` or `once`.
+- Leave out `endTime` for a progression with no end. It must then have no `quantity`.
 - Times must be in ISO format with a zone: `Z` or an offset such as `+02:00`. A time with no zone is rejected.
 - An entry you edit by hand has no `updatedAt`, so the change waits for the normal pace instead of being announced on the next turn. Add an `updatedAt` time if you want it announced at once.
 - Point your editor at `/schemas/qtap-progression.schema.json` to check the shape.

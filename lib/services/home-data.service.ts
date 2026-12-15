@@ -27,7 +27,7 @@ import { compareTitles } from '@/lib/utils/title-sort'
 import { findProjectFileStats } from '@/lib/projects/project-file-stats'
 import { toGroupBadge, type GroupBadge } from '@/lib/groups/group-badge.types'
 import { parseProgressions } from '@/lib/progressions/engine'
-import { parseIsoInstant, type Progression } from '@/lib/progressions/schema'
+import { isOpenEnded, parseIsoInstant, type Progression } from '@/lib/progressions/schema'
 
 /** Chats sent to the home page: more than it shows, so quick-hide has spares. */
 const RECENT_CHAT_LIMIT = 12
@@ -113,7 +113,7 @@ async function computeCharacterGroups(
 
 /**
  * A character's progressions that have not ended at `nowMs` (pending or
- * active), parsed and validated; malformed entries drop through a debug log.
+ * active, open-ended ones always), parsed and validated; malformed entries drop through a debug log.
  * Nothing else of `metadata` leaves the server.
  */
 function unfinishedProgressions(
@@ -130,7 +130,8 @@ function unfinishedProgressions(
   })
   const kept: Record<string, Progression> = {}
   for (const [id, progression] of Object.entries(parsed)) {
-    if (parseIsoInstant(progression.endTime) > nowMs) kept[id] = progression
+    // An open-ended progression never ends, so it is always kept.
+    if (isOpenEnded(progression) || parseIsoInstant(progression.endTime) > nowMs) kept[id] = progression
   }
   return kept
 }
