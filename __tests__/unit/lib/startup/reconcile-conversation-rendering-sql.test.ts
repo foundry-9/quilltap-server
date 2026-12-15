@@ -32,7 +32,6 @@ const { getRawDatabase } = jest.requireMock('@/lib/database/backends/sqlite/clie
   getRawDatabase: jest.Mock;
 };
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
 
 type Db = {

@@ -769,6 +769,18 @@ describe('getHomeData — progressions on the portrait card', () => {
     expect(JSON.stringify(c)).not.toContain('never sent')
   })
 
+  it('keeps an open-ended progression (no endTime), which never completes', async () => {
+    const openEnded: AnyRecord = { name: 'An invented apprenticeship', startTime: '2020-01-01T00:00:00Z', timeIncrement: 'year' }
+    const repos = makeRepos({
+      characters: [character({ id: 'a', metadata: { progressions: { counting: openEnded } } })],
+    })
+
+    const [c] = (await getHomeData(repos, { userId: 'u1' })).characters
+
+    expect(Object.keys(c.progressions)).toEqual(['counting'])
+    expect(c.progressions.counting.endTime).toBeUndefined()
+  })
+
   it('sends an empty record for a character with no progressions', async () => {
     const repos = makeRepos({ characters: [character({ id: 'a' })] })
     const [c] = (await getHomeData(repos, { userId: 'u1' })).characters
