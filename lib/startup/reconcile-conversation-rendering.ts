@@ -28,11 +28,21 @@
  * against any render job still pending for the chat, so repeated boots before
  * the queue drains can't pile up duplicate work.
  *
- * Oversized / empty chunks are EXCLUDED from the "needs work" test. A chunk
- * larger than {@link EMBEDDING_MAX_CHARS} (or empty) is deterministically
- * unembeddable today — the embedder marks it FAILED without retry, and oversized
- * interchanges await renderer-side sub-chunking. Counting them would keep their
- * chat perpetually "incomplete" and re-render it on every boot for nothing.
+ *   (C) a chat with an un-embedded chunk over the renderer's per-chunk budget
+ *       (a chunk rendered before interchange sub-chunking, Bug 17), however
+ *       long — a re-render splits it at message boundaries; or
+ *   (D) a chat with a chunk that FAILED in a way a re-render now fixes
+ *       (#699): "Empty input" (a chunk of nothing but whispers, which the
+ *       render no longer stores) or a provider's token limit on a chunk the
+ *       renderer would now split ({@link exceedsChunkBudget}).
+ *
+ * A chunk that can never embed as it stands and that a re-render cannot
+ * change is EXCLUDED, or its chat would stay "incomplete" and re-render on
+ * every boot for nothing. Every arm is self-limiting: a re-rendered chat has
+ * no over-budget, whisper-only or splittable chunk left.
+ *
+ * Runs at start-up and from the daily maintenance sweep, so an instance that
+ * stays up for weeks does not wait for a restart.
  *
  * This reconcile now heals STALE chats too — conversation-chunk embeddings are
  * no longer cold-tiered (the maintenance sweep leaves them alone; see
@@ -54,7 +64,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { enqueueConversationRender } from '@/lib/background-jobs/queue-service';
 import { EMBEDDING_MAX_CHARS } from '@/lib/embedding/embedding-service';
-import { CHUNK_CHAR_BUDGET } from '@/lib/scriptorium/markdown-renderer';
+import { CHUNK_CHAR_BUDGET, exceedsChunkBudget } from '@/lib/scriptorium/chunk-measure';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getErrorMessage } from '@/lib/error-utils';
 
@@ -74,12 +84,11 @@ const logger = createServiceLogger('Startup:ConversationRenderReconcile');
  * use is excluded from arm (B), or its chat would re-render and re-fail on
  * every boot.
  *
- * Arm (C) is the one exception that DOES pull those oversize chunks back in —
- * but only now that the renderer sub-chunks them (Bug 17). A chunk over the
- * per-chunk budget yet inside the transport cap predates interchange
- * sub-chunking; re-rendering splits it into in-context chunks that embed. This
- * is self-limiting (a re-rendered chat has no over-budget chunk left, so it
- * stops matching).
+ * Arm (C) is the exception that DOES pull oversize chunks back in, now that
+ * the renderer sub-chunks them (Bug 17): any chunk over the per-chunk budget,
+ * with no upper bound (#699 — the bound used to skip exactly the chunks over
+ * the transport cap, which needed it most). Arm (D) is
+ * {@link SELECT_RERENDERABLE_FAILED_CHUNKS}, judged in code.
  */
 const SELECT_INCOMPLETE_CHATS = `
   SELECT c."id" AS chatId, c."userId" AS userId, c."updatedAt" AS updatedAt
@@ -114,18 +123,117 @@ const SELECT_INCOMPLETE_CHATS = `
           AND es."status" = 'FAILED'
       )
   ) OR EXISTS (
-    -- (C) A sub-chunkable oversize chunk (Bug 17): un-embedded, over the
-    --     per-chunk budget but still within the transport cap. Re-rendering now
-    --     splits it into in-context chunks. FAILED status is deliberately NOT
-    --     excluded — these are exactly the chunks arm (B) skips, and a re-render
-    --     (not a re-embed) is what heals them. Self-limiting once split.
+    -- (C) A sub-chunkable oversize chunk (Bug 17): un-embedded and over the
+    --     per-chunk budget, however long. Re-rendering splits it into
+    --     in-context chunks (a whole chat with no USER message, rendered as one
+    --     interchange before sub-chunking, can run to millions of characters).
+    --     FAILED status is deliberately NOT excluded — these are exactly the
+    --     chunks arm (B) skips, and a re-render (not a re-embed) is what heals
+    --     them. Self-limiting once split.
     SELECT 1 FROM "conversation_chunks" cc2
     WHERE cc2."chatId" = c."id"
       AND cc2."embedding" IS NULL
       AND LENGTH(qt_text(cc2."content")) > ?
-      AND LENGTH(qt_text(cc2."content")) <= ?
   )
 `;
+
+/**
+ * Arm (D)'s candidates: un-embedded chunks FAILED for the current default
+ * profile with an error a re-render may fix. Judged in code: an empty-input
+ * chunk always qualifies (the render drops a whisper-only chunk); a token-limit
+ * one only when {@link exceedsChunkBudget} says the renderer would now split
+ * it. The `?` binds the default profile's id.
+ */
+const SELECT_RERENDERABLE_FAILED_CHUNKS = `
+  SELECT cc."chatId" AS chatId, cc."id" AS chunkId, es."error" AS error,
+         qt_text(cc."content") AS content
+  FROM "conversation_chunks" cc
+  JOIN "embedding_status" es
+    ON es."entityType" = 'CONVERSATION_CHUNK'
+   AND es."entityId" = cc."id"
+   AND es."profileId" = ?
+   AND es."status" = 'FAILED'
+  WHERE cc."embedding" IS NULL
+    -- A chunk whose chat is gone is the orphan sweep's, not a render's.
+    AND EXISTS (SELECT 1 FROM "chats" ch WHERE ch."id" = cc."chatId")
+    AND (es."error" LIKE 'Empty input%'
+         OR LOWER(es."error") LIKE '%maximum context length%'
+         OR LOWER(es."error") LIKE '%exceeds the context length%')
+`;
+
+interface FailedChunkRow {
+  chatId: string;
+  chunkId: string;
+  error: string | null;
+  content: string | null;
+}
+
+/** Whether a re-render would change this FAILED chunk (arm D). */
+export function isRerenderableFailure(row: Pick<FailedChunkRow, 'error' | 'content'>): boolean {
+  if ((row.error ?? '').startsWith('Empty input')) return true;
+  return exceedsChunkBudget(row.content ?? '');
+}
+
+/**
+ * The chats whose conversation render is incomplete and a re-render would
+ * help (arms A–D), without enqueueing anything. Throws when the scan fails;
+ * an unreadable table must not look like a healthy one.
+ */
+export async function findIncompleteConversationChats(): Promise<string[]> {
+  const db = getRawDatabase();
+  if (!db) {
+    logger.debug('No SQLite database available; no conversations to reconcile');
+    return [];
+  }
+
+  // Resolve the profile a re-embed would actually use — same selection the
+  // render handler makes (the marked default). FAILED statuses are only
+  // meaningful per profile: a chunk that failed under one profile may embed
+  // fine under another, so the exclusion is scoped to this id. No profile →
+  // bind a sentinel that matches no rows (the exclusion becomes a no-op).
+  let defaultProfileId = '';
+  try {
+    // Match the enqueue sites: only the marked default counts. A profiles[0]
+    // fallback here would exclude FAILED rows under a profile nothing embeds
+    // with any more.
+    const profiles = await getRepositories().embeddingProfiles.findAll();
+    defaultProfileId = profiles.find(p => p.isDefault)?.id ?? '';
+  } catch (err) {
+    logger.warn('Failed to resolve default embedding profile; FAILED-status exclusion disabled', {
+      error: getErrorMessage(err),
+    });
+  }
+
+  const rows = db
+    .prepare(SELECT_INCOMPLETE_CHATS)
+    .all(
+      EMBEDDING_MAX_CHARS, // arm (B) size cap
+      defaultProfileId, // arm (B) FAILED-status profile scope
+      CHUNK_CHAR_BUDGET, // arm (C) over the per-chunk budget
+    ) as IncompleteChatRow[];
+  const chatIds = new Set(rows.map(row => row.chatId));
+
+  let failedRerenderable = 0;
+  if (defaultProfileId) {
+    const failed = db.prepare(SELECT_RERENDERABLE_FAILED_CHUNKS).all(defaultProfileId) as FailedChunkRow[];
+    for (const row of failed) {
+      if (!isRerenderableFailure(row)) continue;
+      failedRerenderable++;
+      chatIds.add(row.chatId);
+    }
+    logger.debug('FAILED conversation chunks judged for a re-render', {
+      candidates: failed.length,
+      rerenderable: failedRerenderable,
+    });
+  }
+
+  logger.debug('Incomplete conversations found', {
+    byQuery: rows.length,
+    failedRerenderable,
+    chats: chatIds.size,
+  });
+  return [...chatIds];
+}
 
 export interface ConversationRenderReconcileResult {
   /** Distinct chats found to be incomplete. */
@@ -157,40 +265,9 @@ export async function reconcileConversationRendering(): Promise<ConversationRend
     failed: 0,
   };
 
-  const db = getRawDatabase();
-  if (!db) {
-    logger.debug('No SQLite database available; skipping conversation render reconciliation');
-    return result;
-  }
-
-  // Resolve the profile a re-embed would actually use — same selection the
-  // render handler makes (default, else first). FAILED statuses are only
-  // meaningful per profile: a chunk that failed under one profile may embed
-  // fine under another, so the exclusion is scoped to this id. No profile →
-  // bind a sentinel that matches no rows (the exclusion becomes a no-op).
-  let defaultProfileId = '';
+  let chatIds: string[];
   try {
-    // Match the enqueue sites: only the marked default counts. A profiles[0]
-    // fallback here would exclude FAILED rows under a profile nothing embeds
-    // with any more.
-    const profiles = await getRepositories().embeddingProfiles.findAll();
-    defaultProfileId = profiles.find(p => p.isDefault)?.id ?? '';
-  } catch (err) {
-    logger.warn('Failed to resolve default embedding profile; FAILED-status exclusion disabled', {
-      error: getErrorMessage(err),
-    });
-  }
-
-  let rows: IncompleteChatRow[];
-  try {
-    rows = db
-      .prepare(SELECT_INCOMPLETE_CHATS)
-      .all(
-        EMBEDDING_MAX_CHARS, // arm (B) size cap
-        defaultProfileId, // arm (B) FAILED-status profile scope
-        CHUNK_CHAR_BUDGET, // arm (C) lower bound (over the per-chunk budget)
-        EMBEDDING_MAX_CHARS, // arm (C) upper bound (within the transport cap)
-      ) as IncompleteChatRow[];
+    chatIds = await findIncompleteConversationChats();
   } catch (err) {
     logger.warn('Failed to scan for incomplete conversations; skipping reconciliation', {
       error: getErrorMessage(err),
@@ -198,18 +275,18 @@ export async function reconcileConversationRendering(): Promise<ConversationRend
     return result;
   }
 
-  result.incompleteChats = rows.length;
-  if (rows.length === 0) {
+  result.incompleteChats = chatIds.length;
+  if (chatIds.length === 0) {
     return result;
   }
 
   logger.info('Conversation render reconciliation: found incomplete conversations', {
-    count: rows.length,
+    count: chatIds.length,
   });
 
-  for (const row of rows) {
+  for (const chatId of chatIds) {
     try {
-      const { isNew } = await enqueueConversationRender({ chatId: row.chatId }, { lane: 'backfill' });
+      const { isNew } = await enqueueConversationRender({ chatId }, { lane: 'backfill' });
       if (isNew) {
         result.enqueued++;
       } else {
@@ -218,7 +295,7 @@ export async function reconcileConversationRendering(): Promise<ConversationRend
     } catch (err) {
       result.failed++;
       logger.warn('Failed to enqueue conversation render during reconciliation', {
-        chatId: row.chatId,
+        chatId,
         error: getErrorMessage(err),
       });
     }

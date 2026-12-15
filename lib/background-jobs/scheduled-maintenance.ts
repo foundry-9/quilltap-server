@@ -19,7 +19,17 @@
  *  7. orphaned thumbnail-cache entries whose source file is gone;
  *  8–9. the fold OTHER and episode catch-ups;
  *  10. the Built-in (TF-IDF) vocabulary drift check (`checkBuiltinRefit`);
- *  11. the running histories' daily sweeps (`enqueueDueHistorySweeps`).
+ *  11. the running histories' daily sweeps (`enqueueDueHistorySweeps`);
+ *  12. conversation chunks whose chat is gone (#699);
+ *  13. embedding status rows whose entity or profile is gone
+ *      (`pruneEmbeddingStatus`, the one door for that, #699);
+ *  14. the conversation render/embed reconcile, the start-up self-heal run
+ *      daily too, so an instance that stays up for weeks re-splits oversize
+ *      and token-dense chunks and drops whisper-only ones without a restart
+ *      (`reconcileConversationRendering`, #699).
+ *
+ * Content problems (an unparseable `state.json`, a Wardrobe note with no
+ * types) are never "fixed" here: they are reported in The Almanack.
  *
  * ## Why parent-side, not a forked-child job
  * The asset collapse and orphan sweep bottom out in `deleteWithGC`, which opens
@@ -53,6 +63,8 @@ import { sweepOrphanedThumbnails } from './maintenance/sweep-orphaned-thumbnails
 import { enqueueFoldCatchups } from './maintenance/fold-catchup';
 import { enqueueDueHistorySweeps } from './maintenance/history-sweeps';
 import { checkBuiltinRefit } from '@/lib/embedding/builtin-refit-policy';
+import { pruneEmbeddingStatus, type EmbeddingStatusPruneResult } from '@/lib/embedding/prune-embedding-status';
+import { reconcileConversationRendering } from '@/lib/startup/reconcile-conversation-rendering';
 import type { ExtractionCursorMap } from '@/lib/schemas/memory-extraction-cursor.types';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import {
@@ -97,6 +109,12 @@ export interface MaintenanceSweepSummary {
   builtinRefit: { reason: string | null; enqueued: boolean };
   /** History sweeps queued for histories with unread source chats. */
   historySweeps: { enqueued: number; alreadyRunning: number };
+  /** Conversation chunks removed because their chat is gone. */
+  orphanedConversationChunks: number;
+  /** Embedding status rows removed because their entity or profile is gone. */
+  embeddingStatusPruned: Pick<EmbeddingStatusPruneResult, 'deadEntityRows' | 'deadProfileRows' | 'unreadable'>;
+  /** Chats queued for a re-render by the render/embed reconcile. */
+  conversationRenders: { incompleteChats: number; enqueued: number; reused: number };
   /** Sweeps that threw (and were swallowed so the rest could run). */
   failures: string[];
 }
@@ -198,6 +216,13 @@ export async function runScheduledMaintenance(): Promise<MaintenanceSweepSummary
     foldEpisodeCatchup: { enqueued: 0, deferred: 0 },
     builtinRefit: { reason: null, enqueued: false },
     historySweeps: { enqueued: 0, alreadyRunning: 0 },
+    orphanedConversationChunks: 0,
+    embeddingStatusPruned: {
+      deadEntityRows: { MOUNT_CHUNK: 0, MEMORY: 0, CONVERSATION_CHUNK: 0, HELP_DOC: 0 },
+      deadProfileRows: 0,
+      unreadable: [],
+    },
+    conversationRenders: { incompleteChats: 0, enqueued: 0, reused: 0 },
     failures: [],
   };
 
@@ -305,6 +330,32 @@ export async function runScheduledMaintenance(): Promise<MaintenanceSweepSummary
   await runSweep(summary, 'history-sweeps', 'History sweep step failed — continuing',
     () => enqueueDueHistorySweeps(),
     (result) => { summary.historySweeps = result; });
+
+  // 12. Conversation chunks whose chat is gone (a chat delete that did not
+  //     reach them). Before the prune, which then collects their status rows.
+  await runSweep(summary, 'orphan-conversation-chunks', 'Orphaned conversation-chunk sweep failed — continuing',
+    () => getRepositories().conversationChunks.deleteOrphaned(),
+    (result) => { summary.orphanedConversationChunks = result; });
+
+  // 13. Embedding status rows of every entity type whose entity is gone, and
+  //     of deleted profiles, so a profile's pending and failed counts mean
+  //     something. An unreadable owning table deletes nothing of its type.
+  await runSweep(summary, 'embedding-status-prune', 'Embedding status prune failed — continuing',
+    () => pruneEmbeddingStatus(),
+    (result) => { summary.embeddingStatusPruned = result; });
+
+  // 14. Conversation render/embed reconcile: queue a re-render (backfill lane)
+  //     for every chat with an oversize, token-dense or whisper-only chunk, or
+  //     one never rendered or embedded. Self-limiting; a no-op when healthy.
+  await runSweep(summary, 'conversation-render-reconcile', 'Conversation render reconcile failed — continuing',
+    () => reconcileConversationRendering(),
+    (result) => {
+      summary.conversationRenders = {
+        incompleteChats: result.incompleteChats,
+        enqueued: result.enqueued,
+        reused: result.reused,
+      };
+    });
 
   try {
     await setLastMaintenanceSweepAt();

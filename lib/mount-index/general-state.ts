@@ -25,6 +25,7 @@ import {
   writeDatabaseDocument,
 } from '@/lib/mount-index/database-store';
 import { getErrorMessage } from '@/lib/error-utils';
+import { readStateJsonBody } from '@/lib/utils/state-json';
 
 /** Relative path of the general state document inside the mount. */
 export const GENERAL_STATE_JSON_PATH = 'state.json';
@@ -73,14 +74,23 @@ export async function readGeneralState(): Promise<Record<string, unknown>> {
     if (content === null) {
       return {};
     }
-    const parsed = JSON.parse(content) ?? {};
-    if (typeof parsed !== 'object' || Array.isArray(parsed)) {
+    // The one verdict on a state.json body, shared with the group/project
+    // store overlay and the Almanack's content-problems check.
+    const reading = readStateJsonBody(content);
+    if (reading.kind === 'unparseable') {
+      logger.warn('[GeneralState] state.json unparseable; defaulting to {}', {
+        mountPointId,
+        error: reading.error,
+      });
+      return {};
+    }
+    if (reading.kind === 'not-object') {
       logger.warn('[GeneralState] state.json is not a JSON object; defaulting to {}', {
         mountPointId,
       });
       return {};
     }
-    return parsed as Record<string, unknown>;
+    return reading.state;
   } catch (error) {
     logger.warn('[GeneralState] state.json unparseable; defaulting to {}', {
       mountPointId,

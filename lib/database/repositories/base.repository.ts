@@ -7,7 +7,8 @@
 
 import { z } from 'zod';
 import { DatabaseCollection, TypedQueryFilter, QueryOptions, UpdateSpec, BaseEntity } from '../interfaces';
-import { getDatabaseAsync, ensureCollection } from '../manager';
+import { getDatabaseAsync, ensureCollection, rawQuery } from '../manager';
+import { sqlInList } from '../backends/sqlite/in-list';
 import { logger } from '@/lib/logger';
 import { safeQuery as standaloneSafeQuery } from './safe-query';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -685,6 +686,45 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
       { id },
       false,
     );
+  }
+
+  /**
+   * Which of `ids` name a row of this table, or `null` when the table cannot
+   * be read. A caller that removes rows whose owner is gone
+   * (`pruneEmbeddingStatus`, #624, #699) must treat `null` as "unknown" and
+   * delete nothing: an empty set would read as "every row is gone".
+   *
+   * Reads only the id column, beneath row validation and any document-store
+   * overlay, so a row that fails to hydrate still counts as present.
+   * Main-database tables; a dedicated-database repository overrides this.
+   */
+  async findExistingIds(ids: readonly string[]): Promise<Set<string> | null> {
+    if (ids.length === 0) return new Set();
+    try {
+      const found = new Set<string>();
+      // Batches keep each statement small whatever the list's length.
+      for (let i = 0; i < ids.length; i += 500) {
+        const list = sqlInList(ids.slice(i, i + 500));
+        const rows = await rawQuery<Array<{ id: string }>>(
+          `SELECT "id" FROM "${this.collectionName}" WHERE "id" IN ${list.sql}`,
+          list.params,
+        );
+        for (const row of rows) found.add(row.id);
+      }
+      logger.debug('Checked which ids exist', {
+        collection: this.collectionName,
+        asked: ids.length,
+        found: found.size,
+      });
+      return found;
+    } catch (error) {
+      logger.warn('Could not check which ids exist; answering unknown', {
+        collection: this.collectionName,
+        idCount: ids.length,
+        error: getErrorMessage(error),
+      });
+      return null;
+    }
   }
 
   /**

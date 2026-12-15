@@ -9,7 +9,10 @@ const mockFindCharacterById = jest.fn()
 const mockGetMessages = jest.fn()
 const mockUpdateChat = jest.fn()
 const mockUpsertChunk = jest.fn()
-const mockFindChunkByInterchangeIndex = jest.fn()
+const mockFindChunksByChatId = jest.fn<(...args: any[]) => Promise<any[]>>()
+const mockDeleteChunksForChat = jest.fn()
+const mockFindWhisperTargets = jest.fn<(...args: any[]) => Promise<any[]>>()
+const mockDeleteStatusByEntityIds = jest.fn()
 const mockFindEmbeddingProfiles = jest.fn()
 const mockLogger = {
   warn: jest.fn(),
@@ -49,19 +52,26 @@ describe('conversation-render handler', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
+    mockFindChunksByChatId.mockResolvedValue([])
+    mockFindWhisperTargets.mockResolvedValue([])
 
     mockGetRepositories.mockReturnValue({
       chats: {
         findById: mockFindChatById,
         getMessages: mockGetMessages,
         update: mockUpdateChat,
+        findWhisperTargets: mockFindWhisperTargets,
       },
       characters: {
         findByIdRaw: mockFindCharacterById,
       },
       conversationChunks: {
         upsert: mockUpsertChunk,
-        findByInterchangeIndex: mockFindChunkByInterchangeIndex,
+        findByChatId: mockFindChunksByChatId,
+        deleteByIdsForChat: mockDeleteChunksForChat,
+      },
+      embeddingStatus: {
+        deleteByEntityIds: mockDeleteStatusByEntityIds,
       },
       embeddingProfiles: {
         findAll: mockFindEmbeddingProfiles,
@@ -128,9 +138,10 @@ describe('conversation-render handler', () => {
       ],
     })
     mockFindEmbeddingProfiles.mockResolvedValue([{ id: 'profile-1', isDefault: true }])
-    mockFindChunkByInterchangeIndex
-      .mockResolvedValueOnce({ id: 'chunk-0', content: 'Chunk 0', embedding: null })
-      .mockResolvedValueOnce({ id: 'chunk-1', content: 'Chunk 1', embedding: [0.2] })
+    mockFindChunksByChatId.mockResolvedValue([
+      { id: 'chunk-0', interchangeIndex: 0, content: 'Chunk 0', embedding: null },
+      { id: 'chunk-1', interchangeIndex: 1, content: 'Chunk 1', embedding: [0.2] },
+    ])
 
     await handleConversationRender(job as any)
 
@@ -168,7 +179,7 @@ describe('conversation-render handler', () => {
       interchanges: [{ index: 0, content: 'Chunk 0', participantNames: ['Ada'], messageIds: ['message-1'] }],
     })
     mockFindEmbeddingProfiles.mockResolvedValue([{ id: 'profile-1', isDefault: true }])
-    mockFindChunkByInterchangeIndex.mockResolvedValue(null)
+    mockFindChunksByChatId.mockResolvedValue([])
     mockUpsertChunk.mockImplementation(async (input: any) => ({ ...input, id: 'chunk-0' }))
 
     await handleConversationRender({ ...job, priority: 100 } as any)
@@ -197,9 +208,10 @@ describe('conversation-render handler', () => {
       ],
     })
     mockFindEmbeddingProfiles.mockResolvedValue([{ id: 'profile-1', isDefault: true }])
-    mockFindChunkByInterchangeIndex
-      .mockResolvedValueOnce({ id: 'chunk-0', content: 'Chunk 0', embedding: [0.1] })
-      .mockResolvedValueOnce({ id: 'chunk-1', content: 'Chunk 1', embedding: [0.2] })
+    mockFindChunksByChatId.mockResolvedValue([
+      { id: 'chunk-0', interchangeIndex: 0, content: 'Chunk 0', embedding: [0.1] },
+      { id: 'chunk-1', interchangeIndex: 1, content: 'Chunk 1', embedding: [0.2] },
+    ])
 
     await handleConversationRender({
       ...job,
@@ -240,11 +252,10 @@ describe('conversation-render handler', () => {
     it('queues a chunk whose content changed even though the read still shows its old vector', async () => {
       // A buffered write leaves the committed row in place: the old content
       // with its old vector, which the upsert is about to clear.
-      mockFindChunkByInterchangeIndex.mockImplementation(async (_chatId: unknown, index: unknown) =>
-        index === 0
-          ? { id: 'chunk-0', content: 'Chunk 0', embedding: [0.1] }
-          : { id: 'chunk-1', content: 'Chunk 1', embedding: [0.2] }
-      )
+      mockFindChunksByChatId.mockResolvedValue([
+        { id: 'chunk-0', interchangeIndex: 0, content: 'Chunk 0', embedding: [0.1] },
+        { id: 'chunk-1', interchangeIndex: 1, content: 'Chunk 1', embedding: [0.2] },
+      ])
       mockUpsertChunk.mockImplementation(async (input: any) => ({ ...input, id: 'synthetic-id' }))
 
       await handleConversationRender(job as any)
@@ -261,9 +272,9 @@ describe('conversation-render handler', () => {
 
     it('queues a brand-new chunk under the id the upsert handed back', async () => {
       // The child cannot read its own buffered create, so the new chunk is absent.
-      mockFindChunkByInterchangeIndex.mockImplementation(async (_chatId: unknown, index: unknown) =>
-        index === 0 ? { id: 'chunk-0', content: 'Chunk 0', embedding: [0.1] } : null
-      )
+      mockFindChunksByChatId.mockResolvedValue([
+        { id: 'chunk-0', interchangeIndex: 0, content: 'Chunk 0', embedding: [0.1] },
+      ])
       mockUpsertChunk.mockImplementation(async (input: any) => ({ ...input, id: `new-${input.interchangeIndex}` }))
 
       await handleConversationRender(job as any)
@@ -276,14 +287,59 @@ describe('conversation-render handler', () => {
 
     it('reads all committed chunks before buffering any upsert', async () => {
       const order: string[] = []
-      mockFindChunkByInterchangeIndex.mockImplementation(async () => { order.push('read'); return null })
+      mockFindChunksByChatId.mockImplementation(async () => { order.push('read'); return [] })
+      mockFindWhisperTargets.mockImplementation(async () => { order.push('read'); return [] })
       mockUpsertChunk.mockImplementation(async (input: any) => { order.push('write'); return { ...input, id: 'x' } })
 
       await handleConversationRender(job as any)
 
-      // Both reads need the committed snapshot. Reading the second chunk
-      // after the first write otherwise trips the child's table-wide warning.
+      // Every read needs the committed snapshot. A chunk read after the first
+      // write otherwise trips the child's table-wide warning.
       expect(order).toEqual(['read', 'read', 'write', 'write'])
+    })
+
+    it('stores no chunk made only of whispers, and keeps the next chunk at its own index (#699)', async () => {
+      mockFindWhisperTargets.mockResolvedValue([
+        { id: 'message-1', targetParticipantIds: ['participant-2'] },
+        { id: 'message-2', targetParticipantIds: null },
+      ])
+      mockUpsertChunk.mockImplementation(async (input: any) => ({ ...input, id: `new-${input.interchangeIndex}` }))
+
+      await handleConversationRender(job as any)
+
+      expect(mockUpsertChunk).toHaveBeenCalledTimes(1)
+      expect(mockUpsertChunk).toHaveBeenCalledWith(expect.objectContaining({ interchangeIndex: 1 }))
+      expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledTimes(1)
+      expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledWith(expect.objectContaining({ entityId: 'new-1' }), { lane: 'indexing' })
+    })
+
+    it('removes stored chunks this render no longer produces, with their status rows (#699)', async () => {
+      mockFindWhisperTargets.mockResolvedValue([{ id: 'message-1', targetParticipantIds: ['participant-2'] }])
+      mockFindChunksByChatId.mockResolvedValue([
+        { id: 'chunk-0', interchangeIndex: 0, content: 'whispers only', embedding: null },
+        { id: 'chunk-1', interchangeIndex: 1, content: 'Chunk 1', embedding: [0.2] },
+        { id: 'chunk-2', interchangeIndex: 2, content: 'a tail from a longer render', embedding: [0.3] },
+      ])
+      mockUpsertChunk.mockImplementation(async (input: any) => ({ ...input, id: 'x' }))
+
+      await handleConversationRender(job as any)
+
+      expect(mockDeleteChunksForChat).toHaveBeenCalledWith('chat-1', ['chunk-0', 'chunk-2'])
+      expect(mockDeleteStatusByEntityIds).toHaveBeenCalledWith('CONVERSATION_CHUNK', ['chunk-0', 'chunk-2'])
+      expect(mockUpsertChunk).toHaveBeenCalledTimes(1)
+    })
+
+    it('deletes nothing when every stored chunk is still produced', async () => {
+      mockFindChunksByChatId.mockResolvedValue([
+        { id: 'chunk-0', interchangeIndex: 0, content: 'Chunk 0', embedding: [0.1] },
+        { id: 'chunk-1', interchangeIndex: 1, content: 'Chunk 1', embedding: [0.2] },
+      ])
+      mockUpsertChunk.mockImplementation(async (input: any) => ({ ...input, id: 'x' }))
+
+      await handleConversationRender(job as any)
+
+      expect(mockDeleteChunksForChat).not.toHaveBeenCalled()
+      expect(mockDeleteStatusByEntityIds).not.toHaveBeenCalled()
     })
   })
 })

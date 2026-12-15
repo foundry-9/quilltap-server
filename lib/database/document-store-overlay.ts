@@ -38,6 +38,7 @@ import {
   readDatabaseDocumentIfExists,
 } from '@/lib/mount-index/database-store';
 import { getErrorMessage } from '@/lib/error-utils';
+import { readStateJsonBody } from '@/lib/utils/state-json';
 
 /** The minimal shape a store-backed row must expose to the overlay engine. */
 export interface StoreBackedRow {
@@ -162,9 +163,10 @@ export function createDocumentStoreOverlay<T extends StoreBackedRow, P>(
 
     let state: unknown = {};
     if (stateRaw !== undefined) {
-      try {
-        state = JSON.parse(stateRaw) ?? {};
-      } catch {
+      // The one verdict on a state.json body (`readStateJsonBody`), shared with
+      // the General state reader and the Almanack's content-problems check.
+      const reading = readStateJsonBody(stateRaw);
+      if (reading.kind === 'unparseable') {
         // A corrupt state.json is non-fatal — treat as empty (state is not the
         // keystone invariant; only properties.json + the mount are).
         logger.warn(`${Label} state.json unparseable; defaulting to {}`, {
@@ -172,6 +174,10 @@ export function createDocumentStoreOverlay<T extends StoreBackedRow, P>(
           officialMountPointId: mountId,
         });
         state = {};
+      } else {
+        // A non-object body is carried through as before; the state cascade
+        // reads it as empty (`asStateObject`).
+        state = reading.kind === 'ok' ? reading.state : reading.value;
       }
     }
 
