@@ -558,6 +558,7 @@ describe('flattenProgressions', () => {
       'cannon.elapsedMs',
       'cannon.endTime',
       'cannon.name',
+      'cannon.openEnded',
       'cannon.percent',
       'cannon.public',
       'cannon.quantity',
@@ -703,38 +704,128 @@ describe('public progressions', () => {
 
 describe('renderProgressionCardLine (the portrait card)', () => {
   const MIDWAY = at('2026-09-08T14:05:00Z')
+  /** A 39-week span, give or take a couple of hours, kept in weeks. */
+  const pregnancy = (overrides: Record<string, unknown> = {}) =>
+    progression({
+      startTime: '2026-01-01T12:00:00Z',
+      endTime: '2026-10-01T10:00:00Z',
+      timeIncrement: 'week',
+      percentageReport: false,
+      ...overrides,
+    })
+  const START = Date.parse('2026-01-01T12:00:00Z')
 
-  it('gives time left, then the percent the flag asks for', () => {
+  it('gives elapsed out of total in the unit, then the percent the flag asks for', () => {
     const p = progression()
-    expect(renderProgressionCardLine(p, deriveProgression('c', p, MIDWAY))).toBe('5 minutes to go · 50%')
+    expect(renderProgressionCardLine(p, deriveProgression('c', p, MIDWAY))).toBe('5/10 minutes · 50%')
     const bare = progression({ percentageReport: false })
-    expect(renderProgressionCardLine(bare, deriveProgression('c', bare, MIDWAY))).toBe('5 minutes to go')
+    expect(renderProgressionCardLine(bare, deriveProgression('c', bare, MIDWAY))).toBe('5/10 minutes')
   })
 
-  it('speaks in whole units of the chosen increment', () => {
-    const p = progression({
-      startTime: '2026-01-01T00:00:00Z',
-      endTime: '2026-10-01T00:00:00Z',
-      timeIncrement: 'week',
-      percentageReport: false,
-    })
-    const now = Date.parse('2026-10-01T00:00:00Z') - (20 * UNIT_MS.week + 2 * UNIT_MS.day)
-    expect(renderProgressionCardLine(p, deriveProgression('c', p, now))).toBe('20 weeks to go')
+  it('floors elapsed and rounds the total to whole units', () => {
+    const p = pregnancy()
+    const now = START + 18 * UNIT_MS.week + 5 * UNIT_MS.day
+    expect(renderProgressionCardLine(p, deriveProgression('c', p, now))).toBe('18/39 weeks')
   })
 
-  it('falls back to the finer unit under one whole unit, never "0 weeks"', () => {
-    const p = progression({
-      startTime: '2026-01-01T00:00:00Z',
-      endTime: '2026-10-01T00:00:00Z',
-      timeIncrement: 'week',
-      percentageReport: false,
-    })
-    const now = Date.parse('2026-10-01T00:00:00Z') - 3 * UNIT_MS.day
-    expect(renderProgressionCardLine(p, deriveProgression('c', p, now))).toBe('3 days to go')
+  it('starts at zero and never runs past the total', () => {
+    const p = pregnancy()
+    expect(renderProgressionCardLine(p, deriveProgression('c', p, START + UNIT_MS.day))).toBe('0/39 weeks')
+    // A span of 39 weeks and 2 days rounds to 39; in its last days elapsed is 39, not 40.
+    const long = pregnancy({ endTime: new Date(START + 39 * UNIT_MS.week + 2 * UNIT_MS.day).toISOString() })
+    const nearEnd = START + 39 * UNIT_MS.week + UNIT_MS.day
+    expect(renderProgressionCardLine(long, deriveProgression('c', long, nearEnd))).toBe('39/39 weeks')
+  })
+
+  it('keeps the unit singular for a one-unit total', () => {
+    const p = progression({ endTime: '2026-09-08T14:01:00Z', percentageReport: false })
+    expect(renderProgressionCardLine(p, deriveProgression('c', p, CANNON_START + 30_000))).toBe('0/1 minute')
   })
 
   it('does not use the second-person report template', () => {
     const p = progression({ reportTemplate: 'You are {{elapsedWhole}} along', percentageReport: false })
-    expect(renderProgressionCardLine(p, deriveProgression('c', p, MIDWAY))).toBe('5 minutes to go')
+    expect(renderProgressionCardLine(p, deriveProgression('c', p, MIDWAY))).toBe('5/10 minutes')
+  })
+})
+
+describe('open-ended progressions (no endTime)', () => {
+  /** A child's age: born 3 years, 2 months ago, kept in years. */
+  const BORN = '2023-10-01T00:00:00Z'
+  const NOW = Date.parse(BORN) + 3 * UNIT_MS.year + 2 * UNIT_MS.month + UNIT_MS.day
+  const age = (overrides: Record<string, unknown> = {}) =>
+    ProgressionSchema.parse({ name: 'Age', startTime: BORN, timeIncrement: 'year', ...overrides })
+
+  it('parses without an end, and refuses a quantity', () => {
+    expect(age().endTime).toBeUndefined()
+    const bad = ProgressionSchema.safeParse({
+      name: 'Age',
+      startTime: BORN,
+      timeIncrement: 'year',
+      quantity: { total: 1, unit: 'MJ' },
+    })
+    expect(bad.success).toBe(false)
+  })
+
+  it('is under way for good once begun, with no remaining time or percent', () => {
+    const d = deriveProgression('age', age(), NOW)
+    expect(d.openEnded).toBe(true)
+    expect(d.state).toBe('active')
+    expect(d.complete).toBe(false)
+    expect(d.endMs).toBe(Infinity)
+    expect(d.elapsedMs).toBe(NOW - Date.parse(BORN))
+    expect(d.elapsed).toBe('3 years, 2 months')
+    expect(d.remaining).toBe('')
+    expect(deriveProgression('age', age(), NOW + 100 * UNIT_MS.year).state).toBe('active')
+  })
+
+  it('still counts down to its start before it begins', () => {
+    const d = deriveProgression('age', age(), Date.parse(BORN) - 2 * UNIT_MS.month)
+    expect(d.state).toBe('pending')
+    expect(renderProgressionReport(age(), d)).toBe('Age: begins in 2 months.')
+  })
+
+  it('reports only the time since it began, by default and to others', () => {
+    const p = age({ percentageReport: true })
+    const d = deriveProgression('age', p, NOW)
+    expect(renderProgressionReport(p, d)).toBe('Age: 3 years, 2 months.')
+    expect(renderPublicProgressionLine(p, d)).toBe('Age: 3 years, 2 months.')
+    const described = age({ description: 'You are a parent.' })
+    expect(renderProgressionReport(described, deriveProgression('age', described, NOW))).toBe(
+      'You are a parent. Age: 3 years, 2 months.',
+    )
+  })
+
+  it('renders end-only placeholders as nothing and the rest as usual', () => {
+    const p = age({ reportTemplate: 'Wren is {{elapsedWhole}} old.[{{remaining}}|{{end}}|{{percent}}]' })
+    expect(renderProgressionReport(p, deriveProgression('age', p, NOW))).toBe('Wren is 3 years old.[||]')
+  })
+
+  it('mentions on an increment cadence only when the whole count ticks over', () => {
+    const p = age({ reportFrequency: 'increment' })
+    const birthday = Date.parse(BORN) + 4 * UNIT_MS.year
+    const before = birthday - UNIT_MS.day
+    expect(shouldReportProgression(p, deriveProgression('age', p, NOW), NOW - UNIT_MS.day).report).toBe(false)
+    expect(shouldReportProgression(p, deriveProgression('age', p, birthday + 1), before)).toEqual({
+      report: true,
+      reason: 'increment',
+    })
+  })
+
+  it("leaves percent, remaining time and end off Pascal's sheet", () => {
+    const sheet = flattenProgressions({ progressions: { age: { name: 'Age', startTime: BORN, timeIncrement: 'year' } } }, NOW)
+    expect(sheet['age.openEnded']).toBe(true)
+    expect(sheet['age.complete']).toBe(false)
+    expect(sheet['age.state']).toBe('active')
+    expect(sheet['age.elapsedMs']).toBe(NOW - Date.parse(BORN))
+    for (const field of ['percent', 'remainingMs', 'endTime', 'remaining', 'quantity']) {
+      expect(sheet).not.toHaveProperty(`age.${field}`)
+    }
+  })
+
+  it('shows the time since it began on the portrait card, finer under one unit', () => {
+    const p = age()
+    expect(renderProgressionCardLine(p, deriveProgression('age', p, NOW))).toBe('3 years')
+    const baby = deriveProgression('age', p, Date.parse(BORN) + 5 * UNIT_MS.month + UNIT_MS.day)
+    expect(renderProgressionCardLine(p, baby)).toBe('5 months')
   })
 })

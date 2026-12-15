@@ -1421,13 +1421,35 @@ describe('CharacterCard — the model, groups and progressions', () => {
     expect(rows[0]).toHaveAttribute('data-private', 'true')
     expect(rows[0].querySelector('[data-icon="lock"]')).not.toBeNull()
     expect(rows[1].querySelector('[data-icon="lock"]')).toBeNull()
-    expect(rows[1]).toHaveTextContent('20 days to go · 20%')
+    expect(rows[1]).toHaveTextContent('5/25 days · 20%')
     expect(rows[1].querySelector('[role="progressbar"]')).toHaveAttribute('aria-valuenow', '20')
 
     hover(rows[0].querySelector('.qt-character-card-progression-body')!)
     const bubble = screen.getByRole('tooltip', { hidden: true })
     expect(bubble).toHaveTextContent('Private: only Alice is told of this.')
     expect(bubble).toHaveTextContent('A quiet errand:')
+  })
+
+  it('lists an open-ended progression last, with no meter, as the time since it began', () => {
+    const { endTime: _omit, ...since } = progression('Years at sea', -800, 0, { timeIncrement: 'year' })
+    void _omit
+    const character = createMockCharacter({
+      name: 'Alice',
+      progressions: { sea: since, later: progression('Rebuilding the orrery', -5, 20) },
+    })
+    const { container } = render(<CharacterCard character={character} />)
+    openCard('Alice')
+
+    const rows = [...container.querySelectorAll('.qt-character-card-progression')]
+    expect(rows.map((row) => row.querySelector('.qt-character-card-progression-name')?.textContent)).toEqual([
+      'Rebuilding the orrery',
+      'Years at sea',
+    ])
+    expect(rows[1].querySelector('[role="progressbar"]')).toBeNull()
+    expect(rows[1]).toHaveTextContent('2 years')
+
+    hover(rows[1].querySelector('.qt-character-card-progression-body')!)
+    expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent('Since ')
   })
 
   it('shows three progressions and links the rest to the character page', () => {

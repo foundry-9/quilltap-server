@@ -7,7 +7,7 @@
  * file: hand-typing ISO timestamps into JSON is the wrong surface for "you
  * became pregnant on 1 August". So the times are `datetime-local` inputs in
  * the browser's own zone (converted to a real instant on save), the span has a
- * duration shortcut, and the template carries a live preview rendered by the
+ * duration shortcut (or **No end**, for one that only counts up), and the template carries a live preview rendered by the
  * same client-safe engine the server prompts with — the author sees the exact
  * sentence their character will read.
  *
@@ -87,6 +87,22 @@ export function misbracketedPlaceholder(template: string): string | null {
   return null
 }
 
+/** The placeholders that speak of an end, a total or a fraction: empty for an open-ended progression. */
+const END_ONLY_PLACEHOLDERS = ['remaining', 'remainingWhole', 'end', 'percent', 'quantity']
+
+/**
+ * The placeholders in a template that an open-ended progression renders as
+ * nothing, in the order written, each once — so the editor can say which
+ * ones will leave a hole in the sentence.
+ */
+export function endOnlyPlaceholdersIn(template: string): string[] {
+  const found: string[] = []
+  for (const match of template.matchAll(/\{\{\s*([A-Za-z]+)\s*\}\}/g)) {
+    if (END_ONLY_PLACEHOLDERS.includes(match[1]) && !found.includes(match[1])) found.push(match[1])
+  }
+  return found
+}
+
 export interface ProgressionEditorModalProps {
   /** The entry being edited, with its id. Null = creating a fresh one. */
   editing: { id: string; progression: Progression } | null
@@ -106,6 +122,8 @@ interface FormState {
   description: string
   start: string
   end: string
+  /** No end: it counts up from the start. `end` is kept so unticking restores it. */
+  openEnded: boolean
   increment: TimeIncrement
   percentageReport: boolean
   isPublic: boolean
@@ -144,6 +162,7 @@ function initialForm(editing: ProgressionEditorModalProps['editing']): FormState
       description: '',
       start: toLocalInput(new Date(now).toISOString()),
       end: toLocalInput(new Date(now + UNIT_MS.hour).toISOString()),
+      openEnded: false,
       increment: 'minute',
       percentageReport: true,
       isPublic: true,
@@ -167,7 +186,9 @@ function initialForm(editing: ProgressionEditorModalProps['editing']): FormState
     name: p.name,
     description: p.description ?? '',
     start: toLocalInput(p.startTime),
-    end: toLocalInput(p.endTime),
+    // An open-ended entry has no end to show; seed a year on, should it gain one.
+    end: toLocalInput(p.endTime ?? new Date(Date.parse(p.startTime) + UNIT_MS.year).toISOString()),
+    openEnded: p.endTime === undefined,
     increment: p.timeIncrement,
     percentageReport: p.percentageReport,
     isPublic: p.public,
@@ -186,14 +207,14 @@ function initialForm(editing: ProgressionEditorModalProps['editing']): FormState
 /** The form as a progression, or the first thing wrong with it. */
 function toProgression(form: FormState): { ok: true; value: Progression } | { ok: false; reason: string } {
   const startTime = fromLocalInput(form.start)
-  const endTime = fromLocalInput(form.end)
+  const endTime = form.openEnded ? null : fromLocalInput(form.end)
   if (!startTime) return { ok: false, reason: 'The start needs a date and a time.' }
-  if (!endTime) return { ok: false, reason: 'The end needs a date and a time.' }
+  if (!form.openEnded && !endTime) return { ok: false, reason: 'The end needs a date and a time.' }
 
   const candidate: Record<string, unknown> = {
     name: form.name.trim(),
     startTime,
-    endTime,
+    ...(endTime ? { endTime } : {}),
     timeIncrement: form.increment,
     percentageReport: form.percentageReport,
     public: form.isPublic,
@@ -203,7 +224,8 @@ function toProgression(form: FormState): { ok: true; value: Progression } | { ok
   }
   if (form.description.trim() !== '') candidate.description = form.description.trim()
   if (form.reportTemplate.trim() !== '') candidate.reportTemplate = form.reportTemplate.trim()
-  if (form.hasQuantity) {
+  // An amount fills as the span runs; an open-ended one has none to fill.
+  if (form.hasQuantity && !form.openEnded) {
     candidate.quantity = {
       total: Number(form.quantityTotal),
       unit: form.quantityUnit.trim(),
@@ -256,6 +278,7 @@ export function ProgressionEditorModal({
    * gone quiet).
    */
   const misbracketed = misbracketedPlaceholder(form.reportTemplate)
+  const emptyWhenOpen = form.openEnded ? endOnlyPlaceholdersIn(form.reportTemplate) : []
 
   const preview = useMemo(() => {
     const built = toProgression(form)
@@ -371,38 +394,58 @@ export function ProgressionEditorModal({
             className="qt-input w-full"
           />
         </label>
-        <label className="space-y-1">
-          <span className="qt-text-small">Ends</span>
-          <input
-            type="datetime-local"
-            value={form.end}
-            onChange={(e) => set('end', e.target.value)}
-            className="qt-input w-full"
-          />
-        </label>
+        <div className="space-y-1">
+          {form.openEnded ? (
+            <span className="qt-text-small block">Ends</span>
+          ) : (
+            <label className="space-y-1 block">
+              <span className="qt-text-small">Ends</span>
+              <input
+                type="datetime-local"
+                value={form.end}
+                onChange={(e) => set('end', e.target.value)}
+                className="qt-input w-full"
+              />
+            </label>
+          )}
+          <label className="flex items-center gap-2 qt-text-small">
+            <input
+              type="checkbox"
+              checked={form.openEnded}
+              onChange={(e) => set('openEnded', e.target.checked)}
+            />
+            No end: count up from the start
+          </label>
+        </div>
       </div>
 
-      <div className="flex items-center gap-2 flex-wrap">
-        <span className="qt-text-small qt-text-secondary">Or ends</span>
-        {([
-          [10, 'minute'],
-          [1, 'hour'],
-          [1, 'day'],
-          [1, 'week'],
-          [9, 'month'],
-        ] as Array<[number, TimeIncrement]>).map(([count, unit]) => (
-          <button
-            key={`${count}${unit}`}
-            type="button"
-            onClick={() => applyDuration(count, unit)}
-            className="qt-button qt-button-ghost qt-button-sm"
-          >
-            +{count} {unit}
-            {count === 1 ? '' : 's'}
-          </button>
-        ))}
-        <span className="qt-text-small qt-text-secondary">after it begins.</span>
-      </div>
+      {form.openEnded ? (
+        <p className="qt-hint">
+          It never finishes; it only tells how long it has been since it began, such as a child&rsquo;s age.
+        </p>
+      ) : (
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="qt-text-small qt-text-secondary">Or ends</span>
+          {([
+            [10, 'minute'],
+            [1, 'hour'],
+            [1, 'day'],
+            [1, 'week'],
+            [9, 'month'],
+          ] as Array<[number, TimeIncrement]>).map(([count, unit]) => (
+            <button
+              key={`${count}${unit}`}
+              type="button"
+              onClick={() => applyDuration(count, unit)}
+              className="qt-button qt-button-ghost qt-button-sm"
+            >
+              +{count} {unit}
+              {count === 1 ? '' : 's'}
+            </button>
+          ))}
+          <span className="qt-text-small qt-text-secondary">after it begins.</span>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <label className="space-y-1">
@@ -422,17 +465,19 @@ export function ProgressionEditorModal({
           </select>
         </label>
 
-        <label className="space-y-1">
-          <span className="qt-text-small">Once it finishes</span>
-          <select
-            value={form.onComplete}
-            onChange={(e) => set('onComplete', e.target.value as 'keep' | 'once')}
-            className="qt-select w-full"
-          >
-            <option value="keep">keep reporting it</option>
-            <option value="once">say so once, then go quiet</option>
-          </select>
-        </label>
+        {!form.openEnded && (
+          <label className="space-y-1">
+            <span className="qt-text-small">Once it finishes</span>
+            <select
+              value={form.onComplete}
+              onChange={(e) => set('onComplete', e.target.value as 'keep' | 'once')}
+              className="qt-select w-full"
+            >
+              <option value="keep">keep reporting it</option>
+              <option value="once">say so once, then go quiet</option>
+            </select>
+          </label>
+        )}
       </div>
 
       <fieldset className="space-y-2">
@@ -485,14 +530,16 @@ export function ProgressionEditorModal({
         </p>
       </fieldset>
 
-      <label className="flex items-center gap-2 qt-text-small">
-        <input
-          type="checkbox"
-          checked={form.percentageReport}
-          onChange={(e) => set('percentageReport', e.target.checked)}
-        />
-        Include the percentage in the default wording
-      </label>
+      {!form.openEnded && (
+        <label className="flex items-center gap-2 qt-text-small">
+          <input
+            type="checkbox"
+            checked={form.percentageReport}
+            onChange={(e) => set('percentageReport', e.target.checked)}
+          />
+          Include the percentage in the default wording
+        </label>
+      )}
 
       <div className="space-y-1">
         <label className="flex items-center gap-2 qt-text-small">
@@ -510,52 +557,54 @@ export function ProgressionEditorModal({
         </p>
       </div>
 
-      <div className="space-y-2">
-        <label className="flex items-center gap-2 qt-text-small">
-          <input
-            type="checkbox"
-            checked={form.hasQuantity}
-            onChange={(e) => set('hasQuantity', e.target.checked)}
-          />
-          It fills a measurable amount (megajoules, litres, rounds)
-        </label>
-        {form.hasQuantity && (
-          <div className="grid grid-cols-3 gap-2">
-            <label className="space-y-1">
-              <span className="qt-text-small">Full amount</span>
-              <input
-                type="number"
-                step="any"
-                value={form.quantityTotal}
-                onChange={(e) => set('quantityTotal', e.target.value)}
-                className="qt-input w-full"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="qt-text-small">Unit</span>
-              <input
-                type="text"
-                maxLength={16}
-                value={form.quantityUnit}
-                onChange={(e) => set('quantityUnit', e.target.value)}
-                placeholder="MJ"
-                className="qt-input w-full"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="qt-text-small">Decimals</span>
-              <input
-                type="number"
-                min={0}
-                max={6}
-                value={form.quantityPrecision}
-                onChange={(e) => set('quantityPrecision', e.target.value)}
-                className="qt-input w-full"
-              />
-            </label>
-          </div>
-        )}
-      </div>
+      {!form.openEnded && (
+        <div className="space-y-2">
+          <label className="flex items-center gap-2 qt-text-small">
+            <input
+              type="checkbox"
+              checked={form.hasQuantity}
+              onChange={(e) => set('hasQuantity', e.target.checked)}
+            />
+            It fills a measurable amount (megajoules, litres, rounds)
+          </label>
+          {form.hasQuantity && (
+            <div className="grid grid-cols-3 gap-2">
+              <label className="space-y-1">
+                <span className="qt-text-small">Full amount</span>
+                <input
+                  type="number"
+                  step="any"
+                  value={form.quantityTotal}
+                  onChange={(e) => set('quantityTotal', e.target.value)}
+                  className="qt-input w-full"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="qt-text-small">Unit</span>
+                <input
+                  type="text"
+                  maxLength={16}
+                  value={form.quantityUnit}
+                  onChange={(e) => set('quantityUnit', e.target.value)}
+                  placeholder="MJ"
+                  className="qt-input w-full"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="qt-text-small">Decimals</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={6}
+                  value={form.quantityPrecision}
+                  onChange={(e) => set('quantityPrecision', e.target.value)}
+                  className="qt-input w-full"
+                />
+              </label>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="space-y-2">
         <label className="space-y-1 block">
@@ -571,6 +620,12 @@ export function ProgressionEditorModal({
             className="qt-textarea w-full"
           />
         </label>
+        {emptyWhenOpen.length > 0 && (
+          <p className="qt-text-small qt-text-destructive">
+            With no end, {emptyWhenOpen.map((name) => `{{${name}}}`).join(', ')} {emptyWhenOpen.length === 1 ? 'has' : 'have'}{' '}
+            nothing to say and will be left blank.
+          </p>
+        )}
         {misbracketed && (
           <p className="qt-text-small qt-text-destructive">
             Placeholders take two curly braces: write {`{{${misbracketed}}}`}, or it is shown exactly as typed.

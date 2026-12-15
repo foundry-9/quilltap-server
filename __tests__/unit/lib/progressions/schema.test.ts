@@ -122,11 +122,19 @@ describe('ProgressionSchema', () => {
   })
 
   it('refuses each missing required field', () => {
-    for (const field of ['name', 'startTime', 'endTime', 'timeIncrement']) {
+    // endTime is optional: without it the progression is open-ended.
+    for (const field of ['name', 'startTime', 'timeIncrement']) {
       const doc: Record<string, unknown> = { ...BASE }
       delete doc[field]
       expect(accepts(doc)).toBe(false)
     }
+  })
+
+  it('accepts an entry with no endTime as open-ended', () => {
+    const doc: Record<string, unknown> = { ...BASE }
+    delete doc.endTime
+    delete doc.quantity
+    expect(accepts(doc)).toBe(true)
   })
 
   it('refuses an empty name and one over 80 characters', () => {
@@ -291,6 +299,12 @@ describe('qtap-progression.schema.json mirrors the Zod schema', () => {
       label: 'an entry with a quantity block',
       doc: { cannon: { ...BASE, quantity: { total: 1.0, unit: 'MJ', precision: 1 } } },
       zodAccepts: true,
+    },
+    { label: 'an open-ended entry (no endTime)', doc: { age: { ...BASE, endTime: undefined } }, zodAccepts: true },
+    {
+      label: 'an open-ended entry with a quantity',
+      doc: { age: { ...BASE, endTime: undefined, quantity: { total: 1, unit: 'MJ' } } },
+      zodAccepts: false,
     },
     { label: 'an unknown field', doc: { cannon: { ...BASE, stages: [] } }, zodAccepts: false },
     { label: 'a non-identifier id', doc: { 'Cannon Recharge': BASE }, zodAccepts: false },
