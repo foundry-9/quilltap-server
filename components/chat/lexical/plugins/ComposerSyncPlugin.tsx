@@ -31,7 +31,7 @@
 
 import { useEffect, useRef } from 'react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { $getRoot } from 'lexical'
+import { $getRoot, type LexicalEditor } from 'lexical'
 import { $exportComposerMarkdown, $importComposerMarkdown } from './MarkdownBridgePlugin'
 
 const PRESERVED_EXPORT_CHARS = ['*', '_', '`', '~']
@@ -55,6 +55,15 @@ interface ComposerSyncPluginProps {
   suspendSync?: boolean
 }
 
+/** The editor's text as the draft markdown. */
+function readDraftMarkdown(editor: LexicalEditor): string {
+  let markdown = ''
+  editor.getEditorState().read(() => {
+    markdown = $exportComposerMarkdown(editor, PRESERVED_EXPORT_CHARS)
+  })
+  return markdown
+}
+
 /** Fast debounce for the Send-button presence flag (~1 frame batch). */
 const CONTENT_DEBOUNCE_MS = 100
 /** Slower debounce for draft serialization + persistence. */
@@ -72,6 +81,11 @@ export function ComposerSyncPlugin({
   const lastSyncedRef = useRef<string | null>(null)
   const contentTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const draftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // The latest emitter, for the unmount flush below.
+  const onPersistDraftRef = useRef(onPersistDraft)
+  useEffect(() => {
+    onPersistDraftRef.current = onPersistDraft
+  }, [onPersistDraft])
 
   // value → editor (controlled). Runs only when `value` actually changes, which
   // happens on external events only — typing does not touch `value`.
@@ -114,23 +128,28 @@ export function ComposerSyncPlugin({
       if (onPersistDraft) {
         if (draftTimerRef.current) clearTimeout(draftTimerRef.current)
         draftTimerRef.current = setTimeout(() => {
-          let markdown = ''
-          editor.getEditorState().read(() => {
-            markdown = $exportComposerMarkdown(editor, PRESERVED_EXPORT_CHARS)
-          })
-          onPersistDraft(markdown)
+          draftTimerRef.current = null
+          onPersistDraft(readDraftMarkdown(editor))
         }, DRAFT_DEBOUNCE_MS)
       }
     })
   }, [editor, onContentChange, onPersistDraft])
 
-  // Cleanup timers on unmount.
+  // On unmount: drop the presence report, but FLUSH a pending draft rather
+  // than drop it. The composer can be taken away mid-sentence (the operator's
+  // last seat released, #671), and the words typed in the last debounce window
+  // live only in this editor; the saved draft is what a remounted composer is
+  // seeded from.
   useEffect(() => {
     return () => {
       if (contentTimerRef.current) clearTimeout(contentTimerRef.current)
-      if (draftTimerRef.current) clearTimeout(draftTimerRef.current)
+      if (draftTimerRef.current) {
+        clearTimeout(draftTimerRef.current)
+        draftTimerRef.current = null
+        onPersistDraftRef.current?.(readDraftMarkdown(editor))
+      }
     }
-  }, [])
+  }, [editor])
 
   return null
 }

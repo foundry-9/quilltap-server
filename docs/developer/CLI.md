@@ -224,7 +224,7 @@ target's. A flag spelling (`db "<SQL>"`, `db --tables`, `db --count T`, `db --re
 read by the entry that still carries it (the `db` entry is `legacy: true`, with hidden flags and a
 hidden `sql` argument) and turned into its command by one function in `LEGACY`. `resolveAliases`
 returns the new command's parse with `notices: [{ from, to }]`; the dispatcher prints each as
-`"quilltap <old>" is now "quilltap <new>"; the old spelling stops working in 4.19.0.` (a
+`"quilltap <old>" is now "quilltap <new>"; the old spelling stops working in 4.20.0.` (a
 `DEPRECATED_ALIAS` warning; envelope only under `--json`, nothing under `--quiet`). String aliases
 (`docs` for `stores`, `dir`, the `instances` synonyms) are permanent and say nothing. `aliases.test.js`
 covers every spelling.

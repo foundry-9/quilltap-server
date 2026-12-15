@@ -52,6 +52,7 @@ import { SceneStateSchema } from '@/lib/schemas/chat.types';
 import { getErrorMessage } from '@/lib/error-utils'
 import { deleteStoredFile } from '@/lib/files/delete-stored-file';
 import type { FileAssociation } from '@/lib/files/get-file-associations';
+import { buildMountBlobUrl } from '@/lib/files/mount-file-url';
 
 const USER_LINKED_BY_NAME = 'You';
 
@@ -471,7 +472,7 @@ export async function listUserGallery(
   for (const { primary, relevance } of page) {
     const meta = parseKeptImageFrontmatter(primary.link.extractedText ?? null);
     const linkSummary = await getPhotoLinkSummaryBySha256(primary.link.sha256, repos);
-    const blobUrl = `/api/v1/mount-points/${primary.mountPointId}/blobs/${encodeURI(primary.link.relativePath)}`;
+    const blobUrl = buildMountBlobUrl(primary.mountPointId, primary.link.relativePath);
     entries.push({
       linkId: primary.link.id,
       mountPointId: primary.mountPointId,
@@ -584,7 +585,7 @@ export async function getUserGalleryEntry(
     mountPointId: link.mountPointId,
     relativePath: link.relativePath,
     fileName: link.fileName,
-    blobUrl: `/api/v1/mount-points/${link.mountPointId}/blobs/${encodeURI(link.relativePath)}`,
+    blobUrl: buildMountBlobUrl(link.mountPointId, link.relativePath),
     mimeType: link.originalMimeType ?? 'image/webp',
     sha256: link.sha256,
     fileSizeBytes: link.fileSizeBytes,

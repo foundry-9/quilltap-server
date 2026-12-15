@@ -1294,14 +1294,27 @@ export async function restore(
     // 22i-iii. Running histories, the scene-close ledger, filings and sweep
     // cursors. After the projects, groups and chats they point at; the
     // cursors carry over so a restored instance does not sweep the same
-    // messages again.
+    // messages again. An owner keeps one history (the unique owner index):
+    // when the instance already has one for the backup history's owner (the
+    // General history, on a new-account restore) the backup's merges onto it,
+    // and its filings and cursors follow through `historyIds`.
     const historiesTally = new OutcomeTally();
+    const historyIds = new Map<string, string>();
     for (const history of data.histories || []) {
-      await restoreRow(historiesTally, 'history', String(history.id), history.id, async () => {
+      const outcome = await restoreRow(historiesTally, 'history', String(history.id), history.id, async () => {
         const { id, createdAt, updatedAt, ...row } = history;
         await globalRepos.histories.create(row, { id: history.id, ...archivedTimestamps(history) });
-      });
+      }, () => globalRepos.histories.findByOwner(history.ownerKind, history.ownerId ?? null));
+      if (outcome.id && outcome.id !== history.id) {
+        historyIds.set(history.id, outcome.id);
+        moduleLogger.debug('Backup history merged onto the instance\'s history of the same owner', {
+          backupHistoryId: history.id,
+          historyId: outcome.id,
+          ownerKind: history.ownerKind,
+        });
+      }
     }
+    const historyIdOf = (id: string) => historyIds.get(id) ?? id;
     const chatSceneClosesTally = new OutcomeTally();
     for (const close of data.chatSceneCloses || []) {
       await restoreRow(chatSceneClosesTally, 'scene close', String(close.id), close.id, async () => {
@@ -1313,13 +1326,13 @@ export async function restore(
     for (const filing of data.historyFilings || []) {
       await restoreRow(historyFilingsTally, 'history filing', String(filing.id), filing.id, async () => {
         const { id, createdAt, updatedAt, ...row } = filing;
-        await globalRepos.historyFilings.create(row, { id: filing.id, ...archivedTimestamps(filing) });
+        await globalRepos.historyFilings.create({ ...row, historyId: historyIdOf(row.historyId) }, { id: filing.id, ...archivedTimestamps(filing) });
       });
     }
     const historySweepCursorsTally = new OutcomeTally();
     for (const cursor of data.historySweepCursors || []) {
       await restoreRow(historySweepCursorsTally, 'history sweep cursor', String(cursor.id), cursor.id, async () => {
-        await globalRepos.historySweepCursors.setCursor(cursor.historyId, cursor.chatId, cursor.lastMessageId, cursor.lastMessageAt);
+        await globalRepos.historySweepCursors.setCursor(historyIdOf(cursor.historyId), cursor.chatId, cursor.lastMessageId, cursor.lastMessageAt);
       });
     }
     moduleLogger.debug('Restored histories and scene closes', {

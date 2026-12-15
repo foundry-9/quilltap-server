@@ -71,7 +71,7 @@ describe('every command the CLI had is in the catalogue', () => {
 
   // Phase 4 (S4.P4) renamed some: `docs` is `stores` (a permanent second
   // name), and the old spellings (`sync`, `db characters …`, the three
-  // diagnostics) are hidden aliases of their new commands until 4.19.0.
+  // diagnostics) are hidden aliases of their new commands until 4.20.0.
   it.each(BEFORE)('%s', (name) => {
     const reached = byName.has(name) || oldSpellings.has(name) || byName.has(name.replace(/^docs\b/, 'stores'));
     expect(reached).toBe(true);

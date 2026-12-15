@@ -16,7 +16,6 @@ import {
   findHeadingSection,
   readHeadingContent,
   replaceHeadingContent,
-  generateUnifiedDiff,
   type DocEditScope,
 } from '@/lib/doc-edit';
 import { postLibrarianWriteAnnouncement, contentHiddenFromCharacters } from '@/lib/services/librarian-notifications/writer';
@@ -40,7 +39,7 @@ import {
   publishedMountPoint,
 } from './shared';
 import { getErrorMessage } from '@/lib/error-utils';
-import { hideGlyphSvg } from '@/lib/doc-edit/glyph-redaction';
+import { glyphHiddenUnifiedDiff, hideGlyphSvg, restoreHiddenGlyphSvg } from '@/lib/doc-edit/glyph-redaction';
 
 // --- doc_read_frontmatter ---
 
@@ -118,10 +117,12 @@ export async function handleUpdateFrontmatter(
 
   const { content } = await readDocument(resolved);
 
-  const newContent = updateFrontmatterInContent(
+  // A glyph SVG the character was shown as a placeholder (doc_read_frontmatter)
+  // and handed back is written as it was, not as the placeholder.
+  const newContent = restoreHiddenGlyphSvg(
+    resolved.relativePath,
+    updateFrontmatterInContent(content, input.updates, input.replace_all ?? false),
     content,
-    input.updates,
-    input.replace_all ?? false
   );
 
   const { mtime } = await writeDocument(resolved, newContent);
@@ -135,7 +136,7 @@ export async function handleUpdateFrontmatter(
     scope: scope as 'project' | 'document_store' | 'general',
     mountPoint: publishedMountPoint(resolved, input.mount_point),
     origin: await resolveActorOrigin(context),
-    change: { kind: 'edited', diff: generateUnifiedDiff(content, newContent, displayTitle) },
+    change: { kind: 'edited', diff: glyphHiddenUnifiedDiff(resolved.relativePath, content, newContent, displayTitle) },
     hiddenFromCharacters: contentHiddenFromCharacters(newContent, resolved.relativePath),
   });
 
@@ -254,7 +255,7 @@ export async function handleUpdateHeading(
       scope: scope as 'project' | 'document_store' | 'general',
       mountPoint: publishedMountPoint(resolved, input.mount_point),
       origin: await resolveActorOrigin(context),
-      change: { kind: 'edited', diff: generateUnifiedDiff(content, newContent, displayTitle) },
+      change: { kind: 'edited', diff: glyphHiddenUnifiedDiff(resolved.relativePath, content, newContent, displayTitle) },
       hiddenFromCharacters: contentHiddenFromCharacters(newContent, resolved.relativePath),
     });
 

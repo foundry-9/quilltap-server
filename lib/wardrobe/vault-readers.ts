@@ -91,9 +91,11 @@ export async function readCharacterVaultWardrobe(
     const winnerPath = chooseIdWinners(parsed, wardrobeItemOwnPath);
     const items: WardrobeItem[] = [];
     const duplicatePaths = new Set<string>();
+    const pathById = new Map<string, string>();
     for (const { path, record } of parsed) {
       if (winnerPath.get(record.id) === path) {
         items.push(record);
+        pathById.set(record.id, path);
         continue;
       }
       logger.warn('Two Wardrobe files claim one id; this one is skipped and left alone', {
@@ -142,7 +144,7 @@ export async function readCharacterVaultWardrobe(
       duplicateCount: duplicatePaths.size,
       context: 'wardrobe',
     });
-    return { items, duplicatePaths };
+    return { items, duplicatePaths, pathById };
   }
 
   // Folder empty (or missing) — fall through to legacy wardrobe.json so

@@ -57,6 +57,7 @@ function makeIdMaps(): IdMappingState {
     wardrobeItems: new Map(),
     messages: new Map([[OLD_CHAT, new Map([[OLD_MESSAGE, NEW_MESSAGE]])]]),
     writtenChats: new Set(),
+    sceneCloses: new Map(),
     writtenRows: new Set(),
   } as IdMappingState;
 }

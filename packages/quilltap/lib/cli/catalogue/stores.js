@@ -251,7 +251,7 @@ module.exports = [
     summary: "The bind mounts this instance's filesystem stores need under Docker",
     grammar: '[--format args]',
     details: '--format args prints only the docker run flags, one per line. With --json, data is { binds, skipped, ' +
-      'warnings, unsupported }. (--format json is the old spelling of --json, until 4.19.0.)',
+      'warnings, unsupported }. (--format json is the old spelling of --json, until 4.20.0.)',
     // --format is a text-mode choice (its json value is an old spelling of --json): not an input of `quilltap mcp`.
     flags: [{ name: 'format', type: 'enum', values: ['args', 'json'], value: 'args', mcp: false, summary: 'args: only the docker run flags; default: a table' }],
     effect: 'read',

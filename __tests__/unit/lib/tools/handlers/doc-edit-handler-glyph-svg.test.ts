@@ -1,8 +1,9 @@
 /**
  * The document tools never show a model an Atlas entry's or Inventory
  * object's glyph SVG: `doc_read_file` reads a placeholder in its place, line
- * for line, and a whole-file `doc_write_file` that carries the placeholder
- * back writes the original SVG.
+ * for line, and a whole-file `doc_write_file` or a `doc_update_frontmatter`
+ * that carries the placeholder back writes the original SVG. The Librarian's
+ * edit announcement diff never carries the SVG either.
  */
 
 import { describe, it, expect, beforeEach } from '@jest/globals';
@@ -135,7 +136,8 @@ jest.mock('fs/promises', () => ({
 // ---------------------------------------------------------------------------
 
 import { executeDocEditTool } from '@/lib/tools/handlers/doc-edit-handler';
-import { resolveDocEditPath, readFileWithMtime, writeFileWithMtimeCheck } from '@/lib/doc-edit';
+import { resolveDocEditPath, readFileWithMtime, writeFileWithMtimeCheck, updateFrontmatterInContent } from '@/lib/doc-edit';
+import { postLibrarianWriteAnnouncement } from '@/lib/services/librarian-notifications/writer';
 import { getRepositories } from '@/lib/repositories/factory';
 import { HIDDEN_GLYPH_SVG } from '@/lib/doc-edit/glyph-redaction';
 
@@ -195,5 +197,43 @@ describe('glyph SVGs in the document tools', () => {
     expect(written).toContain('    <path d="M12 2l3 7h-6z" fill="currentColor"/>');
     expect(written).not.toContain(HIDDEN_GLYPH_SVG);
     expect(written).toContain('freshly painted');
+  });
+
+  describe('doc_update_frontmatter', () => {
+    beforeEach(() => {
+      const actual = jest.requireActual('@/lib/doc-edit/markdown-parser') as typeof import('@/lib/doc-edit/markdown-parser');
+      (updateFrontmatterInContent as jest.Mock).mockImplementation(actual.updateFrontmatterInContent as never);
+    });
+
+    it('replace_all with the frontmatter as read writes the original SVG, not the placeholder', async () => {
+      const updates = {
+        id: 'a1111111-1111-4111-8111-111111111111',
+        name: 'Old Lighthouse',
+        emoji: '🗼',
+        svg: HIDDEN_GLYPH_SVG,
+        createdAt: '2026-12-01T00:00:00.000Z',
+      };
+      const res = await executeDocEditTool('doc_update_frontmatter', {
+        mount_point: 'Shelf', path: 'Atlas/Lighthouse.md', updates, replace_all: true,
+      }, context);
+      expect(res.success).toBe(true);
+      const written = mockWrite.mock.calls[0][1] as string;
+      expect(written).toContain('    <path d="M12 2l3 7h-6z" fill="currentColor"/>');
+      expect(written).not.toContain(HIDDEN_GLYPH_SVG);
+      expect(written).toContain('name: Old Lighthouse');
+    });
+
+    it('a merge edit of another key announces a diff without the SVG', async () => {
+      const res = await executeDocEditTool('doc_update_frontmatter', {
+        mount_point: 'Shelf', path: 'Atlas/Lighthouse.md', updates: { name: 'Old Lighthouse' },
+      }, context);
+      expect(res.success).toBe(true);
+      const written = mockWrite.mock.calls[0][1] as string;
+      expect(written).toContain('M12 2l3');
+      const announced = (postLibrarianWriteAnnouncement as jest.Mock).mock.calls[0][0] as { change: { diff: string } };
+      expect(announced.change.diff).toContain('Old Lighthouse');
+      expect(announced.change.diff).not.toContain('<svg');
+      expect(announced.change.diff).not.toContain('M12 2l3');
+    });
   });
 });

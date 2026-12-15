@@ -20,7 +20,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { API } from '@/lib/api/contract';
-import { createContextFreeHandler } from '@/lib/api/middleware';
+import { createContextFreeHandler, whenServerReady } from '@/lib/api/middleware';
 import { toError } from '@/lib/error-utils';
 
 
@@ -153,8 +153,10 @@ export const GET = createContextFreeHandler(async (
       request,
       API['/api/v1/themes/[themeId]'].GET,
       {
+        // `tokens` and the default answer before unlock (the theme provider
+        // reads them on every screen); an export waits for the instance.
         tokens: () => handleGetTokens(themeId),
-        export: () => handleExport(themeId),
+        export: () => whenServerReady('GET /api/v1/themes/[themeId]?action=export', () => handleExport(themeId)),
       },
       () => handleDefaultGet(themeId)
     );
@@ -177,11 +179,15 @@ export const DELETE = createContextFreeHandler(async (
   { params }: { params: Promise<{ themeId: string }> }
 ) => {
   try {
-    await ensureInitialized();
-    const { themeId } = await params;
+    // An uninstall writes the instance's themes directory, so it waits until
+    // the instance is unlocked and started, like any other write.
+    return await whenServerReady('DELETE /api/v1/themes/[themeId]', async () => {
+      await ensureInitialized();
+      const { themeId } = await params;
 
-    // No actions on DELETE: an unknown `?action=` is a 400, never an uninstall.
-    return await handleUninstall(themeId);
+      // No actions on DELETE: an unknown `?action=` is a 400, never an uninstall.
+      return handleUninstall(themeId);
+    });
   } catch (error) {
     logger.error(
       'Failed to delete theme',

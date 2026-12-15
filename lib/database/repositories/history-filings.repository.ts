@@ -47,14 +47,19 @@ export class HistoryFilingsRepository extends AbstractBaseRepository<HistoryFili
     return rows.sort(byNewestFiled)[0] ?? null
   }
 
-  /** The newest entries across the given histories, newest first by `filedAt`. */
+  /**
+   * The newest entries across the given histories, newest first by `filedAt`.
+   * An entry the operator deleted or cleared (`discarded`) is not one.
+   */
   async findRecentEntries(historyIds: readonly string[], limit: number): Promise<HistoryFiling[]> {
     if (historyIds.length === 0 || limit <= 0) return []
     const rows = await this.findByFilterOrThrow({
       historyId: { $in: [...historyIds] },
       kind: 'entry',
     } as unknown as TypedQueryFilter<HistoryFiling>)
-    return rows.sort(byNewestFiled).slice(0, limit * 4)
+    const live = rows.filter(r => r.status !== 'discarded')
+    logger.debug('[HistoryFilings] Read recent entries', { histories: historyIds.length, entries: live.length, discarded: rows.length - live.length })
+    return live.sort(byNewestFiled).slice(0, limit * 4)
   }
 
   /** Filings a close made; a failed read throws. */

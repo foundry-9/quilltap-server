@@ -47,7 +47,8 @@ import {
 import { getPhotoLinkSummaryBySha256, type PhotoLinkSummary } from './photo-link-summary';
 import type { GenerationModeration } from '@/lib/schemas/mount-index.types';
 import { withGenerationModeration } from './uncensored-images';
-import { buildMountFileUrl, readStoredFileBytes } from '@/lib/files/stored-file-ref';
+import { readStoredFileBytes } from '@/lib/files/stored-file-ref';
+import { buildMountBlobUrl } from '@/lib/files/mount-file-url';
 import { findStoredFilesByLinkIds, storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
 import type { CharacterPhotoSavedResponse } from '@/lib/api/contract/responses/characters';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -276,7 +277,7 @@ export async function listCharacterGallery(
       mountPointId: vault.mountPointId,
       relativePath: link.relativePath,
       fileName: link.fileName,
-      blobUrl: buildMountFileUrl(vault.mountPointId, link.relativePath),
+      blobUrl: buildMountBlobUrl(vault.mountPointId, link.relativePath),
       mimeType: link.originalMimeType ?? null,
       sha256: link.sha256,
       fileSizeBytes: link.fileSizeBytes,

@@ -223,6 +223,15 @@ export function renderConversationMarkdown(
   participants: ChatParticipantBase[],
   characterNames: ReadonlyMap<string, string>,
   metadata?: ConversationMetadata,
+  options: {
+    /**
+     * Messages the reader may not see (whispers they were no party to). Each
+     * still takes its number, so `### Message N` — the index annotations are
+     * keyed by — means the same message in every reader's view; it is simply
+     * not rendered, and it starts no interchange.
+     */
+    hiddenMessageIds?: ReadonlySet<string>
+  } = {},
 ): RenderedConversation {
 
   // Filter to visible messages and prepare for rendering
@@ -232,33 +241,29 @@ export function renderConversationMarkdown(
     content: string
     participantId: string | null | undefined
     createdAt: string
+    /** The message's number in the whole conversation. */
+    index: number
   }> = []
 
+  let numbered = 0
   for (const m of messages) {
     if (m.type !== 'message') continue
     const role = (m.role || '').toUpperCase()
     if (role !== 'USER' && role !== 'ASSISTANT') continue
     if (!m.content) continue
 
-    if (role === 'ASSISTANT') {
-      const cleaned = stripToolArtifacts(m.content)
-      if (!cleaned) continue
-      visibleMessages.push({
-        id: m.id,
-        role,
-        content: cleaned,
-        participantId: m.participantId,
-        createdAt: m.createdAt,
-      })
-    } else {
-      visibleMessages.push({
-        id: m.id,
-        role,
-        content: m.content,
-        participantId: m.participantId,
-        createdAt: m.createdAt,
-      })
-    }
+    const content = role === 'ASSISTANT' ? stripToolArtifacts(m.content) : m.content
+    if (!content) continue
+    const index = numbered++
+    if (options.hiddenMessageIds?.has(m.id)) continue
+    visibleMessages.push({
+      id: m.id,
+      role,
+      content,
+      participantId: m.participantId,
+      createdAt: m.createdAt,
+      index,
+    })
   }
 
   // Resolve display name for a message
@@ -283,7 +288,6 @@ export function renderConversationMarkdown(
     entries: Array<{ id: string; displayName: string; block: string }>
   } | null = null
   let interchangeIndex = 0
-  let globalMessageIndex = 0
 
   const finalizeInterchange = (ic: NonNullable<typeof currentInterchange>) => {
     rawInterchanges.push({
@@ -318,15 +322,13 @@ export function renderConversationMarkdown(
 
     // Render this message with timestamp
     const messageTimestamp = formatDateTime(msg.createdAt)
-    const messageHeader = `### Message ${globalMessageIndex} (${displayName})`
+    const messageHeader = `### Message ${msg.index} (${displayName})`
     const messageBlock = `Past conversation message timestamp: ${messageTimestamp}\n\n${messageHeader}\n\n${msg.content}\n`
 
     currentInterchange.messageIds.push(msg.id)
     currentInterchange.participantNames.add(displayName)
     currentInterchange.lines.push(messageBlock)
     currentInterchange.entries.push({ id: msg.id, displayName, block: messageBlock })
-
-    globalMessageIndex++
   }
 
   // Finalize the last interchange
@@ -371,7 +373,7 @@ export function renderConversationMarkdown(
       `- Created: ${formatDateTime(metadata.createdAt)}`,
       `- Last Updated: ${formatDateTime(metadata.lastUpdatedAt)}`,
       `- Participants: ${Array.from(allParticipantNames).join(', ') || 'None'}`,
-      `- Message Count: ${globalMessageIndex}`,
+      `- Message Count: ${visibleMessages.length}`,
       `- Interchange Count: ${rawInterchanges.length}`,
       '',
       '---',

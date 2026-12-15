@@ -250,8 +250,8 @@ A `BaseModal`, opened from the chat.
 
 - It admits one episodic memory per item, for each of the item's witnesses, through `admitCandidate`. The event time is resolved from the item's messages.
 - Each memory is linked to that character's per-turn fragments from the item's range, through the fragment linking moved out of the episode pass. The memories of one close are siblings: none is linked as a fragment of another. Their shared `sceneCloseId`, a new nullable column on memories, ties them together.
-- Before admitting, it retires automatic episodes whose `sourceMessageId` lies inside the stretch. One that straddles the boundary is left.
-- After admitting, it moves the `episode-fold` cursor to the close's last message if the cursor is behind it.
+- After admitting, it retires the automatic episodes (the `episode-fold` pass's rows, marked by a reserved keyword; never the per-turn event memories) whose `sourceMessageId` lies inside the stretch, for each witness who received a close memory. One that straddles the boundary is left. Admission searches past those episodes, so a close memory never folds into one. (Changed during the 4.19.0 release checks: retiring first let a close memory fold into an episode the same job deleted, and took the episodes of witnesses who got nothing.)
+- After admitting, it moves the `episode-fold` cursor to the close's last message if the cursor is behind it, provided at least one memory was admitted. A close that admitted nothing retires nothing and leaves the cursor.
 
 A `dismissed` close does none of this. If no embedding profile is set, no memory can be saved; the close still records its row and its filings, and the result says plainly that no memory was written.
 

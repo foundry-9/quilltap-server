@@ -35,7 +35,7 @@ jest.mock('@/lib/tools/handlers/doc-edit/shared', () => ({
 }))
 jest.mock('@/lib/tools/handlers/self-inventory/builders', () => ({ buildCarinaSection: jest.fn() }))
 jest.mock('@/lib/tools/handlers/memory-edit-handler', () => ({ editableMemoryObject: jest.fn() }))
-jest.mock('@/lib/photos/chat-gallery', () => ({ buildBlobUrl: jest.fn(), listChatGallery: jest.fn() }))
+jest.mock('@/lib/photos/chat-gallery', () => ({ listChatGallery: jest.fn() }))
 jest.mock('@/lib/pascal/custom-tools', () => ({ resolveCustomToolRoster: jest.fn() }))
 jest.mock('@/lib/state/state-cascade', () => ({ resolveGroupCandidates: jest.fn(), resolveGroupForContext: jest.fn() }))
 jest.mock('@/lib/wardrobe/pool', () => ({ loadWearablePool: jest.fn() }))

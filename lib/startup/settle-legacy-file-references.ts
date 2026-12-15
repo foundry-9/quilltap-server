@@ -457,7 +457,10 @@ async function fileDiskKeyedRow(
   const { fileStorageManager } = await import('@/lib/file-storage/manager');
   const { writeLibraryFileBytes } = await import('@/lib/file-storage/library-file-writer');
 
-  const content = row.storageKey ? await fileStorageManager.readRaw(row.storageKey) : null;
+  // Only a file that is truly absent counts as "no bytes". A read that fails
+  // (permissions, I/O) throws, so the row counts as an error and the
+  // retarget stays undone — the files table is not dropped over it.
+  const content = row.storageKey ? await fileStorageManager.readRawOrThrow(row.storageKey) : null;
   if (!content) {
     logger.info('Disk-keyed file row has no bytes; it names nothing and is left as it is', { fileId: row.id, storageKey: row.storageKey });
     return 'no-bytes';

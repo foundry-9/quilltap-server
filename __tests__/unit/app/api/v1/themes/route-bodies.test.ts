@@ -17,6 +17,17 @@ jest.mock('@/lib/startup/plugin-initialization', () => ({
   initializePlugins: jest.fn(),
 }))
 
+// A ready, unlocked instance: theme writes pass the readiness gate.
+jest.mock('@/lib/startup/startup-state', () => ({
+  startupState: {
+    isReady: jest.fn(() => true),
+    isPepperResolved: jest.fn(() => true),
+    getPepperState: jest.fn(() => 'resolved'),
+    isLockedMode: jest.fn(() => false),
+    getStartupStop: jest.fn(() => null),
+  },
+}))
+
 jest.mock('@/lib/themes/theme-registry', () => ({ themeRegistry: {} }))
 
 jest.mock('@/lib/themes/hot-load', () => ({ hotLoadInstalledTheme: jest.fn() }))

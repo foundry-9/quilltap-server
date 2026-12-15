@@ -19,7 +19,7 @@ git log --oneline "${LAST_TAG}"..HEAD | grep -iE 'fix|bug|regress|revert'
 
 The fixes made by the audit steps of this walk are uncommitted or freshly committed work in the same range — treat each one that changed behavior as a bugfix needing a regression test, unless its fix step already added one.
 
-1. For each new feature/module in the diff, confirm a matching test exists. If missing, write one. Follow the repo's jest conventions from [CLAUDE.md](../../CLAUDE.md) (GLOBAL `jest`, subject-imports-first, BARE `jest.mock` factories; real-binding suites need `@jest-environment node`).
+1. For each new feature/module in the diff, confirm a matching test exists. If missing, write one. Follow the repo's jest conventions from [CLAUDE.md](../../CLAUDE.md) (GLOBAL `jest`, subject-imports-first, BARE `jest.mock` factories; a `.ts` test runs in node by default, so never write `@jest-environment node`; see TESTING_GUIDE.md).
 2. For each bugfix commit, confirm there is a test that **fails without the fix**. If none exists, write a regression test that reproduces the original bug and passes only with the fix in place.
 3. Run the full suite and confirm green. This is also the proof that the audit fixes (dead-code removal above all) broke nothing:
    ```bash

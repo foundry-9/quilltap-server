@@ -455,7 +455,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
   })
 
   // --- Draft persistence hook ---
-  const { persistDraft, clearDraft } = useDraftPersistence({ chatId: id, setInput })
+  const { persistDraft, clearDraft, restoreDraft } = useDraftPersistence({ chatId: id, setInput })
 
   // --- Memory actions hook ---
   const memoryActions = useMemoryActions({
@@ -765,6 +765,14 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
   // in their voice, so the composer gives way to a notice that offers a seat.
   const seatless = !!chat && (chat.chatType ?? 'salon') === 'salon'
     && participantsWithImpersonation.controlledCharacters.length === 0
+  // The composer unmounts under the notice; its editor flushed what was typed
+  // into the saved draft as it went. Seed `input` from that draft now, so the
+  // composer comes back with the operator's words when they take a seat again
+  // — not with the stale `input`, whose next keystroke would overwrite the
+  // saved draft.
+  useEffect(() => {
+    if (seatless) restoreDraft()
+  }, [seatless, restoreDraft])
   // An autonomous room: nobody has a seat and the runner never waits for the
   // operator, so the composer gives way to the room's own controls (#670).
   const isAutonomousRoom = chat?.chatType === 'autonomous'

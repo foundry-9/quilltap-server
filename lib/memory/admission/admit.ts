@@ -89,6 +89,12 @@ export interface AdmitOptions {
    * inserts are neighbours too (`dry-run-book.ts`).
    */
   dryRunBook?: DryRunBook
+  /**
+   * Rows the caller is about to retire (a scene close's automatic episodes):
+   * searched past, so the candidate never folds into or links to a row that
+   * will not survive the caller's own job.
+   */
+  searchPast?: readonly string[]
 }
 
 /** What the child hands the parent over host-RPC (`admitMemory`). Structured-clone safe. */
@@ -109,6 +115,8 @@ export interface AdmitPreparedRequest {
   dryRun?: boolean
   /** Not counted towards the rate limit; see {@link AdmitOptions.backfill}. */
   backfill?: boolean
+  /** Rows searched past; see {@link AdmitOptions.searchPast}. */
+  searchPast?: string[]
 }
 
 /** The candidate's text, for neighbours the index cannot compare (bug 237). */
@@ -219,6 +227,7 @@ export async function admitRow(row: AdmissionRow, opts: AdmitOptions): Promise<A
       notes,
       ...(opts.dryRun ? { dryRun: true } : {}),
       ...(opts.backfill ? { backfill: true } : {}),
+      ...(opts.searchPast && opts.searchPast.length > 0 ? { searchPast: [...opts.searchPast] } : {}),
     }
     let outcome: AdmissionOutcome
     if (opts.dryRun && !isJobChild()) {
@@ -337,8 +346,13 @@ export async function admitPrepared(request: AdmitPreparedRequest): Promise<Admi
     let bestCosine: number | null = null
 
     const thresholds = admissionThresholdsForProvider(request.embeddingProvider)
+    const searchPast = request.searchPast && request.searchPast.length > 0 ? new Set(request.searchPast) : null
+    if (searchPast) log.debug('Admission searches past rows the caller is retiring', { characterId, count: searchPast.size })
     for (let attempt = 0; attempt < 2 && !applied; attempt++) {
-      const gathered = await gatherNeighbours(characterId, embedding, { probe: neighbourProbe(row, userId) })
+      const gathered = await gatherNeighbours(characterId, embedding, {
+        probe: neighbourProbe(row, userId),
+        ...(searchPast ? { exclude: searchPast } : {}),
+      })
       const decision = decideAdmission({
         candidate: {
           holderId: characterId,

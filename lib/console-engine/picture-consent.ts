@@ -36,14 +36,6 @@ export type ExpectedPictureRoute =
   | { kind: 'described'; profileId: string }
   | { kind: 'none' }
 
-/** The `pictureRoute` field of a console Send. */
-export interface PictureRouteRequest {
-  /** Describers already tried on these pictures this time round (ids the server returned). */
-  tried: string[]
-  /** What the composer showed; absent means it showed nothing yet. */
-  expected?: ExpectedPictureRoute
-}
-
 /** Error `code`: what the composer showed is no longer what Send would do; nothing was sent. */
 export const PICTURE_ROUTE_CHANGED = 'PICTURE_ROUTE_CHANGED'
 /** Error `code`: the describer could not describe the picture; nothing was sent. */

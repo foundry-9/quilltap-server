@@ -18,7 +18,7 @@ import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { showConfirmation } from '@/lib/alert'
 import { queryKeys } from '@/lib/query/keys'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
-import { buildMountFileItemUrl } from '@/components/files/mountBlobUrl'
+import { buildMountFileItemUrl } from '@/lib/files/mount-file-url'
 import { MAX_ROSTER_SIZE } from '@/lib/pascal/custom-tool.types'
 import type {
   CustomToolLibraryEntry,

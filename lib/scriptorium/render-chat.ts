@@ -24,7 +24,7 @@
 import { getRepositories } from '@/lib/repositories/factory';
 import { loadSpeakerNames } from '@/lib/chat/speaker-names';
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import type { ChatMetadata } from '@/lib/schemas/types';
+import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types';
 import type { RenderedConversation } from '@/lib/schemas/scriptorium.types';
 import { renderConversationMarkdown } from './markdown-renderer';
 
@@ -40,6 +40,13 @@ export async function renderChatConversation(
   options: {
     /** Render only these events (a closed scene's stretch), numbered from its start. */
     onlyEventIds?: ReadonlySet<string>;
+    /**
+     * Render the chat as one reader heard it: a message this says the reader
+     * did not hear is left out, though it keeps its number. The caller states
+     * the rule (a character's seat: `filterWhisperMessages`, the one
+     * visibility rule). Omitted, the render is the operator's: everything.
+     */
+    heard?: (message: MessageEvent) => boolean;
   } = {},
 ): Promise<RenderedConversation | null> {
   const repos = getRepositories();
@@ -54,6 +61,20 @@ export async function renderChatConversation(
     return null;
   }
 
+  let hiddenMessageIds: Set<string> | undefined;
+  if (options.heard) {
+    const heard = options.heard;
+    hiddenMessageIds = new Set(
+      events
+        .filter((e): e is MessageEvent => e.type === 'message' && !heard(e))
+        .map((e) => e.id),
+    );
+    logger.debug('Rendering one reader\'s view', {
+      chatId: chat.id,
+      hidden: hiddenMessageIds.size,
+    });
+  }
+
   const speakerNames = await loadSpeakerNames(chat);
 
   const result = renderConversationMarkdown(events, chat.participants, speakerNames, {
@@ -61,7 +82,7 @@ export async function renderChatConversation(
     title: chat.title,
     createdAt: chat.createdAt,
     lastUpdatedAt: chat.updatedAt,
-  });
+  }, { hiddenMessageIds });
 
   logger.debug('Rendered conversation', {
     chatId: chat.id,

@@ -69,6 +69,21 @@ describe('glyph chokepoint', () => {
     }
   })
 
+  it('the doc tools build an announcement diff only through glyphHiddenUnifiedDiff', () => {
+    // A raw generateUnifiedDiff of an item file would carry its glyph SVG into
+    // a Librarian announcement a character reads.
+    const offenders: string[] = []
+    let doorUses = 0
+    for (const { rel, text } of readSourceFiles({ roots: ['lib/tools/handlers'] })) {
+      text.split('\n').forEach((line, i) => {
+        if (/\bgenerateUnifiedDiff\s*\(/.test(line)) offenders.push(`${rel}:${i + 1}`)
+        if (/\bglyphHiddenUnifiedDiff\s*\(/.test(line)) doorUses++
+      })
+    }
+    expect(offenders).toEqual([])
+    expect(doorUses).toBeGreaterThan(0)
+  })
+
   it('the door still builds the URI and cleans', () => {
     const source = readSourceFiles({ roots: [DOOR] })[0].text
     expect(source).toMatch(/export function glyphSvgDataUri/)

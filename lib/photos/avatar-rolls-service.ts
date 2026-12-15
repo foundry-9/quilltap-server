@@ -41,7 +41,8 @@ import type { getRepositories } from '@/lib/database/repositories';
 import type { DocMountLinkMeta } from '@/lib/schemas/mount-index.types';
 import { getPhotoLinkSummaryBySha256 } from './photo-link-summary';
 import { isPhotosRelativePath } from './photos-paths';
-import { buildMountFileUrl, readStoredFileBytes } from '@/lib/files/stored-file-ref';
+import { readStoredFileBytes } from '@/lib/files/stored-file-ref';
+import { buildMountBlobUrl } from '@/lib/files/mount-file-url';
 import {
   findStoredFilesByLinkIds,
   storedFileNameOf,
@@ -166,7 +167,7 @@ export async function listAvatarRolls(
       rollLinkId: rollLink?.linkId ?? null,
       albumLinkId: albumLink?.linkId ?? null,
       fileName: storedFileNameOf(roll.link),
-      url: buildMountFileUrl(displayLink.mountPointId, displayLink.relativePath),
+      url: buildMountBlobUrl(displayLink.mountPointId, displayLink.relativePath),
       mountPointId: displayLink.mountPointId,
       relativePath: displayLink.relativePath,
       mimeType: storedMimeTypeOf(roll.link),

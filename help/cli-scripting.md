@@ -143,7 +143,7 @@ If you give neither, the tool uses the passphrase saved for a registered instanc
 
 ## Old command names
 
-Version 4.17 renamed some commands. The old names still work through version 4.18 and stop working in 4.19.0. Each prints one line on standard error naming the new command (with `--json`, a `DEPRECATED_ALIAS` warning instead; with `--quiet`, nothing). Change your scripts to the new names:
+Version 4.17 renamed some commands. The old names still work through version 4.19 and stop working in 4.20.0. Each prints one line on standard error naming the new command (with `--json`, a `DEPRECATED_ALIAS` warning instead; with `--quiet`, nothing). Change your scripts to the new names:
 
 | Old | New |
 |---|---|
@@ -169,7 +169,7 @@ The tool uses colour only when it writes to a terminal. Output that is piped, re
 
 **A script stopped at status 2.** Nothing was changed. Look at `error.code`: `WRITE_REQUIRED` means the command needs `--write` (its preview is in `error.details`); `READ_ONLY` means `--read-only` or `QUILLTAP_READONLY` is on; `INPUT_REQUIRED` means it needed an answer it could not ask for. Otherwise the command line has a mistake. Run the same command without `--json` to read the message, or look at `error.message` and `error.hint`.
 
-**A note says a command "is now" another.** You used a name from before version 4.17. It still works, but change the script to the new name before version 4.19.0.
+**A note says a command "is now" another.** You used a name from before version 4.17. It still works, but change the script to the new name before version 4.20.0.
 
 **`DEFAULT_INSTANCE` appears in the warnings.** You did not name an instance, so the tool used the default. Add `--instance <name>` to be sure which one it reads.
 

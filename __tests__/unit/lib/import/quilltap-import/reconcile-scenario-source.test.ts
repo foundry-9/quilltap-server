@@ -42,6 +42,7 @@ function makeIdMaps(mountPoints: Map<string, string>): any {
     wardrobeItems: new Map(),
     messages: new Map(),
     writtenChats: new Set(),
+    sceneCloses: new Map(),
     writtenRows: new Set(),
   };
   // Every mapped row is one this import wrote, so reconciliation visits it.

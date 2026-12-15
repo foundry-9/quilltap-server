@@ -77,7 +77,7 @@ const exists = (relativePath: string) => fs.existsSync(path.join(mockFilesDir.cu
  * Repositories where this content is held by some store: each entry's hash is
  * held, and its byte length is among the stored sizes.
  */
-function makeRepos(stored: Array<Buffer | string> = []) {
+function makeRepos(stored: Array<Buffer | string> = [], stores: Array<{ id: string; mountType: string; basePath: string }> = []) {
   const held = new Set(stored.map((content) => sha(content)))
   const sizes = [...new Set(stored.map((content) => Buffer.byteLength(content)))]
   return {
@@ -90,7 +90,9 @@ function makeRepos(stored: Array<Buffer | string> = []) {
     characters: {},
     projects: {},
     groups: {},
-    docMountPoints: {},
+    docMountPoints: {
+      findAllOrThrow: jest.fn(async () => stores),
+    },
   }
 }
 
@@ -286,6 +288,42 @@ describe('settleStrayFiles', () => {
     }))
     expect(exists('dropped/notes.txt')).toBe(false)
     expect(outcome).toMatchObject({ mode: 'file', filed: 1, discarded: 0, errors: [] })
+  })
+
+  it('leaves a folder-backed store\'s own files alone when its folder is inside files/', async () => {
+    const chapter = '# Chapter One\n\nIt was a dark and stormy night.\n'
+    put('manuscripts/chapter-01.md', chapter)
+    put('manuscripts/cover-notes.bin', 'not matched by the store patterns')
+    put('dropped/notes.txt', 'held nowhere else')
+    const stores = [
+      { id: 'mp-folder', mountType: 'filesystem', basePath: path.join(mockFilesDir.current, 'manuscripts') },
+      { id: 'mp-db', mountType: 'database', basePath: '' },
+    ]
+
+    const outcome = await settleStrayFiles(asRepos(makeRepos([chapter], stores)), 'discard')
+
+    expect(exists('manuscripts/chapter-01.md')).toBe(true)
+    expect(exists('manuscripts/cover-notes.bin')).toBe(true)
+    expect(exists('dropped/notes.txt')).toBe(false)
+    expect(outcome).toMatchObject({ discarded: 1 })
+  })
+
+  it('leaves all of files/ alone when a store\'s folder holds files/ itself', async () => {
+    put('dropped/notes.txt', 'held nowhere else')
+    const stores = [{ id: 'mp-wide', mountType: 'obsidian', basePath: path.dirname(mockFilesDir.current) }]
+
+    const survey = await surveyStrayFiles(asRepos(makeRepos([], stores)))
+
+    expect(survey.strayCount).toBe(0)
+  })
+
+  it('settles nothing when the stores cannot be read', async () => {
+    put('dropped/notes.txt', 'held nowhere else')
+    const repos = makeRepos()
+    repos.docMountPoints.findAllOrThrow.mockRejectedValue(new Error('mount index unavailable'))
+
+    await expect(settleStrayFiles(asRepos(repos), 'discard')).rejects.toThrow('mount index unavailable')
+    expect(exists('dropped/notes.txt')).toBe(true)
   })
 
   it('removes duplicates in either mode and files nothing for them', async () => {

@@ -164,7 +164,7 @@ export function ImageGenerator({ session, chat }: ImageGeneratorProps) {
                   type="button"
                   key={p.id}
                   onClick={() => insertPlaceholder(p.character!.name)}
-                  className="w-full px-3 py-2 text-left text-sm qt-bg-accent hover:qt-bg-accent/80 qt-text-on-accent rounded border border-accent transition-colors"
+                  className="w-full px-3 py-2 text-left text-sm qt-bg-accent hover:qt-bg-accent/80 qt-text-on-accent rounded border qt-border-accent transition-colors"
                 >
                   <div className="font-medium truncate">{p.character.name}</div>
                   <div className="text-xs opacity-75">{`{{${p.character.name}}}`}</div>

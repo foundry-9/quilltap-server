@@ -107,6 +107,7 @@ async function scanToys(mountPointId: string): Promise<ItemFolderScan<Toy>> {
   const records: Toy[] = []
   const duplicatePaths = new Set<string>()
   const ownedPaths = new Set<string>()
+  const pathById = new Map<string, string>()
   const seen = new Set<string>()
   for (const path of pathsIn(mountPointId)) {
     if (!isItemDocumentPath(TOY_RULES, path, '.json')) continue
@@ -117,9 +118,10 @@ async function scanToys(mountPointId: string): Promise<ItemFolderScan<Toy>> {
     }
     seen.add(raw.id)
     ownedPaths.add(path)
+    pathById.set(raw.id, path)
     records.push({ ...raw, folder: folderOfItemPath(TOY_RULES, path) })
   }
-  return { records, duplicatePaths, ownedPaths }
+  return { records, duplicatePaths, ownedPaths, pathById }
 }
 
 const guarded: string[] = []
@@ -218,6 +220,18 @@ describe('createItemFolderStore', () => {
     putDoc(MP, 'Toys/top copy.json', JSON.stringify({ id: 't1', name: 'top copy' }))
     await store.updateMany(mount, [{ id: 't1', patch: { colour: 'blue' } }])
     expect(pathsIn(MP)).toEqual(['Toys/top copy.json', 'Toys/top.json'])
+  })
+
+  it('two records sharing a name keep their own files across a write (they never trade)', async () => {
+    putDoc(MP, 'Toys/top.json', JSON.stringify(toy('t1', 'top')))
+    putDoc(MP, 'Toys/top-1.json', JSON.stringify(toy('t2', 'top')))
+    await store.updateMany(mount, [{ id: 't2', patch: { colour: 'blue' } }])
+    const idAt = (path: string) => JSON.parse(state.docs.get(`${MP}::${path}`) as string).id
+    expect(idAt('Toys/top.json')).toBe('t1')
+    expect(idAt('Toys/top-1.json')).toBe('t2')
+    await store.updateMany(mount, [{ id: 't1', patch: { colour: 'red' } }])
+    expect(idAt('Toys/top.json')).toBe('t1')
+    expect(idAt('Toys/top-1.json')).toBe('t2')
   })
 
   it('creates, renames and deletes folders through the shared folder operations', async () => {

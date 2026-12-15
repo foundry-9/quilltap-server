@@ -39,6 +39,7 @@ import {
   actingCharacterIsOpaqueToVaults,
 } from './shared';
 import { getErrorMessage } from '@/lib/error-utils';
+import { buildMountBlobUrl } from '@/lib/files/mount-file-url';
 
 interface ResolvedCharacterVault {
   characterId: string;
@@ -441,7 +442,7 @@ export async function handleShowImage(
 
   const meta = parseKeptImageFrontmatter(link.extractedText ?? null);
   const filename = basenameOfRelativePath(link.relativePath);
-  const filepath = `/api/v1/mount-points/${link.mountPointId}/blobs/${encodeURI(link.relativePath)}`;
+  const filepath = buildMountBlobUrl(link.mountPointId, link.relativePath);
 
   // Width/height are the link meta's (refactor 4.17 Phase 8 part 2): this
   // link's own, else another link's to the same bytes, so the chat UI can lay

@@ -4,7 +4,8 @@
  * One row per (history, chat): the last message a history's sweep read in that
  * chat, with its timestamp as the fallback address when the message is later
  * deleted. A cursor moves only past messages that were read, and a close moves
- * it forward to its stretch's end; nothing moves it back.
+ * it forward to its stretch's end; nothing moves it back (`setCursor` refuses
+ * an earlier position in its own statement).
  *
  * Written only by `lib/history/` and `lib/scene-close/`. Reads throw on
  * failure: a failed read taken for "no cursor" would sweep a chat again from
@@ -62,20 +63,32 @@ export class HistorySweepCursorsRepository extends AbstractBaseRepository<Histor
   // Writes
   // ============================================================================
 
-  /** Move a history's cursor in one chat (insert or replace, one statement). */
+  /**
+   * Move a history's cursor in one chat forward (insert, or advance, in one
+   * statement). The check against the live row is in the statement itself:
+   * a sweep decides its cursor from a read taken when it started, and in the
+   * job child its write is replayed by the parent later, so a close filed
+   * meanwhile (which moved the cursor further) must not be undone. A cursor
+   * at an earlier `lastMessageAt` than the stored one is left alone.
+   */
   async setCursor(historyId: string, chatId: string, lastMessageId: string, lastMessageAt: string): Promise<void> {
     await this.safeQuery(
       async () => {
         await this.getCollection()
         const db = requireMainDb('History sweep cursor')
         const now = this.getCurrentTimestamp()
-        db.prepare(
+        const result = db.prepare(
           `INSERT INTO "history_sweep_cursors" ("id", "historyId", "chatId", "lastMessageId", "lastMessageAt", "createdAt", "updatedAt")
            VALUES (?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT("id") DO UPDATE SET "lastMessageId" = excluded."lastMessageId",
-             "lastMessageAt" = excluded."lastMessageAt", "updatedAt" = excluded."updatedAt"`,
+             "lastMessageAt" = excluded."lastMessageAt", "updatedAt" = excluded."updatedAt"
+           WHERE excluded."lastMessageAt" >= "history_sweep_cursors"."lastMessageAt"`,
         ).run(historySweepCursorId(historyId, chatId), historyId, chatId, lastMessageId, lastMessageAt, now, now)
-        logger.debug('[HistorySweepCursors] Cursor set', { historyId, chatId, lastMessageId })
+        if (result.changes === 0) {
+          logger.debug('[HistorySweepCursors] Cursor already further on; left alone', { historyId, chatId, lastMessageId, lastMessageAt })
+        } else {
+          logger.debug('[HistorySweepCursors] Cursor set', { historyId, chatId, lastMessageId })
+        }
       },
       'Error setting history sweep cursor',
       { historyId, chatId },

@@ -79,7 +79,7 @@ The Librarian (the part of Quilltap that reports document activity) posts a note
 
 Quilltap no longer stores anything loose in the `files/` folder inside your [data directory](data-directory.md). That folder holds only thumbnails, the bundles of archived characters, and some leftovers from older versions. Any other file in it is a stray: a file that belongs to no store, such as one you dropped in by hand. A chat terminal used to start in this folder, so a file you made in a terminal before Quilltap 4.19 may be listed as a stray. Move it somewhere else before you choose **Discard them** if you want to keep it. A terminal now starts in the `terminals/` folder instead, which is not checked for strays.
 
-Quilltap looks for strays when you open the Files page. It reads the folder itself each time, so a file you add or remove there shows up the next time the page loads. Thumbnails, archived-character bundles, and the old folder of a project that has no document store of its own are never counted.
+Quilltap looks for strays when you open the Files page. It reads the folder itself each time, so a file you add or remove there shows up the next time the page loads. Thumbnails, archived-character bundles, the old folder of a project that has no document store of its own, and the folder of any document store you keep on disk inside `files/` are never counted.
 
 When strays exist, a notice at the top of the Files page says how many there are and how big they are. It offers two choices:
 

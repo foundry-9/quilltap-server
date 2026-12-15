@@ -1151,7 +1151,6 @@ async function processMessage(
     preGeneratedAssistantMessageId,
     attachedFiles: fileProcessing.attachedFiles,
     originalMessage: options.content,
-    connectionProfile,
     // Dangerous-routed context: the Concierge either flagged this content or
     // swapped the profile out for an uncensored one. Either way an auto-picked
     // stand-in must be cleared for it, or the fallback would hand the content

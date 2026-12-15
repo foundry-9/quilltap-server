@@ -107,7 +107,7 @@ In place of the message box, a notice offers two ways in:
 - **Take over a character.** Choose one of the AI's characters from the list and press the button. You write for that character from now on, as with the **Speak as** button on its card in the **Participants** list. See [Impersonation Voice](impersonation-voice.md). If that was the chat's only AI character, your messages are saved and nobody replies until you add another character or stop speaking as this one.
 - **Add a character you play.** Opens **Add Character** with **User (you will type for this character)** already chosen under **Controlled By**.
 
-As soon as you have a character, the message box returns. Giving up your last character later is allowed; the notice comes back.
+As soon as you have a character, the message box returns. Giving up your last character later is allowed; the notice comes back. Anything you had typed but not sent is kept, and it is back in the message box when you take a character again.
 
 ## Moderation posture
 
@@ -115,7 +115,7 @@ Some AI providers refuse certain content. The Concierge is Quilltap's way of han
 
 - **Moderated.** The usual providers go first, and Quilltap falls back to an uncensored profile only if one of them refuses. This is the default, unless you changed **New chats start as** on the **When a Provider Refuses** card in Settings to Unmoderated.
 - **Unmoderated.** Only the uncensored profile is used.
-- **Locked.** Only the usual providers are used, and a refusal stands.
+- **Locked.** Only the usual providers are used, and a refusal stands: the refused request is not sent to any other model.
 
 A short note under the dropdown explains the posture you picked. If you choose anything other than Moderated, the Concierge posts a message at the top of the chat saying so, before the scene is set. The opening line is then written under that posture: an Unmoderated chat goes to the uncensored profile on the first attempt, and a Locked chat is never rerouted. If the Concierge is switched off, the control is disabled and points you to the switch. You can change the posture later with the **The Concierge** control in the Chat drawer. See [The Concierge](the-concierge.md).
 

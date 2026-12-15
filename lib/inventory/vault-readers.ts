@@ -188,6 +188,8 @@ export interface InventoryFolderScan {
   duplicatePaths: Set<string>;
   /** The files that became {@link InventoryFolderScan.records}: the only ones a projection may sweep. */
   ownedPaths: Set<string>;
+  /** Each record's file, by id. */
+  pathById: Map<string, string>;
 }
 
 /**
@@ -223,10 +225,12 @@ export async function scanInventoryFolder(mountPointId: string): Promise<Invento
   const records: InventoryRecord[] = [];
   const duplicatePaths = new Set<string>();
   const ownedPaths = new Set<string>();
+  const pathById = new Map<string, string>();
   for (const { path, record } of parsed) {
     if (winnerPath.get(record.id) === path) {
       records.push(record);
       ownedPaths.add(path);
+      pathById.set(record.id, path);
       continue;
     }
     logger.warn('Two Inventory files claim one id; this one is skipped and left alone', {
@@ -246,5 +250,5 @@ export async function scanInventoryFolder(mountPointId: string): Promise<Invento
     op: 'read',
     context: 'inventory',
   });
-  return { records, duplicatePaths, ownedPaths };
+  return { records, duplicatePaths, ownedPaths, pathById };
 }

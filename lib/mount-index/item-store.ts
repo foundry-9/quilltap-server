@@ -86,6 +86,8 @@ export interface ItemFolderScan<T> {
   duplicatePaths: Set<string>;
   /** The files that became `records`: the only ones a projection may sweep. */
   ownedPaths: Set<string>;
+  /** Each record's file, by id: a projection keeps a record at its current name. */
+  pathById: Map<string, string>;
 }
 
 /** One record's change in a batch: fields to set, and stored keys to remove. */
@@ -208,7 +210,7 @@ export function createItemFolderStore<T extends StoredItem>(config: ItemFolderSt
   };
 
   const project: ItemFolderStore<T>['project'] = async (mount, records, scanned) => {
-    const { duplicatePaths, ownedPaths } = scanned ?? (await config.scan(mount.mountPointId));
+    const { duplicatePaths, ownedPaths, pathById } = scanned ?? (await config.scan(mount.mountPointId));
     if (duplicatePaths.size > 0) {
       logger.debug('[ItemStore] Projection leaving duplicate-id files alone', {
         kind,
@@ -226,6 +228,8 @@ export function createItemFolderStore<T extends StoredItem>(config: ItemFolderSt
       {
         recursive: { excludeSubfolders: rules.reserved },
         ownsFile: (doc) => ownedPaths.has(doc.relativePath),
+        // Two records whose names collide keep their own files.
+        currentPathOf: (record) => pathById.get(record.id),
         // Claimed so no projected record is written over one.
         preserveFileNames: Array.from(duplicatePaths, (path) => path.slice(path.lastIndexOf('/') + 1)),
         ext: config.ext,

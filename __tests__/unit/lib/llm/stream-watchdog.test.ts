@@ -177,6 +177,21 @@ describe('withStallWatchdog', () => {
       ).resolves.toEqual([]);
     });
 
+    it('never starts the provider stream (never sends the request) when already stopped', async () => {
+      const controller = new AbortController();
+      controller.abort();
+      let requestSent = false;
+      async function* provider(): AsyncGenerator<string> {
+        requestSent = true;
+        yield 'billed';
+      }
+
+      await expect(
+        collect(withStallWatchdog(provider(), { ...slowBudgets, abortSignal: controller.signal }))
+      ).resolves.toEqual([]);
+      expect(requestSent).toBe(false);
+    });
+
     it('leaves a healthy stream alone when the stop never fires', async () => {
       const controller = new AbortController();
       await expect(

@@ -83,11 +83,12 @@ type Step = 'items' | 'standing' | 'confirm'
 let itemSeq = 0
 const nextKey = () => `item-${++itemSeq}`
 
-function post<T>(url: string, body: unknown): Promise<T> {
+function post<T>(url: string, body: unknown, signal?: AbortSignal): Promise<T> {
   return apiFetch<T>(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    ...(signal ? { signal } : {}),
   })
 }
 
@@ -112,11 +113,30 @@ export function SceneCloseDialog({ isOpen, onClose, chatId, throughMessageId }: 
   const lastDraftedRef = useRef<string | null>(null)
   /** Where a failed draft left off, so Try again picks up there. */
   const resumeAfterRef = useRef<string | null>(null)
+  /**
+   * The drafting run that may still touch the dialog. Closing the dialog, or
+   * starting a new run, moves it on and aborts the old run's request, so a
+   * run left behind neither asks for more slices nor writes into a reopened
+   * dialog (its items, its drafting flag, its close-through).
+   */
+  const draftRunRef = useRef(0)
+  const draftAbortRef = useRef<AbortController | null>(null)
+
+  const abandonDrafting = useCallback(() => {
+    draftRunRef.current++
+    draftAbortRef.current?.abort()
+    draftAbortRef.current = null
+  }, [])
 
   const characterName = useMemo(() => new Map(characters.map(c => [c.id, c.name])), [characters])
 
   const draftAll = useCallback(async (resumeAfter: string | null = null) => {
     if (!throughMessageId) return
+    abandonDrafting()
+    const run = draftRunRef.current
+    const controller = new AbortController()
+    draftAbortRef.current = controller
+    const current = () => draftRunRef.current === run
     stopRef.current = false
     setDrafting(true)
     setDraftError(null)
@@ -124,7 +144,12 @@ export function SceneCloseDialog({ isOpen, onClose, chatId, throughMessageId }: 
     let after: string | null = resumeAfter
     try {
       for (;;) {
-        const slice: DraftSlice = await post<DraftSlice>(`/api/v1/chats/${chatId}?action=scene-close-draft`, { throughMessageId, afterMessageId: after })
+        const slice: DraftSlice = await post<DraftSlice>(
+          `/api/v1/chats/${chatId}?action=scene-close-draft`,
+          { throughMessageId, afterMessageId: after },
+          controller.signal,
+        )
+        if (!current()) return
         setCharacters(slice.characters)
         setScopes(slice.scopes)
         setStretchWitnessIds(slice.stretchWitnessIds)
@@ -145,17 +170,24 @@ export function SceneCloseDialog({ isOpen, onClose, chatId, throughMessageId }: 
         }
       }
     } catch (err) {
+      if (!current()) return
       setDraftError(apiErrorMessage(err, 'The draft could not be made'))
       resumeAfterRef.current = after
       if (after) setCloseThrough(after)
     } finally {
-      setDrafting(false)
+      if (current()) {
+        setDrafting(false)
+        draftAbortRef.current = null
+      }
     }
-  }, [chatId, throughMessageId])
+  }, [chatId, throughMessageId, abandonDrafting])
 
   const startedFor = useRef<string | null>(null)
   useEffect(() => {
     if (!isOpen) {
+      // A run still drafting for the closed dialog stops here.
+      // (Its drafting flag is left for the next run to set.)
+      if (startedFor.current !== null) abandonDrafting()
       startedFor.current = null
       return
     }
@@ -168,7 +200,14 @@ export function SceneCloseDialog({ isOpen, onClose, chatId, throughMessageId }: 
     setProposals([])
     setCloseThrough(throughMessageId)
     void draftAll()
-  }, [isOpen, throughMessageId, draftAll])
+  }, [isOpen, throughMessageId, draftAll, abandonDrafting])
+
+  // Unmounting abandons a run too. Forgetting the opening lets a strict-mode
+  // remount draft again rather than wait on the run it just abandoned.
+  useEffect(() => () => {
+    abandonDrafting()
+    startedFor.current = null
+  }, [abandonDrafting])
 
   const dirty = items.length > 0 || title.length > 0
 

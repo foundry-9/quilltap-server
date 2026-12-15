@@ -38,6 +38,7 @@ import type { ChatEvent, ChatMetadata } from '@/lib/schemas/types';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { getInstanceSettings } from '@/lib/instance-settings';
 import { getErrorMessage } from '@/lib/error-utils';
+import { buildMountBlobUrl } from '@/lib/files/mount-file-url';
 
 /** An off-scene character referenced by a bubble whose author is not a participant. */
 export interface OffSceneCharacter {
@@ -178,7 +179,7 @@ export async function projectChatTranscript(
             if (!mountLink) continue;
             const blob = await repos.docMountBlobs.findByFileId(mountLink.fileId);
             if (!blob) continue;
-            const url = `/api/v1/mount-points/${mountLink.mountPointId}/blobs/${encodeURI(mountLink.relativePath)}`;
+            const url = buildMountBlobUrl(mountLink.mountPointId, mountLink.relativePath);
             const isImage = blob.storedMimeType.startsWith('image/');
             attachments.push({
               id: mountLink.id,

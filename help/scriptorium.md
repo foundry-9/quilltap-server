@@ -48,6 +48,8 @@ Reads the rendered Markdown of a conversation. With no `conversationId` it reads
 
 The `scene` parameter takes the id of a closed scene, which a memory written by [Closing a Scene](scene-closing.md) shows beside it. It reads just that scene's part of the conversation, and it works only for a character who took part in that chat.
 
+A character reads a conversation the way it heard it. Whispers (private messages sent to particular characters) that it neither sent nor received are left out, including the private notes the Commonplace Book (character memory) gives other characters. Messages keep their numbers, so the numbers can skip where a whisper was left out.
+
 ### upsert_annotation
 
 A character can attach a short note (up to 2,000 characters) to a message, identified by its message number. Each character has at most one annotation per message. Calling `upsert_annotation` again on the same message replaces the earlier note. A character cannot remove a note, only replace it. Annotations appear in the rendered document as fenced blocks that name the character who wrote them.

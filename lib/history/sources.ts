@@ -119,8 +119,3 @@ export function unreadMessages(
     return !Number.isFinite(ms) || ms >= sweepFromMs
   })
 }
-
-/** Whether any of `messages` is a line a draft would read. */
-export function hasReadableLines(messages: readonly MessageEvent[]): boolean {
-  return messages.some(isFoldEligibleMessage)
-}

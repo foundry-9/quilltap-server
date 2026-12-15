@@ -441,6 +441,24 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
   } catch (error) {
     const errorMessage = getErrorMessage(error);
     const trail = getConciergeTrail(error);
+    const refused = trail?.find((a) => a.outcome === 'refused');
+    if (refused && !trail!.some((a) => a.outcome === 'answered')) {
+      // A refusal is an outcome, not a failure. The chokepoint has already
+      // announced it (the Concierge's bubble) and put it on the chat's refusal
+      // ledger; in the job child those writes are buffered and land only when
+      // the job completes, and a retry would pay the refusing painter again.
+      // So the job completes and the portrait stays as it was.
+      logger.info('[CharacterAvatar] Painter refused the portrait; completing without a new avatar', {
+        context: 'background-jobs.character-avatar',
+        jobId: job.id,
+        chatId: payload.chatId,
+        characterId: payload.characterId,
+        refusingProvider: refused.provider,
+        refusingModel: refused.modelName,
+        conciergeTrail: trail!.map(a => ({ profileName: a.profileName, outcome: a.outcome })),
+      });
+      return;
+    }
     logger.error('[CharacterAvatar] Image generation failed', {
       context: 'background-jobs.character-avatar',
       jobId: job.id,

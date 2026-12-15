@@ -301,6 +301,7 @@ jest.mock('@/lib/file-storage/manager', () => {
       uploadRaw: jest.fn().mockResolvedValue(undefined),
       // No loose bytes unless a test says otherwise.
       readRaw: jest.fn().mockResolvedValue(null),
+      readRawOrThrow: jest.fn().mockResolvedValue(null),
       listRaw: jest.fn().mockResolvedValue([]),
       deleteRaw: jest.fn().mockResolvedValue(undefined),
     },

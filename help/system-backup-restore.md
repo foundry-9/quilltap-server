@@ -17,6 +17,7 @@ A full backup includes:
 - Characters and everything attached to them, including character vaults (the document store Quilltap keeps for each character), wardrobe items, per-character plugin data and character groups with their members.
 - All chats and messages, annotations, Informs and Document Mode panes.
 - Memories (a character's long-term memory) with their search data.
+- Running histories (their settings, how far each has read and what it has filed) and the scene closes of your chats.
 - Every uploaded file and folder.
 - Projects, and your document stores in the Scriptorium (the stores themselves, their folders, files, document text, and attached images and PDFs).
 - The files of a project that has no document store of its own yet, which Quilltap keeps in the project's folder inside the instance's `files` folder. A restore puts them into the project's document store, at the same paths, because every restored project has a store. A name already taken there gets a number added, so nothing is overwritten.

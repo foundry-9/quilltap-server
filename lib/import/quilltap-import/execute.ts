@@ -777,7 +777,9 @@ async function executeImportStrict(
     //    item at its range. A pointer that did not land is kept (the close's
     //    `throughAt` places it); a witness or a scope whose character, group
     //    or project is not here is dropped from the item. The close keeps its
-    //    id when it is free, so the memories that carry it still find it.
+    //    id when it is free; a taken id gets a new one, recorded in
+    //    `idMaps.sceneCloses`, which the memory import (step 8) remaps
+    //    `sceneCloseId` through.
     if (data.chatSceneCloses && data.chatSceneCloses.length > 0) {
       const globalRepos = getRepositories();
       let closesImported = 0;
@@ -808,7 +810,11 @@ async function executeImportStrict(
         };
         try {
           const taken = await globalRepos.chatSceneCloses.findById(close.id);
-          await globalRepos.chatSceneCloses.create(row, taken ? undefined : { id: close.id });
+          const created = await globalRepos.chatSceneCloses.create(row, taken ? undefined : { id: close.id });
+          idMaps.sceneCloses.set(close.id, created.id);
+          if (created.id !== close.id) {
+            moduleLogger.debug('Scene close id was taken; imported under a new id', { sourceId: close.id, id: created.id });
+          }
           closesImported++;
         } catch (error) {
           warnings.push(`Failed to import a scene close: ${getErrorMessage(error)}`);

@@ -498,6 +498,10 @@ export async function importMemories(
         chatId: newChatId,
         projectId: newProjectId,
         tags: newTags,
+        // Follows its close when the close was imported under a new id.
+        sceneCloseId: memory.sceneCloseId
+          ? (idMaps.sceneCloses.get(memory.sceneCloseId) ?? memory.sceneCloseId)
+          : memory.sceneCloseId,
         // Follows its message when the chat import reminted message ids.
         sourceMessageId: memory.sourceMessageId
           ? remapImportedMessageId(idMaps, memory.chatId, memory.sourceMessageId)

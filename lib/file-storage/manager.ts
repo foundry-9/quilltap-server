@@ -26,6 +26,7 @@ import { writeProjectFileToMountStore } from './project-store-bridge';
 import { linkMetaWriteOf } from './link-meta-write';
 import { getErrorMessage } from '@/lib/error-utils';
 import { isJobChild } from '@/lib/process/runtime';
+import { FileContentMissingError } from './errors';
 
 const logger = createLogger('file-storage:manager');
 
@@ -294,15 +295,42 @@ class FileStorageManager {
    */
   async readRaw(storageKey: string): Promise<Buffer | null> {
     try {
-      const backend = await this.getBackend();
-      if (!(await backend.exists(storageKey))) return null;
-      return await backend.download(storageKey);
+      return await this.readRawOrThrow(storageKey);
     } catch (error) {
       logger.warn('Raw read failed; treating as absent', {
         storageKey,
         error: getErrorMessage(error),
       });
       return null;
+    }
+  }
+
+  /**
+   * Read content at an explicit storage key: null only when nothing is there.
+   *
+   * Unlike readRaw(), a read that fails for any other reason (permissions,
+   * I/O, too many open files) throws. Use this wherever "no bytes" leads to a
+   * permanent decision — the start-up legacy-file settle must not take an
+   * unreadable file for a missing one.
+   *
+   * @param storageKey - The explicit key to read
+   * @returns The bytes, or null when no file is at the key
+   * @throws {Error} If the file exists but cannot be read
+   */
+  async readRawOrThrow(storageKey: string): Promise<Buffer | null> {
+    const backend = await this.getBackend();
+    if (!(await backend.exists(storageKey))) {
+      logger.debug('Raw read found nothing at the storage key', { storageKey });
+      return null;
+    }
+    try {
+      return await backend.download(storageKey);
+    } catch (error) {
+      if (error instanceof FileContentMissingError) {
+        logger.debug('Raw read found the file gone between check and read', { storageKey });
+        return null;
+      }
+      throw error;
     }
   }
 

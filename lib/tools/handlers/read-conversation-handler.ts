@@ -17,6 +17,8 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { resolveSceneStretch } from '@/lib/scene-close/resolve';
 import { renderChatConversation } from '@/lib/scriptorium/render-chat';
+import { filterWhisperMessages } from '@/lib/chat/context/message-attribution';
+import type { MessageEvent } from '@/lib/schemas/types';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 
 const logger = createServiceLogger('ReadConversationHandler');
@@ -116,9 +118,31 @@ export async function executeReadConversationTool(
       }
     }
 
+    // A character reads the chat as its own seat heard it: whispers it was no
+    // party to (the operator's asides to someone else, another seat's
+    // Commonplace Book notes) are left out on every path — the current chat,
+    // another chat by id, and a closed scene. The operator reads everything.
+    // A caller with no seat in the chat hears only the room (public lines).
+    const viewerParticipantId = context.characterId
+      ? chat.participants.find((p) => p.characterId === context.characterId)?.id ?? null
+      : null;
+    const heard = context.characterId
+      ? (message: MessageEvent) => filterWhisperMessages([message], viewerParticipantId ?? '').length > 0
+      : undefined;
+    logger.debug('Read conversation tool: rendering', {
+      context: 'read-conversation-handler',
+      chatId: targetChatId,
+      scene: !!sceneEventIds,
+      viewerParticipantId,
+      operatorView: !heard,
+    });
+
     // Rendered live from the stored messages — never a stored copy, so every
     // conversation is readable however long it has been quiet.
-    const rendered = await (sceneEventIds ? renderChatConversation(chat, { onlyEventIds: sceneEventIds }) : renderChatConversation(chat));
+    const rendered = await renderChatConversation(chat, {
+      ...(sceneEventIds ? { onlyEventIds: sceneEventIds } : {}),
+      ...(heard ? { heard } : {}),
+    });
     if (!rendered || rendered.interchanges.length === 0) {
       return {
         success: false,

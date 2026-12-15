@@ -2,7 +2,7 @@
 
 /**
  * `quilltap characters`: vault readiness and the archive shelf (was
- * `db characters …`; those spellings are hidden aliases until 4.19.0).
+ * `db characters …`; those spellings are hidden aliases until 4.20.0).
  */
 
 const STATUS_FLAGS = [

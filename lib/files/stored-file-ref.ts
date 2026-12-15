@@ -35,6 +35,7 @@ import type { MountFileBytes } from '@/lib/mount-index/read-file';
 import { getErrorMessage } from '@/lib/error-utils';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
+import { buildMountBlobUrl } from '@/lib/files/mount-file-url';
 
 const LOG_CONTEXT = 'files.stored-file-ref';
 
@@ -166,14 +167,6 @@ export function storedFileUrl(linkId: string): string {
   return `/api/v1/files/${linkId}`;
 }
 
-/**
- * The URL the store's blob route serves a link's bytes at, by its location.
- * What an avatar or album picture's `<img src>` has always been.
- */
-export function buildMountFileUrl(mountPointId: string, relativePath: string): string {
-  return `/api/v1/mount-points/${mountPointId}/blobs/${encodeURI(relativePath)}`;
-}
-
 /** What a page needs to show a stored file as a picture. */
 export interface StoredFileImage {
   /** The id the reference holds, unchanged. */
@@ -199,7 +192,7 @@ export function storedFileImage(id: string, resolved: ResolvedStoredFile): Store
     id,
     linkId: resolved.linkId,
     via: resolved.via,
-    url: buildMountFileUrl(link.mountPointId, link.relativePath),
+    url: buildMountBlobUrl(link.mountPointId, link.relativePath),
     fileUrl: storedFileUrl(resolved.linkId),
     mimeType: link.originalMimeType ? link.originalMimeType : null,
     sha256: link.sha256 ? link.sha256 : null,

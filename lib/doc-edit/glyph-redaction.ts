@@ -5,7 +5,11 @@
  * reaches a model. The prompt sections and item tools leave it out by
  * construction; the document tools (`doc_read_file`, `doc_read_frontmatter`,
  * `doc_grep`) and the research kit's `find_documents` read the file's text,
- * so they pass it through {@link hideGlyphSvg} first.
+ * so they pass it through {@link hideGlyphSvg} first. A Librarian edit
+ * announcement's diff is read by characters too, so every doc tool builds it
+ * through {@link glyphHiddenUnifiedDiff}; and every doc tool write puts back
+ * a placeholder a model wrote as the glyph it stood for
+ * ({@link restoreHiddenGlyphSvg}).
  *
  * The value is replaced in place and every line the SVG spanned is kept (a
  * continuation line becomes empty), so the line numbers a character reads
@@ -20,6 +24,7 @@
 import { isAtlasEntryDocumentPath } from '@/lib/atlas/folders';
 import { isInventoryItemDocumentPath } from '@/lib/inventory/folders';
 import { escapeRegex } from '@/lib/utils/regex';
+import { generateUnifiedDiff } from './unified-diff';
 
 /** What a model reads where the SVG was. */
 export const HIDDEN_GLYPH_SVG = '[an SVG glyph, not shown]';
@@ -79,10 +84,11 @@ function frontmatterSvgLines(content: string): string[] | null {
 }
 
 /**
- * A whole-file write of an item file, with the glyph SVG a model was shown as
- * {@link HIDDEN_GLYPH_SVG} put back as the file held it: a character that
- * reads an Atlas entry and writes it back whole keeps the glyph instead of
- * storing the placeholder. Anything else is returned unchanged.
+ * A write of an item file (whole, a frontmatter update, a text edit), with
+ * the glyph SVG a model was shown as {@link HIDDEN_GLYPH_SVG} put back as the
+ * file held it: a character that reads an Atlas entry and writes it back
+ * keeps the glyph instead of storing the placeholder. Anything else is
+ * returned unchanged.
  */
 export function restoreHiddenGlyphSvg(relativePath: string, next: string, previous: string | null): string {
   if (previous === null || !next.includes(HIDDEN_GLYPH_SVG)) return next;
@@ -103,4 +109,13 @@ export function restoreHiddenGlyphSvg(relativePath: string, next: string, previo
       .join('\n');
   }
   return next;
+}
+
+/**
+ * The unified diff of an edit as a character may read it (a Librarian edit
+ * announcement): both sides pass through {@link hideGlyphSvg}, so an edit
+ * near an item file's glyph never carries the SVG.
+ */
+export function glyphHiddenUnifiedDiff(relativePath: string, oldText: string, newText: string, displayTitle: string): string {
+  return generateUnifiedDiff(hideGlyphSvg(relativePath, oldText), hideGlyphSvg(relativePath, newText), displayTitle);
 }

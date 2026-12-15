@@ -19,6 +19,9 @@
  *   - an archive bundle directory, `files/<uuid>/` holding
  *     `character-archive.qtap` or its `bundle.json` sidecar
  *     (`lib/characters/archive-bundles.ts`);
+ *   - the folder of a folder-backed (filesystem or Obsidian) store, enabled
+ *     or not, whose base path an operator put inside `files/` (or a store
+ *     whose folder holds `files/` itself): those files are the store's own;
  *   - the legacy directory `files/<projectId>/` of a project that names no
  *     official store. For such a project the doc tools still read and write
  *     that directory as the project's files (`resolveProjectPath`,
@@ -63,6 +66,7 @@
  */
 
 import { createHash } from 'crypto';
+import path from 'path';
 import { logger } from '@/lib/logger';
 import { getFilesDir } from '@/lib/paths';
 import { fileStorageManager } from '@/lib/file-storage/manager';
@@ -78,6 +82,7 @@ import type { RepositoryContainer } from '@/lib/database/repositories';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 import { isFileReferenceRetargetDone } from '@/lib/instance-settings';
 import { processSingleton } from '@/lib/utils/process-singleton';
+import { realpathDeepest } from '@/lib/paths/resolve-inside';
 
 type StrayRepos = Pick<
   RepositoryContainer,
@@ -208,16 +213,60 @@ async function protectedTopDirs(repos: StrayRepos, scanned: ScannedFile[]): Prom
   return protectedDirs;
 }
 
+/**
+ * The folders under `files/` that belong to a folder-backed (filesystem or
+ * Obsidian) store, enabled or not, as `/`-separated paths relative to
+ * `files/`. `''` means all of `files/` is inside some store's folder. Such a
+ * store's own files would otherwise hash to its own links and be removed as
+ * "copies". The stores are read strictly: a failed read throws rather than
+ * reading as "no stores".
+ */
+async function storeFoldersUnderFiles(repos: StrayRepos, filesDir: string): Promise<string[]> {
+  const stores = await repos.docMountPoints.findAllOrThrow();
+  const realFiles = await realpathDeepest(filesDir);
+  const folders: string[] = [];
+  for (const store of stores) {
+    if (store.mountType === 'database' || !store.basePath) continue;
+    const realBase = await realpathDeepest(store.basePath);
+    const fromFiles = path.relative(realFiles, realBase);
+    if (isWithin(realBase, realFiles)) {
+      folders.push('');
+    } else if (isWithin(realFiles, realBase)) {
+      folders.push(fromFiles.split(path.sep).join('/'));
+    } else {
+      continue;
+    }
+    logger.debug('[StrayFiles] A folder-backed store keeps its files under files/; leaving them alone', {
+      mountPointId: store.id,
+      folder: folders[folders.length - 1] || '(all of files/)',
+    });
+  }
+  return folders;
+}
+
+/** Whether `child` is `parent` or lies beneath it (absolute, resolved paths). */
+function isWithin(parent: string, child: string): boolean {
+  const rel = path.relative(parent, child);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+function isInsideFolder(relativePath: string, folder: string): boolean {
+  return folder === '' || relativePath === folder || relativePath.startsWith(`${folder}/`);
+}
+
 /** Every loose file that is a stray, in path order. */
 async function listStrayFiles(repos: StrayRepos): Promise<StrayFile[]> {
-  const scanned = await scanDirectory(getFilesDir());
+  const filesDir = getFilesDir();
+  const scanned = await scanDirectory(filesDir);
   const protectedDirs = await protectedTopDirs(repos, scanned);
+  const storeFolders = await storeFoldersUnderFiles(repos, filesDir);
   return scanned
     .filter((entry) => !entry.isDirectory)
     .filter((entry) => {
       const top = topDirOf(entry.relativePath);
       return !top || !protectedDirs.has(top);
     })
+    .filter((entry) => !storeFolders.some((folder) => isInsideFolder(entry.relativePath, folder)))
     .map((entry) => ({
       relativePath: entry.relativePath,
       name: entry.name,

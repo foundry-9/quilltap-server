@@ -104,6 +104,12 @@ jest.mock('@/lib/llm/message-formatter', () => ({
   stripCharacterNamePrefix: (s: string, _name: string, _aliases: unknown) => s,
 }))
 
+let mockTurnStopped = false
+jest.mock('@/lib/chat/turn-control', () => ({
+  isCurrentTurnStopped: () => mockTurnStopped,
+  currentTurnStopSignal: () => undefined,
+}))
+
 const {
   runPrimaryStream,
   makePreservePartialOnError,
@@ -156,6 +162,7 @@ describe('primary-stream.service', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     streamMessageCalls.length = 0
+    mockTurnStopped = false
     nextStreamMessageScripts = []
     nextStreamMessageBehaviours = []
     nextStreamMessageErrors = []
@@ -494,6 +501,43 @@ describe('primary-stream.service', () => {
       expect(opts.preservePartialOnError).not.toHaveBeenCalled()
     })
 
+    it('recovers on the same connection profile as the turn it recovers', async () => {
+      mockIsRecoverableRequestError.mockReturnValue(true)
+      mockAttemptRequestLimitRecovery.mockResolvedValueOnce({
+        success: true,
+        messageId: 'recovered-msg-id',
+        isStaticFallback: false,
+      })
+      nextStreamMessageScripts = [[]]
+      nextStreamMessageBehaviours = ['throw']
+      nextStreamMessageErrors = [new Error('CONTEXT_TOO_LONG')]
+
+      const turnProfile = {
+        id: 'profile-turn',
+        provider: 'OPENROUTER',
+        modelName: 'turn-model',
+        baseUrl: 'https://turn.example.test/v1',
+      }
+      const opts = makeBaseOpts({
+        // The participant's own profile differs from the one the turn ran on.
+        connectionProfile: {
+          id: 'profile-seat',
+          provider: 'ANTHROPIC',
+          modelName: 'claude',
+          baseUrl: 'https://seat.example.test',
+        },
+        streaming: makeStreaming({ effectiveProfile: turnProfile, effectiveApiKey: 'turn-key' }),
+      })
+      await runPrimaryStream(opts as any)
+
+      expect(mockAttemptRequestLimitRecovery).toHaveBeenCalledTimes(1)
+      const recoveryOpts = (mockAttemptRequestLimitRecovery.mock.calls[0] as any[])[0]
+      expect(recoveryOpts.connectionProfile.id).toBe('profile-turn')
+      expect(recoveryOpts.connectionProfile.provider).toBe('OPENROUTER')
+      expect(recoveryOpts.connectionProfile.baseUrl).toBe('https://turn.example.test/v1')
+      expect(recoveryOpts.apiKey).toBe('turn-key')
+    })
+
     it('re-throws + preserves when recovery fails', async () => {
       mockIsRecoverableRequestError.mockReturnValue(true)
       mockAttemptRequestLimitRecovery.mockResolvedValueOnce({
@@ -520,6 +564,25 @@ describe('primary-stream.service', () => {
       await expect(runPrimaryStream(opts as any)).rejects.toThrow('network-down')
       expect(opts.preservePartialOnError).toHaveBeenCalledTimes(1)
       expect(opts.streaming.fullResponse).toBe('mid-')
+    })
+
+    it('ends quietly as a stop when the operator stopped the failover walk', async () => {
+      nextStreamMessageScripts = [[]]
+      nextStreamMessageBehaviours = ['throw']
+      nextStreamMessageErrors = [new Error('429 Too Many Requests')]
+      mockAttemptHardErrorFailover.mockImplementationOnce(async () => {
+        mockTurnStopped = true
+        return {
+          recovered: false,
+          attempts: [{ profileName: 'Primary' }, { profileName: 'Understudy' }],
+          tierPickWasOffered: false,
+          clientGone: true,
+        }
+      })
+
+      const opts = makeBaseOpts()
+      await expect(runPrimaryStream(opts as any)).resolves.toEqual({})
+      expect(opts.preservePartialOnError).not.toHaveBeenCalled()
     })
   })
 })

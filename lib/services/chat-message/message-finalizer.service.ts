@@ -9,7 +9,7 @@ import { disguisedVaultTargets } from '@/lib/disguises/vault-privacy'
 import { markMailAlertsDelivered } from '@/lib/post-office/mailbox'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { isCurrentTurnStopped } from '@/lib/chat/turn-control'
-import { stripCharacterNamePrefix, truncateAtForeignSpeaker, normalizeContentBlockFormat } from '@/lib/llm/message-formatter'
+import { cleanReplyAsSeat } from './reply-speaker-cleanup'
 import {
   selectNextSpeaker,
   calculateTurnStateFromHistory,
@@ -115,53 +115,17 @@ export async function finalizeMessageResponse({
   // rewrite it (answer confirmation) or act on its half-finished words (dice,
   // trigger phrases, Carina markup).
   const turnStopped = isCurrentTurnStopped()
-  const normalizedResponse = normalizeContentBlockFormat(fullResponse)
-  // The names this seat answers to and the names the others go by, as the
-  // seat knows them (the outward door); the character's own outside a cast.
-  const seatNames = builtContext.seatNames
-  const leadingStripped = seatNames
-    ? stripCharacterNamePrefix(normalizedResponse, seatNames.ownTerms[0], seatNames.ownTerms.slice(1))
-    : stripCharacterNamePrefix(normalizedResponse, character.name, character.aliases)
-
-  // Anti-hijack safeguard (defense-in-depth with the system-prompt anti-
-  // impersonation guidance + multi-char anchor): if the model began writing
-  // ANOTHER participant's turn — a line opening with "[Name]" / "Name:" for a
-  // known other character — cut the response there so one LLM can never carry
-  // another character's lines into the transcript. Model-agnostic, runs for
-  // every provider. Only fires in multi-character chats (single-char has no
-  // foreign roster). If the very FIRST line is a foreign tag, truncation would
-  // empty the message — keep the leading-stripped text instead (and warn) so we
-  // never persist an empty bubble or break next-speaker selection.
-  const foreignSpeakerNames: string[] = []
-  if (isMultiCharacter) {
-    if (seatNames) {
-      foreignSpeakerNames.push(...seatNames.foreignTerms)
-    } else {
-      for (const c of participantCharacters.values()) {
-        if (c.id === character.id) continue
-        if (c.name) foreignSpeakerNames.push(c.name)
-        if (Array.isArray(c.aliases)) foreignSpeakerNames.push(...c.aliases)
-      }
-    }
-  }
-  let cleanedResponse = leadingStripped
-  if (foreignSpeakerNames.length > 0) {
-    const { text: truncated, truncatedAt } = truncateAtForeignSpeaker(leadingStripped, foreignSpeakerNames)
-    if (truncatedAt !== null && truncated.trim().length > 0) {
-      cleanedResponse = truncated
-      logger.warn('Truncated response at a foreign speaker tag (anti-hijack)', {
-        chatId,
-        characterName: character.name,
-        truncatedAt,
-        removedChars: leadingStripped.length - truncated.length,
-      })
-    } else if (truncatedAt !== null) {
-      logger.warn('Response opened with a foreign speaker tag; left intact to avoid an empty message', {
-        chatId,
-        characterName: character.name,
-      })
-    }
-  }
+  // The seat's own leading name tag stripped, and the reply cut where it began
+  // another participant's turn — the one clean-up every filed reply gets.
+  const { normalized: normalizedResponse, leadingStripped, cleaned } = cleanReplyAsSeat({
+    response: fullResponse,
+    seatNames: builtContext.seatNames,
+    character,
+    isMultiCharacter,
+    participantCharacters,
+    chatId,
+  })
+  let cleanedResponse = cleaned
 
   // Re-base captured tool-call prose anchors from streamed-response coordinates
   // into final stored-content coordinates. The position-shifting transforms are

@@ -16,7 +16,7 @@ import { foldStorePath } from '@/lib/mount-index/store-path-fold';
 import { getErrorMessage } from '@/lib/error-utils';
 
 /** Options for {@link projectArrayIntoVaultFolder}. */
-export interface ProjectArrayOptions {
+export interface ProjectArrayOptions<T = unknown> {
   /**
    * File names (case-insensitive) exempt from both the sweep and the
    * projected name pool. Matched against the file segment at any depth in
@@ -44,6 +44,39 @@ export interface ProjectArrayOptions {
    * `content` is written as given, so the serialiser is the mapper's.
    */
   ext?: string;
+  /**
+   * Each item's current file (a full store-relative path, as the caller's
+   * scan read it), or undefined for an item not yet on disk. An item whose
+   * current file is still one of its candidate names (its own name or a
+   * `-N` suffix of it) keeps that file, so two items whose names collide
+   * keep their files on every write instead of trading them. Without it,
+   * names are handed out in item order.
+   */
+  currentPathOf?: (item: T) => string | null | undefined;
+}
+
+/** `fileName` with a `-n` suffix before its extension (`A/Coat.md` → `A/Coat-2.md`). */
+function suffixedName(fileName: string, n: number): string {
+  const slash = fileName.lastIndexOf('/');
+  const dot = fileName.lastIndexOf('.');
+  const hasExt = dot > slash;
+  const base = hasExt ? fileName.slice(0, dot) : fileName;
+  const ext = hasExt ? fileName.slice(dot) : '';
+  return `${base}-${n}${ext}`;
+}
+
+/** Whether `name` is `fileName` itself or one of its `-n` suffixes (store case folding). */
+function isCandidateName(fileName: string, name: string): boolean {
+  const folded = foldStorePath(name);
+  if (folded === foldStorePath(fileName)) return true;
+  const slash = fileName.lastIndexOf('/');
+  const dot = fileName.lastIndexOf('.');
+  const hasExt = dot > slash;
+  const base = foldStorePath(hasExt ? fileName.slice(0, dot) : fileName);
+  const ext = foldStorePath(hasExt ? fileName.slice(dot) : '');
+  if (!folded.startsWith(`${base}-`) || !folded.endsWith(ext)) return false;
+  const middle = folded.slice(base.length + 1, folded.length - ext.length);
+  return /^[1-9][0-9]*$/.test(middle);
 }
 
 /**
@@ -70,7 +103,7 @@ export async function projectArrayIntoVaultFolder<T>(
   items: readonly T[],
   mapper: (item: T) => { fileName: string; content: string },
   characterId: string,
-  opts?: ProjectArrayOptions,
+  opts?: ProjectArrayOptions<T>,
 ): Promise<void> {
   const repos = getRepositories();
   const preserved = new Set((opts?.preserveFileNames ?? []).map((name) => foldStorePath(name)));
@@ -125,23 +158,51 @@ export async function projectArrayIntoVaultFolder<T>(
   for (const key of subfolders.keys()) {
     for (const name of preserved) seen.add(key ? `${key}/${name}` : name);
   }
-  const writtenPaths = new Set<string>();
-  for (const mapped of mappedItems) {
-    let candidate = mapped.fileName;
+  // An item already sitting at one of its candidate names keeps it: claimed
+  // before any name is handed out, so two items whose names collide never
+  // trade files (a trade rewrites both, and a failure between the two writes
+  // leaves one item's file holding the other and loses the first).
+  const assigned: Array<string | null> = mappedItems.map(() => null);
+  if (opts?.currentPathOf) {
+    let kept = 0;
+    const folderPrefix = `${folder}/`;
+    items.forEach((item, idx) => {
+      const current = opts.currentPathOf!(item);
+      if (!current || foldStorePath(current.slice(0, folderPrefix.length)) !== foldStorePath(folderPrefix)) return;
+      const currentName = current.slice(folderPrefix.length);
+      const key = foldStorePath(currentName);
+      if (seen.has(key) || !isCandidateName(mappedItems[idx].fileName, currentName)) return;
+      seen.add(key);
+      assigned[idx] = currentName;
+      if (key !== foldStorePath(mappedItems[idx].fileName)) kept++;
+    });
+    if (kept > 0) {
+      logger.debug('Vault projection kept suffixed items at their current files', {
+        characterId,
+        mountPointId,
+        folder,
+        kept,
+      });
+    }
+  }
+  for (let idx = 0; idx < mappedItems.length; idx++) {
+    if (assigned[idx] !== null) continue;
+    const fileName = mappedItems[idx].fileName;
+    let candidate = fileName;
     let n = 1;
     while (seen.has(foldStorePath(candidate))) {
-      const slash = mapped.fileName.lastIndexOf('/');
-      const dot = mapped.fileName.lastIndexOf('.');
-      const hasExt = dot > slash;
-      const base = hasExt ? mapped.fileName.slice(0, dot) : mapped.fileName;
-      const ext = hasExt ? mapped.fileName.slice(dot) : '';
-      candidate = `${base}-${n}${ext}`;
+      candidate = suffixedName(fileName, n);
       n++;
     }
     seen.add(foldStorePath(candidate));
-    const relPath = `${folder}/${candidate}`;
+    assigned[idx] = candidate;
+  }
+
+  const writtenPaths = new Set<string>();
+  for (let idx = 0; idx < mappedItems.length; idx++) {
+    const relPath = `${folder}/${assigned[idx]}`;
     writtenPaths.add(foldStorePath(relPath));
-    await writeDatabaseDocument(mountPointId, relPath, mapped.content);
+    await writeDatabaseDocument(mountPointId, relPath, mappedItems[idx].content);
   }
 
   const folderPrefixLength = folder.length + 1;

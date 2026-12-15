@@ -66,6 +66,7 @@ function emptyIdMaps(): IdMappingState {
     storedFiles: new Map(),
     messages: new Map(),
     writtenChats: new Set(),
+    sceneCloses: new Map(),
     writtenRows: new Set(),
   } as unknown as IdMappingState
 }

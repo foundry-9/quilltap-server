@@ -46,6 +46,12 @@ export interface CharacterVaultWardrobe {
    * Absent (the legacy JSON reader) means none.
    */
   duplicatePaths?: Set<string>;
+  /**
+   * Each item's file, by id, so a projection keeps an item at its current
+   * name (two items sharing a title never trade files). Absent (the legacy
+   * JSON reader) means no item is on disk as a file yet.
+   */
+  pathById?: Map<string, string>;
 }
 
 /**

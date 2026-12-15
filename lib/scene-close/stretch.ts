@@ -72,10 +72,3 @@ export function stretchThrough(view: ChatLedgerView, throughMessageId: string): 
   if (endIndex < startIndex) throw new SceneCloseError('That message lies inside a stretch already closed.', 409)
   return { startIndex, endIndex, messages: view.messages.slice(startIndex, endIndex + 1) }
 }
-
-/** Whether a message may be closed through (it lies after the latest close). */
-export function isAfterLatestClose(view: ChatLedgerView, messageId: string): boolean {
-  const idx = view.messages.findIndex(m => m.id === messageId)
-  if (idx === -1) return false
-  return idx > closeEndIndex(view.messages, view.closes[view.closes.length - 1])
-}

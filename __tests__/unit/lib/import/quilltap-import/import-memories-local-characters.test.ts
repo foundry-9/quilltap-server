@@ -57,6 +57,7 @@ function idMaps() {
     preserveIdsSkips: new Set(),
     messages: new Map(),
     writtenChats: new Set(),
+    sceneCloses: new Map(),
     writtenRows: new Set(),
   }
 }

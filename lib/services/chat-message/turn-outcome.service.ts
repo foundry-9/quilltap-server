@@ -500,8 +500,12 @@ function closeStopped(params: SettleTurnParams): ProcessMessageResult {
  */
 function closeEmpty(params: SettleTurnParams): ProcessMessageResult {
   const { streaming, recovery, conciergePolicy } = params
-  const finishReason = extractFinishReason(streaming.rawResponse)
-  const refusalText = extractRefusalText(streaming.rawResponse)
+  // The refusing call's own testimony, kept by the recovery: a chain walk
+  // clears `streaming.rawResponse` on its way out, so the buffers alone would
+  // lose the finish reason and the refusal sentence (bug 93, #640).
+  const testimony = recovery.refusalTestimony
+  const finishReason = testimony ? testimony.finishReason : extractFinishReason(streaming.rawResponse)
+  const refusalText = testimony ? testimony.refusalText : extractRefusalText(streaming.rawResponse)
   const emptyReason = getEmptyResponseReason({
     uncensoredRetryAttempted: recovery.uncensoredRetryAttempted,
     sameProviderRetryAttempted: recovery.sameProviderRetryAttempted,
@@ -524,6 +528,7 @@ function closeEmpty(params: SettleTurnParams): ProcessMessageResult {
     finishReason,
     moderationRefusal: isModerationFinishReason(finishReason),
     hasRefusalText: !!refusalText,
+    testimonyKeptByRecovery: !!testimony,
     conciergeSource: conciergePolicy.source,
     conciergeState: conciergePolicy.state,
     provider: streaming.effectiveProfile.provider,

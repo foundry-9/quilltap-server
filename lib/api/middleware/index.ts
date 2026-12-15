@@ -12,6 +12,7 @@ export {
   createContextParamsHandler,
   createContextFreeHandler,
   checkServerReadiness,
+  whenServerReady,
   exists,
   type RequestContext,
   type ContextHandler,

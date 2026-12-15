@@ -42,8 +42,8 @@ Entries reach the characters as soon as they are filed. You review them afterwar
 
 - **Open** opens the entry in the document editor. Edit it like any document.
 - **Mark reviewed** takes it off the list.
-- **Delete** deletes the entry's file. Characters no longer see it.
-- If you deleted or moved an entry yourself in the Scriptorium, the card says the document is gone; click **Clear**.
+- **Delete** deletes the entry's file. Characters no longer see it, and it leaves the Recent History list.
+- If you deleted or moved an entry yourself in the Scriptorium, the card says the document is gone; click **Clear**. A cleared entry also leaves the Recent History list.
 
 Entries are ordinary documents. You can edit, rename or delete them at any time.
 

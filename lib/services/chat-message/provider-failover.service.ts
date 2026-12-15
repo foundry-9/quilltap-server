@@ -27,6 +27,7 @@ import type { SeatNameTerms } from '@/lib/characters/outward/seat-names'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { isCurrentTurnStopped } from '@/lib/chat/turn-control'
 import { describeModerationRefusal } from '@/lib/llm/moderation-finish-reason'
+import { extractFinishReason, extractRefusalText } from '@/lib/llm/extract-finish-reason'
 import { resolveUncensoredTextUnderstudy } from '@/lib/services/dangerous-content/understudy'
 import { classifyRefusal, type RefusalEvidence } from '@/lib/services/dangerous-content/refusal'
 import { recordModerationRefusal } from '@/lib/services/dangerous-content/refusal-ledger'
@@ -249,6 +250,17 @@ export async function callSubstitute(
 ): Promise<SubstituteResult> {
   const { state } = turn
 
+  // The operator pressed Stop: no stand-in is called after that, and nothing
+  // is recorded against this one. Every walk reads `client-gone` as "stop here".
+  if (isCurrentTurnStopped()) {
+    logger.info('[Failover] The operator stopped the turn; not calling the next stand-in', {
+      chatId: turn.chatId,
+      profileId: candidate.profile.id,
+      kind: candidate.kind,
+    })
+    return { answered: false, outcome: 'client-gone' }
+  }
+
   let call: EffectiveCall | null
   try {
     call = await callShapeFor(candidate.profile, turn, candidate.kind)
@@ -287,6 +299,17 @@ export async function callSubstitute(
     }
   } catch (error) {
     return { answered: false, outcome: 'error', error }
+  }
+
+  // A stream cut short by Stop ends quietly, like an empty one; it is the
+  // operator's doing, not the stand-in's failure.
+  if (isCurrentTurnStopped() && !responseAnswered(state, candidate.profile.provider)) {
+    logger.info('[Failover] The operator stopped the turn mid-substitute; stopping', {
+      chatId: turn.chatId,
+      profileId: candidate.profile.id,
+      partialLength: state.fullResponse.length,
+    })
+    return { answered: false, outcome: 'client-gone' }
   }
 
   if (!responseAnswered(state, candidate.profile.provider)) {
@@ -332,6 +355,36 @@ function primaryCallOf(opts: TurnCallOptions): EffectiveCall {
     modelParams: opts.modelParams,
     stop: opts.stop,
   }
+}
+
+/**
+ * A refusal in a Locked chat stands. The one answer to "does a refusal here go
+ * anywhere else?" for both failover paths: not to the uncensored desk, and not
+ * down the profile's fallback chain either — an understudy or a tier pick may
+ * be an uncensored-compatible profile, and the chain was built for outages,
+ * not for content. The Concierge says so once; the caller then ends the walk.
+ */
+async function letLockedRefusalStand(
+  chatId: string,
+  refusingProfile: Pick<ConnectionProfile, 'provider' | 'modelName'>,
+  path: 'empty-response' | 'hard-error',
+): Promise<void> {
+  logger.info('[Failover] Refusal stands: the chat is Locked; no uncensored retry and no fallback chain', {
+    chatId,
+    path,
+    provider: refusingProfile.provider,
+    model: refusingProfile.modelName,
+  })
+  await postConciergeRefusalAnnouncement({
+    chatId,
+    kind: 'refusal-not-permitted',
+    details: {
+      refusingProvider: refusingProfile.provider,
+      refusingModel: refusingProfile.modelName,
+      purpose: 'text',
+      reason: 'locked',
+    },
+  })
 }
 
 // ============================================================================
@@ -384,6 +437,28 @@ export interface EmptyResponseRecoveryFlags {
   recovered: boolean
   /** The client went away mid-retry; the walk stopped there. */
   clientGone: boolean
+  /**
+   * What the provider said when it refused this turn — its finish reason and
+   * its own refusal sentence (#640) — read off the refusing call's raw
+   * response when its verdict was classified. Later steps clear
+   * `state.rawResponse`, so the empty-reply notice reads the testimony from
+   * here (bug 93). Absent when no step of the recovery was a refusal.
+   */
+  refusalTestimony?: RefusalTestimony
+}
+
+/** A provider's own account of a refusal, kept past the buffers it came in. */
+export interface RefusalTestimony {
+  finishReason: string | null
+  refusalText: string | null
+}
+
+/** Read the testimony off the call that just finished, before anything resets the buffers. */
+function readRefusalTestimony(state: StreamingState): RefusalTestimony {
+  return {
+    finishReason: extractFinishReason(state.rawResponse),
+    refusalText: extractRefusalText(state.rawResponse),
+  }
 }
 
 /**
@@ -430,6 +505,18 @@ export async function attemptEmptyResponseRecovery(
   // reads it so a route that has already come back empty isn't asked twice.
   const triedProfileIds: string[] = []
 
+  // The turn's refusal, for the chat's ledger: the opening verdict, or — when
+  // the opening was a plain empty body — a refusal the same-provider retry
+  // then stated. One per turn either way. Recorded on the way out so the log
+  // can say whether the Concierge's reroute answered. Its testimony rides out
+  // on the flags for the empty-reply notice.
+  let turnRefusal: {
+    profile: ConnectionProfile
+    evidence: RefusalEvidence | undefined
+    detail?: string
+    testimony: RefusalTestimony
+  } | null = null
+
   const flags = (): EmptyResponseRecoveryFlags => ({
     uncensoredRetryAttempted,
     sameProviderRetryAttempted,
@@ -437,6 +524,7 @@ export async function attemptEmptyResponseRecovery(
     chainAttempts: [],
     recovered,
     clientGone,
+    ...(turnRefusal ? { refusalTestimony: turnRefusal.testimony } : {}),
   })
 
   // The operator stopped the turn: an empty reply is what they asked for, not
@@ -463,18 +551,14 @@ export async function attemptEmptyResponseRecovery(
     openingVerdict.trigger, openingVerdict.detail, openingVerdict.evidence)
   const openingProfile = state.effectiveProfile
   let uncensoredRecovered = false
-  // The turn's refusal, for the chat's ledger: the opening verdict, or — when
-  // the opening was a plain empty body — a refusal the same-provider retry
-  // then stated. One per turn either way. Recorded on the way out so the log
-  // can say whether the Concierge's reroute answered.
-  let turnRefusal: {
-    profile: typeof openingProfile
-    evidence: typeof openingVerdict.evidence
-    detail?: string
-  } | null =
-    openingVerdict.outcome === 'refused'
-      ? { profile: openingProfile, evidence: openingVerdict.evidence, detail: openingVerdict.detail }
-      : null
+  if (openingVerdict.outcome === 'refused') {
+    turnRefusal = {
+      profile: openingProfile,
+      evidence: openingVerdict.evidence,
+      detail: openingVerdict.detail,
+      testimony: readRefusalTestimony(state),
+    }
+  }
   const recordOpeningRefusal = async (): Promise<void> => {
     if (!turnRefusal) return
     await recordTextRefusal(chatId, turnRefusal.profile, turnRefusal.evidence, uncensoredRecovered, turnRefusal.detail)
@@ -530,7 +614,12 @@ export async function attemptEmptyResponseRecovery(
       recordRouteFailure(state, state.effectiveProfile, 'retry', retryVerdict.outcome,
         retryVerdict.trigger, retryVerdict.detail, retryVerdict.evidence)
       if (!turnRefusal && retryVerdict.outcome === 'refused') {
-        turnRefusal = { profile: state.effectiveProfile, evidence: retryVerdict.evidence, detail: retryVerdict.detail }
+        turnRefusal = {
+          profile: state.effectiveProfile,
+          evidence: retryVerdict.evidence,
+          detail: retryVerdict.detail,
+          testimony: readRefusalTestimony(state),
+        }
       }
       logger.warn('[EmptyResponse] Same-provider retry also returned empty', {
         chatId,
@@ -545,23 +634,11 @@ export async function attemptEmptyResponseRecovery(
   const lockedOut = !recovered
     && !conciergeStateMayFailOver(await readCurrentConciergeState(chatId, conciergeState))
   if (!recovered && lockedOut && turnRefusal) {
-    // A Locked chat's refusal stands. Say so, once, and let the ordinary
-    // chain below have its turn.
-    logger.info('[EmptyResponse] Refusal not rerouted: the chat is Locked', {
-      chatId,
-      provider: turnRefusal.profile.provider,
-      model: turnRefusal.profile.modelName,
-    })
-    await postConciergeRefusalAnnouncement({
-      chatId,
-      kind: 'refusal-not-permitted',
-      details: {
-        refusingProvider: turnRefusal.profile.provider,
-        refusingModel: turnRefusal.profile.modelName,
-        purpose: 'text',
-        reason: 'locked',
-      },
-    })
+    // A Locked chat's refusal stands: no uncensored desk and no fallback
+    // chain. An empty body that was not a refusal still walks the chain below.
+    await letLockedRefusalStand(chatId, turnRefusal.profile, 'empty-response')
+    await recordOpeningRefusal()
+    return flags()
   }
 
   // The policy was resolved when the turn began; the Concierge may have been
@@ -624,6 +701,7 @@ export async function attemptEmptyResponseRecovery(
       chainAttempts: chainResult.attempts,
       recovered: chainResult.recovered,
       clientGone: chainResult.clientGone === true,
+      ...(turnRefusal ? { refusalTestimony: turnRefusal.testimony } : {}),
     }
   }
 
@@ -1252,19 +1330,9 @@ export async function attemptHardErrorFailover(
     // otherwise the Concierge reroutes only when his policy allows failover.
     // Read at refusal time, not when the turn began.
     if (!conciergeStateMayFailOver(await readCurrentConciergeState(chatId, opts.conciergeState))) {
-      logger.info('[Failover] Refusal not rerouted to an uncensored profile: the chat is Locked', { chatId })
-      await postConciergeRefusalAnnouncement({
-        chatId,
-        kind: 'refusal-not-permitted',
-        details: {
-          refusingProvider: refusingProfile.provider,
-          refusingModel: refusingProfile.modelName,
-          purpose: 'text',
-          reason: 'locked',
-        },
-      })
+      await letLockedRefusalStand(chatId, refusingProfile, 'hard-error')
       await recordTextRefusal(chatId, refusingProfile, refusal.evidence, false, refusal.detail)
-      return walk(context, openingAttempt)
+      return { recovered: false, attempts: [openingAttempt], tierPickWasOffered: false }
     }
     // Re-asked at refusal time: the Concierge may have gone off duty mid-call.
     if (

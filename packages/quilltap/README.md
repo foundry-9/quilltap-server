@@ -208,7 +208,7 @@ The previews: `db sql` runs the statement inside a transaction, reports `changes
 
 ### Old spellings
 
-4.17 renamed some commands. Each old spelling still runs its new command until 4.19.0, after one line on stderr: `"quilltap <old>" is now "quilltap <new>"; the old spelling stops working in 4.19.0.` Under `--json` that is a `DEPRECATED_ALIAS` warning in the envelope (never in `data`), and `--quiet` silences it.
+4.17 renamed some commands. Each old spelling still runs its new command until 4.20.0, after one line on stderr: `"quilltap <old>" is now "quilltap <new>"; the old spelling stops working in 4.20.0.` Under `--json` that is a `DEPRECATED_ALIAS` warning in the envelope (never in `data`), and `--quiet` silences it.
 
 | Old | New |
 |---|---|

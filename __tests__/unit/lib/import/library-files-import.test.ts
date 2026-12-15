@@ -20,7 +20,14 @@ jest.mock('@/lib/logger', () => ({
 
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
 jest.mock('@/lib/file-storage/manager', () => ({ fileStorageManager: { uploadFile: jest.fn() } }))
-jest.mock('@/lib/file-storage/user-uploads-bridge', () => ({ writeUserUploadToMountStore: jest.fn() }))
+jest.mock('@/lib/file-storage/user-uploads-bridge', () => ({
+  writeUserUploadToMountStore: jest.fn(),
+  getUserUploadsStore: jest.fn(async () => ({ mountPointId: 'mp-uploads', mountPointName: 'Quilltap Uploads' })),
+}))
+jest.mock('@/lib/file-storage/project-store-bridge', () => ({
+  getProjectDocumentStore: jest.fn(async (projectId: string | null) =>
+    projectId ? { mountPointId: `mp-project-${projectId}`, mountPointName: 'Project store' } : null),
+}))
 
 import { createHash } from 'crypto'
 import { importFiles } from '@/lib/import/quilltap-import/import-files'
@@ -327,7 +334,8 @@ describe('importFiles — content already stored here (#659)', () => {
   let repos: Record<string, any>
   let warnings: string[]
   const SHA = createHash('sha256').update(BYTES).digest('hex')
-  const held = { id: 'link-held', fileId: 'content-held', mountPointId: 'mp-store', description: null, sha256: SHA }
+  // Held in Quilltap Uploads, where a project-less file would be written.
+  const held = { id: 'link-held', fileId: 'content-held', mountPointId: 'mp-uploads', description: null, sha256: SHA }
 
   beforeEach(() => {
     jest.clearAllMocks()
@@ -380,6 +388,53 @@ describe('importFiles — content already stored here (#659)', () => {
   it('stores a copy under duplicate', async () => {
     const idMaps = emptyIdMaps()
     await importFiles([], options('duplicate'), repos as never, idMaps, warnings, [libraryFile()])
+    expect(writeUserUploadToMountStore).toHaveBeenCalledTimes(1)
+    expect(idMaps.storedFiles.get('link-old')).toBe('link-new-1')
+  })
+
+  it("does not reuse a link in another store for a project's file: it is written into its own project's store", async () => {
+    repos.docMountFileLinks.findBySha256.mockImplementation(async (sha: string) =>
+      (sha === SHA ? [{ ...held, mountPointId: 'mp-other-project-store' }] : []))
+    ;(fileStorageManager.uploadFile as jest.Mock).mockResolvedValue({
+      storageKey: 'mount-blob:mp-project-proj-new:blob-project', storedMimeType: 'image/webp', sizeBytes: BYTES.length,
+      sha256: SHA, linkId: 'link-in-project',
+    })
+    const idMaps = emptyIdMaps()
+    idMaps.projects.set('proj-old', 'proj-new')
+
+    for (const strategy of ['skip', 'overwrite'] as const) {
+      ;(fileStorageManager.uploadFile as jest.Mock).mockClear()
+      await importFiles([], options(strategy), repos as never, idMaps, warnings, [
+        libraryFile({ storeKind: 'project', projectId: 'proj-old' }),
+      ])
+      expect(fileStorageManager.uploadFile).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'proj-new' }))
+      expect(idMaps.storedFiles.get('link-old')).toBe('link-in-project')
+      idMaps.storedFiles.clear()
+    }
+    expect(repos.docMountLinkMeta.upsertLinkMeta).not.toHaveBeenCalled()
+  })
+
+  it("reuses a link in the project's own store for a project's file", async () => {
+    repos.docMountFileLinks.findBySha256.mockImplementation(async (sha: string) =>
+      (sha === SHA ? [{ ...held, mountPointId: 'mp-project-proj-new' }] : []))
+    const idMaps = emptyIdMaps()
+    idMaps.projects.set('proj-old', 'proj-new')
+
+    await importFiles([], options('skip'), repos as never, idMaps, warnings, [
+      libraryFile({ storeKind: 'project', projectId: 'proj-old' }),
+    ])
+
+    expect(fileStorageManager.uploadFile).not.toHaveBeenCalled()
+    expect(idMaps.storedFiles.get('link-old')).toBe('link-held')
+  })
+
+  it('does not reuse a link outside Quilltap Uploads for a project-less file', async () => {
+    repos.docMountFileLinks.findBySha256.mockImplementation(async (sha: string) =>
+      (sha === SHA ? [{ ...held, mountPointId: 'mp-character-vault' }] : []))
+    const idMaps = emptyIdMaps()
+
+    await importFiles([], options('skip'), repos as never, idMaps, warnings, [libraryFile()])
+
     expect(writeUserUploadToMountStore).toHaveBeenCalledTimes(1)
     expect(idMaps.storedFiles.get('link-old')).toBe('link-new-1')
   })

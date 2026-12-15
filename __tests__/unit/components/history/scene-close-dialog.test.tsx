@@ -4,7 +4,7 @@
  */
 
 import React from 'react'
-import { screen, fireEvent, waitFor } from '@testing-library/react'
+import { screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { renderWithQuery } from '../../../helpers/renderWithQuery'
 import { SceneCloseDialog } from '@/components/chat/scene-close/SceneCloseDialog'
 
@@ -60,5 +60,40 @@ describe('SceneCloseDialog', () => {
     expect(items.map(i => i.lead)).toEqual(['Item 1', 'Item 2'])
     expect(items.every(i => i.scopes.length === 0)).toBe(true)
     expect(items[0].witnessCharacterIds).toEqual(['c1'])
+  })
+
+  it('closing mid-draft stops the drafting; a reopened dialog gets none of the old run (H15)', async () => {
+    const pending: Array<{ body: Record<string, unknown>; signal?: AbortSignal | null; resolve: (v: unknown) => void }> = []
+    global.fetch = jest.fn().mockImplementation((_url: string, init?: RequestInit) => {
+      const body = init?.body ? JSON.parse(init.body as string) : {}
+      return new Promise((resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })))
+        pending.push({ body, signal: init?.signal, resolve: (answer: unknown) => resolve({ ok: true, status: 200, statusText: '', json: async () => answer }) })
+      })
+    }) as unknown as typeof fetch
+
+    const onClose = jest.fn()
+    const { rerender } = renderWithQuery(<SceneCloseDialog isOpen onClose={onClose} chatId="chat1" throughMessageId="m9" />)
+    await waitFor(() => expect(pending.length).toBe(1))
+
+    // Close while slice 1 drafts: its request is aborted.
+    rerender(<SceneCloseDialog isOpen={false} onClose={onClose} chatId="chat1" throughMessageId={null} />)
+    expect(pending[0].signal?.aborted).toBe(true)
+    // Even if its answer still lands, no further slice is asked for.
+    await act(async () => { pending[0].resolve(slice(1, 'm1', 1)) })
+    expect(pending.length).toBe(1)
+
+    // Reopen on another message: a fresh run, and only its slices show.
+    rerender(<SceneCloseDialog isOpen onClose={onClose} chatId="chat1" throughMessageId="m5" />)
+    await waitFor(() => expect(pending.length).toBe(2))
+    expect(pending[1].body).toMatchObject({ throughMessageId: 'm5', afterMessageId: null })
+    expect(screen.queryByDisplayValue('Item 1')).not.toBeInTheDocument()
+    // The new draft is still pending, so confirming stays off.
+    expect(screen.getByRole('button', { name: 'Next: confirm' })).toBeDisabled()
+
+    await act(async () => { pending[1].resolve(slice(3, null, 0)) })
+    expect(await screen.findByDisplayValue('Item 3', {}, { timeout: 4000 })).toBeInTheDocument()
+    expect(screen.queryByDisplayValue('Item 1')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Next: confirm' })).not.toBeDisabled()
   })
 })

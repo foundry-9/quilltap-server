@@ -1,10 +1,15 @@
 /**
- * URL helpers for Scriptorium mount-point files.
+ * URL helpers for Scriptorium mount-point files: the one place a
+ * `/api/v1/mount-points/<id>/{files,blobs}/<path>` URL is built, on the
+ * server and in the browser alike (pure, no imports).
  *
- * Files in a database-backed document store are addressed by
- * (mountPointId, relativePath). Both the canonical `/files/[...path]` item
- * route and the legacy `/blobs/[...path]` byte route use a catch-all segment
- * and decode each segment once, so we encode each segment exactly once.
+ * Files in a document store are addressed by (mountPointId, relativePath).
+ * Both the canonical `/files/[...path]` item route and the legacy
+ * `/blobs/[...path]` byte route use a catch-all segment and decode each
+ * segment once, so we encode each segment exactly once, with
+ * `encodeURIComponent`. `encodeURI` is wrong here: it leaves `#` and `?`
+ * alone, so a file named `Trip #2.webp` would be requested as `Trip ` with
+ * a fragment, and answer 404.
  *
  * - `buildMountFileItemUrl` → the canonical CRUD route (`/files/...`). Use it
  *   for write/delete/rename/metadata operations.

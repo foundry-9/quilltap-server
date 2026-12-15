@@ -485,3 +485,26 @@ describe('character-avatar handler — link meta beside the link (refactor 4.17 
     expect(filesCreate).not.toHaveBeenCalled()
   })
 })
+
+describe('character-avatar handler — a refused portrait', () => {
+  it('completes the job (no throw, so no retry) when the painter refuses and nobody got past it', async () => {
+    const generateImage = jest.fn().mockRejectedValue(new Error('Generated image rejected by content moderation.'))
+    mockCreateImageProvider.mockReturnValue({ generateImage } as any)
+
+    // A thrown handler fails the job: its buffered refusal writes are dropped
+    // and the queue pays the refusing painter again. A refusal is an outcome.
+    await expect(handleCharacterAvatarGeneration(makeJob())).resolves.toBeUndefined()
+
+    expect(generateImage).toHaveBeenCalledTimes(1)
+    expect(mockWriteVault).not.toHaveBeenCalled()
+    expect(setCharacterAvatar).not.toHaveBeenCalled()
+  })
+
+  it('still fails the job on an ordinary provider error, so it is retried', async () => {
+    mockCreateImageProvider.mockReturnValue({
+      generateImage: jest.fn().mockRejectedValue(new Error('429 Too Many Requests')),
+    } as any)
+
+    await expect(handleCharacterAvatarGeneration(makeJob())).rejects.toThrow(/Avatar image generation failed/)
+  })
+})

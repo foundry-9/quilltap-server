@@ -1,8 +1,8 @@
 # Dead Code Analysis Report
 
-**Last Updated**: 2026-12-12
+**Last Updated**: 2026-12-14
 **Tool Used**: knip
-**Codebase**: Quilltap v4.18-dev
+**Codebase**: Quilltap v4.19-dev
 
 ---
 
@@ -18,6 +18,28 @@ Dead code analysis is performed periodically using knip. A knip configuration fi
 | Unused Exported Types | 338 (2026-12-01, compact reporter; 341 before the sweep, 290 on 2026-11-11). 982 (2026-11-10; 984 before the sweep). 859 (2026-11-02; 860 before the sweep). 856 (2026-10-26). 915 (2026-10-13; 918 before the sweep). 768 (2026-09-04; 753 on 2026-08-26 — growth is new `z.infer` surface from the realtime, LoRA, scenario and fallback work); all reviewed — intentional plugin contracts and Zod `z.infer` data-model surface |
 | Unused Enum Members | 0 flagged as of 2026-12-01. Earlier: 4 in ErrorCode (preserved for future use; `UNAUTHORIZED` joined the list on 2026-09-04 when its only consumer, `requireAuth`, was removed) |
 | Duplicate Exports | 96 (2026-12-01). 88 (2026-11-10). 78 (2026-11-02, unchanged). 78 (2026-10-26). 68 (2026-10-13; named + default pattern and schema aliases, low priority) |
+
+---
+
+## 2026-12-14 — v4.19 release sweep (knip)
+
+Scope: changes since `rel/4.18.0`, working tree included. knip 6 with the repository's `knip.json`, `tsconfig.build.json`.
+
+knip, whole tree, before removals: **0 unused files**, **0 unused dependencies**, 2 unused devDependencies (`html-to-text`, `tsup`; kept, used by `plugins/` and `packages/`), 43 unlisted dependencies (36 on 2026-12-12; all test-only `@quilltap/plugin-sdk/*` subpath imports; kept), 1665 unused exports (1635), 1023 unused exported types (1016), 102 duplicate exports (99).
+
+### Removed
+
+- `deleteHistoryCursorsOfChat` (`lib/history/manage.ts`): no callers; a chat's sweep cursors already go with the chat by the table's `ON DELETE CASCADE`.
+- `hasReadableLines` (`lib/history/sources.ts`): no callers.
+- `isAfterLatestClose` (`lib/scene-close/stretch.ts`): no callers; `stretchThrough` makes the same check.
+- `PictureRouteRequest` (`lib/console-engine/picture-consent.ts`): an interface nothing referenced.
+
+### Kept
+
+- `encodeMountBlobPath` (`lib/files/mount-file-url.ts`) is used only in its own file; its export predates the move from `components/files/mountBlobUrl.ts`.
+- New 4.19 exports used in-module, by tests, or as schema and `z.infer` surface, as in earlier sweeps.
+
+No stubs or `TODO` markers were added in the range.
 
 ---
 

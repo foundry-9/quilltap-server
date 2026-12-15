@@ -8,6 +8,7 @@ import { heardByEachMessage, witnessesOfRange } from '@/lib/memory/extraction/wi
 import { parseCloseDraft, type CloseLine } from '@/lib/scene-close/draft'
 import { EMPTY_DRAFT_ANSWER } from '@/lib/history/draft'
 import { episodesInsideStretch } from '@/lib/scene-close/pass'
+import { AUTOMATIC_EPISODE_KEYWORD } from '@/lib/memory/extraction/parse'
 import { foldStopAtClose, partitionMessagesIntoTurns } from '@/lib/chat/context-summary'
 import type { MessageEvent, Memory } from '@/lib/schemas/types'
 
@@ -93,7 +94,14 @@ describe('parseCloseDraft', () => {
 })
 
 describe('episodesInsideStretch', () => {
-  const mem = (id: string, extra: Partial<Memory>): Memory => ({ id, kind: 'episodic', source: 'AUTO', relatedMemoryIds: [], ...extra } as Memory)
+  const mem = (id: string, extra: Partial<Memory>): Memory =>
+    ({ id, kind: 'episodic', source: 'AUTO', relatedMemoryIds: [], keywords: [AUTOMATIC_EPISODE_KEYWORD], ...extra } as Memory)
+
+  it('never picks a per-turn EVENT memory (episodic, AUTO, no episode marker)', () => {
+    const turnEvent = mem('turn-event', { sourceMessageId: 's2', keywords: ['past', 'scope: narrow', 'history'] })
+    const episode = mem('episode', { sourceMessageId: 's2' })
+    expect(episodesInsideStretch([turnEvent, episode], new Set(['s1', 's2', 's3']), new Set())).toEqual(['episode'])
+  })
 
   it('retires automatic episodes inside the stretch, not one that straddles its start', () => {
     const memories = [

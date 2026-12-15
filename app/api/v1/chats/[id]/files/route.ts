@@ -29,6 +29,7 @@ import { RequestBodyParseError } from '@/lib/api/request-body';
 import { API } from '@/lib/api/contract';
 import { AttachMountFileSchema } from '@/lib/api/contract/schemas/chats';
 import { getErrorMessage } from '@/lib/error-utils';
+import { buildMountBlobUrl, buildMountFileItemUrl } from '@/lib/files/mount-file-url';
 
 /**
  * POST /api/v1/chats/[id]/files - Upload a file or attach a store file
@@ -284,7 +285,7 @@ async function handleAttachMountDocument(
     return serverError('Failed to post Librarian attachment announcement');
   }
 
-  const url = `/api/v1/mount-points/${mountPointId}/files/${encodeURI(relativePath)}`;
+  const url = buildMountFileItemUrl(mountPointId, relativePath);
 
   logger.info('[Chats v1 Files] Mount-point document attached via Librarian', {
     chatId,
@@ -384,7 +385,7 @@ async function handleAttachMountFile(
     return serverError('Failed to post Librarian attachment announcement');
   }
 
-  const url = `/api/v1/mount-points/${mountPointId}/blobs/${encodeURI(relativePath)}`;
+  const url = buildMountBlobUrl(mountPointId, relativePath);
 
   logger.info('[Chats v1 Files] Mount-point file attached via Librarian', {
     chatId,

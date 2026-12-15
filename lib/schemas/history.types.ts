@@ -30,8 +30,12 @@ export type HistoryOwnerKind = z.infer<typeof HistoryOwnerKindSchema>;
 export const HistorySchema = z.object({
   id: UUIDSchema,
   ownerKind: HistoryOwnerKindSchema,
-  /** The project's or group's id; null for Quilltap General. */
-  ownerId: UUIDSchema.nullable(),
+  /**
+   * The project's or group's id; null for Quilltap General. The SQLite
+   * backend reads a NULL column back as undefined, so the default turns it
+   * back into null (without it no General history could be read).
+   */
+  ownerId: UUIDSchema.nullable().default(null),
   /** Whether the daily sweep runs for this history. General is never swept. */
   sweepEnabled: z.boolean().default(false),
   /** A group's history only: the projects whose chats it reads. Empty means no narrowing. */
@@ -73,7 +77,7 @@ export type HistoryFilingKind = z.infer<typeof HistoryFilingKindSchema>;
 export const HistoryFilingOriginSchema = z.enum(['sweep', 'close']);
 export type HistoryFilingOrigin = z.infer<typeof HistoryFilingOriginSchema>;
 
-/** An entry is unreviewed or reviewed; a proposal is pending, accepted or discarded. */
+/** An entry is unreviewed, reviewed or discarded (deleted or cleared by the operator); a proposal is pending, accepted or discarded. */
 export const HistoryFilingStatusSchema = z.enum([
   'unreviewed',
   'reviewed',

@@ -17,7 +17,7 @@
 import { Icon } from '@/components/ui/icon'
 import { ItemActionMenu } from '@/components/item-browser/ItemActionMenu'
 import { folderCrumb } from '@/lib/mount-index/item-folders'
-import { buildMountFileRawUrl } from '@/components/files/mountBlobUrl'
+import { buildMountFileRawUrl } from '@/lib/files/mount-file-url'
 import { UncensoredBadge } from '@/components/images/UncensoredBadge'
 import { HiddenImageTile, useImagesHidden } from '@/components/quick-hide/images-hidden-context'
 import { DocumentRenameInput, formatModified, KIND_ICONS, rollNote, useDocumentItem, type DocumentItemProps } from './document-item'

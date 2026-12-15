@@ -18,7 +18,6 @@ import {
   findUniqueMatch,
   findAllMatches,
   parseQtapUri,
-  generateUnifiedDiff,
   type DocEditScope,
 } from '@/lib/doc-edit';
 import { postLibrarianWriteAnnouncement, contentHiddenFromCharacters } from '@/lib/services/librarian-notifications/writer';
@@ -73,7 +72,7 @@ import {
 } from './shared';
 import { truncateText } from '@/lib/utils/truncate-text';
 import { getErrorMessage } from '@/lib/error-utils';
-import { hideGlyphSvg, restoreHiddenGlyphSvg } from '@/lib/doc-edit/glyph-redaction';
+import { glyphHiddenUnifiedDiff, hideGlyphSvg, restoreHiddenGlyphSvg } from '@/lib/doc-edit/glyph-redaction';
 
 /**
  * Get the line number for a character offset in content.
@@ -398,7 +397,7 @@ export async function handleWriteFile(
       scope: announceScope,
       mountPoint: publishedMountPoint(resolved, input.mount_point),
       origin,
-      change: { kind: 'edited', diff: generateUnifiedDiff(previousContent, contentToWrite, displayTitle) },
+      change: { kind: 'edited', diff: glyphHiddenUnifiedDiff(resolved.relativePath, previousContent, contentToWrite, displayTitle) },
       hiddenFromCharacters,
     });
   }
@@ -498,10 +497,14 @@ export async function handleStrReplace(
   // span, so a typographic-tier match rewrites the file's punctuation in that
   // span to whatever the caller supplied — which is what str_replace means:
   // the caller dictates the new bytes of the passage it named.
-  const newContent =
+  // A glyph placeholder in the replacement is written as the glyph it stood for.
+  const newContent = restoreHiddenGlyphSvg(
+    resolved.relativePath,
     content.substring(0, matchResult.index) +
-    input.replace +
-    content.substring(matchResult.index + matchResult.length);
+      input.replace +
+      content.substring(matchResult.index + matchResult.length),
+    content,
+  );
 
   const { mtime } = await writeDocument(resolved, newContent);
 
@@ -516,7 +519,7 @@ export async function handleStrReplace(
     scope: scope as 'project' | 'document_store' | 'general',
     mountPoint: publishedMountPoint(resolved, input.mount_point),
     origin: await resolveActorOrigin(context),
-    change: { kind: 'edited', diff: generateUnifiedDiff(content, newContent, displayTitle) },
+    change: { kind: 'edited', diff: glyphHiddenUnifiedDiff(resolved.relativePath, content, newContent, displayTitle) },
     hiddenFromCharacters: contentHiddenFromCharacters(newContent, resolved.relativePath),
   });
 
@@ -621,10 +624,12 @@ export async function handleInsertText(
     }
   }
 
-  const newContent =
-    content.substring(0, insertOffset) +
-    input.content +
-    content.substring(insertOffset);
+  // A glyph placeholder in the inserted text is written as the glyph it stood for.
+  const newContent = restoreHiddenGlyphSvg(
+    resolved.relativePath,
+    content.substring(0, insertOffset) + input.content + content.substring(insertOffset),
+    content,
+  );
 
   const { mtime } = await writeDocument(resolved, newContent);
 
@@ -639,7 +644,7 @@ export async function handleInsertText(
     scope: scope as 'project' | 'document_store' | 'general',
     mountPoint: publishedMountPoint(resolved, input.mount_point),
     origin: await resolveActorOrigin(context),
-    change: { kind: 'edited', diff: generateUnifiedDiff(content, newContent, displayTitle) },
+    change: { kind: 'edited', diff: glyphHiddenUnifiedDiff(resolved.relativePath, content, newContent, displayTitle) },
     hiddenFromCharacters: contentHiddenFromCharacters(newContent, resolved.relativePath),
   });
 

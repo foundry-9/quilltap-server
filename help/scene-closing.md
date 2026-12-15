@@ -21,7 +21,7 @@ The stretch runs from just after the previous close (or the start of the chat) t
 
 ## The Close Dialog
 
-The **Close the scene** dialog opens and a model reads the stretch. A long stretch is read in parts; the dialog shows how many parts remain, and **Stop** keeps what was read so far. If you stop, the close runs only through the last part read. If a part fails to draft, the dialog shows the error and a **Try again** button, which picks up where the reading stopped. If the model sends back an empty answer, which can happen when a model that reasons before answering runs out of room, Quilltap retries that part with fewer lines before it reports a failure.
+The **Close the scene** dialog opens and a model reads the stretch. A long stretch is read in parts; the dialog shows how many parts remain, and **Stop** keeps what was read so far. If you stop, the close runs only through the last part read. Closing the dialog while it is still reading stops the reading; opening it again starts fresh. If a part fails to draft, the dialog shows the error and a **Try again** button, which picks up where the reading stopped. If the model sends back an empty answer, which can happen when a model that reasons before answering runs out of room, Quilltap retries that part with fewer lines before it reports a failure.
 
 The model sees everything in the stretch, including whispers and when characters arrived and left. It splits an item wherever the audience changes, so that no item tells its readers something they did not hear.
 
@@ -49,7 +49,7 @@ Click **Next: confirm** to see a summary, then **Close the scene**.
 
 - Each item becomes a memory for each of its witnesses. A memory from a close names the scene, and the character can reopen the scene's transcript with the `read_conversation` tool's `scene` parameter. Only characters who took part in that chat can do this.
 - Each wider scope gets one entry in its history, dated by the real day you closed the scene. When the chat keeps story time, the entry also notes the story's date.
-- The automatic episode memories inside the stretch are replaced by the close's memories.
+- The automatic episode memories inside the stretch are replaced by the close's memories, for each witness who receives one. A character you took off every item's **Witnesses** keeps their automatic episodes. The memories a character formed turn by turn during the stretch are kept and linked to the close's memory. If no memory could be saved (for example, the embedding service is down), the automatic episodes are left in place. Episode memories written before Quilltap 4.19 are not replaced; they stay beside the close's memories.
 - A line from the Librarian appears in the chat naming the title and how many items went where, without the items themselves.
 - The daily sweeps skip the stretch from now on: what you kept to the witnesses stays with them.
 

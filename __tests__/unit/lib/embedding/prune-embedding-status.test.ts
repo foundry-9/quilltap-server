@@ -22,7 +22,11 @@ function makeRepos(opts: {
       deleteByProfileId: jest.fn().mockResolvedValue(undefined),
     },
     docMountChunks: { findExistingIds: jest.fn().mockResolvedValue(opts.existing) },
-    embeddingProfiles: { findAll: jest.fn().mockResolvedValue(opts.liveProfiles.map(id => ({ id }))) },
+    // A failed non-strict read answers [] — never consulted by the prune.
+    embeddingProfiles: {
+      findAll: jest.fn().mockResolvedValue([]),
+      findAllOrThrow: jest.fn().mockResolvedValue(opts.liveProfiles.map(id => ({ id }))),
+    },
   }
 }
 
@@ -53,6 +57,14 @@ describe('pruneEmbeddingStatus', () => {
     await pruneEmbeddingStatus(repos as unknown as Repos)
     expect(repos.embeddingStatus.deleteByEntityIds).not.toHaveBeenCalled()
     expect(repos.embeddingStatus.deleteByProfileId).not.toHaveBeenCalled()
+  })
+
+  it('deletes no profile rows when the profiles cannot be read (a failed read is not "all deleted")', async () => {
+    const repos = makeRepos({ chunkIds: [], existing: new Set(), statusProfiles: ['p1', 'p2'], liveProfiles: ['p1', 'p2'] })
+    repos.embeddingProfiles.findAllOrThrow.mockRejectedValue(new Error('database is locked'))
+    const result = await pruneEmbeddingStatus(repos as unknown as Repos)
+    expect(repos.embeddingStatus.deleteByProfileId).not.toHaveBeenCalled()
+    expect(result.deadProfileRows).toBe(0)
   })
 
   it('never throws', async () => {

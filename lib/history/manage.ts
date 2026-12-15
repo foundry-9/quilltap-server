@@ -194,8 +194,9 @@ export async function markEntryReviewed(ownerKind: 'project' | 'group', ownerId:
 }
 
 /**
- * Delete an entry's document (through the documents core) and settle its row.
- * An entry already gone from the store is only cleared.
+ * Delete an entry's document (through the documents core) and settle its row
+ * as `discarded`, so Recent History stops offering its leads. An entry
+ * already gone from the store is only cleared.
  */
 export async function deleteEntry(ownerKind: 'project' | 'group', ownerId: string, filingId: string): Promise<'deleted' | 'cleared'> {
   const filing = await filingOfOwner(ownerKind, ownerId, filingId)
@@ -205,16 +206,18 @@ export async function deleteEntry(ownerKind: 'project' | 'group', ownerId: strin
     const result = await deleteHistoryDocument(filing.mountPointId, filing.path)
     if (result === 'deleted') outcome = 'deleted'
   }
-  await getRepositories().historyFilings.markSettled(filing.id, 'reviewed', new Date().toISOString())
+  await getRepositories().historyFilings.markSettled(filing.id, 'discarded', new Date().toISOString())
   moduleLogger.info('History entry deleted', { filingId, outcome })
   publishRealtime('histories')
   return outcome
 }
 
-/** Clear an entry whose document is gone. */
+/** Clear an entry whose document is gone: settled as `discarded`, out of Recent History. */
 export async function clearGoneEntry(ownerKind: 'project' | 'group', ownerId: string, filingId: string): Promise<void> {
   const filing = await filingOfOwner(ownerKind, ownerId, filingId)
-  await getRepositories().historyFilings.markSettled(filing.id, 'reviewed', new Date().toISOString())
+  const status = filing.kind === 'entry' ? 'discarded' : 'reviewed'
+  await getRepositories().historyFilings.markSettled(filing.id, status, new Date().toISOString())
+  moduleLogger.debug('History filing cleared', { filingId, kind: filing.kind, status })
   publishRealtime('histories')
 }
 
@@ -227,9 +230,4 @@ export async function deleteHistoryOfOwner(ownerKind: 'project' | 'group', owner
   await repos.historyFilings.deleteByHistoryId(history.id)
   await repos.histories.delete(history.id)
   moduleLogger.info('History deleted with its owner', { historyId: history.id, ownerKind, ownerId })
-}
-
-/** Forget a chat's sweep cursors (the chat is being deleted). Its closes go by the chat's cascade. */
-export async function deleteHistoryCursorsOfChat(chatId: string): Promise<void> {
-  await getRepositories().historySweepCursors.deleteByChatId(chatId)
 }

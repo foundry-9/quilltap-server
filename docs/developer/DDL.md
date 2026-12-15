@@ -1140,7 +1140,7 @@ CREATE TABLE "history_filings" (
   "facts" TEXT NOT NULL DEFAULT '[]', -- JSON: a proposal's world-change facts
   "proposedText" TEXT,                -- a proposal's whole standing-facts file
   "baseMtime" REAL,                   -- the file's mtime the proposal was built against (NULL: no file)
-  "status" TEXT NOT NULL,             -- entry: 'unreviewed' | 'reviewed'; proposal: 'pending' | 'accepted' | 'discarded'
+  "status" TEXT NOT NULL,             -- entry: 'unreviewed' | 'reviewed' | 'discarded' (deleted or cleared; left out of Recent History); proposal: 'pending' | 'accepted' | 'discarded'
   "filedAt" TEXT NOT NULL,
   "settledAt" TEXT,
   "createdAt" TEXT NOT NULL,

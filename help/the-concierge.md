@@ -58,7 +58,7 @@ The Concierge never moves a chat out of Unmoderated, so it will not undo your ch
 
 ### Locked
 
-Only the usual providers are used. If one refuses, the refusal stands and the Concierge posts a note saying so. The Concierge never moves a Locked chat. Use this for a chat that must never reach an uncensored model, such as a chat other people might see.
+Only the usual providers are used. If one refuses, the refusal stands and the Concierge posts a note saying so. The refused request is not sent anywhere else: not to an uncensored profile, and not to the profile's fallback (its understudy or a drafted stand-in; see [Connection Profiles](connection-profiles.md)). A Locked chat still uses the fallback when a provider is down or rate-limited. The Concierge never moves a Locked chat. Use this for a chat that must never reach an uncensored model, such as a chat other people might see.
 
 ### Where the mode shows
 

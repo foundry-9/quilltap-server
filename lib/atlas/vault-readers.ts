@@ -154,6 +154,8 @@ export interface AtlasFolderScan {
   duplicatePaths: Set<string>;
   /** The files that became {@link AtlasFolderScan.records}: the only ones a projection may sweep. */
   ownedPaths: Set<string>;
+  /** Each record's file, by id. */
+  pathById: Map<string, string>;
 }
 
 /** Every entry record in a mount's `Atlas/`. */
@@ -188,6 +190,7 @@ export async function scanAtlasFolder(mountPointId: string): Promise<AtlasFolder
   const records: AtlasRecord[] = [];
   const duplicatePaths = new Set<string>();
   const ownedPaths = new Set<string>();
+  const pathById = new Map<string, string>();
   const liveNames = new Map<string, string>();
   for (const { path, record } of parsed) {
     if (winnerPath.get(record.id) !== path) {
@@ -203,6 +206,7 @@ export async function scanAtlasFolder(mountPointId: string): Promise<AtlasFolder
     }
     records.push(record);
     ownedPaths.add(path);
+    pathById.set(record.id, path);
     if (!record.archivedAt) {
       const key = foldItemName(record.name);
       const first = liveNames.get(key);
@@ -227,5 +231,5 @@ export async function scanAtlasFolder(mountPointId: string): Promise<AtlasFolder
     op: 'read',
     context: 'atlas',
   });
-  return { records, duplicatePaths, ownedPaths };
+  return { records, duplicatePaths, ownedPaths, pathById };
 }

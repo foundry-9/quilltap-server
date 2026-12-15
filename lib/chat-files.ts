@@ -35,6 +35,7 @@ import { removeReplacedStoredFile } from './files/overwrite-utils';
 import { projectOwnStoreId } from './projects/project-file-stats';
 import type { DocMountFileLinkWithContent } from './schemas/mount-index.types';
 import { getErrorMessage } from '@/lib/error-utils';
+import { buildMountBlobUrl, buildMountFileItemUrl } from '@/lib/files/mount-file-url';
 
 export interface ChatFileUploadResult {
   id: string;
@@ -605,7 +606,7 @@ async function loadMountFileAsAttachment(
         // `filepath` only, never `url`: see the note on the blob branch below.
         return {
           id: requestedId,
-          filepath: `/api/v1/mount-points/${mountLink.mountPointId}/files/${encodeURI(mountLink.relativePath)}`,
+          filepath: buildMountFileItemUrl(mountLink.mountPointId, mountLink.relativePath),
           filename: mountLink.originalFileName ?? mountLink.fileName,
           mimeType: textMime,
           size: buffer.length,
@@ -646,7 +647,7 @@ async function loadMountFileAsAttachment(
   // and NanoGPT as an unfetchable image and the turn died with a 400 (bug 174).
   return {
     id: requestedId,
-    filepath: `/api/v1/mount-points/${mountLink.mountPointId}/blobs/${encodeURI(mountLink.relativePath)}`,
+    filepath: buildMountBlobUrl(mountLink.mountPointId, mountLink.relativePath),
     filename: mountLink.originalFileName ?? mountLink.fileName,
     mimeType: outputMimeType,
     size: buffer.length,

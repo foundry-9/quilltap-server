@@ -165,6 +165,36 @@ describe('regenerateMessageAsSwipe', () => {
     })
   })
 
+  // A re-roll is filed like a turn's reply: the seat's own name tag stripped
+  // and the line cut where the model began another participant's turn.
+  it('strips its own name tag and cuts at a foreign speaker before filing', async () => {
+    const { buildMessageContext } = require('@/lib/services/chat-message/context-builder.service')
+    buildMessageContext.mockResolvedValueOnce({
+      formattedMessages: [{ role: 'system', content: 'system prompt for Abigail' }],
+      builtContext: { seatNames: { ownTerms: ['Abigail'], foreignTerms: ['Bram'], anchorName: 'Abigail' } },
+      isInitialMessage: false,
+    })
+    const saved = streamChunks.splice(0, streamChunks.length,
+      { content: '[Abigail] I pour the tea and wait.', done: false },
+      { content: '\n\n[Bram] I drink it all and leave.', done: false },
+      { content: '', done: true, rawResponse: {} },
+    )
+    try {
+      const repos = buildRepos()
+      const target = makeMessage('msg-abigail', 'ASSISTANT', now + 100, 'p-abigail')
+      const allMessages = [makeMessage('msg-user', 'USER', now, 'p-revenant'), target]
+
+      const newSwipe = await regenerateMessageAsSwipe({ repos, userId: 'user-1', chat, targetMessage: target, allMessages })
+
+      expect(newSwipe.content).toBe('I pour the tea and wait.')
+      expect((repos as any).chats.addMessage).toHaveBeenCalledWith(
+        'chat-1', expect.objectContaining({ content: 'I pour the tea and wait.' }),
+      )
+    } finally {
+      streamChunks.splice(0, streamChunks.length, ...saved)
+    }
+  })
+
   it('attributes the new swipe to the original message participant and groups it in place', async () => {
     const repos = buildRepos()
     const target = makeMessage('msg-abigail', 'ASSISTANT', now + 100, 'p-abigail')

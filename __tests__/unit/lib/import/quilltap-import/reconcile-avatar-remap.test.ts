@@ -46,6 +46,7 @@ function makeIdMaps(overrides: IdMapOverrides = {}): any {
     wardrobeItems: new Map(),
     messages: new Map(),
     writtenChats: new Set(),
+    sceneCloses: new Map(),
     writtenRows: new Set(),
     ...overrides,
   };

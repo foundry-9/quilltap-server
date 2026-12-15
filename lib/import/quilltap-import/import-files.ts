@@ -48,6 +48,8 @@ import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { getErrorMessage } from '@/lib/error-utils';
 import { findStoredFilesBySha256, type StoredFileRecord } from '@/lib/files/stored-file-records';
+import { getProjectDocumentStore } from '@/lib/file-storage/project-store-bridge';
+import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
 
 const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
 
@@ -338,17 +340,39 @@ interface StoredFileImportState {
 }
 
 /**
- * A live link that already holds these exact bytes, in any store (#659): one
- * Quilltap filed with meta first, else the oldest. Null when the content is
- * not stored here. The bundle carries the bytes as they were stored, so a
- * file this instance (or another) already holds matches by hash.
+ * The store a file's write would land in: the project's own store for a
+ * project's file, else Quilltap Uploads. Null when that store cannot be
+ * found (the write then reports why).
+ */
+async function targetStoreIdFor(projectId: string | null): Promise<string | null> {
+  if (projectId) return (await getProjectDocumentStore(projectId))?.mountPointId ?? null;
+  return (await getUserUploadsStore())?.mountPointId ?? null;
+}
+
+/**
+ * A live link that already holds these exact bytes in the store the file
+ * would be written to (#659): one Quilltap filed with meta first, else the
+ * oldest. Null when that store does not hold the content. The bundle carries
+ * the bytes as they were stored, so a file this instance (or another)
+ * already holds matches by hash. A copy in another store (another project's,
+ * a character's vault) is not reused: the file would then not be in its own
+ * project's store, and its references would point into a store the project
+ * does not own.
  */
 async function findSameContent(
   sha256: string,
+  targetStoreId: string,
   repos: RepositoryContainer,
   writtenHere: ReadonlySet<string>,
 ): Promise<StoredFileRecord | null> {
-  const records = (await findStoredFilesBySha256(sha256, repos)).filter((record) => !writtenHere.has(record.linkId));
+  const all = await findStoredFilesBySha256(sha256, repos);
+  const records = all.filter((record) => !writtenHere.has(record.linkId) && record.link.mountPointId === targetStoreId);
+  if (records.length === 0 && all.length > 0) {
+    moduleLogger.debug('Imported file\'s bytes are stored only in other stores; writing a copy into its own', {
+      targetStoreId,
+      linksWithHash: all.length,
+    });
+  }
   return records.find((record) => record.meta) ?? records[0] ?? null;
 }
 
@@ -418,13 +442,17 @@ async function importIncomingStoredFile(
       const bytes = Buffer.from(file.dataBase64 as string, 'base64');
       const kept = await subjectsOf();
 
-      // The same bytes already stored here (a Document Stores bundle imported
-      // first, another instance's export of the same file): use that link
-      // rather than file a second copy (#659). `duplicate` asks for copies,
-      // so it always writes. The bundle's meta fills a link that has none, or
-      // replaces it under `overwrite`; its subjects are added either way.
-      if (options.conflictStrategy !== 'duplicate') {
-        const same = await findSameContent(sha256OfBuffer(bytes), repos, state.written);
+      const projectId = await projectHere(file, idMaps, repos, warnings);
+
+      // The same bytes already stored in the store this file would land in (a
+      // Document Stores bundle imported first, another instance's export of
+      // the same file): use that link rather than file a second copy (#659).
+      // `duplicate` asks for copies, so it always writes. The bundle's meta
+      // fills a link that has none, or replaces it under `overwrite`; its
+      // subjects are added either way.
+      const targetStoreId = options.conflictStrategy !== 'duplicate' ? await targetStoreIdFor(projectId) : null;
+      if (targetStoreId) {
+        const same = await findSameContent(sha256OfBuffer(bytes), targetStoreId, repos, state.written);
         if (same) {
           const write = linkMetaWriteFor(file, tags, kept);
           if (write && (!same.meta || options.conflictStrategy === 'overwrite')) {
@@ -446,7 +474,6 @@ async function importIncomingStoredFile(
           return { id: same.linkId };
         }
       }
-      const projectId = await projectHere(file, idMaps, repos, warnings);
 
       // Same two bridges the backup restore uses: project-bound files land in
       // their project's own store under their folder, everything else in the

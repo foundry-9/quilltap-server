@@ -61,7 +61,7 @@ jest.mock('@/lib/database/repositories/main-db', () => ({
   requireMainDb: jest.fn(() => (global as Record<string, unknown>).__testMainDb),
 }));
 jest.mock('@/lib/mount-index/reach', () => ({ classifyMount: jest.fn() }));
-jest.mock('@/lib/file-storage/manager', () => ({ fileStorageManager: { readRaw: jest.fn() } }));
+jest.mock('@/lib/file-storage/manager', () => ({ fileStorageManager: { readRawOrThrow: jest.fn() } }));
 // The retired rows are read on the server's main connection: the test's.
 jest.mock('@/lib/database/backends/sqlite/client', () => ({
   ...jest.requireActual('@/lib/database/backends/sqlite/client'),
@@ -176,7 +176,7 @@ beforeEach(() => {
     docMountPoints: { findAll: jest.fn(async () => []) },
   } as never);
 
-  jest.mocked(fileStorageManager.readRaw).mockImplementation(async (key: string) =>
+  jest.mocked(fileStorageManager.readRawOrThrow).mockImplementation(async (key: string) =>
     (key === `${DISK_ROW}/scan.png` ? Buffer.from('scan bytes') : null));
   // The bridge's write, made real: a content row, its blob and a link in Uploads.
   jest.mocked(writeLibraryFileBytes).mockImplementation(async () => {

@@ -17,7 +17,9 @@
  * the reads are reads and the deletes are buffered writes the parent replays.
  *
  * When the mount index cannot be read the chunk half deletes nothing: an
- * unreadable index must never look like an empty one.
+ * unreadable index must never look like an empty one. Likewise the profile
+ * half reads the profiles strictly: an unreadable profile table deletes no
+ * profile's rows.
  *
  * @module embedding/prune-embedding-status
  */
@@ -65,7 +67,11 @@ export async function pruneEmbeddingStatus(repos: Repos = getRepositories()): Pr
 
     const statusProfileIds = await repos.embeddingStatus.listProfileIds()
     if (statusProfileIds.length > 0) {
-      const live = new Set((await repos.embeddingProfiles.findAll()).map(p => p.id))
+      // Strict read: `findAll` answers a failed read with [], which would
+      // read as "every profile deleted" and drop every profile's rows. A
+      // throw here lands in the catch below and removes nothing more.
+      const live = new Set((await repos.embeddingProfiles.findAllOrThrow()).map(p => p.id))
+      logger.debug('Live embedding profiles read for the prune', { live: live.size, statusProfiles: statusProfileIds.length })
       for (const profileId of statusProfileIds) {
         if (live.has(profileId)) continue
         await repos.embeddingStatus.deleteByProfileId(profileId)

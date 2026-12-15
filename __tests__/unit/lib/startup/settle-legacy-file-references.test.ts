@@ -50,7 +50,7 @@ jest.mock('@/lib/database/backends/sqlite/mount-index-client', () => ({
 }));
 jest.mock('@/lib/database/repositories/main-db', () => ({ requireMainDb: jest.fn() }));
 jest.mock('@/lib/mount-index/reach', () => ({ classifyMount: jest.fn() }));
-jest.mock('@/lib/file-storage/manager', () => ({ fileStorageManager: { readRaw: jest.fn() } }));
+jest.mock('@/lib/file-storage/manager', () => ({ fileStorageManager: { readRawOrThrow: jest.fn() } }));
 // The retired rows, read on the server's main connection: the test's rows
 // here, and the rehydrate's `mount-blob:` rows from the test's main database.
 jest.mock('@/migrations/lib/legacy-file-rows', () => ({
@@ -211,7 +211,7 @@ beforeEach(() => {
       : { scope: 'project', ownerId: 'project-1', ownerName: 'Project', archived: false } as never);
 
   // Loose bytes by storage key; `file-disk-gone`'s are gone.
-  jest.mocked(fileStorageManager.readRaw).mockImplementation(async (storageKey: string) => {
+  jest.mocked(fileStorageManager.readRawOrThrow).mockImplementation(async (storageKey: string) => {
     const row = fileRows.find(r => r.storageKey === storageKey);
     if (!row || row.id === 'file-disk-gone') return null;
     return Buffer.from(`bytes of ${row.id}`);
@@ -262,11 +262,28 @@ describe('settleLegacyFileReferences', () => {
     expect(result).toMatchObject({ filed: 1, noBytes: 1, errors: 0, done: true });
   });
 
+  it('an unreadable file is an error, not "no bytes": the retarget stays undone so the files table is not dropped', async () => {
+    jest.mocked(fileStorageManager.readRawOrThrow).mockImplementation(async (storageKey: string) => {
+      const row = fileRows.find(r => r.storageKey === storageKey);
+      if (row?.id === 'file-disk') throw new Error("Failed to download file: EACCES: permission denied");
+      if (!row || row.id === 'file-disk-gone') return null;
+      return Buffer.from(`bytes of ${row.id}`);
+    });
+
+    const result = await settleLegacyFileReferences();
+
+    expect(writeLibraryFileBytes).not.toHaveBeenCalled();
+    expect(aliasStore.has('file-disk')).toBe(false);
+    expect(mainDb.prepare('SELECT storyBackgroundImageId AS v FROM chats WHERE id = ?').get('chat-1')).toEqual({ v: 'file-disk' });
+    expect(result).toMatchObject({ filed: 0, noBytes: 1, done: false });
+    expect(result.errors).toBeGreaterThan(0);
+  });
+
   it('writes no row, and leaves a stray to the stray-file tool (refactor 4.17 Phase 11)', async () => {
     await settleLegacyFileReferences();
     // The alias is the memo; the rows are read, never written.
     expect(fileRows).toEqual(fileRowsBefore);
-    expect(fileStorageManager.readRaw).not.toHaveBeenCalledWith('dropped/by-hand.png');
+    expect(fileStorageManager.readRawOrThrow).not.toHaveBeenCalledWith('dropped/by-hand.png');
     expect(aliasStore.has('file-stray')).toBe(false);
   });
 
@@ -418,7 +435,7 @@ describe('settleLegacyFileReferences', () => {
   });
 
   it('a row whose bytes are missing from disk names nothing and does not hold the step open', async () => {
-    jest.mocked(fileStorageManager.readRaw).mockResolvedValue(null);
+    jest.mocked(fileStorageManager.readRawOrThrow).mockResolvedValue(null);
 
     const result = await settleLegacyFileReferences();
 
@@ -457,8 +474,8 @@ describe('settleLegacyFileReferences', () => {
 
     const result = await settleLegacyFileReferences();
 
-    expect(fileStorageManager.readRaw).toHaveBeenCalledWith('dropped/by-hand.png');
-    expect(fileStorageManager.readRaw).not.toHaveBeenCalledWith('dropped/other.png');
+    expect(fileStorageManager.readRawOrThrow).toHaveBeenCalledWith('dropped/by-hand.png');
+    expect(fileStorageManager.readRawOrThrow).not.toHaveBeenCalledWith('dropped/other.png');
     expect(mainDb.prepare('SELECT defaultImageId AS v FROM characters').get()).toEqual({ v: 'link-recovered' });
     expect(result).toMatchObject({ straysLeft: 1, done: true });
   });
@@ -466,7 +483,7 @@ describe('settleLegacyFileReferences', () => {
   it('a stray an item picture names is filed too', async () => {
     inventory.get(STORE)!.push({ id: 'item-4', imageFileId: 'file-stray' });
     const result = await settleLegacyFileReferences();
-    expect(fileStorageManager.readRaw).toHaveBeenCalledWith('dropped/by-hand.png');
+    expect(fileStorageManager.readRawOrThrow).toHaveBeenCalledWith('dropped/by-hand.png');
     expect(result).toMatchObject({ straysLeft: 0, done: true });
   });
 

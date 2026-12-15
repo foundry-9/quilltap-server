@@ -841,13 +841,27 @@ export function nextTurnSeq(streaming: Pick<StreamingState, 'nextTurnSeq'>): num
  * reads `streaming.reasoningContent` directly (not over SSE).
  */
 export function applyReasoningChunk(
-  streaming: Pick<StreamingState, 'reasoningContent'>,
+  streaming: StreamingState,
   chunk: { reasoningContent?: string },
   controller: ReadableStreamDefaultController<Uint8Array>,
   encoder: TextEncoder,
 ): void {
   if (!chunk.reasoningContent) return
   if (chunk.reasoningContent === streaming.reasoningContent) return
+  const previous = streaming.reasoningContent ?? ''
+  if (previous.length > 0 && !chunk.reasoningContent.startsWith(previous)) {
+    // Not a continuation of the thinking so far: a new provider call has begun
+    // (a tool-loop continuation, the force-final pass, a retry) and its
+    // reasoning restarts from empty. Close the last call's run, then measure
+    // the new call from its own start — the segment cursor belongs to a call,
+    // not to the turn, or a later call's thinking is lost or cut mid-sentence.
+    flushReasoningSegment(streaming)
+    streaming.reasoningFlushedLen = 0
+    logger.debug('[Reasoning] A new provider call began; segment cursor reset', {
+      previousLength: previous.length,
+      segments: streaming.reasoningSegments?.length ?? 0,
+    })
+  }
   streaming.reasoningContent = chunk.reasoningContent
   safeEnqueue(controller, encodeReasoningChunk(encoder, chunk.reasoningContent))
 }

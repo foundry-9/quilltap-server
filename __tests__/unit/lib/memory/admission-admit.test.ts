@@ -96,6 +96,15 @@ describe('admitCandidate (parent)', () => {
     expect(busMock.publishRealtime).toHaveBeenCalledWith('memories')
   })
 
+  it('searches past rows the caller is retiring, and inserts instead of folding into one (scene close, H2)', async () => {
+    seedMemory(store, { id: 'doomed-episode', content: 'Friday keeps the ledger.', embedding: LEDGER })
+    vectors.set('Friday keeps the ledger', LEDGER)
+    const outcome = await admitCandidate(candidate('Friday keeps the ledger'), NO_TIME, { ...OPTS, searchPast: ['doomed-episode'] })
+    expect(outcome.action).toEqual({ kind: 'insert' })
+    expect(outcome.memory!.id).not.toBe('doomed-episode')
+    expect(store.rows.get('doomed-episode')!.reinforcementCount).toBe(1)
+  })
+
   it('absorbs a near-duplicate by count only', async () => {
     seedMemory(store, { id: 'ledger', content: 'Friday keeps the ledger.', embedding: LEDGER })
     vectors.set('Friday keeps the ledger', LEDGER)
