@@ -2,7 +2,7 @@
 
 ## Recent Changes
 
-### 4.19-dev
+### 4.19.0
 
 #### Features
 
