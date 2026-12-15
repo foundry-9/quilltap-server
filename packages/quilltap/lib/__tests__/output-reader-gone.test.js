@@ -36,6 +36,22 @@ describe('guardProcessStreams: a reader that has gone (#644)', () => {
     expect(output.isPipeClosed()).toBe(false);
   });
 
+  it('keeps one listener on a stream however many times the module loads', () => {
+    const stdout = new EventEmitter();
+    const stderr = new EventEmitter();
+    let latest;
+    for (let i = 0; i < 12; i++) {
+      latest = freshOutput();
+      latest.guardProcessStreams([stdout, stderr]);
+    }
+
+    expect(stdout.listenerCount('error')).toBe(1);
+    expect(stderr.listenerCount('error')).toBe(1);
+    // The newest copy owns the listener, so its state is the one that moves.
+    stdout.emit('error', Object.assign(new Error('EPIPE'), { code: 'EPIPE' }));
+    expect(latest.isPipeClosed()).toBe(true);
+  });
+
   it('still throws any other write error', () => {
     const output = freshOutput();
     const stdout = new EventEmitter();
