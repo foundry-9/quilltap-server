@@ -42,7 +42,6 @@ import type {
   ProjectScenarioOption,
   RoleplayTemplateOption,
   SelectedCharacter,
-  UserControlledCharacter,
 } from '../types'
 import type { TimestampConfig } from '@/lib/schemas/types'
 import type { OutfitSelectionMode } from '@/lib/schemas/wardrobe.types'
@@ -60,6 +59,8 @@ import { toAutonomousSettingsHint, type AutonomousSettingsHint } from '../autono
 import { resolveDefaultSystemPromptId } from '@/lib/characters/default-system-prompt'
 import { settingsCardHref } from '@/lib/settings/hrefs'
 import { getErrorMessage } from '@/lib/error-utils'
+import { newChatBlocker } from '../new-chat-blocker'
+import { defaultSeatPlan, type DefaultSeatPlan } from '../default-seat'
 
 export interface UseNewChatOptions {
   initialCharacterId?: string
@@ -71,8 +72,8 @@ export interface UseNewChatOptions {
   continuationFromChatId?: string
   /** Pre-selected LLM character IDs (continuation mode). */
   initialSelectedCharacterIds?: string[]
-  /** Pre-selected user-controlled character ID. */
-  initialUserCharacterId?: string | null
+  /** The characters the operator played in the source chat, ticked (continuation mode). */
+  initialUserCharacterIds?: string[]
   /** The source chat's choices, carried over as the operator's own (continuation mode). */
   initialImageProfileId?: string | null
   initialAvatarGenerationEnabled?: boolean
@@ -104,7 +105,6 @@ export interface UseNewChatReturn {
   characters: Character[]
   profiles: ConnectionProfile[]
   imageProfiles: ImageProfile[]
-  userControlledCharacters: UserControlledCharacter[]
   project: Project | null
   projectScenarios: ProjectScenarioOption[]
   generalScenarios: GeneralScenarioOption[]
@@ -143,7 +143,18 @@ export interface UseNewChatReturn {
   /** Only what the operator changed. */
   overrides: NewChatOverrides
   setOverrides: React.Dispatch<React.SetStateAction<NewChatOverrides>>
+  /**
+   * The mode: *Autonomous room* (true) or *Chat as* (false). Switching to a
+   * room hands every played seat to the AI and remembers who was ticked;
+   * switching back ticks them again.
+   */
   setAutonomousEnabled: (enabled: boolean) => void
+  /** Tick or untick a cast member as a character the operator plays. */
+  setSeatPlayed: (characterId: string, played: boolean) => void
+  /** True once the cast has been seeded from the roster (the seat it chose is known). */
+  castSeeded: boolean
+  /** Why the chat cannot start as it stands, or null ({@link newChatBlocker}). */
+  blocker: string | null
   /** Call when the cast changes by hand: a character's own scenario leaves with them. */
   handleCastChanged: () => void
   /**
@@ -282,6 +293,18 @@ export function seat(character: Character, controlledBy: 'llm' | 'user', profile
   }
 }
 
+/** The cast with a {@link DefaultSeatPlan} applied: a seat ticked, or a played seat added. */
+function applyDefaultSeatPlan(
+  cast: SelectedCharacter[],
+  plan: DefaultSeatPlan,
+  profiles: ConnectionProfile[],
+): SelectedCharacter[] {
+  if (!plan) return cast
+  if (plan.kind === 'add') return [...cast, seat(plan.character, 'user', profiles)]
+  const ids = new Set(plan.characterIds)
+  return cast.map((sc) => (ids.has(sc.character.id) ? seat(sc.character, 'user', profiles) : sc))
+}
+
 /** The casting-defaults read for a prospective cast. */
 export function useCastingDefaults(input: {
   selectedCharacters: SelectedCharacter[]
@@ -322,7 +345,7 @@ export function useNewChat(options: UseNewChatOptions = {}): UseNewChatReturn {
     projectId,
     continuationFromChatId,
     initialSelectedCharacterIds,
-    initialUserCharacterId,
+    initialUserCharacterIds,
     initialAutonomous = false,
   } = options
   const navigate = useWorkspaceNavigate()
@@ -340,7 +363,8 @@ export function useNewChat(options: UseNewChatOptions = {}): UseNewChatReturn {
 
   const [selectedCharacters, setSelectedCharacters] = useState<SelectedCharacter[]>([])
   const [overrides, setOverrides] = useState<NewChatOverrides>(() => initialOverridesFrom(options))
-  const [autonomousEnabled, setAutonomousEnabled] = useState(initialAutonomous)
+  const [autonomousEnabled, setAutonomousEnabledState] = useState(initialAutonomous)
+  const [castSeeded, setCastSeeded] = useState(false)
 
   // --- Reference data ------------------------------------------------------
 
@@ -369,10 +393,6 @@ export function useNewChat(options: UseNewChatOptions = {}): UseNewChatReturn {
         isBuiltIn: Boolean(t.isBuiltIn),
       })),
     [templatesQuery.data],
-  )
-  const userControlledCharacters = useMemo(
-    () => characters.filter((c) => c.controlledBy === 'user'),
-    [characters],
   )
   const project = useMemo(
     () => availableProjects.find((p) => p.id === selectedProjectId) ?? null,
@@ -484,75 +504,115 @@ export function useNewChat(options: UseNewChatOptions = {}): UseNewChatReturn {
   const castSeededRef = useRef(false)
   const loading = charactersQuery.isPending || profilesQuery.isPending
   const initialSelectedKey = (initialSelectedCharacterIds || []).join(',')
+  const initialUserKey = (initialUserCharacterIds || []).join(',')
+  const isContinuationSeed = Boolean(initialSelectedKey || initialUserKey)
+  // The seat is chosen once, from the roster as it stands when the dialog
+  // opens. A cached roster with a re-read in flight (a partner or "You play
+  // this character" just changed on the character page) is waited out, or the
+  // seed would latch the old answer.
+  const rosterSettling = charactersQuery.isFetching
   useEffect(() => {
-    if (castSeededRef.current || loading) return
+    if (castSeededRef.current || loading || rosterSettling) return
     castSeededRef.current = true
-    const seeded: SelectedCharacter[] = []
-    if (initialSelectedKey) {
-      // Continuation: the source chat's LLM cast, plus who the operator played.
-      for (const cid of initialSelectedKey.split(',')) {
+    let seeded: SelectedCharacter[] = []
+    if (isContinuationSeed) {
+      // Continuation: the source chat's cast, with everyone the operator played
+      // ticked (an autonomous room's continuation plays nobody).
+      const played = new Set(initialAutonomous || !initialUserKey ? [] : initialUserKey.split(','))
+      const ids = [...(initialSelectedKey ? initialSelectedKey.split(',') : []), ...played]
+      for (const cid of ids) {
         const char = characters.find((c) => c.id === cid)
-        if (char) seeded.push(seat(char, 'llm', profiles))
-      }
-      if (initialUserCharacterId && !initialAutonomous) {
-        const userChar = characters.find((c) => c.id === initialUserCharacterId)
-        if (userChar && !seeded.some((sc) => sc.character.id === userChar.id)) {
-          seeded.push(seat(userChar, 'user', profiles))
+        if (char && !seeded.some((sc) => sc.character.id === cid)) {
+          seeded.push(seat(char, played.has(cid) ? 'user' : 'llm', profiles))
         }
       }
     } else if (initialCharacterId) {
       const char = characters.find((c) => c.id === initialCharacterId)
       if (char) {
         seeded.push(seat(char, 'llm', profiles))
-        // The character's default partner takes the operator's chair.
-        const partner = char.defaultPartnerId && !initialAutonomous
-          ? characters.find((c) => c.id === char.defaultPartnerId)
-          : null
-        if (partner && partner.id !== char.id) seeded.push(seat(partner, 'user', profiles))
+        // The default seat is chosen with the seed, so the dialog knows at once
+        // whether the picker can stay folded.
+        if (!initialAutonomous) seeded = applyDefaultSeatPlan(seeded, defaultSeatPlan(seeded, characters), profiles)
       } else {
         console.warn('[useNewChat] Seed character not in the roster', { initialCharacterId })
       }
     }
-    if (seeded.length > 0) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- a one-time seed from the asynchronously loaded roster, latched by castSeededRef
-      setSelectedCharacters(seeded)
-    }
-  }, [loading, characters, profiles, initialSelectedKey, initialCharacterId, initialUserCharacterId, initialAutonomous])
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- a one-time seed from the asynchronously loaded roster, latched by castSeededRef
+    if (seeded.length > 0) setSelectedCharacters(seeded)
+    setCastSeeded(true)
+  }, [loading, rosterSettling, characters, profiles, initialSelectedKey, initialUserKey, isContinuationSeed, initialCharacterId, initialAutonomous])
 
-  // When the cast is one LLM character — picked by hand, or seeded from a
-  // character page's Start Chat — their default partner takes the operator's
-  // empty chair, as the Play-As dropdown would. The partner is read from the
-  // live roster, not the seat's snapshot, so a seed taken from a stale cached
-  // row is corrected when the roster refreshes (#466). The rule fires once per
-  // (cast, partner) pair: a chair the operator cleared or filled by hand stays
-  // as they left it. A continuation's carried-over seat is the source chat's
-  // choice, so the rule stands aside there.
-  const prevPartnerKeyRef = useRef('')
-  const isContinuationSeed = Boolean(initialSelectedKey)
+  // The default seat rule (`default-seat.ts`) for a cast changed by hand. It
+  // fires once per (cast, mode, roster facts) key, so a seat the operator
+  // unticked stays unticked until the cast or the mode changes, and it never
+  // adds back a character the operator removed. A continuation brings its own
+  // seats, so the rule stands aside there.
+  const prevDefaultSeatKeyRef = useRef('')
+  const prevCastIdsRef = useRef<string[]>([])
+  const dismissedIdsRef = useRef(new Set<string>())
   useEffect(() => {
-    const llmCharacters = selectedCharacters.filter((sc) => sc.controlledBy === 'llm')
-    const currentIds = llmCharacters.map((sc) => sc.character.id).sort().join(',')
-    const lone = llmCharacters.length === 1 ? llmCharacters[0].character : null
-    const partnerId = lone
-      ? (characters.find((c) => c.id === lone.id) ?? lone).defaultPartnerId ?? null
-      : null
-    const key = `${currentIds}|${partnerId ?? ''}`
-    if (key === prevPartnerKeyRef.current) return
-    prevPartnerKeyRef.current = key
-    if (!lone || !partnerId || isContinuationSeed || autonomousEnabled) return
-    console.debug('[useNewChat] Seating the default partner in the operator\'s chair', {
-      characterId: lone.id,
-      partnerId,
+    if (!castSeeded) return
+    const currentIds = selectedCharacters.map((sc) => sc.character.id)
+    for (const gone of prevCastIdsRef.current) {
+      if (!currentIds.includes(gone)) dismissedIdsRef.current.add(gone)
+    }
+    prevCastIdsRef.current = currentIds
+    const castIds = [...currentIds].sort().join(',')
+    const lone = selectedCharacters.length === 1 ? selectedCharacters[0].character : null
+    const partnerId = lone ? (characters.find((c) => c.id === lone.id) ?? lone).defaultPartnerId ?? '' : ''
+    const personaIds = characters.filter((c) => c.controlledBy === 'user').map((c) => c.id).join(',')
+    const key = `${castIds}|${autonomousEnabled ? 'room' : 'as'}|${partnerId}|${personaIds}`
+    if (key === prevDefaultSeatKeyRef.current) return
+    prevDefaultSeatKeyRef.current = key
+    if (autonomousEnabled || isContinuationSeed) return
+    if (selectedCharacters.some((sc) => sc.controlledBy === 'user')) return
+    const plan = defaultSeatPlan(selectedCharacters, characters, dismissedIdsRef.current)
+    if (!plan) return
+    console.debug('[useNewChat] Applying the default seat', {
+      kind: plan.kind,
+      characterIds: plan.kind === 'tick' ? plan.characterIds : [plan.character.id],
     })
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- loop-safe: the partner is a non-LLM entry and the roster is unchanged, so the (cast, partner) key is unchanged on the re-run and this effect early-returns; the updater is idempotent
-    setSelectedCharacters((prev) => {
-      if (prev.some((sc) => sc.controlledBy === 'user')) return prev
-      if (prev.some((sc) => sc.character.id === partnerId)) return prev
-      const partner = userControlledCharacters.find((c) => c.id === partnerId)
-      if (!partner) return prev
-      return [...prev, seat(partner, 'user', profiles)]
-    })
-  }, [selectedCharacters, characters, isContinuationSeed, autonomousEnabled, userControlledCharacters, profiles])
+    setSelectedCharacters((prev) =>
+      prev.some((sc) => sc.controlledBy === 'user') ? prev : applyDefaultSeatPlan(prev, plan, profiles))
+  }, [castSeeded, selectedCharacters, characters, autonomousEnabled, isContinuationSeed, profiles])
+
+  // --- The mode and the ticks ---------------------------------------------
+
+  // Who was ticked when the operator switched to an autonomous room, for the
+  // life of the dialog: switching back ticks them again.
+  const rememberedPlayedIdsRef = useRef<string[]>([])
+  const setAutonomousEnabled = useCallback(
+    (enabled: boolean) => {
+      if (enabled === autonomousEnabled) return
+      if (enabled) {
+        const played = selectedCharacters.filter((sc) => sc.controlledBy === 'user').map((sc) => sc.character.id)
+        if (played.length > 0) rememberedPlayedIdsRef.current = played
+        setSelectedCharacters((prev) =>
+          prev.map((sc) => (sc.controlledBy === 'user' ? seat(sc.character, 'llm', profiles) : sc)))
+      } else {
+        const remembered = new Set(rememberedPlayedIdsRef.current)
+        setSelectedCharacters((prev) =>
+          prev.map((sc) => (remembered.has(sc.character.id) ? seat(sc.character, 'user', profiles) : sc)))
+      }
+      console.debug('[useNewChat] Mode switched', { autonomous: enabled })
+      setAutonomousEnabledState(enabled)
+    },
+    [autonomousEnabled, selectedCharacters, profiles],
+  )
+
+  const setSeatPlayed = useCallback(
+    (characterId: string, played: boolean) => {
+      setSelectedCharacters((prev) =>
+        prev.map((sc) =>
+          sc.character.id === characterId && (sc.controlledBy === 'user') !== played
+            ? seat(sc.character, played ? 'user' : 'llm', profiles)
+            : sc,
+        ))
+    },
+    [profiles],
+  )
+
+  const blocker = newChatBlocker(selectedCharacters, autonomousEnabled, profiles)
 
   // --- defaults ⊕ overrides ----------------------------------------------
 
@@ -604,30 +664,8 @@ export function useNewChat(options: UseNewChatOptions = {}): UseNewChatReturn {
   })
 
   const handleCreateChat = async (): Promise<{ chatId: string } | null> => {
-    if (selectedCharacters.length === 0) {
-      showErrorToast('Please select at least one character')
-      return null
-    }
-    const llmSelected = selectedCharacters.filter((sc) => sc.controlledBy === 'llm')
-    if (autonomousEnabled) {
-      if (llmSelected.length < 2) {
-        showErrorToast('Autonomous rooms need at least two LLM-controlled characters')
-        return null
-      }
-      if (selectedCharacters.some((sc) => sc.controlledBy === 'user')) {
-        showErrorToast('Autonomous rooms have no user — remove any character you play')
-        return null
-      }
-    }
-    const llmMissingProfile = llmSelected.filter((sc) => !sc.connectionProfileId)
-    if (llmMissingProfile.length > 0) {
-      showErrorToast(
-        `Please select a connection profile for: ${llmMissingProfile.map((sc) => sc.character.name).join(', ')}`,
-      )
-      return null
-    }
-    if (llmSelected.length === 0) {
-      showErrorToast('At least one character must be LLM-controlled')
+    if (blocker) {
+      console.warn('[useNewChat] Start refused by the dialog\'s rules', { blocker })
       return null
     }
 
@@ -692,7 +730,6 @@ export function useNewChat(options: UseNewChatOptions = {}): UseNewChatReturn {
     characters,
     profiles,
     imageProfiles,
-    userControlledCharacters,
     project,
     projectScenarios,
     generalScenarios,
@@ -720,6 +757,9 @@ export function useNewChat(options: UseNewChatOptions = {}): UseNewChatReturn {
     overrides,
     setOverrides,
     setAutonomousEnabled,
+    setSeatPlayed,
+    castSeeded,
+    blocker,
     handleCastChanged,
     hasTypedWork,
     handleCreateChat,

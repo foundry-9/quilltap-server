@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * lib/llm/pricing-fetcher.ts — prices read from a provider plugin's live
  * model catalog (NanoGPT's states them; a local provider's are free), through
  * the cached reader in lib/llm/model-catalog.ts.

@@ -6,8 +6,6 @@
  * the side that CHANGES (so `modify store` means the store is rewritten from
  * disk, not the other way round), and the exit code distinguishes "an
  * unresolved conflict" from "something failed" so a script can tell them apart.
- *
- * @jest-environment node
  */
 
 'use strict';

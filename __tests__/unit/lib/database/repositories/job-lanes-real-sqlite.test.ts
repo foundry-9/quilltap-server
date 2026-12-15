@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Job lanes (jobs 4.15) against a real in-memory SQLite database: the real
  * enqueue helpers stamp the rows, and the real `claimNextJob` SQL decides the
  * order. Same harness as queue-and-translator-real-sqlite.test.ts.

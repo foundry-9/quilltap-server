@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * One order for model facts (profile-kernel spec §5.11, Phase 12): the
  * profile, then the plugin's model table, the host's per-model tables, the
  * plugin's provider-wide `defaultContextWindow`, the host's per-provider

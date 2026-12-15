@@ -22,4 +22,16 @@ describe('chatUpdateRequestSchema is strict (#176)', () => {
     expect(chatUpdateRequestSchema.safeParse({ conciergeState: 'locked' }).success).toBe(true)
     expect(chatUpdateRequestSchema.safeParse({ turnMode: 'rotation' }).success).toBe(true)
   })
+
+  // #687: seats go through ?action=add-participant / update-participant, which
+  // hold the room-conversion gate and seatArrival. The PUT body refuses them.
+  it('refuses addParticipant and updateParticipant', () => {
+    const seat = '11111111-1111-4111-8111-111111111111'
+    expect(chatUpdateRequestSchema.safeParse({
+      addParticipant: { type: 'CHARACTER', characterId: seat, controlledBy: 'user' },
+    }).success).toBe(false)
+    expect(chatUpdateRequestSchema.safeParse({
+      updateParticipant: { participantId: seat, controlledBy: 'user' },
+    }).success).toBe(false)
+  })
 })

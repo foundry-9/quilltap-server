@@ -49,9 +49,10 @@
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--p-brand) 15%, transparent);
 }
 
-/* Wiki links are tinted chips; a broken one is greyed. */
+/* Wiki links are tinted chips; a broken one is greyed. The text is --p-wikilink,
+   a step deeper (lighter in dark) than the tint so it holds 4.5:1 on the hover chip. */
 .qt-wikilink {
-  color: var(--p-brand);
+  color: var(--p-wikilink);
   background: color-mix(in srgb, var(--p-brand) 10%, transparent);
 }
 .qt-wikilink:hover {

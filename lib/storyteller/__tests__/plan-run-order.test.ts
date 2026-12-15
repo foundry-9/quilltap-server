@@ -38,7 +38,15 @@ function bid(participantId: string, tier: StorytellerBid['tier']): StorytellerBi
   }
 }
 
-function setup(bids: StorytellerBid[], rotation: string[]) {
+function seat(id: string, extra: Record<string, unknown> = {}) {
+  return { id, type: 'CHARACTER', status: 'active', controlledBy: 'llm', characterId: `char-${id}`, ...extra }
+}
+
+function setup(
+  bids: StorytellerBid[],
+  rotation: string[],
+  chatOverrides: { participants?: Record<string, unknown>[]; impersonatingParticipantIds?: string[] } = {}
+) {
   const round: StorytellerRound = {
     id: 'round-1',
     chatId: 'chat-1',
@@ -51,7 +59,11 @@ function setup(bids: StorytellerBid[], rotation: string[]) {
   mockGetRepositories.mockReturnValue({
     storytellerRounds: { findById: jest.fn(async () => round) },
     chats: {
-      findById: jest.fn(async () => ({ id: 'chat-1', participants: bids.map((b) => ({ id: b.participantId })) })),
+      findById: jest.fn(async () => ({
+        id: 'chat-1',
+        participants: chatOverrides.participants ?? bids.map((b) => seat(b.participantId)),
+        impersonatingParticipantIds: chatOverrides.impersonatingParticipantIds ?? [],
+      })),
       getMessages: jest.fn(async () => []),
     },
   })
@@ -86,5 +98,33 @@ describe('planStorytellerRun speaking order', () => {
     expect(turns.map((t) => [t.participantId, t.concurrent])).toEqual([
       ['d', true], ['b', true], ['c', false], ['a', false],
     ])
+  })
+
+  // #686: seat control can move after the board opens.
+  it('drops a chosen seat the operator took over after the round opened', async () => {
+    setup([bid('a', 'simple'), bid('b', 'simple')], ['a', 'b'], { impersonatingParticipantIds: ['b'] })
+    const { turns } = await planStorytellerRun({
+      chatId: 'chat-1', roundId: 'round-1', participantIds: ['a', 'b'], order: 'sequential',
+    })
+    expect(turns.map((t) => t.participantId)).toEqual(['a'])
+  })
+
+  it('drops a seat now owned by the operator, removed, or made absent', async () => {
+    setup(
+      [bid('a', 'simple'), bid('b', 'simple'), bid('c', 'simple'), bid('d', 'simple')],
+      ['a', 'b', 'c', 'd'],
+      { participants: [seat('a'), seat('b', { controlledBy: 'user' }), seat('c', { status: 'absent' })] }
+    )
+    const { turns } = await planStorytellerRun({
+      chatId: 'chat-1', roundId: 'round-1', participantIds: ['a', 'b', 'c', 'd'], order: 'sequential',
+    })
+    expect(turns.map((t) => t.participantId)).toEqual(['a'])
+  })
+
+  it('refuses the run when no chosen seat is still the model\'s to play', async () => {
+    setup([bid('a', 'simple')], ['a'], { impersonatingParticipantIds: ['a'] })
+    await expect(planStorytellerRun({
+      chatId: 'chat-1', roundId: 'round-1', participantIds: ['a'], order: 'sequential',
+    })).rejects.toMatchObject({ status: 409 })
   })
 })

@@ -490,6 +490,33 @@ filed with the Enhancement form (`.github/ISSUE_TEMPLATE/enhancement.yml`), whos
 specs in [features/](features/). A design too long for an issue stays a spec file there, and the issue
 links to it. See [rules/workflow.md](rules/workflow.md#filing-enhancements).
 
+## The GitHub wiki
+
+The [wiki](https://github.com/foundry-9/quilltap-server/wiki) carries a one-way copy of the developer
+guides and the feature specs. `WIKI_PAGES` in [`scripts/sync-wiki.ts`](../../scripts/sync-wiki.ts) lists the mirrored guides,
+their wiki names and the sidebar sections; the `Wiki sync` workflow
+(`.github/workflows/wiki-sync.yml`) runs it on every push to `main` that touches `docs/developer/` and
+pushes the result to the wiki. It can also be run by hand from the Actions tab.
+
+- **Edit the guide here, never on the wiki.** Each mirrored page starts with a marker comment and a
+  banner naming its source; the next sync overwrites any wiki edit.
+- **Links:** a link to another mirrored page becomes a wiki link; a link to anything else in the
+  repository becomes a GitHub link on `main` (`raw` for images). Code blocks and inline code are left
+  as written.
+- **What the sync owns:** the pages it lists, any page carrying its marker (deleted once it is no longer
+  listed), and `_Sidebar.md` while that carries the marker. Any page written on the wiki itself is never
+  touched.
+- **The Home page** is [README.md](README.md) in this folder, the index of the developer docs. Add a new
+  guide to it as well as to `WIKI_PAGES`.
+- **Feature specs publish themselves.** Every `.md` file in [features/](features/) and
+  `features/complete/` is mirrored without being listed (`featurePages`): the roadmap as `Roadmap`,
+  each spec as `Feature-<file name>` under the sidebar's **Features** or **Completed features**
+  section, titled by its first `# ` heading less any `Feature:` prefix. The page name ignores the
+  folder, so a spec keeps its wiki URL when it moves to `complete/`. A new spec goes up on the next
+  push to `main`; a deleted one comes down.
+- **To publish another guide,** add it to `WIKI_PAGES`. To try a change locally, clone the wiki and run
+  `npx tsx scripts/sync-wiki.ts <wiki-checkout>`; it only writes files.
+
 ## Additional Documentation
 
 - [API Documentation](API.md) - REST endpoints and authentication

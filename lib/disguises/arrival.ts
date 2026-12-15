@@ -24,7 +24,7 @@
  * the LLM wearer is told privately, the company that knows (`inOnIt:
  * 'everyone'`) remembers the unmasking, and held mail for the disguise goes out.
  *
- * Design of record: docs/developer/features/disguises.md ("Arrivals").
+ * Design of record: docs/developer/features/complete/disguises.md ("Arrivals").
  *
  * @module disguises/arrival
  */

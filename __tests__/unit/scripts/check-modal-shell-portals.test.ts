@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * #645: scripts/check-modal-shell.mjs's portal rule. Inside the workspace a
  * dialog portals into the pane that opened it, through the shells' door; a
  * file that calls `createPortal(…, document.body)` itself fails unless

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Folder → database conversion (`convertMountPointToDatabase`), against real
  * SQLite and a real directory.
  *

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * One delete path for the mount index (Refactor 4.13). A link and everything
  * hanging from it — chunks, a hard-link group of one, the content row and its
  * document/blob payload — leave through `removeLinkTx` / `removeLinksTx` in

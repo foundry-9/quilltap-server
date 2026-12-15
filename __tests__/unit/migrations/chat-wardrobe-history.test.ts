@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The outfit history's two migrations against a real SQLite database: the
  * table (with its two unique indexes) and the one-time seed of a current
  * entry 0 per (chat, character) from every chat's equipped outfits.

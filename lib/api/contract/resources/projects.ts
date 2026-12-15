@@ -23,6 +23,7 @@ import {
   updateProjectSchema,
   updateToolSettingsSchema,
 } from '../schemas/projects';
+import { historyFilingActionSchema, updateHistorySchema } from '../schemas/history';
 
 export const projects = defineResource({
   name: 'projects',
@@ -43,6 +44,7 @@ export const projects = defineResource({
           'get-state': read("Get the project's state"),
           'get-background': read("Get the project's story background URL according to its display mode"),
           aesthetic: read("Read the project's Lantern or Aurora aesthetic file", { query: aestheticKindQuery }),
+          history: read("Read the project's running history, with the filings that want attention"),
         },
       },
       POST: {
@@ -51,6 +53,8 @@ export const projects = defineResource({
           'add-chat': write('Move a chat into the project', { agentOnly: true, input: addChatSchema }),
           'add-file': write("Move a file from Quilltap Uploads or another project's store into the project's store", { agentOnly: true, input: addFileSchema }),
           'update-tool-settings': write("Set the project's default disabled tools and tool groups", { input: updateToolSettingsSchema }),
+          'history-sweep': write("Queue a sweep of the project's history now; the sweep calls a provider"),
+          'history-filing': write("Mark a history entry reviewed, delete it, or accept or discard a standing-facts proposal (accepting may call a provider)", { input: historyFilingActionSchema }),
         },
       },
       PUT: {
@@ -58,6 +62,7 @@ export const projects = defineResource({
         actions: {
           'set-state': write("Replace the project's state"),
           aesthetic: write("Write the project's Lantern or Aurora aesthetic file; an empty body deletes it", { query: aestheticKindQuery }),
+          history: write("Start the project's running history, or change its sweep", { input: updateHistorySchema }),
         },
       },
       DELETE: {

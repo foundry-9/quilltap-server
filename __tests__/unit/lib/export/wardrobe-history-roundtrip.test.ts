@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Outfit history survives a `.qtap` round-trip: a chat with a five-entry
  * timeline, cursor at 2, exports as `wardrobe_history` records, assembles back
  * into `data.wardrobeHistory`, and remaps onto fresh ids with the same

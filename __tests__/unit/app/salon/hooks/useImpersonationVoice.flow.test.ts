@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * In Their Own Words — when the dialog spends a model call.
  *
  * Under `ask` the dialog opens on the draft alone and nothing is sent to a

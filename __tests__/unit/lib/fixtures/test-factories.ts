@@ -19,7 +19,6 @@ import type {
   RoleplayTemplate,
   PromptTemplate,
   MessageEvent,
-  FileEntry,
 } from '@/lib/schemas/types';
 import type {
   QuilltapExport,
@@ -412,38 +411,6 @@ export function createMockMessage(overrides: Partial<MessageEvent> = {}): Messag
     attachments: [],
     createdAt: now,
     participantId: null,
-    ...overrides,
-  };
-}
-
-/**
- * Create a mock FileEntry with defaults
- */
-export function createMockFileEntry(overrides: Partial<FileEntry> = {}): FileEntry {
-  const now = generateTimestamp();
-  const id = overrides.id || generateId();
-  const userId = generateId();
-  const storageKey = `users/${userId}/files/${id}.png`;
-
-  return {
-    id,
-    sha256: 'a'.repeat(64),
-    originalFilename: 'test-image.png',
-    mimeType: 'image/png',
-    size: 1024,
-    width: 512,
-    height: 512,
-    linkedTo: [],
-    source: 'UPLOADED',
-    category: 'IMAGE',
-    generationPrompt: null,
-    generationModel: null,
-    generationRevisedPrompt: null,
-    description: null,
-    tags: [],
-    storageKey,
-    createdAt: now,
-    updatedAt: now,
     ...overrides,
   };
 }

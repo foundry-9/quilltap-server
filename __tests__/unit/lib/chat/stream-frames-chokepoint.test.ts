@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `encodeFrame` (`lib/chat/stream-frames.ts`) is the only producer of
  * `data: …` bytes on the Salon turn path and on the agent surfaces that share
  * its helpers (refactor 4.12, stream frames §5.2 and Phase 3): the help chat,

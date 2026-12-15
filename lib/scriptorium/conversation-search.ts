@@ -14,6 +14,10 @@ import {
 } from '@/lib/embedding/literal-boost'
 import { getRepositories } from '@/lib/repositories/factory'
 import { createServiceLogger } from '@/lib/logging/create-logger'
+import { renderChunkAsHeard } from '@/lib/scriptorium/render-chat'
+import { hasWhisperTargets } from '@/lib/schemas/chat.types'
+import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types'
+import type { ConversationChunk } from '@/lib/schemas/scriptorium.types'
 
 const logger = createServiceLogger('ConversationSearch')
 
@@ -59,6 +63,13 @@ export interface ConversationSearchOptions {
    * whole instead of filtered out of an all-time top-K.
    */
   chatIds?: ReadonlySet<string>
+  /**
+   * Whether the seat `seatId` heard `message` — the visibility rule for a
+   * character's search (#692). The caller passes `filterWhisperMessages`, the
+   * one rule; this layer may not import it. Omitted, a character hears only
+   * the room: messages with no whisper targets.
+   */
+  seatHears?: (seatId: string, message: MessageEvent) => boolean
 }
 
 /**
@@ -67,6 +78,12 @@ export interface ConversationSearchOptions {
  * Scoped to conversations the given character participates in.
  * Loads embedded chunks for those conversations, computes cosine similarity
  * against the query embedding, and returns ranked results with conversation titles.
+ *
+ * The stored chunk text is the operator's view of a chat, whispers included;
+ * its embedding is the room's view, untargeted messages only (#698), so no
+ * whisper moves a chunk's score. A character's search returns each hit as the
+ * character's seat heard it (`selectHeardHits`); the operator-wide search
+ * returns them as stored.
  */
 export async function searchConversationChunks(
   queryEmbedding: Float32Array,
@@ -113,26 +130,29 @@ export async function searchConversationChunks(
     ? getLiteralPhrase(options.query)
     : null
 
-  const scoredAll = allChunks.map(chunk => {
+  const scoredAll: Candidate[] = allChunks.map(chunk => {
     const rawScore = cosineSimilarity(queryEmbedding, chunk.embedding!)
     const literalHit = literalPhrase
       ? containsLiteralPhrase(chunk.content, literalPhrase)
       : false
     return {
       chunk,
+      rawScore,
       score: literalHit ? applyLiteralBoost(rawScore) : rawScore,
       literalHit,
     }
   })
 
-  const scored = scoredAll
+  const ranked = scoredAll
     .filter(item => item.score >= minScore)
     .sort((a, b) => b.score - a.score)
-    .slice(0, limit)
 
-  if (scored.length === 0) {
-    return []
-  }
+  // A character reads its chats as its own seat heard them (#692): the stored
+  // chunks are the operator's view, whispers included, so each candidate is
+  // checked — and rebuilt or passed over — before it takes a slot.
+  const scored = options.characterId
+    ? await selectHeardHits(ranked, characterChats, options.characterId, limit, minScore, literalPhrase, options.seatHears)
+    : ranked.slice(0, limit)
 
   // Build title map from already-loaded character chats
   const chatTitles = new Map<string, string>()
@@ -140,15 +160,160 @@ export async function searchConversationChunks(
     chatTitles.set(chat.id, chat.title)
   }
 
-  const results: ConversationSearchResult[] = scored.map(({ chunk, score }) => ({
+  const results: ConversationSearchResult[] = scored.map(({ chunk, content, score }) => ({
     chunkId: chunk.id,
     chatId: chunk.chatId,
     conversationTitle: chatTitles.get(chunk.chatId) || 'Untitled',
     interchangeIndex: chunk.interchangeIndex,
-    content: chunk.content,
+    content: content ?? chunk.content,
     participantNames: chunk.participantNames,
     score,
   }))
 
   return results
+}
+
+type ChatForRender = Pick<ChatMetadata, 'id' | 'title' | 'createdAt' | 'updatedAt' | 'participants'>
+
+interface Candidate {
+  chunk: ConversationChunk
+  /** Cosine similarity before any literal-phrase boost. */
+  rawScore: number
+  score: number
+  literalHit: boolean
+  /** The text the caller may see, when it differs from the stored chunk. */
+  content?: string
+}
+
+/** Per chat: what the searching seat heard, and which messages it did not. */
+interface SeatView {
+  chat: ChatForRender
+  heard: (message: MessageEvent) => boolean
+  hiddenMessageIds: ReadonlySet<string>
+}
+
+/**
+ * Fill up to `limit` hits a character may see, walking the ranked candidates
+ * in order. Visibility is `seatHears` (the caller's `filterWhisperMessages`)
+ * for the character's seat in the hit's chat — the same rule
+ * `read_conversation` renders by — so:
+ *
+ *  - a chunk none of whose messages are hidden is returned as stored;
+ *  - a chunk all of whose messages are hidden is passed over, and the next
+ *    candidate takes its slot;
+ *  - a chunk with some hidden messages is rebuilt from
+ *    `renderChatConversation(chat, { heard })`, limited to the chunk's own
+ *    messages. Its literal-phrase boost is worked out again on the rebuilt
+ *    text (a phrase found only in a whisper earns nothing), and if its score
+ *    falls it goes back into the queue at its new place.
+ *
+ * Messages are loaded once per hit chat, and a rebuild renders only for an
+ * affected hit.
+ */
+async function selectHeardHits(
+  ranked: Candidate[],
+  chats: ChatForRender[],
+  characterId: string,
+  limit: number,
+  minScore: number,
+  literalPhrase: string | null,
+  seatHears: ConversationSearchOptions['seatHears'],
+): Promise<Candidate[]> {
+  const repos = getRepositories()
+  const chatsById = new Map(chats.map(c => [c.id, c]))
+  const views = new Map<string, SeatView | null>()
+
+  const viewFor = async (chatId: string): Promise<SeatView | null> => {
+    if (views.has(chatId)) return views.get(chatId) ?? null
+    const chat = chatsById.get(chatId)
+    let view: SeatView | null = null
+    if (chat) {
+      // A character with no seat in the chat hears only the room.
+      const seatId = chat.participants.find(p => p.characterId === characterId)?.id ?? ''
+      const heard = seatHears
+        ? (message: MessageEvent) => seatHears(seatId, message)
+        : (message: MessageEvent) => !hasWhisperTargets(message)
+      const events = await repos.chats.getMessages(chatId)
+      const hiddenMessageIds = new Set(
+        events
+          .filter((e): e is MessageEvent => e.type === 'message' && !heard(e))
+          .map(e => e.id),
+      )
+      view = { chat, heard, hiddenMessageIds }
+      logger.debug('Conversation search: seat view loaded', {
+        chatId,
+        characterId,
+        seatId: seatId || null,
+        hidden: hiddenMessageIds.size,
+      })
+    }
+    views.set(chatId, view)
+    return view
+  }
+
+  const pending = [...ranked]
+  const checked = new Set<Candidate>()
+  const accepted: Candidate[] = []
+  let passedOver = 0
+  let rebuilt = 0
+
+  while (pending.length > 0 && accepted.length < limit) {
+    const candidate = pending.shift()!
+    if (checked.has(candidate)) {
+      accepted.push(candidate)
+      continue
+    }
+    checked.add(candidate)
+
+    const view = await viewFor(candidate.chunk.chatId)
+    if (!view) {
+      passedOver++
+      continue
+    }
+    const ids = candidate.chunk.messageIds ?? []
+    if (ids.length === 0) {
+      // A chunk that names no messages cannot be checked line by line: shown
+      // only when the seat heard everything in the chat.
+      if (view.hiddenMessageIds.size === 0) accepted.push(candidate)
+      else passedOver++
+      continue
+    }
+    const hiddenHere = ids.filter(id => view.hiddenMessageIds.has(id))
+    if (hiddenHere.length === 0) {
+      accepted.push(candidate)
+      continue
+    }
+    if (hiddenHere.length === ids.length) {
+      passedOver++
+      continue
+    }
+
+    const content = await renderChunkAsHeard(view.chat, candidate.chunk, view.heard)
+    if (!content) {
+      passedOver++
+      continue
+    }
+    rebuilt++
+    const literalHit = literalPhrase ? containsLiteralPhrase(content, literalPhrase) : false
+    const score = literalHit ? applyLiteralBoost(candidate.rawScore) : candidate.rawScore
+    const revised: Candidate = { ...candidate, content, literalHit, score }
+    if (score < minScore) {
+      passedOver++
+      continue
+    }
+    checked.add(revised)
+    // Back into the queue at its (possibly lower) place.
+    const at = pending.findIndex(p => p.score < score)
+    if (at === -1) pending.push(revised)
+    else pending.splice(at, 0, revised)
+  }
+
+  logger.debug('Conversation search: seat visibility applied', {
+    characterId,
+    candidates: ranked.length,
+    returned: accepted.length,
+    passedOver,
+    rebuilt,
+  })
+  return accepted
 }

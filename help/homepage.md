@@ -19,7 +19,7 @@ Four buttons sit next to the greeting. On a narrow window they use shorter label
 - **Start a Chat** opens the new-chat screen, where you choose characters and a connection profile.
 - **Start Autonomous Room** opens the same screen set up for an autonomous room: a conversation between characters that runs on its own, on a schedule or on demand. See [Autonomous Rooms](autonomous-rooms.md).
 - **New Project** asks for a name and description and creates a project, which keeps related chats and files together. See [Projects](projects.md).
-- **Generate Image** opens the image generator, which makes a picture outside any chat.
+- **Generate Image** opens the image generator, which makes pictures outside any chat. See [Generate Image](generate-image.md).
 
 ## Where You Left Off
 
@@ -55,7 +55,14 @@ Rest the pointer on the asterisk to read the reason and where to change it. See 
 This band is a wall of character portraits, two rows deep (three rows when the window is narrow). Favorites come first, each with a small star. Then come the characters you have chatted with most, and the rest in alphabetical order, ignoring capitals and a leading "The". Characters that you play yourself and characters marked as NPCs are not shown.
 
 - **Click a portrait** to start a new chat with that character.
-- **Rest the pointer on a portrait**, or reach it with the **Tab** key, to open a small card. It shows the character's title and the model they use. It also has two links: **Resume** (followed by the title of the latest chat with them, if there is one) and **Open** (followed by the character's name and "page"), which opens the character's page in Aurora (the characters area). Press **Escape** to close the card.
+- **Rest the pointer on a portrait**, or reach it with the **Tab** key, to open a small card. It shows:
+  - the character's title
+  - the full name of the connection profile (the saved model settings) they use. Rest the pointer on it to see the provider and model.
+  - a badge for each group the character belongs to. Rest the pointer on a badge to read the group's description, or click it to open the group. If there are more than six, a **+** badge lists the rest and opens the character's page.
+  - **Under way**: the character's progressions (spans of time such as a recharge or a journey) that have started and not yet ended. Each has a bar and how far along it is out of its whole length, such as "18/39 weeks". One with no end has no bar and shows only the time since it began, such as "3 years". Rest the pointer on one to see its start and end dates (for one with no end, only the date it began). Private progressions are listed too, marked with a lock, because only you see the home page. If more than three are under way, **and N more under way** opens the progressions on the character's page.
+  - two links: **Resume** (followed by the title of the latest chat with them, if there is one) and **Open** (followed by the character's name and "page"), which opens the character's page in Aurora (the characters area).
+
+  Press **Escape** to close the card. Near the edge of the window, the card moves so that all of it stays on screen.
 - The last tile on the wall leads to your full roster. It is labeled with the total, such as "All 12", or "Everyone" when some characters are hidden from the wall. **View all** at the top of the band goes to the same place.
 
 If you have no characters yet, the band says so and links to the Aurora page, where you can create one. The wall holds up to 48 characters.

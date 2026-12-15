@@ -132,9 +132,8 @@ export const GET = createContextHandler(async (request, { user, repos }) => {
 
     // The gallery's Uncensored badge: asked by content hash, like every gallery.
     const uncensored = await findUncensoredImages(repos, images.map(({ link }) => link.sha256));
-    // An imported picture's caption says where it came from; a caption held
-    // only by an older `files` row is read through its link.
-    const captions = await storedFileCaptions(images.map(({ link }) => link), repos);
+    // An imported picture's caption says where it came from.
+    const captions = storedFileCaptions(images.map(({ link }) => link));
     logger.debug('[Images v1] Listing stored pictures by their links', { images: images.length, tagId });
 
     const data = images.map(({ link, meta }) => {

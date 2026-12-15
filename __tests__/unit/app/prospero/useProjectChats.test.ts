@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * The project page's chat list: pages through `?action=list-chats` as one
  * infinite query, and a removal re-reads it from the server.
  */

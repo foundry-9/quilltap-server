@@ -15,8 +15,6 @@
  * webpack config; a `node:` specifier is not, and fails the build with
  * UnhandledSchemeError. Type-only imports and dynamic `import()` are skipped,
  * as webpack skips them for the client chunk.
- *
- * @jest-environment node
  */
 
 import fs from 'fs'

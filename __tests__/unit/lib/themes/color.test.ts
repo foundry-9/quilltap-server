@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The theme colour evaluator (lib/themes/color). Its results were also checked
  * against Chrome's computed colours for every colour expression in the theme
  * snapshot fixtures (1,587 distinct; worst difference 0.5/255, Chrome's own

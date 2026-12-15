@@ -6,35 +6,41 @@
  * Data layer: types only, over the entities in `lib/schemas/`.
  */
 
-import type { FileEntry } from '@/lib/schemas/types';
+import type { FileCategory } from '@/lib/schemas/mount-index.types';
 
 /**
  * A stored file as the Files routes answer it (`serializeStoredFile`, or
- * `serializeFileEntry` for an archive bundle's row): named by its link id,
- * with the URL its bytes are served from.
+ * `serializeArchiveBundle` for an archive bundle's `bundle.json` sidecar):
+ * named by its link id (a bundle by its id), with the URL its bytes are
+ * served from.
  */
 export interface StoredFileEntry {
-  /** The link id: what the client sends back to name the file. */
+  /** The link id: what the client sends back to name the file. An archive bundle's id (`characters.archiveFileId`). */
   id: string;
-  /** The link id too (no `files` row describes a stored file from 4.18); an archive bundle's row id. */
+  /** The same as `id` (no `files` row describes a stored file from 4.18). */
   fileId: string;
-  originalFilename: FileEntry['originalFilename'];
+  originalFilename: string;
   /** The same as `originalFilename`. */
-  filename: FileEntry['originalFilename'];
-  /** `/api/v1/files/<link id>`. */
+  filename: string;
+  /** `/api/v1/files/<id>`. */
   filepath: string;
-  mimeType: FileEntry['mimeType'];
-  size: FileEntry['size'];
-  category: FileEntry['category'];
-  description: FileEntry['description'];
-  projectId: FileEntry['projectId'];
-  /** The folder the file sits in, read from its storage key when the row has none. */
+  mimeType: string;
+  /** Bytes on disk (an archive bundle's encrypted size). */
+  size: number;
+  /** The link meta's category, else inferred from the type; `ARCHIVE` for a bundle. */
+  category: FileCategory;
+  /** The caption. */
+  description: string | null;
+  /** The project whose own store holds the file; null elsewhere (and for a bundle). */
+  projectId: string | null;
+  /** The folder the file sits in, in its store (`/archives/` for a bundle). */
   folderPath: string;
-  width: FileEntry['width'];
-  height: FileEntry['height'];
-  fileStatus: NonNullable<FileEntry['fileStatus']>;
-  createdAt: FileEntry['createdAt'];
-  updatedAt: FileEntry['updatedAt'];
+  width: number | null;
+  height: number | null;
+  /** Always `ok` since 4.18; `orphaned` is kept in the type for older readers. */
+  fileStatus: 'ok' | 'orphaned';
+  createdAt: string;
+  updatedAt: string;
 }
 
 /** `POST /api/v1/files?action=upload`: 201 for a new file, 200 when a same-named file in the folder was overwritten. */
@@ -91,6 +97,28 @@ export interface RelinkFromBackupResult {
     folderStoresSkipped: number;
     errors: number;
   } | null;
+}
+
+/** One live link to the asked-for content (`GET /api/v1/files?action=find-by-sha256`, #659). */
+export interface StoredContentMatch {
+  linkId: string;
+  mountPointId: string;
+  /** The store's display name, or null when the store row is gone. */
+  storeName: string | null;
+  relativePath: string;
+  fileName: string;
+  sizeBytes: number;
+  /** Quilltap filed it (the link has meta): it is listed in the Library's files and pickers. */
+  filed: boolean;
+  /** The meta's category when filed, else null. */
+  category: string | null;
+  createdAt: string;
+}
+
+/** `GET /api/v1/files?action=find-by-sha256`. */
+export interface StoredContentMatchesResponse {
+  sha256: string;
+  matches: StoredContentMatch[];
 }
 
 /** `POST /api/v1/files?action=relink-from-backup`. */

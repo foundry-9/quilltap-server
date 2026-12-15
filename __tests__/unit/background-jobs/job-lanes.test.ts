@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The lane table (jobs 4.15): every job type has a lane, the two payload
  * rules read what they should, and no older build's priority reads as a lane.
  */

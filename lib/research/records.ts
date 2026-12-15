@@ -59,8 +59,8 @@ export function firstSentence(text: string | null | undefined, max = 200): strin
   return clipLine(end >= 0 ? flat.slice(0, end + 1) : flat, max)
 }
 
-/** Date-only bounds widen to whole local days on the memory calendar. */
-async function windowOf(since?: string, until?: string): Promise<{ from: string; to: string } | null> {
+/** A research date window: date-only bounds widen to whole local days on the memory calendar. Shared by the record lookups and `lookup_pictures`. */
+export async function windowOf(since?: string, until?: string): Promise<{ from: string; to: string } | null> {
   if (!since && !until) return null
   const tz = await refreshMemoryTimeZone()
   const from = since
@@ -609,6 +609,7 @@ export async function lookupAtlas(q: LookupAtlasQuery, ctx: { userId: string }):
     [
       `## ${entry.name} (${tierLabel(loc)})`,
       entry.aliases?.length ? `Aliases: ${entry.aliases.join(', ')}` : 'Aliases: (none)',
+      ...(entry.alwaysOn ? ['Always on: told every turn to everyone who can reach it'] : []),
       `Graphic prompt: ${entry.graphicPrompt?.trim() || '(none)'}`,
       entry.knowledge?.trim() || '(no knowledge recorded)',
     ].join('\n'),

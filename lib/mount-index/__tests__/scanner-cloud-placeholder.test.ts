@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The scanner must not read a file a cloud-sync provider has evicted: reading
  * it downloads it. A store pointed at an iCloud-synced ~/Documents (23,615 of
  * 24,153 files evicted) faulted them in one at a time and held the startup

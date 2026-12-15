@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Unit tests for the CLI's SQLCipher driver load check
  * (`packages/quilltap/lib/native-modules.js`).
  *

@@ -113,6 +113,20 @@ export async function* withStallWatchdog<T>(
 
   try {
     for (;;) {
+      // Stopped before the next pull: never ask the source for it. The first
+      // `next()` is what sends the provider's request, so a stream opened
+      // after Stop must end here, not race an already-settled stop.
+      if (abortSignal?.aborted) {
+        stopped = true
+        logger.info('[LLMStream] Operator already stopped the turn; not pulling from the provider stream', {
+          ...options.logContext,
+          provider: options.provider,
+          modelName: options.modelName,
+          chunksReceived,
+        })
+        return
+      }
+
       const budgetMs = chunksReceived === 0 ? firstChunkTimeoutMs : idleTimeoutMs
 
       let result: IteratorResult<T> | typeof STOPPED

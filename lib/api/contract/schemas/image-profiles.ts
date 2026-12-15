@@ -22,3 +22,8 @@ export const imageOptionsSchemaQuery = z.object({
   provider: z.string().optional(),
   model: z.string().optional(),
 });
+
+/** Describes what `GET /api/v1/image-profiles?action=generate-progress` reads; the handler does not parse with it. */
+export const imageGenerateProgressQuery = z.object({
+  id: z.string().optional(),
+});

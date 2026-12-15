@@ -125,6 +125,15 @@ export interface MemoryExtractionPayload {
   cursor?: string | null;
   /** Catch-ups: run even if the chat is not idle (a regenerate wants it now). */
   ignoreIdle?: boolean;
+  /** `pass: 'scene-close'`: the close whose confirmed items the pass admits (no model call). */
+  sceneCloseId?: string | null;
+  /**
+   * `pass: 'episode-fold'` only: write the automatic episodes again for one
+   * stretch a removed scene close covered, leaving the chat's episode cursor
+   * where it is (it has already read past the stretch). See
+   * {@link EpisodeRangePayload}.
+   */
+  episodeRange?: EpisodeRangePayload | null;
   /**
    * A rebuild of history (regenerate, queue-memories, SillyTavern import), not
    * live conversation: the extraction rate limit does not apply to it, and its
@@ -138,6 +147,24 @@ export interface MemoryExtractionPayload {
   foldOtherIgnoreIdle?: boolean;
   /** @deprecated Rows queued before Phase D: `pass: 'episode-fold'`. */
   foldEpisodeCatchup?: boolean;
+}
+
+/**
+ * The stretch a removed scene close covered, to be given its automatic
+ * episodes again by a one-off ranged `episode-fold` job
+ * (`runRemovedStretchEpisodes`, `lib/scene-close/pass.ts`). The chat's
+ * episode cursor is not read or moved; a continuation carries the message it
+ * has read through as its new `afterMessageId`.
+ */
+export interface EpisodeRangePayload {
+  /** The removed close, for the logs. */
+  sceneCloseId: string;
+  /** Read after this message; null for the start of the chat. */
+  afterMessageId: string | null;
+  /** Read through this message (the removed close's last). */
+  throughMessageId: string;
+  /** Holders that still keep automatic episodes inside the stretch: none are written for them. */
+  skipCharacterIds: string[];
 }
 
 // The grain lives with the lane table, which ranks an extraction by it.
@@ -481,6 +508,68 @@ export async function enqueueSceneStateTracking(
 }
 
 /**
+ * Payload for a history sweep: read what is new in one history's source chats
+ * and file an entry by its rubric (docs/developer/features/complete/scene-closing-and-history.md).
+ */
+export interface HistorySweepPayload {
+  historyId: string;
+  /** Sweep now: read chats active in the last two hours too. */
+  ignoreWait?: boolean;
+  /** 0 for a sweep the tick or the operator started; n for its nth continuation. */
+  continuation?: number;
+}
+
+/**
+ * Enqueue a history sweep. One sweep per history at a time: the tick and
+ * **Sweep now** ask {@link isHistorySweepInFlight} first, and a queued or
+ * running job of the same history and continuation absorbs the request. A
+ * continuation carries its number in the key, so the running job that queues
+ * it does not absorb it.
+ */
+export async function enqueueHistorySweep(
+  payload: HistorySweepPayload,
+  options?: EnqueueJobOptions
+): Promise<DedupedEnqueueResult> {
+  return enqueueDeduped('HISTORY_SWEEP', payload, {
+    key: p => `${p.historyId}#${p.continuation ?? 0}`,
+    absorbs: 'active',
+    label: 'HistorySweep',
+  }, options);
+}
+
+/**
+ * Whether a scene close's memory job (`pass: 'scene-close'`) is queued or
+ * running. Removing the close waits for it (#678): a running job admits its
+ * memories as it goes and commits its episode retirement and cursor move at
+ * the end, so a removal in between would leave memories naming a close that
+ * no longer exists. A failed read throws.
+ */
+export async function isSceneCloseJobInFlight(chatId: string, sceneCloseId: string): Promise<boolean> {
+  const active = await getRepositories().backgroundJobs.findAbsorbers('MEMORY_EXTRACTION', ABSORBING_STATUSES.active, {
+    payloadField: 'chatId',
+    payloadValue: chatId,
+  });
+  const inFlight = active.some(job => {
+    const payload = job.payload as unknown as MemoryExtractionPayload;
+    return memoryExtractionPassOf(payload) === 'scene-close' && payload.sceneCloseId === sceneCloseId;
+  });
+  logger.debug('Checked for an in-flight scene-close job', {
+    context: 'background-jobs.queue',
+    chatId,
+    sceneCloseId,
+    activeExtractionJobs: active.length,
+    inFlight,
+  });
+  return inFlight;
+}
+
+/** Whether any sweep of this history (or a continuation of one) is queued or running. A failed read throws. */
+export async function isHistorySweepInFlight(historyId: string): Promise<boolean> {
+  const active = await getRepositories().backgroundJobs.findAbsorbers('HISTORY_SWEEP', ABSORBING_STATUSES.active);
+  return active.some(job => (job.payload as unknown as HistorySweepPayload).historyId === historyId);
+}
+
+/**
  * Enqueue a conversation render job (Scriptorium). The renderer reads the
  * chat when it runs, so a queued job absorbs the request and a running one
  * does not.
@@ -680,6 +769,9 @@ export async function enqueueMemoryExtraction(
       p.extractionAnchorMessageId ?? null,
       memoryExtractionPassOf(p),
       p.cursor ?? null,
+      p.sceneCloseId ?? null,
+      // A ranged episode job and each continuation of it are their own work.
+      p.episodeRange ? [p.episodeRange.afterMessageId, p.episodeRange.throughMessageId] : null,
     ]),
     absorbs: 'active',
     scope: 'chatId',
@@ -1265,16 +1357,33 @@ export interface StoryBackgroundEnqueueResult {
 }
 
 /**
+ * The dedupe key of a story background job: the chat, and whether it is a
+ * "Try uncensored" job. A forced request must never be absorbed by an ordinary
+ * pending job for the chat, which would keep its own payload and paint on the
+ * moderated painter again (#681); a forced job absorbs only a forced one.
+ */
+export function storyBackgroundDedupeKey(
+  payload: Pick<StoryBackgroundGenerationPayload, 'chatId' | 'forceUncensored'>
+): string {
+  return `${payload.chatId}:${payload.forceUncensored ? 'uncensored' : 'plain'}`;
+}
+
+/**
  * Enqueue a story background generation job. The handler reads the chat
- * when it runs, so a queued job absorbs the request and a running one does
- * not.
+ * when it runs, so a queued job of the same kind (ordinary or "Try
+ * uncensored") absorbs the request and a running one does not.
  */
 export async function enqueueStoryBackgroundGeneration(
   payload: StoryBackgroundGenerationPayload,
   options?: EnqueueJobOptions
 ): Promise<StoryBackgroundEnqueueResult> {
+  logger.debug('[StoryBackground] Enqueue requested', {
+    context: 'background-jobs.queue',
+    chatId: payload.chatId,
+    dedupeKey: storyBackgroundDedupeKey(payload),
+  });
   return enqueueDeduped('STORY_BACKGROUND_GENERATION', payload, {
-    key: p => p.chatId,
+    key: storyBackgroundDedupeKey,
     absorbs: 'pending',
     scope: 'chatId',
     label: 'StoryBackground',

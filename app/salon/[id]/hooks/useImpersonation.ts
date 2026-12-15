@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { confirmRoomConversion } from '@/components/chat/room-conversion'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { apiErrorMessage } from '@/lib/query/fetcher'
 import { postChatAction } from './chat-actions'
@@ -30,6 +31,7 @@ export function useImpersonation({
   const [activeTypingParticipantId, setActiveTypingParticipantId] = useState<string | null>(null)
   const [allLLMPauseTurnCount, setAllLLMPauseTurnCount] = useState(0)
   const chatParticipants = chat?.participants
+  const isAutonomousRoom = chat?.chatType === 'autonomous'
 
   // The local list as of the last render, so the sync below can tell which
   // seats the server has just taken out of it.
@@ -76,17 +78,26 @@ export function useImpersonation({
     const participant = chatParticipants?.find(p => p.id === participantId)
     const characterName = participant?.character?.name || 'Character'
 
+    // In an autonomous room, taking a character makes it an ordinary chat.
+    if (isAutonomousRoom && !(await confirmRoomConversion(characterName))) return
+
     try {
-      const data = await postChatAction<ImpersonationResponse>(chatId, 'impersonate', { participantId })
+      const data = await postChatAction<ImpersonationResponse>(chatId, 'impersonate', {
+        participantId,
+        ...(isAutonomousRoom ? { convertToSalon: true } : {}),
+      })
 
       setImpersonatingParticipantIds(data.impersonatingParticipantIds || [])
       setActiveTypingParticipantId(data.activeTypingParticipantId || participantId)
 
       showSuccessToast(`Now speaking as ${characterName}`)
+      // The room is an ordinary chat now; the autonomous-rooms list follows the
+      // server's `autonomousRooms` realtime topic.
+      if (isAutonomousRoom) await fetchChat()
     } catch (err) {
       showErrorToast(apiErrorMessage(err, 'Failed to start impersonation'))
     }
-  }, [chatId, chatParticipants])
+  }, [chatId, chatParticipants, isAutonomousRoom, fetchChat])
 
   const handleStopImpersonation = useCallback(async (participantId: string) => {
     const participant = chatParticipants?.find(p => p.id === participantId)

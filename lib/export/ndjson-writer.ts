@@ -39,7 +39,6 @@ import {
   listExportableLibraryFiles,
   libraryFileRecord,
   loadLibraryFileContext,
-  rowCaptionsForUncaptionedLinks,
 } from './library-files';
 import { redactPluginConfigSecrets } from '@/lib/plugins/config-secrets';
 import { listPortableInstanceSettings } from '@/lib/instance-settings';
@@ -395,6 +394,22 @@ async function* streamChats(
       });
     }
 
+    // Scene closes, after the messages their ranges point at. The histories,
+    // sweep cursors and filings stay behind: they belong to this instance.
+    try {
+      const closes = await getRepositories().chatSceneCloses.findByChatId(id);
+      for (const close of closes) {
+        yield { kind: 'chat_scene_close', chatId: id, data: close };
+        bump(counts, 'chatSceneCloses');
+      }
+      logger.debug('Exported scene closes', { chatId: id, count: closes.length });
+    } catch (error) {
+      logger.warn('Failed to load scene closes for export', {
+        chatId: id,
+        error: getErrorMessage(error),
+      });
+    }
+
     // Every character's outfit timeline in this chat, cursor included.
     try {
       const historyRows = await getRepositories().wardrobeHistory.findByChatId(id);
@@ -674,29 +689,23 @@ export class StoreLinkMetaReadError extends Error {
 
 /**
  * The meta and subjects of a store's links, read once per store, so each link
- * record can be followed by its `doc_mount_link_meta` record, and the row
- * caption of each blob link with meta whose own caption is empty
- * (`rowCaptionsForUncaptionedLinks`, as a `files` export reads it). Strict: a
- * read that fails throws, so the export fails rather than finishing without
- * the store's meta.
+ * record can be followed by its `doc_mount_link_meta` record. A link's caption
+ * is its own description. Strict: a read that fails throws, so the export
+ * fails rather than finishing without the store's meta.
  */
 async function loadStoreLinkMeta(
   repos: ReturnType<typeof getRepositories>,
   mountPointId: string,
   linkIds: readonly string[],
-  blobLinks: ReadonlyArray<{ id: string; description?: string | null }>,
-): Promise<{ meta: Map<string, DocMountLinkMeta>; subjects: Map<string, string[]>; rowCaptions: Map<string, string> }> {
-  if (linkIds.length === 0) return { meta: new Map(), subjects: new Map(), rowCaptions: new Map() };
+): Promise<{ meta: Map<string, DocMountLinkMeta>; subjects: Map<string, string[]> }> {
+  if (linkIds.length === 0) return { meta: new Map(), subjects: new Map() };
   let meta: Map<string, DocMountLinkMeta>;
   let subjects: Map<string, string[]>;
-  let rowCaptions: Map<string, string>;
   try {
     [meta, subjects] = await Promise.all([
       repos.docMountLinkMeta.findByLinkIdsOrThrow(linkIds),
       repos.docMountLinkMeta.findSubjectsByLinkIdsOrThrow(linkIds),
     ]);
-    // Only a stored file (a link with meta) ever had a row behind it.
-    rowCaptions = await rowCaptionsForUncaptionedLinks(blobLinks.filter((link) => meta.has(link.id)), repos);
   } catch (error) {
     logger.error('Could not read the link meta of a store for export; failing the export', {
       mountPointId,
@@ -708,9 +717,8 @@ async function loadStoreLinkMeta(
     mountPointId,
     links: linkIds.length,
     withMeta: meta.size,
-    rowCaptions: rowCaptions.size,
   });
-  return { meta, subjects, rowCaptions };
+  return { meta, subjects };
 }
 
 /**
@@ -779,7 +787,6 @@ async function* streamOneStore(
       mp.id,
       [...docs.map((d) => d.linkId), ...blobMetas.map((b) => b.linkId)]
         .filter((linkId): linkId is string => typeof linkId === 'string' && linkId.length > 0),
-      blobMetas.flatMap((b) => (b.linkId ? [{ id: b.linkId, description: b.description }] : [])),
     );
     /** The `doc_mount_link_meta` record for a link, when it has meta. */
     const metaRecordFor = (linkId: string | null | undefined): QtapRecord | null => {
@@ -875,8 +882,7 @@ async function* streamOneStore(
           storedMimeType: meta.storedMimeType,
           sizeBytes: meta.sizeBytes,
           sha256: meta.sha256,
-          // A caption held only on the stored file's row travels too.
-          description: (meta.linkId && linkMeta.rowCaptions.get(meta.linkId)) || meta.description,
+          description: meta.description,
           descriptionUpdatedAt: meta.descriptionUpdatedAt ?? null,
           fileId: meta.fileId,
           linkId: meta.linkId,

@@ -1,5 +1,5 @@
 {
- "catalogueVersion": 2,
+ "catalogueVersion": 3,
  "sources": ["app/styles/qt-components","app/globals.css"],
  "hooks": {
   "qt-app-layout": [
@@ -145,7 +145,16 @@
    {"when":"inside .qt-characters-grid","properties":[{"property":"padding-inline","vars":[],"literal":true}]}
   ],
   "qt-character-card-popover": [
-   {"when":"","properties":[{"property":"align-items","vars":[],"literal":true},{"property":"background","vars":["--color-popover"]},{"property":"border","vars":["--color-border"]},{"property":"border-radius","vars":["--theme-radius-lg"]},{"property":"bottom","vars":[],"literal":true},{"property":"box-shadow","vars":["--qt-dialog-shadow"]},{"property":"color","vars":["--color-popover-foreground"]},{"property":"display","vars":[],"literal":true},{"property":"flex-direction","vars":[],"literal":true},{"property":"gap","vars":["--spacing"]},{"property":"left","vars":[],"literal":true},{"property":"max-width","vars":[],"literal":true},{"property":"padding","vars":["--spacing"]},{"property":"position","vars":[],"literal":true},{"property":"right","vars":[],"literal":true},{"property":"text-align","vars":[],"literal":true},{"property":"top","vars":[],"literal":true},{"property":"width","vars":[],"literal":true},{"property":"z-index","vars":[],"literal":true}]}
+   {"when":"","properties":[{"property":"align-items","vars":[],"literal":true},{"property":"background","vars":["--color-popover"]},{"property":"border","vars":["--color-border"]},{"property":"border-radius","vars":["--theme-radius-lg"]},{"property":"bottom","vars":["--qt-character-card-nudge-y"]},{"property":"box-shadow","vars":["--qt-dialog-shadow"]},{"property":"color","vars":["--color-popover-foreground"]},{"property":"display","vars":[],"literal":true},{"property":"flex-direction","vars":[],"literal":true},{"property":"gap","vars":["--spacing"]},{"property":"left","vars":["--qt-character-card-nudge"]},{"property":"max-width","vars":[],"literal":true},{"property":"padding","vars":["--spacing"]},{"property":"position","vars":[],"literal":true},{"property":"right","vars":["--qt-character-card-nudge"]},{"property":"text-align","vars":[],"literal":true},{"property":"top","vars":["--qt-character-card-nudge-y"]},{"property":"width","vars":[],"literal":true},{"property":"z-index","vars":[],"literal":true}]}
+  ],
+  "qt-character-card-groups": [
+   {"when":"","properties":[{"property":"align-items","vars":[],"literal":true},{"property":"display","vars":[],"literal":true},{"property":"flex-wrap","vars":[],"literal":true},{"property":"gap","vars":["--spacing"]},{"property":"padding-top","vars":["--spacing"]},{"property":"width","vars":[],"literal":true}]}
+  ],
+  "qt-character-card-progressions": [
+   {"when":"","properties":[{"property":"display","vars":[],"literal":true},{"property":"flex-direction","vars":[],"literal":true},{"property":"gap","vars":["--spacing"]},{"property":"padding-top","vars":["--spacing"]},{"property":"width","vars":[],"literal":true}]}
+  ],
+  "qt-character-card-progression": [
+   {"when":"","properties":[{"property":"width","vars":[],"literal":true}]}
   ],
   "qt-left-sidebar": [
    {"when":"","properties":[{"property":"background","vars":["--qt-left-sidebar-bg"]},{"property":"border-color","vars":["--qt-left-sidebar-border"]},{"property":"border-right-style","vars":[],"literal":true},{"property":"border-right-width","vars":[],"literal":true},{"property":"display","vars":[],"literal":true},{"property":"flex-direction","vars":[],"literal":true},{"property":"height","vars":["--qt-app-height"],"literal":true},{"property":"left","vars":[],"literal":true},{"property":"max-width","vars":[],"literal":true},{"property":"outline","vars":[],"literal":true},{"property":"padding-bottom","vars":[],"literal":true},{"property":"position","vars":[],"literal":true},{"property":"top","vars":[],"literal":true},{"property":"transform","vars":[],"literal":true},{"property":"transition","vars":["--qt-left-sidebar-transition"],"literal":true},{"property":"visibility","vars":[],"literal":true},{"property":"width","vars":["--qt-left-sidebar-width","--qt-narrow-drawer-width"]},{"property":"z-index","vars":["--qt-floating-layer-z","--qt-left-sidebar-z"]}]},
@@ -401,7 +410,7 @@
    {"when":":hover","properties":[{"property":"background","vars":["--color-muted","--qt-content-bg-hover"]},{"property":"border-color","vars":["--color-foreground"]}]}
   ],
   "qt-typeahead-menu": [
-   {"when":"","properties":[{"property":"background","vars":["--qt-popover-bg"]},{"property":"border","vars":["--qt-popover-border"]},{"property":"border-radius","vars":["--qt-popover-radius"]},{"property":"bottom","vars":[],"literal":true},{"property":"box-shadow","vars":["--qt-popover-shadow"]},{"property":"color","vars":["--qt-popover-fg"]},{"property":"left","vars":[],"literal":true},{"property":"max-height","vars":[],"literal":true},{"property":"max-width","vars":[],"literal":true},{"property":"min-width","vars":[],"literal":true},{"property":"overflow-y","vars":[],"literal":true},{"property":"padding","vars":["--spacing"]},{"property":"position","vars":[],"literal":true},{"property":"right","vars":[],"literal":true},{"property":"top","vars":[],"literal":true},{"property":"z-index","vars":[],"literal":true}]}
+   {"when":"","properties":[{"property":"background","vars":["--qt-popover-bg"]},{"property":"border","vars":["--qt-popover-border"]},{"property":"border-radius","vars":["--qt-popover-radius"]},{"property":"bottom","vars":[],"literal":true},{"property":"box-shadow","vars":["--qt-popover-shadow"]},{"property":"color","vars":["--qt-popover-fg"]},{"property":"left","vars":[],"literal":true},{"property":"max-height","vars":[],"literal":true},{"property":"max-width","vars":[],"literal":true},{"property":"min-width","vars":[],"literal":true},{"property":"overflow-y","vars":[],"literal":true},{"property":"padding","vars":["--spacing"]},{"property":"pointer-events","vars":[],"literal":true},{"property":"position","vars":[],"literal":true},{"property":"right","vars":[],"literal":true},{"property":"top","vars":[],"literal":true},{"property":"z-index","vars":[],"literal":true}]}
   ],
   "qt-typeahead-option": [
    {"when":"","properties":[{"property":"align-items","vars":[],"literal":true},{"property":"border-radius","vars":["--theme-radius-md"]},{"property":"cursor","vars":[],"literal":true},{"property":"display","vars":[],"literal":true},{"property":"font-size","vars":["--text-sm"]},{"property":"gap","vars":["--spacing"]},{"property":"line-height","vars":["--text-sm--line-height"]},{"property":"padding-block","vars":["--spacing"]},{"property":"padding-inline","vars":["--spacing"]},{"property":"transition-duration","vars":[],"literal":true},{"property":"transition-property","vars":[],"literal":true},{"property":"transition-timing-function","vars":[],"literal":true}]},
@@ -787,10 +796,26 @@
    {"when":"","properties":[{"property":"background","vars":["--qt-code-bg"]},{"property":"border-radius","vars":["--qt-code-radius"]},{"property":"color","vars":["--qt-code-fg"]},{"property":"font-family","vars":["--qt-code-font"]},{"property":"font-size","vars":["--text-sm"]},{"property":"line-height","vars":["--text-sm--line-height"]},{"property":"padding-block","vars":["--spacing"]},{"property":"padding-inline","vars":["--spacing"]}]}
   ],
   "qt-progress": [
-   {"when":"","properties":[{"property":"background-color","vars":["--color-muted","--qt-progress-track"]},{"property":"border-radius","vars":[],"literal":true},{"property":"height","vars":[],"literal":true},{"property":"overflow","vars":[],"literal":true}]}
+   {"when":"","properties":[{"property":"background-color","vars":["--color-muted","--qt-progress-track"]},{"property":"border-radius","vars":[],"literal":true},{"property":"height","vars":[],"literal":true},{"property":"overflow","vars":[],"literal":true}]},
+   {"when":"inside .qt-character-card-progression","properties":[{"property":"box-shadow","vars":["--color-border"]},{"property":"display","vars":[],"literal":true},{"property":"width","vars":[],"literal":true}]}
   ],
   "qt-progress-fill": [
-   {"when":"","properties":[{"property":"background-color","vars":["--color-primary","--qt-progress-indicator"]},{"property":"border-radius","vars":[],"literal":true},{"property":"height","vars":[],"literal":true},{"property":"transition","vars":[],"literal":true}]}
+   {"when":"","properties":[{"property":"background-color","vars":["--color-primary","--qt-progress-indicator"]},{"property":"border-radius","vars":[],"literal":true},{"property":"height","vars":[],"literal":true},{"property":"transition","vars":[],"literal":true}]},
+   {"when":"inside .qt-character-card-progression","properties":[{"property":"display","vars":[],"literal":true}]}
+  ],
+  "qt-model-badge-wrap": [
+   {"when":"","properties":[{"property":"align-items","vars":[],"literal":true},{"property":"display","vars":[],"literal":true},{"property":"gap","vars":["--spacing"]},{"property":"min-width","vars":[],"literal":true},{"property":"width","vars":[],"literal":true}]}
+  ],
+  "qt-group-badge": [
+   {"when":"","properties":[{"property":"align-items","vars":[],"literal":true},{"property":"background","vars":["--color-muted"]},{"property":"border","vars":["--color-border"]},{"property":"border-radius","vars":[],"literal":true},{"property":"color","vars":["--color-foreground"]},{"property":"display","vars":[],"literal":true},{"property":"font-size","vars":["--text-xs"]},{"property":"font-weight","vars":["--font-weight-medium"]},{"property":"gap","vars":["--spacing"]},{"property":"line-height","vars":["--text-xs--line-height"]},{"property":"max-width","vars":[],"literal":true},{"property":"min-width","vars":[],"literal":true},{"property":"padding-block","vars":["--spacing"]},{"property":"padding-inline","vars":["--spacing"]},{"property":"transition","vars":[],"literal":true}]},
+   {"when":":focus","properties":[{"property":"border-color","vars":["--color-primary"]}]},
+   {"when":":hover","properties":[{"property":"border-color","vars":["--color-primary"]}]}
+  ],
+  "qt-group-badge-swatch": [
+   {"when":"","properties":[{"property":"align-items","vars":[],"literal":true},{"property":"background","vars":["--color-muted","--qt-group-color"]},{"property":"border-radius","vars":[],"literal":true},{"property":"display","vars":[],"literal":true},{"property":"flex-shrink","vars":[],"literal":true},{"property":"font-size","vars":[],"literal":true},{"property":"height","vars":[],"literal":true},{"property":"justify-content","vars":[],"literal":true},{"property":"line-height","vars":[],"literal":true},{"property":"width","vars":[],"literal":true}]}
+  ],
+  "qt-group-badge-name": [
+   {"when":"","properties":[{"property":"min-width","vars":[],"literal":true},{"property":"overflow","vars":[],"literal":true},{"property":"text-overflow","vars":[],"literal":true},{"property":"white-space","vars":[],"literal":true}]}
   ]
  }
 }

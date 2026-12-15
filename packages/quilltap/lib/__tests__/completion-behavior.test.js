@@ -17,8 +17,6 @@
  * where the shell isn't installed. Bash is on every machine that runs this
  * suite; zsh is not (GitHub's ubuntu runners ship without it, which is why
  * CI's test job installs it before calling jest).
- *
- * @jest-environment node
  */
 
 'use strict';

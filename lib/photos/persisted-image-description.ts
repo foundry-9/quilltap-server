@@ -7,9 +7,8 @@
  * by auto-describe. The reuse order is the generation's revised prompt, then
  * its prompt, then the stored caption. Since refactor 4.17 Phase 8 part 2
  * the prompts are read from the link's meta and the caption from the link
- * (else, for a file stored before part 2, the description its `files` row
- * holds: `storedFileCaption`), so a file with no row is described the same
- * way as one with a row.
+ * (`storedFileCaption`; refactor 4.17 Phase 11 copied every older row's
+ * description onto its link).
  *
  * Two readers: the blind-model fallback's reuse (`file-attachment-fallback.ts`)
  * and the context builder's budget probe (`hasPersistedImageDescription`).
@@ -37,7 +36,7 @@ export interface PersistedImageDescription {
 /** The slice of the repositories this reads. */
 export type PersistedImageDescriptionRepos = Pick<
   RepositoryContainer,
-  'docMountFileLinks' | 'docMountLinkMeta' | 'files' | 'docMountLinkAliases'
+  'docMountFileLinks' | 'docMountLinkMeta'
 >;
 
 /**
@@ -59,7 +58,7 @@ export async function findPersistedImageDescription(
   if (revised) return found(linkId, revised, 'generation-revised-prompt');
   const prompt = record.meta?.generationPrompt?.trim();
   if (prompt) return found(linkId, prompt, 'generation-prompt');
-  const caption = (await storedFileCaption(record.link, repos))?.trim();
+  const caption = storedFileCaption(record.link)?.trim();
   if (caption) return found(linkId, caption, 'stored-description');
   logger.debug('Stored image has no persisted description', { context: LOG_CONTEXT, linkId, hasMeta: !!record.meta });
   return null;

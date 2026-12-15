@@ -9,7 +9,7 @@
  * keeps no per-provider table (#620: the old one knew three names, and every
  * other provider was told "Target length: undefined").
  *
- * Design: docs/developer/features/refactor-4-17-profile-kernel.md §5.10, §8
+ * Design: docs/developer/features/complete/refactor-4-17-profile-kernel.md §5.10, §8
  * decision 17.
  *
  * @module image-gen/prompt-length

@@ -53,6 +53,13 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   // the focus ring
   pair('--theme-ring', '--theme-background', 'non-text'),
   pair('--theme-ring', '--theme-card', 'non-text'),
+  // a focused control on a filled surface: a hovered menu item, a selected tab, the sidebar
+  pair('--theme-ring', '--theme-accent', 'non-text'),
+  pair('--theme-ring', '--theme-secondary', 'non-text'),
+  pair('--theme-ring', '--theme-sidebar-background', 'non-text'),
+  // the hairline edge of cards, panels and dividers
+  pair('--theme-border', '--theme-background', 'non-text'),
+  pair('--theme-border', '--theme-card', 'non-text'),
   // a form field's edge, which is what identifies it (SC 1.4.11)
   pair('--qt-input-border', '--theme-background', 'non-text'),
   pair('--qt-input-border', '--theme-card', 'non-text'),
@@ -62,8 +69,15 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   pair('--theme-sidebar-accent-foreground', '--theme-sidebar-accent'),
   // ---- status: alert text on the alert's tinted surface
   ...(['success', 'warning', 'error', 'info'] as const).map((s) => pair(`--qt-alert-${s}-fg`, `--qt-alert-${s}-bg`)),
+  pair('--qt-warning-box-fg', '--qt-warning-box-bg'),
+  // ---- buttons whose colours are their own tokens
+  pair('--qt-button-destructive-fg', '--qt-button-destructive-bg'),
+  pair('--qt-rp-button-ooc-fg', '--qt-rp-button-ooc-bg'),
   // ---- category: badge text on the badge's tinted surface
   ...BADGES.map((b) => pair(`--qt-badge-${b}-fg`, `--qt-badge-${b}-bg`)),
+  // the project colour is also drawn as plain text on the page
+  pair('--theme-category-project-foreground', '--theme-background'),
+  pair('--theme-category-project-foreground', '--theme-card'),
   // ---- chat surfaces
   pair('--qt-chat-user-fg', '--qt-chat-user-bg'),
   pair('--qt-chat-assistant-fg', '--qt-chat-assistant-bg'),

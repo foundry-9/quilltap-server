@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * How the server process stops (#411). Before, the database client closed the
  * databases and deleted the lock file the moment SIGTERM arrived, while
  * `server.ts` let requests run on and the job host gave its child five seconds

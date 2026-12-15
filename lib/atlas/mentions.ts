@@ -48,6 +48,8 @@ export function atlasCardOf(entry: AtlasRecord & { origin: AtlasOrigin }): Atlas
     knowledge: entry.knowledge ?? null,
     origin: entry.origin,
     imageFileId: entry.imageFileId ?? null,
+    emoji: entry.emoji ?? null,
+    svg: entry.svg ?? null,
   };
 }
 

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * move-memory-maintenance-settings-v1 (memory refactor Phase A, decision 9):
  * the active user's `chat_settings.autoHousekeepingSettings` moves into
  * `instance_settings.memoryMaintenance` without the retired merge knobs, caps

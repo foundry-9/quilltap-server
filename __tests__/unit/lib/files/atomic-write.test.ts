@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * writeFileAtomic / writeFileAtomicSync: the target is whole or untouched.
  * Nothing is left beside the target after a success, the temporary file is
  * removed after a failure, a checksum mismatch refuses the rename, and the

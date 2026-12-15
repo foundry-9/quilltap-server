@@ -1,22 +1,21 @@
 /**
- * @jest-environment node
- *
  * Bug 43 — orphaned-thumbnail sweep.
  *
- * `_thumbnails/{fileId}_{size}.webp` is a derived cache that only ever grew:
- * nothing reaped a thumbnail whose source file left by a route other than an
+ * `_thumbnails/{linkId}_{size}.webp` is a derived cache that only ever grew:
+ * nothing reaped a thumbnail whose stored file left by a route other than an
  * in-app delete (restore, delete-all, out-of-app edit). The sweep deletes every
- * cache entry whose source is gone — no `files` row and no document-store link
- * by that id (a thumbnail is cached under the id it was asked for, a link id
- * from 4.17) — skips (never deletes) names that don't match the canonical
- * shape, and leaves live thumbnails alone.
+ * cache entry whose stored file is gone — no document-store link by that id
+ * (refactor 4.17 Phase 11: no `files` row is asked) — skips (never deletes)
+ * names that don't match the canonical shape, leaves live thumbnails alone,
+ * and deletes nothing when the links cannot be read.
  */
 
-/** Repositories where these ids are rows and these are links. */
-function repos(rowIds: string[], linkIds: string[] = []) {
+/** Repositories where these ids are links. */
+function repos(linkIds: string[]) {
   return {
-    files: { findByIds: jest.fn(async (_ids: string[]) => rowIds.map((id) => ({ id }))) },
-    docMountFileLinks: { findByIdsWithContent: jest.fn(async () => linkIds.map((id) => ({ id }))) },
+    docMountFileLinks: {
+      findByIdsWithContentOrThrow: jest.fn(async (_ids: string[]) => linkIds.map((id) => ({ id }))),
+    },
   };
 }
 
@@ -61,7 +60,7 @@ describe('sweepOrphanedThumbnails', () => {
       `_thumbnails/${ORPHAN}_150.webp`,
       `_thumbnails/not-a-uuid.webp`,
     ]);
-    // Only the LIVE file row still exists.
+    // Only the LIVE link still exists.
     getRepositories.mockReturnValue(repos([LIVE]));
 
     const result = await sweepOrphanedThumbnails();
@@ -81,7 +80,7 @@ describe('sweepOrphanedThumbnails', () => {
     expect(fileStorageManager.deleteRaw).not.toHaveBeenCalled();
   });
 
-  it('queries the DB once for the batch of unique fileIds', async () => {
+  it('queries the links once for the batch of unique ids', async () => {
     fileStorageManager.listRaw.mockResolvedValue([
       `_thumbnails/${LIVE}_150.webp`,
       `_thumbnails/${LIVE}_300.webp`,
@@ -92,25 +91,25 @@ describe('sweepOrphanedThumbnails', () => {
 
     await sweepOrphanedThumbnails();
 
-    expect(r.files.findByIds).toHaveBeenCalledTimes(1);
-    expect(r.files.findByIds).toHaveBeenCalledWith(expect.arrayContaining([LIVE, ORPHAN]));
-    expect(r.files.findByIds.mock.calls[0][0].length).toBe(2);
-    expect(r.docMountFileLinks.findByIdsWithContent).toHaveBeenCalledTimes(1);
+    const read = r.docMountFileLinks.findByIdsWithContentOrThrow;
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledWith(expect.arrayContaining([LIVE, ORPHAN]));
+    expect(read.mock.calls[0][0].length).toBe(2);
   });
 
-  it('keeps a thumbnail cached under a link id', async () => {
-    const LINK = '44444444-4444-4444-8444-444444444444';
+  it('deletes nothing when the links cannot be read', async () => {
     fileStorageManager.listRaw.mockResolvedValue([
-      `_thumbnails/${LINK}_150.webp`,
+      `_thumbnails/${LIVE}_150.webp`,
       `_thumbnails/${ORPHAN}_150.webp`,
     ]);
-    getRepositories.mockReturnValue(repos([], [LINK]));
+    const r = repos([]);
+    r.docMountFileLinks.findByIdsWithContentOrThrow.mockRejectedValue(new Error('database is locked'));
+    getRepositories.mockReturnValue(r);
 
     const result = await sweepOrphanedThumbnails();
 
-    expect(result.deleted).toBe(1);
-    expect(fileStorageManager.deleteRaw).toHaveBeenCalledWith(`_thumbnails/${ORPHAN}_150.webp`);
-    expect(fileStorageManager.deleteRaw).not.toHaveBeenCalledWith(`_thumbnails/${LINK}_150.webp`);
+    expect(result).toEqual({ scanned: 2, deleted: 0, unparseable: 0 });
+    expect(fileStorageManager.deleteRaw).not.toHaveBeenCalled();
   });
 
   it('keeps sweeping when one delete throws', async () => {

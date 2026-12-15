@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `serveStoredBytes` decides how a browser may treat stored bytes: only
  * passive types (raster images, PDF, plain text) are ever inline; active
  * types are labelled `application/octet-stream` (SVG keeps its own type so

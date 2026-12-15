@@ -56,6 +56,9 @@ import { resolveLoraSupport } from '@/lib/image-gen/lora-support';
 import { lookupHuggingFaceLora } from '@/lib/image-gen/huggingface-lookup';
 import { imageQualitySchema } from '@/lib/image-gen/quality';
 import { executeImageGenerationTool } from '@/lib/tools/handlers/image-generation-handler';
+import { createOperationProgressEmitter, type CoreProgressEvent } from '@/lib/progress/operation-progress';
+import { operationProgressSseResponse } from '@/lib/progress/operation-progress-sse';
+import { IMAGE_GENERATION_STAGE_LABELS, type ImageGenerationStageEvent } from '@/lib/image-gen/generation-record';
 import { userSeatOf } from '@/lib/schemas/chat.types';
 import {
   EmbeddingProfileCreateSchema,
@@ -437,6 +440,22 @@ const IMAGE_LOG = '[Image Profiles v1]';
 const generateImageSchema = z.object({
   prompt: z.string().min(1).max(4000),
   chatId: z.uuid().optional(),
+  /**
+   * This call's options over the profile's stored ones (#592): the keys the
+   * provider's options schema declares. `null` clears a stored value for
+   * this call. Never written back to the profile.
+   */
+  parameters: z.record(z.string(), z.unknown().nullable()).optional(),
+  /**
+   * Whether the pictures are filed for `chatId` as they are made. The
+   * Generate Image dialog sends false (#593) and files the ones the user
+   * keeps (`keep-generated-images`). Default true.
+   */
+  fileForChat: z.boolean().optional(),
+  /** "Use the scene" (#594): the prompt is the brief for a picture built from the chat's scene. Needs `chatId`. */
+  useScene: z.boolean().optional(),
+  /** Correlates the stage events on `?action=generate-progress` (#595). */
+  progressId: z.uuid().optional(),
   count: z.int().min(1).max(10).prefault(1),
   size: z.string().optional(),
   quality: imageQualitySchema.optional(),
@@ -660,6 +679,21 @@ async function userSeatOfChat(repos: RequestContext['repos'], chatId: string): P
   return seat?.id;
 }
 
+/**
+ * The stage record's side channel (#595):
+ * `GET ?action=generate-progress&id=<progressId>`. The generate POST answers
+ * JSON (its pictures, or its failure record); the stages it passes through
+ * travel here, buffered per id, so a reader opened a tick late misses none.
+ */
+async function handleGenerateProgress(req: NextRequest) {
+  const progressId = req.nextUrl.searchParams.get('id');
+  if (!progressId) {
+    return badRequest('Missing progress id');
+  }
+  logger.debug(`${IMAGE_LOG} Attaching a generate-progress reader`, { progressId });
+  return operationProgressSseResponse<ImageGenerationStageEvent | CoreProgressEvent>(progressId, req);
+}
+
 /** Generate images with a stored profile, with placeholder expansion. */
 async function handleGenerate(req: NextRequest, { user, repos }: RequestContext, id: string) {
   const profile = await repos.imageProfiles.findById(id);
@@ -668,7 +702,20 @@ async function handleGenerate(req: NextRequest, { user, repos }: RequestContext,
   }
 
   const validated = generateImageSchema.parse(await req.json());
+  if (validated.useScene && !validated.chatId) {
+    return badRequest('"Use the scene" needs a chat (chatId)');
+  }
   const callingParticipantId = validated.chatId ? await userSeatOfChat(repos, validated.chatId) : undefined;
+  // The stage record's side channel: inert without a progressId.
+  const progress = createOperationProgressEmitter(validated.progressId);
+  logger.debug(`${IMAGE_LOG} Generate requested`, {
+    profileId: id,
+    chatId: validated.chatId ?? null,
+    useScene: validated.useScene === true,
+    fileForChat: validated.fileForChat !== false,
+    overrideKeys: Object.keys(validated.parameters ?? {}),
+    tracked: Boolean(validated.progressId),
+  });
 
   const result = await executeImageGenerationTool(
     {
@@ -687,17 +734,47 @@ async function handleGenerate(req: NextRequest, { user, repos }: RequestContext,
       callingParticipantId,
       // The user asked, not a character: the Lantern's notice says so.
       userRequested: true,
+      ...(validated.fileForChat === false ? { fileForChat: false } : {}),
+      ...(validated.parameters ? { parameterOverrides: validated.parameters } : {}),
+      ...(validated.useScene ? { useScene: true } : {}),
+      onStage: (stage) => progress.publish<ImageGenerationStageEvent>({
+        kind: 'stage',
+        stage,
+        label: IMAGE_GENERATION_STAGE_LABELS[stage],
+        ts: Date.now(),
+      }),
     }
   );
 
   if (!result.success) {
-    logger.warn(`${IMAGE_LOG} Image generation failed`, { profileId: id, code: result.code, error: result.error, message: result.message });
+    logger.warn(`${IMAGE_LOG} Image generation failed`, {
+      profileId: id,
+      code: result.code,
+      error: result.error,
+      message: result.message,
+      failure: result.failure,
+    });
+    progress.fail(result.message || 'Image generation failed');
     // The sentence (the provider's own reason, for a refusal) is what a person
-    // reads; the machine code goes beside it, as the uncensored retry answers (#630).
-    return errorResponse(result.message || result.error || 'Image generation failed', 400, { code: result.code });
+    // reads; the machine code goes beside it, as the uncensored retry answers
+    // (#630), and the attempt record beside both (#595).
+    return errorResponse(result.message || result.error || 'Image generation failed', 400, {
+      code: result.code,
+      extra: {
+        ...(result.failure ? { failure: result.failure } : {}),
+        ...(result.provider ? { provider: result.provider } : {}),
+        ...(result.model ? { model: result.model } : {}),
+        ...(result.profileName ? { profileName: result.profileName } : {}),
+      },
+    });
   }
 
-  logger.info(`${IMAGE_LOG} Image generation complete`, { profileId: id, imageCount: result.images?.length || 0 });
+  logger.info(`${IMAGE_LOG} Image generation complete`, {
+    profileId: id,
+    imageCount: result.images?.length || 0,
+    durationMs: result.durationMs,
+  });
+  progress.finish();
 
   return successResponse({
     success: true,
@@ -707,7 +784,10 @@ async function handleGenerate(req: NextRequest, { user, repos }: RequestContext,
       originalPrompt: validated.prompt,
       provider: result.provider,
       model: result.model,
+      profileName: result.profileName,
       count: result.images?.length || 0,
+      durationMs: result.durationMs,
+      ...(result.routeTrail ? { routeTrail: result.routeTrail } : {}),
     },
   }, 201);
 }
@@ -789,6 +869,7 @@ export const imageProfileKind: ProfileKindDescriptor<ImageProfile, ImageProfileC
         'list-providers': handleListImageProviders,
         'list-models': handleListImageModels,
         'options-schema': handleOptionsSchema,
+        'generate-progress': handleGenerateProgress,
       } satisfies ProfileActionTable<ImageCollection['GET'], ProfileCollectionAction>,
       POST: {
         'validate-key': handleValidateKey,
@@ -1164,6 +1245,12 @@ export const embeddingProfileKind: ProfileKindDescriptor<EmbeddingProfile, Embed
       await releaseEmbeddingJobsAwaitingKey();
     }
     return { reembeddingTriggered };
+  },
+
+  // A deleted profile's embedding status rows would otherwise stay forever (#624).
+  async afterDelete({ profile, ctx }) {
+    const removed = await ctx.repos.embeddingStatus.deleteByProfileId(profile.id);
+    logger.debug(`${EMBEDDING_LOG} Removed the deleted profile's embedding status rows`, { profileId: profile.id, removed });
   },
 
   listOrder: defaultFirstThenNewest,

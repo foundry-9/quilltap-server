@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The four OpenAI-style providers of batch D stream, answer and ask exactly
  * as they did before they shared one stream loop
  * (refactor-4-17-first-party-plugins.md §5.7, §7 Phase 9).

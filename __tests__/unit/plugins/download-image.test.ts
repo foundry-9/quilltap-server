@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `downloadImage` in the SDK's `/runtime`: an image a provider answered with
  * a URL, fetched through the host's guarded fetch
  * (refactor-4-17-first-party-plugins.md §5.8, §7 Phase 9). It replaced

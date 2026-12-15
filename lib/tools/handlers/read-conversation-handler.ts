@@ -15,7 +15,10 @@ import {
 import { mergeAnnotations, stripAnnotations } from '@/lib/scriptorium';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
+import { resolveSceneStretch } from '@/lib/scene-close/resolve';
 import { renderChatConversation } from '@/lib/scriptorium/render-chat';
+import { filterWhisperMessages } from '@/lib/chat/context/message-attribution';
+import type { MessageEvent } from '@/lib/schemas/types';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 
 const logger = createServiceLogger('ReadConversationHandler');
@@ -61,8 +64,21 @@ export async function executeReadConversationTool(
       };
     }
 
-    const { conversationId, exclude_annotations, interchange_start, interchange_end } = parsed;
-    const targetChatId = conversationId || context.chatId;
+    const { conversationId, exclude_annotations, interchange_start, interchange_end, scene } = parsed;
+
+    // A closed scene resolves through the ledger to its chat and its stretch,
+    // so it stays correct when interchange numbers shift.
+    let sceneEventIds: ReadonlySet<string> | undefined;
+    let sceneChatId: string | null = null;
+    if (scene) {
+      const resolved = await resolveSceneStretch(scene);
+      if (!resolved) {
+        return { success: false, error: 'Scene not found.' };
+      }
+      sceneChatId = resolved.chatId;
+      sceneEventIds = resolved.messageIds;
+    }
+    const targetChatId = sceneChatId || conversationId || context.chatId;
 
     // Load chat
     const chat = await repos.chats.findById(targetChatId);
@@ -80,7 +96,12 @@ export async function executeReadConversationTool(
     }
 
     // When reading a different conversation, verify the calling character participates
-    if (conversationId && conversationId !== context.chatId && context.characterId) {
+    // A scene is read only by a character who took part in its chat: an entry
+    // reaches characters who were not there, so the handle must not.
+    if (scene && !context.characterId) {
+      return { success: false, error: 'Scene not found.' };
+    }
+    if ((scene || (conversationId && conversationId !== context.chatId)) && context.characterId) {
       const participatesInChat = chat.participants.some(
         p => p.characterId === context.characterId
       );
@@ -97,9 +118,31 @@ export async function executeReadConversationTool(
       }
     }
 
+    // A character reads the chat as its own seat heard it: whispers it was no
+    // party to (the operator's asides to someone else, another seat's
+    // Commonplace Book notes) are left out on every path — the current chat,
+    // another chat by id, and a closed scene. The operator reads everything.
+    // A caller with no seat in the chat hears only the room (public lines).
+    const viewerParticipantId = context.characterId
+      ? chat.participants.find((p) => p.characterId === context.characterId)?.id ?? null
+      : null;
+    const heard = context.characterId
+      ? (message: MessageEvent) => filterWhisperMessages([message], viewerParticipantId ?? '').length > 0
+      : undefined;
+    logger.debug('Read conversation tool: rendering', {
+      context: 'read-conversation-handler',
+      chatId: targetChatId,
+      scene: !!sceneEventIds,
+      viewerParticipantId,
+      operatorView: !heard,
+    });
+
     // Rendered live from the stored messages — never a stored copy, so every
     // conversation is readable however long it has been quiet.
-    const rendered = await renderChatConversation(chat);
+    const rendered = await renderChatConversation(chat, {
+      ...(sceneEventIds ? { onlyEventIds: sceneEventIds } : {}),
+      ...(heard ? { heard } : {}),
+    });
     if (!rendered || rendered.interchanges.length === 0) {
       return {
         success: false,

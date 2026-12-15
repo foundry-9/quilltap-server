@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The main database's connection on the real driver, opened the way the
  * server opens it: `getSQLiteClient(loadSQLiteConfig())`.
  *

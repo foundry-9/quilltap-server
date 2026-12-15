@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The provider catalogue (`lib/plugins/provider-catalogue.ts`), read over the
  * seventeen bundled plugins' real builds: the capability filter, legacy names
  * resolved at lookup (and at one real call site, image provider creation),

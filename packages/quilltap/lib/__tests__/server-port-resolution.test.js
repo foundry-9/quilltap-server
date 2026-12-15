@@ -6,8 +6,6 @@
  * (lib/cli/server-client.js): --port, else the port of a live lock, else no
  * server at all; no port is guessed. server-client.test.js covers the rest of
  * the client (the identity check, the errors, the time limits).
- *
- * @jest-environment node
  */
 
 'use strict';

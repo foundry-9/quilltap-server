@@ -34,6 +34,7 @@ import { syncHelpDocs } from '@/lib/help/help-doc-sync';
 import { memoryIndex } from '@/lib/memory/index-store';
 import { getErrorMessage } from '@/lib/error-utils';
 import { embeddingProfileLacksKey } from '@/lib/embedding/profile-key';
+import { pruneEmbeddingStatus } from '@/lib/embedding/prune-embedding-status';
 
 /** Max jobs per batch insert (SQLite variable limit is 999; stay well under). */
 const BATCH_SIZE = 200;
@@ -132,6 +133,9 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
       removedCount,
     });
 
+    // Rows for chunks that are gone and profiles that are deleted first, so
+    // the re-embedding marks only rows a job will pick up (#624).
+    await pruneEmbeddingStatus(repos);
     const markedCount = await repos.embeddingStatus.markAllPendingByProfileId(payload.profileId);
   }
 

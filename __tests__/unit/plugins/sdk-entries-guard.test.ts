@@ -1,8 +1,4 @@
 /**
- * @jest-environment node
- */
-
-/**
  * The plugin SDK's entries and what each may import
  * (refactor-4-17-plugin-contract.md §5.1, §5.2, §7 Phase 5).
  *

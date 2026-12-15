@@ -3,7 +3,7 @@
  *
  * Creates `chat_disguise_timeline`, the disguise ledger: per (chat × seat) the
  * dated rows that put a disguise on, take it off, refresh it or let more seats
- * in on it. No rows are seeded. See docs/developer/features/disguises.md.
+ * in on it. No rows are seeded. See docs/developer/features/complete/disguises.md.
  *
  * The DDL is shared with the repository tests through
  * `lib/database/backends/sqlite/chat-disguise-timeline-ddl.ts`.

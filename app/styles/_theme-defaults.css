@@ -61,13 +61,13 @@
   --theme-destructive-foreground: hsl(0 0% 100%);
   --theme-success: hsl(152 60% 31%);
   --theme-success-foreground: hsl(0 0% 100%);
-  --theme-warning: hsl(38 90% 32%);
+  --theme-warning: hsl(38 90% 29%);
   --theme-warning-foreground: hsl(0 0% 100%);
   --theme-info: hsl(210 75% 44.5%);
   --theme-info-foreground: hsl(0 0% 100%);
 
   /* Borders & inputs */
-  --theme-border: hsl(225 10% 87%);
+  --theme-border: hsl(225 10% 57.5%);
   --theme-input: hsl(225 10% 57.5%);
   --theme-ring: hsl(225 65% 48%);
 
@@ -436,7 +436,7 @@
   --theme-info: hsl(210 70% 58%);
   --theme-info-foreground: hsl(225 18% 9%);
   /* Borders & inputs */
-  --theme-border: hsl(225 12% 20%);
+  --theme-border: hsl(225 12% 43%);
   --theme-input: hsl(225 12% 45.5%);
   --theme-ring: hsl(225 55% 60%);
   /* Chat - boosted for dark backgrounds */

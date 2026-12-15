@@ -12,23 +12,57 @@ import type { NewChatFormState } from '@/components/new-chat/types'
 import type { TimestampConfig } from '@/lib/schemas/types'
 
 let mockHasTypedWork = false
+let mockBlocker: string | null = null
+let mockSeated: Array<{ character: { id: string; name: string }; controlledBy: 'llm' | 'user' }> = []
+let mockCastSeeded = false
 
 jest.mock('@/components/new-chat/NewChatFormContext', () => ({
   NewChatFormProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   useNewChatForm: () => ({
     loading: false,
     creating: false,
-    selectedCharacters: [],
+    selectedCharacters: mockSeated,
     state: { autonomous: { enabled: false } },
     handleCreateChat: jest.fn(),
     continuationFromChatId: null,
     hasTypedWork: mockHasTypedWork,
+    blocker: mockBlocker,
+    castSeeded: mockCastSeeded,
   }),
 }))
 jest.mock('@/components/new-chat/NewChatDialogBody', () => ({
   NewChatDialogBody: () => <textarea aria-label="Scenario notes" />,
-  useNewChatCanSubmit: () => false,
 }))
+
+beforeEach(() => {
+  mockBlocker = null
+  mockSeated = []
+  mockCastSeeded = false
+})
+
+describe('NewChatModal — Start Chat and the folded picker (#671)', () => {
+  it('shows the reason beside a disabled Start Chat', () => {
+    mockBlocker = 'Choose at least one character to chat as.'
+    render(<NewChatModal onClose={jest.fn()} characterId="c1" characterName="Odile" />)
+    expect(screen.getByTestId('new-chat-blocker')).toHaveTextContent('Choose at least one character to chat as.')
+    expect(screen.getByRole('button', { name: 'Start Chat' })).toBeDisabled()
+  })
+
+  it('keeps the picker folded when the seed found someone for the operator to play', () => {
+    mockCastSeeded = true
+    mockSeated = [{ character: { id: 'c1', name: 'Odile' }, controlledBy: 'llm' }, { character: { id: 'c2', name: 'Wren' }, controlledBy: 'user' }]
+    render(<NewChatModal onClose={jest.fn()} characterId="c1" characterName="Odile" />)
+    expect(screen.getByRole('button', { name: '+ Add another character' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Start Chat/ })).not.toBeDisabled()
+  })
+
+  it('opens the picker when the seed left the operator nobody to play', () => {
+    mockCastSeeded = true
+    mockSeated = [{ character: { id: 'c1', name: 'Odile' }, controlledBy: 'llm' }]
+    render(<NewChatModal onClose={jest.fn()} characterId="c1" characterName="Odile" />)
+    expect(screen.getByRole('button', { name: '− Hide character picker' })).toBeInTheDocument()
+  })
+})
 
 describe('NewChatModal dirty guard (#619)', () => {
   it('asks before Escape throws typed notes away', async () => {

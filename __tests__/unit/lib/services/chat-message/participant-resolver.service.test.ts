@@ -8,6 +8,7 @@ jest.mock('@/lib/chat/connection-resolver', () => ({
 
 import {
   resolveRespondingParticipant,
+  resolveOperatorFloor,
   getRoleplayTemplate,
   loadAllParticipantData,
 } from '@/lib/services/chat-message/participant-resolver.service'
@@ -177,6 +178,46 @@ describe('resolveRespondingParticipant — first-responder selection', () => {
     // No selection → falls back to the first user-controlled participant (Jackie).
     const noSelection = await resolveRespondingParticipant(repos, chat)
     expect(noSelection.userParticipantId).toBe('u-jackie')
+  })
+})
+
+describe('resolveOperatorFloor — the model answers only as a seat it voices (#672)', () => {
+  const floorChat = (participants: ChatParticipantBase[], impersonatingParticipantIds: string[] = []) =>
+    ({ participants, impersonatingParticipantIds })
+
+  it('is the operator\'s floor when the only character is one they have taken over', () => {
+    const only = makeCharParticipant('p1', 'c1')
+    expect(resolveOperatorFloor(floorChat([only], ['p1']))).toEqual({ reason: 'no-model-seat', seatId: null })
+  })
+
+  it('is the operator\'s floor when they play every character present', () => {
+    const own = makeCharParticipant('u1', 'c1', { controlledBy: 'user' })
+    const taken = makeCharParticipant('p2', 'c2')
+    expect(resolveOperatorFloor(floorChat([own, taken], ['p2']))).toEqual({ reason: 'no-model-seat', seatId: null })
+  })
+
+  it('leaves the turn to the model while one character is still its to voice', () => {
+    const taken = makeCharParticipant('p1', 'c1')
+    const ai = makeCharParticipant('p2', 'c2')
+    expect(resolveOperatorFloor(floorChat([taken, ai], ['p1']))).toBeNull()
+  })
+
+  it('does not count an absent AI character as somebody to answer', () => {
+    const taken = makeCharParticipant('p1', 'c1')
+    const away = makeCharParticipant('p2', 'c2', { status: 'absent', isActive: false })
+    expect(resolveOperatorFloor(floorChat([taken, away], ['p1']))).toEqual({ reason: 'no-model-seat', seatId: null })
+  })
+
+  it('refuses a named seat the operator plays, and allows a named AI seat', () => {
+    const taken = makeCharParticipant('p1', 'c1')
+    const ai = makeCharParticipant('p2', 'c2')
+    const chat = floorChat([taken, ai], ['p1'])
+    expect(resolveOperatorFloor(chat, 'p1')).toEqual({ reason: 'operator-seat', seatId: 'p1' })
+    expect(resolveOperatorFloor(chat, 'p2')).toBeNull()
+  })
+
+  it('leaves a room with no present character to the resolver\'s own error', () => {
+    expect(resolveOperatorFloor(floorChat([]))).toBeNull()
   })
 })
 

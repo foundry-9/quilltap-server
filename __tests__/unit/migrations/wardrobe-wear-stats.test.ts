@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The wear ledger's two migrations against a real SQLite database: the table
  * (with its COALESCE unique index) and the one-time seed from every chat's
  * current equipped outfits.

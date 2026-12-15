@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `ChatsRepository.setCharacterAvatar` binds one character's avatar in a chat
  * by merging that one key into the stored `characterAvatars` map. Two avatar
  * jobs for one chat (a held refresh releases several at once) each buffer

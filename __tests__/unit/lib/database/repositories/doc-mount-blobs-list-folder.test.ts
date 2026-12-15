@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `DocMountBlobsRepository.listByMountPoint` with a folder: the folder is a
  * literal path prefix. `_` and `%` in a folder name are characters of the
  * name, not LIKE wildcards, so `my_photos` lists what is under `my_photos/`

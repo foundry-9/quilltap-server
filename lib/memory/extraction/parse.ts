@@ -190,6 +190,16 @@ export function parseOtherDraftsBySubject(
   return result
 }
 
+/**
+ * The reserved keyword every automatic episode (the `episode-fold` pass) is
+ * stored with. Nothing else on the row tells an episode from a per-turn EVENT
+ * memory — both are `kind: 'episodic'`, `source: 'AUTO'` — and a scene close
+ * retires the episodes inside its stretch, never the events
+ * (`episodesInsideStretch`, `lib/scene-close/pass.ts`). A keyword, like the
+ * targeting tags, so no column is needed.
+ */
+export const AUTOMATIC_EPISODE_KEYWORD = 'automatic episode'
+
 /** The targeting every episode carries: a past, narrow piece of history. */
 export const EPISODE_TARGETING: TargetingTags = Object.freeze({ temporal: 'past', scope: 'narrow', context: 'history' })
 
@@ -200,8 +210,9 @@ const EPISODE_IMPORTANCE = { min: 0.2, max: 1, default: 0.6 } as const
  * The episode parser: `{ narrative, summary, when, narrativeTime, entities,
  * importance }` items as episodic drafts. The narrative is the content; the
  * summary defaults to its first 60 characters; importance is clamped to
- * [0.2, 1] (0.6 when absent); the entities double as the free keywords. No
- * event slot — the episode prompt promises none.
+ * [0.2, 1] (0.6 when absent); the entities double as the free keywords,
+ * beside {@link AUTOMATIC_EPISODE_KEYWORD}. No event slot — the episode prompt
+ * promises none.
  */
 export function parseEpisodeDrafts(raw: string, cap: number): MemoryDraft[] {
   const items = parseJsonItems(raw)
@@ -217,7 +228,7 @@ export function parseEpisodeDrafts(raw: string, cap: number): MemoryDraft[] {
     drafts.push({
       content: narrative,
       summary: optionalString(item.summary) ?? truncateText(narrative, 60, { ellipsis: '' }),
-      keywords: entities.map(e => e.toLowerCase()),
+      keywords: [...entities.map(e => e.toLowerCase()), AUTOMATIC_EPISODE_KEYWORD],
       importance: typeof item.importance === 'number' && Number.isFinite(item.importance)
         ? Math.min(EPISODE_IMPORTANCE.max, Math.max(EPISODE_IMPORTANCE.min, item.importance))
         : EPISODE_IMPORTANCE.default,

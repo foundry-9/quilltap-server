@@ -5,8 +5,6 @@
  * every message (decode, hydrate, Zod) to return `.length` cost a whole
  * transcript per chat; the counts now come from SQL — one COUNT for one chat,
  * one grouped query for the list — against a real SQLite connection here.
- *
- * @jest-environment node
  */
 
 jest.mock('@/lib/logger', () => ({

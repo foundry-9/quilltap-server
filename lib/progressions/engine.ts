@@ -37,6 +37,7 @@ import {
   PROGRESSIONS_METADATA_KEY,
   MAX_PROGRESSIONS_PER_CHARACTER,
   parseIsoInstant,
+  isOpenEnded,
   type Progression,
   type Progressions,
   type TimeIncrement,
@@ -76,10 +77,20 @@ const PERIOD_UNIT_MS: Record<string, number> = {
 /** Where a progression sits relative to its own span at a given instant. */
 export type ProgressionState = 'pending' | 'active' | 'complete';
 
-/** Everything computed from one progression and one instant. */
+/**
+ * Everything computed from one progression and one instant.
+ *
+ * An open-ended progression (no `endTime`) has `endMs` and `remainingMs` of
+ * `Infinity` — so "soonest end first" sorts it last with no special case — and
+ * a `percent` of 0 that means nothing: readers that show or test a percent,
+ * remaining time or end check `openEnded` first, and Pascal's sheet leaves
+ * those fields out.
+ */
 export interface DerivedProgression {
   id: string;
   name: string;
+  /** No end: it counts up from the start and never completes. */
+  openEnded: boolean;
   startMs: number;
   endMs: number;
   nowMs: number;
@@ -217,8 +228,9 @@ function plural(count: number, unit: TimeIncrement): string {
  * counts up from the END, which is what "3 days past due" needs.
  */
 export function deriveProgression(id: string, p: Progression, nowMs: number): DerivedProgression {
+  const openEnded = isOpenEnded(p);
   const startMs = parseIsoInstant(p.startTime);
-  const endMs = parseIsoInstant(p.endTime);
+  const endMs = openEnded ? Infinity : parseIsoInstant(p.endTime);
   const spanMs = endMs - startMs;
 
   const started = nowMs >= startMs;
@@ -228,20 +240,23 @@ export function deriveProgression(id: string, p: Progression, nowMs: number): De
   const elapsedMs = Math.min(Math.max(nowMs - startMs, 0), spanMs);
   const remainingMs = endMs - nowMs;
 
-  const percent = spanMs > 0 ? ((nowMs - startMs) / spanMs) * 100 : 100;
+  const percent = openEnded ? 0 : spanMs > 0 ? ((nowMs - startMs) / spanMs) * 100 : 100;
   const percentClamped = Math.min(Math.max(percent, 0), 100);
 
   // What the rendered spans actually count, which differs by state: before the
   // start there is nothing elapsed and the countdown is to the start; after the
   // end the "elapsed" a report wants is the overrun.
   const elapsedForDisplay = state === 'complete' ? nowMs - endMs : elapsedMs;
-  const remainingForDisplay = state === 'pending' ? startMs - nowMs : Math.max(remainingMs, 0);
+  // Open-ended and under way: there is no remaining time to speak of.
+  const remainingForDisplay = state === 'pending' ? startMs - nowMs : openEnded ? 0 : Math.max(remainingMs, 0);
+  const noRemaining = openEnded && state !== 'pending';
 
   const unit = p.timeIncrement;
 
   return {
     id,
     name: p.name,
+    openEnded,
     startMs,
     endMs,
     nowMs,
@@ -255,15 +270,15 @@ export function deriveProgression(id: string, p: Progression, nowMs: number): De
     ...(p.quantity ? { quantityCurrent: (p.quantity.total * percentClamped) / 100 } : {}),
     elapsed: formatSpan(elapsedForDisplay, unit),
     elapsedWhole: formatSpanWhole(elapsedForDisplay, unit),
-    remaining: formatSpan(remainingForDisplay, unit),
-    remainingWhole: formatSpanWhole(remainingForDisplay, unit),
+    remaining: noRemaining ? '' : formatSpan(remainingForDisplay, unit),
+    remainingWhole: noRemaining ? '' : formatSpanWhole(remainingForDisplay, unit),
   };
 }
 
 /** The state a progression was in at an arbitrary earlier instant. */
 function stateAt(p: Progression, atMs: number): ProgressionState {
   const startMs = parseIsoInstant(p.startTime);
-  const endMs = parseIsoInstant(p.endTime);
+  const endMs = isOpenEnded(p) ? Infinity : parseIsoInstant(p.endTime);
   if (atMs >= endMs) return 'complete';
   if (atMs >= startMs) return 'active';
   return 'pending';
@@ -272,7 +287,7 @@ function stateAt(p: Progression, atMs: number): ProgressionState {
 /** Elapsed-into-span at an arbitrary instant, clamped the way `elapsedMs` is. */
 function elapsedAt(p: Progression, atMs: number): number {
   const startMs = parseIsoInstant(p.startTime);
-  const endMs = parseIsoInstant(p.endTime);
+  const endMs = isOpenEnded(p) ? Infinity : parseIsoInstant(p.endTime);
   return Math.min(Math.max(atMs - startMs, 0), endMs - startMs);
 }
 
@@ -398,15 +413,51 @@ export function defaultInProgressTemplate(p: Progression): string {
  */
 export function renderPublicProgressionLine(p: Progression, d: DerivedProgression): string | null {
   if (!p.public) return null;
+  if (d.state === 'complete' && p.onComplete === 'once') return null;
+  return renderProgressionSummaryLine(p, d);
+}
+
+/**
+ * The neutral third-person line for a progression, with no gate: the wording
+ * {@link renderPublicProgressionLine} shows other people, for a reader who may
+ * see every entry — the operator, on the home page's portrait card, where a
+ * private progression is listed too. One door for the wording, so the two
+ * never drift apart.
+ */
+export function renderProgressionSummaryLine(p: Progression, d: DerivedProgression): string {
   if (d.state === 'pending') return `${p.name}: begins in ${d.remaining}.`;
-  if (d.state === 'complete') {
-    return p.onComplete === 'once' ? null : `${p.name}: complete; ${d.elapsed} since it finished.`;
-  }
+  if (d.state === 'complete') return `${p.name}: complete; ${d.elapsed} since it finished.`;
   return substitute(publicInProgressTemplate(p), progressionPlaceholders(p, d));
+}
+
+/**
+ * The short line under a progression's meter on the portrait card, for the
+ * operator: how far along, out of how long, in whole units of the
+ * progression's own increment — "18/39 weeks", "3/7 days". It reads like the
+ * meter beside it, not as a countdown to an exact end. Elapsed is floored (a
+ * unit counts once it is complete); the total is the span rounded to the
+ * nearest unit, at least 1, and elapsed never exceeds it. The author's
+ * `reportTemplate` is not used: it is written to the character in the second
+ * person. In-progress only.
+ */
+export function renderProgressionCardLine(p: Progression, d: DerivedProgression): string {
+  const values = progressionPlaceholders(p, d);
+  const unitMs = UNIT_MS[p.timeIncrement];
+  // Open-ended: no total to count toward, only the time since it began —
+  // "3 years", or the finer reading ("5 months") before the first whole unit.
+  if (d.openEnded) return d.elapsedMs >= unitMs ? d.elapsedWhole : d.elapsed;
+  const total = Math.max(1, Math.round((d.endMs - d.startMs) / unitMs));
+  const done = Math.min(Math.floor(d.elapsedMs / unitMs), total);
+  const parts = [`${done}/${total} ${p.timeIncrement}${total === 1 ? '' : 's'}`];
+  if (p.percentageReport) parts.push(`${values.percent}%`);
+  if (p.quantity) parts.push(values.quantity);
+  return parts.join(' · ');
 }
 
 /** The default in-progress wording without the second-person description. */
 function publicInProgressTemplate(p: Progression): string {
+  // Open-ended: only the time since it began — "Wren's age: 3 years, 2 months."
+  if (isOpenEnded(p)) return '{{name}}: {{elapsed}}.';
   const parts = ['{{name}}: {{elapsed}} elapsed, {{remaining}} remaining'];
   if (p.percentageReport) parts.push(', {{percent}}% complete');
   if (p.quantity) parts.push(' ({{quantity}})');
@@ -426,12 +477,12 @@ export function progressionPlaceholders(
     elapsedWhole: d.elapsedWhole,
     remaining: d.remaining,
     remainingWhole: d.remainingWhole,
-    percent: String(Math.round(d.percentClamped)),
+    percent: d.openEnded ? '' : String(Math.round(d.percentClamped)),
     quantity: p.quantity
       ? `${(d.quantityCurrent ?? 0).toFixed(p.quantity.precision)}/${p.quantity.total.toFixed(p.quantity.precision)} ${p.quantity.unit}`
       : '',
     start: formatInstant(d.startMs, p.timeIncrement, opts.timezone),
-    end: formatInstant(d.endMs, p.timeIncrement, opts.timezone),
+    end: d.openEnded ? '' : formatInstant(d.endMs, p.timeIncrement, opts.timezone),
     increment: p.timeIncrement,
   };
 }
@@ -489,17 +540,22 @@ export function flattenProgressions(
   for (const [id, p] of Object.entries(parseProgressions(metadata, onIssue))) {
     const d = deriveProgression(id, p, nowMs);
     sheet[`${id}.name`] = d.name;
-    sheet[`${id}.percent`] = d.percent;
+    sheet[`${id}.openEnded`] = d.openEnded;
     sheet[`${id}.elapsedMs`] = d.elapsedMs;
-    sheet[`${id}.remainingMs`] = d.remainingMs;
     sheet[`${id}.startTime`] = d.startMs;
-    sheet[`${id}.endTime`] = d.endMs;
+    // An open-ended progression has no percent, remaining time or end: the
+    // fields are left out, so a comparator on them simply does not hold.
+    if (!d.openEnded) {
+      sheet[`${id}.percent`] = d.percent;
+      sheet[`${id}.remainingMs`] = d.remainingMs;
+      sheet[`${id}.endTime`] = d.endMs;
+    }
     sheet[`${id}.started`] = d.started;
     sheet[`${id}.complete`] = d.complete;
     sheet[`${id}.state`] = d.state;
     sheet[`${id}.public`] = p.public;
     sheet[`${id}.elapsed`] = d.elapsed;
-    sheet[`${id}.remaining`] = d.remaining;
+    if (!d.openEnded) sheet[`${id}.remaining`] = d.remaining;
     if (d.quantityCurrent !== undefined) sheet[`${id}.quantity`] = d.quantityCurrent;
   }
 

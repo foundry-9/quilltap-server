@@ -11,8 +11,6 @@
  * The registry and the platform default live under a scratch home: under Jest
  * `os.homedir()` ignores a test's HOME, so it is spied, and every test refuses
  * to run unless the registry path is inside the scratch folder.
- *
- * @jest-environment node
  */
 
 'use strict';

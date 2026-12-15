@@ -27,7 +27,7 @@ import { apiFetch, apiErrorMessage, ApiFetchError } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
-import { buildMountFileItemUrl } from '@/components/files/mountBlobUrl'
+import { buildMountFileItemUrl } from '@/lib/files/mount-file-url'
 import { useTabTitle } from '@/components/workspace/useTabTitle'
 import { entityTabTitle } from '@/lib/workspace/tab-meta'
 import {

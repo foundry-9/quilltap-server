@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The instance-settings key registry (`lib/instance-settings/keys.ts`,
  * refactor 4.17 spec 6 §5.1): every key declared once, every flat setting in
  * exactly one key, and a fresh instance's values exactly what a fresh

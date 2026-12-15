@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Google, Grok and Z.AI describe their image-profile options with
  * `image.getOptionsSchema` (refactor-4-17-first-party-plugins.md §6 Phase 10),
  * built from the fields the host's hand-written panel

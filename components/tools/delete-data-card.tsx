@@ -19,7 +19,6 @@ const SUMMARY_ROWS: ReadonlyArray<{ label: string; count: (summary: DeleteSummar
   { label: 'Files', count: (s) => s.files },
   { label: 'Memories', count: (s) => s.memories },
   { label: 'API Keys', count: (s) => s.apiKeys },
-  { label: 'Backup Files', count: (s) => s.backups },
   { label: 'Connection Profiles', count: (s) => s.profiles.connection },
   { label: 'Image Profiles', count: (s) => s.profiles.image },
   { label: 'Embedding Profiles', count: (s) => s.profiles.embedding },
@@ -151,7 +150,7 @@ export function DeleteDataCard() {
               Delete All Data
             </h2>
             <p className="qt-text-small">
-              Permanently delete all your data including characters (the ones you play among them), chats, files, API keys, and saved backup files. This action cannot be undone. The database safety copies in the instance&apos;s data/backups folder are left where they are; remove that folder by hand if nothing at all should remain.
+              Permanently delete all your data including characters (the ones you play among them), chats, files and API keys. This action cannot be undone. The database safety copies in the instance&apos;s data/backups folder are left where they are; remove that folder by hand if nothing at all should remain.
             </p>
           </div>
           <div className="flex-shrink-0 qt-text-destructive">

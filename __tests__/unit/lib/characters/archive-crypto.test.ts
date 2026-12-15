@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Archive bundle encryption (§4.2c / §7 of the character-archive spec).
  * Real crypto throughout — PBKDF2 at the production 600k iterations — so the
  * suite proves the actual parameters round-trip, not a softened stand-in.

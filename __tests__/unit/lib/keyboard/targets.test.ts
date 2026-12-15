@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * Where a key event came from: a field that takes typing, or a dialog (#304).
  */
 

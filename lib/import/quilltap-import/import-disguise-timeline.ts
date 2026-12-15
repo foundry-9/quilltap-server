@@ -34,7 +34,7 @@
  *
  * The judgement is {@link remapDisguiseTimelineRows} (pure, unit-tested).
  *
- * Design of record: docs/developer/features/disguises.md ("Data: migrations,
+ * Design of record: docs/developer/features/complete/disguises.md ("Data: migrations,
  * export, backup").
  *
  * @module import/quilltap-import/import-disguise-timeline

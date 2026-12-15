@@ -2,6 +2,7 @@
 
 import { MouseEvent } from 'react'
 import { Icon } from '@/components/ui/icon'
+import { Glyph } from '@/components/ui/glyph'
 import { useTagStyles } from '@/components/providers/tag-style-provider'
 import type { TagVisualStyle } from '@/lib/schemas/types'
 import { mergeWithDefaultTagStyle } from '@/lib/tags/styles'
@@ -28,7 +29,9 @@ export function TagBadge({ tag, onRemove, disabled = false, size = 'md', classNa
     onRemove?.()
   }
 
-  const showEmojiOnly = computedStyle.emojiOnly && computedStyle.emoji
+  // The SVG wins wherever a picture can be drawn; the emoji is kept under it.
+  const hasGlyph = Boolean(computedStyle.svg || computedStyle.emoji)
+  const showEmojiOnly = computedStyle.emojiOnly && hasGlyph
 
   const textClasses = [
     computedStyle.bold && 'font-bold',
@@ -48,9 +51,10 @@ export function TagBadge({ tag, onRemove, disabled = false, size = 'md', classNa
       }}
       title={showEmojiOnly ? tag.name : undefined}
     >
-      {computedStyle.emoji && (
+      {hasGlyph && (
         <span aria-hidden="true" className="qt-tag-badge-emoji">
-          {computedStyle.emoji}
+          {/* A monochrome SVG takes the badge's foreground colour: the badge sets `color`. */}
+          <Glyph svg={computedStyle.svg} emoji={computedStyle.emoji} size="inherit" />
         </span>
       )}
       {!showEmojiOnly && <span>{tag.name}</span>}

@@ -1,11 +1,15 @@
 /**
  * Character progressions — the schema.
  *
- * A **progression** is a named, bounded span of time carried by a character: a
- * start instant, an end instant, and the rules for how — and how often — its
+ * A **progression** is a named span of time carried by a character: a start
+ * instant, usually an end instant, and the rules for how — and how often — its
  * state is reported back to that character at the top of a turn. A pregnancy
  * that began on 1 August and is due 1 May; a ship's cannon that takes ten
  * minutes to recharge; a fermentation that finishes in three weeks.
+ *
+ * An **open-ended** progression has no `endTime`: it only counts up from its
+ * start — a child's age, years since a war. It never completes, and has no
+ * remaining time, percent or quantity (`isOpenEnded`).
  *
  * ## Where they live
  *
@@ -127,7 +131,8 @@ export const ProgressionSchema = z
     /** Second person, in the user's own words. Rendered by `{{description}}`. */
     description: z.string().max(MAX_PROGRESSION_DESCRIPTION_LENGTH).optional(),
     startTime: IsoDateTimeSchema,
-    endTime: IsoDateTimeSchema,
+    /** Absent = open-ended: it counts up from `startTime` and never completes. */
+    endTime: IsoDateTimeSchema.optional(),
     timeIncrement: TimeIncrementSchema,
     /** Whether the DEFAULT report includes ", 45% complete". `{{percent}}` ignores it. */
     percentageReport: z.boolean().default(true),
@@ -154,6 +159,17 @@ export const ProgressionSchema = z
     updatedAt: IsoDateTimeSchema.optional(),
   })
   .superRefine((progression, ctx) => {
+    if (progression.endTime === undefined) {
+      // An amount fills as the span runs; with no end there is nothing to fill.
+      if (progression.quantity !== undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['quantity'],
+          message: 'an open-ended progression (no endTime) cannot carry a quantity',
+        });
+      }
+      return;
+    }
     const start = parseIsoInstant(progression.startTime);
     const end = parseIsoInstant(progression.endTime);
     if (Number.isFinite(start) && Number.isFinite(end) && end <= start) {
@@ -166,6 +182,11 @@ export const ProgressionSchema = z
   });
 
 export type Progression = z.infer<typeof ProgressionSchema>;
+
+/** Whether a progression has no end and only counts up from its start. */
+export function isOpenEnded(p: Pick<Progression, 'endTime'>): boolean {
+  return p.endTime === undefined;
+}
 
 /** The shape of the reserved `progressions` key: a record keyed by identifier. */
 export const ProgressionsSchema = z

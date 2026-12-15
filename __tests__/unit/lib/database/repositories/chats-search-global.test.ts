@@ -9,8 +9,6 @@
  *
  * Uses the global `jest` (no `@jest/globals` import) and bare mock factories,
  * per repo test conventions.
- *
- * @jest-environment node
  */
 
 jest.mock('@/lib/logger', () => ({
@@ -125,6 +123,33 @@ describe('searchMessagesGlobal', () => {
     const hits = await ops.searchMessagesGlobal(['chat-1'], 'estate', 3)
     expect(hits).toHaveLength(3)
     expect(hits.map(h => h.messageId)).toEqual(['m10', 'm9', 'm8'])
+  })
+
+  it('keeps the oldest matches, oldest first, when asked (#638) on both paths', async () => {
+    for (let i = 1; i <= 10; i++) {
+      insert(`m${i}`, `the estate in C++, entry ${i}`, `2026-01-01T00:00:${String(i).padStart(2, '0')}.000Z`)
+    }
+    const viaIndex = await ops.searchMessagesGlobal(['chat-1'], 'estate', 3, { order: 'oldest' })
+    const viaScan = await ops.searchMessagesGlobal(['chat-1'], 'C++', 3, { order: 'oldest' })
+    const everyWord = await ops.searchMessagesGlobalEveryWord(['chat-1'], ['estate', 'entry'], 3, { order: 'oldest' })
+    expect(viaIndex.map(h => h.messageId)).toEqual(['m1', 'm2', 'm3'])
+    expect(viaScan.map(h => h.messageId)).toEqual(['m1', 'm2', 'm3'])
+    expect(everyWord.map(h => h.messageId)).toEqual(['m1', 'm2', 'm3'])
+
+    // The default is unchanged: newest first.
+    const newest = await ops.searchMessagesGlobal(['chat-1'], 'estate', 3, { order: 'newest' })
+    expect(newest.map(h => h.messageId)).toEqual(['m10', 'm9', 'm8'])
+  })
+
+  it('applies the window before keeping the oldest matches (#638)', async () => {
+    for (let i = 1; i <= 10; i++) {
+      insert(`m${i}`, `the estate, entry ${i}`, `2026-01-${String(i).padStart(2, '0')}T12:00:00.000Z`)
+    }
+    const hits = await ops.searchMessagesGlobal(['chat-1'], 'estate', 2, {
+      order: 'oldest',
+      window: { from: '2026-01-05T00:00:00.000Z', to: '2026-01-31T00:00:00.000Z' },
+    })
+    expect(hits.map(h => h.messageId)).toEqual(['m5', 'm6'])
   })
 
   it('restricts to the chats it was given', async () => {

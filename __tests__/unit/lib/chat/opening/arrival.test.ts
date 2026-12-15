@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * One arrival (`lib/chat/opening/arrival.ts`, D4 of the opening spec): every
  * door — a chat's opening, a seat added mid-chat, a merge — dresses with the
  * same default rule, and every arriving seat is announced (Aurora's

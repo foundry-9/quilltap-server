@@ -51,6 +51,9 @@ describe('describeAgentRunActivity', () => {
     expect(line('lookup_group', { group: 'Crew' })).toBe('Looking up the group Crew')
     expect(line('lookup_atlas', { query: 'hall' })).toBe('Consulting the Atlas for “hall”')
     expect(line('lookup_wardrobe')).toBe('Going through the wardrobe')
+    expect(line('lookup_pictures', { picture: 'abc' })).toBe('Looking into a picture')
+    expect(line('lookup_pictures', { query: 'the lighthouse' })).toBe('Leafing through the pictures for “the lighthouse”')
+    expect(line('lookup_pictures')).toBe('Leafing through the pictures')
     expect(line('read_messages', { conversation_id: 'abc' })).toBe('Reading a conversation')
   })
 

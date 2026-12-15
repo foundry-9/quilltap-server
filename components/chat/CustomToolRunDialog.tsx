@@ -37,7 +37,7 @@ import { apiFetch, apiErrorMessage } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { useWorkspaceOptional } from '@/components/providers/workspace-provider'
-import { buildMountFileItemUrl } from '@/components/files/mountBlobUrl'
+import { buildMountFileItemUrl } from '@/lib/files/mount-file-url'
 import {
   PRESET_NAME_PATTERN,
   presetSettingsPath,

@@ -554,6 +554,47 @@
     @apply text-base leading-none;
   }
 
+  /* ==========================================================================
+     GLYPH
+     ==========================================================================
+     The small mark that stands for a thing (`<Glyph>`, components/ui/glyph.tsx):
+     an SVG, else an emoji, else the surface's fallback. A monochrome SVG is a
+     mask filled with the text colour, so it follows the surrounding `color`
+     (a tag's foreground, the theme's text on a card); any other SVG is an
+     <img>. The markup is never inlined. */
+
+  .qt-glyph {
+    @apply inline-flex flex-shrink-0 items-center justify-center leading-none;
+    object-fit: contain;
+  }
+
+  .qt-glyph-sm {
+    @apply h-5 w-5 text-sm;
+  }
+
+  .qt-glyph-md {
+    @apply h-8 w-8 text-lg;
+  }
+
+  /* Sized by the surrounding text: one em tall, and at least one em wide (an
+     emoji may be a touch wider than its em). */
+  .qt-glyph-inherit {
+    min-width: 1em;
+    height: 1em;
+  }
+
+  .qt-glyph-mask {
+    background-color: currentColor;
+    -webkit-mask-image: var(--qt-glyph-mask);
+    mask-image: var(--qt-glyph-mask);
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-position: center;
+    mask-position: center;
+    -webkit-mask-size: contain;
+    mask-size: contain;
+  }
+
   /**
    * Tag badge remove button
    */

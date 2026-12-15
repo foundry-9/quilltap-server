@@ -12,6 +12,7 @@ const mockRun = jest.fn()
 
 jest.mock('@/hooks/useRealtime', () => ({ useRealtimeRefetchInterval: () => false }))
 jest.mock('@/hooks/useAutonomousRoomAction', () => ({
+  ...jest.requireActual('@/hooks/useAutonomousRoomAction'),
   useAutonomousRoomAction: () => ({ run: mockRun, busyChatId: null }),
 }))
 jest.mock('@/components/new-chat/EditEnclaveModal', () => ({ EditEnclaveModal: () => null }))

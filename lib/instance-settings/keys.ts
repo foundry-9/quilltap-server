@@ -29,6 +29,7 @@ import { z } from 'zod';
 import {
   BrahmaConsoleSettingsSchema,
   CalliopeSettingsSchema,
+  HistorySettingsSchema,
   CharacterGenerationSettingsSchema,
   CharacterLogSettingsSchema,
   ChatParallelCallsSettingsSchema,
@@ -94,6 +95,7 @@ export const SETTING_KEYS = [
   'dataRetention',
   'brahmaConsole',
   'calliope',
+  'history',
   'taboo',
   'characterGeneration',
   'chatParallelCalls',
@@ -113,6 +115,7 @@ export const STATE_KEYS = [
   'shared_wardrobe_moved_to_general_v1',
   'wardrobe_folder_migrated_v1',
   'fileReferenceRetarget',
+  'workspaceScopeId',
 ] as const;
 
 export type PreferenceValueKey = (typeof PREFERENCE_VALUE_KEYS)[number];
@@ -303,6 +306,9 @@ export const INSTANCE_SETTING_KEYS: Readonly<Record<InstanceSettingKey, Instance
   calliope: setting(CalliopeSettingsSchema, { maxAgentTurns: DEFAULT_CALLIOPE_MAX_AGENT_TURNS }, [
     { path: 'connectionProfileId', kind: 'connectionProfile' },
   ]),
+  history: setting(HistorySettingsSchema, HistorySettingsSchema.parse({}), [
+    { path: 'profileId', kind: 'connectionProfile' },
+  ]),
   taboo: setting(TabooSettingsSchema, { phrases: [] }),
   characterGeneration: setting(CharacterGenerationSettingsSchema, CharacterGenerationSettingsSchema.parse({})),
   chatParallelCalls: setting(ChatParallelCallsSettingsSchema, ChatParallelCallsSettingsSchema.parse({})),
@@ -323,6 +329,9 @@ export const INSTANCE_SETTING_KEYS: Readonly<Record<InstanceSettingKey, Instance
   // Refactor 4.17 Phase 4: 'done' once `settleLegacyFileReferences` has made
   // a full pass with nothing left to file or rewrite (lib/startup/).
   fileReferenceRetarget: state('json', z.literal('done')),
+  // A random id minted at first read (#663). The browser scopes its saved
+  // workspace layout by it, so instances sharing an origin keep their own tabs.
+  workspaceScopeId: state('text', z.string()),
 };
 
 /** The class of any stored key; one the registry does not name is `state`. */

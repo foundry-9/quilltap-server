@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Every worth-ordering in the memory system goes through `salience` or
  * `protection` (memory refactor §3.4, §5 invariant 5). The floored
  * `effectiveWeight` that once leaked into ranking at four call sites is gone;

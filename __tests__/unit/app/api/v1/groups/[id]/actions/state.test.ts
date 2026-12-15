@@ -15,7 +15,12 @@ jest.mock('@/lib/api/middleware', () => ({
   exists: (entity: unknown) => !!entity,
 }));
 
+jest.mock('@/lib/groups/group-store/overlay', () => ({
+  readGroupStoreUnreadableState: jest.fn(async () => null),
+}));
+
 import { handleGetState, handleSetState, handleResetState } from '@/app/api/v1/groups/[id]/actions/state';
+import { readGroupStoreUnreadableState } from '@/lib/groups/group-store/overlay';
 
 function makeCtx(group: Record<string, unknown> | null) {
   const update = jest.fn(async (_id: string, data: { state: Record<string, unknown> }) => ({
@@ -39,6 +44,16 @@ function req(body?: unknown) {
 }
 
 describe('group handleGetState', () => {
+  it('reports an unreadable state.json with its raw text (#700)', async () => {
+    (readGroupStoreUnreadableState as jest.Mock).mockResolvedValueOnce({ raw: '{ score: 3 }', error: 'Unexpected token s' });
+    const { ctx } = makeCtx({ id: 'g1', name: 'Alpha', officialMountPointId: 'm1', state: {} });
+    const res = await handleGetState('g1', ctx);
+    const body = await res.json();
+    expect(readGroupStoreUnreadableState).toHaveBeenCalledWith(expect.objectContaining({ id: 'g1', officialMountPointId: 'm1' }));
+    expect(body.state).toEqual({});
+    expect(body.unreadable).toEqual({ raw: '{ score: 3 }', error: 'Unexpected token s' });
+  });
+
   it('returns the group state', async () => {
     const { ctx } = makeCtx({ id: 'g1', name: 'Alpha', state: { score: 3 } });
     const res = await handleGetState('g1', ctx);

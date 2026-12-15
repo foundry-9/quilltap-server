@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * itemFolderActionHandlers — the create / rename / delete folder actions the
  * wardrobe and Inventory route factories share. The points worth holding:
  * only create-folder provisions a missing store (`ensure: true`), a location

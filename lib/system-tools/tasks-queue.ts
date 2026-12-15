@@ -58,6 +58,9 @@ function estimateTokensForJob(job: BackgroundJob): number {
     case 'SCENE_STATE_TRACKING': {
       return baseTokens + 800;
     }
+    case 'HISTORY_SWEEP': {
+      return baseTokens + 3000;
+    }
     case 'LLM_LOG_CLEANUP':
     case 'EMBEDDING_GENERATE':
     case 'EMBEDDING_REFIT':
@@ -88,6 +91,7 @@ function getJobTypeName(type: string): string {
     STORY_BACKGROUND_GENERATION: 'Story Background',
     CHAT_DANGER_CLASSIFICATION: 'Danger Classification',
     SCENE_STATE_TRACKING: 'Scene State Tracking',
+    HISTORY_SWEEP: 'History Sweep',
     CHARACTER_AVATAR_GENERATION: 'Avatar Generation',
     CONVERSATION_RENDER: 'Conversation Render',
   };

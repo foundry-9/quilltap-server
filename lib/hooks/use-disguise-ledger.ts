@@ -16,7 +16,7 @@
  * Participant enrichment is not changed: a card still holds the real
  * character, and the disguise is drawn over it from here.
  *
- * Design of record: docs/developer/features/disguises.md ("The Salon").
+ * Design of record: docs/developer/features/complete/disguises.md ("The Salon").
  *
  * @module lib/hooks/use-disguise-ledger
  */

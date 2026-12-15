@@ -6,19 +6,30 @@ jest.mock('@/lib/logger', () => ({
 
 const resolveParticipantCharacterName = jest.fn(async (..._args: unknown[]) => 'Echo')
 const handleRemoveParticipant = jest.fn()
+const handleParticipantUpdate = jest.fn()
+const handleAddParticipant = jest.fn()
+const validateParticipantUpdate = jest.fn(async (..._args: unknown[]): Promise<unknown> => null)
 jest.mock('@/app/api/v1/chats/[id]/helpers', () => ({
   enrichParticipant: jest.fn(async (p: unknown) => p),
-  handleAddParticipant: jest.fn(),
-  handleParticipantUpdate: jest.fn(),
+  handleAddParticipant: (...args: unknown[]) => handleAddParticipant(...args),
+  handleParticipantUpdate: (...args: unknown[]) => handleParticipantUpdate(...args),
   handleRemoveParticipant: (...args: unknown[]) => handleRemoveParticipant(...args),
   resolveParticipantCharacterName: (...args: unknown[]) => resolveParticipantCharacterName(...args),
   resolveSeatNameInForce: jest.fn(async (_chat: unknown, _participantId: unknown, fallback: string) => fallback),
+  validateParticipantUpdate: (...args: unknown[]) => validateParticipantUpdate(...args),
 }))
 
+const postHostRoomConvertedAnnouncement = jest.fn(async (..._args: unknown[]) => null)
 jest.mock('@/lib/services/host-notifications/writer', () => ({
   postHostAddAnnouncement: jest.fn(),
   postHostRemoveAnnouncement: jest.fn(),
   postHostJoinScenarioAnnouncement: jest.fn(),
+  postHostRoomConvertedAnnouncement: (...args: unknown[]) => postHostRoomConvertedAnnouncement(...args),
+}))
+
+const convertAutonomousRoomForOperator = jest.fn(async (..._args: unknown[]) => ({ ok: true, converted: true }))
+jest.mock('@/lib/services/chat-message/autonomous-room.service', () => ({
+  convertAutonomousRoomForOperator: (...args: unknown[]) => convertAutonomousRoomForOperator(...args),
 }))
 
 const compileAllIdentityStacks = jest.fn()
@@ -47,6 +58,8 @@ const {
   handleImpersonate,
   handleStopImpersonate,
   handleRemoveParticipantAction,
+  handleAddParticipantAction,
+  handleUpdateParticipantAction,
 } = require('@/app/api/v1/chats/[id]/actions/participants')
 
 const chatId = '33333333-3333-4333-8333-333333333333'
@@ -203,5 +216,122 @@ describe('remove-participant returns a fresh chat after impersonation cleanup (B
     // The response reflects the cleanup: partA is gone from impersonation.
     expect(body.chat.impersonatingParticipantIds).toEqual([])
     expect(body.chat.activeTypingParticipantId).toBeNull()
+  })
+})
+
+describe('taking a character in an autonomous room converts it, after a confirmation (#671)', () => {
+  beforeEach(() => { jest.clearAllMocks() })
+
+  const room = () => ({
+    id: chatId,
+    chatType: 'autonomous',
+    participants: [
+      { id: partA, type: 'CHARACTER', characterId: 'char-1', controlledBy: 'llm', status: 'active' },
+      { id: partB, type: 'CHARACTER', characterId: 'char-2', controlledBy: 'llm', status: 'active' },
+    ],
+    impersonatingParticipantIds: [],
+    activeTypingParticipantId: null,
+  })
+
+  it('refuses to impersonate without convertToSalon, and changes nothing', async () => {
+    const repos: any = { chats: { addImpersonation: jest.fn() } }
+    const res = await handleImpersonate(makeRequest({ participantId: partA }), chatId, room(), { user: { id: 'u1' }, repos })
+    expect(res.status).toBe(409)
+    expect((await res.json()).code).toBe('AUTONOMOUS_ROOM_CONVERSION_REQUIRED')
+    expect(convertAutonomousRoomForOperator).not.toHaveBeenCalled()
+    expect(repos.chats.addImpersonation).not.toHaveBeenCalled()
+  })
+
+  it('converts, impersonates and has the Host say so with convertToSalon', async () => {
+    const after = { ...room(), chatType: 'salon', impersonatingParticipantIds: [partA], activeTypingParticipantId: partA }
+    const repos: any = { chats: { addImpersonation: jest.fn().mockResolvedValue(after) } }
+    const res = await handleImpersonate(
+      makeRequest({ participantId: partA, convertToSalon: true }), chatId, room(), { user: { id: 'u1' }, repos },
+    )
+    expect(res.status).toBe(200)
+    expect(convertAutonomousRoomForOperator).toHaveBeenCalledWith(chatId)
+    expect(repos.chats.addImpersonation).toHaveBeenCalledWith(chatId, partA)
+    expect(postHostRoomConvertedAnnouncement).toHaveBeenCalledWith({ chatId, characterNames: ['Echo'] })
+  })
+
+  it('impersonates in an ordinary chat with no conversion', async () => {
+    const chat = { ...room(), chatType: 'salon' }
+    const repos: any = { chats: { addImpersonation: jest.fn().mockResolvedValue(chat) } }
+    await handleImpersonate(makeRequest({ participantId: partA }), chatId, chat, { user: { id: 'u1' }, repos })
+    expect(convertAutonomousRoomForOperator).not.toHaveBeenCalled()
+    expect(postHostRoomConvertedAnnouncement).not.toHaveBeenCalled()
+  })
+
+  it('refuses to hand a seat to the operator without convertToSalon', async () => {
+    const repos: any = { chats: { findById: jest.fn().mockResolvedValue(room()) } }
+    const res = await handleUpdateParticipantAction(
+      makeRequest({ participantId: partA, controlledBy: 'user' }), chatId, { user: { id: 'u1' }, repos },
+    )
+    expect(res.status).toBe(409)
+    expect(handleParticipantUpdate).not.toHaveBeenCalled()
+  })
+
+  it('converts and hands the seat over with convertToSalon, never passing the flag on as a field', async () => {
+    const after = { ...room(), chatType: 'salon' }
+    after.participants[0] = { ...after.participants[0], controlledBy: 'user' }
+    handleParticipantUpdate.mockResolvedValue({ chat: after } as never)
+    const repos: any = { chats: { findById: jest.fn().mockResolvedValue(room()) } }
+    const res = await handleUpdateParticipantAction(
+      makeRequest({ participantId: partA, controlledBy: 'user', convertToSalon: true }), chatId, { user: { id: 'u1' }, repos },
+    )
+    expect(res.status).toBe(200)
+    expect(convertAutonomousRoomForOperator).toHaveBeenCalledWith(chatId)
+    expect(handleParticipantUpdate.mock.calls[0][1]).not.toHaveProperty('convertToSalon')
+    expect(postHostRoomConvertedAnnouncement).toHaveBeenCalled()
+  })
+
+  it('refuses to add a character the operator plays without convertToSalon', async () => {
+    const repos: any = { characters: { findById: jest.fn().mockResolvedValue({ id: 'char-3', controlledBy: 'llm' }) } }
+    const res = await handleAddParticipantAction(
+      makeRequest({ type: 'CHARACTER', characterId: '44444444-4444-4444-8444-444444444444', controlledBy: 'user' }),
+      chatId, room(), { user: { id: 'u1' }, repos },
+    )
+    expect(res.status).toBe(409)
+    expect(handleAddParticipant).not.toHaveBeenCalled()
+  })
+
+  it('refuses a persona that would arrive played through its own flag', async () => {
+    const repos: any = { characters: { findById: jest.fn().mockResolvedValue({ id: 'char-3', controlledBy: 'user' }) } }
+    const res = await handleAddParticipantAction(
+      makeRequest({ type: 'CHARACTER', characterId: '44444444-4444-4444-8444-444444444444' }),
+      chatId, room(), { user: { id: 'u1' }, repos },
+    )
+    expect(res.status).toBe(409)
+  })
+
+  // #688: the conversion cannot be undone, so a refused seat change must be
+  // refused before the gate converts anything.
+  it('refuses a stale image profile before converting the room', async () => {
+    validateParticipantUpdate.mockResolvedValueOnce({ error: 'Image profile not found', status: 404 })
+    const repos: any = { chats: { findById: jest.fn().mockResolvedValue(room()) } }
+    const res = await handleUpdateParticipantAction(
+      makeRequest({
+        participantId: partA, controlledBy: 'user', convertToSalon: true,
+        imageProfileId: '55555555-5555-4555-8555-555555555555',
+      }),
+      chatId, { user: { id: 'u1' }, repos },
+    )
+    expect(res.status).toBe(404)
+    expect(convertAutonomousRoomForOperator).not.toHaveBeenCalled()
+    expect(handleParticipantUpdate).not.toHaveBeenCalled()
+    expect(postHostRoomConvertedAnnouncement).not.toHaveBeenCalled()
+  })
+
+  it('refuses an unknown character before converting the room', async () => {
+    const repos: any = { characters: { findById: jest.fn().mockResolvedValue(null) } }
+    const res = await handleAddParticipantAction(
+      makeRequest({
+        type: 'CHARACTER', characterId: '44444444-4444-4444-8444-444444444444', controlledBy: 'user', convertToSalon: true,
+      }),
+      chatId, room(), { user: { id: 'u1' }, repos },
+    )
+    expect(res.status).toBe(404)
+    expect(convertAutonomousRoomForOperator).not.toHaveBeenCalled()
+    expect(handleAddParticipant).not.toHaveBeenCalled()
   })
 })

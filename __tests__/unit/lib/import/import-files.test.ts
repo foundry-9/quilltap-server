@@ -66,6 +66,7 @@ function emptyIdMaps(): IdMappingState {
     storedFiles: new Map(),
     messages: new Map(),
     writtenChats: new Set(),
+    sceneCloses: new Map(),
     writtenRows: new Set(),
   } as unknown as IdMappingState
 }
@@ -124,6 +125,9 @@ describe('importFiles', () => {
       chats: { findById: jest.fn().mockResolvedValue(null), getMessages: jest.fn().mockResolvedValue([]) },
       characters: { findById: jest.fn().mockResolvedValue(null) },
       projects: { findById: jest.fn().mockResolvedValue(null) },
+      // An older file record is looked up through its alias (none here).
+      docMountLinkAliases: { findLinkIdByLegacyFileId: jest.fn().mockResolvedValue(null) },
+      docMountFileLinks: { findByIdWithContent: jest.fn().mockResolvedValue(null) },
     }
 
     // The project-less path: this is what the uploads bridge hands back.

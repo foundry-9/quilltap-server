@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Every writer into a document store asks the writers' guard first (#424).
  *
  * `deriveMountCapabilities` says a store that is being converted, or is

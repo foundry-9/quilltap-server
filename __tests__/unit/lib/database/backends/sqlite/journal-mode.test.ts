@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The journal-mode door (#419), against the real driver.
  *
  * Journal mode is stored in the file once it is WAL, so a connection that asks

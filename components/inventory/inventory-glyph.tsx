@@ -3,10 +3,10 @@
 /**
  * An Inventory object's glyph and picture.
  *
- * The glyph is what every row, chip and pane shows: the object's SVG (drawn
- * through an `<img>` data URI, so it is an icon and nothing inside it can
- * run), else its emoji, else a default glyph (or, where asked, an
- * abbreviation of its name). **Never the picture** — the
+ * The glyph is what every row, chip and pane shows: the object's SVG, else
+ * its emoji, else a default glyph (or, where asked, an abbreviation of its
+ * name), drawn through the shared `<Glyph>` — so a monochrome SVG follows the
+ * text colour and nothing inside any SVG can run. **Never the picture** — the
  * picture is for choosing (spec §2), shown only by `InventoryPicture` in the
  * pickers, the editor and the viewer.
  *
@@ -14,7 +14,7 @@
  */
 
 import { Icon } from '@/components/ui/icon'
-import { inventorySvgDataUri } from '@/lib/inventory/svg'
+import { Glyph, glyphDrawMode } from '@/components/ui/glyph'
 import type { ResolvedInventoryItem } from '@/lib/schemas/inventory.types'
 
 type GlyphItem = Pick<ResolvedInventoryItem, 'svg' | 'emoji' | 'kind' | 'name' | 'title'>
@@ -30,6 +30,12 @@ export function inventoryAbbreviation(label: string): string {
   return letters.toUpperCase()
 }
 
+const TEST_ID = {
+  mask: 'inventory-glyph-svg',
+  image: 'inventory-glyph-svg',
+  emoji: 'inventory-glyph-emoji',
+} as const
+
 export function InventoryGlyph({
   item,
   size = 'md',
@@ -40,26 +46,11 @@ export function InventoryGlyph({
   /** What to draw with neither SVG nor emoji: the default icon, or the name's abbreviation. */
   fallback?: 'icon' | 'abbreviation'
 }) {
+  const mode = glyphDrawMode(item.svg, item.emoji)
+  if (mode !== 'fallback') {
+    return <Glyph svg={item.svg} emoji={item.emoji} size={size} data-testid={TEST_ID[mode]} />
+  }
   const box = size === 'sm' ? 'w-5 h-5 text-sm' : 'w-8 h-8 text-lg'
-  const label = item.title || item.name
-  if (item.svg) {
-    return (
-      <img
-        src={inventorySvgDataUri(item.svg)}
-        alt=""
-        aria-hidden
-        className={`${box} flex-shrink-0 object-contain`}
-        data-testid="inventory-glyph-svg"
-      />
-    )
-  }
-  if (item.emoji) {
-    return (
-      <span className={`${box} flex-shrink-0 inline-flex items-center justify-center`} aria-hidden data-testid="inventory-glyph-emoji">
-        {item.emoji}
-      </span>
-    )
-  }
   if (fallback === 'abbreviation') {
     return (
       <span
@@ -67,7 +58,7 @@ export function InventoryGlyph({
         aria-hidden
         data-testid="inventory-glyph-abbreviation"
       >
-        {inventoryAbbreviation(label)}
+        {inventoryAbbreviation(item.title || item.name)}
       </span>
     )
   }

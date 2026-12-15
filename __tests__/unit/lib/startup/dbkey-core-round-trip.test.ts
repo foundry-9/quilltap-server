@@ -8,8 +8,6 @@
  * side is read by the other, an archive encrypted by the core opens through
  * the CLI's `tryDecryptArchiveBundle`, and a key file whose authentication
  * tag has been shortened is refused by both.
- *
- * @jest-environment node
  */
 
 import fs from 'fs';

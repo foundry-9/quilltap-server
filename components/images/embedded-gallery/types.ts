@@ -6,7 +6,7 @@
  * URL the UI can drop straight into `<img src>`.
  */
 
-import type { GenerationModeration } from '@/lib/schemas/file.types'
+import type { GenerationModeration } from '@/lib/schemas/mount-index.types'
 
 export interface GalleryImage {
   /** doc_mount_file_links.id — the canonical id for set-as-avatar, delete, etc. */

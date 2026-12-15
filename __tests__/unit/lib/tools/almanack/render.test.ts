@@ -38,6 +38,7 @@ describe('renderAlmanackMarkdown', () => {
       '## The Machinery',
       '## The Ledgers',
       '## The Scriptorium',
+      '## Matters Wanting Attention',
       '## Dramatis Personae',
       '## The Wire Records',
     ]) {
@@ -46,6 +47,28 @@ describe('renderAlmanackMarkdown', () => {
     // Six rendered sections plus "Binding the volume", which produces the file
     // rather than a section of its own.
     expect(ALMANACK_PHASES).toHaveLength(7)
+  })
+
+  it('says plainly when the content-problems check found nothing', () => {
+    const md = renderAlmanackMarkdown(
+      makeAlmanackFixture({ contentProblems: { checked: true, problems: [], failedChecks: [] } }),
+    )
+    expect(md).toContain('*Nothing found. Every state.json parses')
+    expect(md).not.toContain('Some checks could not finish')
+  })
+
+  it('says when the content-problems check could not run', () => {
+    const md = renderAlmanackMarkdown(
+      makeAlmanackFixture({ contentProblems: { checked: false, problems: [], failedChecks: [] } }),
+    )
+    expect(md).toContain('*Not checked: the document stores could not be reached.*')
+  })
+
+  it('names the store, the file and the remedy for each content problem', () => {
+    const md = renderAlmanackMarkdown(makeAlmanackFixture())
+    expect(md).toContain('| The Clockwork Club | state.json | state.json is not valid JSON')
+    expect(md).toContain('| Marigold Pennywhistle Vault | Wardrobe/notes on hats.md | Has no valid types list')
+    expect(md).toContain('Some checks could not finish, so problems may be missing from this list: Wardrobe in store mount-9.')
   })
 
   it('never separates two bullet lists with only a blank line', () => {

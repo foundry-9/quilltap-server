@@ -52,10 +52,11 @@ import {
   storedMimeTypeOf,
 } from '@/lib/files/stored-file-records';
 import { filedFolderPaths, folderPathOfLink } from '@/lib/files/refiled-folder';
-import type { GenerationModeration } from '@/lib/schemas/file.types';
+import type { GenerationModeration } from '@/lib/schemas/mount-index.types';
 import { withGenerationModeration } from './uncensored-images';
 import { isAvatarFile, isStoryBackgroundFile } from './generated-image-kind';
 import { getErrorMessage } from '@/lib/error-utils';
+import { buildMountBlobUrl, buildMountFileItemUrl } from '@/lib/files/mount-file-url';
 
 const log = logger.child({ module: 'photos.chat-gallery' });
 
@@ -212,7 +213,7 @@ export async function resolveMessageAttachmentEntries(
           resolved.push({
             id: mountLink.id,
             filename: mountLink.originalFileName ?? mountLink.fileName,
-            url: buildBlobUrl(mountLink.mountPointId, mountLink.relativePath),
+            url: buildMountBlobUrl(mountLink.mountPointId, mountLink.relativePath),
             mimeType: blob.storedMimeType,
             size: blob.sizeBytes,
             createdAt: event.createdAt,
@@ -236,7 +237,7 @@ export async function resolveMessageAttachmentEntries(
         resolved.push({
           id: mountLink.id,
           filename: mountLink.originalFileName ?? mountLink.fileName,
-          url: buildDocumentUrl(mountLink.mountPointId, mountLink.relativePath),
+          url: buildMountFileItemUrl(mountLink.mountPointId, mountLink.relativePath),
           mimeType: textMime,
           size: mountLink.fileSizeBytes,
           createdAt: event.createdAt,
@@ -853,7 +854,7 @@ async function addBlobReference(
   collector.add({
     id: link.id,
     idKind: 'link',
-    url: buildBlobUrl(mountPointId, relativePath),
+    url: buildMountBlobUrl(mountPointId, relativePath),
     filename,
     mimeType: link.originalMimeType || mimeFromExtension(filename),
     size: link.fileSizeBytes ?? 0,
@@ -1028,14 +1029,6 @@ class EntryCollector {
 // ============================================================================
 // Helpers
 // ============================================================================
-
-export function buildBlobUrl(mountPointId: string, relativePath: string): string {
-  return `/api/v1/mount-points/${mountPointId}/blobs/${encodeURI(relativePath)}`;
-}
-
-export function buildDocumentUrl(mountPointId: string, relativePath: string): string {
-  return `/api/v1/mount-points/${mountPointId}/files/${encodeURI(relativePath)}`;
-}
 
 function isImageMime(mimeType: string | null | undefined): boolean {
   return !!mimeType && mimeType.toLowerCase().startsWith('image/');

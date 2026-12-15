@@ -1,7 +1,3 @@
-/**
- * @jest-environment node
- */
-
 // Polyfill Web Streams API before any imports that might use ReadableStream
 const streamWeb = require('stream/web')
 if (!globalThis.ReadableStream) {

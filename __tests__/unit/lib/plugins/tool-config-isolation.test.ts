@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A tool plugin is given its own saved settings, or its own defaults when it
  * has none saved, and never another plugin's. Saved settings can hold tokens
  * and addresses (MCP's server list), so every path that calls into a plugin

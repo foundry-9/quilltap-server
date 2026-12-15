@@ -50,6 +50,7 @@ const KIND_DISPLAY_OVERRIDES: Record<string, string> = {
   'autonomous-room-paused': 'run paused',
   'autonomous-room-halfway': 'halfway through',
   'autonomous-room-nearing-end': 'nearing the end',
+  'room-converted': 'now an ordinary chat',
   'mail-delivery': 'mail delivery',
   inform: 'out of character',
   'established-fact': 'Deus Ex Machina',
@@ -359,6 +360,8 @@ const IMPORTANCE_TABLE: Record<NonNullable<Message['systemSender']>, Record<stri
     'autonomous-room-paused': 'high',
     'autonomous-room-halfway': 'medium',
     'autonomous-room-nearing-end': 'high',
+    // The room stopped running itself: the user took a seat.
+    'room-converted': 'high',
     // A turn pass ("nothing to add") is incidental — quiet, hollow dot.
     'turn-pass': 'low',
     // A nudge is a deliberate operator summon — worth an amber dot, but not the

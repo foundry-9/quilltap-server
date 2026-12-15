@@ -1,7 +1,10 @@
 /**
  * User-data deletion. `deleteUserData` clears existing data ahead of a
- * replace-mode restore; `deleteAllUserData` extends that to API keys and
- * backups for a full account reset. Both have count-only preview siblings.
+ * replace-mode restore; `deleteAllUserData` extends that to API keys for a
+ * full account reset. Stored files go with the document-store tables
+ * (refactor 4.17 Phase 11: there are no `files` rows); character archive
+ * bundles are files on disk with sidecars (`lib/characters/archive-bundles.ts`).
+ * Both have count-only preview siblings.
  * Format-3 tables are truncated via raw DELETEs because per-row repository
  * cascades are too slow at chunk/vector scale.
  *
@@ -11,10 +14,11 @@
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { retireMemories } from '@/lib/memory/retire';
-import { fileStorageManager } from '@/lib/file-storage/manager';
 import { rawQuery } from '@/lib/database/manager';
+import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
+import { clearLegacyFileRows } from '@/migrations/lib/legacy-file-rows';
 import { getRawMountIndexDatabase, isMountIndexDegraded } from '@/lib/database/backends/sqlite/mount-index-client';
-import type { FileEntry } from '@/lib/schemas/types';
+import { deleteArchiveBundle, listArchiveBundles } from '@/lib/characters/archive-bundles';
 import { readOwnedCharacters, readOwnedProjects, readOwnedGroups } from '../owned-rows';
 import { deleteInstancePreferences } from '@/lib/instance-settings/restore-rows';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -40,6 +44,13 @@ async function clearFormat3Entities(): Promise<void> {
     // deletion never reaches them; without this a replace-mode restore would
     // collide on the preserved primary keys, exactly as chat_documents does.
     'chat_informs',
+    // Running histories and scene closes (no userId). A replace-mode restore
+    // brings back the archive's own; the closes and cursors would go with
+    // their chats, the histories and filings with nothing.
+    'history_sweep_cursors',
+    'history_filings',
+    'histories',
+    'chat_scene_closes',
     // Fold-pass extraction cursors (no userId). The chat delete's cascade would
     // remove them, but clearing them here keeps a restore from merging cursors
     // of a chat id it is about to recreate.
@@ -83,6 +94,22 @@ async function clearFormat3Entities(): Promise<void> {
         error: getErrorMessage(error),
       });
     }
+  }
+
+  // The retired `files` table, on an instance whose `drop-files-table-v1`
+  // is still waiting (refactor 4.17 Phase 11): its rows describe the wiped
+  // instance's files, and the drop's last pass must not move their facts
+  // onto the restored links or count them. `ARCHIVE` rows stay, as archive
+  // bundles may. Spelled in `migrations/lib/legacy-file-rows.ts`, the one
+  // place that names the table.
+  try {
+    const mainDb = getRawDatabase();
+    if (mainDb) {
+      const cleared = clearLegacyFileRows(mainDb);
+      if (cleared.tablePresent) moduleLogger.debug('Cleared the retired files table for the wipe', { ...cleared });
+    }
+  } catch (error) {
+    moduleLogger.warn('Could not clear the retired files table', { error: getErrorMessage(error) });
   }
 
   // The Log lives in the LLM logs database (no userId). Without this a
@@ -130,21 +157,36 @@ async function clearFormat3Entities(): Promise<void> {
  */
 export interface DeleteUserDataOptions {
   /**
-   * When true (the default), `files` rows of category `ARCHIVE` — archived
-   * character bundles — and their on-disk bytes are spared from the wipe.
-   * The character rows themselves are NOT spared (they are ordinary rows), so
-   * what survives is a loose bundle: importable, not rehydratable. The bundle
-   * is encrypted under the user passphrase (or the internal constant), never
-   * under anything stored in a database, so it stays openable after the wipe.
-   * The destructive choice must be the explicit one — pass `false` to wipe
-   * archives too.
+   * When true (the default), archived character bundles
+   * (`files/<archiveFileId>/character-archive.qtap` and their `bundle.json`
+   * sidecars) are spared from the wipe. The character rows themselves are NOT
+   * spared (they are ordinary rows), so what survives is a loose bundle:
+   * importable, not rehydratable. The bundle is encrypted under the user
+   * passphrase (or the internal constant), never under anything stored in a
+   * database, so it stays openable after the wipe. The destructive choice
+   * must be the explicit one — pass `false` to wipe archives too.
    */
   keepArchivedCharacterBundles?: boolean;
 }
 
-/** Is this `files` row an archived-character bundle? */
-function isArchiveBundle(file: FileEntry): boolean {
-  return file.category === 'ARCHIVE';
+/**
+ * The stored files the wipe removes: live links with meta (what the Library
+ * lists; a file's record since refactor 4.17). Zero when the document-store
+ * index is unavailable.
+ */
+function countStoredFiles(): number {
+  if (isMountIndexDegraded()) return 0;
+  const db = getRawMountIndexDatabase();
+  if (!db) return 0;
+  try {
+    const row = db
+      .prepare('SELECT COUNT(*) AS n FROM doc_mount_link_meta m JOIN doc_mount_file_links l ON l.id = m.linkId')
+      .get() as { n: number } | undefined;
+    return row?.n ?? 0;
+  } catch (error) {
+    moduleLogger.debug('Could not count stored files', { error: getErrorMessage(error) });
+    return 0;
+  }
 }
 
 /**
@@ -161,12 +203,13 @@ export async function deleteUserData(
   const globalRepos = getRepositories();
 
   // Get all entities to delete
-  const [characters, chats, tags, files, connectionProfiles, imageProfiles, embeddingProfiles, promptTemplates, roleplayTemplates, projects, groups] =
+  const storedFiles = countStoredFiles();
+  const [characters, chats, tags, archiveBundles, connectionProfiles, imageProfiles, embeddingProfiles, promptTemplates, roleplayTemplates, projects, groups] =
     await Promise.all([
       readOwnedCharacters().then((owned) => owned.rows),
       repos.chats.findAll(),
       repos.tags.findAll(),
-      repos.files.findAll(),
+      listArchiveBundles(),
       repos.connections.findAll(),
       repos.imageProfiles.findAll(),
       repos.embeddingProfiles.findAll(),
@@ -212,31 +255,26 @@ export async function deleteUserData(
     ...groups.map((g) => repos.groups.delete(g.id)),
   ]);
 
-  // Delete files from storage. Archived-character bundles are spared when
-  // `keepArchivedCharacterBundles` (the default) — row and bytes both survive
-  // as loose, importable bundles (spec §4.7).
-  let archiveBundlesKept = 0;
-  for (const file of files) {
-    if (keepArchives && isArchiveBundle(file)) {
-      archiveBundlesKept++;
-      continue;
+  // Archived-character bundles are spared when `keepArchivedCharacterBundles`
+  // (the default): bytes and sidecar both survive as loose, importable
+  // bundles (spec §4.7). Every stored file goes with the document-store
+  // tables below.
+  let archiveBundlesDeleted = 0;
+  if (keepArchives) {
+    if (archiveBundles.length > 0) {
+      moduleLogger.info('Spared archived character bundles from wipe', { archiveBundlesKept: archiveBundles.length });
     }
-    try {
-      if (file.storageKey) {
-        await fileStorageManager.deleteFile(file);
+  } else {
+    for (const bundle of archiveBundles) {
+      try {
+        if (await deleteArchiveBundle(bundle.id)) archiveBundlesDeleted++;
+      } catch (error) {
+        moduleLogger.warn('Failed to delete an archived character bundle during cleanup', {
+          archiveFileId: bundle.id,
+          error: getErrorMessage(error),
+        });
       }
-      await repos.files.delete(file.id);
-    } catch (error) {
-      moduleLogger.warn('Failed to delete file during cleanup', {
-        fileId: file.id,
-        error: getErrorMessage(error),
-      });
     }
-  }
-  if (archiveBundlesKept > 0) {
-    moduleLogger.info('Spared archived character bundles from wipe', {
-      archiveBundlesKept,
-    });
   }
 
   // Bulk-delete format-3 entities so the restore can re-insert them with
@@ -250,8 +288,9 @@ export async function deleteUserData(
       characters: characters.length,
       chats: chats.length,
       tags: tags.length,
-      files: files.length - archiveBundlesKept,
-      archiveBundlesKept,
+      storedFiles,
+      archiveBundlesKept: keepArchives ? archiveBundles.length : 0,
+      archiveBundlesDeleted,
       connectionProfiles: connectionProfiles.length,
       imageProfiles: imageProfiles.length,
       embeddingProfiles: embeddingProfiles.length,
@@ -272,18 +311,18 @@ export interface DeleteSummary {
   characters: number;
   chats: number;
   tags: number;
+  /** Stored files (document-store links with meta) the deletion removes. */
   files: number;
   memories: number;
   apiKeys: number;
-  backups: number;
   /**
-   * Archived-character bundles (`files` rows of category `ARCHIVE`) present at
-   * the time of the operation. In a preview this is the count on hand; after a
+   * Archived-character bundles (`files/<id>/` with a `bundle.json` sidecar)
+   * present at the time of the operation. In a preview this is the count on hand; after a
    * deletion it is the count kept (when `keepArchivedCharacterBundles`) or
    * wiped (when not) — read alongside `archiveBundlesKept`.
    */
   archiveBundles: number;
-  /** True when the operation spared the archive bundles (files count excludes them). */
+  /** True when the operation spared the archive bundles. */
   archiveBundlesKept: boolean;
   projects: number;
   profiles: {
@@ -298,8 +337,8 @@ export interface DeleteSummary {
 }
 
 /**
- * Deletes all user data including API keys and backups
- * This is a complete account reset
+ * Deletes all user data including API keys.
+ * This is a complete account reset.
  */
 export async function deleteAllUserData(
   options?: DeleteUserDataOptions
@@ -311,12 +350,13 @@ export async function deleteAllUserData(
   const globalRepos = getRepositories();
 
   // First, count everything before deletion
-  const [characters, chats, tags, files, connectionProfiles, imageProfiles, embeddingProfiles, apiKeys, promptTemplates, roleplayTemplates, projects] =
+  const storedFiles = countStoredFiles();
+  const [characters, chats, tags, archiveBundles, connectionProfiles, imageProfiles, embeddingProfiles, apiKeys, promptTemplates, roleplayTemplates, projects] =
     await Promise.all([
       readOwnedCharacters().then((owned) => owned.rows),
       repos.chats.findAll(),
       repos.tags.findAll(),
-      repos.files.findAll(),
+      listArchiveBundles(),
       repos.connections.findAll(),
       repos.imageProfiles.findAll(),
       repos.embeddingProfiles.findAll(),
@@ -333,15 +373,9 @@ export async function deleteAllUserData(
     memoriesCount += memories.length;
   }
 
-  // List and count backups
-  const allBackupFiles = files.filter(
-    (f: FileEntry) => f.folderPath === '/backups' || f.originalFilename?.endsWith('.zip')
-  );
-  const backupsCount = allBackupFiles.length;
-
   // Archived-character bundles, counted before deletion so the summary can
   // report how many were kept (or wiped).
-  const archiveBundlesCount = files.filter(isArchiveBundle).length;
+  const archiveBundlesCount = archiveBundles.length;
 
   // Now delete everything using the existing function (includes templates)
   await deleteUserData(options);
@@ -358,20 +392,13 @@ export async function deleteAllUserData(
     }
   }
 
-  // Delete backups from storage (note: already deleted by deleteUserData above)
-  // but we log for clarity
-  moduleLogger.info('Backups deleted with other files', {
-    backupsCount,
-  });
-
   const summary: DeleteSummary = {
     characters: characters.length,
     chats: chats.length,
     tags: tags.length,
-    files: keepArchives ? files.length - archiveBundlesCount : files.length,
+    files: storedFiles,
     memories: memoriesCount,
     apiKeys: apiKeys.length,
-    backups: backupsCount,
     archiveBundles: archiveBundlesCount,
     archiveBundlesKept: keepArchives,
     projects: projects.length,
@@ -398,12 +425,13 @@ export async function previewDeleteAllUserData(): Promise<DeleteSummary> {
   const repos = getRepositories();
   const globalRepos = getRepositories();
 
-  const [characters, chats, tags, files, connectionProfiles, imageProfiles, embeddingProfiles, apiKeys, promptTemplates, roleplayTemplates, projects] =
+  const storedFiles = countStoredFiles();
+  const [characters, chats, tags, archiveBundles, connectionProfiles, imageProfiles, embeddingProfiles, apiKeys, promptTemplates, roleplayTemplates, projects] =
     await Promise.all([
       readOwnedCharacters().then((owned) => owned.rows),
       repos.chats.findAll(),
       repos.tags.findAll(),
-      repos.files.findAll(),
+      listArchiveBundles(),
       repos.connections.findAll(),
       repos.imageProfiles.findAll(),
       repos.embeddingProfiles.findAll(),
@@ -420,22 +448,16 @@ export async function previewDeleteAllUserData(): Promise<DeleteSummary> {
     memoriesCount += memories.length;
   }
 
-  // List and count backups from files
-  const backupFiles = files.filter(
-    (f: FileEntry) => f.folderPath === '/backups' || f.originalFilename?.endsWith('.zip')
-  );
-
   return {
     characters: characters.length,
     chats: chats.length,
     tags: tags.length,
-    files: files.length,
+    files: storedFiles,
     memories: memoriesCount,
     apiKeys: apiKeys.length,
-    backups: backupFiles.length,
     // Preview reports what's on hand; whether they survive is the caller's
     // checkbox, so `kept` here just states the default.
-    archiveBundles: files.filter(isArchiveBundle).length,
+    archiveBundles: archiveBundles.length,
     archiveBundlesKept: true,
     projects: projects.length,
     profiles: {

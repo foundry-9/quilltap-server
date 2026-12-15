@@ -16,7 +16,6 @@ import type {
   EmbeddingProfile,
   RoleplayTemplate,
   PromptTemplate,
-  FileEntry,
   MessageEvent,
   ChatEvent,
   ApiKey,
@@ -122,12 +121,16 @@ export interface MockPromptTemplatesRepository {
   delete: jest.Mock<(id: string) => Promise<boolean>>;
 }
 
-export interface MockFilesRepository {
-  findById: jest.Mock<(id: string) => Promise<FileEntry | null>>;
-  findAll: jest.Mock<() => Promise<FileEntry[]>>;
-  create: jest.Mock<(data: Partial<FileEntry>) => Promise<FileEntry>>;
-  update: jest.Mock<(id: string, data: Partial<FileEntry>) => Promise<FileEntry | null>>;
-  delete: jest.Mock<(id: string) => Promise<boolean>>;
+/**
+ * The legacy `images` slot some route tests still stub. There is no images
+ * repository; tests replace its methods with their own `jest.fn()`s.
+ */
+export interface MockImagesRepository {
+  findById: jest.Mock;
+  findAll: jest.Mock;
+  create: jest.Mock;
+  update: jest.Mock;
+  delete: jest.Mock;
 }
 
 export interface MockProjectsRepository {
@@ -174,7 +177,6 @@ export interface MockUserRepositories {
   imageProfiles: MockImageProfilesRepository;
   embeddingProfiles: MockEmbeddingProfilesRepository;
   projects: MockProjectsRepository;
-  files: MockFilesRepository;
 }
 
 /**
@@ -199,7 +201,6 @@ export interface MockDocMountLookupRepository {
 export interface MockGlobalRepositories {
   roleplayTemplates: MockRoleplayTemplatesRepository;
   promptTemplates: MockPromptTemplatesRepository;
-  files: MockFilesRepository;
   docMountPoints: MockDocMountLookupRepository;
   docMountFolders: MockDocMountLookupRepository;
   docMountFiles: MockDocMountLookupRepository;
@@ -368,15 +369,15 @@ export function createMockPromptTemplatesRepository(): MockPromptTemplatesReposi
 }
 
 /**
- * Create a mock files repository
+ * Create a mock for the legacy `images` slot
  */
-export function createMockFilesRepository(): MockFilesRepository {
+export function createMockImagesRepository(): MockImagesRepository {
   return {
-    findById: jest.fn<(id: string) => Promise<FileEntry | null>>().mockResolvedValue(null),
-    findAll: jest.fn<() => Promise<FileEntry[]>>().mockResolvedValue([]),
-    create: jest.fn<(data: Partial<FileEntry>) => Promise<FileEntry>>(),
-    update: jest.fn<(id: string, data: Partial<FileEntry>) => Promise<FileEntry | null>>().mockResolvedValue(null),
-    delete: jest.fn<(id: string) => Promise<boolean>>().mockResolvedValue(true),
+    findById: jest.fn().mockResolvedValue(null),
+    findAll: jest.fn().mockResolvedValue([]),
+    create: jest.fn(),
+    update: jest.fn().mockResolvedValue(null),
+    delete: jest.fn().mockResolvedValue(true),
   };
 }
 
@@ -446,7 +447,6 @@ export function createMockUserRepositories(): MockUserRepositories {
     imageProfiles: createMockImageProfilesRepository(),
     embeddingProfiles: createMockEmbeddingProfilesRepository(),
     projects: createMockProjectsRepository(),
-    files: createMockFilesRepository(),
   };
 }
 
@@ -485,7 +485,6 @@ export function createMockGlobalRepositories(): MockGlobalRepositories {
   return {
     roleplayTemplates: createMockRoleplayTemplatesRepository(),
     promptTemplates: createMockPromptTemplatesRepository(),
-    files: createMockFilesRepository(),
     docMountPoints: createMockDocMountLookupRepository(),
     docMountFolders: createMockDocMountLookupRepository(),
     docMountFiles: createMockDocMountLookupRepository(),
@@ -640,11 +639,10 @@ export interface MockRepositoryContainer {
   tags: MockTagsRepository;
   users: MockUsersRepository;
   connections: MockConnectionsRepository;
-  images: MockFilesRepository;
+  images: MockImagesRepository;
   imageProfiles: MockImageProfilesRepository;
   embeddingProfiles: MockEmbeddingProfilesRepository;
   memories: MockMemoriesRepository;
-  files: MockFilesRepository;
   llmLogs: MockLLMLogsRepository;
   pluginConfigs: MockPluginConfigsRepository;
   backgroundJobs: MockBackgroundJobsRepository;
@@ -669,11 +667,10 @@ export function createMockRepositoryContainer(): MockRepositoryContainer {
     tags: createMockTagsRepository(),
     users: createMockUsersRepository(),
     connections: createMockConnectionsRepository(),
-    images: createMockFilesRepository(),
+    images: createMockImagesRepository(),
     imageProfiles: createMockImageProfilesRepository(),
     embeddingProfiles: createMockEmbeddingProfilesRepository(),
     memories: createMockMemoriesRepository(),
-    files: createMockFilesRepository(),
     llmLogs: createMockLLMLogsRepository(),
     pluginConfigs: createMockPluginConfigsRepository(),
     backgroundJobs: createMockBackgroundJobsRepository(),

@@ -77,6 +77,7 @@ export const SETTINGS_CARD_COMPONENTS: Readonly<Record<string, ComponentType<Set
   'context-compression': lazyCard(memory, (m) => m.ContextCompressionCard),
   'memory-cascade': lazyCard(memory, (m) => m.MemoryCascadeCard),
   'data-retention': lazyCard(memory, (m) => m.DataRetentionCard),
+  'running-history': lazyCard(memory, (m) => m.RunningHistoryCard),
   'character-log': lazyCard(memory, (m) => m.CharacterLogCard),
   'memory-extraction-grain': lazyCard(memory, (m) => m.MemoryExtractionGrainCard),
   'memory-recall': lazyCard(memory, (m) => m.MemoryRecallCard),

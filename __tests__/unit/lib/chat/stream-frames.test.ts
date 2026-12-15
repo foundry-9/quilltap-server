@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The stream-frame module: schema, encoder, parser, seat tags, and the golden
  * streams recorded from the pre-4.12 encoders (translated to frames), plus the
  * one-shot agent surfaces' `agentResult` frames.

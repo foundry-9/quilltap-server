@@ -15,12 +15,12 @@
  */
 
 import { isLinkMetaCategory, type LinkMetaWrite } from '@/lib/schemas/mount-index.types';
-import type { FileEntry } from '@/lib/schemas/file.types';
+import type { LegacyFileRow } from '@/lib/files/legacy-file-row';
 
 /** The fields of a `files` row the meta is made from. */
-export type FileRowMetaFields = Pick<FileEntry, 'category' | 'source'> &
+export type FileRowMetaFields = Pick<LegacyFileRow, 'category' | 'source'> &
   Partial<Pick<
-    FileEntry,
+    LegacyFileRow,
     | 'width'
     | 'height'
     | 'generationPrompt'

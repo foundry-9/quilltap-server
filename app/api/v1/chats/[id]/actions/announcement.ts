@@ -10,6 +10,7 @@
 import type { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { badRequest, created, notFound } from '@/lib/api/responses';
+import { refuseSeatlessOperatorPost } from '@/lib/api/operator-seat';
 import { postAdhocAnnouncement, postEstablishedFact } from '@/lib/services/announcer/writer';
 import { resolveAnnouncementAudience } from '@/lib/services/announcer/audience';
 import { insertAnnouncementSchema } from '@/lib/api/contract/schemas/chats';
@@ -22,6 +23,13 @@ export async function handleInsertAnnouncement(
 ): Promise<NextResponse> {
   const body = await req.json();
   const validated = insertAnnouncementSchema.parse(body);
+
+  const chat = await repos.chats.findById(chatId);
+  if (!chat) {
+    return notFound('Chat');
+  }
+  const seatRefusal = refuseSeatlessOperatorPost(chat, 'announcement');
+  if (seatRefusal) return seatRefusal;
 
   // An established fact (Deus Ex Machina): no speaker, always public — the
   // schema has already refused an audience. Its own writer, then its own

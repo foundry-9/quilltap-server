@@ -16,6 +16,12 @@ import {
 type Doc = { filePath: string; mtime?: number }
 type Saved = { mtime?: number }
 
+// Every saver a test makes, so afterEach can stop its autosave. A test that
+// calls change() under real timers leaves the debounce armed; left alone it
+// fires after the file has finished, writes and logs, and holds the Jest
+// worker open past the run ("failed to exit gracefully").
+const savers: DocumentSaver<Doc, Saved>[] = []
+
 function makeSaver(overrides: Partial<DocumentSaverOptions<Doc, Saved>> = {}) {
   const doc: Doc = { filePath: 'notes.txt', mtime: 1 }
   const options: DocumentSaverOptions<Doc, Saved> = {
@@ -30,6 +36,7 @@ function makeSaver(overrides: Partial<DocumentSaverOptions<Doc, Saved>> = {}) {
   }
   const saver = new DocumentSaver<Doc, Saved>(() => options)
   saver.reset('v0', false)
+  savers.push(saver)
   return { saver, options }
 }
 
@@ -39,6 +46,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  for (const saver of savers.splice(0)) saver.dispose()
   jest.useRealTimers()
   jest.restoreAllMocks()
 })
@@ -178,6 +186,7 @@ describe('DocumentSaver.save', () => {
 
   it('a saver configured later uses the configured options', async () => {
     const saver = new DocumentSaver<Doc, Saved>()
+    savers.push(saver)
     const write = jest.fn(async (): Promise<DocumentWriteOutcome<Saved>> => ({ kind: 'saved', data: { mtime: 2 } }))
     saver.configure({
       logPrefix: '[Test]',

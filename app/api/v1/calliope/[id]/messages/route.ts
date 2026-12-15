@@ -4,15 +4,20 @@
  * POST /api/v1/calliope/[id]/messages - Send a message, get an SSE stream
  * GET  /api/v1/calliope/[id]/messages - Load messages, with her proposals judged against the draft as it now is
  *
- * The stream is the console engine's stream frames, as Brahma's.
+ * The stream is the console engine's stream frames, as Brahma's. A picture
+ * her model cannot read passes the picture gate first (#657): one describer,
+ * the one the composer named, one call; a stale name or a failed description
+ * is a 409 carrying what to offer next, and nothing is stored or streamed.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { badRequest, successResponse } from '@/lib/api/responses';
+import { badRequest, errorResponse, successResponse } from '@/lib/api/responses';
+import { gateConsolePictures } from '@/lib/services/console-engine/picture-gate';
+import { PICTURE_NOT_DESCRIBED, PICTURE_ROUTE_CHANGED } from '@/lib/console-engine/picture-consent';
 import { collectAttachmentIds, describeConsoleAttachments, findConsoleAttachmentLink } from '@/lib/console-engine/attachments';
-import { CALLIOPE_ATTACHMENT_FOLDER, handleCalliopeMessage } from '@/lib/services/calliope/persona';
+import { CALLIOPE_ATTACHMENT_FOLDER, CALLIOPE_PERSONA, handleCalliopeMessage } from '@/lib/services/calliope/persona';
 import { storedProposals, viewProposal, type ProposalView } from '@/lib/calliope/proposals';
 import { readDraft, ThemeDraftNotFoundError } from '@/lib/themes/drafts';
 
@@ -29,6 +34,7 @@ async function handleSendMessage(req: NextRequest, context: RequestContext, id: 
   const { user, repos } = context;
   const result = await verifyCalliopeChat(id, context);
   if (result instanceof NextResponse) return result;
+  const { chat } = result;
 
   const parsed = sendMessageSchema.parse(await req.json());
 
@@ -40,7 +46,30 @@ async function handleSendMessage(req: NextRequest, context: RequestContext, id: 
     }
   }
 
-  const stream = await handleCalliopeMessage(repos, id, user.id, { content: parsed.content, fileIds });
+  // A picture her model cannot read goes only where the composer said, once.
+  const gate = await gateConsolePictures(CALLIOPE_PERSONA, repos, user.id, {
+    chat,
+    fileIds,
+    tried: parsed.pictureRoute?.tried ?? [],
+    expected: parsed.pictureRoute?.expected,
+  });
+  if (!gate.ok) {
+    const { refusal } = gate;
+    logger.debug('Calliope Send held at the picture gate', { chatId: id, reason: refusal.reason, next: refusal.route.kind });
+    return errorResponse(
+      refusal.reason === 'not-described'
+        ? 'The picture could not be described, so nothing was sent.'
+        : 'Where the picture would go has changed, so nothing was sent.',
+      409,
+      { code: refusal.reason === 'not-described' ? PICTURE_NOT_DESCRIBED : PICTURE_ROUTE_CHANGED, details: refusal },
+    );
+  }
+
+  const stream = await handleCalliopeMessage(repos, id, user.id, {
+    content: parsed.content,
+    fileIds,
+    describedPictures: gate.described,
+  });
   return new NextResponse(stream, {
     headers: {
       'Content-Type': 'text/event-stream',

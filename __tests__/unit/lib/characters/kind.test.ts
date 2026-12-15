@@ -1,7 +1,5 @@
 /**
  * Character kind — the resolver every reader goes through.
- *
- * @jest-environment node
  */
 
 import {

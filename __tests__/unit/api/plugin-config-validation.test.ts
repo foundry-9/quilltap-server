@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `POST /api/v1/plugins/[name]?action=set-config` refuses a configuration
  * that does not fit the plugin's schema with a category answer (S9.P7):
  * `error` is the label "Validation failed", `message` the field sentences,

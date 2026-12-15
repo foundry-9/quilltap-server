@@ -18,6 +18,7 @@ import { isBuiltInRoleplayTemplateId } from '@/lib/roleplay-templates/built-in-i
 import type { InstanceSettingValueRemapper } from '@/lib/instance-settings/restore-rows';
 import type {
   BackupData,
+  BackupLegacyProjectFile,
   ChatWithMessages,
   SerializedVectorEntry,
   SerializedConversationChunk,
@@ -30,7 +31,6 @@ import type {
   ConnectionProfile,
   ImageProfile,
   EmbeddingProfile,
-  FileEntry,
   ChatParticipantBase,
   PhysicalDescription,
   PromptTemplate,
@@ -47,6 +47,7 @@ import type {
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import type { ChatInform } from '@/lib/schemas/chat-inform.types';
+import type { History, HistorySweepCursor, HistoryFiling, ChatSceneClose } from '@/lib/schemas/history.types';
 import type { WardrobeWearStatsRow } from '@/lib/schemas/wardrobe-wear.types';
 import type { ChatWardrobeHistoryRow } from '@/lib/schemas/chat-wardrobe-history.types';
 import type { ChatAvatarTimelineRow } from '@/lib/schemas/chat-avatar-timeline.types';
@@ -390,7 +391,7 @@ function issueBackupRowIds(data: BackupData, remapper: UuidRemapper): void {
     data.embeddingProfiles, data.chats, data.memories, data.promptTemplates, data.roleplayTemplates,
     data.projects, data.groups, data.llmLogs, data.pluginConfigs,
     data.wardrobeItems, data.characterPluginData, data.conversationAnnotations, data.chatDocuments,
-    data.chatInforms, data.conversationChunks, data.tfidfVocabularies, data.embeddingStatus,
+    data.chatInforms, data.histories, data.historyFilings, data.chatSceneCloses, data.conversationChunks, data.tfidfVocabularies, data.embeddingStatus,
     data.docMountPoints, data.docMountFolders, data.docMountFiles, data.docMountFileLinks,
     data.docMountChunks, data.docMountDocuments, data.docMountBlobs, data.projectDocMountLinks,
     data.groupDocMountLinks, data.groupCharacterMembers, data.wardrobeWear, data.wardrobeHistory,
@@ -401,10 +402,30 @@ function issueBackupRowIds(data: BackupData, remapper: UuidRemapper): void {
       if (typeof row.id === 'string' && row.id) remapper.remap(row.id);
     }
   }
+  // Archive bundles take new ids too: a new-account restore lands beside the
+  // instance's own bundles, and one restored under the id a bundle here holds
+  // would overwrite it. `characters.archiveFileId` follows the new id.
+  for (const bundle of data.archiveBundles ?? []) remapper.remap(bundle.sidecar.id);
   for (const chat of data.chats) {
     for (const participant of chat.participants ?? []) if (participant.id) remapper.remap(participant.id);
     for (const message of chat.messages ?? []) if (message.id) remapper.remap(message.id);
   }
+}
+
+/** Legacy project files under new-account remapping: each follows its project, or is dropped. */
+function remapLegacyProjectFiles(
+  files: readonly BackupLegacyProjectFile[],
+  remapper: UuidRemapper,
+): BackupLegacyProjectFile[] {
+  const out: BackupLegacyProjectFile[] = [];
+  for (const file of files) {
+    const projectId = remapper.lookup(file.projectId);
+    if (projectId) out.push({ ...file, projectId });
+  }
+  if (out.length < files.length) {
+    moduleLogger.debug('Dropped legacy project files whose project the backup does not carry', { dropped: files.length - out.length });
+  }
+  return out;
 }
 
 /** Link aliases under new-account remapping: each kept only while its link resolves. */
@@ -494,7 +515,7 @@ export function remapBackupData(
   const remappedLinkSubjects = remapKeyedRows<DocMountLinkSubject>('docMountLinkSubject', data.docMountLinkSubjects)
     .map((subject) => ({ ...subject, subjectId: remapLinkId(subject.subjectId) }));
 
-  const remappedFiles = remapRowsInPlace('file', data.files).map((file) => ({
+  const remappedFiles = remapRowsInPlace('file', data.files ?? []).map((file) => ({
     ...file,
     ...(Array.isArray(file.linkedTo) ? { linkedTo: file.linkedTo.map(remapLinkId) } : {}),
     ...(Array.isArray(file.tags) ? { tags: file.tags.map(remapLinkId) } : {}),
@@ -619,6 +640,13 @@ export function remapBackupData(
     batchId: inform.batchId ? remapper.remap(inform.batchId) : inform.batchId,
   })) as ChatInform[];
 
+  // Sweep cursors: the row id is `<historyId>:<chatId>`, rebuilt from the remapped pair.
+  const remappedHistorySweepCursors: HistorySweepCursor[] = [];
+  for (const cursor of data.historySweepCursors ?? []) {
+    const row = remapEntity('historySweepCursor', cursor, resolve, side).row;
+    if (row) remappedHistorySweepCursors.push({ ...row, id: `${row.historyId}:${row.chatId}` });
+  }
+
   // Embedding status — `entityId` is polymorphic (memory / file / help doc /
   // chunk); every row id was issued up front, so the table resolves it.
   const remappedTfidfVocabularies = remapRows('tfidfVocabulary', data.tfidfVocabularies);
@@ -691,7 +719,17 @@ export function remapBackupData(
     imageProfiles: remappedImageProfiles as ImageProfile[],
     embeddingProfiles: remappedEmbeddingProfiles as EmbeddingProfile[],
     memories: remappedMemories,
-    files: remappedFiles as FileEntry[],
+    ...(data.files ? { files: remappedFiles } : {}),
+    // The bundle's directory name is its id: the sidecar follows the remap,
+    // the bytes are read from the backup's own keys.
+    archiveBundles: (data.archiveBundles ?? []).map((bundle) => ({
+      ...bundle,
+      sidecar: { ...bundle.sidecar, id: remapper.remap(bundle.sidecar.id) },
+    })),
+    // A legacy project file follows its project; its bytes are read from the
+    // backup's own path. One whose project the backup does not carry (never
+    // written that way) would name nothing here and is dropped.
+    ...(data.legacyProjectFiles ? { legacyProjectFiles: remapLegacyProjectFiles(data.legacyProjectFiles, remapper) } : {}),
     promptTemplates: remappedPromptTemplates as PromptTemplate[],
     roleplayTemplates: remappedRoleplayTemplates as RoleplayTemplate[],
     providerModels: remappedProviderModels,
@@ -707,6 +745,10 @@ export function remapBackupData(
     conversationAnnotations: remapRows('conversationAnnotation', data.conversationAnnotations) as ConversationAnnotation[],
     chatDocuments: remapRows('chatDocument', data.chatDocuments) as ChatDocument[],
     chatInforms: remappedChatInforms,
+    histories: remapRows('history', data.histories) as History[],
+    historySweepCursors: remappedHistorySweepCursors,
+    historyFilings: remapRows('historyFiling', data.historyFilings) as HistoryFiling[],
+    chatSceneCloses: remapRows('chatSceneClose', data.chatSceneCloses) as ChatSceneClose[],
     instanceSettings: data.instanceSettings,
     embeddingStatus: remappedEmbeddingStatus as EmbeddingStatus[],
     conversationChunks: remapRows('conversationChunk', data.conversationChunks) as SerializedConversationChunk[],

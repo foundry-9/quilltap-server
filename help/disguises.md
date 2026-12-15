@@ -110,6 +110,8 @@ The three choices under **How shall the room hear of it?** are:
 - **Before their very eyes.** Everyone present watches the change and knows who it is. The Host announces it openly, and the chip is labeled **Unmasking**. Every character present, and any who join later, is in on it.
 - **Not a word.** Nothing is posted. The name simply changes from that moment. If you want to write the announcement yourself, choose this and use [Insert Announcement](insert-announcement.md).
 
+With **Slip out, stroll in** or **Not a word**, the wearer's real name belongs to someone who, as far as the other characters know, isn't there. If someone mentions it, the name gets the usual chip, and the wearer is listed under **Characters not here** in the **Concepts Named** drawer. For you, that row adds "present, disguised as" and the name the disguise goes by.
+
 Whichever you choose, the Host sends a private note to the wearer saying what just happened and what the room believes. Each character you ticked under **Who is in on it?** also gets a private note telling them who the disguise really is. These notes are labeled **Disguise (private)** and you always see them, even with whispers hidden.
 
 When a character learns the truth, through **Before their very eyes** or by being let in, Quilltap also saves one memory for them that the disguise was the wearer.

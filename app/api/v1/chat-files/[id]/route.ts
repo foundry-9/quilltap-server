@@ -16,31 +16,20 @@ import { notFound, badRequest, serverError, validationError, successResponse } f
 import type { ChatFileDeletedResponse } from '@/lib/api/contract/responses/chat-files';
 import { API } from '@/lib/api/contract';
 import { tagSchema } from '@/lib/api/contract/schemas/chat-files';
-import { findFileRowForId, linkIdForFileRow, resolveStoredFile } from '@/lib/files/stored-file-ref';
+import { resolveStoredFile } from '@/lib/files/stored-file-ref';
 import { deleteStoredFile } from '@/lib/files/delete-stored-file';
 import { fileInUseResponse, storeRefusalResponse } from '@/lib/api/stored-file-delete';
-import { getErrorMessage, toError } from '@/lib/error-utils';
-import { fileStorageManager } from '@/lib/file-storage/manager';
-import type { FileEntry } from '@/lib/schemas/file.types';
+import { toError } from '@/lib/error-utils';
 
 /**
- * The stored file a chat-file id names: a link id (what an attachment holds),
- * else the link of the `files` row with that id (an older client's id;
- * through the row's alias when it records none, #599). `row` is that row,
- * when the id named one.
+ * The stored file a chat-file id names: the link id an attachment holds.
+ * Null when it names no link (refactor 4.17 Phase 11: a retired row id names
+ * nothing here).
  */
-async function resolveChatFile(
-  repos: RequestContext['repos'],
-  id: string,
-): Promise<{ linkId: string | null; row: FileEntry | null }> {
-  let linkId = (await resolveStoredFile(id, repos))?.linkId ?? null;
-  let row: FileEntry | null = null;
-  if (!linkId) {
-    row = await findFileRowForId(id, repos);
-    if (row) linkId = await linkIdForFileRow(row, repos);
-  }
-  logger.debug('[chat-files v1] Resolved the stored file', { id, linkId, rowId: row?.id ?? null });
-  return { linkId, row };
+async function resolveChatFile(repos: RequestContext['repos'], id: string): Promise<string | null> {
+  const linkId = (await resolveStoredFile(id, repos))?.linkId ?? null;
+  logger.debug('[chat-files v1] Resolved the stored file', { id, linkId });
+  return linkId;
 }
 
 /**
@@ -86,8 +75,8 @@ async function handleTag(
   const { tagType, tagId } = parseResult.data;
 
   // The stored file, with its meta and subjects (refactor 4.17 Phase 8 part
-  // 2: a chat file's record; rows written before then gave their links both).
-  const { linkId } = await resolveChatFile(repos, id);
+  // 2: a chat file's record).
+  const linkId = await resolveChatFile(repos, id);
   const meta = linkId ? (await repos.docMountLinkMeta.findByLinkIds([linkId])).get(linkId) ?? null : null;
   logger.debug('POST /api/v1/chat-files/[id]?action=tag - resolved the stored file', { id, linkId, hasMeta: !!meta });
 
@@ -150,46 +139,14 @@ export const POST = createContextParamsHandler<{ id: string }>(
 );
 
 /**
- * A chat file whose `files` row no link holds (its bytes are gone): the row's
- * own `linkedTo` names its chat, and the row goes with whatever storage it
- * still names, as before Phase 9. Nothing names it any more, so there is no
- * use to ask about.
- */
-async function deleteUnlinkedChatFile(repos: RequestContext['repos'], row: FileEntry, id: string): Promise<NextResponse> {
-  const chat = await findLinkedChat(repos, row.linkedTo, id);
-  if (!chat) {
-    return notFound('Chat');
-  }
-  if (row.storageKey) {
-    try {
-      await fileStorageManager.deleteFile(row);
-    } catch (storageError) {
-      logger.warn('DELETE /api/v1/chat-files/[id] - Failed to delete an unlinked row\'s bytes', {
-        fileId: row.id,
-        storageKey: row.storageKey,
-        error: getErrorMessage(storageError),
-      });
-    }
-  }
-  const deleted = await repos.files.delete(row.id);
-  if (!deleted) {
-    return notFound('File');
-  }
-  logger.info('DELETE /api/v1/chat-files/[id] - deleted a row no link holds', { id, fileId: row.id, chatId: chat.id });
-  return successResponse<ChatFileDeletedResponse>({ success: true });
-}
-
-/**
  * DELETE /api/v1/chat-files/:id
  *
  * Delete a chat file through `deleteStoredFile` (refactor 4.17 file identity
- * spec §5.8), by its link: `id` is the link id an attachment holds (or the id
- * of a `files` row describing it, from an older client). The file must belong
- * to a chat that still exists (one of its subjects). The message it is
- * attached to is one of its uses, so without `dissociate=true` it answers
- * `FILE_HAS_ASSOCIATIONS` with the list; with it, the attachment is taken off
- * the message (which notes the deletion) before the file goes. A row no link
- * holds (its bytes are gone) is deleted on its own, found by its `linkedTo`.
+ * spec §5.8), by its link: `id` is the link id an attachment holds. The file
+ * must belong to a chat that still exists (one of its subjects). The message
+ * it is attached to is one of its uses, so without `dissociate=true` it
+ * answers `FILE_HAS_ASSOCIATIONS` with the list; with it, the attachment is
+ * taken off the message (which notes the deletion) before the file goes.
  */
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
@@ -198,9 +155,9 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
     const { repos } = ctx;
 
     try {
-      const { linkId, row } = await resolveChatFile(repos, id);
+      const linkId = await resolveChatFile(repos, id);
       if (!linkId) {
-        return row ? deleteUnlinkedChatFile(repos, row, id) : notFound('File');
+        return notFound('File');
       }
 
       // The file must belong to a chat that still exists

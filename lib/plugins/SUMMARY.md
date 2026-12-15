@@ -20,4 +20,4 @@ The host side of Quilltap's plugin system, in brief. The module map is in [READM
 ## Where to look next
 
 - Writing a plugin: [plugins/README.md](../../plugins/README.md) and the guides it links.
-- The decisions behind contract 1: [refactor-4-17-plugin-contract.md](../../docs/developer/features/refactor-4-17-plugin-contract.md).
+- The decisions behind contract 1: [refactor-4-17-plugin-contract.md](../../docs/developer/features/complete/refactor-4-17-plugin-contract.md).

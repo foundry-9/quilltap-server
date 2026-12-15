@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The one reader and the one writer of the instance-wide preferences
  * (`getInstanceSettings` / `updateInstanceSettings`, refactor 4.17 spec 6
  * §5.2), over the 25 preference keys of `instance_settings` in a real SQLite

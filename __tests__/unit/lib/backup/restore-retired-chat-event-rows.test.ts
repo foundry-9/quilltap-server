@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A backup carrying a retired `context-summary` row (4.17 data-model
  * leftovers, Phase 4).
  *
@@ -38,6 +36,7 @@ jest.mock('@/lib/file-storage/user-uploads-bridge', () => ({
 
 jest.mock('@/lib/paths', () => ({
   getNpmPluginsDir: jest.fn(() => '/tmp/qt-retired-rows-test-absent-plugins'),
+  getFilesDir: jest.fn(() => '/tmp/qt-backup-test-absent-files'),
   getThemesDir: jest.fn(() => '/tmp/qt-retired-rows-test-absent-themes'),
 }));
 

@@ -8,6 +8,7 @@ import {
   decisionSchema,
   discardUploadSchema,
   listSchema,
+  pictureRouteQuerySchema,
   renameSchema,
   sendMessageSchema,
   setModelSchema,
@@ -19,7 +20,12 @@ export const calliope = defineResource({
   summary: 'Calliope\'s conversations: a character-less, memory-free theme assistant about one theme draft, and her proposals',
   routes: {
     '/api/v1/calliope': {
-      GET: { default: read('List the conversations about a theme draft, most recent first', { query: listSchema }) },
+      GET: {
+        default: read('List the conversations about a theme draft, most recent first', { query: listSchema }),
+        actions: {
+          'picture-route': read('Report what a Send would do with an attached picture: whether the model reads it, and which describer would write a description instead; calls no provider', { query: pictureRouteQuerySchema }),
+        },
+      },
       POST: {
         default: write('Open a conversation about a theme draft', { input: createCalliopeChatSchema }),
         actions: {
@@ -45,7 +51,7 @@ export const calliope = defineResource({
     },
     '/api/v1/calliope/[id]/messages': {
       GET: { default: read('Load the messages, with each proposal judged against the draft as it now is') },
-      POST: { default: write('Send a message and stream Calliope\'s reply; calls the LLM provider', { returns: 'sse', input: sendMessageSchema }) },
+      POST: { default: write('Send a message and stream Calliope\'s reply; calls the LLM provider. A picture her model cannot read is first described by one describer, the one the composer named; 409 with nothing sent when that route is stale or the describer fails', { returns: 'sse', input: sendMessageSchema }) },
     },
   },
 });

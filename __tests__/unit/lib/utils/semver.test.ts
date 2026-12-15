@@ -5,8 +5,6 @@
  * list wins when the shorter is its prefix; build metadata is ignored. The
  * version guard compares with the `semver` package, so the two must agree on
  * Quilltap's own versions (`4.17.0-dev.105`, `4.16.1-bugfix.3`).
- *
- * @jest-environment node
  */
 
 import semver from 'semver';

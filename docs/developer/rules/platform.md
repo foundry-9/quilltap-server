@@ -22,7 +22,7 @@ Read before adding a dependency or native module, changing the build, the standa
 
 ## Layers
 
-**Every file of `lib/`, `app/`, `components/` and `hooks/` is in one of six layers, and an import may only point to its own layer or a lower one:** core → data → domain → orchestration → api → ui. The map is [`architecture/layers.json`](../../../architecture/layers.json); the design and the rulings for contested directories are in [refactor-4-17-layering.md](../features/refactor-4-17-layering.md) §5.1 and §8.
+**Every file of `lib/`, `app/`, `components/` and `hooks/` is in one of six layers, and an import may only point to its own layer or a lower one:** core → data → domain → orchestration → api → ui. The map is [`architecture/layers.json`](../../../architecture/layers.json); the design and the rulings for contested directories are in [refactor-4-17-layering.md](../features/complete/refactor-4-17-layering.md) §5.1 and §8.
 
 - **What is where.** core: utilities, the logger, paths, env, encryption, the composer engines. data: `schemas`, `database`, `repositories`, `instance-settings`, `auth`, `realtime`, `query`, and `lib/api/contract/**` — except `lib/api/contract/errors.ts`, which imports nothing and is core by path rule, so `lib/fetch-helpers.ts` (core) can read an error body with it. domain: the feature directories (`characters`, `memory`, `mount-index`, `llm`, `themes`, …), which may import each other; their cycles are held by the cycle lists, not by an order. orchestration: code that composes several domains (`services`, `chat`, `background-jobs`, `tools`, `startup`, `backup`, `import`, `export`, `pascal`, `search-replace`, …), and by path rule `lib/cli-core/index.ts`, the CLI core's entry, which re-exports from every layer the bundle draws on (the rest of `lib/cli-core/` is core). api: `lib/api/`, `lib/system-tools/`, `app/api/`, and any `lib/**/routes/**`, `lib/**/*-route.ts`, `lib/**/*-routes.ts` or `lib/**/*-route-factory.ts`. ui: the rest of `app/`, `components/`, `hooks/`, `lib/hooks/`, `lib/spellcheck/`, `lib/text-replacement/`, `lib/mentions/` and the six loose client files.
 - **A file's layer** is its first matching path rule, else its top-level `lib/` entry, else its root.
@@ -34,7 +34,7 @@ Read before adding a dependency or native module, changing the build, the standa
 
 **The ratchet.** [`architecture/baseline.json`](../../../architecture/baseline.json) lists the debts measured when the map landed, one per line and keyed by file edge: `layer` (imports that point upward), `appLeaf`, `staticCycles` and `lazyCycleDodges` (a lazy import that would close a static cycle if it were hoisted). Entries may only be removed. `__tests__/unit/architecture/layering.test.ts` builds the import graph with the TypeScript compiler API (`__tests__/helpers/import-graph.ts`) and fails on a new violating edge or `app/` import (naming file, target and both layers), on a baseline entry that no longer occurs ("delete this line"), on a static cycle that is not inside a baseline cycle, on a lazy cycle-closing import listed nowhere, and on an unassigned `lib/` entry. When you fix an import, delete its baseline line in the same commit. A lazy import that is lazy on purpose (a load-on-demand switch, a module only the job child loads) goes in `lazyByDesign` in `layers.json` with a reason.
 
-**ESLint** reads the same two files and generates one `no-restricted-imports` block per layer below ui, plus one forbidding `@/app/**` outside `app/`; each ignores the files the baseline still lists. It sees only static `@/` imports at directory granularity, so it is the editor's quick signal; the Jest test is the gate.
+**ESLint** reads the same two files and generates one `no-restricted-imports` block per layer below ui, plus one forbidding `@/app/**` outside `app/`; each ignores the files the baseline still lists. Each block is one `regex` pattern (forbidden specifiers, minus any path rule at or below the layer, at any depth), not gitignore-style `group` patterns, which cannot carve a lower path rule out of a forbidden directory (#554). It sees only static `@/` imports at directory granularity, so it is the editor's quick signal; the Jest test is the gate.
 
 ## Runtime role
 
@@ -80,26 +80,26 @@ Two runtime checks stay literal on purpose: `process.env.NEXT_RUNTIME === 'nodej
 | 19 | `verify-structural-tables` | 13 | warn | — |
 | 20 | `settle-interrupted-store-work` | 19 | warn | — |
 | 21 | `seed-initial-data` | 18, 19, 20 | warn | `seeding` / `subsystem:seeding` |
-| 22 | `reconcile-filesystem` | 18 | warn | — |
-| 23 | `character-vault-backfill` | 20 | warn; fire-and-forget chain | — |
-| 24 | `mount-point-scan` | 22 | warn; fire-and-forget, two passes | — |
-| 25 | `reap-orphaned-store-children` | 13 | warn | — |
-| 26 | `project-store-backfill` | 20 | warn | — |
-| 27 | `rekey-project-roleplay-templates` | 26 | warn | — |
-| 28 | `project-scenarios` | 26 | warn | — |
-| 29 | `group-store-backfill` | 20 | warn | — |
-| 30 | `group-scenarios` | 29 | warn | — |
-| 31 | `general-scenarios-folder` | 20 | warn | — |
-| 32 | `general-state-file` | 20 | warn | — |
-| 33 | `settle-legacy-file-references` | 23, 24 | fail-startup; fire-and-forget, own catch | — |
-| 34 | `schedulers-and-watchers` | 17, 18 | warn | — |
-| 35 | `reconcile-conversation-rendering` | 34 | warn; fire-and-forget | — |
-| 36 | `reconcile-chat-message-fts` | 13 | warn | — |
-| 37 | `reconcile-help-docs` | 13 | warn | — |
-| 38 | `reconcile-embedding-dimensions` | 37 | warn; fire-and-forget | — |
-| 39 | `builtin-refit-check` | 38 | warn; fire-and-forget | — |
-| 40 | `mark-ready` | 38 | fail-startup | in `run`: `complete`, `markReady()`, `subsystem:ready` |
-| 41 | `track-background-settling` | 23, 24, 33 | fail-startup; fire-and-forget, 5-minute cap | — |
+| 22 | `character-vault-backfill` | 20 | warn; fire-and-forget chain | — |
+| 23 | `mount-point-scan` | 18 | warn; fire-and-forget, two passes | — |
+| 24 | `reap-orphaned-store-children` | 13 | warn | — |
+| 25 | `project-store-backfill` | 20 | warn | — |
+| 26 | `rekey-project-roleplay-templates` | 25 | warn | — |
+| 27 | `project-scenarios` | 25 | warn | — |
+| 28 | `group-store-backfill` | 20 | warn | — |
+| 29 | `group-scenarios` | 28 | warn | — |
+| 30 | `general-scenarios-folder` | 20 | warn | — |
+| 31 | `general-state-file` | 20 | warn | — |
+| 32 | `settle-legacy-file-references` | 22, 23 | fail-startup; fire-and-forget, own catch | — |
+| 33 | `schedulers-and-watchers` | 17, 18 | warn | — |
+| 34 | `reconcile-conversation-rendering` | 33 | warn; fire-and-forget | — |
+| 35 | `reconcile-chat-message-fts` | 13 | warn | — |
+| 36 | `reconcile-help-docs` | 13 | warn | — |
+| 37 | `reconcile-embedding-dimensions` | 36 | warn; fire-and-forget | — |
+| 38 | `prune-embedding-status` | 37 | warn; fire-and-forget | — |
+| 39 | `builtin-refit-check` | 37 | warn; fire-and-forget | — |
+| 40 | `mark-ready` | 37 | fail-startup | in `run`: `complete`, `markReady()`, `subsystem:ready` |
+| 41 | `track-background-settling` | 22, 23, 32 | fail-startup; fire-and-forget, 5-minute cap | — |
 
 The job child has two, `connect-databases` then `load-plugins` (`lib/startup/phases/child.ts`, each with an error-level catch), run by `initializeChildRuntime` ([BACKGROUND_JOBS_CHILD.md](../BACKGROUND_JOBS_CHILD.md#start-up)).
 
@@ -122,7 +122,7 @@ The job child has two, `connect-databases` then `load-plugins` (`lib/startup/pha
 
 ## Shared helpers (`lib/utils/`)
 
-Each helper the tree used to write again in every file has one home here and one signature ([refactor-4-17-shared-utilities.md](../features/refactor-4-17-shared-utilities.md) §5). Use it; never hand-roll a copy beside it. Every concurrency and cache helper takes a required name, unique per family, and keeps its state in a `processSingleton` under `<helper>.<name>`, so a caller never has to know whether its module is compiled into more than one bundle.
+Each helper the tree used to write again in every file has one home here and one signature ([refactor-4-17-shared-utilities.md](../features/complete/refactor-4-17-shared-utilities.md) §5). Use it; never hand-roll a copy beside it. Every concurrency and cache helper takes a required name, unique per family, and keeps its state in a `processSingleton` under `<helper>.<name>`, so a caller never has to know whether its module is compiled into more than one bundle.
 
 - **One at a time per key: `createKeyedLock(name)`** (`lib/utils/keyed-lock.ts`) returns `(key, fn) => Promise`. `fn` runs after every earlier call for the same key has settled; different keys run in parallel; a failed call never jams the key, and each caller gets its own result or rejection; the entry is deleted when the finished call was the key's tail, so the map is empty when nothing is pending. A single-key queue (plugin installs, theme-draft creates, diagram renders) passes a constant key. `fn` must never re-enter the same key: it would wait on itself. Never write a `Map<…, Promise<…>>` of tails or a `tail = run.catch(() => undefined)` chain; `withPersistLock` and `withAdmissionLock` are exported one-line wrappers over it. The `keyed-lock` gate holds it.
 - **Share the call in flight: `createSingleFlight<T>(name)`** (`lib/utils/single-flight.ts`) returns `{ run, peek, clear }`. `run(key, call)` joins the call in flight for `key`, or invokes `call` at once and shares its promise; every caller gets the same result or rejection, and the flight is forgotten the moment it settles, success or failure, so nothing is cached by it (put a result worth keeping in a `createCache`). `peek(key)` is the flight in flight or undefined and never starts one (`waitForOpening`, `isContextSummaryFoldInFlight`); `clear()` is for tests and a plugin reload. A rejection nobody awaits is not an unhandled rejection. Never write a module-level `Map<…, Promise<…>>` of calls in flight. Not a single-flight: a "once per process, retry on failure" memo, which keeps its success — that is `lazyAsync` (`lib/utils/lazy-async.ts`), for state local to a closure, an instance, or a client module (the Graphviz and Mermaid loaders); `ensureHelpDocsSynced` still keeps its own module-level memo (refactor spec §9, Phase 4). `VectorStoreManager.getStore` checks a load against unloads and keeps its own map.

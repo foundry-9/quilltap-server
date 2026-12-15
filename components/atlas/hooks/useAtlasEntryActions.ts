@@ -19,6 +19,7 @@ import { AtlasRequestError, useAtlasMutations } from '@/lib/hooks/use-atlas'
 import { useItemOverlays } from '@/components/item-browser/useItemOverlays'
 import { describeItemRefusal } from '@/components/item-browser/item-tier'
 import type { ConfirmFn } from '@/lib/alert'
+import type { AtlasLorebookImportSource } from '../AtlasLorebookImportDialog'
 
 export type AtlasEditorState =
   /** `draft`: a new entry prefilled from the lore wizard. */
@@ -45,7 +46,9 @@ export function useAtlasEntryActions({ container, requestConfirmation, requestAl
   const mutations = useAtlasMutations()
   /** The lore wizard, open on the folder a drafted entry will be filed in. */
   const [loreWizard, setLoreWizard] = useState<{ folder: string } | null>(null)
-  const overlays = useItemOverlays<AtlasEntryWithOrigin, AtlasEditorState>(loreWizard !== null)
+  /** The lorebook import, open on the folder being browsed. */
+  const [lorebookImport, setLorebookImport] = useState<{ source: AtlasLorebookImportSource; folder: string } | null>(null)
+  const overlays = useItemOverlays<AtlasEntryWithOrigin, AtlasEditorState>(loreWizard !== null || lorebookImport !== null)
   const { openEditorWith, openImageView } = overlays
 
   /** The tier an entry lives in. */
@@ -122,12 +125,15 @@ export function useAtlasEntryActions({ container, requestConfirmation, requestAl
         setLoreWizard(null)
         openEditorWith({ kind: 'create', folder, draft })
       },
+      lorebookImport,
+      openLorebookImport: (source: AtlasLorebookImportSource, folder = '') => setLorebookImport({ source, folder }),
+      closeLorebookImport: () => setLorebookImport(null),
       openEditor: (entry: AtlasEntryWithOrigin) => openEditorWith({ kind: 'edit', entry }),
       remove,
       toggleArchived,
       duplicate,
     }),
-    [overlays, loreWizard, openImage, openEditorWith, mutations, addressOf, requestConfirmation, requestAlert, remove, toggleArchived, duplicate],
+    [overlays, loreWizard, lorebookImport, openImage, openEditorWith, mutations, addressOf, requestConfirmation, requestAlert, remove, toggleArchived, duplicate],
   )
 }
 

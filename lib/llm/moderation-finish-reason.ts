@@ -15,6 +15,11 @@
  * @module llm/moderation-finish-reason
  */
 
+import { truncateText } from '@/lib/utils/truncate-text';
+
+/** How much of a provider's refusal sentence the operator's notice quotes. */
+const REFUSAL_TEXT_MAX = 400;
+
 /**
  * Finish reasons that mean "the provider declined to answer on content
  * grounds", lower-cased for comparison.
@@ -50,16 +55,26 @@ export function isModerationFinishReason(reason: string | null | undefined): boo
  * A sentence naming what happened, for the empty-response explanation. Returns
  * null when the reason isn't a moderation refusal, so callers can fall through
  * to their generic copy.
+ *
+ * `refusalText` is the provider's own refusal sentence when it gave one
+ * (`extractRefusalText`, #640): quoted, so the operator sees the provider's
+ * words. This explanation goes to the operator only — never into a
+ * character's context.
  */
 export function describeModerationRefusal(
   reason: string | null | undefined,
   provider: string,
-  modelName: string
+  modelName: string,
+  refusalText?: string | null
 ): string | null {
   if (!isModerationFinishReason(reason)) return null;
+  const said = refusalText?.trim();
+  const statement = said
+    ? `it reported \`finish_reason: ${reason}\`, said "${truncateText(said, REFUSAL_TEXT_MAX)}", and returned nothing.`
+    : `it reported \`finish_reason: ${reason}\` and returned nothing.`;
   return (
-    `${provider} ${modelName} refused this turn on content grounds — it reported ` +
-    `\`finish_reason: ${reason}\` and returned nothing. This is the provider's own ` +
+    `${provider} ${modelName} refused this turn on content grounds — ${statement} ` +
+    `This is the provider's own ` +
     `moderation layer, not a Quilltap error and not a transient fault: resending ` +
     `the same content will be refused again. Route the chat to an uncensored ` +
     `provider (Concierge settings), or change what is being asked for.`

@@ -14,7 +14,7 @@ const NAMED_FILTER_GROUPS = {
   // Bids, plus every call a round ran (matched on storytellerRoundId below)
   storyteller: ['STORYTELLER_BID'],
   memory: ['MEMORY_EXTRACTION'],
-  system: ['TITLE_GENERATION', 'SUMMARIZATION', 'CONTEXT_COMPRESSION', 'SCENE_STATE_TRACKING'],
+  system: ['TITLE_GENERATION', 'SUMMARIZATION', 'CONTEXT_COMPRESSION', 'SCENE_STATE_TRACKING', 'HISTORY'],
   image: [
     'IMAGE_PROMPT_CRAFTING',
     'IMAGE_DESCRIPTION',

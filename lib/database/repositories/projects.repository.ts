@@ -32,6 +32,7 @@ import {
   applyProjectStoreWriteOverlay,
   writeProjectStoreManagedFields,
 } from '@/lib/projects/project-store/write-overlay';
+import { sanitizeGlyphSvgForWrite } from '@/lib/glyph/write';
 import { ensureOwnerOfficialStore } from '@/lib/mount-index/ensure-owner-store';
 
 /**
@@ -64,6 +65,12 @@ export class ProjectsRepository extends AbstractStoreBackedRepository<Project> {
       allowAnyCharacter: data.allowAnyCharacter ?? DEFAULT_ALLOW_ANY_CHARACTER,
       characterRoster: data.characterRoster ?? [],
     };
+  }
+
+  /** The project's glyph SVG is cleaned on every create and update (a 400 when it will not do). */
+  protected cleanWrite<T extends Partial<Project>>(data: T, id: string | null): T {
+    if (data.iconSvg === undefined) return data;
+    return { ...data, iconSvg: sanitizeGlyphSvgForWrite(data.iconSvg, { surface: 'project', id }) };
   }
 
   // ==========================================================================

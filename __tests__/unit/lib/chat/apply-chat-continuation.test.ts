@@ -204,3 +204,40 @@ describe('applyChatContinuation — left-behind notice', () => {
     expect(result.postedSourceTailBubble).toBe(true)
   })
 })
+
+describe('applyChatContinuation — the source chat\'s user-character introduction (#690)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockedFrom.mockResolvedValue({ id: 'from' })
+    mockedTo.mockResolvedValue({ id: 'to' })
+    mockedOffScene.mockResolvedValue({ id: 'offscene' })
+  })
+
+  it('keeps the row as history but drops its seat marker, so the new chat still introduces the seat', async () => {
+    const repos = buildRepos({
+      sourceParticipants: [seat('src-amy', 'char-amy'), seat('src-ariel', 'char-ariel', { controlledBy: 'user' })],
+      newParticipants: [seat('new-amy', 'char-amy'), seat('new-ariel', 'char-ariel', { controlledBy: 'user' })],
+      newChatType: 'salon',
+    })
+    repos.chats.getMessages.mockResolvedValue([
+      {
+        type: 'message', id: 'm-intro', role: 'ASSISTANT', participantId: null, content: 'Allow me to present Ariel.',
+        systemSender: 'host', systemKind: 'user-character', hostEvent: { participantId: 'src-ariel' },
+      },
+      {
+        type: 'message', id: 'm-add', role: 'ASSISTANT', participantId: null, content: 'Amy joins.',
+        systemSender: 'host', systemKind: 'add', hostEvent: { participantId: 'src-amy', toStatus: 'active' },
+      },
+    ] as never)
+
+    await applyChatContinuation({ newChatId: 'new', sourceChatId: 'src', userId: 'user', repos: repos as any })
+
+    const written = repos.chats.addMessage.mock.calls.map((c: unknown[]) => c[1] as Record<string, unknown>)
+    const intro = written.find((m) => m.systemKind === 'user-character')
+    const add = written.find((m) => m.systemKind === 'add')
+    expect(intro).toBeDefined()
+    expect(intro?.hostEvent).toBeNull()
+    // Presence events still remap to the new seat.
+    expect(add?.hostEvent).toEqual({ participantId: 'new-amy', toStatus: 'active' })
+  })
+})

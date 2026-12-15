@@ -876,7 +876,7 @@ describe('wardrobe transfer route', () => {
         destinationMountPointId: GENERAL_MOUNT,
       })
       expect(created(GENERAL_MOUNT)[0].imageFileId).toBe('file-old')
-      expect(commitMovedImages).toHaveBeenCalledWith(mockCtx.repos, 'item-1', pending)
+      expect(commitMovedImages).toHaveBeenCalledWith('item-1', pending)
       const deleteOrder = (deleteInMount as jest.Mock).mock.invocationCallOrder[0]
       const dropOrder = (commitMovedImages as jest.Mock).mock.invocationCallOrder[0]
       expect(dropOrder).toBeGreaterThan(deleteOrder)

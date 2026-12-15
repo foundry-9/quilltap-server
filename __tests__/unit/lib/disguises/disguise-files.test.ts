@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The disguise file (disguises spec, "The disguise file and its family"):
  * frontmatter for the short fields, four fixed headings for the prose; the
  * heading rules, a file of plain prose, empty fields staying empty, unknown

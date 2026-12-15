@@ -7,8 +7,6 @@
  * The announcement *content* logic (kind labels, empty-diff skip, truncation)
  * is pinned separately in librarian-notifications-doc-changes.test.ts; here we
  * pin the handler → poster wiring and the arguments handed across.
- *
- * @jest-environment node
  */
 
 import { describe, it, expect, beforeEach } from '@jest/globals';
@@ -23,6 +21,12 @@ jest.mock('@/lib/logging/create-logger', () => ({
 
 jest.mock('@/lib/logger', () => ({
   logger: { child: jest.fn(), debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}));
+
+// The announcement diff is built by glyph-redaction's glyphHiddenUnifiedDiff,
+// which reads the diff module directly.
+jest.mock('@/lib/doc-edit/unified-diff', () => ({
+  generateUnifiedDiff: jest.fn().mockReturnValue('DIFF-SENTINEL'),
 }));
 
 jest.mock('@/lib/doc-edit', () => {

@@ -10,8 +10,6 @@
  * `resolveModuleFrom`, which finds that copy for the kit, is not checked here:
  * under `tsx` the repository's tsconfig `paths` answer the SDK's name. The
  * CLI tests (`plugin-commands.test.js`) see it find a plugin's own copy.
- *
- * @jest-environment node
  */
 
 import { spawnSync } from 'child_process';

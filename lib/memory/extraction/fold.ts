@@ -49,6 +49,12 @@ export interface RunFoldInput {
    * episode records still land first.
    */
   admitAfter?: Promise<unknown>
+  /**
+   * `episode-fold` only: holders (character ids) the episode pass writes
+   * nothing for. A removed scene close's stretch is re-episoded only for the
+   * holders whose automatic episodes the close had retired.
+   */
+  skipHolderIds?: ReadonlySet<string>
 }
 
 export interface FoldResult extends PassResult {
@@ -77,8 +83,8 @@ function foldResult(pass: FoldCursorPass, skippedReason?: string): FoldResult {
   }
 }
 
-function passFor(name: FoldCursorPass): ExtractionPass {
-  return name === 'other-fold' ? otherFoldPass() : episodeFoldPass()
+function passFor(name: FoldCursorPass, input: RunFoldInput): ExtractionPass {
+  return name === 'other-fold' ? otherFoldPass() : episodeFoldPass({ skipHolderIds: input.skipHolderIds })
 }
 
 async function advance(ctx: ExtractionContext, pass: FoldCursorPass, messageId: string | null, result: FoldResult): Promise<void> {
@@ -154,7 +160,7 @@ export async function runFoldPass(
       return result
     }
 
-    const pass = passFor(passName)
+    const pass = passFor(passName, input)
     let slicesWithNoCalls = 0
     for (let i = 0; i < slices.length; i++) {
       const slice = slices[i]

@@ -1,7 +1,5 @@
 /**
- * @jest-environment node
- *
- * Process-wide state (docs/developer/features/refactor-4-17-layering.md §5.4;
+ * Process-wide state (docs/developer/features/complete/refactor-4-17-layering.md §5.4;
  * "Process-wide state" in docs/developer/rules/platform.md).
  *
  * Next may evaluate one server module several times in a single process (the

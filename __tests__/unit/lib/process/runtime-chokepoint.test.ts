@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * "Am I the job child?" and "do I have a channel to the parent?" have one
  * door: `lib/process/runtime.ts`.
  *

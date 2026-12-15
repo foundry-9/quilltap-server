@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Unit tests for the `quilltap` CLI write-lock helpers (acquireWriteLock /
  * releaseWriteLock) added so `quilltap db --write` can open the database
  * read-write while honouring the instance lockfile the server uses.

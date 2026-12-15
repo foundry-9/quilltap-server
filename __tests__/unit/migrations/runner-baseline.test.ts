@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The migration baseline. A migration whose `shouldRun` answers false writes
  * no ledger row, so it is asked again at every boot. On a database created
  * this boot that left every historical data pass armed: the migrations run

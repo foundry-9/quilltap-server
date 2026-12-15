@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Tests for the Scenario Builder route
  * (`/api/v1/scenario-builder?action=build|capabilities`).
  *

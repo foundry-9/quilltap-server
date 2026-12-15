@@ -1,7 +1,4 @@
 /**
- * @jest-environment node
- */
-/**
  * The Salon turn stream's lifecycle (`openTurnStream`) and the done frame a
  * turn closes with (`encodeTurnDoneEvent`).
  */

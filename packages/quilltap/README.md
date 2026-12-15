@@ -208,7 +208,7 @@ The previews: `db sql` runs the statement inside a transaction, reports `changes
 
 ### Old spellings
 
-4.17 renamed some commands. Each old spelling still runs its new command until 4.19.0, after one line on stderr: `"quilltap <old>" is now "quilltap <new>"; the old spelling stops working in 4.19.0.` Under `--json` that is a `DEPRECATED_ALIAS` warning in the envelope (never in `data`), and `--quiet` silences it.
+4.17 renamed some commands. Each old spelling still runs its new command until 4.20.0, after one line on stderr: `"quilltap <old>" is now "quilltap <new>"; the old spelling stops working in 4.20.0.` Under `--json` that is a `DEPRECATED_ALIAS` warning in the envelope (never in `data`), and `--quiet` silences it.
 
 | Old | New |
 |---|---|
@@ -350,7 +350,7 @@ SQLite columns are **camelCase**, mirroring the Zod/TypeScript types — `create
 
 ### Character Archive
 
-Archiving prunes a character down to a tombstone and packs everything else into an encrypted `ARCHIVE` bundle in the file library; rehydrating puts it all back at its original ids.
+Archiving prunes a character down to a tombstone and packs everything else into an encrypted bundle at `files/<archiveFileId>/character-archive.qtap`, described by a `bundle.json` record beside it; rehydrating puts it all back at its original ids.
 
 ```bash
 quilltap characters archives                     # Archived characters + the bundles on the shelf
@@ -360,11 +360,11 @@ quilltap characters rehydrate Lorian --write     # Wake him again
 quilltap characters export Lorian --out /tmp     # Plaintext .qtap, archived or live
 ```
 
-`archives` is read-only, and flags **loose** bundles — survivors of a "keep archived bundles" wipe, which are importable but not rehydratable.
+`archives` is read-only and reads each bundle's `bundle.json` record. It flags **loose** bundles — survivors of a "keep archived bundles" wipe, which are importable but not rehydratable — and archived characters whose bundle has no readable record (`missingBundles` under `--json`).
 
-`archive` and `rehydrate` run **through the running server's API** (found and checked as in [Finding the server](#finding-the-server)), because the export pipeline and the unlocked passphrase live only in the server process; the server, not the CLI, holds the instance lock for the duration. Both need `--write`: without it the command finds the character offline, says what would happen and changes nothing (exit 2 off a terminal, `Apply?` on one, 0 with `--dry-run`). A rehydrate restores the pruned material at its original ids (skip-if-present), clears the tombstone, and queues re-embedding; the bundle stays in the file library afterwards as a spare copy. On failure — wrong-era passphrase, missing bundle, import refusal — the character stays archived and re-running is safe.
+`archive` and `rehydrate` run **through the running server's API** (found and checked as in [Finding the server](#finding-the-server)), because the export pipeline and the unlocked passphrase live only in the server process; the server, not the CLI, holds the instance lock for the duration. Both need `--write`: without it the command finds the character offline, says what would happen and changes nothing (exit 2 off a terminal, `Apply?` on one, 0 with `--dry-run`). A rehydrate restores the pruned material at its original ids (skip-if-present), clears the tombstone, and queues re-embedding; the bundle stays on disk afterwards as a spare copy. On failure — wrong-era passphrase, missing bundle, import refusal — the character stays archived and re-running is safe.
 
-`export` writes a **plaintext** `.qtap` and needs no `--write` (it is a `write`: `--read-only` refuses it). For an **archived** character it decrypts the bundle straight off the disk, offline (it tries the internal no-passphrase key, then `QUILLTAP_DB_PASSPHRASE`, then prompts) — the only way to reach packed-away mail, photographs, and summaries without rehydrating. For a **live** character it runs the server's export pipeline, so the server must be up (found as for `archive`).
+`export` writes a **plaintext** `.qtap` and needs no `--write` (it is a `write`: `--read-only` refuses it). For an **archived** character it decrypts the bundle straight off the disk, offline, found through its `bundle.json` record (a bundle with no record is refused with a message naming the missing file) (it tries the internal no-passphrase key, then `QUILLTAP_DB_PASSPHRASE`, then prompts) — the only way to reach packed-away mail, photographs, and summaries without rehydrating. For a **live** character it runs the server's export pipeline, so the server must be up (found as for `archive`).
 
 **Pre-emptive, not recovery:** exporting an archive needs an instance that can still decrypt it. It is no help to someone holding only a restored backup and a forgotten passphrase — which is also why changing an instance's passphrase rewrites every archive bundle. A bundle reported left behind by a partial rewrite still wants the old one.
 
@@ -469,6 +469,7 @@ quilltap stores tree <mount> [path]               # ASCII tree of a folder hiera
 quilltap stores read [--rendered] <mount> <path>  # File contents → stdout
 quilltap stores export <mount> <outputDir>        # Mount → directory
 quilltap stores find <pattern>                    # Substring match on file names (--mount, --ext, --type, --limit)
+quilltap stores which <file|sha256>              # Where these exact bytes are already stored (every store; --uri)
 quilltap stores grep <pattern>                    # Substring match on extracted text (--mount, --ignore-case, -l, --max, --context)
 quilltap stores status                            # One row per store: extraction + embedding counts (--mount or --top for the oldest pending/failed files)
 quilltap stores docker-mounts                     # Bind mounts filesystem stores need under Docker (--format args, or --json)
@@ -711,9 +712,9 @@ Read verbs for what an instance holds. Each reads the databases on read-only con
 
 ```bash
 quilltap chats ls [query] [--character <name>] [--project <name>] [--type salon|help|autonomous|brahma|calliope] [--since <time>]
-quilltap chats show <chat> [--staff | --all-rows]          # 20 newest, printed oldest first; --limit 0: the card alone
-quilltap chats grep <phrase> [--chat <chat>] [--character <name>] [--project <name>] [--since <time>] [--until <time>] [--staff | --all-rows] [--by-chat]
-quilltap chats export <chat> [--format md|txt|json] [--out <file>] [--staff | --all-rows]
+quilltap chats show <chat> [--staff | --all-rows] [--all-swipes]          # 20 newest, printed oldest first; --limit 0: the card alone
+quilltap chats grep <phrase> [--chat <chat>] [--character <name>] [--project <name>] [--since <time>] [--until <time>] [--staff | --all-rows] [--all-swipes] [--by-chat]
+quilltap chats export <chat> [--format md|txt|json] [--out <file>] [--staff | --all-rows] [--all-swipes]
 
 quilltap characters ls [query] [--archived]
 quilltap characters show <name|id> [--vault]               # --vault: only the vault store's name, for "stores"
@@ -723,7 +724,7 @@ quilltap jobs show <id|prefix>
 quilltap profiles ls [--kind chat|image|embedding]
 ```
 
-**Which messages count.** `chats show`, `grep` and `export` read what the characters and the user said by default: the rows the message search index holds (`type = 'message'`, role USER or ASSISTANT, no Staff sender, no announcer). `--staff` adds the Staff's lines and announcements; `--all-rows` adds every row (tool results, SYSTEM lines, the `type = 'system'` bookkeeping events). The rule is the server's `chatMessageVisibilitySql`, from the CLI's core bundle. Each message is `{ id, createdAt, speaker, role, kind, content }`: `speaker` is the character's name, the Staff member's or announcer's display name, or `user` for a USER row with no seat; `kind` is `message`, `staff`, `tool` or `event`.
+**Which messages count.** `chats show`, `grep` and `export` read what the characters and the user said by default: the rows the message search index holds (`type = 'message'`, role USER or ASSISTANT, no Staff sender, no announcer). `--staff` adds the Staff's lines and announcements; `--all-rows` adds every row (tool results, SYSTEM lines, the `type = 'system'` bookkeeping events). The rule is the server's `chatMessageVisibilitySql`, from the CLI's core bundle. A regenerated reply counts once, as the variant the Salon shows (the highest `swipeIndex` of its swipe group, the server's `chatMessageLiveSwipeSql`); `--all-swipes` reads every stored variant. Each message is `{ id, createdAt, speaker, role, kind, content }`: `speaker` is the character's name, the Staff member's or announcer's display name, or `user` for a USER row with no seat; `kind` is `message`, `staff`, `tool` or `event`.
 
 **`chats grep`.** At the default level it asks the full-text index with the server's own query plan (`buildFtsMatchExpression`) and re-applies the visibility rule to the joined row, as the Salon's search does: whole words and word prefixes, accents and case folded, several words as one phrase. A phrase with no token of two or more characters, and `--staff` / `--all-rows` (which reach rows the index does not hold), scan the decoded text with `LIKE` instead: substring matching, slower, with a `SCAN` warning that gives the row count and `page.total` null. Each hit is `{ chat: { id, title }, message: { id, createdAt, speaker, role, kind }, snippet }`; with `--by-chat`, `{ chat, hits, lastHitAt }`. Snippets come from the server's `createSnippet`.
 
@@ -744,7 +745,7 @@ quilltap maintenance relink-from-backup quilltap-2026-04-01T120000.db --dry-run 
 quilltap maintenance relink-from-backup quilltap-2026-04-01T120000.db --write --instance Sandbox
 ```
 
-`maintenance run` is destructive, so it needs `--write`; without it, it prints the status report and changes nothing. It is a DB writer: it claims `<instance>/data/quilltap.lock` and **refuses while a running Quilltap server holds it** — stop the server first. Because it can only run with the server down, it performs the sweeps expressible as direct SQL/filesystem work: reaping finished background jobs (COMPLETED after 7 days, DEAD after 30, keyed off `completedAt`), closed terminal sessions older than 30 days plus their transcript files, and orphaned mount-index files (each with its stored document or blob content). The **stale-chat asset collapse** (superseded story-backgrounds and wardrobe avatars) needs the server's file-storage machinery and runs only on the server's daily tick — `status` reports a stale-chat count so you can see the backlog, counted against the instance's own stale-chat window (Settings → Chat → Data Retention; 30 days when unset), and `status --json` gives that window as `staleChatDays`. The retention windows come from the server's source (`lib/background-jobs/maintenance/retention-windows.ts`, through the CLI's core bundle), so they cannot drift from it.
+`maintenance run` is destructive, so it needs `--write`; without it, it prints the status report and changes nothing. It is a DB writer: it claims `<instance>/data/quilltap.lock` and **refuses while a running Quilltap server holds it** — stop the server first. Because it can only run with the server down, it performs the sweeps expressible as direct SQL/filesystem work: reaping finished background jobs (COMPLETED after 7 days, DEAD after 30, keyed off `completedAt`), closed terminal sessions older than 30 days plus their transcript files, orphaned mount-index files (each with its stored document or blob content), conversation chunks whose chat is gone, and embedding status rows whose memory, conversation chunk, help page, document chunk or embedding profile is gone (a type whose table cannot be read is left alone). The **conversation re-render** — splitting chunks indexed as one oversized piece, or too dense for the embedding model, and dropping chunks made only of whispers — needs the job queue, so it runs at server start-up and on the daily tick; `status` reports how many chunks are waiting for it (`conversationChunksToRerender` in `--json`: `oversize`, `whisperOnly`, `tokenDense`), along with `orphanedConversationChunks` and `deadEmbeddingStatusRows` per type. The **stale-chat asset collapse** (superseded story-backgrounds and wardrobe avatars) needs the server's file-storage machinery and runs only on the server's daily tick — `status` reports a stale-chat count so you can see the backlog, counted against the instance's own stale-chat window (Settings → Chat → Data Retention; 30 days when unset), and `status --json` gives that window as `staleChatDays`. The retention windows come from the server's source (`lib/background-jobs/maintenance/retention-windows.ts`, through the CLI's core bundle), so they cannot drift from it.
 
 `maintenance relink-from-backup <backup>` repairs references (story backgrounds, avatars, attachments, project backgrounds, item pictures) that name a `files` row the instance no longer has while the bytes still sit in a document store. `<backup>` is a main-database backup's file name in `data/backups/`. The running server reads that backup's `files` rows and their `sha256`, keeps the ids that are no row, link or alias now and that a reference still names, finds the links whose blob has that hash (the oldest outside `photos/`, else the oldest `photos/` link), records each as an alias (`matchedBy: 'backup'`) and rewrites the references through the same code as the 4.17 retarget migration. It is a thin client of `POST /api/v1/files?action=relink-from-backup`, a guarded write: without `--write` the server rehearses it, and `--list` prints each match and each id with no stored copy. A second run finds nothing to repair; run it once per backup to reach rows deleted at different times.
 

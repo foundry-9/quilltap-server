@@ -45,6 +45,7 @@ export const LLMLogTypeEnum = z.enum([
   'STORYTELLER_BID',
   'ATLAS_LORE_DRAFT',
   'WARDROBE_INSTRUCTION_DESIGN',
+  'HISTORY',
 ]);
 export type LLMLogType = z.infer<typeof LLMLogTypeEnum>;
 

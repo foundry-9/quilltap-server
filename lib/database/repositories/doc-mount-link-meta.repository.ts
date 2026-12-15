@@ -579,6 +579,22 @@ export class DocMountLinkMetaRepository {
   }
 
   /**
+   * Record the folder a re-filed file was filed under before Quilltap
+   * re-filed it (`refiledFromFolder`; refactor 4.17 Phase 11), unless its meta
+   * already records one. A link with no meta is left alone (logged). Returns
+   * whether it was written.
+   */
+  async setRefiledFromFolder(linkId: string, folder: string): Promise<boolean> {
+    if (!linkId || !folder) return false;
+    const db = this.db();
+    const changes = db
+      .prepare(`UPDATE "${META}" SET "refiledFromFolder" = ?, "updatedAt" = ? WHERE "linkId" = ? AND "refiledFromFolder" IS NULL`)
+      .run(folder, new Date().toISOString(), linkId).changes;
+    logger.debug('Link meta re-filed folder', { context: LOG_CONTEXT, linkId, folder, written: changes > 0 });
+    return changes > 0;
+  }
+
+  /**
    * Restore's writer: meta and subject rows as a backup carried them, each
    * `INSERT OR IGNORE` (a row already here is kept), in one transaction.
    * Rows must already be validated. Returns how many of each were new.

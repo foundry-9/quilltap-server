@@ -13,7 +13,8 @@
  */
 
 import { useState, useEffect, useRef, useMemo, useCallback, useId } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { confirmRoomConversion, refreshAfterRoomConversion } from './room-conversion'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useCharactersList } from '@/lib/hooks/use-characters-list'
@@ -72,6 +73,17 @@ interface AddCharacterDialogProps {
    * read while the dialog closes at once.
    */
   onArrivalStream?: (response: Response, characterName: string) => void
+  /**
+   * Choose the operator's control for each character picked, rather than the
+   * character's connection profile (the seatless chat's "Add a character you
+   * play").
+   */
+  presetUserControl?: boolean
+  /**
+   * The chat is an autonomous room: adding a character the operator plays
+   * makes it an ordinary chat for good, so that asks first (#671).
+   */
+  isAutonomousRoom?: boolean
 }
 
 // Special constant for user impersonation selection
@@ -84,7 +96,10 @@ export default function AddCharacterDialog({
   existingCharacterIds,
   onCharacterAdded,
   onArrivalStream,
+  presetUserControl = false,
+  isAutonomousRoom = false,
 }: AddCharacterDialogProps) {
+  const queryClient = useQueryClient()
   const id = useId()
   const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null)
   // This can be a profile ID or USER_IMPERSONATION_VALUE for user control
@@ -143,14 +158,15 @@ export default function AddCharacterDialog({
     // Apply the default only when the character changes, or while nothing is chosen yet
     if (defaultedForCharacterRef.current === selectedCharacterId && selectedConnectionProfileId) return
     const character = characters.find(c => c.id === selectedCharacterId)
-    const resolved = resolveDefaultConnectionProfileId(character, connectionProfiles)
-      ?? connectionProfiles[0]?.id ?? null
+    const resolved = presetUserControl
+      ? USER_IMPERSONATION_VALUE
+      : resolveDefaultConnectionProfileId(character, connectionProfiles) ?? connectionProfiles[0]?.id ?? null
     if (resolved) {
       defaultedForCharacterRef.current = selectedCharacterId
       // eslint-disable-next-line react-hooks/set-state-in-effect -- user-editable local state must re-sync when upstream selectedCharacterId changes (parent renders unconditionally)
       setSelectedConnectionProfileId(resolved)
     }
-  }, [selectedCharacterId, selectedConnectionProfileId, characters, connectionProfiles])
+  }, [selectedCharacterId, selectedConnectionProfileId, characters, connectionProfiles, presetUserControl])
 
   // Filter out characters already in the chat and apply search
   const { regularCharacters, npcCharacters } = useMemo(() => {
@@ -186,6 +202,8 @@ export default function AddCharacterDialog({
     }
 
     const isUserImpersonation = selectedConnectionProfileId === USER_IMPERSONATION_VALUE
+    const converts = isAutonomousRoom && isUserImpersonation
+    if (converts && !(await confirmRoomConversion(selectedCharacter?.name ?? 'this character'))) return
 
     setIsAdding(true)
 
@@ -197,6 +215,7 @@ export default function AddCharacterDialog({
         controlledBy: isUserImpersonation ? 'user' : 'llm',
         hasHistoryAccess,
       }
+      if (converts) participantData.convertToSalon = true
 
       // Only include connectionProfileId for LLM control (schema doesn't accept null)
       if (!isUserImpersonation) {
@@ -238,6 +257,7 @@ export default function AddCharacterDialog({
       }
 
       showSuccessToast(`${selectedCharacter?.name || 'Character'} has joined the chat`)
+      if (converts) void refreshAfterRoomConversion(queryClient, chatId)
 
       if (onArrivalStream && response.headers.get('content-type')?.includes('text/event-stream')) {
         onArrivalStream(response, selectedCharacter?.name || 'A newcomer')

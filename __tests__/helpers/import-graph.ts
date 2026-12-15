@@ -20,10 +20,12 @@
  * Files are listed through the shared walker (`source-tree.ts`), never walked here.
  */
 
+import { createHash } from 'node:crypto'
+import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
 
-import { listSourceFiles, readSourceFiles } from './source-tree'
+import { listSourceFiles, readSourceFiles, REPO_ROOT } from './source-tree'
 
 export type ImportKind = 'static' | 'type' | 'lazy'
 
@@ -164,6 +166,54 @@ function emittedText(rel: string, text: string): string {
   }).outputText
 }
 
+type ImportSite = ReturnType<typeof parseImports>[number]
+
+/**
+ * The emitted import sites of each file, kept on disk between runs.
+ *
+ * Transpiling the whole tree takes about half a minute, and the answer for a
+ * file depends on nothing but its text, its extension and the compiler. So
+ * each answer is stored under a hash of those three, in one JSON file per set
+ * of roots under `.cache/` (ignored by git), holding only the files of the
+ * last build. An edited file hashes to a new key; a compiler
+ * upgrade changes every key. A missing or unreadable cache means only that
+ * the files are transpiled again. Bump the version when `emittedText` or
+ * `parseImports` changes what it returns for the same text.
+ */
+const EMITTED_CACHE_VERSION = 1
+
+function emittedCacheFile(roots: readonly string[]): string {
+  const name = createHash('sha256').update(roots.join('\0')).digest('hex').slice(0, 12)
+  return path.join(REPO_ROOT, '.cache', 'quilltap-tests', `emitted-imports-${name}.json`)
+}
+
+function emittedKey(rel: string, text: string): string {
+  return createHash('sha256')
+    .update(`${EMITTED_CACHE_VERSION}\0${ts.version}\0${path.extname(rel)}\0`)
+    .update(text)
+    .digest('hex')
+}
+
+function readEmittedCache(file: string): Map<string, ImportSite[]> {
+  try {
+    return new Map(Object.entries(JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, ImportSite[]>))
+  } catch {
+    return new Map()
+  }
+}
+
+/** Writes only the entries this build used, so the file does not keep every past version of every file. */
+function writeEmittedCache(file: string, used: Map<string, ImportSite[]>): void {
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    const tmp = `${file}.${process.pid}.tmp`
+    fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries(used)))
+    fs.renameSync(tmp, file)
+  } catch {
+    // A read-only checkout: the next run transpiles again.
+  }
+}
+
 /**
  * Parses every `.ts` / `.tsx` file under `roots` (tests excluded) and returns
  * the edges between files of that set.
@@ -173,14 +223,30 @@ export function buildImportGraph(roots: readonly string[], options: ImportGraphO
   const allFiles = listSourceFiles({ roots, extensions: RESOLVE_EXTENSIONS })
   const known = new Set(allFiles)
   const edges: ImportEdge[] = []
-  for (const file of sources) {
+  const cacheFile = emittedCacheFile(roots)
+  const cached = options.emitted ? readEmittedCache(cacheFile) : null
+  const used = new Map<string, ImportSite[]>()
+  let misses = 0
+  const sitesOf = (rel: string, text: string): ImportSite[] => {
+    if (cached === null) return parseImports(rel, text)
     // A declaration file emits nothing, so it imports nothing at run time.
-    const text = !options.emitted ? file.text : file.rel.endsWith('.d.ts') ? '' : emittedText(file.rel, file.text)
-    for (const site of parseImports(file.rel, text)) {
+    if (rel.endsWith('.d.ts')) return []
+    const key = emittedKey(rel, text)
+    let sites = cached.get(key)
+    if (sites === undefined) {
+      sites = parseImports(rel, emittedText(rel, text))
+      misses++
+    }
+    used.set(key, sites)
+    return sites
+  }
+  for (const file of sources) {
+    for (const site of sitesOf(file.rel, file.text)) {
       const to = resolveSpecifier(site.spec, file.rel, known)
       if (to !== null && to !== file.rel) edges.push({ from: file.rel, to, kind: site.kind, line: site.line })
     }
   }
+  if (cached !== null && (misses > 0 || used.size !== cached.size)) writeEmittedCache(cacheFile, used)
   return { files: sources.map((f) => f.rel), allFiles, edges }
 }
 

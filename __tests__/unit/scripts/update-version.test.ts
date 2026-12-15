@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * #527: scripts/update_version.sh is the one stamp for the three version
  * fields (root package.json, packages/quilltap/package.json, the README
  * badge). Each case runs the real script in a throwaway git repository holding

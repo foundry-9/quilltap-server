@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Indexing a folder-backed store (#400), against real SQLite and a real
  * directory. Four ways the folder path parted from the database path:
  *

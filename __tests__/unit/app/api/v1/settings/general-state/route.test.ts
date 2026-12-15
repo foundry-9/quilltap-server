@@ -18,14 +18,16 @@ jest.mock('@/lib/api/middleware', () => ({
 
 jest.mock('@/lib/mount-index/general-state', () => ({
   readGeneralState: jest.fn(),
+  readGeneralStateUnreadable: jest.fn(),
   writeGeneralState: jest.fn(),
 }));
 
 import { GET, PUT, DELETE } from '@/app/api/v1/settings/general-state/route';
-import { readGeneralState, writeGeneralState } from '@/lib/mount-index/general-state';
+import { readGeneralState, readGeneralStateUnreadable, writeGeneralState } from '@/lib/mount-index/general-state';
 
 const readGeneralStateMock = readGeneralState as jest.MockedFunction<typeof readGeneralState>;
 const writeGeneralStateMock = writeGeneralState as jest.MockedFunction<typeof writeGeneralState>;
+const readUnreadableMock = readGeneralStateUnreadable as jest.MockedFunction<typeof readGeneralStateUnreadable>;
 
 function req(body?: unknown, url = 'http://localhost/api/v1/settings/general-state') {
   return { json: async () => body, nextUrl: new URL(url) } as never;
@@ -34,6 +36,7 @@ function req(body?: unknown, url = 'http://localhost/api/v1/settings/general-sta
 beforeEach(() => {
   jest.clearAllMocks();
   writeGeneralStateMock.mockResolvedValue(undefined);
+  readUnreadableMock.mockResolvedValue(null);
 });
 
 describe('GET', () => {
@@ -43,6 +46,16 @@ describe('GET', () => {
     const body = await res.json();
     expect(body.success).toBe(true);
     expect(body.state).toEqual({ era: 'roaring' });
+    expect(body.unreadable).toBeNull();
+  });
+
+  it('carries an unreadable state.json\'s raw text beside the empty state (#700)', async () => {
+    readGeneralStateMock.mockResolvedValue({});
+    readUnreadableMock.mockResolvedValue({ raw: '{ era: roaring }', error: 'Unexpected token e' });
+    const res = await GET(req());
+    const body = await res.json();
+    expect(body.state).toEqual({});
+    expect(body.unreadable).toEqual({ raw: '{ era: roaring }', error: 'Unexpected token e' });
   });
 });
 

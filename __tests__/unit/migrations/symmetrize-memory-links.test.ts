@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * symmetrize-memory-links-v1 — gives every one-way link between two of a
  * holder's memories its missing other side (refactor 4.13, A9). Real SQLite.
  */

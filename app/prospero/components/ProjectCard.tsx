@@ -9,6 +9,7 @@
 import Link from 'next/link'
 import type { Project } from '../types'
 import { Icon } from '@/components/ui/icon'
+import { Glyph } from '@/components/ui/glyph'
 
 interface ProjectCardProps {
   project: Project
@@ -31,7 +32,12 @@ export function ProjectCard({ project, onClick, onDelete, onOpen }: ProjectCardP
             className="w-10 h-10 rounded-lg flex items-center justify-center text-lg"
             style={{ backgroundColor: project.color || 'var(--color-muted)' }}
           >
-            {project.icon || <Icon name="folder" className="w-5 h-5 qt-text-secondary" />}
+            <Glyph
+              svg={project.iconSvg}
+              emoji={project.icon}
+              size="sm"
+              fallback={<Icon name="folder" className="w-5 h-5 qt-text-secondary" />}
+            />
           </div>
           <div>
             <h2 className="text-xl font-semibold qt-text">{project.name}</h2>

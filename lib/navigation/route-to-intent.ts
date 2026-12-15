@@ -11,7 +11,7 @@
  */
 
 import type { TabKind } from '@/lib/workspace/types'
-import { resolveCharacterPageSection } from '@/lib/characters/page-sections'
+import { resolveCharacterPageAnchor, resolveCharacterPageSection } from '@/lib/characters/page-sections'
 
 export interface TabIntent {
   kind: TabKind
@@ -69,9 +69,10 @@ export function parseHrefToIntent(href: string): TabIntent | null {
   if (characterMatch && characterMatch[1] !== 'new') {
     const sp = new URLSearchParams(query)
     const section = resolveCharacterPageSection(sp.get('section'), sp.get('tab'))
+    const anchor = resolveCharacterPageAnchor(sp.get('anchor'))
     return {
       kind: 'character',
-      payload: { characterId: characterMatch[1], ...(section ? { section } : {}) },
+      payload: { characterId: characterMatch[1], ...(section ? { section } : {}), ...(anchor ? { anchor } : {}) },
     }
   }
 
@@ -203,7 +204,10 @@ export function hrefForTabIntent(kind: TabKind, payload?: unknown): string {
     case 'character': {
       const characterId = payloadString(payload, 'characterId')
       if (!characterId) return '/aurora'
-      return `/aurora/${characterId}${queryOf({ section: payloadString(payload, 'section') })}`
+      return `/aurora/${characterId}${queryOf({
+        section: payloadString(payload, 'section'),
+        anchor: resolveCharacterPageAnchor(payloadString(payload, 'anchor')),
+      })}`
     }
     case 'prospero': {
       const projectId = payloadString(payload, 'projectId')

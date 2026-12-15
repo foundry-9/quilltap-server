@@ -123,18 +123,13 @@ const ALBUM_LINKER = makeLinker({
   isPhotoAlbum: true,
 })
 
-/** The `files` row behind the roll (rows are still written in 4.18). */
-const ROW = { id: 'roll-1', mountLinkId: 'link-roll-1' }
-
 function makeRepos(opts: {
   rolls?: Array<ReturnType<typeof roll>>
   /** Link ids whose link is gone (the meta read answers them; the link read does not). */
   goneLinks?: string[]
   subjects?: Record<string, string[]>
-  rows?: Array<{ id: string; mountLinkId: string | null }>
 } = {}) {
   const rolls = opts.rolls ?? []
-  const rows = opts.rows ?? []
   const repos: any = {
     characters: {
       findById: jest.fn().mockResolvedValue({
@@ -144,11 +139,6 @@ function makeRepos(opts: {
         avatarOverrides: [],
       }),
       update: jest.fn().mockResolvedValue(undefined),
-    },
-    files: {
-      findByIdOrMountLinkId: jest.fn(async (id: string) =>
-        rows.find(r => r.id === id || r.mountLinkId === id) ?? null),
-      delete: jest.fn().mockResolvedValue(true),
     },
     chats: {
       findByCharacterId: jest.fn().mockResolvedValue([]),
@@ -170,9 +160,6 @@ function makeRepos(opts: {
       findByFileId: jest.fn().mockResolvedValue([]),
       findByIdsWithContent: jest.fn(async (ids: string[]) =>
         rolls.map(r => r.link).filter(l => ids.includes(l.id) && !(opts.goneLinks ?? []).includes(l.id))),
-    },
-    docMountLinkAliases: {
-      findLegacyFileIdsByLinkId: jest.fn().mockResolvedValue([]),
     },
     docMountPoints: {
       refreshStats: jest.fn().mockResolvedValue(undefined),
@@ -363,8 +350,8 @@ describe('saveAvatarRollToAlbum', () => {
     ).rejects.toThrow('Avatar roll not found')
   })
 
-  it('refuses a files row id: the path takes the roll\'s link id', async () => {
-    const repos = makeRepos({ rolls: [roll()], rows: [ROW] })
+  it('refuses a retired files row id: the path takes the roll\'s link id', async () => {
+    const repos = makeRepos({ rolls: [roll()] })
 
     await expect(
       saveAvatarRollToAlbum({ characterId: CHARACTER_ID, linkId: 'roll-1', repos: repos as any })
@@ -398,7 +385,6 @@ describe('deleteAvatarRoll', () => {
     linkId: 'link-roll-1',
     mountPointId: PROJECT_MOUNT,
     relativePath: 'character-avatars/avatar_Mirabel_1.webp',
-    rowsDeleted: 1,
     dissociated: true,
   }
 
@@ -411,13 +397,12 @@ describe('deleteAvatarRoll', () => {
   })
 
   it('deletes the roll link through deleteStoredFile, unbinding the chat seats before it goes', async () => {
-    const repos = makeRepos({ rolls: [roll()], rows: [ROW] })
+    const repos = makeRepos({ rolls: [roll()] })
     repos.chats.findByCharacterId.mockResolvedValue([
       {
         id: 'chat-1',
         characterAvatars: {
-          // A seat bound before 4.17 names the row.
-          [CHARACTER_ID]: { imageId: 'roll-1' },
+          [CHARACTER_ID]: { imageId: 'link-roll-1' },
           'other-char': { imageId: 'untouched' },
         },
       },
@@ -442,7 +427,6 @@ describe('deleteAvatarRoll', () => {
     // The portrait and overrides are the door's (its association check and dissociation), not the service's.
     expect(repos.characters.update).not.toHaveBeenCalled()
     expect(repos.docMountFileLinks.deleteWithGC).not.toHaveBeenCalled()
-    expect(repos.files.delete).not.toHaveBeenCalled()
     expect(invalidateMountPoint).toHaveBeenCalledWith(PROJECT_MOUNT)
     expect(result).toEqual({
       deleted: true,
@@ -453,7 +437,7 @@ describe('deleteAvatarRoll', () => {
   })
 
   it('deletes nothing and unbinds nothing when the roll is in use and dissociate was not asked for', async () => {
-    const repos = makeRepos({ rolls: [roll()], rows: [ROW] })
+    const repos = makeRepos({ rolls: [roll()] })
     repos.chats.findByCharacterId.mockResolvedValue([
       { id: 'chat-1', characterAvatars: { [CHARACTER_ID]: { imageId: 'link-roll-1' } } },
     ])
@@ -468,7 +452,7 @@ describe('deleteAvatarRoll', () => {
   })
 
   it('unbinds a seat that names the roll by its link id (4.17)', async () => {
-    const repos = makeRepos({ rolls: [roll()], rows: [ROW] })
+    const repos = makeRepos({ rolls: [roll()] })
     repos.chats.findByCharacterId.mockResolvedValue([
       { id: 'chat-1', characterAvatars: { [CHARACTER_ID]: { imageId: 'link-roll-1' } } },
     ])
@@ -479,10 +463,8 @@ describe('deleteAvatarRoll', () => {
     expect(result.deleted).toBe(true)
   })
 
-  it('finds the row of a roll whose row records no link through its alias, for the seats that name it (refactor 4.17 Phase 5)', async () => {
-    const repos = makeRepos({ rolls: [roll()], rows: [{ id: 'roll-1', mountLinkId: null }] })
-    repos.docMountLinkAliases.findLegacyFileIdsByLinkId.mockImplementation(async (linkId: string) =>
-      linkId === 'link-roll-1' ? ['roll-1'] : [])
+  it('leaves a seat that names the roll by a retired row id alone (refactor 4.17 Phase 11)', async () => {
+    const repos = makeRepos({ rolls: [roll()] })
     repos.chats.findByCharacterId.mockResolvedValue([
       { id: 'chat-1', characterAvatars: { [CHARACTER_ID]: { imageId: 'roll-1' } } },
     ])
@@ -491,11 +473,11 @@ describe('deleteAvatarRoll', () => {
 
     expect(result.deleted).toBe(true)
     expect(mockDeleteStoredFile).toHaveBeenCalledWith('link-roll-1', expect.anything(), repos)
-    expect(repos.chats.update).toHaveBeenCalledWith('chat-1', { characterAvatars: {} })
+    expect(repos.chats.update).not.toHaveBeenCalled()
   })
 
   it('never takes the album copy with it', async () => {
-    const repos = makeRepos({ rolls: [roll()], rows: [ROW] })
+    const repos = makeRepos({ rolls: [roll()] })
     jest.mocked(getPhotoLinkSummaryBySha256).mockResolvedValue({
       count: 2,
       linkers: [makeLinker(), ALBUM_LINKER],
@@ -517,9 +499,7 @@ describe('deleteAvatarRoll', () => {
 
   it('leaves the album link alone when it is the roll’s own link, and it stops being a roll', async () => {
     const albumRoll = { meta: makeMeta({ linkId: 'link-album-1' }), link: ALBUM_LINK }
-    const repos = makeRepos({ rolls: [albumRoll], rows: [{ id: 'roll-1', mountLinkId: null }] })
-    repos.docMountLinkAliases.findLegacyFileIdsByLinkId.mockImplementation(async (linkId: string) =>
-      linkId === 'link-album-1' ? ['roll-1'] : [])
+    const repos = makeRepos({ rolls: [albumRoll] })
     repos.characters.findById.mockResolvedValue({
       id: CHARACTER_ID,
       name: 'Mirabel',
@@ -544,7 +524,6 @@ describe('deleteAvatarRoll', () => {
     expect(repos.docMountLinkMeta.upsertLinkMeta).toHaveBeenCalledWith('link-album-1', {
       meta: expect.objectContaining({ generationKey: null, tags: [CHARACTER_ID], generationPrompt: 'a portrait' }),
     })
-    expect(repos.files.delete).toHaveBeenCalledWith('roll-1')
     expect(result).toEqual({
       deleted: true,
       blobRemoved: false,
@@ -554,7 +533,7 @@ describe('deleteAvatarRoll', () => {
   })
 
   it('reports a miss rather than deleting a link that is not a roll', async () => {
-    const repos = makeRepos({ rolls: [roll({ generationKey: null })], rows: [ROW] })
+    const repos = makeRepos({ rolls: [roll({ generationKey: null })] })
 
     const result = await deleteAvatarRoll({
       characterId: CHARACTER_ID,
@@ -564,6 +543,5 @@ describe('deleteAvatarRoll', () => {
 
     expect(result.deleted).toBe(false)
     expect(mockDeleteStoredFile).not.toHaveBeenCalled()
-    expect(repos.files.delete).not.toHaveBeenCalled()
   })
 })

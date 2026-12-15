@@ -37,3 +37,15 @@ describe('requestedOrientation', () => {
     );
   });
 });
+
+describe('requestedOrientation with the profile\'s shape (the Generate Image dialog, #592)', () => {
+  it('a profile that carries a size or an aspect ratio is not squared over', () => {
+    expect(requestedOrientation(input(), { size: '1792x1024' })).toBeUndefined()
+    expect(requestedOrientation(input(), { aspectRatio: '16:9' })).toBeUndefined()
+  })
+
+  it('a profile with neither is still squared', () => {
+    expect(requestedOrientation(input(), { quality: 'hd' })).toBe('square')
+    expect(requestedOrientation(input(), { size: '' })).toBe('square')
+  })
+})

@@ -11,8 +11,6 @@
  * Driven through the real binary so the arg parsing under test is the arg
  * parsing that ships. HOME is redirected per-test, so the registry these cases
  * read and write is a throwaway one and never the developer's own.
- *
- * @jest-environment node
  */
 
 'use strict';

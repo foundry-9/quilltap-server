@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The profile route factory (refactor 4.17 profile kernel, §5.4, Phase 9),
  * held to the bytes the six hand-written routes answered before it.
  *
@@ -32,7 +30,9 @@
  * `details.code` to the error body's top-level `code`. "image POST
  * validate-key, missing key" (#557) answers 404 `API key not found` where it
  * had answered 200 `{ valid: false }`: a key id that names no stored key is a
- * missing record, not a key the provider rejected.
+ * missing record, not a key the provider rejected. "image GET an unknown
+ * action" lists `generate-progress` among the available actions since the
+ * Generate Image dialog's stage record (#595) added that action.
  *
  * The plugins are fakes in the real provider registry; the provider door,
  * auto-configure, image generation and the HuggingFace lookup are stubs with

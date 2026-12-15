@@ -1,8 +1,8 @@
 'use strict';
 
 /**
- * The old spellings of 4.16, kept as hidden aliases through 4.18.x and
- * removed in 4.19.0 (spec 4.17 CLI surface, §5.7). The parser
+ * The old spellings of 4.16, kept as hidden aliases through 4.19.x and
+ * removed in 4.20.0 (spec 4.17 CLI surface, §5.7). The parser
  * (`lib/cli/args.js`) calls `resolveAliases` on every line it reads, so an old
  * spelling runs its new command, with that command's guards; the dispatcher
  * prints the notice: `"<old>" is now "<new>"` on stderr, a DEPRECATED_ALIAS

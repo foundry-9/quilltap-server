@@ -25,7 +25,7 @@ import { randomUUID } from 'node:crypto';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
-import type { MessageEvent } from '@/lib/schemas/types';
+import type { ChatMetadata, MessageEvent, Project } from '@/lib/schemas/types';
 import type { RouteAttempt } from '@/lib/schemas/chat.types';
 import { isLanternImageAlertEnabled } from './resolver';
 
@@ -66,6 +66,47 @@ interface PostParams {
    * bubble's avatar. Omitted or empty when the first profile answered.
    */
   routeTrail?: RouteAttempt[] | null;
+  /**
+   * Whether the image alert is on, read by the caller before it wrote the
+   * chat (`readLanternImageAlert`). A job handler runs in the job child, where
+   * a read after its own buffered `chats` writes sees the pre-job snapshot and
+   * trips the read-your-writes warning (#693); it passes this so the writer
+   * reads neither `chats` nor `projects`. Absent: the writer reads them itself.
+   */
+  alertEnabled?: boolean;
+}
+
+/**
+ * Whether the Lantern's image announcement is on for `chat` (the chat → project
+ * ladder). A job handler calls this with the chat it loaded, before its first
+ * write to `chats` or `projects`, and hands the answer to
+ * `postLanternImageNotification` as `alertEnabled` (#693). Never throws: a
+ * failed project read resolves the chat alone.
+ */
+export async function readLanternImageAlert(
+  chat: Pick<ChatMetadata, 'id' | 'projectId' | 'alertCharactersOfLanternImages'>,
+): Promise<boolean> {
+  let project: Project | null = null;
+  if (chat.projectId) {
+    try {
+      project = await getRepositories().projects.findById(chat.projectId);
+    } catch (error) {
+      logger.warn('[LanternNotification] Could not read the chat\'s project for the image-alert setting', {
+        context: 'lantern-notifications',
+        chatId: chat.id,
+        projectId: chat.projectId,
+        error: getErrorMessage(error),
+      });
+    }
+  }
+  const enabled = isLanternImageAlertEnabled(chat, project);
+  logger.debug('[LanternNotification] Image alert read ahead of the caller\'s writes', {
+    context: 'lantern-notifications',
+    chatId: chat.id,
+    projectId: chat.projectId ?? null,
+    enabled,
+  });
+  return enabled;
 }
 
 function buildContent(kind: LanternNotificationKind, prompt: string | null, fileId: string): string {
@@ -111,21 +152,36 @@ function senderForKind(kind: LanternNotificationKind): 'lantern' | 'aurora' {
 }
 
 export async function postLanternImageNotification(params: PostParams): Promise<void> {
-  const { chatId, linkId, kind, prompt = null, routeTrail = null } = params;
+  const { chatId, linkId, kind, prompt = null, routeTrail = null, alertEnabled } = params;
 
   try {
     const repos = getRepositories();
 
-    const chat = await repos.chats.findById(chatId);
-    if (!chat) {
-      return;
+    let enabled: boolean;
+    if (alertEnabled !== undefined) {
+      enabled = alertEnabled;
+    } else {
+      const chat = await repos.chats.findById(chatId);
+      if (!chat) {
+        logger.debug('[LanternNotification] Announcement skipped: chat not found', {
+          context: 'lantern-notifications',
+          chatId,
+        });
+        return;
+      }
+      const project = chat.projectId
+        ? await repos.projects.findById(chat.projectId)
+        : null;
+      enabled = isLanternImageAlertEnabled(chat, project);
     }
 
-    const project = chat.projectId
-      ? await repos.projects.findById(chat.projectId)
-      : null;
-
-    if (!isLanternImageAlertEnabled(chat, project)) {
+    if (!enabled) {
+      logger.debug('[LanternNotification] Announcement skipped: image alerts are off for this chat', {
+        context: 'lantern-notifications',
+        chatId,
+        kind: kind.kind,
+        preRead: alertEnabled !== undefined,
+      });
       return;
     }
 
@@ -195,6 +251,12 @@ interface PostRefusalParams {
   refusal: LanternRefusalKind;
   /** What was tried, ending in the refusal (or the understudy's failure). */
   routeTrail?: RouteAttempt[] | null;
+  /**
+   * The caller already loaded the chat (a job handler, before its writes):
+   * skip the existence read, which in the job child would follow the image
+   * call's buffered `chats` usage writes (#693).
+   */
+  chatLoaded?: boolean;
 }
 
 /**
@@ -207,10 +269,10 @@ interface PostRefusalParams {
  * `refusal-*` bubble for the Lantern (one bubble per refusal). Never throws.
  */
 export async function postLanternRefusalNotification(params: PostRefusalParams): Promise<MessageEvent | null> {
-  const { chatId, refusal, routeTrail = null } = params;
+  const { chatId, refusal, routeTrail = null, chatLoaded = false } = params;
   try {
     const repos = getRepositories();
-    const chat = await repos.chats.findById(chatId);
+    const chat = chatLoaded ? { id: chatId } : await repos.chats.findById(chatId);
     if (!chat) {
       logger.debug('[LanternNotification] Refusal bubble skipped: chat not found', {
         context: 'lantern-notifications',

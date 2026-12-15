@@ -17,7 +17,7 @@
  * may. Reads only, never throws. Pure: the caller supplies the ledger (from
  * the outward cast) and the seats' own names.
  *
- * Design of record: docs/developer/features/disguises.md ("The wearer's prompt").
+ * Design of record: docs/developer/features/complete/disguises.md ("The wearer's prompt").
  *
  * @module disguises/prompt-section
  */

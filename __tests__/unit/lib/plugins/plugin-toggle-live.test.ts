@@ -9,8 +9,6 @@
  * rest of the load — saved choices, the plugin registry, each capability
  * registry — is the real code. Saved choices live in an in-memory stand-in for
  * `plugin_configs`.
- *
- * @jest-environment node
  */
 
 import fs from 'fs';

@@ -14,7 +14,7 @@ import { createContextHandler, type RequestContext } from '@/lib/api/middleware'
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { created, serverError, badRequest, errorResponse, successResponse } from '@/lib/api/responses';
+import { created, serverError, badRequest, conflict, errorResponse, successResponse } from '@/lib/api/responses';
 import { storeAdminFailure } from '@/lib/api/store-admin-failure';
 import { createStore } from '@/lib/mount-index/store-admin';
 import { searchDocumentChunks } from '@/lib/mount-index/document-search';
@@ -24,7 +24,7 @@ import {
   DOCUMENT_FILE_SEARCH_MAX_LIMIT,
 } from '@/lib/mount-index/document-file-search';
 import { getUserUploadsMountPointId } from '@/lib/instance-settings';
-import { settleStrayFiles, surveyStrayFiles } from '@/lib/files/stray-files';
+import { settleStrayFiles, StrayFilesNotReadyError, surveyStrayFiles } from '@/lib/files/stray-files';
 import {
   generateEmbeddingForUser,
   EmbeddingDimensionMismatchError,
@@ -157,6 +157,10 @@ async function handleSettleStrayFiles(req: NextRequest, { repos }: RequestContex
   try {
     return successResponse(await settleStrayFiles(repos, mode));
   } catch (error) {
+    if (error instanceof StrayFilesNotReadyError) {
+      logger.debug('[Mount Points v1] Stray files settle refused until the start-up filing finishes', { mode });
+      return conflict(error.message);
+    }
     logger.error('[Mount Points v1] Error settling stray files', { mode }, toError(error));
     return serverError('Failed to settle stray files');
   }

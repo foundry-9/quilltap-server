@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The themes collection route's POST actions: each JSON body is read against
  * its schema (a body that is not an object, or lacks a field, is a 400 in the
  * route's own words, never a 500), and an uploaded bundle is written under
@@ -17,6 +15,17 @@ jest.mock('@/lib/logger', () => {
 jest.mock('@/lib/startup/plugin-initialization', () => ({
   isPluginSystemInitialized: jest.fn(() => true),
   initializePlugins: jest.fn(),
+}))
+
+// A ready, unlocked instance: theme writes pass the readiness gate.
+jest.mock('@/lib/startup/startup-state', () => ({
+  startupState: {
+    isReady: jest.fn(() => true),
+    isPepperResolved: jest.fn(() => true),
+    getPepperState: jest.fn(() => 'resolved'),
+    isLockedMode: jest.fn(() => false),
+    getStartupStop: jest.fn(() => null),
+  },
 }))
 
 jest.mock('@/lib/themes/theme-registry', () => ({ themeRegistry: {} }))

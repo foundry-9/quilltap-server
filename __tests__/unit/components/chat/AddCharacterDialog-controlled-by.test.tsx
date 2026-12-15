@@ -13,6 +13,11 @@ jest.mock('@/components/ui/Avatar', () => ({
   default: ({ name }: { name: string }) => <span>{name}</span>,
 }))
 jest.mock('@/lib/toast', () => ({ showErrorToast: jest.fn(), showSuccessToast: jest.fn() }))
+const mockConfirm = jest.fn(async (_name: string) => true)
+jest.mock('@/components/chat/room-conversion', () => ({
+  confirmRoomConversion: (name: string) => mockConfirm(name),
+  refreshAfterRoomConversion: jest.fn(async () => {}),
+}))
 
 const PROFILES = [
   { id: 'p1', name: 'GPT', provider: 'openai', modelName: 'gpt-4', isDefault: true },
@@ -51,5 +56,48 @@ describe('AddCharacterDialog Controlled By (#274)', () => {
     })
     await screen.findByText(/the countess/)
     expect(select.value).toBe('p2')
+  })
+
+  /** The body of the add-participant POST, or undefined when none was sent. */
+  const addBody = () => {
+    const call = (global.fetch as jest.Mock).mock.calls.find(([u]) => String(u).includes('action=add-participant'))
+    return call ? JSON.parse((call[1] as RequestInit).body as string) : undefined
+  }
+
+  it('preselects the operator when opened from the seatless notice (#671)', async () => {
+    renderWithQuery(
+      <AddCharacterDialog isOpen onClose={() => {}} chatId="c" existingCharacterIds={[]} onCharacterAdded={() => {}} presetUserControl />,
+    )
+    fireEvent.click((await screen.findAllByText('Ada Lovelace'))[0])
+    const select = (await screen.findByLabelText('Controlled By')) as HTMLSelectElement
+    await waitFor(() => expect(select.value).toBe('__user_impersonation__'))
+  })
+
+  it('asks before an autonomous room is converted, and sends the confirmation (#671)', async () => {
+    renderWithQuery(
+      <AddCharacterDialog isOpen onClose={() => {}} chatId="c" existingCharacterIds={[]} onCharacterAdded={() => {}} presetUserControl isAutonomousRoom />,
+    )
+    fireEvent.click((await screen.findAllByText('Ada Lovelace'))[0])
+    const select = (await screen.findByLabelText('Controlled By')) as HTMLSelectElement
+    await waitFor(() => expect(select.value).toBe('__user_impersonation__'))
+    fireEvent.click(screen.getByRole('button', { name: /Add Character/ }))
+    await waitFor(() => expect(addBody()).toBeDefined())
+    expect(mockConfirm).toHaveBeenCalledWith('Ada Lovelace')
+    expect(addBody()).toMatchObject({ controlledBy: 'user', convertToSalon: true })
+  })
+
+  it('sends nothing when the conversion is declined (#671)', async () => {
+    ;(global.fetch as jest.Mock).mockClear()
+    mockConfirm.mockClear()
+    mockConfirm.mockResolvedValueOnce(false)
+    renderWithQuery(
+      <AddCharacterDialog isOpen onClose={() => {}} chatId="c" existingCharacterIds={[]} onCharacterAdded={() => {}} presetUserControl isAutonomousRoom />,
+    )
+    fireEvent.click((await screen.findAllByText('Ada Lovelace'))[0])
+    const select = (await screen.findByLabelText('Controlled By')) as HTMLSelectElement
+    await waitFor(() => expect(select.value).toBe('__user_impersonation__'))
+    fireEvent.click(screen.getByRole('button', { name: /Add Character/ }))
+    await waitFor(() => expect(mockConfirm).toHaveBeenCalled())
+    expect(addBody()).toBeUndefined()
   })
 })

@@ -10,19 +10,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
-import { fileStorageManager } from '@/lib/file-storage/manager';
 import { logger } from '@/lib/logger';
 import { successResponse, notFound, badRequest, serverError, forbidden } from '@/lib/api/responses';
 import { deleteStoredFile } from '@/lib/files/delete-stored-file';
-import { dissociateStoredFile } from '@/lib/files/dissociate-stored-file';
 import { findStoredFilesByLinkIds, storedFileNameOf, storedMimeTypeOf, type StoredFileRecord } from '@/lib/files/stored-file-records';
 import { fileInUseResponse, storeRefusalResponse } from '@/lib/api/stored-file-delete';
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
 import { API } from '@/lib/api/contract';
 import { addTagSchema, removeTagSchema } from '@/lib/api/contract/schemas/images';
-import { findFileRowForId, linkIdForFileRow, resolveStoredFile, storedFileUrl, type ResolvedStoredFile } from '@/lib/files/stored-file-ref';
+import { resolveStoredFile, storedFileUrl, type ResolvedStoredFile } from '@/lib/files/stored-file-ref';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
-import { getErrorMessage, toError } from '@/lib/error-utils';
+import { toError } from '@/lib/error-utils';
 
 type CharacterGalleryLink = { characterId: string; characterName: string; linkId: string };
 
@@ -190,59 +188,27 @@ export const GET = createContextParamsHandler<{ id: string }>(async (_req, { use
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 //
 // A picture is deleted by its link through `deleteStoredFile` (refactor 4.17
-// file identity spec §5.8), whether or not a `files` row describes it: an
-// album picture is deleted like any other. One in use (a portrait, a per-chat
-// override, an attachment) is refused with `FILE_HAS_ASSOCIATIONS` unless
-// `dissociate=true`. A row no link holds (its bytes are gone) is deleted on
-// its own, after the pointers at it are cleared.
+// file identity spec §5.8): an album picture is deleted like any other. One
+// in use (a portrait, a per-chat override, an attachment) is refused with
+// `FILE_HAS_ASSOCIATIONS` unless `dissociate=true`. An id that names no link
+// (refactor 4.17 Phase 11: a retired row id without a live alias) is a 404.
 export const DELETE = createContextParamsHandler<{ id: string }>(async (req, { repos }, { id }) => {
   try {
     const { resolved, record } = await lookUpImage(id, repos);
     const dissociate = new URL(req.url).searchParams.get('dissociate') === 'true';
 
-    if (resolved && record) {
-      const link = resolved.link;
-      if (!isPicture(record)) {
-        logger.debug('[Images v1] Refused to delete a stored file that is not a picture', { imageId: id, linkId: link.id });
-        return notFound('Image');
-      }
-      const result = await deleteStoredFile(resolved.linkId, { dissociate }, repos);
-      if (result.status === 'in-use') return fileInUseResponse(result.associations);
-      if (result.status === 'not-found') return notFound('Image');
-      logger.info('[Images v1] Image deleted', { imageId: id, linkId: resolved.linkId, rowsDeleted: result.rowsDeleted });
-      return successResponse({ success: true });
-    }
-
-    // A `files` row written before 4.18 that no link holds: by its own id,
-    // or the link it records.
-    const image = await findFileRowForId(id, repos);
-    if (!image || (image.category !== 'IMAGE' && image.category !== 'AVATAR')) {
+    if (!resolved || !record) {
+      logger.debug('[Images v1] No stored picture to delete under this id', { imageId: id });
       return notFound('Image');
     }
-
-    // No link holds the row's bytes: nothing shows the picture any more, so
-    // the pointers at it are cleared without asking, and the row goes.
-    await dissociateStoredFile(
-      { linkId: null, refIds: Array.from(new Set([image.id, image.mountLinkId].filter((v): v is string => !!v))), fileName: image.originalFilename, subjects: [] },
-      repos,
-    );
-    if (image.storageKey) {
-      try {
-        await fileStorageManager.deleteFile(image);
-      } catch (storageError) {
-        logger.warn('[Images v1] Failed to delete an unlinked image from storage', {
-          imageId: id,
-          storageKey: image.storageKey,
-          error: getErrorMessage(storageError),
-        });
-      }
+    if (!isPicture(record)) {
+      logger.debug('[Images v1] Refused to delete a stored file that is not a picture', { imageId: id, linkId: resolved.linkId });
+      return notFound('Image');
     }
-    const deleted = await repos.files.delete(image.id);
-    if (!deleted) {
-      logger.warn('[Images v1] Failed to delete file metadata', { imageId: id });
-      return serverError('Failed to delete image');
-    }
-    logger.info('[Images v1] Deleted an image row no link holds', { imageId: id, filename: image.originalFilename });
+    const result = await deleteStoredFile(resolved.linkId, { dissociate }, repos);
+    if (result.status === 'in-use') return fileInUseResponse(result.associations);
+    if (result.status === 'not-found') return notFound('Image');
+    logger.info('[Images v1] Image deleted', { imageId: id, linkId: resolved.linkId, via: resolved.via });
     return successResponse({ success: true });
   } catch (error) {
     // A store that refuses the delete (disabled, being converted) is a 409 that says so.
@@ -258,8 +224,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(async (req, { r
 // ============================================================================
 
 export const POST = createContextParamsHandler<{ id: string }>(async (req, { repos }, { id }) => {
-  // The stored file: a link id, or the id of a `files` row written before
-  // 4.18 (its row's link).
+  // The stored file, by its link id.
   const record = await findTaggableImage(id, repos);
   if (!record) {
     return notFound('Image');
@@ -271,13 +236,9 @@ export const POST = createContextParamsHandler<{ id: string }>(async (req, { rep
   });
 });
 
-/** The stored file a tag action names, by link id or an older row's id; null when none (or it has no meta to tag). */
+/** The stored file a tag action names, by its link id; null when none (or it has no meta to tag). */
 async function findTaggableImage(id: string, repos: RepositoryContainer): Promise<StoredFileRecord | null> {
-  let linkId = (await resolveStoredFile(id, repos))?.linkId ?? null;
-  if (!linkId) {
-    const row = await findFileRowForId(id, repos);
-    if (row) linkId = await linkIdForFileRow(row, repos);
-  }
+  const linkId = (await resolveStoredFile(id, repos))?.linkId ?? null;
   const record = linkId ? (await findStoredFilesByLinkIds([linkId], repos))[0] ?? null : null;
   logger.debug('[Images v1] Tag action names a stored file', { id, linkId, hasMeta: !!record?.meta });
   return record?.meta ? record : null;

@@ -224,7 +224,7 @@ target's. A flag spelling (`db "<SQL>"`, `db --tables`, `db --count T`, `db --re
 read by the entry that still carries it (the `db` entry is `legacy: true`, with hidden flags and a
 hidden `sql` argument) and turned into its command by one function in `LEGACY`. `resolveAliases`
 returns the new command's parse with `notices: [{ from, to }]`; the dispatcher prints each as
-`"quilltap <old>" is now "quilltap <new>"; the old spelling stops working in 4.19.0.` (a
+`"quilltap <old>" is now "quilltap <new>"; the old spelling stops working in 4.20.0.` (a
 `DEPRECATED_ALIAS` warning; envelope only under `--json`, nothing under `--quiet`). String aliases
 (`docs` for `stores`, `dir`, the `instances` synonyms) are permanent and say nothing. `aliases.test.js`
 covers every spelling.
@@ -232,7 +232,7 @@ covers every spelling.
 ## Output and exit codes: `lib/cli/output.js`, `lib/cli/errors.js`
 
 The output module is the one door for everything a command prints (spec
-[refactor-4-17-cli-surface.md](features/refactor-4-17-cli-surface.md) §5.4; the user-facing account is
+[refactor-4-17-cli-surface.md](features/complete/refactor-4-17-cli-surface.md) §5.4; the user-facing account is
 the README's "Output and exit codes").
 
 - **The sink.** `createOutput({ json, quiet, full, blobs })`, installed per run by the dispatcher and
@@ -367,6 +367,9 @@ default-instance hint, the key, an opener per database), closing them with `clos
   `chat-message-fts.ts` returns it, so the index triggers, the server's search and the CLI read the
   same text. `'staff'` adds rows with a `systemSender` or `customAnnouncer`; `'all'` is every row.
   The flags are `--staff` and `--all-rows` (`--all` is the list flag that lifts the limit).
+  Beside it, `chatMessageLiveSwipeSql(alias)` keeps one variant of each swipe group, the newest
+  (highest `swipeIndex`, then later `createdAt`/`id`), the same judgement as `liveSwipeVariantIds`
+  in `lib/chat/swipe-variants.ts`; every read verb adds it unless `--all-swipes` is given (#584).
   `chats-commands.js` turns a row into `{ id, createdAt, speaker, role, kind, content }`
   (`speakerOf`: the announcer, the Staff member through the server's `staffDisplayName`, the seat's
   character, `user`; `kindOf`: `event`, `staff`, `tool`, `message`).
@@ -631,7 +634,7 @@ writes or deletes it (#507).
   (`QUILLTAP_DOWNLOAD_NOT_HTTPS`); nothing is left on disk, and `ensureStandalone` does not retry it.
 
 The shell follows the same rules in its own root:
-[standalone-cache-shell-contract.md](features/standalone-cache-shell-contract.md). Tests:
+[standalone-cache-shell-contract.md](features/complete/standalone-cache-shell-contract.md). Tests:
 `packages/quilltap/lib/__tests__/download-manager-cache.test.js` (the cache) and
 `download-stall.test.js` and `download-https-only.test.js` (the download itself).
 

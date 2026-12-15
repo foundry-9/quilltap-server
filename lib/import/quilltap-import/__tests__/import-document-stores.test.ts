@@ -52,6 +52,7 @@ function makeIdMaps(): IdMappingState {
     wardrobeItems: new Map(),
     messages: new Map(),
     writtenChats: new Set(),
+    sceneCloses: new Map(),
     writtenRows: new Set(),
   };
 }

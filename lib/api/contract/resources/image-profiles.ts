@@ -6,7 +6,7 @@
  */
 import { defineResource, read, write } from '../define';
 import { profileRoutes } from '../families/profiles';
-import { imageOptionsSchemaQuery, listImageModelsQuery, listImageProfilesQuery } from '../schemas/image-profiles';
+import { imageGenerateProgressQuery, imageOptionsSchemaQuery, listImageModelsQuery, listImageProfilesQuery } from '../schemas/image-profiles';
 
 export const imageProfiles = defineResource({
   name: 'image-profiles',
@@ -19,7 +19,8 @@ export const imageProfiles = defineResource({
         GET: {
           'list-providers': read('List the image providers with their declared models and legacy names (the provider catalogue, filtered)', { agentOnly: true }),
           'list-models': write('List a provider\'s image models, live with a key (or none, for a provider that needs none) or its built-in list, and cache a live list (the provider door\'s image list); calls the image provider', { query: listImageModelsQuery, agentOnly: true }),
-          'options-schema': read('Get the option fields and LoRA support the profile editor shows for a provider and model', { query: imageOptionsSchemaQuery }),
+          'options-schema': read('Get the option fields and LoRA support the profile editor and the Generate Image dialog show for a provider and model', { query: imageOptionsSchemaQuery }),
+          'generate-progress': read('Stream the stages of a generation started with this `progressId` (SSE: `stage` events, then `done` or `error`)', { returns: 'sse', query: imageGenerateProgressQuery }),
         },
         POST: {
           'validate-key': read('Check a stored key by listing the provider\'s models (the provider door\'s image probe); calls the image provider', { agentOnly: true }),
@@ -28,7 +29,7 @@ export const imageProfiles = defineResource({
       },
       item: {
         POST: {
-          generate: write('Generate images with this profile and store them; calls the image provider, and the LLM provider to expand placeholders'),
+          generate: write('Generate images with this profile and store them; calls the image provider, and the LLM provider to expand placeholders or (`useScene`) to craft the prompt from the chat\'s scene. `parameters` overrides the profile\'s options for this call only; `fileForChat: false` leaves the pictures unfiled until kept; a failure answers `failure` (stage, kind, the provider\'s message, duration)'),
         },
       },
     }),

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Unit tests for lib/llm/model-catalog.ts — the known-facts layer behind
  * connection-profile Auto-Configure.
  */

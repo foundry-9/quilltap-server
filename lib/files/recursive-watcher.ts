@@ -1,9 +1,9 @@
 /**
- * One recursive filesystem watcher, shared by the document-store watcher
- * (`lib/mount-index/watcher.ts`) and the instance `files/` watcher
- * (`lib/file-storage/watcher.ts`). It owns everything the two do identically;
- * what is left in each of them is only the domain — what to do with a file
- * that changed, a path that vanished, or a folder that arrived.
+ * One recursive filesystem watcher, under the document-store watcher
+ * (`lib/mount-index/watcher.ts`; the instance `files/` watcher that shared it
+ * went with the `files` table in refactor 4.17 Phase 11). It owns the
+ * watching; what is left to the caller is only the domain — what to do with a
+ * file that changed, a path that vanished, or a folder that arrived.
  *
  * The backend is Node's recursive `fs.watch`: one FSEvents stream on macOS,
  * ReadDirectoryChangesW on Windows, inotify on Linux. Chokidar 5 held a

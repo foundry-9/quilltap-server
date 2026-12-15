@@ -256,6 +256,16 @@ export interface StoryBackgroundPromptContext {
    * a retry or re-craft carries it. Absent or empty: the request is unchanged.
    */
   knownThings?: KnownThing[] | null
+  /**
+   * The user's instructions for a scene picture (the Generate Image dialog's
+   * "Use the scene", #594). Present: the crafter writes the picture the brief
+   * asks for — its subject, framing and composition govern — and takes the
+   * people, what they wear and the place from the scene. Absent: an
+   * atmospheric story background, exactly as before.
+   */
+  brief?: string | null
+  /** With `brief`: the figures it names by `{{placeholder}}`, each of whom must appear. */
+  briefFigures?: string[] | null
 }
 
 /**

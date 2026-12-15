@@ -32,7 +32,7 @@ import { findStoredFilesByLinkIds, storedFileNameOf, storedMimeTypeOf, type Stor
 import { safeStoreFolder, sanitizeLeafName } from '@/lib/file-storage/bridge-path-helpers';
 import { getProjectDocumentStore } from '@/lib/file-storage/project-store-bridge';
 import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
-import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
+import type { RepositoryContainer } from '@/lib/repositories/factory';
 
 const LOG_CONTEXT = 'files:overwrite';
 
@@ -60,38 +60,24 @@ export interface OverwriteResult {
 
 /**
  * Remove a stored file that a new upload replaces: its link where it is, by
- * its store's own delete, the `files` rows that describe it (a file stored
- * before refactor 4.17 Phase 8 part 2; read before the link goes, since its
- * aliases go with it), and its cached thumbnails. Never throws (logged): a
+ * its store's own delete, and its cached thumbnails. Never throws (logged): a
  * file that could not be removed leaves the upload to take a ` (2)` name.
  */
-export async function removeReplacedStoredFile(
-  record: StoredFileRecord,
-  repos: RepositoryContainer = getRepositories(),
-): Promise<boolean> {
+export async function removeReplacedStoredFile(record: StoredFileRecord): Promise<boolean> {
   try {
     // Loaded on use: the store's file operations drag in its converters, and
     // the thumbnail cache its image tooling (chat-files, and so the context
     // builder, import this module).
     const { deleteFile } = await import('@/lib/mount-index/file-ops');
     const { canGenerateThumbnail, cleanupThumbnails } = await import('@/lib/files/thumbnail-utils');
-    const { rowsDescribingLink } = await import('@/lib/files/delete-stored-file');
-    const rows = await rowsDescribingLink(record.linkId, repos);
     const result = await deleteFile({ mountPointId: record.link.mountPointId, relativePath: record.link.relativePath });
-    let rowsDeleted = 0;
-    if (result.deleted) {
-      for (const row of rows) {
-        if (await repos.files.delete(row.id)) rowsDeleted++;
-      }
-    }
     logger.debug('Removed a stored file a new upload replaces', {
       context: LOG_CONTEXT,
       linkId: record.linkId,
       deleted: result.deleted,
-      rowsDeleted,
     });
     if (canGenerateThumbnail(storedMimeTypeOf(record.link))) {
-      await cleanupThumbnails(record.linkId, ...rows.map((row) => row.id)).catch((error: unknown) => {
+      await cleanupThumbnails(record.linkId).catch((error: unknown) => {
         logger.warn('Failed to clean up thumbnails of a replaced file — continuing', {
           context: LOG_CONTEXT,
           linkId: record.linkId,
@@ -168,7 +154,7 @@ export async function findAndPrepareOverwrite(
   });
 
   const replacedSubjects = (await repos.docMountLinkMeta.findSubjectsByLinkIds([existing.linkId])).get(existing.linkId) ?? [];
-  await removeReplacedStoredFile(existing, repos);
+  await removeReplacedStoredFile(existing);
 
   return { replaced: existing, replacedSubjects };
 }

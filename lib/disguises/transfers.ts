@@ -53,7 +53,7 @@ const transfer = createItemTransfer<DisguiseRecord, DisguiseLocation, DisguiseWi
   plannedOverrides: { fileStem: undefined },
   images: {
     carry: (repos, args) => carryDisguiseImages(repos, args),
-    commitMoved: (repos, itemId, pending) => commitMovedDisguiseImages(repos, itemId, pending),
+    commitMoved: (itemId, pending) => commitMovedDisguiseImages(itemId, pending),
     discardMoved: (itemId, pending) => discardMovedDisguiseImages(itemId, pending),
     cleanup: (repos, itemId, logTag, meta) => cleanupDisguiseImages(repos, itemId, logTag, meta),
   },

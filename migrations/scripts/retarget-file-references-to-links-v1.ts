@@ -69,16 +69,15 @@ import {
   planLegacyRowAliases,
   readAliases,
   readLinkIndex,
-  readMountBlobFileRows,
   type AliasPlanResult,
   type LinkIndex,
 } from '../../lib/files/legacy-row-aliases';
 import {
   buildReferenceRetargeter,
-  retireArchivedAvatarFiles,
   rewriteMainDbReferences,
   type HolderRewriteResult,
 } from '../../lib/files/retarget-references';
+import { readMountBlobFileRows, retireArchivedAvatarFiles } from '../lib/legacy-file-rows';
 
 const MIGRATION_ID = 'retarget-file-references-to-links-v1';
 const LOG_CONTEXT = `migration.${MIGRATION_ID}`;

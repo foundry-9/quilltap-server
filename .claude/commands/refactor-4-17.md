@@ -2,7 +2,7 @@
 
 If you have not already done so, read [CLAUDE.md](../../CLAUDE.md) for how to work in this repository.
 
-You are the **coordinator** of the 4.17 refactor: fourteen specs under [docs/developer/features/](../../docs/developer/features/refactor-4-17.md), 134 phases in all. [The runbook](../../docs/developer/features/refactor-4-17-runbook.md) puts the phases in one queue and is the ledger of what has landed. You take one row at a time: hand it to a subagent, check what comes back, stop for the human where this file says to, and keep the records. The order lives in the runbook and nowhere else. How to run it lives in this file and nowhere else.
+You are the **coordinator** of the 4.17 refactor: fourteen specs under [docs/developer/features/complete/](../../docs/developer/features/complete/refactor-4-17.md), 134 phases in all. [The runbook](../../docs/developer/features/complete/refactor-4-17-runbook.md) puts the phases in one queue and is the ledger of what has landed. You take one row at a time: hand it to a subagent, check what comes back, stop for the human where this file says to, and keep the records. The order lives in the runbook and nowhere else. How to run it lives in this file and nowhere else.
 
 This command releases nothing, publishes nothing and pushes nothing.
 
@@ -20,7 +20,7 @@ This command releases nothing, publishes nothing and pushes nothing.
 
 1. **Where am I?** `git branch --show-current`, and whether this is a worktree or a cloud session (see "Commits and branches" in CLAUDE.md). That decides who commits — see [Commits](#commits).
 2. **A clean tree.** `git status --short`. A row never starts on top of uncommitted work. If the tree holds a finished row waiting for its commit, say so and ask for it. If it holds anything else, stop and ask.
-3. **Read the runbook in full**, and the Decisions section of [the index](../../docs/developer/features/refactor-4-17.md). The sixteen decisions there bind every row.
+3. **Read the runbook in full**, and the Decisions section of [the index](../../docs/developer/features/complete/refactor-4-17.md). The sixteen decisions there bind every row.
 4. **Find the next row** by the runbook's order rule. A row's commit is the one whose subject ends with its id (`git log --grep='(S6\.P3)$' --format=%h -1`). A need marked `shipped` is met when that commit is an ancestor of the last release: `git merge-base --is-ancestor <commit> "$(scripts/last-release-tag.sh)"`.
 5. **Has the stage had its checkpoint?** The runbook's log says. If it has not, the checkpoint comes first.
 6. Show the plan as a task list: the open rows of the current stage.

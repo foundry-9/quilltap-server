@@ -14,7 +14,8 @@
  *
  * Subclasses supply a {@link StoreOverlayBinding} (the entity's overlay engine,
  * provisioner and labels) and may override the hooks: {@link prepareCreateData}
- * (create-time defaults), {@link guardUpdate} (refuse a write — a character's
+ * (create-time defaults), {@link cleanWrite} (clean a field on every create and
+ * update — a group's or project's glyph SVG), {@link guardUpdate} (refuse a write — a character's
  * archive tombstone), and {@link afterCreate} / {@link afterRename} /
  * {@link afterDelete} (a character's store-name reconcile). The pointer column
  * is {@link pointerField}: `officialMountPointId` for projects and groups,
@@ -80,6 +81,15 @@ export abstract class AbstractStoreBackedRepository<
   protected prepareCreateData(
     data: Omit<TEntity, 'id' | 'createdAt' | 'updatedAt'>,
   ): Omit<TEntity, 'id' | 'createdAt' | 'updatedAt'> {
+    return data;
+  }
+
+  /**
+   * Clean a create payload or update patch before anything is written (a
+   * glyph SVG through its sanitiser); may throw to refuse. `id` is null on
+   * create. Default: unchanged.
+   */
+  protected cleanWrite<T extends Partial<TEntity>>(data: T, _id: string | null): T {
     return data;
   }
 
@@ -180,6 +190,7 @@ export abstract class AbstractStoreBackedRepository<
   ): Promise<TEntity> {
     const label = this.store.entityLabel;
     const lower = label.toLowerCase();
+    data = this.cleanWrite(data as Partial<TEntity>, options?.id ?? null) as typeof data;
     return this.safeQuery(
       async () => {
         const entityData = {
@@ -307,6 +318,7 @@ export abstract class AbstractStoreBackedRepository<
    */
   async update(id: string, data: Partial<TEntity>): Promise<TEntity | null> {
     const label = this.store.entityLabel;
+    data = this.cleanWrite(data, id);
     return this.safeQuery(
       async () => {
         const existing = await this.findByIdRaw(id);

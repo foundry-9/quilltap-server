@@ -36,6 +36,7 @@ import {
 import type { InstanceSettingIdField, InstanceSettingIdKind } from '@/lib/instance-settings/keys';
 import type { InstanceSettingNameIndex } from '@/lib/export/instance-setting-names';
 import type { ExportedInstanceSetting, InstanceSettingRef } from '@/lib/export/types';
+import { withImportedGlyph } from './import-glyphs';
 
 const moduleLogger = logger.child({ module: 'import:instance-setting-plan' });
 
@@ -192,6 +193,19 @@ export async function planInstanceSettingImport(
         found: target !== null,
       });
     }
+  }
+
+  // The legacy `tagStyles` map carries a tag style per entry: each one's SVG
+  // glyph is cleaned or dropped like an imported tag's.
+  if (key === 'tagStyles' && value && typeof value === 'object') {
+    const styles: Record<string, unknown> = {};
+    for (const [tagId, style] of Object.entries(value as Record<string, unknown>)) {
+      styles[tagId] =
+        style && typeof style === 'object'
+          ? withImportedGlyph(style, 'svg', { surface: 'tagStyles', id: tagId, label: `a tag style in "${key}"` }, warnings)
+          : style;
+    }
+    value = styles as typeof value;
   }
 
   return { action: 'write', key, value, warnings, missing };

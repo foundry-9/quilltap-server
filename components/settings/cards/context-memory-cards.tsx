@@ -9,6 +9,7 @@
 import { ContextCompressionSettingsComponent } from '@/components/settings/chat-settings/ContextCompressionSettings'
 import { MemoryCascadeSettings } from '@/components/settings/chat-settings/MemoryCascadeSettings'
 import { DataRetentionSettings } from '@/components/settings/chat-settings/DataRetentionSettings'
+import { HistorySettings } from '@/components/settings/history/HistorySettings'
 import { BoundedNumberInstanceSetting } from '@/components/settings/chat-settings/components/BoundedNumberInstanceSetting'
 import { queryKeys } from '@/lib/query/keys'
 import { CharacterLogSettingsSchema } from '@/lib/schemas/settings.types'
@@ -39,6 +40,10 @@ export function MemoryCascadeCard() {
       )}
     </WithChatSettings>
   )
+}
+
+export function RunningHistoryCard() {
+  return <HistorySettings />
 }
 
 export function DataRetentionCard() {

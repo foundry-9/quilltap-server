@@ -112,6 +112,7 @@ function makeRepos(helpDocs = {}, docMountChunks = {}, embeddingStatus = {}, hel
     embeddingStatus: {
       markAsEmbedded: jest.fn().mockResolvedValue(undefined),
       markAsFailed: jest.fn().mockResolvedValue(undefined),
+      deleteByEntity: jest.fn().mockResolvedValue(1),
       ...embeddingStatus,
     },
     // Other repos that MEMORY/CONVERSATION_CHUNK branches need:
@@ -268,19 +269,27 @@ describe('handleEmbeddingGenerate — HELP_DOC entity type', () => {
     expect(repos.embeddingStatus.markAsEmbedded).toHaveBeenCalled()
   })
 
-  it('marks status as failed and returns when HELP_DOC is not found', async () => {
+  it('drops the status row and returns when HELP_DOC is not found (#702)', async () => {
     const repos = makeRepos({ findById: jest.fn().mockResolvedValue(null) })
     mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     await handleEmbeddingGenerate(makeJob('HELP_DOC', 'missing-doc'))
 
     expect(mockGenerateEmbeddingForUser).not.toHaveBeenCalled()
-    expect(repos.embeddingStatus.markAsFailed).toHaveBeenCalledWith(
-      'HELP_DOC',
-      'missing-doc',
-      'profile-1',
-      expect.stringContaining('not found')
-    )
+    expect(repos.embeddingStatus.deleteByEntity).toHaveBeenCalledWith('HELP_DOC', 'missing-doc')
+    expect(repos.embeddingStatus.markAsFailed).not.toHaveBeenCalled()
+  })
+
+  it('drops the status row and returns when the MEMORY is gone (#702)', async () => {
+    const repos = makeRepos({})
+    repos.memories.findById.mockResolvedValue(null)
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
+
+    await handleEmbeddingGenerate(makeJob('MEMORY', 'retired-memory'))
+
+    expect(mockGenerateEmbeddingForUser).not.toHaveBeenCalled()
+    expect(repos.embeddingStatus.deleteByEntity).toHaveBeenCalledWith('MEMORY', 'retired-memory')
+    expect(repos.embeddingStatus.markAsFailed).not.toHaveBeenCalled()
   })
 
   it('marks status as failed and rethrows when embedding generation fails for HELP_DOC', async () => {
@@ -338,19 +347,15 @@ describe('handleEmbeddingGenerate — MOUNT_CHUNK entity type', () => {
     )
   })
 
-  it('marks status as failed and returns when MOUNT_CHUNK is not found', async () => {
+  it('drops the status row and returns when MOUNT_CHUNK is not found (#624)', async () => {
     const repos = makeRepos({}, { findById: jest.fn().mockResolvedValue(null) })
     mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     await handleEmbeddingGenerate(makeJob('MOUNT_CHUNK', 'missing-chunk'))
 
     expect(mockGenerateEmbeddingForUser).not.toHaveBeenCalled()
-    expect(repos.embeddingStatus.markAsFailed).toHaveBeenCalledWith(
-      'MOUNT_CHUNK',
-      'missing-chunk',
-      'profile-1',
-      expect.stringContaining('not found')
-    )
+    expect(repos.embeddingStatus.deleteByEntity).toHaveBeenCalledWith('MOUNT_CHUNK', 'missing-chunk')
+    expect(repos.embeddingStatus.markAsFailed).not.toHaveBeenCalled()
   })
 
   it('throws without marking FAILED when the mount index is not open yet', async () => {

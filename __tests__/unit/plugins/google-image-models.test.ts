@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The image models Google's plugin offers, and the one it draws with when a
  * request names none, are models Google serves (#629). Google's image
  * generation guide says Imagen is shut down and no longer available through

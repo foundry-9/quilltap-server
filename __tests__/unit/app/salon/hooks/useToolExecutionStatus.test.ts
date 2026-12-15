@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * Regression coverage for bug 77 — the Salon's tool-execution notice pinned
  * itself above the composer and could never be dismissed.
  *

@@ -1,24 +1,23 @@
 /**
  * The files filed under a project: how many, and when the newest one changed.
  *
- * Before refactor 4.17 Phase 8 a project's files were the `files` rows with
- * its `projectId`. From Phase 8 a file Quilltap filed for a project is also a
- * link with meta (`doc_mount_link_meta`) in the project's own store. Neither
- * alone is the whole answer while both exist:
+ * A project's files are the union, one file once, of:
  *
- * - the rows are the only record of files filed for a project whose store is
- *   folder-backed (a folder store's links are indexed from disk and carry no
- *   meta) or was converted after the files were filed;
- * - the meta covers files that reached the store without the row's
- *   `projectId` (a Library move), and every file once writers stop writing
- *   rows (Phase 8 part 2).
+ * - each link with meta (`doc_mount_link_meta`) in the project's own store,
+ *   whether or not that store is enabled (`resolveProjectStore` with
+ *   `requireEnabled: false`, else the store an upload would go to,
+ *   `getProjectDocumentStore`): what Quilltap files for a project since
+ *   refactor 4.17 Phase 8, and what reached the store by a Library move;
+ * - each link whose subjects name the project (`doc_mount_link_subjects`):
+ *   a file filed for the project before 4.18 whose link lives elsewhere (a
+ *   folder-backed or converted store, Quilltap Uploads). Its retired `files`
+ *   row's `projectId` was moved onto the link as that subject by
+ *   `move-file-row-facts-onto-links-v1` (refactor 4.17 Phase 11), and a
+ *   pre-4.18 backup's rows get it from restore's fold.
  *
- * So a project's files are the union, one file once: each row with its
- * `projectId` (identified by its link while one holds it, else by its own id)
- * and each link with meta in the project's own store, whether or not that
- * store is enabled (`resolveProjectStore` with `requireEnabled: false`, else
- * the store an upload would go to, `getProjectDocumentStore`). Home data
- * (last file activity) and project info (file count) both read it here.
+ * Home data (last file activity), project info and the project list (file
+ * count) all read it here, as the project chat upload's dedupe reads the same
+ * two sets (`findProjectHoldings`).
  *
  * Server-only.
  *
@@ -27,7 +26,7 @@
 
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
-import { linkIdsForFileRows } from '@/lib/files/stored-file-ref'
+import { findStoredFilesBySubjects } from '@/lib/files/stored-file-records'
 import { resolveProjectStore } from '@/lib/mount-index/reach'
 import { getProjectDocumentStore } from '@/lib/file-storage/project-store-bridge'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
@@ -43,13 +42,13 @@ export interface ProjectFileStats {
 
 type Repos = Pick<
   RepositoryContainer,
-  'files' | 'docMountLinkMeta' | 'docMountFileLinks' | 'docMountLinkAliases' | 'characters' | 'projects' | 'groups' | 'docMountPoints'
+  'docMountLinkMeta' | 'docMountFileLinks' | 'characters' | 'projects' | 'groups' | 'docMountPoints'
 >
 
 /**
  * The project's own store, enabled or not and whatever backs it: its official
  * store, else the store an upload to it would go to. Null when it has none or
- * the lookup fails (logged; the rows still count). The `files` export asks it
+ * the lookup fails (logged; the files filed for it by subject still count). The `files` export asks it
  * too, to say which project a stored file was filed for.
  */
 export async function projectOwnStoreId(
@@ -62,7 +61,7 @@ export async function projectOwnStoreId(
     if (official.mountPointId) return official.mountPointId
     return (await getProjectDocumentStore(projectId))?.mountPointId ?? null
   } catch (error) {
-    logger.warn('Could not resolve a project\'s own store; counting its rows only', {
+    logger.warn('Could not resolve a project\'s own store; counting the files filed for it by subject only', {
       context: LOG_CONTEXT,
       projectId,
       error: getErrorMessage(error),
@@ -73,7 +72,7 @@ export async function projectOwnStoreId(
 
 /**
  * Filed-file stats for each project in `projectIds` (each present in the
- * map, zero when it has none). One read of the rows, one of the meta, and one
+ * map, zero when it has none). One subject read, one meta read, and one
  * store lookup per project.
  */
 export async function findProjectFileStats(
@@ -94,9 +93,14 @@ export async function findProjectFileStats(
   }
 
   // The rows filed under each project, each known by its link while one holds it.
-  const rows = (await repos.files.findAll()).filter((row) => !!row.projectId && wanted.has(row.projectId))
-  const linkByRow = await linkIdsForFileRows(rows, repos)
-  for (const row of rows) note(row.projectId!, linkByRow.get(row.id) ?? row.id, row.updatedAt)
+  const bySubject = await findStoredFilesBySubjects(Array.from(wanted), repos)
+  let filedBySubject = 0
+  for (const [projectId, records] of bySubject) {
+    for (const record of records) {
+      note(projectId, record.link.id, record.meta?.updatedAt ?? record.link.updatedAt)
+      filedBySubject++
+    }
+  }
 
   // The links with meta in each project's own store.
   const ids = Array.from(wanted)
@@ -125,7 +129,7 @@ export async function findProjectFileStats(
   logger.debug('Project file stats', {
     context: LOG_CONTEXT,
     projects: wanted.size,
-    rows: rows.length,
+    filedBySubject,
     stores: projectsByStore.size,
     filedInStores: filed.length,
   })

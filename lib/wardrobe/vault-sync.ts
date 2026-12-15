@@ -102,6 +102,13 @@ export interface ProjectVaultWardrobeOptions {
    * again to find them, so no caller can sweep an operator's copy by accident.
    */
   duplicatePaths?: ReadonlySet<string>;
+  /**
+   * Each item's current file, by id, from the same read
+   * (`CharacterVaultWardrobe.pathById`): an item keeps its current name, so
+   * two items sharing a title never trade files. Omitted, it comes from the
+   * read that finds the duplicates (or that read is made for it).
+   */
+  pathById?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -126,10 +133,11 @@ export async function projectVaultWardrobe(
   // Files that lose an id to another file are the operator's (a Scriptorium
   // copy): never swept, and their names are claimed so nothing is written
   // over them. A caller that just read the folder passes them; otherwise read.
-  const duplicatePaths =
-    opts.duplicatePaths
-    ?? (await readCharacterVaultWardrobe(mountPointId, characterId))?.duplicatePaths
-    ?? new Set<string>();
+  const read = opts.duplicatePaths && opts.pathById
+    ? null
+    : await readCharacterVaultWardrobe(mountPointId, characterId);
+  const duplicatePaths: ReadonlySet<string> = opts.duplicatePaths ?? read?.duplicatePaths ?? new Set<string>();
+  const pathById: ReadonlyMap<string, string> = opts.pathById ?? read?.pathById ?? new Map<string, string>();
   if (duplicatePaths.size > 0) {
     logger.debug('Wardrobe projection leaving duplicate-id files alone', {
       characterId,
@@ -166,6 +174,8 @@ export async function projectVaultWardrobe(
       // left exactly where the operator put it.
       // A duplicate-id file is skipped by the reader and kept here.
       ownsFile: (doc) => isWardrobeItemDocument(doc) && !duplicatePaths.has(doc.relativePath),
+      // Two items sharing a title keep their own files on every write.
+      currentPathOf: (item) => pathById.get(item.id),
     },
   );
 

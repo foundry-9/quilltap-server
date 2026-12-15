@@ -28,6 +28,8 @@ Messages are grouped into interchanges. An interchange is one turn of conversati
 
 Each interchange is stored as a searchable chunk with an embedding. This lets a character find a past discussion by meaning, not just by keyword. Every conversation is indexed, however old, so a chat you have not opened in a year is as easy to find as one from this morning.
 
+A long interchange is split into several chunks at message boundaries, so each one fits what the embedding model can read. A chat where only characters speak is one long interchange, and it is split the same way. Text that uses more of the model's room per character, such as Chinese or Japanese, tables of figures, or code, is split into smaller chunks. A chunk made up only of whispers is not stored, because whispers are never part of a chunk's embedding.
+
 ## The search index badge
 
 Each conversation card in the Salon's chat list, and on a character's **Conversations** tab, has a small document badge. Hover over it for a tooltip that starts with "Search index:" and gives details:
@@ -36,7 +38,7 @@ Each conversation card in the Salon's chat list, and on a character's **Conversa
 - **Amber**: the conversation is transcribed, but indexing is still in progress. It also shows when Quilltap is waiting for an embedding provider that is not responding.
 - **Red**: the conversation has not been transcribed yet.
 
-Click the badge to render and index the conversation again from the start. You rarely need to. Quilltap checks every conversation at startup and finishes whatever was left undone.
+Click the badge to render and index the conversation again from the start. You rarely need to. Quilltap checks every conversation at startup and again once a day, and finishes whatever was left undone. That includes conversations indexed by an older version as one oversized chunk, which are split again so they can be searched.
 
 ## Tools characters use
 
@@ -45,6 +47,10 @@ Characters call these tools on their own during a chat. You do not call them you
 ### read_conversation
 
 Reads the rendered Markdown of a conversation. With no `conversationId` it reads the current chat. With a `conversationId` (for example, one found by the `search` tool) it reads any conversation in your archive. The `interchange_start` and `interchange_end` parameters read only a slice of a long conversation. Annotations (below) are included unless the character sets `exclude_annotations` to true.
+
+The `scene` parameter takes the id of a closed scene, which a memory written by [Closing a Scene](scene-closing.md) shows beside it. It reads just that scene's part of the conversation, and it works only for a character who took part in that chat.
+
+A character reads a conversation the way it heard it. Whispers (private messages sent to particular characters) that it neither sent nor received are left out, including the private notes the Commonplace Book (character memory) gives other characters. Messages keep their numbers, so the numbers can skip where a whisper was left out.
 
 ### upsert_annotation
 

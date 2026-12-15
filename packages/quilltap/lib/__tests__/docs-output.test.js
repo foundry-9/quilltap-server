@@ -13,8 +13,6 @@
  *     NOT_FOUND (3).
  *
  * The mount index is an in-memory database; the rest of db-helpers is real.
- *
- * @jest-environment node
  */
 
 'use strict';

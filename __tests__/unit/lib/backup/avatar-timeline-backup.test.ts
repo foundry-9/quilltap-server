@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The Salon avatar timeline (`chat_avatar_timeline`, 4.13) goes into the
  * archive and comes back out again.
  *
@@ -51,6 +49,7 @@ jest.mock('@/lib/file-storage/user-uploads-bridge', () => ({
 
 jest.mock('@/lib/paths', () => ({
   getNpmPluginsDir: jest.fn(() => '/tmp/qt-avatar-timeline-test-absent-plugins'),
+  getFilesDir: jest.fn(() => '/tmp/qt-backup-test-absent-files'),
   getThemesDir: jest.fn(() => '/tmp/qt-avatar-timeline-test-absent-themes'),
 }));
 

@@ -1,0 +1,122 @@
+/**
+ * The job child's single-path document reads see the job's own buffered
+ * document writes.
+ *
+ * In the child a `linkDocumentContent` is only buffered. Before the fix only
+ * the folder read (`findManyByMountPointsInFolder`) answered through the
+ * document overlay, so:
+ *   - two edits of one database document in one autonomous turn: the second
+ *     read the pre-turn text and its whole-content write dropped the first;
+ *   - `pathTaken` called a path the job had just created free.
+ */
+jest.mock('@/lib/database/repositories', () => ({ getRepositories: jest.fn() }));
+jest.mock('@/lib/logger', () => {
+  const mock = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), child: jest.fn() };
+  mock.child.mockReturnValue(mock);
+  return { logger: mock };
+});
+
+import { getRepositories as mockedRealRepositories } from '@/lib/database/repositories';
+import {
+  runWithJobScope,
+  flushPendingWrites,
+  getChildRepositoriesProxy,
+  __resetProxyCacheForTesting,
+} from '@/lib/background-jobs/child/child-repositories-proxy';
+
+const mockedRepoSource = mockedRealRepositories as jest.MockedFunction<typeof mockedRealRepositories>;
+
+const snapshotDoc = {
+  id: 'doc-n', fileId: 'file-n', linkId: 'link-n', mountPointId: 'mp-1',
+  relativePath: 'notes.md', fileName: 'notes.md', folderId: null, fileType: 'markdown',
+  content: 'alpha\nbeta\n', contentSha256: 'a'.repeat(64), plainTextLength: 11,
+  createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+  lastModified: '2026-01-01T00:00:00.000Z', linkGroupId: null,
+};
+const snapshotLink = {
+  id: 'link-n', fileId: 'file-n', mountPointId: 'mp-1', relativePath: 'notes.md', fileName: 'notes.md',
+  folderId: null, fileType: 'markdown', sha256: 'a'.repeat(64), lastModified: '2026-01-01T00:00:00.000Z',
+};
+
+function write(content: string, relativePath = 'notes.md', lastModified?: string) {
+  return {
+    mountPointId: 'mp-1', relativePath, fileName: relativePath, folderId: null, fileType: 'markdown',
+    content, contentSha256: 'b'.repeat(64), plainTextLength: content.length, fileSizeBytes: content.length,
+    ...(lastModified ? { lastModified } : {}),
+  };
+}
+
+function useRepos(opts: { existing: boolean }) {
+  mockedRepoSource.mockReturnValue({
+    docMountDocuments: {
+      findByMountPointAndPath: jest.fn(async (_mp: string, rel: string) => (opts.existing && rel.toLowerCase() === 'notes.md' ? snapshotDoc : null)),
+      findManyByMountPointsInFolder: jest.fn(async () => []),
+    },
+    docMountFileLinks: {
+      findByMountPointAndPath: jest.fn(async (_mp: string, rel: string) => (opts.existing && rel.toLowerCase() === 'notes.md' ? snapshotLink : null)),
+      linkDocumentContent: jest.fn(),
+      deleteWithGC: jest.fn(),
+    },
+  } as never);
+}
+
+beforeEach(() => {
+  __resetProxyCacheForTesting();
+  process.env.QUILLTAP_JOB_CHILD = '1';
+});
+afterAll(() => { delete process.env.QUILLTAP_JOB_CHILD; });
+
+describe('child proxy — single-path document reads see the job\'s own writes', () => {
+  it('a second in-job edit of one database document keeps the first edit', async () => {
+    useRepos({ existing: true });
+    const writes = await runWithJobScope('job-turn', async () => {
+      const repos = getChildRepositoriesProxy();
+      const r1 = await repos.docMountDocuments.findByMountPointAndPath('mp-1', 'notes.md');
+      await repos.docMountFileLinks.linkDocumentContent(write(r1!.content.replace('alpha', 'ALPHA')) as never);
+      const r2 = await repos.docMountDocuments.findByMountPointAndPath('mp-1', 'Notes.md');
+      await repos.docMountFileLinks.linkDocumentContent(write(r2!.content.replace('beta', 'BETA')) as never);
+      return flushPendingWrites();
+    });
+    const last = writes.filter((w) => w.method === 'docMountFileLinks.linkDocumentContent').pop()!;
+    expect((last.args[0] as { content: string }).content).toBe('ALPHA\nBETA\n');
+  });
+
+  it('a document created this job is found by both single-path reads, with the writer\'s mtime', async () => {
+    useRepos({ existing: false });
+    await runWithJobScope('job-create', async () => {
+      const repos = getChildRepositoriesProxy();
+      expect(await repos.docMountFileLinks.findByMountPointAndPath('mp-1', 'fresh.md')).toBeNull();
+      await repos.docMountFileLinks.linkDocumentContent(write('', 'fresh.md', '2026-12-01T10:00:00.000Z') as never);
+      const link = await repos.docMountFileLinks.findByMountPointAndPath('mp-1', 'fresh.md');
+      expect(link).not.toBeNull();
+      expect(link!.relativePath).toBe('fresh.md');
+      const doc = await repos.docMountDocuments.findByMountPointAndPath('mp-1', 'fresh.md');
+      expect(doc!.content).toBe('');
+      expect(doc!.lastModified).toBe('2026-12-01T10:00:00.000Z');
+    });
+  });
+
+  it('a link deleted this job reads as gone, and comes back when the job writes the path again', async () => {
+    useRepos({ existing: true });
+    await runWithJobScope('job-delete', async () => {
+      const repos = getChildRepositoriesProxy();
+      await repos.docMountDocuments.findByMountPointAndPath('mp-1', 'notes.md');
+      await repos.docMountFileLinks.deleteWithGC('link-n');
+      expect(await repos.docMountDocuments.findByMountPointAndPath('mp-1', 'notes.md')).toBeNull();
+      expect(await repos.docMountFileLinks.findByMountPointAndPath('mp-1', 'notes.md')).toBeNull();
+      await repos.docMountFileLinks.linkDocumentContent(write('again') as never);
+      const doc = await repos.docMountDocuments.findByMountPointAndPath('mp-1', 'notes.md');
+      expect(doc!.content).toBe('again');
+    });
+  });
+
+  it('a write made before the job deleted the link does not resurrect it', async () => {
+    useRepos({ existing: true });
+    await runWithJobScope('job-write-delete', async () => {
+      const repos = getChildRepositoriesProxy();
+      await repos.docMountFileLinks.linkDocumentContent(write('edited') as never);
+      await repos.docMountFileLinks.deleteWithGC('link-n');
+      expect(await repos.docMountDocuments.findByMountPointAndPath('mp-1', 'notes.md')).toBeNull();
+    });
+  });
+});

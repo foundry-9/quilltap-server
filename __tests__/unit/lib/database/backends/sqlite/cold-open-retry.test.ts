@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Bug 180: the mount index had a cold-open retry ladder and the LLM logs did
  * not, so one flaky first read (a bind-mounted iCloud / VirtioFS volume)
  * degraded the logs for the life of the process. Both now open through one

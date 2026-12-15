@@ -7,8 +7,6 @@
  * eligibility filter keeps the index to the rows search will ever return.
  *
  * The DDL strings are snapshotted so a drift is loud.
- *
- * @jest-environment node
  */
 
 import path from 'path'

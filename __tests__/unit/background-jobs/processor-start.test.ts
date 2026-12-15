@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `startProcessor` (the Tasks Queue's Start Queue) is `ensureProcessorRunning`
  * through a static import.
  *

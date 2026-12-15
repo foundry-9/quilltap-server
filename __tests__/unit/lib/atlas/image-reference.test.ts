@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Pictures that mention things (atlas spec §5.8): references only for named
  * entries with a graphic prompt, the crafter's block, the append for a path
  * with no crafter, and `{{Name}}` placeholders (characters win).
@@ -23,7 +21,7 @@ import {
 
 const origin = { scope: 'general' as const, id: null, name: 'Quilltap General' }
 const e = (name: string, aliases: string[], graphicPrompt: string | null) =>
-  ({ id: name, name, aliases, graphicPrompt, knowledge: null, imageFileId: null, metadata: {}, folder: '', archivedAt: null, createdAt: 'x', updatedAt: 'x', origin, mountPointId: 'm' })
+  ({ id: name, name, aliases, alwaysOn: false, graphicPrompt, knowledge: null, imageFileId: null, emoji: null, svg: null, metadata: {}, folder: '', archivedAt: null, createdAt: 'x', updatedAt: 'x', origin, mountPointId: 'm' })
 const view = { entries: [e('Convertible', ['lander', 'car'], "A 1930's roadster, silver."), e('Lighthouse', [], 'A white tower.'), e('Orchard', [], null)], shadowedCount: 0, unread: [] }
 
 it('resolves named things with a look, in priority order', () => {

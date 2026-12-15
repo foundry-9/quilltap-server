@@ -14,6 +14,7 @@
 import { useState } from 'react'
 import { Icon } from '@/components/ui/icon'
 import { FullScreenImageViewer } from '@/components/images/FullScreenImageViewer'
+import { buildMountBlobUrl } from '@/lib/files/mount-file-url'
 
 /** One attachment as the messages route resolves it. */
 export interface ConsoleAttachmentView {
@@ -28,7 +29,7 @@ export interface ConsoleAttachmentView {
 
 function blobUrl(a: ConsoleAttachmentView): string | null {
   if (!a.mountPointId || !a.path) return null
-  return `/api/v1/mount-points/${encodeURIComponent(a.mountPointId)}/blobs/${a.path.split('/').map(encodeURIComponent).join('/')}`
+  return buildMountBlobUrl(a.mountPointId, a.path)
 }
 
 export function ConsoleMessageAttachments({ attachments }: { attachments: ConsoleAttachmentView[] }) {

@@ -1,7 +1,7 @@
 /**
  * Turn Holds — when an operator's post is recorded but no character answers it.
  *
- * Three rules can hold a post:
+ * Four rules can hold a post:
  *
  * - **Paused chat.** A paused conversation never moves on its own. The post is
  *   recorded in full and draws no reply until the operator nudges a character
@@ -12,10 +12,14 @@
  *   the rotation's next speaker after this post is *another* of those seats,
  *   the floor is theirs: the post is recorded and the Salon shows that seat's
  *   turn banner instead of forcing an LLM to speak out of turn (bug 50).
+ * - **The operator's floor.** When every present character is one the operator
+ *   plays, or the seat named to answer is, the model has nobody to answer as
+ *   (`resolveOperatorFloor`, #672). The post is recorded and the turn ends; a
+ *   summons with no post simply ends.
  *
  * The first two are decided before the turn is built (`resolveTurnHold`) and
- * finished after the post is recorded; the third decides and records in one
- * step because it needs no responder. All three record the post through
+ * finished after the post is recorded; the last two decide and record in one
+ * step because they need no responder. All four record the post through
  * `recordOperatorPost`, so a held post is the same post an answered one is.
  */
 
@@ -30,9 +34,10 @@ import {
 } from '@/lib/chat/turn-manager'
 import { parseCarinaQuery } from '@/lib/chat/carina-parser'
 import type { getRepositories } from '@/lib/repositories/factory'
-import type { ChatMetadataBase } from '@/lib/schemas/types'
+import type { ChatMetadataBase, ChatParticipantBase } from '@/lib/schemas/types'
 import { findAttachedFiles } from './context-builder.service'
 import { recordOperatorPost } from './operator-post.service'
+import type { OperatorFloor } from './participant-resolver.service'
 import { shouldHoldUserTurnForPause } from './paused-hold'
 import { isOperatorWhisperSend } from './whisper-send'
 import { createTurnStatusEmitter, encodeChainCompleteEvent, safeEnqueue } from './streaming.service'
@@ -171,25 +176,7 @@ export async function maybePauseForUserSeatTurn(params: {
   // The floor after this post belongs to another seat the human drives. Record
   // the post in full (the persist advances the cycle via addMessage) — nobody
   // answers it this turn, so nothing is spliced into a context.
-  const { userMessageId } = await recordOperatorPost({
-    repos,
-    chatId,
-    userId,
-    chat,
-    chatSettings: await getInstanceSettings(),
-    content: options.content ?? '',
-    fileIds: options.fileIds,
-    attachedFiles: await findAttachedFiles(repos, chatId, options.fileIds),
-    pendingToolResults: options.pendingToolResults,
-    targetParticipantIds: null,
-    isEstablishedFact: options.isEstablishedFact,
-    poster: { participant: posterSeat, participantId: posterSeat.id },
-    context: [],
-    ledger: params.ledger,
-    controller,
-    encoder,
-    status: createTurnStatusEmitter(controller, encoder),
-  })
+  const userMessageId = await recordUnansweredPost({ ...params, posterSeat, targetParticipantIds: null })
 
   // Persist the pending turn and tell the client whose floor it is. The client's
   // own recompute (from the freshly-saved history) lands on the same seat; the
@@ -213,6 +200,140 @@ export async function maybePauseForUserSeatTurn(params: {
     messageId: userMessageId,
     userParticipantId: posterSeat.id,
     isPaused: chat.isPaused === true,
+  }
+}
+
+/**
+ * Record a post that no character answers this turn, when no responder was
+ * resolved to build a turn around: nothing is spliced into a context.
+ */
+async function recordUnansweredPost(params: {
+  repos: ReturnType<typeof getRepositories>
+  chatId: string
+  chat: ChatMetadataBase
+  userId: string
+  options: SendMessageOptions
+  posterSeat: ChatParticipantBase | null
+  targetParticipantIds: string[] | null | undefined
+  ledger: SubmissionLedger
+  controller: ReadableStreamDefaultController<Uint8Array>
+  encoder: TextEncoder
+}): Promise<string | null> {
+  const { repos, chatId, chat, userId, options, posterSeat, controller, encoder } = params
+  const { userMessageId } = await recordOperatorPost({
+    repos,
+    chatId,
+    userId,
+    chat,
+    chatSettings: await getInstanceSettings(),
+    content: options.content ?? '',
+    fileIds: options.fileIds,
+    attachedFiles: await findAttachedFiles(repos, chatId, options.fileIds),
+    pendingToolResults: options.pendingToolResults,
+    targetParticipantIds: params.targetParticipantIds,
+    isEstablishedFact: options.isEstablishedFact,
+    poster: { participant: posterSeat, participantId: posterSeat?.id ?? null },
+    context: [],
+    ledger: params.ledger,
+    controller,
+    encoder,
+    status: createTurnStatusEmitter(controller, encoder),
+  })
+  return userMessageId
+}
+
+/**
+ * End a turn the model has nobody to answer as (`resolveOperatorFloor`, #672).
+ *
+ * A send's post is recorded in full and nobody answers it: a paused chat or a
+ * storyteller round closes it as it closes any held post, and otherwise the
+ * Salon is told the line is in the record (`heldUserTurn` on an unpaused
+ * `user_turn`). A summons — Continue, Nudge, the opening's greeting — has no
+ * post to record and ends without a word; the Salon's own guards keep it from
+ * being sent, so reaching here means a stale client or an API caller.
+ */
+export async function leaveFloorWithOperator(params: {
+  repos: ReturnType<typeof getRepositories>
+  chatId: string
+  chat: ChatMetadataBase
+  userId: string
+  options: SendMessageOptions
+  speakingAsParticipantId: string | null
+  hold: TurnHold
+  floor: OperatorFloor
+  ledger: SubmissionLedger
+  controller: ReadableStreamDefaultController<Uint8Array>
+  encoder: TextEncoder
+}): Promise<ProcessMessageResult> {
+  const { repos, chatId, chat, options, hold, floor, controller, encoder } = params
+  const isMultiCharacter = isMultiCharacterChat(chat.participants)
+  const posterSeat = findActiveUserParticipant(
+    chat.participants,
+    params.speakingAsParticipantId,
+    chat.impersonatingParticipantIds,
+  )
+  const userParticipantId = posterSeat?.id ?? null
+
+  if (options.continueMode === true) {
+    logger.info('[OperatorFloor] Summons names no seat the model voices; nobody is asked', {
+      chatId,
+      reason: floor.reason,
+      seatId: floor.seatId,
+      purpose: options.purpose,
+      nudge: options.nudge === true,
+    })
+    return {
+      isMultiCharacter,
+      hasContent: false,
+      messageId: null,
+      userParticipantId,
+      isPaused: chat.isPaused === true,
+    }
+  }
+
+  const userMessageId = await recordUnansweredPost({
+    ...params,
+    posterSeat,
+    targetParticipantIds: options.targetParticipantIds,
+  })
+
+  logger.info('[OperatorFloor] Post recorded; no present seat is the model\'s to answer as', {
+    chatId,
+    reason: floor.reason,
+    seatId: floor.seatId,
+    posterParticipantId: userParticipantId,
+    hold,
+  })
+
+  if (hold) {
+    return finishHeldPost({
+      repos,
+      chatId,
+      hold,
+      isMultiCharacter,
+      userMessageId,
+      userParticipantId,
+      content: options.content ?? '',
+      controller,
+      encoder,
+    })
+  }
+
+  // Nobody is on deck: the operator writes the next line too.
+  await repos.chats.update(chatId, { lastTurnParticipantId: null })
+  safeEnqueue(controller, encodeChainCompleteEvent(encoder, {
+    reason: 'user_turn',
+    nextSpeakerId: null,
+    chainDepth: 0,
+    heldUserTurn: true,
+  }))
+
+  return {
+    isMultiCharacter,
+    hasContent: false,
+    messageId: userMessageId,
+    userParticipantId,
+    isPaused: false,
   }
 }
 

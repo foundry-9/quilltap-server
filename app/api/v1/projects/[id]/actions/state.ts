@@ -11,6 +11,7 @@ import { exists } from '@/lib/api/middleware';
 import { notFound, successResponse } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
 import { createResetStateHandler, createSetStateHandler } from '@/lib/api/state-handlers';
+import { readProjectStoreUnreadableState } from '@/lib/projects/project-store/overlay';
 
 const STATE_CFG = {
   entityName: 'Project',
@@ -31,10 +32,14 @@ export async function handleGetState(
   }
 
   const projectState = (project.state || {}) as Record<string, unknown>;
+  // The store's state.json may exist but read as `{}`: say so, with its raw
+  // text, so the State dialog never offers `{}` to save over it (#700).
+  const unreadable = await readProjectStoreUnreadableState(project);
 
   return successResponse({
     success: true,
     state: projectState,
+    unreadable,
   });
 }
 

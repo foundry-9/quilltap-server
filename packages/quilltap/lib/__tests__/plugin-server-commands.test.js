@@ -5,8 +5,6 @@
  * in-process against a stand-in server (`fetch` replaced; the identity check
  * answered by helpers/server-stub.js) that holds a small plugin list, the
  * start-up update check, the Upgrades view's check and the install route.
- *
- * @jest-environment node
  */
 
 'use strict';

@@ -119,6 +119,16 @@ export function resolveCoreWhisperConfig(
 }
 
 /**
+ * The one rule for a Core packet over its soft budget: its token estimate is
+ * strictly above the budget. `assembleCorePacket` warns on it; the Almanack's
+ * content-problems check lists the characters it holds for. The budget is
+ * soft — an over-budget packet is still offered whole.
+ */
+export function isCorePacketOverBudget(approxTokens: number, packetTokenBudget: number): boolean {
+  return approxTokens > packetTokenBudget;
+}
+
+/**
  * Read every markdown file under `Core/` in the character's vault, strip
  * frontmatter, sort by path (case-insensitive ascending), and bundle them
  * into a `CorePacket`. Returns `null` when the character has no DB-backed
@@ -167,7 +177,7 @@ export async function assembleCorePacket(
     const personaText = renderPacketBodies(files);
     const approxTokens = estimateTokens(`${CORE_WHISPER_PREAMBLE}\n\n${personaText}`);
 
-    if (approxTokens > packetTokenBudget) {
+    if (isCorePacketOverBudget(approxTokens, packetTokenBudget)) {
       logger.warn('Core packet exceeds soft budget; consider refactoring Core documents.', {
         context: LOG_CONTEXT,
         characterId,

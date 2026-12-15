@@ -3,13 +3,11 @@
  * aliases of §5.2): each runs its new command with the same input, and says
  * so in one line on stderr — a DEPRECATED_ALIAS warning in the envelope under
  * --json, never in `data`, and nothing under --quiet. They last through
- * 4.18.x and go in 4.19.0. The permanent second names (`docs`, `docs dir`,
+ * 4.19.x and go in 4.20.0. The permanent second names (`docs`, `docs dir`,
  * the `instances` synonyms) say nothing.
  *
  * What each old spelling hands its command is also pinned, line by line,
  * against the 4.16 parsers in catalogue-examples-parse.test.js.
- *
- * @jest-environment node
  */
 
 'use strict';
@@ -98,9 +96,9 @@ describe('each old spelling runs its new command', () => {
     }
   });
 
-  it('each hidden spelling goes in 4.19.0', () => {
-    expect(ALIAS_UNTIL).toBe('4.19.0');
-    for (const alias of loadCatalogue().aliases.values()) expect(alias.until).toBe('4.19.0');
+  it('each hidden spelling goes in 4.20.0', () => {
+    expect(ALIAS_UNTIL).toBe('4.20.0');
+    for (const alias of loadCatalogue().aliases.values()) expect(alias.until).toBe('4.20.0');
   });
 });
 

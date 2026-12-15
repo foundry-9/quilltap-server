@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * curl sends every request through the host's guarded fetch (`hostFetch`,
  * the `safeFetch` host service). These run the host's real service, through
  * the test host, over a scripted transport: `node:dns` decides what a name

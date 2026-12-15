@@ -226,8 +226,10 @@ describe('episode-fold — the episode memory', () => {
       sourceMessageId: 'm2',
       sourceMessageTimestamp: '2026-07-20T09:05:00.000Z',
     })
-    // Entities are lower-cased into keywords, then the three fixed markers.
-    expect(payloads()[0].keywords).toEqual(['cellar', 'crates', 'past', 'scope: narrow', 'history'])
+    // Entities are lower-cased into keywords, then the episode marker (how a
+    // scene close tells an episode from a per-turn event), then the three
+    // targeting tags.
+    expect(payloads()[0].keywords).toEqual(['cellar', 'crates', 'automatic episode', 'past', 'scope: narrow', 'history'])
   })
 
   it('marks an autonomous-room fold as such', async () => {

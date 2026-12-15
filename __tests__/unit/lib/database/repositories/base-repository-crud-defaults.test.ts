@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `AbstractBaseRepository` supplies `create`, `update` and `delete` itself:
  * each delegates to its helper (`_create`, `_update`, `_delete`), which already
  * runs inside `safeQuery` and logs. A repository overrides one only to add

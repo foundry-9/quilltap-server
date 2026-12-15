@@ -17,7 +17,7 @@
  * one; the block is hidden when every row is.
  *
  * Modelled on `components/wardrobe/outfit-selector.tsx`.
- * Design of record: docs/developer/features/disguises.md ("Arrivals").
+ * Design of record: docs/developer/features/complete/disguises.md ("Arrivals").
  *
  * @module components/disguises/disguise-selector
  */

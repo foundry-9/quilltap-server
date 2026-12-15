@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Bundled plugins moved onto the contract-1 plugin SDK
  * (refactor-4-17-first-party-plugins.md §6 Phase 6 on, §7).
  *

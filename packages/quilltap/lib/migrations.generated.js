@@ -1127,5 +1127,21 @@ module.exports = [
   {
     "id": "copy-file-metadata-beside-links-v1",
     "description": "Files: copy each files row's metadata beside its document-store link (link meta and subjects)"
+  },
+  {
+    "id": "move-file-row-facts-onto-links-v1",
+    "description": "Files: move each files row's caption, project and re-filed folder onto its link; archive bundles get sidecars"
+  },
+  {
+    "id": "drop-files-table-v1",
+    "description": "Files: drop the retired files table once every row is accounted for"
+  },
+  {
+    "id": "add-history-and-scene-close-tables-v1",
+    "description": "The running history and scene closes: histories, sweep cursors, filings, the close ledger"
+  },
+  {
+    "id": "reembed-whisper-conversation-chunks-v1",
+    "description": "Scriptorium: chunks holding a whisper re-embedded from the room's view (#698)"
   }
 ];

@@ -18,7 +18,6 @@ import {
   findUniqueMatch,
   findAllMatches,
   parseQtapUri,
-  generateUnifiedDiff,
   type DocEditScope,
 } from '@/lib/doc-edit';
 import { postLibrarianWriteAnnouncement, contentHiddenFromCharacters } from '@/lib/services/librarian-notifications/writer';
@@ -73,6 +72,7 @@ import {
 } from './shared';
 import { truncateText } from '@/lib/utils/truncate-text';
 import { getErrorMessage } from '@/lib/error-utils';
+import { glyphHiddenUnifiedDiff, hideGlyphSvg, restoreHiddenGlyphSvg } from '@/lib/doc-edit/glyph-redaction';
 
 /**
  * Get the line number for a character offset in content.
@@ -156,7 +156,11 @@ export async function handleReadFile(
   // A path with no document may hold an upload — every chat upload is a
   // blob, .md and .txt included; the core reads it as the editor does (bug
   // 260, #134).
-  const { content: rawContent, mtime, size } = await readDocument(resolved);
+  const read = await readDocument(resolved);
+  const { mtime, size } = read;
+  // An item file's glyph SVG never reaches a model (line for line, so the
+  // line numbers below are the file's own).
+  const rawContent = hideGlyphSvg(resolved.relativePath, read.content);
   const mime = detectMimeFromExtension(resolved.relativePath);
 
   let content: string | unknown = rawContent;
@@ -326,6 +330,8 @@ export async function handleWriteFile(
   } catch {
     previousContent = null;
   }
+  // A glyph SVG the character was shown as a placeholder is written back as it was.
+  contentToWrite = restoreHiddenGlyphSvg(resolved.relativePath, contentToWrite, previousContent);
 
   // #655: a whole-file overwrite that drops most of an existing file is far
   // more often a model retyping a long text and stopping partway than a
@@ -391,7 +397,7 @@ export async function handleWriteFile(
       scope: announceScope,
       mountPoint: publishedMountPoint(resolved, input.mount_point),
       origin,
-      change: { kind: 'edited', diff: generateUnifiedDiff(previousContent, contentToWrite, displayTitle) },
+      change: { kind: 'edited', diff: glyphHiddenUnifiedDiff(resolved.relativePath, previousContent, contentToWrite, displayTitle) },
       hiddenFromCharacters,
     });
   }
@@ -491,10 +497,14 @@ export async function handleStrReplace(
   // span, so a typographic-tier match rewrites the file's punctuation in that
   // span to whatever the caller supplied — which is what str_replace means:
   // the caller dictates the new bytes of the passage it named.
-  const newContent =
+  // A glyph placeholder in the replacement is written as the glyph it stood for.
+  const newContent = restoreHiddenGlyphSvg(
+    resolved.relativePath,
     content.substring(0, matchResult.index) +
-    input.replace +
-    content.substring(matchResult.index + matchResult.length);
+      input.replace +
+      content.substring(matchResult.index + matchResult.length),
+    content,
+  );
 
   const { mtime } = await writeDocument(resolved, newContent);
 
@@ -509,7 +519,7 @@ export async function handleStrReplace(
     scope: scope as 'project' | 'document_store' | 'general',
     mountPoint: publishedMountPoint(resolved, input.mount_point),
     origin: await resolveActorOrigin(context),
-    change: { kind: 'edited', diff: generateUnifiedDiff(content, newContent, displayTitle) },
+    change: { kind: 'edited', diff: glyphHiddenUnifiedDiff(resolved.relativePath, content, newContent, displayTitle) },
     hiddenFromCharacters: contentHiddenFromCharacters(newContent, resolved.relativePath),
   });
 
@@ -614,10 +624,12 @@ export async function handleInsertText(
     }
   }
 
-  const newContent =
-    content.substring(0, insertOffset) +
-    input.content +
-    content.substring(insertOffset);
+  // A glyph placeholder in the inserted text is written as the glyph it stood for.
+  const newContent = restoreHiddenGlyphSvg(
+    resolved.relativePath,
+    content.substring(0, insertOffset) + input.content + content.substring(insertOffset),
+    content,
+  );
 
   const { mtime } = await writeDocument(resolved, newContent);
 
@@ -632,7 +644,7 @@ export async function handleInsertText(
     scope: scope as 'project' | 'document_store' | 'general',
     mountPoint: publishedMountPoint(resolved, input.mount_point),
     origin: await resolveActorOrigin(context),
-    change: { kind: 'edited', diff: generateUnifiedDiff(content, newContent, displayTitle) },
+    change: { kind: 'edited', diff: glyphHiddenUnifiedDiff(resolved.relativePath, content, newContent, displayTitle) },
     hiddenFromCharacters: contentHiddenFromCharacters(newContent, resolved.relativePath),
   });
 
@@ -693,13 +705,15 @@ export async function handleGrep(
     absolutePath: string,
     displayPath: string,
     mountPointName?: string,
-    makeUri?: (relPath: string) => string
+    makeUri?: (relPath: string) => string,
+    storePath: string = displayPath,
   ): Promise<void> => {
     if (matches.length >= maxResults) return;
     if (!isTextFile(absolutePath)) return;
 
     try {
-      const content = await fs.readFile(absolutePath, 'utf-8');
+      // An item file's glyph SVG is never searched or shown (line for line).
+      const content = hideGlyphSvg(storePath, await fs.readFile(absolutePath, 'utf-8'));
 
       // For diacritics normalization, we need custom matching
       if (input.normalize_diacritics !== false && !input.is_regex) {
@@ -792,7 +806,7 @@ export async function handleGrep(
             if (input.path && !relativePath.startsWith(input.path)) continue;
             if (isBlocked && isBlocked(relativePath)) continue;
             const displayPath = displayPrefix ? `${displayPrefix}/${relativePath}` : relativePath;
-            await searchFile(fullPath, displayPath, mountPointName, makeUri);
+            await searchFile(fullPath, displayPath, mountPointName, makeUri, relativePath);
           }
         }
       };
@@ -805,12 +819,14 @@ export async function handleGrep(
   // Helper to search a blob of in-memory content (used for DB-backed stores
   // where bytes come from doc_mount_documents rather than the filesystem).
   const searchContent = (
-    content: string,
+    rawContent: string,
     displayPath: string,
     mountPointName?: string,
     makeUri?: (relPath: string) => string
   ): void => {
     if (matches.length >= maxResults) return;
+    // An item file's glyph SVG is never searched or shown (line for line).
+    const content = hideGlyphSvg(displayPath, rawContent);
     if (input.normalize_diacritics !== false && !input.is_regex) {
       const normalizedMatches = findAllMatches(content, input.query, {
         caseSensitive: input.case_sensitive ?? false,

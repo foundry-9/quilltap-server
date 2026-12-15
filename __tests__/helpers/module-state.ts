@@ -1,6 +1,6 @@
 /**
  * Module-level mutable state in server code, as the process-wide state rule
- * counts it (docs/developer/features/refactor-4-17-layering.md §5.4;
+ * counts it (docs/developer/features/complete/refactor-4-17-layering.md §5.4;
  * "Process-wide state" in docs/developer/rules/platform.md). Read by
  * `__tests__/unit/architecture/module-state.test.ts`.
  *

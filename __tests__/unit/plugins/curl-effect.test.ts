@@ -1,6 +1,3 @@
-/**
- * @jest-environment node
- */
 import { plugin } from '@/plugins/dist/qtap-plugin-curl/index';
 import { CURL_NO_DELETE_NOTE, CURL_READ_ONLY_NOTE, curlCallEffect, isReadOnlyCurlCall } from '@/plugins/dist/qtap-plugin-curl/curl-tool';
 import { isComputedToolEffect, toolEffectSpecFromDeclaration } from '@/lib/tools/effect-types';

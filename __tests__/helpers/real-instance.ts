@@ -21,7 +21,7 @@
  *   - the integrity-check and checkpoint timers of the three databases and
  *     the instance lock, which would otherwise keep the worker alive.
  *
- * See `__tests__/unit/lib/repositories/single-user-equivalence.integration.test.ts`
+ * See `__tests__/integration/lib/repositories/single-user-equivalence.integration.test.ts`
  * for the block to copy.
  */
 

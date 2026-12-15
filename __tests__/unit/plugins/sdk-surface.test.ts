@@ -1,8 +1,4 @@
 /**
- * @jest-environment node
- */
-
-/**
  * The run-time surface of each plugin SDK entry
  * (refactor-4-17-plugin-contract.md §5.1, §5.3, §7 Phase 5).
  *

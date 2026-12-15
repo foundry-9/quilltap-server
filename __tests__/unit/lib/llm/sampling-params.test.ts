@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `withoutSamplingParameters` is what the connection-profiles repository and
  * the strip-anthropic-sampling-parameters migration use to clean a profile's
  * parameters blob for a provider that refuses temperature / top_p / top_k.

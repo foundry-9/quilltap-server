@@ -11,7 +11,9 @@
  * its id — one more duplicated store row per restore generation.
  *
  * This helper lets the replay recognise the carried rows and skip re-ingesting,
- * so the archived rows restore intact. It is deliberately a small, pure check
+ * so the archived store rows restore intact (and the row is folded onto the
+ * archived link that holds its bytes; since refactor 4.17 Phase 11 no `files`
+ * row is written for it). It is deliberately a small, pure check
  * (the fix the v4 notes deferred, ported without any phase reorder).
  *
  * It applies to project-bound files as well (bug 185): a project restored
@@ -21,7 +23,7 @@
  * @module backup/restore/carried-store-rows
  */
 
-import { parseMountBlobStorageKey, buildMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
+import { parseLegacyMountBlobKey, legacyMountBlobKey } from '@/lib/files/legacy-file-row';
 
 /** Just enough of a blob row to pair originals with their remapped selves. */
 interface BlobIdentity {
@@ -61,12 +63,12 @@ export function makeCarriedStoreRowsResolver(
 
   return (storageKey) => {
     if (!storageKey) return null;
-    const parsed = parseMountBlobStorageKey(storageKey);
+    const parsed = parseLegacyMountBlobKey(storageKey);
     if (!parsed) return null; // not a mount blob → first-gen file, ingest it
     const blobIdx = blobIndexById.get(parsed.blobId);
     if (blobIdx === undefined) return null; // blob not carried → ingest it
     const remappedBlobId = remappedBlobs[blobIdx]?.id ?? parsed.blobId;
     const remappedMountId = mountIdRemap.get(parsed.mountPointId) ?? parsed.mountPointId;
-    return buildMountBlobStorageKey(remappedMountId, remappedBlobId);
+    return legacyMountBlobKey(remappedMountId, remappedBlobId);
   };
 }

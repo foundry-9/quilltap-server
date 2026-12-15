@@ -56,6 +56,18 @@ describe('describeModerationRefusal', () => {
     expect(text).toContain('will be refused again')
   })
 
+  it('quotes the provider\'s own refusal sentence when it gave one (#640)', () => {
+    const text = describeModerationRefusal('refusal', 'OPENAI', 'gpt-5', 'I cannot help with that.')!
+    expect(text).toContain('said "I cannot help with that."')
+    expect(text).toContain('will be refused again')
+    expect(describeModerationRefusal('refusal', 'OPENAI', 'gpt-5', '  ')).not.toContain('said')
+  })
+
+  it('quotes at most 400 characters of the sentence (#640)', () => {
+    const text = describeModerationRefusal('refusal', 'OPENAI', 'gpt-5', 'x'.repeat(1000))!
+    expect(text).not.toContain('x'.repeat(401))
+  })
+
   it('returns null for a non-moderation stop so callers fall through', () => {
     expect(describeModerationRefusal('stop', 'OPENAI', 'gpt-5')).toBeNull()
     expect(describeModerationRefusal(null, 'OPENAI', 'gpt-5')).toBeNull()

@@ -18,7 +18,45 @@ import {
   resolveAndCheckComponentItems,
   wardrobeItemOwnPath,
   type CharacterVaultWardrobe,
+  type WardrobeDuplicateFile,
 } from './vault-parsers';
+
+/** An item whose slug an earlier item (in path order) already holds. */
+export interface WardrobeSlugClash {
+  slug: string;
+  /** The item that loses the slug: reachable by its UUID only. */
+  item: WardrobeItem;
+  /** The item that holds the slug. */
+  heldBy: WardrobeItem;
+}
+
+/**
+ * The slug index of one store's wardrobe items, and the items that lose a
+ * slug to an earlier one. The one rule for a slug clash: the first item (in
+ * the order given — the reader's path order) to slugify to a slug holds it;
+ * a later item with the same slug is left out of the index and is addressable
+ * only by its UUID. An item whose title slugifies to nothing is indexed
+ * nowhere and is not a clash. Pure: the reader logs each clash, and the
+ * Almanack lists them.
+ */
+export function indexWardrobeItemsBySlug(items: readonly WardrobeItem[]): {
+  itemBySlug: Map<string, WardrobeItem>;
+  clashes: WardrobeSlugClash[];
+} {
+  const itemBySlug = new Map<string, WardrobeItem>();
+  const clashes: WardrobeSlugClash[] = [];
+  for (const item of items) {
+    const slug = slugifyWardrobeTitle(item.title);
+    if (slug.length === 0) continue;
+    const heldBy = itemBySlug.get(slug);
+    if (heldBy) {
+      clashes.push({ slug, item, heldBy });
+      continue;
+    }
+    itemBySlug.set(slug, item);
+  }
+  return { itemBySlug, clashes };
+}
 
 /**
  * Read a character's vault wardrobe and return a validated snapshot, or null
@@ -91,9 +129,12 @@ export async function readCharacterVaultWardrobe(
     const winnerPath = chooseIdWinners(parsed, wardrobeItemOwnPath);
     const items: WardrobeItem[] = [];
     const duplicatePaths = new Set<string>();
+    const duplicates: WardrobeDuplicateFile[] = [];
+    const pathById = new Map<string, string>();
     for (const { path, record } of parsed) {
       if (winnerPath.get(record.id) === path) {
         items.push(record);
+        pathById.set(record.id, path);
         continue;
       }
       logger.warn('Two Wardrobe files claim one id; this one is skipped and left alone', {
@@ -105,28 +146,20 @@ export async function readCharacterVaultWardrobe(
         context: 'wardrobe',
       });
       duplicatePaths.add(path);
+      duplicates.push({ path, keptPath: winnerPath.get(record.id) ?? '', itemId: record.id });
     }
 
     const itemById = new Map<string, WardrobeItem>();
-    const itemBySlug = new Map<string, WardrobeItem>();
-    const claimedSlugs = new Set<string>();
-    for (const item of items) {
-      itemById.set(item.id, item);
-      const slug = slugifyWardrobeTitle(item.title);
-      if (slug.length === 0 || claimedSlugs.has(slug)) {
-        if (slug.length > 0) {
-          logger.warn('Wardrobe items share a slug; later item only addressable by UUID', {
-            characterId: charId,
-            mountPointId,
-            slug,
-            itemId: item.id,
-            title: item.title,
-          });
-        }
-        continue;
-      }
-      claimedSlugs.add(slug);
-      itemBySlug.set(slug, item);
+    for (const item of items) itemById.set(item.id, item);
+    const { itemBySlug, clashes } = indexWardrobeItemsBySlug(items);
+    for (const clash of clashes) {
+      logger.warn('Wardrobe items share a slug; later item only addressable by UUID', {
+        characterId: charId,
+        mountPointId,
+        slug: clash.slug,
+        itemId: clash.item.id,
+        title: clash.item.title,
+      });
     }
 
     // Component refs resolve against this folder alone. A component in another
@@ -142,7 +175,7 @@ export async function readCharacterVaultWardrobe(
       duplicateCount: duplicatePaths.size,
       context: 'wardrobe',
     });
-    return { items, duplicatePaths };
+    return { items, duplicatePaths, duplicates, pathById };
   }
 
   // Folder empty (or missing) — fall through to legacy wardrobe.json so

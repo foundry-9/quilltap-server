@@ -2,14 +2,16 @@
  * OpenRouter Image Generation Provider Implementation
  *
  * Generates images via OpenRouter's chat completions API at
- * /api/v1/chat/completions with modalities: ["image", "text"].
+ * /api/v1/chat/completions with modalities: ["image", "text"] for a model
+ * that outputs both, and ["image"] for a model that outputs only images.
  *
  * Response format: OpenRouter returns images in message.images[] as
  * image_url objects with base64 data URIs. The aspect ratio and image
  * size are controlled via the top-level image_config parameter.
  *
- * Model discovery uses the OpenRouter models API, checking each model's
- * architecture.output_modalities for "image" support.
+ * Model discovery uses the OpenRouter models API filtered to image output
+ * (`output_modalities=image`), checking each model's
+ * architecture.output_modalities for "image" support (#639).
  */
 
 import type {
@@ -82,9 +84,59 @@ const FALLBACK_IMAGE_MODELS = [
   'openai/gpt-5-image-mini',
 ];
 
+/**
+ * The `modalities` a chat-completions image request asks for, given the
+ * model's listed output types: `['image']` for a model that outputs only
+ * images, else `['image', 'text']` (OpenRouter's image-generation guide; a
+ * model that cannot output text rejects a request that asks for it).
+ */
+export function imageRequestModalities(outputModalities: readonly string[] | null | undefined): string[] {
+  if (Array.isArray(outputModalities) && outputModalities.includes('image') && !outputModalities.includes('text')) {
+    return ['image'];
+  }
+  return ['image', 'text'];
+}
+
+/**
+ * Each image model's output types, as this process last learned them: from a
+ * listing (Fetch Models) or from an image-only retry that succeeded. Kept at
+ * module level, not on the provider, because the plugin builds a new provider
+ * for every call (#695): a per-instance map was always empty when a picture
+ * was drawn.
+ */
+const outputsByModel = new Map<string, readonly string[]>();
+
+/** Forget every model's output types (tests only). */
+export function clearKnownImageModelOutputs(): void {
+  outputsByModel.clear();
+}
+
 export class OpenRouterImageProvider implements ImageProvider {
   readonly provider = 'OPENROUTER';
   readonly supportedModels = [...FALLBACK_IMAGE_MODELS];
+
+  /** The image models OpenRouter lists, remembering each one's output types. */
+  private async listImageModels(apiKey: string): Promise<Array<{ id: string; outputs: readonly string[] }>> {
+    const models = await listOpenRouterModels(apiKey, 'modelList', { outputModalities: 'image' });
+    const imageModels: Array<{ id: string; outputs: readonly string[] }> = [];
+    for (const model of models) {
+      // OpenRouter lists a model's output types in architecture.output_modalities
+      // (an array); a model that outputs images includes "image" there (#538).
+      const outputModalities = model.architecture?.output_modalities;
+      if (Array.isArray(outputModalities) && outputModalities.includes('image')) {
+        imageModels.push({ id: model.id, outputs: outputModalities });
+        outputsByModel.set(model.id, outputModalities);
+      }
+    }
+
+    logger.debug('Filtered OpenRouter model list for image output', {
+      context: 'OpenRouterImageProvider.listImageModels',
+      listed: models.length,
+      imageModels: imageModels.length,
+      imageOnly: imageModels.filter((m) => !m.outputs.includes('text')).length,
+    });
+    return imageModels;
+  }
 
   async generateImage(
     params: ImageGenParams,
@@ -112,14 +164,26 @@ export class OpenRouterImageProvider implements ImageProvider {
       prompt += `\n\nUse a ${params.style} artistic style.`;
     }
 
-    // OpenRouter image generation uses the chat completions endpoint
-    // with modalities: ["image", "text"] and image_config for settings
+    // OpenRouter image generation uses the chat completions endpoint with
+    // modalities ["image", "text"], or ["image"] for a model that outputs only
+    // images (#639), and image_config for settings. What a model outputs is
+    // known when this process has listed the image models (Fetch Models);
+    // otherwise the request asks for both and, if OpenRouter answers a 4xx
+    // that is not a refusal, asks once more for the image alone.
+    const known = outputsByModel.get(model);
+    const modalities = imageRequestModalities(known);
+    logger.debug('Chose OpenRouter image request modalities', {
+      context: 'OpenRouterImageProvider.generateImage',
+      model,
+      modalities,
+      outputsKnown: known !== undefined,
+    });
     const body: Record<string, unknown> = {
       model,
       messages: [
         { role: 'user', content: prompt },
       ],
-      modalities: ['image', 'text'],
+      modalities,
     };
 
     // Build image_config for aspect ratio and quality/size settings
@@ -134,23 +198,58 @@ export class OpenRouterImageProvider implements ImageProvider {
       body.image_config = imageConfig;
     }
 
+    const post = (requestBody: Record<string, unknown>) => fetch(`${OPENROUTER_API_BASE}/chat/completions`, {
+      method: 'POST',
+      headers: openRouterHeaders(apiKey),
+      body: JSON.stringify(requestBody),
+      signal: callSignal('image'),
+    });
+
     try {
-      const response = await fetch(`${OPENROUTER_API_BASE}/chat/completions`, {
-        method: 'POST',
-        headers: openRouterHeaders(apiKey),
-        body: JSON.stringify(body),
-        signal: callSignal('image'),
-      });
+      let response = await post(body);
 
       if (!response.ok) {
         const errorText = await response.text();
-        logger.error('OpenRouter image generation API error', {
+        const firstStatus = response.status;
+        const mayBeImageOnly = known === undefined && modalities.length === 2
+          && response.status >= 400 && response.status < 500 && response.status !== 401 && response.status !== 429
+          && !isOpenRouterRefusalBody(errorText);
+        if (!mayBeImageOnly) {
+          logger.error('OpenRouter image generation API error', {
+            context: 'OpenRouterImageProvider.generateImage',
+            status: response.status,
+            error: errorText,
+            model,
+            modalities,
+          });
+          throw httpError(response.status, errorText);
+        }
+
+        // Expected for a model whose outputs this process has not learned yet:
+        // an image-only model rejects a request for text too. Not an error.
+        logger.debug('Retrying OpenRouter image generation with image output only', {
           context: 'OpenRouterImageProvider.generateImage',
-          status: response.status,
-          error: errorText,
+          model,
+          firstStatus,
+          firstError: errorText,
+        });
+        response = await post({ ...body, modalities: ['image'] });
+        if (!response.ok) {
+          const retryText = await response.text();
+          logger.error('OpenRouter image generation API error (image output only)', {
+            context: 'OpenRouterImageProvider.generateImage',
+            status: response.status,
+            error: retryText,
+            model,
+          });
+          // The first answer explains the failure better unless the retry was refused.
+          throw isOpenRouterRefusalBody(retryText) ? httpError(response.status, retryText) : httpError(firstStatus, errorText);
+        }
+        outputsByModel.set(model, ['image']);
+        logger.debug('Remembered OpenRouter model as image-only', {
+          context: 'OpenRouterImageProvider.generateImage',
           model,
         });
-        throw httpError(response.status, errorText);
       }
 
       const data = await response.json();
@@ -312,8 +411,9 @@ export class OpenRouterImageProvider implements ImageProvider {
 
   /**
    * Get available image generation models.
-   * Dynamically discovers models via the OpenRouter models API by checking
-   * each model's architecture.output_modalities for "image" support.
+   * Dynamically discovers models via the OpenRouter models API, asked for
+   * image-output models (image-only ones included, #639), by checking each
+   * model's architecture.output_modalities for "image" support.
    * Returns the static list if no API key is provided; with a key, throws on
    * transport failure or an empty result so the caller can fall back to
    * `supportedModels` and label the list as built-in rather than live.
@@ -326,23 +426,7 @@ export class OpenRouterImageProvider implements ImageProvider {
       return [...FALLBACK_IMAGE_MODELS];
     }
 
-    const models = await listOpenRouterModels(apiKey);
-    const imageModels: string[] = [];
-
-    for (const model of models) {
-      // OpenRouter lists a model's output types in architecture.output_modalities
-      // (an array); a model that outputs images includes "image" there (#538).
-      const outputModalities = model.architecture?.output_modalities;
-      if (Array.isArray(outputModalities) && outputModalities.includes('image')) {
-        imageModels.push(model.id);
-      }
-    }
-
-    logger.debug('Filtered OpenRouter model list for image output', {
-      context: 'OpenRouterImageProvider.getAvailableModels',
-      listed: models.length,
-      imageModels: imageModels.length,
-    });
+    const imageModels = (await this.listImageModels(apiKey)).map((m) => m.id);
 
     if (imageModels.length === 0) {
       throw new Error('OpenRouter listed no image-output models for this API key');

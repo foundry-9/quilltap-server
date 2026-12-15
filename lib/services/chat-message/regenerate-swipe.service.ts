@@ -42,6 +42,7 @@ import type { MemoryCascadeAction } from '@/lib/schemas/settings.types'
 import { releaseHeldAvatarRefreshes } from '@/lib/background-jobs/queue-service'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { getErrorMessage } from '@/lib/error-utils'
+import { cleanReplyAsSeat } from './reply-speaker-cleanup'
 
 const logger = createServiceLogger('RegenerateSwipeService')
 
@@ -187,7 +188,7 @@ export async function regenerateMessageAsSwipe({
 
   // Build the full provider-ready context (system prompt, multi-char attribution,
   // memory recall) — continue mode, no new user message.
-  const { formattedMessages } = await buildMessageContext(
+  const { formattedMessages, builtContext } = await buildMessageContext(
     {
       repos,
       userId,
@@ -240,7 +241,7 @@ export async function regenerateMessageAsSwipe({
   // the Inspector's per-message button finds a reply's calls by this id.
   const newSwipeId = crypto.randomUUID()
 
-  let content = ''
+  let streamed = ''
   let usage: { promptTokens: number; completionTokens: number; totalTokens: number } | undefined
   let rawResponse: unknown = null
   let reasoningContent: string | undefined
@@ -281,7 +282,7 @@ export async function regenerateMessageAsSwipe({
           characterId: character.id,
         })
       }
-      content += chunk.content
+      streamed += chunk.content
       onProgress?.({ kind: 'delta', content: chunk.content })
     }
     // Reasoning arrives cumulatively — keep the latest, never concatenate.
@@ -299,6 +300,19 @@ export async function regenerateMessageAsSwipe({
     if (chunk.rawResponse) rawResponse = chunk.rawResponse
     if (chunk.thoughtSignature) thoughtSignature = chunk.thoughtSignature
   }
+
+  // The same clean-up a turn's reply gets before it is filed: the seat's own
+  // leading name tag stripped, and the line cut where the model began another
+  // participant's turn. What is filed — and what its memories are drawn from —
+  // is this seat's words only.
+  const { cleaned: content } = cleanReplyAsSeat({
+    response: streamed,
+    seatNames: builtContext.seatNames,
+    character,
+    isMultiCharacter,
+    participantCharacters,
+    chatId: chat.id,
+  })
 
   // An empty reply (a content filter, a reasoning-only stream, an empty
   // understudy) is no alternative: refuse it before any write, so no blank

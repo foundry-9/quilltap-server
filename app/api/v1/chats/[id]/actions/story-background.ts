@@ -8,7 +8,8 @@
 import { NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
-import { findFileRowForId, resolveStoredFile, storedFileUrl } from '@/lib/files/stored-file-ref';
+import { resolveStoredFile, storedFileUrl } from '@/lib/files/stored-file-ref';
+import { storedFileNameOf } from '@/lib/files/stored-file-records';
 import { enqueueStoryBackgroundGeneration } from '@/lib/background-jobs/queue-service';
 import { resolveImageProfileForChat } from '@/lib/image-gen/profile-resolution';
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
@@ -50,7 +51,6 @@ export async function handleGetStoryBackground(
     }
 
     const { link } = resolved;
-    const file = await findFileRowForId(chat.storyBackgroundImageId, repos);
     const backgroundUrl = storedFileUrl(resolved.linkId);
     const linkSummary = link.sha256
       ? await getPhotoLinkSummaryBySha256(link.sha256, repos)
@@ -59,7 +59,7 @@ export async function handleGetStoryBackground(
     return successResponse({
       backgroundUrl,
       fileId: resolved.linkId,
-      filename: file?.originalFilename ?? link.originalFileName ?? link.fileName,
+      filename: storedFileNameOf(link),
       sha256: link.sha256,
       linkSummary,
     });
@@ -141,7 +141,9 @@ export async function handleRegenerateBackground(
         excludeImageProfileIds,
       });
     } else {
-      logger.info('[Chats v1] Story background generation already in progress', {
+      // Only a pending job of the same kind absorbs a request: a "Try
+      // uncensored" one is never folded into an ordinary one (#681).
+      logger.info('[Chats v1] Story background generation already queued; request absorbed', {
         chatId,
         jobId,
         imageProfileId,
@@ -152,6 +154,7 @@ export async function handleRegenerateBackground(
     return successResponse({
       message: isNew ? 'Story background regeneration queued' : 'Story background generation already in progress',
       queued: true,
+      isNew,
       jobId,
     });
   } catch (error) {

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * lib/llm/native-web-search.ts — whether a connection profile searches the
  * web on the provider's side.
  */

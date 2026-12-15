@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The theme editor lays out by the width of its pane, not of the window
  * (Calliope Live, Spec I decision 4): a split pane in a wide window must not
  * get the wide layout. So no viewport breakpoint (`sm:`, `md:`, `lg:`, `xl:`,

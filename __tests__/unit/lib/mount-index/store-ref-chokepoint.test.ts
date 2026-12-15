@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * One door for "which store does this reference mean": `matchStoreRef`
  * (`lib/mount-index/store-ref.ts`). A reference is a store's name, its id, or
  * a name it used to carry, and a hand-rolled `name === needle || id === ref`

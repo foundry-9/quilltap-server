@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The Almanack's phase-3 ledger collectors, run against a real in-memory SQLite
  * database so the SQL itself is exercised — the three defects here (bugs 19, 20,
  * 21) all live in the query text, not the TypeScript around it.

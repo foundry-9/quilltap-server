@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The OpenAI-style kit of refactor-4-17-first-party-plugins.md §5.7 and §5.8,
  * beyond what the stream-parity fixtures prove:
  *

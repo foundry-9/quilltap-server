@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `userId` is not a field of the data model (refactor-4-17-data-model-leftovers
  * §5.7 U3, Phase 9; §7). Quilltap has one user per instance: the `userId`
  * columns stay physically and the insert builders fill them

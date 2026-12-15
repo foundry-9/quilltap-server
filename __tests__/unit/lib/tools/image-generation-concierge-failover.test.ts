@@ -63,6 +63,7 @@ jest.mock('@/lib/files/tag-inheritance', () => ({ getInheritedTags: jest.fn(asyn
 jest.mock('@/lib/services/llm-logging.service', () => ({ logLLMCall: jest.fn(async () => undefined) }))
 jest.mock('@/lib/services/lantern-notifications/writer', () => ({
   postLanternImageNotification: jest.fn(async () => undefined),
+  readLanternImageAlert: jest.fn(async () => true),
 }))
 jest.mock('@/lib/services/concierge-notifications/writer', () => ({
   postConciergeRefusalAnnouncement: jest.fn(async () => null),
@@ -192,6 +193,19 @@ describe('generate_image — the bikini case', () => {
       filepath: '/api/v1/files/link-b1',
     })
     expect((postLanternImageNotification as jest.Mock).mock.calls[0][0].linkId).toBe('link-b1')
+  })
+
+  it('never hands a refused picture to an understudy the caller names as already refused (#680)', async () => {
+    const { house, kestrel } = wire()
+
+    const result = await executeImageGenerationTool(
+      { prompt: 'head-and-shoulders portrait of a woman in a bikini' },
+      { userId: USER, profileId: HOUSE.id, chatId: CHAT, excludeImageProfileIds: [KESTREL.id] },
+    )
+
+    expect(result.success).toBe(false)
+    expect(house.generateImage).toHaveBeenCalledTimes(1)
+    expect(kestrel.generateImage).not.toHaveBeenCalled()
   })
 
   it('with the Concierge off duty, fails with the trail and announces nothing', async () => {

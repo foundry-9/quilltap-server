@@ -1,8 +1,4 @@
 /**
- * @jest-environment node
- */
-
-/**
  * The host imports the plugin contract and nothing else of the SDK
  * (refactor-4-17-plugin-contract.md §5.1, §7 Phase 5).
  *

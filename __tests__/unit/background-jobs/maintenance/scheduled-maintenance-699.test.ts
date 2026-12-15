@@ -1,0 +1,135 @@
+/**
+ * The daily maintenance pass's #699 steps (lib/background-jobs/scheduled-maintenance.ts):
+ *
+ *  12. conversation chunks whose chat is gone are deleted;
+ *  13. embedding status rows whose entity or profile is gone are pruned,
+ *      after step 12 so the chunks it removed lose their status rows too;
+ *  14. the conversation render/embed reconcile runs daily, not only at start-up.
+ *
+ * Each step records its result in the summary, and one that throws is listed
+ * in `failures` without stopping the rest.
+ */
+
+jest.mock('@/lib/logger', () => {
+  const child = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() };
+  return { logger: { ...child, child: () => child } };
+});
+
+jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }));
+
+jest.mock('@/lib/instance-settings', () => ({
+  getLastMaintenanceSweepAt: jest.fn(async () => null),
+  setLastMaintenanceSweepAt: jest.fn(async () => undefined),
+}));
+
+jest.mock('@/lib/background-jobs/queue-service', () => ({
+  cleanupFinishedJobs: jest.fn(async () => ({ completed: 0, dead: 0 })),
+}));
+
+jest.mock('@/lib/background-jobs/maintenance/collapse-stale-chat-assets', () => ({
+  collapseStaleChatAssets: jest.fn(async () => ({ staleChats: 0, chatsCollapsed: 0, filesDeleted: 0 })),
+}));
+
+jest.mock('@/lib/background-jobs/maintenance/collapse-stale-chat-caches', () => ({
+  collapseStaleChatCaches: jest.fn(async () => ({
+    staleChats: 0, chatsCollapsed: 0, chatRowsCleared: 0, messageRowsCleared: 0,
+  })),
+}));
+
+jest.mock('@/lib/background-jobs/maintenance/sweep-orphaned-thumbnails', () => ({
+  sweepOrphanedThumbnails: jest.fn(async () => ({ scanned: 0, deleted: 0, unparseable: 0 })),
+}));
+
+jest.mock('@/lib/background-jobs/maintenance/fold-catchup', () => ({
+  enqueueFoldCatchups: jest.fn(async () => ({ enqueued: 0, deferred: 0 })),
+}));
+
+jest.mock('@/lib/background-jobs/maintenance/history-sweeps', () => ({
+  enqueueDueHistorySweeps: jest.fn(async () => ({ enqueued: 0, alreadyRunning: 0 })),
+}));
+
+jest.mock('@/lib/embedding/builtin-refit-policy', () => ({
+  checkBuiltinRefit: jest.fn(async () => ({ reason: null, enqueued: false })),
+}));
+
+jest.mock('@/lib/embedding/prune-embedding-status', () => ({ pruneEmbeddingStatus: jest.fn() }));
+
+jest.mock('@/lib/startup/reconcile-conversation-rendering', () => ({ reconcileConversationRendering: jest.fn() }));
+
+jest.mock('@/lib/terminal/pty-manager', () => ({ ptyManager: { get: jest.fn(() => undefined) } }));
+
+jest.mock('@/lib/background-jobs/interval-scheduler', () => ({
+  createIntervalScheduler: jest.fn(() => ({ start: jest.fn(), stop: jest.fn(), isRunning: jest.fn(() => false) })),
+}));
+
+import { runScheduledMaintenance } from '@/lib/background-jobs/scheduled-maintenance';
+import { getRepositories } from '@/lib/repositories/factory';
+import { pruneEmbeddingStatus } from '@/lib/embedding/prune-embedding-status';
+import { reconcileConversationRendering } from '@/lib/startup/reconcile-conversation-rendering';
+
+const order: string[] = [];
+const deleteOrphaned = jest.fn(async () => {
+  order.push('orphan-chunks');
+  return 4;
+});
+
+function installRepos() {
+  (getRepositories as jest.Mock).mockReturnValue({
+    docMountFileLinks: {
+      sweepOrphanedStoreChildren: jest.fn(async () => ({ links: 0, folders: 0, documents: 0 })),
+      sweepOrphanedFiles: jest.fn(async () => 0),
+    },
+    terminalSessions: {
+      cleanupClosedSessions: jest.fn(async () => ({ rows: 0, transcripts: 0 })),
+      sweepOrphanedTranscripts: jest.fn(async () => ({ scanned: 0, deleted: 0 })),
+    },
+    chats: { findAll: jest.fn(async () => []) },
+    memoryExtractionCursors: { findAllByChat: jest.fn(async () => new Map()) },
+    conversationChunks: { deleteOrphaned },
+  });
+}
+
+const PRUNED = {
+  deadEntityRows: { MOUNT_CHUNK: 1, MEMORY: 2, CONVERSATION_CHUNK: 4, HELP_DOC: 0 },
+  deadProfileRows: 3,
+  unreadable: [],
+};
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  order.length = 0;
+  installRepos();
+  (pruneEmbeddingStatus as jest.Mock).mockImplementation(async () => {
+    order.push('prune');
+    return { ...PRUNED, extra: 'not copied' };
+  });
+  (reconcileConversationRendering as jest.Mock).mockImplementation(async () => {
+    order.push('reconcile');
+    return { incompleteChats: 2, enqueued: 1, reused: 1, extra: 'not copied' };
+  });
+});
+
+describe('runScheduledMaintenance — the #699 steps', () => {
+  it('deletes orphaned chunks, then prunes status rows, then reconciles renders, recording each', async () => {
+    const summary = await runScheduledMaintenance();
+
+    expect(order).toEqual(['orphan-chunks', 'prune', 'reconcile']);
+    expect(summary.orphanedConversationChunks).toBe(4);
+    expect(summary.embeddingStatusPruned).toEqual(expect.objectContaining(PRUNED));
+    expect(summary.conversationRenders).toEqual({ incompleteChats: 2, enqueued: 1, reused: 1 });
+    expect(summary.failures).toEqual([]);
+  });
+
+  it('lists a failing step and still runs the ones after it', async () => {
+    deleteOrphaned.mockRejectedValueOnce(new Error('chunks table locked'));
+    (pruneEmbeddingStatus as jest.Mock).mockRejectedValueOnce(new Error('status table locked'));
+
+    const summary = await runScheduledMaintenance();
+
+    expect(summary.failures).toEqual(['orphan-conversation-chunks', 'embedding-status-prune']);
+    expect(summary.orphanedConversationChunks).toBe(0);
+    expect(summary.embeddingStatusPruned.deadProfileRows).toBe(0);
+    expect(reconcileConversationRendering).toHaveBeenCalledTimes(1);
+    expect(summary.conversationRenders.enqueued).toBe(1);
+  });
+});

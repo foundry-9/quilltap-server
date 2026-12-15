@@ -4,8 +4,6 @@
  * The fixture list is the measured table in the module doc: prefix semantics,
  * phrases, quote doubling, FTS operator words that must stay literal, `C++`
  * (the case that must NOT use the index), and the empty/punctuation queries.
- *
- * @jest-environment node
  */
 
 import {

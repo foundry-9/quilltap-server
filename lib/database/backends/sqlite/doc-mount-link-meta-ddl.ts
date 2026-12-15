@@ -7,7 +7,10 @@
  *
  * - `doc_mount_link_meta`, one row per link: category, source, measured
  *   dimensions, the generation record, the avatar cache key, the moderation
- *   verdict and the tags.
+ *   verdict, the tags and, for a file Quilltap re-filed into Quilltap Uploads
+ *   (`recovered/`, `restored/`), the folder it was filed under before
+ *   (`refiledFromFolder`, refactor 4.17 Phase 11: what the retired `files`
+ *   row's `folderPath` held for it).
  * - `doc_mount_link_subjects`, one row per (link, subject): the ids the file
  *   is "for" (was `files.linkedTo`).
  *
@@ -26,6 +29,8 @@
  * @module database/backends/sqlite/doc-mount-link-meta-ddl
  */
 
+import { getErrorMessage } from '@/lib/error-utils';
+
 export const DOC_MOUNT_LINK_META_TABLE = 'doc_mount_link_meta';
 export const DOC_MOUNT_LINK_SUBJECTS_TABLE = 'doc_mount_link_subjects';
 
@@ -42,6 +47,7 @@ export const DOC_MOUNT_LINK_META_DDL: readonly string[] = [
     "generationKey" TEXT,
     "generationModeration" TEXT,
     "tags" TEXT NOT NULL DEFAULT '[]',
+    "refiledFromFolder" TEXT,
     "createdAt" TEXT NOT NULL,
     "updatedAt" TEXT NOT NULL
   )`,
@@ -69,6 +75,7 @@ export const DOC_MOUNT_LINK_META_COLUMNS = [
   'generationKey',
   'generationModeration',
   'tags',
+  'refiledFromFolder',
   'createdAt',
   'updatedAt',
 ] as const;
@@ -142,9 +149,35 @@ export function linkMetaRowParams(row: { linkId: string } & Partial<Record<(type
 /** What `exec` needs: better-sqlite3's `Database`, or anything shaped like it. */
 interface ExecDb {
   exec(sql: string): unknown;
+  prepare?(sql: string): { all(...params: unknown[]): unknown[] };
 }
 
-/** Create both tables and their indexes when they are absent. */
+/**
+ * Columns added to `doc_mount_link_meta` after its first release, each with
+ * the `ALTER TABLE` that adds it to a table made before it. The `CREATE`
+ * above already carries them, so a new table needs none.
+ */
+const ADDED_META_COLUMNS: ReadonlyArray<{ column: string; sql: string }> = [
+  // Refactor 4.17 Phase 11 (4.19): the folder a re-filed file was filed under.
+  { column: 'refiledFromFolder', sql: 'ALTER TABLE "doc_mount_link_meta" ADD COLUMN "refiledFromFolder" TEXT' },
+];
+
+/**
+ * Create both tables and their indexes when they are absent, and add any
+ * column a table made by an earlier release lacks. Idempotent.
+ */
 export function ensureDocMountLinkMetaTables(db: ExecDb): void {
   for (const statement of DOC_MOUNT_LINK_META_DDL) db.exec(statement);
+  const present = db.prepare
+    ? new Set((db.prepare('PRAGMA table_info("doc_mount_link_meta")').all() as Array<{ name: string }>).map((c) => c.name))
+    : null;
+  for (const added of ADDED_META_COLUMNS) {
+    if (present?.has(added.column)) continue;
+    try {
+      db.exec(added.sql);
+    } catch (error) {
+      // Without `prepare` the column's presence is learned by trying.
+      if (!/duplicate column/i.test(getErrorMessage(error))) throw error;
+    }
+  }
 }

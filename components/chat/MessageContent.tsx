@@ -32,6 +32,7 @@ import { QtapLink } from '@/components/qtap/QtapLink'
 import { HiddenInlineImage, useImagesHidden } from '@/components/quick-hide/images-hidden-context'
 import { MentionChipsContext, withMentionChips, type MentionChipData } from '@/components/chat/MentionChip'
 import { rehypeMentionMarkers } from '@/lib/chat/mention-markers'
+import { buildMountBlobUrl } from '@/lib/files/mount-file-url'
 
 // Internal links — same-origin, app-route paths starting with a single "/" —
 // must navigate via the Next.js router so they work inside the Electron shell
@@ -462,8 +463,7 @@ export default function MessageContent({
         !resolvedSrc.startsWith('data:') &&
         !resolvedSrc.startsWith('/')
       ) {
-        const encoded = resolvedSrc.split('/').map(encodeURIComponent).join('/')
-        resolvedSrc = `/api/v1/mount-points/${blobMountPointId}/blobs/${encoded}`
+        resolvedSrc = buildMountBlobUrl(blobMountPointId, resolvedSrc)
       }
       if (imagesHidden) {
         return <HiddenInlineImage alt={alt || undefined} />

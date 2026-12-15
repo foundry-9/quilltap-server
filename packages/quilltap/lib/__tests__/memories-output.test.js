@@ -6,8 +6,6 @@
  *
  * The database is a stand-in that answers the handful of queries each verb
  * issues; the graph scanners are stubbed to report what each case needs.
- *
- * @jest-environment node
  */
 
 'use strict';

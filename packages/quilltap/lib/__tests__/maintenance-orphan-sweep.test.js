@@ -6,8 +6,6 @@
  * sweep therefore deletes an orphan's document and blob payload itself, as the
  * server's `gcOrphanedFileRow` does. A bare `DELETE FROM doc_mount_files`
  * (what this step used to run) left that payload behind for good.
- *
- * @jest-environment node
  */
 
 'use strict';

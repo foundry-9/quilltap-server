@@ -90,6 +90,10 @@ export function topicsForCompletedJob(
       // character's vault, which the Scriptorium watches.
       return [{ topic: 'memories' }, { topic: 'mountPoints' }];
 
+    case 'HISTORY_SWEEP':
+      // An entry lands in the owner's store; the history card shows the filing.
+      return [{ topic: 'histories' }, { topic: 'mountPoints' }];
+
     case 'CONVERSATION_RENDER':
       // A rendered conversation lands in a document store; the Scriptorium and
       // the character conversations tab both watch that.
@@ -117,6 +121,9 @@ const REPOSITORY_TOPICS: Record<string, RealtimeTopic> = {
   docMountFileLinks: 'mountPoints',
   docMountFolders: 'mountPoints',
   docMountDocuments: 'mountPoints',
+  histories: 'histories',
+  historyFilings: 'histories',
+  historySweepCursors: 'histories',
 };
 
 /**
@@ -159,6 +166,8 @@ const TOPIC_ID_FIELDS: Record<RealtimeTopic, readonly string[]> = {
   // Themes are installed and hot-loaded in the parent only
   // (`lib/themes/hot-load.ts`).
   themes: [],
+  // Collection-wide: the history cards re-read their own owner's history.
+  histories: [],
 };
 
 /**

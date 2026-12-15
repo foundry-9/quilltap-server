@@ -8,7 +8,7 @@
  * mutation can be pending for a while; it is refused while an autonomous run
  * is running.
  *
- * Design of record: docs/developer/features/disguises.md ("The Salon").
+ * Design of record: docs/developer/features/complete/disguises.md ("The Salon").
  *
  * @module lib/hooks/use-wear-disguise
  */

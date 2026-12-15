@@ -27,6 +27,8 @@ export interface SessionUser {
 export interface Session {
   user: SessionUser;
   expires: string;
+  /** This instance's workspace scope id; the saved tab layout is keyed by it (#663). */
+  instanceId?: string | null;
 }
 
 export type SessionStatus = "loading" | "authenticated" | "unauthenticated";
@@ -78,6 +80,16 @@ function CustomSessionProvider({
   // the status stays "loading".
   const instanceReady = useInstanceReady();
 
+  /**
+   * After a failure that is not the server saying "not ready" or "locked":
+   * keep a live session as it is (an authenticated workspace stays up while
+   * the retry runs), otherwise stay "loading" until an answer comes.
+   */
+  const holdSessionWhileRetrying = useCallback(() => {
+    console.debug("[Session] Session fetch failed; keeping a live session, else loading, while retrying");
+    setStatus((prev) => (prev === "authenticated" ? prev : "loading"));
+  }, []);
+
   const fetchSession = useCallback(async (): Promise<Session | null> => {
     try {
       // In single-user mode, session endpoint always returns the user
@@ -100,9 +112,13 @@ function CustomSessionProvider({
           setServerNotReady(true);
           return null;
         }
-        // Other errors - log and retry on the slow interval
-        console.error("Failed to fetch session, will retry");
-        setStatus("loading");
+        // Any other refusal (a 4xx) is the server's deliberate answer, and
+        // asking every five seconds would only repeat it: retry on the slow
+        // interval. A live session is kept, so one refused refetch does not
+        // tear down the rail and workspace (#683).
+        console.error("Failed to fetch session, will retry", { status: response.status });
+        setServerNotReady(false);
+        holdSessionWhileRetrying();
         return null;
       }
       setServerNotReady(false);
@@ -113,6 +129,7 @@ function CustomSessionProvider({
         const newSession: Session = {
           user: data.user,
           expires: data.expires,
+          instanceId: typeof data.instanceId === 'string' ? data.instanceId : null,
         };
         setSession(newSession);
         setStatus("authenticated");
@@ -123,12 +140,16 @@ function CustomSessionProvider({
         return null;
       }
     } catch (error) {
-      console.error("Failed to fetch session:", error);
-      setSession(null);
-      setStatus("unauthenticated");
+      // A thrown fetch is a network failure (the server restarting, a blip),
+      // not an answer: like a 5xx, retry on the fast path. Never mark the user
+      // unauthenticated for it — that drew the rail-less shell and dropped the
+      // workspace until the five-minute refetch (#683).
+      console.error("Failed to fetch session, retrying shortly:", error);
+      holdSessionWhileRetrying();
+      setServerNotReady(true);
       return null;
     }
-  }, []);
+  }, [holdSessionWhileRetrying]);
 
   // Initial fetch, once the instance is ready
   useEffect(() => {

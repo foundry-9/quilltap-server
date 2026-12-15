@@ -39,6 +39,7 @@ export {
 // Participant Resolution
 export {
   resolveRespondingParticipant,
+  resolveOperatorFloor,
   loadAllParticipantData,
   getRoleplayTemplate,
   getActiveCharacterParticipants,

@@ -5,8 +5,6 @@
  * Escapes were hard-coded in twelve files, and only `logs`, `memories` and
  * `sync` checked whether stdout was a terminal; `db --lock-status` piped into
  * a file carried `ESC[31m`. Every escape now comes from `lib/cli/colour.js`.
- *
- * @jest-environment node
  */
 
 'use strict';

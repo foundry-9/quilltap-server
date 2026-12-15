@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The blob table joins the boot-time structural check. The link repository
  * inserts into `doc_mount_blobs` with raw SQL, so on a brand-new instance
  * nothing had created the table before first-startup seeding linked the

@@ -153,6 +153,25 @@ export function parseSendDate(sendDate: number | string): Date {
   return Number.isNaN(parsed.getTime()) ? new Date() : parsed
 }
 
+/**
+ * The parts of a SillyTavern message's `extra` that have a Quilltap field:
+ * the model's reasoning (shown, never re-fed) and which model wrote it.
+ */
+export function stMessageExtras(extra: Record<string, unknown> | undefined): {
+  reasoningContent?: string
+  modelName?: string
+} {
+  if (!extra) return {}
+  const result: { reasoningContent?: string; modelName?: string } = {}
+  if (typeof extra.reasoning === 'string' && extra.reasoning.trim()) {
+    result.reasoningContent = extra.reasoning
+  }
+  if (typeof extra.model === 'string' && extra.model.trim()) {
+    result.modelName = extra.model
+  }
+  return result
+}
+
 // ============================================================================
 // Multi-Character Import
 // ============================================================================
@@ -185,9 +204,12 @@ export async function importMultiCharacterChat(
     string,
     {
       entityId: string
+      participantId: string
       connectionProfileId?: string
     }
   >()
+  // One seat per character, even when several speakers map to them.
+  const participantByEntity = new Map<string, string>()
 
   const createdEntities: { characters: Character[] } = {
     characters: [],
@@ -298,13 +320,23 @@ export async function importMultiCharacterChat(
       continue
     }
 
+    const seatedParticipantId = participantByEntity.get(entityId)
+    if (seatedParticipantId) {
+      speakerToEntity.set(mapping.speakerName, { entityId, participantId: seatedParticipantId, connectionProfileId })
+      importLogger.debug('Speaker shares an existing seat', { speakerName: mapping.speakerName, entityId })
+      continue
+    }
+
+    const participantId = crypto.randomUUID()
+    participantByEntity.set(entityId, participantId)
     speakerToEntity.set(mapping.speakerName, {
       entityId,
+      participantId,
       connectionProfileId,
     })
 
     participants.push({
-      id: crypto.randomUUID(),
+      id: participantId,
       type: 'CHARACTER',
       characterId: entityId,
       controlledBy,
@@ -386,6 +418,7 @@ export async function importMultiCharacterChat(
         const swipeContent = msg.swipes![swipeIdx]
         if (!swipeContent && swipeContent !== '') continue
 
+        const swipeInfo = msg.swipe_info?.[swipeIdx]
         await repos.chats.addMessage(chat.id, {
           id: crypto.randomUUID(),
           type: 'message',
@@ -393,13 +426,15 @@ export async function importMultiCharacterChat(
           content: swipeContent,
           swipeGroupId,
           swipeIndex: swipeIdx,
+          participantId: entityInfo.participantId,
+          ...stMessageExtras(swipeInfo?.extra ?? (swipeIdx === (msg.swipe_id ?? 0) ? msg.extra : undefined)),
           rawResponse: {
             speakerName,
             ...msg.extra,
-            swipe_info: msg.swipe_info?.[swipeIdx],
+            swipe_info: swipeInfo,
           },
           attachments: [],
-          createdAt: parseSendDate(msg.send_date).toISOString(),
+          createdAt: parseSendDate(swipeInfo?.send_date ?? msg.send_date).toISOString(),
         })
         messageCount++
       }
@@ -411,6 +446,8 @@ export async function importMultiCharacterChat(
         content: msg.mes || '',
         swipeGroupId: null,
         swipeIndex: null,
+        participantId: entityInfo.participantId,
+        ...stMessageExtras(msg.extra),
         rawResponse: {
           speakerName,
           ...msg.extra,
@@ -512,8 +549,9 @@ export async function importLegacyChat(
   const now = new Date().toISOString()
   const participants: ChatParticipantBase[] = []
 
+  const characterParticipantId = crypto.randomUUID()
   participants.push({
-    id: crypto.randomUUID(),
+    id: characterParticipantId,
     type: 'CHARACTER',
     characterId,
     controlledBy: 'llm',
@@ -553,7 +591,10 @@ export async function importLegacyChat(
       role: msg.role,
       content: msg.content,
       swipeGroupId: msg.swipeGroupId || null,
-      swipeIndex: msg.swipeIndex || null,
+      swipeIndex: msg.swipeIndex ?? null,
+      // The character's lines are theirs; the user has no seat in this chat.
+      participantId: msg.role === 'ASSISTANT' ? characterParticipantId : null,
+      ...stMessageExtras(msg.rawResponse ?? undefined),
       rawResponse: msg.rawResponse || null,
       attachments: [],
       createdAt: msg.createdAt.toISOString(),

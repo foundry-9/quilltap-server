@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `LLMLogsRepository` against a real in-memory SQLite database standing in for
  * the LLM logs file, for the reads whose filters compare against null:
  * `findStandalone` (`$eq: null` on three columns) and the token-usage sums

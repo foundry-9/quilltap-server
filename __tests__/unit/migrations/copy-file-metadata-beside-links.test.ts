@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `copy-file-metadata-beside-links-v1` (refactor 4.17 file identity spec
  * §5.5, Phase 7) against real SQLite: a main database and an encrypted
  * mount-index file, as the migration opens them.
@@ -261,6 +259,8 @@ describe('copy-file-metadata-beside-links-v1', () => {
       generationKey: 'roll-key',
       generationModeration: 'uncensored-routed',
       tags: JSON.stringify([CHARACTER]),
+      // Added by refactor 4.17 Phase 11; the backfill leaves it empty.
+      refiledFromFolder: null,
       createdAt: at(1),
       updatedAt: at(1),
     });

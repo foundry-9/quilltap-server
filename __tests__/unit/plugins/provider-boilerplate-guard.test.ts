@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A provider moved onto the contract-1 SDK is built with `defineProvider`
  * and writes none of the boilerplate the kit derives
  * (refactor-4-17-first-party-plugins.md §5.6, §7 Phase 8).

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The brief Aurora is handed: each tier's parts, the numbering that makes
  * existing pieces reusable, and that one unreadable part costs only itself.
  */

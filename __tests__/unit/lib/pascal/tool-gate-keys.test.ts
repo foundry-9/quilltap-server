@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The gate-key census behind the Inventory title lint, through the real
  * discovery code: every literal inventory key in either gate clause, and an
  * honest account of what could not be read — a failed listing, a file listed

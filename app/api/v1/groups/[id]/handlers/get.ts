@@ -17,6 +17,7 @@ import {
 } from '../actions';
 import type { RequestContext } from '@/lib/api/middleware';
 import { API } from '@/lib/api/contract';
+import { handleGetHistory, handleHistoryFiling, handleHistorySweepNow, handlePutHistory } from '@/lib/history/routes/owner-history-actions';
 
 
 /**
@@ -33,6 +34,7 @@ export async function handleGet(
     {
       members: () => handleGetMembers(groupId, ctx),
       'get-state': () => handleGetState(groupId, ctx),
+      history: () => handleGetHistory('group', groupId),
     },
     () => handleGetDefault(groupId, ctx)
   );

@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * Unit tests for useExportData hook
  * Tests export data management, entity selection, and export workflow
  */

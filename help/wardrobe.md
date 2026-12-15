@@ -279,7 +279,7 @@ When you create a chat, the **Starting Outfit** section asks, for each character
 - **Start undressed**: the character starts with nothing equipped.
 - **Same as last conversation**: when you continue an earlier chat, everyone keeps what they last wore.
 
-The dialog starts a character on **Same as last conversation** when continuing a chat, on **Let character choose** if **Let this character choose their opening outfit** is ticked on their Aurora page, on **Use defaults** if they have default items, and otherwise on **Compose outfit** with the panel open. If you chose a **Play As** character for yourself, that character appears here too.
+The dialog starts a character on **Same as last conversation** when continuing a chat, on **Let character choose** if **Let this character choose their opening outfit** is ticked on their Aurora page, on **Use defaults** if they have default items, and otherwise on **Compose outfit** with the panel open. Every character you play appears here too.
 
 ### How "Let character choose" behaves
 

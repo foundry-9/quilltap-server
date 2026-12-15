@@ -11,7 +11,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler, RequestContext } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
-import { findFileRowForId, storedFileUrl } from '@/lib/files/stored-file-ref';
+import { storedFileUrl } from '@/lib/files/stored-file-ref';
+import { storedMimeTypeOf } from '@/lib/files/stored-file-records';
 import { requireLinkIdField } from '@/lib/api/stored-file-field';
 import { themeRegistry } from '@/lib/themes/theme-registry';
 import { ThemePreferenceSchema, type ThemePreference } from '@/lib/themes/types';
@@ -219,17 +220,19 @@ async function handleSetAvatar(req: NextRequest, { user, repos }: RequestContext
     const check = await requireLinkIdField(imageId, 'imageId', repos);
     if (!check.ok) return check.response;
     const { link } = check;
-    // Verify the file is a picture: the row's category where a row describes
-    // it, else the link's type.
-    const fileEntry = await findFileRowForId(imageId, repos);
+    // Verify the file is a picture: its meta's category where Quilltap
+    // recorded one, else the link's stored type.
+    const meta = (await repos.docMountLinkMeta.findByLinkIds([link.id])).get(link.id) ?? null;
     const validCategories = ['IMAGE', 'AVATAR'];
-    if (fileEntry ? !validCategories.includes(fileEntry.category) : !(link.originalMimeType ?? '').startsWith('image/')) {
+    const mimeType = storedMimeTypeOf(link);
+    logger.debug('[User Profile v1] Checking the avatar is a picture', { imageId, category: meta?.category ?? null, mimeType });
+    if (meta ? !validCategories.includes(meta.category) : !mimeType.startsWith('image/')) {
       logger.warn('[User Profile v1] File category invalid for avatar', {
         imageId,
-        category: fileEntry?.category ?? null,
-        mimeType: link.originalMimeType ?? null,
+        category: meta?.category ?? null,
+        mimeType,
       });
-      return badRequest(`Invalid file category. Expected IMAGE or AVATAR, got ${fileEntry?.category ?? link.originalMimeType ?? 'unknown'}`);
+      return badRequest(`Invalid file category. Expected IMAGE or AVATAR, got ${meta?.category ?? mimeType}`);
     }
     imageUrl = storedFileUrl(link.id);
   }

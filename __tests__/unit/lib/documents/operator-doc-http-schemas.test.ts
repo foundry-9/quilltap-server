@@ -1,8 +1,4 @@
 /**
- * @jest-environment node
- */
-
-/**
  * The document request shapes accept the `mountPoint: null` a chat's
  * open-document row carries for a document outside any store (Quilltap
  * General, the project). Document Mode echoes that row back on every save;

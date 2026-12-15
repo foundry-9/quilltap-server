@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The one query stop-word list (refactor-4-17-first-party-plugins.md §5.11).
  *
  * `QUERY_STOP_WORDS` must equal the built-in embeddings plugin's `STOP_WORDS`:

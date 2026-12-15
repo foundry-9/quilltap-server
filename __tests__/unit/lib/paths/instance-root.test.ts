@@ -4,8 +4,6 @@
  * Docker and the three platforms. Everything about the process is an
  * argument, so nothing here touches the real registry, home folder or
  * environment.
- *
- * @jest-environment node
  */
 
 import path from 'path'

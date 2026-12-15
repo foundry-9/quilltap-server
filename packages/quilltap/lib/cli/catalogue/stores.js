@@ -182,6 +182,25 @@ module.exports = [
     handler: ['docs-commands', 'find'],
   },
   {
+    name: 'stores which',
+    summary: 'Show where a file\'s contents are already stored',
+    grammar: '<file|sha256> [--uri]',
+    details:
+      'Hashes the local file (SHA-256), or takes a hash of 64 hex digits, and lists every place in every store that ' +
+      'holds exactly those bytes, oldest first. "filed" says whether Quilltap filed it (it has a category and shows ' +
+      'among the Library\'s files and pickers). Nothing listed means the contents are not stored here. A picture ' +
+      'Quilltap converted to WebP when it was stored matches its stored WebP, not the original you uploaded.',
+    args: [{ name: 'target', required: true, complete: 'file', summary: 'A local file, or its SHA-256' }],
+    flags: [uri],
+    effect: 'read',
+    needsServer: 'never',
+    // Not a tool of `quilltap mcp`: its argument may be a host file.
+    mcp: false,
+    examples: ['quilltap stores which ~/Pictures/lighthouse.webp --instance Sandbox', 'quilltap stores which 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 --instance Sandbox'],
+    output: 'StoreWhich',
+    handler: ['docs-commands', 'which'],
+  },
+  {
     name: 'stores grep',
     summary: 'Search inside extracted text, or by meaning with --semantic',
     grammar: '<pattern> [--mount <name|id|all>] [-I] [-l] [--max N] [--context N] [--uri]\n' +
@@ -232,7 +251,7 @@ module.exports = [
     summary: "The bind mounts this instance's filesystem stores need under Docker",
     grammar: '[--format args]',
     details: '--format args prints only the docker run flags, one per line. With --json, data is { binds, skipped, ' +
-      'warnings, unsupported }. (--format json is the old spelling of --json, until 4.19.0.)',
+      'warnings, unsupported }. (--format json is the old spelling of --json, until 4.20.0.)',
     // --format is a text-mode choice (its json value is an old spelling of --json): not an input of `quilltap mcp`.
     flags: [{ name: 'format', type: 'enum', values: ['args', 'json'], value: 'args', mcp: false, summary: 'args: only the docker run flags; default: a table' }],
     effect: 'read',

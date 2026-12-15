@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The stale-chat window is read the same way on both sides (#509).
  *
  * The server reads `instance_settings['dataRetention']` through

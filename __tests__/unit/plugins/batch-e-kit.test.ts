@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Batch E on the provider kit (refactor-4-17-first-party-plugins.md §6
  * Phase 10): what the move changed beyond the recorded chat streams.
  *

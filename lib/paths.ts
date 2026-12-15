@@ -273,6 +273,17 @@ export function getFilesDir(): string {
 }
 
 /**
+ * Get the terminals directory path: where a chat terminal (Ariel) starts when
+ * no working directory is given. It is outside `files/`, so what a user makes
+ * in a terminal is never counted as a stray file (#664).
+ *
+ * @returns Terminals directory path (<base>/terminals)
+ */
+export function getTerminalsDir(): string {
+  return path.join(getBaseDataDir(), 'terminals');
+}
+
+/**
  * Get the logs directory path
  *
  * @returns Logs directory path (<base>/logs)

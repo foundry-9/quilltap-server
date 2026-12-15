@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * delete-context-summary-rows-v1 — deletes the `chat_messages` rows of type
  * `context-summary` that the summary fold wrote and nothing read, against a
  * real SQLite database with the real full-text index and its triggers. Rows of

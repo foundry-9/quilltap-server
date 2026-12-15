@@ -62,6 +62,8 @@ The formatting toolbar also has an emoji button (a small smiley) that opens a se
 
 The **Emoji shortcuts** checkbox is on by default. Turn it off if you often type colons in scripts, ratios or timestamps and the menu gets in the way. The colon menu, the emoji button and the symbol menu below also work in the other Markdown editors in Quilltap, such as character fields, system prompts, scenarios, memories, announcements and letters to the Post Office, and in Document Mode. The `#` document menu works in the Salon composer and in Document Mode. The `/` command menu and the `@` character menu work only in the Salon composer. The emoji list is downloaded the first time you use it. If it cannot load, the menu stays closed and the picker says so.
 
+This checkbox affects only the composer and the Markdown editors. Fields whose only purpose is an emoji, such as a tag's emoji, a Group's or project's icon, and an Inventory item's or Atlas entry's emoji, always offer the colon menu, whether or not **Emoji shortcuts** is on.
+
 ## Symbol Shortcuts
 
 Type a backslash and a name, and the matching symbol is offered: `\to` gives →, `\phi` gives φ, `\leq` gives ≤, `\infty` gives ∞. The names are LaTeX command names, the same ones used in mathematics papers. About 3,200 symbols have names. You can also describe a symbol in words (`\right arrow`, `\em dash`) or type its Unicode number (`\u2192`, `\u+2192` or `\u{1D538}`), which reaches any Unicode character, named or not.
@@ -93,7 +95,7 @@ When you take over a character's seat with the **Impersonate** button, you can h
 - **Ask each time**: a window opens showing your draft. No model is called until you choose **Restate in their voice**. **Send as written** (or Cmd/Ctrl+Enter) posts your own words.
 - **Always restate**: the window opens and the character starts restating your draft immediately. You can still choose **Send as written**.
 
-The window only appears for seats you took with **Impersonate**. It does not appear when you speak as yourself, when a seat is set to *User (you type)*, when you send only attachments or tool results, or when a line begins with a Carina address such as `@Name:`. Restating calls the character's own model, so it uses tokens and can cost money. See [Impersonation Voice](impersonation-voice.md) for what the character is told and how to review the result.
+The window only appears for seats you took with **Impersonate**. It does not appear when you speak as a character you play (a seat set to *User (you type)*), when you send only attachments or tool results, or when a line begins with a Carina address such as `@Name:`. Restating calls the character's own model, so it uses tokens and can cost money. See [Impersonation Voice](impersonation-voice.md) for what the character is told and how to review the result.
 
 ## Slash Commands
 

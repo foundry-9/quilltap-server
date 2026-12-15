@@ -4,8 +4,6 @@
  * `MIGRATION_ID` constant rather than a string literal; when the reader only
  * understood literals, every one of those vanished from "source" and showed up
  * as "retired" on any instance that had run it.
- *
- * @jest-environment node
  */
 
 'use strict';

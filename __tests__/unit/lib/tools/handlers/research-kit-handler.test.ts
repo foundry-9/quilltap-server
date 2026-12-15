@@ -1,5 +1,3 @@
-/** @jest-environment node */
-
 import {
   RESEARCH_DOCUMENT_HANDLERS,
   RESEARCH_KIT_HANDLERS,
@@ -11,6 +9,7 @@ const RESEARCH_RECORD_TOOL_NAMES = Object.keys(RESEARCH_RECORD_HANDLERS);
 const RESEARCH_KIT_TOOL_NAMES = Object.keys(RESEARCH_KIT_HANDLERS);
 import { findDocuments, listDocuments } from '@/lib/research/documents';
 import { lookupChatState } from '@/lib/research/chat-state';
+import { lookupPictures } from '@/lib/research/pictures';
 import { lookupAtlas, lookupConversations, lookupGroup, lookupProject, lookupWardrobe } from '@/lib/research/records';
 
 jest.mock('@/lib/research/documents', () => ({ findDocuments: jest.fn(), listDocuments: jest.fn() }));
@@ -22,6 +21,7 @@ jest.mock('@/lib/research/records', () => ({
   lookupWardrobe: jest.fn(),
 }));
 jest.mock('@/lib/research/chat-state', () => ({ lookupChatState: jest.fn() }));
+jest.mock('@/lib/research/pictures', () => ({ lookupPictures: jest.fn() }));
 jest.mock('@/lib/research/scope', () => ({
   // Faithful to the real resolver's rules; the real module pulls in repositories.
   resolveResearchScope: (ctx: { operatorSurface?: boolean; mountPool?: unknown }) => {
@@ -38,7 +38,7 @@ const ok = { ok: true as const, text: 'result text' };
 
 beforeEach(() => {
   jest.clearAllMocks();
-  for (const fn of [findDocuments, listDocuments, lookupAtlas, lookupConversations, lookupGroup, lookupProject, lookupWardrobe, lookupChatState]) {
+  for (const fn of [findDocuments, listDocuments, lookupAtlas, lookupConversations, lookupGroup, lookupProject, lookupWardrobe, lookupChatState, lookupPictures]) {
     (fn as jest.Mock).mockResolvedValue(ok);
   }
 });
@@ -51,6 +51,7 @@ describe('handler map exports', () => {
       'lookup_chat_state',
       'lookup_conversations',
       'lookup_group',
+      'lookup_pictures',
       'lookup_project',
       'lookup_wardrobe',
     ]);
@@ -107,6 +108,24 @@ describe('routing', () => {
     expect(lookupChatState).toHaveBeenCalledWith({}, here);
     const res = await RESEARCH_KIT_HANDLERS.lookup_chat_state({}, { ...pool, chatId: 'chat-1' });
     expect(res).toEqual({ success: false, error: "lookup_chat_state is only available on the operator's surfaces." });
+  });
+});
+
+describe('lookup_pictures', () => {
+  it('routes to lookupPictures with the parsed input and ctx', async () => {
+    await RESEARCH_KIT_HANDLERS.lookup_pictures({ owner: 'Mara', place: 'avatar-rolls', since: '2026-03-01' }, op);
+    expect(lookupPictures).toHaveBeenCalledWith({ owner: 'Mara', place: 'avatar-rolls', since: '2026-03-01' }, op);
+  });
+
+  it('is refused off the operator surface without calling the function', async () => {
+    const res = await RESEARCH_KIT_HANDLERS.lookup_pictures({ picture: 'p-1' }, pool);
+    expect(res).toEqual({ success: false, error: "lookup_pictures is only available on the operator's surfaces." });
+    expect(lookupPictures).not.toHaveBeenCalled();
+  });
+
+  it('rejects a place it does not know', async () => {
+    const res = await RESEARCH_KIT_HANDLERS.lookup_pictures({ place: 'attic' }, op);
+    expect(res).toMatchObject({ success: false, error: expect.stringContaining('Invalid lookup_pictures input: place') });
   });
 });
 

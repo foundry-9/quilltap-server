@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `quilltap instances restore-key`: the paths that end in a failure, called
  * in-process so a step can be made to fail (#562 and #563,
  * refactor-4-17-instance-core.md §6 Phase 11).

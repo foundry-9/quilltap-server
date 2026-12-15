@@ -36,8 +36,8 @@ import {
 } from '@/components/workspace/workspace-tab-context'
 import { DialogPaneScopeForTab } from '@/components/workspace/pane-dialog-layer'
 import { entityTabTitle } from '@/lib/workspace/tab-meta'
-import { tabIdentity } from '@/lib/workspace/workspace-reducer'
-import type { TabKind, WorkspaceTab } from '@/lib/workspace/types'
+import { paneOfTab, tabIdentity } from '@/lib/workspace/workspace-reducer'
+import type { PaneId, TabKind, WorkspaceState, WorkspaceTab } from '@/lib/workspace/types'
 
 /** One open document's editor pane, ready to portal into its tab. */
 export interface DocumentPaneDescriptor {
@@ -72,6 +72,15 @@ export interface SalonModePanesProps {
 function findTabByIdentity(tabs: Record<string, WorkspaceTab>, kind: TabKind, payload: unknown): string | null {
   const identity = tabIdentity({ kind, payload })
   return Object.values(tabs).find((t) => tabIdentity(t) === identity)?.id ?? null
+}
+
+/**
+ * The pane a chat's new document tab opens in: the one opposite the chat's.
+ * An unsplit workspace has the chat on the left, so the document opens on the
+ * right, which splits it. A chat tab not found in either pane counts as left.
+ */
+export function documentPaneFor(state: WorkspaceState, chatTabId: string): PaneId {
+  return paneOfTab(state, chatTabId) === 'right' ? 'left' : 'right'
 }
 
 export function SalonModePanes(props: SalonModePanesProps) {
@@ -121,13 +130,15 @@ export function SalonModePanes(props: SalonModePanesProps) {
     //    workspace already holds (a restored layout, before this view tracked
     //    it) is adopted in place: opening it again would bring it to the front
     //    on every load. A document the user has just opened has no tab yet, so
-    //    its new tab comes to the front as before.
+    //    its new tab comes to the front as before, in the pane opposite the
+    //    chat's — splitting an unsplit workspace — so the chat that opened it
+    //    stays in view beside it. The user may move it afterwards.
     for (const pane of documentPanes) {
       const existingTabId = map.get(pane.docId)
       if (existingTabId && tabs[existingTabId]) continue
       const payload = { chatId: parentChatId, chatDocumentId: pane.docId, displayTitle: pane.displayTitle }
       const held = findTabByIdentity(tabs, 'document', payload)
-      const tabId = held ?? ws.openTab('document', payload, { parentTabId })
+      const tabId = held ?? ws.openTab('document', payload, { parentTabId, pane: documentPaneFor(ws.state, parentTabId) })
       map.set(pane.docId, tabId)
     }
 

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Atlas chips (atlas spec §5.7): first mention per entry, scanning spoken
  * lines and the Host's scenario rows, people's terms excluded.
  */
@@ -16,8 +14,8 @@ import { findAtlasMentions } from '@/lib/atlas/mentions'
 
 const origin = { scope: 'project' as const, id: 'project-1', name: 'The Quest' }
 const convertible = {
-  id: 'a1111111-1111-4111-8111-111111111111', name: 'Convertible', aliases: ['lander', 'car'], graphicPrompt: 'Silver.', knowledge: 'Fast.',
-  imageFileId: null, metadata: {}, folder: '', archivedAt: null, createdAt: 'x', updatedAt: 'x', origin,
+  id: 'a1111111-1111-4111-8111-111111111111', name: 'Convertible', aliases: ['lander', 'car'], alwaysOn: false, graphicPrompt: 'Silver.', knowledge: 'Fast.',
+  imageFileId: null, emoji: null, svg: null, metadata: {}, folder: '', archivedAt: null, createdAt: 'x', updatedAt: 'x', origin,
 }
 
 it('chips the scenario row first and gives a later alias no second chip', () => {
@@ -34,7 +32,7 @@ it('chips the scenario row first and gives a later alias no second chip', () => 
       messageId: 'h1',
       entryId: convertible.id,
       text: 'convertible',
-      card: { entryId: convertible.id, name: 'Convertible', aliases: ['lander', 'car'], graphicPrompt: 'Silver.', knowledge: 'Fast.', origin, imageFileId: null },
+      card: { entryId: convertible.id, name: 'Convertible', aliases: ['lander', 'car'], graphicPrompt: 'Silver.', knowledge: 'Fast.', origin, imageFileId: null, emoji: null, svg: null },
     },
   ])
 })

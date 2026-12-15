@@ -9,8 +9,6 @@
  * and value flags and anything else is refused.
  *
  * The databases are stand-ins that record the SQL they are asked to run.
- *
- * @jest-environment node
  */
 
 'use strict';

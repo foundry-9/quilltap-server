@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `OpenAICompatibleProvider` (`@quilltap/plugin-sdk/openai-compatible`) gives
  * a failed chat call the contract's error code (#580), so the host's
  * code-first classification (`classifyFallbackTrigger`) is reached by a real

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The mount-chunk cache: `invalidateMountPoint` is the one door. It drops the
  * store's cached chunks in this process, tells whoever registered (the job
  * dispatcher, which forwards to the job child) to drop it too, and a load

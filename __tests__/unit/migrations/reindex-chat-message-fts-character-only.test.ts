@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * reindex-chat-message-fts-character-only-v1 (#121), against a real SQLite
  * database. The pre-fix instance is reproduced by swapping the insert trigger
  * for the old rule (any USER / ASSISTANT message), so Staff whispers and

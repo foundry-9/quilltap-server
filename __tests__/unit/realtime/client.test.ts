@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * Unit tests for the client-side realtime hub.
  *
  * The socket is stubbed: what's under test is the lifecycle around it —

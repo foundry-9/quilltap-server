@@ -83,7 +83,7 @@ const ENTRIES = [
 ];
 
 /** When the hidden spellings stop working (spec §8 item 15). */
-const ALIAS_UNTIL = '4.19.0';
+const ALIAS_UNTIL = '4.20.0';
 
 const GROUPS = Object.freeze([
   { id: 'everyday', title: 'Everyday' },

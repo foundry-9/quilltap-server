@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * #620: image prompt length guidance comes from the image provider's plugin.
  * Prompt crafting used to read a host table that knew three provider names
  * (`OPENAI`, `GROK`, `GOOGLE_IMAGEN`), so every other image provider was told

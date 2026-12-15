@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * drop-chat-show-system-events-override-v1 — drops the never-read
  * `chats.showSystemEventsOverride` column against a real SQLite database.
  * Every other column and every row survive, and so do the search-index

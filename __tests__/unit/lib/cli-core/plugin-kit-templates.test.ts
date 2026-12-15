@@ -6,8 +6,6 @@
  * parts a template cannot check itself: the names it derives, the
  * dependency ranges it pins, the externals its build marks and the files it
  * writes.
- *
- * @jest-environment node
  */
 
 import fs from 'fs';

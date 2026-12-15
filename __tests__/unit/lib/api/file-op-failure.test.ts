@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `fileOpFailure` is the one HTTP answer for a failed document-store file
  * operation: a `FileOpError` / `DatabaseStoreError` keeps its message and code
  * under the mapped status; anything else is logged and answered with a 500

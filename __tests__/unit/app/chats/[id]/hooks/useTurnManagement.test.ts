@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * Unit tests for useTurnManagement hook
  *
  * Tests the turn management actions used in multi-character chat sessions:

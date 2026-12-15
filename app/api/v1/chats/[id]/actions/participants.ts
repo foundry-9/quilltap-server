@@ -16,14 +16,17 @@ import {
   updateParticipantSchema,
   removeParticipantSchema,
 } from '@/lib/api/contract/schemas/chats';
-import { enrichParticipant, handleAddParticipant, handleParticipantUpdate, handleRemoveParticipant, resolveParticipantCharacterName, resolveSeatNameInForce } from '../helpers';
+import { enrichParticipant, handleAddParticipant, handleParticipantUpdate, handleRemoveParticipant, resolveParticipantCharacterName, resolveSeatNameInForce, validateParticipantUpdate } from '../helpers';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import { isParticipantPresent } from '@/lib/schemas/types';
 import {
   postHostRemoveAnnouncement,
   postHostJoinScenarioAnnouncement,
+  postHostRoomConvertedAnnouncement,
 } from '@/lib/services/host-notifications/writer';
+import { convertAutonomousRoomForOperator } from '@/lib/services/chat-message/autonomous-room.service';
+import { AUTONOMOUS_ROOM_CONVERSION_REQUIRED } from '@/lib/api/operator-seat';
 import { compileIdentityStackForParticipant } from '@/lib/services/system-prompt-compiler/compiler';
 import { seatArrival } from '@/lib/chat/opening/arrival';
 import type { GreenRoomNarrator } from '@/lib/chat/opening/narrator';
@@ -47,6 +50,49 @@ function narratedArrival(
 }
 
 /**
+ * The gate before the operator takes a character in a chat (#671). In an
+ * autonomous room that turns the room into an ordinary chat for good, so it
+ * needs `convertToSalon: true`; without it the action is refused (409) and
+ * nothing changes. With it, the room is converted here — the run stopped, its
+ * turns cancelled, `chatType` and the schedule cleared — before the caller
+ * makes the seat change. Any other chat passes untouched.
+ *
+ * The conversion cannot be undone, so a caller validates everything its seat
+ * change can be refused for (the character, the profiles) BEFORE calling this
+ * (#688): a refused seat change must leave the room autonomous.
+ */
+async function gateSeatInAutonomousRoom(
+  chat: ChatMetadata,
+  convertToSalon: boolean | undefined,
+  what: string,
+): Promise<{ refusal: NextResponse } | { converted: boolean }> {
+  if (chat.chatType !== 'autonomous') return { converted: false };
+  if (!convertToSalon) {
+    logger.debug('[Chats v1] Taking a character in an autonomous room needs confirmation', { chatId: chat.id, what });
+    return {
+      refusal: errorResponse(
+        'Taking a character turns this autonomous room into an ordinary chat for good. Confirm to go ahead.',
+        409,
+        { code: AUTONOMOUS_ROOM_CONVERSION_REQUIRED },
+      ),
+    };
+  }
+  const result = await convertAutonomousRoomForOperator(chat.id);
+  if (!result.ok) return { refusal: serverError(result.message) };
+  logger.info('[Chats v1] Autonomous room converted as the operator takes a character', { chatId: chat.id, what });
+  return { converted: result.converted };
+}
+
+/** The Host tells the room it now runs as an ordinary chat. Fails soft. */
+async function announceRoomConverted(chatId: string, characterName: string): Promise<void> {
+  try {
+    await postHostRoomConvertedAnnouncement({ chatId, characterNames: [characterName] });
+  } catch (error) {
+    logger.warn('[Chats v1] Failed to post the room-converted notice', { chatId, error: getErrorMessage(error) });
+  }
+}
+
+/**
  * Start impersonating a participant
  */
 export async function handleImpersonate(
@@ -56,7 +102,7 @@ export async function handleImpersonate(
   { repos }: RequestContext
 ): Promise<NextResponse> {
   const body = await req.json();
-  const { participantId } = impersonateSchema.parse(body);
+  const { participantId, convertToSalon } = impersonateSchema.parse(body);
 
   const participant = chat.participants.find((p) => p.id === participantId);
   if (!participant) {
@@ -65,6 +111,8 @@ export async function handleImpersonate(
   if (!isParticipantPresent(participant.status)) {
     return badRequest('Participant is not active or silent');
   }
+  const gate = await gateSeatInAutonomousRoom(chat, convertToSalon, 'impersonate');
+  if ('refusal' in gate) return gate.refusal;
 
   // Impersonation is a BEHAVIOR change, not a state change (Bug 44): the seat's
   // durable ownership (`controlledBy`) and connection profile stay exactly where
@@ -82,6 +130,7 @@ export async function handleImpersonate(
   const characterName = await resolveParticipantCharacterName(participant, repos);
 
   logger.info('[Chats v1] Impersonation started', { chatId, participantId, characterName });
+  if (gate.converted) await announceRoomConverted(chatId, characterName);
 
   return NextResponse.json({
     success: true,
@@ -218,7 +267,7 @@ export async function handleAddParticipantAction(
   { user, repos }: RequestContext
 ): Promise<NextResponse> {
   const body = await req.json();
-  const validatedData = addParticipantSchema.parse(body);
+  const { convertToSalon, ...validatedData } = addParticipantSchema.parse(body);
 
   // Check if character is already in the chat
   if (validatedData.type === 'CHARACTER' && validatedData.characterId) {
@@ -243,6 +292,10 @@ export async function handleAddParticipantAction(
     );
     if (removedParticipant) {
       const controlledBy = validatedData.controlledBy || removedParticipant.controlledBy || 'llm';
+      const gate = controlledBy === 'user'
+        ? await gateSeatInAutonomousRoom(chat, convertToSalon, 'add-participant')
+        : { converted: false };
+      if ('refusal' in gate) return gate.refusal;
       const updatedChat = await repos.chats.updateParticipant(chatId, removedParticipant.id, {
         status: 'active',
         isActive: true,
@@ -267,6 +320,7 @@ export async function handleAddParticipantAction(
         chatId, participantId: removedParticipant.id, characterName: reactivatedCharacterName,
         controlledBy,
       });
+      if (gate.converted) await announceRoomConverted(chatId, reactivatedCharacterName);
 
       // The returning seat arrives as every seat does. It keeps what it had
       // on unless the caller sent a new outfit.
@@ -283,6 +337,24 @@ export async function handleAddParticipantAction(
       }
 
       return NextResponse.json({ participant: enrichedParticipant, chat: updatedChat }, { status: 200 });
+    }
+  }
+
+  // A seat the operator plays, by the request or by the character's own flag.
+  let newSeatGate: { converted: boolean } = { converted: false };
+  if (chat.chatType === 'autonomous' && validatedData.characterId) {
+    const joining = await repos.characters.findById(validatedData.characterId);
+    // Refuse an unknown character before the gate can convert the room (#688).
+    if (!joining) {
+      logger.debug('[Chats v1] Add-participant refused before the room gate: unknown character', {
+        chatId, characterId: validatedData.characterId,
+      });
+      return errorResponse('Character not found', 404);
+    }
+    if ((validatedData.controlledBy || joining.controlledBy || 'llm') === 'user') {
+      const gate = await gateSeatInAutonomousRoom(chat, convertToSalon, 'add-participant');
+      if ('refusal' in gate) return gate.refusal;
+      newSeatGate = gate;
     }
   }
 
@@ -306,8 +378,9 @@ export async function handleAddParticipantAction(
   const addedCharacterName = addedCharacter?.name || 'Unknown';
   logger.info('[Chats v1] Participant added', {
     chatId, participantId: newParticipant?.id, characterName: addedCharacterName,
-    controlledBy: validatedData.controlledBy || 'llm',
+    controlledBy: newParticipant?.controlledBy ?? validatedData.controlledBy ?? 'llm',
   });
+  if (newSeatGate.converted) await announceRoomConverted(chatId, addedCharacterName);
 
   if (addedCharacter && newParticipant) {
     // Dressed, packed, compiled, welcomed, announced and drawn — the one
@@ -391,7 +464,7 @@ export async function handleUpdateParticipantAction(
   const body = await req.json();
   // Support both wrapped ({ updateParticipant: { ... } }) and unwrapped ({ participantId, ... }) formats
   const rawData = body.updateParticipant ?? body;
-  const validatedData = updateParticipantSchema.parse(rawData);
+  const { convertToSalon, ...validatedData } = updateParticipantSchema.parse(rawData);
 
   // Capture pre-update state for logging
   const preChat = await repos.chats.findById(chatId);
@@ -400,6 +473,23 @@ export async function handleUpdateParticipantAction(
 
   // Resolve character name for logging
   const characterName = await resolveParticipantCharacterName(preParticipant, repos);
+
+  // Handing a seat to the operator in an autonomous room converts the room.
+  let gate: { converted: boolean } = { converted: false };
+  if (preChat && preParticipant && validatedData.controlledBy === 'user' && preParticipant.controlledBy !== 'user') {
+    // Refuse a stale profile before the gate converts the room for good (#688).
+    const invalid = await validateParticipantUpdate(validatedData, repos);
+    if (invalid) {
+      logger.warn('[Chats v1] Participant update refused before the room gate', {
+        chatId, participantId: validatedData.participantId, characterName,
+        error: invalid.error, status: invalid.status,
+      });
+      return errorResponse(invalid.error, invalid.status);
+    }
+    const checked = await gateSeatInAutonomousRoom(preChat, convertToSalon, 'update-participant');
+    if ('refusal' in checked) return checked.refusal;
+    gate = checked;
+  }
 
   const { participantId, ...updateFields } = validatedData;
 
@@ -424,6 +514,7 @@ export async function handleUpdateParticipantAction(
     statusChange: preStatus !== postStatus ? `${preStatus} → ${postStatus}` : null,
     updatedFields: Object.keys(updateFields),
   });
+  if (gate.converted) await announceRoomConverted(chatId, characterName);
 
   return NextResponse.json({ participant: enrichedParticipant, chat: result.chat });
 }

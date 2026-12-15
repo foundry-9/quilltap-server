@@ -24,11 +24,12 @@ import { getNextPauseThreshold } from '@/lib/chat/turn-manager'
 import type { Chat, Message } from '@/components/chat/types'
 import LibraryFilePickerModal from '@/components/chat/LibraryFilePickerModal'
 import StandaloneGenerateImageDialog from '@/components/chat/StandaloneGenerateImageDialog'
+import { keepGeneratedImages, type KeptPictureGroup } from '@/components/images/generate-image'
 import InsertAnnouncementDialog from '@/components/chat/InsertAnnouncementDialog'
 import InformDialog from '@/components/chat/InformDialog'
+import { SceneCloseDialog } from '@/components/chat/scene-close/SceneCloseDialog'
 import ComposeMailDialog from '@/components/chat/ComposeMailDialog'
 import ImpersonationVoiceDialog from '@/components/chat/ImpersonationVoiceDialog'
-import { apiFetch } from '@/lib/query/fetcher'
 import { showErrorToast } from '@/lib/toast'
 import type { ModalState } from '../hooks/useModalState'
 import { getErrorMessage } from '@/lib/error-utils'
@@ -100,7 +101,7 @@ export function ChatModals({
     galleryOpen, closeGallery,
     chatProjectModalOpen, closeChatProject,
     renameModalOpen, closeRename,
-    addCharacterDialogOpen, closeAddCharacter,
+    addCharacterDialogOpen, addCharacterAsUser, closeAddCharacter,
     searchReplaceModalOpen, closeSearchReplace,
     bulkReplaceModalOpen, closeBulkReplace,
     toolSettingsModalOpen, closeToolSettings,
@@ -111,6 +112,7 @@ export function ChatModals({
     standaloneGenerateImageOpen, closeStandaloneGenerateImage,
     insertAnnouncementOpen, closeInsertAnnouncement,
     informOpen, closeInform,
+    sceneCloseThrough, closeSceneClose,
     composeMailOpen, closeComposeMail,
     allLLMPauseModalOpen, setAllLLMPauseModalOpen,
     reattributeDialogState, setReattributeDialogState,
@@ -142,34 +144,27 @@ export function ChatModals({
     [participants],
   )
 
-  // Images the operator generated from the composer: recorded in the transcript
-  // as a user-initiated generate_image result, and attached to the next send.
-  const handleImagesGenerated = useCallback(
-    (images: Array<{ id: string; filename: string; filepath: string }>, prompt: string) => {
-      apiFetch(`/api/v1/chats/${chatId}?action=add-tool-result`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          tool: 'generate_image',
-          initiatedBy: 'user',
-          prompt,
-          images: images.map(img => ({
-            id: img.id,
-            filename: img.filename,
-          })),
-        }),
-      })
-        .then(() => {
-          fetchChat()
-        })
-        .catch((err) => {
-          console.error('Failed to save tool result:', getErrorMessage(err))
-          showErrorToast('The pictures are painted, but the Lantern could not enter them in the transcript.')
-        })
-
+  // Pictures the operator chose in the Generate Image dialog (#593): each
+  // attempt's are filed for the chat and entered in the transcript as a
+  // user-initiated generate_image result, then attached to the next send. A
+  // group the server would not keep is not attached.
+  const handleImagesKept = useCallback(
+    async (groups: KeptPictureGroup[]) => {
+      const kept: KeptPictureGroup['images'] = []
+      for (const group of groups) {
+        try {
+          await keepGeneratedImages(chatId, group)
+          kept.push(...group.images)
+        } catch (err) {
+          console.error('Failed to keep generated pictures:', getErrorMessage(err))
+          showErrorToast('Those pictures are painted and stored, but the Lantern could not file them for this chat.')
+        }
+      }
+      if (kept.length === 0) return
+      fetchChat()
       setAttachedFiles((prev: any[]) => [
         ...prev,
-        ...images.map((img) => ({
+        ...kept.map((img) => ({
           ...img,
           url: img.filepath.startsWith('/') ? img.filepath : `/${img.filepath}`,
         })),
@@ -254,7 +249,7 @@ export function ChatModals({
         chatId={chatId}
         participants={chat?.participants || []}
         impersonatingParticipantIds={chat?.impersonatingParticipantIds}
-        onImagesGenerated={handleImagesGenerated}
+        onImagesKept={(groups) => { void handleImagesKept(groups) }}
       />
 
       <AddCharacterDialog
@@ -264,6 +259,8 @@ export function ChatModals({
         existingCharacterIds={participantCharacterIds}
         onCharacterAdded={onCharacterAdded}
         onArrivalStream={onArrivalStream}
+        presetUserControl={addCharacterAsUser}
+        isAutonomousRoom={chat?.chatType === 'autonomous'}
       />
 
       {insertAnnouncementOpen && (
@@ -390,6 +387,13 @@ export function ChatModals({
           }}
         />
       )}
+
+      <SceneCloseDialog
+        isOpen={sceneCloseThrough !== null}
+        onClose={closeSceneClose}
+        chatId={chatId}
+        throughMessageId={sceneCloseThrough}
+      />
 
       <RunToolModal
         isOpen={runToolModalOpen}

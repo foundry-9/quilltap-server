@@ -4,7 +4,7 @@
  * compares the measurement with `architecture/baseline.json`; `eslint.config.mjs`
  * reads the same two JSON files.
  *
- * Spec: docs/developer/features/refactor-4-17-layering.md §5.1–5.2.
+ * Spec: docs/developer/features/complete/refactor-4-17-layering.md §5.1–5.2.
  */
 
 import fs from 'node:fs'

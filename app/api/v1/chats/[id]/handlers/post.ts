@@ -8,6 +8,7 @@ import { handleOpenChat } from '../actions/open';
 import { handleVisit } from '../actions/visit';
 import { TURN_ACTION_KINDS } from '../actions/turn';
 import { NextRequest, NextResponse } from 'next/server';
+import { handleSceneClose, handleSceneCloseDismissBefore, handleSceneCloseDraft, handleSceneCloseStanding } from '@/lib/scene-close/routes/scene-close-actions';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { notFound } from '@/lib/api/responses';
 import { handleDisguise } from '../actions/disguise';
@@ -29,6 +30,7 @@ import {
   handleRemoveAvatar,
   handleBulkReattribute,
   handleAddToolResult,
+  handleKeepGeneratedImages,
   handleUpdateToolSettings,
   handleQueueMemories,
   handleReextractMemories,
@@ -111,6 +113,7 @@ export async function handlePost(
     'remove-avatar': () => handleRemoveAvatar(req, chatId, ctx),
     disguise: () => handleDisguise(req, chatId, ctx),
     'add-tool-result': () => handleAddToolResult(req, chatId, ctx),
+    'keep-generated-images': () => handleKeepGeneratedImages(req, chatId, ctx),
     'queue-memories': () => handleQueueMemories(req, chatId, chat, ctx),
     'reextract-memories': () => handleReextractMemories(req, chatId, chat, ctx),
     'extract-memories-dry-run': () => handleExtractMemoriesDryRun(req, chatId, chat, ctx),
@@ -153,5 +156,9 @@ export async function handlePost(
     'storyteller-run': () => handleStorytellerRunAction(req, chatId, ctx),
     'storyteller-ask': () => handleStorytellerAsk(req, chatId, ctx),
     'storyteller-lie': () => handleStorytellerLie(req, chatId),
+    'scene-close-draft': () => handleSceneCloseDraft(req, chatId),
+    'scene-close-standing': () => handleSceneCloseStanding(req, chatId),
+    'scene-close': () => handleSceneClose(req, chatId),
+    'scene-close-dismiss-before': () => handleSceneCloseDismissBefore(req, chatId),
   });
 }

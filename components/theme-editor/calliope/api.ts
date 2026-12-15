@@ -17,6 +17,7 @@ import type { ProposalView } from '@/lib/calliope/proposals'
 import type { ChangeOperation } from '@/lib/themes/assist/change-set'
 import type { ThemeTokensDocument } from '@/lib/themes/engine/client'
 import type { ConsoleAttachmentView } from '@/components/brahma-console/ConsoleMessageAttachments'
+import type { PictureRoute } from '@/lib/console-engine/picture-consent'
 
 export type { ProposalView }
 
@@ -82,6 +83,25 @@ export function useCalliopeMessages(chatId: string | null) {
     queryKey: queryKeys.calliope.messages(chatId ?? ''),
     queryFn: ({ signal }) => apiFetch<CalliopeMessages>(`${CALLIOPE_API}/${chatId}/messages`, { signal }),
     enabled: !!chatId,
+  })
+}
+
+/**
+ * What a Send would do with an attached picture now, as the server decides it
+ * (#657): her model reads it, a named describer writes a description instead,
+ * or no one can. Asked only while a picture waits in the composer; calls no
+ * provider. `chatId` is null before the conversation is opened.
+ */
+export function useCalliopePictureRoute(chatId: string | null, tried: readonly string[], enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.calliope.pictureRoute(chatId ?? '', tried),
+    queryFn: ({ signal }) => {
+      const params = new URLSearchParams({ action: 'picture-route' })
+      if (chatId) params.set('chatId', chatId)
+      if (tried.length > 0) params.set('tried', tried.join(','))
+      return apiFetch<{ route: PictureRoute }>(`${CALLIOPE_API}?${params.toString()}`, { signal }).then((r) => r.route)
+    },
+    enabled,
   })
 }
 

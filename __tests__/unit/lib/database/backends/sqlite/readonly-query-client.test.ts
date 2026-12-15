@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The read-only query connection — the handle model-authored SQL (`run_sql`)
  * actually runs on when the database is a file.
  *

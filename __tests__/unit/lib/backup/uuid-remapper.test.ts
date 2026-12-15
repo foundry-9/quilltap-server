@@ -921,7 +921,7 @@ describe('wardrobe item pictures in a new-account restore', () => {
   it("keeps a picture row's item link on the item's (unchanged) id, remapping only other links", () => {
     const remapper = new UuidRemapper()
     const result = remapBackupData(backup(), remapper)
-    const file = result.files[0]
+    const file = result.files![0]
     const mapping = remapper.getMapping()
 
     expect(file.id).toBe(mapping['file-old'])
@@ -941,7 +941,7 @@ describe('wardrobe item pictures in a new-account restore', () => {
         mountPointId: remapper.getMapping()['mount-old'],
         sourceMountPointId: 'mount-old',
         itemId: ITEM_ID,
-        imageFileId: result.files[0].id,
+        imageFileId: result.files![0].id,
       },
     ])
   })
@@ -1339,7 +1339,7 @@ describe('remapBackupData() - other character-keyed chat columns (bug 252)', () 
       remapper
     )
     const charA = result.characters[0].id
-    const fileId = result.files[0].id
+    const fileId = result.files![0].id
     expect(fileId).not.toBe('file-old')
     expect(result.chats[0].characterAvatars).toEqual({
       [charA]: { imageId: fileId, generatedAt: 't', afterMessageCount: 2 },

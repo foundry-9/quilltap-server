@@ -23,7 +23,16 @@ import { ensureCharacterVault } from '@/lib/mount-index/character-vault';
 jest.mock('@/lib/backup/restore/archive', () => ({
   parseBackupZip: jest.fn(),
   getFileFromExtractedBackup: jest.fn(),
+  getArchiveBundleFromExtractedBackup: jest.fn(),
   cleanupDir: jest.fn(),
+}))
+
+// Archive bundles are files on disk with sidecars (refactor 4.17 Phase 11).
+jest.mock('@/lib/characters/archive-bundles', () => ({
+  archiveBundleExistsSync: jest.fn(() => false),
+  readArchiveSidecar: jest.fn(async () => null),
+  writeArchiveBundleBytes: jest.fn(async () => undefined),
+  writeArchiveSidecar: jest.fn(async () => undefined),
 }))
 
 jest.mock('@/lib/backup/restore/delete-service', () => ({
@@ -49,6 +58,7 @@ jest.mock('@/lib/mount-index/character-vault', () => ({
 
 jest.mock('@/lib/paths', () => ({
   getNpmPluginsDir: jest.fn(() => '/tmp/qt-test-plugins'),
+  getFilesDir: jest.fn(() => '/tmp/qt-backup-test-absent-files'),
   getThemesDir: jest.fn(() => '/tmp/qt-test-themes'),
 }))
 
@@ -70,7 +80,8 @@ jest.mock('@/lib/profiles/names', () => ({
   makeUniqueProfileName: jest.fn((n: string) => n),
 }))
 
-const { getFileFromExtractedBackup } = jest.requireMock('@/lib/backup/restore/archive')
+const { getFileFromExtractedBackup, getArchiveBundleFromExtractedBackup } = jest.requireMock('@/lib/backup/restore/archive')
+const archiveBundlesMock = jest.requireMock('@/lib/characters/archive-bundles')
 const mockedParseBackupZip = parseBackupZip as jest.MockedFunction<typeof parseBackupZip>
 const mockedGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>
 const mockedWriteLibraryFileBytes = writeLibraryFileBytes as jest.MockedFunction<typeof writeLibraryFileBytes>
@@ -181,6 +192,8 @@ function buildRepoMocks() {
   const characterCreateBound = echo()
   const characterProvision = jest.fn().mockResolvedValue('mp-fresh')
   const projectCreate = echo()
+  // Whether a project a replayed file row names is here (restore reads the raw row).
+  const projectFindByIdRaw = jest.fn().mockImplementation(async (id: string) => ({ id }))
   const projectCreateBound = echo()
   const projectProvision = jest.fn().mockResolvedValue('fresh-project-store')
   const groupCreate = echo()
@@ -195,7 +208,7 @@ function buildRepoMocks() {
   const userRepos = new Proxy({} as Record<string, unknown>, {
     get(_t, prop: string) {
       if (prop === 'characters') return repoStub({ create: characterCreate })
-      if (prop === 'projects') return repoStub({ create: projectCreate })
+      if (prop === 'projects') return repoStub({ create: projectCreate, findByIdRaw: projectFindByIdRaw })
       if (prop === 'groups') return repoStub({ create: groupCreate })
       if (prop === 'files') return repoStub({ create: filesCreate })
       if (prop === 'connections') return repoStub({ findAll: jest.fn().mockResolvedValue([]) })
@@ -230,6 +243,7 @@ function buildRepoMocks() {
     characterCreateBound,
     characterProvision,
     projectCreate,
+    projectFindByIdRaw,
     projectCreateBound,
     projectProvision,
     groupCreate,
@@ -438,7 +452,7 @@ describe('restore binds entities to their archived stores (bug 185)', () => {
     expect(summary.warnings.some((w) => w.includes('Character not found or access denied'))).toBe(true)
   })
 
-  it('keeps a bound project\'s carried file rows, and replays the rest only after its links are restored', async () => {
+  it('skips a bound project\'s carried file rows, and replays the rest only after its links are restored', async () => {
     const mocks = buildRepoMocks()
     const blobId = '55555555-5555-4555-8555-555555555555'
     const carriedKey = `mount-blob:${PROJECT_STORE}:${blobId}`
@@ -450,22 +464,25 @@ describe('restore binds entities to their archived stores (bug 185)', () => {
         projectDocMountLinks: [{ id: 'pl-1', projectId: PROJECT, mountPointId: PROJECT_STORE }],
         files: [
           { id: 'file-carried', projectId: PROJECT, originalFilename: 'map.webp', mimeType: 'image/webp', storageKey: carriedKey },
-          { id: 'file-loose', projectId: PROJECT, originalFilename: 'notes.txt', mimeType: 'text/plain', storageKey: 'legacy/notes.txt' },
+          { id: 'file-loose', projectId: PROJECT, originalFilename: 'notes.txt', mimeType: 'text/plain', storageKey: 'legacy/notes.txt', category: 'DOCUMENT', source: 'UPLOADED' },
         ],
       })
     )
 
     const summary = await restore('/tmp/backup.zip', { mode: 'replace' })
 
-    // The carried file is recorded against the archived blob, never re-ingested.
-    const carriedRow = mocks.filesCreate.mock.calls.find((call) => (call[1] as { id: string }).id === 'file-carried')
-    expect(carriedRow?.[0]).toMatchObject({ storageKey: carriedKey, sha256: 'carried-sha' })
+    // The carried file is never re-ingested (the fold maps it to the archived
+    // link that holds its bytes), and no `files` row is written for either
+    // (refactor 4.17 Phase 11).
+    expect(mocks.filesCreate).not.toHaveBeenCalled()
 
-    // The other is replayed once, after the project's link exists.
+    // The other is replayed once, after the project's link exists, filed for
+    // its project as a subject too.
     expect(mockedWriteLibraryFileBytes).toHaveBeenCalledTimes(1)
     expect(mockedWriteLibraryFileBytes).toHaveBeenCalledWith(expect.objectContaining({ filename: 'notes.txt', projectId: PROJECT }))
+    expect(mockedWriteLibraryFileBytes.mock.calls[0][0].subjects).toContain(PROJECT)
     expect(mocks.order).toEqual(['projectDocMountLinks.create', 'writeLibraryFileBytes'])
-    expect(summary.files).toBe(2)
+    expect(summary.files).toBe(1)
   })
 })
 
@@ -529,3 +546,246 @@ describe('plugins in a backup', () => {
     }
   })
 })
+
+describe('restore of a backup made before 4.19 writes no files row (refactor 4.17 Phase 11)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+  })
+
+  it('leaves out rows whose bytes are neither in the backup nor on this instance, with one warning giving the count', async () => {
+    const mocks = buildRepoMocks()
+    getFileFromExtractedBackup.mockResolvedValue(null)
+    primeArchive(
+      makeBackupData({
+        files: [
+          { id: 'file-lost-1', projectId: null, originalFilename: 'lost.webp', mimeType: 'image/webp', storageKey: 'legacy/lost.webp', category: 'IMAGE', source: 'UPLOADED' },
+          { id: 'file-lost-2', projectId: null, originalFilename: 'gone.md', mimeType: 'text/markdown', storageKey: 'legacy/gone.md', category: 'DOCUMENT', source: 'UPLOADED' },
+        ],
+      })
+    )
+
+    const summary = await restore('/tmp/backup.zip', { mode: 'replace' })
+
+    expect(mockedWriteLibraryFileBytes).not.toHaveBeenCalled()
+    expect(mocks.filesCreate).not.toHaveBeenCalled()
+    expect(summary.warnings).toContain(
+      '2 file(s) the backup listed were left out: 2 had their contents neither in the backup nor on this instance'
+    )
+    expect(summary.files).toBe(0)
+  })
+
+  it('replays a project-less row under restored/ with its caption and the folder it recorded, and writes no row', async () => {
+    const mocks = buildRepoMocks()
+    primeArchive(
+      makeBackupData({
+        files: [{
+          id: 'file-backdrop', projectId: null, originalFilename: 'dusk.webp', mimeType: 'image/webp', storageKey: 'legacy/dusk.webp',
+          category: 'IMAGE', source: 'GENERATED', folderPath: '/story-backgrounds/', description: 'The harbour at dusk', linkedTo: [], tags: [],
+        }],
+      })
+    )
+
+    const summary = await restore('/tmp/backup.zip', { mode: 'replace' })
+
+    expect(mocks.filesCreate).not.toHaveBeenCalled()
+    expect(mockedWriteLibraryFileBytes).toHaveBeenCalledWith(expect.objectContaining({
+      filename: 'dusk.webp',
+      subfolder: 'restored',
+      description: 'The harbour at dusk',
+      meta: expect.objectContaining({ category: 'IMAGE', source: 'GENERATED', refiledFromFolder: '/story-backgrounds/' }),
+    }))
+    expect(summary.files).toBe(1)
+  })
+
+  it('counts a carried row no archived link holds in the one warning about files left out', async () => {
+    buildRepoMocks()
+    getFileFromExtractedBackup.mockResolvedValue(null)
+    const blobId = '55555555-5555-4555-8555-555555555555'
+    primeArchive(
+      makeBackupData({
+        docMountPoints: [mountPoint(PROJECT_STORE, 'documents')],
+        docMountBlobs: [{ id: blobId, fileId: 'df-1', sha256: 'carried-sha', sizeBytes: 3, storedMimeType: 'image/webp' }],
+        // No link holds the blob's content: the upload was deleted from its
+        // store on the source instance while its row stayed.
+        files: [
+          { id: 'file-unlinked', projectId: null, originalFilename: 'map.webp', mimeType: 'image/webp', storageKey: `mount-blob:${PROJECT_STORE}:${blobId}`, category: 'IMAGE', source: 'UPLOADED' },
+          { id: 'file-lost', projectId: null, originalFilename: 'lost.md', mimeType: 'text/markdown', storageKey: 'legacy/lost.md', category: 'DOCUMENT', source: 'UPLOADED' },
+        ],
+      })
+    )
+
+    const summary = await restore('/tmp/backup.zip', { mode: 'replace' })
+
+    expect(mockedWriteLibraryFileBytes).not.toHaveBeenCalled()
+    expect(summary.warnings).toContain(
+      '2 file(s) the backup listed were left out: 1 had their contents neither in the backup nor on this instance, ' +
+        'and 1 named a file the instance the backup came from no longer had'
+    )
+    expect(summary.warnings.filter((w) => w.includes('were left out:'))).toHaveLength(1)
+  })
+
+  it('replays a row whose project is not here into Uploads restored/, naming no project subject', async () => {
+    const mocks = buildRepoMocks()
+    const ABSENT = '99999999-9999-4999-8999-999999999999'
+    mocks.projectFindByIdRaw.mockResolvedValue(null)
+    primeArchive(
+      makeBackupData({
+        files: [{
+          id: 'file-orphan', projectId: ABSENT, originalFilename: 'notes.md', mimeType: 'text/markdown', storageKey: `${ABSENT}/drafts/notes.md`,
+          category: 'DOCUMENT', source: 'UPLOADED', folderPath: '/drafts/', linkedTo: [], tags: [],
+        }],
+      })
+    )
+
+    const summary = await restore('/tmp/backup.zip', { mode: 'replace' })
+
+    expect(mocks.projectFindByIdRaw).toHaveBeenCalledWith(ABSENT)
+    expect(mockedWriteLibraryFileBytes).toHaveBeenCalledTimes(1)
+    const arg = mockedWriteLibraryFileBytes.mock.calls[0][0]
+    expect(arg).toMatchObject({ filename: 'notes.md', projectId: null, subfolder: 'restored' })
+    expect(arg.subjects ?? []).not.toContain(ABSENT)
+    expect(arg.meta).toMatchObject({ refiledFromFolder: '/drafts/' })
+    expect(summary.warnings).toContain('1 file(s) the backup filed for a project that is not here were put in Quilltap Uploads, under restored/')
+    expect(summary.files).toBe(1)
+  })
+
+  it('restores an older backup\'s ARCHIVE row as a bundle with its sidecar', async () => {
+    buildRepoMocks()
+    const BUNDLE = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
+    const sidecar = {
+      id: BUNDLE, sha256: 'f'.repeat(64), size: 3, originalFilename: 'Bertie.qtap', mimeType: 'application/octet-stream',
+      createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+    }
+    getArchiveBundleFromExtractedBackup.mockResolvedValue(Buffer.from('enc'))
+    primeArchive(makeBackupData({ archiveBundles: [{ sidecar, bytesKeys: [`${BUNDLE}/character-archive.qtap`] }] }))
+
+    const summary = await restore('/tmp/backup.zip', { mode: 'replace' })
+
+    expect(archiveBundlesMock.writeArchiveBundleBytes).toHaveBeenCalledWith(BUNDLE, Buffer.from('enc'))
+    expect(archiveBundlesMock.writeArchiveSidecar).toHaveBeenCalledWith(sidecar)
+    expect(summary.archiveBundles).toBe(1)
+    expect(mockedWriteLibraryFileBytes).not.toHaveBeenCalled()
+  })
+
+  it('keeps a bundle already here, and warns for one whose bytes the backup lacks', async () => {
+    buildRepoMocks()
+    const HERE = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01'
+    const MISSING = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeee02'
+    const sidecarOf = (id: string) => ({
+      id, sha256: 'f'.repeat(64), size: 3, originalFilename: `${id}.qtap`, mimeType: 'application/octet-stream',
+      createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+    })
+    archiveBundlesMock.archiveBundleExistsSync.mockImplementation((id: string) => id === HERE)
+    archiveBundlesMock.readArchiveSidecar.mockResolvedValue(sidecarOf(HERE))
+    getArchiveBundleFromExtractedBackup.mockResolvedValue(null)
+    primeArchive(makeBackupData({
+      archiveBundles: [HERE, MISSING].map((id) => ({ sidecar: sidecarOf(id), bytesKeys: [`${id}/character-archive.qtap`] })),
+    }))
+
+    const summary = await restore('/tmp/backup.zip', { mode: 'replace' })
+
+    expect(archiveBundlesMock.writeArchiveBundleBytes).not.toHaveBeenCalled()
+    expect(archiveBundlesMock.writeArchiveSidecar).not.toHaveBeenCalled()
+    expect(summary.archiveBundles).toBe(0)
+    expect(summary.warnings).toContain('1 archived character bundle(s) were described in the backup without their contents and were left out')
+    archiveBundlesMock.archiveBundleExistsSync.mockImplementation(() => false)
+    archiveBundlesMock.readArchiveSidecar.mockResolvedValue(null)
+  })
+
+  it('new-account mode: a bundle takes a new id, and the character\'s archiveFileId follows it', async () => {
+    const mocks = buildRepoMocks()
+    const BUNDLE = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
+    const sidecar = {
+      id: BUNDLE, sha256: 'f'.repeat(64), size: 3, originalFilename: 'Bertie.qtap', mimeType: 'application/octet-stream',
+      createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+    }
+    getArchiveBundleFromExtractedBackup.mockResolvedValue(Buffer.from('enc'))
+    primeArchive(makeBackupData({
+      characters: [{ ...character(CHAR_A, 'Bertie', null), archiveFileId: BUNDLE }],
+      archiveBundles: [{ sidecar, bytesKeys: [`${BUNDLE}/character-archive.qtap`] }],
+    }))
+
+    await restore('/tmp/backup.zip', { mode: 'new-account' })
+
+    const [writtenId] = archiveBundlesMock.writeArchiveBundleBytes.mock.calls[0]
+    expect(writtenId).not.toBe(BUNDLE)
+    expect(archiveBundlesMock.writeArchiveSidecar).toHaveBeenCalledWith({ ...sidecar, id: writtenId })
+    // The bundle's bytes are read from the backup's own key, never the remapped one.
+    expect(getArchiveBundleFromExtractedBackup.mock.calls[0][1].bytesKeys).toEqual([`${BUNDLE}/character-archive.qtap`])
+    expect(mocks.characterCreate.mock.calls[0][0]).toMatchObject({ archiveFileId: writtenId })
+  })
+})
+
+describe('restore of a store-less project\'s legacy directory (4.19 backups)', () => {
+  const realFs = jest.requireActual('fs') as typeof import('fs')
+  const realOs = jest.requireActual('os') as typeof import('os')
+  const realPath = jest.requireActual('path') as typeof import('path')
+  let extractDir: string
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    extractDir = realFs.mkdtempSync(realPath.join(realOs.tmpdir(), 'qt-legacy-project-files-'))
+    for (const [rel, text] of [['notes.md', 'the tide tables'], ['drafts/chapter-1.md', 'It was a dark and stormy night']]) {
+      const abs = realPath.join(extractDir, 'files', PROJECT, rel)
+      realFs.mkdirSync(realPath.dirname(abs), { recursive: true })
+      realFs.writeFileSync(abs, text)
+    }
+  })
+
+  afterEach(() => {
+    realFs.rmSync(extractDir, { recursive: true, force: true })
+  })
+
+  const legacyProjectFiles = () => [
+    { projectId: PROJECT, relativePath: 'drafts/chapter-1.md', size: 30, bytesKey: `${PROJECT}/drafts/chapter-1.md` },
+    { projectId: PROJECT, relativePath: 'notes.md', size: 15, bytesKey: `${PROJECT}/notes.md` },
+    // Listed, but not in the archive.
+    { projectId: PROJECT, relativePath: 'missing.md', size: 3, bytesKey: `${PROJECT}/missing.md` },
+  ]
+
+  function prime() {
+    mockedParseBackupZip.mockResolvedValue({
+      data: makeBackupData({
+        projects: [{ id: PROJECT, name: 'Severed', officialMountPointId: null }],
+        legacyProjectFiles: legacyProjectFiles(),
+      }) as never,
+      extractDir,
+      rootFolder: '',
+    })
+  }
+
+  it('replace mode: writes each file into its project\'s (fresh) store at the same relative path', async () => {
+    const mocks = buildRepoMocks()
+    prime()
+
+    const summary = await restore('/tmp/backup.zip', { mode: 'replace' })
+
+    // The project, which named no store, was given a fresh one.
+    expect(mocks.projectCreate).toHaveBeenCalledTimes(1)
+    expect(mockedWriteLibraryFileBytes).toHaveBeenCalledTimes(2)
+    expect(mockedWriteLibraryFileBytes).toHaveBeenCalledWith(expect.objectContaining({
+      filename: 'chapter-1.md', projectId: PROJECT, folderPath: '/drafts/', content: Buffer.from('It was a dark and stormy night'),
+      meta: expect.objectContaining({ category: 'DOCUMENT', source: 'UPLOADED' }),
+    }))
+    expect(mockedWriteLibraryFileBytes).toHaveBeenCalledWith(expect.objectContaining({
+      filename: 'notes.md', projectId: PROJECT, folderPath: '/', content: Buffer.from('the tide tables'),
+    }))
+    expect(summary.warnings).toContain('1 project file(s) the backup listed were not in it and were left out')
+    expect(summary.files).toBe(2)
+  })
+
+  it('new-account mode: the files follow their project\'s new id, read from the backup\'s own paths', async () => {
+    const mocks = buildRepoMocks()
+    prime()
+
+    await restore('/tmp/backup.zip', { mode: 'new-account' })
+
+    const newProjectId = (mocks.projectCreate.mock.calls[0][1] as { id: string }).id
+    expect(newProjectId).not.toBe(PROJECT)
+    expect(mockedWriteLibraryFileBytes).toHaveBeenCalledTimes(2)
+    for (const [arg] of mockedWriteLibraryFileBytes.mock.calls) {
+      expect(arg.projectId).toBe(newProjectId)
+    }
+  })
+})
+

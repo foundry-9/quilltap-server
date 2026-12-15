@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The web-search provider skeleton in `@quilltap/plugin-sdk/runtime`
  * (refactor-4-17-first-party-plugins.md §5.8): `formatSearchResults` and its
  * date rule (#486), and `defineSearchProvider`'s search, error envelope, key

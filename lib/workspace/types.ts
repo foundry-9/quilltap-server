@@ -197,6 +197,8 @@ export interface AtlasTabPayload {
 export interface CharacterTabPayload {
   characterId: string
   section?: string
+  /** A card on the page to reveal and scroll to (`?anchor=`), checked by `resolveCharacterPageAnchor`. */
+  anchor?: string
 }
 /**
  * Pascal's Workbench. No payload = the library view. A `mountPointId` + `path`

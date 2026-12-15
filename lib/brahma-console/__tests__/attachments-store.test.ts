@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Brahma Console attachments — storing under Brahma/ in Quilltap General
  * (free names, the store-file chokepoint), and deleting only what still sits
  * directly under Brahma/ (a moved file is the operator's and is kept).

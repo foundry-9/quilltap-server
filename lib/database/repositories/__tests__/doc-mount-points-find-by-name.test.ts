@@ -5,8 +5,6 @@
  * scoped to ENABLED mounts only.
  *
  * Strategy: stub `findEnabled` (the only collaborator) — no real database.
- *
- * @jest-environment node
  */
 
 import { describe, it, expect } from '@jest/globals';

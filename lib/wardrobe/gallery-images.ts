@@ -21,7 +21,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import type { GenerationModeration } from '@/lib/schemas/file.types';
+import type { GenerationModeration } from '@/lib/schemas/mount-index.types';
 import { findUncensoredImages } from '@/lib/photos/uncensored-images';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { findStoredFilesBySubjects, storedMimeTypeOf } from '@/lib/files/stored-file-records';

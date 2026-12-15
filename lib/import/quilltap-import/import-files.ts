@@ -42,13 +42,14 @@ import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
 import { linkMetaFromFileRow } from '@/lib/files/link-meta-from-row';
 import type { ExportedFileWithBytes, ExportedLibraryFileWithBytes } from '@/lib/export/types';
-import type { FileEntry } from '@/lib/schemas/file.types';
-import { isTextDocumentFileType } from '@/lib/schemas/mount-index.types';
+import type { LegacyFileRow } from '@/lib/files/legacy-file-row';
 import type { ImportOptions, IdMappingState } from './types';
 import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy';
-import { linkIdForFileRow } from '@/lib/files/stored-file-ref';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { getErrorMessage } from '@/lib/error-utils';
+import { findStoredFilesBySha256, type StoredFileRecord } from '@/lib/files/stored-file-records';
+import { getProjectDocumentStore } from '@/lib/file-storage/project-store-bridge';
+import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
 
 const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
 
@@ -165,7 +166,7 @@ export interface IncomingStoredFile {
   description: string | null;
   /** The `files`-row fields the link's meta is made from, as the bundle gives them. */
   meta: Pick<
-    FileEntry,
+    LegacyFileRow,
     | 'category'
     | 'source'
     | 'width'
@@ -180,10 +181,25 @@ export interface IncomingStoredFile {
   tags: string[];
   /** Subject ids (`linkedTo`), as the bundle gives them. */
   subjects: string[];
-  /** Whether the content is plain text (the row's `isPlainText`). */
-  isPlainText?: boolean;
-  /** A pre-4.18 row's sync status, kept on the row it becomes. */
-  fileStatus?: FileEntry['fileStatus'];
+  /**
+   * For a file Quilltap had re-filed under `recovered/`, `restored/` or
+   * `imported/`: the folder it was filed under before (the meta's
+   * `refiledFromFolder`, 4.19 on). `library_file` records only.
+   */
+  refiledFromFolder?: string | null;
+}
+
+/**
+ * The meta and subjects a stored file's link takes: the row-shaped fields
+ * (`linkMetaFromFileRow`), the remapped tags and subjects, and a re-filed
+ * file's recorded folder. Null for a category with no home beside a link.
+ */
+function linkMetaWriteFor(file: IncomingStoredFile, tags: string[], subjects: string[]) {
+  const write = linkMetaFromFileRow({ ...file.meta, tags, linkedTo: subjects });
+  if (!write) return null;
+  return file.refiledFromFolder
+    ? { ...write, meta: { ...write.meta, refiledFromFolder: file.refiledFromFolder } }
+    : write;
 }
 
 /** A 4.18 bundle's `library_file` record, as an {@link IncomingStoredFile}. */
@@ -212,7 +228,7 @@ function incomingFromLibraryFile(file: ExportedLibraryFileWithBytes): IncomingSt
     },
     tags: [...(file.meta.tags ?? [])],
     subjects: [...(file.subjects ?? [])],
-    isPlainText: isTextDocumentFileType(file.fileType),
+    refiledFromFolder: file.meta.refiledFromFolder ?? null,
   };
 }
 
@@ -241,62 +257,52 @@ function incomingFromLegacyFile(file: ExportedFileWithBytes): IncomingStoredFile
     },
     tags: [...(file.tags ?? [])],
     subjects: [...(file.linkedTo ?? [])],
-    isPlainText: file.isPlainText,
-    fileStatus: file.fileStatus,
   };
 }
 
 /**
  * What already holds the bundle's file here: for a `library_file`, the link
- * with its id (a re-import of this instance's own export); for a `file`, the
- * row with its id, named by the link it records or its alias. Null when
- * nothing does.
+ * with its id (a re-import of this instance's own export); for an older
+ * bundle's `file` record, the live link its retired `files.id` was
+ * re-addressed to (the link alias the 4.17 reference rewrite, the start-up
+ * filing or a restore recorded), so re-importing an old `.qtap` into the
+ * instance it came from finds the file it already has. Null when nothing
+ * does: the file is written afresh, and its id maps to the new link through
+ * `idMaps.storedFiles`.
  */
 interface ExistingStoredFile {
   /** The id the insert policy keys on: the bundle's id. */
   id: string;
-  /** The link that holds it here, when one does. */
-  linkId: string | null;
-  /** The content hash of that link's bytes, when known. */
+  /** The link that holds it here. */
+  linkId: string;
+  /** The content hash of that link's bytes. */
   sha256: string | null;
-  /** That link's content (`doc_mount_files.id`) and caption, for a `library_file`. */
+  /** That link's content (`doc_mount_files.id`) and caption. */
   contentId: string | null;
   description: string | null;
-  /** The `files` row with the bundle's id (`file` shape only). */
-  row: FileEntry | null;
 }
 
-/** For a `library_file`: the link with the bundle's id here (a re-import of this instance's own export). */
-async function findExistingLink(
+/** What already holds the bundle's file here (see {@link ExistingStoredFile}), or null. */
+async function findExistingStoredFile(
   file: IncomingStoredFile,
   repos: RepositoryContainer,
 ): Promise<ExistingStoredFile | null> {
-  const link = await repos.docMountFileLinks.findByIdWithContent(file.bundleId);
-  return link
-    ? { id: file.bundleId, linkId: link.id, sha256: link.sha256, contentId: link.fileId, description: link.description ?? null, row: null }
-    : null;
-}
-
-/**
- * For an older `file` record: the row from before 4.18 with the bundle's id
- * here (a re-import into the instance it came from), named by the link it
- * records or its alias.
- */
-async function findExistingRow(
-  file: IncomingStoredFile,
-  repos: RepositoryContainer,
-): Promise<ExistingStoredFile | null> {
-  const row = await repos.files.findById(file.bundleId);
-  if (!row) return null;
-  return { id: row.id, linkId: await linkIdForFileRow(row, repos), sha256: row.sha256, contentId: null, description: null, row };
-}
-
-/** What already holds the bundle's file here, by the identity its record shape has. */
-function findExistingStoredFile(
-  file: IncomingStoredFile,
-  repos: RepositoryContainer,
-): Promise<ExistingStoredFile | null> {
-  return file.shape === 'library_file' ? findExistingLink(file, repos) : findExistingRow(file, repos);
+  const linkId = file.shape === 'library_file'
+    ? file.bundleId
+    : await repos.docMountLinkAliases.findLinkIdByLegacyFileId(file.bundleId);
+  if (!linkId) return null;
+  // An alias whose link was deleted since names nothing: the read is the check.
+  const link = await repos.docMountFileLinks.findByIdWithContent(linkId);
+  if (!link) {
+    if (file.shape === 'file') {
+      moduleLogger.debug('An older file record\'s alias names a link that is gone', { bundleId: file.bundleId, linkId });
+    }
+    return null;
+  }
+  if (file.shape === 'file') {
+    moduleLogger.debug('An older file record is already here through its alias', { bundleId: file.bundleId, linkId: link.id });
+  }
+  return { id: file.bundleId, linkId: link.id, sha256: link.sha256, contentId: link.fileId, description: link.description ?? null };
 }
 
 /**
@@ -324,6 +330,50 @@ async function projectHere(
 /** What one stored file's import did. */
 interface StoredFileImportState {
   droppedSubjects: number;
+  /** Files whose bytes were already stored here, so no second copy was written (#659). */
+  reusedByContent: number;
+  /**
+   * Links this import wrote. Two records in one bundle with the same bytes
+   * were two files where they came from, so neither is folded into the other.
+   */
+  written: Set<string>;
+}
+
+/**
+ * The store a file's write would land in: the project's own store for a
+ * project's file, else Quilltap Uploads. Null when that store cannot be
+ * found (the write then reports why).
+ */
+async function targetStoreIdFor(projectId: string | null): Promise<string | null> {
+  if (projectId) return (await getProjectDocumentStore(projectId))?.mountPointId ?? null;
+  return (await getUserUploadsStore())?.mountPointId ?? null;
+}
+
+/**
+ * A live link that already holds these exact bytes in the store the file
+ * would be written to (#659): one Quilltap filed with meta first, else the
+ * oldest. Null when that store does not hold the content. The bundle carries
+ * the bytes as they were stored, so a file this instance (or another)
+ * already holds matches by hash. A copy in another store (another project's,
+ * a character's vault) is not reused: the file would then not be in its own
+ * project's store, and its references would point into a store the project
+ * does not own.
+ */
+async function findSameContent(
+  sha256: string,
+  targetStoreId: string,
+  repos: RepositoryContainer,
+  writtenHere: ReadonlySet<string>,
+): Promise<StoredFileRecord | null> {
+  const all = await findStoredFilesBySha256(sha256, repos);
+  const records = all.filter((record) => !writtenHere.has(record.linkId) && record.link.mountPointId === targetStoreId);
+  if (records.length === 0 && all.length > 0) {
+    moduleLogger.debug('Imported file\'s bytes are stored only in other stores; writing a copy into its own', {
+      targetStoreId,
+      linksWithHash: all.length,
+    });
+  }
+  return records.find((record) => record.meta) ?? records[0] ?? null;
 }
 
 /**
@@ -337,12 +387,11 @@ interface StoredFileImportState {
  *   id maps to the new link.
  * - **skip**: the stored file here stays as it is; the bundle's id maps to
  *   the link that holds it.
- * - **overwrite**: an older bundle's `file` record replaces the row under its
- *   id (the row here is removed, and the file written again with a fresh
- *   link and no row). A `library_file` names the link itself, which keeps its id and its
- *   bytes: its meta and caption are replaced by the bundle's and the bundle's
- *   subjects are added. Bytes that differ are kept as they are here, with a
- *   warning.
+ * - **overwrite**: the link that holds it (a `library_file`'s own link, or
+ *   the link an older `file` record's alias names) keeps its id and its
+ *   bytes: its meta and caption are replaced by the bundle's and the
+ *   bundle's subjects are added. Bytes that differ are kept as they are
+ *   here, with a warning.
  */
 async function importIncomingStoredFile(
   file: IncomingStoredFile,
@@ -365,38 +414,66 @@ async function importIncomingStoredFile(
     label: file.fileName,
     incomingId: file.bundleId,
     strategy: options.conflictStrategy,
-    // A link id cannot be chosen at write time: only a row keeps the bundle's id.
-    preserveIds: file.shape === 'file' ? options.preserveIds : false,
+    // A link id cannot be chosen at write time, and no `files` row keeps the
+    // bundle's id any more: the bundle's id maps to the new link instead.
+    preserveIds: false,
     findExisting: () => findExistingStoredFile(file, repos),
-    // An older bundle's row is replaced under its own id, as before 4.18.
-    ...(file.shape === 'file'
-      ? { remove: (existing: ExistingStoredFile) => repos.files.delete(existing.id) }
-      : {
-          update: async (existing: ExistingStoredFile) => {
-            const linkId = existing.linkId as string;
-            const kept = await subjectsOf();
-            const write = linkMetaFromFileRow({ ...file.meta, tags, linkedTo: kept });
-            if (write) {
-              await repos.docMountLinkMeta.upsertLinkMeta(linkId, { meta: write.meta });
-              if (write.subjects.length > 0) await repos.docMountLinkMeta.addSubjects(linkId, write.subjects);
-            }
-            // The bundle's caption too, on the link's blob.
-            if (file.description && file.description !== existing.description && existing.contentId) {
-              const blob = await repos.docMountBlobs.findByFileId(existing.contentId);
-              if (blob) await repos.docMountBlobs.updateDescription(blob.id, file.description, linkId);
-            }
-            idMaps.storedFiles.set(file.bundleId, linkId);
-            const theirs = file.dataBase64 ? sha256OfBuffer(Buffer.from(file.dataBase64, 'base64')) : null;
-            if (theirs && existing.sha256 && theirs !== existing.sha256) {
-              warnings.push(`File "${file.fileName}" is already here with other contents; its contents were kept and its details overwritten.`);
-            }
-            moduleLogger.debug('Overwrote a stored file\'s meta in place', { linkId, subjects: kept.length });
-          },
-        }),
+    update: async (existing: ExistingStoredFile) => {
+      const linkId = existing.linkId;
+      const kept = await subjectsOf();
+      const write = linkMetaWriteFor(file, tags, kept);
+      if (write) {
+        await repos.docMountLinkMeta.upsertLinkMeta(linkId, { meta: write.meta });
+        if (write.subjects.length > 0) await repos.docMountLinkMeta.addSubjects(linkId, write.subjects);
+      }
+      // The bundle's caption too, on the link's blob.
+      if (file.description && file.description !== existing.description && existing.contentId) {
+        const blob = await repos.docMountBlobs.findByFileId(existing.contentId);
+        if (blob) await repos.docMountBlobs.updateDescription(blob.id, file.description, linkId);
+      }
+      idMaps.storedFiles.set(file.bundleId, linkId);
+      const theirs = file.dataBase64 ? sha256OfBuffer(Buffer.from(file.dataBase64, 'base64')) : null;
+      if (theirs && existing.sha256 && theirs !== existing.sha256) {
+        warnings.push(`File "${file.fileName}" is already here with other contents; its contents were kept and its details overwritten.`);
+      }
+      moduleLogger.debug('Overwrote a stored file\'s meta in place', { linkId, subjects: kept.length });
+    },
     create: async () => {
       const bytes = Buffer.from(file.dataBase64 as string, 'base64');
       const kept = await subjectsOf();
+
       const projectId = await projectHere(file, idMaps, repos, warnings);
+
+      // The same bytes already stored in the store this file would land in (a
+      // Document Stores bundle imported first, another instance's export of
+      // the same file): use that link rather than file a second copy (#659).
+      // `duplicate` asks for copies, so it always writes. The bundle's meta
+      // fills a link that has none, or replaces it under `overwrite`; its
+      // subjects are added either way.
+      const targetStoreId = options.conflictStrategy !== 'duplicate' ? await targetStoreIdFor(projectId) : null;
+      if (targetStoreId) {
+        const same = await findSameContent(sha256OfBuffer(bytes), targetStoreId, repos, state.written);
+        if (same) {
+          const write = linkMetaWriteFor(file, tags, kept);
+          if (write && (!same.meta || options.conflictStrategy === 'overwrite')) {
+            await repos.docMountLinkMeta.upsertLinkMeta(same.linkId, { meta: write.meta });
+          }
+          if (write && write.subjects.length > 0) await repos.docMountLinkMeta.addSubjects(same.linkId, write.subjects);
+          if (file.description && !same.link.description && same.link.fileId) {
+            const blob = await repos.docMountBlobs.findByFileId(same.link.fileId);
+            if (blob) await repos.docMountBlobs.updateDescription(blob.id, file.description, same.linkId);
+          }
+          idMaps.storedFiles.set(file.bundleId, same.linkId);
+          state.reusedByContent += 1;
+          moduleLogger.debug('Imported file is already stored here; using the link that holds it', {
+            bundleId: file.bundleId,
+            linkId: same.linkId,
+            mountPointId: same.link.mountPointId,
+            hadMeta: same.meta !== null,
+          });
+          return { id: same.linkId };
+        }
+      }
 
       // Same two bridges the backup restore uses: project-bound files land in
       // their project's own store under their folder, everything else in the
@@ -416,12 +493,13 @@ async function importIncomingStoredFile(
         subfolder: 'imported',
         keepFolderInUploads: true,
         ...(file.description ? { description: file.description } : {}),
-        ...linkMetaFromFileRow({ ...file.meta, tags, linkedTo: kept }),
+        ...linkMetaWriteFor(file, tags, kept),
       });
 
       // The bundle's id for this file now names the link this write made:
       // references follow it (idMaps.storedFiles).
       idMaps.storedFiles.set(file.bundleId, linkId);
+      state.written.add(linkId);
       moduleLogger.debug('Imported a stored file', {
         shape: file.shape,
         fileName: file.fileName,
@@ -438,11 +516,9 @@ async function importIncomingStoredFile(
 
   if (outcome.status === 'skipped' && !idMaps.storedFiles.has(file.bundleId)) {
     // What is already here kept its place: the bundle's references to it
-    // follow the link that holds it (a row's recorded link or its alias).
+    // follow the link that holds it.
     const existing = await findExistingStoredFile(file, repos);
-    const linkId = existing?.linkId ?? (file.shape === 'file'
-      ? await repos.docMountLinkAliases.findLinkIdByLegacyFileId(file.bundleId)
-      : null);
+    const linkId = existing?.linkId ?? null;
     if (linkId) idMaps.storedFiles.set(file.bundleId, linkId);
     moduleLogger.debug('Skipped file keeps the link that holds it', { shape: file.shape, bundleId: file.bundleId, linkId });
   }
@@ -474,7 +550,7 @@ export async function importFiles(
   });
 
   const tally = new OutcomeTally();
-  const state: StoredFileImportState = { droppedSubjects: 0 };
+  const state: StoredFileImportState = { droppedSubjects: 0, reusedByContent: 0, written: new Set<string>() };
   const messageIdCache = new Map<string, Set<string>>();
 
   for (const file of incoming) {
@@ -508,8 +584,15 @@ export async function importFiles(
     );
   }
 
+  if (state.reusedByContent > 0) {
+    warnings.push(
+      `${state.reusedByContent} file(s) were already stored here with the same contents; the stored copy was used instead of saving another.`
+    );
+  }
+
   moduleLogger.debug('File library import complete', {
     imported: tally.written,
+    reusedByContent: state.reusedByContent,
     skipped: tally.skipped,
     failed: tally.failed,
     droppedLinks: state.droppedSubjects,

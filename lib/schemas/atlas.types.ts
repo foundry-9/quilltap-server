@@ -4,7 +4,8 @@
  * tier's `Atlas/` folder.
  *
  * An entry is a canonical name, aliases, a short graphic prompt (what it looks
- * like) and free-form knowledge (what is known of it). On disk the knowledge
+ * like) and free-form knowledge (what is known of it), and may be always on
+ * (told every turn, named or not). On disk the knowledge
  * is the file's body and every other field rides in YAML frontmatter
  * ({@link ATLAS_FRONTMATTER_KEYS}, schema order); identity is the frontmatter
  * `id`, never the path.
@@ -23,6 +24,7 @@ import { z } from 'zod';
 import { ATLAS_FOLDER, ATLAS_FOLDER_MAX_DEPTH, isValidAtlasFolderPath } from '@/lib/atlas/folders';
 import { patchSchemaOf } from './patch-schema';
 import { UUIDSchema, TimestampSchema } from './common.types';
+import { GlyphEmojiSchema, GlyphSvgSchema } from './glyph.types';
 import { foldName } from '@/lib/utils/fold-name';
 
 export { ATLAS_FOLDER };
@@ -53,12 +55,26 @@ export const AtlasEntrySchema = z
     name: AtlasTermSchema,
     /** Other words the thing answers to ("lander", "car"). Plurals are the operator's to add. */
     aliases: z.array(AtlasTermSchema).max(ATLAS_MAX_ALIASES).default([]),
+    /**
+     * Told on every turn to every character who can reach the entry, whether
+     * or not it is named, before the named entries and from the same budget
+     * (`lib/atlas/prompt-section.ts`). Written to frontmatter only when true.
+     */
+    alwaysOn: z.boolean().default(false),
     /** What it looks like, for image models and for a character describing it. No hard limit. */
     graphicPrompt: z.string().nullable().default(null),
     /** What is known of it — the file's Markdown body. */
     knowledge: z.string().nullable().default(null),
     /** The current picture among the entry's own images. */
     imageFileId: UUIDSchema.nullable().default(null),
+    /**
+     * A glyph for compact places with no room for the picture (and for a row
+     * whose entry has no picture): an emoji, and an SVG drawn instead of it
+     * wherever a picture can be (sanitised on write). Display only — no
+     * prompt section or tool reads them. Written to frontmatter only when set.
+     */
+    emoji: GlyphEmojiSchema.nullable().default(null),
+    svg: GlyphSvgSchema.nullable().default(null),
     /** Free-form data; every other top-level key is reserved. */
     metadata: z.record(z.string(), z.unknown()).default({}),
     /** Derived from the file's path, never stored. */
@@ -202,6 +218,9 @@ export interface AtlasCard {
   knowledge: string | null;
   origin: AtlasOrigin;
   imageFileId: string | null;
+  /** The entry's glyph, for a chip or a compact list. */
+  emoji: string | null;
+  svg: string | null;
 }
 
 /** One chip: the first message that names an entry of the cast view. */

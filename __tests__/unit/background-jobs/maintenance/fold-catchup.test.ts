@@ -1,4 +1,3 @@
-/** @jest-environment node */
 /**
  * The fold catch-up sweep (`enqueueFoldCatchups(pass, …)`): one
  * MEMORY_EXTRACTION job per selected chat, `pass` naming the fold pass, and at

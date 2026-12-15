@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * scripts/generate-api-reference.ts (API-contract spec §5.6): the generated
  * region of docs/developer/API.md and the prose check that keeps hand-written
  * API references honest.

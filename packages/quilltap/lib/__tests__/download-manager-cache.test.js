@@ -14,8 +14,6 @@
  * The release host is a local server (the `https` module is replaced by one
  * that sends every request there over plain HTTP) and the extractor is a stub
  * that writes a fake `server.js`.
- *
- * @jest-environment node
  */
 
 'use strict';

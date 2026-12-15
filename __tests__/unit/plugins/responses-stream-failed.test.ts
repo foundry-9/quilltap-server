@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A Responses-API stream the provider fails (`response.failed`) ends in an
  * error, for OpenAI and Grok alike, and the error is the one the non-streamed
  * path throws for the same response (#542). Before, the stream ignored the

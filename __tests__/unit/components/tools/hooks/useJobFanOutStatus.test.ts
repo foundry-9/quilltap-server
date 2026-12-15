@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * `useJobFanOutStatus` — the shared status read behind the memory-tool
  * fan-out cards.
  *

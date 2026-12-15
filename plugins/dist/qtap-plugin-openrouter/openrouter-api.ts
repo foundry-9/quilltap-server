@@ -48,8 +48,8 @@ async function assertOk(response: Response, what: string): Promise<void> {
   throw new Error(`OpenRouter API error: ${response.status} - ${errorText}`);
 }
 
-async function getModelList(path: '/models', apiKey: string, call: CallKind): Promise<OpenRouterModelEntry[]> {
-  const response = await fetch(`${OPENROUTER_API_BASE}${path}`, {
+async function getModelList(path: '/models', apiKey: string, call: CallKind, query = ''): Promise<OpenRouterModelEntry[]> {
+  const response = await fetch(`${OPENROUTER_API_BASE}${path}${query}`, {
     method: 'GET',
     headers: openRouterHeaders(apiKey),
     signal: callSignal(call),
@@ -64,14 +64,30 @@ async function getModelList(path: '/models', apiKey: string, call: CallKind): Pr
   return models;
 }
 
+/** Narrows {@link listOpenRouterModels}. */
+export interface OpenRouterModelListOptions {
+  /**
+   * The output type to list models for: OpenRouter's `output_modalities`
+   * query parameter, which defaults to `text`. The image provider asks for
+   * `image`, or a model that outputs only images is never listed (#639).
+   */
+  outputModalities?: 'text' | 'image';
+}
+
 /**
- * Every model `GET /models` lists for this key (an unfiltered call lists every
- * text-output model in one answer). Throws on a network error, a timeout, an
- * HTTP error or a malformed answer.
+ * Every model `GET /models` lists for this key. With no `outputModalities`
+ * that is every text-output model (OpenRouter's default), in one answer: with
+ * neither `offset` nor `limit` the whole list comes back. Throws on a network
+ * error, a timeout, an HTTP error or a malformed answer.
  *
  * @param call - The budget: `modelList` (default), or `keyCheck` when the
  *   listing is a key check
  */
-export function listOpenRouterModels(apiKey: string, call: Extract<CallKind, 'modelList' | 'keyCheck'> = 'modelList'): Promise<OpenRouterModelEntry[]> {
-  return getModelList('/models', apiKey, call);
+export function listOpenRouterModels(
+  apiKey: string,
+  call: Extract<CallKind, 'modelList' | 'keyCheck'> = 'modelList',
+  options: OpenRouterModelListOptions = {},
+): Promise<OpenRouterModelEntry[]> {
+  const query = options.outputModalities ? `?output_modalities=${encodeURIComponent(options.outputModalities)}` : '';
+  return getModelList('/models', apiKey, call, query);
 }

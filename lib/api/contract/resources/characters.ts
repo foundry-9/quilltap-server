@@ -53,7 +53,7 @@ export const characters = defineResource({
             input: wizardRequestSchema,
             returns: 'sse',
           }),
-          import: write('Import a SillyTavern character from a PNG card, a JSON file or a JSON body'),
+          import: write('Import a SillyTavern character from a PNG card, a CharX archive, a JSON file or a JSON body'),
           'quick-create': write('Create a character with only a name and an optional connection profile', { input: quickCreateSchema, agentOnly: true }),
           'reset-builtins': destructive('Delete the built-in characters and import them again under their old ids'),
         },
@@ -108,7 +108,7 @@ export const characters = defineResource({
         default: destructive('Delete the character, optionally with the chats and images only it uses', { query: deleteCharacterQuery }),
       },
     },
-    '/api/v1/characters/[id]/atlas': atlasCollectionRoute(),
+    '/api/v1/characters/[id]/atlas': atlasCollectionRoute({ get: ['card-lorebook'], post: ['import-card-lorebook'] }),
     '/api/v1/characters/[id]/atlas/[entryId]': atlasItemRoute(),
     '/api/v1/characters/[id]/avatar-rolls': {
       GET: { default: read('List the generated avatar images cached for the character, newest first', { query: avatarRollsListQuerySchema }) },

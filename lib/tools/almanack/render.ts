@@ -7,7 +7,8 @@
  * it", which is where the old report's mislabelled sections came from.
  *
  * One renderer per phase (`renderPremises` … `renderWireRecords`), mirroring
- * the collectors in `phase1-…` through `phase6-…`; {@link renderAlmanackMarkdown}
+ * the collectors in `phase1-…` through `phase6-…` (Phase 4 has two: the
+ * Scriptorium tour and the content-problems check); {@link renderAlmanackMarkdown}
  * binds them in order. Every markdown table goes through {@link table}, whose
  * separator row follows the one convention the whole document uses (a dash
  * for every header character, plus one each side).
@@ -25,7 +26,7 @@
 import { tallyTokens } from '@/lib/llm/profile-usage';
 import { formatBytes } from '@/lib/utils/format-bytes';
 import { ALMANACK_TITLE } from './phases';
-import type { AlmanackReportData, CacheRow, ProfileWindowRow } from './types';
+import type { AlmanackReportData, CacheRow, ContentProblemKind, ProfileWindowRow } from './types';
 
 /** Appends lines to the document under construction. */
 type Push = (...values: string[]) => void;
@@ -1214,6 +1215,77 @@ function renderScriptorium(push: Push, data: AlmanackReportData): void {
 }
 
 // ============================================================================
+// Phase 4 — Content problems (matters wanting attention)
+// ============================================================================
+
+/**
+ * What each kind of content problem means and what to do about it — one line
+ * each, plain and specific. The collector supplies the facts (`detail`); the
+ * renderer owns the wording.
+ */
+const CONTENT_PROBLEM_TEXT: Record<ContentProblemKind, (detail: string) => string> = {
+  'state-json-unparseable': detail =>
+    `state.json is not valid JSON (${detail}), so its state is read as empty. ` +
+    'Fix the syntax: keys and strings need double quotes, and comments and trailing commas are not allowed.',
+  'state-json-not-object': detail =>
+    `state.json is valid JSON but not an object (it ${detail}), so its state is read as empty. ` +
+    'Put the values inside { } under named keys.',
+  'wardrobe-slug-clash': detail =>
+    `Shares a slug with another wardrobe item (${detail}), so it can be reached only by its id. ` +
+    'Rename one of the two items.',
+  'wardrobe-duplicate-id': detail =>
+    `Claims the same item id as another Wardrobe file (${detail}), so it is skipped. ` +
+    'Delete the copy, or remove the id line from its frontmatter so it gets an id of its own.',
+  'wardrobe-file-without-types': () =>
+    'Has no valid types list in its frontmatter, so it is not read as a wardrobe item. ' +
+    'Add a types list if it is an item, or move the note out of the Wardrobe folder.',
+  'core-packet-over-budget': detail =>
+    `Core packet is over its soft budget (${detail}). It is still offered in full; ` +
+    'trim or merge the Core/ files, or raise the Soft Packet Budget in the Core whisper settings.',
+};
+
+function renderContentProblems(push: Push, data: AlmanackReportData): void {
+  const cp = data.contentProblems;
+  push('## Matters Wanting Attention', '');
+  push(
+    'Content Quilltap reads past with only a warning in its log: each entry names the store and the file',
+    'or item, and what to do. This check only reads; it never changes a file.',
+    '',
+  );
+
+  if (!cp.checked) {
+    push('*Not checked: the document stores could not be reached.*', '');
+    return;
+  }
+
+  if (cp.problems.length === 0) {
+    push(
+      '*Nothing found. Every state.json parses, every Wardrobe file is an item with a name of its own,',
+      'and every Core packet fits its budget.*',
+      '',
+    );
+  } else {
+    table(
+      push,
+      ['Store', 'File or Item', 'Problem'],
+      cp.problems.map(row => [
+        cell(row.store),
+        cell(row.subject),
+        cell(CONTENT_PROBLEM_TEXT[row.kind](row.detail)),
+      ]),
+    );
+    push('');
+  }
+
+  if (cp.failedChecks.length > 0) {
+    push(
+      `Some checks could not finish, so problems may be missing from this list: ${cp.failedChecks.join('; ')}.`,
+      '',
+    );
+  }
+}
+
+// ============================================================================
 // Phase 5 — Assembling the dramatis personae
 // ============================================================================
 
@@ -1477,6 +1549,7 @@ export function renderAlmanackMarkdown(data: AlmanackReportData): string {
   renderMachinery(push, data);
   renderLedgers(push, data);
   renderScriptorium(push, data);
+  renderContentProblems(push, data);
   renderPersonae(push, data);
   renderWireRecords(push, data);
 

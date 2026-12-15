@@ -333,6 +333,15 @@ export const SETTINGS_CARDS: readonly SettingsCard[] = [
     help: 'chat-settings-ai-services',
   },
   {
+    id: 'running-history',
+    group: 'context-memory',
+    title: 'Running Histories',
+    description: 'The engine that keeps histories, the standing facts cap, and Recent History',
+    persona: 'commonplace-book',
+    keywords: ['history', 'histories', 'sweep', 'standing facts', 'recent history', 'scene', 'close', 'chronicle'],
+    help: 'histories',
+  },
+  {
     id: 'data-retention',
     group: 'context-memory',
     title: 'Data Retention',

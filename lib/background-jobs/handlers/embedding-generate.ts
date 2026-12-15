@@ -12,6 +12,7 @@ import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
 import { requireMountIndexDb } from '@/lib/database/backends/sqlite/mount-index-guard';
 import { buildHelpDocChunks, helpChunkEmbeddingText } from '@/lib/help/help-doc-chunking';
 import { embeddedTextHash } from '@/lib/embedding/embedded-text-hash';
+import { conversationChunkEmbeddingText } from '@/lib/scriptorium/chunk-embedding-text';
 import { isEmbeddingProfileReady } from '@/lib/embedding/profile-readiness';
 import { logger } from '@/lib/logger';
 import { memoryIndex, embeddingTextFor, lexicalEmbeddingTextFor } from '@/lib/memory/index-store';
@@ -176,8 +177,10 @@ export async function handleEmbeddingGenerate(job: BackgroundJob): Promise<void>
       jobId: job.id,
       memoryId: payload.entityId,
     });
-    // Mark status as failed
-    await repos.embeddingStatus.markAsFailed('MEMORY', payload.entityId, payload.profileId, 'Memory not found');
+    // The memory was retired before the job ran: its status row goes too.
+    // `markAsFailed` upserts, and would re-create a row for a memory that no
+    // longer exists (#702).
+    await repos.embeddingStatus.deleteByEntity('MEMORY', payload.entityId);
     return;
   }
 
@@ -269,25 +272,47 @@ async function handleConversationChunkEmbedding(
       chunkId: payload.entityId,
       chatId: payload.chatId,
     });
+    // The chunk went with its chat or a re-render: its status row goes too
+    // rather than standing as PENDING or FAILED forever (#699).
+    await repos.embeddingStatus.deleteByEntity('CONVERSATION_CHUNK', payload.entityId);
     return;
   }
 
   try {
-    if (await skipIfOversize(chunk.content, 'CONVERSATION_CHUNK', payload, job, repos, {
+    // The room's view, never the stored text as such: the stored chunk keeps
+    // every whisper for the operator, but its vector must not encode one
+    // (#698). A chunk that is all whispers has nothing to embed; whatever
+    // vector it carries from before is dropped, and the empty-input guard
+    // below marks it failed so the reconciles leave it be.
+    const { text: textToEmbed, hadWhispers } = await conversationChunkEmbeddingText(chunk);
+    logger.debug('[EmbeddingGenerate] Built conversation chunk embedding text', {
+      context: 'handleEmbeddingGenerate',
+      chunkId: chunk.id,
+      chatId: payload.chatId,
+      hadWhispers,
+      textLength: textToEmbed.length,
+    });
+    if (textToEmbed.trim().length === 0 && chunk.embedding != null) {
+      await repos.conversationChunks.clearEmbedding(chunk.id, {
+        expectedTextHash: embeddedTextHash(chunk.content),
+      });
+    }
+    if (await skipIfOversize(textToEmbed, 'CONVERSATION_CHUNK', payload, job, repos, {
       chunkId: chunk.id,
       chatId: payload.chatId,
     })) {
       return;
     }
     const embeddingResult = await generateEmbeddingForUser(
-      chunk.content,
+      textToEmbed,
       payload.profileId,
       { priority: 'background', strictProfile: true }
     );
 
     // Store embedding directly on the chunk (same Float32 BLOB format as memories)
-    // Conditional on the text still being what was embedded: a re-render
-    // between the read and the parent's replay must not get the old vector.
+    // Conditional on the stored text being unchanged since it was read (the
+    // embedded text is derived from it): a re-render between the read and the
+    // parent's replay must not get the old vector.
     await repos.conversationChunks.updateEmbedding(chunk.id, embeddingResult.embedding, {
       expectedTextHash: embeddedTextHash(chunk.content),
     });
@@ -500,7 +525,9 @@ async function handleHelpDocEmbedding(
       jobId: job.id,
       docId: payload.entityId,
     });
-    await repos.embeddingStatus.markAsFailed('HELP_DOC', payload.entityId, payload.profileId, 'Help doc not found');
+    // The page was dropped from the help set: its status row goes with it
+    // rather than an upserted FAILED row standing for good (#702).
+    await repos.embeddingStatus.deleteByEntity('HELP_DOC', payload.entityId);
     return;
   }
 
@@ -606,7 +633,9 @@ async function handleMountChunkEmbedding(
       jobId: job.id,
       chunkId: payload.entityId,
     });
-    await repos.embeddingStatus.markAsFailed('MOUNT_CHUNK', payload.entityId, payload.profileId, 'Mount chunk not found');
+    // The chunk was retired (a re-chunk or a removal): its status row goes
+    // with it rather than standing as a FAILED row forever (#624).
+    await repos.embeddingStatus.deleteByEntity('MOUNT_CHUNK', payload.entityId);
     return;
   }
 

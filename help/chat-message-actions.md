@@ -26,6 +26,8 @@ Which icons you see depends on the message:
 | Refresh | **Regenerate response** | Character messages |
 | Shield | **Try uncensored** | Character messages (not on a Locked chat) |
 | Swap | **Re-attribute to a different participant** | Chats with another participant to move the message to |
+| Book | **Close the scene through here** | Messages after the chat's latest scene close (Salon chats and autonomous rooms). See [Closing a Scene](scene-closing.md). |
+| Crossed-out eye | **Dismiss everything before here** | The same messages |
 | Chip | **View LLM request/response logs** | Character messages that have logs |
 | Send | **Resend this message** | Your last message, when no reply has followed it |
 | Arrows with a count such as 2/3 | **Previous response** / **Next response** | Character messages that have more than one version |
@@ -112,6 +114,7 @@ A swipe is an alternative version of a character's reply. Use one when the reply
 Details:
 
 - The same character writes the new version, with their full personality, memories and the scene's context. In a multi-character chat the new version is still attributed to that character.
+- The new version is tidied the same way as any reply. A leading name tag such as "[Name]" is removed, and if the model starts writing another character's lines, the new version ends there.
 - The original is kept, one swipe away. There is no limit on the number of swipes.
 - Only the version currently shown is used as context for later replies.
 - The memories of the old version follow your **When regenerating a response (swipe)** setting. By default the old memories are removed. With **Delete and regenerate** or **Always delete memories**, the exchange is re-read with the new version in place. With **Always keep memories**, the old memories stay and none are taken from the new version. Swiping back to an older version shows it, but does not bring back memories it produced.

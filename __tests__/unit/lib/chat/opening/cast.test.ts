@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Casting (`castChat`, D1/D5 of the opening spec): the quick half of starting a
  * chat. It resolves every default once, creates the row `'pending'` with the
  * operator's outfit choices kept for the opening, applies the Concierge state
@@ -73,6 +71,8 @@ const USER_TEMPLATE = '66666666-6666-4666-8666-666666666666'
 const PROJECT = '77777777-7777-4777-8777-777777777777'
 const SOURCE = '88888888-8888-4888-8888-888888888888'
 const NEW_CHAT = 'new-chat'
+const PLAYER = '99999999-9999-4999-8999-999999999999'
+const PERSONA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 
 function makeRepos(opts: {
   concierge?: Record<string, unknown>
@@ -83,6 +83,9 @@ function makeRepos(opts: {
   const characters: Record<string, Record<string, unknown>> = {
     [ALICE]: { id: ALICE, name: 'Alice', tags: ['t1'], canChooseOutfit: true, defaultImageProfileId: 'char-img' },
     [BOB]: { id: BOB, name: 'Bob', tags: ['t2'] },
+    [PLAYER]: { id: PLAYER, name: 'Pell', tags: [] },
+    // "You play this character": a seat that omits controlledBy is played.
+    [PERSONA]: { id: PERSONA, name: 'Wren', tags: [], controlledBy: 'user' },
   }
   const repos = {
     characters: { findById: jest.fn(async (id: string) => characters[id] ?? null) },
@@ -120,8 +123,18 @@ const seat = (characterId: string, extra: Record<string, unknown> = {}) => ({
   type: 'CHARACTER' as const, characterId, connectionProfileId: PROFILE, ...extra,
 })
 
+const played = (characterId = PLAYER) => ({ type: 'CHARACTER' as const, characterId, controlledBy: 'user' as const })
+
+/**
+ * Cast a chat. An ordinary chat must have a seat the operator plays, so one
+ * (Pell) is added after the request's seats unless the body is an autonomous
+ * room or says `asIs: true`.
+ */
 async function cast(body: Record<string, unknown>, repos = makeRepos()) {
-  const input = createChatSchema.parse({ participants: [seat(ALICE)], ...body })
+  const { asIs, ...rest } = body
+  const participants = (rest.participants as unknown[] | undefined) ?? [seat(ALICE)]
+  const withPlayer = asIs || rest.chatType === 'autonomous' ? participants : [...participants, played()]
+  const input = createChatSchema.parse({ ...rest, participants: withPlayer })
   const result = await castChat(input, { userId: USER, repos: repos as never })
   return { result, repos, row: repos.chats.create.mock.calls[0]?.[0] as Record<string, unknown> | undefined }
 }
@@ -328,5 +341,58 @@ describe('a continuation whose seat carries its disguise over', () => {
     const { repos, update } = withCarriedDisguise()
     await cast({ participants: [seat(ALICE), seat(BOB)], continuationFromChatId: SOURCE, title: 'The Customs House' }, repos)
     expect(update).not.toHaveBeenCalled()
+  })
+})
+
+describe('the seat rules, checked on the resolved seats', () => {
+  it('refuses an ordinary chat with no played seat', async () => {
+    const { result, repos } = await cast({ participants: [seat(ALICE), seat(BOB)], asIs: true })
+    expect(result).toEqual({ ok: false, refusal: { status: 400, message: 'An ordinary chat needs at least one character you play' } })
+    expect(repos.chats.create).not.toHaveBeenCalled()
+  })
+
+  it('refuses when the only would-be played seat is a request seat that is not there', async () => {
+    const { result } = await cast({ participants: [seat(ALICE)], asIs: true })
+    expect(result.ok).toBe(false)
+  })
+
+  it('accepts an ordinary chat with two played seats', async () => {
+    const { result, row } = await cast({ participants: [seat(ALICE), played(PLAYER), played(PERSONA)], asIs: true })
+    expect(result.ok).toBe(true)
+    const seats = (row?.participants as Array<{ characterId: string; controlledBy: string }>)
+    expect(seats.filter((p) => p.controlledBy === 'user').map((p) => p.characterId)).toEqual([PLAYER, PERSONA])
+  })
+
+  it('counts a seat played through the character\'s own flag', async () => {
+    const { result } = await cast({ participants: [seat(ALICE), { type: 'CHARACTER', characterId: PERSONA }], asIs: true })
+    expect(result.ok).toBe(true)
+  })
+
+  it('refuses an autonomous room whose seat resolves to played through the character\'s own flag', async () => {
+    const { result, repos } = await cast({
+      participants: [seat(ALICE), seat(BOB), { type: 'CHARACTER', characterId: PERSONA }],
+      chatType: 'autonomous',
+    })
+    expect(result).toEqual({ ok: false, refusal: { status: 400, message: 'Autonomous rooms cannot include a character you play' } })
+    expect(repos.chats.create).not.toHaveBeenCalled()
+  })
+
+  it('still requires an LLM seat in an ordinary chat', async () => {
+    const { result } = await cast({ participants: [played()], asIs: true })
+    expect(result).toEqual({ ok: false, refusal: { status: 400, message: 'At least one LLM-controlled CHARACTER participant is required' } })
+  })
+})
+
+describe('one seat per character (#689)', () => {
+  it('refuses an ordinary chat where the operator and the model both play one character', async () => {
+    const { result, repos } = await cast({ participants: [played(ALICE), seat(ALICE)], asIs: true })
+    expect(result).toEqual({ ok: false, refusal: { status: 400, message: 'A character can take only one seat in a chat' } })
+    expect(repos.chats.create).not.toHaveBeenCalled()
+  })
+
+  it('refuses an autonomous room that lists one character twice to make up its two', async () => {
+    const { result, repos } = await cast({ participants: [seat(ALICE), seat(ALICE)], chatType: 'autonomous' })
+    expect(result).toEqual({ ok: false, refusal: { status: 400, message: 'A character can take only one seat in a chat' } })
+    expect(repos.chats.create).not.toHaveBeenCalled()
   })
 })

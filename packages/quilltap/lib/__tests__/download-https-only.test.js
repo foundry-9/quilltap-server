@@ -8,8 +8,6 @@
  *
  * The request layer is stubbed: `https.get` answers from a table of canned
  * responses, and `http.get` fails the test if it is ever called.
- *
- * @jest-environment node
  */
 
 'use strict';

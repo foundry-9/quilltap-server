@@ -1,5 +1,5 @@
 /**
- * The Disguises library (docs/developer/features/disguises.md, "The library"):
+ * The Disguises library (docs/developer/features/complete/disguises.md, "The library"):
  *
  *  - deleting a disguise says in its confirmation how many letters are
  *    waiting for it, and deletes through the disguise's own shelf;

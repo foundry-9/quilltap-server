@@ -7,9 +7,9 @@
  * reference would dangle, and the bytes may only be away for a moment (a
  * cloud-synced folder that has not caught up).
  *
- * Startup reconciliation and the watcher both ask here, so the same row gets
- * the same answer whether its file vanished before the server started or
- * while it was running.
+ * The retired startup reconciliation and `files/` watcher asked here; the
+ * migration `move-general-doc-files-to-store-v1` still does, for an instance
+ * upgraded from before it ran.
  *
  * @module file-storage/record-references
  */
@@ -55,12 +55,4 @@ export async function loadCharacterFileReferences(repos: CharacterSource): Promi
 /** True when the row is linked to a message or another owner. */
 export function hasOwnerLinks(record: { linkedTo?: unknown[] | null }): boolean {
   return Array.isArray(record.linkedTo) && record.linkedTo.length > 0;
-}
-
-/** True when a character names the row or the row is linked to an owner. */
-export function isFileRecordReferenced(
-  record: { id: string; linkedTo?: unknown[] | null },
-  characterReferences: ReadonlySet<string>,
-): boolean {
-  return characterReferences.has(record.id) || hasOwnerLinks(record);
 }

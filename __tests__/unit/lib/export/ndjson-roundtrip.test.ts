@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Round-trip regression test for the LIVE export/import path.
  *
  * Exports a chat that carries a conversation annotation and a chat document
@@ -521,7 +519,7 @@ describe('NDJSON export → import round-trip — store link meta (refactor 4.17
         listByMountPoint: jest.fn(async () => [{
           id: 'blob-portrait', mountPointId: 'mp-vault', relativePath: 'images/ada.webp', originalFileName: 'ada.png',
           originalMimeType: 'image/png', storedMimeType: 'image/webp', sizeBytes: blobBytes.length, sha256: 'b'.repeat(64),
-          description: '', fileId: 'content-portrait', linkId: 'link-portrait',
+          description: 'Ada at her desk', fileId: 'content-portrait', linkId: 'link-portrait',
         }]),
         readData: jest.fn(async () => blobBytes),
       },
@@ -530,11 +528,6 @@ describe('NDJSON export → import round-trip — store link meta (refactor 4.17
         findByLinkIdsOrThrow: jest.fn(async () => new Map([['link-portrait', meta]])),
         findSubjectsByLinkIdsOrThrow: jest.fn(async () => new Map([['link-portrait', ['char-ada', 'chat-1']]])),
       },
-      // The portrait's link has no caption; the row behind it still holds one.
-      files: {
-        findByIdsOrMountLinkIds: jest.fn(async () => [{ id: 'file-portrait', mountLinkId: 'link-portrait', description: 'Ada at her desk' }]),
-      },
-      docMountLinkAliases: { findLegacyFileIdsByLinkId: jest.fn(async () => []) },
       projectDocMountLinks: { findByMountPointId: jest.fn(async () => []) },
     });
 
@@ -549,7 +542,7 @@ describe('NDJSON export → import round-trip — store link meta (refactor 4.17
 
     const result = await assembleExportFromStream(ndjsonToRecords(text));
     const data = result.data as { linkMeta?: Array<Record<string, unknown>>; blobs?: Array<{ description?: string }> };
-    // A caption held only on the row travels on the blob.
+    // The link's caption travels on the blob.
     expect(data.blobs?.[0].description).toBe('Ada at her desk');
     expect(data.linkMeta).toEqual([{
       mountPointId: 'mp-vault',

@@ -13,7 +13,7 @@
  * when it carries one, as before keyless providers existed.
  *
  * This module imports nothing server-side; keep it that way, because client
- * code imports it. Design: docs/developer/features/refactor-4-17-profile-kernel.md §5.8.
+ * code imports it. Design: docs/developer/features/complete/refactor-4-17-profile-kernel.md §5.8.
  *
  * @module profiles/usability
  */

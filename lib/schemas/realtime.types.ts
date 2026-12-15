@@ -101,6 +101,12 @@ export const REALTIME_TOPICS = [
    * A draft install also bumps the draft's version, so the drafts re-read too.
    */
   'themes',
+  /**
+   * Running histories: a history started or changed, a sweep filed an entry,
+   * a filing reviewed, a proposal accepted, a scene closed. Collection-wide:
+   * the history cards on project and group pages re-read.
+   */
+  'histories',
 ] as const;
 
 export type RealtimeTopic = (typeof REALTIME_TOPICS)[number];

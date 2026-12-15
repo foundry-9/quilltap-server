@@ -6,8 +6,6 @@
  *  - the brief says so, in both modes;
  *  - no console code imports the story-character section or the Carina
  *    reference-query block, so the latitude can never leak into a console.
- *
- * @jest-environment node
  */
 
 import { readSourceFiles } from '../../../helpers/source-tree'

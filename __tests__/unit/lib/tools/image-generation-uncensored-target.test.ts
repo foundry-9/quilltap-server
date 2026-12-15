@@ -67,6 +67,7 @@ jest.mock('@/lib/files/tag-inheritance', () => ({ getInheritedTags: jest.fn(asyn
 jest.mock('@/lib/services/llm-logging.service', () => ({ logLLMCall: jest.fn(async () => undefined) }))
 jest.mock('@/lib/services/lantern-notifications/writer', () => ({
   postLanternImageNotification: jest.fn(async () => undefined),
+  readLanternImageAlert: jest.fn(async () => true),
 }))
 jest.mock('@/lib/services/concierge-notifications/writer', () => ({
   postConciergeRefusalAnnouncement: jest.fn(async () => null),

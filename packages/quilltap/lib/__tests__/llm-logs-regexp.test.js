@@ -10,8 +10,6 @@
  * `cli-core.generated.js`, with the spec of the database it opens.
  *
  * These open real temporary databases with the real driver.
- *
- * @jest-environment node
  */
 
 'use strict';

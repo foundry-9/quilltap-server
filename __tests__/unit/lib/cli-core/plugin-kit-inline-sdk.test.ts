@@ -10,8 +10,6 @@
  * options in `packages/plugin-sdk/tsup.config.ts`: its tree-shaking drops a
  * call that does nothing, which esbuild alone keeps), and from the ESM build
  * of the published 1.0.0 (`__tests__/fixtures/plugins/sdk-1.0.0/`).
- *
- * @jest-environment node
  */
 
 import { spawnSync } from 'child_process';

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Theme Bundle Loader Tests
  *
  * .qtap-theme validation, installation, uninstall and loading for version 2

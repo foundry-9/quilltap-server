@@ -1,8 +1,4 @@
 /**
- * @jest-environment node
- */
-
-/**
  * Backup archive limits and containment: listing caps, symlink refusal,
  * archive-relative reads held inside the extract root, and plugin listing.
  * Archives are built with shell `zip`, matching the backup-parser tests.

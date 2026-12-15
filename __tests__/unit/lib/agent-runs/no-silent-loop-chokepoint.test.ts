@@ -20,8 +20,6 @@
  *     failure until it is given one;
  *  2. a module listed as an agent run opens one and ends it in a `finally`;
  *  3. nobody makes a controller that swallows frames except the registry.
- *
- * @jest-environment node
  */
 
 import { readSourceFiles, stripComments } from '../../../helpers/source-tree'

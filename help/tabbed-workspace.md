@@ -44,7 +44,7 @@ The browser's own title (shown on the browser tab, in the window list and in you
 - **Rejoin the panes** by moving all the tabs back into one pane.
 - **Close a tab** with the small X on its right. A document tab with unsaved changes saves them first. If the save is refused, the tab stays open with your changes still in it. This applies to the X, the **Delete** key (the **delete** key on a Mac) and the keyboard shortcut.
 
-Your arrangement (which tabs are open, which pane they are in, their order and the split position) is remembered. It is saved in your browser for this instance, so a different browser or a different device starts with its own layout.
+Your arrangement (which tabs are open, which pane they are in, their order and the split position) is remembered. It is saved in your browser for this instance, so a different browser or a different device starts with its own layout. If you run more than one instance at the same address (for example, one at a time on `localhost:3000`), each keeps its own layout. When the layout is restored, any chat tab whose chat no longer exists, because it was deleted or belongs to another instance, is closed.
 
 ## Dialogs in a split workspace
 
@@ -58,7 +58,7 @@ A dialog covers only the pane it was opened from, below that pane's tab strip. T
 - On a narrow screen, where one pane shows at a time, a dialog in the hidden pane is hidden with it. Press **Other pane** to see it.
 - The full-screen picture viewers and the floating windows (Help, the Brahma Console, and the chat's mail, announcement, Inform and voice windows) still cover or float over the whole window.
 
-See [Dialogs, Confirmations and Messages](dialogs-and-messages.md#where-a-dialog-opens).
+See the **Where a dialog opens** section of [Dialogs, Confirmations and Messages](dialogs-and-messages.md).
 
 ## Keyboard shortcuts
 
@@ -90,7 +90,7 @@ A chat can have companion tabs that are linked to it:
 - **The terminal** (see [Ariel](ariel.md)). A live command line for the chat.
 - **Documents** (Document Mode). A full editor for a working document. You can have several documents open at once, each in its own tab. The **Open Document** button in the chat's message toolbar is always available, so you can open another whenever you need to. Each document keeps its own place and unsaved changes, and saves independently. Closing a document's tab closes only that document.
 
-Drag a companion tab to the other pane to put it beside its chat. Closing the chat's tab also closes its companions. When you close a companion tab that is in front, its chat comes to the front if it is in the same pane; otherwise the tab next to it does. When you reopen a chat, every document you had open returns to its own tab, except any whose file has since been deleted.
+A new document tab opens in the pane opposite its chat, so the chat stays in view beside it. If the workspace is not split, opening a document splits it, with the chat on the left and the document on the right. If the chat is already in the right pane, the document opens on the left. This applies whether you open the document or a character opens it with `doc_open_document`. You can drag the tab to the other pane afterwards; the terminal tab still opens where you are working. Drag a companion tab to the other pane to put it beside its chat. Closing the chat's tab also closes its companions. When you close a companion tab that is in front, its chat comes to the front if it is in the same pane; otherwise the tab next to it does. When you reopen a chat, every document you had open returns to its own tab, except any whose file has since been deleted.
 
 When a character uses `doc_focus` to point out a passage, it knows which of your open documents to use. If it names a line number, that is the line in the file as written, counted from 1 and including any frontmatter (the block of settings at the top of a Markdown file). The pane goes to the same place whether the document is open as formatted Markdown, or as JSON or CSS in the code editor. If the character names both a passage and a line number, the passage wins and the line number is only a fallback.
 

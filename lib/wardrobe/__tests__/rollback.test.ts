@@ -3,8 +3,6 @@
  * its refusals, the stale-item filter (archived skipped unless worn in that
  * slot, missing skipped), one set_all-shaped commit, and a cursor intent
  * handed to the effects instead of an append.
- *
- * @jest-environment node
  */
 
 jest.mock('@/lib/logger', () => {

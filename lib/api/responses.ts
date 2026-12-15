@@ -8,6 +8,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import type { ErrorResponse } from '@/lib/api/contract/errors';
+import { GlyphSvgError } from '@/lib/glyph/svg';
 
 export type { ErrorResponse } from '@/lib/api/contract/errors';
 
@@ -216,6 +217,18 @@ export function badRequest(
   details?: unknown
 ): NextResponse<ErrorResponse> {
   return errorResponse(message, 400, details === undefined ? {} : { details });
+}
+
+/**
+ * The 400 for a glyph SVG the sanitiser refused (not an `<svg>`, or over the
+ * cap once cleaned), with `INVALID_SVG` in `details.code` so an editor can
+ * show the message under the SVG box. Null for any other error. Every route
+ * that writes a glyph answers through this — the route middleware maps it for
+ * every handler, and the item routes' own error mapping (the Inventory's,
+ * the Atlas's) asks it first.
+ */
+export function glyphSvgErrorResponse(error: unknown): NextResponse<ErrorResponse> | null {
+  return error instanceof GlyphSvgError ? badRequest(error.message, { code: 'INVALID_SVG' }) : null;
 }
 
 /**

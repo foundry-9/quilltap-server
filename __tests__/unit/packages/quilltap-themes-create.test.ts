@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `quilltap themes create <name>` writes the engine's blank bundle to
  * ./<id>/: a version 2 bundle the app's own engine accepts with no errors and
  * no warnings, whose JSON names the published schemas, whose hooksVersion is

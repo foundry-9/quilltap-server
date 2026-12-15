@@ -15,6 +15,7 @@ import { exists, enrichWithDefaultImage, resolveEditorTags } from '@/lib/api/mid
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { getCascadeDeletePreview } from '@/lib/cascade-delete';
 import { exportSTCharacter, createSTCharacterPNG } from '@/lib/sillytavern/character';
+import { characterCardAtlasEntries } from '@/lib/atlas/lorebook-import';
 import {
   readStoredFileBytes,
   resolveStoredFile,
@@ -42,6 +43,7 @@ import { deriveScriptoriumStatus } from '@/lib/scriptorium/status';
 import { resolveInventoryLocation } from '@/lib/inventory/location';
 import { API } from '@/lib/api/contract';
 import { toError } from '@/lib/error-utils';
+import { toGroupBadge } from '@/lib/groups/group-badge.types';
 
 
 /** The GET actions that answer from the hydrated character. */
@@ -127,13 +129,25 @@ function hydratedGetHandlers(
     export: async () => {
       try {
         // A tombstone export would be a pruned shell, and the full bundle
-        // already sits in the library as an ARCHIVE file (spec §4.1).
+        // already sits on disk as its archive bundle (spec §4.1).
         if (character.archivedAt) {
           return badRequest('This character is archived; rehydrate them to export, or use their archive bundle.');
         }
 
         const { searchParams } = req.nextUrl;
         const format = searchParams.get('format') || 'json';
+
+        // Cards carry tag names; Quilltap stores tag ids.
+        const tagIds = Array.isArray(character.tags) ? character.tags : [];
+        const tagNames = tagIds.length > 0 ? (await repos.tags.findByIds(tagIds)).map((tag) => tag.name) : [];
+        // The card's lorebook is rebuilt from the character's own Atlas tier.
+        const atlasEntries = await characterCardAtlasEntries(repos, id);
+        logger.debug('[Characters v1] Exporting SillyTavern card', {
+          characterId: id,
+          format,
+          tagCount: tagNames.length,
+          atlasEntries: atlasEntries.length,
+        });
 
         if (format === 'png') {
           let avatarBuffer: Buffer | undefined;
@@ -150,7 +164,7 @@ function hydratedGetHandlers(
             }
           }
 
-          const pngBuffer = await createSTCharacterPNG(character, avatarBuffer);
+          const pngBuffer = await createSTCharacterPNG(character, avatarBuffer, { tagNames, atlasEntries });
 
           return new NextResponse(new Uint8Array(pngBuffer), {
             headers: {
@@ -160,7 +174,7 @@ function hydratedGetHandlers(
           });
         }
 
-        const stCharacter = exportSTCharacter(character);
+        const stCharacter = exportSTCharacter(character, { tagNames, atlasEntries });
         return new NextResponse(JSON.stringify(stCharacter, null, 2), {
           headers: {
             'Content-Type': 'application/json',
@@ -455,13 +469,8 @@ function hydratedGetHandlers(
         // color/icon come from each group's document store via findByIds).
         const groupIds = [...new Set(memberships.map((m) => m.groupId))];
         const groupRecords = groupIds.length > 0 ? await repos.groups.findByIds(groupIds) : [];
-        const groups = groupRecords.map((g) => ({
-          id: g.id,
-          name: g.name,
-          description: g.description ?? null,
-          color: g.color ?? null,
-          icon: g.icon ?? null,
-        }));
+        // The description travels as an excerpt: the badge's tooltip is its only reader.
+        const groups = groupRecords.map(toGroupBadge);
 
         const stats = {
           memories: memoryCount,

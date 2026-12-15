@@ -21,6 +21,7 @@ import {
   type OtherParticipantInfo,
 } from '@/lib/chat/context/system-prompt-builder';
 import { resolveStandingInstructionsSection } from '@/lib/chat/context/standing-instructions';
+import { resolveStandingFactsSection } from '@/lib/chat/context/standing-facts';
 import { resolveConnectionProfile } from '@/lib/chat/connection-resolver';
 import { getModelContextLimit, resolveContextWindow } from '@/lib/llm/model-context-data';
 import { isParticipantPresent } from '@/lib/schemas/chat.types';
@@ -648,6 +649,10 @@ export async function buildPromptSection(
     projectId: chat.projectId ?? null,
     characterId: character.id,
   });
+  const standingFacts = await resolveStandingFactsSection({
+    projectId: chat.projectId ?? null,
+    characterId: character.id,
+  });
 
   const systemPrompt = buildSystemPrompt({
     character,
@@ -658,6 +663,7 @@ export async function buildPromptSection(
     isInitialMessage: false,
     scenarioText: chat.scenarioText ?? null,
     standingInstructions,
+    standingFacts,
   });
 
   const characterCount = systemPrompt.length;

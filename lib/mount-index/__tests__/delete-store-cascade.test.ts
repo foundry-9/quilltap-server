@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Bug 9 — deleting a document store must tear its children down atomically.
  *
  * The v4 route ran seven un-transacted repo calls in an order that left two

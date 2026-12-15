@@ -12,8 +12,6 @@
  *  3. every module that builds a tool context for a loop (or for the
  *     operator's Run Tool) sets `toolOffer` on it — a context without one is
  *     refused at run time, so a missing offer shows up here first.
- *
- * @jest-environment node
  */
 
 import fs from 'fs'

@@ -9,7 +9,7 @@
  * A version is installed by extracting beside it and renaming it into place,
  * three versions are kept, and a version a server is running from is never
  * removed. The rules are written down for the desktop shell in
- * docs/developer/features/standalone-cache-shell-contract.md.
+ * docs/developer/features/complete/standalone-cache-shell-contract.md.
  */
 
 const https = require('https');
@@ -48,7 +48,7 @@ const NOT_HTTPS = 'QUILLTAP_DOWNLOAD_NOT_HTTPS';
  * The root of the CLI's own server cache. The desktop shell keeps its copy in
  * the sibling `standalone` folder; the CLI never reads, writes or deletes that
  * folder (#507). Each version lives in `<root>/<version>/` (see
- * docs/developer/features/standalone-cache-shell-contract.md).
+ * docs/developer/features/complete/standalone-cache-shell-contract.md).
  * @returns {string}
  */
 function getCacheRoot() {

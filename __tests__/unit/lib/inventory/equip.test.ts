@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Equip, unequip and arrival (spec §5.6) over the in-memory store: the kin
  * cap per (chat, character), kit atomicity and archetype-member
  * instantiation, kit unequip, arrival defaults for each source, the

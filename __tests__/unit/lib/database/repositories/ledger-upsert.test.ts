@@ -3,8 +3,6 @@
  * comes from the column list (so a restore rewrites every column the INSERT
  * names, bar `id` and any kept owner keys), a failing row is skipped and
  * counted out, and a held letter is restored whole.
- *
- * @jest-environment node
  */
 
 import path from 'path';

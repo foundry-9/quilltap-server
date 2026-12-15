@@ -27,10 +27,17 @@ import { WorkspaceBackdropProvider } from '@/components/workspace/workspace-back
 import { WorkspaceLinkInterceptor } from '@/components/workspace/WorkspaceLinkInterceptor'
 import { NewChatProvider } from '@/components/providers/new-chat-provider'
 import { HelpChatWorkspaceBridge } from '@/components/providers/help-chat-provider'
+import { useSession } from '@/components/providers/session-provider'
+import { WorkspaceDeadChatTabs } from '@/components/workspace/WorkspaceDeadChatTabs'
 
 export function WorkspaceProviders({ children }: { children: ReactNode }) {
+  // The saved layout is this instance's own (#663): it is keyed by the
+  // instance's id, so the layout waits for the session to name it.
+  const { data: session, status } = useSession()
   return (
-    <WorkspaceProvider>
+    <WorkspaceProvider instanceId={session?.instanceId ?? null} scopePending={status !== 'authenticated'}>
+      {/* Restored tabs whose chat is gone are closed once the layout loads. */}
+      <WorkspaceDeadChatTabs />
       <TabToolbarRegistryProvider>
         <WorkspacePortalRegistryProvider>
           {/* Where each pane's dialogs open (#645): read from the panes'

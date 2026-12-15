@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Theme manifest fields that name files inside the bundle (`stylesPath`,
  * `tokensPath`, `previewImage`, `fonts[].src`, `icons`) must be relative
  * paths with no `..` segment, whichever separator is used.

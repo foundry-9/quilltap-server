@@ -18,7 +18,7 @@
  *
  * `GET /api/v1/providers` answers {@link listProviderFacts}; client code reads
  * that payload through `useProvidersQuery` with a `select`. Design:
- * docs/developer/features/refactor-4-17-profile-kernel.md §5.5.
+ * docs/developer/features/complete/refactor-4-17-profile-kernel.md §5.5.
  *
  * @module plugins/provider-catalogue
  */

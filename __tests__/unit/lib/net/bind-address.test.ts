@@ -3,8 +3,6 @@
  * setting, `HOSTNAME` counts only when it holds an IP address or `localhost`,
  * and the default is loopback. `server.ts` takes its address from here and
  * nowhere else.
- *
- * @jest-environment node
  */
 
 import { describe, it, expect } from '@jest/globals';

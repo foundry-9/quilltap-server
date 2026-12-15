@@ -110,6 +110,11 @@ export interface ItemTransferConfig<R extends TransferableItem, L extends ItemTr
    */
   remapReferences?(planned: R, idMap: ReadonlyMap<string, string>): R;
   /**
+   * Clean a planned record before it is written at the destination (an Atlas
+   * entry's glyph SVG through its sanitiser). Called for every traveller.
+   */
+  cleanPlanned?(planned: R): R;
+  /**
    * An item with no current picture keeps its stored `imageFileId` as it is
    * (true), rather than writing null (the default).
    */
@@ -120,7 +125,7 @@ export interface ItemTransferConfig<R extends TransferableItem, L extends ItemTr
       repos: RepositoryContainer,
       args: { mode: ItemTransferAction; sourceItemId: string; destinationItemId: string; destinationMountPointId: string; userId: string },
     ): Promise<{ fileIdMap: Map<string, string>; pendingMove: PendingImageMove }>;
-    commitMoved(repos: RepositoryContainer, itemId: string, pending: PendingImageMove): Promise<void>;
+    commitMoved(itemId: string, pending: PendingImageMove): Promise<void>;
     /** Drop the destination links a move's carry wrote, when the move does not finish. Logs, never throws. */
     discardMoved(itemId: string, pending: PendingImageMove): Promise<void>;
     /** Drop every picture linked to an item id (a refused copy's carried pictures). */
@@ -206,6 +211,7 @@ export function createItemTransfer<R extends TransferableItem, L extends ItemTra
         ...overrides,
       } as R;
       if (companions && config.remapReferences) planned = config.remapReferences(planned, idMap);
+      if (config.cleanPlanned) planned = config.cleanPlanned(planned);
       return { original, planned, mode, guard: destinationRules(planned, { ...meta, travellerId: original.id }) };
     });
 
@@ -270,7 +276,7 @@ export function createItemTransfer<R extends TransferableItem, L extends ItemTra
         await refuseLostRace(repos, source, destination, travellers, landed, carried, removed, meta);
       }
       for (const { traveller, pendingMove } of carried) {
-        if (traveller.mode === 'move') await config.images.commitMoved(repos, traveller.original.id, pendingMove);
+        if (traveller.mode === 'move') await config.images.commitMoved(traveller.original.id, pendingMove);
       }
     }
 
@@ -345,7 +351,7 @@ export function createItemTransfer<R extends TransferableItem, L extends ItemTra
     );
     for (const { traveller, pendingMove } of carried) {
       if (stranded.has(traveller.original.id)) {
-        await config.images.commitMoved(repos, traveller.original.id, pendingMove);
+        await config.images.commitMoved(traveller.original.id, pendingMove);
       }
     }
     throw new ItemMovedElsewhereError(missing, noun.short);

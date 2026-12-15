@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The lane chokepoint (jobs 4.15): `lib/background-jobs/job-lanes.ts` decides
  * every job's rank and `newJobRow` in `queue-service.ts` is the only code that
  * writes a `priority` into a job row. This fails when another file under

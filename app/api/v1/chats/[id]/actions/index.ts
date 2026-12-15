@@ -20,7 +20,7 @@ export { handleTurnAction } from './turn';
 export { handleStopTurn, handleRaiseHand } from './interrupt';
 export { handleGetAvatars, handleGetAvatarTimeline, handleSetAvatar, handleRemoveAvatar } from './avatars';
 export { handleBulkReattribute } from './bulk';
-export { handleAddToolResult, handleUpdateToolSettings } from './tools';
+export { handleAddToolResult, handleKeepGeneratedImages, handleUpdateToolSettings } from './tools';
 export { handleQueueMemories, handleReextractMemories, handleExtractMemoriesDryRun } from './memories';
 export { handleRecallReplay } from './recall-replay';
 export { handleRng } from './rng';

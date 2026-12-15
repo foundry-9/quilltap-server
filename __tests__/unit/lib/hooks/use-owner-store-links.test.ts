@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * Linking a store through the project page's card refreshes every view of
  * the project's linked stores on the same client (the project store browser
  * reads the same entry), and a group reads its own route.

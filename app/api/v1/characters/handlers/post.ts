@@ -11,7 +11,14 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { dispatchAction } from '@/lib/api/middleware/actions';
-import { importSTCharacter, parseSTCharacterPNG } from '@/lib/sillytavern/character';
+import {
+  importSTCharacter,
+  normalizeSTCardData,
+  parseSTCharacterFile,
+  stCardTagNames,
+  type ParsedSTCharacterFile,
+  type STCharacterV2,
+} from '@/lib/sillytavern/character';
 import { runCharacterWizard, runCharacterWizardStreaming, type WizardRequest, type WizardProgressEvent } from '@/lib/services/character-wizard.service';
 import { logger } from '@/lib/logger';
 import { badRequest, created, serverError } from '@/lib/api/responses';
@@ -262,11 +269,10 @@ async function handleImport(req: NextRequest, context: RequestContext) {
   try {
     const contentType = req.headers.get('content-type');
 
-    let characterData = null;
-    // SillyTavern character cards embed their JSON metadata in a PNG tEXt chunk;
-    // the same PNG is the character's portrait. Keep the bytes so we can land
-    // them in the new vault as the imported avatar.
-    let pngAvatarBytes: Buffer | null = null;
+    let characterData: STCharacterV2 | null = null;
+    // A PNG card is also the character's portrait, and a CharX archive carries
+    // one; keep the bytes so we can land them in the new vault as the avatar.
+    let importedAvatar: ParsedSTCharacterFile['avatar'] = null;
 
     if (contentType?.includes('multipart/form-data')) {
       const formData = await req.formData();
@@ -278,37 +284,51 @@ async function handleImport(req: NextRequest, context: RequestContext) {
 
       const buffer = Buffer.from(await file.arrayBuffer());
 
-      if (file.type === 'image/png' || file.name.endsWith('.png')) {
-        characterData = await parseSTCharacterPNG(buffer);
-
-        if (!characterData) {
-          return badRequest('Invalid SillyTavern PNG file');
-        }
-
-        pngAvatarBytes = buffer;
-      } else if (file.type === 'application/json' || file.name.endsWith('.json')) {
-        const jsonText = buffer.toString('utf-8');
-        characterData = JSON.parse(jsonText);
-      } else {
-        return badRequest('Unsupported file type. Please upload PNG or JSON');
+      try {
+        const parsed = await parseSTCharacterFile(buffer, file.name);
+        characterData = parsed.data;
+        importedAvatar = parsed.avatar;
+        logger.debug('[Characters v1] Parsed SillyTavern character file', {
+          filename: file.name,
+          format: parsed.format,
+          hasAvatar: importedAvatar !== null,
+        });
+      } catch (parseError) {
+        return badRequest(getErrorMessage(parseError));
       }
     } else if (contentType?.includes('application/json')) {
       const body = await req.json();
-      characterData = body.characterData || body;
+      const raw = body.characterData || body;
 
-      if (!characterData) {
+      if (!raw) {
         return badRequest('Character data is required');
+      }
+      try {
+        characterData = normalizeSTCardData(raw);
+      } catch (parseError) {
+        return badRequest(getErrorMessage(parseError));
       }
     } else {
       return badRequest('Unsupported content type');
     }
 
+    if (!characterData.name.trim()) {
+      return badRequest('The character card has no name');
+    }
+
     const importedData = importSTCharacter(characterData);
+
+    // Card tags are names; Quilltap's are tag rows.
+    const tagIds: string[] = [];
+    for (const tagName of stCardTagNames(characterData)) {
+      const tag = await repos.tags.findOrCreateByName(tagName);
+      tagIds.push(tag.id);
+    }
 
     const character = await repos.characters.create({
       ...importedData,
       isFavorite: false,
-      tags: [] as string[],
+      tags: tagIds,
       partnerLinks: [] as { partnerId: string; isDefault: boolean }[],
       avatarOverrides: [] as { chatId: string; imageId: string }[],
       defaultImageId: null,
@@ -316,19 +336,19 @@ async function handleImport(req: NextRequest, context: RequestContext) {
     });
 
     let defaultImageId: string | null = null;
-    if (pngAvatarBytes) {
-      // create() has already provisioned the vault; land the imported PNG
+    if (importedAvatar) {
+      // create() has already provisioned the vault; land the imported
       // portrait inside it. No disk fallback: if the vault write fails the
       // character is still created (avatar regen from the UI can recover),
       // but bytes never leak into the catch-all _general/ space.
       try {
-        const filename = `${character.name || 'avatar'}.png`;
+        const filename = `${character.name || 'avatar'}.${importedAvatar.ext}`;
         const written = await writeCharacterAvatarToVault({
           characterId: character.id,
           kind: 'main',
           filename,
-          content: pngAvatarBytes,
-          contentType: 'image/png',
+          content: importedAvatar.bytes,
+          contentType: importedAvatar.contentType,
         });
         // Post-Phase-3: defaultImageId is a doc_mount_file_links id pointing
         // at the avatar in the character's vault. The legacy `files` row
@@ -352,6 +372,7 @@ async function handleImport(req: NextRequest, context: RequestContext) {
       characterId: character.id,
       name: character.name,
       hasAvatar: defaultImageId !== null,
+      tagCount: tagIds.length,
     });
 
     return created({

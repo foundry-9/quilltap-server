@@ -48,6 +48,7 @@ import {
 } from './import-configuration';
 import { reconcileRelationships, remapChatInform } from './reconcile';
 import { remapImportedMessageId } from './message-id-remap';
+import type { ChatSceneClose, SceneScope } from '@/lib/schemas/history.types';
 import { applyImportSelection } from './selection';
 import { enqueueEmbeddingGenerate } from '@/lib/background-jobs/queue-service';
 import { getDefaultEmbeddingProfile } from '@/lib/embedding/embedding-service';
@@ -222,11 +223,9 @@ async function preflightPreserveIds(
       exists: async (id) => Boolean(await globalRepos.docMountPoints.findById(id)),
       skippable: async (id) => isTargetVault(id),
     },
-    {
-      kind: 'file',
-      ids: (data.files ?? []).map((file) => file.id),
-      exists: async (id) => Boolean(await repos.files.findById(id)),
-    },
+    // No `file` entry: an older bundle's `file` record names a retired
+    // `files` row, which this instance no longer has (refactor 4.17 Phase
+    // 11); its id maps to the link the import writes (`idMaps.storedFiles`).
     {
       kind: 'document store folder',
       ids: carriedFolderIds,
@@ -771,6 +770,58 @@ async function executeImportStrict(
         imported: informsImported,
         dropped: informsDropped,
       });
+    }
+
+    // 7b-iii. Scene closes (`chat_scene_closes`). After the chat and its
+    //    messages: a close points at the message it closed through and each
+    //    item at its range. A pointer that did not land is kept (the close's
+    //    `throughAt` places it); a witness or a scope whose character, group
+    //    or project is not here is dropped from the item. The close keeps its
+    //    id when it is free; a taken id gets a new one, recorded in
+    //    `idMaps.sceneCloses`, which the memory import (step 8) remaps
+    //    `sceneCloseId` through.
+    if (data.chatSceneCloses && data.chatSceneCloses.length > 0) {
+      const globalRepos = getRepositories();
+      let closesImported = 0;
+      const remapMessage = (chatId: string, messageId: string | null | undefined) =>
+        messageId ? remapImportedMessageId(idMaps, chatId, messageId) ?? messageId : messageId ?? null;
+      for (const close of sidecarsOfWrittenChats(data.chatSceneCloses, 'scene close')) {
+        const chatId = idMaps.chats.get(close.chatId) ?? close.chatId;
+        const record = (close.record ?? []).map((item) => ({
+          ...item,
+          firstMessageId: remapMessage(close.chatId, item.firstMessageId),
+          lastMessageId: remapMessage(close.chatId, item.lastMessageId),
+          witnessCharacterIds: (item.witnessCharacterIds ?? [])
+            .map((id) => idMaps.characters.get(id) ?? id),
+          scopes: (item.scopes ?? []).flatMap((scope): SceneScope[] => {
+            if (scope.kind === 'general') return [scope];
+            const mapped = scope.kind === 'group' ? idMaps.groups.get(scope.id) : idMaps.projects.get(scope.id);
+            return mapped ? [{ kind: scope.kind, id: mapped }] : [];
+          }),
+        }));
+        const row: Omit<ChatSceneClose, 'id' | 'createdAt' | 'updatedAt'> = {
+          chatId,
+          seq: close.seq,
+          kind: close.kind,
+          throughMessageId: remapMessage(close.chatId, close.throughMessageId) ?? close.throughMessageId,
+          throughAt: close.throughAt,
+          title: close.title ?? '',
+          record,
+        };
+        try {
+          const taken = await globalRepos.chatSceneCloses.findById(close.id);
+          const created = await globalRepos.chatSceneCloses.create(row, taken ? undefined : { id: close.id });
+          idMaps.sceneCloses.set(close.id, created.id);
+          if (created.id !== close.id) {
+            moduleLogger.debug('Scene close id was taken; imported under a new id', { sourceId: close.id, id: created.id });
+          }
+          closesImported++;
+        } catch (error) {
+          warnings.push(`Failed to import a scene close: ${getErrorMessage(error)}`);
+        }
+      }
+      imported.chatSceneCloses = closesImported;
+      moduleLogger.debug('Imported scene closes', { total: data.chatSceneCloses.length, imported: closesImported });
     }
 
     // 7c. Document stores (Scriptorium) — mount point configs plus, for

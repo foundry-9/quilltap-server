@@ -14,7 +14,7 @@
 
 import { logger } from '@/lib/logger';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
-import type { FileEntry } from '@/lib/schemas/file.types';
+import type { LegacyFileRow } from '@/lib/files/legacy-file-row';
 import { LinkMetaInputSchema } from '@/lib/schemas/mount-index.types';
 import { linkMetaFromFileRow, type FileRowMetaFields } from './link-meta-from-row';
 
@@ -27,7 +27,7 @@ const LOG_CONTEXT = 'files.row-link-meta';
  * An `ARCHIVE` or `BACKUP` row has none to give.
  */
 export async function addLinkMetaForFileRow(
-  row: Pick<FileEntry, 'id'> & FileRowMetaFields,
+  row: Pick<LegacyFileRow, 'id'> & FileRowMetaFields,
   linkId: string,
   repos: Pick<RepositoryContainer, 'docMountLinkMeta'>,
 ): Promise<void> {

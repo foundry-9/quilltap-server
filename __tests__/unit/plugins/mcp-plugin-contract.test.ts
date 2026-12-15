@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The MCP connector on contract 1 (refactor-4-17-first-party-plugins.md
  * Phase 7; the plugin contract spec §5.8 and §5.11).
  *

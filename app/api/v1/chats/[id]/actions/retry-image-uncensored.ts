@@ -146,12 +146,23 @@ export async function handleRetryImageUncensored(
     return conflict(gate.reason);
   }
   const { understudy } = gate;
+  // Every painter that already refused this picture (and the chat's own) is
+  // kept off the failover's understudy too, should the forced one refuse (#680).
+  const pictureExcludeIds = [...new Set([
+    ...(chat.imageProfileId ? [chat.imageProfileId] : []),
+    ...imageProfileIdsOnTrail(toolMessage.routeTrail),
+  ])];
 
   logger.info('[DangerousContent] Retrying a picture on the uncensored desk', {
     chatId,
     toolMessageId,
     understudyProfileId: understudy.profile.id,
     understudyName: understudy.profile.name,
+  });
+  logger.debug('[DangerousContent] Uncensored picture retry exclusions', {
+    chatId,
+    toolMessageId,
+    excludeImageProfileIds: pictureExcludeIds,
   });
 
   const result = await executeImageGenerationTool(stored.arguments, {
@@ -160,6 +171,7 @@ export async function handleRetryImageUncensored(
     chatId,
     callingParticipantId: toolMessage.participantId ?? undefined,
     primaryVia: 'concierge',
+    excludeImageProfileIds: pictureExcludeIds,
   });
 
   if (!result.success || !result.images || result.images.length === 0) {

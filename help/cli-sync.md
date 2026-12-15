@@ -15,7 +15,7 @@ quilltap stores sync Lore ~/Documents/lore             # do it
 
 If you changed the same file in both places since the last run, the tool does not guess. It reports a conflict and leaves both sides as they were.
 
-Before version 4.17 the command was `quilltap sync`. That spelling still works until version 4.19.0, and prints a one-line note on standard error naming `quilltap stores sync`. `quilltap docs sync` also works, because `docs` is another name for `stores`.
+Before version 4.17 the command was `quilltap sync`. That spelling still works until version 4.20.0, and prints a one-line note on standard error naming `quilltap stores sync`. `quilltap docs sync` also works, because `docs` is another name for `stores`.
 
 ## Before you start
 

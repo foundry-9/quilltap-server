@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Calliope on the server (Calliope Live, Spec J, Stage 2): proposals judged
  * for a draft and stored on her conversation, the contrast check, her tool
  * slate and permit, her prompt, and her chat type's answers.
@@ -212,6 +210,15 @@ describe('her prompt', () => {
     expect(prompt).toMatch(/do not see the app itself/)
     expect(prompt).not.toMatch(/screenshot/)
     expect(prompt).toMatch(/ask them to describe it/)
+  })
+
+  it('on a model that cannot see, works from a described picture rather than say none can be shown (#657)', () => {
+    expect(prompt).not.toMatch(/cannot be shown a picture/)
+    expect(prompt).toMatch(/written description of it may arrive/)
+    expect(prompt).toMatch(/work from that description/)
+    expect(prompt).toMatch(/could not be described, ask the author to describe it/)
+    const seeing = buildCalliopeSystemPrompt({ draft: { id: 'rains', name: 'Rains' }, readsImages: true })
+    expect(seeing).not.toMatch(/written description/)
   })
 })
 

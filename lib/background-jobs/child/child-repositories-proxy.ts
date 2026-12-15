@@ -33,6 +33,8 @@ import { cloneEquippedSlots } from '@/lib/schemas/wardrobe.types';
 import { normalizeEquippedInventory } from '@/lib/database/repositories/chats.repository';
 import type { EquippedSlots } from '@/lib/schemas/wardrobe.types';
 import type { DocMountDocumentWithLink } from '@/lib/database/repositories/doc-mount-documents.repository';
+import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
+import { policyFor } from '@/lib/doc-edit/document-policy';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import { calculateReinforcedImportance } from '@/lib/memory/scoring/reinforced-importance';
 import { appendCappedFootnotes } from '@/lib/memory/reinforcement-footnotes';
@@ -94,13 +96,18 @@ interface JobScope {
    * Read-your-writes overlay for database-backed documents, keyed
    * `mountPointId` + lower-cased path. A buffered
    * `docMountFileLinks.linkDocumentContent` records the content it writes and
-   * a buffered `deleteWithGC` the link it removes, and
-   * `docMountDocuments.findManyByMountPointsInFolder` answers through them —
-   * so a folder read later in the job (the Inventory pool, after a pick-up or
-   * a create) sees the files the job itself wrote.
+   * a buffered `deleteWithGC` the link it removes (with the sequence number
+   * it was removed at, so a write after the delete brings the path back), and
+   * the document reads answer through them: the folder read
+   * `docMountDocuments.findManyByMountPointsInFolder` (the Inventory pool,
+   * after a pick-up or a create) and the single-path reads
+   * `docMountDocuments.findByMountPointAndPath` /
+   * `docMountFileLinks.findByMountPointAndPath` (a second edit of one document
+   * in a turn, and `pathTaken` choosing a free name for a second create).
    */
   documents: Map<string, BufferedDocument>;
-  removedDocLinkIds: Set<string>;
+  removedDocLinkIds: Map<string, number>;
+  documentSeq: number;
   /**
    * Read-your-writes overlay for memory rows, keyed by memory id. A later step
    * of a job must see the job's own buffered inserts, links, footnotes, counts,
@@ -194,7 +201,8 @@ export function runWithJobScope<T>(jobId: string, fn: () => Promise<T>, jobType?
     inventoryRemovals: [],
     inventorySeq: 0,
     documents: new Map(),
-    removedDocLinkIds: new Set(),
+    removedDocLinkIds: new Map(),
+    documentSeq: 0,
     memories: new Map(),
     memoryRelatedScrubs: new Set(),
     chatDocumentOps: [],
@@ -359,8 +367,10 @@ function bufferedOutfitFor(scope: JobScope | undefined, args: unknown[]): Equipp
 // Database-backed document read-your-writes overlay
 // ============================================================================
 
-/** What a buffered `linkDocumentContent` wrote, as a folder read needs it. */
+/** What a buffered `linkDocumentContent` wrote, as a document read needs it. */
 interface BufferedDocument {
+  /** Order among the job's document writes and link deletes. */
+  seq: number;
   mountPointId: string;
   relativePath: string;
   fileName: string;
@@ -384,7 +394,7 @@ function bufferedLinkId(key: string): string {
 /** Record a buffered document write or link delete (see {@link JobScope.documents}). */
 function recordBufferedDocumentWrite(scope: JobScope, fqn: string, args: unknown[]): void {
   if (fqn === 'docMountFileLinks.linkDocumentContent') {
-    const input = args[0] as Partial<BufferedDocument> | undefined;
+    const input = args[0] as (Partial<BufferedDocument> & { lastModified?: unknown }) | undefined;
     if (!input || typeof input.mountPointId !== 'string' || typeof input.relativePath !== 'string'
       || typeof input.content !== 'string') return;
     const key = documentKey(input.mountPointId, input.relativePath);
@@ -397,11 +407,15 @@ function recordBufferedDocumentWrite(scope: JobScope, fqn: string, args: unknown
       content: input.content,
       contentSha256: input.contentSha256 ?? '',
       plainTextLength: input.plainTextLength ?? input.content.length,
-      writtenAt: new Date().toISOString(),
+      // The writer's own timestamp, so the mtime a later read reports is the
+      // one the writer handed back (and the parent will store): a create-only
+      // blank's mtime checked by the write that fills it.
+      writtenAt: typeof input.lastModified === 'string' ? input.lastModified : new Date().toISOString(),
+      seq: ++scope.documentSeq,
     });
     log.debug('Recorded buffered document write for in-job reads', { jobId: scope.jobId, relativePath: input.relativePath });
   } else if (fqn === 'docMountFileLinks.deleteWithGC' && typeof args[0] === 'string') {
-    scope.removedDocLinkIds.add(args[0]);
+    scope.removedDocLinkIds.set(args[0], ++scope.documentSeq);
     for (const key of scope.documents.keys()) {
       if (bufferedLinkId(key) === args[0]) scope.documents.delete(key);
     }
@@ -426,13 +440,21 @@ function applyDocumentOverlay(scope: JobScope, args: unknown[], rows: unknown): 
   const extensionLower = String(extension).toLowerCase();
   const recursive = options?.recursive === true;
   const byKey = new Map<string, DocMountDocumentWithLink>();
+  const removedAt = new Map<string, number>();
   for (const row of rows as DocMountDocumentWithLink[]) {
-    if (scope.removedDocLinkIds.has(row.linkId)) continue;
-    byKey.set(documentKey(row.mountPointId, row.relativePath), row);
+    const key = documentKey(row.mountPointId, row.relativePath);
+    const removedSeq = scope.removedDocLinkIds.get(row.linkId);
+    if (removedSeq !== undefined) {
+      removedAt.set(key, removedSeq);
+      continue;
+    }
+    byKey.set(key, row);
   }
   let added = 0;
   for (const [key, doc] of scope.documents) {
     if (!mountPointIds.includes(doc.mountPointId)) continue;
+    // Written before the job deleted the link at this path: gone.
+    if (doc.seq < (removedAt.get(key) ?? 0)) continue;
     const pathLower = doc.relativePath.toLowerCase();
     if (!pathLower.startsWith(prefixLower)) continue;
     const rest = pathLower.slice(prefixLower.length);
@@ -466,6 +488,105 @@ function applyDocumentOverlay(scope: JobScope, args: unknown[], rows: unknown): 
   }
   if (added > 0) log.debug('Folder read sees documents written this job', { jobId: scope.jobId, folder, added });
   return Array.from(byKey.values());
+}
+
+/** The document reads answered through {@link overlaySinglePathRead}. */
+const SINGLE_PATH_DOCUMENT_READS: ReadonlySet<string> = new Set([
+  'docMountDocuments.findByMountPointAndPath',
+  'docMountFileLinks.findByMountPointAndPath',
+]);
+
+/**
+ * Patch a single-path read (`docMountDocuments.findByMountPointAndPath` or
+ * `docMountFileLinks.findByMountPointAndPath`) with the job's own writes, by
+ * the same rules as the folder read: a link the job deleted answers null
+ * unless the job wrote the path again afterwards; a document the job wrote
+ * carries its new content and mtime; one the job created answers with a
+ * stand-in row. Without it a second edit of one document in a turn read the
+ * pre-turn text and wrote over the first edit, and `pathTaken` called a path
+ * the job had just created free.
+ */
+function overlaySinglePathRead(scope: JobScope, fqn: string, args: unknown[], row: unknown): unknown {
+  const [mountPointId, relativePath] = args as [unknown, unknown];
+  if (typeof mountPointId !== 'string' || typeof relativePath !== 'string') return row;
+  const key = documentKey(mountPointId, relativePath);
+  const doc = scope.documents.get(key);
+  const real = (row && typeof row === 'object' ? row : null) as (Record<string, unknown> & { id?: string; linkId?: string }) | null;
+  const realLinkId = real ? (fqn === 'docMountFileLinks.findByMountPointAndPath' ? real.id : real.linkId) : undefined;
+  const removedSeq = typeof realLinkId === 'string' ? scope.removedDocLinkIds.get(realLinkId) : undefined;
+  const liveReal = removedSeq === undefined ? real : null;
+  if (!doc || (removedSeq !== undefined && doc.seq < removedSeq)) {
+    if (real && !liveReal) {
+      log.debug('Single-path document read sees a link this job deleted', { jobId: scope.jobId, fqn, relativePath });
+    }
+    return liveReal;
+  }
+  const content = {
+    content: doc.content,
+    contentSha256: doc.contentSha256,
+    plainTextLength: doc.plainTextLength,
+    updatedAt: doc.writtenAt,
+    lastModified: doc.writtenAt,
+  };
+  log.debug('Single-path document read sees a document written this job', {
+    jobId: scope.jobId, fqn, relativePath, existed: !!liveReal,
+  });
+  if (fqn === 'docMountDocuments.findByMountPointAndPath') {
+    if (liveReal) return { ...liveReal, ...content };
+    const standIn: DocMountDocumentWithLink = {
+      id: `buffered-doc:${key}`,
+      fileId: `buffered-file:${key}`,
+      createdAt: doc.writtenAt,
+      linkId: bufferedLinkId(key),
+      mountPointId: doc.mountPointId,
+      relativePath: doc.relativePath,
+      fileName: doc.fileName,
+      folderId: doc.folderId,
+      fileType: doc.fileType,
+      linkGroupId: null,
+      ...content,
+    };
+    return standIn;
+  }
+  // docMountFileLinks: the link row with its content fields. The policy flags
+  // follow the new text through the one door that derives them.
+  const policy = policyFor(doc.relativePath, doc.fileType, doc.content);
+  const linkFields = {
+    sha256: doc.contentSha256,
+    fileSizeBytes: Buffer.byteLength(doc.content, 'utf-8'),
+    fileType: doc.fileType,
+    plainTextLength: doc.plainTextLength,
+    lastModified: doc.writtenAt,
+    updatedAt: doc.writtenAt,
+    allowEmbed: policy.embed,
+    allowCharacterRead: policy.characterRead,
+    allowCharacterWrite: policy.characterWrite,
+  };
+  if (liveReal) return { ...liveReal, ...linkFields };
+  const standIn: DocMountFileLinkWithContent = {
+    id: bufferedLinkId(key),
+    fileId: `buffered-file:${key}`,
+    linkGroupId: null,
+    mountPointId: doc.mountPointId,
+    relativePath: doc.relativePath,
+    fileName: doc.fileName,
+    folderId: doc.folderId,
+    originalFileName: null,
+    originalMimeType: null,
+    description: '',
+    descriptionUpdatedAt: null,
+    conversionStatus: 'converted',
+    conversionError: null,
+    extractedText: null,
+    extractedTextSha256: null,
+    extractionStatus: 'none',
+    extractionError: null,
+    chunkCount: 0,
+    createdAt: doc.writtenAt,
+    source: 'database',
+    ...linkFields,
+  };
+  return standIn;
 }
 
 // ============================================================================
@@ -1304,6 +1425,10 @@ const SIDE_EFFECT_COUNTER_WRITES: ReadonlySet<string> = new Set([
 const OVERLAY_ANSWERED_WRITES: Readonly<Record<string, ReadonlySet<string>>> = {
   // The queued-job overlay adds the job's own buffered creates to the answer.
   'backgroundJobs.findAbsorbers': new Set(['backgroundJobs.create']),
+  // The document overlay answers these from the job's own document writes.
+  'docMountDocuments.findByMountPointAndPath': new Set(['docMountFileLinks.linkDocumentContent', 'docMountFileLinks.deleteWithGC']),
+  'docMountFileLinks.findByMountPointAndPath': new Set(['docMountFileLinks.linkDocumentContent', 'docMountFileLinks.deleteWithGC']),
+  'docMountDocuments.findManyByMountPointsInFolder': new Set(['docMountFileLinks.linkDocumentContent', 'docMountFileLinks.deleteWithGC']),
 };
 
 /**
@@ -1421,6 +1546,10 @@ function wrapRepo<T extends object>(repoKey: string, instance: T): T {
           if (repoKey === 'docMountDocuments' && key === 'findManyByMountPointsInFolder' && hasDocumentOverlay(scope)
             && answered && typeof (answered as PromiseLike<unknown>).then === 'function') {
             return (answered as Promise<unknown>).then((res) => applyDocumentOverlay(scope, args, res));
+          }
+          if (SINGLE_PATH_DOCUMENT_READS.has(`${repoKey}.${key}`) && hasDocumentOverlay(scope)
+            && answered && typeof (answered as PromiseLike<unknown>).then === 'function') {
+            return (answered as Promise<unknown>).then((res) => overlaySinglePathRead(scope, `${repoKey}.${key}`, args, res));
           }
           if (repoKey === 'chats' && (key === 'findById' || key === 'getEquippedInventory') && hasInventoryOverlay(scope)
             && answered && typeof (answered as PromiseLike<unknown>).then === 'function') {

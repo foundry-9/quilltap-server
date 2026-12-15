@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The CLI's core stays pure (refactor-4-17-instance-core.md §5.2).
  *
  * Two entries re-export server modules into bundles the CLI runs outside the

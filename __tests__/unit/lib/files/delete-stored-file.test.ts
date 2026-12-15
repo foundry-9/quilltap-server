@@ -8,8 +8,8 @@
  *  - With `dissociate` it takes the file out of those uses, then deletes.
  *  - It deletes the link it is named, through the store's delete, by path; a
  *    second link to the same bytes (an album keep, a copy) is a different
- *    link and stays, with its own row. The `files` rows that described the
- *    deleted link (recorded, or aliased) go with it.
+ *    link and stays. Associations are asked over the link id alone (every
+ *    reference holds a link id), and no `files` row is read or deleted.
  *  - `deleteStoreFileAtPath` (the store browser's delete) sends an indexed
  *    file through the door and an unindexed one to the store's own delete.
  *
@@ -72,16 +72,12 @@ function link(id: string, relativePath: string, fileId = 'content-1', mountPoint
 
 function setup(opts: {
   links: Link[]
-  rows?: Array<{ id: string; mountLinkId: string | null; linkedTo?: string[] }>
-  aliases?: Record<string, string>
   subjects?: Record<string, string[]>
   characters?: Array<{ id: string; name: string; defaultImageId: string | null; avatarOverrides: Array<{ chatId: string; imageId: string }> }>
   messages?: Array<{ id: string; type: string; content: string; attachments: string[] }>
 }) {
   const links = new Map(opts.links.map((l) => [l.id, l]))
   const contents = new Set(opts.links.map((l) => l.fileId))
-  const rows = new Map((opts.rows ?? []).map((r) => [r.id, { ...r, linkedTo: r.linkedTo ?? [] }]))
-  const aliases = opts.aliases ?? {}
   const subjects = new Map(Object.entries(opts.subjects ?? {}))
   const characters = opts.characters ?? []
   const messages = opts.messages ?? []
@@ -113,16 +109,6 @@ function setup(opts: {
       findSubjectsByLinkIds: jest.fn(async (ids: readonly string[]) =>
         new Map(ids.filter((id) => subjects.has(id)).map((id) => [id, subjects.get(id)!]))),
     },
-    docMountLinkAliases: {
-      findLegacyFileIdsByLinkId: jest.fn(async (linkId: string) =>
-        Object.entries(aliases).filter(([, l]) => l === linkId).map(([rowId]) => rowId)),
-    },
-    files: {
-      findByMountLinkId: jest.fn(async (linkId: string) =>
-        Array.from(rows.values()).find((r) => r.mountLinkId === linkId) ?? null),
-      findById: jest.fn(async (id: string) => rows.get(id) ?? null),
-      delete: jest.fn(async (id: string) => rows.delete(id)),
-    },
     characters: {
       findByDefaultImageId: jest.fn(async (id: string) => characters.filter((c) => c.defaultImageId === id)),
       findByAvatarOverrideImageId: jest.fn(async (id: string) =>
@@ -142,7 +128,7 @@ function setup(opts: {
       }),
     },
   }
-  return { links, contents, rows, subjects, characters, messages }
+  return { links, contents, subjects, characters, messages }
 }
 
 beforeEach(() => {
@@ -218,78 +204,67 @@ describe('deleteStoredFile', () => {
     expect(cleanupThumbnails).toHaveBeenCalledWith('link-1')
   })
 
-  it('deletes a link no files row describes', async () => {
+  it('deletes an unused link and clears its thumbnails by the link id', async () => {
     const state = setup({ links: [link('link-1', 'photos/kept.webp')] })
 
     const result = await deleteStoredFile('link-1', {}, mockRepos)
 
-    expect(result).toMatchObject({ status: 'deleted', rowsDeleted: 0 })
+    expect(result).toEqual({
+      status: 'deleted', linkId: 'link-1', mountPointId: 'mp-uploads', relativePath: 'photos/kept.webp', dissociated: false,
+    })
     expect(state.links.has('link-1')).toBe(false)
-    expect(mockRepos.files.delete).not.toHaveBeenCalled()
+    expect(cleanupThumbnails).toHaveBeenCalledWith('link-1')
   })
 
-  it('deletes only the link it is named; a second link to the same bytes stays, with its own row', async () => {
+  it('deletes only the link it is named; a second link to the same bytes stays', async () => {
     const state = setup({
       links: [
         link('link-roll', 'images/history/roll.webp', 'content-shared', 'mp-vault'),
         link('link-album', 'photos/roll.webp', 'content-shared', 'mp-vault'),
       ],
-      rows: [
-        { id: 'row-roll', mountLinkId: 'link-roll' },
-        { id: 'row-album', mountLinkId: 'link-album' },
-      ],
     })
 
     const result = await deleteStoredFile('link-roll', {}, mockRepos)
 
-    expect(result).toMatchObject({ status: 'deleted', rowsDeleted: 1 })
+    expect(result).toMatchObject({ status: 'deleted', linkId: 'link-roll' })
     expect(state.links.has('link-roll')).toBe(false)
     expect(state.links.has('link-album')).toBe(true)
     // The bytes stay while the other link holds them.
     expect(state.contents.has('content-shared')).toBe(true)
-    expect(state.rows.has('row-roll')).toBe(false)
-    expect(state.rows.has('row-album')).toBe(true)
     expect(mockDeleteFile).toHaveBeenCalledTimes(1)
   })
 
-  it('deletes a link moved to another store where it now is (the row still names the old store)', async () => {
+  it('deletes a link moved to another store where it now is', async () => {
     const state = setup({
       links: [link('link-moved', 'notes/plan.webp', 'content-1', 'mp-project')],
-      rows: [{ id: 'row-1', mountLinkId: 'link-moved' }],
     })
 
     const result = await deleteStoredFile('link-moved', {}, mockRepos)
 
-    expect(result).toMatchObject({ status: 'deleted', mountPointId: 'mp-project', rowsDeleted: 1 })
+    expect(result).toMatchObject({ status: 'deleted', mountPointId: 'mp-project' })
     expect(mockDeleteFile).toHaveBeenCalledWith({ mountPointId: 'mp-project', relativePath: 'notes/plan.webp' })
     expect(state.links.size).toBe(0)
   })
 
-  it('deletes the rows an alias ties to the link, but not a row that records another live link', async () => {
-    const state = setup({
-      links: [link('link-1', 'chat/a.webp'), link('link-2', 'chat/b.webp', 'content-2')],
-      rows: [
-        { id: 'row-old', mountLinkId: null },
-        { id: 'row-gone', mountLinkId: 'link-deleted-long-ago' },
-        { id: 'row-other', mountLinkId: 'link-2' },
-      ],
-      aliases: { 'row-old': 'link-1', 'row-gone': 'link-1', 'row-other': 'link-1' },
+  it('asks for associations by the link id alone', async () => {
+    setup({
+      links: [link('link-1', 'chat/a.webp')],
+      // A use under some other id (a retired row id) is not this link's.
+      characters: [{ id: 'char-1', name: 'Ottoline', defaultImageId: 'row-old', avatarOverrides: [] }],
     })
 
     const result = await deleteStoredFile('link-1', {}, mockRepos)
 
-    expect(result).toMatchObject({ status: 'deleted', rowsDeleted: 2 })
-    expect(state.rows.has('row-old')).toBe(false)
-    expect(state.rows.has('row-gone')).toBe(false)
-    expect(state.rows.has('row-other')).toBe(true)
+    expect(result).toMatchObject({ status: 'deleted', linkId: 'link-1' })
+    expect(mockRepos.characters.findByDefaultImageId).not.toHaveBeenCalledWith('row-old')
   })
 
   it('answers not-found when the link was gone before the store delete reached it', async () => {
-    setup({ links: [link('link-1', 'chat/a.webp')], rows: [{ id: 'row-1', mountLinkId: 'link-1' }] })
+    setup({ links: [link('link-1', 'chat/a.webp')] })
     mockDeleteFile.mockResolvedValue({ deleted: false, mountPointId: 'mp-uploads', path: 'chat/a.webp' })
 
     expect(await deleteStoredFile('link-1', {}, mockRepos)).toEqual({ status: 'not-found' })
-    expect(mockRepos.files.delete).not.toHaveBeenCalled()
+    expect(cleanupThumbnails).not.toHaveBeenCalled()
   })
 })
 

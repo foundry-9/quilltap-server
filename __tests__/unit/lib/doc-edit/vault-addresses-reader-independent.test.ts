@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Bug 256 — an address must not depend on who is reading it.
  *
  * `qtap://self/…` means the vault of whoever follows it. The URI producers

@@ -13,7 +13,14 @@
  * performs only the sweeps expressible as faithful direct SQL/fs:
  *   - finished background jobs (COMPLETED short window, DEAD longer window),
  *   - closed terminal sessions + their transcript files,
- *   - the orphaned-mount-index-file sweep.
+ *   - the orphaned-mount-index-file sweep,
+ *   - conversation chunks whose chat is gone, and embedding status rows whose
+ *     entity (memory, conversation chunk, help doc, mount chunk) or embedding
+ *     profile is gone (#699).
+ *
+ * The conversation RE-RENDER (oversize, token-dense and whisper-only chunks)
+ * needs the job queue and the renderer, so it runs on the server's daily tick
+ * and at start-up; `status` counts what it would take up.
  *
  * The stale-chat ASSET COLLAPSE is intentionally NOT performed here: it needs
  * the app's file-storage manager / `deleteWithGC` machinery (mount-blob →
@@ -118,12 +125,141 @@ function countOrphanedFiles(dataDir, pepper) {
   }
 }
 
+// ---------- conversation chunks and embedding status (#699) ----------
+
+/**
+ * The entity types whose embedding status rows can be judged in the main
+ * database, each with its owning table. MOUNT_CHUNK rows are judged against
+ * the mount index separately. MIRRORS the server's `STATUS_OWNERS`
+ * (`lib/embedding/prune-embedding-status.ts`); keep them in step.
+ */
+const MAIN_STATUS_OWNERS = {
+  MEMORY: 'memories',
+  CONVERSATION_CHUNK: 'conversation_chunks',
+  HELP_DOC: 'help_docs',
+};
+
+function hasTable(db, name) {
+  return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
+}
+
+const ORPHANED_CHUNKS_WHERE =
+  'WHERE NOT EXISTS (SELECT 1 FROM "chats" c WHERE c."id" = "conversation_chunks"."chatId")';
+
+/** Conversation chunks whose chat is gone; null when the tables are absent. */
+function countOrphanedConversationChunks(mainDb) {
+  if (!hasTable(mainDb, 'conversation_chunks') || !hasTable(mainDb, 'chats')) return null;
+  return mainDb.prepare(`SELECT COUNT(*) AS n FROM "conversation_chunks" ${ORPHANED_CHUNKS_WHERE}`).get().n;
+}
+
+/**
+ * Embedding status rows whose entity or profile is gone, counted or deleted
+ * (`remove`). A type whose owning table is absent or unreadable is reported
+ * as null and left alone: an unreadable table must never look like an empty
+ * one. MIRRORS the server's `pruneEmbeddingStatus`.
+ */
+function judgeDeadStatusRows(mainDb, mountsDb, remove) {
+  const result = { MEMORY: null, CONVERSATION_CHUNK: null, HELP_DOC: null, MOUNT_CHUNK: null, deletedProfiles: null };
+  if (!hasTable(mainDb, 'embedding_status')) return result;
+
+  for (const [entityType, table] of Object.entries(MAIN_STATUS_OWNERS)) {
+    if (!hasTable(mainDb, table)) continue;
+    const where =
+      `WHERE "entityType" = ? AND NOT EXISTS ` +
+      `(SELECT 1 FROM "${table}" t WHERE t."id" = "embedding_status"."entityId")`;
+    result[entityType] = remove
+      ? mainDb.prepare(`DELETE FROM "embedding_status" ${where}`).run(entityType).changes
+      : mainDb.prepare(`SELECT COUNT(*) AS n FROM "embedding_status" ${where}`).get(entityType).n;
+  }
+
+  if (mountsDb && hasTable(mountsDb, 'doc_mount_chunks')) {
+    const ids = mainDb
+      .prepare(`SELECT DISTINCT "entityId" AS id FROM "embedding_status" WHERE "entityType" = 'MOUNT_CHUNK'`)
+      .all()
+      .map((r) => r.id);
+    const exists = mountsDb.prepare('SELECT 1 FROM doc_mount_chunks WHERE id = ?');
+    const dead = ids.filter((id) => !exists.get(id));
+    if (remove && dead.length > 0) {
+      const del = mainDb.prepare(`DELETE FROM "embedding_status" WHERE "entityType" = 'MOUNT_CHUNK' AND "entityId" = ?`);
+      result.MOUNT_CHUNK = 0;
+      for (const id of dead) result.MOUNT_CHUNK += del.run(id).changes;
+    } else if (remove) {
+      result.MOUNT_CHUNK = 0;
+    } else {
+      result.MOUNT_CHUNK = dead.length === 0
+        ? 0
+        : mainDb
+          .prepare(`SELECT COUNT(*) AS n FROM "embedding_status" WHERE "entityType" = 'MOUNT_CHUNK' AND "entityId" IN (SELECT value FROM json_each(?))`)
+          .get(JSON.stringify(dead)).n;
+    }
+  }
+
+  if (hasTable(mainDb, 'embedding_profiles')) {
+    const where = 'WHERE NOT EXISTS (SELECT 1 FROM "embedding_profiles" p WHERE p."id" = "embedding_status"."profileId")';
+    result.deletedProfiles = remove
+      ? mainDb.prepare(`DELETE FROM "embedding_status" ${where}`).run().changes
+      : mainDb.prepare(`SELECT COUNT(*) AS n FROM "embedding_status" ${where}`).get().n;
+  }
+  return result;
+}
+
+const TOKEN_LIMIT_ERROR =
+  `(LOWER(es."error") LIKE '%maximum context length%' OR LOWER(es."error") LIKE '%exceeds the context length%')`;
+
+/**
+ * What the server's conversation re-render would take up (informational; the
+ * CLI cannot render). Each count is of chunks: un-embedded ones over the
+ * per-chunk budget, FAILED "Empty input" ones (whispers only, which a render
+ * no longer stores), and FAILED token-limit ones the renderer would now split
+ * (the server's `exceedsChunkBudget`, through the core bundle). Null when the
+ * tables are absent.
+ */
+function countChunksToRerender(mainDb) {
+  if (!hasTable(mainDb, 'conversation_chunks') || !hasTable(mainDb, 'embedding_status')) return null;
+  const { CHUNK_CHAR_BUDGET, exceedsChunkBudget } = cliCore();
+  const oversize = mainDb
+    .prepare('SELECT COUNT(*) AS n FROM "conversation_chunks" WHERE "embedding" IS NULL AND LENGTH(qt_text("content")) > ?')
+    .get(CHUNK_CHAR_BUDGET).n;
+  const failedJoin =
+    'FROM "conversation_chunks" cc JOIN "embedding_status" es ' +
+    `ON es."entityType" = 'CONVERSATION_CHUNK' AND es."entityId" = cc."id" AND es."status" = 'FAILED' ` +
+    'WHERE cc."embedding" IS NULL AND EXISTS (SELECT 1 FROM "chats" ch WHERE ch."id" = cc."chatId")';
+  const whisperOnly = mainDb
+    .prepare(`SELECT COUNT(DISTINCT cc."id") AS n ${failedJoin} AND es."error" LIKE 'Empty input%'`)
+    .get().n;
+  let tokenDense = 0;
+  const seen = new Set();
+  for (const row of mainDb
+    .prepare(`SELECT cc."id" AS id, qt_text(cc."content") AS content ${failedJoin} AND ${TOKEN_LIMIT_ERROR}`)
+    .iterate()) {
+    if (seen.has(row.id)) continue;
+    seen.add(row.id);
+    if (exceedsChunkBudget(row.content || '')) tokenDense++;
+  }
+  return { oversize, whisperOnly, tokenDense };
+}
+
+function sumCounts(counts) {
+  return Object.values(counts).reduce((a, n) => a + (n || 0), 0);
+}
+
+function openMountsQuietly(dataDir, pepper, readonly) {
+  try {
+    return openMountIndexDb(dataDir, pepper, { readonly });
+  } catch {
+    return null;
+  }
+}
+
 // ---------- command handlers ----------
 
 /**
  * `data`: `{ lastMaintenanceSweepAt, reapableJobs: { completed, dead },
  * closedTerminalSessions, orphanedMountIndexFiles, staleChats, staleChatDays,
- * note }`.
+ * orphanedConversationChunks, deadEmbeddingStatusRows: { MEMORY,
+ * CONVERSATION_CHUNK, HELP_DOC, MOUNT_CHUNK, deletedProfiles },
+ * conversationChunksToRerender: { oversize, whisperOnly, tokenDense }, note }`.
+ * A count is null where its table is absent.
  */
 async function handleStatus(flags) {
   let resolved;
@@ -173,7 +309,19 @@ async function handleStatus(flags) {
     .get(staleCutoff).n;
 
   const lastSweep = readLastSweep(mainDb);
-  mainDb.close();
+
+  let orphanedConversationChunks = null;
+  let deadEmbeddingStatusRows = null;
+  let conversationChunksToRerender = null;
+  const mountsForStatus = openMountsQuietly(resolved.dataDir, pepper, true);
+  try {
+    orphanedConversationChunks = countOrphanedConversationChunks(mainDb);
+    deadEmbeddingStatusRows = judgeDeadStatusRows(mainDb, mountsForStatus, false);
+    conversationChunksToRerender = countChunksToRerender(mainDb);
+  } finally {
+    if (mountsForStatus) try { mountsForStatus.close(); } catch {}
+    mainDb.close();
+  }
 
   const orphanedFiles = countOrphanedFiles(resolved.dataDir, pepper);
 
@@ -184,9 +332,12 @@ async function handleStatus(flags) {
     orphanedMountIndexFiles: orphanedFiles,
     staleChats,
     staleChatDays,
+    orphanedConversationChunks,
+    deadEmbeddingStatusRows,
+    conversationChunksToRerender,
     note:
-      'Stale-chat asset collapse runs on the server tick, not the CLI. ' +
-      'staleChats is informational.',
+      'Stale-chat asset collapse and conversation re-renders run on the server tick, not the CLI. ' +
+      'staleChats and conversationChunksToRerender are informational.',
   };
   const o = out();
   if (!o.json) {
@@ -198,9 +349,25 @@ async function handleStatus(flags) {
       `Orphaned mount-index files:    ${orphanedFiles === null ? '(no mount-index db)' : orphanedFiles}`
     );
     o.line(`Stale chats:                   ${staleChats}  (no activity for ${staleChatDays}d)`);
+    o.line(`Orphaned conversation chunks:  ${orphanedConversationChunks === null ? '(no table)' : orphanedConversationChunks}  (their chat is gone)`);
+    const dead = deadEmbeddingStatusRows;
+    const show = (n) => (n === null ? '-' : n);
+    o.line(
+      `Dead embedding status rows:    ${sumCounts(dead)}  (memories ${show(dead.MEMORY)}, ` +
+        `conversation chunks ${show(dead.CONVERSATION_CHUNK)}, help docs ${show(dead.HELP_DOC)}, ` +
+        `mount chunks ${show(dead.MOUNT_CHUNK)}, deleted profiles ${show(dead.deletedProfiles)})`
+    );
+    if (conversationChunksToRerender) {
+      const r = conversationChunksToRerender;
+      o.line(
+        `Chunks awaiting a re-render:   ${r.oversize + r.whisperOnly + r.tokenDense}  ` +
+          `(oversize ${r.oversize}, whispers only ${r.whisperOnly}, token-dense ${r.tokenDense})`
+      );
+    }
     o.line('');
-    o.line('Note: the stale-chat asset collapse runs on the server\'s daily tick,');
-    o.line('not from this CLI. `maintenance run --write` reaps jobs, terminals, and orphans.');
+    o.line('Note: the stale-chat asset collapse and conversation re-renders run on the');
+    o.line('server\'s daily tick, not from this CLI. `maintenance run --write` reaps jobs,');
+    o.line('terminals, orphaned files and chunks, and dead embedding status rows.');
   }
   return data;
 }
@@ -240,7 +407,8 @@ function sweepOrphanedMountFiles(mountsDb) {
 
 /**
  * `data`: `{ completedJobs, deadJobs, terminalRows, terminalTranscripts,
- * orphanedFiles }`, what the sweep removed.
+ * orphanedFiles, orphanedConversationChunks, deadEmbeddingStatusRows }`,
+ * what the sweep removed.
  */
 async function handleRun(flags) {
   const ctx = flags.ctx;
@@ -273,6 +441,8 @@ async function handleRun(flags) {
     terminalRows: 0,
     terminalTranscripts: 0,
     orphanedFiles: 0,
+    orphanedConversationChunks: 0,
+    deadEmbeddingStatusRows: 0,
   };
 
   let mainDb;
@@ -354,6 +524,20 @@ async function handleRun(flags) {
       summary.orphanedFiles = 0;
     }
 
+    // 4. Conversation chunks whose chat is gone, then the embedding status
+    //    rows whose entity or profile is gone (the chunks just removed
+    //    included), in one transaction. Mirrors the server sweep's steps 12–13.
+    const statusTx = mainDb.transaction(() => {
+      const orphans = hasTable(mainDb, 'conversation_chunks') && hasTable(mainDb, 'chats')
+        ? mainDb.prepare(`DELETE FROM "conversation_chunks" ${ORPHANED_CHUNKS_WHERE}`).run().changes
+        : 0;
+      const dead = judgeDeadStatusRows(mainDb, mountsDb || null, true);
+      return { orphans, dead: sumCounts(dead) };
+    });
+    const statusRes = statusTx();
+    summary.orphanedConversationChunks = statusRes.orphans;
+    summary.deadEmbeddingStatusRows = statusRes.dead;
+
     // Record the sweep time so the server's startup short-circuit honors it.
     mainDb
       .prepare(
@@ -380,8 +564,10 @@ async function handleRun(flags) {
     o.line(`  Reaped terminal sessions:    ${summary.terminalRows}`);
     o.line(`  Removed transcript files:    ${summary.terminalTranscripts}`);
     o.line(`  Swept orphaned mount files:  ${summary.orphanedFiles}`);
+    o.line(`  Removed orphaned chunks:     ${summary.orphanedConversationChunks}`);
+    o.line(`  Removed dead status rows:    ${summary.deadEmbeddingStatusRows}`);
     o.line('');
-    o.line('(Stale-chat asset collapse runs on the server tick, not here.)');
+    o.line('(Stale-chat asset collapse and conversation re-renders run on the server tick, not here.)');
   }
   return summary;
 }
@@ -401,4 +587,7 @@ const handlers = {
 module.exports = {
   handlers,
   sweepOrphanedMountFiles,
+  judgeDeadStatusRows,
+  countOrphanedConversationChunks,
+  countChunksToRerender,
 };

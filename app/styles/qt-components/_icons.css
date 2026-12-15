@@ -101,6 +101,7 @@
 [data-icon="ban"] { --_qt-icon-mask: url("/images/icons/ban.svg"); --_qt-icon-bg: none; }
 [data-icon="clock"] { --_qt-icon-mask: url("/images/icons/clock.svg"); --_qt-icon-bg: none; }
 [data-icon="calendar"] { --_qt-icon-mask: url("/images/icons/calendar.svg"); --_qt-icon-bg: none; }
+[data-icon="lock"] { --_qt-icon-mask: url("/images/icons/lock.svg"); --_qt-icon-bg: none; }
 [data-icon="image"] { --_qt-icon-mask: url("/images/icons/image.svg"); --_qt-icon-bg: none; }
 [data-icon="camera"] { --_qt-icon-mask: url("/images/icons/camera.svg"); --_qt-icon-bg: none; }
 [data-icon="play"] { --_qt-icon-mask: url("/images/icons/play.svg"); --_qt-icon-bg: none; }

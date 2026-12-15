@@ -28,6 +28,8 @@ import { nextUniqueMountPointName } from '@/lib/mount-index/unique-mount-point-n
 import { emptyStore } from '@/lib/mount-index/delete-store-cascade';
 import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import { getErrorMessage } from '@/lib/error-utils';
+import { sha256OfString } from '@/lib/utils/sha256';
+import { withImportedItemFileGlyph } from './import-glyphs';
 
 /**
  * A path a bundle supplies, in the store's own form. A bundle is a file from
@@ -345,16 +347,20 @@ export async function importDocumentStores(
       // preserveIds the bundle's carried row ids are claimed (they are only
       // honored for rows actually created — content-addressed dedup wins).
       const relativePath = bundledStorePath(doc.relativePath);
+      // An Atlas or Inventory file's glyph SVG is cleaned on the way in; a
+      // changed file is hashed and measured afresh.
+      const content = withImportedItemFileGlyph(relativePath, doc.content, warnings);
+      const changed = content !== doc.content;
       const { link } = await globalRepos.docMountFileLinks.linkDocumentContent({
         mountPointId: targetMountId,
         relativePath,
         fileName: bundledFileName(doc.fileName, relativePath),
         folderId: resolveTargetFolderId(doc.folderId, relativePath, targetMountId),
         fileType: doc.fileType,
-        content: doc.content,
-        contentSha256: doc.contentSha256,
-        plainTextLength: doc.plainTextLength,
-        fileSizeBytes: Buffer.byteLength(doc.content, 'utf-8'),
+        content,
+        contentSha256: changed ? sha256OfString(content) : doc.contentSha256,
+        plainTextLength: changed ? content.length : doc.plainTextLength,
+        fileSizeBytes: Buffer.byteLength(content, 'utf-8'),
         ...(options.preserveIds
           ? { fileId: doc.fileId ?? undefined, linkId: doc.linkId ?? undefined }
           : {}),

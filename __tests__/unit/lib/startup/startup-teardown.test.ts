@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Start-up holds the instance lock from before the encryption conversion, the
  * daily optimize and the migrations until the SQLite backend connects and
  * registers its own teardown. A stop signal in that window — a long migration

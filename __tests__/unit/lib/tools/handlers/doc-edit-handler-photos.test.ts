@@ -122,16 +122,12 @@ jest.mock('@/lib/photos/auto-describe-attachment', () => ({
 // becomes a link outside any album (`link-of-<id>`) and its meta (refactor
 // 4.17 Phase 8 part 2: the tools read the link and its meta, never a row).
 const mockGetImageById = jest.fn();
-/** Captions a test keeps only on an older file's row (link id → description). */
-const mockRowCaptions = new Map<string, string>();
 
 // The stored-file door, over this file's fixtures: a link by its id, else (a
 // tool's uuid is text) a retired picture id through its alias to its link.
 jest.mock('@/lib/files/stored-file-ref', () => ({
   resolveStoredFile: jest.fn(),
   readStoredFileBytes: jest.fn(),
-  findFileRowsForIds: jest.fn(async (ids: string[]) =>
-    new Map(ids.filter((id) => mockRowCaptions.has(id)).map((id) => [id, { id: `row-${id}`, description: mockRowCaptions.get(id) }]))),
 }));
 
 jest.mock('@/lib/photos/chunk-extracted-text', () => ({
@@ -198,12 +194,6 @@ function metaOf(row: Record<string, unknown>) {
 const mockExtraMeta = new Map<string, Record<string, unknown>>();
 
 const mockRepos = {
-  files: {
-    create: jest.fn(),
-    findById: jest.fn(),
-    findByIdOrMountLinkId: jest.fn(),
-    findBySha256: jest.fn().mockResolvedValue([]),
-  },
   docMountLinkMeta: {
     findByLinkIds: jest.fn(async (ids: string[]) => {
       const out = new Map<string, unknown>();
@@ -240,7 +230,6 @@ const mockRepos = {
     // Every link to some bytes: the picture's held link, and any album link a test sets.
     findBySha256: jest.fn(async (): Promise<unknown[]> => []),
   },
-  docMountLinkAliases: { findLegacyFileIdsByLinkId: jest.fn(async () => []) },
   docMountChunks: { deleteByLinkId: jest.fn(), bulkInsert: jest.fn() },
   projectDocMountLinks: { findByProjectId: jest.fn().mockResolvedValue([]) },
 };
@@ -259,6 +248,7 @@ jest.mock('@/lib/repositories/factory', () => ({
 import { executeDocEditTool, DOC_EDIT_TOOL_NAMES } from '@/lib/tools/handlers/doc-edit-handler';
 import { getCharacterVaultStore } from '@/lib/file-storage/character-vault-bridge';
 import { autoDescribeChatImageAttachment } from '@/lib/photos/auto-describe-attachment';
+import { readSourceFiles, stripComments } from '../../../../helpers/source-tree';
 import { chunkAndInsertExtractedText } from '@/lib/photos/chunk-extracted-text';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
 import { searchDocumentChunks } from '@/lib/mount-index/document-search';
@@ -351,7 +341,6 @@ describe('photo album handlers', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockGetImageById.mockReset();
-    mockRowCaptions.clear();
     mockExtraMeta.clear();
     mockRepos.docMountFileLinks.findBySha256.mockResolvedValue([]);
     // No link by id unless a test sets one (clearAllMocks keeps implementations).
@@ -423,9 +412,6 @@ describe('photo album handlers', () => {
       expect(out.relative_path).toMatch(/^photos\//);
       // The provenance came from the link's meta; no files row read or written.
       expect(linkArgs.extractedText).toContain('A glass-roofed sunroom at dusk');
-      expect(mockRepos.files.findByIdOrMountLinkId).not.toHaveBeenCalled();
-      expect(mockRepos.files.findBySha256).not.toHaveBeenCalled();
-      expect(mockRepos.files.create).not.toHaveBeenCalled();
     });
 
     it('rejects when image is not found', async () => {
@@ -652,7 +638,6 @@ describe('photo album handlers', () => {
       const result = await executeDocEditTool('show_image', { uuid: 'link-1' }, baseContext);
       const descriptors = result.result as Array<Record<string, unknown>>;
       expect(descriptors[0]).toMatchObject({ width: 832, height: 1216 });
-      expect(mockRepos.files.findBySha256).not.toHaveBeenCalled();
     });
 
     it('falls back to image-v2 uuid when no link by that id exists', async () => {
@@ -833,18 +818,6 @@ describe('photo album handlers', () => {
       expect((result.result as { file_id: string }).file_id).toBe('link-1');
     });
 
-    it('serves an older picture\'s description held only on its files row', async () => {
-      mockGetImageById.mockResolvedValue({ ...imageEntry } as never);
-      mockRowCaptions.set('link-of-file-1', 'Described on the row before links carried captions.');
-
-      const result = await executeDocEditTool('describe_image', { uuid: 'file-1' }, baseContext);
-
-      expect(result.success).toBe(true);
-      expect((result.result as { source: string }).source).toBe('stored-description');
-      expect(result.formattedText).toContain('Described on the row before links carried captions.');
-      expect(mockAutoDescribe).not.toHaveBeenCalled();
-    });
-
     it('reads a picture with no files row from its link and meta, with its dimensions', async () => {
       mockGetImageById.mockResolvedValue({ ...imageEntry, generationPrompt: 'A lighthouse in fog.' } as never);
 
@@ -854,8 +827,6 @@ describe('photo album handlers', () => {
       expect(out.file_id).toBe('link-of-file-1');
       expect(out.width).toBe(1024);
       expect(out.filename).toBe('generated_1787445517192.webp');
-      expect(mockRepos.files.findById).not.toHaveBeenCalled();
-      expect(mockRepos.files.findBySha256).not.toHaveBeenCalled();
     });
 
     it('asks auto-describe by link id and re-reads the caption another writer set', async () => {
@@ -869,6 +840,130 @@ describe('photo album handlers', () => {
       expect(mockAutoDescribe).toHaveBeenCalledWith(expect.objectContaining({ linkId: 'link-of-file-1' }));
       expect(result.success).toBe(true);
       expect(result.formattedText).toContain('Set by the other writer.');
+    });
+
+    // -----------------------------------------------------------------------
+    // look: true — what the picture actually shows (#661)
+    // -----------------------------------------------------------------------
+    describe('look: true', () => {
+      it('looks at a generated picture and keeps what was seen apart from what was requested', async () => {
+        mockGetImageById.mockResolvedValue({ ...imageEntry, generationPrompt: 'A woman with a plain gold band.' } as never);
+        mockAutoDescribe.mockResolvedValue({ linksUpdated: 1, description: 'A woman wearing a ring set with a green stone.' } as never);
+
+        const result = await executeDocEditTool('describe_image', { uuid: 'file-1', look: true }, baseContext);
+
+        expect(mockAutoDescribe).toHaveBeenCalledTimes(1);
+        expect(mockAutoDescribe).toHaveBeenCalledWith(expect.objectContaining({
+          linkId: 'link-of-file-1',
+          freshLook: true,
+          save: true,
+        }));
+        expect(result.success).toBe(true);
+        const out = result.result as { source: string; description: string; generation_prompt?: string };
+        expect(out.source).toBe('vision-call');
+        expect(out.description).toBe('A woman wearing a ring set with a green stone.');
+        expect(out.generation_prompt).toBe('A woman with a plain gold band.');
+        expect(result.formattedText).toMatch(/Seen: A woman wearing a ring[\s\S]*Requested[^\n]*: A woman with a plain gold band\./);
+      });
+
+      it('without look, a generated picture still answers with its prompt and no vision call', async () => {
+        mockGetImageById.mockResolvedValue({ ...imageEntry, generationPrompt: 'A woman with a plain gold band.' } as never);
+
+        const result = await executeDocEditTool('describe_image', { uuid: 'file-1' }, baseContext);
+
+        expect(mockAutoDescribe).not.toHaveBeenCalled();
+        const out = result.result as { source: string; generation_prompt?: string };
+        expect(out.source).toBe('generation-prompt');
+        expect(out.generation_prompt).toBeUndefined();
+      });
+
+      it('on a picture with no prompt and nothing on file, behaves like the plain vision path', async () => {
+        mockGetImageById.mockResolvedValue({ ...imageEntry } as never);
+        mockAutoDescribe.mockResolvedValue({ linksUpdated: 1, description: 'A kettle on a windowsill.' } as never);
+
+        const result = await executeDocEditTool('describe_image', { uuid: 'file-1', look: true }, baseContext);
+
+        expect(mockAutoDescribe).toHaveBeenCalledWith(expect.objectContaining({ save: true }));
+        const out = result.result as { source: string; generation_prompt?: string };
+        expect(out.source).toBe('vision-call');
+        expect(out.generation_prompt).toBeUndefined();
+        expect(result.formattedText).toBe('generated_1787445517192.webp:\n\nA kettle on a windowsill.');
+      });
+
+      it('saves the first look, so a second look makes no vision call', async () => {
+        mockGetImageById.mockResolvedValue({ ...imageEntry, generationPrompt: 'A red umbrella.' } as never);
+        mockAutoDescribe.mockImplementation(async () => {
+          // The save: the link now carries the description.
+          mockGetImageById.mockResolvedValue({
+            ...imageEntry,
+            generationPrompt: 'A red umbrella.',
+            description: 'A blue umbrella in the rain.',
+          } as never);
+          return { linksUpdated: 1, description: 'A blue umbrella in the rain.' };
+        });
+
+        const first = await executeDocEditTool('describe_image', { uuid: 'file-1', look: true }, baseContext);
+        const second = await executeDocEditTool('describe_image', { uuid: 'file-1', look: true }, baseContext);
+
+        expect(mockAutoDescribe).toHaveBeenCalledTimes(1);
+        expect((first.result as { source: string }).source).toBe('vision-call');
+        const out = second.result as { source: string; description: string; generation_prompt?: string };
+        expect(out.source).toBe('stored-description');
+        expect(out.description).toBe('A blue umbrella in the rain.');
+        expect(out.generation_prompt).toBe('A red umbrella.');
+      });
+
+      it('reuses an operator caption or upload description with no vision call', async () => {
+        mockGetImageById.mockResolvedValue({
+          ...imageEntry,
+          generationPrompt: 'A garden at dusk.',
+          description: 'Mabel Thorncastle by the sundial, holding a lantern.',
+        } as never);
+
+        const result = await executeDocEditTool('describe_image', { uuid: 'file-1', look: true }, baseContext);
+
+        expect(mockAutoDescribe).not.toHaveBeenCalled();
+        const out = result.result as { source: string; description: string; generation_prompt?: string };
+        expect(out.source).toBe('stored-description');
+        expect(out.description).toBe('Mabel Thorncastle by the sundial, holding a lantern.');
+        expect(out.generation_prompt).toBe('A garden at dusk.');
+      });
+
+      it('looks past a label, returns what was seen, and leaves the label in place', async () => {
+        mockGetImageById.mockResolvedValue({
+          ...imageEntry,
+          generationPrompt: 'A candlelit dining room.',
+          description: 'Story background for: Supper at the Lodge',
+        } as never);
+        mockAutoDescribe.mockResolvedValue({ linksUpdated: 0, description: 'A dim dining room with three candles.' } as never);
+
+        const result = await executeDocEditTool('describe_image', { uuid: 'file-1', look: true }, baseContext);
+
+        expect(mockAutoDescribe).toHaveBeenCalledTimes(1);
+        // Never overwrite an existing description: the look is not saved.
+        expect(mockAutoDescribe).toHaveBeenCalledWith(expect.objectContaining({ freshLook: true, save: false }));
+        const out = result.result as { source: string; description: string; generation_prompt?: string };
+        expect(out.source).toBe('vision-call');
+        expect(out.description).toBe('A dim dining room with three candles.');
+        expect(out.generation_prompt).toBe('A candlelit dining room.');
+      });
+
+      it('reports a describer that produced nothing', async () => {
+        mockGetImageById.mockResolvedValue({ ...imageEntry, generationPrompt: 'A lighthouse.' } as never);
+        mockAutoDescribe.mockResolvedValue({ linksUpdated: 0, description: null, skipReason: 'describe-failed' } as never);
+
+        const result = await executeDocEditTool('describe_image', { uuid: 'file-1', look: true }, baseContext);
+
+        expect(result.success).toBe(false);
+        expect(result.error).toMatch(/describe-failed/);
+      });
+    });
+
+    it('makes no provider call of its own: the vision call goes through the shared describer', () => {
+      const [handlers] = readSourceFiles({ roots: ['lib/tools/handlers/doc-edit/photo-handlers.ts'] });
+      const code = stripComments(handlers.text);
+      expect(code).not.toMatch(/generateImageDescription|describeImageWithProfile|createLLMProvider|getProvider\(/);
+      expect(code).toMatch(/autoDescribeChatImageAttachment/);
     });
 
     it('describes nothing for a legacy files row no store holds (Phase 5: no row fallback)', async () => {
@@ -890,4 +985,77 @@ describe('photo album handlers', () => {
       expect(result.error).toMatch(/No image found/);
     });
   });
+  describe('pictures closed to characters', () => {
+    const closedLink = (overrides: Record<string, unknown>) => buildLink({
+      id: 'closed-1',
+      mountPointId: 'mp-friday',
+      relativePath: 'Disguises/the-masked-guest.webp',
+      fileName: 'the-masked-guest.webp',
+      originalFileName: 'the-masked-guest.webp',
+      description: 'A guest in a feathered mask.',
+      allowCharacterRead: true,
+      ...overrides,
+    });
+
+    beforeEach(() => {
+      mockExtraMeta.set('closed-1', { linkId: 'closed-1', category: 'IMAGE', source: 'GENERATED', width: 512, height: 512, tags: [] });
+    });
+
+    it('keep_image answers a picture under Disguises/ as not found and keeps nothing', async () => {
+      mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValue(closedLink({}));
+
+      const result = await executeDocEditTool('keep_image', { uuid: 'closed-1' }, baseContext);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Image not found: closed-1');
+      expect(mockRepos.docMountFileLinks.linkBlobContent).not.toHaveBeenCalled();
+    });
+
+    it('keep_image answers a picture characters may not read as not found', async () => {
+      mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValue(
+        closedLink({ relativePath: 'images/private-sketch.webp', allowCharacterRead: false })
+      );
+
+      const result = await executeDocEditTool('keep_image', { uuid: 'closed-1' }, baseContext);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Image not found: closed-1');
+      expect(mockRepos.docMountFileLinks.linkBlobContent).not.toHaveBeenCalled();
+    });
+
+    it('describe_image answers a picture under Disguises/ as not found, with no vision call', async () => {
+      mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValue(closedLink({}));
+
+      const result = await executeDocEditTool('describe_image', { uuid: 'closed-1' }, baseContext);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/No image found for uuid closed-1/);
+      expect(result.formattedText ?? '').not.toContain('feathered mask');
+      expect(mockAutoDescribe).not.toHaveBeenCalled();
+    });
+
+    it('describe_image answers a picture characters may not read as not found', async () => {
+      mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValue(
+        closedLink({ relativePath: 'images/private-sketch.webp', allowCharacterRead: false })
+      );
+
+      const result = await executeDocEditTool('describe_image', { uuid: 'closed-1' }, baseContext);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/No image found/);
+    });
+
+    it('describe_image still serves the operator a Disguises/ picture', async () => {
+      mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValue(closedLink({}));
+
+      const result = await executeDocEditTool(
+        'describe_image',
+        { uuid: 'closed-1' },
+        { ...baseContext, operatorOverride: true }
+      );
+
+      expect(result.success).toBe(true);
+    });
+  });
 });
+

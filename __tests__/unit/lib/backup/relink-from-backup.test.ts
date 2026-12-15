@@ -1,14 +1,13 @@
 /**
- * @jest-environment node
- *
  * `relinkFromBackup` against real SQLite: a main database, a mount index and
  * an older backup, each in memory.
  *
  * The fixture: a chat whose story background names a `files` row the live
  * instance lost but the backup still has, with its bytes held by two links
  * (one under `photos/`); a chat whose lost row's content no link holds; a
- * chat naming a live row; a chat already holding a link id; and a backup row
- * nothing names. A dry run writes nothing; a live run points the first chat
+ * chat naming a retired id an alias already maps; a chat already holding a
+ * link id; and a backup row nothing names. The live main database has no
+ * `files` table (refactor 4.17 Phase 11): only the backup's is read. A dry run writes nothing; a live run points the first chat
  * at the non-`photos/` link and records the alias; a second run finds
  * nothing.
  *
@@ -78,13 +77,11 @@ function storyBackground(chatId: string): string | null {
 beforeEach(() => {
   mainDb = new Database(':memory:');
   mainDb.exec(`
-    CREATE TABLE files (id TEXT PRIMARY KEY, sha256 TEXT);
     CREATE TABLE chats (id TEXT PRIMARY KEY, storyBackgroundImageId TEXT);
-    INSERT INTO files VALUES ('file-live', 'sha-live');
     INSERT INTO chats VALUES
       ('chat-lost', 'file-lost'),
       ('chat-nocopy', 'file-nocopy'),
-      ('chat-live', 'file-live'),
+      ('chat-aliased', 'file-aliased'),
       ('chat-linked', 'link-current'),
       ('chat-none', NULL);
   `);
@@ -103,6 +100,7 @@ beforeEach(() => {
       ('link-current', 'content-2', 'mp-project', 'story-backgrounds/now.webp', 'now.webp', 'now.webp', '2026-03-01T00:00:00.000Z');
   `);
   ensureDocMountLinkAliasesTable(mountDb);
+  mountDb.prepare(DOC_MOUNT_LINK_ALIASES_INSERT_SQL).run('file-aliased', 'link-current', 'recorded', 'now');
 
   g.__relinkMainDb = mainDb;
   g.__relinkMountDb = mountDb;
@@ -113,7 +111,7 @@ beforeEach(() => {
       INSERT INTO files VALUES
         ('file-lost', 'sha-lost'),
         ('file-nocopy', 'sha-nowhere'),
-        ('file-live', 'sha-live'),
+        ('file-aliased', 'sha-current'),
         ('file-unnamed', 'sha-lost'),
         ('file-nohash', NULL);
     `);
@@ -165,9 +163,9 @@ describe('relinkFromBackup', () => {
     expect(result.referencesRewritten).toBe(1);
     expect(storyBackground('chat-lost')).toBe('link-store');
     expect(storyBackground('chat-nocopy')).toBe('file-nocopy');
-    expect(storyBackground('chat-live')).toBe('file-live');
+    expect(storyBackground('chat-aliased')).toBe('file-aliased');
     expect(storyBackground('chat-linked')).toBe('link-current');
-    expect(mountDb.prepare('SELECT legacyFileId, linkId, matchedBy FROM doc_mount_link_aliases').all()).toEqual([
+    expect(mountDb.prepare(`SELECT legacyFileId, linkId, matchedBy FROM doc_mount_link_aliases WHERE matchedBy = 'backup'`).all()).toEqual([
       { legacyFileId: 'file-lost', linkId: 'link-store', matchedBy: 'backup' },
     ]);
     expect(rewriteStoreHeldReferences).toHaveBeenCalledTimes(1);

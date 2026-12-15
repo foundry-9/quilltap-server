@@ -3,8 +3,6 @@
  * database's tables from `sqlite_master`, with no hand-made table list.
  *
  * These open real temporary databases (plaintext) with the real driver.
- *
- * @jest-environment node
  */
 
 'use strict';

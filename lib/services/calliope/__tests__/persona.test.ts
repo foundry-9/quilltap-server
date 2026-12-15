@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Calliope works only through her tools, so she never runs on a connection
  * profile with tool use switched off: her engine setting is passed over when
  * it names one, her fallback looks for a profile that allows tools, and

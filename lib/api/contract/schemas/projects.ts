@@ -5,6 +5,7 @@
  * project schema's own defaults.
  */
 import { z } from 'zod';
+import { GlyphSvgSchema } from '@/lib/schemas/glyph.types';
 import { linkIdField, refusedFileIdField } from '@/lib/schemas/stored-file-fields';
 import { DEFAULT_ALLOW_ANY_CHARACTER } from '@/lib/schemas/project.types';
 
@@ -19,6 +20,7 @@ export const createProjectSchema = z.object({
   characterRoster: z.array(z.uuid()).prefault([]),
   color: z.string().regex(/^#(?:[0-9a-fA-F]{3}){1,2}$/).nullable().optional(),
   icon: z.string().max(50).nullable().optional(),
+  iconSvg: GlyphSvgSchema.nullable().optional(),
 });
 
 export const updateProjectSchema = z.object({
@@ -29,6 +31,7 @@ export const updateProjectSchema = z.object({
   characterRoster: z.array(z.uuid()).optional(),
   color: z.string().regex(/^#(?:[0-9a-fA-F]{3}){1,2}$/).nullable().optional(),
   icon: z.string().max(50).nullable().optional(),
+  iconSvg: GlyphSvgSchema.nullable().optional(),
   defaultAgentModeEnabled: z.boolean().nullable().optional(),
   defaultAvatarGenerationEnabled: z.boolean().nullable().optional(),
   defaultImageProfileId: z.string().uuid().nullable().optional(),

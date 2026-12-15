@@ -81,14 +81,6 @@ export interface ImageProfile {
   modelName: string
 }
 
-/**
- * A character eligible to be the user's persona in the "Play As" dropdown.
- * Carries the full {@link Character} so a chosen default-user character can be
- * added to `selectedCharacters` in place (flipped to `controlledBy: 'user'`)
- * without a second fetch.
- */
-export type UserControlledCharacter = Character
-
 /** A project as the New Chat dialog shows it (from the project list). */
 export interface Project {
   id: string
@@ -184,5 +176,3 @@ export interface NewChatOverrides {
   disguiseSelections?: DisguiseSelection[]
   autonomous?: Partial<Omit<NewChatAutonomousState, 'enabled'>>
 }
-
-export const USER_CONTROLLED_PROFILE = '__USER_CONTROLLED__'

@@ -3,8 +3,6 @@
  * jobs merged with inline work), `startedByKind`, and `failedByKind`, the
  * repository's count of failed jobs with attempts left. Runs through the real
  * request middleware and the real queue service, with the repositories mocked.
- *
- * @jest-environment node
  */
 
 import { describe, it, expect, beforeEach } from '@jest/globals';

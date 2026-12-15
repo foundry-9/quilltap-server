@@ -324,6 +324,10 @@ import { dropChatConciergeOverrideMigration } from './drop-chat-concierge-overri
 // Scriptorium: transcripts rendered on demand; drop the stored copy
 import { dropChatRenderedMarkdownMigration } from './drop-chat-rendered-markdown';
 import { addChatInformsPermanentMigration } from './add-chat-informs-permanent';
+// The running history and scene closes: histories, sweep cursors, filings, the close ledger
+import { addHistoryAndSceneCloseTablesMigration } from './add-history-and-scene-close-tables';
+// Scriptorium: chunks holding a whisper re-embedded from the room's view (#698)
+import { reembedWhisperConversationChunksMigration } from './reembed-whisper-conversation-chunks-v1';
 // Impersonated lines: impersonationVoiceRewrite (on/off) → impersonationVoiceMode (off / ask / always)
 import { impersonationVoiceModeMigration } from './impersonation-voice-mode';
 // Add textReplacementsEnabled column to chat_settings (Layer 1.5 master toggle)
@@ -444,6 +448,10 @@ import { convertHeldAvatarJobsToHeldStatusMigration } from './convert-held-avata
 import { dropChatSettingsTableMigration } from './drop-chat-settings-table-v1';
 // Files: copy each files row's metadata beside its document-store link (link meta and subjects)
 import { copyFileMetadataBesideLinksMigration } from './copy-file-metadata-beside-links-v1';
+// Files: move each files row's caption, project and re-filed folder onto its link; archive bundles get sidecars
+import { moveFileRowFactsOntoLinksMigration } from './move-file-row-facts-onto-links-v1';
+// Files: drop the retired files table once every row is accounted for
+import { dropFilesTableMigration } from './drop-files-table-v1';
 // Message route trail: routeTrail column on chat_messages (every model tried, in order)
 import { addRouteTrailMessageColumnMigration } from './add-route-trail-message-column-v1';
 // Fixed rotation: cycleOrderParticipantIds column on chats (the cycle's drawn speaking order)
@@ -1110,6 +1118,14 @@ export const migrations: Migration[] = [
   dropChatSettingsTableMigration,
   // Files: each row's metadata copied beside its link (link meta and subjects)
   copyFileMetadataBesideLinksMigration,
+  // Files: each row's caption, project and re-filed folder onto its link; archive sidecars
+  moveFileRowFactsOntoLinksMigration,
+  // Files: the retired files table goes, once every row is accounted for
+  dropFilesTableMigration,
+  // The running history and scene closes: histories, sweep cursors, filings, the close ledger
+  addHistoryAndSceneCloseTablesMigration,
+  // Scriptorium: chunks holding a whisper re-embedded from the room's view (#698)
+  reembedWhisperConversationChunksMigration,
 ];
 
 export {
@@ -1618,5 +1634,9 @@ export {
   convertHeldAvatarJobsToHeldStatusMigration,
   dropChatSettingsTableMigration,
   copyFileMetadataBesideLinksMigration,
+  moveFileRowFactsOntoLinksMigration,
+  dropFilesTableMigration,
+  addHistoryAndSceneCloseTablesMigration,
+  reembedWhisperConversationChunksMigration,
 };
 

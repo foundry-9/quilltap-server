@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `migrate-remaining-general-to-uploads-v1` is a 4.4 sweep that writes the
  * mount index as it was before the content/link split. `files/_general/` is
  * still where General-scope documents live, so on a database that never ran

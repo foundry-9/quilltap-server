@@ -3,6 +3,7 @@
  * Part of the API contract (`lib/api/contract/`); see `../define.ts`.
  */
 import { defineResource, destructive, read, write } from '../define';
+import { sceneCloseDismissBeforeSchema, sceneCloseDraftSchema, sceneCloseQuery, sceneCloseSchema, sceneCloseStandingSchema } from '../schemas/history';
 import {
   chatInventoryEquipSchema,
   chatInventoryGiveSchema,
@@ -19,6 +20,7 @@ import {
   bulkReattributeSchema,
   cancelInformSchema,
   castingDefaultsQuery,
+  existingChatsQuery,
   chatCostQuery,
   chatUpdateRequestSchema,
   closeDocumentSchema,
@@ -57,6 +59,7 @@ import {
   StorytellerLieRequestSchema,
   toggleAgentModeSchema,
   toolResultSchema,
+  keepGeneratedImagesSchema,
   updateToolSettingsSchema,
   wardrobeHistoryQuery,
 } from '../schemas/chats';
@@ -74,6 +77,7 @@ export const chats = defineResource({
         }),
         actions: {
           'casting-defaults': read('Resolve the defaults a prospective cast would get, before the chat is created', { query: castingDefaultsQuery }),
+          existing: read('Which of the given chat ids exist; the workspace drops saved tabs for chats that do not', { query: existingChatsQuery }),
         },
       },
       POST: {
@@ -92,6 +96,7 @@ export const chats = defineResource({
           'get-avatars': read("List the chat's per-character avatar overrides with their images resolved", { agentOnly: true }),
           'avatar-timeline': read("Each character's dated avatars in this chat, images resolved"),
           'disguise-ledger': read("The chat's disguise ledger rows, with portrait URLs resolved"),
+          'scene-closes': read("The chat's scene closes in order, with where each filed its items"),
           'get-state': read("Get the chat's state merged through the chat, project, group and general tiers"),
           outfit: read("Get the chat's equipped outfit state for every character"),
           'outfit-summary': read("Get each character's equipped outfit with item titles resolved"),
@@ -137,6 +142,7 @@ export const chats = defineResource({
           'remove-avatar': write("Remove a character's avatar override in this chat", { input: removeAvatarSchema }),
           disguise: write("Put on, take off, change or refresh a seat's disguise, or set who is in on it", { input: disguiseActionSchema }),
           'add-tool-result': write('Add a tool result message to the chat', { input: toolResultSchema }),
+          'keep-generated-images': write('File pictures chosen in the Generate Image dialog for the chat (its subject and tags, the Lantern\'s notice) and enter them in the transcript as the user\'s generate_image result', { input: keepGeneratedImagesSchema }),
           'queue-memories': write('Queue memory extraction for every turn of the chat; the jobs call the LLM and embedding providers'),
           'reextract-memories': destructive("Wipe the chat's extracted memories and queue their rebuild; refuses first when it cannot extract"),
           'extract-memories-dry-run': read('Stream an NDJSON dry run of memory extraction, writing nothing; calls the LLM provider', { returns: 'bytes', query: extractMemoriesDryRunQuery }),
@@ -179,6 +185,10 @@ export const chats = defineResource({
           'storyteller-run': write("Run a storyteller round's selection, streaming the turns; calls the LLM provider", { returns: 'sse', input: StorytellerRunRequestSchema }),
           'storyteller-ask': write('Ask one seat to bid on an open storyteller round anyway; calls the LLM provider', { input: StorytellerAskRequestSchema }),
           'storyteller-lie': write('Close an open storyteller round with nobody chosen', { input: StorytellerLieRequestSchema }),
+          'scene-close-draft': write('Draft the items of one slice of the stretch through a message, for a scene close; calls the LLM provider', { input: sceneCloseDraftSchema }),
+          'scene-close-standing': write('Propose standing facts for each history a close\'s world changes reach; calls the LLM provider', { input: sceneCloseStandingSchema }),
+          'scene-close': write('Close the stretch through a message: file its items to witnesses and histories, or record a dismissal', { input: sceneCloseSchema }),
+          'scene-close-dismiss-before': write('Record a dismissal of everything before a message', { input: sceneCloseDismissBeforeSchema }),
         },
       },
       PUT: {
@@ -196,6 +206,7 @@ export const chats = defineResource({
         default: destructive('Delete the chat and cancel its held avatar refreshes'),
         actions: {
           'reset-state': destructive("Clear the chat's own state; answers with what it held"),
+          'scene-close': destructive('Remove the chat\'s latest scene close and retire the memories it wrote; filed documents stay', { query: sceneCloseQuery }),
           'stop-impersonate': write('Stop impersonating a participant, optionally giving the seat a connection profile', { input: stopImpersonateSchema }),
         },
       },

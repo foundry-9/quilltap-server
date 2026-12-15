@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Quick Setup makes a few choices for the operator. They are pure, and tested
  * here: which providers get a key field, which stored key stands for a
  * provider, and which memory-search option the page starts on.

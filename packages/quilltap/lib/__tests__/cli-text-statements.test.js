@@ -6,8 +6,6 @@
  * that exists only in one.
  *
  * #501: six statements in the help and the README did not match the code.
- *
- * @jest-environment node
  */
 
 'use strict';

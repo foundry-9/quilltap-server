@@ -25,11 +25,14 @@ export function useDraftPersistence({ chatId, setInput }: UseDraftPersistencePar
   const draftStorageKey = `quilltap-draft-${chatId}`
   const hasRestoredDraftRef = useRef<boolean>(false)
 
-  // Restore draft from localStorage on mount.
-  useEffect(() => {
-    if (hasRestoredDraftRef.current) return
-    hasRestoredDraftRef.current = true
-
+  /**
+   * Seed the composer value from the saved draft. Runs once on mount, and again
+   * whenever the composer is about to come back after being taken away (the
+   * operator's last seat released): `input` lags the editor by design, so the
+   * saved draft — flushed by the editor as it unmounted — is the newest copy
+   * of what was typed.
+   */
+  const restoreDraft = useCallback(() => {
     try {
       const savedDraft = localStorage.getItem(draftStorageKey)
       if (savedDraft) {
@@ -39,6 +42,13 @@ export function useDraftPersistence({ chatId, setInput }: UseDraftPersistencePar
       // Failed to restore draft from localStorage
     }
   }, [draftStorageKey, setInput])
+
+  // Restore draft from localStorage on mount.
+  useEffect(() => {
+    if (hasRestoredDraftRef.current) return
+    hasRestoredDraftRef.current = true
+    restoreDraft()
+  }, [restoreDraft])
 
   // Persist (or clear) the draft. The caller (composer editor) already debounces
   // this emit, so we write straight through with no state update.
@@ -63,5 +73,5 @@ export function useDraftPersistence({ chatId, setInput }: UseDraftPersistencePar
     }
   }, [draftStorageKey])
 
-  return { persistDraft, clearDraft }
+  return { persistDraft, clearDraft, restoreDraft }
 }

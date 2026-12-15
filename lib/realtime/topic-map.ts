@@ -42,6 +42,7 @@ export const ALL_REALTIME_PREFIXES: readonly QueryKeyPrefix[] = [
   queryKeys.atlas.lists,
   queryKeys.atlas.folderLists,
   queryKeys.atlas.overlapLists,
+  queryKeys.atlas.cardLorebookLists,
   queryKeys.chats.atlasMentionLists,
   queryKeys.disguises.lists,
   queryKeys.disguises.folderLists,
@@ -52,6 +53,8 @@ export const ALL_REALTIME_PREFIXES: readonly QueryKeyPrefix[] = [
   queryKeys.agentRuns.all,
   queryKeys.themes.all,
   queryKeys.themeDrafts.all,
+  queryKeys.histories.all,
+  queryKeys.chats.sceneClosesAll,
 ]
 
 /**
@@ -145,6 +148,10 @@ export function queryKeysForTopic(topic: string, id?: string): readonly QueryKey
       // Scoped by the run's scope (a chat id, or the Workbench): that log re-reads.
       return id ? [queryKeys.agentRuns.scope(id)] : [queryKeys.agentRuns.all]
 
+    case 'histories':
+      // History cards, and the Salon's close dividers (a close publishes this).
+      return [queryKeys.histories.all, queryKeys.chats.sceneClosesAll]
+
     case 'themes':
       // Installed themes and the drafts (an install bumps a draft's version).
       return [queryKeys.themes.all, queryKeys.themeDrafts.all]
@@ -193,11 +200,13 @@ export function queryKeysForTopic(topic: string, id?: string): readonly QueryKey
       // An Atlas entry or folder was written — through any Atlas location, or
       // by a job child's document write under `Atlas/`. The browser's lists,
       // folders and overlap notices re-read, and so does every chat's chips,
-      // whose popups show the entries' text.
+      // whose popups show the entries' text. A card lorebook's offer counts
+      // what is not yet filed, so it re-reads too.
       return [
         queryKeys.atlas.lists,
         queryKeys.atlas.folderLists,
         queryKeys.atlas.overlapLists,
+        queryKeys.atlas.cardLorebookLists,
         queryKeys.chats.atlasMentionLists,
       ]
 

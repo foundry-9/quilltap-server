@@ -3,7 +3,7 @@
  *
  * Creates `held_mail`: letters addressed to a disguise nobody is wearing,
  * waiting for someone to put it on. No rows are seeded. See
- * docs/developer/features/disguises.md ("The post").
+ * docs/developer/features/complete/disguises.md ("The post").
  *
  * The DDL is shared with the repository tests through
  * `lib/database/backends/sqlite/held-mail-ddl.ts`.

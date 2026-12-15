@@ -13,7 +13,7 @@
  *   `VERB /api/v1/…` path that is not a registry route (or a verb that route
  *   does not export), or an `?action=` that the route's verb does not declare.
  *
- * Design: docs/developer/features/refactor-4-17-api-contract.md §5.6.
+ * Design: docs/developer/features/complete/refactor-4-17-api-contract.md §5.6.
  */
 
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';

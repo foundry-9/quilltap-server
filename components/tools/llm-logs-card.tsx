@@ -50,6 +50,7 @@ export default function LLMLogsCard() {
       'STORYTELLER_BID': 'Storyteller Bid',
       'ATLAS_LORE_DRAFT': 'Atlas Lore Draft',
       'WARDROBE_INSTRUCTION_DESIGN': 'Wardrobe Design',
+      'HISTORY': 'History',
     }
     return labels[type] || type
   }

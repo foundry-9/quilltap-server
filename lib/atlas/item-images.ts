@@ -19,7 +19,6 @@
  * @module lib/atlas/item-images
  */
 
-import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { AtlasRecord } from '@/lib/schemas/atlas.types';
 import type { ItemPictureRepos, PendingImageMove } from '@/lib/wardrobe/item-images';
 import { resolveAtlasLocation, type AtlasLocation } from '@/lib/atlas/location';
@@ -91,7 +90,6 @@ export const cleanupAtlasEntryImages = atlasEntryImages.cleanup;
 export const carryAtlasEntryImages = atlasEntryImages.carry;
 /** Finish a move's pictures once the entry has landed. */
 export const commitMovedAtlasEntryImages: (
-  repos: Pick<RepositoryContainer, 'files'>,
   entryId: string,
   pending: PendingImageMove,
 ) => Promise<void> = atlasEntryImages.commitMoved;

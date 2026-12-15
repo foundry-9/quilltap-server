@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * "Measure Twice" — the first inventory-gated custom tool, end to end over the
  * in-memory Inventory store. The definition is parsed by the real schema, the
  * invoker's bag is loaded by the real `loadInventoryContext`, and the gate is

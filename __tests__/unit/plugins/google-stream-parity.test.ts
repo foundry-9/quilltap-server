@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The Google (Gemini) text provider asks, streams and answers on `fetch`
  * exactly as it did on `@google/genai` (refactor-4-17-first-party-plugins.md
  * §5.10, §7 Phase 11).

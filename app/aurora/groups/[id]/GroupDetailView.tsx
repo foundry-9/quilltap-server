@@ -13,10 +13,12 @@ import { useId, useState } from 'react'
 import { GroupMembersCard } from '../components/GroupMembersCard'
 import { GroupLinkedStoresCard } from '../components/GroupLinkedStoresCard'
 import { GroupScenariosCard } from '../components/GroupScenariosCard'
+import { HistoryCard } from '@/components/history/HistoryCard'
 import { useGroupDetail } from '../hooks/useGroupDetail'
 import { useGroupMembers } from '../hooks/useGroupMembers'
 import { useOwnerStoreLinks } from '@/lib/hooks/use-owner-store-links'
 import { Icon } from '@/components/ui/icon'
+import { GlyphEditor } from '@/components/ui/glyph-editor'
 import StateEditorModal from '@/components/state/StateEditorModal'
 import MarkdownLexicalEditor from '@/components/markdown-editor/MarkdownLexicalEditor'
 import { PromptFieldLabel } from '@/components/prompt-fields/PromptFieldLabel'
@@ -33,12 +35,13 @@ export function GroupDetailView({ groupId, onBack }: GroupDetailViewProps) {
   const [membersExpanded, setMembersExpanded] = useState(false)
   const [storesExpanded, setStoresExpanded] = useState(false)
   const [scenariosExpanded, setScenariosExpanded] = useState(false)
+  const [historyExpanded, setHistoryExpanded] = useState(false)
   const [showStateModal, setShowStateModal] = useState(false)
 
   // Every read here is a query under the `groups` prefix (or the character
   // and store lists), so the Aurora tab's activation refetch refreshes it and
   // never touches an edited form (#170).
-  const { group, loading, error, formData, setFormData, saving, save } = useGroupDetail(groupId)
+  const { group, loading, error, formData, setFormData, saving, svgError, save } = useGroupDetail(groupId)
   const { members, allCharacters, addMember, removeMember } = useGroupMembers(groupId)
   const { linkedStores, allStores, linkStore, unlinkStore } = useOwnerStoreLinks<DocumentStore>('group', groupId)
 
@@ -154,19 +157,21 @@ export function GroupDetailView({ groupId, onBack }: GroupDetailViewProps) {
           </div>
         </div>
 
-        {/* Icon (emoji) */}
+        {/* Icon: an emoji, and an SVG drawn in its place wherever a picture can be */}
         <div>
-          <label htmlFor={`${fieldId}-f3`} className="block text-sm font-medium qt-text mb-2">
-            Icon (emoji)
-          </label>
-          <input
-            id={`${fieldId}-f3`}
-            type="text"
-            value={formData.icon}
-            onChange={(e) => setFormData(prev => ({ ...prev, icon: e.target.value }))}
-            maxLength={2}
-            className="w-full px-4 py-2 rounded-lg border qt-border-default bg-transparent qt-text text-sm"
-            placeholder="e.g., 👥 or 🎭"
+          <div className="block text-sm font-medium qt-text mb-2">Icon</div>
+          <GlyphEditor
+            emoji={formData.icon}
+            svg={formData.iconSvg}
+            svgError={svgError}
+            emojiPlaceholder="e.g., 👥 or 🎭"
+            onChange={(patch) =>
+              setFormData(prev => ({
+                ...prev,
+                ...(patch.emoji !== undefined && { icon: patch.emoji }),
+                ...(patch.svg !== undefined && { iconSvg: patch.svg }),
+              }))
+            }
           />
         </div>
 
@@ -213,6 +218,14 @@ export function GroupDetailView({ groupId, onBack }: GroupDetailViewProps) {
           groupId={groupId}
           expanded={scenariosExpanded}
           onToggle={() => setScenariosExpanded(!scenariosExpanded)}
+        />
+
+        <HistoryCard
+          ownerKind="group"
+          ownerId={groupId}
+          ownerName={group.name}
+          expanded={historyExpanded}
+          onToggle={() => setHistoryExpanded(!historyExpanded)}
         />
       </div>
 

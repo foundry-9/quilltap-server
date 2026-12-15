@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The shared walker for grep-tests (`__tests__/helpers/source-tree.ts`): what
  * it lists, what it drops, how it strips comments and how it compares a count
  * with a baseline. It also carries the grep-test that keeps the walker single:

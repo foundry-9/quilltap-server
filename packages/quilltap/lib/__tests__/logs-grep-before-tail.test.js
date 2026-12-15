@@ -5,8 +5,6 @@
  * The tail used to be taken first, so with the default of 100 lines a match
  * further back was reported as "No matching log entries." And the old flag
  * parser had no default branch, so a mistyped flag was silently ignored.
- *
- * @jest-environment node
  */
 
 'use strict';

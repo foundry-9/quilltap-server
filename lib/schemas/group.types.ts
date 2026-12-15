@@ -31,6 +31,7 @@ import {
   HexColorSchema,
   JsonSchema,
 } from './common.types';
+import { GlyphSvgSchema } from './glyph.types';
 
 // ============================================================================
 // GROUP
@@ -45,6 +46,8 @@ export const GroupPropertiesSchema = z.object({
   // Display customization
   color: HexColorSchema.nullable().optional(), // Accent color for sidebar/UI
   icon: z.string().max(50).nullable().optional(), // Icon identifier (emoji or icon name)
+  /** An SVG glyph, drawn instead of `icon` wherever a picture can be (sanitised on write). */
+  iconSvg: GlyphSvgSchema.nullable().optional(),
 });
 
 export type GroupProperties = z.infer<typeof GroupPropertiesSchema>;
@@ -110,4 +113,5 @@ export const GROUP_STORE_MANAGED_FIELDS: ReadonlySet<keyof Group> = new Set<keyo
   // properties.json
   'color',
   'icon',
+  'iconSvg',
 ]);

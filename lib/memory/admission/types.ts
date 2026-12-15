@@ -32,6 +32,8 @@ export interface AdmissionRow {
   projectId?: string | null
   source?: 'AUTO' | 'MANUAL' | 'CONSOLIDATED'
   sourceMessageId?: string | null
+  /** The scene close that wrote the memory (`chat_scene_closes.id`). */
+  sceneCloseId?: string | null
   /** Overrides the row's createdAt/updatedAt with the source message's time. */
   sourceMessageTimestamp?: string
   witnessedContext?: 'user_present' | 'autonomous_room' | 'manual' | null
@@ -68,7 +70,7 @@ export type AdmissionAction =
   | { kind: 'reinforce'; into: string }
   | { kind: 'absorb'; into: string; redirectedFrom?: string }
   | { kind: 'promote-and-reinforce'; into: string; withFootnotes: boolean }
-  | { kind: 'reject'; reason: 'embedding-failed' | 'empty' }
+  | { kind: 'reject'; reason: 'embedding-failed' | 'empty' | 'holder-archived' }
 
 export type AdmissionActionKind = AdmissionAction['kind']
 

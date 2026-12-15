@@ -8,7 +8,11 @@ import type { TurnState } from '@/lib/chat/turn-manager'
 import type { RenderingPattern, DialogueDetection } from '@/lib/schemas/template.types'
 import type { Message, CharacterData, ChatSettings } from '@/components/chat/types'
 import type { SwipeState } from '../hooks/useChatData'
-import { isCollapsedAnnouncement, type RenderItem } from '../announcement-render-items'
+import { isCollapsedAnnouncement, renderItemMessageIds, type RenderItem } from '../announcement-render-items'
+import { useMemo } from 'react'
+import { closeDividersByMessage, useSceneCloseContext } from '@/components/chat/scene-close/scene-close-context'
+import { SceneCloseDivider } from '@/components/chat/scene-close/SceneCloseDivider'
+import type { SceneCloseView } from '@/lib/hooks/use-scene-closes'
 import { Icon } from '@/components/ui/icon'
 import { MessageRow } from './MessageRow'
 import { AnnouncementGroup } from './AnnouncementChip'
@@ -199,6 +203,32 @@ export function VirtualizedMessageList({
   // refuses (and warns about) while it is already rendering. See the hook.
   const measureRow = useDeferredMeasureRef(virtualizer)
 
+  // Scene-close dividers: each close sits after the row holding the message it
+  // closed through.
+  const sceneClose = useSceneCloseContext()
+  const dividersByItem = useMemo(() => {
+    const out = new Map<string, SceneCloseView[]>()
+    if (!sceneClose || sceneClose.closes.length === 0) return out
+    const byMessage = closeDividersByMessage(sceneClose.closes, messages)
+    for (const item of renderItems) {
+      const found = renderItemMessageIds(item).flatMap(id => byMessage.get(id) ?? [])
+      if (found.length > 0) out.set(item.id, found)
+    }
+    return out
+  }, [sceneClose, messages, renderItems])
+  const dividersAfter = (itemId: string) => {
+    const closes = dividersByItem.get(itemId)
+    if (!closes || !sceneClose) return null
+    return closes.map(close => (
+      <SceneCloseDivider
+        key={close.id}
+        close={close}
+        characterNames={sceneClose.characterNames}
+        onRemove={sceneClose.onRemoveClose}
+      />
+    ))
+  }
+
   // Resolve per-message character from participantData, falling back to first character
   const getCharacterForMessage = (message: Message): CharacterData | undefined => {
     if (message.participantId) {
@@ -271,6 +301,7 @@ export function VirtualizedMessageList({
                     announcerNames={announcerNames}
                     currentUserId={currentUserId}
                   />
+                  {dividersAfter(item.id)}
                 </div>
               )
             }
@@ -315,6 +346,7 @@ export function VirtualizedMessageList({
                     onImageClick={onImageClick}
                     onTryUncensored={conciergeRetry?.onRetryPicture}
                   />
+                  {dividersAfter(item.id)}
                 </div>
               )
             }
@@ -410,6 +442,7 @@ export function VirtualizedMessageList({
                   }
                   isDangerousChat={isDangerousChat}
                 />
+                {dividersAfter(item.id)}
               </div>
             )
           })}

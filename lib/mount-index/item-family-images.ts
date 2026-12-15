@@ -43,7 +43,7 @@ import { resolveConciergeSettings } from '@/lib/concierge/resolver';
 import { generateImageWithConciergeFailover, getConciergeTrail } from '@/lib/services/dangerous-content/image-failover';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { RouteAttempt } from '@/lib/schemas/chat.types';
-import type { FileSource } from '@/lib/schemas/file.types';
+import type { FileSource } from '@/lib/schemas/mount-index.types';
 import type { ImageProfile } from '@/lib/schemas/types';
 import {
   assertItemImageChoice,
@@ -261,7 +261,7 @@ export function createItemImages<
     const target = await findPictureByRef(repos, images, fileId);
     if (!target) throw new ForeignWardrobeImageError(home.record.id, fileId);
     await home.location.writableMountPointId();
-    await removeImageFile(repos, home.record.id, target, imagesFolder);
+    await removeImageFile(home.record.id, target, imagesFolder);
     const { current, changed } = await currentAfterRemoval(repos, images, target, home.record.imageFileId ?? null);
     if (changed) await home.location.update(home.record.id, { imageFileId: current });
     logger.info(`${tags.images} Deleted ${noun} picture`, { context: LOG_CONTEXT, [idKey]: home.record.id, fileId, linkId: target.linkId, current });
@@ -397,8 +397,8 @@ export function createItemImages<
     ): Promise<{ fileIdMap: Map<string, string>; pendingMove: PendingImageMove }> =>
       carryItemImages(repos, { ...args, imagesFolder }),
     /** Finish a move's pictures once the item has landed. */
-    commitMoved: (repos: Pick<RepositoryContainer, 'files'>, itemId: string, pending: PendingImageMove) =>
-      commitMovedImages(repos, itemId, pending, imagesFolder),
+    commitMoved: (itemId: string, pending: PendingImageMove) =>
+      commitMovedImages(itemId, pending, imagesFolder),
     /** Drop a move's carried destination links when the move does not finish. */
     discardMoved: (itemId: string, pending: PendingImageMove) => discardMovedImages(itemId, pending, imagesFolder),
   };

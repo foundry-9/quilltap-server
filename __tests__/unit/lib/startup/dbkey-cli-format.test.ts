@@ -9,8 +9,6 @@
  *
  * So this test drives both directions across real files in a real temp
  * directory — CLI writes, server reads; server writes, CLI reads.
- *
- * @jest-environment node
  */
 
 import fs from 'fs';

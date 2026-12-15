@@ -9,6 +9,7 @@ import { dispatchAction } from '@/lib/api/middleware/actions';
 import { handleAddMember } from '../actions';
 import type { RequestContext } from '@/lib/api/middleware';
 import { API } from '@/lib/api/contract';
+import { handleGetHistory, handleHistoryFiling, handleHistorySweepNow, handlePutHistory } from '@/lib/history/routes/owner-history-actions';
 
 
 /**
@@ -21,5 +22,7 @@ export async function handlePost(
 ): Promise<NextResponse> {
   return dispatchAction(req, API['/api/v1/groups/[id]'].POST, {
     addMember: () => handleAddMember(req, groupId, ctx),
+    'history-sweep': () => handleHistorySweepNow('group', groupId),
+    'history-filing': () => handleHistoryFiling(req, 'group', groupId),
   });
 }

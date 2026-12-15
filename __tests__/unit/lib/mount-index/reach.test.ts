@@ -1,7 +1,5 @@
 /**
  * lib/mount-index/reach.ts — the settled tier walk (Refactor 4.12).
- *
- * @jest-environment node
  */
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals'

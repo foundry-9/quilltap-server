@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Bug 13 — `gcOrphanedFileRow` must not throw on a mount index that has never
  * held a blob.
  *

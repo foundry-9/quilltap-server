@@ -21,7 +21,7 @@
  * Every row carries both voicings (`content` for the persona, `opaqueContent`
  * for an opaque room). Errors never propagate.
  *
- * Design of record: docs/developer/features/disguises.md ("The Host's announcements").
+ * Design of record: docs/developer/features/complete/disguises.md ("The Host's announcements").
  *
  * @module services/host-notifications/disguise-announcements
  */

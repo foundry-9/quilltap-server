@@ -13,6 +13,7 @@ import { zonedDateStamp, zonedDayBoundsIso } from '@/lib/memory/time/calendar'
 import { refreshMemoryTimeZone } from '@/lib/memory/time/calendar-refresh'
 import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service'
 import { searchConversationChunks } from '@/lib/scriptorium/conversation-search'
+import { filterWhisperMessages } from '@/lib/chat/context/message-attribution'
 import { findChatsInWindow } from '@/lib/scriptorium/chat-window'
 import { isNarrowToolWindow } from '@/lib/memory/recall/score'
 import { searchDocumentChunks, type DocumentSearchResult } from '@/lib/mount-index/document-search'
@@ -368,6 +369,9 @@ export async function executeSearchScriptoriumTool(
             minScore: narrowWindow ? 0 : 0.3,
             query,
             applyLiteralPhraseBoost: true,
+            // A character's hits come back as its seat heard them (#692):
+            // the one visibility rule, as read_conversation uses it.
+            seatHears: (seatId, message) => filterWhisperMessages([message], seatId).length > 0,
           }
         )
         if (windowChatIds) {

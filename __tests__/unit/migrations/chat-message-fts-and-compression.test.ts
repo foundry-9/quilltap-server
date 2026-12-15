@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The two migrations that make message search an index probe and the
  * transcript smaller, run in sequence against a real SQLite database.
  *

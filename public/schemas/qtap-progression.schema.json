@@ -11,7 +11,8 @@
   },
   "additionalProperties": {
     "type": "object",
-    "required": ["name", "startTime", "endTime", "timeIncrement"],
+    "required": ["name", "startTime", "timeIncrement"],
+    "dependentRequired": { "quantity": ["endTime"] },
     "additionalProperties": false,
     "properties": {
       "name": {
@@ -33,7 +34,7 @@
       "endTime": {
         "type": "string",
         "pattern": "^\\d{4}-\\d{2}-\\d{2}[Tt ]\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?([Zz]|[+-]\\d{2}:?\\d{2})$",
-        "description": "When the span ends. Must be strictly after startTime — a rule this JSON Schema cannot express, but the runtime enforces."
+        "description": "When the span ends. Must be strictly after startTime — a rule this JSON Schema cannot express, but the runtime enforces. Leave it out for an open-ended progression, which only counts up from startTime (a child's age) and never completes; an open-ended one cannot carry a quantity."
       },
       "timeIncrement": {
         "enum": ["second", "minute", "hour", "day", "week", "month", "year"],

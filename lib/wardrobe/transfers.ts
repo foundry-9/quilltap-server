@@ -230,7 +230,7 @@ const transfer = createItemTransfer<WardrobeItem, WardrobeLocation, WardrobeItem
   }),
   images: {
     carry: (repos, args) => carryItemImages(repos, args),
-    commitMoved: (repos, itemId, pending) => commitMovedImages(repos, itemId, pending),
+    commitMoved: (itemId, pending) => commitMovedImages(itemId, pending),
     discardMoved: (itemId, pending) => discardMovedImages(itemId, pending),
     cleanup: (repos, itemId, logTag, meta) => cleanupItemImages(repos, itemId, logTag, meta),
   },

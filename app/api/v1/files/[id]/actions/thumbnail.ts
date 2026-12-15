@@ -8,7 +8,6 @@ import {
   canGenerateThumbnail,
   generateThumbnail,
 } from '@/lib/files/thumbnail-utils';
-import { fileStorageManager } from '@/lib/file-storage/manager';
 import { mimeForExtension } from '@/lib/mount-index/path-utils';
 import { readStoredFileBytes, resolveStoredFile } from '@/lib/files/stored-file-ref';
 import {
@@ -44,36 +43,26 @@ export async function handleGetThumbnail(
       size = Math.min(parsedSize, MAX_THUMBNAIL_SIZE);
     }
 
-    // The stored file the id names (a link id, or a `files.id` through its
-    // link), else a `files` row whose bytes are outside every store. The
-    // thumbnail is cached under the id requested.
+    // The stored file the id names (a link id, or an old `files.id` through
+    // its alias). Nothing else has a thumbnail: an archive bundle is not an
+    // image. The thumbnail is cached under the link's id, which the daily
+    // sweep (`sweep-orphaned-thumbnails.ts`) judges by (refactor 4.17 Phase 11).
     const resolved = await resolveStoredFile(fileId, ctx.repos, { fromText: true });
-    let source: { mimeType: string; sha256: string | null; size: number; read(): Promise<Buffer> };
-    if (resolved) {
-      const { link } = resolved;
-      source = {
-        mimeType: link.originalMimeType || mimeForExtension(link.fileName),
-        sha256: link.sha256,
-        size: link.fileSizeBytes,
-        read: async () => {
-          const bytes = await readStoredFileBytes(link);
-          if (!bytes) throw new Error(`Stored file ${link.id} has no readable bytes`);
-          return bytes.bytes;
-        },
-      };
-    } else {
-      // By its own id, or the link it records when that link is gone.
-      const fileEntry = await ctx.repos.files.findByIdOrMountLinkId(fileId);
-      if (!fileEntry) {
-        return notFound('File');
-      }
-      source = {
-        mimeType: fileEntry.mimeType,
-        sha256: fileEntry.sha256,
-        size: fileEntry.size,
-        read: () => fileStorageManager.downloadFile(fileEntry),
-      };
+    if (!resolved) {
+      logger.debug('[Files v1] Thumbnail names no stored file', { fileId });
+      return notFound('File');
     }
+    const { link } = resolved;
+    const source = {
+      mimeType: link.originalMimeType || mimeForExtension(link.fileName),
+      sha256: link.sha256,
+      size: link.fileSizeBytes,
+      read: async () => {
+        const bytes = await readStoredFileBytes(link);
+        if (!bytes) throw new Error(`Stored file ${link.id} has no readable bytes`);
+        return bytes.bytes;
+      },
+    };
 
     if (!canGenerateThumbnail(source.mimeType)) {
       return badRequest('File is not a resizable image');
@@ -85,7 +74,7 @@ export async function handleGetThumbnail(
       return notModifiedResponse(etag!);
     }
 
-    const { buffer } = await generateThumbnail({ id: fileId, read: source.read }, size);
+    const { buffer } = await generateThumbnail({ id: link.id, read: source.read }, size);
 
     logger.debug('[Files v1] Serving thumbnail', { fileId, size, etag });
     return new NextResponse(new Uint8Array(buffer), {

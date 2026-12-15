@@ -18,6 +18,8 @@ The [Files](files.md) page holds everything that belongs to no project.
 
 Each file is saved in the folder you were looking at, under the folder's exact name; a name with dots in it, such as `Hmm..` or `v1..v2`, is kept as typed. If a file with the same name is already there, the new file replaces it. A folder holds only one file per name, so rename the new file first if you want to keep both.
 
+If the store already holds a file with exactly the same contents, anywhere in the store and under any name, Quilltap does not upload it again. A message names the path where it already is. A picture is usually converted to WebP when it is stored, so uploading the same original picture twice can still save two copies; this check only catches a file whose bytes match what is stored.
+
 The same **Upload here** button is at the bottom of every document store in the [Scriptorium](mount-points.md), and works the same way.
 
 ## Upload to a Project

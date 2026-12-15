@@ -366,6 +366,48 @@ export class ChatMessagesOps {
   }
 
   /**
+   * The whisper targets of some of a chat's messages, read without loading or
+   * decoding any message text: one row per listed message that carries a
+   * `targetParticipantIds` value, parsed. Whether a row is a whisper is the
+   * caller's to decide with `hasWhisperTargets` (an empty array is the room);
+   * this only spares it the transcript. A listed message absent from the
+   * result has no targets. The chunk embedder asks it once per chunk (#698).
+   */
+  async findWhisperTargets(
+    chatId: string,
+    messageIds: readonly string[],
+  ): Promise<Array<{ id: string; targetParticipantIds: string[] | null }>> {
+    if (messageIds.length === 0) return [];
+    return safeQuery(async () => {
+      const list = sqlInList(messageIds);
+      const rows = await rawQuery<Array<{ id: string; targetParticipantIds: string | null }>>(
+        `SELECT "id" AS id, "targetParticipantIds" AS targetParticipantIds
+           FROM "chat_messages"
+          WHERE "chatId" = ?
+            AND "targetParticipantIds" IS NOT NULL
+            AND "id" IN ${list.sql}`,
+        [chatId, ...list.params],
+      );
+      const parsed = rows.map((row) => {
+        let targets: string[] | null = null;
+        try {
+          const value: unknown = row.targetParticipantIds ? JSON.parse(row.targetParticipantIds) : null;
+          targets = Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : null;
+        } catch {
+          // Fail closed: a non-empty list reads as a whisper, so the caller
+          // keeps the row out of anything the room is shown. (The transcript
+          // read rejects such a row too, so no render includes it.)
+          targets = [String(row.targetParticipantIds)];
+          logger.warn('Unreadable whisper targets on a message; treated as a whisper', { chatId, messageId: row.id });
+        }
+        return { id: row.id, targetParticipantIds: targets };
+      });
+      logger.debug('Whisper targets read', { chatId, asked: messageIds.length, withTargets: parsed.length });
+      return parsed;
+    }, 'Failed to read whisper targets', { chatId, asked: messageIds.length });
+  }
+
+  /**
    * Resolve which chat a message belongs to via a direct indexed lookup on the
    * message id — without loading, scanning, or validating any other chat. Used
    * by the per-message API endpoints so locating a message is O(1) instead of

@@ -96,6 +96,15 @@ describe('admitCandidate (parent)', () => {
     expect(busMock.publishRealtime).toHaveBeenCalledWith('memories')
   })
 
+  it('searches past rows the caller is retiring, and inserts instead of folding into one (scene close, H2)', async () => {
+    seedMemory(store, { id: 'doomed-episode', content: 'Friday keeps the ledger.', embedding: LEDGER })
+    vectors.set('Friday keeps the ledger', LEDGER)
+    const outcome = await admitCandidate(candidate('Friday keeps the ledger'), NO_TIME, { ...OPTS, searchPast: ['doomed-episode'] })
+    expect(outcome.action).toEqual({ kind: 'insert' })
+    expect(outcome.memory!.id).not.toBe('doomed-episode')
+    expect(store.rows.get('doomed-episode')!.reinforcementCount).toBe(1)
+  })
+
   it('absorbs a near-duplicate by count only', async () => {
     seedMemory(store, { id: 'ledger', content: 'Friday keeps the ledger.', embedding: LEDGER })
     vectors.set('Friday keeps the ledger', LEDGER)
@@ -220,6 +229,35 @@ describe('admitCandidate (parent)', () => {
     expect(outcome.trace.embeddingAttempts).toBe(2)
     expect(embedMock.generateEmbeddingForUser).toHaveBeenCalledTimes(2)
     expect(store.writes).toEqual([])
+  })
+
+  it('refuses, writing nothing, when the holder is archived — read in the parent (#675)', async () => {
+    seedMemory(store, { id: 'ledger', content: 'Friday keeps the ledger.', embedding: LEDGER })
+    const repos = fakeRepositories(store)
+    repos.characters.findByIdRaw = (async (id: string) =>
+      id === 'char-1' ? { id, archivedAt: '2026-06-02T00:00:00.000Z' } : null) as never
+    factoryMock.getRepositories.mockReturnValue(repos)
+    vectors.set('Friday keeps the ledger', LEDGER)
+
+    // As a job child's batch would arrive: over host-RPC, keyed.
+    const outcome = await admitPrepared({
+      row: { characterId: 'char-1', content: 'Friday keeps the ledger.', summary: 'Ledger', source: 'AUTO' as const },
+      embedding: LEDGER,
+      userId: 'user-1',
+      embeddingAttempts: 1,
+      notes: [],
+      idempotencyKey: 'job-9:abc:0',
+    })
+    expect(outcome.action).toEqual({ kind: 'reject', reason: 'holder-archived' })
+    expect(outcome.memory).toBeNull()
+    expect(store.writes).toEqual([])
+    expect(store.rows.get('ledger')!.reinforcementCount).toBe(1)
+
+    // A new candidate from the parent itself is refused too.
+    const fresh = await admitCandidate(candidate('Friday audits the books'), NO_TIME, OPTS)
+    expect(fresh.action).toEqual({ kind: 'reject', reason: 'holder-archived' })
+    expect(store.rows.size).toBe(1)
+    expect(busMock.publishRealtime).not.toHaveBeenCalled()
   })
 
   it('serialises concurrent admissions for one character, so they make one row (review #2)', async () => {

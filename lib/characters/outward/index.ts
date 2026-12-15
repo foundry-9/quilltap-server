@@ -2,7 +2,7 @@
  * The outward door: the one place that decides what any party is shown or
  * told about a character.
  *
- * Design of record: `docs/developer/features/disguises.md` (Phase 0). Rules:
+ * Design of record: `docs/developer/features/complete/disguises.md` (Phase 0). Rules:
  * `docs/developer/rules/characters.md` ("The outward door").
  *
  * @module characters/outward

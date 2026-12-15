@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The two builders of a link's meta (refactor 4.17 file identity spec §5.5,
  * Phase 7): `linkMetaFromFileRow` for a writer holding a `files` row's fields,
  * `linkMetaForGenerated` for the generated-picture writers. Each records the

@@ -57,6 +57,10 @@ export const METHOD_OVERRIDES: Record<string, 'read' | 'write'> = {
   // replays it on its RW connection; the child's own publish would be a no-op
   // anyway. Callers discard the return.
   'chats.announceTranscriptChange': 'write',
+  // chats: the one door that turns an autonomous room into an ordinary chat
+  // (#671). Parent-side today (the participant actions); classified so it can
+  // never be mistaken for a read.
+  'chats.convertAutonomousRoomToSalon': 'write',
   // Wardrobe wear ledger. `commitEquippedOutfit` is the equip chokepoint: it
   // writes a character's slots and credits the wears the write represents,
   // diffing against the prior slots. Buffered whole so the parent replays it

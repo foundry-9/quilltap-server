@@ -8,7 +8,7 @@
  */
 
 import { useState, useEffect, useRef } from 'react'
-import { buildMountBlobUrl } from './mountBlobUrl'
+import { buildMountBlobUrl } from '@/lib/files/mount-file-url'
 
 interface FileThumbnailProps {
   /** File ID for thumbnail generation (legacy files-table id) */

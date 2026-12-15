@@ -22,6 +22,7 @@ import {
 } from '../actions';
 import type { RequestContext } from '@/lib/api/middleware';
 import { API } from '@/lib/api/contract';
+import { handleGetHistory, handleHistoryFiling, handleHistorySweepNow, handlePutHistory } from '@/lib/history/routes/owner-history-actions';
 
 
 /**
@@ -42,6 +43,7 @@ export async function handleGet(
       'get-state': () => handleGetState(projectId, ctx),
       'get-background': () => handleGetBackground(projectId, ctx),
       aesthetic: () => handleGetAesthetic(req, projectId, ctx),
+      history: () => handleGetHistory('project', projectId),
     },
     () => handleGetDefault(projectId, ctx)
   );

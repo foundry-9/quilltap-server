@@ -50,6 +50,7 @@
               "conversationAnnotations": { "type": "array", "items": { "$ref": "#/$defs/ConversationAnnotation" } },
               "chatDocuments": { "type": "array", "items": { "$ref": "#/$defs/ChatDocument" } },
               "chatInforms": { "type": "array", "items": { "$ref": "#/$defs/ChatInform" } },
+              "chatSceneCloses": { "type": "array", "items": { "$ref": "#/$defs/ChatSceneClose" } },
               "wardrobeHistory": { "type": "array", "items": { "$ref": "#/$defs/WardrobeHistory" } },
               "avatarTimeline": { "type": "array", "items": { "$ref": "#/$defs/AvatarTimeline" } },
               "disguiseTimeline": { "type": "array", "items": { "$ref": "#/$defs/DisguiseTimeline" } }
@@ -386,6 +387,7 @@
         "conversationAnnotations": { "type": "integer", "minimum": 0 },
         "chatDocuments": { "type": "integer", "minimum": 0 },
         "chatInforms": { "type": "integer", "minimum": 0 },
+        "chatSceneCloses": { "type": "integer", "minimum": 0 },
         "wardrobeHistory": { "type": "integer", "minimum": 0 },
         "avatarTimeline": { "type": "integer", "minimum": 0 },
         "disguiseTimeline": { "type": "integer", "minimum": 0 },
@@ -1240,6 +1242,25 @@
       }
     },
 
+    "ChatSceneClose": {
+      "type": "object",
+      "description": "One scene close: the operator marked a stretch of the chat finished. A filed close keeps its all-seeing record (each confirmed item with its range, witnesses, scopes and world-change fact); a dismissed close records that nothing in the stretch is to be filed. The stretch starts after the previous close's message.",
+      "required": ["id", "chatId", "seq", "kind", "throughMessageId", "throughAt", "createdAt", "updatedAt"],
+      "additionalProperties": true,
+      "properties": {
+        "id": { "$ref": "#/$defs/UUID" },
+        "chatId": { "$ref": "#/$defs/UUID" },
+        "seq": { "type": "integer", "minimum": 1, "description": "1-based position among the chat's closes." },
+        "kind": { "type": "string", "enum": ["filed", "dismissed"] },
+        "throughMessageId": { "type": "string", "description": "The last message of the stretch." },
+        "throughAt": { "$ref": "#/$defs/Timestamp", "description": "That message's time: the fallback address when the message is later deleted." },
+        "title": { "type": "string" },
+        "record": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
+        "createdAt": { "$ref": "#/$defs/Timestamp" },
+        "updatedAt": { "$ref": "#/$defs/Timestamp" }
+      }
+    },
+
     "DelimiterAddOns": {
       "type": "object",
       "description": "Layered text flourishes applied on top of a delimiter's base style class.",
@@ -2021,6 +2042,10 @@
           "enum": ["moderated", "uncensored-profile", "uncensored-routed", "uncensored-failover", null]
         },
         "tags": { "type": "array", "items": { "$ref": "#/$defs/UUID" } },
+        "refiledFromFolder": {
+          "type": ["string", "null"],
+          "description": "For a file Quilltap re-filed under recovered/, restored/ or imported/ in Quilltap Uploads: the folder it was filed under before (for example /story-backgrounds/), which its path no longer says (4.19 on; absent from older bundles)."
+        },
         "createdAt": { "$ref": "#/$defs/Timestamp" },
         "updatedAt": { "$ref": "#/$defs/Timestamp" }
       }
@@ -2053,7 +2078,7 @@
         "fileType": { "enum": ["pdf", "docx", "markdown", "txt", "json", "jsonl", "blob"] },
         "sha256": { "type": "string", "minLength": 64, "maxLength": 64, "description": "SHA-256 of the stored bytes." },
         "size": { "type": "integer", "minimum": 0 },
-        "description": { "type": "string", "description": "The caption: the link's description, or (while files rows are still written) that of the row behind the link when the link has none." },
+        "description": { "type": "string", "description": "The caption: the link's description." },
         "folder": { "type": "string", "description": "The folder inside its store, '' at the root, no leading or trailing slash." },
         "storeKind": { "enum": ["uploads", "lantern-backgrounds", "general", "project", "character-vault", "store"], "description": "Provenance: which kind of store held it." },
         "projectId": { "anyOf": [{ "$ref": "#/$defs/UUID" }, { "type": "null" }], "description": "The project whose own store held it." },
