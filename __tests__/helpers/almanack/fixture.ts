@@ -631,6 +631,37 @@ export function makeAlmanackFixture(
       },
     },
 
+    contentProblems: {
+      checked: true,
+      problems: [
+        {
+          kind: 'state-json-unparseable',
+          store: 'The Clockwork Club',
+          subject: 'state.json',
+          detail: "Expected property name or '}' in JSON at position 4",
+        },
+        {
+          kind: 'wardrobe-file-without-types',
+          store: 'Marigold Pennywhistle Vault',
+          subject: 'Wardrobe/notes on hats.md',
+          detail: '',
+        },
+        {
+          kind: 'wardrobe-slug-clash',
+          store: 'Marigold Pennywhistle Vault',
+          subject: 'Blue Coat (Wardrobe/Winter/Blue Coat.md)',
+          detail: 'slug "blue-coat" is held by Wardrobe/Blue Coat.md; this item is 0000-blue',
+        },
+        {
+          kind: 'core-packet-over-budget',
+          store: 'Marigold Pennywhistle Vault',
+          subject: 'Marigold Pennywhistle',
+          detail: 'about 5,210 tokens against a budget of 4,096, from 7 Core files',
+        },
+      ],
+      failedChecks: ['Wardrobe in store mount-9'],
+    },
+
     personae: {
       topCharacters: [
         { name: 'Friday', chats: 210, memories: 12_000, storageBytes: 90_000_000 },

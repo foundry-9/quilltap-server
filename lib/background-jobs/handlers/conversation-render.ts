@@ -16,6 +16,7 @@ import { laneOfJob } from '../job-lanes';
 import type { ConversationRenderPayload } from '../queue-service';
 import type { InterchangeInfo } from '@/lib/schemas/scriptorium.types';
 import { getErrorMessage } from '@/lib/error-utils';
+import { hasWhisperTargets } from '@/lib/schemas/chat.types';
 
 const logger = createServiceLogger('ConversationRenderHandler');
 
@@ -24,6 +25,20 @@ interface PlannedChunk {
   interchange: InterchangeInfo;
   existingId: string | undefined;
   needsEmbedding: boolean;
+}
+
+/**
+ * The ids, among every chunk's messages, of the messages that are whispers
+ * (`hasWhisperTargets`, the one rule). Only the target columns are read.
+ */
+async function findWhisperedMessageIds(
+  chatId: string,
+  interchanges: readonly InterchangeInfo[],
+): Promise<Set<string>> {
+  const ids = [...new Set(interchanges.flatMap(ic => ic.messageIds))];
+  if (ids.length === 0) return new Set();
+  const rows = await getRepositories().chats.findWhisperTargets(chatId, ids);
+  return new Set(rows.filter(row => hasWhisperTargets(row)).map(row => row.id));
 }
 
 export async function handleConversationRender(job: BackgroundJob): Promise<void> {
@@ -55,14 +70,24 @@ export async function handleConversationRender(job: BackgroundJob): Promise<void
 
   // 3. Decide what needs an embedding from the committed chunks before
   //    buffering any writes (bug 248). The renderer gives each chunk a unique
-  //    index, so no lookup depends on an earlier upsert in this job. Reading
-  //    all of them first also avoids the child's table-wide stale-read warning.
+  //    index, so no lookup depends on an earlier upsert in this job. One read
+  //    of the chat's chunks serves every index and finds the ones this render
+  //    no longer produces.
+  const storedChunks = await repos.conversationChunks.findByChatId(payload.chatId);
+  const storedByIndex = new Map(storedChunks.map(chunk => [chunk.interchangeIndex, chunk]));
+
+  // A chunk made of nothing but whispers is not stored (#699): its embedding
+  // is the room's view, which is empty, so it could only ever sit FAILED, and
+  // with no vector no search can reach it. Its index stays unused, so the
+  // chunks after it keep theirs (and their vectors).
+  const whispered = await findWhisperedMessageIds(payload.chatId, result.interchanges);
+  const kept = result.interchanges.filter(
+    ic => ic.messageIds.length === 0 || !ic.messageIds.every(id => whispered.has(id)),
+  );
+
   const plannedChunks: PlannedChunk[] = [];
-  for (const interchange of result.interchanges) {
-    const existing = await repos.conversationChunks.findByInterchangeIndex(
-      payload.chatId,
-      interchange.index
-    );
+  for (const interchange of kept) {
+    const existing = storedByIndex.get(interchange.index);
     plannedChunks.push({
       interchange,
       existingId: existing?.id,
@@ -70,6 +95,12 @@ export async function handleConversationRender(job: BackgroundJob): Promise<void
         !existing || !existing.embedding || existing.content !== interchange.content,
     });
   }
+
+  // Chunks stored by an earlier render that this one does not produce: a chat
+  // that now renders to fewer chunks (an old oversize chunk re-split, messages
+  // deleted) or a whisper-only chunk. They go, with their status rows.
+  const keptIndexes = new Set(kept.map(ic => ic.index));
+  const staleIds = storedChunks.filter(chunk => !keptIndexes.has(chunk.interchangeIndex)).map(chunk => chunk.id);
 
   const toEmbed: string[] = [];
   for (const { interchange, existingId, needsEmbedding } of plannedChunks) {
@@ -87,10 +118,17 @@ export async function handleConversationRender(job: BackgroundJob): Promise<void
     }
   }
 
+  if (staleIds.length > 0) {
+    await repos.conversationChunks.deleteByIdsForChat(payload.chatId, staleIds);
+    await repos.embeddingStatus.deleteByEntityIds('CONVERSATION_CHUNK', staleIds);
+  }
+
   logger.debug('[ConversationRender] Chunks upserted', {
     jobId: job.id,
     chatId: payload.chatId,
     interchangeCount: result.interchanges.length,
+    whisperOnlySkipped: result.interchanges.length - kept.length,
+    staleRemoved: staleIds.length,
     needingEmbedding: toEmbed.length,
     fullReembed: !!payload.fullReembed,
   });

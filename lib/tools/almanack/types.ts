@@ -613,6 +613,40 @@ export interface ScriptoriumInfo {
   };
 }
 
+/**
+ * What a content problem is about. Each kind has exactly one detector, owned
+ * by the code that acts on the content (see `phase4-content-problems.ts`).
+ */
+export type ContentProblemKind =
+  | 'state-json-unparseable'
+  | 'state-json-not-object'
+  | 'wardrobe-slug-clash'
+  | 'wardrobe-duplicate-id'
+  | 'wardrobe-file-without-types'
+  | 'core-packet-over-budget';
+
+export interface ContentProblemRow {
+  kind: ContentProblemKind;
+  /** The store's name (or `(unnamed store)`). */
+  store: string;
+  /** The file's path relative to the store root, or the item/character it is about. */
+  subject: string;
+  /** Facts particular to this finding (a parse error, a slug, a token count); may be empty. */
+  detail: string;
+}
+
+/**
+ * Content the application reads past with a warning in the log: listed here so
+ * the user can find and fix it. Read-only — the check never rewrites anything.
+ */
+export interface ContentProblemsInfo {
+  /** False when the mount index could not be reached, so nothing was checked. */
+  checked: boolean;
+  problems: ContentProblemRow[];
+  /** Checks (or stores within a check) that failed and so may be missing findings. */
+  failedChecks: string[];
+}
+
 // ============================================================================
 // Phase 5 — Assembling the dramatis personae
 // ============================================================================
@@ -774,6 +808,7 @@ export interface AlmanackReportData {
 
   // Phase 4
   scriptorium: ScriptoriumInfo;
+  contentProblems: ContentProblemsInfo;
 
   // Phase 5
   personae: PersonaeInfo;

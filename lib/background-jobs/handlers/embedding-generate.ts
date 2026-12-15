@@ -270,6 +270,9 @@ async function handleConversationChunkEmbedding(
       chunkId: payload.entityId,
       chatId: payload.chatId,
     });
+    // The chunk went with its chat or a re-render: its status row goes too
+    // rather than standing as PENDING or FAILED forever (#699).
+    await repos.embeddingStatus.deleteByEntity('CONVERSATION_CHUNK', payload.entityId);
     return;
   }
 

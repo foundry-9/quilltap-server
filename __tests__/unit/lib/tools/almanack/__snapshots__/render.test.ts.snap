@@ -663,6 +663,20 @@ State cascade coverage (chat → project → group → general):
 - **Groups carrying state**: 1
 - **General state present**: Yes
 
+## Matters Wanting Attention
+
+Content Quilltap reads past with only a warning in its log: each entry names the store and the file
+or item, and what to do. This check only reads; it never changes a file.
+
+| Store | File or Item | Problem |
+|-------|--------------|---------|
+| The Clockwork Club | state.json | state.json is not valid JSON (Expected property name or '}' in JSON at position 4), so its state is read as empty. Fix the syntax: keys and strings need double quotes, and comments and trailing commas are not allowed. |
+| Marigold Pennywhistle Vault | Wardrobe/notes on hats.md | Has no valid types list in its frontmatter, so it is not read as a wardrobe item. Add a types list if it is an item, or move the note out of the Wardrobe folder. |
+| Marigold Pennywhistle Vault | Blue Coat (Wardrobe/Winter/Blue Coat.md) | Shares a slug with another wardrobe item (slug "blue-coat" is held by Wardrobe/Blue Coat.md; this item is 0000-blue), so it can be reached only by its id. Rename one of the two items. |
+| Marigold Pennywhistle Vault | Marigold Pennywhistle | Core packet is over its soft budget (about 5,210 tokens against a budget of 4,096, from 7 Core files). It is still offered in full; trim or merge the Core/ files, or raise the Soft Packet Budget in the Core whisper settings. |
+
+Some checks could not finish, so problems may be missing from this list: Wardrobe in store mount-9.
+
 ## Dramatis Personae
 
 ### Ten Busiest Characters

@@ -21,10 +21,8 @@ jest.mock('@/lib/logging/create-logger', () => ({
   }),
 }))
 
-import {
-  renderConversationMarkdown,
-  CHUNK_CHAR_BUDGET,
-} from '@/lib/scriptorium/markdown-renderer'
+import { renderConversationMarkdown } from '@/lib/scriptorium/markdown-renderer'
+import { CHUNK_CHAR_BUDGET, chunkMeasure, exceedsChunkBudget } from '@/lib/scriptorium/chunk-measure'
 import type { ChatEvent, ChatParticipantBase } from '@/lib/schemas/types'
 
 // ---------------------------------------------------------------------------
@@ -192,5 +190,61 @@ describe('renderConversationMarkdown — over-budget interchange sub-chunking', 
     for (const c of interchanges) {
       expect(c.content.length).toBeLessThanOrEqual(CHUNK_CHAR_BUDGET)
     }
+  })
+})
+
+// ---------------------------------------------------------------------------
+// #699: chats with no USER message, and text that tokenizes densely
+// ---------------------------------------------------------------------------
+
+describe('renderConversationMarkdown — a chat where only characters spoke (#699)', () => {
+  it('renders 1,000 messages with no USER message into in-budget chunks, in order, header on the first only', () => {
+    seq = 0
+    const line = 'She wound the clock, set down the key, and listened to the rain on the glass. '
+    const messages = Array.from({ length: 1000 }, (_, i) => msg('ASSISTANT', `${i}: ${line.repeat(3)}`))
+
+    const { interchanges } = renderConversationMarkdown(messages, participants, names, {
+      conversationId: 'chat-1',
+      title: 'A Long Monologue',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      lastUpdatedAt: '2026-01-02T00:00:00.000Z',
+    })
+
+    expect(interchanges.length).toBeGreaterThan(5)
+    for (const c of interchanges) {
+      expect(chunkMeasure(c.content)).toBeLessThanOrEqual(CHUNK_CHAR_BUDGET)
+    }
+    expect(interchanges.map(c => c.index)).toEqual(interchanges.map((_, i) => i))
+    // Every message lands once, in message order.
+    expect(interchanges.flatMap(c => c.messageIds)).toEqual(messages.map(m => m.id))
+    expect(interchanges[0].content.startsWith('# Conversation: A Long Monologue')).toBe(true)
+    expect(interchanges.slice(1).some(c => c.content.includes('# Conversation:'))).toBe(false)
+  })
+})
+
+describe('chunk measure (#699)', () => {
+  it('measures ordinary prose, curly quotes and dashes included, as its length', () => {
+    const prose = '\u201cI don\u2019t think,\u201d she said slowly \u2014 turning the brass key over in her gloved fingers \u2014 \u201cthat the Duke ever meant for anyone to find this door.\u201d '.repeat(200)
+    expect(chunkMeasure(prose)).toBe(prose.length)
+  })
+
+  it('measures dense text over its length, so a CJK chunk under the character budget is over budget', () => {
+    const cjk = '\u4f60\u597d\u4e16\u754c\u3002'.repeat(3000)
+    expect(cjk.length).toBeLessThan(CHUNK_CHAR_BUDGET)
+    expect(chunkMeasure(cjk)).toBeGreaterThan(cjk.length)
+    expect(exceedsChunkBudget(cjk)).toBe(true)
+  })
+
+  it('splits a dense single message into pieces each within the budget, losing nothing', () => {
+    seq = 0
+    const cjk = '\u4f60\u597d\u4e16\u754c\u3002\n\n'.repeat(4000)
+    const messages = [msg('USER', 'Translate, please.'), msg('ASSISTANT', cjk)]
+    const { interchanges } = renderConversationMarkdown(messages, participants, names)
+    expect(interchanges.length).toBeGreaterThan(1)
+    for (const c of interchanges) {
+      expect(chunkMeasure(c.content)).toBeLessThanOrEqual(CHUNK_CHAR_BUDGET)
+    }
+    const joined = interchanges.map(c => c.content).join('')
+    expect(joined.split('\u4f60').length - 1).toBe(4000)
   })
 })

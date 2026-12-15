@@ -53,6 +53,7 @@ import { AbstractBaseRepository, RepositoryDbTarget } from './base.repository';
 import { getErrorMessage } from '@/lib/error-utils';
 import { findTableShapeProblem } from '../table-shape';
 import { isReadOnlyHandle } from './mount-index-case-repair';
+import { sqlInList } from '../backends/sqlite/in-list';
 
 /** The dedicated databases a repository can live in — everything but main. */
 export type DedicatedDbTarget = Exclude<RepositoryDbTarget, 'main'>;
@@ -239,6 +240,39 @@ export abstract class AbstractDedicatedDbRepository<T extends BaseEntity> extend
       booleanColumns,
       this.blobColumns,
       this.compressedColumns,
+    );
+  }
+
+  /**
+   * Which of `ids` name a row of this table, or `null` when this repository's
+   * database cannot be read. As on the base repository: a caller that prunes
+   * rows for owners that are gone (`pruneEmbeddingStatus`, #624) must treat
+   * `null` as "unknown" and delete nothing.
+   */
+  override async findExistingIds(ids: readonly string[]): Promise<Set<string> | null> {
+    if (ids.length === 0) return new Set();
+    return this.withRawDb<Set<string> | null>(
+      null,
+      (db) => {
+        const found = new Set<string>();
+        // Batches keep each statement small whatever the list's length.
+        for (let i = 0; i < ids.length; i += 500) {
+          const list = sqlInList(ids.slice(i, i + 500));
+          const rows = db
+            .prepare(`SELECT "id" FROM "${this.collectionName}" WHERE "id" IN ${list.sql}`)
+            .all(...list.params) as { id: string }[];
+          for (const row of rows) found.add(row.id);
+        }
+        logger.debug('Checked which ids exist', {
+          collection: this.collectionName,
+          dbTarget: this.dbTarget,
+          asked: ids.length,
+          found: found.size,
+        });
+        return found;
+      },
+      'Error finding existing ids',
+      { idCount: ids.length },
     );
   }
 
