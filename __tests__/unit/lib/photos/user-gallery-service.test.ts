@@ -2,12 +2,6 @@ jest.mock('@/lib/file-storage/user-uploads-bridge', () => ({
   getUserUploadsStore: jest.fn(),
 }));
 
-jest.mock('@/lib/file-storage/manager', () => ({
-  fileStorageManager: {
-    downloadFile: jest.fn(),
-  },
-}));
-
 jest.mock('@/lib/mount-index/folder-paths', () => ({
   ensureFolderPath: jest.fn().mockResolvedValue('folder-id'),
 }));
@@ -61,7 +55,6 @@ import {
   removeFromUserGallery,
 } from '@/lib/photos/user-gallery-service';
 import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
-import { fileStorageManager } from '@/lib/file-storage/manager';
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
 import { readStoredFileBytes, resolveStoredFile } from '@/lib/files/stored-file-ref';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
@@ -70,7 +63,6 @@ import { deleteStoredFile } from '@/lib/files/delete-stored-file';
 const mockDeleteStoredFile = deleteStoredFile as jest.MockedFunction<typeof deleteStoredFile>;
 
 const mockGetStore = getUserUploadsStore as jest.MockedFunction<typeof getUserUploadsStore>;
-const mockDownload = fileStorageManager.downloadFile as jest.MockedFunction<typeof fileStorageManager.downloadFile>;
 const mockLinkSummary = getPhotoLinkSummaryBySha256 as jest.MockedFunction<typeof getPhotoLinkSummaryBySha256>;
 const mockResolve = resolveStoredFile as jest.Mock;
 const mockReadBytes = readStoredFileBytes as jest.Mock;
@@ -88,12 +80,8 @@ const HELD_LINK = {
 
 function buildRepos() {
   return {
-    files: {
-      findById: jest.fn(),
-      findByIdOrMountLinkId: jest.fn(),
-    },
     // The picture's provenance is its link's meta (refactor 4.17 Phase 8
-    // part 2), whether or not a files row describes it.
+    // part 2).
     docMountLinkMeta: {
       findByLinkIds: jest.fn().mockResolvedValue(new Map()),
     },
@@ -241,8 +229,6 @@ describe('saveToUserGallery', () => {
     const { extractedText } = repos.docMountFileLinks.linkBlobContent.mock.calls[0][0];
     expect(extractedText).toContain('a copper kettle');
     expect(extractedText).toContain('grok-image-v2');
-    expect(repos.files.findByIdOrMountLinkId).not.toHaveBeenCalled();
-    expect(repos.files.findById).not.toHaveBeenCalled();
   });
 });
 
@@ -280,8 +266,6 @@ describe('saveToUserGallery from an album link (#260)', () => {
 
     // No row describes an album picture; its bytes come from its link, and
     // its type is the stored bytes' (a `.webp` name).
-    expect(repos.files.findByIdOrMountLinkId).not.toHaveBeenCalled();
-    expect(mockDownload).not.toHaveBeenCalled();
     expect(mockReadBytes).toHaveBeenCalledWith(ALBUM_LINK);
     expect(result).toMatchObject({ linkId: 'new-link', fileId: 'blob-file-1', sha256: BYTES_SHA });
     expect(repos.docMountFileLinks.linkBlobContent).toHaveBeenCalledWith(
@@ -426,7 +410,7 @@ describe('removeFromUserGallery', () => {
     });
     repos.docMountPoints.findById.mockResolvedValue({ id: 'mp-project', storeType: 'documents' });
     mockDeleteStoredFile.mockResolvedValue({
-      status: 'deleted', linkId: 'l-project', mountPointId: 'mp-project', relativePath: 'photos/x.png', rowsDeleted: 0, dissociated: false,
+      status: 'deleted', linkId: 'l-project', mountPointId: 'mp-project', relativePath: 'photos/x.png', dissociated: false,
     });
     // Another link still holds the bytes.
     repos.docMountFileLinks.findByFileId.mockResolvedValue([{ id: 'l-other' }]);
@@ -490,7 +474,7 @@ describe('removeFromUserGallery', () => {
     });
     repos.docMountPoints.findById.mockResolvedValue({ id: 'mp-uploads', storeType: 'documents' });
     mockDeleteStoredFile.mockResolvedValue({
-      status: 'deleted', linkId: 'l-ok', mountPointId: 'mp-uploads', relativePath: 'photos/ok.png', rowsDeleted: 0, dissociated: true,
+      status: 'deleted', linkId: 'l-ok', mountPointId: 'mp-uploads', relativePath: 'photos/ok.png', dissociated: true,
     });
 
     const result = await removeFromUserGallery({ linkId: 'l-ok', dissociate: true, userId: 'user-1', repos: repos as any });

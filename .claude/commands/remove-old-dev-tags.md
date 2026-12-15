@@ -2,14 +2,14 @@
 
 $ARGUMENTS
 
-This skill cleans up prerelease tags, GitHub releases and Docker Hub images for one **label**:
+This skill cleans up prerelease tags, GitHub releases, Docker Hub images and npm versions of the `quilltap` CLI for one **label**:
 
 - **`dev`** (the default): `X.Y.Z-dev.N` tags, cut from `main`.
 - **`bugfix`**: `X.Y.Z-bugfix.N` tags, cut from `bugfix`.
 
 It also accepts **`all`**. Without it, the newest tag of the label is kept if its version hasn't been released yet, and everything older goes. With it, every tag of the label goes and nothing is kept. Arguments combine in any order, e.g. `bugfix`, `bugfix all`, `all`. If the arguments name neither label, use `dev`. If they say something like "just the bugfix ones", that means `bugfix`.
 
-**Where this runs:** only in the human's local checkout, and only when they ask for it. It deletes remote tags, GitHub releases and Docker Hub manifests, none of which can be undone. Never run it from a cloud session or a worktree; if you are in one, stop and say so. In step 1, if the working tree has uncommitted changes, stop and ask rather than switching branches over them.
+**Where this runs:** only in the human's local checkout, and only when they ask for it. It deletes remote tags, GitHub releases, Docker Hub manifests and npm versions, none of which can be undone. Never run it from a cloud session or a worktree; if you are in one, stop and say so. In step 1, if the working tree has uncommitted changes, stop and ask rather than switching branches over them.
 
 ## Steps
 
@@ -30,6 +30,7 @@ It also accepts **`all`**. Without it, the newest tag of the label is kept if it
 5. Delete the GitHub releases for the delete set. Check which ones exist with `gh release list --limit 200 --json tagName,isPrerelease,isDraft --jq '.[] | select(.isPrerelease or .isDraft) | .tagName'`, then `gh release delete --yes <tag>` for each one in the delete set. A tag with no release is fine; skip it.
 6. Delete the tags, first from GitHub with `git push origin --delete <tag> <tag> …`, then locally with `git tag --delete <tag> <tag> …`.
 7. Remove the images from Docker Hub **by digest, not by tag** (see below).
+8. Unpublish the CLI's prerelease versions from npm (see [npm](#npm) below).
 
 ## Docker Hub
 
@@ -88,8 +89,45 @@ echo "== left behind:"; regctl tag ls "$R" | grep -E "$(echo $DOOMED | sed 's/\.
 
 This frees only what this run removes. Untagged images left by earlier tag-only cleanups can't be listed through the registry API; the user has to clear them from Docker Hub's web UI.
 
+## npm
+
+`release.yml` publishes `packages/quilltap` to npm as `quilltap` for every tag: a bare `X.Y.Z` under the `latest` dist-tag, and **every** prerelease, bugfix included, under `dev`. So npm holds a `quilltap@X.Y.Z-{label}.N` for each prerelease that was released, and old ones stay there after their git tags are gone. A dev CLI whose GitHub release has been deleted can't download its app any more, so these versions are dead weight.
+
+The npm sweep works from **npm's own list**, not from the delete set of step 4, so it also clears versions left over from runs before this step existed. The keep set is the same idea as Docker Hub's:
+
+- **Default mode:** keep the version kept in step 4 (if any) and whatever the `dev` dist-tag points to. Everything else of the label goes.
+- **`all` mode:** keep nothing. If `dev` points to a doomed version, remove the dist-tag first with `npm dist-tag rm quilltap dev`, then unpublish.
+- Never touch a bare `X.Y.Z` version or the `latest` dist-tag, and never versions of the other label.
+
+First check the user is signed in: `npm whoami`. If it fails (`E401`), stop this step and ask the user to run `npm login` themselves; never sign in for them. Unpublishing usually needs a one-time code from their authenticator: if npm answers `EOTP`, ask the user for the code and pass it as `--otp <code>`, or have them run the commands. Then:
+
+```bash
+PKG=quilltap
+LABEL=dev                       # or bugfix
+MODE=default                    # or all
+KEEP_VERSIONS="4.19.0-dev.71"   # the kept version from step 4, if any; empty in `all` mode
+DEV_TAG=$(npm view "$PKG" dist-tags.dev 2>/dev/null)
+[ "$MODE" != all ] && KEEP_VERSIONS="$KEEP_VERSIONS $DEV_TAG"
+
+DOOMED_NPM=$(npm view "$PKG" versions --json \
+  | grep -oE "\"[0-9]+\.[0-9]+\.[0-9]+-${LABEL}\.[0-9]+\"" | tr -d '"' | sort -V \
+  | grep -vxF -e "#" $(for k in $KEEP_VERSIONS; do printf -- '-e %s ' "$k"; done))
+echo "npm delete set:"; echo "$DOOMED_NPM"
+```
+
+State the npm delete set and what it keeps before going on. Then unpublish them one at a time, so one refusal doesn't stop the rest:
+
+```bash
+for v in $DOOMED_NPM; do npm unpublish "$PKG@$v" && echo "unpublished $v" || echo "FAILED $v"; done
+npm view "$PKG" versions --json | grep -E -- "-${LABEL}\." ; npm view "$PKG" dist-tags
+```
+
+- **npm's unpublish policy can refuse.** A version more than 72 hours old can only be unpublished if no other public package depends on it, it had fewer than 300 downloads in the last week, and the package has a single owner. A refused version answers `E405` or `E403` with a message about the policy. Report each one; don't retry, and don't deprecate it instead without asking. `npm deprecate "$PKG@<version>" "Old prerelease; install quilltap@latest or quilltap@dev."` is the fallback to offer: it hides nothing but warns anyone who installs it.
+- An unpublished version number can never be published again. That's fine here, since a prerelease number is never reused.
+- Never unpublish the whole package (`npm unpublish quilltap` with no version, or `--force`): it blocks every publish of the package for 24 hours.
+
 ## Rules
 
 - Never delete a bare semver tag (`4.14.1`, `4.15.0`), and never `latest`. Only `X.Y.Z-{label}.N` tags of the chosen label are in scope: a `bugfix` run never touches dev tags, and a `dev` run never touches bugfix tags.
 - Older bases of the same label are in scope (a `dev` run sweeps `4.14.0-dev.*` as well as `4.15.0-dev.*`). Tags of other labels are not.
-- Report at the end: the tags and releases deleted, the tag kept (if any), how many manifests were removed, and anything the keep set protected.
+- Report at the end: the tags and releases deleted, the tag kept (if any), how many manifests were removed, the npm versions unpublished (and any npm refused), and anything the keep sets protected.

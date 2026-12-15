@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Version 2 themes end to end (Calliope Live, Spec A 3.4–3.5):
  * - the snapshot harness over the fixture theme: overridden tokens take their
  *   new values, density switches its tokens, and every name the theme does

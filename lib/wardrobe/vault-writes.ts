@@ -102,6 +102,8 @@ export async function readMountItems(mount: WardrobeMount): Promise<WardrobeItem
 interface WardrobeMountScan {
   items: WardrobeItem[];
   duplicatePaths: Set<string>;
+  /** Each item's current file, by id. */
+  pathById: Map<string, string>;
 }
 
 async function scanMountItems(mount: WardrobeMount): Promise<WardrobeMountScan> {
@@ -109,10 +111,11 @@ async function scanMountItems(mount: WardrobeMount): Promise<WardrobeMountScan> 
     mount.mountPointId,
     mount.characterId ?? undefined,
   );
-  if (!vault) return { items: [], duplicatePaths: new Set() };
+  if (!vault) return { items: [], duplicatePaths: new Set(), pathById: new Map() };
   return {
     items: vault.items.map((item) => ({ ...item, characterId: mount.characterId })),
     duplicatePaths: vault.duplicatePaths ?? new Set(),
+    pathById: vault.pathById ?? new Map(),
   };
 }
 
@@ -120,6 +123,7 @@ async function scanMountItems(mount: WardrobeMount): Promise<WardrobeMountScan> 
 function projectScanned(mount: WardrobeMount, scan: WardrobeMountScan, items: readonly WardrobeItem[]): Promise<void> {
   return projectVaultWardrobe(mount.mountPointId, mount.characterId ?? mount.mountPointId, items, {
     duplicatePaths: scan.duplicatePaths,
+    pathById: scan.pathById,
   });
 }
 

@@ -222,8 +222,15 @@ module.exports = {
 
   DbCharacterArchives: {
     type: 'object',
-    required: ['archivedCharacters', 'bundles', 'looseBundles'],
-    properties: { archivedCharacters: objects, bundles: objects, looseBundles: objects },
+    required: ['archivedCharacters', 'bundles', 'looseBundles', 'missingBundles'],
+    properties: {
+      archivedCharacters: objects,
+      /** From the `bundle.json` sidecars under `files/`: { id, originalFilename, storageKey, size, createdAt }. */
+      bundles: objects,
+      looseBundles: objects,
+      /** `archiveFileId`s an archived character holds with no readable sidecar. */
+      missingBundles: strings,
+    },
   },
 
   /** `characters archive` / `rehydrate`: the running server's answer, as it gave it (or the preview). */

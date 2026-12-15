@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The Atlas's grep fences (atlas spec §7): one writer of `Atlas/` files, one
  * builder of Atlas matchers, one door for the chat path and one for image
  * code, and no Atlas in avatars.
@@ -55,7 +53,7 @@ it('nothing outside lib/atlas/match.ts builds an Atlas matcher', () => {
   const foldsCaseForPeople = [
     'lib/chat/turn-manager/skip-signal.ts',
     'lib/memory/about-character-resolution.ts',
-    'lib/background-jobs/handlers/story-background.ts',
+    'lib/services/scene-picture/prepare.ts',
   ]
   const builders = grep('caseInsensitive:[[:space:]]*true', SOURCE)
   expect(builders).toContain('lib/atlas/match.ts')

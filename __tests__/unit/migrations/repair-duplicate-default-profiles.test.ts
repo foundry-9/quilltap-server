@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * repair-duplicate-default-profiles-v1 (#512) — per profile table and per
  * user, keeps the default the server's `findDefault` returns and clears the
  * rest. Real SQLite, with each table's real index set created in the real

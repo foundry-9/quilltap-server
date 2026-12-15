@@ -3,7 +3,7 @@
  *
  * The table-creation migration and the repository tests share these
  * statements; nothing else spells them. Append-only: nothing renumbers,
- * prunes or rewrites a row. See docs/developer/features/disguises.md.
+ * prunes or rewrites a row. See docs/developer/features/complete/disguises.md.
  *
  * @module database/backends/sqlite/chat-disguise-timeline-ddl
  */

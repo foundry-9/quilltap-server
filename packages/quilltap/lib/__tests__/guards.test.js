@@ -20,9 +20,7 @@
  *     `db repl` and any question.
  *
  * What the real commands preview and leave untouched is driven through the
- * binary in __tests__/unit/packages/quilltap/guards.integration.test.js.
- *
- * @jest-environment node
+ * binary in __tests__/integration/packages/quilltap/guards.integration.test.js.
  */
 
 'use strict';
@@ -102,6 +100,7 @@ const INVENTORY = {
   'stores read': ['read', {}, false],
   'stores export': ['write', {}, false],
   'stores find': ['read', {}, false],
+  'stores which': ['read', {}, false],
   'stores grep': ['read', {}, false],
   'stores status': ['read', {}, false],
   'stores docker-mounts': ['read', {}, false],

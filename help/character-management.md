@@ -88,6 +88,7 @@ An archived character:
 - takes no turns in any chat, receives no mail and answers no @-queries,
 - cannot be added to new groups or project rosters, though existing memberships stay,
 - cannot be exported, because the bundle is their export,
+- gains no new memories. Adding one by hand is refused with a message saying the character is archived; restore the character first,
 - and cannot be edited. Their page is read-only.
 
 The Characters page hides archived characters. Click **Show Archived** to see them at the end of the list, each marked "Resting in the archive."
@@ -123,7 +124,7 @@ From the command line, `quilltap characters export <name>` writes an archived ch
 
 ## Delete a Character
 
-Deleting is permanent and cannot be undone. If you only want a character out of the way, consider archiving them, or hiding them with a tag. See [Organizing Characters](character-organization.md). If you may want them again, export them first with **⋯** then **Export…**, which downloads a JSON file.
+Deleting is permanent and cannot be undone. If you only want a character out of the way, consider archiving them, or hiding them with a tag. See [Organizing Characters](character-organization.md). If you may want them again, export them first with **⋯** then **Export SillyTavern JSON**, which downloads a JSON file. For everything, including memories and photos, use a `.qtap` export instead; see [Importing and Exporting Characters](character-import-export.md).
 
 To delete a character:
 
@@ -158,7 +159,7 @@ An AI-controlled character can name the character you usually play opposite them
 1. Open the character's page and click **Chat Defaults**.
 2. In the **Conversation partner** card, choose a character, or **No default partner**.
 
-It saves at once. When you start a new chat with this character, the **Play As (Optional)** menu in the New Chat dialog starts on that partner. You can still choose someone else, or **Chat as yourself**, for any chat. Changing the partner does not affect chats that already exist.
+It saves at once. When you start a new chat with this character alone, the New Chat dialog adds the partner to the cast and ticks them under **Chat as…**, so you play the partner. You can untick them and tick someone else for any chat. Changing the partner does not affect chats that already exist. See the **Choosing who you play** section of [Chats](chats.md).
 
 Some points to know:
 

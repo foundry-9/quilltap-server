@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The repository locator's two rules ("Repositories" in
  * docs/developer/rules/data-and-jobs.md; refactor-4-17-layering.md §5.3).
  *
@@ -76,10 +74,6 @@ const LOCATOR_IMPORTERS = new Set([
  */
 const COVERED_WITHOUT_FACTORY: Record<string, string> = {
   'lib/startup/move-shared-wardrobe-to-general.ts':
-    "Loaded only by the start-up phase table (lib/startup/phases/server.ts, in the lib/startup/run-phases.ts unit instrumentation.ts loads), after the run-migrations phase's '@/migrations' import has loaded the factory in the same module registry.",
-  'lib/file-storage/watcher.ts':
-    "Loaded only by the start-up phase table (lib/startup/phases/server.ts, in the lib/startup/run-phases.ts unit instrumentation.ts loads), after the run-migrations phase's '@/migrations' import has loaded the factory in the same module registry.",
-  'lib/file-storage/reconciliation.ts':
     "Loaded only by the start-up phase table (lib/startup/phases/server.ts, in the lib/startup/run-phases.ts unit instrumentation.ts loads), after the run-migrations phase's '@/migrations' import has loaded the factory in the same module registry.",
   'lib/background-jobs/child/child-repositories-proxy.ts':
     'Required by the locator only in the job child, which gets the proxy and needs no builder.',

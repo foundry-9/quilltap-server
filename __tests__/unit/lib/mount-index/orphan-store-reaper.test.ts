@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The orphan reaper removes a vanished store's links through the same door as
  * every other link delete (`removeMountLinksTx`), so a reaped link takes its
  * chunks with it, a hard-link group left with one member is dissolved, and

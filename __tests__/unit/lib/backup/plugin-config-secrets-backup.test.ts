@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A backup leaves plugin config secrets behind, as it does API keys:
  * password-typed and `secret` fields are removed and named in
  * `_redactedKeys`. Drives the real `createBackup` and reads the staged
@@ -31,6 +29,7 @@ jest.mock('@/lib/file-storage/manager', () => ({
 
 jest.mock('@/lib/paths', () => ({
   getNpmPluginsDir: jest.fn(() => '/tmp/qt-compact-test-absent-plugins'),
+  getFilesDir: jest.fn(() => '/tmp/qt-backup-test-absent-files'),
   getThemesDir: jest.fn(() => '/tmp/qt-compact-test-absent-themes'),
 }));
 

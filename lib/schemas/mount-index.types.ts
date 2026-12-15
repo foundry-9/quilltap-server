@@ -12,7 +12,6 @@
 import { z } from 'zod';
 import { blobToFloat32 } from '@/lib/embedding/float32-conversion';
 import { UUIDSchema, TimestampSchema } from './common.types';
-import { FileCategoryEnum, FileSourceEnum, GenerationModerationEnum } from './file.types';
 
 // ============================================================================
 // DOCUMENT MOUNT POINT
@@ -374,6 +373,49 @@ export const DocMountLinkAliasSchema = z.object({
 export type DocMountLinkAlias = z.infer<typeof DocMountLinkAliasSchema>;
 
 // ============================================================================
+// STORED FILE ENUMS (were `files` columns; the link meta records them now)
+// ============================================================================
+
+export const FileSourceEnum = z.enum(['UPLOADED', 'GENERATED', 'IMPORTED', 'SYSTEM']);
+export type FileSource = z.infer<typeof FileSourceEnum>;
+
+export const FileCategoryEnum = z.enum(['IMAGE', 'DOCUMENT', 'AVATAR', 'ATTACHMENT', 'EXPORT', 'BACKUP', 'ARCHIVE']);
+export type FileCategory = z.infer<typeof FileCategoryEnum>;
+
+/**
+ * How a generated picture's provider came to draw it, as far as moderation
+ * goes. Recorded only on pictures Quilltap generates for avatars, story
+ * backgrounds and the image tool / dialog; null on every other file.
+ *
+ * - `moderated` — an ordinary (moderated) profile drew it.
+ * - `uncensored-profile` — the profile chosen was itself uncensored
+ *   (marked uncensored-compatible, or the Concierge's image desk).
+ * - `uncensored-routed` — the Concierge sent it to an uncensored profile
+ *   before the call (an Unmoderated chat, a pre-screen verdict, a retry).
+ * - `uncensored-failover` — an ordinary profile refused and the Concierge's
+ *   uncensored understudy drew it.
+ *
+ * Derived only by `generationModerationOf`
+ * (`lib/services/dangerous-content/image-failover.ts`).
+ */
+export const GenerationModerationEnum = z.enum([
+  'moderated',
+  'uncensored-profile',
+  'uncensored-routed',
+  'uncensored-failover',
+]);
+export type GenerationModeration = z.infer<typeof GenerationModerationEnum>;
+
+/** The values that mean an uncensored profile drew the picture. */
+export const UNCENSORED_GENERATION_MODERATIONS: readonly GenerationModeration[] =
+  GenerationModerationEnum.options.filter((v) => v !== 'moderated');
+
+/** True when the picture was drawn by an uncensored profile, however it got there. */
+export function isUncensoredGeneration(value: GenerationModeration | null | undefined): boolean {
+  return value != null && value !== 'moderated';
+}
+
+// ============================================================================
 // DOCUMENT MOUNT LINK META AND SUBJECTS (what a `files` row knew, beside the link)
 // ============================================================================
 
@@ -412,6 +454,13 @@ export const DocMountLinkMetaSchema = z.object({
   generationKey: z.string().nullable().optional(),
   generationModeration: GenerationModerationEnum.nullable().optional(),
   tags: z.array(UUIDSchema).default([]),
+  // For a file Quilltap re-filed into Quilltap Uploads under `recovered/` or
+  // `restored/` (the start-up filing of a pre-4.17 loose file, restore's
+  // replay of a pre-4.18 backup's row): the folder it was filed under before
+  // (`/story-backgrounds/`), which its path no longer says. Read only by
+  // `filedFolderPaths` (`lib/files/refiled-folder.ts`). Refactor 4.17 Phase 11:
+  // what the retired `files` row's `folderPath` held for such a file.
+  refiledFromFolder: z.string().nullable().optional(),
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
 });

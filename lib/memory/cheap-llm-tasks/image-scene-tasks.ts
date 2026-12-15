@@ -348,11 +348,12 @@ The BACKGROUND framing rules still apply in full: figures toward the left and ri
 /**
  * Aesthetic handling and the framing examples, shared by both variants.
  */
-const STORY_BACKGROUND_PROMPT_TAIL = `AESTHETIC & DEPICTION GUIDELINES:
+const STORY_BACKGROUND_AESTHETIC_RULES = `AESTHETIC & DEPICTION GUIDELINES:
 - You may receive an overall image aesthetic and/or a character depiction aesthetic. Apply these as the consistent visual style (medium, era, palette, rendering) across the whole scene and its figures.
-- You may also receive per-character depiction guidelines. These are MANDATORY, binding constraints for the named character and OVERRIDE the general aesthetic wherever they conflict. Never omit, soften, or contradict them.
+- You may also receive per-character depiction guidelines. These are MANDATORY, binding constraints for the named character and OVERRIDE the general aesthetic wherever they conflict. Never omit, soften, or contradict them.`
 
-GOOD EXAMPLE OUTPUT:
+/** The backdrop's worked examples; a briefed scene picture is not a backdrop and is not shown them. */
+const STORY_BACKGROUND_EXAMPLES = `GOOD EXAMPLE OUTPUT:
 "A misty forest clearing at twilight, low golden light slanting from the right through ancient oaks. At the left of the frame a woman with flowing dark hair in a simple linen dress stands near a weathered stone bridge; at the right edge a man in a traveler's wool cloak has paused. Fog drifts across the mossy ground and the first fireflies glow. Loose painterly brushwork in muted greens and gold."
 
 BAD EXAMPLE OUTPUT:
@@ -391,18 +392,56 @@ const STORY_BACKGROUND_PROMPT_CLOSING = `Respond with ONLY the final prompt - no
 const STORY_BACKGROUND_KNOWN_THINGS = `KNOWN THINGS:
 You may also receive a list of known things (a vehicle, a house, a device, a place) with what each looks like. It is a reference, not a shopping list: if one of them is in the scene you are depicting, describe it exactly as given; if it is not in the scene, leave it out — never add a thing merely because it is listed.`
 
-function buildStoryBackgroundPrompt(uncensoredImageTarget: boolean, hasKnownThings = false): string {
+/**
+ * The head of a scene picture crafted to the user's brief (#594): the same
+ * gathered scene as a backdrop, but the picture is the one the brief asks
+ * for, not an atmospheric background.
+ */
+const SCENE_BRIEF_PROMPT_HEAD = `You are a skilled visual artist and prompt engineer. You turn a user's brief into an image generation prompt, using what the story knows right now to fill in everything the brief leaves out.
+
+You will receive:
+- A BRIEF from the user: the picture they want
+- The scene as it stands (where the story is and what is happening)
+- A list of characters present, each with what they look like and are wearing right now
+- The target image generation provider
+
+Your task is to create a SINGLE image generation prompt for the picture the brief asks for.
+
+CRITICAL GUIDELINES:
+- The brief governs. Its subject, framing, viewpoint, composition, time of day and mood outrank the scene's; never replace what it asks for with a different picture
+- The scene fills the gaps: who the people are, what each looks like and is wearing, and where they are, unless the brief says otherwise
+- Include only the characters the brief asks for. When it refers to people loosely ("the two of them", "everyone"), take them from the characters present
+- A character the brief names must appear, described from the list exactly as given
+- If a character description begins with a gender term like "A man" or "A woman", always include that term when describing the character in the prompt
+- If a character description says it is "Not humanoid", it has no head, face, shoulders or human body; describe only the form given and never imply a body part it lacks
+- Describe people by visual traits (hair, build, clothing), never only by name
+- Order the prompt: the subject and framing first, then the figures and where each is, then the place and its light, then the medium or style
+- Write plain, concrete descriptive prose suitable for image generation`
+
+function buildStoryBackgroundPrompt(uncensoredImageTarget: boolean, hasKnownThings = false, hasBrief = false): string {
   const intimacy = uncensoredImageTarget
     ? STORY_BACKGROUND_CANDID_INTIMACY
     : STORY_BACKGROUND_CONCEALED_INTIMACY
   const example = uncensoredImageTarget
     ? STORY_BACKGROUND_CANDID_EXAMPLE
     : STORY_BACKGROUND_CONCEALED_EXAMPLE
+  if (hasBrief) {
+    return [
+      SCENE_BRIEF_PROMPT_HEAD,
+      intimacy,
+      IMAGE_PROMPT_CRAFT_RULES,
+      STORY_BACKGROUND_AESTHETIC_RULES,
+      ...(hasKnownThings ? [STORY_BACKGROUND_KNOWN_THINGS] : []),
+      example,
+      STORY_BACKGROUND_PROMPT_CLOSING,
+    ].join('\n\n')
+  }
   return [
     STORY_BACKGROUND_PROMPT_HEAD,
     intimacy,
     IMAGE_PROMPT_CRAFT_RULES,
-    STORY_BACKGROUND_PROMPT_TAIL,
+    STORY_BACKGROUND_AESTHETIC_RULES,
+    STORY_BACKGROUND_EXAMPLES,
     ...(hasKnownThings ? [STORY_BACKGROUND_KNOWN_THINGS] : []),
     example,
     STORY_BACKGROUND_PROMPT_CLOSING,
@@ -919,10 +958,21 @@ export async function craftStoryBackgroundPrompt(
   userId: string,
   chatId?: string
 ): Promise<CheapLLMTaskResult<string>> {
+  // The user's brief (#594), first in the request: it governs.
+  const brief = context.brief?.trim() || null
+  const briefFigures = context.briefFigures ?? []
+  const briefSection = brief
+    ? `BRIEF (the picture to make — this governs):\n${brief}\n${briefFigures.length > 0 ? `The brief names, and the picture must show: ${briefFigures.join(', ')}\n` : ''}\n`
+    : ''
+
   // Build character descriptions section
   const characterSection = context.characters.length > 0
-    ? `\nCharacters to include as figures in the scene:\n${context.characters.map(c => `- ${c.name}: ${c.description}`).join('\n')}`
-    : '\nNo specific characters to include - create an atmospheric scene matching the context.'
+    ? (brief
+      ? `\nCharacters present (what each looks like and is wearing right now):\n${context.characters.map(c => `- ${c.name}: ${c.description}`).join('\n')}`
+      : `\nCharacters to include as figures in the scene:\n${context.characters.map(c => `- ${c.name}: ${c.description}`).join('\n')}`)
+    : (brief
+      ? '\nNo characters are present.'
+      : '\nNo specific characters to include - create an atmospheric scene matching the context.')
 
   // Length guidance: the lesser of 1,200 and the image provider's own declared
   // prompt limit (its plugin's `maxPromptBytes`).
@@ -937,17 +987,17 @@ export async function craftStoryBackgroundPrompt(
   const llmMessages: LLMMessage[] = [
     {
       role: 'system',
-      content: buildStoryBackgroundPrompt(context.uncensoredImageTarget === true, !!knownThings),
+      content: buildStoryBackgroundPrompt(context.uncensoredImageTarget === true, !!knownThings, !!brief),
     },
     {
       role: 'user',
-      content: `Scene context: ${context.sceneContext}
+      content: `${briefSection}Scene context: ${context.sceneContext}
 ${characterSection}
 ${aestheticSection}${knownThingsSection}
 Provider: ${context.provider}
 ${lengthGuidance}
 
-Create the atmospheric background prompt:`,
+${brief ? 'Create the prompt for the picture the brief asks for:' : 'Create the atmospheric background prompt:'}`,
     },
   ]
 

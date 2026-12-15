@@ -40,6 +40,11 @@ interface StateResponse {
   generalState?: Record<string, unknown> | null
   groupTier?: GroupTier
   projectId?: string
+  /**
+   * Project, group and General tiers: the store's `state.json` exists but
+   * reads as `{}` (not JSON, or not an object) — its raw text and why (#700).
+   */
+  unreadable?: { raw: string; error: string } | null
 }
 
 /**
@@ -118,7 +123,10 @@ export default function StateEditorModal({
   const groupState = entityType === 'chat' ? stateData?.groupState || null : null
   const generalState = entityType === 'chat' ? stateData?.generalState || null : null
   const groupTier = entityType === 'chat' ? stateData?.groupTier || null : null
-  const serverText = JSON.stringify(state, null, 2)
+  // An unreadable state.json reads as `{}` on the server. Show its raw text,
+  // never `{}`, so the user can mend it and an unedited save can't wipe it (#700).
+  const unreadable = entityType === 'chat' ? null : stateData?.unreadable ?? null
+  const serverText = unreadable ? unreadable.raw : JSON.stringify(state, null, 2)
   const [stateText, setStateText, textDraft] = useDraft(serverText)
 
   const handleTextChange = (value: string) => {
@@ -132,6 +140,10 @@ export default function StateEditorModal({
   }
 
   const handleSave = async () => {
+    if (unreadable && stateText === unreadable.raw) {
+      showErrorToast('Mend the unreadable state before saving it')
+      return
+    }
     try {
       const newState = JSON.parse(stateText)
 
@@ -207,7 +219,10 @@ export default function StateEditorModal({
   }
 
   const isLoading = loading || saving || resetting
-  const hasState = Object.keys(state).length > 0
+  const hasState = Object.keys(state).length > 0 || unreadable !== null
+  // Saving the unreadable text untouched would fail to parse at best, and the
+  // file is the only copy of what it holds: require an edit first (#700).
+  const unreadableUnedited = unreadable !== null && stateText === unreadable.raw
 
   const title = entityType === 'general'
     ? 'General State'
@@ -238,7 +253,7 @@ export default function StateEditorModal({
             </button>
             <button
               onClick={handleSave}
-              disabled={isLoading || !!jsonError}
+              disabled={isLoading || !!jsonError || unreadableUnedited}
               className="qt-button qt-button-primary"
             >
               {saving ? 'Saving...' : 'Save'}
@@ -315,6 +330,18 @@ export default function StateEditorModal({
                   Edit each group&rsquo;s state from its own page.
                 </p>
               )}
+            </div>
+          )}
+
+          {unreadable && (
+            <div className="qt-alert-warning" role="alert">
+              <p className="mb-1">
+                <strong>This state.json cannot be read.</strong> Its contents are in a
+                frightful muddle, so characters presently see this state as empty. The
+                text below is the file exactly as it stands: set it right as proper JSON
+                and save, and all will be well again.
+              </p>
+              <p className="qt-text-xs qt-text-secondary font-mono">{unreadable.error}</p>
             </div>
           )}
 

@@ -29,6 +29,12 @@ export const readConversationToolInputSchema = z.object({
       'If true, returns clean conversation without any annotations. If false (default), includes all character annotations.'
     )
     .optional(),
+  scene: z
+    .string()
+    .describe(
+      'Optional id of a closed scene (shown beside a memory as a scene handle). Reads just that scene, from the conversation it belongs to. Only works for a conversation you took part in.'
+    )
+    .optional(),
   interchange_start: llmNumber(
     z
       .number()

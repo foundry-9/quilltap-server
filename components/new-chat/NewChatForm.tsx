@@ -52,6 +52,11 @@ interface NewChatFormProps {
    * picker collapsed). When false, the picker panel carries those controls.
    */
   showSingleCharacterControls?: boolean
+  /**
+   * With the picker folded: opens it, so the operator can change who they
+   * chat as. The form then names the played seats with a **Change** control.
+   */
+  onExpandPicker?: () => void
 }
 
 /**
@@ -60,7 +65,7 @@ interface NewChatFormProps {
  * defaults with the operator's overrides laid over them, and each control
  * writes an override — never a default.
  */
-export function NewChatForm({ showSingleCharacterControls = false }: NewChatFormProps) {
+export function NewChatForm({ showSingleCharacterControls = false, onExpandPicker }: NewChatFormProps) {
   const {
     profiles,
     imageProfiles,
@@ -102,14 +107,11 @@ export function NewChatForm({ showSingleCharacterControls = false }: NewChatForm
   )
   const singleLlm = llmSelected.length === 1 ? llmSelected[0] : null
 
-  // The single source of truth for "who the user plays as": the cast member
-  // whose `controlledBy` is 'user'. Both the "Play As" dropdown and the picker
-  // panel's per-character select read and mutate this same slot.
-  const userEntry = useMemo(
-    () => selectedCharacters.find((sc) => sc.controlledBy === 'user'),
+  // Every seat the operator plays (the mode card's ticks), in cast order.
+  const playedSeats = useMemo(
+    () => selectedCharacters.filter((sc) => sc.controlledBy === 'user'),
     [selectedCharacters]
   )
-  const hasUserControlled = Boolean(userEntry)
 
   /**
    * Every scenario on the single LLM character, archived ones included. The
@@ -318,52 +320,13 @@ export function NewChatForm({ showSingleCharacterControls = false }: NewChatForm
       name: sc.character.name,
       isUserControlled: false,
     }))
-    if (userEntry) {
-      list.push({
-        id: userEntry.character.id,
-        name: userEntry.character.name,
-        isUserControlled: true,
-      })
+    for (const sc of playedSeats) {
+      list.push({ id: sc.character.id, name: sc.character.name, isUserControlled: true })
     }
     return list
-  }, [llmSelected, userEntry])
+  }, [llmSelected, playedSeats])
 
-  // "Play As" options: only characters already in the cast. Any added character
-  // can take the user's chair, and default-user personas now appear in the
-  // picker on the left, so they enter the cast the same way as everyone else
-  // rather than being pulled in from a separate roster here.
-  const playAsOptions = useMemo(
-    () =>
-      selectedCharacters.map((sc) => ({
-        id: sc.character.id,
-        label: formatCharacterName(sc.character),
-      })),
-    [selectedCharacters, formatCharacterName]
-  )
-
-  // Mark one cast member as the user's persona, in place. Any prior user entry
-  // is handed back to the LLM with its profile cleared (matching
-  // CharacterPickerPanel.handleProfileChange, so the submit guard will ask for a
-  // profile again). Every option comes from the cast, so there is nothing to
-  // pull in or remove.
-  const handlePlayAsChange = useCallback(
-    (nextId: string) => {
-      setSelectedCharacters((prev) => {
-        const reverted = prev.map((sc) =>
-          sc.controlledBy === 'user'
-            ? { ...sc, controlledBy: 'llm' as const, connectionProfileId: '' }
-            : sc
-        )
-        if (nextId === '') return reverted // "Chat as yourself"
-        return reverted.map((sc) =>
-          sc.character.id === nextId
-            ? { ...sc, controlledBy: 'user' as const, connectionProfileId: '' }
-            : sc
-        )
-      })
-    },
-    [setSelectedCharacters]
-  )
+  const playedNames = playedSeats.map((sc) => formatCharacterName(sc.character)).join(', ')
 
   // The selector reports only the seats the operator changed; the rest take
   // the server's mode, so they are left out of the request.
@@ -452,12 +415,12 @@ export function NewChatForm({ showSingleCharacterControls = false }: NewChatForm
     singleLlm.character.systemPrompts.length > 1
 
   // --- More options --------------------------------------------------------
-  // Everything but the cast, the connection profile, Play As and the project
+  // Everything but the cast, the connection profile, the seat and the project
   // folds away. The fold stays mounted while closed (`hidden`), so typed text
   // and each selector's own state survive a close and reopen, and every value
   // inside it is submitted exactly as when it shows. An autonomous room holds
-  // its settings in here, so the fold is forced open while the box is ticked —
-  // without touching the remembered choice, which returns when it is unticked.
+  // its settings in here, so the fold is forced open in that mode — without
+  // touching the remembered choice, which returns in *Chat as* mode.
   const [moreOptionsChosen, setMoreOptionsChosen] = usePersistentState(
     MORE_OPTIONS_STORAGE_KEY,
     false,
@@ -497,15 +460,18 @@ export function NewChatForm({ showSingleCharacterControls = false }: NewChatForm
     foldedInUse.push('Date and time')
   }
 
+  // With the picker folded, the form names who the operator chats as.
+  const showChattingAs = Boolean(onExpandPicker) && !isAutonomous && playedSeats.length > 0
   const showEssentialsCard =
     profiles.length === 0 ||
     (showSingleCharacterControls && Boolean(singleLlm)) ||
-    (!isAutonomous && playAsOptions.length > 0)
+    showChattingAs
 
   return (
     <div className="new-chat-form space-y-6">
-      {/* Always shown: the connection profile and Play As (the cast picker
-          sits above the form; the project picker follows this card). */}
+      {/* Always shown: the connection profile and, with the picker folded,
+          who the operator chats as (the cast picker sits above the form; the
+          project picker follows this card). */}
       {showEssentialsCard && (
         <div className="rounded-xl border qt-border-default qt-bg-card p-6 space-y-4">
           {profiles.length === 0 && (
@@ -543,41 +509,19 @@ export function NewChatForm({ showSingleCharacterControls = false }: NewChatForm
             </div>
           )}
 
-          {!isAutonomous && playAsOptions.length > 0 && (
-            <div>
-              <label htmlFor="new-chat-partner" className="mb-2 qt-label">
-                Play As (Optional)
-              </label>
-              <select
-                id="new-chat-partner"
-                value={userEntry?.character.id ?? ''}
-                onChange={(e) => handlePlayAsChange(e.target.value)}
+          {showChattingAs && (
+            <div className="flex flex-wrap items-center justify-between gap-2" data-testid="new-chat-chatting-as">
+              <p className="qt-body">
+                <span className="qt-label">Chatting as</span> {playedNames}
+              </p>
+              <button
+                type="button"
+                onClick={onExpandPicker}
                 disabled={creating}
-                className="qt-select"
+                className="qt-button qt-button-ghost qt-button-sm"
               >
-                <option value="">Chat as yourself</option>
-                {playAsOptions.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-              {!hasUserControlled && (
-                <div
-                  role="note"
-                  data-testid="new-chat-no-player-warning"
-                  className="mt-2 rounded-lg border qt-border-warning/50 qt-bg-warning/10 p-3 qt-text-warning"
-                >
-                  <p className="qt-label">You have not taken a seat at the table</p>
-                  <p className="mt-1 qt-body-sm">
-                    No character is set to Play As, so you will enter as yourself, a guest with no
-                    name, no face and no history the cast can remember. For a proper roleplay, add
-                    a character you play to the cast and choose it here. If you meant for the cast to
-                    carry on without you, tick &ldquo;Make this an autonomous room&rdquo; under
-                    More options below.
-                  </p>
-                </div>
-              )}
+                Change
+              </button>
             </div>
           )}
         </div>
@@ -655,36 +599,6 @@ export function NewChatForm({ showSingleCharacterControls = false }: NewChatForm
           order and the accessibility tree but still mounted. */}
       <div id={MORE_OPTIONS_REGION_ID} hidden={!moreOptionsOpen}>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
-          {/* Autonomous toggle (spans both columns): first in the fold */}
-          <div className="md:col-span-2 rounded-xl border qt-border-default qt-bg-card/60 p-4">
-            <label className="flex items-start gap-3 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={isAutonomous}
-                onChange={(e) => setAutonomousEnabled(e.target.checked)}
-                className="qt-checkbox mt-1"
-                disabled={creating || hasUserControlled}
-              />
-              <span>
-                <span className="font-medium qt-text">Make this an autonomous room</span>
-                <span className="block qt-text-xs qt-text-muted mt-1">
-                  Autonomous rooms run when scheduled or started manually. They have no human user, no
-                  composer, and pause for nobody.{' '}
-                  <Link href="/help/autonomous-rooms" className="underline hover:no-underline qt-text-primary">
-                    Learn more
-                  </Link>
-                  .
-                </span>
-              </span>
-            </label>
-            {hasUserControlled && !isAutonomous && (
-              <p className="mt-2 qt-text-xs qt-text-warning">
-                A character is set to Play As (user). Autonomous rooms have no user —
-                revert it to &ldquo;Chat as yourself&rdquo; to enable.
-              </p>
-            )}
-          </div>
-
           {/* Left card: Character Customization */}
           <div className="rounded-xl border qt-border-default qt-bg-card p-6 space-y-4">
             <h3 className="qt-section-title">Character Customization</h3>
@@ -764,7 +678,7 @@ export function NewChatForm({ showSingleCharacterControls = false }: NewChatForm
                   value={state.imageProfileId || null}
                   onChange={handleImageProfileChange}
                   characterId={characterIdForImage}
-                  userCharacterId={userEntry?.character.id}
+                  userCharacterId={playedSeats[0]?.character.id}
                 />
               ) : (
                 <p className="qt-text-xs qt-text-muted">

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The Disguises' grep fences (disguises spec, "Tests"): one binder of the
  * folder store, one writer of `Disguises/` files, one door for the link
  * policy, and a location that publishes `disguises` on every write and never

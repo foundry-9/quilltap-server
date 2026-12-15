@@ -48,6 +48,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { buildIdentityStack, buildOutwardIdentityCard } from '@/lib/chat/context/system-prompt-builder';
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 import { resolveStandingInstructionsSection } from '@/lib/chat/context/standing-instructions';
+import { resolveStandingFactsSection } from '@/lib/chat/context/standing-facts';
 import { processTemplate } from '@/lib/templates/processor';
 import {
   buildTools,
@@ -650,6 +651,14 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
     });
     if (standingInstructions) {
       systemPrompt += `\n\n${processTemplate(standingInstructions, { char: answerer.name, user: 'User' })}`;
+    }
+    // Standing facts ride beside the standing instructions, as in a turn.
+    const standingFacts = await resolveStandingFactsSection({
+      projectId: chat.projectId ?? null,
+      characterId: answerer.id,
+    });
+    if (standingFacts) {
+      systemPrompt += `\n\n${standingFacts}`;
     }
     // Tell the answerer who is consulting them — the surface-level view any
     // character would have of someone addressing them (name/title/pronouns/

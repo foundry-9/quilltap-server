@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The one shape the parent's periodic schedulers share: a process-wide timer
  * (a second copy of a scheduler module finds the first copy's timer running),
  * an optional start-up run, no overlapping runs, unref'd timers, and a

@@ -37,6 +37,15 @@ export { CHARACTER_WARDROBE_JSON_PATH } from '@/lib/characters/vault/layout';
 // `componentItemIds`. Returned from the folder-based reader; the legacy JSON
 // parser produces the same shape so callers don't have to care which file
 // layout the vault is on.
+/** A `Wardrobe/` file skipped because another file claims the same item id. */
+export interface WardrobeDuplicateFile {
+  /** The skipped file. */
+  path: string;
+  /** The file that kept the id (`chooseIdWinners`). */
+  keptPath: string;
+  itemId: string;
+}
+
 export interface CharacterVaultWardrobe {
   items: WardrobeItem[];
   /**
@@ -46,6 +55,17 @@ export interface CharacterVaultWardrobe {
    * Absent (the legacy JSON reader) means none.
    */
   duplicatePaths?: Set<string>;
+  /**
+   * The same files as `duplicatePaths`, each with the file that kept its id.
+   * Absent (the legacy JSON reader) means none.
+   */
+  duplicates?: WardrobeDuplicateFile[];
+  /**
+   * Each item's file, by id, so a projection keeps an item at its current
+   * name (two items sharing a title never trade files). Absent (the legacy
+   * JSON reader) means no item is on disk as a file yet.
+   */
+  pathById?: Map<string, string>;
 }
 
 /**

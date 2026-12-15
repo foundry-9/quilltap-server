@@ -24,7 +24,7 @@ The compilation runs in seven phases:
 1. **Taking the measure of the premises**: the machine, the databases and the backups.
 2. **Cataloguing the machinery**: plugins, providers, models, API keys and themes.
 3. **Auditing the ledgers**: the main database's contents and settings.
-4. **Touring the Scriptorium**: the document stores, where most of your data lives.
+4. **Touring the Scriptorium**: the document stores, where most of your data lives, and the content problems listed under "Matters wanting attention".
 5. **Assembling the dramatis personae**: characters, projects and groups.
 6. **Reading the wire records**: the LLM logs.
 7. **Binding the volume**: formatting and saving the report.
@@ -60,6 +60,19 @@ A count of what is in the main database (characters, chats, memories, tags, proj
 ### The Scriptorium
 
 The document stores: how many there are by kind, which are stuck mid-scan or mid-conversion, and the three global stores. Then contents: documents, links, binary files by type (usually the largest consumer of disk), and search chunks with their token totals. It also covers duplicate-file savings, per-document policy counts, character vault health (a vault missing its keystone file is a hard failure for that character), wardrobe items by tier, Inventory objects, Atlas entries and disguises by tier, Pascal's Workbench tools including definitions that failed to parse, the Post Office, photo albums, and scenarios. A short list counts what else the stores hold: character system prompts and subprompts, conversation summaries, group Knowledge files and theme drafts.
+
+### Matters wanting attention
+
+A list of content problems that Quilltap works around quietly instead of stopping on. Each one only adds a warning to the log on every startup or rescan, so you would not otherwise see it. Each entry names the store, the file or item, what is wrong and how to fix it. The section checks for:
+
+- **A `state.json` that is not valid JSON** in a project store, a group store or the Quilltap General store. A common cause is JSON5-style writing, such as a key without double quotes or a trailing comma. Quilltap reads that store's state as empty until you fix the file. The entry includes the parser's error message.
+- **A `state.json` that is valid JSON but not an object**, such as a list. Quilltap also reads this as empty state. Put the values inside `{ }` under named keys.
+- **Two wardrobe items in one store whose titles produce the same slug** (the short name other items and tools use to refer to an item, such as `blue-coat`). The later item can be reached only by its id. Rename one of the two.
+- **Two files in a `Wardrobe` folder that claim the same item id**, usually a copy made in the Scriptorium. Quilltap skips the copy. Delete it, or remove the `id` line from its frontmatter so it gets an id of its own.
+- **A Markdown file in a `Wardrobe` folder with no valid `types` list** in its frontmatter (the block of settings between `---` lines at the top of the file). Quilltap does not read it as a wardrobe item. If it is an item, add a `types` list; if it is a note, move it out of the `Wardrobe` folder.
+- **A character whose Core packet is over its soft budget.** The Core packet is the set of `Core/` documents offered back to the character during a chat (see [Core Whisper](core-whisper.md)). Its size is measured in tokens, small pieces of text of roughly three-quarters of a word. An oversized packet is still offered in full. Trim or merge the `Core/` files, or raise the **Soft Packet Budget** setting. The entry shows the estimated size and the budget.
+
+If nothing is found, the section says so. If one check cannot finish, the others still run, and the section lists the check that failed so you know the list may be incomplete. The check only reads your stores. It never changes or fixes a file; you make each fix yourself.
 
 ### Dramatis personae
 
@@ -114,6 +127,7 @@ The Almanack is built to be safe to share, but read it first. It includes counts
 - Usage totals, sizes and latencies
 - Theme information
 - **Names you have written:** character names (in the busiest-characters table and in group membership), project names, group names, document store names, top-level folder names in your stores, connection and image profile names, and MCP server display names
+- **In "Matters wanting attention" only:** the path of each problem file, the titles and ids of wardrobe items with a problem, the names of characters whose Core packet is over budget, and the parser's error message for a broken `state.json` (which can quote a few characters of the file)
 
 If a character, project or profile has a name you would not want public, check the report before you post it.
 

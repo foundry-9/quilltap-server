@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The extraction context names a turn's speakers by the face each seat wore
  * when the turn was spoken, not the face it wears when the job runs (the
  * disguise ledger's rule 1).

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The SDK runtime's fetch transport helpers, shared by the llama.cpp, Ollama
  * and OpenRouter plugins.
  */

@@ -1,8 +1,6 @@
 /**
  * The recall rule in the simple-JSON tool prompt, by kind
  * (docs/developer/features/complete/roleplay-character-latitude.md §5.3).
- *
- * @jest-environment node
  */
 
 import { SIMPLE_JSON_RECALL_RULE, buildSimpleJsonToolInstructions } from '@/lib/tools/simple-json-prompt'

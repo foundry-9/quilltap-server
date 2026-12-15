@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Tests for the startup embedding-dimension reconcile.
  *
  * Regression context: a TF-IDF-era corpus (258-d vectors, some in legacy raw

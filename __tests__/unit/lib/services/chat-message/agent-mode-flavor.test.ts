@@ -1,8 +1,6 @@
 /**
  * Agent Mode flavours: the cascade decides whether Agent Mode is on, the
  * responding character's kind decides what it means.
- *
- * @jest-environment node
  */
 
 jest.mock('@/lib/logging/create-logger', () => {

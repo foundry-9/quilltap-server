@@ -1,6 +1,6 @@
 {
   "name": "@foundry-9/quilltap",
-  "version": "4.18.1-bugfix.0",
+  "version": "4.19.0",
   "private": true,
   "author": {
     "name": "Charles Sebold",
@@ -47,7 +47,7 @@
     "stop:docker": "docker stop quilltap && docker rm quilltap",
     "test": "cross-env LOG_LEVEL=error npm run test:all",
     "test:all": "cross-env LOG_LEVEL=error node --no-sparkplug node_modules/jest/bin/jest.js && cross-env LOG_LEVEL=error node --no-sparkplug node_modules/jest/bin/jest.js --config jest.integration.config.ts",
-    "test:coverage": "node --no-sparkplug --max-old-space-size=12288 node_modules/jest/bin/jest.js --coverage",
+    "test:coverage": "node scripts/test-coverage-sharded.mjs",
     "test:integration": "cross-env LOG_LEVEL=error node --no-sparkplug node_modules/jest/bin/jest.js --config jest.integration.config.ts",
     "test:unit": "cross-env NODE_ENV=test LOG_LEVEL=error node --no-sparkplug node_modules/jest/bin/jest.js",
     "test:watch": "node --no-sparkplug node_modules/jest/bin/jest.js --watch",
@@ -70,7 +70,7 @@
     "@lexical/table": "^0.54.0",
     "@tanstack/react-query": "^5.108.7",
     "@tanstack/react-query-devtools": "^5.108.7",
-    "@tanstack/react-virtual": "^3.14.34",
+    "@tanstack/react-virtual": "^3.15.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-serialize": "^0.14.0",
     "@xterm/addon-web-links": "^0.12.0",
@@ -89,7 +89,7 @@
     "mermaid": "^12.4.1",
     "next": "^16.5.1",
     "node-pty": "^1.1.0",
-    "openai": "^7.74.0",
+    "openai": "^7.74.1",
     "pdfjs-dist": "^6.5.438",
     "postcss": "^8.5.35",
     "prismjs": "^1.30.0",
@@ -118,7 +118,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@anthropic-ai/sdk": "^1.20.0",
+    "@anthropic-ai/sdk": "^1.21.0",
     "@jest/globals": "^30.3.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@tailwindcss/postcss": "^4.3.5",
@@ -130,7 +130,7 @@
     "@types/html-to-text": "^9.0.4",
     "@types/jest": "^30.0.0",
     "@types/node": "^24.19.5",
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@types/react-syntax-highlighter": "^15.5.13",
     "@types/semver": "^7.8.0",

@@ -47,11 +47,11 @@ export function buildContentDisposition(
 /**
  * Whether a request asked for the bytes as a download rather than inline.
  *
- * The three routes that serve image bytes — `/files/[id]`,
- * `/files/proxy/[...key]` and `/mount-points/[id]/blobs/[...path]` — all
- * answer `inline` by default (the Salon embeds them in `<img>`), and all honour
+ * The two routes that serve image bytes — `/files/[id]` and
+ * `/mount-points/[id]/blobs/[...path]` — both answer `inline` by default (the
+ * Salon embeds them in `<img>`), and both honour
  * `?download=1` by switching to `attachment`. One flag rather than a parallel
- * set of download routes, and one predicate rather than three readings of the
+ * set of download routes, and one predicate rather than two readings of the
  * query string. `true` is accepted alongside `1` so a hand-typed URL behaves
  * the way a reader expects.
  */

@@ -7,7 +7,7 @@
  *   "added beneath the scenario above" hint.
  * - Selecting a preset no longer clears the typed free text (`scenario`).
  *
- * Also the rest of the form: Play As, the autonomous toggle, the roleplay
+ * Also the rest of the form: who the operator chats as, the roleplay
  * template, the Concierge, the Host's scene, and the **More options** fold
  * (four fields shown, the rest folded, the open state remembered, forced open
  * by the autonomous box).
@@ -189,7 +189,6 @@ function makeContext(
     characters: [],
     profiles: [],
     imageProfiles: [],
-    userControlledCharacters: [],
     project: null,
     projectScenarios: [],
     generalScenarios: [],
@@ -217,6 +216,9 @@ function makeContext(
     overrides: {},
     setOverrides: jest.fn(),
     setAutonomousEnabled: jest.fn(),
+    setSeatPlayed: jest.fn(),
+    castSeeded: true,
+    blocker: null,
     handleCastChanged: jest.fn(),
     hasTypedWork: false,
     handleCreateChat: jest.fn(),
@@ -227,7 +229,7 @@ function makeContext(
 function renderForm(
   stateOverrides: Partial<NewChatFormState> = {},
   fields: Partial<NewChatFormContextValue> = {},
-  props: { showSingleCharacterControls?: boolean } = {},
+  props: { showSingleCharacterControls?: boolean; onExpandPicker?: () => void } = {},
 ) {
   const value = makeContext(stateOverrides, fields)
   const view = renderWithQuery(
@@ -292,7 +294,7 @@ describe('NewChatForm scenario layering', () => {
   })
 })
 
-// --- "Play As" in-place + autonomous toggle --------------------------------
+// --- Who the operator chats as (the mode card is the picker's) --------------
 
 function makeChar(id: string, name: string, overrides: Partial<Character> = {}): Character {
   return { id, name, ...overrides }
@@ -306,138 +308,40 @@ function user(character: Character): SelectedCharacter {
   return { character, connectionProfileId: '', controlledBy: 'user' }
 }
 
-/**
- * Render with explicit cast + roster and a `setSelectedCharacters` spy so the
- * Play-As updater can be inspected.
- */
-function renderPlayAs(
-  selectedCharacters: SelectedCharacter[],
-  userControlledCharacters: Character[] = [],
-  stateOverrides: Partial<NewChatFormState> = {}
-) {
-  const { value } = renderForm(stateOverrides, { selectedCharacters, userControlledCharacters })
-  return { setSelectedCharacters: value.setSelectedCharacters as jest.Mock }
-}
+describe('NewChatForm — who the operator chats as', () => {
+  const alice = makeChar('a', 'Alice')
+  const bob = makeChar('b', 'Bob', { controlledBy: 'user' })
+  const dora = makeChar('d', 'Dora')
+  const cast = [llm(alice), user(bob), user(dora)]
 
-/** Apply the functional updater the dropdown handed to setSelectedCharacters. */
-function applyUpdater(
-  spy: jest.Mock,
-  prev: SelectedCharacter[]
-): SelectedCharacter[] {
-  expect(spy).toHaveBeenCalledTimes(1)
-  const updater = spy.mock.calls[0][0] as (p: SelectedCharacter[]) => SelectedCharacter[]
-  return updater(prev)
-}
-
-const autonomousCheckbox = () =>
-  screen.getByRole('checkbox', { name: /Make this an autonomous room/i })
-
-describe('NewChatForm no-player warning', () => {
-  const warning = () => screen.queryByTestId('new-chat-no-player-warning')
-
-  it('warns when nobody is set to Play As in an ordinary chat', () => {
-    renderPlayAs([llm(makeChar('a', 'Alice'))])
-    expect(warning()).toBeInTheDocument()
+  it('names every played seat beside a Change control while the picker is folded', () => {
+    const onExpandPicker = jest.fn()
+    renderForm({}, { selectedCharacters: cast }, { onExpandPicker })
+    expect(screen.getByTestId('new-chat-chatting-as')).toHaveTextContent('Chatting as Bob, Dora')
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+    expect(onExpandPicker).toHaveBeenCalledTimes(1)
   })
 
-  it('does not warn once a cast member is set to Play As', () => {
-    renderPlayAs([llm(makeChar('a', 'Alice')), user(makeChar('b', 'Bob'))])
-    expect(warning()).not.toBeInTheDocument()
+  it('leaves the naming to the picker while it is open', () => {
+    renderForm({}, { selectedCharacters: cast })
+    expect(screen.queryByTestId('new-chat-chatting-as')).not.toBeInTheDocument()
   })
 
-  it('does not warn for an autonomous room', () => {
-    renderPlayAs([llm(makeChar('a', 'Alice'))], [], {
-      autonomous: { ...makeState().autonomous, enabled: true },
-    })
-    expect(warning()).not.toBeInTheDocument()
-  })
-})
-
-describe('NewChatForm Play As (in-place)', () => {
-  it('lists only cast characters in the dropdown', () => {
-    const alice = makeChar('a', 'Alice')
-    const bob = makeChar('b', 'Bob', { controlledBy: 'user' })
-    // Bob is a default-user character but is NOT in the cast, so he is absent
-    // from the dropdown — he would be added via the picker on the left instead.
-    renderPlayAs([llm(alice)], [bob])
-
-    const select = screen.getByLabelText('Play As (Optional)')
-    const options = within(select).getAllByRole('option').map((o) => o.textContent)
-    expect(options).toEqual(['Chat as yourself', 'Alice'])
+  it('names nobody in an autonomous room', () => {
+    renderForm(
+      { autonomous: { ...makeState().autonomous, enabled: true } },
+      { selectedCharacters: [llm(alice), llm(dora)] },
+      { onExpandPicker: jest.fn() },
+    )
+    expect(screen.queryByTestId('new-chat-chatting-as')).not.toBeInTheDocument()
   })
 
-  it('flips exactly the chosen cast character to user, leaving the rest LLM', () => {
-    const alice = makeChar('a', 'Alice')
-    const carol = makeChar('c', 'Carol')
-    const cast = [llm(alice), llm(carol)]
-    const { setSelectedCharacters } = renderPlayAs(cast)
-
-    fireEvent.change(screen.getByLabelText('Play As (Optional)'), {
-      target: { value: 'a' },
-    })
-
-    const next = applyUpdater(setSelectedCharacters, cast)
-    const a = next.find((sc) => sc.character.id === 'a')!
-    const c = next.find((sc) => sc.character.id === 'c')!
-    expect(a.controlledBy).toBe('user')
-    expect(a.connectionProfileId).toBe('')
-    expect(c.controlledBy).toBe('llm')
-    expect(c.connectionProfileId).toBe('profile-1')
-  })
-
-  it('"Chat as yourself" reverts a flipped default-LLM character to llm with no profile', () => {
-    // Alice is a default-LLM character currently flipped to user; she is NOT in
-    // the default-user roster, so reverting hands her back to the LLM.
-    const alice = makeChar('a', 'Alice')
-    const cast = [user(alice)]
-    const { setSelectedCharacters } = renderPlayAs(cast, [])
-
-    fireEvent.change(screen.getByLabelText('Play As (Optional)'), {
-      target: { value: '' },
-    })
-
-    const next = applyUpdater(setSelectedCharacters, cast)
-    expect(next).toHaveLength(1)
-    expect(next[0].controlledBy).toBe('llm')
-    expect(next[0].connectionProfileId).toBe('')
-  })
-
-  it('"Chat as yourself" reverts a default-user cast member to llm', () => {
-    // Bob is a default-user character who was added to the cast from the picker
-    // and is currently the persona. Reverting hands him back to the LLM in place
-    // (he stays in the cast) rather than being removed.
-    const alice = makeChar('a', 'Alice')
-    const bob = makeChar('b', 'Bob', { controlledBy: 'user' })
-    const cast = [llm(alice), user(bob)]
-    const { setSelectedCharacters } = renderPlayAs(cast, [bob])
-
-    fireEvent.change(screen.getByLabelText('Play As (Optional)'), {
-      target: { value: '' },
-    })
-
-    const next = applyUpdater(setSelectedCharacters, cast)
-    expect(next).toHaveLength(2)
-    const b = next.find((sc) => sc.character.id === 'b')!
-    expect(b.controlledBy).toBe('llm')
-    expect(b.connectionProfileId).toBe('')
-  })
-
-  it('disables the autonomous toggle and shows the note when a user entry is present', () => {
-    const alice = makeChar('a', 'Alice')
-    const bob = makeChar('b', 'Bob', { controlledBy: 'user' })
-    renderPlayAs([llm(alice), user(bob)], [bob])
-
-    expect(autonomousCheckbox()).toBeDisabled()
-    expect(screen.getByText(/revert it to/i)).toBeInTheDocument()
-  })
-
-  it('enables the autonomous toggle with only LLM characters', () => {
-    const alice = makeChar('a', 'Alice')
-    const carol = makeChar('c', 'Carol')
-    renderPlayAs([llm(alice), llm(carol)])
-
-    expect(autonomousCheckbox()).not.toBeDisabled()
-    expect(screen.queryByText(/revert it to/i)).not.toBeInTheDocument()
+  it('has no Play As dropdown, no "Chat as yourself" and no autonomous checkbox', () => {
+    renderForm({}, { selectedCharacters: cast, profiles: [connectionProfile()] }, { onExpandPicker: jest.fn() })
+    fireEvent.click(screen.getByRole('button', { name: 'More options' }))
+    expect(screen.queryByLabelText(/Play As/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Chat as yourself/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /autonomous room/i })).not.toBeInTheDocument()
   })
 })
 
@@ -805,24 +709,23 @@ describe('NewChatForm — More options', () => {
         roleplayTemplates: TEMPLATES,
         ...fields,
       },
-      { showSingleCharacterControls: true },
+      { showSingleCharacterControls: true, onExpandPicker: jest.fn() },
     )
   }
 
   const toggle = () => screen.getByRole('button', { name: 'More options' })
   const region = () => document.getElementById(toggle().getAttribute('aria-controls')!)!
 
-  it('shows the connection profile, Play As and the project picker, and folds the rest', () => {
+  it('shows the connection profile, who the operator chats as and the project picker, and folds the rest', () => {
     renderSingle()
 
     expect(screen.getByLabelText('Connection Profile *')).toBeVisible()
-    expect(screen.getByLabelText('Play As (Optional)')).toBeVisible()
+    expect(screen.getByTestId('new-chat-chatting-as')).toBeVisible()
     expect(screen.getByLabelText('File this chat under a project')).toBeVisible()
 
     expect(toggle()).toHaveAttribute('aria-expanded', 'false')
     expect(region()).not.toBeVisible()
     // Out of the accessibility tree while closed …
-    expect(screen.queryByRole('checkbox', { name: /Make this an autonomous room/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: /The Concierge/i })).not.toBeInTheDocument()
     // … but still mounted, so nothing typed in it is lost.
     for (const label of ['System Prompt', 'Roleplay Template', 'Starting scenario']) {
@@ -837,7 +740,6 @@ describe('NewChatForm — More options', () => {
 
     const text = region().textContent ?? ''
     const order = [
-      'Make this an autonomous room',
       'System Prompt',
       'Subprompts',
       'Roleplay Template',

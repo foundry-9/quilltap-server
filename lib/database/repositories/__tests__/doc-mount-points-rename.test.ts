@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The store repository's name chokepoint, on a real (in-memory) database:
  * `create`, `update` and `renameStores` are the only writers of a store's
  * name and of its former names, and they keep the two in step — a renamed

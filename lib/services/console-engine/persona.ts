@@ -68,6 +68,16 @@ export interface ConsolePersona<Plan extends ConsoleTurnPlanBase = ConsoleTurnPl
    * than run as a plain chat under a prompt that describes tools.
    */
   requiresTools?: boolean
+  /**
+   * True when a picture the model cannot read goes to a describer only with
+   * the user's say-so (Calliope, #657): the composer names the describer
+   * before Send, the picture gate (`./picture-gate.ts`) makes one describe
+   * call per Send and names the next provider on failure, and the turn's
+   * transport budget asks the describer once (`singleAttempt`) instead of
+   * walking its whole chain. Without it a picture is described as the
+   * Salon's are, with the full retry chain.
+   */
+  pictureConsent?: boolean
   /** The model when the conversation pins none (its engine setting). */
   defaultConnectionProfile(repos: ConsoleRepos): Promise<ConnectionProfile | null>
   /** The agent-turn budget for one turn. */

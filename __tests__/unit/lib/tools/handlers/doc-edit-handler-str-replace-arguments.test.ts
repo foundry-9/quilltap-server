@@ -14,8 +14,6 @@
  * Bug 109: the matcher is real here (only the filesystem and the announcer are
  * mocked), so these cases exercise the fold end to end and assert the bytes
  * actually written.
- *
- * @jest-environment node
  */
 
 import { describe, it, expect, beforeEach } from '@jest/globals';

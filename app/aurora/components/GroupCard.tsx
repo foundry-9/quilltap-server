@@ -9,6 +9,7 @@
 import Link from 'next/link'
 import type { Group } from '../types'
 import { Icon } from '@/components/ui/icon'
+import { Glyph } from '@/components/ui/glyph'
 
 interface GroupCardProps {
   group: Group
@@ -31,7 +32,12 @@ export function GroupCard({ group, onClick, onDelete, onOpen }: GroupCardProps) 
             className="w-10 h-10 rounded-lg flex items-center justify-center text-lg"
             style={{ backgroundColor: group.color || 'var(--color-muted)' }}
           >
-            {group.icon || <Icon name="users" className="w-5 h-5 qt-text-secondary" />}
+            <Glyph
+              svg={group.iconSvg}
+              emoji={group.icon}
+              size="sm"
+              fallback={<Icon name="users" className="w-5 h-5 qt-text-secondary" />}
+            />
           </div>
           <div>
             <h2 className="text-xl font-semibold qt-text">{group.name}</h2>

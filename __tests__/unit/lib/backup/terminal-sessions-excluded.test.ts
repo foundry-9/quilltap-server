@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Ariel's terminal sessions stay out of the archive on purpose.
  *
  * `terminal_sessions` rows and the transcripts under `logs/terminals/` are
@@ -48,6 +46,7 @@ jest.mock('@/lib/file-storage/user-uploads-bridge', () => ({
 
 jest.mock('@/lib/paths', () => ({
   getNpmPluginsDir: jest.fn(() => '/tmp/qt-informs-test-absent-plugins'),
+  getFilesDir: jest.fn(() => '/tmp/qt-backup-test-absent-files'),
   getThemesDir: jest.fn(() => '/tmp/qt-informs-test-absent-themes'),
 }));
 

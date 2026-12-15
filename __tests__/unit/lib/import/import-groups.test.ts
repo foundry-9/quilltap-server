@@ -30,6 +30,7 @@ function makeGroup(overrides: Partial<Group> = {}): Group {
 function emptyIdMaps(): IdMappingState {
   return {
     writtenChats: new Set(),
+    sceneCloses: new Map(),
     writtenRows: new Set(),
     tags: new Map(),
     characters: new Map(),

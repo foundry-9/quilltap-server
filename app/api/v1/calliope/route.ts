@@ -2,6 +2,7 @@
  * Calliope API v1 - Collection Endpoint
  *
  * GET  /api/v1/calliope?draftId=<id>             - List the conversations about a theme draft
+ * GET  /api/v1/calliope?action=picture-route     - What a Send would do with an attached picture (#657)
  * POST /api/v1/calliope                          - Open a conversation about a theme draft
  * POST /api/v1/calliope?action=upload            - Store a reference picture under Calliope/ in Quilltap General
  * POST /api/v1/calliope?action=discard-upload    - Remove an upload dropped before sending
@@ -29,7 +30,8 @@ import { readDraft, ThemeDraftNotFoundError } from '@/lib/themes/drafts';
 import { validateChatFile } from '@/lib/chat-files';
 import { getErrorMessage } from '@/lib/error-utils';
 import { API } from '@/lib/api/contract';
-import { createCalliopeChatSchema, discardUploadSchema, listSchema } from '@/lib/api/contract/schemas/calliope';
+import { createCalliopeChatSchema, discardUploadSchema, listSchema, pictureRouteQuerySchema } from '@/lib/api/contract/schemas/calliope';
+import { resolveConsolePictureRoute } from '@/lib/services/console-engine/picture-gate';
 
 const logger = createServiceLogger('CalliopeRoute');
 
@@ -64,6 +66,31 @@ async function handleList(req: NextRequest, context: RequestContext) {
 
   logger.debug('Listed Calliope conversations', { draftId, count: enriched.length });
   return successResponse({ chats: enriched });
+}
+
+/**
+ * What a Send would do with an attached picture now: the model reads it, a
+ * named describer writes a description instead, or no one can. The composer
+ * shows this beside the attachment before Send; it calls no provider.
+ */
+async function handlePictureRoute(req: NextRequest, context: RequestContext) {
+  const { user, repos } = context;
+  const sp = req.nextUrl.searchParams;
+  const { chatId, tried } = pictureRouteQuerySchema.parse({
+    chatId: sp.get('chatId') || undefined,
+    tried: sp.get('tried') || undefined,
+  });
+
+  let chat = null;
+  if (chatId) {
+    chat = await repos.chats.findById(chatId);
+    if (!chat || chat.chatType !== 'calliope') return notFound('Calliope conversation');
+  }
+  const triedIds = (tried ?? '').split(',').map((id) => id.trim()).filter(Boolean);
+
+  const route = await resolveConsolePictureRoute(CALLIOPE_PERSONA, repos, user.id, { chat, tried: triedIds });
+  logger.debug('Calliope picture route answered', { chatId: chatId ?? null, tried: triedIds.length, kind: route.kind });
+  return successResponse({ route });
 }
 
 /** Open a conversation about a draft that exists. */
@@ -153,7 +180,9 @@ async function handleDiscardUpload(req: NextRequest, context: RequestContext) {
 // Route Handlers
 // ============================================================================
 
-export const GET = createContextHandler(handleList);
+export const GET = createContextHandler(
+  withCollectionActionDispatch(API['/api/v1/calliope'].GET, { 'picture-route': handlePictureRoute }, handleList)
+);
 
 export const POST = createContextHandler(
   withCollectionActionDispatch(

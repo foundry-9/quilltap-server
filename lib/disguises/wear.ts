@@ -25,7 +25,7 @@
  * Mechanics stay on the real character (rule 3): the seat, its connection,
  * its wardrobe, its vault. Only what others are shown changes.
  *
- * Design of record: docs/developer/features/disguises.md ("Wearing").
+ * Design of record: docs/developer/features/complete/disguises.md ("Wearing").
  *
  * @module disguises/wear
  */

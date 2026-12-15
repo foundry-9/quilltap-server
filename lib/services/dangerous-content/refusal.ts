@@ -14,7 +14,9 @@
  *                          module graph, so the class it throws is never the
  *                          host's.
  *   2. `provider-code`   — a known SDK / provider moderation code on the error.
- *   3. `finish-reason`   — a stated moderation stop reason.
+ *   3. `finish-reason`   — a stated moderation stop reason, with the
+ *                          provider's own sentence in `detail` when it gave
+ *                          one (#640).
  *   4. `message-pattern` — wording providers use for a refusal. Deliberately
  *                          narrow: never a bare "400", never "try a different
  *                          prompt", both of which are ambiguous.
@@ -58,6 +60,12 @@ export interface RefusalVerdict {
 export interface RefusalInput {
   error?: unknown
   finishReason?: string | null
+  /**
+   * The provider's own refusal sentence, when it stated one beside a
+   * moderation stop (`extractRefusalText`). Read only with a moderation
+   * finish reason; it goes into the verdict's `detail`, truncated.
+   */
+  refusalText?: string | null
   emptyBody?: boolean
   contentWasFlagged?: boolean
 }
@@ -158,7 +166,12 @@ function classify(input: RefusalInput): RefusalVerdict {
 
   // 3. A stated moderation stop.
   if (isModerationFinishReason(finishReason)) {
-    return { refused: true, evidence: 'finish-reason', detail: `finish_reason: ${finishReason}` }
+    const said = input.refusalText?.trim()
+    return {
+      refused: true,
+      evidence: 'finish-reason',
+      detail: truncate(said ? `finish_reason: ${finishReason} — "${said}"` : `finish_reason: ${finishReason}`),
+    }
   }
 
   // 4. Refusal wording in the error text.
@@ -196,6 +209,7 @@ export function classifyRefusal(input: RefusalInput): RefusalVerdict {
     evidence: verdict.evidence,
     hasError: input.error !== undefined && input.error !== null,
     finishReason: input.finishReason ?? undefined,
+    hasRefusalText: !!input.refusalText?.trim(),
     emptyBody: input.emptyBody,
     contentWasFlagged: input.contentWasFlagged,
   })

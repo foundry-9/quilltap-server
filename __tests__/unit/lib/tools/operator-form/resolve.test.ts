@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The Run Tool form's choices, over the in-memory Inventory store and the
  * real pool: what each `inventory_*` field offers is what its tool accepts,
  * an object goes by its own words when they land on it alone and by its id
@@ -37,7 +35,7 @@ jest.mock('@/lib/tools/handlers/doc-edit/shared', () => ({
 }))
 jest.mock('@/lib/tools/handlers/self-inventory/builders', () => ({ buildCarinaSection: jest.fn() }))
 jest.mock('@/lib/tools/handlers/memory-edit-handler', () => ({ editableMemoryObject: jest.fn() }))
-jest.mock('@/lib/photos/chat-gallery', () => ({ buildBlobUrl: jest.fn(), listChatGallery: jest.fn() }))
+jest.mock('@/lib/photos/chat-gallery', () => ({ listChatGallery: jest.fn() }))
 jest.mock('@/lib/pascal/custom-tools', () => ({ resolveCustomToolRoster: jest.fn() }))
 jest.mock('@/lib/state/state-cascade', () => ({ resolveGroupCandidates: jest.fn(), resolveGroupForContext: jest.fn() }))
 jest.mock('@/lib/wardrobe/pool', () => ({ loadWearablePool: jest.fn() }))

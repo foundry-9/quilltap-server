@@ -6,6 +6,7 @@
  * DELETE /api/v1/projects/[id] - Delete project (default)
  */
 
+import { deleteHistoryOfOwner } from '@/lib/history/manage';
 import { NextRequest, NextResponse } from 'next/server';
 import { exists, enrichWithDefaultImage } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
@@ -141,20 +142,19 @@ export async function handleDeleteProject(
       await repos.chats.update(chat.id, { projectId: null });
     }
 
-    // Rows written before 4.18 that name the project stop naming it (nothing
-    // new is written to `files` since refactor 4.17 Phase 8 part 2; these are
-    // the old rows a project's file count and upload dedupe read by
-    // `projectId`). The files themselves stay in the project's store.
-    const allFiles = await repos.files.findAll();
-    const projectFiles = allFiles.filter(f => f.projectId === projectId);
-    for (const file of projectFiles) {
-      await repos.files.update(file.id, { projectId: null });
-    }
+    // Files filed for the project by subject (what an older `files` row's
+    // `projectId` named; refactor 4.17 Phase 11 moved it onto the link) stop
+    // naming it. The files themselves stay where they are.
+    const subjectsRemoved = await repos.docMountFileLinks.removeSubjectFromAllLinks(projectId);
+    logger.debug('[Projects v1] Unfiled the project\'s files by subject', { projectId, subjectsRemoved });
+
+    // Its history row, cursors and filings go; the filed documents stay or go with the store.
+    await deleteHistoryOfOwner('project', projectId);
 
     // Delete the project
     await repos.projects.delete(projectId);
 
-    logger.info('[Projects v1] Project deleted', { projectId });
+    logger.info('[Projects v1] Project deleted', { projectId, chats: projectChats.length, subjectsRemoved });
 
     return successResponse({ success: true });
   } catch (error) {

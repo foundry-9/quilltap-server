@@ -72,22 +72,11 @@ const BACKGROUND_ENTRY = {
   deletable: false,
 };
 
-/** A `files` row an older client may still name a gallery picture by. */
-interface LegacyRow { id: string; mountLinkId?: string | null }
-
-function ctx(chat: unknown = { id: CHAT_ID, participants: [] }, rows: LegacyRow[] = []): RequestContext {
+function ctx(chat: unknown = { id: CHAT_ID, participants: [] }): RequestContext {
   return {
     user: { id: 'user-1', name: 'Charlie' },
     repos: {
       chats: { findById: jest.fn().mockResolvedValue(chat) },
-      files: {
-        findByIdOrMountLinkId: jest.fn(async (id: string) =>
-          rows.find((r) => r.id === id || r.mountLinkId === id) ?? null),
-      },
-      docMountLinkAliases: {
-        findLegacyFileIdsByLinkId: jest.fn(async () => [] as string[]),
-        findLinkIdsByLegacyFileIds: jest.fn(async () => new Map<string, string>()),
-      },
       docMountFileLinks: {
         findByIdsWithContent: jest.fn(async (ids: string[]) => ids.map((id) => ({ id }))),
       },
@@ -196,28 +185,17 @@ describe('POST /api/v1/chats/[id]?action=save-image', () => {
     expect(mockSaveImageToAlbum).not.toHaveBeenCalled();
   });
 
-  it('takes a picture\'s files.id from a gallery listed before entries carried link ids', async () => {
+  it('a retired files.id names no gallery entry, and nothing is saved (refactor 4.17 Phase 11)', async () => {
     mockListChatGallery.mockResolvedValue([BACKGROUND_ENTRY]);
-    mockSaveImageToAlbum.mockResolvedValue({
-      mountPointName: 'Amelia',
-      relativePath: 'photos/2026-09-05-a-backdrop.webp',
-      linkId: 'link-new',
-      keptAt: '2026-09-09T00:00:00.000Z',
-      fileId: 'bg-1',
-      sha256: 'sha-bg-1',
-    });
 
     const response = await handleSaveGalleryImage(
       postRequest({ fileId: 'row-bg-1', mountPointId: MOUNT_ID }),
       CHAT_ID,
-      ctx(undefined, [{ id: 'row-bg-1', mountLinkId: 'bg-1' }]),
+      ctx(),
     );
 
-    expect(response.status).toBe(200);
-    // Saved by the entry's own id: the link.
-    expect(mockSaveImageToAlbum).toHaveBeenCalledWith(
-      expect.objectContaining({ fileId: 'bg-1', mountPointId: MOUNT_ID, chatId: CHAT_ID }),
-    );
+    expect(response.status).toBe(400);
+    expect(mockSaveImageToAlbum).not.toHaveBeenCalled();
   });
 
   it('maps ALREADY_SAVED to 409 and says where the picture already hangs', async () => {

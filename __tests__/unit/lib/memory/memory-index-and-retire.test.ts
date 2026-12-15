@@ -144,8 +144,13 @@ function installRepos() {
       return n
     }),
   }
-  ;(getRepositories as jest.Mock).mockReturnValue({ memories })
+  ;(getRepositories as jest.Mock).mockReturnValue({ memories, embeddingStatus })
   return memories
+}
+
+/** The status-row delete retire owns (#702); returns nothing, as in the job child. */
+const embeddingStatus = {
+  deleteByEntityIds: jest.fn(async (_type: string, _ids: string[]): Promise<number | undefined> => undefined),
 }
 
 beforeEach(() => {
@@ -385,6 +390,30 @@ describe('retireMemories — the one deletion', () => {
     expect(read('kept-digest')).toBeDefined()
     // A spared row keeps its own links; it loses only the retired neighbour.
     expect(ids('relatedMemoryIds', 'manual')).toEqual([])
+    // Status rows go for exactly the retired ids; the spared keep theirs (#702).
+    const statusIds = embeddingStatus.deleteByEntityIds.mock.calls.flatMap(([type, list]) => {
+      expect(type).toBe('MEMORY')
+      return list
+    })
+    expect(statusIds.sort()).toEqual(['auto', 'empty-digest'])
+    expect(report.statusRowsRemoved).toBe(2)
+  })
+
+  it('deletes the retired memories\' embedding status rows, per character (#702)', async () => {
+    seed([
+      { id: 'a-1' },
+      { id: 'a-2' },
+      { id: 'b-1', characterId: 'char-2' },
+      { id: 'kept' },
+    ])
+    installRepos()
+
+    const report = await retireMemories(['a-1', 'a-2', 'b-1'], { reason: 'item-delete' })
+
+    expect(embeddingStatus.deleteByEntityIds).toHaveBeenCalledTimes(2)
+    expect(embeddingStatus.deleteByEntityIds).toHaveBeenCalledWith('MEMORY', ['a-1', 'a-2'])
+    expect(embeddingStatus.deleteByEntityIds).toHaveBeenCalledWith('MEMORY', ['b-1'])
+    expect(report.statusRowsRemoved).toBe(3)
   })
 
   it('is idempotent: an id already gone is scrubbed from links and otherwise ignored', async () => {
@@ -440,6 +469,13 @@ describe('chokepoint grep-tests', () => {
     // The index's own write builds the patch first; it is the one writer.
     const index = fs.readFileSync(path.join(ROOT, 'lib/memory/index-store/memory-index.ts'), 'utf8')
     expect(index).toMatch(/embedding: entry\.embedding/)
+  })
+
+  it('no caller of retireMemories deletes MEMORY status rows itself (#702)', () => {
+    expect(filesMatching(/embeddingStatus\.deleteByEntit(y|yIds)\(\s*['"]MEMORY['"]/)).toEqual([
+      'lib/background-jobs/handlers/embedding-generate.ts',
+      'lib/memory/retire.ts',
+    ])
   })
 
   it('only retire.ts deletes memory rows', () => {

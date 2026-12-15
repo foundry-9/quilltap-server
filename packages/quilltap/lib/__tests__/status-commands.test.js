@@ -8,8 +8,6 @@
  * The server is this process's `fetch` stand-in (helpers/server-stub.js); the
  * databases are the real ones in output-schemas.integration.test.js, and here
  * the doors that open them are stood in for where a check needs them.
- *
- * @jest-environment node
  */
 
 'use strict';

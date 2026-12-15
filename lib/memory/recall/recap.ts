@@ -30,6 +30,7 @@ import {
   type VaultConversationMatch,
 } from '@/lib/memory/recall/conversations'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
+import { buildRecentHistoryBlock } from '@/lib/memory/recall/recent-history'
 import type { Memory } from '@/lib/schemas/types'
 import { logger } from '@/lib/logger'
 import { getErrorMessage, toError } from '@/lib/error-utils'
@@ -223,6 +224,8 @@ export interface MemoryRecapRequest {
   userId: string
   /** The chat, excluded from both conversation lists. */
   chatId?: string
+  /** The chat's project: its history is in reach for Recent History. */
+  projectId?: string | null
   /** The uncensored understudy for dangerous chats. */
   uncensoredFallback?: UncensoredFallbackOptions
   /** Connection profile maxContext; scales each conversation list (3 at 4K → 10 at 32K). */
@@ -305,6 +308,7 @@ export async function generateMemoryRecap(req: MemoryRecapRequest): Promise<Memo
 
     // Build the two conversation lists (recent + relevant) from vault summaries;
     // independent of the tiered-memory narrative below.
+    const recentHistoryPromise = buildRecentHistoryBlock({ characterId, projectId: req.projectId ?? null })
     const conversationsBlock = await buildConversationRecallLists({
       characterId,
       currentChatId: chatId,
@@ -362,7 +366,9 @@ export async function generateMemoryRecap(req: MemoryRecapRequest): Promise<Memo
       }
     }
 
-    if (!narrative && !conversationsBlock) {
+    const recentHistoryBlock = await recentHistoryPromise
+
+    if (!narrative && !conversationsBlock && !recentHistoryBlock) {
       recapLogger.debug('No memories or conversation lists found for recap, skipping', { characterId })
       return { content: '', memoriesUsed: 0, memoryIds: [] }
     }
@@ -370,6 +376,7 @@ export async function generateMemoryRecap(req: MemoryRecapRequest): Promise<Memo
     const intro = `## What You Remember\nAs ${characterName}, here is what you recall from your experiences and past conversations:`
     const sections = [intro]
     if (narrative) sections.push(narrative)
+    if (recentHistoryBlock) sections.push(recentHistoryBlock)
     if (conversationsBlock) sections.push(conversationsBlock)
     const formattedContent = sections.join('\n\n')
 
@@ -381,6 +388,7 @@ export async function generateMemoryRecap(req: MemoryRecapRequest): Promise<Memo
       memoriesUsed: totalCount,
       narrativeLength: narrative.length,
       hasConversationLists: !!conversationsBlock,
+      hasRecentHistory: !!recentHistoryBlock,
       elapsed,
       usage,
     })

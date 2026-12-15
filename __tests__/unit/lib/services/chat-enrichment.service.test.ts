@@ -61,10 +61,6 @@ function createMockRepositories(): RepositoryContainer {
       update: jest.fn(),
       delete: jest.fn(),
     },
-    files: {
-      findById: jest.fn(),
-      findByLinkedTo: jest.fn(),
-    },
     // Every `link-<id>` is a stored file's link at `images/<id>.png` in
     // store mp-1; any other id names no link (refactor 4.17 Phase 5: a
     // `files.id` no longer resolves).
@@ -121,7 +117,6 @@ describe('chat-enrichment.service', () => {
 
       expect(result?.avatarUrl).toBeNull()
       expect(result?.defaultImage).toBeNull()
-      expect(mockRepos.files.findById).not.toHaveBeenCalled()
     })
 
     it('should enrich character with tags and default image', async () => {

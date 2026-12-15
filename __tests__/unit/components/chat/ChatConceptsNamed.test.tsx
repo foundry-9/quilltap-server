@@ -79,6 +79,18 @@ describe('ChatConceptsNamed', () => {
     expect(screen.queryByText('as “Berline”')).not.toBeInTheDocument()
   })
 
+  it('says when a character not here to the room is present in disguise', () => {
+    render(
+      <ChatConceptsNamed
+        chatId="chat-1"
+        people={[person({ name: 'Vesper', disguisedAs: 'Marie Black' }), person({ name: 'Odette' })]}
+        things={[]}
+      />,
+    )
+    expect(screen.getByText('present, disguised as Marie Black')).toBeInTheDocument()
+    expect(screen.getAllByText(/present, disguised as/)).toHaveLength(1)
+  })
+
   it('leaves out a group with nothing in it', () => {
     render(<ChatConceptsNamed chatId="chat-1" people={[person({ name: 'Marie' })]} things={[]} />)
     expect(screen.getByRole('region', { name: 'Characters not here' })).toBeInTheDocument()

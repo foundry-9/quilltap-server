@@ -31,7 +31,7 @@
 
 import { createHash } from 'crypto';
 import { logger } from '@/lib/logger';
-import { isUncensoredGeneration } from '@/lib/schemas/file.types';
+import { isUncensoredGeneration } from '@/lib/schemas/mount-index.types';
 import type { DocMountLinkMeta } from '@/lib/schemas/mount-index.types';
 import {
   findStoredFilesByLinkIds,

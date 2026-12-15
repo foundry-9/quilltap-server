@@ -7,8 +7,6 @@
  * vault, deleting them. Every sample character opened its first chat with no
  * clothes. With no legacy rows at all, the refresh now marks itself done and
  * leaves the vaults alone; with rows, it projects them as before.
- *
- * @jest-environment node
  */
 
 import fs from 'fs'

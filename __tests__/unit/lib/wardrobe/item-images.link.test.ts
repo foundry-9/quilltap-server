@@ -60,7 +60,7 @@ beforeEach(() => {
 })
 
 describe('addWardrobeItemImage', () => {
-  it('records the picture in its link meta with no label (bug 132) and writes no files row', async () => {
+  it('records the picture in its link meta with no label (bug 132)', async () => {
     const repos = makeRepos()
     const home = makeHome('item-1')
     const { picture } = await addWardrobeItemImage(repos as never, home, {
@@ -84,8 +84,6 @@ describe('addWardrobeItemImage', () => {
       }),
       subjects: ['item-1'],
     }))
-    // No `files` row (refactor 4.17 Phase 8 part 2).
-    expect(repos.files.create).not.toHaveBeenCalled()
     // The item binds the bridge's link id (refactor 4.17), and the answer is
     // the picture as stored.
     expect(home.update).toHaveBeenCalledWith({ imageFileId: 'link-1' })
@@ -112,8 +110,7 @@ describe('linkWardrobeItemImage', () => {
     const { picture } = await linkWardrobeItemImage(repos as never, home, { userId: 'user-1', sourceFileId: 'link-src' })
 
     expect(mockReadBytes).toHaveBeenCalledWith('vault-1', 'Wardrobe/images/item-1/photo.webp')
-    // Its provenance comes from the link meta, not a `files` row.
-    expect(repos.files.findByIdOrMountLinkId).not.toHaveBeenCalled()
+    // Its provenance comes from the link meta.
     expect(mockWriteImage).toHaveBeenCalledWith(expect.objectContaining({
       mountPointId: 'vault-1',
       itemId: 'item-2',
@@ -123,7 +120,6 @@ describe('linkWardrobeItemImage', () => {
       meta: expect.objectContaining({ source: 'IMPORTED', width: 640, height: 480 }),
       subjects: ['item-2'],
     }))
-    expect(repos.files.create).not.toHaveBeenCalled()
     expect(picture.linkId).toBe('link-1')
     // The new picture is current by its own link (refactor 4.17).
     expect(home.update).toHaveBeenCalledWith({ imageFileId: 'link-1' })

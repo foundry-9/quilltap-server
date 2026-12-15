@@ -46,7 +46,7 @@ import { composePublicIdentity } from '@/lib/characters/public-identity'
 import { resolveCharacterRef, type CharacterMatch } from '@/lib/research/characters'
 import { storeAddress, storeOutline } from '@/lib/research/outline'
 import { CONVERSATION_CHAT_TYPES, resolveConversationRef } from '@/lib/research/conversations'
-import { capRecords, containsAll, searchTerms } from '@/lib/research/text'
+import { capRecords, searchTerms } from '@/lib/research/text'
 import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('BrahmaLookup')
@@ -402,6 +402,7 @@ export async function executeLookupMessagesTool(
   if (!parsed.success) return invalid('lookup_messages', parsed.error.issues)
   const { query, character, speaker, since, until, conversation, group_by } = parsed.data
   const limit = parsed.data.limit ?? 10
+  const order = parsed.data.order ?? 'newest'
 
   try {
     const repos = getRepositories()
@@ -449,8 +450,15 @@ export async function executeLookupMessagesTool(
     const speakerSeatIds = speakerCharacterId
       ? [...new Set(chats.flatMap(chat => chat.participants.filter(p => p.characterId === speakerCharacterId).map(p => p.id)))]
       : undefined
-    const filters: GlobalMessageSearchFilters | null = window || speakerSeatIds
-      ? { ...(window ? { window } : {}), ...(speakerSeatIds ? { participantIds: speakerSeatIds } : {}) }
+    // The order goes to the query's ORDER BY (#638), so the over-fetch cap
+    // keeps the oldest matches inside the window and speaker when asked.
+    const oldest = order === 'oldest'
+    const filters: GlobalMessageSearchFilters | null = window || speakerSeatIds || oldest
+      ? {
+          ...(window ? { window } : {}),
+          ...(speakerSeatIds ? { participantIds: speakerSeatIds } : {}),
+          ...(oldest ? { order } : {}),
+        }
       : null
     // With no filter the search is called exactly as before.
     const search = (term: string) => filters
@@ -460,37 +468,29 @@ export async function executeLookupMessagesTool(
     // grouping, and grouping needs every hit it can see.
     // The message index matches a query as one phrase, in order (the search
     // bar's contract, help/search.md). A model writes keywords, so when a
-    // query of several words finds nothing as a phrase, search its most
-    // distinctive word and keep the messages that hold every word, any order.
+    // query of several words finds nothing as a phrase, search for the
+    // messages that hold every word, any order. The every-word test is in the
+    // query (#637), so the over-fetch cap counts only messages that hold every
+    // word; the longest word anchors the snippet.
     let matching = await search(query)
     let anchorTerm = query
-    let wideCapped = matching.length >= MESSAGE_OVERFETCH
     const terms = searchTerms(query)
     const everyWord = matching.length === 0 && terms.length > 1
     if (everyWord) {
       anchorTerm = [...terms].sort((a, b) => b.length - a.length)[0]
-      const wide = await search(anchorTerm)
-      wideCapped = wide.length >= MESSAGE_OVERFETCH
-      matching = wide.filter(hit => containsAll(hit.content ?? '', terms))
+      matching = filters
+        ? await repos.chats.searchMessagesGlobalEveryWord(chatIds, terms, MESSAGE_OVERFETCH, filters)
+        : await repos.chats.searchMessagesGlobalEveryWord(chatIds, terms, MESSAGE_OVERFETCH)
       logger.debug('lookup_messages: no phrase match, matched every word instead', {
         userId: context.userId,
         query,
-        anchorTerm,
-        anchorHits: wide.length,
+        terms: terms.length,
         everyWordHits: matching.length,
       })
     }
     const matchedAs = everyWord ? { matchedAs: 'every word, in any order (no message has them as a phrase)' } : {}
-
-    // The every-word search reads only the anchor word's newest
-    // MESSAGE_OVERFETCH hits. When that read was capped, older messages were
-    // never checked, so a thin or empty answer means "not found in what was
-    // read", never "nothing matches": say the search was cut short (#596).
-    const cutShort = everyWord && wideCapped
-    const cutShortNote = `Only the newest ${MESSAGE_OVERFETCH} messages containing "${anchorTerm}" were checked for every word, so older matches may be missing. Narrow with since/until, or search an exact phrase or a more distinctive word.`
-    const totalLabel = cutShort && matching.length === 0
-      ? 'unknown (search cut short)'
-      : wideCapped ? `at least ${matching.length}` : String(matching.length)
+    const capped = matching.length >= MESSAGE_OVERFETCH
+    const totalLabel = capped ? `at least ${matching.length}` : String(matching.length)
 
     if (group_by === 'conversation') {
       const groups = new Map<string, { hits: number; first: string; last: string; best: typeof matching[number] }>()
@@ -503,8 +503,12 @@ export async function executeLookupMessagesTool(
           if (hit.createdAt > g.last) g.last = hit.createdAt
         }
       }
+      // Ties go to the most recent conversation, or with `order: "oldest"`
+      // to the one that holds the earliest hit.
       const grouped = [...groups.entries()]
-        .sort((a, b) => b[1].hits - a[1].hits || b[1].last.localeCompare(a[1].last))
+        .sort((a, b) => b[1].hits - a[1].hits || (oldest
+          ? a[1].first.localeCompare(b[1].first)
+          : b[1].last.localeCompare(a[1].last)))
         .slice(0, limit)
         .map(([chatId, g]) => ({
           conversation: conversationRef(chatById.get(chatId), chatId),
@@ -519,18 +523,18 @@ export async function executeLookupMessagesTool(
         matchingHits: matching.length,
         conversations: groups.size,
         returned: grouped.length,
+        order,
       })
       return capRecords(
         {
           success: true as const,
           query,
+          ...(oldest ? { order } : {}),
           totalHits: totalLabel,
           ...matchedAs,
           conversationCount: groups.size,
           conversations: grouped,
-          ...(cutShort
-            ? { note: cutShortNote }
-            : grouped.length === 0 ? { note: 'No matches. Try fewer or different words, or a word stem.' } : {}),
+          ...(grouped.length === 0 ? { note: 'No matches. Try fewer or different words, or a word stem.' } : {}),
         },
         'conversations',
         (n) => `${n} more conversations left out for length; narrow with \`character\`, \`since\` or more words.`,
@@ -567,22 +571,22 @@ export async function executeLookupMessagesTool(
       returned: hits.length,
       windowed: !!window,
       speakerSeats: speakerSeatIds?.length,
+      order,
     })
 
     return capRecords(
       {
         success: true as const,
         query,
+        ...(oldest ? { order } : {}),
         count: hits.length,
         totalHits: totalLabel,
         ...matchedAs,
         hits,
-        ...(cutShort
-          ? { note: cutShortNote }
-          : hits.length === 0
+        ...(hits.length === 0
           ? { note: 'No matches. Try fewer or different words, a word stem (e.g. "birth" finds "birthday"), or drop a filter.' }
           : matching.length > UNGROUPED_HIT_NOTE_OVER && !conversation
-            ? { note: `${totalLabel} messages match; these are the newest ${hits.length}. To find which conversation, ask again with group_by: "conversation".` }
+            ? { note: `${totalLabel} messages match; these are the ${order} ${hits.length}. To find which conversation, ask again with group_by: "conversation".` }
             : {}),
       },
       'hits',

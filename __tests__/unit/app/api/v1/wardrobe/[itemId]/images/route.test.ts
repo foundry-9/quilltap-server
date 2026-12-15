@@ -1,7 +1,4 @@
 /**
- * @jest-environment node
- */
-/**
  * Wardrobe item images route (app/api/v1/wardrobe/[itemId]/images/route.ts).
  *
  * The node environment gives real Request / FormData / File, so the upload

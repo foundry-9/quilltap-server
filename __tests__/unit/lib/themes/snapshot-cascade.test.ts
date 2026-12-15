@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Unit tests for the root-element cascade behind the theme snapshot.
  */
 

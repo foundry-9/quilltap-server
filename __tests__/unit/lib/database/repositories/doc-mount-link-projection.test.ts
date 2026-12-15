@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The mount index's one joined link + file projection and its one
  * path-equality fragment (Refactor 4.13).
  *

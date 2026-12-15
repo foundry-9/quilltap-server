@@ -21,12 +21,21 @@
  * are swapped together. That trio is the seam every downstream stage reads, so
  * finalization, token accounting and the tool loops continue on the stand-in's
  * own profile, tools and message array.
+ *
+ * A stand-in that streams prose and then dies is not a failure to step past:
+ * the operator has already read those words. `callSubstitute` keeps its
+ * partial (and credits the profile that spoke it), and every site stops there
+ * rather than asking the next stand-in, whose answer would either replace the
+ * text the client showed or be glued onto it (#691). The partial is what gets
+ * saved — by `preservePartialOnError` on the hard-error path, by the ordinary
+ * finalizer on the empty-response path.
  */
 
 import type { SeatNameTerms } from '@/lib/characters/outward/seat-names'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { isCurrentTurnStopped } from '@/lib/chat/turn-control'
 import { describeModerationRefusal } from '@/lib/llm/moderation-finish-reason'
+import { extractFinishReason, extractRefusalText } from '@/lib/llm/extract-finish-reason'
 import { resolveUncensoredTextUnderstudy } from '@/lib/services/dangerous-content/understudy'
 import { classifyRefusal, type RefusalEvidence } from '@/lib/services/dangerous-content/refusal'
 import { recordModerationRefusal } from '@/lib/services/dangerous-content/refusal-ledger'
@@ -95,6 +104,7 @@ async function recordTextRefusal(
   refusing: Pick<ConnectionProfile, 'id' | 'name' | 'provider' | 'modelName'>,
   evidence: RefusalEvidence | undefined,
   rerouted: boolean,
+  detail?: string,
 ): Promise<void> {
   await recordModerationRefusal({
     chatId,
@@ -106,6 +116,7 @@ async function recordTextRefusal(
     modelName: refusing.modelName,
     evidence,
     rerouted,
+    ...(detail ? { detail } : {}),
   })
 }
 
@@ -161,6 +172,12 @@ export interface SubstituteResult {
   outcome: 'answered' | 'empty' | 'error' | 'skipped' | 'client-gone'
   /** The thrown error (`error`), or why the candidate was passed over (`skipped`). */
   error?: unknown
+  /**
+   * `error` only: the stand-in streamed prose to the client before it failed.
+   * That partial is left in the buffers and its profile installed on the
+   * state; the caller must stop rather than call anyone else (#691).
+   */
+  partialKept?: boolean
 }
 
 /**
@@ -247,6 +264,17 @@ export async function callSubstitute(
 ): Promise<SubstituteResult> {
   const { state } = turn
 
+  // The operator pressed Stop: no stand-in is called after that, and nothing
+  // is recorded against this one. Every walk reads `client-gone` as "stop here".
+  if (isCurrentTurnStopped()) {
+    logger.info('[Failover] The operator stopped the turn; not calling the next stand-in', {
+      chatId: turn.chatId,
+      profileId: candidate.profile.id,
+      kind: candidate.kind,
+    })
+    return { answered: false, outcome: 'client-gone' }
+  }
+
   let call: EffectiveCall | null
   try {
     call = await callShapeFor(candidate.profile, turn, candidate.kind)
@@ -284,7 +312,35 @@ export async function callSubstitute(
       return { answered: false, outcome: 'client-gone' }
     }
   } catch (error) {
+    if (state.fullResponse.trim().length > 0) {
+      // The operator has already read this prose: it is the turn's reply
+      // now, cut short. Credit the profile that spoke it, so the saved row and
+      // its route trail name the right model, and let the caller stop (#691).
+      state.effectiveProfile = candidate.profile
+      state.effectiveApiKey = candidate.apiKey
+      state.effectiveCall = call
+      logger.warn('[Failover] Substitute failed after streaming prose; keeping its partial', {
+        chatId: turn.chatId,
+        profileId: candidate.profile.id,
+        provider: candidate.profile.provider,
+        kind: candidate.kind,
+        partialLength: state.fullResponse.length,
+        error: getErrorMessage(error),
+      })
+      return { answered: false, outcome: 'error', error, partialKept: true }
+    }
     return { answered: false, outcome: 'error', error }
+  }
+
+  // A stream cut short by Stop ends quietly, like an empty one; it is the
+  // operator's doing, not the stand-in's failure.
+  if (isCurrentTurnStopped() && !responseAnswered(state, candidate.profile.provider)) {
+    logger.info('[Failover] The operator stopped the turn mid-substitute; stopping', {
+      chatId: turn.chatId,
+      profileId: candidate.profile.id,
+      partialLength: state.fullResponse.length,
+    })
+    return { answered: false, outcome: 'client-gone' }
   }
 
   if (!responseAnswered(state, candidate.profile.provider)) {
@@ -330,6 +386,36 @@ function primaryCallOf(opts: TurnCallOptions): EffectiveCall {
     modelParams: opts.modelParams,
     stop: opts.stop,
   }
+}
+
+/**
+ * A refusal in a Locked chat stands. The one answer to "does a refusal here go
+ * anywhere else?" for both failover paths: not to the uncensored desk, and not
+ * down the profile's fallback chain either — an understudy or a tier pick may
+ * be an uncensored-compatible profile, and the chain was built for outages,
+ * not for content. The Concierge says so once; the caller then ends the walk.
+ */
+async function letLockedRefusalStand(
+  chatId: string,
+  refusingProfile: Pick<ConnectionProfile, 'provider' | 'modelName'>,
+  path: 'empty-response' | 'hard-error',
+): Promise<void> {
+  logger.info('[Failover] Refusal stands: the chat is Locked; no uncensored retry and no fallback chain', {
+    chatId,
+    path,
+    provider: refusingProfile.provider,
+    model: refusingProfile.modelName,
+  })
+  await postConciergeRefusalAnnouncement({
+    chatId,
+    kind: 'refusal-not-permitted',
+    details: {
+      refusingProvider: refusingProfile.provider,
+      refusingModel: refusingProfile.modelName,
+      purpose: 'text',
+      reason: 'locked',
+    },
+  })
 }
 
 // ============================================================================
@@ -382,6 +468,28 @@ export interface EmptyResponseRecoveryFlags {
   recovered: boolean
   /** The client went away mid-retry; the walk stopped there. */
   clientGone: boolean
+  /**
+   * What the provider said when it refused this turn — its finish reason and
+   * its own refusal sentence (#640) — read off the refusing call's raw
+   * response when its verdict was classified. Later steps clear
+   * `state.rawResponse`, so the empty-reply notice reads the testimony from
+   * here (bug 93). Absent when no step of the recovery was a refusal.
+   */
+  refusalTestimony?: RefusalTestimony
+}
+
+/** A provider's own account of a refusal, kept past the buffers it came in. */
+export interface RefusalTestimony {
+  finishReason: string | null
+  refusalText: string | null
+}
+
+/** Read the testimony off the call that just finished, before anything resets the buffers. */
+function readRefusalTestimony(state: StreamingState): RefusalTestimony {
+  return {
+    finishReason: extractFinishReason(state.rawResponse),
+    refusalText: extractRefusalText(state.rawResponse),
+  }
 }
 
 /**
@@ -428,6 +536,18 @@ export async function attemptEmptyResponseRecovery(
   // reads it so a route that has already come back empty isn't asked twice.
   const triedProfileIds: string[] = []
 
+  // The turn's refusal, for the chat's ledger: the opening verdict, or — when
+  // the opening was a plain empty body — a refusal the same-provider retry
+  // then stated. One per turn either way. Recorded on the way out so the log
+  // can say whether the Concierge's reroute answered. Its testimony rides out
+  // on the flags for the empty-reply notice.
+  let turnRefusal: {
+    profile: ConnectionProfile
+    evidence: RefusalEvidence | undefined
+    detail?: string
+    testimony: RefusalTestimony
+  } | null = null
+
   const flags = (): EmptyResponseRecoveryFlags => ({
     uncensoredRetryAttempted,
     sameProviderRetryAttempted,
@@ -435,6 +555,7 @@ export async function attemptEmptyResponseRecovery(
     chainAttempts: [],
     recovered,
     clientGone,
+    ...(turnRefusal ? { refusalTestimony: turnRefusal.testimony } : {}),
   })
 
   // The operator stopped the turn: an empty reply is what they asked for, not
@@ -461,15 +582,17 @@ export async function attemptEmptyResponseRecovery(
     openingVerdict.trigger, openingVerdict.detail, openingVerdict.evidence)
   const openingProfile = state.effectiveProfile
   let uncensoredRecovered = false
-  // The turn's refusal, for the chat's ledger: the opening verdict, or — when
-  // the opening was a plain empty body — a refusal the same-provider retry
-  // then stated. One per turn either way. Recorded on the way out so the log
-  // can say whether the Concierge's reroute answered.
-  let turnRefusal: { profile: typeof openingProfile; evidence: typeof openingVerdict.evidence } | null =
-    openingVerdict.outcome === 'refused' ? { profile: openingProfile, evidence: openingVerdict.evidence } : null
+  if (openingVerdict.outcome === 'refused') {
+    turnRefusal = {
+      profile: openingProfile,
+      evidence: openingVerdict.evidence,
+      detail: openingVerdict.detail,
+      testimony: readRefusalTestimony(state),
+    }
+  }
   const recordOpeningRefusal = async (): Promise<void> => {
     if (!turnRefusal) return
-    await recordTextRefusal(chatId, turnRefusal.profile, turnRefusal.evidence, uncensoredRecovered)
+    await recordTextRefusal(chatId, turnRefusal.profile, turnRefusal.evidence, uncensoredRecovered, turnRefusal.detail)
   }
 
   if (!contentWasFlaggedDangerous) {
@@ -513,7 +636,16 @@ export async function attemptEmptyResponseRecovery(
       logger.error('[EmptyResponse] Same-provider retry failed', {
         chatId,
         error: retryMessage,
+        partialKept: retry.partialKept === true,
       })
+      if (retry.partialKept) {
+        // The retry streamed prose before it died, and the operator saw it.
+        // That partial is the reply: no uncensored desk or stand-in is asked
+        // to append to it or talk over it (#691). The finalizer saves it.
+        setRouteVia(state, 'retry')
+        await recordOpeningRefusal()
+        return flags()
+      }
     } else {
       // Classify BEFORE anything downstream resets the buffers: the finish
       // reason that tells a refusal from a plain empty body lives in
@@ -522,7 +654,12 @@ export async function attemptEmptyResponseRecovery(
       recordRouteFailure(state, state.effectiveProfile, 'retry', retryVerdict.outcome,
         retryVerdict.trigger, retryVerdict.detail, retryVerdict.evidence)
       if (!turnRefusal && retryVerdict.outcome === 'refused') {
-        turnRefusal = { profile: state.effectiveProfile, evidence: retryVerdict.evidence }
+        turnRefusal = {
+          profile: state.effectiveProfile,
+          evidence: retryVerdict.evidence,
+          detail: retryVerdict.detail,
+          testimony: readRefusalTestimony(state),
+        }
       }
       logger.warn('[EmptyResponse] Same-provider retry also returned empty', {
         chatId,
@@ -537,23 +674,11 @@ export async function attemptEmptyResponseRecovery(
   const lockedOut = !recovered
     && !conciergeStateMayFailOver(await readCurrentConciergeState(chatId, conciergeState))
   if (!recovered && lockedOut && turnRefusal) {
-    // A Locked chat's refusal stands. Say so, once, and let the ordinary
-    // chain below have its turn.
-    logger.info('[EmptyResponse] Refusal not rerouted: the chat is Locked', {
-      chatId,
-      provider: turnRefusal.profile.provider,
-      model: turnRefusal.profile.modelName,
-    })
-    await postConciergeRefusalAnnouncement({
-      chatId,
-      kind: 'refusal-not-permitted',
-      details: {
-        refusingProvider: turnRefusal.profile.provider,
-        refusingModel: turnRefusal.profile.modelName,
-        purpose: 'text',
-        reason: 'locked',
-      },
-    })
+    // A Locked chat's refusal stands: no uncensored desk and no fallback
+    // chain. An empty body that was not a refusal still walks the chain below.
+    await letLockedRefusalStand(chatId, turnRefusal.profile, 'empty-response')
+    await recordOpeningRefusal()
+    return flags()
   }
 
   // The policy was resolved when the turn began; the Concierge may have been
@@ -576,6 +701,17 @@ export async function attemptEmptyResponseRecovery(
     if (uncensored.understudyId) triedProfileIds.push(uncensored.understudyId)
     if (uncensored.clientGone) {
       clientGone = true
+      await recordOpeningRefusal()
+      return flags()
+    }
+    if (uncensored.partialKept) {
+      // The understudy streamed prose before it died; that partial stands as
+      // the reply, and the chain is not asked to replace it (#691).
+      logger.debug('[EmptyResponse] Keeping the uncensored understudy\'s partial; not walking the chain', {
+        chatId,
+        understudyId: uncensored.understudyId,
+        partialLength: state.fullResponse.length,
+      })
       await recordOpeningRefusal()
       return flags()
     }
@@ -616,6 +752,7 @@ export async function attemptEmptyResponseRecovery(
       chainAttempts: chainResult.attempts,
       recovered: chainResult.recovered,
       clientGone: chainResult.clientGone === true,
+      ...(turnRefusal ? { refusalTestimony: turnRefusal.testimony } : {}),
     }
   }
 
@@ -653,6 +790,11 @@ export interface UncensoredRetryResult {
   understudyId?: string
   /** The client went away mid-call; the caller stops its walk. */
   clientGone?: boolean
+  /**
+   * It streamed prose and then failed. The partial is kept in `state` (it is
+   * the effective profile now) and the caller stops its walk (#691).
+   */
+  partialKept?: boolean
 }
 
 /**
@@ -775,7 +917,13 @@ export async function attemptUncensoredRetry(
     logger.error('[DangerousContent] Uncensored retry failed', {
       chatId,
       error: retryMessage,
+      partialKept: result.partialKept === true,
     })
+    if (result.partialKept) {
+      // Never reset: the operator read this prose. It stands as the reply.
+      setRouteVia(state, 'concierge')
+      return { attempted: true, recovered: false, understudyId: reroute.id, partialKept: true }
+    }
   }
 
   if (replace) resetStreamingBuffersForSwap(state)
@@ -788,6 +936,7 @@ export function getEmptyResponseReason({
   contentWasFlaggedDangerous,
   chainAttempts = [],
   finishReason,
+  refusalText,
   provider,
   modelName,
 }: {
@@ -798,6 +947,8 @@ export function getEmptyResponseReason({
   chainAttempts?: FallbackAttempt[]
   /** Provider-reported finish reason from the final chunk, when known. */
   finishReason?: string | null
+  /** The provider's own refusal sentence from the final chunk, when it gave one (#640). */
+  refusalText?: string | null
   provider?: string
   modelName?: string
 }): string {
@@ -815,7 +966,7 @@ export function getEmptyResponseReason({
   // below this point is inference from an empty body; this is testimony, and
   // it changes the advice — "try resending" is wrong for a moderation stop
   // (bug 93).
-  const refusal = describeModerationRefusal(finishReason, provider ?? 'The provider', modelName ?? 'model')
+  const refusal = describeModerationRefusal(finishReason, provider ?? 'The provider', modelName ?? 'model', refusalText)
   if (refusal) {
     if (uncensoredRetryAttempted) {
       return `${refusal} An uncensored provider was tried as well and also returned empty.${understudyRoll}`
@@ -983,6 +1134,11 @@ export interface FallbackChainResult {
   tierPickWasOffered: boolean
   /** The client went away mid-call; the walk stopped without calling anyone else. */
   clientGone?: boolean
+  /**
+   * A stand-in streamed prose and then failed. Its partial is left in `state`
+   * for the caller to save, and nobody after it was called (#691).
+   */
+  partialKept?: boolean
 }
 
 /**
@@ -994,7 +1150,10 @@ export interface FallbackChainResult {
  * the chain never re-offers the profile that just failed.
  *
  * On exhaustion the buffers are left empty — a stray fragment from a dead
- * understudy is not this character's words.
+ * understudy is not this character's words. The exception is prose that
+ * reached the client: a stand-in that streamed and then died ends the walk
+ * with its partial kept (`partialKept`), since the next stand-in would replace
+ * what the operator has already read (#691).
  */
 async function walkFallbackChain(
   opts: WalkFallbackChainOptions,
@@ -1100,6 +1259,18 @@ async function walkFallbackChain(
       trigger: understudyTrigger,
       error: understudyMessage,
     })
+
+    if (result.partialKept) {
+      setRouteVia(state, via)
+      logger.info('[Failover] Understudy streamed prose before failing; keeping its partial and ending the walk', {
+        chatId,
+        understudyId: understudy.id,
+        understudyName: understudy.name,
+        kind: candidate.kind,
+        partialLength: state.fullResponse.length,
+      })
+      return { recovered: false, attempts, tierPickWasOffered, partialKept: true }
+    }
   }
 
   logger.error('[Failover] Fallback chain exhausted', {
@@ -1241,19 +1412,9 @@ export async function attemptHardErrorFailover(
     // otherwise the Concierge reroutes only when his policy allows failover.
     // Read at refusal time, not when the turn began.
     if (!conciergeStateMayFailOver(await readCurrentConciergeState(chatId, opts.conciergeState))) {
-      logger.info('[Failover] Refusal not rerouted to an uncensored profile: the chat is Locked', { chatId })
-      await postConciergeRefusalAnnouncement({
-        chatId,
-        kind: 'refusal-not-permitted',
-        details: {
-          refusingProvider: refusingProfile.provider,
-          refusingModel: refusingProfile.modelName,
-          purpose: 'text',
-          reason: 'locked',
-        },
-      })
-      await recordTextRefusal(chatId, refusingProfile, refusal.evidence, false)
-      return walk(context, openingAttempt)
+      await letLockedRefusalStand(chatId, refusingProfile, 'hard-error')
+      await recordTextRefusal(chatId, refusingProfile, refusal.evidence, false, refusal.detail)
+      return { recovered: false, attempts: [openingAttempt], tierPickWasOffered: false }
     }
     // Re-asked at refusal time: the Concierge may have gone off duty mid-call.
     if (
@@ -1269,12 +1430,22 @@ export async function attemptHardErrorFailover(
         replace: true,
       })
       if (uncensored.recovered) {
-        await recordTextRefusal(chatId, refusingProfile, refusal.evidence, true)
+        await recordTextRefusal(chatId, refusingProfile, refusal.evidence, true, refusal.detail)
         return { recovered: true, attempts: [openingAttempt], tierPickWasOffered: false }
       }
-      await recordTextRefusal(chatId, refusingProfile, refusal.evidence, false)
+      await recordTextRefusal(chatId, refusingProfile, refusal.evidence, false, refusal.detail)
       if (uncensored.clientGone) {
         return { recovered: false, attempts: [openingAttempt], tierPickWasOffered: false, clientGone: true }
+      }
+      if (uncensored.partialKept) {
+        // The understudy's prose reached the operator before it failed; the
+        // caller preserves it. No chain stand-in talks over it (#691).
+        logger.debug('[Failover] Keeping the uncensored understudy\'s partial; not walking the chain', {
+          chatId,
+          understudyId: uncensored.understudyId,
+          partialLength: state.fullResponse.length,
+        })
+        return { recovered: false, attempts: [openingAttempt], tierPickWasOffered: false, partialKept: true }
       }
       if (uncensored.understudyId) alreadyTried.push(uncensored.understudyId)
 
@@ -1295,7 +1466,7 @@ export async function attemptHardErrorFailover(
       conciergeSource: opts.conciergePolicy?.source,
       conciergeState: opts.conciergePolicy?.state,
     })
-    await recordTextRefusal(chatId, refusingProfile, refusal.evidence, false)
+    await recordTextRefusal(chatId, refusingProfile, refusal.evidence, false, refusal.detail)
     return walk(context, openingAttempt)
   }
 
@@ -1347,9 +1518,15 @@ export async function attemptHardErrorFailover(
       outcome: retry.outcome,
       error: retryMessage,
     })
-    if (state.hasStartedStreaming) {
+    if (retry.partialKept) {
       // The retry put prose in front of the user before failing; a stand-in
       // would talk over it. Leave the partial to the caller's preservation.
+      setRouteVia(state, 'retry')
+      return { recovered: false, attempts: [openingAttempt], tierPickWasOffered: false, partialKept: true }
+    }
+    if (state.hasStartedStreaming) {
+      // Something (whitespace) reached the client; a stand-in still must not
+      // stream after it.
       return { recovered: false, attempts: [openingAttempt], tierPickWasOffered: false }
     }
   }

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Refactor 4.17, Phase 8 — the files listed beneath a message in the Salon
  * transcript are the stored files filed for that message (subjects of their
  * links, what `files.linkedTo` held), read from the link and its meta, never

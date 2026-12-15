@@ -7,6 +7,7 @@ import { postChatAction } from './chat-actions'
 import { useConnectionProfilesQuery } from '@/lib/hooks/use-profiles'
 import { orderProfilesByChatUse } from '@/lib/llm/profile-usage'
 import { showConfirmation } from '@/lib/alert'
+import { confirmRoomConversion } from '@/components/chat/room-conversion'
 import { showSuccessToast, showErrorToast, showInfoToast } from '@/lib/toast'
 import { notifyQueueChange } from '@/components/layout/queue-status-badges'
 import { useOpenTasksQueueAction } from '@/components/tools/tasks-queue/hooks/useOpenTasksQueueAction'
@@ -414,17 +415,31 @@ export function useChatControls({
     }
   }, [chatId, fetchChat])
 
-  // Handle connection profile change from participant sidebar
-  const handleConnectionProfileChange = useCallback((
+  // Handle connection profile change from participant sidebar. Handing a seat
+  // to the operator in an autonomous room makes it an ordinary chat, so that
+  // asks first (#671).
+  const isAutonomousRoom = chat?.chatType === 'autonomous'
+  const handleConnectionProfileChange = useCallback(async (
     participantId: string,
     profileId: string | null,
     controlledBy: 'llm' | 'user'
-  ) => updateParticipant(
-    participantId,
-    { connectionProfileId: controlledBy === 'user' ? undefined : profileId, controlledBy },
-    'Failed to update connection profile',
-    'Connection profile updated',
-  ), [updateParticipant])
+  ) => {
+    const participant = participantData.find((p) => p.id === participantId)
+    const converts = isAutonomousRoom && controlledBy === 'user' && participant?.controlledBy !== 'user'
+    if (converts && !(await confirmRoomConversion(participant?.character?.name ?? 'this character'))) return
+    await updateParticipant(
+      participantId,
+      {
+        connectionProfileId: controlledBy === 'user' ? undefined : profileId,
+        controlledBy,
+        ...(converts ? { convertToSalon: true } : {}),
+      },
+      'Failed to update connection profile',
+      'Connection profile updated',
+    )
+    // `updateParticipant` re-reads the chat; the autonomous-rooms list follows
+    // the server's `autonomousRooms` realtime topic.
+  }, [updateParticipant, participantData, isAutonomousRoom])
 
   // Handle system prompt change from participant sidebar
   const handleSystemPromptChange = useCallback((

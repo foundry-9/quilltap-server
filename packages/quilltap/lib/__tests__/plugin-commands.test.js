@@ -18,8 +18,6 @@
  *   1.0.0 installed;
  * - link and unlink against a temp instance: the link, its guards, and the
  *   reload request to a stand-in server named by the instance's lock.
- *
- * @jest-environment node
  */
 
 'use strict';

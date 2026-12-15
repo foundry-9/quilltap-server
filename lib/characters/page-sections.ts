@@ -62,14 +62,32 @@ export function resolveCharacterPageSection(
   return undefined
 }
 
-/** `/aurora/<id>` with an optional section and action, as a URL. */
+/**
+ * The ids a deep link may name as the card to reveal and scroll to on the
+ * page (`?anchor=`): a lowercase element id, nothing else.
+ */
+const CHARACTER_PAGE_ANCHOR_PATTERN = /^[a-z][a-z0-9-]{0,40}$/
+
+/** The anchor a deep link names, when it is a well-formed one; otherwise `undefined`. */
+export function resolveCharacterPageAnchor(anchor?: string | null): string | undefined {
+  return typeof anchor === 'string' && CHARACTER_PAGE_ANCHOR_PATTERN.test(anchor) ? anchor : undefined
+}
+
+/**
+ * `/aurora/<id>` with an optional section, action and anchor, as a URL. The
+ * anchor is a query parameter, not a fragment, so it rides the workspace
+ * address the way `?section=` does; with an anchor the section is always
+ * written, since the anchor is a card inside it.
+ */
 export function characterPageHref(
   characterId: string,
-  opts: { section?: CharacterPageSection; action?: string } = {},
+  opts: { section?: CharacterPageSection; action?: string; anchor?: string } = {},
 ): string {
   const params = new URLSearchParams()
-  if (opts.section && opts.section !== DEFAULT_CHARACTER_PAGE_SECTION) params.set('section', opts.section)
+  const anchor = resolveCharacterPageAnchor(opts.anchor)
+  if (opts.section && (opts.section !== DEFAULT_CHARACTER_PAGE_SECTION || anchor)) params.set('section', opts.section)
   if (opts.action) params.set('action', opts.action)
+  if (anchor) params.set('anchor', anchor)
   const qs = params.toString()
   return qs ? `/aurora/${characterId}?${qs}` : `/aurora/${characterId}`
 }

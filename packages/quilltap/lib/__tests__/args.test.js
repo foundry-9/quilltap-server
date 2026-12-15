@@ -3,8 +3,6 @@
  * flags whose meaning or place changed (spec 4.17 CLI surface §5.2, the rows
  * Phase 2 owns), the nearest match, `--`, and where a command's flags may sit.
  * Every mistake is a CliUsageError that exits 2.
- *
- * @jest-environment node
  */
 
 'use strict';

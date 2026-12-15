@@ -66,6 +66,7 @@ export interface AnyExportData {
   conversationAnnotations?: import('@/lib/schemas/types').ConversationAnnotation[];
   chatDocuments?: import('@/lib/schemas/chat-document.types').ChatDocument[];
   chatInforms?: import('@/lib/schemas/chat-inform.types').ChatInform[];
+  chatSceneCloses?: import('@/lib/schemas/history.types').ChatSceneClose[];
   // Outfit-history rows for the bundle's chats
   wardrobeHistory?: import('@/lib/schemas/chat-wardrobe-history.types').ChatWardrobeHistoryRow[];
   // Avatar-timeline rows for the bundle's chats
@@ -283,6 +284,13 @@ export interface IdMappingState {
    */
   writtenChats: Set<string>;
   /**
+   * Source scene-close id → the id its imported row got. A close keeps its
+   * id when it is free; when it is taken (a re-import beside the original
+   * chat) it gets a new one, and the imported memories' `sceneCloseId`
+   * follows it here, so removing the close and its recall handle find them.
+   */
+  sceneCloses: Map<string, string>;
+  /**
    * Destination ids of every row this import wrote (created, duplicated or
    * overwritten), of any kind. Reconciliation rewrites only these: a row the
    * import skipped is the instance's own, and its references are not the
@@ -318,6 +326,7 @@ export function createIdMappingState(): IdMappingState {
     wardrobeItems: new Map(),
     messages: new Map(),
     writtenChats: new Set(),
+    sceneCloses: new Map(),
     writtenRows: new Set(),
   };
 }

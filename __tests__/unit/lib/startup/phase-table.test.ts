@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The start-up phase table and its runner (refactor-4-17-layering.md §5.7;
  * docs/developer/rules/platform.md, "Start-up phases").
  *
@@ -61,7 +59,6 @@ const FROZEN_SERVER_ORDER = [
   'verify-structural-tables',
   'settle-interrupted-store-work',
   'seed-initial-data',
-  'reconcile-filesystem',
   'character-vault-backfill',
   'mount-point-scan',
   'reap-orphaned-store-children',
@@ -78,6 +75,7 @@ const FROZEN_SERVER_ORDER = [
   'reconcile-chat-message-fts',
   'reconcile-help-docs',
   'reconcile-embedding-dimensions',
+  'prune-embedding-status',
   'builtin-refit-check',
   'mark-ready',
   'track-background-settling',

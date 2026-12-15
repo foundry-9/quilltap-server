@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `resolveFsAbsolute` places a relative path inside a filesystem mount and
  * refuses one whose real location — after symlinks — is outside the mount,
  * including a not-yet-existing file under a linked directory.

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * OpenRouter's model lists, key checks and embeddings without the SDK
  * (refactor 4.17, spec 2 Phase 4; #484 for OpenRouter).
  *

@@ -29,7 +29,7 @@
  *
  * Server-only: it reads the plugin registries and the key store. Browser code
  * reaches it through `POST /api/v1/models` (`lib/hooks/use-provider-models.ts`).
- * Design: docs/developer/features/refactor-4-17-profile-kernel.md §5.7.
+ * Design: docs/developer/features/complete/refactor-4-17-profile-kernel.md §5.7.
  *
  * @module plugins/provider-door
  */

@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * Unit tests for lib/hooks/use-open-document-from-search.ts
  *
  * The branch that decides where a clicked document result lands: in the

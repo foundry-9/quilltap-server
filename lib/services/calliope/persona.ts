@@ -106,6 +106,10 @@ export const CALLIOPE_PERSONA: ConsolePersona<ConsoleTurnPlanBase> = {
 
   // Reading the draft and proposing a change are both tool calls: no tools, no Calliope.
   requiresTools: true,
+  // A screenshot of the user's own screen is her usual attachment: when her
+  // model cannot see, it goes to a describer only as named in the composer,
+  // one describer per Send (#657).
+  pictureConsent: true,
   // With no tool-enabled profile at all the default is returned, to be refused.
   defaultConnectionProfile: async (repos) =>
     (await settingProfile(repos)) ?? findToolEnabledProfileOrDefault(repos),

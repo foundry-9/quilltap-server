@@ -63,7 +63,7 @@ interface QuilltapElectronBridge {
 declare global {
   /**
    * One file in a share request. Exactly one of `url` or `data` is set.
-   * Contract: docs/developer/features/native-share-shell-contract.md.
+   * Contract: docs/developer/features/complete/native-share-shell-contract.md.
    */
   interface QuilltapShareFile {
     /** The name to share the file under, with its extension. */

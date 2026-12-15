@@ -46,12 +46,13 @@ import {
 import { chunkAndInsertExtractedText } from './chunk-extracted-text';
 import { buildPhotosRelativePath, PHOTOS_FOLDER, isPhotosRelativePath } from './photos-paths';
 import { getPhotoLinkSummaryBySha256, type PhotoLinkSummary } from './photo-link-summary';
-import type { GenerationModeration } from '@/lib/schemas/file.types';
+import type { GenerationModeration } from '@/lib/schemas/mount-index.types';
 import { findUncensoredImages, withGenerationModeration } from './uncensored-images';
 import { SceneStateSchema } from '@/lib/schemas/chat.types';
 import { getErrorMessage } from '@/lib/error-utils'
 import { deleteStoredFile } from '@/lib/files/delete-stored-file';
 import type { FileAssociation } from '@/lib/files/get-file-associations';
+import { buildMountBlobUrl } from '@/lib/files/mount-file-url';
 
 const USER_LINKED_BY_NAME = 'You';
 
@@ -148,10 +149,10 @@ export interface ListUserGalleryOutput {
 const DEFAULT_LIMIT = 24;
 
 /**
- * Save (hard-link) an image-v2 FileEntry into the user's photo gallery.
+ * Save (hard-link) a stored image, by its link, into the user's photo gallery.
  * Mirrors the character-vault `keep_image` flow: writes a Markdown context
  * document into `extractedText`, chunks and embeds it, and dedupes by sha256
- * so two saves of the same image share the same underlying file row.
+ * so two saves of the same image share the same underlying content row.
  */
 export async function saveToUserGallery(
   input: SaveToUserGalleryInput
@@ -471,7 +472,7 @@ export async function listUserGallery(
   for (const { primary, relevance } of page) {
     const meta = parseKeptImageFrontmatter(primary.link.extractedText ?? null);
     const linkSummary = await getPhotoLinkSummaryBySha256(primary.link.sha256, repos);
-    const blobUrl = `/api/v1/mount-points/${primary.mountPointId}/blobs/${encodeURI(primary.link.relativePath)}`;
+    const blobUrl = buildMountBlobUrl(primary.mountPointId, primary.link.relativePath);
     entries.push({
       linkId: primary.link.id,
       mountPointId: primary.mountPointId,
@@ -584,7 +585,7 @@ export async function getUserGalleryEntry(
     mountPointId: link.mountPointId,
     relativePath: link.relativePath,
     fileName: link.fileName,
-    blobUrl: `/api/v1/mount-points/${link.mountPointId}/blobs/${encodeURI(link.relativePath)}`,
+    blobUrl: buildMountBlobUrl(link.mountPointId, link.relativePath),
     mimeType: link.originalMimeType ?? 'image/webp',
     sha256: link.sha256,
     fileSizeBytes: link.fileSizeBytes,

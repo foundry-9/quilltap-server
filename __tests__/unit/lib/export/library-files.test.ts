@@ -1,11 +1,9 @@
 /**
- * @jest-environment node
- *
  * The stored files a `files` export carries (refactor 4.17 file identity
  * §5.9, Phase 10): every live link with meta, wherever it sits, as a
- * `library_file` record keyed by link id. Nothing here needs a `files` row:
- * a row is read only for the caption of a link that has none, while rows are
- * still written.
+ * `library_file` record keyed by link id. Nothing here reads a `files` row
+ * (refactor 4.17 Phase 11): a link's caption is its own description, and no
+ * category is left home (a link's meta category is never BACKUP or ARCHIVE).
  */
 
 jest.mock('@/lib/logger', () => {
@@ -54,7 +52,7 @@ const meta = (linkId: string, createdAt = NOW, category = 'IMAGE') => ({
 });
 
 const LINKS = [
-  link('link-upload', 'mp-uploads', 'chat/plate.webp'),
+  link('link-upload', 'mp-uploads', 'chat/plate.webp', 'A plate of oysters'),
   link('link-project', 'mp-project', 'docs/drafts/notes.webp', 'Draft notes'),
   link('link-vault', 'mp-vault', 'images/ada.webp'),
   link('link-lantern', 'mp-lantern', 'backdrop.webp'),
@@ -80,11 +78,6 @@ function makeRepos() {
     docMountFileLinks: {
       findByIdsWithContentOrThrow: jest.fn(async (ids: string[]) => LINKS.filter((l) => ids.includes(l.id))),
     },
-    // The row behind the uncaptioned upload still carries the auto-description.
-    files: {
-      findByIdsOrMountLinkIds: jest.fn(async () => [{ id: 'row-upload', mountLinkId: 'link-upload', description: 'A plate of oysters' }]),
-    },
-    docMountLinkAliases: { findLegacyFileIdsByLinkId: jest.fn(async () => []) },
     projects: { findAll: jest.fn(async () => [{ id: 'proj-1' }, { id: 'proj-2' }]) },
     characters: {},
     groups: {},
@@ -102,15 +95,14 @@ describe('listExportableLibraryFiles', () => {
     expect(entries.map((e) => e.link.id)).toEqual(['link-vault', 'link-archived']);
   });
 
-  it('leaves out a BACKUP or ARCHIVE category, wherever it sits', async () => {
+  it('carries a re-filed file\'s recorded folder in its meta', async () => {
     const repos = makeRepos();
     repos.docMountLinkMeta.findInMountPointsOrThrow.mockResolvedValue([
-      { mountPointId: 'mp-uploads', meta: meta('link-upload', NOW, 'BACKUP') },
-      { mountPointId: 'mp-project', meta: meta('link-project', NOW, 'ARCHIVE') },
-      { mountPointId: 'mp-vault', meta: meta('link-vault', NOW, 'AVATAR') },
+      { mountPointId: 'mp-uploads', meta: { ...meta('link-upload'), refiledFromFolder: '/story-backgrounds/' } },
     ] as never);
-    const entries = await listExportableLibraryFiles(repos as never);
-    expect(entries.map((e) => e.link.id)).toEqual(['link-vault']);
+    const [entry] = await listExportableLibraryFiles(repos as never);
+    const record = libraryFileRecord(entry, await loadLibraryFileContext([entry], repos as never), 'image/webp');
+    expect(record.meta.refiledFromFolder).toBe('/story-backgrounds/');
   });
 
   it('fails rather than listing nothing when the stores, meta or links cannot be read', async () => {
@@ -134,7 +126,7 @@ describe('listExportableLibraryFiles', () => {
 });
 
 describe('library_file records', () => {
-  it('say which store and project each file sat in, carry its meta and subjects, and fall back to the row caption', async () => {
+  it('say which store and project each file sat in, and carry its caption, meta and subjects', async () => {
     const repos = makeRepos();
     const entries = await listExportableLibraryFiles(repos as never);
     const context = await loadLibraryFileContext(entries, repos as never);
@@ -167,8 +159,8 @@ describe('library_file records', () => {
     });
     expect(records.get('link-vault')).toMatchObject({ storeKind: 'character-vault', projectId: null });
     expect(records.get('link-lantern')).toMatchObject({ storeKind: 'lantern-backgrounds', folder: '' });
-    // Only the uncaptioned link's row was asked for its caption.
-    expect(repos.files.findByIdsOrMountLinkIds).toHaveBeenCalledWith(['link-vault', 'link-upload', 'link-lantern', 'link-archived']);
+    // An uncaptioned link has an empty caption: no row stands behind it.
+    expect(records.get('link-vault')).toMatchObject({ description: '' });
   });
 
   it('says so when the bytes could not be read', async () => {

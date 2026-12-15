@@ -8,8 +8,6 @@
  *
  * Uses the global `jest` (no `@jest/globals` import) and requires the subject
  * after the mocks are registered, per repo test conventions.
- *
- * @jest-environment node
  */
 
 jest.mock('@/lib/logging/create-logger', () => ({

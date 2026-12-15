@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The inventory_* tool handlers over the in-memory Inventory store, through
  * the real pool, equip chokepoints, mutations and transfers: states in a
  * listing, a pick-up from the project store (one instance, equipped, one

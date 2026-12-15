@@ -1,0 +1,55 @@
+name: Wiki sync
+
+# One-way mirror of the developer guides into the GitHub wiki. The repository
+# is the source of truth: scripts/sync-wiki.ts lists the mirrored pages,
+# rewrites their links for the wiki, and overwrites any edit made on the wiki.
+# Home.md is mirrored from docs/developer/README.md. Pages it does not own
+# (anything else written on the wiki) are never touched.
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'docs/developer/**'
+      - 'scripts/sync-wiki.ts'
+      - '.github/workflows/wiki-sync.yml'
+  workflow_dispatch:
+
+# Pushing to the wiki repository needs contents: write on this one.
+permissions:
+  contents: write
+
+# Two syncs pushing at once would race; the later one carries every change.
+concurrency:
+  group: wiki-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Mirror developer guides to the wiki
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - uses: ./.github/actions/setup
+
+      - name: Clone the wiki
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.wiki.git" "$RUNNER_TEMP/wiki"
+
+      - name: Mirror the pages
+        run: npx tsx scripts/sync-wiki.ts "$RUNNER_TEMP/wiki"
+
+      - name: Commit and push any change
+        working-directory: ${{ runner.temp }}/wiki
+        run: |
+          git add -A
+          if git diff --cached --quiet; then
+            echo "The wiki is already current."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Mirror developer guides from ${GITHUB_REPOSITORY}@${GITHUB_SHA::9}"
+          git push

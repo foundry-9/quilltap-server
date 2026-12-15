@@ -85,6 +85,14 @@ export const setScenarioSchema = z.object({
   generalScenarioPath: z.string().max(500).nullish(),
 });
 
+/**
+ * In an autonomous room, taking a character (impersonating one, adding one the
+ * operator plays, or handing one to the operator) turns the room into an
+ * ordinary chat for good. `true` confirms it; without it the action is refused
+ * with 409 `AUTONOMOUS_ROOM_CONVERSION_REQUIRED` and nothing changes (#671).
+ */
+const convertToSalonField = z.boolean().optional();
+
 export const updateParticipantSchema = z.object({
   participantId: z.uuid(),
   connectionProfileId: z.uuid().optional(),
@@ -103,6 +111,7 @@ export const updateParticipantSchema = z.object({
    * override and inherit from the character record again.
    */
   talkativeness: z.number().min(0.1).max(1.0).nullish(),
+  convertToSalon: convertToSalonField,
 });
 
 export const addParticipantSchema = z.object({
@@ -114,6 +123,7 @@ export const addParticipantSchema = z.object({
   hasHistoryAccess: z.boolean().optional(),
   joinScenario: z.string().nullish(),
   controlledBy: z.enum(['llm', 'user']).optional(),
+  convertToSalon: convertToSalonField,
   /**
    * Starting outfit selection for the added character. When omitted, the seat
    * arrives in the one default mode (`defaultOutfitMode`,
@@ -165,11 +175,14 @@ export const mergeConversationSchema = z.object({
  * The whole `PUT` body. Strict: a chat field sent at the top level instead of
  * under `chat` is a 400, not a silent strip — that is how "Announce Generated
  * Images" never saved (#176). Clients write through `lib/chat/patch-chat.ts`.
+ *
+ * Seats are added and edited only through `?action=add-participant` and
+ * `?action=update-participant`, which hold the room-conversion gate and
+ * `seatArrival`; the PUT body has no `addParticipant` / `updateParticipant`
+ * (#687), and strictness turns either into a 400.
  */
 export const chatUpdateRequestSchema = z.strictObject({
   chat: updateChatSchema.optional(),
-  updateParticipant: updateParticipantSchema.optional(),
-  addParticipant: addParticipantSchema.optional(),
   removeParticipantId: z.uuid().optional(),
   roleplayTemplateId: z.string().nullish(),
   imageProfileId: z.uuid().nullish(), // Chat-level image profile (shortcut, same as chat.imageProfileId)
@@ -201,6 +214,7 @@ export const removeTagSchema = z.object({
 
 export const impersonateSchema = z.object({
   participantId: z.uuid(),
+  convertToSalon: convertToSalonField,
 });
 
 export const stopImpersonateSchema = z.object({
@@ -253,6 +267,21 @@ export const toolResultSchema = z.object({
     id: z.string(),
     filename: z.string(),
   })).optional(),
+});
+
+/**
+ * `POST /api/v1/chats/[id]?action=keep-generated-images` (#593): the pictures
+ * the user chose in the Generate Image dialog, filed for the chat and entered
+ * in the transcript as the user's `generate_image` result.
+ */
+export const keepGeneratedImagesSchema = z.object({
+  /** The prompt the pictures were made from (the crafted one, when there was one). */
+  prompt: z.string().max(20000).optional(),
+  images: z.array(z.object({
+    /** The stored picture's link id, as the generate action answered it. */
+    id: z.string().min(1),
+    filename: z.string(),
+  })).min(1).max(40),
 });
 
 const STAFF_SENDER_ENUM = z.enum([
@@ -631,6 +660,11 @@ export const castingDefaultsQuery = z.object({
   projectId: z.string().optional(),
   continuationFromChatId: z.string().optional(),
   chatType: z.string().optional(),
+});
+
+/** `GET /api/v1/chats?action=existing`: which of these chat ids (comma-separated, at most 200) exist (#663). */
+export const existingChatsQuery = z.object({
+  ids: z.string(),
 });
 
 /** Describes what `GET /api/v1/chats/[id]?action=cost` reads; the handler does not parse with it. */

@@ -11,7 +11,7 @@ import { getServerSession, type ExtendedSession } from '@/lib/auth/session';
 import { getRepositoriesSafe, type RepositoryContainer } from '@/lib/repositories/factory';
 import { startupState, type StartupStop } from '@/lib/startup/startup-state';
 import { logger } from '@/lib/logger';
-import { validationError, serverError, badRequest, errorResponse } from '@/lib/api/responses';
+import { validationError, serverError, badRequest, errorResponse, glyphSvgErrorResponse } from '@/lib/api/responses';
 import { guardRequestBodyParsers, RequestBodyParseError } from '@/lib/api/request-body';
 import type { User } from '@/lib/schemas/types';
 import { ProjectStoreUnavailableError } from '@/lib/projects/project-store/schema';
@@ -216,6 +216,29 @@ export async function checkServerReadiness(): Promise<NextResponse | null> {
 }
 
 /**
+ * Run `run` only once the instance is ready — the readiness gate
+ * (`checkServerReadiness`) answers first, and its 423 / 503 is returned in
+ * place of `run`'s answer. For a context-free route whose reads must answer
+ * on the unlock and start-up screens but whose writes (or some actions) must
+ * wait like any other `/api/v1/` route's. `what` names the request in the
+ * debug log.
+ */
+export async function whenServerReady<T extends Response>(
+  what: string,
+  run: () => Promise<T>,
+): Promise<T | NextResponse> {
+  const notReady = await checkServerReadiness();
+  if (notReady) {
+    contextLogger.debug('Refusing a context-free request until the instance is ready', {
+      what,
+      status: notReady.status,
+    });
+    return notReady;
+  }
+  return run();
+}
+
+/**
  * Shared context-building logic: ensures server readiness, validates the
  * session, and resolves the user record. Returns either a ready context or an
  * early-exit response — callers check which they got before proceeding.
@@ -293,6 +316,9 @@ async function handleRouteError(
       });
       return badRequest(error.message);
     }
+    // A glyph SVG the sanitiser refused, from any surface's write.
+    const glyphRefusal = glyphSvgErrorResponse(error);
+    if (glyphRefusal) return glyphRefusal;
     const method = request.method;
     const url = new URL(request.url).pathname;
     // A project/group/character whose backing document store (or character vault)

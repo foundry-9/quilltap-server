@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * scripts/docs-only.sh is the one rule for "this change is documentation
  * only", shared by /commit's docs-only mode (which commits with --no-verify)
  * and CI's Test job (which skips the suites for a docs-only pull request).

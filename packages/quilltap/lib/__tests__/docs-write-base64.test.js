@@ -15,8 +15,6 @@
  *   - `delete` on a path the server answers 404 for is a no-op, not a failure.
  * Overwriting (`--force`) and deleting are destructive (spec 4.17 CLI surface
  * §5.5), so those lines carry --write; guards.test.js covers them without it.
- *
- * @jest-environment node
  */
 
 'use strict';

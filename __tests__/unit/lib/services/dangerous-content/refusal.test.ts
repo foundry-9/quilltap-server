@@ -88,6 +88,25 @@ describe('classifyRefusal — evidence precedence', () => {
     })
   })
 
+  it('puts the provider\'s own refusal sentence in the detail beside a moderation stop (#640)', () => {
+    expect(classifyRefusal({ finishReason: 'refusal', refusalText: '  I cannot help with that.  ' })).toEqual({
+      refused: true,
+      evidence: 'finish-reason',
+      detail: 'finish_reason: refusal — "I cannot help with that."',
+    })
+  })
+
+  it('ignores a refusal sentence without a moderation stop, and a blank one with it (#640)', () => {
+    expect(classifyRefusal({ finishReason: 'stop', refusalText: 'No.' }).refused).toBe(false)
+    expect(classifyRefusal({ finishReason: 'refusal', refusalText: '   ' }).detail).toBe('finish_reason: refusal')
+  })
+
+  it('keeps a long refusal sentence within 200 characters (#640)', () => {
+    const verdict = classifyRefusal({ finishReason: 'refusal', refusalText: 'I will not. '.repeat(50) })
+    expect(verdict.detail!.startsWith('finish_reason: refusal — "I will not.')).toBe(true)
+    expect(verdict.detail!.length).toBeLessThanOrEqual(200)
+  })
+
   it('infers a refusal only from an empty body on flagged content', () => {
     expect(classifyRefusal({ emptyBody: true, contentWasFlagged: true })).toMatchObject({
       refused: true,

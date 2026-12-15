@@ -54,6 +54,29 @@ const SDK_DOOR_FILES = [
 ]
 
 
+/**
+ * One layer block's restriction as a regular expression (#554). The `group`
+ * form uses gitignore semantics, where a `!` negation cannot re-include a path
+ * whose parent directory is already excluded, so a carve-out such as
+ * `lib/api/contract/**` inside a forbidden `lib/api` never took effect. Here an
+ * import is restricted when it matches a forbidden specifier (or sits under one)
+ * and matches no allowed one (nor sits under one), at any depth.
+ */
+const specifierRegex = (spec) =>
+  spec
+    .split(/(\/\*\*\/|\/\*\*$|\*)/)
+    .map((part) => {
+      if (part === '/**/') return '/(?:.*/)?'
+      if (part === '/**') return '/.+'
+      if (part === '*') return '[^/]*'
+      return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    })
+    .join('') + '(?:/.*)?'
+const layerRegex = (forbidden, allowed) => {
+  const any = (specs) => `(?:${[...new Set(specs)].map(specifierRegex).join('|')})`
+  return allowed.length > 0 ? `^(?!${any(allowed)}$)${any(forbidden)}$` : `^${any(forbidden)}$`
+}
+
 const TEST_FILES = ['**/__tests__/**', '**/__mocks__/**', '**/*.test.*', '**/*.spec.*']
 const appLeafFroms = [...new Set(layerBaseline.appLeaf.map((e) => e.from))].map(literalGlob)
 
@@ -83,26 +106,17 @@ function generatedLayerBlocks() {
   for (const layer of layerMap.layers.slice(0, -1)) {
     const r = rank.get(layer)
     const higher = (l) => rank.get(l) > r
-    // A single-file path rule at or below this layer that sits inside a higher
-    // lib/ directory (lib/profiles/names.ts): the bare directory
-    // pattern would exclude the file's parent, and a gitignore-style pattern
-    // cannot re-include a child of an excluded directory. That directory's own
-    // index import is restricted by exact name instead, so the negation below
-    // reaches the file, as the gate's resolver does.
-    const allowedFiles = layerMap.pathRules.filter((p) => !higher(p.layer) && !p.glob.endsWith('/**')).map((p) => p.glob)
-    const holdsAllowedFile = (entry) => !isLooseFile(entry) && allowedFiles.some((g) => g.startsWith(`lib/${entry}/`))
     const higherEntries = Object.entries(layerMap.lib).filter(([l]) => higher(l)).flatMap(([, entries]) => entries)
-    const forbidden = new Set([
-      ...higherEntries.flatMap((entry) => (holdsAllowedFile(entry) ? [`@/lib/${entry}/**`] : entryImports(entry))),
+    const forbidden = [
+      ...higherEntries.flatMap(entryImports),
       ...layerMap.pathRules.filter((p) => higher(p.layer)).flatMap((p) => globImports(p.glob)),
       ...layerMap.roots.filter((p) => higher(p.layer)).flatMap((p) => globImports(p.glob)),
       '@/app',
       '@/app/**',
-    ])
+    ]
     // A path rule at or below this layer that sits inside a higher entry stays importable.
-    const allowedInside = layerMap.pathRules.filter((p) => !higher(p.layer)).flatMap((p) => globImports(p.glob).map((g) => `!${g}`))
+    const allowedInside = layerMap.pathRules.filter((p) => !higher(p.layer)).flatMap((p) => globImports(p.glob))
     const message = `${layer} code may not import a higher layer (architecture/layers.json; the gate is ${LAYER_GATE}).`
-    const exactPaths = higherEntries.filter(holdsAllowedFile).map((entry) => ({ name: `@/lib/${entry}`, message }))
     const ignores = [
       ...TEST_FILES,
       ...layerMap.pathRules.filter((p) => p.layer !== layer).map((p) => p.glob),
@@ -118,18 +132,18 @@ function generatedLayerBlocks() {
         name: `quilltap/layers: ${layer} (lib/)`,
         files: libFiles,
         ignores,
-        rules: { 'no-restricted-imports': ['error', { paths: exactPaths, patterns: [{ group: [...forbidden, ...allowedInside], message }, ...SDK_DOOR_PATTERNS] }] },
+        rules: { 'no-restricted-imports': ['error', { patterns: [{ regex: layerRegex(forbidden, allowedInside), message }, ...SDK_DOOR_PATTERNS] }] },
       })
     }
     // Roots outside lib/ (app/api/ for the api layer) may import app/ at or below their own layer.
     const rootGlobs = layerMap.roots.filter((p) => p.layer === layer)
     if (rootGlobs.length > 0) {
-      const ownApp = layerMap.roots.filter((p) => !higher(p.layer) && p.glob.startsWith('app/')).flatMap((p) => globImports(p.glob).map((g) => `!${g}`))
+      const ownApp = layerMap.roots.filter((p) => !higher(p.layer) && p.glob.startsWith('app/')).flatMap((p) => globImports(p.glob))
       blocks.push({
         name: `quilltap/layers: ${layer} (${rootGlobs.map((p) => p.glob).join(', ')})`,
         files: rootGlobs.flatMap((p) => fileGlobs(p.glob)),
         ignores,
-        rules: { 'no-restricted-imports': ['error', { paths: exactPaths, patterns: [{ group: [...forbidden, ...allowedInside, ...ownApp], message }, ...SDK_DOOR_PATTERNS] }] },
+        rules: { 'no-restricted-imports': ['error', { patterns: [{ regex: layerRegex(forbidden, [...allowedInside, ...ownApp]), message }, ...SDK_DOOR_PATTERNS] }] },
       })
     }
   }

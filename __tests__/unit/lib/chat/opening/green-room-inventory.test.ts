@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The Green Room's inventory pass at arrival, over the in-memory store: what
  * is offered (no archetypes, no archived objects, no closed project shelf),
  * that the choice is equipped silently and wins over a continuation's copy,

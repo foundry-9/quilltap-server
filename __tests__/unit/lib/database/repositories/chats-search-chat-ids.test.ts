@@ -1,8 +1,6 @@
 /**
  * `findChatIdsWithMessageText` against a real SQLite connection, with and
  * without the `chatIds` scope a character's Conversations tab passes (#523).
- *
- * @jest-environment node
  */
 
 jest.mock('@/lib/logger', () => ({

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Atlas mutations (atlas spec §5.2): the per-tier name rule, alias
  * normalisation, archive/restore, duplicate, folder filing and copies.
  */

@@ -2,13 +2,13 @@
  * Filesystem Scanner
  *
  * Walks the files directory and returns inventory of physical files.
- * Used by reconciliation and the files API to show real directory contents.
+ * Used by the stray-file survey (`lib/files/stray-files.ts`), which reads
+ * the directory itself to find files loose in no store.
  *
  * @module file-storage/scanner
  */
 
-import { readFile, stat } from 'fs/promises';
-import { sha256OfBuffer } from '@/lib/utils/sha256';
+import { stat } from 'fs/promises';
 import { join, extname } from 'path';
 import { createLogger } from '@/lib/logging/create-logger';
 import { walkTree } from '@/lib/files/walk';
@@ -99,13 +99,17 @@ function shouldSkipFile(name: string): boolean {
 }
 
 /**
- * Directories created by the v4.3 / v4.4 migration sweep as safety-net copies
- * of files that were moved into document-store mounts. The reconciler must not
- * walk them: their contents are not live storage, and their parent-directory
- * names are not parseable as projectIds.
+ * Directories the store migrations (v4.3 onward) left as safety-net copies of
+ * files they moved into document stores: `<projectId>_doc_store_archive`,
+ * `_general/_uploads_archive`, `story-backgrounds_archive` and the like, and
+ * a second pass's `…_archive_v2` (or, past `_v99`, `…_archive_<uuid>`) when
+ * the plain name was taken. Their contents are not live storage and never
+ * strays, so the scan does not walk them.
  */
+const MIGRATION_ARCHIVE_DIR = /_archive(?:_v\d+|_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$/i;
+
 function isMigrationArchiveDir(name: string): boolean {
-  return name.endsWith('_doc_store_archive') || name.endsWith('_archive');
+  return MIGRATION_ARCHIVE_DIR.test(name);
 }
 
 /**
@@ -114,7 +118,8 @@ function isMigrationArchiveDir(name: string): boolean {
  * Returns all files and directories found, excluding:
  * - `_thumbnails/` directory
  * - Migration archive directories (`<projectId>_doc_store_archive/` at the top
- *   level, and `*_archive/` siblings under `_general/`)
+ *   level, `*_archive/` siblings under `_general/`, and their `_vN` second
+ *   passes)
  * - Hidden files (starting with `.`)
  * - Legacy `.meta.json` sidecar files
  *
@@ -171,15 +176,4 @@ export async function scanDirectory(
   );
 
   return results;
-}
-
-/**
- * Compute SHA-256 hash of a file
- *
- * @param absolutePath - Full path to the file
- * @returns Hex-encoded SHA-256 digest
- */
-export async function computeSha256(absolutePath: string): Promise<string> {
-  const content = await readFile(absolutePath);
-  return sha256OfBuffer(content);
 }

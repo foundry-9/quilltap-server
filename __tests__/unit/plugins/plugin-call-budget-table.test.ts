@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The call-budget table in `@quilltap/plugin-sdk/runtime`
  * (refactor-4-17-first-party-plugins.md §5.5, #484): one budget per kind of
  * non-chat provider call, a fetch signal that fires at it, and SDK options

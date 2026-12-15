@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * add-memory-superseded-at-v1 (bug 225) — adds `memories.supersededAt`, the
  * cold-retention clock, and backfills it from `updatedAt` for rows that
  * already carry a `supersededById`. Rows that are not superseded stay null,

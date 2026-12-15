@@ -1,8 +1,4 @@
 /**
- * @jest-environment node
- */
-
-/**
  * Send-message request helpers.
  *
  * These builders exist for exactly one reason: two POST routes

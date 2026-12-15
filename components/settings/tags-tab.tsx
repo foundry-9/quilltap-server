@@ -12,6 +12,7 @@ import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { DeleteConfirmPopover } from '@/components/ui/DeleteConfirmPopover'
 import { ErrorAlert } from '@/components/ui/ErrorAlert'
 import { useDraft } from '@/lib/hooks/use-draft'
+import { GlyphEditor, glyphSvgRefusal } from '@/components/ui/glyph-editor'
 import { compareTitles } from '@/lib/utils/title-sort'
 
 interface TagUsageCount {
@@ -37,29 +38,35 @@ const EMPTY_TAGS: TagOption[] = []
 type TagPatch = { visualStyle?: TagVisualStyle | null; quickHide?: boolean }
 
 /**
- * A tag's emoji, typed into a local draft and saved on blur or Enter — never
- * per keystroke, and never disabled while a save is pending, which used to
- * drop focus and the next character (#251).
+ * A tag's glyph: its emoji (saved when the field commits, on blur or Enter)
+ * and its SVG (a local draft, saved when the box loses focus, a file is
+ * chosen, or Clear) — never per keystroke, and never disabled while a save is
+ * pending, which used to drop focus and the next character (#251).
  */
-function TagEmojiField({ value, onCommit }: { value: string; onCommit: (emoji: string | null) => void }) {
-  const [draft, setDraft] = useDraft(value)
-  const commit = () => {
-    const next = draft.trim()
-    if (next !== draft) setDraft(next)
-    if (next !== value) onCommit(next || null)
-  }
+function TagGlyphField({
+  emoji,
+  svg,
+  svgError,
+  onCommit,
+}: {
+  emoji: string
+  svg: string
+  svgError: string | null
+  onCommit: (patch: { emoji?: string | null; svg?: string | null }) => void
+}) {
+  const [svgDraft, setSvgDraft] = useDraft(svg)
   return (
-    <input
-      type="text"
-      maxLength={8}
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') commit()
+    <GlyphEditor
+      emoji={emoji}
+      svg={svgDraft}
+      svgError={svgError}
+      previewSize="sm"
+      onChange={(patch, { final }) => {
+        if (patch.emoji !== undefined && patch.emoji !== emoji) onCommit({ emoji: patch.emoji || null })
+        if (patch.svg === undefined) return
+        setSvgDraft(patch.svg)
+        if (final && patch.svg.trim() !== svg) onCommit({ svg: patch.svg.trim() || null })
       }}
-      placeholder="😀"
-      className="qt-input mt-1 block w-full text-sm"
     />
   )
 }
@@ -71,6 +78,8 @@ export default function TagsTab() {
   const [selectedTagId, setSelectedTagId] = useState('')
   const [quickHideSavingId, setQuickHideSavingId] = useState<string | null>(null)
   const [deleteConfirming, setDeleteConfirming] = useState<string | null>(null)
+  // The server's refusal of a tag's SVG, shown under its box until the next edit.
+  const [svgErrors, setSvgErrors] = useState<Record<string, string>>({})
   const colorDebounceTimers = useRef<Map<string, NodeJS.Timeout>>(new Map())
   // Colour edits waiting on the debounce, per tag. Only these fields are
   // pending; the rest of the style is read from the cache when the save goes
@@ -136,13 +145,25 @@ export default function TagsTab() {
       const saved = tag.visualStyle ?? null
       patchCachedTag(tagId, { visualStyle: saved && pending ? { ...saved, ...pending } : saved })
 
+      setSvgErrors((prev) => {
+        if (!(tagId in prev)) return prev
+        const next = { ...prev }
+        delete next[tagId]
+        return next
+      })
       showSuccessToast('Tag style saved')
     } catch (err) {
+      const refusal = glyphSvgRefusal(err)
+      if (refusal) {
+        setSvgErrors((prev) => ({ ...prev, [tagId]: refusal }))
+        // The refused SVG never landed: take the cached style back to the server's.
+        void mutateTags()
+      }
       showErrorToast(apiErrorMessage(err, 'An error occurred'))
     } finally {
       setTagSaving(null)
     }
-  }, [updateTagAsync, patchCachedTag])
+  }, [updateTagAsync, patchCachedTag, mutateTags])
 
   const handleTagStyleFieldChange = useCallback((tagId: string, updates: Partial<TagVisualStyle>) => {
     if (!tagOptions.some(t => t.id === tagId)) return
@@ -277,7 +298,7 @@ export default function TagsTab() {
       <div>
         <h2 className="qt-heading-3 mb-4">Tag Appearance</h2>
         <p className="qt-text-secondary mb-4">
-          Map tags to custom emojis and colors. Tags without a custom style use the default gray border/background and show only the tag name.
+          Map tags to custom emojis, SVG icons and colors. Tags without a custom style use the default gray border/background and show only the tag name.
         </p>
 
         <div className="space-y-4">
@@ -330,13 +351,12 @@ export default function TagsTab() {
                     </div>
 
                     <div className="space-y-3">
-                      <label className="block qt-text-label qt-text">
-                        Emoji
-                        <TagEmojiField
-                          value={mergedStyle.emoji ?? ''}
-                          onCommit={(emoji) => handleTagStyleFieldChange(tag.id, { emoji })}
-                        />
-                      </label>
+                      <TagGlyphField
+                        emoji={mergedStyle.emoji ?? ''}
+                        svg={mergedStyle.svg ?? ''}
+                        svgError={svgErrors[tag.id] ?? null}
+                        onCommit={(patch) => handleTagStyleFieldChange(tag.id, patch)}
+                      />
 
                       <div className="space-y-2 pt-1">
                         <label className="flex items-center gap-2 qt-text-label qt-text">
@@ -344,10 +364,10 @@ export default function TagsTab() {
                             type="checkbox"
                             checked={mergedStyle.emojiOnly ?? false}
                             onChange={(e) => handleTagStyleFieldChange(tag.id, { emojiOnly: e.target.checked })}
-                            disabled={isSaving || !mergedStyle.emoji}
+                            disabled={isSaving || !(mergedStyle.emoji || mergedStyle.svg)}
                             className="qt-checkbox"
                           />
-                          <span>Show emoji only</span>
+                          <span>Show icon only</span>
                         </label>
 
                         <label className="flex items-center gap-2 qt-text-label qt-text">

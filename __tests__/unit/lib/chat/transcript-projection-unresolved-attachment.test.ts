@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Refactor 4.17, Phase 5 — a message whose `attachments` name nothing (a
  * retired `files.id`, a row whose bytes are gone) still renders in the Salon
  * transcript: the unresolved id is left out, and the message's other

@@ -59,6 +59,7 @@ import { lookupConversationsToolDefinition } from '@/lib/tools/lookup-conversati
 import { lookupGroupToolDefinition, lookupProjectToolDefinition } from '@/lib/tools/lookup-group-tool';
 import { lookupAtlasToolDefinition, lookupWardrobeToolDefinition } from '@/lib/tools/lookup-wardrobe-tool';
 import { lookupChatStateToolDefinition } from '@/lib/tools/lookup-chat-state-tool';
+import { lookupPicturesToolDefinition } from '@/lib/tools/lookup-pictures-tool';
 import {
   wardrobeListToolDefinition,
 } from '@/lib/tools/wardrobe-list-tool';
@@ -593,6 +594,7 @@ export async function buildToolsForProvider(
     universalTools.push(lookupWardrobeToolDefinition as UniversalTool);
     universalTools.push(lookupAtlasToolDefinition as UniversalTool);
     universalTools.push(lookupChatStateToolDefinition as UniversalTool);
+    universalTools.push(lookupPicturesToolDefinition as UniversalTool);
   }
 
   // Read-only SQL access — the operator's surfaces only. Execution is

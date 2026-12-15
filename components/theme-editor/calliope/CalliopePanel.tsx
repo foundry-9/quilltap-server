@@ -10,10 +10,16 @@
  * Streams through the console engine's frames (the Brahma Console's streaming
  * and attachment hooks, pointed at her route).
  *
+ * A picture her model cannot read (#657): the composer shows, beside it, the
+ * describer the server would send it to (`useCalliopePictureRoute`); Send
+ * echoes what was shown, and a stale name or a failed description comes back
+ * refused with nothing sent, the draft and the picture kept, and the next
+ * describer named. Removing or adding a picture starts the order over.
+ *
  * @module components/theme-editor/calliope/CalliopePanel
  */
 
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Icon } from '@/components/ui/icon'
 import { BaseModal } from '@/components/ui/BaseModal'
@@ -25,6 +31,8 @@ import { ModelPicker } from '@/components/brahma-console/ModelPicker'
 import { useBrahmaConsoleStreaming } from '@/components/brahma-console/hooks/useBrahmaConsoleStreaming'
 import { useConsoleAttachments } from '@/components/brahma-console/hooks/useConsoleAttachments'
 import { useConnectionProfiles } from '@/hooks/useConnectionProfiles'
+import { expectedFromRoute, isPictureRefusal, type PictureRefusal } from '@/lib/console-engine/picture-consent'
+import { pictureLine } from './picture-line'
 import {
   CALLIOPE_API,
   createCalliopeChat,
@@ -33,6 +41,7 @@ import {
   setCalliopeModel,
   useCalliopeChats,
   useCalliopeMessages,
+  useCalliopePictureRoute,
   type CalliopeChatSummary,
   type ProposalView,
 } from './api'
@@ -57,6 +66,14 @@ export interface CalliopePanelProps {
   seed: { text: string; nonce: number } | null
   actions: CalliopeProposalActions
   onClose: () => void
+}
+
+/** The describers tried on the composer's pictures, and the one that failed last. */
+interface PictureAttempts {
+  /** The pictures these attempts belong to (their ids, joined); another set starts over. */
+  setKey: string
+  tried: string[]
+  failedName: string | null
 }
 
 function askAgainText(p: ProposalView): string {
@@ -100,6 +117,35 @@ export function CalliopePanel({ draftId, draftName, seed, actions, onClose }: Ca
   })
   const { sendMessage, isStreaming, error: streamError } = streaming
 
+  // The pictures waiting in the composer, and what has been tried on them.
+  const pending = attachments.pending
+  const pictureIds = useMemo(
+    () => pending.filter((p) => p.status === 'ready' && p.id && p.mimeType.startsWith('image/')).map((p) => p.id as string),
+    [pending],
+  )
+  const pictureSetKey = pictureIds.join(',')
+  const [attempts, setAttempts] = useState<PictureAttempts>({ setKey: '', tried: [], failedName: null })
+  const currentAttempts = useMemo<PictureAttempts>(
+    () => (attempts.setKey === pictureSetKey ? attempts : { setKey: pictureSetKey, tried: [], failedName: null }),
+    [attempts, pictureSetKey],
+  )
+  const pictureRoute = useCalliopePictureRoute(chatId, currentAttempts.tried, pictureIds.length > 0)
+  const shownRoute = pictureIds.length > 0 ? pictureRoute.data : undefined
+  const attachmentNote = pictureLine(shownRoute, currentAttempts.failedName)
+
+  /** A refused Send: show what the server offers next, keep the draft. */
+  const applyPictureRefusal = useCallback(
+    (forChatId: string, setKey: string, previous: PictureAttempts, refusal: PictureRefusal) => {
+      queryClient.setQueryData(queryKeys.calliope.pictureRoute(forChatId, refusal.tried), refusal.route)
+      setAttempts({
+        setKey,
+        tried: refusal.tried,
+        failedName: refusal.reason === 'not-described' ? refusal.failed?.name ?? null : previous.failedName,
+      })
+    },
+    [queryClient],
+  )
+
   // The transcript reloads when a turn closes, however it closed.
   const [wasStreaming, setWasStreaming] = useState(false)
   if (wasStreaming !== isStreaming) {
@@ -107,8 +153,9 @@ export function CalliopePanel({ draftId, draftName, seed, actions, onClose }: Ca
     if (!isStreaming) refresh(chatId)
   }
 
+  /** Resolves true when the message went (the composer clears), false when it stays. */
   const handleSend = useCallback(
-    async (content: string, fileIds?: string[]) => {
+    async (content: string, fileIds?: string[]): Promise<boolean> => {
       let id = chatId
       if (!id) {
         try {
@@ -118,12 +165,34 @@ export function CalliopePanel({ draftId, draftName, seed, actions, onClose }: Ca
           refresh(null)
         } catch (err) {
           showErrorToast(apiErrorMessage(err, 'Calliope could not be summoned.'))
-          return
+          return false
         }
       }
-      await sendMessage(content, fileIds, id)
+      const chatForSend = id
+      // Pictures go with what the composer showed, so the server can refuse a
+      // name the user never saw (a stale one, or a second click made before
+      // the next name was on screen).
+      const withPictures = pictureIds.some((pid) => fileIds?.includes(pid))
+      const sentAttempts = currentAttempts
+      const sentSetKey = pictureSetKey
+      const body = withPictures
+        ? { pictureRoute: { tried: sentAttempts.tried, ...(shownRoute ? { expected: expectedFromRoute(shownRoute) } : {}) } }
+        : undefined
+      return new Promise<boolean>((resolve) => {
+        void sendMessage(content, fileIds, chatForSend, {
+          body,
+          onAccepted: () => resolve(true),
+          onRefused: (status, errorBody) => {
+            const details = (errorBody as { details?: unknown } | null)?.details
+            if (status !== 409 || !isPictureRefusal(details)) return false
+            applyPictureRefusal(chatForSend, sentSetKey, sentAttempts, details)
+            resolve(false)
+            return true
+          },
+        }).finally(() => resolve(true))
+      })
     },
-    [chatId, draftId, refresh, sendMessage],
+    [chatId, draftId, refresh, sendMessage, pictureIds, currentAttempts, pictureSetKey, shownRoute, applyPictureRefusal],
   )
 
   const startNew = () => {
@@ -136,6 +205,8 @@ export function CalliopePanel({ draftId, draftName, seed, actions, onClose }: Ca
     try {
       await setCalliopeModel(chatId, profileId)
       refresh(null)
+      // Whether a waiting picture is read or described depends on the model.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.calliope.pictureRoutes })
     } catch (err) {
       showErrorToast(apiErrorMessage(err, 'The engine could not be changed.'))
     }
@@ -260,7 +331,8 @@ export function CalliopePanel({ draftId, draftName, seed, actions, onClose }: Ca
       />
 
       <HelpChatComposer
-        onSend={(content, fileIds) => void handleSend(content, fileIds)}
+        onSend={handleSend}
+        attachmentNote={attachmentNote}
         disabled={isStreaming || messages.isFetching && !data}
         placeholder="Describe the look you are after…"
         attachments={attachments}

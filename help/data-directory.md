@@ -40,6 +40,7 @@ The path also appears in the footer at the bottom of the page. Click it to copy 
 | `data/backups/` | Physical database backups. |
 | `files/` | Uploaded files, images and attachments. |
 | `logs/` | Application logs for troubleshooting. |
+| `terminals/` | Where a chat terminal starts. Quilltap leaves what you create here alone. See [Ariel](ariel.md). |
 | `plugins/npm/` | Plugins installed from npm. |
 | `plugins/dev/` | Plugins you place by hand, such as one you are writing. Quilltap follows symbolic links here. See [Plugins](plugins.md). |
 | `themes/` | Installed theme bundles. |

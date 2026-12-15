@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The name roster's grep fence: a scan for people goes through
  * `lib/chat/name-roster.ts`. A matcher built per person lets "Marie" claim the
  * first word of "Marie Red Cloud", which is how two characters who share part
@@ -46,7 +44,7 @@ it('every scan that reads people’s names in text asks the roster whose they ar
     'lib/chat/absent-mentions.ts',
     'lib/chat/turn-manager/skip-signal.ts',
     'lib/memory/about-character-resolution.ts',
-    'lib/background-jobs/handlers/story-background.ts',
+    'lib/services/scene-picture/prepare.ts',
   ]
   const users = grep("from '@/lib/chat/name-roster'", SOURCE)
   for (const reader of readers) expect(users).toContain(reader)

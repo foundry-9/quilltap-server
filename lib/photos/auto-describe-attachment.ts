@@ -44,6 +44,20 @@ export interface AutoDescribeInput {
   /** The chat the image arrived in, if any — its Concierge state decides whether the uncensored vision fallback may stand in. */
   chatId?: string | null;
   repos: ReturnType<typeof getRepositories>;
+  /**
+   * Put the bytes to the vision model even when a generation prompt or
+   * caption is on file (`describe_image` with `look: true`, #661). Without
+   * it the describer reuses what is on file, as the upload path always has.
+   */
+  freshLook?: boolean;
+  /**
+   * Write the result onto the blank links to these bytes (default true).
+   * False returns what the vision model saw and writes nothing — the caption
+   * guard below protects the write, so it is skipped too. `describe_image`
+   * passes false for a picture whose caption is a label (#661): an existing
+   * description is never overwritten.
+   */
+  save?: boolean;
 }
 
 export interface AutoDescribeOutput {
@@ -68,12 +82,15 @@ const EMPTY_RESULT: AutoDescribeOutput = {
  * Run the describe pipeline for a single stored file. Safe to call repeatedly
  * — when the file already carries a caption (its link's, or for a file stored
  * before refactor 4.17 Phase 8 part 2 its `files` row's), the call
- * short-circuits before invoking the vision LLM.
+ * short-circuits before invoking the vision LLM. With `save: false` it always
+ * describes and never writes.
  */
 export async function autoDescribeChatImageAttachment(
   input: AutoDescribeInput
 ): Promise<AutoDescribeOutput> {
   const { linkId, userId, repos, chatId } = input;
+  const freshLook = input.freshLook ?? false;
+  const save = input.save ?? true;
 
   const [record] = await findStoredFilesByLinkIds([linkId], repos);
   if (!record) {
@@ -88,8 +105,8 @@ export async function autoDescribeChatImageAttachment(
   if (!link.sha256) {
     return { ...EMPTY_RESULT, skipReason: 'no-sha' };
   }
-  const caption = await storedFileCaption(link, repos);
-  if (caption && caption.trim().length > 0) {
+  const caption = storedFileCaption(link);
+  if (save && caption && caption.trim().length > 0) {
     logger.debug('auto-describe: the stored file already has a caption', { linkId });
     return { ...EMPTY_RESULT, skipReason: 'already-described' };
   }
@@ -110,7 +127,8 @@ export async function autoDescribeChatImageAttachment(
     data: buffer.toString('base64'),
   };
 
-  const result = await generateImageDescription(fileAttachment, repos, userId, { chatId });
+  logger.debug('auto-describe: sending the picture to the describer', { linkId, freshLook, save });
+  const result = await generateImageDescription(fileAttachment, repos, userId, { chatId, freshLook });
   if (result.type !== 'image_description' || !result.imageDescription) {
     logger.info('auto-describe: vision describe did not produce a description', {
       linkId,
@@ -121,6 +139,15 @@ export async function autoDescribeChatImageAttachment(
   }
 
   const description = result.imageDescription.trim();
+
+  if (!save) {
+    logger.info('auto-describe: described without saving', {
+      linkId,
+      descriptionLength: description.length,
+      usedUncensoredFallback: result.processingMetadata?.usedUncensoredFallback ?? false,
+    });
+    return { linksUpdated: 0, description };
+  }
 
   // Update every "blank" hard link to these bytes — chat uploads, project
   // uploads, etc. — with the description as both per-mount metadata

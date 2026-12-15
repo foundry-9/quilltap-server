@@ -42,7 +42,8 @@ import {
 } from '@/lib/tools/handlers/doc-edit/shared';
 import { getAccessibleMountPoints, resolveSelfVaultMountPointId, SELF_VAULT_TOKEN } from '@/lib/doc-edit/path-resolver';
 import type { DocFileInfo } from '@/lib/tools/doc-list-files-tool';
-import { buildBlobUrl, listChatGallery } from '@/lib/photos/chat-gallery';
+import { listChatGallery } from '@/lib/photos/chat-gallery';
+import { buildMountBlobUrl } from '@/lib/files/mount-file-url';
 import { parseKeptImageFrontmatter } from '@/lib/photos/keep-image-markdown';
 import { isPhotosRelativePath } from '@/lib/photos/photos-paths';
 import { resolveGroupMountsForCharacter } from '@/lib/mount-index/tiered-mount-pool';
@@ -665,7 +666,7 @@ async function imageChoices(ctx: FormContext, from: 'chat' | 'album' | 'both'): 
         label: meta.caption ? snippet(meta.caption, 80) : (link.relativePath.split('/').pop() ?? link.id),
         detail: ['kept', shortDate(String(link.createdAt)), meta.tags.length > 0 ? meta.tags.join(', ') : null].filter(Boolean).join(' · '),
         group: 'In this character\'s album',
-        thumbnail: buildBlobUrl(vaultId, link.relativePath),
+        thumbnail: buildMountBlobUrl(vaultId, link.relativePath),
       });
     }
   }

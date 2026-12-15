@@ -50,6 +50,10 @@ export {
   staleChatDaysFromSetting,
 } from '@/lib/background-jobs/maintenance/retention-windows';
 
+// The conversation-chunk budget and its measure (`maintenance status` counts
+// the chunks a server re-render would split).
+export { CHUNK_CHAR_BUDGET, exceedsChunkBudget } from '@/lib/scriptorium/chunk-measure';
+
 // Which instance: the one resolver, the OS default folders, `~` expansion.
 export {
   DOCKER_INSTANCE_ROOT,
@@ -119,6 +123,7 @@ export { compareVersions } from '@/lib/utils/semver';
 export {
   CHAT_MESSAGE_VISIBILITY_LEVELS,
   chatMessageVisibilitySql,
+  chatMessageLiveSwipeSql,
 } from '@/lib/database/backends/sqlite/chat-message-visibility';
 export { buildFtsMatchExpression, tokenizeLikeUnicode61 } from '@/lib/database/repositories/fts-query';
 export { escapeLikeLiteral } from '@/lib/database/repositories/like-escape';

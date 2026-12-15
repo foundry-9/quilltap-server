@@ -12,6 +12,7 @@ export {
   createContextParamsHandler,
   createContextFreeHandler,
   checkServerReadiness,
+  whenServerReady,
   exists,
   type RequestContext,
   type ContextHandler,
@@ -32,11 +33,7 @@ export {
 } from './actions';
 
 // File path utilities
-export {
-  getFilePath,
-  getAvatarPath,
-  buildFileReference,
-} from './file-path';
+export { getFilePath } from './file-path';
 
 // Data enrichment utilities
 export {

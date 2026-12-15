@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * The raw-SVG renderer: refuses a non-<svg> root, and sizes a drawing to fit
  * its container without losing its proportions.
  */

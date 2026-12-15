@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The chat ledgers' shared read and logging plumbing.
  */
 

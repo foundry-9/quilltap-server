@@ -93,6 +93,12 @@ jest.mock('@/lib/pascal/custom-tools', () => ({
   resolveCustomToolRoster: jest.fn(),
 }))
 
+// Standing facts read history documents through the documents core, which
+// loads converters that do not survive the mocked fs.
+jest.mock('@/lib/chat/context/standing-facts', () => ({
+  resolveStandingFactsSection: jest.fn(async () => null),
+}))
+
 import fs from 'fs'
 import {
   executeSelfInventoryTool,

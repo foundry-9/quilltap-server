@@ -1,7 +1,5 @@
 /**
  * The public identity — known facts first, then the author's identity text.
- *
- * @jest-environment node
  */
 
 import {

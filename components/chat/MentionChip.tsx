@@ -25,6 +25,7 @@ import { createContext, useContext, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Tooltip } from '@/components/ui/Tooltip'
+import { Glyph } from '@/components/ui/glyph'
 import { MENTION_OPEN, splitMentionMarkers } from '@/lib/chat/mention-markers'
 import type { AtlasCard, AtlasOrigin } from '@/lib/schemas/atlas.types'
 
@@ -36,6 +37,8 @@ export interface AbsentMentionChip {
   text: string
   /** Longer names that hold `text` inside them; the chip passes over an occurrence within one. */
   longer?: string[]
+  /** The name they go by here, when they are in the room in disguise (the operator's sidebar row only). */
+  disguisedAs?: string
   card: {
     name: string
     aliases: string[]
@@ -82,7 +85,10 @@ function atlasTierLabel(origin: AtlasOrigin): string {
 export function AtlasCardView({ card, hint = 'click to pin' }: { card: AtlasCard; hint?: string }) {
   return (
     <div className="qt-tooltip-body">
-      <div className="qt-tooltip-title">{card.name}</div>
+      <div className="qt-tooltip-title inline-flex items-center gap-1">
+        <Glyph svg={card.svg} emoji={card.emoji} size="inherit" />
+        {card.name}
+      </div>
       {card.imageFileId && (
         <img
           className="qt-tooltip-image"

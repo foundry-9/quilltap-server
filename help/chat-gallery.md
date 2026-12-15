@@ -23,7 +23,7 @@ Every picture in the conversation falls into one of seven kinds:
 - **Backgrounds**: every story background made for this chat, not only the one currently showing.
 - **Avatars**: portraits repainted during the chat when a character changed outfit or circumstances. All of them appear, and the one currently worn is marked. If the same outfit was already painted for another chat, that picture is reused and still appears here.
 - **Portraits**: each character's standing portrait. These belong to the characters, and the gallery only shows them.
-- **Generated**: pictures made in this chat, either by a character using `generate_image` or by you through the Generate Image dialog.
+- **Generated**: pictures made in this chat, either by a character using `generate_image` or by you through the Generate Image dialog. From the dialog, only the pictures you kept with **Attach Chosen** are filed with the chat.
 - **Attached**: pictures you uploaded, files you added from the library, and plates the Librarian fetched from a document store.
 - **Kept**: pictures a character brought back out of a photo album.
 - **Inline**: pictures placed in a message's text with a Markdown image link, rather than attached to a message.

@@ -1,11 +1,72 @@
 /**
  * SillyTavern Character Import/Export
- * Supports SillyTavern V2 character format
+ *
+ * Reads every character file SillyTavern itself accepts as a card:
+ *
+ * - Character Card V3 (`chara_card_v3`) and V2 (`chara_card_v2`) JSON;
+ * - V1 / TavernAI JSON (the fields at the top level, no `spec`);
+ * - Pygmalion / Gradio JSON (`char_name`, `char_persona`, …);
+ * - PNG cards (base64 JSON in `ccv3` / `chara` tEXt chunks; see
+ *   `png-card-chunks.ts`);
+ * - CharX archives (`.charx`; see `charx.ts`).
+ *
+ * Writes what SillyTavern writes: a V2 card for JSON (with the V1 fields
+ * mirrored at the top level for older readers), and a PNG carrying both a V2
+ * `chara` chunk and a V3 `ccv3` chunk.
  */
 
+import zlib from 'zlib'
+import sharp from 'sharp'
 import { logger } from '@/lib/logger'
 import { toError } from '@/lib/error-utils'
+import { assemblePng, isPng, readCardFromPng, writeCardToPng } from './png-card-chunks'
+import { isZip, readCharX } from './charx'
+import { buildCharacterBookFromAtlas, type ExportableAtlasEntry } from './lorebook'
+import { resolveDefaultSystemPrompt } from '@/lib/characters/default-system-prompt'
 
+/** One entry in an embedded lorebook (`character_book.entries`). */
+export interface STCharacterBookEntry {
+  keys: string[]
+  content: string
+  extensions?: Record<string, unknown>
+  enabled: boolean
+  insertion_order: number
+  case_sensitive?: boolean
+  use_regex?: boolean
+  constant?: boolean
+  name?: string
+  priority?: number
+  id?: number | string
+  comment?: string
+  selective?: boolean
+  secondary_keys?: string[]
+  position?: 'before_char' | 'after_char'
+  [key: string]: unknown
+}
+
+export interface STCharacterBook {
+  name?: string
+  description?: string
+  scan_depth?: number
+  token_budget?: number
+  recursive_scanning?: boolean
+  extensions?: Record<string, unknown>
+  entries: STCharacterBookEntry[]
+  [key: string]: unknown
+}
+
+/** An asset listed on a V3 card. */
+export interface STCardAsset {
+  type: string
+  uri: string
+  name: string
+  ext: string
+}
+
+/**
+ * The card's `data` object: every V2 field, plus the V3 additions as optional.
+ * Unknown keys are kept so a card survives the round trip.
+ */
 export interface STCharacterV2 {
   name: string
   description: string
@@ -16,40 +77,167 @@ export interface STCharacterV2 {
   creator_notes?: string
   system_prompt?: string
   post_history_instructions?: string
+  alternate_greetings?: string[]
+  character_book?: STCharacterBook
   tags?: string[]
   creator?: string
   character_version?: string
   extensions?: Record<string, any>
-  // Additional V2 spec fields
-  alternate_greetings?: string[]
-  character_book?: any
+  // V3 additions
+  assets?: STCardAsset[]
+  nickname?: string
+  creator_notes_multilingual?: Record<string, string>
+  source?: string[]
+  group_only_greetings?: string[]
+  creation_date?: number
+  modification_date?: number
+  // Quilltap's own addition, ignored by other readers
   title?: string
   [key: string]: any
 }
 
+/** V2 card as SillyTavern writes it: `data` plus the V1 fields mirrored on top. */
 export interface STCharacterCard {
   spec: 'chara_card_v2'
   spec_version: '2.0'
   data: STCharacterV2
+  name?: string
+  description?: string
+  personality?: string
+  scenario?: string
+  first_mes?: string
+  mes_example?: string
+  creatorcomment?: string
+  tags?: string[]
+  talkativeness?: number
+  [key: string]: any
+}
+
+export interface STCharacterCardV3 {
+  spec: 'chara_card_v3'
+  spec_version: '3.0'
+  data: STCharacterV2 & { group_only_greetings: string[] }
+}
+
+/** A character file read into card data, plus the portrait it carried. */
+export interface ParsedSTCharacterFile {
+  data: STCharacterV2
+  /** Which format the file was. */
+  format: 'png' | 'charx' | 'json'
+  avatar: { bytes: Buffer; contentType: string; ext: string } | null
+}
+
+function asString(value: unknown): string {
+  return typeof value === 'string' ? value : ''
+}
+
+function asStringArray(value: unknown): string[] {
+  if (Array.isArray(value)) return value.filter((v): v is string => typeof v === 'string')
+  if (typeof value === 'string') {
+    return value.split(',').map((v) => v.trim()).filter(Boolean)
+  }
+  return []
 }
 
 /**
- * Import SillyTavern character data to internal format
+ * Turn any SillyTavern-accepted card JSON into card `data`. Throws when the
+ * object is not a card in any of the known shapes.
  */
-export function importSTCharacter(stData: STCharacterV2 | STCharacterCard) {
-  // Handle both direct V2 format and card format
-  const data = 'data' in stData ? stData.data : stData
+export function normalizeSTCardData(raw: unknown): STCharacterV2 {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('Character data must be a JSON object')
+  }
+  const obj = raw as Record<string, any>
 
-  // mes_example can be an array or string in SillyTavern format
-  // Convert to JSON string for storage
-  let exampleDialogues = ''
-  if (data.mes_example) {
-    exampleDialogues = Array.isArray(data.mes_example)
-      ? JSON.stringify(data.mes_example)
-      : data.mes_example
+  // V2 / V3: the card lives in `data`. Some tools omit `spec` but keep `data`.
+  if (obj.data && typeof obj.data === 'object' && !Array.isArray(obj.data) && (obj.spec || obj.data.name !== undefined)) {
+    const data = obj.data as Record<string, any>
+    if (typeof data.name !== 'string') {
+      throw new Error(`The ${obj.spec ?? 'character'} card has no name`)
+    }
+    return {
+      ...data,
+      name: data.name,
+      description: asString(data.description),
+      personality: asString(data.personality),
+      scenario: asString(data.scenario),
+      first_mes: asString(data.first_mes),
+      mes_example: Array.isArray(data.mes_example) ? JSON.stringify(data.mes_example) : asString(data.mes_example),
+      tags: asStringArray(data.tags),
+    } as STCharacterV2
   }
 
-  // Build systemPrompts array from ST system_prompt if present
+  // V1 / TavernAI: the fields sit at the top level.
+  if (typeof obj.name === 'string' && obj.name.trim()) {
+    const extensions: Record<string, unknown> = {}
+    if (typeof obj.talkativeness === 'number' || typeof obj.talkativeness === 'string') {
+      extensions.talkativeness = Number(obj.talkativeness)
+    }
+    // Keep every other key: a flat object may also carry V2 fields such as
+    // system_prompt or alternate_greetings.
+    const { creatorcomment, talkativeness: _talkativeness, ...rest } = obj
+    return {
+      ...rest,
+      name: obj.name,
+      description: asString(obj.description),
+      personality: asString(obj.personality),
+      scenario: asString(obj.scenario),
+      first_mes: asString(obj.first_mes),
+      mes_example: Array.isArray(obj.mes_example) ? JSON.stringify(obj.mes_example) : asString(obj.mes_example),
+      creator_notes: asString(creatorcomment ?? obj.creator_notes).replace("Creator's notes go here.", ''),
+      creator: asString(obj.creator),
+      tags: asStringArray(obj.tags),
+      extensions: { ...(obj.extensions && typeof obj.extensions === 'object' ? obj.extensions : {}), ...extensions },
+    } as STCharacterV2
+  }
+
+  // Pygmalion / Gradio notepad format.
+  if (typeof obj.char_name === 'string' && obj.char_name.trim()) {
+    return {
+      name: obj.char_name,
+      description: asString(obj.char_persona),
+      personality: '',
+      scenario: asString(obj.world_scenario),
+      first_mes: asString(obj.char_greeting),
+      mes_example: asString(obj.example_dialogue),
+      creator_notes: asString(obj.creatorcomment ?? obj.creator_notes),
+      tags: asStringArray(obj.tags),
+      extensions: {},
+    }
+  }
+
+  throw new Error('Not a recognised character card: no name found')
+}
+
+/** Tag names carried by the card, de-duplicated case-insensitively. */
+export function stCardTagNames(data: STCharacterV2): string[] {
+  const seen = new Set<string>()
+  const names: string[] = []
+  for (const tag of asStringArray(data.tags)) {
+    const trimmed = tag.trim()
+    if (!trimmed || seen.has(trimmed.toLowerCase())) continue
+    seen.add(trimmed.toLowerCase())
+    names.push(trimmed)
+  }
+  return names
+}
+
+/** SillyTavern's talkativeness (0–1) clamped to Quilltap's range, or undefined. */
+function readTalkativeness(data: STCharacterV2): number | undefined {
+  const raw = data.extensions?.talkativeness
+  const value = typeof raw === 'string' ? Number(raw) : raw
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined
+  return Math.min(1, Math.max(0.1, value))
+}
+
+/**
+ * Import SillyTavern character data (any shape `normalizeSTCardData` reads) to
+ * Quilltap's character fields. Tags are not included: resolve
+ * `stCardTagNames` to tag ids separately.
+ */
+export function importSTCharacter(stData: unknown) {
+  const data = normalizeSTCardData(stData)
+
   const now = new Date().toISOString()
   const systemPrompts = data.system_prompt
     ? [{
@@ -62,7 +250,6 @@ export function importSTCharacter(stData: STCharacterV2 | STCharacterCard) {
       }]
     : []
 
-  // Build scenarios array from ST scenario string if present
   const scenarios = data.scenario ? [{
     id: crypto.randomUUID(),
     title: 'Default',
@@ -71,6 +258,9 @@ export function importSTCharacter(stData: STCharacterV2 | STCharacterCard) {
     updatedAt: now,
   }] : []
 
+  const nickname = typeof data.nickname === 'string' ? data.nickname.trim() : ''
+  const talkativeness = readTalkativeness(data)
+
   return {
     name: data.name,
     title: data.title || null,
@@ -78,22 +268,35 @@ export function importSTCharacter(stData: STCharacterV2 | STCharacterCard) {
     personality: data.personality,
     scenarios,
     firstMessage: data.first_mes,
-    exampleDialogues,
+    exampleDialogues: data.mes_example,
     systemPrompts,
+    ...(nickname && nickname !== data.name ? { aliases: [nickname] } : {}),
+    ...(talkativeness !== undefined ? { talkativeness } : {}),
     sillyTavernData: data, // Store original for full fidelity
   }
 }
 
-/**
- * Export internal character to SillyTavern format
- */
-export function exportSTCharacter(character: any): STCharacterCard {
-  // Get the default system prompt from the systemPrompts array
-  let systemPromptContent = ''
-  if (character.systemPrompts && character.systemPrompts.length > 0) {
-    const defaultPrompt = character.systemPrompts.find((p: { isDefault: boolean }) => p.isDefault)
-    systemPromptContent = defaultPrompt?.content || character.systemPrompts[0]?.content || ''
-  }
+export interface ExportSTOptions {
+  /** The character's tag names (Quilltap stores tag ids). */
+  tagNames?: string[]
+  /**
+   * The character's own Atlas entries (their vault tier, archived included).
+   * When given and not empty, the card's `character_book` is rebuilt from them
+   * over the stored one (`buildCharacterBookFromAtlas`).
+   */
+  atlasEntries?: readonly ExportableAtlasEntry[]
+}
+
+/** Build the card `data` from a Quilltap character. */
+function buildCardData(character: any, options: ExportSTOptions = {}): STCharacterV2 {
+  // The card's one system prompt is the character's default, in the order every
+  // other reader uses (column, then flag, then first) — #676.
+  const defaultPrompt = resolveDefaultSystemPrompt<{ id: string; isDefault?: boolean; content?: string }>(character)
+  const systemPromptContent = defaultPrompt?.content || ''
+  logger.debug('[SillyTavern] Card system prompt resolved', {
+    characterId: character.id,
+    defaultSystemPromptId: defaultPrompt?.id ?? null,
+  })
 
   // Concatenate all scenarios into a single string for ST format
   const scenarioContent = character.scenarios?.length
@@ -103,103 +306,160 @@ export function exportSTCharacter(character: any): STCharacterCard {
     : ''
 
   // If we have original ST data, use it as base to preserve all fields
-  const baseData: STCharacterV2 = character.sillyTavernData || {
-    name: character.name,
-    description: character.description,
-    personality: character.personality,
-    scenario: scenarioContent,
-    first_mes: character.firstMessage,
-    mes_example: character.exampleDialogues || '',
+  const original: Partial<STCharacterV2> = character.sillyTavernData && typeof character.sillyTavernData === 'object'
+    ? character.sillyTavernData
+    : {}
+
+  const extensions: Record<string, unknown> = { ...(original.extensions ?? {}) }
+  if (typeof character.talkativeness === 'number') {
+    extensions.talkativeness = character.talkativeness
+  }
+
+  const aliases: string[] = Array.isArray(character.aliases) ? character.aliases : []
+  const nickname = aliases[0] ?? (typeof original.nickname === 'string' ? original.nickname : undefined)
+
+  const data: STCharacterV2 = {
     creator_notes: '',
-    tags: [],
+    post_history_instructions: '',
+    alternate_greetings: [],
     creator: 'Quilltap',
     character_version: '1.0',
-    extensions: {},
-  }
-
-  // Override with current values
-  const data: STCharacterV2 = {
-    ...baseData,
+    ...original,
     name: character.name,
-    description: character.description,
-    personality: character.personality,
-    scenario: scenarioContent,
-    first_mes: character.firstMessage,
+    description: character.description || '',
+    personality: character.personality || '',
+    scenario: scenarioContent || '',
+    first_mes: character.firstMessage || '',
     mes_example: character.exampleDialogues || '',
     system_prompt: systemPromptContent,
-    title: character.title || undefined,
+    tags: options.tagNames ?? original.tags ?? [],
+    extensions,
   }
+  if (nickname) data.nickname = nickname
+  const book = options.atlasEntries
+    ? buildCharacterBookFromAtlas(original.character_book, options.atlasEntries, character.name)
+    : original.character_book
+  if (book) data.character_book = book as STCharacterBook
+  else delete data.character_book
+  if (character.title) data.title = character.title
+  else delete data.title
+  return data
+}
 
+/**
+ * Export a Quilltap character as a SillyTavern V2 card, the shape SillyTavern
+ * itself exports: the card in `data`, the V1 fields mirrored at the top level.
+ */
+export function exportSTCharacter(character: any, options: ExportSTOptions = {}): STCharacterCard {
+  const data = buildCardData(character, options)
   return {
+    name: data.name,
+    description: data.description,
+    personality: data.personality,
+    scenario: data.scenario,
+    first_mes: data.first_mes,
+    mes_example: data.mes_example,
+    creatorcomment: data.creator_notes ?? '',
+    tags: data.tags ?? [],
+    talkativeness: typeof data.extensions?.talkativeness === 'number' ? data.extensions.talkativeness : 0.5,
     spec: 'chara_card_v2',
     spec_version: '2.0',
     data,
   }
 }
 
+/** Export a Quilltap character as a Character Card V3. */
+export function exportSTCharacterV3(character: any, options: ExportSTOptions = {}): STCharacterCardV3 {
+  const data = buildCardData(character, options)
+  const toUnixSeconds = (value: unknown): number | undefined => {
+    const ms = value ? new Date(value as string).getTime() : NaN
+    return Number.isFinite(ms) ? Math.floor(ms / 1000) : undefined
+  }
+  const creation = toUnixSeconds(character.createdAt)
+  const modification = toUnixSeconds(character.updatedAt)
+  return {
+    spec: 'chara_card_v3',
+    spec_version: '3.0',
+    data: {
+      ...data,
+      group_only_greetings: Array.isArray(data.group_only_greetings) ? data.group_only_greetings : [],
+      ...(creation !== undefined ? { creation_date: creation } : {}),
+      ...(modification !== undefined ? { modification_date: modification } : {}),
+    },
+  }
+}
+
 /**
- * Parse SillyTavern character from PNG file
- * PNG files embed JSON data in a tEXt chunk
+ * Read the character card embedded in a PNG. Returns the card data, or null
+ * when the file is not a PNG or carries no readable card.
  */
-export async function parseSTCharacterPNG(
-  buffer: Buffer
-): Promise<STCharacterV2 | null> {
+export async function parseSTCharacterPNG(buffer: Buffer): Promise<STCharacterV2 | null> {
   try {
-    // Look for PNG tEXt chunk with chara data
-    const pngSignature = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
-    const bufferHeader = new Uint8Array(buffer.buffer, buffer.byteOffset, 8)
-    if (pngSignature.length !== bufferHeader.length ||
-        !pngSignature.every((b, i) => b === bufferHeader[i])) {
-      throw new Error('Invalid PNG file')
-    }
-
-    let offset = 8
-    while (offset < buffer.length) {
-      // Read chunk length and type
-      const length = buffer.readUInt32BE(offset)
-      const type = buffer.toString('ascii', offset + 4, offset + 8)
-
-      if (type === 'tEXt') {
-        // Read chunk data
-        const chunkData = buffer.slice(offset + 8, offset + 8 + length)
-
-        // Find null terminator to separate keyword from text
-        const nullIndex = chunkData.indexOf(0)
-        if (nullIndex === -1) continue
-
-        const keyword = chunkData.toString('utf8', 0, nullIndex)
-
-        // Check for character data keywords
-        if (keyword === 'chara' || keyword === 'ccv2') {
-          const jsonData = chunkData.toString('utf8', nullIndex + 1)
-          const parsed = JSON.parse(jsonData)
-
-          // Handle both V2 card format and direct data
-          if (parsed.spec === 'chara_card_v2' && parsed.data) {
-            return parsed.data
-          } else if (parsed.name) {
-            return parsed
-          }
-        }
-      }
-
-      // Move to next chunk (length + type + data + CRC)
-      offset += 12 + length
-    }
-
-    return null
+    const found = readCardFromPng(buffer)
+    if (!found) return null
+    return normalizeSTCardData(found.card)
   } catch (error) {
     logger.error('Error parsing ST character PNG', { context: {} }, toError(error))
     return null
   }
 }
 
+const IMAGE_CONTENT_TYPES: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  avif: 'image/avif',
+}
+
+/**
+ * Read any character file SillyTavern accepts as a card, choosing the format
+ * by its bytes (a PNG, a ZIP, or JSON text) rather than its name. Throws with
+ * a readable message when the file is none of them or holds no card.
+ */
+export async function parseSTCharacterFile(buffer: Buffer, filename = ''): Promise<ParsedSTCharacterFile> {
+  if (isPng(buffer)) {
+    const found = readCardFromPng(buffer)
+    if (!found) {
+      throw new Error('This PNG has no character card inside it')
+    }
+    logger.debug('[SillyTavern] Parsed PNG card', { filename, keyword: found.keyword })
+    return {
+      data: normalizeSTCardData(found.card),
+      format: 'png',
+      avatar: { bytes: buffer, contentType: 'image/png', ext: 'png' },
+    }
+  }
+
+  if (isZip(buffer)) {
+    const { card, avatar } = await readCharX(buffer)
+    logger.debug('[SillyTavern] Parsed CharX card', { filename, hasAvatar: avatar !== null })
+    return {
+      data: normalizeSTCardData(card),
+      format: 'charx',
+      avatar: avatar
+        ? { bytes: avatar.bytes, contentType: IMAGE_CONTENT_TYPES[avatar.ext] ?? 'application/octet-stream', ext: avatar.ext }
+        : null,
+    }
+  }
+
+  const text = buffer.toString('utf8').replace(/^﻿/, '')
+  let json: unknown
+  try {
+    json = JSON.parse(text)
+  } catch {
+    throw new Error('Unsupported file. Choose a PNG card, a .charx archive or a .json card')
+  }
+  logger.debug('[SillyTavern] Parsed JSON card', { filename })
+  return { data: normalizeSTCardData(json), format: 'json', avatar: null }
+}
+
 /**
  * Generate a simple colored PNG placeholder with the character's initial
- * Creates a 256x256 PNG with a colored background and white initial
+ * Creates a 256x256 PNG with a colored background
  */
 function generatePlaceholderPNG(characterName: string): Buffer {
-  // Simple colors based on character name hash
   const colors = [
     [74, 144, 226],   // Blue
     [80, 200, 120],   // Green
@@ -211,146 +471,73 @@ function generatePlaceholderPNG(characterName: string): Buffer {
     [88, 86, 214],    // Indigo
   ]
 
-  // Hash the name to get a consistent color
   let hash = 0
   for (let i = 0; i < characterName.length; i++) {
     hash = ((hash << 5) - hash) + characterName.charCodeAt(i)
     hash = hash & hash
   }
-  const colorIndex = Math.abs(hash) % colors.length
-  const [r, g, b] = colors[colorIndex]
+  const [r, g, b] = colors[Math.abs(hash) % colors.length]
 
-  // Create a 256x256 PNG with colored background
   const width = 256
   const height = 256
 
-  // PNG signature
-  const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(width, 0)
+  ihdr.writeUInt32BE(height, 4)
+  ihdr.writeUInt8(8, 8)   // Bit depth
+  ihdr.writeUInt8(2, 9)   // Color type (RGB)
+  ihdr.writeUInt8(0, 10)  // Compression
+  ihdr.writeUInt8(0, 11)  // Filter
+  ihdr.writeUInt8(0, 12)  // Interlace
 
-  // IHDR chunk (image header)
-  const ihdrData = Buffer.alloc(13)
-  ihdrData.writeUInt32BE(width, 0)
-  ihdrData.writeUInt32BE(height, 4)
-  ihdrData.writeUInt8(8, 8)   // Bit depth
-  ihdrData.writeUInt8(2, 9)   // Color type (RGB)
-  ihdrData.writeUInt8(0, 10)  // Compression
-  ihdrData.writeUInt8(0, 11)  // Filter
-  ihdrData.writeUInt8(0, 12)  // Interlace
-  const ihdrChunk = createPNGChunk('IHDR', ihdrData)
-
-  // IDAT chunk (image data)
-  // Create raw pixel data (filter byte + RGB for each row)
-  const rawData = Buffer.alloc(height * (1 + width * 3))
+  const rowLength = 1 + width * 3
+  const raw = Buffer.alloc(height * rowLength)
   for (let y = 0; y < height; y++) {
-    const rowOffset = y * (1 + width * 3)
-    rawData[rowOffset] = 0 // No filter
+    const rowOffset = y * rowLength
+    raw[rowOffset] = 0 // No filter
     for (let x = 0; x < width; x++) {
-      const pixelOffset = rowOffset + 1 + x * 3
-      rawData[pixelOffset] = r
-      rawData[pixelOffset + 1] = g
-      rawData[pixelOffset + 2] = b
+      const p = rowOffset + 1 + x * 3
+      raw[p] = r
+      raw[p + 1] = g
+      raw[p + 2] = b
     }
   }
 
-  // Compress with zlib (deflate)
-  const zlib = require('zlib')
-  const compressedData = zlib.deflateSync(rawData)
-  const idatChunk = createPNGChunk('IDAT', compressedData)
-
-  // IEND chunk (image end)
-  const iendChunk = createPNGChunk('IEND', Buffer.alloc(0))
-
-  return Buffer.concat([
-    new Uint8Array(signature),
-    new Uint8Array(ihdrChunk),
-    new Uint8Array(idatChunk),
-    new Uint8Array(iendChunk),
-  ])
+  return assemblePng(ihdr, zlib.deflateSync(raw))
 }
 
 /**
- * Create a PNG chunk with proper length, type, data, and CRC
- */
-function createPNGChunk(type: string, data: Buffer): Buffer {
-  const length = Buffer.alloc(4)
-  length.writeUInt32BE(data.length)
-
-  const typeBuffer = Buffer.from(type, 'ascii')
-  const crcInput = Buffer.concat([new Uint8Array(typeBuffer), new Uint8Array(data)])
-  const crc = calculateCRC32(crcInput)
-  const crcBuffer = Buffer.alloc(4)
-  crcBuffer.writeUInt32BE(crc)
-
-  return Buffer.concat([
-    new Uint8Array(length),
-    new Uint8Array(typeBuffer),
-    new Uint8Array(data),
-    new Uint8Array(crcBuffer),
-  ])
-}
-
-/**
- * Create SillyTavern character PNG with embedded JSON
+ * Create a SillyTavern character PNG: the avatar (converted to PNG when it is
+ * another format, or a placeholder when there is none) carrying a V2 `chara`
+ * chunk and a V3 `ccv3` chunk.
  */
 export async function createSTCharacterPNG(
   character: any,
-  avatarBuffer?: Buffer
+  avatarBuffer?: Buffer,
+  options: ExportSTOptions = {},
 ): Promise<Buffer> {
-  const stCard = exportSTCharacter(character)
-  const jsonData = JSON.stringify(stCard)
-
-  // If no avatar provided, generate a colored placeholder
-  if (!avatarBuffer) {
-    avatarBuffer = generatePlaceholderPNG(character.name || 'Character')
-  }
-
-  // Create tEXt chunk for embedding character data
-  const keyword = 'chara'
-  const keywordBuffer = Buffer.from(keyword, 'utf8')
-  const nullByte = Buffer.from([0])
-  const dataBuffer = Buffer.from(jsonData, 'utf8')
-
-  const chunkData = Buffer.concat([new Uint8Array(keywordBuffer), new Uint8Array(nullByte), new Uint8Array(dataBuffer)])
-  const chunkLength = Buffer.alloc(4)
-  chunkLength.writeUInt32BE(chunkData.length)
-
-  const chunkType = Buffer.from('tEXt', 'ascii')
-
-  // Calculate CRC32 for chunk (type + data)
-  const crc = calculateCRC32(Buffer.concat([new Uint8Array(chunkType), new Uint8Array(chunkData)]))
-  const crcBuffer = Buffer.alloc(4)
-  crcBuffer.writeUInt32BE(crc)
-
-  const textChunk = Buffer.concat([new Uint8Array(chunkLength), new Uint8Array(chunkType), new Uint8Array(chunkData), new Uint8Array(crcBuffer)])
-
-  // Insert chunk after PNG header and IHDR chunk
-  // Find the IHDR chunk end
-  let insertOffset = 8 // After PNG signature
-  const ihdrLength = avatarBuffer.readUInt32BE(insertOffset)
-  insertOffset += 12 + ihdrLength // Skip length, type, data, and CRC
-
-  // Construct new PNG with tEXt chunk inserted
-  const result = Buffer.concat([
-    new Uint8Array(avatarBuffer.subarray(0, insertOffset)),
-    new Uint8Array(textChunk),
-    new Uint8Array(avatarBuffer.subarray(insertOffset)),
-  ])
-
-  return result
-}
-
-/**
- * Calculate CRC32 checksum (PNG spec)
- */
-function calculateCRC32(buffer: Buffer): number {
-  let crc = 0xffffffff
-
-  for (let i = 0; i < buffer.length; i++) {
-    crc ^= buffer[i]
-    for (let j = 0; j < 8; j++) {
-      crc = crc & 1 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1
+  let png: Buffer | null = null
+  if (avatarBuffer && isPng(avatarBuffer)) {
+    png = avatarBuffer
+  } else if (avatarBuffer) {
+    try {
+      png = await sharp(avatarBuffer).png().toBuffer()
+      logger.debug('[SillyTavern] Converted avatar to PNG for card export', {
+        inputBytes: avatarBuffer.length,
+        outputBytes: png.length,
+      })
+    } catch (error) {
+      logger.warn('[SillyTavern] Could not convert avatar to PNG; using a placeholder', {
+        error: toError(error).message,
+      })
     }
   }
+  if (!png) {
+    png = generatePlaceholderPNG(character.name || 'Character')
+  }
 
-  return (crc ^ 0xffffffff) >>> 0
+  return writeCardToPng(png, {
+    chara: exportSTCharacter(character, options),
+    ccv3: exportSTCharacterV3(character, options),
+  })
 }

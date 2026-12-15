@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * A "queued" toast's **Open Tasks Queue** opens the queue filtered to the kind
  * of the job it queued (S13.P9): story backgrounds and avatars are Images,
  * conversation rendering is whatever `JOB_TYPE_ACTIVITY` says (Summaries). A

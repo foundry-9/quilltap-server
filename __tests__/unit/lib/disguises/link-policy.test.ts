@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The link policy follows the path (disguises spec, "Keeping characters out
  * of `Disguises/`"): a document or blob written under `Disguises/` is closed
  * to characters and never embedded, whatever its frontmatter or the caller

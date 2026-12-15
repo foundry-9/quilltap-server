@@ -1,8 +1,4 @@
 /**
- * @jest-environment node
- */
-
-/**
  * HuggingFace lookup for LoRA sources.
  *
  * The module exists so a user can see what a repository declares about itself

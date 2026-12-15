@@ -30,7 +30,7 @@ export type ResearchKitLevel = 'documents' | 'full'
 export const RESEARCH_DISCIPLINE_HEADING = '## How to research'
 
 const ROUTES_FULL = `- **A fact** ("how old is X", "what did Y say when…"): look it up. Budget: 4 tool calls.
-- **A when or where** ("what day did…", "which conversation…"): \`lookup_conversations\` with the people and a date window, or \`lookup_messages\` with \`group_by: "conversation"\`; then \`read_messages\` on the one conversation that fits. Budget: 6.
+- **A when or where** ("what day did…", "which conversation…"): \`lookup_conversations\` with the people and a date window, or \`lookup_messages\` with \`group_by: "conversation"\`; then \`read_messages\` on the one conversation that fits. For a picture ("when was this made", "which chat was it from", "her pictures from March"), \`lookup_pictures\` answers in one call: by its id, or by owner, place and date window. Budget: 6.
 - **A survey** ("everything that…", "who in the group…"): one wide call per source (\`find_documents\`, \`lookup_group\`, \`lookup_wardrobe\`), then answer from the lists. Do not open every item. Budget: 8.
 - **A judgment or a design** ("what would she…", "what are we missing", "design…", "draft…"): read who or what it concerns (\`lookup_character\` or \`lookup_group\`), make at most two searches for the specific subject, then decide. The record will not contain the answer, because the answer is your reasoning. Budget: 8.`
 

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Restoring the instance-wide preferences once the `chat_settings` row has
  * folded into `instance_settings` keys (refactor 4.17 spec 6, §5.4).
  *
@@ -46,6 +44,7 @@ jest.mock('@/lib/memory/index-store', () => ({ memoryIndex: { reloadAll: jest.fn
 jest.mock('@/lib/file-storage/library-file-writer', () => ({ writeLibraryFileBytes: jest.fn() }))
 jest.mock('@/lib/paths', () => ({
   getNpmPluginsDir: jest.fn(() => '/tmp/qt-test-plugins'),
+  getFilesDir: jest.fn(() => '/tmp/qt-backup-test-absent-files'),
   getThemesDir: jest.fn(() => '/tmp/qt-test-themes'),
 }))
 jest.mock('@/lib/database/backends/sqlite/llm-logs-client', () => ({ isLLMLogsDegraded: jest.fn(() => true) }))

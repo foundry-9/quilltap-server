@@ -29,6 +29,7 @@ import { saveImageToAlbum, SaveImageToAlbumError } from '@/lib/photos/save-image
 import { resolveStoredFile } from '@/lib/files/stored-file-ref';
 import { findStoredFilesByLinkIds, findStoredFilesBySha256, storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
 import { storedFileCaption } from '@/lib/files/stored-file-caption';
+import { isDescriptionLabel } from '@/lib/files/description-label';
 import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service';
 import { searchDocumentChunks } from '@/lib/mount-index/document-search';
 import {
@@ -38,6 +39,31 @@ import {
   actingCharacterIsOpaqueToVaults,
 } from './shared';
 import { getErrorMessage } from '@/lib/error-utils';
+import { buildMountBlobUrl } from '@/lib/files/mount-file-url';
+import { isCharacterCaller, isHiddenFromCharacterCaller } from '@/lib/doc-edit/path-resolver';
+
+/**
+ * Whether a stored picture is closed to the caller of a picture tool. A
+ * character never reaches a picture under a store's `Disguises/` folder
+ * (the same rule the path resolver and the blob tools apply), nor one whose
+ * link says characters may not read it. The tools answer such a picture as
+ * not found, so the refusal does not confirm it exists. The operator's own
+ * gallery saves call `saveImageToAlbum` directly and never pass here.
+ */
+function storedPictureClosedToCaller(
+  link: Pick<DocMountFileLinkWithContent, 'id' | 'relativePath' | 'allowCharacterRead'>,
+  context: DocEditToolContext
+): boolean {
+  const closed = isHiddenFromCharacterCaller(link.relativePath, context)
+    || (isCharacterCaller(context) && link.allowCharacterRead === false);
+  if (closed) {
+    logger.debug('Picture tools: picture closed to this character; answered as not found', {
+      linkId: link.id,
+      characterId: context.characterId,
+    });
+  }
+  return closed;
+}
 
 interface ResolvedCharacterVault {
   characterId: string;
@@ -114,6 +140,12 @@ export async function handleKeepImage(
     return { success: false, error: resolved.error };
   }
   const vault = resolved.vault;
+
+  const source = await resolveStoredFile(input.uuid, getRepositories(), { fromText: true });
+  if (source && storedPictureClosedToCaller(source.link, context)) {
+    // The same words saveImageToAlbum uses for a picture that is not there.
+    return { success: false, error: `Image not found: ${input.uuid}` };
+  }
 
   try {
     const saved = await saveImageToAlbum({
@@ -440,7 +472,7 @@ export async function handleShowImage(
 
   const meta = parseKeptImageFrontmatter(link.extractedText ?? null);
   const filename = basenameOfRelativePath(link.relativePath);
-  const filepath = `/api/v1/mount-points/${link.mountPointId}/blobs/${encodeURI(link.relativePath)}`;
+  const filepath = buildMountBlobUrl(link.mountPointId, link.relativePath);
 
   // Width/height are the link meta's (refactor 4.17 Phase 8 part 2): this
   // link's own, else another link's to the same bytes, so the chat UI can lay
@@ -492,7 +524,8 @@ export async function handleShowImage(
 // generate_image id, Librarian catalogue handle, or an album link uuid) to a
 // stored file and its meta, then answers with the best description available — the prompt
 // that generated it, else the description on file — spending a vision call
-// only when there is neither. See bug 92 for why this exists: the
+// only when there is neither. `look: true` (#661) answers what the picture
+// actually shows instead, with the prompt beside it as what was requested. See bug 92 for why this exists: the
 // photo tools were all custodial, so models reached for show_image to look
 // at things and were told to file them instead.
 // ============================================================================
@@ -540,11 +573,10 @@ async function resolveDescribableImage(uuid: string): Promise<DescribableImage |
     logger.debug('describe_image found the picture but no meta describing it', { uuid, linkId: resolved.linkId });
     return null;
   }
-  // What is on file is the provenance link's caption (else, for a file
-  // stored before part 2, its row's), as it was the provenance row's
-  // description; an album copy's own caption is a keeper's note, not a
-  // description.
-  const storedDescription = (await storedFileCaption(provenanceLink, repos))?.trim() || undefined;
+  // What is on file is the provenance link's caption, as it was the
+  // provenance row's description; an album copy's own caption is a keeper's
+  // note, not a description.
+  const storedDescription = storedFileCaption(provenanceLink)?.trim() || undefined;
   logger.debug('describe_image resolved the picture', {
     uuid,
     linkId: resolved.linkId,
@@ -563,7 +595,8 @@ export async function handleDescribeImage(
   error?: string;
   formattedText?: string;
 }> {
-  const found = await resolveDescribableImage(input.uuid);
+  const resolvedFound = await resolveDescribableImage(input.uuid);
+  const found = resolvedFound && storedPictureClosedToCaller(resolvedFound.link, context) ? null : resolvedFound;
   if (!found) {
     return {
       success: false,
@@ -592,18 +625,26 @@ export async function handleDescribeImage(
   const respond = (
     description: string,
     source: DescribeImageOutput['source'],
-    storedDescription?: string
+    extras: { storedDescription?: string; generationPrompt?: string } = {}
   ) => {
+    const { storedDescription, generationPrompt } = extras;
     logger.info('Described image for character', {
       linkId: found.linkId,
       characterId: context.characterId,
       source,
+      look: !!input.look,
       descriptionLength: description.length,
       hasStoredDescription: Boolean(storedDescription),
+      hasGenerationPrompt: Boolean(generationPrompt),
     });
-    const formattedText = storedDescription
-      ? `${filename}:\n\n${description}\n\nOn file: ${storedDescription}`
-      : `${filename}:\n\n${description}`;
+    let formattedText: string;
+    if (generationPrompt) {
+      formattedText = `${filename}:\n\nSeen: ${description}\n\nRequested (the prompt that generated it): ${generationPrompt}`;
+    } else if (storedDescription) {
+      formattedText = `${filename}:\n\n${description}\n\nOn file: ${storedDescription}`;
+    } else {
+      formattedText = `${filename}:\n\n${description}`;
+    }
     return {
       success: true,
       result: {
@@ -611,12 +652,70 @@ export async function handleDescribeImage(
         description,
         source,
         ...(storedDescription ? { stored_description: storedDescription } : {}),
+        ...(generationPrompt ? { generation_prompt: generationPrompt } : {}),
       },
       formattedText,
     };
   };
 
   const stored = found.storedDescription;
+  const prompt = meta.generationRevisedPrompt?.trim() || meta.generationPrompt?.trim() || undefined;
+  const repos = getRepositories();
+  const { autoDescribeChatImageAttachment } = await import('@/lib/photos/auto-describe-attachment');
+  const describeFailed = (skipReason: string | undefined) => ({
+    success: false,
+    error: `Could not describe ${filename}: the vision describer produced nothing (${skipReason ?? 'unknown reason'}). Check Settings → Chat → Image Description Profile.`,
+  });
+
+  // look: true (#661) — what the picture actually shows, kept apart from what
+  // was requested. A description on file that is not a label is reused (an
+  // earlier look, an upload's auto-description, an operator's caption);
+  // otherwise one vision call, through the same describer as step 3 below.
+  if (input.look) {
+    if (stored && !isDescriptionLabel(stored)) {
+      logger.debug('describe_image look: reusing the stored description', { linkId: found.linkId });
+      return respond(stored, 'stored-description', { generationPrompt: prompt });
+    }
+
+    // With nothing on file the result is saved, so the next look is free.
+    // A label is never overwritten, so a labelled picture is looked at
+    // again each time.
+    const labelled = !!stored;
+    logger.debug('describe_image look: asking the vision model', { linkId: found.linkId, labelled });
+    let result = await autoDescribeChatImageAttachment({
+      linkId: found.linkId,
+      userId: context.userId,
+      repos,
+      chatId: context.chatId ?? null,
+      freshLook: true,
+      save: !labelled,
+    });
+
+    if (!result.description && result.skipReason === 'already-described') {
+      // The resolved link carries a caption of its own (or another writer
+      // just set one): reuse it unless it is a label, which is looked past.
+      const [again] = await findStoredFilesByLinkIds([found.linkId], repos);
+      const fresh = again ? storedFileCaption(again.link)?.trim() : undefined;
+      logger.debug('describe_image look: the link already has a caption', {
+        linkId: found.linkId,
+        isLabel: isDescriptionLabel(fresh),
+      });
+      if (fresh && !isDescriptionLabel(fresh)) {
+        return respond(fresh, 'stored-description', { generationPrompt: prompt });
+      }
+      result = await autoDescribeChatImageAttachment({
+        linkId: found.linkId,
+        userId: context.userId,
+        repos,
+        chatId: context.chatId ?? null,
+        freshLook: true,
+        save: false,
+      });
+    }
+
+    if (result.description) return respond(result.description, 'vision-call', { generationPrompt: prompt });
+    return describeFailed(result.skipReason);
+  }
 
   // 1. Quilltap generated it, so the prompt that made it is the most faithful
   //    account available, and free. It outranks whatever sits in `description`
@@ -624,9 +723,9 @@ export async function handleDescribeImage(
   //    background for: <title>", bug 132) — and an import from an older export
   //    can still carry one. Same ordering as `runGenerateImageDescription`
   //    (`lib/chat/file-attachment-fallback.ts`). A stored description is not
-  //    thrown away: it rides along as `stored_description`.
-  const prompt = meta.generationRevisedPrompt?.trim() || meta.generationPrompt?.trim();
-  if (prompt) return respond(prompt, 'generation-prompt', stored);
+  //    thrown away: it rides along as `stored_description`. `look: true`
+  //    (above) is how a model asks what the picture actually shows.
+  if (prompt) return respond(prompt, 'generation-prompt', { storedDescription: stored });
 
   // 2. A description stored at upload time — the common case for uploads, and
   //    also free.
@@ -634,8 +733,6 @@ export async function handleDescribeImage(
 
   // 3. Nothing on file: describe it now. This persists onto the link and the
   //    other blank links to its bytes, so the next caller lands in case 2.
-  const repos = getRepositories();
-  const { autoDescribeChatImageAttachment } = await import('@/lib/photos/auto-describe-attachment');
   const result = await autoDescribeChatImageAttachment({
     linkId: found.linkId,
     userId: context.userId,
@@ -649,13 +746,10 @@ export async function handleDescribeImage(
   // and this call — re-read rather than reporting a failure.
   if (result.skipReason === 'already-described') {
     const [again] = await findStoredFilesByLinkIds([found.linkId], repos);
-    const fresh = again ? (await storedFileCaption(again.link, repos))?.trim() : undefined;
+    const fresh = again ? storedFileCaption(again.link)?.trim() : undefined;
     logger.debug('describe_image re-read the caption another writer set', { linkId: found.linkId, found: !!fresh });
     if (fresh) return respond(fresh, 'stored-description');
   }
 
-  return {
-    success: false,
-    error: `Could not describe ${filename}: the vision describer produced nothing (${result.skipReason ?? 'unknown reason'}). Check Settings → Chat → Image Description Profile.`,
-  };
+  return describeFailed(result.skipReason);
 }

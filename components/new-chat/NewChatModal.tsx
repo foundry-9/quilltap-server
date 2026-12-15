@@ -11,7 +11,7 @@
 import { useState } from 'react'
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
 import { NewChatFormProvider, useNewChatForm } from './NewChatFormContext'
-import { NewChatDialogBody, useNewChatCanSubmit } from './NewChatDialogBody'
+import { NewChatDialogBody } from './NewChatDialogBody'
 import type { TimestampConfig } from '@/lib/schemas/types'
 import type { ConciergeState } from '@/lib/concierge/chat-override'
 
@@ -27,8 +27,8 @@ interface NewChatModalProps {
   continuationFromChatId?: string
   /** LLM characters to pre-select (continuation mode). */
   initialSelectedCharacterIds?: string[]
-  /** User-controlled character to pre-select (continuation mode). */
-  initialUserCharacterId?: string | null
+  /** Characters the operator played in the source chat, ticked (continuation mode). */
+  initialUserCharacterIds?: string[]
   /** The source chat's choices, carried over as the operator's own (continuation mode). */
   initialImageProfileId?: string | null
   initialAvatarGenerationEnabled?: boolean
@@ -45,7 +45,7 @@ export function NewChatModal({
   projectId,
   continuationFromChatId,
   initialSelectedCharacterIds,
-  initialUserCharacterId,
+  initialUserCharacterIds,
   initialImageProfileId,
   initialAvatarGenerationEnabled,
   initialTimestampConfig,
@@ -60,7 +60,7 @@ export function NewChatModal({
         projectId,
         continuationFromChatId,
         initialSelectedCharacterIds,
-        initialUserCharacterId,
+        initialUserCharacterIds,
         initialImageProfileId,
         initialAvatarGenerationEnabled,
         initialTimestampConfig,
@@ -74,7 +74,8 @@ export function NewChatModal({
         // Default the picker open in continuation mode (so the carried-over
         // cast is visible), in autonomous mode (which needs ≥2 characters),
         // and with no seed character (the operator must pick one). A seeded
-        // single-character start keeps it collapsed.
+        // single-character start keeps it folded only while the default seat
+        // rule found someone for the operator to play (see the frame).
         initialPickerExpanded={isContinuation || !characterId || Boolean(autonomous)}
       />
     </NewChatFormProvider>
@@ -90,12 +91,26 @@ function NewChatModalFrame({
   characterName: string
   initialPickerExpanded: boolean
 }) {
-  const { loading, creating, selectedCharacters, state, handleCreateChat, continuationFromChatId, hasTypedWork } =
-    useNewChatForm()
-  const canSubmit = useNewChatCanSubmit()
+  const {
+    loading,
+    creating,
+    selectedCharacters,
+    state,
+    handleCreateChat,
+    continuationFromChatId,
+    hasTypedWork,
+    blocker,
+    castSeeded,
+  } = useNewChatForm()
   const isContinuation = Boolean(continuationFromChatId)
   const isAutonomous = state.autonomous.enabled
   const [pickerExpanded, setPickerExpanded] = useState(initialPickerExpanded)
+  // A folded picker opens (and stays open) once the seed is known to have left
+  // the operator nobody to play: the choice is theirs to make in the picker.
+  const hasPlayedSeat = selectedCharacters.some((sc) => sc.controlledBy === 'user')
+  if (!pickerExpanded && castSeeded && !isAutonomous && !hasPlayedSeat) {
+    setPickerExpanded(true)
+  }
 
   const handleStart = async () => {
     // The chat exists once this returns; the Salon runs its opening, so the
@@ -152,15 +167,26 @@ function NewChatModalFrame({
         </div>
       ) : (
         <div className="overflow-y-auto flex-1 pr-2 -mr-2">
-          <NewChatDialogBody pickerExpanded={pickerExpanded} />
+          <NewChatDialogBody pickerExpanded={pickerExpanded} onExpandPicker={() => setPickerExpanded(true)} />
         </div>
       )}
 
-      <div className="mt-6 flex justify-end gap-3 flex-shrink-0">
+      <div className="mt-6 flex flex-wrap items-center justify-end gap-3 flex-shrink-0">
+        {!loading && blocker && (
+          <p id="new-chat-blocker" role="status" className="qt-text-small qt-text-muted mr-auto" data-testid="new-chat-blocker">
+            {blocker}
+          </p>
+        )}
         <button type="button" onClick={onClose} className="qt-button qt-button-secondary">
           Cancel
         </button>
-        <button type="button" onClick={handleStart} disabled={!canSubmit} className="qt-button-success">
+        <button
+          type="button"
+          onClick={handleStart}
+          disabled={creating || Boolean(blocker)}
+          aria-describedby={blocker ? 'new-chat-blocker' : undefined}
+          className="qt-button-success"
+        >
           {creating
             ? (isContinuation ? 'Continuing...' : 'Creating...')
             : (isAutonomous ? 'Create Autonomous Room' : isContinuation ? 'Continue' : 'Start Chat')}

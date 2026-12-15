@@ -18,6 +18,7 @@ import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useDraft, type SetDraft } from '@/lib/hooks/use-draft'
+import { glyphSvgRefusal } from '@/components/ui/glyph-editor'
 import type { Project, HeaderDraft, BackgroundDisplayMode } from '../types'
 
 type ProjectPatch = Partial<Omit<Project, 'id' | 'characterRoster' | 'createdAt' | 'updatedAt'>>
@@ -26,9 +27,11 @@ interface UseProjectDetailReturn {
   project: Project | null
   loading: boolean
   error: string | null
-  /** Header draft (name, description) — saved by `handleSaveHeader`. */
+  /** Header draft (name, description, icon) — saved by `handleSaveHeader`. */
   headerDraft: HeaderDraft
   setHeaderDraft: SetDraft<HeaderDraft>
+  /** The server's refusal of the icon's SVG on the last save, if that is why it failed. */
+  headerSvgError: string | null
   /** Instructions draft — saved by `handleSaveInstructions`. */
   instructionsDraft: string
   setInstructionsDraft: SetDraft<string>
@@ -72,8 +75,13 @@ export function useProjectDetail(projectId: string): UseProjectDetailReturn {
   const project = query.data ?? null
 
   const serverHeader = useMemo<HeaderDraft>(
-    () => ({ name: project?.name ?? '', description: project?.description ?? '' }),
-    [project?.name, project?.description],
+    () => ({
+      name: project?.name ?? '',
+      description: project?.description ?? '',
+      icon: project?.icon ?? '',
+      iconSvg: project?.iconSvg ?? '',
+    }),
+    [project?.name, project?.description, project?.icon, project?.iconSvg],
   )
   const [headerDraft, setHeaderDraft, header] = useDraft(serverHeader)
   const [instructionsDraft, setInstructionsDraft, instructions] = useDraft(project?.instructions ?? '')
@@ -123,7 +131,12 @@ export function useProjectDetail(projectId: string): UseProjectDetailReturn {
 
   const handleSaveHeader = useCallback(async () => {
     const ok = await save(
-      { name: headerDraft.name, description: headerDraft.description || null },
+      {
+        name: headerDraft.name,
+        description: headerDraft.description || null,
+        icon: headerDraft.icon.trim() || null,
+        iconSvg: headerDraft.iconSvg.trim() || null,
+      },
       'Project updated!',
       'Failed to update project',
     )
@@ -259,6 +272,7 @@ export function useProjectDetail(projectId: string): UseProjectDetailReturn {
     error: query.error ? apiErrorMessage(query.error, 'Failed to load project') : null,
     headerDraft,
     setHeaderDraft,
+    headerSvgError: glyphSvgRefusal(putMutation.error),
     instructionsDraft,
     setInstructionsDraft,
     instructionsDirty: instructions.dirty,

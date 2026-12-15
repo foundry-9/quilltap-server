@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `POST /api/v1/inventory/[itemId]/images?action=generate` answers a
  * malformed JSON body with 400 (never a 500), and treats an empty body as
  * "the default profile".

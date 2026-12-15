@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Regression for #370: the Default System Prompts plugin hardcoded `1.1.25` in
  * its runtime metadata, so it reported a stale version long after the manifest
  * moved on. The version is read from the manifest beside the module, which the

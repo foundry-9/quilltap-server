@@ -18,5 +18,5 @@ export function legacyCharacterRedirectTarget(
 ): string {
   const pick = (key: string) => (typeof searchParams[key] === 'string' ? (searchParams[key] as string) : undefined)
   const section = resolveCharacterPageSection(pick('section'), pick('tab'))
-  return characterPageHref(characterId, { section, action: pick('action') })
+  return characterPageHref(characterId, { section, action: pick('action'), anchor: pick('anchor') })
 }

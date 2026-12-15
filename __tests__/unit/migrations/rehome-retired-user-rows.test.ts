@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * rehome-retired-user-rows-v1 — gives every row saved under a retired user id
  * to the single user (refactor-4-17-data-model-leftovers §5.7, U1), against
  * real SQLite databases built from the initial schema's own DDL plus the

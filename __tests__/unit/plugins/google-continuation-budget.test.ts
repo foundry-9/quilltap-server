@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Google's automatic continuation keeps the call's time limit per request, as
  * `@google/genai` armed its timeout per attempt (refactor-4-17 spec 2 Phase
  * 11, owner 2026-12-08: port continuation): each resumed request gets a fresh

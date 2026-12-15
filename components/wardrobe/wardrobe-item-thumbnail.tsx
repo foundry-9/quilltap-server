@@ -24,6 +24,7 @@
  * @module components/wardrobe/wardrobe-item-thumbnail
  */
 
+import type { ReactNode } from 'react'
 import { Icon, type IconName } from '@/components/ui/icon'
 import { wardrobeImageThumbnailUrl } from '@/lib/wardrobe/item-images-client'
 
@@ -46,6 +47,8 @@ interface WardrobeItemThumbnailProps {
   openTestId?: string
   /** With no picture, a decorative square bearing this icon instead of nothing. */
   placeholderIcon?: IconName
+  /** With no picture, what the placeholder square bears in place of the icon (an Atlas entry's glyph). */
+  placeholderGlyph?: ReactNode
 }
 
 export function WardrobeItemThumbnail({
@@ -57,9 +60,10 @@ export function WardrobeItemThumbnail({
   openLabel = 'View picture full size',
   openTestId = 'wardrobe-item-thumbnail-open',
   placeholderIcon,
+  placeholderGlyph = null,
 }: WardrobeItemThumbnailProps) {
   if (!fileId) {
-    if (!placeholderIcon) return null
+    if (!placeholderIcon && !placeholderGlyph) return null
     return (
       <span
         className="inline-flex items-center justify-center rounded border qt-border-default qt-bg-muted shrink-0"
@@ -67,7 +71,7 @@ export function WardrobeItemThumbnail({
         aria-hidden="true"
         data-testid="item-thumbnail-placeholder"
       >
-        <Icon name={placeholderIcon} className="w-5 h-5 qt-text-secondary" />
+        {placeholderGlyph ?? (placeholderIcon && <Icon name={placeholderIcon} className="w-5 h-5 qt-text-secondary" />)}
       </span>
     )
   }

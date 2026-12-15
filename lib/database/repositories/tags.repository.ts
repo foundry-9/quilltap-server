@@ -9,6 +9,18 @@ import { logger } from '@/lib/logger';
 import { Tag, TagSchema } from '@/lib/schemas/types';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
 import type { TypedQueryFilter } from '../interfaces';
+import { sanitizeGlyphSvgForWrite } from '@/lib/glyph/write';
+
+/**
+ * A tag's style with its SVG glyph cleaned — the one place tag styles are
+ * written. Throws `GlyphSvgError` (a 400 at the route) for an SVG that will
+ * not do.
+ */
+function withSanitisedGlyph<T extends Partial<Tag>>(data: T, id: string | null): T {
+  const style = data.visualStyle;
+  if (!style || style.svg === undefined) return data;
+  return { ...data, visualStyle: { ...style, svg: sanitizeGlyphSvgForWrite(style.svg, { surface: 'tag', id }) } };
+}
 
 /**
  * Tags Repository
@@ -35,6 +47,21 @@ export class TagsRepository extends AbstractBaseRepository<Tag> {
   }
 
   /**
+   * The tag with this name (case-insensitive), created if there is none.
+   * Callers that bring tags in by name (an import) use this rather than a
+   * find-then-create of their own.
+   */
+  async findOrCreateByName(name: string): Promise<Tag> {
+    const trimmed = name.trim();
+    const existing = await this.findByName(trimmed);
+    if (existing) {
+      return existing;
+    }
+    logger.debug('Creating tag by name', { name: trimmed });
+    return this.create({ name: trimmed, nameLower: trimmed.toLowerCase(), quickHide: false });
+  }
+
+  /**
    * Find tags by multiple IDs
    */
   async findByIds(ids: string[]): Promise<Tag[]> {
@@ -54,6 +81,7 @@ export class TagsRepository extends AbstractBaseRepository<Tag> {
     data: Omit<Tag, 'id' | 'createdAt' | 'updatedAt'>,
     options?: CreateOptions
   ): Promise<Tag> {
+    data = withSanitisedGlyph(data, options?.id ?? null);
     return this.safeQuery(
       async () => {
         // Auto-generate nameLower from name if not provided
@@ -84,6 +112,7 @@ export class TagsRepository extends AbstractBaseRepository<Tag> {
    * Update a tag
    */
   async update(id: string, data: Partial<Tag>): Promise<Tag | null> {
+    data = withSanitisedGlyph(data, id);
     return this.safeQuery(
       async () => {
         // If name is being updated, update nameLower as well

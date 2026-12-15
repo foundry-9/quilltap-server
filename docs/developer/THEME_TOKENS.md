@@ -40,11 +40,11 @@ The semantic colour pairs every component derives from: surfaces, text, actions,
 | `--theme-destructive-foreground` | color | `hsl(0 0% 100%)` | `hsl(225 18% 9%)` |  | standard | Destructive foreground |
 | `--theme-success` | color | `hsl(152 60% 31%)` | `hsl(152 55% 44%)` |  | standard | Success |
 | `--theme-success-foreground` | color | `hsl(0 0% 100%)` | `hsl(225 18% 9%)` |  | standard | Success foreground |
-| `--theme-warning` | color | `hsl(38 90% 32%)` | `hsl(38 85% 52%)` |  | standard | Warning |
+| `--theme-warning` | color | `hsl(38 90% 29%)` | `hsl(38 85% 52%)` |  | standard | Warning |
 | `--theme-warning-foreground` | color | `hsl(0 0% 100%)` | `hsl(0 0% 10%)` |  | standard | Warning foreground |
 | `--theme-info` | color | `hsl(210 75% 44.5%)` | `hsl(210 70% 58%)` |  | standard | Info |
 | `--theme-info-foreground` | color | `hsl(0 0% 100%)` | `hsl(225 18% 9%)` |  | standard | Info foreground |
-| `--theme-border` | color | `hsl(225 10% 87%)` | `hsl(225 12% 20%)` |  | standard | Border. Borders & inputs |
+| `--theme-border` | color | `hsl(225 10% 57.5%)` | `hsl(225 12% 43%)` |  | standard | Border. Borders & inputs |
 | `--theme-input` | color | `hsl(225 10% 57.5%)` | `hsl(225 12% 45.5%)` |  | standard | Input |
 | `--theme-ring` | color | `hsl(225 65% 48%)` | `hsl(225 55% 60%)` |  | standard | Ring |
 | `--theme-chat-user` | color | `hsl(225 62% 50%)` | `hsl(225 60% 56%)` |  | standard | Chat user. Chat - user bubble matches primary hue |
@@ -726,7 +726,7 @@ Subdued — this theme is for power users, not immersive RP. Annotations are fun
 | `--qt-rp-button-narration-fg` | color | `hsl(0 0% 100%)` |  |  | standard | Roleplay button narration text colour |
 | `--qt-rp-button-internal-bg` | color | `hsl(270 45% 48%)` |  |  | standard | Roleplay button internal background |
 | `--qt-rp-button-internal-fg` | color | `hsl(0 0% 100%)` |  |  | advanced | Roleplay button internal text colour |
-| `--qt-rp-button-ooc-bg` | color | `hsl(152 60% 28%)` |  |  | standard | Roleplay button out-of-character background |
+| `--qt-rp-button-ooc-bg` | color | `hsl(152 60% 26.5%)` |  |  | standard | Roleplay button out-of-character background |
 | `--qt-rp-button-ooc-fg` | color | `hsl(152 60% 80%)` |  |  | standard | Roleplay button out-of-character text colour |
 | `--qt-roleplay-1-bg` | color | `var(--theme-roleplay-chip-1)` |  |  | standard | Roleplay 1 background. Roleplay-template palette (qt-roleplay-1..4): four distinct high-contrast chips a delimiter can opt into. Each chip carries its own fg/bg so it reads on any bubble; themes override these four pairs to taste. |
 | `--qt-roleplay-1-fg` | color | `var(--theme-roleplay-chip-1-foreground)` |  |  | standard | Roleplay 1 text colour |

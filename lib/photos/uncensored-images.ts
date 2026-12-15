@@ -18,7 +18,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { UNCENSORED_GENERATION_MODERATIONS, type GenerationModeration } from '@/lib/schemas/file.types';
+import { UNCENSORED_GENERATION_MODERATIONS, type GenerationModeration } from '@/lib/schemas/mount-index.types';
 import type { DocMountLinkMetaRepository } from '@/lib/database/repositories/doc-mount-link-meta.repository';
 import { getErrorMessage } from '@/lib/error-utils';
 

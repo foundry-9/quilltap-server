@@ -5,8 +5,6 @@
  * uses (theme-engine.generated.js): version 2 bundles only, one extraction
  * routine that refuses symbolic links and escaping paths, and theme ids that
  * cannot name a directory outside the themes folder.
- *
- * @jest-environment node
  */
 
 'use strict';

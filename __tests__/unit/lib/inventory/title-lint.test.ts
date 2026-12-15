@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The Inventory title lint over the in-memory store: a title may not shadow a
  * kind name or a live gate key, at create or at rename, and a lint that cannot
  * read its pools refuses rather than passes. A title that IS its gate's target

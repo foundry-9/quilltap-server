@@ -34,7 +34,7 @@
  * GET returns it so the Salon sidebar can say where an inherited value comes
  * from. `resolveChatSettingWithInherited` puts a chat's own value back on top.
  *
- * Design of record: docs/developer/features/refactor-4-17-settings-and-inheritance.md §5.7
+ * Design of record: docs/developer/features/complete/refactor-4-17-settings-and-inheritance.md §5.7
  *
  * @module lib/settings/chat-ladder
  */

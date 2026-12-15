@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Every public repository method must be one the job child can classify.
  *
  * Job handlers and autonomous-room turns run in a forked child whose

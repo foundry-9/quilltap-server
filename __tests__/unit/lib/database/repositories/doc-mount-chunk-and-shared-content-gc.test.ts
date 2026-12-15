@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * #189 — deleting a document must take its chunks (and their embeddings) with
  * it on a mount index whose tables came from the schema translator, which emits
  * no foreign keys, so the `ON DELETE CASCADE` the delete path used to rely on is

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * drop-users-auth-columns-v1 — drops the six authentication columns that
  * `remove-auth-tables-v1` (2.8.0) left on `users`, against a real SQLite
  * database built from the initial schema's own `users` DDL. Each column that

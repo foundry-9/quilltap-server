@@ -12,6 +12,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { badRequest, notFound, created } from '@/lib/api/responses';
+import { refuseSeatlessOperatorPost } from '@/lib/api/operator-seat';
 import { composeAndDeliverLetter } from '@/lib/post-office/deliver';
 import { disguiseRecipient, postalIdentityFor, type MailRecipient } from '@/lib/post-office/address';
 import { sendMailActionSchema } from '@/lib/api/contract/schemas/chats';
@@ -27,6 +28,9 @@ export async function handleSendMail(
 ): Promise<NextResponse> {
   const body = await req.json();
   const validated = sendMailActionSchema.parse(body);
+
+  const seatRefusal = refuseSeatlessOperatorPost(chat, 'letter');
+  if (seatRefusal) return seatRefusal;
 
   // The operator may only post AS a character they actually play in this chat.
   // Re-verify against the participant list — never trust the client to send as

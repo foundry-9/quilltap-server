@@ -1,11 +1,13 @@
 'use client'
 
 /**
- * StrayFilesNotice — the Files page's word about files found loose in the
- * instance's `files/` directory (dropped there by hand, in no store). It
+ * StrayFilesNotice — the Files page (the Quilltap Uploads store) and its word
+ * about files found loose in the instance's `files/` directory, in no store:
+ * dropped there by hand, or left behind by an older version of Quilltap. It
  * appears only when there are some, and offers to file them into the Quilltap
- * Uploads store under `recovered/` or to discard them. What counts as stray, and
- * what each choice does, is `lib/files/stray-files.ts`.
+ * Uploads store under `recovered/` or to discard them. What counts as stray
+ * (the survey reads the directory itself), and what each choice does, is
+ * `lib/files/stray-files.ts`.
  */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -53,7 +55,8 @@ export function StrayFilesNotice() {
     onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.mountPoints.all }),
   })
 
-  if (!survey || survey.strayCount === 0) return null
+  // Nothing is offered while the start-up filing is still moving older files into stores.
+  if (!survey || survey.waitingForStartupFiling || survey.strayCount === 0) return null
 
   const discard = async () => {
     const losing = survey.uniqueCount > 0

@@ -95,21 +95,14 @@ async function buildSeat(
 }
 
 /**
- * Autonomous-room preconditions: no user-controlled seats, at least two
- * LLM-controlled characters, and a parseable `scheduleCron` (an all-whitespace
+ * The autonomous room's schedule: a parseable `scheduleCron` (an all-whitespace
  * expression means "no schedule", i.e. manual-only). Yields the first
- * scheduled run to stamp on the row.
+ * scheduled run to stamp on the row. The seat rules are checked on the
+ * resolved seats (`checkSeatRules`), not here.
  */
-function validateAutonomousRoomRequest(
+function validateAutonomousSchedule(
   input: CreateChatInput,
 ): { ok: true; nextRunAt: string | null } | { ok: false; message: string } {
-  if (input.participants.some((p) => p.controlledBy === 'user')) {
-    return { ok: false, message: 'Autonomous rooms cannot include a character you play' }
-  }
-  const llm = input.participants.filter((p) => !p.controlledBy || p.controlledBy === 'llm')
-  if (llm.length < 2) {
-    return { ok: false, message: 'Autonomous rooms require at least two LLM-controlled characters' }
-  }
   const expr = input.scheduleCron?.trim() ?? ''
   if (expr.length === 0) return { ok: true, nextRunAt: null }
   const nextRun = computeNextRunFromCron(expr)
@@ -118,6 +111,40 @@ function validateAutonomousRoomRequest(
     return { ok: false, message: nextRun.message }
   }
   return { ok: true, nextRunAt: nextRun.nextRunAt }
+}
+
+/**
+ * The seat rules, read from the seats as `buildSeat` resolved them (a request
+ * that omits `controlledBy` takes the character's own, so the request alone
+ * cannot answer). An ordinary chat has at least one played seat and one LLM
+ * seat; an autonomous room has no played seat and at least two LLM seats.
+ */
+export function checkSeatRules(
+  controlledBy: ReadonlyArray<'user' | 'llm' | string>,
+  isAutonomous: boolean,
+): string | null {
+  const played = controlledBy.filter((c) => c === 'user').length
+  const llm = controlledBy.length - played
+  if (isAutonomous) {
+    if (played > 0) return 'Autonomous rooms cannot include a character you play'
+    if (llm < 2) return 'Autonomous rooms require at least two LLM-controlled characters'
+    return null
+  }
+  if (llm < 1) return 'At least one LLM-controlled CHARACTER participant is required'
+  if (played < 1) return 'An ordinary chat needs at least one character you play'
+  return null
+}
+
+/** The first characterId the request seats more than once, or null. */
+export function duplicateSeatCharacterId(
+  participants: ReadonlyArray<{ characterId: string }>,
+): string | null {
+  const seen = new Set<string>()
+  for (const { characterId } of participants) {
+    if (seen.has(characterId)) return characterId
+    seen.add(characterId)
+  }
+  return null
 }
 
 /** Cast a chat: create it, ready to be opened. */
@@ -138,9 +165,18 @@ export async function castChat(
 
   let autonomousNextRunAt: string | null = null
   if (isAutonomous) {
-    const autonomous = validateAutonomousRoomRequest(input)
+    const autonomous = validateAutonomousSchedule(input)
     if (!autonomous.ok) return refuse(400, autonomous.message)
     autonomousNextRunAt = autonomous.nextRunAt
+  }
+
+  // One seat per character (#689): the operator and the model must never both
+  // play one character, the seat rules count seats, and everything downstream
+  // finds a seat by its characterId.
+  const duplicate = duplicateSeatCharacterId(input.participants)
+  if (duplicate) {
+    logger.debug('[Casting] Refused a cast that seats one character twice', { characterId: duplicate })
+    return refuse(400, 'A character can take only one seat in a chat')
   }
 
   const built: BuiltSeat[] = []
@@ -149,8 +185,10 @@ export async function castChat(
     if ('error' in seat) return refuse(seat.status, seat.error)
     built.push(seat)
   }
-  if (!built.some((s) => s.participant.controlledBy !== 'user')) {
-    return refuse(400, 'At least one LLM-controlled CHARACTER participant is required')
+  const seatRule = checkSeatRules(built.map((s) => s.participant.controlledBy ?? 'llm'), isAutonomous)
+  if (seatRule) {
+    logger.debug('[Casting] Seat rule refused the cast', { chatType: input.chatType ?? 'salon', seatRule })
+    return refuse(400, seatRule)
   }
 
   if (input.roleplayTemplateId && !(await repos.roleplayTemplates.findById(input.roleplayTemplateId))) {

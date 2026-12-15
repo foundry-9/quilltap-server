@@ -27,6 +27,7 @@ import { itemFolderRefreshKeys, useItemFolderMutations, useItemFolders } from '@
 import type { AtlasFolder } from '@/lib/atlas/folders'
 import type { WardrobeItemImageSummary } from '@/lib/wardrobe/item-images-client'
 import type { AtlasEntryWithOrigin, AtlasOverlap } from '@/lib/schemas/atlas.types'
+import type { CardLorebookSummary, LorebookImportResult, WorldInfoFile } from '@/lib/sillytavern/lorebook'
 import {
   atlasActionUrl,
   atlasCollectionUrl,
@@ -106,9 +107,36 @@ export function useAtlasImages(container: AtlasContainer | null, entryId: string
   return { current: query.data?.current ?? null, images: query.data?.images ?? [], loading: query.isLoading }
 }
 
+/**
+ * Whether a character's imported SillyTavern card carried a lorebook, and how
+ * many of its entries are not yet in the character's tier. Pass null to skip
+ * (any tier but a character's).
+ */
+export function useCardLorebook(characterId: string | null) {
+  const query = useQuery({
+    queryKey: queryKeys.atlas.cardLorebook(characterId ?? 'none'),
+    queryFn: async ({ signal }) => {
+      const data = await apiFetch<{ lorebook: CardLorebookSummary | null }>(
+        atlasActionUrl({ scope: 'character', id: characterId as string }, 'card-lorebook'),
+        { signal },
+      )
+      return data?.lorebook ?? null
+    },
+    enabled: characterId !== null,
+  })
+  return { lorebook: query.data ?? null, loading: query.isLoading }
+}
+
+/** A tier's entries (one folder and those under it, when named) as a SillyTavern World Info file. */
+export function fetchAtlasLorebookExport(container: AtlasContainer, folder: string | null) {
+  return apiFetch<{ fileName: string; lorebook: WorldInfoFile; count: number }>(
+    atlasActionUrl(container, 'export-lorebook', { folder: folder || null }),
+  )
+}
+
 /** The body the editor sends for a create or an edit. */
 export type AtlasEntryBody = Partial<
-  Pick<AtlasEntryWithOrigin, 'name' | 'aliases' | 'graphicPrompt' | 'knowledge' | 'metadata' | 'folder' | 'imageFileId'>
+  Pick<AtlasEntryWithOrigin, 'name' | 'aliases' | 'alwaysOn' | 'graphicPrompt' | 'knowledge' | 'emoji' | 'svg' | 'metadata' | 'folder' | 'imageFileId'>
 > & { archived?: boolean }
 
 /**
@@ -141,6 +169,13 @@ export function useAtlasMutations() {
     renameFolder: folders.renameFolder,
     deleteFolder: folders.deleteFolder,
     fileItems: folders.fileItems,
+    /** File a World Info file or character book (parsed JSON) in a tier. */
+    importLorebook: async (container: AtlasContainer, body: { lorebook: unknown; name?: string | null; folder?: string | null }) =>
+      (await run({ url: atlasActionUrl(container, 'import-lorebook'), method: 'POST', body })).result as LorebookImportResult,
+    /** File a character's imported card's own lorebook in that character's tier. */
+    importCardLorebook: async (characterId: string, body: { folder?: string | null }) =>
+      (await run({ url: atlasActionUrl({ scope: 'character', id: characterId }, 'import-card-lorebook'), method: 'POST', body }))
+        .result as LorebookImportResult,
     transfer: async ({ action, ...body }: { action: 'move' | 'copy'; entryId: string; from: AtlasContainer; to: AtlasContainer }) =>
       (await run({ url: `/api/v1/atlas?action=${action}-to-tier`, method: 'POST', body })).entry as AtlasEntryWithOrigin,
   }

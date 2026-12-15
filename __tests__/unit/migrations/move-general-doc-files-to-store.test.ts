@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `move-general-doc-files-to-store-v1` (#402): the doc tools' `general` scope
  * is the Quilltap General store now, so the loose files under
  * `files/_general/` are copied into it at the same paths and the originals are

@@ -28,8 +28,9 @@ Every change saves automatically, and a short message confirms it. There is no S
 
 | Option | What it does |
 |---|---|
-| **Emoji** | An emoji shown before the tag name (up to 8 characters). Type or paste it. It saves when you leave the field or press Enter. |
-| **Show emoji only** | Shows only the emoji, without the name, for a compact tag. Available only once the tag has an emoji. |
+| **Emoji** | An emoji shown before the tag name (up to 16 characters). Type or paste it, or type a colon and a name, such as `:fire`, and pick from the list that opens. It saves when you leave the field or press Enter. |
+| **SVG** | A small picture drawn in place of the emoji. Paste SVG code into the box, or choose **Choose file…** to load a `.svg` file from your computer. It saves when you leave the box, choose a file, or choose **Clear**. See "Using an SVG icon" below. |
+| **Show icon only** | Shows only the emoji or SVG, without the name, for a compact tag. Available once the tag has an emoji or an SVG. |
 | **Bold**, **Italic**, **Strikethrough** | Text styling. You can combine them. Strikethrough suits an "archived" tag. |
 | **Border + Font Color** | The color of the tag's text and border. |
 | **Background Color** | The color behind the tag. |
@@ -39,6 +40,21 @@ Every change saves automatically, and a short message confirms it. There is no S
 The defaults for a newly styled tag are dark gray text (`#1f2937`) on a light gray background (`#e5e7eb`).
 
 The color controls are the standard color picker of your browser or operating system. To enter an exact color, use the hex field in that picker if it offers one.
+
+### Typing an emoji by name
+
+In the **Emoji** field, type a colon followed by at least two letters of an emoji's name, such as `:fi`. A list of matching emoji opens under the field. Use the up and down arrow keys to move through it and press Enter or Tab to pick one, or click it. Press Escape to close the list and keep what you typed. If you type the full name with a closing colon, such as `:fire:`, the emoji replaces it at once. These are the same names the chat composer uses, and they work here even if you have turned emoji shortcodes off for the composer.
+
+You do not have to use an emoji: any short text up to 16 characters is kept as you typed it, such as `★` or `A`.
+
+### Using an SVG icon
+
+An SVG is a small drawing stored as text. When a tag has one, the tag shows the drawing instead of its emoji. The emoji is kept and is still used where only text can appear, such as a drop-down menu.
+
+- The SVG can be at most 16 KB. The size meter under the preview shows how much you are using and turns red when you are over.
+- When it saves, Quilltap removes anything that could run or load from elsewhere: scripts, styles, embedded web content, event handlers and links to outside files. What you see in the preview after saving is what is kept.
+- An SVG drawn in a single color using `currentColor` (or with no color set) takes the tag's text color, so it matches the tag and the theme. The line under the preview says "Drawn in the text colour" for these. An SVG with its own colors keeps them.
+- If the code is not an SVG, or is still over 16 KB after cleaning, a message under the box says so and the SVG is not saved.
 
 ### Choose colors that stay readable
 
@@ -97,8 +113,14 @@ A small message confirms each save. If you did not see one, check your connectio
 **The Add Style menu is empty.**
 Every tag already has a style, or there are no tags yet. Add a tag to a character or connection profile first.
 
-**Show emoji only is greyed out.**
-The tag has no emoji yet. Enter one first.
+**Show icon only is greyed out.**
+The tag has no emoji or SVG yet. Enter one first.
+
+**My SVG shows black on a dark theme, or does not match the tag.**
+SVGs that set their own colors keep them. To make the drawing follow the tag's text color, set its `fill` and `stroke` to `currentColor`, or remove the colors.
+
+**No list opens when I type a colon.**
+The list opens after a colon and at least two letters, at the start of the field or after a space. It does not open for `:)` or for a time such as `10:30`.
 
 **My tag is not in the quick-hide menu.**
 Open its style card and turn on **Enable quick-hide button**. A tag with no style has no such checkbox, so choose **Add Style** first.

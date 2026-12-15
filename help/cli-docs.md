@@ -95,9 +95,12 @@ Add `--base64` to `read` to fetch the file through the server, which is useful f
 ```text
 quilltap stores find [--mount <store|all>] [--type file|folder] [--ext <ext>] [--limit N] <pattern>
 quilltap stores grep [--mount <store|all>] [--ignore-case] [-l] [--max N] [--context N] <pattern>
+quilltap stores which <file|sha256> [--uri]
 ```
 
 **find** matches your text against file names and paths, ignoring case. By default it looks for files. `--type folder` looks for folders. `--ext md` keeps only files with that extension. The default limit is 100 results.
+
+**which** tells you whether a file is already stored, and where. Give it a file on your computer (it computes the file's SHA-256 checksum) or a SHA-256 checksum of 64 hex digits. It lists every place in every store that holds exactly those bytes, oldest first, and whether Quilltap filed it (the **filed** column shows the file's category, or `no` for a plain document). `(not stored here)` means no store holds those bytes. A picture converted to WebP when it was stored matches its stored WebP, not the original. It reads the database directly, so the server need not be running. The Quilltap API answers the same question at `GET /api/v1/files?action=find-by-sha256&sha256=<checksum>`.
 
 **grep** looks for your text inside the extracted text of each file. The match is a literal piece of text, not a pattern, and it is case-sensitive unless you add `--ignore-case` (or `-I`). `-l` prints only the file paths. `--max N` limits the matches shown per file (default 5). `--context N` shows N lines around each match.
 

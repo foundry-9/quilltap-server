@@ -51,7 +51,7 @@ describe('POST /api/v1/characters/[id]?action=rehydrate', () => {
     const res = await handlePost(rehydrateReq(), ctx as never, CHAR_ID)
 
     expect(res.status).toBe(200)
-    expect(readdressRehydratedVault).toHaveBeenCalledWith(CHAR_ID, ctx.repos)
+    expect(readdressRehydratedVault).toHaveBeenCalledWith(CHAR_ID, ctx.repos, { archiveBundleFileId: 'bundle-1' })
     expect(jest.mocked(rehydrateCharacter).mock.invocationCallOrder[0])
       .toBeLessThan(jest.mocked(readdressRehydratedVault).mock.invocationCallOrder[0])
     expect((await res.json()).warnings).toEqual([])

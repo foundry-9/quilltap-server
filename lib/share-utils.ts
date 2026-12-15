@@ -6,7 +6,7 @@
  *  1. **The Electron shell** — `window.quilltap.share`, which the shell exposes
  *     only where it can show a native share menu (macOS today). The page sends
  *     the URL the bytes are served from; the shell downloads and shares them.
- *     Contract: docs/developer/features/native-share-shell-contract.md.
+ *     Contract: docs/developer/features/complete/native-share-shell-contract.md.
  *  2. **The browser's Web Share API** — `navigator.share`, in Safari and in
  *     Chrome on Windows and Android, and only over HTTPS or localhost. The page
  *     fetches the bytes and shares a `File`.

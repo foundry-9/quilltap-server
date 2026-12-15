@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * End-to-end exercise of the `collapse-duplicate-avatar-rolls-v1` migration
  * against real SQLite databases.
  *

@@ -9,6 +9,7 @@
  * DELETE /api/v1/groups/[id]?action=removeMember - Remove member
  */
 
+import { deleteHistoryOfOwner } from '@/lib/history/manage';
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { notFound, successResponse, badRequest } from '@/lib/api/responses';
@@ -113,6 +114,9 @@ export async function handleDeleteGroup(
 
   // Unlink additional stores (do NOT delete them, just drop the links)
   await repos.groupDocMountLinks.deleteByGroupId(groupId);
+
+  // Its history row, cursors and filings go; the filed documents stay or go with the store.
+  await deleteHistoryOfOwner('group', groupId);
 
   // Delete the group itself (orphaning the official store)
   await repos.groups.delete(groupId);

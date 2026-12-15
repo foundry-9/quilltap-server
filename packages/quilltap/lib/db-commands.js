@@ -1039,10 +1039,68 @@ function summarizeCharacterStatuses(all) {
 
 // ---------- characters: archive shelf ----------
 
+/*
+ * Archive bundles on disk. An archived character's bundle is
+ * `<instance>/files/<archiveFileId>/character-archive.qtap`, described by the
+ * sidecar `bundle.json` beside it ({ id, sha256 (of the plaintext), size (of
+ * the encrypted bytes), originalFilename, mimeType, createdAt, updatedAt }).
+ * The server's one module for these paths and that shape is
+ * `lib/characters/archive-bundles.ts`; the CLI is plain JS and cannot import
+ * it, so this is its reader, and the names below must stay in step with it.
+ */
+const ARCHIVE_BUNDLE_FILENAME = 'character-archive.qtap';
+const ARCHIVE_SIDECAR_FILENAME = 'bundle.json';
+const ARCHIVE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The instance's `files/` directory (beside `data/`). */
+function archiveFilesDir(ctx) {
+  return path.join(ctx.dataDir, '..', 'files');
+}
+
+/** Where a bundle's bytes and sidecar are. */
+function archiveBundlePaths(filesDir, id) {
+  return {
+    bundlePath: path.join(filesDir, id, ARCHIVE_BUNDLE_FILENAME),
+    sidecarPath: path.join(filesDir, id, ARCHIVE_SIDECAR_FILENAME),
+  };
+}
+
+/** A bundle's sidecar, or null when it is missing, unreadable or not this bundle's. */
+function readArchiveSidecar(filesDir, id) {
+  if (!ARCHIVE_ID_RE.test(String(id || ''))) return null;
+  const { sidecarPath } = archiveBundlePaths(filesDir, id);
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(sidecarPath, 'utf8'));
+  } catch {
+    return null;
+  }
+  if (!parsed || parsed.id !== id || typeof parsed.originalFilename !== 'string') return null;
+  return parsed;
+}
+
+/** Every bundle with a readable sidecar, newest first. */
+function listArchiveSidecars(filesDir) {
+  let entries;
+  try {
+    entries = fs.readdirSync(filesDir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const out = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !ARCHIVE_ID_RE.test(entry.name)) continue;
+    const sidecar = readArchiveSidecar(filesDir, entry.name);
+    if (sidecar) out.push(sidecar);
+  }
+  return out.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+}
+
 /**
- * List archived characters and the ARCHIVE bundle files on the shelf,
- * including loose bundles (files rows no character points at — the survivors
- * of a "keep archived bundles" wipe). Read-only.
+ * List archived characters and the archive bundles on the shelf (read from
+ * their `bundle.json` sidecars), including loose bundles (bundles no
+ * character points at — the survivors of a "keep archived bundles" wipe) and
+ * the ids an archived character holds whose sidecar is missing. Read-only.
  */
 function cmdCharactersArchives(flags, ctx) {
   const json = out().json;
@@ -1055,19 +1113,30 @@ function cmdCharactersArchives(flags, ctx) {
       const message = 'This database predates character archiving (no archivedAt column).';
       if (json) out().warn('NO_ARCHIVING', message, { text: false });
       else say(message);
-      return { archivedCharacters: [], bundles: [], looseBundles: [] };
+      return { archivedCharacters: [], bundles: [], looseBundles: [], missingBundles: [] };
     }
     const archived = main.prepare(
       'SELECT id, name, archivedAt, archiveFileId FROM characters WHERE archivedAt IS NOT NULL ORDER BY archivedAt DESC'
     ).all();
-    const bundles = main.prepare(
-      "SELECT id, originalFilename, storageKey, size, createdAt FROM files WHERE category = 'ARCHIVE' ORDER BY createdAt DESC"
-    ).all();
+    const bundles = listArchiveSidecars(archiveFilesDir(ctx)).map(b => ({
+      id: b.id,
+      originalFilename: b.originalFilename,
+      storageKey: `${b.id}/${ARCHIVE_BUNDLE_FILENAME}`,
+      size: b.size,
+      createdAt: b.createdAt,
+    }));
 
     const referenced = new Set(archived.map(c => c.archiveFileId).filter(Boolean));
+    const listed = new Set(bundles.map(b => b.id));
     const looseBundles = bundles.filter(b => !referenced.has(b.id));
+    const missingBundles = [...referenced].filter(id => !listed.has(id));
 
-    const data = { archivedCharacters: archived, bundles, looseBundles };
+    const data = { archivedCharacters: archived, bundles, looseBundles, missingBundles };
+    if (json && missingBundles.length > 0) {
+      out().warn('ARCHIVE_SIDECAR_MISSING',
+        `${missingBundles.length} archived character(s) name a bundle with no readable ${ARCHIVE_SIDECAR_FILENAME} under files/.`,
+        { text: false });
+    }
     if (json) return data;
 
     if (archived.length === 0 && bundles.length === 0) {
@@ -1081,8 +1150,16 @@ function cmdCharactersArchives(flags, ctx) {
         id: c.id.slice(0, 8),
         name: truncate(c.name, 28),
         archivedAt: c.archivedAt,
-        bundle: c.archiveFileId ? c.archiveFileId.slice(0, 8) : '(none — pre-bundle tombstone)',
+        bundle: !c.archiveFileId
+          ? '(none — pre-bundle tombstone)'
+          : listed.has(c.archiveFileId)
+            ? c.archiveFileId.slice(0, 8)
+            : `${c.archiveFileId.slice(0, 8)} (no ${ARCHIVE_SIDECAR_FILENAME})`,
       })));
+      if (missingBundles.length > 0) {
+        say(`${missingBundles.length} of them name a bundle with no readable ${ARCHIVE_SIDECAR_FILENAME} under files/; ` +
+          'its bytes may be gone, or the instance has not finished upgrading.');
+      }
     }
     if (bundles.length > 0) {
       say('');
@@ -1166,7 +1243,7 @@ async function cmdCharactersArchiveVerb(verb, query, flags, ctx) {
         : `${character.name} is awake again.`
     );
     if (body.archiveBundleFileId) {
-      say(`The archive bundle stays in the file library (file ${body.archiveBundleFileId}); delete it there if you no longer want the spare copy.`);
+      say(`The archive bundle stays on disk as a spare copy (bundle ${body.archiveBundleFileId}); the character page offers to delete it.`);
     }
   }
   return body;
@@ -1204,17 +1281,22 @@ async function cmdCharactersExport(query, flags, ctx) {
 
   const main = ctx.openMain();
   let character;
-  let archiveFile = null;
+  let archiveBundle = null;
   try {
     character = resolveCharacter(main, String(query), ctx.openMounts);
     const cols = new Set(main.prepare('PRAGMA table_info(characters)').all().map(r => r.name));
     if (cols.has('archivedAt')) {
       const row = main.prepare('SELECT archivedAt, archiveFileId FROM characters WHERE id = ?').get(character.id);
       if (row && row.archivedAt && row.archiveFileId) {
-        archiveFile = main.prepare('SELECT id, storageKey, sha256 FROM files WHERE id = ?').get(row.archiveFileId);
-        if (!archiveFile) {
-          throw new Error(`${character.name} is archived but their bundle file row (${row.archiveFileId}) is missing.`);
+        const filesDir = archiveFilesDir(ctx);
+        const sidecar = readArchiveSidecar(filesDir, row.archiveFileId);
+        if (!sidecar) {
+          throw new Error(
+            `${character.name} is archived but their bundle's record ` +
+            `(files/${row.archiveFileId}/${ARCHIVE_SIDECAR_FILENAME}) is missing or unreadable.`
+          );
         }
+        archiveBundle = { sidecar, ...archiveBundlePaths(filesDir, row.archiveFileId) };
       } else if (row && row.archivedAt) {
         throw new Error(`${character.name} is a pre-bundle tombstone (no archive bundle exists to export).`);
       }
@@ -1227,11 +1309,8 @@ async function cmdCharactersExport(query, flags, ctx) {
   const outPath = path.resolve(flags.out ? String(flags.out) : `${safeName}.qtap`);
 
   let plaintext;
-  if (archiveFile) {
-    if (!archiveFile.storageKey) {
-      throw new Error('The bundle row has no storage key; the file was never written.');
-    }
-    const bundlePath = path.join(ctx.dataDir, '..', 'files', archiveFile.storageKey);
+  if (archiveBundle) {
+    const { bundlePath } = archiveBundle;
     if (!fs.existsSync(bundlePath)) {
       throw new Error(`Bundle bytes not found on disk: ${bundlePath}`);
     }
@@ -1281,11 +1360,11 @@ async function cmdCharactersExport(query, flags, ctx) {
   fs.writeFileSync(outPath, plaintext);
   if (!out().json) {
     say(`Wrote ${plaintext.length} bytes to ${outPath}`);
-    if (archiveFile) {
+    if (archiveBundle) {
       say('This is the decrypted archive bundle — a plaintext .qtap. Guard it accordingly.');
     }
   }
-  return { character: { id: character.id, name: character.name }, path: outPath, bytes: plaintext.length, source: archiveFile ? 'archive' : 'server' };
+  return { character: { id: character.id, name: character.name }, path: outPath, bytes: plaintext.length, source: archiveBundle ? 'archive' : 'server' };
 }
 
 // ---------- verb: optimize ----------

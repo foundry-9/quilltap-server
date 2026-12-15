@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `foldLegacyFileRows` (refactor 4.17 file identity spec §5.9, Phase 10): an
  * archived `files.json` folded into link identity, purely, over what the
  * backup carries. One matching rule with the 4.17 migration

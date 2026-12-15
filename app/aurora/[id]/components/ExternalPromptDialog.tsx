@@ -60,8 +60,10 @@ export function ExternalPromptDialog({
   const defaultProfileId = pickProfileId(profiles, { lastResort: 'first' }) ?? ''
   const connectionProfileId = pickedProfileId || defaultProfileId
 
-  // The default system prompt (the server keeps exactly one flagged) is
-  // preselected until the user picks one.
+  // The default system prompt is preselected until the user picks one. The
+  // flag is the answer here: hydration (`lib/characters/vault/hydrate.ts`)
+  // settles it to the server's column-first resolution before the character
+  // reaches the client, and the client never re-derives that order.
   const defaultSystemPromptId = systemPrompts?.find((sp) => sp.isDefault)?.id ?? ''
   const systemPromptId = pickedSystemPromptId || defaultSystemPromptId
 

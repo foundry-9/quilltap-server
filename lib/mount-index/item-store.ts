@@ -86,6 +86,8 @@ export interface ItemFolderScan<T> {
   duplicatePaths: Set<string>;
   /** The files that became `records`: the only ones a projection may sweep. */
   ownedPaths: Set<string>;
+  /** Each record's file, by id: a projection keeps a record at its current name. */
+  pathById: Map<string, string>;
 }
 
 /** One record's change in a batch: fields to set, and stored keys to remove. */
@@ -131,6 +133,18 @@ export interface ItemFolderStoreConfig<T extends StoredItem> {
   wrapWrite?<R>(fn: () => Promise<R>): Promise<R>;
 }
 
+/** One record of a batch create, with the check that may refuse it. */
+export interface ItemCreate<T extends StoredItem> {
+  record: T;
+  guard?: ItemWriteGuard<T>;
+}
+
+/** What a batch create landed, and what its guards refused. */
+export interface ItemCreateManyResult<T extends StoredItem> {
+  created: T[];
+  refused: Array<{ index: number; error: unknown }>;
+}
+
 /** What a family's `vault-writes.ts` re-exports under its own names. */
 export interface ItemFolderStore<T extends StoredItem> {
   /** The family's folder in a character's vault, or Quilltap General for null. Throws for an archived character. */
@@ -140,6 +154,13 @@ export interface ItemFolderStore<T extends StoredItem> {
   /** Re-project the folder from an authoritative list (sweeping only the files the scan owns). */
   project(mount: VaultFolderMount, records: readonly T[], scan?: ItemFolderScan<T>): Promise<void>;
   create(mount: VaultFolderMount, record: T, opts?: { guard?: ItemWriteGuard<T> }): Promise<T>;
+  /**
+   * Create several records with one read and one projection. Each record's
+   * `guard` runs inside the write chain against the folder as it stands with
+   * the records accepted before it; a guard that throws refuses that record
+   * alone (its error is returned beside its index) and the rest still land.
+   */
+  createMany(mount: VaultFolderMount, items: readonly ItemCreate<T>[]): Promise<ItemCreateManyResult<T>>;
   /**
    * Patch several records with one read and one projection; the updated
    * records in patch order. A missing id is skipped, or with `requireAll`
@@ -189,7 +210,7 @@ export function createItemFolderStore<T extends StoredItem>(config: ItemFolderSt
   };
 
   const project: ItemFolderStore<T>['project'] = async (mount, records, scanned) => {
-    const { duplicatePaths, ownedPaths } = scanned ?? (await config.scan(mount.mountPointId));
+    const { duplicatePaths, ownedPaths, pathById } = scanned ?? (await config.scan(mount.mountPointId));
     if (duplicatePaths.size > 0) {
       logger.debug('[ItemStore] Projection leaving duplicate-id files alone', {
         kind,
@@ -207,6 +228,8 @@ export function createItemFolderStore<T extends StoredItem>(config: ItemFolderSt
       {
         recursive: { excludeSubfolders: rules.reserved },
         ownsFile: (doc) => ownedPaths.has(doc.relativePath),
+        // Two records whose names collide keep their own files.
+        currentPathOf: (record) => pathById.get(record.id),
         // Claimed so no projected record is written over one.
         preserveFileNames: Array.from(duplicatePaths, (path) => path.slice(path.lastIndexOf('/') + 1)),
         ext: config.ext,
@@ -322,6 +345,37 @@ export function createItemFolderStore<T extends StoredItem>(config: ItemFolderSt
         });
         return stored;
       }),
+    createMany: (mount, items) =>
+      items.length === 0
+        ? Promise.resolve({ created: [], refused: [] })
+        : serialized(mount.mountPointId, async () => {
+            const scan = await config.scan(mount.mountPointId);
+            const next = scan.records.slice();
+            const created: T[] = [];
+            const refused: ItemCreateManyResult<T>['refused'] = [];
+            items.forEach(({ record, guard }, index) => {
+              try {
+                guard?.(next);
+              } catch (error) {
+                refused.push({ index, error });
+                return;
+              }
+              const stored = { ...record, folder: safeFolder(record.folder) } as T;
+              next.push(stored);
+              created.push(stored);
+            });
+            if (created.length > 0) await project(mount, next, scan);
+            logger.debug(`[ItemStore] ${noun.many} created in folder`, {
+              kind,
+              scope: mount.scope,
+              mountPointId: mount.mountPointId,
+              count: created.length,
+              refused: refused.length,
+              op: 'create-many',
+              context: kind,
+            });
+            return { created, refused };
+          }),
     updateMany: (mount, patches, opts = {}) =>
       patches.length === 0
         ? Promise.resolve([])

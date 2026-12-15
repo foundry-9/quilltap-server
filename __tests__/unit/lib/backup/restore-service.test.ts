@@ -12,6 +12,18 @@ jest.mock('@/lib/file-storage/manager', () => ({
   },
 }))
 
+// Stored files are the document-store links with meta (refactor 4.17 Phase
+// 11: no `files` rows, so no backup rows either); archive bundles are on disk.
+const mockStoredFiles = { n: 0 }
+jest.mock('@/lib/database/backends/sqlite/mount-index-client', () => ({
+  getRawMountIndexDatabase: () => ({ prepare: () => ({ get: () => ({ n: mockStoredFiles.n }), run: () => ({ changes: 0 }) }) }),
+  isMountIndexDegraded: () => false,
+}))
+jest.mock('@/lib/characters/archive-bundles', () => ({
+  listArchiveBundles: jest.fn(async () => []),
+  deleteArchiveBundle: jest.fn(),
+}))
+
 const mockedGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>
 
 /** The raw readers owned-row enumeration uses; every row here hydrates. */
@@ -23,6 +35,7 @@ function withRawReaders(globalRepos: Record<string, unknown>) {
 describe('backup restore service - delete preview', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    mockStoredFiles.n = 0
   })
 
   it('includes template counts when previewing delete all data', async () => {
@@ -32,10 +45,6 @@ describe('backup restore service - delete preview', () => {
       characters: { findAll: jest.fn().mockResolvedValue(characters) },
       chats: { findAll: jest.fn().mockResolvedValue([{ id: 'chat-1' }]) },
       tags: { findAll: jest.fn().mockResolvedValue([{ id: 'tag-1' }]) },
-      files: { findAll: jest.fn().mockResolvedValue([
-        { id: 'file-1', folderPath: '/documents' },  // Regular file
-        { id: 'backup-1', folderPath: '/backups', originalFilename: 'backup-2024.zip' },  // Backup file
-      ]) },
       connections: {
         findAll: jest.fn().mockResolvedValue([{ id: 'conn-1' }]),
         getApiKeys: jest.fn().mockResolvedValue([{ id: 'api-1' }, { id: 'api-2' }]),
@@ -65,18 +74,20 @@ describe('backup restore service - delete preview', () => {
       },
     }
     mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
+    mockStoredFiles.n = 2
 
     const summary = await previewDeleteAllUserData()
 
     expect(summary.characters).toBe(2)
     expect(summary.chats).toBe(1)
-    expect(summary.files).toBe(2)  // 1 regular file + 1 backup file
+    expect(summary.files).toBe(2)  // links with meta
     expect(summary.memories).toBe(3) // 2 for char-1, 1 for char-2
     expect(summary.apiKeys).toBe(2)
-    expect(summary.backups).toBe(1)
+    // Nothing on the instance is a backup row any more.
+    expect(summary).not.toHaveProperty('backups')
+    expect(summary.archiveBundles).toBe(0)
     expect(summary.profiles).toEqual({ connection: 1, image: 1, embedding: 1 })
     expect(summary.templates).toEqual({ prompt: 1, roleplay: 2 })
-    // Backups are now counted from files in the files repository, not from storage
   })
 
   it('handles zero characters (no memories to count)', async () => {
@@ -84,7 +95,6 @@ describe('backup restore service - delete preview', () => {
       characters: { findAll: jest.fn().mockResolvedValue([]) },
       chats: { findAll: jest.fn().mockResolvedValue([]) },
       tags: { findAll: jest.fn().mockResolvedValue([]) },
-      files: { findAll: jest.fn().mockResolvedValue([]) },
       connections: {
         findAll: jest.fn().mockResolvedValue([]),
         getApiKeys: jest.fn().mockResolvedValue([]),
@@ -107,7 +117,6 @@ describe('backup restore service - delete preview', () => {
     expect(summary.memories).toBe(0)
     expect(summary.files).toBe(0)
     expect(summary.apiKeys).toBe(0)
-    expect(summary.backups).toBe(0)
     // memories.findByCharacterId should NOT be called when there are no characters
     expect(userRepos.memories.findByCharacterId).not.toHaveBeenCalled()
   })
@@ -118,7 +127,6 @@ describe('backup restore service - delete preview', () => {
       characters: { findAll: jest.fn().mockResolvedValue(characters) },
       chats: { findAll: jest.fn().mockResolvedValue([]) },
       tags: { findAll: jest.fn().mockResolvedValue([]) },
-      files: { findAll: jest.fn().mockResolvedValue([]) },
       connections: { findAll: jest.fn().mockResolvedValue([]), getApiKeys: jest.fn().mockResolvedValue([]) },
       imageProfiles: { findAll: jest.fn().mockResolvedValue([]) },
       embeddingProfiles: { findAll: jest.fn().mockResolvedValue([]) },
@@ -140,40 +148,11 @@ describe('backup restore service - delete preview', () => {
     expect(summary.memories).toBe(5) // 2 + 0 + 3
   })
 
-  it('distinguishes backup files from regular files', async () => {
-    const userRepos = {
-      characters: { findAll: jest.fn().mockResolvedValue([]) },
-      chats: { findAll: jest.fn().mockResolvedValue([]) },
-      tags: { findAll: jest.fn().mockResolvedValue([]) },
-      files: { findAll: jest.fn().mockResolvedValue([
-        { id: 'f1', folderPath: '/documents' },
-        { id: 'f2', folderPath: '/backups', originalFilename: 'b1.zip' },
-        { id: 'f3', folderPath: '/backups', originalFilename: 'b2.zip' },
-        { id: 'f4', folderPath: '/images' },
-      ]) },
-      connections: { findAll: jest.fn().mockResolvedValue([]), getApiKeys: jest.fn().mockResolvedValue([]) },
-      imageProfiles: { findAll: jest.fn().mockResolvedValue([]) },
-      embeddingProfiles: { findAll: jest.fn().mockResolvedValue([]) },
-      memories: { findByCharacterId: jest.fn() },
-      projects: { findAll: jest.fn().mockResolvedValue([]) },
-    }
-    const globalRepos = {
-      promptTemplates: { findUserCreated: jest.fn().mockResolvedValue([]) },
-      roleplayTemplates: { findUserCreated: jest.fn().mockResolvedValue([]) },
-    }
-    mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
-
-    const summary = await previewDeleteAllUserData()
-    expect(summary.files).toBe(4) // total files
-    expect(summary.backups).toBe(2) // only backup files
-  })
-
   it('counts all API keys from connections', async () => {
     const userRepos = {
       characters: { findAll: jest.fn().mockResolvedValue([]) },
       chats: { findAll: jest.fn().mockResolvedValue([]) },
       tags: { findAll: jest.fn().mockResolvedValue([]) },
-      files: { findAll: jest.fn().mockResolvedValue([]) },
       connections: {
         findAll: jest.fn().mockResolvedValue([{ id: 'conn-1' }, { id: 'conn-2' }]),
         getApiKeys: jest.fn().mockResolvedValue([
@@ -204,7 +183,6 @@ describe('backup restore service - delete preview', () => {
       characters: { findAll: jest.fn().mockResolvedValue([]) },
       chats: { findAll: jest.fn().mockResolvedValue([]) },
       tags: { findAll: jest.fn().mockResolvedValue([]) },
-      files: { findAll: jest.fn().mockResolvedValue([]) },
       connections: {
         findAll: jest.fn().mockResolvedValue([]),
         getApiKeys: jest.fn().mockResolvedValue([]),
@@ -240,7 +218,6 @@ describe('backup restore service - delete preview', () => {
         { id: 'tag-2' },
         { id: 'tag-3' },
       ]) },
-      files: { findAll: jest.fn().mockResolvedValue([]) },
       connections: {
         findAll: jest.fn().mockResolvedValue([]),
         getApiKeys: jest.fn().mockResolvedValue([]),
@@ -266,7 +243,6 @@ describe('backup restore service - delete preview', () => {
       characters: { findAll: jest.fn().mockResolvedValue([]) },
       chats: { findAll: jest.fn().mockResolvedValue([]) },
       tags: { findAll: jest.fn().mockResolvedValue([]) },
-      files: { findAll: jest.fn().mockResolvedValue([]) },
       connections: {
         findAll: jest.fn().mockResolvedValue([]),
         getApiKeys: jest.fn().mockResolvedValue([]),
@@ -302,7 +278,6 @@ describe('backup restore service - delete preview', () => {
       characters: { findAll: jest.fn().mockResolvedValue([]) },
       chats: { findAll: jest.fn().mockResolvedValue([]) },
       tags: { findAll: jest.fn().mockResolvedValue([]) },
-      files: { findAll: jest.fn().mockResolvedValue([]) },
       connections: {
         findAll: jest.fn().mockResolvedValue([]),
         getApiKeys: jest.fn().mockResolvedValue([]),
@@ -329,17 +304,12 @@ describe('backup restore service - delete preview', () => {
   it('handles large counts across all entity types', async () => {
     const characters = Array.from({ length: 50 }, (_, i) => ({ id: `char-${i}` }))
     const chats = Array.from({ length: 200 }, (_, i) => ({ id: `chat-${i}` }))
-    const files = Array.from({ length: 100 }, (_, i) => ({
-      id: `file-${i}`,
-      folderPath: i % 10 === 0 ? '/backups' : '/documents',
-      originalFilename: i % 10 === 0 ? `backup-${i}.zip` : undefined,
-    }))
+    mockStoredFiles.n = 100
 
     const userRepos = {
       characters: { findAll: jest.fn().mockResolvedValue(characters) },
       chats: { findAll: jest.fn().mockResolvedValue(chats) },
       tags: { findAll: jest.fn().mockResolvedValue(Array.from({ length: 30 }, (_, i) => ({ id: `tag-${i}` }))) },
-      files: { findAll: jest.fn().mockResolvedValue(files) },
       connections: {
         findAll: jest.fn().mockResolvedValue(Array.from({ length: 15 }, (_, i) => ({ id: `conn-${i}` }))),
         getApiKeys: jest.fn().mockResolvedValue(Array.from({ length: 40 }, (_, i) => ({ id: `api-${i}` }))),
@@ -363,41 +333,7 @@ describe('backup restore service - delete preview', () => {
     expect(summary.files).toBe(100)
     expect(summary.memories).toBe(500) // 50 characters * 10 memories per character
     expect(summary.apiKeys).toBe(40)
-    expect(summary.backups).toBe(10) // 100 files / 10 = 10
     expect(summary.projects).toBe(25)
-  })
-
-  it('handles mixed backup and non-backup files in various folders', async () => {
-    const userRepos = {
-      characters: { findAll: jest.fn().mockResolvedValue([]) },
-      chats: { findAll: jest.fn().mockResolvedValue([]) },
-      tags: { findAll: jest.fn().mockResolvedValue([]) },
-      files: { findAll: jest.fn().mockResolvedValue([
-        { id: 'f1', folderPath: '/backups', originalFilename: 'backup1.zip' },
-        { id: 'f2', folderPath: '/documents', originalFilename: 'doc.txt' },
-        { id: 'f3', folderPath: '/backups', originalFilename: 'backup2.zip' },
-        { id: 'f4', folderPath: '/images', originalFilename: 'image.png' },
-        { id: 'f5', folderPath: '/backups', originalFilename: 'backup3.zip' },
-        { id: 'f6', folderPath: '/documents', originalFilename: 'story.doc' },
-      ]) },
-      connections: {
-        findAll: jest.fn().mockResolvedValue([]),
-        getApiKeys: jest.fn().mockResolvedValue([]),
-      },
-      imageProfiles: { findAll: jest.fn().mockResolvedValue([]) },
-      embeddingProfiles: { findAll: jest.fn().mockResolvedValue([]) },
-      memories: { findByCharacterId: jest.fn() },
-      projects: { findAll: jest.fn().mockResolvedValue([]) },
-    }
-    const globalRepos = {
-      promptTemplates: { findUserCreated: jest.fn().mockResolvedValue([]) },
-      roleplayTemplates: { findUserCreated: jest.fn().mockResolvedValue([]) },
-    }
-    mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
-
-    const summary = await previewDeleteAllUserData()
-    expect(summary.files).toBe(6)
-    expect(summary.backups).toBe(3)
   })
 
   it('returns empty templates object when no templates exist', async () => {
@@ -405,7 +341,6 @@ describe('backup restore service - delete preview', () => {
       characters: { findAll: jest.fn().mockResolvedValue([]) },
       chats: { findAll: jest.fn().mockResolvedValue([]) },
       tags: { findAll: jest.fn().mockResolvedValue([]) },
-      files: { findAll: jest.fn().mockResolvedValue([]) },
       connections: {
         findAll: jest.fn().mockResolvedValue([]),
         getApiKeys: jest.fn().mockResolvedValue([]),
@@ -430,7 +365,6 @@ describe('backup restore service - delete preview', () => {
       characters: { findAll: jest.fn().mockResolvedValue([]) },
       chats: { findAll: jest.fn().mockResolvedValue([]) },
       tags: { findAll: jest.fn().mockResolvedValue([]) },
-      files: { findAll: jest.fn().mockResolvedValue([]) },
       connections: {
         findAll: jest.fn().mockResolvedValue([]),
         getApiKeys: jest.fn().mockResolvedValue([]),

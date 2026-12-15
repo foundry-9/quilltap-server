@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The schedulers act for the instance, not for every `chat_settings` row.
  *
  * Quilltap has one user per instance, but `chat_settings` can keep rows for

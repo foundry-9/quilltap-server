@@ -4,7 +4,7 @@
  * GET  /api/v1/photos          List the user's gallery (with optional query/tags/pagination);
  *                              `album=<mountPointId>` lists one store's album instead
  * GET  /api/v1/photos?action=albums  Every album `/photos` can show (characters, projects, stores)
- * POST /api/v1/photos          Save an image (image-v2 FileEntry `fileId`, or an album
+ * POST /api/v1/photos          Save an image (a stored file's or an album
  *                              picture's `linkId`) to the gallery
  *
  * Backed by `lib/photos/user-gallery-service.ts`. The gallery lives at

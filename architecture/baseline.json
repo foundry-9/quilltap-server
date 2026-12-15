@@ -96,7 +96,6 @@
     {"from":"lib/file-storage/doc-tool-blob-bridge.ts","to":"lib/background-jobs/child/host-rpc-client.ts","fromLayer":"domain","toLayer":"orchestration"},
     {"from":"lib/file-storage/lantern-store-bridge.ts","to":"lib/background-jobs/child/host-rpc-client.ts","fromLayer":"domain","toLayer":"orchestration"},
     {"from":"lib/file-storage/manager.ts","to":"lib/background-jobs/child/host-rpc-client.ts","fromLayer":"domain","toLayer":"orchestration"},
-    {"from":"lib/file-storage/reconciliation.ts","to":"lib/startup/progress.ts","fromLayer":"domain","toLayer":"orchestration"},
     {"from":"lib/file-storage/wardrobe-image-bridge.ts","to":"lib/background-jobs/child/host-rpc-client.ts","fromLayer":"domain","toLayer":"orchestration"},
     {"from":"lib/help/help-doc-sync.ts","to":"lib/background-jobs/queue-service.ts","fromLayer":"domain","toLayer":"orchestration"},
     {"from":"lib/image-gen/appearance-resolution.ts","to":"lib/chat/speaker-names.ts","fromLayer":"domain","toLayer":"orchestration"},

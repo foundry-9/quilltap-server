@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The key file is written whole or not at all (#562, refactor-4-17-instance-core.md
  * §6 Phase 11).
  *

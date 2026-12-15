@@ -7,6 +7,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import { handleRemoveSceneClose } from '@/lib/scene-close/routes/scene-close-actions';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
 import { notFound, serverError, successResponse } from '@/lib/api/responses';
@@ -33,6 +34,7 @@ export async function handleDelete(
     API['/api/v1/chats/[id]'].DELETE,
     {
       'reset-state': () => handleResetState(chatId, ctx),
+      'scene-close': () => handleRemoveSceneClose(req, chatId),
       // DELETE is the semantically correct verb (the client already sends
       // DELETE); the handler needs the chat, so fetch it.
       'stop-impersonate': async () => {

@@ -12,26 +12,9 @@ import { createServiceLogger } from '@/lib/logging/create-logger'
 import type { ChatEvent, ChatParticipantBase } from '@/lib/schemas/types'
 import type { InterchangeInfo, RenderedConversation, ConversationMetadata } from '@/lib/schemas/scriptorium.types'
 import { nameInForce } from '@/lib/chat/speaker-names'
+import { chunkMeasure, CHUNK_CHAR_BUDGET } from './chunk-measure'
 
 const logger = createServiceLogger('ScriptoriumRenderer')
-
-/**
- * Per-chunk character budget for conversation interchanges (Bug 17).
- *
- * The embedding models we target (`text-embedding-3-large` and comparable)
- * accept ~8,192 tokens of context. At the ~4 chars/token typical of rendered
- * chat prose that is ~32k chars, and an interchange over it fails to embed
- * *deterministically* — the render never sub-chunked, so a single long
- * interchange (34k–117k chars observed in the wild) produced one chunk the
- * embedder could never accept, and it stayed unsearchable forever.
- *
- * We hold each emitted chunk to this many characters — a deliberately
- * conservative proxy for ~6k tokens, leaving headroom for denser text so the
- * embed never trips the model's context limit. This is NOT a token count; we
- * do not tokenise per model. An interchange whose rendered text exceeds the
- * budget is split into several sequential chunks (see {@link enforceChunkBudget}).
- */
-export const CHUNK_CHAR_BUDGET = 24_000
 
 /** Rendered every sub-chunk reserves for its `## Interchange N` header line. */
 const CHUNK_HEADER_RESERVE = 80
@@ -48,24 +31,41 @@ function lastBoundaryCut(window: string, sep: string): number | null {
 }
 
 /**
- * Split a single string longer than `budget` into pieces each `<= budget`,
- * preferring natural boundaries (paragraph break → sentence end → any
- * whitespace) and falling back to a hard character cut only when a single
- * token itself exceeds the budget. Concatenating the pieces reproduces the
- * input exactly. Used for the rare single message that alone blows the budget.
+ * The longest prefix of `text` that {@link chunkMeasure} puts within `budget`.
+ * The measure is never less than the length, so the prefix starts at `budget`
+ * characters and shrinks in proportion until it fits (at least one character,
+ * so the caller always makes progress).
+ */
+function fittingWindow(text: string, budget: number): string {
+  let window = text.slice(0, budget)
+  let measure = chunkMeasure(window)
+  while (measure > budget && window.length > 1) {
+    const next = Math.max(1, Math.floor(window.length * (budget / measure)))
+    window = window.slice(0, next < window.length ? next : window.length - 1)
+    measure = chunkMeasure(window)
+  }
+  return window
+}
+
+/**
+ * Split a single string that measures over `budget` into pieces each within
+ * it, preferring natural boundaries (paragraph break → sentence end → any
+ * whitespace) and falling back to a hard cut only when no boundary falls in
+ * the window. Concatenating the pieces reproduces the input exactly. Used for
+ * the rare single message that alone blows the budget.
  */
 function splitOversizeText(text: string, budget: number): string[] {
-  if (text.length <= budget) return [text]
+  if (chunkMeasure(text) <= budget) return [text]
   const pieces: string[] = []
   let remaining = text
-  while (remaining.length > budget) {
-    const window = remaining.slice(0, budget)
+  while (chunkMeasure(remaining) > budget) {
+    const window = fittingWindow(remaining, budget)
     const cut =
       lastBoundaryCut(window, '\n\n') ??
       lastBoundaryCut(window, '. ') ??
       lastBoundaryCut(window, '\n') ??
       lastBoundaryCut(window, ' ') ??
-      budget // no boundary in the whole window → hard cut, never over budget
+      window.length // no boundary in the whole window → hard cut, never over budget
     pieces.push(remaining.slice(0, cut))
     remaining = remaining.slice(cut)
   }
@@ -116,7 +116,7 @@ function splitInterchange(ic: RawInterchange, budget: number, extraReserve = 0):
   }
 
   for (const entry of ic.entries) {
-    const blockLen = entry.block.length + 1 // +1 for the '\n' join
+    const blockLen = chunkMeasure(entry.block) + 1 // +1 for the '\n' join
     if (blockLen > effective) {
       // A single message overflows the budget on its own — flush what we have,
       // then split the message body at natural boundaries.
@@ -153,7 +153,7 @@ function enforceChunkBudget(interchanges: RawInterchange[], budget: number): Int
 
   for (const ic of interchanges) {
     const fullContent = ic.metadataPrefix + ic.content
-    if (fullContent.length <= budget) {
+    if (chunkMeasure(fullContent) <= budget) {
       chunks.push({
         index: chunkIndex++,
         messageIds: ic.messageIds,
@@ -165,7 +165,7 @@ function enforceChunkBudget(interchanges: RawInterchange[], budget: number): Int
 
     // Reserve room for the metadata header (interchange 0 only) so the first
     // sub-chunk, which carries it, still fits the budget.
-    const runs = splitInterchange(ic, budget, ic.metadataPrefix.length)
+    const runs = splitInterchange(ic, budget, chunkMeasure(ic.metadataPrefix))
     runs.forEach((run, i) => {
       const header =
         i === 0 ? `## Interchange ${ic.ordinal}` : `## Interchange ${ic.ordinal} (continued ${i})`
@@ -223,6 +223,15 @@ export function renderConversationMarkdown(
   participants: ChatParticipantBase[],
   characterNames: ReadonlyMap<string, string>,
   metadata?: ConversationMetadata,
+  options: {
+    /**
+     * Messages the reader may not see (whispers they were no party to). Each
+     * still takes its number, so `### Message N` — the index annotations are
+     * keyed by — means the same message in every reader's view; it is simply
+     * not rendered, and it starts no interchange.
+     */
+    hiddenMessageIds?: ReadonlySet<string>
+  } = {},
 ): RenderedConversation {
 
   // Filter to visible messages and prepare for rendering
@@ -232,33 +241,29 @@ export function renderConversationMarkdown(
     content: string
     participantId: string | null | undefined
     createdAt: string
+    /** The message's number in the whole conversation. */
+    index: number
   }> = []
 
+  let numbered = 0
   for (const m of messages) {
     if (m.type !== 'message') continue
     const role = (m.role || '').toUpperCase()
     if (role !== 'USER' && role !== 'ASSISTANT') continue
     if (!m.content) continue
 
-    if (role === 'ASSISTANT') {
-      const cleaned = stripToolArtifacts(m.content)
-      if (!cleaned) continue
-      visibleMessages.push({
-        id: m.id,
-        role,
-        content: cleaned,
-        participantId: m.participantId,
-        createdAt: m.createdAt,
-      })
-    } else {
-      visibleMessages.push({
-        id: m.id,
-        role,
-        content: m.content,
-        participantId: m.participantId,
-        createdAt: m.createdAt,
-      })
-    }
+    const content = role === 'ASSISTANT' ? stripToolArtifacts(m.content) : m.content
+    if (!content) continue
+    const index = numbered++
+    if (options.hiddenMessageIds?.has(m.id)) continue
+    visibleMessages.push({
+      id: m.id,
+      role,
+      content,
+      participantId: m.participantId,
+      createdAt: m.createdAt,
+      index,
+    })
   }
 
   // Resolve display name for a message
@@ -283,7 +288,6 @@ export function renderConversationMarkdown(
     entries: Array<{ id: string; displayName: string; block: string }>
   } | null = null
   let interchangeIndex = 0
-  let globalMessageIndex = 0
 
   const finalizeInterchange = (ic: NonNullable<typeof currentInterchange>) => {
     rawInterchanges.push({
@@ -318,15 +322,13 @@ export function renderConversationMarkdown(
 
     // Render this message with timestamp
     const messageTimestamp = formatDateTime(msg.createdAt)
-    const messageHeader = `### Message ${globalMessageIndex} (${displayName})`
+    const messageHeader = `### Message ${msg.index} (${displayName})`
     const messageBlock = `Past conversation message timestamp: ${messageTimestamp}\n\n${messageHeader}\n\n${msg.content}\n`
 
     currentInterchange.messageIds.push(msg.id)
     currentInterchange.participantNames.add(displayName)
     currentInterchange.lines.push(messageBlock)
     currentInterchange.entries.push({ id: msg.id, displayName, block: messageBlock })
-
-    globalMessageIndex++
   }
 
   // Finalize the last interchange
@@ -371,7 +373,7 @@ export function renderConversationMarkdown(
       `- Created: ${formatDateTime(metadata.createdAt)}`,
       `- Last Updated: ${formatDateTime(metadata.lastUpdatedAt)}`,
       `- Participants: ${Array.from(allParticipantNames).join(', ') || 'None'}`,
-      `- Message Count: ${globalMessageIndex}`,
+      `- Message Count: ${visibleMessages.length}`,
       `- Interchange Count: ${rawInterchanges.length}`,
       '',
       '---',

@@ -187,6 +187,19 @@ describe('generateImageWithConciergeFailover', () => {
     expect(mockAnnounce).toHaveBeenCalledWith(expect.objectContaining({ kind: 'refusal-no-understudy' }))
   })
 
+  it('never picks an understudy the caller names as already refused (#680)', async () => {
+    mockResolve.mockResolvedValue(null as never)
+    const attempt = jest.fn(async () => { throw refusal() })
+    await expect(generateImageWithConciergeFailover(
+      { profile: PRIMARY, apiKey: 'k' },
+      attempt,
+      { ...ctx(), excludeProfileIds: ['desk-d', PRIMARY.id, 'painter-p'] },
+    )).rejects.toThrow('Gemini image blocked')
+    expect(mockResolve).toHaveBeenCalledWith(expect.objectContaining({ exclude: [PRIMARY.id, 'desk-d', 'painter-p'] }))
+    // Only the primary was asked: no painter on the trail is paid again.
+    expect(attempt).toHaveBeenCalledTimes(1)
+  })
+
   it('stays silent on an unresolved refusal when the caller reports it itself (the Lantern)', async () => {
     mockResolve.mockResolvedValue(null as never)
     const attempt = jest.fn(async () => { throw refusal() })

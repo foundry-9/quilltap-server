@@ -12,6 +12,8 @@ export interface Group {
   instructions?: string | null
   color?: string | null
   icon?: string | null
+  /** An SVG glyph, drawn instead of `icon` wherever a picture can be. */
+  iconSvg?: string | null
   officialMountPointId?: string | null
   createdAt: string
   updatedAt: string

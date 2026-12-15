@@ -23,11 +23,11 @@ jest.mock('@/lib/toast', () => ({
   showErrorToast: (...args: unknown[]) => mockError(...args),
 }))
 
-const survey = (over: Record<string, number> = {}) => ({
-  strayCount: 3, referencedCount: 0, duplicateCount: 1, uniqueCount: 2, totalSize: 3072, uniqueSize: 2048, ...over,
+const survey = (over: Record<string, number | boolean> = {}) => ({
+  strayCount: 3, duplicateCount: 1, uniqueCount: 2, totalSize: 3072, uniqueSize: 2048, waitingForStartupFiling: false, ...over,
 })
 const outcome = (over: Record<string, unknown> = {}) => ({
-  ...survey(), mode: 'file', filed: 2, discarded: 1, kept: 0, errors: [], ...over,
+  ...survey(), mode: 'file', filed: 2, discarded: 1, errors: [], ...over,
 })
 
 function routeFetch(surveyValue: unknown, settleValue: unknown = outcome()) {
@@ -39,6 +39,15 @@ beforeEach(() => jest.clearAllMocks())
 describe('StrayFilesNotice', () => {
   it('renders nothing when there are no strays', async () => {
     routeFetch(survey({ strayCount: 0, duplicateCount: 0, uniqueCount: 0 }))
+    const { container } = renderWithQuery(<StrayFilesNotice />)
+    await waitFor(() => expect(mockApiFetch).toHaveBeenCalled())
+    expect(container.querySelector('[data-testid="stray-files-notice"]')).toBeNull()
+  })
+
+  it('renders nothing while the start-up filing has not finished', async () => {
+    routeFetch(survey({
+      strayCount: 0, duplicateCount: 0, uniqueCount: 0, totalSize: 0, uniqueSize: 0, waitingForStartupFiling: true,
+    }))
     const { container } = renderWithQuery(<StrayFilesNotice />)
     await waitFor(() => expect(mockApiFetch).toHaveBeenCalled())
     expect(container.querySelector('[data-testid="stray-files-notice"]')).toBeNull()

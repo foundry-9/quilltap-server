@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * GET /api/v1/chats/[id]?action=run-tool-choices — the choices Run Tool
  * offers for a tool's parameters: the query is validated, the running
  * character is resolved by the rule `run-tool` itself applies, and the

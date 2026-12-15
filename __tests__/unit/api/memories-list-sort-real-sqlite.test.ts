@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * GET /api/v1/memories?characterId= against a real in-memory SQLite database:
  * the list is sorted by the requested key with and without `limit` (#418). The
  * unpaginated path used to sort four of the seven keys by creation date.

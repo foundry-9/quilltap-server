@@ -29,6 +29,7 @@ import {
   joinFolder,
 } from '@/lib/inventory/folders';
 import { sanitizeFileName } from '@/lib/mount-index/sanitize-file-name';
+import { withReadableGlyphSvg } from '@/lib/glyph/write';
 import {
   INVENTORY_FILE_KEYS,
   InventoryItemFileSchema,
@@ -118,7 +119,9 @@ export function parseInventoryItemFile(
   cleaned.updatedAt ??= cleaned.createdAt;
 
   const isInstance = typeof cleaned.parentId === 'string' && cleaned.parentId.length > 0;
-  const parsed = isInstance ? InventoryItemFileSchema.safeParse(cleaned) : FullFileSchema.safeParse(cleaned);
+  // A hand-edited over-cap glyph SVG is treated as absent, not a broken file.
+  const readable = withReadableGlyphSvg(cleaned, 'svg', { surface: 'inventory', id: raw.id });
+  const parsed = isInstance ? InventoryItemFileSchema.safeParse(readable) : FullFileSchema.safeParse(readable);
   if (!parsed.success) {
     warn('Inventory file failed validation; skipped', {
       itemId: raw.id,
@@ -185,6 +188,8 @@ export interface InventoryFolderScan {
   duplicatePaths: Set<string>;
   /** The files that became {@link InventoryFolderScan.records}: the only ones a projection may sweep. */
   ownedPaths: Set<string>;
+  /** Each record's file, by id. */
+  pathById: Map<string, string>;
 }
 
 /**
@@ -220,10 +225,12 @@ export async function scanInventoryFolder(mountPointId: string): Promise<Invento
   const records: InventoryRecord[] = [];
   const duplicatePaths = new Set<string>();
   const ownedPaths = new Set<string>();
+  const pathById = new Map<string, string>();
   for (const { path, record } of parsed) {
     if (winnerPath.get(record.id) === path) {
       records.push(record);
       ownedPaths.add(path);
+      pathById.set(record.id, path);
       continue;
     }
     logger.warn('Two Inventory files claim one id; this one is skipped and left alone', {
@@ -243,5 +250,5 @@ export async function scanInventoryFolder(mountPointId: string): Promise<Invento
     op: 'read',
     context: 'inventory',
   });
-  return { records, duplicatePaths, ownedPaths };
+  return { records, duplicatePaths, ownedPaths, pathById };
 }

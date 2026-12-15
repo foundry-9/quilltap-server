@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The disguise pool (disguises spec, `pool.ts`): the wearer's own vault, their
  * groups' stores, the project's stores, then General; archived dropped; NOT
  * shadowed — same-named disguises on different shelves are all listed, each

@@ -14,6 +14,8 @@ An inform is private. The text goes to the character's model as a note, not as a
 
 The **Inform the cast** button is a small **i** in the composer's left gutter, the column of small tool buttons beside the message box (the composer is the box you type in).
 
+An [autonomous room](autonomous-rooms.md) has no composer. There, **Inform the cast** is a button in the panel that takes the composer's place, and it opens the same panel.
+
 1. Click the **i** button. A floating panel titled **Inform the cast** opens.
 2. Under **Who is told**, choose who gets the note.
 3. Type the note under **What they are told**.

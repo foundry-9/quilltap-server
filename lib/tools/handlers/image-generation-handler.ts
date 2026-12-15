@@ -14,10 +14,10 @@ import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
 import { trackActivity } from '@/lib/background-jobs/activity-registry';
 import { getImageProviderConstraints } from '@/lib/plugins/provider-registry';
 import { resolveProfileLoras } from '@/lib/image-gen/params-builder';
-import { decodeProviderImage, makeLoggedImageAttempt, type DecodedProviderImage } from '@/lib/image-gen/image-attempt';
+import { decodeProviderImage, makeLoggedImageAttempt, type DecodedProviderImage, type ImageAttempt } from '@/lib/image-gen/image-attempt';
 import { linkMetaForGenerated, type GeneratedPicture } from '@/lib/files/generated-file-row';
 import { storedFileUrl } from '@/lib/files/stored-file-ref';
-import type { GenerationModeration } from '@/lib/schemas/file.types';
+import type { GenerationModeration } from '@/lib/schemas/mount-index.types';
 import type { ImageGenParams, ImageOrientation } from '@quilltap/plugin-sdk';
 import {
   ImageGenerationToolInput,
@@ -30,7 +30,7 @@ import { craftImagePrompt, extractRoomConversation, type ChatMessage } from '@/l
 import { buildCheapLLMConfig, resolveUncensoredCheapLLMSelection, type CheapLLMSelection, selectionFromProfile } from '@/lib/llm/cheap-llm';
 import { resolveCheapLLMSelectionForUser, selectCheapLLMFromProfiles } from '@/lib/llm/cheap-llm-user-selection';
 import type { CheapLLMSettings } from '@/lib/schemas/settings.types';
-import type { ImageProfile } from '@/lib/schemas/types';
+import type { ChatMetadata, ImageProfile } from '@/lib/schemas/types';
 import {
   equippedWardrobeItemsForAppearance,
   resolveCharacterAppearances,
@@ -56,7 +56,7 @@ import {
   getConciergeTrail,
 } from '@/lib/services/dangerous-content/image-failover';
 import type { RouteAttempt, RouteAttemptVia } from '@/lib/schemas/chat.types';
-import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer';
+import { postLanternImageNotification, readLanternImageAlert } from '@/lib/services/lantern-notifications/writer';
 import { nameOfSeatNow } from '@/lib/chat/speaker-names';
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 import { resolveProjectMountPointIdsForChat } from '@/lib/mount-index/tiered-mount-pool';
@@ -67,6 +67,11 @@ import {
 } from '@/lib/image-gen/aesthetic';
 import { appendKnownThings, loadImageAtlasView, personTerms, resolveAtlasImageReferences, resolveAtlasPlaceholders, type KnownThing } from '@/lib/atlas/image-reference';
 import { getInstanceSettings, type InstanceSettings } from '@/lib/instance-settings';
+import { applyParameterOverrides } from '@/lib/image-gen/parameter-overrides';
+import { describeImageFailure } from '@/lib/image-gen/failure-detail';
+import type { ImageFailureKind, ImageGenerationStage } from '@/lib/image-gen/generation-record';
+import { prepareScenePicture } from '@/lib/services/scene-picture/prepare';
+import { isParticipantPresent } from '@/lib/schemas/chat.types';
 
 /** The part of a chat the Concierge reads: its state. */
 type ConciergeChat = { conciergeMode?: ConciergeState | null; chatType?: string | null };
@@ -94,6 +99,37 @@ export interface ImageToolExecutionContext {
    * says `'concierge'` only if a pre-flight reroute swapped the profile.
    */
   primaryVia?: RouteAttemptVia;
+  /**
+   * Whether the pictures are filed for `chatId` (its subject, its tags, the
+   * Lantern's notice) as they are made. Default true. The Generate Image
+   * dialog passes false (#593): a picture there is the chat's only once the
+   * user keeps it (`POST /api/v1/chats/[id]?action=keep-generated-images`);
+   * one left unchosen stays where the home page generator's pictures go.
+   * `chatId` is still read for everything else — the cast, the Concierge's
+   * state, the scene.
+   */
+  fileForChat?: boolean;
+  /**
+   * The Generate Image dialog's options for this one picture (#592), laid
+   * over the profile's stored `parameters` (`applyParameterOverrides`). They
+   * apply to the profile asked for and never to a Concierge understudy,
+   * which paints with its own.
+   */
+  parameterOverrides?: Record<string, unknown>;
+  /**
+   * "Use the scene" (#594): the prompt is the brief, and the picture is
+   * built from the chat's present scene the way a story background is
+   * (`prepareScenePicture`). Needs `chatId`.
+   */
+  useScene?: boolean;
+  /** Told each stage as it is entered (#595): the route relays it on the progress bus. */
+  onStage?: (stage: ImageGenerationStage) => void;
+  /**
+   * Image profiles that already refused this picture ("Try uncensored" passes
+   * the refused tool row's trail): the Concierge's understudy, should
+   * `profileId` refuse too, is never one of them (#680).
+   */
+  excludeImageProfileIds?: readonly string[];
 }
 
 /**
@@ -112,28 +148,71 @@ export class ImageGenerationError extends Error {
 
 /**
  * Resolve the display name of the character/persona calling a tool, or return
- * "the storyteller" when the user invoked it directly (no participantId).
+ * "the storyteller" when the user invoked it directly (no participantId). Reads
+ * from the chat the caller already loaded, never `chats` again (#697).
  */
 async function resolveRequesterName(
-  chatId: string | undefined,
+  chat: Pick<ChatMetadata, 'id' | 'participants'>,
   callingParticipantId: string | undefined
 ): Promise<string> {
-  if (!chatId || !callingParticipantId) {
+  if (!callingParticipantId) {
     return 'the storyteller';
   }
   try {
-    const repos = getRepositories();
-    const chat = await repos.chats.findById(chatId);
-    if (!chat) return 'the storyteller';
     const participant = chat.participants.find(p => p.id === callingParticipantId);
     if (!participant?.characterId) return 'the storyteller';
     const inForce = await nameOfSeatNow(chat, callingParticipantId);
     if (inForce) return inForce;
-    const character = await repos.characters.findById(participant.characterId);
+    const character = await getRepositories().characters.findById(participant.characterId);
     return character?.name || 'the storyteller';
   } catch {
     return 'the storyteller';
   }
+}
+
+/**
+ * How the pictures are filed for their chat: its tags, who the Lantern's
+ * notice credits, and whether the notice is posted at all.
+ */
+interface ChatFiling {
+  chatId: string;
+  tags: string[];
+  requesterName: string;
+  alertEnabled: boolean;
+}
+
+/**
+ * Everything filing a picture for its chat reads, read once, before the
+ * generation writes anything. In an autonomous turn's job child a read of
+ * `chats` after the job's own buffered writes (a picture's Lantern notice,
+ * the next picture's filing) sees the pre-job snapshot and trips the
+ * read-your-writes warning (#697, as #693 for the job handlers); the writer
+ * then gets `alertEnabled` and reads neither `chats` nor `projects`.
+ *
+ * Null when the pictures are not filed for a chat. A chat that could not be
+ * loaded still has its pictures linked to it, with no inherited tags and no
+ * notice, as before.
+ */
+async function prepareChatFiling(
+  chat: ChatMetadata | null,
+  chatId: string | undefined,
+  callingParticipantId: string | undefined,
+  fileForChat: boolean,
+): Promise<ChatFiling | null> {
+  if (!chatId || !fileForChat) {
+    logger.debug('[ImageGeneration] Pictures not filed for a chat', { chatId: chatId ?? null, fileForChat });
+    return null;
+  }
+  const tags = chat ? await getInheritedTags([chatId]) : [];
+  const requesterName = chat ? await resolveRequesterName(chat, callingParticipantId) : 'the storyteller';
+  const alertEnabled = chat ? await readLanternImageAlert(chat) : false;
+  logger.debug('[ImageGeneration] Chat filing read ahead of the generation\'s writes', {
+    chatId,
+    chatLoaded: !!chat,
+    tagCount: tags.length,
+    alertEnabled,
+  });
+  return { chatId, tags, requesterName, alertEnabled };
 }
 
 /**
@@ -142,8 +221,7 @@ async function resolveRequesterName(
 async function saveGeneratedImage(
   decoded: DecodedProviderImage,
   userId: string,
-  chatId: string | undefined, // Now used to tag the image with the chat
-  callingParticipantId: string | undefined,
+  filing: ChatFiling | null,
   metadata: {
     prompt: string;
     revisedPrompt?: string;
@@ -158,7 +236,7 @@ async function saveGeneratedImage(
   try {
     const { buffer, mimeType: finalMimeType, filename: originalFilename } = decoded;
 
-    // Build linkedTo array
+    const chatId = filing?.chatId;
     const linkedTo = chatId ? [chatId] : [];
 
     // Generic image-tool output goes into the Lantern Backgrounds mount under
@@ -170,8 +248,8 @@ async function saveGeneratedImage(
         'Lantern Backgrounds mount is not provisioned; cannot persist generate_image output.',
       );
     }
-    // Inherit tags from linked entities (e.g., the chat)
-    const inheritedTags = await getInheritedTags(linkedTo);
+    // The chat's tags, inherited and read before any write (prepareChatFiling).
+    const inheritedTags = filing?.tags ?? [];
     const picture: GeneratedPicture = {
       width: decoded.width,
       height: decoded.height,
@@ -206,13 +284,13 @@ async function saveGeneratedImage(
     const filepath = storedFileUrl(linkId);
     logger.debug('[ImageGeneration] Generated image stored', { linkId, chatId: chatId ?? null });
 
-    if (chatId) {
-      const requesterName = await resolveRequesterName(chatId, callingParticipantId);
+    if (filing) {
       await postLanternImageNotification({
-        chatId,
+        chatId: filing.chatId,
         linkId,
-        kind: { kind: 'character-image', requesterName },
+        kind: { kind: 'character-image', requesterName: filing.requesterName },
         routeTrail: metadata.routeTrail,
+        alertEnabled: filing.alertEnabled,
       });
     }
 
@@ -252,11 +330,26 @@ async function saveGeneratedImage(
  */
 export function requestedOrientation(
   input: ImageGenerationToolInput,
+  profileParameters?: Record<string, unknown> | null,
 ): ImageOrientation | undefined {
   if (input.orientation) {
     return input.orientation;
   }
-  return input.size ? undefined : 'square';
+  if (input.size) {
+    return undefined;
+  }
+  // The Generate Image dialog shows the profile's size and aspect ratio and
+  // lets them be changed (#592); a shape the profile carries is the one the
+  // user saw, so it is not squared over. Only the dialog passes the profile's
+  // parameters here.
+  if (profileParameters && (isSetShape(profileParameters.size) || isSetShape(profileParameters.aspectRatio))) {
+    return undefined;
+  }
+  return 'square';
+}
+
+function isSetShape(value: unknown): boolean {
+  return typeof value === 'string' && value.trim() !== '';
 }
 
 /**
@@ -350,40 +443,82 @@ interface ProviderGenerationResult {
  * (when the Concierge policy allows failover), and whatever happened is returned as a route trail for
  * the TOOL message.
  */
-async function generateImagesWithProvider(
-  toolInput: ImageGenerationToolInput,
-  imageProfile: any,
-  userId: string,
-  conciergePolicy: ResolvedConciergePolicy,
-  chatId?: string,
-  callingParticipantId?: string,
-  primaryVia: RouteAttemptVia = 'primary',
-  chat?: ConciergeChat | null
-): Promise<ProviderGenerationResult> {
+interface ProviderGenerationOptions {
+  toolInput: ImageGenerationToolInput;
+  imageProfile: any;
+  userId: string;
+  conciergePolicy: ResolvedConciergePolicy;
+  chatId?: string;
+  primaryVia?: RouteAttemptVia;
+  chat?: ConciergeChat | null;
+  /**
+   * How the pictures are filed for `chatId` (subject, tags, the Lantern's
+   * notice), read before anything was written (`prepareChatFiling`); null
+   * leaves them unfiled.
+   */
+  filing: ChatFiling | null;
+  /**
+   * The prompt for the profile the failover asks, when it may differ by
+   * profile ("Use the scene": a concealed prompt re-crafted candidly for the
+   * understudy). Without it every profile gets `toolInput.prompt`.
+   */
+  promptFor?: (profile: ImageProfile) => Promise<string>;
+  /** Pass the profile's stored shape to `requestedOrientation` (the dialog's call). */
+  honorProfileShape?: boolean;
+  /** Told when the pictures have come back and are being stored. */
+  onSaving?: () => void;
+  /** Image profiles the understudy may not be (they already refused this picture). */
+  excludeImageProfileIds?: readonly string[];
+}
+
+async function generateImagesWithProvider(options: ProviderGenerationOptions): Promise<ProviderGenerationResult & { sentPrompt: string }> {
+  const {
+    toolInput,
+    imageProfile,
+    userId,
+    conciergePolicy,
+    chatId,
+    primaryVia = 'primary',
+    chat,
+    filing,
+    promptFor,
+    excludeImageProfileIds,
+  } = options;
   // One call against one profile. Owns everything profile-specific: the
   // shared builder merges that profile's defaults under the tool's input,
   // resolves the orientation onto its own mechanism and appends its LoRA
   // trigger phrases; the LLM-log line names it. `toolInput.prompt` is already
   // the expanded prompt, so whatever the builder appends lands in final form.
-  const attempt = makeLoggedImageAttempt({
+  let sentPrompt = toolInput.prompt;
+  const attemptWith = (prompt: string, profile: ImageProfile) => makeLoggedImageAttempt({
     userId,
     logType: 'IMAGE_GENERATION',
-    prompt: toolInput.prompt,
+    prompt,
     primaryProfileId: imageProfile.id,
     chatId: chatId ?? null,
     params: {
       overrides: toolInputOverrides(toolInput),
-      orientation: requestedOrientation(toolInput),
+      orientation: requestedOrientation(
+        toolInput,
+        // The shape the dialog showed is the asked-for profile's; an
+        // understudy keeps its own.
+        options.honorProfileShape && profile.id === imageProfile.id ? profile.parameters as Record<string, unknown> : null,
+      ),
       logContext: { context: 'tools.generate_image', chatId },
     },
   });
+  const attempt: ImageAttempt = async (profile, key) => {
+    const prompt = promptFor ? await promptFor(profile) : toolInput.prompt;
+    sentPrompt = prompt;
+    return attemptWith(prompt, profile)(profile, key);
+  };
 
   let outcome;
   try {
     outcome = await generateImageWithConciergeFailover(
       { profile: imageProfile as ImageProfile, apiKey: imageProfile.apiKey.key_value as string },
       attempt,
-      { userId, chatId, purpose: 'tool', conciergePolicy, chat, primaryVia },
+      { userId, chatId, purpose: 'tool', conciergePolicy, chat, primaryVia, excludeProfileIds: excludeImageProfileIds },
     );
   } catch (error) {
     const errorMessage = getErrorMessage(error);
@@ -413,6 +548,7 @@ async function generateImagesWithProvider(
   }
 
   // Save images and create database records
+  options.onSaving?.();
   try {
     const images = await Promise.all(
       generationResponse.images.map(async (_img, index) => {
@@ -420,8 +556,10 @@ async function generateImagesWithProvider(
         if (!decoded) {
           throw new ImageGenerationError('STORAGE_ERROR', 'The image provider returned an image with no data');
         }
-        return saveGeneratedImage(decoded, userId, chatId, callingParticipantId, {
-          prompt: toolInput.prompt,
+        // Not filed for the chat yet (the dialog's pictures): no subject, no
+        // tags, no notice — keeping one files it (#593).
+        return saveGeneratedImage(decoded, userId, filing, {
+          prompt: sentPrompt,
           revisedPrompt: decoded.revisedPrompt ?? undefined,
           model: activeProfile.modelName,
           provider: activeProfile.provider,
@@ -439,6 +577,7 @@ async function generateImagesWithProvider(
         modelName: activeProfile.modelName,
       },
       routeTrail: outcome.trail,
+      sentPrompt,
     };
   } catch (error) {
     logger.error('Failed to save images:', {}, error as Error);
@@ -1203,17 +1342,229 @@ async function loadSettingsAndBuildCheapLLM(
  * with the activity registry: the "Img" chip is lit from the first token of
  * prompt crafting, through the Concierge check and the provider wait, until
  * the image has landed (or failed).
+ *
+ * Every answer carries how long it took, and a failure carries its record
+ * (#595): the stage it failed at, its kind in plain words, the provider's own
+ * message and how many profiles were tried.
  */
 export async function executeImageGenerationTool(
   input: unknown,
   context: ImageToolExecutionContext
 ): Promise<ImageGenerationToolOutput> {
-  return trackActivity('image', () => runImageGenerationTool(input, context));
+  return trackActivity('image', () => runTrackedImageGeneration(input, context));
+}
+
+/** Where a generation is, and since when it has been running. */
+interface StageTracker {
+  readonly startedAt: number;
+  readonly stage: ImageGenerationStage;
+  enter(stage: ImageGenerationStage): void;
+}
+
+/** The failure kind of an answer that refused before anything was thrown. */
+const EARLY_FAILURE_KINDS: Readonly<Record<string, ImageFailureKind>> = {
+  INVALID_INPUT: 'invalid-request',
+  NO_SCENE: 'invalid-request',
+  PROFILE_NOT_FOUND: 'profile-unavailable',
+  UNKNOWN_PROVIDER: 'profile-unavailable',
+  NO_API_KEY: 'no-key',
+  NO_PROMPT: 'no-prompt',
+  STORAGE_ERROR: 'storage',
+};
+
+async function runTrackedImageGeneration(
+  input: unknown,
+  context: ImageToolExecutionContext
+): Promise<ImageGenerationToolOutput> {
+  let current: ImageGenerationStage = 'preparing';
+  const tracker: StageTracker = {
+    startedAt: Date.now(),
+    get stage() { return current; },
+    enter(stage) {
+      current = stage;
+      logger.debug('[Image Generation] Stage', { chatId: context.chatId, profileId: context.profileId, stage });
+      try {
+        context.onStage?.(stage);
+      } catch (error) {
+        // A listener that throws costs a log line, never the picture.
+        logger.warn('[Image Generation] Stage listener threw', { stage, error: getErrorMessage(error) });
+      }
+    },
+  };
+  tracker.enter('preparing');
+
+  const output = await runImageGenerationTool(input, context, tracker);
+  const durationMs = Date.now() - tracker.startedAt;
+  if (output.success || output.failure) {
+    return { ...output, durationMs };
+  }
+  return {
+    ...output,
+    durationMs,
+    failure: describeImageFailure({
+      stage: tracker.stage,
+      startedAt: tracker.startedAt,
+      kind: (output.code && EARLY_FAILURE_KINDS[output.code]) || 'unknown',
+      detail: output.message,
+      trail: output.routeTrail,
+    }),
+  };
+}
+
+/** The sentence for a scene picture that never got a prompt. */
+const SCENE_SKIP_MESSAGES: Readonly<Record<string, string>> = {
+  'no-crafter': 'No connection profile is available to craft the prompt from the scene.',
+  'craft-failed': 'The prompt crafter failed while writing the prompt from the scene.',
+  'craft-declined': 'The prompt crafter declined to write a prompt for this scene.',
+  'retry-abandoned': 'No uncensored understudy was available.',
+};
+
+/**
+ * "Use the scene" (#594): the typed prompt is the brief, and the picture is
+ * built from the chat's present scene by the story background's own builder
+ * (`prepareScenePicture`), under the same Concierge rules. `{{placeholders}}`
+ * in the brief pin a figure: the character is depicted (present or not) and
+ * named to the crafter as one who must appear.
+ */
+async function runScenePictureGeneration(
+  toolInput: ImageGenerationToolInput,
+  imageProfile: any,
+  context: ImageToolExecutionContext,
+  tracker: StageTracker,
+): Promise<ImageGenerationToolOutput> {
+  const provider = imageProfile.provider as string;
+  const model = imageProfile.modelName as string;
+  if (!context.chatId) {
+    return {
+      success: false,
+      error: 'No chat to read the scene from',
+      code: 'NO_SCENE',
+      message: '"Use the scene" works only inside a chat.',
+      provider,
+      model,
+    };
+  }
+  const repos = getRepositories();
+  const chat = await repos.chats.findById(context.chatId);
+  if (!chat) {
+    return {
+      success: false,
+      error: 'Chat not found',
+      code: 'NO_SCENE',
+      message: 'The chat whose scene was asked for could not be found.',
+      provider,
+      model,
+    };
+  }
+
+  // Read before the scene's crafting and the picture write anything (#697).
+  const filing = await prepareChatFiling(
+    chat,
+    context.chatId,
+    context.userRequested ? undefined : context.callingParticipantId,
+    context.fileForChat !== false,
+  );
+
+  tracker.enter('reading-scene');
+
+  // The brief's placeholders: an Atlas `{{Thing}}` becomes the entry's name
+  // (its look reaches the crafter through the scene's known things); a
+  // person's pins that figure, named as the room knows them.
+  const atlas = await resolvePromptAtlas(toolInput.prompt, context.chatId);
+  let brief = atlas.prompt;
+  const rawPlaceholders = parsePlaceholders(brief);
+  const resolved = rawPlaceholders.length > 0
+    ? await resolvePlaceholders(rawPlaceholders, context.chatId, context.callingParticipantId)
+    : [];
+  const pinnedIds: string[] = [];
+  const briefFigures: string[] = [];
+  for (const placeholder of resolved) {
+    const name = placeholder.outward?.name ?? placeholder.name;
+    brief = brief.split(placeholder.placeholder).join(name);
+    if (placeholder.entityId && !pinnedIds.includes(placeholder.entityId)) {
+      pinnedIds.push(placeholder.entityId);
+      briefFigures.push(name);
+    }
+  }
+  // Who is in the room: present seats ('silent' counts), as a backdrop paints
+  // them, and anyone the brief pins.
+  const presentIds = chat.participants
+    .filter(p => isParticipantPresent(p.status) && p.characterId)
+    .map(p => p.characterId!);
+  const characterIds = Array.from(new Set([...presentIds, ...pinnedIds]));
+  logger.debug('[Image Generation] Scene picture: the brief and its cast', {
+    chatId: context.chatId,
+    presentCount: presentIds.length,
+    pinned: briefFigures,
+    briefLength: brief.length,
+  });
+
+  const prepared = await prepareScenePicture({
+    chat,
+    imageProfile: imageProfile as ImageProfile,
+    imageApiKey: imageProfile.apiKey.key_value as string,
+    characterIds,
+    sceneContext: chat.title,
+    brief,
+    briefFigures,
+    onCrafting: () => tracker.enter('crafting'),
+    logContext: { context: 'tools.generate_image.scene', chatId: context.chatId },
+  });
+  if (!prepared.ok) {
+    logger.info('[Image Generation] Scene picture got no prompt', {
+      chatId: context.chatId,
+      reason: prepared.reason,
+      error: prepared.error,
+    });
+    return {
+      success: false,
+      error: 'No prompt',
+      code: 'NO_PROMPT',
+      message: SCENE_SKIP_MESSAGES[prepared.reason] ?? 'No prompt could be crafted from the scene.',
+      provider,
+      model,
+    };
+  }
+  const plan = prepared.plan;
+
+  // The painter the plan chose: the profile asked for (with the dialog's
+  // options), or the uncensored desk an Unmoderated chat routes to.
+  const primary = plan.primaryImageProfile.id === imageProfile.id
+    ? imageProfile
+    : { ...plan.primaryImageProfile, apiKey: { key_value: plan.primaryImageKey } };
+
+  tracker.enter('painting');
+  const { images, answeringProfile, routeTrail, sentPrompt } = await generateImagesWithProvider({
+    toolInput,
+    imageProfile: primary,
+    userId: context.userId,
+    conciergePolicy: plan.conciergePolicy,
+    chatId: context.chatId,
+    primaryVia: context.primaryVia ?? (primary.id !== imageProfile.id ? 'concierge' : 'primary'),
+    chat,
+    filing,
+    promptFor: plan.promptFor,
+    honorProfileShape: context.userRequested === true,
+    onSaving: () => tracker.enter('saving'),
+    excludeImageProfileIds: context.excludeImageProfileIds,
+  });
+
+  return {
+    success: true,
+    images,
+    message: `Successfully generated ${images.length} image(s) from the scene using ${answeringProfile.modelName}`,
+    provider: answeringProfile.provider,
+    model: answeringProfile.modelName,
+    profileName: answeringProfile.name,
+    expandedPrompt: sentPrompt,
+    ...(routeTrail.length > 0 ? { routeTrail } : {}),
+  };
 }
 
 async function runImageGenerationTool(
   input: unknown,
-  context: ImageToolExecutionContext
+  context: ImageToolExecutionContext,
+  tracker: StageTracker,
 ): Promise<ImageGenerationToolOutput> {
   let imageProfile: any = null;
 
@@ -1225,6 +1576,24 @@ async function runImageGenerationTool(
     }
     const { toolInput, imageProfile: loadedProfile } = validationResult as { toolInput: ImageGenerationToolInput; imageProfile: any };
     imageProfile = loadedProfile;
+
+    // 3b. The dialog's options for this picture, over the profile's stored
+    // ones (#592). Only this profile: a Concierge reroute loads its own.
+    if (context.parameterOverrides && Object.keys(context.parameterOverrides).length > 0) {
+      imageProfile = {
+        ...loadedProfile,
+        parameters: applyParameterOverrides(loadedProfile.parameters, context.parameterOverrides),
+      };
+      logger.debug('[Image Generation] Per-generation options laid over the profile', {
+        profileId: loadedProfile.id,
+        keys: Object.keys(context.parameterOverrides),
+      });
+    }
+
+    // "Use the scene": the story background's builder, with the prompt as the brief.
+    if (context.useScene) {
+      return await runScenePictureGeneration(toolInput, imageProfile, context, tracker);
+    }
 
     // 4. Fetch user's chat settings for cheap LLM configuration
     const repos = getRepositories();
@@ -1238,7 +1607,7 @@ async function runImageGenerationTool(
     }
 
     // Fetch chat once so its Concierge state is honored everywhere downstream.
-    let chatForOverride: ConciergeChat | null = null;
+    let chatForOverride: ChatMetadata | null = null;
     if (context.chatId) {
       try {
         const fetched = await repos.chats.findById(context.chatId);
@@ -1250,6 +1619,17 @@ async function runImageGenerationTool(
         });
       }
     }
+
+    // How the pictures are filed for the chat (tags, the notice's credit and
+    // whether it is posted), read before anything this call writes (#697).
+    // Whom the notice credits: the calling character's seat, or nobody (the
+    // storyteller) when the user asked directly (#591).
+    const filing = await prepareChatFiling(
+      chatForOverride,
+      context.chatId,
+      context.userRequested ? undefined : context.callingParticipantId,
+      context.fileForChat !== false,
+    );
 
     // 4b-4c. Resolve the Concierge policy and build cheap LLM selection
     const { conciergePolicy, cheapLLMSelection } = await loadSettingsAndBuildCheapLLM(
@@ -1272,6 +1652,9 @@ async function runImageGenerationTool(
     );
 
     // 5c-5d. Resolve character appearances
+    if (parsePlaceholders(toolInput.prompt).length > 0) {
+      tracker.enter('expanding');
+    }
     const {
       resolvedAppearances,
     } = await resolveAppearances(
@@ -1284,6 +1667,7 @@ async function runImageGenerationTool(
     );
 
     // 6-6b. Expand prompt and classify expanded content
+    tracker.enter('crafting');
     const {
       expandedPrompt,
       effectiveImageProfile: finalProfile,
@@ -1309,18 +1693,20 @@ async function runImageGenerationTool(
     // 7. Generate images (using effective profile which may have been rerouted)
     // A pre-flight classifier reroute already swapped the profile: the trail
     // says the Concierge sent it, not that it was first on the call sheet.
-    const { images: savedImages, answeringProfile, routeTrail } = await generateImagesWithProvider(
-      finalInput,
-      finalProfile,
-      context.userId,
+    tracker.enter('painting');
+    const { images: savedImages, answeringProfile, routeTrail } = await generateImagesWithProvider({
+      toolInput: finalInput,
+      imageProfile: finalProfile,
+      userId: context.userId,
       conciergePolicy,
-      context.chatId,
-      // Whom the Lantern's notice credits: the calling character's seat, or
-      // nobody (the storyteller) when the user asked directly (#591).
-      context.userRequested ? undefined : context.callingParticipantId,
-      context.primaryVia ?? (finalProfile.id !== imageProfile.id ? 'concierge' : 'primary'),
-      chatForOverride
-    );
+      chatId: context.chatId,
+      primaryVia: context.primaryVia ?? (finalProfile.id !== imageProfile.id ? 'concierge' : 'primary'),
+      chat: chatForOverride,
+      filing,
+      honorProfileShape: context.userRequested === true,
+      onSaving: () => tracker.enter('saving'),
+      excludeImageProfileIds: context.excludeImageProfileIds,
+    });
 
     // 8. Return success response. Names the profile that actually answered —
     // after a post-hoc Concierge reroute that is the understudy, not the
@@ -1331,6 +1717,7 @@ async function runImageGenerationTool(
       message: `Successfully generated ${savedImages.length} image(s) using ${answeringProfile.modelName}`,
       provider: answeringProfile.provider,
       model: answeringProfile.modelName,
+      profileName: answeringProfile.name,
       expandedPrompt: expandedPrompt,
       ...(routeTrail.length > 0 ? { routeTrail } : {}),
     };
@@ -1356,7 +1743,18 @@ async function runImageGenerationTool(
     if (imageProfile) {
       errorResponse.provider = imageProfile.provider;
       errorResponse.model = imageProfile.modelName;
+      errorResponse.profileName = imageProfile.name;
     }
+
+    // The record of how it ended (#595): the stage, the kind (the Concierge's
+    // verdict for a refusal, else the error's shape), the provider's words.
+    errorResponse.failure = describeImageFailure({
+      stage: tracker.stage,
+      startedAt: tracker.startedAt,
+      error,
+      trail: failedTrail,
+      ...(error instanceof ImageGenerationError && error.code === 'STORAGE_ERROR' ? { kind: 'storage' as const } : {}),
+    });
 
     if (error instanceof ImageGenerationError) {
       errorResponse.error = error.code;

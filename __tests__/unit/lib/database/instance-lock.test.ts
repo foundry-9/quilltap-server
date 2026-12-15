@@ -213,15 +213,6 @@ describe('Instance Lock Manager', () => {
     globalThis.__quilltapInstanceLockOwner = undefined;
     globalThis.__quilltapInstanceLockShutdownHandler = undefined;
 
-    // Patch setInterval to return an object with unref() (fake timers return a primitive number)
-    const origSetInterval = globalThis.setInterval;
-    jest.spyOn(globalThis, 'setInterval').mockImplementation((fn: TimerHandler, ms?: number) => {
-      const id = origSetInterval(fn, ms);
-      // Wrap the numeric ID in an object with unref() so instance-lock.ts doesn't crash
-      const wrapped = Object.assign(Object.create(null), { _id: id, unref: () => {}, ref: () => wrapped, hasRef: () => false, refresh: () => wrapped, [Symbol.toPrimitive]: () => id });
-      return wrapped as unknown as ReturnType<typeof setInterval>;
-    });
-
     instanceLock = await import('@/lib/database/backends/sqlite/instance-lock');
   });
 

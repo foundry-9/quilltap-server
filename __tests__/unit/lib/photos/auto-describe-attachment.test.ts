@@ -1,9 +1,8 @@
 /**
  * Auto-describe on the stored file (refactor 4.17 Phase 8 part 2): it is
  * handed the upload's link id, reads the link (its stored type, its bytes),
- * skips a file that already has a caption (its link's, or for a file stored
- * before part 2 its `files` row's, through `storedFileCaption`), and writes
- * the description onto the blank links of the same content, never a row.
+ * skips a file whose link already has a caption (`storedFileCaption`), and
+ * writes the description onto the blank links of the same content.
  */
 
 import { autoDescribeChatImageAttachment } from '@/lib/photos/auto-describe-attachment';
@@ -52,16 +51,8 @@ const UPLOAD_LINK = {
   fileSizeBytes: 100,
 };
 
-function buildRepos(link: Record<string, unknown> | null = UPLOAD_LINK, row: Record<string, unknown> | null = null) {
+function buildRepos(link: Record<string, unknown> | null = UPLOAD_LINK) {
   return {
-    files: {
-      findById: jest.fn(),
-      update: jest.fn(),
-      findByIdsOrMountLinkIds: jest.fn(async () => (row ? [row] : [])),
-    },
-    docMountLinkAliases: {
-      findLegacyFileIdsByLinkId: jest.fn(async () => [] as string[]),
-    },
     docMountLinkMeta: {
       findByLinkIds: jest.fn(async () => new Map()),
     },
@@ -110,16 +101,7 @@ describe('autoDescribeChatImageAttachment', () => {
     expect(mockGenerate).not.toHaveBeenCalled();
   });
 
-  it('skips a file stored before 4.18 whose row carries the description', async () => {
-    const repos = buildRepos(UPLOAD_LINK, { id: 'row-1', mountLinkId: 'link-chat', description: 'described on the row' });
-
-    const result = await autoDescribeChatImageAttachment({ linkId: 'link-chat', userId: 'user-1', repos: repos as any });
-
-    expect(result.skipReason).toBe('already-described');
-    expect(mockGenerate).not.toHaveBeenCalled();
-  });
-
-  it('describes the image and updates blank links + queues embeddings, and writes no row', async () => {
+  it('describes the image and updates blank links + queues embeddings', async () => {
     const repos = buildRepos();
     repos.docMountFiles.findBySha256.mockResolvedValue({ id: 'mfile-1', sha256: SHA });
     repos.docMountFileLinks.findByFileId.mockResolvedValue([
@@ -151,9 +133,8 @@ describe('autoDescribeChatImageAttachment', () => {
       expect.objectContaining({ id: 'link-chat', mimeType: 'image/webp', filepath: '/api/v1/files/link-chat', data: Buffer.from('imagebytes').toString('base64') }),
       repos,
       'user-1',
-      { chatId: 'chat-1' },
+      { chatId: 'chat-1', freshLook: false },
     );
-    expect(repos.files.update).not.toHaveBeenCalled();
     expect(repos.docMountFiles.findBySha256).toHaveBeenCalledWith(SHA);
     expect(repos.docMountFileLinks.update).toHaveBeenCalledWith(
       'link-chat',
@@ -170,6 +151,33 @@ describe('autoDescribeChatImageAttachment', () => {
       linkId: 'link-chat', mountPointId: 'mp-uploads', relativePath: 'chat/photo.webp', extractedText: 'A nice photo.',
     }));
     expect(mockEnqueueEmbedding).toHaveBeenCalledWith('mp-uploads');
+  });
+
+  it('passes freshLook to the describer, so a prompt on file is not reused (#661)', async () => {
+    const repos = buildRepos();
+    repos.docMountFiles.findBySha256.mockResolvedValue(null);
+    mockGenerate.mockResolvedValue({ type: 'image_description', imageDescription: 'What was drawn.' });
+
+    const result = await autoDescribeChatImageAttachment({ linkId: 'link-chat', userId: 'user-1', repos: repos as any, freshLook: true });
+
+    expect(result.description).toBe('What was drawn.');
+    expect(mockGenerate).toHaveBeenCalledWith(expect.anything(), repos, 'user-1', { chatId: undefined, freshLook: true });
+  });
+
+  it('with save: false, describes past a caption and writes nothing (#661)', async () => {
+    const repos = buildRepos({ ...UPLOAD_LINK, description: 'Story background for: The Lodge' });
+    mockGenerate.mockResolvedValue({ type: 'image_description', imageDescription: '  A dim dining room.  ' });
+
+    const result = await autoDescribeChatImageAttachment({
+      linkId: 'link-chat', userId: 'user-1', repos: repos as any, freshLook: true, save: false,
+    });
+
+    expect(result).toEqual({ linksUpdated: 0, description: 'A dim dining room.' });
+    expect(mockGenerate).toHaveBeenCalledTimes(1);
+    expect(repos.docMountFiles.findBySha256).not.toHaveBeenCalled();
+    expect(repos.docMountFileLinks.update).not.toHaveBeenCalled();
+    expect(mockChunk).not.toHaveBeenCalled();
+    expect(mockEnqueueEmbedding).not.toHaveBeenCalled();
   });
 
   it('returns no-bytes when the stored bytes cannot be read', async () => {
@@ -193,6 +201,5 @@ describe('autoDescribeChatImageAttachment', () => {
 
     expect(result.skipReason).toBe('describe-failed');
     expect(repos.docMountFileLinks.update).not.toHaveBeenCalled();
-    expect(repos.files.update).not.toHaveBeenCalled();
   });
 });

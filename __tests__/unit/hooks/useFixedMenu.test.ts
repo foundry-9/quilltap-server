@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * useFixedMenu / fixedMenuPlacement — the viewport-fixed ⋮ menu shared by the
  * wardrobe, Inventory, scenario and folder rows. Placement opens downward when
  * there is room and upward when the room below is short and above is longer;

@@ -42,7 +42,7 @@ export const LANE_PRIORITY: Record<JobLane, number> = {
 };
 
 /** The grain a MEMORY_EXTRACTION job runs at. */
-export type MemoryExtractionPass = 'turn' | 'other-fold' | 'episode-fold';
+export type MemoryExtractionPass = 'turn' | 'other-fold' | 'episode-fold' | 'scene-close';
 
 /** A payload's grain, reading the pre-Phase-D flags of rows still in the queue. */
 export function memoryExtractionPassOf(payload: {
@@ -65,9 +65,9 @@ type LaneRule = JobLane | ((payload: Record<string, unknown>) => JobLane);
  */
 function memoryExtractionLane(payload: Record<string, unknown>): JobLane {
   if (payload.backfill === true) return 'backfill';
-  return memoryExtractionPassOf(payload as Parameters<typeof memoryExtractionPassOf>[0]) === 'turn'
-    ? 'conversation'
-    : 'backfill';
+  const pass = memoryExtractionPassOf(payload as Parameters<typeof memoryExtractionPassOf>[0]);
+  // A scene close's memories follow the operator's own act, like a live turn's.
+  return pass === 'turn' || pass === 'scene-close' ? 'conversation' : 'backfill';
 }
 
 /**
@@ -118,6 +118,8 @@ export const JOB_TYPE_LANE: Record<BackgroundJobType, LaneRule> = {
   MEMORY_REGENERATE_CHAT: 'backfill',
   MEMORY_REGENERATE_ALL: 'backfill',
   MEMORY_MAINTENANCE: 'backfill',
+  // A daily read of idle chats; nobody waits on it.
+  HISTORY_SWEEP: 'backfill',
   REGENERATE_CONVERSATION_SUMMARIES: 'backfill',
   CHARACTER_HEADSHOULDERS_BACKFILL: 'backfill',
   LLM_LOG_CLEANUP: 'backfill',

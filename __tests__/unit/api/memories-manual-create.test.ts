@@ -6,7 +6,8 @@
  *    existing row when admission reinforced / absorbed.
  *  - GET /memories/[id] does not stamp lastAccessedAt.
  *  - A refusal says why (bug 236): blank text is a 400 before admission, an
- *    embedding failure a 502, never a 500 blaming the embedding profile.
+ *    embedding failure a 502, never a 500 blaming the embedding profile; an
+ *    archived holder a 409 (#696).
  */
 
 let mockCtx: any
@@ -37,6 +38,7 @@ jest.mock('@/lib/api/responses', () => ({
   notFound: (what: string) => ({ status: 404, body: { error: `${what} not found` } }),
   badRequest: (msg: string) => ({ status: 400, body: { error: msg } }),
   serverError: (msg: string) => ({ status: 500, body: { error: msg } }),
+  conflict: (msg: string) => ({ status: 409, body: { error: msg } }),
   errorResponse: (msg: string, status = 500) => ({ status, body: { error: msg } }),
   validationError: (err: unknown) => ({ status: 400, body: { error: 'Validation error', err } }),
   successResponse: (data: any, status: number = 200) => ({ status, body: data }),
@@ -191,6 +193,15 @@ describe('POST /api/v1/memories (manual create, bug 218)', () => {
     const res: any = await POST(req(baseBody))
     expect(res.status).toBe(502)
     expect(res.body.error).toMatch(/could not be embedded/)
+  })
+
+  it('409s with a clear message when the character is archived, never a generic 500 (#696)', async () => {
+    mockAdmit.mockResolvedValue({ memory: null, action: { kind: 'reject', reason: 'holder-archived' } })
+    const res: any = await POST(req(baseBody))
+    expect(res.status).toBe(409)
+    expect(res.body.error).toMatch(/Ariadne is archived/)
+    expect(res.body.error).not.toMatch(/not saved/)
+    expect(mockUpdateMemory).not.toHaveBeenCalled()
   })
 
   it.each([

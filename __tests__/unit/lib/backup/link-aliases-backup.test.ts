@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The link alias table (`doc_mount_link_aliases`, refactor 4.17 file identity
  * Phase 4) travels with a backup and comes back on restore.
  *
@@ -36,6 +34,7 @@ jest.mock('@/lib/file-storage/manager', () => ({
 jest.mock('@/lib/file-storage/user-uploads-bridge', () => ({ writeUserUploadToMountStore: jest.fn() }));
 jest.mock('@/lib/paths', () => ({
   getNpmPluginsDir: jest.fn(() => '/tmp/qt-link-aliases-test-absent-plugins'),
+  getFilesDir: jest.fn(() => '/tmp/qt-backup-test-absent-files'),
   getThemesDir: jest.fn(() => '/tmp/qt-link-aliases-test-absent-themes'),
 }));
 jest.mock('@/lib/database/backends/sqlite/client', () => ({ getRawDatabase: jest.fn(() => null) }));

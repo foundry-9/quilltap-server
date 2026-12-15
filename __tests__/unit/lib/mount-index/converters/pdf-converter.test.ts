@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Unit tests for lib/mount-index/converters/pdf-converter.ts — the direct
  * pdfjs-dist text reader that replaced pdf-parse (pdfjs-dist 6 removed the
  * PDFDocumentProxy.destroy() pdf-parse relied on). pdfjs itself is faked:

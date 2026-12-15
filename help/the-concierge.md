@@ -58,7 +58,7 @@ The Concierge never moves a chat out of Unmoderated, so it will not undo your ch
 
 ### Locked
 
-Only the usual providers are used. If one refuses, the refusal stands and the Concierge posts a note saying so. The Concierge never moves a Locked chat. Use this for a chat that must never reach an uncensored model, such as a chat other people might see.
+Only the usual providers are used. If one refuses, the refusal stands and the Concierge posts a note saying so. The refused request is not sent anywhere else: not to an uncensored profile, and not to the profile's fallback (its understudy or a drafted stand-in; see [Connection Profiles](connection-profiles.md)). A Locked chat still uses the fallback when a provider is down or rate-limited. The Concierge never moves a Locked chat. Use this for a chat that must never reach an uncensored model, such as a chat other people might see.
 
 ### Where the mode shows
 
@@ -117,6 +117,8 @@ The **When a Provider Refuses** card has two settings.
 The Concierge retries on the uncensored desk when a provider refuses on content grounds. It does this in a Moderated chat always, and in an Unmoderated chat as a safety net. It never does it in a Locked chat. The Concierge must be on duty.
 
 A provider has to say that it refused. Some providers (Z.AI, OpenAI, Azure, Google) have their own filters. They may return an empty reply marked with a reason such as `sensitive`, `content_filter`, `refusal` or `SAFETY`, or they may return an error such as "rejected as a result of our safety system". Quilltap reads both as refusals and tells you which provider, which model and which word it used.
+
+OpenAI and Grok also send a sentence of their own when they refuse, such as "I can't help with that." Quilltap does not show that sentence as the character's reply, because a reply with text in it would not count as a refusal. Instead it appears in two places that only you see: the message that explains why a reply came back empty, and the hover text on the declined profile in a rerouted reply's list. It is not added to the Concierge's note in the chat, and the characters never see it. The sentence is the provider's own wording and may quote part of your request.
 
 Resending the same message to a provider that refused it will be refused again, so the message does not suggest it. What works is the uncensored desk or changing what you ask for. A refusal sometimes concerns one phrase or one attached picture rather than the whole scene.
 

@@ -1,5 +1,3 @@
-/** @jest-environment node */
-
 import { draftErrorResponse } from '@/lib/themes/drafts/api-errors';
 import {
   DraftFileInUseError,

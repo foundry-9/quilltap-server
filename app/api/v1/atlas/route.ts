@@ -5,7 +5,9 @@
  * GET  /api/v1/atlas?action=folders   — its folders
  * GET  /api/v1/atlas?action=overlaps  — terms its entries share with other entries or characters
  * POST /api/v1/atlas                  — create an entry there
+ * GET  …?action=export-lorebook — the tier (or `?folder=`) as a SillyTavern World Info file
  * POST …?action=duplicate | create-folder | rename-folder | delete-folder | move-items | copy-items
+ * POST …?action=import-lorebook — file a World Info file or character book as entries
  * POST …?action=move-to-tier | copy-to-tier — between tiers
  * POST …?action=draft-from-lore — Brahma drafts an entry from the lore (SSE; files nothing)
  * GET  …?action=lore-defaults&scope=&id= — the connection profile Brahma would draft with

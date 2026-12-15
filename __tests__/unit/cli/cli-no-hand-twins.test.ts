@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * No hand twins in the CLI (refactor-4-17-instance-core.md §5.2).
  *
  * The npm CLI used to carry its own copy of rules the server owns. Each copy

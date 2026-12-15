@@ -3,8 +3,6 @@
  * the Librarian notifications writer: content writes (create/edit), moves,
  * copies, and blob uploads. Pins the systemKind labels chosen from the acting
  * origin, the empty-diff skip, and the truncation of large bodies/diffs.
- *
- * @jest-environment node
  */
 
 import { describe, it, expect, beforeEach } from '@jest/globals';

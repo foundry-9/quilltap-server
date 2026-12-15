@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * No write into a store that is being converted or is disabled (#424).
  *
  * The Scriptorium greys out its write controls for such a store; the server

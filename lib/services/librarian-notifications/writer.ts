@@ -917,3 +917,82 @@ export async function postLibrarianSummaryAnnouncement(
     params.summaryAnchor ?? null,
   );
 }
+
+// ============================================================================
+// Running histories (docs/developer/features/complete/scene-closing-and-history.md)
+// ============================================================================
+
+export interface LibrarianHistoryFilingAnnouncement {
+  chatId: string;
+  /** The history's name: its project's or group's name, or "Quilltap General". */
+  historyName: string;
+  /** How many items came from this chat. Never the items themselves. */
+  itemCount: number;
+}
+
+function itemsPhrase(count: number): string {
+  return count === 1 ? 'one item' : `${count} items`;
+}
+
+export function buildHistoryFilingContent(params: LibrarianHistoryFilingAnnouncement): string {
+  return `The Librarian blots a fresh page of the ${params.historyName} history and notes that ${itemsPhrase(params.itemCount)} from this conversation now stand in the record.`;
+}
+
+export function buildHistoryFilingOpaqueContent(params: LibrarianHistoryFilingAnnouncement): string {
+  return `The ${params.historyName} history was updated: ${itemsPhrase(params.itemCount)} from this conversation were filed.`;
+}
+
+/** One line in a chat a sweep drew from: the history's name and the count, no item text. */
+export async function postLibrarianHistoryFilingAnnouncement(
+  params: LibrarianHistoryFilingAnnouncement,
+): Promise<MessageEvent | null> {
+  if (params.itemCount <= 0) return null;
+  return postLibrarianMessage(
+    params.chatId,
+    buildHistoryFilingContent(params),
+    buildHistoryFilingOpaqueContent(params),
+    'history-filed',
+  );
+}
+
+export interface LibrarianSceneCloseAnnouncement {
+  chatId: string;
+  /** The close's title (drawn only from what the whole room heard). */
+  title: string;
+  dismissed: boolean;
+  /** Where things were filed: each destination's name and how many items went there. */
+  destinations: Array<{ name: string; itemCount: number }>;
+  /** Items kept to their witnesses' own memories. */
+  witnessItemCount: number;
+}
+
+export function buildSceneCloseContent(params: LibrarianSceneCloseAnnouncement): string {
+  if (params.dismissed) {
+    return `The Librarian closes the ledger on "${params.title || 'the scene'}" and, by request, files nothing from it.`;
+  }
+  const parts: string[] = [];
+  if (params.witnessItemCount > 0) parts.push(`${itemsPhrase(params.witnessItemCount)} for those who were there`);
+  for (const d of params.destinations) parts.push(`${itemsPhrase(d.itemCount)} to the ${d.name} history`);
+  const where = parts.length > 0 ? parts.join('; ') : 'nothing further';
+  return `The Librarian closes the ledger on "${params.title || 'the scene'}" and files ${where}.`;
+}
+
+export function buildSceneCloseOpaqueContent(params: LibrarianSceneCloseAnnouncement): string {
+  if (params.dismissed) return `The scene "${params.title || 'untitled'}" was closed; nothing was filed from it.`;
+  const parts: string[] = [];
+  if (params.witnessItemCount > 0) parts.push(`${itemsPhrase(params.witnessItemCount)} for those present`);
+  for (const d of params.destinations) parts.push(`${itemsPhrase(d.itemCount)} to the ${d.name} history`);
+  return `The scene "${params.title || 'untitled'}" was closed. Filed: ${parts.length > 0 ? parts.join('; ') : 'nothing'}.`;
+}
+
+/** One line when the operator closes a stretch: the title and where things went, with counts and no item text. */
+export async function postLibrarianSceneCloseAnnouncement(
+  params: LibrarianSceneCloseAnnouncement,
+): Promise<MessageEvent | null> {
+  return postLibrarianMessage(
+    params.chatId,
+    buildSceneCloseContent(params),
+    buildSceneCloseOpaqueContent(params),
+    'scene-closed',
+  );
+}

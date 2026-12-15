@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A document in a store is read, written, renamed, deleted or created only
  * through the document core (`lib/documents/core/`, Refactor 4.12 spec 2).
  * Its callers — the `doc_*` tool handlers, the operator's Document Mode layer

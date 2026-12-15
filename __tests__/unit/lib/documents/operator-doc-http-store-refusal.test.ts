@@ -1,8 +1,4 @@
 /**
- * @jest-environment node
- */
-
-/**
  * A document's store that is being converted, or is disabled, takes no write
  * (#424). The document core refuses with a `FileOpError('CONFLICT')` naming
  * the store and the reason; the operator's document routes (Document Mode's

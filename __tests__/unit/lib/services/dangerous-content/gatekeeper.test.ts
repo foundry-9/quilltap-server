@@ -25,6 +25,13 @@ jest.mock('@/lib/llm', () => ({
   createLLMProvider: jest.fn(),
 }))
 
+// Key resolution reads the provider's key rule from the catalogue (#635);
+// no plugin is registered here, so the local provider says it needs none.
+jest.mock('@/lib/plugins/provider-catalogue', () => ({
+  ...jest.requireActual('@/lib/plugins/provider-catalogue'),
+  providerConfigRequirements: jest.fn((provider: string) => (provider === 'OLLAMA' ? { requiresApiKey: false } : null)),
+}))
+
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
 }))
@@ -597,6 +604,12 @@ describe('classifyContent', () => {
 
       ;(moderationProviderRegistry.getAllProviders as jest.Mock).mockReturnValue([])
       ;(createLLMProvider as jest.Mock).mockResolvedValue(mockLLMProvider)
+      ;(getRepositories as jest.Mock).mockReturnValue({
+        connections: {
+          findById: jest.fn().mockResolvedValue({ id: 'local-1', provider: 'OLLAMA', apiKeyId: null }),
+          findApiKeyById: jest.fn().mockResolvedValue(null),
+        },
+      })
 
       const localSelection: CheapLLMSelection = {
         provider: 'OLLAMA',

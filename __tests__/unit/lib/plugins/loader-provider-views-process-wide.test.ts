@@ -1,8 +1,6 @@
 /**
- * @jest-environment node
- *
  * A provider's registry view is process-wide, like the loader's state
- * (docs/developer/features/refactor-4-17-layering.md §5.4).
+ * (docs/developer/features/complete/refactor-4-17-layering.md §5.4).
  *
  * When a provider plugin's module carries a part its manifest does not
  * declare, the loader hands the registry a view without that part, and keeps

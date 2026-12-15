@@ -115,6 +115,12 @@ const IDENTITY_STACK_GOLDENS: Record<number, string> = {
   //   quoted label (it was always "default" for a vault character) and no
   //   "(best used: …)" note.
   3: '5ba4cb7896b87c9d',
+  // 4 (2026-12-14): a seat with no usable selected prompt takes the
+  //   character's default through `resolveDefaultSystemPrompt` (column, then
+  //   flag, then first) instead of the first flagged prompt (#676). Output-
+  //   neutral for this fixture, which selects its prompt; the bump rebuilds
+  //   stacks cached from a flag that disagreed with the column.
+  4: '5ba4cb7896b87c9d',
 }
 
 describe('cache-determinism: system prompt', () => {

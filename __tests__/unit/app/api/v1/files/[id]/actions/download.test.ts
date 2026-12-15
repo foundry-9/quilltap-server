@@ -1,13 +1,10 @@
 /**
- * Bug 55 — a `files` row that outlived its bytes must answer 404, not 500.
+ * `GET /api/v1/files/[id]`: a stored file by its link (or an old `files.id`
+ * through its alias), else an archive bundle by its id, read from
+ * `files/<id>/` with its `bundle.json` sidecar (refactor 4.17 Phase 11).
  *
- * A dangling avatar (mount point deleted, blob gone) is permanent: 500 invites
- * a retry that can never succeed and reads as a server fault in the logs.
- *
- * From 4.17 the route first asks the stored-file door (`resolveStoredFile`):
- * a link id, or a `files.id` whose bytes a link holds, is served from the
- * link. The cases below that mock it to find nothing exercise the row path
- * that remains for bytes outside every store.
+ * Bug 55 — bytes that are gone answer 404, not 500: a dangling avatar is
+ * permanent, and a 500 invites a retry that can never succeed.
  */
 import { NextRequest } from 'next/server';
 import { FileContentMissingError } from '@/lib/file-storage/errors';
@@ -24,90 +21,111 @@ jest.mock('@/lib/logger', () => ({
   },
 }));
 
-jest.mock('@/lib/file-storage/manager', () => ({
-  fileStorageManager: {
-    downloadFile: jest.fn(),
-  },
-}));
-
 jest.mock('@/lib/files/stored-file-ref', () => ({
   resolveStoredFile: jest.fn(async () => null),
   readStoredFileBytes: jest.fn(),
 }));
 
+jest.mock('@/lib/characters/archive-bundles', () => ({
+  ...jest.requireActual('@/lib/characters/archive-bundles'),
+  readArchiveSidecar: jest.fn(async () => null),
+  readArchiveBundleBytes: jest.fn(async () => null),
+}));
+
+const ARCHIVE_ID = '00000000-0000-4000-8000-0000000000a1';
+const SIDECAR = {
+  id: ARCHIVE_ID,
+  sha256: 'b'.repeat(64),
+  size: 10,
+  originalFilename: '2026-08-10T00-00-00-000Z-character-archive.qtap',
+  mimeType: 'application/octet-stream',
+  createdAt: '2026-08-10T00:00:00.000Z',
+  updatedAt: '2026-08-11T00:00:00.000Z',
+};
+
+const LINK = { id: 'link-1', mountPointId: 'mp', relativePath: 'chat/picture.webp', fileName: 'picture.webp', sha256: 'abc', fileSizeBytes: 10 };
+
 describe('files item download action', () => {
   let handleDownloadFile: typeof import('@/app/api/v1/files/[id]/actions/download').handleDownloadFile;
-  let fileStorageManager: { downloadFile: jest.Mock };
+  let refs: { resolveStoredFile: jest.Mock; readStoredFileBytes: jest.Mock };
+  let bundles: { readArchiveSidecar: jest.Mock; readArchiveBundleBytes: jest.Mock };
   let ctx: any;
-
-  const fileEntry = {
-    id: 'file-1',
-    originalFilename: 'librarian-avatar.webp',
-    mimeType: 'image/webp',
-    storageKey: 'mount-blob:mount-gone:blob-gone',
-  };
 
   beforeEach(() => {
     jest.clearAllMocks();
     ({ handleDownloadFile } = require('@/app/api/v1/files/[id]/actions/download'));
-    ({ fileStorageManager } = require('@/lib/file-storage/manager'));
-    ctx = {
-      repos: { files: { findByIdOrMountLinkId: jest.fn().mockResolvedValue(fileEntry) } },
-      request: { nextUrl: new URL('https://localhost:3000/api/v1/files/file-1') } as NextRequest,
-    };
+    refs = require('@/lib/files/stored-file-ref');
+    bundles = require('@/lib/characters/archive-bundles');
+    ctx = { repos: {} };
   });
 
-  it('returns 404 when the row has no stored content', async () => {
-    fileStorageManager.downloadFile.mockRejectedValue(
-      new FileContentMissingError('mount-blob:mount-gone:blob-gone')
-    );
-
-    const response = await handleDownloadFile(ctx, 'file-1');
-
-    expect(response.status).toBe(404);
-  });
-
-  it('still returns 500 when the read fails for any other reason', async () => {
-    fileStorageManager.downloadFile.mockRejectedValue(new Error('EACCES: permission denied'));
-
-    const response = await handleDownloadFile(ctx, 'file-1');
-
-    expect(response.status).toBe(500);
-  });
-
-  it('returns 404 when the file row itself is absent', async () => {
-    ctx.repos.files.findByIdOrMountLinkId.mockResolvedValue(null);
-
-    const response = await handleDownloadFile(ctx, 'file-1');
-
-    expect(response.status).toBe(404);
-    expect(fileStorageManager.downloadFile).not.toHaveBeenCalled();
-  });
-
-  it('serves the bytes when the content is there', async () => {
-    fileStorageManager.downloadFile.mockResolvedValue(Buffer.from('webp-bytes'));
-
-    const response = await handleDownloadFile(ctx, 'file-1');
-
-    expect(response.status).toBe(200);
-    expect(response.headers.get('Content-Type')).toBe('image/webp');
-  });
-
-  it('serves a stored file by its link, never touching the files row', async () => {
-    const { resolveStoredFile, readStoredFileBytes } = require('@/lib/files/stored-file-ref');
-    resolveStoredFile.mockResolvedValueOnce({
-      linkId: 'link-1',
-      via: 'link',
-      link: { id: 'link-1', mountPointId: 'mp', relativePath: 'chat/picture.webp', fileName: 'picture.webp', sha256: 'abc', fileSizeBytes: 10 },
-    });
-    readStoredFileBytes.mockResolvedValueOnce({ bytes: Buffer.from('webp-bytes'), mimeType: 'image/webp', sha256: 'abc', sizeBytes: 10 });
+  it('serves a stored file by its link', async () => {
+    refs.resolveStoredFile.mockResolvedValueOnce({ linkId: 'link-1', via: 'link', link: LINK });
+    refs.readStoredFileBytes.mockResolvedValueOnce({ bytes: Buffer.from('webp-bytes'), mimeType: 'image/webp', sha256: 'abc', sizeBytes: 10 });
 
     const response = await handleDownloadFile(ctx, 'link-1');
 
     expect(response.status).toBe(200);
     expect(response.headers.get('Content-Type')).toBe('image/webp');
-    expect(resolveStoredFile).toHaveBeenCalledWith('link-1', ctx.repos, { fromText: true });
-    expect(ctx.repos.files.findByIdOrMountLinkId).not.toHaveBeenCalled();
-    expect(fileStorageManager.downloadFile).not.toHaveBeenCalled();
+    expect(refs.resolveStoredFile).toHaveBeenCalledWith('link-1', ctx.repos, { fromText: true });
+    expect(bundles.readArchiveBundleBytes).not.toHaveBeenCalled();
+  });
+
+  it('returns 404 when the link has no readable bytes', async () => {
+    refs.resolveStoredFile.mockResolvedValueOnce({ linkId: 'link-1', via: 'link', link: LINK });
+    refs.readStoredFileBytes.mockResolvedValueOnce(null);
+
+    const response = await handleDownloadFile(ctx, 'link-1');
+
+    expect(response.status).toBe(404);
+  });
+
+  it('returns 404 when the link\'s content is missing', async () => {
+    refs.resolveStoredFile.mockResolvedValueOnce({ linkId: 'link-1', via: 'link', link: LINK });
+    refs.readStoredFileBytes.mockRejectedValueOnce(new FileContentMissingError('mount-blob:mount-gone:blob-gone'));
+
+    const response = await handleDownloadFile(ctx, 'link-1');
+
+    expect(response.status).toBe(404);
+  });
+
+  it('still returns 500 when the read fails for any other reason', async () => {
+    refs.resolveStoredFile.mockResolvedValueOnce({ linkId: 'link-1', via: 'link', link: LINK });
+    refs.readStoredFileBytes.mockRejectedValueOnce(new Error('EACCES: permission denied'));
+
+    const response = await handleDownloadFile(ctx, 'link-1');
+
+    expect(response.status).toBe(500);
+  });
+
+  it('serves an archive bundle by its id, named and validated by its sidecar', async () => {
+    bundles.readArchiveSidecar.mockResolvedValueOnce(SIDECAR);
+    bundles.readArchiveBundleBytes.mockResolvedValueOnce(Buffer.from('ENC!bundle'));
+
+    const response = await handleDownloadFile(ctx, ARCHIVE_ID);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Content-Type')).toBe('application/octet-stream');
+    expect(response.headers.get('Content-Disposition')).toContain(SIDECAR.originalFilename);
+    // The validator moves with `updatedAt`: a re-encryption keeps the
+    // plaintext digest but rewrites the bytes.
+    expect(response.headers.get('ETag')).toContain('2026-08-11');
+    expect(response.headers.get('Content-Length')).toBe(String('ENC!bundle'.length));
+  });
+
+  it('returns 404 for an archive id whose bytes are gone', async () => {
+    bundles.readArchiveSidecar.mockResolvedValueOnce(SIDECAR);
+
+    const response = await handleDownloadFile(ctx, ARCHIVE_ID);
+
+    expect(response.status).toBe(404);
+  });
+
+  it('returns 404 for an id that is neither a link nor a bundle, without reading the disk', async () => {
+    const response = await handleDownloadFile(ctx, 'not-a-uuid');
+
+    expect(response.status).toBe(404);
+    expect(bundles.readArchiveSidecar).not.toHaveBeenCalled();
+    expect(bundles.readArchiveBundleBytes).not.toHaveBeenCalled();
   });
 });

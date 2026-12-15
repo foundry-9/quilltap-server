@@ -62,7 +62,7 @@ In **Normal** turn mode, a round works like this:
 2. Each active character answers once, in the round's running order.
 3. When everyone has spoken, the chat waits for you.
 
-This is true even when you have no character of your own and are simply chatting as yourself. After every character has answered or passed, the room waits for you instead of carrying on by itself.
+You can play more than one character in the same chat: tick each of them under **Chat as…** when you start it (see [Chats](chats.md)). Before you send, choose which of your characters is speaking.
 
 The running order is drawn at the start of each round. Talkativeness (a per-character setting from 10% to 100%) makes a talkative character more likely to land early. The numbers on the participant cards show the order that will actually happen. If you queue a character, they go first. **Nudge** makes one character speak immediately. All of this is explained in [Turn Manager](chat-turn-manager.md).
 

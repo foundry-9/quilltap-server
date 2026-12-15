@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The engine's "what uses what" (Calliope Live, Spec F §0.1): every bundle
  * path a manifest, a tokens document and custom CSS refer to, read with the
  * engine's own url() parser.

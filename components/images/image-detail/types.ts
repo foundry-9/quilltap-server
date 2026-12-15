@@ -2,7 +2,7 @@
  * TypeScript interfaces and types for ImageDetailModal
  */
 
-import type { GenerationModeration } from '@/lib/schemas/file.types'
+import type { GenerationModeration } from '@/lib/schemas/mount-index.types'
 
 export interface CharacterGalleryLink {
   characterId: string

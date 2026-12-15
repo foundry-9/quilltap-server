@@ -24,13 +24,20 @@ export async function previewRestore(zipPath: string): Promise<RestoreSummary> {
   try {
     const totalMessages = data.chats.reduce((sum, chat) => sum + chat.messages.length, 0);
     const npmPluginNames = await listNpmPluginsInExtractedBackup(rootPath);
+    // Stored files: the links the backup carries meta for; a backup made
+    // before 4.18 carries no meta, so its files.json rows (less archive
+    // bundles and backups, which parsing set apart) stand in. The files of
+    // store-less projects' legacy directories become stored files too.
+    const linkMetaCount = data.docMountLinkMeta?.length || 0;
+    const files = (linkMetaCount > 0 ? linkMetaCount : (data.files?.length || 0)) + (data.legacyProjectFiles?.length || 0);
 
     return {
       characters: data.characters.length,
       chats: data.chats.length,
       messages: totalMessages,
       tags: data.tags.length,
-      files: data.files.length,
+      files,
+      archiveBundles: data.archiveBundles?.length || 0,
       memories: data.memories.length,
       profiles: {
         connection: data.connectionProfiles.length,

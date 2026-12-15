@@ -22,8 +22,8 @@
  * `fromText` marks an id that came from text Quilltap cannot rewrite (a
  * `/api/v1/files/<id>` URL in message prose, a uuid a model quotes from old
  * chat history). Only the byte-serving routes, the image tools' `uuid`
- * argument and the chat gallery's prose pass pass it; nothing else reads an
- * alias.
+ * argument, the chat gallery's prose pass and the research kit's
+ * `lookup_pictures` (`picture`) pass it; nothing else reads an alias.
  *
  * Server-only.
  *
@@ -31,12 +31,11 @@
  */
 
 import { logger } from '@/lib/logger';
-import { findLinkForLegacyFileRow, type LegacyFileRowRef } from '@/lib/file-storage/legacy-row-link';
 import type { MountFileBytes } from '@/lib/mount-index/read-file';
 import { getErrorMessage } from '@/lib/error-utils';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
-import type { FileEntry } from '@/lib/schemas/file.types';
+import { buildMountBlobUrl } from '@/lib/files/mount-file-url';
 
 const LOG_CONTEXT = 'files.stored-file-ref';
 
@@ -122,131 +121,6 @@ async function findLinkByAlias(
 }
 
 /**
- * The link a `files` row's picture is referenced by: its recorded link while
- * that still holds the row's bytes, else its alias's link while that does
- * (the link its references were rewritten to), else the link that holds the
- * bytes (`findLinkForLegacyFileRow`). Null when no link holds them. For a
- * writer that has a row in hand (a deduplicated upload, a reused roll) and
- * must hand out or bind the link id.
- */
-export async function linkIdForFileRow(
-  row: LegacyFileRowRef,
-  repos: Pick<RepositoryContainer, 'docMountBlobs' | 'docMountFileLinks' | 'docMountLinkAliases'>,
-): Promise<string | null> {
-  return (await findLinkForLegacyFileRow(row, repos))?.id ?? null;
-}
-
-/**
- * The link id of each row in a list, for a listing that hands rows' ids to a
- * client (which sends them back as `linkId`): the row's recorded
- * `mountLinkId` while that link exists, else its alias's link while that
- * link exists, absent when neither. Two batched reads (the recorded links,
- * then the aliases of the rest). A recorded link that is gone is not trusted:
- * Phase 4 aliased such a row to the link that does hold its bytes and
- * rewrote its references there, as `linkIdForFileRow` answers for one row.
- * A row in hand, never an id from text.
- */
-export async function linkIdsForFileRows(
-  rows: ReadonlyArray<{ id: string; mountLinkId?: string | null }>,
-  repos: Pick<RepositoryContainer, 'docMountLinkAliases' | 'docMountFileLinks'>,
-): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
-  const recordedIds = rows.map((row) => row.mountLinkId).filter((id): id is string => !!id);
-  const liveRecorded = recordedIds.length > 0
-    ? new Set((await repos.docMountFileLinks.findByIdsWithContent(recordedIds)).map((link) => link.id))
-    : new Set<string>();
-  const unresolved: string[] = [];
-  let recordedGone = 0;
-  for (const row of rows) {
-    if (row.mountLinkId && liveRecorded.has(row.mountLinkId)) {
-      out.set(row.id, row.mountLinkId);
-    } else {
-      if (row.mountLinkId) recordedGone++;
-      unresolved.push(row.id);
-    }
-  }
-  if (unresolved.length > 0) {
-    for (const [rowId, linkId] of await repos.docMountLinkAliases.findLinkIdsByLegacyFileIds(unresolved)) {
-      out.set(rowId, linkId);
-    }
-  }
-  logger.debug('Resolved the link ids of listed file rows', {
-    context: LOG_CONTEXT,
-    rows: rows.length,
-    recordedGone,
-    throughAlias: unresolved.length,
-    resolved: out.size,
-  });
-  return out;
-}
-
-/**
- * The `files` row behind an id a door was handed (a link id, or a row's own
- * id): the row with that id or recording that link
- * (`files.findByIdOrMountLinkId`), else the row whose alias names that link
- * (most rows written before 4.17 record no link; their references were
- * rewritten to the alias's link). Null when none. For a door that needs the
- * row's provenance or bytes key, not for deciding whether an id is a link.
- */
-export async function findFileRowForId(
-  id: string,
-  repos: Pick<RepositoryContainer, 'files' | 'docMountLinkAliases'>,
-): Promise<FileEntry | null> {
-  const direct = await repos.files.findByIdOrMountLinkId(id);
-  if (direct) return direct;
-  for (const legacyFileId of await repos.docMountLinkAliases.findLegacyFileIdsByLinkId(id)) {
-    const row = await repos.files.findByIdOrMountLinkId(legacyFileId);
-    if (row) {
-      logger.debug('Found the file row behind a link through its alias', { context: LOG_CONTEXT, linkId: id, fileId: row.id });
-      return row;
-    }
-  }
-  logger.debug('No file row behind this id', { context: LOG_CONTEXT, id });
-  return null;
-}
-
-/**
- * {@link findFileRowForId} for many ids at once (a cascade delete's
- * attachments): one read for the rows by id or recorded link, then the alias
- * of each id still unmatched. The map is keyed by the id asked for; ids that
- * name no row are absent. Two ids may map to one row.
- */
-export async function findFileRowsForIds(
-  ids: readonly string[],
-  repos: Pick<RepositoryContainer, 'files' | 'docMountLinkAliases'>,
-): Promise<Map<string, FileEntry>> {
-  const out = new Map<string, FileEntry>();
-  const unique = Array.from(new Set(ids.filter(Boolean)));
-  if (unique.length === 0) return out;
-
-  for (const row of await repos.files.findByIdsOrMountLinkIds(unique)) {
-    if (unique.includes(row.id)) out.set(row.id, row);
-    if (row.mountLinkId && unique.includes(row.mountLinkId)) out.set(row.mountLinkId, row);
-  }
-
-  const viaAlias = new Map<string, string>();
-  for (const id of unique) {
-    if (out.has(id)) continue;
-    for (const legacyFileId of await repos.docMountLinkAliases.findLegacyFileIdsByLinkId(id)) {
-      viaAlias.set(legacyFileId, id);
-    }
-  }
-  if (viaAlias.size > 0) {
-    for (const row of await repos.files.findByIdsOrMountLinkIds(Array.from(viaAlias.keys()))) {
-      const askedFor = viaAlias.get(row.id) ?? (row.mountLinkId ? viaAlias.get(row.mountLinkId) : undefined);
-      if (askedFor && !out.has(askedFor)) out.set(askedFor, row);
-    }
-  }
-  logger.debug('File rows found for ids in a batch', {
-    context: LOG_CONTEXT,
-    requested: unique.length,
-    found: out.size,
-    throughAlias: viaAlias.size,
-  });
-  return out;
-}
-
-/**
  * {@link resolveStoredFile} for many ids at once (a chat list's avatars and
  * backdrops): one read for the links. Ids that name nothing are absent from
  * the map.
@@ -293,14 +167,6 @@ export function storedFileUrl(linkId: string): string {
   return `/api/v1/files/${linkId}`;
 }
 
-/**
- * The URL the store's blob route serves a link's bytes at, by its location.
- * What an avatar or album picture's `<img src>` has always been.
- */
-export function buildMountFileUrl(mountPointId: string, relativePath: string): string {
-  return `/api/v1/mount-points/${mountPointId}/blobs/${encodeURI(relativePath)}`;
-}
-
 /** What a page needs to show a stored file as a picture. */
 export interface StoredFileImage {
   /** The id the reference holds, unchanged. */
@@ -326,7 +192,7 @@ export function storedFileImage(id: string, resolved: ResolvedStoredFile): Store
     id,
     linkId: resolved.linkId,
     via: resolved.via,
-    url: buildMountFileUrl(link.mountPointId, link.relativePath),
+    url: buildMountBlobUrl(link.mountPointId, link.relativePath),
     fileUrl: storedFileUrl(resolved.linkId),
     mimeType: link.originalMimeType ? link.originalMimeType : null,
     sha256: link.sha256 ? link.sha256 : null,

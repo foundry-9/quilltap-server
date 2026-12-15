@@ -1,8 +1,6 @@
 /**
  * A `chat_documents` row names its store by id, never by name: an open
  * document and a recent-documents entry survive a rename of the store.
- *
- * @jest-environment node
  */
 
 jest.mock('@/lib/logger', () => {

@@ -2,10 +2,13 @@
  * Unit tests for the delete service's `keepArchivedCharacterBundles` option
  * (character-archive spec §4.7).
  *
- * The default spares `files` rows of category `ARCHIVE` — archived-character
- * bundles — and their on-disk bytes from the wipe; the destructive choice is
- * the explicit one. Tombstone character rows do NOT survive, so the survivor
- * is a loose bundle: importable, not rehydratable.
+ * The default spares archived-character bundles (`files/<id>/` with their
+ * `bundle.json` sidecars; refactor 4.17 Phase 11, no `files` rows) from the
+ * wipe; the destructive choice is the explicit one. Tombstone character rows
+ * do NOT survive, so the survivor is a loose bundle: importable, not
+ * rehydratable. Stored files are counted as the document-store links with
+ * meta that the truncation of the mount-index tables removes; there are no
+ * backup rows to count.
  */
 
 import { describe, it, expect, beforeEach } from '@jest/globals';
@@ -16,9 +19,11 @@ jest.mock('@/lib/logger', () => ({
   },
 }));
 
-const mockDeleteFile = jest.fn();
-jest.mock('@/lib/file-storage/manager', () => ({
-  fileStorageManager: { deleteFile: (...args: unknown[]) => mockDeleteFile(...args) },
+const mockListArchiveBundles = jest.fn();
+const mockDeleteArchiveBundle = jest.fn();
+jest.mock('@/lib/characters/archive-bundles', () => ({
+  listArchiveBundles: (...args: unknown[]) => mockListArchiveBundles(...args),
+  deleteArchiveBundle: (...args: unknown[]) => mockDeleteArchiveBundle(...args),
 }));
 
 const mockRawQuery = jest.fn();
@@ -27,18 +32,40 @@ jest.mock('@/lib/database/manager', () => ({
   rawQuery: (...args: unknown[]) => mockRawQuery(...args),
 }));
 
+/** The mount index: counts the stored files and records each truncation. */
+const mockStoredFileCount = { n: 0 };
+const mockMountSql: string[] = [];
 jest.mock('@/lib/database/backends/sqlite/mount-index-client', () => ({
-  getRawMountIndexDatabase: () => null,
-  isMountIndexDegraded: () => true,
+  getRawMountIndexDatabase: () => ({
+    prepare: (sql: string) => ({
+      get: () => ({ n: mockStoredFileCount.n }),
+      run: () => {
+        mockMountSql.push(sql);
+        return { changes: 0 };
+      },
+    }),
+  }),
+  isMountIndexDegraded: () => false,
 }));
 
-const mockFilesFindAll = jest.fn();
+/**
+ * The main database: a real in-memory SQLite, so the retired `files` table's
+ * clearing (refactor 4.17 Phase 11, F7c) runs its own SQL.
+ */
+const mockMainDb: { db: unknown } = { db: null };
+jest.mock('@/lib/database/backends/sqlite/client', () => ({
+  getRawDatabase: () => mockMainDb.db,
+}));
+jest.mock('better-sqlite3', () => require(require('path').join(process.cwd(), 'node_modules', 'better-sqlite3')));
+jest.mock('../../../../migrations/lib/logger', () => ({
+  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}));
+
 const mockCharactersFindAllRaw = jest.fn();
 const mockCharactersDelete = jest.fn();
 const mockProjectsFindAllRaw = jest.fn();
 const mockProjectsDelete = jest.fn();
 const mockLlmLogsDeleteAll = jest.fn();
-const mockFilesDelete = jest.fn();
 const mockCharactersFindAll = jest.fn();
 const mockMemoriesFindByCharacterId = jest.fn();
 const mockMemoriesDelete = jest.fn();
@@ -61,10 +88,6 @@ const mockScopedRepos = () => ({
     },
     chats: { findAll: jest.fn().mockResolvedValue([]), delete: jest.fn() },
     tags: { findAll: jest.fn().mockResolvedValue([]), delete: jest.fn() },
-    files: {
-      findAll: (...args: unknown[]) => mockFilesFindAll(...args),
-      delete: (...args: unknown[]) => mockFilesDelete(...args),
-    },
     connections: {
       findAll: jest.fn().mockResolvedValue([]),
       getAllApiKeys: jest.fn().mockResolvedValue([]),
@@ -98,35 +121,34 @@ jest.mock('@/lib/repositories/factory', () => ({
   }, mockScopedRepos()),
 }));
 
+import path from 'path';
 import {
   deleteUserData,
   deleteAllUserData,
   previewDeleteAllUserData,
 } from '@/lib/backup/restore/delete-service';
 
+const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
+
 const USER = 'user-1';
 
 const archiveBundle = {
-  id: 'file-archive',
-  category: 'ARCHIVE',
-  folderPath: '/archive/characters',
+  id: '11111111-1111-4111-8111-111111111111',
+  sha256: 'a'.repeat(64),
+  size: 2048,
   originalFilename: 'Bertie.qtap',
-  storageKey: 'archive/characters/Bertie.qtap',
-};
-const ordinaryFile = {
-  id: 'file-plain',
-  category: 'IMAGE',
-  folderPath: '/uploads',
-  originalFilename: 'photo.webp',
-  storageKey: 'uploads/photo.webp',
+  mimeType: 'application/octet-stream',
+  createdAt: '2026-12-01T00:00:00.000Z',
+  updatedAt: '2026-12-01T00:00:00.000Z',
 };
 
 describe('delete-service keepArchivedCharacterBundles', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockFilesFindAll.mockResolvedValue([archiveBundle, ordinaryFile]);
-    mockFilesDelete.mockResolvedValue(true);
-    mockDeleteFile.mockResolvedValue(undefined);
+    mockListArchiveBundles.mockResolvedValue([archiveBundle]);
+    mockDeleteArchiveBundle.mockResolvedValue(true);
+    mockStoredFileCount.n = 2;
+    mockMountSql.length = 0;
     mockRawQuery.mockResolvedValue(undefined);
     mockCharactersFindAll.mockResolvedValue([]);
     mockMemoriesFindByCharacterId.mockResolvedValue([]);
@@ -135,6 +157,7 @@ describe('delete-service keepArchivedCharacterBundles', () => {
     mockCharactersFindAllRaw.mockResolvedValue([]);
     mockProjectsFindAllRaw.mockResolvedValue([]);
     mockLlmLogsDeleteAll.mockResolvedValue(0);
+    mockMainDb.db = null;
   });
 
   it('deletes a character, project and its memories even when their store cannot be read', async () => {
@@ -190,46 +213,73 @@ describe('delete-service keepArchivedCharacterBundles', () => {
     expect(sql).not.toMatch(/vector_entries|vector_indices/);
   });
 
-  it('spares ARCHIVE bundles (row and bytes) by default', async () => {
+  it('spares archive bundles (bytes and sidecar) by default, and truncates the stored files', async () => {
     await deleteUserData();
 
-    const deletedIds = mockFilesDelete.mock.calls.map((c) => c[0]);
-    expect(deletedIds).toEqual(['file-plain']);
-    const storageDeleted = mockDeleteFile.mock.calls.map((c) => (c[0] as { id: string }).id);
-    expect(storageDeleted).toEqual(['file-plain']);
+    expect(mockDeleteArchiveBundle).not.toHaveBeenCalled();
+    expect(mockMountSql).toEqual(expect.arrayContaining([
+      'DELETE FROM "doc_mount_file_links"',
+      'DELETE FROM "doc_mount_link_meta"',
+    ]));
   });
 
-  it('wipes ARCHIVE bundles when keepArchivedCharacterBundles is false', async () => {
+  it('wipes archive bundles when keepArchivedCharacterBundles is false', async () => {
     await deleteUserData({ keepArchivedCharacterBundles: false });
 
-    const deletedIds = mockFilesDelete.mock.calls.map((c) => c[0]);
-    expect(deletedIds).toEqual(expect.arrayContaining(['file-archive', 'file-plain']));
-    expect(mockDeleteFile).toHaveBeenCalledTimes(2);
+    expect(mockDeleteArchiveBundle.mock.calls.map((c) => c[0])).toEqual([archiveBundle.id]);
   });
 
-  it('deleteAllUserData reports kept bundles and excludes them from the files count', async () => {
+  it('deleteAllUserData reports kept bundles apart from the stored files', async () => {
     const summary = await deleteAllUserData();
 
     expect(summary.archiveBundles).toBe(1);
     expect(summary.archiveBundlesKept).toBe(true);
-    expect(summary.files).toBe(1); // the ordinary file only
-    expect(mockFilesDelete.mock.calls.map((c) => c[0])).toEqual(['file-plain']);
+    expect(summary.files).toBe(2); // links with meta
+    expect(summary).not.toHaveProperty('backups');
+    expect(mockDeleteArchiveBundle).not.toHaveBeenCalled();
   });
 
-  it('deleteAllUserData with keep=false counts every file as wiped', async () => {
+  it('deleteAllUserData with keep=false wipes the bundles too', async () => {
     const summary = await deleteAllUserData({ keepArchivedCharacterBundles: false });
 
     expect(summary.archiveBundles).toBe(1);
     expect(summary.archiveBundlesKept).toBe(false);
     expect(summary.files).toBe(2);
+    expect(mockDeleteArchiveBundle).toHaveBeenCalledTimes(1);
   });
 
-  it('previewDeleteAllUserData counts bundles without deleting anything', async () => {
+  it('previewDeleteAllUserData counts bundles and stored files without deleting anything', async () => {
     const summary = await previewDeleteAllUserData();
 
     expect(summary.archiveBundles).toBe(1);
     expect(summary.files).toBe(2);
-    expect(mockFilesDelete).not.toHaveBeenCalled();
-    expect(mockDeleteFile).not.toHaveBeenCalled();
+    expect(mockDeleteArchiveBundle).not.toHaveBeenCalled();
+    expect(mockMountSql).toEqual([]);
+  });
+  describe('the retired files table, while drop-files-table-v1 waits', () => {
+    afterEach(() => {
+      (mockMainDb.db as { close?: () => void } | null)?.close?.();
+    });
+
+    it('clears its rows in the wipe, keeping ARCHIVE rows for the bundles it spares', async () => {
+      const db = new Database(':memory:');
+      db.exec('CREATE TABLE "files" ("id" TEXT PRIMARY KEY, "category" TEXT, "storageKey" TEXT)');
+      const insert = db.prepare('INSERT INTO "files" ("id", "category", "storageKey") VALUES (?, ?, ?)');
+      insert.run('row-image', 'IMAGE', 'mount-blob:mp:blob');
+      insert.run('row-loose', 'DOCUMENT', 'proj/notes.md');
+      insert.run('row-archive', 'ARCHIVE', `${archiveBundle.id}/character-archive.qtap`);
+      mockMainDb.db = db;
+
+      await deleteUserData();
+
+      const left = db.prepare('SELECT "id" FROM "files" ORDER BY "id"').all() as Array<{ id: string }>;
+      expect(left.map((r) => r.id)).toEqual(['row-archive']);
+    });
+
+    it('is fine when the table is already gone', async () => {
+      mockMainDb.db = new Database(':memory:');
+
+      await expect(deleteUserData()).resolves.toBeUndefined();
+    });
   });
 });

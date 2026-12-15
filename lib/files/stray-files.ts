@@ -1,23 +1,62 @@
 /**
  * Stray files — bytes found loose in the instance's `files/` directory.
  *
- * Everything Quilltap files itself lives in a document store. The `files/`
- * watcher and the startup reconciliation still notice a file somebody dropped
- * into the directory by hand and give it a `files` row marked `orphaned`;
- * nothing else points at it. This module is the one place that decides what
- * such a file is and what becomes of it:
+ * Everything Quilltap files itself lives in a document store. What is still
+ * under `files/` is either Quilltap's own (cached thumbnails, archived
+ * characters' bundles, the old safety-net copies the store migrations left,
+ * the directory of a project that names no store) or a *stray*: a file
+ * somebody dropped there by hand, a terminal session's leavings, or the
+ * original of a pre-4.17 file the start-up filing copied into a store and
+ * left in place. This module is the one place that decides which files are
+ * strays and what becomes of them. It reads the directory itself; no row
+ * describes a stray (refactor 4.17 Phase 11 dropped the `files` table).
  *
- *   - **referenced** — a character's avatar, an avatar override, or a row
- *     with `linkedTo` entries (or the same bytes as one). Never removed; its
- *     status is set right.
- *   - **duplicate** — the same bytes as a file Quilltap already tracks.
- *     Removed either way: the tracked copy is the one in use.
+ * Not strays, never touched:
+ *
+ *   - whatever the `files/` scanner skips (`scanDirectory`: `_thumbnails/`,
+ *     the store migrations' `*_archive` / `*_doc_store_archive` directories,
+ *     hidden files, legacy `.meta.json` sidecars);
+ *   - an archive bundle directory, `files/<uuid>/` holding
+ *     `character-archive.qtap` or its `bundle.json` sidecar
+ *     (`lib/characters/archive-bundles.ts`);
+ *   - the folder of a folder-backed (filesystem or Obsidian) store, enabled
+ *     or not, whose base path an operator put inside `files/` (or a store
+ *     whose folder holds `files/` itself): those files are the store's own;
+ *   - the legacy directory `files/<projectId>/` of a project that names no
+ *     official store. For such a project the doc tools still read and write
+ *     that directory as the project's files (`resolveProjectPath`,
+ *     `doc_grep`, `doc_list_files`), so its contents are live. A project that
+ *     names a store (even one that is disabled or missing) keeps its files
+ *     there, and a directory named for no project at all is nobody's: what
+ *     is left in either is stray.
+ *
+ * Each stray is one of two kinds, by content:
+ *
+ *   - **duplicate** — some document store already holds exactly these bytes
+ *     (the same SHA-256), or another stray earlier in path order does.
+ *     Removed either way: the stored copy is the one in use. A picture's
+ *     original is *not* a copy of the WebP a store made from it: the
+ *     start-up filing left those originals on disk on purpose, and they are
+ *     unique.
  *   - **unique** — bytes held nowhere else. *Filed* into the Quilltap Uploads
- *     store under `recovered/` (the row then addresses the store's copy and
- *     the loose file is removed), or *discarded*.
+ *     store under `recovered/` (then the loose file is removed), or
+ *     *discarded*.
  *
- * A file an earlier clean-up set aside in the old `/orphans/` folder is still
- * loose in the directory, so it counts as stray too.
+ * Nothing is offered or settled until the start-up filing
+ * (`settleLegacyFileReferences`, the `fileReferenceRetarget` instance
+ * setting) has finished: before then a loose original may still be the only
+ * copy of a referenced file. The survey answers zeros with
+ * `waitingForStartupFiling: true`, and a settle throws
+ * {@link StrayFilesNotReadyError}.
+ *
+ * The survey is cheap to repeat. A file is hashed only when its size is the
+ * size of some content a store holds or of another stray (a file of a size
+ * nothing else has can be neither a copy nor a repeat), and each hash is
+ * remembered by path, size and modification time in a process-wide cache.
+ *
+ * Terminal sessions (Ariel) start in `files/` itself, so a file made there
+ * by hand is a stray like any other dropped file, as it was before Phase 11
+ * (the watcher gave it an `orphaned` row).
  *
  * Callers: `GET /api/v1/mount-points?action=stray-files` (the survey) and
  * `POST /api/v1/mount-points?action=settle-stray-files`, both behind the
@@ -26,35 +65,46 @@
  * @module lib/files/stray-files
  */
 
+import { createHash } from 'crypto';
+import path from 'path';
 import { logger } from '@/lib/logger';
+import { getFilesDir } from '@/lib/paths';
 import { fileStorageManager } from '@/lib/file-storage/manager';
-import { isMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
+import { detectMimeType, scanDirectory, type ScannedFile } from '@/lib/file-storage/scanner';
 import { writeUserUploadToMountStore } from '@/lib/file-storage/user-uploads-bridge';
-import { normalizeFolderPath } from '@/lib/files/folder-utils';
-import { linkMetaFromFileRow } from '@/lib/files/link-meta-from-row';
-import { canGenerateThumbnail, cleanupThumbnails } from '@/lib/files/thumbnail-utils';
+import { resolveProjectStore } from '@/lib/mount-index/reach';
+import {
+  ARCHIVE_BUNDLE_FILENAME,
+  ARCHIVE_SIDECAR_FILENAME,
+  isArchiveBundleId,
+} from '@/lib/characters/archive-bundles';
 import type { RepositoryContainer } from '@/lib/database/repositories';
-import type { FileEntry } from '@/lib/schemas/file.types';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { isFileReferenceRetargetDone } from '@/lib/instance-settings';
+import { processSingleton } from '@/lib/utils/process-singleton';
+import { realpathDeepest } from '@/lib/paths/resolve-inside';
 
-type StrayRepos = Pick<RepositoryContainer, 'files' | 'characters'>;
-
-/** Where the old clean-up's "move" left a file: a virtual folder, the bytes still loose. */
-const SET_ASIDE_FOLDER = '/orphans/';
+type StrayRepos = Pick<
+  RepositoryContainer,
+  'docMountFileLinks' | 'docMountFiles' | 'characters' | 'projects' | 'groups' | 'docMountPoints'
+>;
 
 export type StrayFileMode = 'file' | 'discard';
 
 export interface StrayFileSurvey {
-  /** Loose files nothing points at: `duplicateCount + uniqueCount`. */
+  /** Loose files in no store: `duplicateCount + uniqueCount`. */
   strayCount: number;
-  /** Loose files still in use; never removed. */
-  referencedCount: number;
   duplicateCount: number;
   uniqueCount: number;
   /** Bytes held by the stray files. */
   totalSize: number;
   /** Bytes held by the unique ones — what *discard* would lose for good. */
   uniqueSize: number;
+  /**
+   * True while the start-up filing has not finished: the counts are then all
+   * zero and nothing may be settled yet.
+   */
+  waitingForStartupFiling: boolean;
 }
 
 export interface StrayFileOutcome extends StrayFileSurvey {
@@ -63,184 +113,339 @@ export interface StrayFileOutcome extends StrayFileSurvey {
   filed: number;
   /** Files removed: duplicates, and the unique ones under `discard`. */
   discarded: number;
-  /** Referenced files whose status was set right. */
-  kept: number;
   errors: string[];
 }
 
-interface StrayPartition {
-  referenced: FileEntry[];
-  duplicates: FileEntry[];
-  unique: FileEntry[];
+/** One loose file, as the survey found it. */
+interface StrayFile {
+  /** Path under `files/`, `/`-separated: the key `fileStorageManager.*Raw` take. */
+  relativePath: string;
+  name: string;
+  size: number;
+  /** Modification time, ms: with the path and size, the key of the hash cache. */
+  mtimeMs: number;
+  mimeType: string;
 }
 
 /**
- * Whether a `files` row is a stray: loose bytes under `files/` that Quilltap
- * did not file (marked `orphaned`, or set aside in the old `/orphans/`
- * folder). The 4.17 reference settle (`settleLegacyFileReferences`) leaves
- * these to this module.
+ * Refused: a settle asked for before the start-up filing has finished. The
+ * route answers it with a 409.
  */
-export function isLoose(file: FileEntry): boolean {
-  if (!file.storageKey || isMountBlobStorageKey(file.storageKey)) return false;
-  if (file.fileStatus === 'orphaned') return true;
-  return !file.projectId && normalizeFolderPath(file.folderPath) === SET_ASIDE_FOLDER;
+export class StrayFilesNotReadyError extends Error {
+  constructor() {
+    super('Quilltap is still filing older files away at start-up; the stray files can be settled once it has finished.');
+    this.name = 'StrayFilesNotReadyError';
+  }
 }
 
-/** File ids, and the content hashes behind them, that something still uses. */
-async function referencedSets(
-  repos: StrayRepos,
-  allFiles: FileEntry[],
-): Promise<{ ids: Set<string>; hashes: Set<string> }> {
-  const ids = new Set<string>();
-  // Raw rows: the hydrated read drops a character whose vault is unreadable,
-  // and that character's avatar is the one a discard must not take.
-  const characters = await repos.characters.findAllRaw();
-  for (const character of characters) {
-    if (character.defaultImageId) ids.add(character.defaultImageId);
-    for (const override of character.avatarOverrides ?? []) {
-      if (override.imageId) ids.add(override.imageId);
+interface HashCacheEntry {
+  size: number;
+  mtimeMs: number;
+  sha256: string;
+}
+
+/**
+ * Each loose file's SHA-256, by path under `files/`, valid while its size and
+ * modification time are unchanged. Every partition replaces the map with the
+ * entries it used, so it holds only files the last survey hashed.
+ */
+const hashCache = processSingleton('files.strayHashCache', () => ({
+  entries: new Map<string, HashCacheEntry>(),
+}));
+
+/** Forget every remembered hash. Tests only. */
+export function resetStrayHashCacheForTests(): void {
+  hashCache.entries = new Map();
+}
+
+interface StrayPartition {
+  duplicates: StrayFile[];
+  unique: StrayFile[];
+}
+
+/** Top-level directories of `files/` named by a UUID (archive bundles, project directories). */
+const UUID_DIR = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function topDirOf(relativePath: string): string | null {
+  const slash = relativePath.indexOf('/');
+  return slash > 0 ? relativePath.slice(0, slash) : null;
+}
+
+/**
+ * The top-level directories whose files are not strays: archive bundle
+ * directories, and the legacy directory of a project that names no store. A
+ * project whose store cannot be looked up keeps its directory too — "could
+ * not tell" is never a reason to call a file stray.
+ */
+async function protectedTopDirs(repos: StrayRepos, scanned: ScannedFile[]): Promise<Set<string>> {
+  const protectedDirs = new Set<string>();
+  const uuidDirs = new Set<string>();
+  for (const entry of scanned) {
+    const top = topDirOf(entry.relativePath);
+    if (!top || !UUID_DIR.test(top)) continue;
+    uuidDirs.add(top);
+    const rest = entry.relativePath.slice(top.length + 1);
+    if (!entry.isDirectory && (rest === ARCHIVE_BUNDLE_FILENAME || rest === ARCHIVE_SIDECAR_FILENAME) && isArchiveBundleId(top)) {
+      protectedDirs.add(top);
     }
   }
-  for (const file of allFiles) {
-    if (file.linkedTo && file.linkedTo.length > 0) ids.add(file.id);
-  }
 
-  // A referenced file's bytes are still needed under any id (reconciliation
-  // can re-create a row under a new one), so match by content as well.
-  const hashes = new Set<string>();
-  const byId = new Map(allFiles.map((file) => [file.id, file]));
-  for (const id of ids) {
-    const sha256 = byId.get(id)?.sha256;
-    if (sha256) hashes.add(sha256);
+  for (const dir of uuidDirs) {
+    if (protectedDirs.has(dir)) continue;
+    try {
+      const resolution = await resolveProjectStore(dir, { requireEnabled: false, context: 'stray-files' }, repos);
+      if (resolution.status === 'unset') {
+        protectedDirs.add(dir);
+        logger.debug('[StrayFiles] Leaving the legacy directory of a project that names no store', { projectId: dir });
+      }
+    } catch (error) {
+      protectedDirs.add(dir);
+      logger.warn('[StrayFiles] Could not tell whether a directory is a project\'s; leaving it alone', {
+        dir,
+        error: getErrorMessage(error),
+      });
+    }
   }
-  return { ids, hashes };
+  logger.debug('[StrayFiles] Directories that are not strays', {
+    uuidDirs: uuidDirs.size,
+    protectedDirs: protectedDirs.size,
+  });
+  return protectedDirs;
 }
 
-async function partitionStrayFiles(repos: StrayRepos): Promise<StrayPartition> {
-  const allFiles = await repos.files.findAll();
-  const loose = allFiles.filter(isLoose);
-  if (loose.length === 0) return { referenced: [], duplicates: [], unique: [] };
-
-  const { ids, hashes } = await referencedSets(repos, allFiles);
-  const looseIds = new Set(loose.map((file) => file.id));
-  const trackedHashes = new Set(
-    allFiles.filter((file) => !looseIds.has(file.id) && file.sha256).map((file) => file.sha256),
-  );
-
-  const partition: StrayPartition = { referenced: [], duplicates: [], unique: [] };
-  for (const file of loose) {
-    if (ids.has(file.id) || (file.sha256 && hashes.has(file.sha256))) {
-      partition.referenced.push(file);
-    } else if (file.sha256 && trackedHashes.has(file.sha256)) {
-      partition.duplicates.push(file);
+/**
+ * The folders under `files/` that belong to a folder-backed (filesystem or
+ * Obsidian) store, enabled or not, as `/`-separated paths relative to
+ * `files/`. `''` means all of `files/` is inside some store's folder. Such a
+ * store's own files would otherwise hash to its own links and be removed as
+ * "copies". The stores are read strictly: a failed read throws rather than
+ * reading as "no stores".
+ */
+async function storeFoldersUnderFiles(repos: StrayRepos, filesDir: string): Promise<string[]> {
+  const stores = await repos.docMountPoints.findAllOrThrow();
+  const realFiles = await realpathDeepest(filesDir);
+  const folders: string[] = [];
+  for (const store of stores) {
+    if (store.mountType === 'database' || !store.basePath) continue;
+    const realBase = await realpathDeepest(store.basePath);
+    const fromFiles = path.relative(realFiles, realBase);
+    if (isWithin(realBase, realFiles)) {
+      folders.push('');
+    } else if (isWithin(realFiles, realBase)) {
+      folders.push(fromFiles.split(path.sep).join('/'));
     } else {
-      partition.unique.push(file);
+      continue;
     }
+    logger.debug('[StrayFiles] A folder-backed store keeps its files under files/; leaving them alone', {
+      mountPointId: store.id,
+      folder: folders[folders.length - 1] || '(all of files/)',
+    });
   }
+  return folders;
+}
+
+/** Whether `child` is `parent` or lies beneath it (absolute, resolved paths). */
+function isWithin(parent: string, child: string): boolean {
+  const rel = path.relative(parent, child);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+function isInsideFolder(relativePath: string, folder: string): boolean {
+  return folder === '' || relativePath === folder || relativePath.startsWith(`${folder}/`);
+}
+
+/** Every loose file that is a stray, in path order. */
+async function listStrayFiles(repos: StrayRepos): Promise<StrayFile[]> {
+  const filesDir = getFilesDir();
+  const scanned = await scanDirectory(filesDir);
+  const protectedDirs = await protectedTopDirs(repos, scanned);
+  const storeFolders = await storeFoldersUnderFiles(repos, filesDir);
+  return scanned
+    .filter((entry) => !entry.isDirectory)
+    .filter((entry) => {
+      const top = topDirOf(entry.relativePath);
+      return !top || !protectedDirs.has(top);
+    })
+    .filter((entry) => !storeFolders.some((folder) => isInsideFolder(entry.relativePath, folder)))
+    .map((entry) => ({
+      relativePath: entry.relativePath,
+      name: entry.name,
+      size: entry.size,
+      mtimeMs: entry.mtime.getTime(),
+      mimeType: detectMimeType(entry.name),
+    }))
+    .sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+}
+
+const sha256Of = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
+
+/**
+ * A loose file's SHA-256 of its bytes as they are: from the cache while the
+ * file's size and modification time are unchanged, else read and hashed.
+ * Null when the file cannot be read. Records what it used in `used`.
+ */
+async function hashOf(file: StrayFile, used: Map<string, HashCacheEntry>): Promise<string | null> {
+  const cached = hashCache.entries.get(file.relativePath);
+  if (cached && cached.size === file.size && cached.mtimeMs === file.mtimeMs) {
+    used.set(file.relativePath, cached);
+    return cached.sha256;
+  }
+  const content = await fileStorageManager.readRaw(file.relativePath);
+  if (!content) return null;
+  const entry = { size: file.size, mtimeMs: file.mtimeMs, sha256: sha256Of(content) };
+  used.set(file.relativePath, entry);
+  logger.debug('[StrayFiles] Hashed a loose file', { relativePath: file.relativePath, size: file.size });
+  return entry.sha256;
+}
+
+/** Whether some document store already holds exactly these bytes. */
+async function heldByAStore(repos: StrayRepos, sha256: string): Promise<boolean> {
+  return (await repos.docMountFileLinks.findBySha256(sha256)).length > 0;
+}
+
+/**
+ * Sort the strays into copies and unique files. Only an exact SHA-256 match
+ * makes a copy: of content a store holds, or of an earlier stray in path
+ * order. A file is hashed only when its size could match: the size of some
+ * stored content (one read of the distinct sizes) or of another stray. One
+ * read of the sizes beats a `findBySha256` per file, which would still need
+ * every file read and hashed first.
+ */
+async function partitionStrayFiles(repos: StrayRepos): Promise<StrayPartition> {
+  const strays = await listStrayFiles(repos);
+  const partition: StrayPartition = { duplicates: [], unique: [] };
+  if (strays.length === 0) return partition;
+
+  const storeSizes = new Set(await repos.docMountFiles.listLinkedContentSizes());
+  const straysPerSize = new Map<number, number>();
+  for (const file of strays) straysPerSize.set(file.size, (straysPerSize.get(file.size) ?? 0) + 1);
+
+  const used = new Map<string, HashCacheEntry>();
+  const seen = new Set<string>();
+  let hashed = 0;
+  for (const file of strays) {
+    const couldMatch = storeSizes.has(file.size) || (straysPerSize.get(file.size) ?? 0) > 1;
+    if (!couldMatch) {
+      partition.unique.push(file);
+      continue;
+    }
+    const sha256 = await hashOf(file, used);
+    if (!sha256) {
+      logger.debug('[StrayFiles] A loose file could not be read; leaving it out', { relativePath: file.relativePath });
+      continue;
+    }
+    hashed += 1;
+    const duplicate = seen.has(sha256) || (await heldByAStore(repos, sha256));
+    seen.add(sha256);
+    (duplicate ? partition.duplicates : partition.unique).push(file);
+  }
+  hashCache.entries = used;
+  logger.debug('[StrayFiles] Partitioned the loose files', {
+    strays: strays.length,
+    hashed,
+    duplicates: partition.duplicates.length,
+    unique: partition.unique.length,
+  });
   return partition;
 }
 
 function surveyOf(partition: StrayPartition): StrayFileSurvey {
-  const sizeOf = (files: FileEntry[]) => files.reduce((sum, file) => sum + (file.size ?? 0), 0);
+  const sizeOf = (files: StrayFile[]) => files.reduce((sum, file) => sum + file.size, 0);
   const uniqueSize = sizeOf(partition.unique);
   return {
     strayCount: partition.duplicates.length + partition.unique.length,
-    referencedCount: partition.referenced.length,
     duplicateCount: partition.duplicates.length,
     uniqueCount: partition.unique.length,
     totalSize: sizeOf(partition.duplicates) + uniqueSize,
     uniqueSize,
+    waitingForStartupFiling: false,
   };
 }
 
-/** Count the stray files without touching any. */
+/**
+ * Count the stray files without touching any. Until the start-up filing has
+ * finished, nothing is counted: the directory is not even read.
+ */
 export async function surveyStrayFiles(repos: StrayRepos): Promise<StrayFileSurvey> {
+  if (!(await isFileReferenceRetargetDone())) {
+    logger.debug('[StrayFiles] The start-up filing has not finished; offering nothing yet');
+    return { ...surveyOf({ duplicates: [], unique: [] }), waitingForStartupFiling: true };
+  }
   const survey = surveyOf(await partitionStrayFiles(repos));
   logger.debug('[StrayFiles] Surveyed', { ...survey });
   return survey;
 }
 
-/** Remove a loose file: its bytes, its thumbnails, its row. */
-async function discardFile(repos: StrayRepos, file: FileEntry): Promise<void> {
-  await fileStorageManager.deleteFile(file);
-  if (canGenerateThumbnail(file.mimeType)) await cleanupThumbnails(file.id, file.mountLinkId);
-  await repos.files.delete(file.id);
+/** Remove a loose file. */
+async function discardFile(file: StrayFile): Promise<void> {
+  await fileStorageManager.deleteRaw(file.relativePath);
+  logger.debug('[StrayFiles] Removed a stray file', { relativePath: file.relativePath });
 }
 
 /**
- * Copy a loose file into the Uploads store under `recovered/`, point its row
- * at the store's copy, then remove the loose bytes. The row is repointed
- * before the bytes go, so the watcher's unlink event finds no row to delete.
+ * Copy a loose file into the Uploads store under `recovered/`, with meta as
+ * an upload, then remove the loose bytes. The copy is written first, so a
+ * failed removal leaves a duplicate the next settle clears away.
  */
-async function fileIntoUploads(repos: StrayRepos, file: FileEntry): Promise<void> {
-  const content = await fileStorageManager.downloadFile(file);
+async function fileIntoUploads(file: StrayFile): Promise<void> {
+  const content = await fileStorageManager.readRaw(file.relativePath);
+  if (!content) throw new Error('the file could not be read');
   const written = await writeUserUploadToMountStore({
-    filename: file.originalFilename,
+    filename: file.name,
     content,
     contentType: file.mimeType,
     subfolder: 'recovered',
-    description: file.description ?? undefined,
-    // The row's meta and subjects beside its new link (refactor 4.17 Phase 7).
-    ...linkMetaFromFileRow(file),
+    meta: {
+      category: file.mimeType.startsWith('image/') ? 'IMAGE' : 'DOCUMENT',
+      source: 'UPLOADED',
+      tags: [],
+    },
   });
-  await repos.files.update(file.id, {
-    storageKey: written.storageKey,
-    mountLinkId: written.linkId,
-    // All three describe the bytes as stored, which a transcode may have changed.
-    mimeType: written.storedMimeType,
-    size: written.sizeBytes,
-    sha256: written.sha256,
-    projectId: null,
-    folderPath: null,
-    fileStatus: 'ok',
-  });
-  await fileStorageManager.deleteFile(file);
+  await fileStorageManager.deleteRaw(file.relativePath);
   logger.debug('[StrayFiles] Filed a stray file into the Uploads store', {
-    fileId: file.id,
+    from: file.relativePath,
+    linkId: written.linkId,
     relativePath: written.relativePath,
   });
 }
 
 /**
- * Settle every stray file: referenced ones are kept and marked `ok`,
- * duplicates are removed, and the unique ones are filed or discarded as
- * `mode` says. One file's failure is recorded and the rest carry on.
+ * Settle every stray file: duplicates are removed, and the unique ones are
+ * filed or discarded as `mode` says. One file's failure is recorded and the
+ * rest carry on. Throws {@link StrayFilesNotReadyError}, touching nothing,
+ * until the start-up filing has finished.
  */
 export async function settleStrayFiles(
   repos: StrayRepos,
   mode: StrayFileMode,
 ): Promise<StrayFileOutcome> {
+  if (!(await isFileReferenceRetargetDone())) {
+    logger.info('[StrayFiles] Refused a settle: the start-up filing has not finished', { mode });
+    throw new StrayFilesNotReadyError();
+  }
   const partition = await partitionStrayFiles(repos);
-  const outcome: StrayFileOutcome = { ...surveyOf(partition), mode, filed: 0, discarded: 0, kept: 0, errors: [] };
+  const outcome: StrayFileOutcome = { ...surveyOf(partition), mode, filed: 0, discarded: 0, errors: [] };
 
-  const attempt = async (file: FileEntry, what: string, work: () => Promise<void>): Promise<boolean> => {
+  const attempt = async (file: StrayFile, what: string, work: () => Promise<void>): Promise<boolean> => {
     try {
       await work();
       return true;
     } catch (error) {
       const message = getErrorMessage(error);
-      logger.error(`[StrayFiles] Failed to ${what} a stray file`, { fileId: file.id }, toError(error));
-      outcome.errors.push(`${file.originalFilename}: ${message}`);
+      logger.error(`[StrayFiles] Failed to ${what} a stray file`, { relativePath: file.relativePath }, toError(error));
+      outcome.errors.push(`${file.relativePath}: ${message}`);
       return false;
     }
   };
 
-  for (const file of partition.referenced) {
-    if (file.fileStatus === 'ok') {
-      outcome.kept += 1;
-    } else if (await attempt(file, 'keep', async () => { await repos.files.update(file.id, { fileStatus: 'ok' }); })) {
-      outcome.kept += 1;
-    }
-  }
-
   for (const file of partition.duplicates) {
-    if (await attempt(file, 'discard', () => discardFile(repos, file))) outcome.discarded += 1;
+    if (await attempt(file, 'discard', () => discardFile(file))) outcome.discarded += 1;
   }
 
   for (const file of partition.unique) {
     if (mode === 'file') {
-      if (await attempt(file, 'file', () => fileIntoUploads(repos, file))) outcome.filed += 1;
-    } else if (await attempt(file, 'discard', () => discardFile(repos, file))) {
+      if (await attempt(file, 'file', () => fileIntoUploads(file))) outcome.filed += 1;
+    } else if (await attempt(file, 'discard', () => discardFile(file))) {
       outcome.discarded += 1;
     }
   }
@@ -249,7 +454,6 @@ export async function settleStrayFiles(
     mode,
     filed: outcome.filed,
     discarded: outcome.discarded,
-    kept: outcome.kept,
     errorCount: outcome.errors.length,
   });
   return outcome;

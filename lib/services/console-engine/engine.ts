@@ -48,6 +48,7 @@ import {
 import { triggerContextSummaryCheck } from '@/lib/services/chat-message/memory-trigger.service'
 import { resolveToolResultVerbatimTurns } from '@/lib/llm/connection-profile-utils'
 import { applyImageTransportBudget } from '@/lib/chat/image-transport-budget'
+import type { FallbackResult, ImageDescriptionOptions } from '@/lib/chat/file-attachment-fallback'
 import { loadConsoleTurnAttachments, composeAttachmentContent } from './turn-attachments'
 import { researchGuardFor } from './loop-guard'
 import type { ConsolePersona, ConsoleRepos, ConsoleTurnPlanBase } from './persona'
@@ -63,6 +64,12 @@ export interface ConsoleSendOptions {
   content: string
   /** Optional attachment ids (mount-file link ids in the persona's folder) */
   fileIds?: string[]
+  /**
+   * Descriptions the picture gate already made for this turn's pictures, by
+   * attachment id (`pictureConsent` personas). The turn reuses them and never
+   * asks a describer about those pictures again.
+   */
+  describedPictures?: ReadonlyMap<string, FallbackResult>
 }
 
 /**
@@ -193,7 +200,7 @@ export async function runConsoleTurn<Plan extends ConsoleTurnPlanBase>(
           throw new Error(refusal)
         }
 
-        await processConsoleResponse(persona, repos, chat, userId, connectionProfile, controller, encoder, userMessage.id)
+        await processConsoleResponse(persona, repos, chat, userId, connectionProfile, controller, encoder, userMessage.id, options.describedPictures)
 
         // Fire async background tasks — context-summary check (for auto-titling
         // of the past-chats list) and cost tracking. NEVER memory extraction:
@@ -233,6 +240,7 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
   controller: ReadableStreamDefaultController<Uint8Array>,
   encoder: TextEncoder,
   currentMessageId: string,
+  describedPictures?: ReadonlyMap<string, FallbackResult>,
 ): Promise<void> {
   const chatId = chat.id
   const plan = persona.planTurn(chat)
@@ -332,12 +340,35 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
   // profile's image cap and the byte budget; an image the model cannot see is
   // described or omitted there. The profile is read per turn, so switching to
   // a model without vision just works.
+  //
+  // A persona that asks before a picture goes to a describer (`pictureConsent`)
+  // has had this turn's pictures described by the picture gate already; the
+  // budget reuses those. Every other picture gets a note and is never put to a
+  // describer: one from an earlier message (no one named a describer for it
+  // this time), and one from this message the gate left alone because the
+  // model reads pictures — the budget may still find it over the profile's
+  // image cap or byte budget, and the composer named no describer for it
+  // (#679). The single-attempt option stays as a backstop.
   if (attachmentPayloads.size > 0) {
+    const describeOptions: ImageDescriptionOptions = persona.pictureConsent
+      ? {
+          chatId,
+          singleAttempt: { tried: [] },
+          described: withUnconsentedPictureNotes(describedPictures, attachmentPayloads, currentMessageId),
+        }
+      : { chatId }
+    logger.debug('Console turn applying the image transport budget', {
+      persona: persona.label,
+      chatId,
+      pictureConsent: !!persona.pictureConsent,
+      describedByGate: describedPictures?.size ?? 0,
+      describedOrNoted: describeOptions.described?.size ?? 0,
+    })
     conversationMessages = (await applyImageTransportBudget(conversationMessages, connectionProfile, {
       repos,
       userId,
       logContext: { chatId, surface: persona.surface },
-      describeOptions: { chatId },
+      describeOptions,
     })).messages
   }
 
@@ -554,6 +585,55 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
       systemKind: answer.systemKind ?? null,
     }))
   }
+}
+
+/** What stands in, on a `pictureConsent` persona's turn, for a picture from an earlier message its model cannot read. */
+export const EARLIER_PICTURE_NOTE = 'This picture came with an earlier message. It is not sent to a describer again; what was said about it then still stands.'
+
+/**
+ * What stands in, on a `pictureConsent` persona's turn, for a picture on this
+ * message that the gate did not describe (the model reads pictures) and the
+ * transport budget cannot send (#679). No describer was named for it, so it
+ * is omitted with this note rather than described.
+ */
+export const CURRENT_PICTURE_OVER_BUDGET_NOTE = 'This picture was omitted: it is over the request budget, and no describer was named for it.'
+
+/**
+ * The gate's descriptions of this turn's pictures, plus a note for every
+ * other picture, so the transport budget never puts a picture to a describer
+ * the user was not shown: an earlier message's pictures get
+ * `EARLIER_PICTURE_NOTE`, and this message's pictures the gate left alone
+ * get `CURRENT_PICTURE_OVER_BUDGET_NOTE`. A picture within budget is sent as
+ * bytes and never looks its note up.
+ */
+function withUnconsentedPictureNotes(
+  described: ReadonlyMap<string, FallbackResult> | undefined,
+  payloads: ReadonlyMap<string, { attachments: unknown[] }>,
+  currentMessageId: string,
+): Map<string, FallbackResult> {
+  const out = new Map<string, FallbackResult>(described ?? [])
+  let earlier = 0
+  let current = 0
+  for (const [messageId, payload] of payloads) {
+    const isCurrent = messageId === currentMessageId
+    for (const attachment of payload.attachments) {
+      const a = attachment as { id?: unknown; filename?: unknown; mimeType?: unknown }
+      if (typeof a.id !== 'string' || typeof a.mimeType !== 'string' || !a.mimeType.startsWith('image/') || out.has(a.id)) continue
+      out.set(a.id, {
+        type: 'unsupported',
+        error: isCurrent ? CURRENT_PICTURE_OVER_BUDGET_NOTE : EARLIER_PICTURE_NOTE,
+        processingMetadata: { originalFilename: typeof a.filename === 'string' ? a.filename : 'picture', originalMimeType: a.mimeType },
+      })
+      if (isCurrent) current++
+      else earlier++
+    }
+  }
+  logger.debug('Console turn noted pictures no describer was named for', {
+    describedByGate: described?.size ?? 0,
+    earlierNoted: earlier,
+    currentNoted: current,
+  })
+  return out
 }
 
 /**

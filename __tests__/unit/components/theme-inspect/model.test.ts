@@ -1,7 +1,4 @@
 /**
- * @jest-environment node
- */
-/**
  * The inspector's model (Calliope Live, Spec H, Stage 0): element to hook,
  * rules to properties in cascade order (hover and focus apart, the theme's
  * custom CSS marked), and property to token through the resolved theme.

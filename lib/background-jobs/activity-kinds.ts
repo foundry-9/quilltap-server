@@ -58,6 +58,7 @@ export const JOB_TYPE_ACTIVITY: Record<BackgroundJobType, ActivityKind | null> =
   CONVERSATION_RENDER: 'summary',
   REGENERATE_CONVERSATION_SUMMARIES: 'summary',
   WARDROBE_OUTFIT_ANNOUNCEMENT: 'summary',
+  HISTORY_SWEEP: 'summary',
 
   // ── Dgr ──────────────────────────────────────────────────────────────────
   CHAT_DANGER_CLASSIFICATION: 'danger',

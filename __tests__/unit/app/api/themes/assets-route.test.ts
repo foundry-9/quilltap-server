@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The theme assets route serves a bundle's served set and nothing else: a
  * file in the bundle directory that the theme neither declares nor
  * references is a 404, as are its manifest and tokens.

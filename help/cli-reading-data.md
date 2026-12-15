@@ -39,7 +39,7 @@ quilltap chats ls --character Lorian --since 7d --instance Sandbox
 ## Reading a chat
 
 ```text
-quilltap chats show <chat> [--staff | --all-rows] [--limit N]
+quilltap chats show <chat> [--staff | --all-rows] [--all-swipes] [--limit N]
 ```
 
 Name the chat by its id or by part of its title. If more than one chat matches, the command lists them and stops with exit status 4; use more of the title or the id.
@@ -63,12 +63,14 @@ By default, `chats show`, `chats grep` and `chats export` use only what the char
 - `--staff` adds the Staff's messages and announcements.
 - `--all-rows` adds every row: Staff messages, tool results, system lines and bookkeeping events.
 
+When you regenerate a reply, Quilltap keeps every version (each "swipe"). Like the Salon, these commands show only the newest version of each reply. Add `--all-swipes` to see every stored version.
+
 Each message has a `kind`: `message` (said by a character or by you), `staff`, `tool` or `event`. The speaker is the character's name, the Staff member's or announcer's name, or `user` for a message of yours that has no character.
 
 ## Searching every chat
 
 ```text
-quilltap chats grep <words> [--chat <chat>] [--character <name>] [--project <name>] [--since <time>] [--until <time>] [--staff | --all-rows] [--by-chat]
+quilltap chats grep <words> [--chat <chat>] [--character <name>] [--project <name>] [--since <time>] [--until <time>] [--staff | --all-rows] [--all-swipes] [--by-chat]
 ```
 
 `chats grep` finds the messages that contain the words, newest first, and shows the chat, the speaker and a short snippet around the match.
@@ -88,7 +90,7 @@ quilltap chats grep lantern --character Riya --since yesterday --instance Sandbo
 ## Exporting a chat
 
 ```text
-quilltap chats export <chat> [--format md|txt|json] [--out <file>] [--staff | --all-rows]
+quilltap chats export <chat> [--format md|txt|json] [--out <file>] [--staff | --all-rows] [--all-swipes]
 ```
 
 `chats export` prints the whole chat, oldest message first, and never shortens a message. The default format is Markdown, with one section per message headed by the speaker and the time. `--format txt` prints one line per message, and `--format json` prints the same data `chats show --json` gives, for every message.

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * read_memory / edit_memory: the object read_memory hands out is the one
  * edit_memory takes; both are scoped to the calling character; an edit sends
  * only the changed fields to the edit chokepoint, refuses a keystone and an

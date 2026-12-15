@@ -62,7 +62,7 @@ What happens next:
 - **If no words had arrived yet,** nothing is saved for that turn.
 - **The character's reasoning is not kept.** Only the visible reply is saved.
 - **Tools already used stay used.** If the character had already written to a file, changed an outfit or rolled dice, that happened and is recorded. No new tool call starts after you press **Stop**, even one the model had just asked for.
-- **Nothing tries to fix the turn.** There is no retry, no fallback model and no automatic second attempt.
+- **Nothing tries to fix the turn.** There is no retry, no fallback model and no automatic second attempt. This holds even if Quilltap was already trying a fallback profile when you pressed **Stop**: no further profile is asked, and you see no error.
 - **In a chat with several characters, the chat is paused.** This stops the other characters from picking up where the stopped one left off. A paused chat shows as **Manual** in the **Turn mode** control in the Chat Sidebar's **Participants** drawer. To continue, choose **Normal** there (or whichever mode you were using), or press **Resume** on the collapsed sidebar strip. You can also use **Nudge** to ask a single character to speak. In a chat with one character, nothing needs resuming.
 - **You may still pay for the partial reply.** Providers count the words they had already generated, so a stopped reply is not free. See [Connection Profiles](connection-profiles.md).
 

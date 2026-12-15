@@ -246,6 +246,68 @@ export class ConversationChunksRepository extends AbstractBaseRepository<Convers
   }
 
   /**
+   * How many chunks name a chat that no longer exists (#699). Throws when the
+   * tables cannot be read: an unreadable table must never look like a clean one.
+   */
+  async countOrphaned(): Promise<number> {
+    return this.safeQuery(
+      async () => {
+        const rows = await rawQuery<Array<{ n: number }>>(
+          `SELECT COUNT(*) AS n FROM "conversation_chunks" cc
+           WHERE NOT EXISTS (SELECT 1 FROM "chats" c WHERE c."id" = cc."chatId")`,
+        );
+        const n = rows[0]?.n ?? 0;
+        logger.debug('Counted orphaned conversation chunks', { orphaned: n });
+        return n;
+      },
+      'Error counting orphaned conversation chunks'
+    );
+  }
+
+  /**
+   * Delete every chunk whose chat no longer exists (#699) — left behind by a
+   * chat delete that did not reach them. Their embedding status rows are
+   * collected by `pruneEmbeddingStatus`, which the maintenance sweep runs
+   * after this. Parent-side (the daily sweep). Throws when the delete fails.
+   *
+   * @returns how many chunks went
+   */
+  async deleteOrphaned(): Promise<number> {
+    return this.safeQuery(
+      async () => {
+        const result = await rawQuery<{ changes?: number }>(
+          `DELETE FROM "conversation_chunks"
+           WHERE NOT EXISTS (SELECT 1 FROM "chats" c WHERE c."id" = "conversation_chunks"."chatId")`,
+        );
+        const deleted = result?.changes ?? 0;
+        logger.debug('Deleted orphaned conversation chunks', { deleted });
+        return deleted;
+      },
+      'Error deleting orphaned conversation chunks'
+    );
+  }
+
+  /**
+   * Delete some of one chat's chunks by id: the ones a re-render no longer
+   * produces (#699). Scoped to the chat so a stray id from elsewhere is never
+   * touched. The caller removes their embedding status rows beside this.
+   *
+   * @returns how many rows went (the synthetic `undefined` in the job child)
+   */
+  async deleteByIdsForChat(chatId: string, ids: readonly string[]): Promise<number> {
+    if (ids.length === 0) return 0;
+    return this.safeQuery(
+      async () => {
+        const deleted = await this.deleteMany({ chatId, id: { $in: [...ids] } } as TypedQueryFilter<ConversationChunk>);
+        logger.debug('Deleted conversation chunks a render no longer produces', { chatId, asked: ids.length, deleted });
+        return deleted;
+      },
+      'Error deleting conversation chunks by id',
+      { chatId, count: ids.length }
+    );
+  }
+
+  /**
    * Update the embedding vector for a chunk.
    *
    * With `expectedTextHash` (an embedding job's write), the vector lands only
@@ -283,6 +345,38 @@ export class ConversationChunksRepository extends AbstractBaseRepository<Convers
         return true;
       },
       'Error updating chunk embedding',
+      { id }
+    );
+  }
+
+  /**
+   * Drop a chunk's embedding: the chunk has nothing the room may be shown
+   * (every message in it is a whisper), so no vector may stand for it (#698).
+   * With `expectedTextHash`, only while the chunk still holds the text that
+   * was judged; a chunk re-rendered since is left to its own job.
+   *
+   * @returns whether the embedding was cleared
+   */
+  async clearEmbedding(
+    id: string,
+    options: { expectedTextHash?: string } = {}
+  ): Promise<boolean> {
+    return this.safeQuery(
+      async () => {
+        const current = await this.findById(id);
+        if (!current) {
+          logger.debug('Chunk gone before its embedding could be cleared', { id });
+          return false;
+        }
+        if (options.expectedTextHash !== undefined && embeddedTextHash(current.content) !== options.expectedTextHash) {
+          logger.debug('Skipped a stale embedding clear: the chunk changed since it was judged', { id });
+          return false;
+        }
+        await this._update(id, { embedding: null } as Partial<ConversationChunk>);
+        logger.debug('Cleared chunk embedding', { id });
+        return true;
+      },
+      'Error clearing chunk embedding',
       { id }
     );
   }

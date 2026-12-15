@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The token value parsers (Calliope Live, Spec E, Stage 0.2): every default
  * and every bundled theme's value of the types each serves, and the rules —
  * `parse` refuses what it does not fully understand; `format(parse(v))` is

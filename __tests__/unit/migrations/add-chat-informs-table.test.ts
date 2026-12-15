@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * End-to-end exercise of the `add-chat-informs-table-v1` migration against a
  * real SQLite database.
  *

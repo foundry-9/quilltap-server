@@ -194,7 +194,6 @@ export const MODAL_DRAFT_BASELINE = new Set([
   'components/chat/RunToolModal.tsx',
   'components/chat/SaveImageDialog.tsx',
   'components/chat/SelectLLMProfileDialog.tsx',
-  'components/chat/StandaloneGenerateImageDialog.tsx',
   'components/custom-tools/WorkbenchEditor.tsx',
   'components/disguises/CopyFromCharacterDialog.tsx',
   'components/disguises/disguise-editor.tsx',

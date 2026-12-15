@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A burst of requests for one store-wide pass costs two passes, not one per
  * request: one running and one queued behind it (#442).
  */

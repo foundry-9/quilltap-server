@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The setup wizard's Validate button used to POST a new `api_keys` row before
  * testing it, on every click: a mistyped key stayed stored, each retry added
  * another "<Provider> (Setup Wizard)" row, and in settings mode an untouched

@@ -40,7 +40,7 @@ import { resolveAesthetic, getProjectOfficialMountPointId } from '@/lib/image-ge
 import { buildImageGenParams } from '@/lib/image-gen/params-builder';
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
 import { linkMetaForGenerated, type GeneratedPicture } from '@/lib/files/generated-file-row';
-import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer';
+import { postLanternImageNotification, readLanternImageAlert } from '@/lib/services/lantern-notifications/writer';
 import { deriveAvatarCacheKey, lookupCachedAvatar } from '@/lib/image-gen/avatar-cache';
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 import { figureInCast, seatIdForCharacter } from '@/lib/image-gen/depicted-figure';
@@ -149,6 +149,12 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     });
     return;
   }
+
+  // What Aurora's announcement needs, read before this job writes the chat:
+  // in the job child a `chats` read after its own buffered writes (the image
+  // call's usage, the avatar binding) sees the pre-job snapshot and trips the
+  // read-your-writes warning (#693).
+  const lanternAlertEnabled = await readLanternImageAlert(chat);
 
   // 2. Load character
   const character = await repos.characters.findById(payload.characterId);
@@ -441,6 +447,24 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
   } catch (error) {
     const errorMessage = getErrorMessage(error);
     const trail = getConciergeTrail(error);
+    const refused = trail?.find((a) => a.outcome === 'refused');
+    if (refused && !trail!.some((a) => a.outcome === 'answered')) {
+      // A refusal is an outcome, not a failure. The chokepoint has already
+      // announced it (the Concierge's bubble) and put it on the chat's refusal
+      // ledger; in the job child those writes are buffered and land only when
+      // the job completes, and a retry would pay the refusing painter again.
+      // So the job completes and the portrait stays as it was.
+      logger.info('[CharacterAvatar] Painter refused the portrait; completing without a new avatar', {
+        context: 'background-jobs.character-avatar',
+        jobId: job.id,
+        chatId: payload.chatId,
+        characterId: payload.characterId,
+        refusingProvider: refused.provider,
+        refusingModel: refused.modelName,
+        conciergeTrail: trail!.map(a => ({ profileName: a.profileName, outcome: a.outcome })),
+      });
+      return;
+    }
     logger.error('[CharacterAvatar] Image generation failed', {
       context: 'background-jobs.character-avatar',
       jobId: job.id,
@@ -578,5 +602,6 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     kind: { kind: 'avatar', characterName: figure.outward.name },
     prompt,
     routeTrail: failover.trail,
+    alertEnabled: lanternAlertEnabled,
   });
 }

@@ -316,7 +316,9 @@ export class LocalFileStorageBackend {
       );
       return true;
     } catch (error) {
-      if (error instanceof Error && (error as NodeJS.ErrnoException).code === 'ENOENT') {
+      // Checked by code, not instanceof: an fs error from another realm
+      // (a Jest sandbox) is not an instance of this realm's Error.
+      if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') {
         return false;
       }
 

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `new OpenAI(` is written in one place: `openAIClient` in the SDK's
  * `/openai-compatible` entry (refactor-4-17-first-party-plugins.md §5.7, §7
  * Phase 9). Every plugin that talks to an OpenAI-style API gets its client

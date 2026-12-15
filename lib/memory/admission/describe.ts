@@ -43,7 +43,9 @@ export function describeAdmission(outcome: AdmissionOutcome, label: string, summ
       head =
         action.reason === 'embedding-failed'
           ? `SKIPPED ${label} — embedding generation failed: ${trace.notes.at(-1) ?? 'unknown'}`
-          : `SKIPPED ${label} — no usable text`
+          : action.reason === 'holder-archived'
+            ? `SKIPPED ${label} — the character is archived`
+            : `SKIPPED ${label} — no usable text`
       break
   }
   const neighbours = trace.assessments.filter((a) => a.verdict !== 'below').map(neighbourNote)

@@ -29,6 +29,7 @@ import { handleCarinaMemoryExtraction } from './carina-memory-extraction';
 import { handleEstablishedFactMemories } from './established-fact-memories';
 import { handleCharacterHeadShouldersBackfill } from './character-headshoulders-backfill';
 import { handleRegenerateConversationSummaries } from './regenerate-conversation-summaries';
+import { handleHistorySweep } from './history-sweep';
 
 /**
  * Job handler function type
@@ -63,6 +64,7 @@ const handlers: Record<BackgroundJobType, JobHandler> = {
   ESTABLISHED_FACT_MEMORIES: handleEstablishedFactMemories,
   CHARACTER_HEADSHOULDERS_BACKFILL: handleCharacterHeadShouldersBackfill,
   REGENERATE_CONVERSATION_SUMMARIES: handleRegenerateConversationSummaries,
+  HISTORY_SWEEP: handleHistorySweep,
 };
 
 /**

@@ -1,23 +1,14 @@
 /**
- * Which library files never travel in a `.qtap` export.
+ * What never travels in a `.qtap` export.
  *
- * One predicate, asked by one list (`listExportableLibraryFiles`,
- * `lib/export/library-files.ts`, with a stored file's meta category and no
- * folder) that the writer's `files` streamer, the "everything of this
- * type" id resolver, and the export wizard's entity picker all read. The rule
- * used to be spelled out at each of them, which is how `ARCHIVE` came to be
- * excluded nowhere after it was added.
- *
- * Two categories are excluded, for the same reason: both are themselves
- * archives of the instance, and nesting them inside a fresh export bloats it
- * enormously (base64-inflated) while adding nothing a restore could use.
- *
- * - **BACKUP** — mirrors the backup service's own rule. Nobody wants last
- *   month's backup riding inside this month's.
- * - **ARCHIVE** — a character archive bundle is a `.qtap` in its own right. It
- *   is reachable through `characters.archiveFileId`, and it survives a wipe
- *   only by the operator's explicit "keep archived characters" choice; an
- *   export is not the place to smuggle copies of it.
+ * Stored files: nothing is excluded by category any more. Until refactor
+ * 4.17 Phase 11 the `files` table also held the instance's own backups
+ * (`BACKUP`) and character archive bundles (`ARCHIVE`), which an export left
+ * home; a stored file is now a document-store link with meta, whose category
+ * can be neither (`LinkMetaCategorySchema`), and an archive bundle is a file
+ * on disk with a sidecar, which no export reads. So `listExportableLibraryFiles`
+ * offers every live link with meta, and a link's folder (the user's own: a
+ * project's `archives/` travels) is never asked.
  *
  * Document stores have one exclusion of their own:
  *
@@ -27,32 +18,8 @@
  *   drafts; only `.qtap` exports leave them out.
  */
 
-import type { FileEntry } from '@/lib/schemas/file.types';
 import { THEME_DRAFTS_FOLDER, themeDraftPathTester } from '@/lib/themes/drafts/location';
 import { foldStorePath } from '@/lib/mount-index/store-path-fold';
-
-/** Categories whose files are never written into an export. */
-export const EXPORT_EXCLUDED_FILE_CATEGORIES = ['BACKUP', 'ARCHIVE'] as const;
-
-/**
- * Folder paths whose `files` rows were never written into an export: the
- * system's own `/backups` and `/archives` row folders. Never asked with a
- * link's folder, which is the user's own (a project's `archives/` travels).
- */
-export const EXPORT_EXCLUDED_FOLDER_PATHS = ['/backups', '/archives'] as const;
-
-export function isFileExcludedFromExport(
-  file: Pick<FileEntry, 'category' | 'folderPath'>
-): boolean {
-  return (
-    EXPORT_EXCLUDED_FILE_CATEGORIES.includes(
-      file.category as (typeof EXPORT_EXCLUDED_FILE_CATEGORIES)[number]
-    ) ||
-    EXPORT_EXCLUDED_FOLDER_PATHS.includes(
-      (file.folderPath ?? '') as (typeof EXPORT_EXCLUDED_FOLDER_PATHS)[number]
-    )
-  );
-}
 
 /**
  * A test for the paths of one document store: true when the folder, document

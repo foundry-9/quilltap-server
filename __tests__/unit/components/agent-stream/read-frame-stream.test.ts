@@ -1,7 +1,4 @@
 /**
- * @jest-environment node
- */
-/**
  * readFrameStream — the one SSE read loop behind the agent clients (the help
  * chat, the Brahma console and Calliope, the `useAgentStreamRun` surfaces):
  * each `data:` line goes through `parseFrame`, and what is not a frame is

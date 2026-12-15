@@ -18,7 +18,6 @@ export { CharactersRepository } from './characters.repository';
 export { ChatsRepository } from './chats.repository';
 export { ConnectionProfilesRepository } from './connection-profiles.repository';
 export { EmbeddingProfilesRepository } from './embedding-profiles.repository';
-export { FilesRepository } from './files.repository';
 export { ImageProfilesRepository } from './image-profiles.repository';
 export { LLMLogsRepository } from './llm-logs.repository';
 export { LogEntriesRepository, type LogEntryFilter } from './log-entries.repository';
@@ -58,6 +57,10 @@ export { GroupDocMountLinksRepository } from './group-doc-mount-links.repository
 export { GroupCharacterMembersRepository } from './group-character-members.repository';
 export { ChatDocumentsRepository } from './chat-documents.repository';
 export { ChatInformsRepository } from './chat-informs.repository';
+export { HistoriesRepository } from './histories.repository';
+export { HistorySweepCursorsRepository } from './history-sweep-cursors.repository';
+export { HistoryFilingsRepository } from './history-filings.repository';
+export { ChatSceneClosesRepository } from './chat-scene-closes.repository';
 export { StorytellerRoundsRepository } from './storyteller-rounds.repository';
 export { MemoryExtractionCursorsRepository } from './memory-extraction-cursors.repository';
 export { WardrobeWearRepository } from './wardrobe-wear.repository';
@@ -74,7 +77,6 @@ import { CharactersRepository } from './characters.repository';
 import { ChatsRepository } from './chats.repository';
 import { ConnectionProfilesRepository } from './connection-profiles.repository';
 import { EmbeddingProfilesRepository } from './embedding-profiles.repository';
-import { FilesRepository } from './files.repository';
 import { ImageProfilesRepository } from './image-profiles.repository';
 import { LLMLogsRepository } from './llm-logs.repository';
 import { LogEntriesRepository } from './log-entries.repository';
@@ -109,6 +111,10 @@ import { GroupDocMountLinksRepository } from './group-doc-mount-links.repository
 import { GroupCharacterMembersRepository } from './group-character-members.repository';
 import { ChatDocumentsRepository } from './chat-documents.repository';
 import { ChatInformsRepository } from './chat-informs.repository';
+import { HistoriesRepository } from './histories.repository';
+import { HistorySweepCursorsRepository } from './history-sweep-cursors.repository';
+import { HistoryFilingsRepository } from './history-filings.repository';
+import { ChatSceneClosesRepository } from './chat-scene-closes.repository';
 import { StorytellerRoundsRepository } from './storyteller-rounds.repository';
 import { MemoryExtractionCursorsRepository } from './memory-extraction-cursors.repository';
 import { WardrobeWearRepository } from './wardrobe-wear.repository';
@@ -130,7 +136,6 @@ export interface RepositoryContainer {
   chats: ChatsRepository;
   connections: ConnectionProfilesRepository;
   embeddingProfiles: EmbeddingProfilesRepository;
-  files: FilesRepository;
   imageProfiles: ImageProfilesRepository;
   llmLogs: LLMLogsRepository;
   logEntries: LogEntriesRepository;
@@ -165,6 +170,10 @@ export interface RepositoryContainer {
   groupCharacterMembers: GroupCharacterMembersRepository;
   chatDocuments: ChatDocumentsRepository;
   chatInforms: ChatInformsRepository;
+  histories: HistoriesRepository;
+  historySweepCursors: HistorySweepCursorsRepository;
+  historyFilings: HistoryFilingsRepository;
+  chatSceneCloses: ChatSceneClosesRepository;
   storytellerRounds: StorytellerRoundsRepository;
   memoryExtractionCursors: MemoryExtractionCursorsRepository;
   wardrobeWear: WardrobeWearRepository;
@@ -197,7 +206,6 @@ export function createRepositories(): RepositoryContainer {
       chats: chatsRepo,
       connections: new ConnectionProfilesRepository(),
       embeddingProfiles: new EmbeddingProfilesRepository(),
-      files: new FilesRepository(),
       imageProfiles: new ImageProfilesRepository(),
       llmLogs: new LLMLogsRepository(),
       logEntries: new LogEntriesRepository(),
@@ -234,6 +242,11 @@ export function createRepositories(): RepositoryContainer {
       groupCharacterMembers: new GroupCharacterMembersRepository(),
       chatDocuments: new ChatDocumentsRepository(),
       chatInforms: new ChatInformsRepository(),
+      // The running history and scene closes (docs/developer/features/complete/scene-closing-and-history.md).
+      histories: new HistoriesRepository(),
+      historySweepCursors: new HistorySweepCursorsRepository(),
+      historyFilings: new HistoryFilingsRepository(),
+      chatSceneCloses: new ChatSceneClosesRepository(),
       storytellerRounds: new StorytellerRoundsRepository(),
       memoryExtractionCursors: new MemoryExtractionCursorsRepository(),
       // The wear ledger's chokepoint writes equipped slots through this chats repo.

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * BackgroundJobsRepository reads against a real in-memory SQLite database:
  *
  *   - `findAbsorbers` is the enqueue dedupe's read, and documents "no

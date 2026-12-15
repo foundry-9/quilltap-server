@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Contract test for built-in image-provider plugins: every provider must
  * advertise an orientation mapping with BOTH portrait and landscape present, so
  * the host resolver can always offer those choices (see

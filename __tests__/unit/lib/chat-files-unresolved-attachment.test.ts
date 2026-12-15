@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Refactor 4.17, Phase 5 — a message attachment that names nothing (a
  * retired `files.id`, a disk-keyed row, bytes since deleted) is skipped when
  * the turn's context is built, and the message's other attachments still

@@ -41,6 +41,7 @@ jest.mock('@/lib/mount-index/database-store', () => {
 import {
   ensureGeneralStateFile,
   readGeneralState,
+  readGeneralStateUnreadable,
   writeGeneralState,
 } from '@/lib/mount-index/general-state';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
@@ -129,6 +130,46 @@ describe('readGeneralState', () => {
     getGeneralMountPointIdMock.mockResolvedValue(MOUNT_ID);
     readDatabaseDocumentMock.mockResolvedValue('{"weather":"foggy"}');
     expect(await readGeneralState()).toEqual({ weather: 'foggy' });
+  });
+});
+
+describe('readGeneralStateUnreadable (#700)', () => {
+  it('is null when unprovisioned, without reading', async () => {
+    getGeneralMountPointIdMock.mockResolvedValue(null);
+    expect(await readGeneralStateUnreadable()).toBeNull();
+    expect(readDatabaseDocumentMock).not.toHaveBeenCalled();
+  });
+
+  it('is null when state.json is absent or a usable object', async () => {
+    getGeneralMountPointIdMock.mockResolvedValue(MOUNT_ID);
+    readDatabaseDocumentMock.mockResolvedValueOnce(null);
+    expect(await readGeneralStateUnreadable()).toBeNull();
+    readDatabaseDocumentMock.mockResolvedValueOnce('{"weather":"foggy"}');
+    expect(await readGeneralStateUnreadable()).toBeNull();
+  });
+
+  it('reports unparseable JSON with its raw text, though readGeneralState reads it as {}', async () => {
+    getGeneralMountPointIdMock.mockResolvedValue(MOUNT_ID);
+    readDatabaseDocumentMock.mockResolvedValue('{ weather: "foggy", }');
+    expect(await readGeneralState()).toEqual({});
+    const unreadable = await readGeneralStateUnreadable();
+    expect(unreadable?.raw).toBe('{ weather: "foggy", }');
+    expect(unreadable?.error).toEqual(expect.any(String));
+  });
+
+  it('reports a valid non-object body as unreadable', async () => {
+    getGeneralMountPointIdMock.mockResolvedValue(MOUNT_ID);
+    readDatabaseDocumentMock.mockResolvedValue('[1,2,3]');
+    expect(await readGeneralStateUnreadable()).toEqual({
+      raw: '[1,2,3]',
+      error: 'state.json is valid JSON but not an object',
+    });
+  });
+
+  it('throws when the file cannot be read at all, never answering "fine"', async () => {
+    getGeneralMountPointIdMock.mockResolvedValue(MOUNT_ID);
+    readDatabaseDocumentMock.mockRejectedValue(new Error('index locked'));
+    await expect(readGeneralStateUnreadable()).rejects.toThrow('index locked');
   });
 });
 

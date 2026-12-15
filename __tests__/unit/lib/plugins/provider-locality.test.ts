@@ -13,8 +13,6 @@
  *
  * The load cases stub the scan with fixture plugins written to a temp folder;
  * the rest of the load is the real code, as in loader-load-failures.test.ts.
- *
- * @jest-environment node
  */
 
 import fs from 'fs';

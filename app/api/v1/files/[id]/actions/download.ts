@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import type { RequestContext } from '@/lib/api/middleware';
-import { fileStorageManager } from '@/lib/file-storage/manager';
 import { FileContentMissingError } from '@/lib/file-storage/errors';
 import { logger } from '@/lib/logger';
 import { notFound, serverError } from '@/lib/api/responses';
@@ -14,15 +13,23 @@ import {
   storedBytesETag,
 } from '@/lib/api/serve-stored-bytes';
 import { toError } from '@/lib/error-utils';
+import {
+  ARCHIVE_BUNDLE_FILENAME,
+  ARCHIVE_BUNDLE_MIME_TYPE,
+  isArchiveBundleId,
+  readArchiveBundleBytes,
+  readArchiveSidecar,
+} from '@/lib/characters/archive-bundles';
 
 /**
  * Serve a stored file's bytes.
  *
  * The id resolves through `resolveStoredFile` (from text: it may come from a
- * URL in message prose): a link id, or a `files.id` through the link that
- * holds its row's bytes. An id that names no link may still be a `files` row
- * whose bytes are outside every store (an archive bundle, a disk-keyed row),
- * which is served from the row's storage key as it always was.
+ * URL in message prose): a link id, or an old `files.id` through its alias.
+ * An id that names no link may be an archive bundle's id
+ * (`characters.archiveFileId`), whose encrypted bytes are served from
+ * `files/<id>/character-archive.qtap` under the name its `bundle.json`
+ * sidecar records (refactor 4.17 file identity spec §5.7).
  *
  * `?download=1` switches the Content-Disposition from `inline` to
  * `attachment`, so the browser saves rather than renders and the Electron
@@ -32,7 +39,7 @@ import { toError } from '@/lib/error-utils';
  *
  * The bytes under one fileId can change (an overwrite upload reuses the id;
  * an edit on disk keeps the storage key), so the response is never cached as
- * immutable: it carries an `ETag` of the row's sha256 and size, the browser
+ * immutable: it carries an `ETag` of the content's sha256 and size, the browser
  * revalidates each use, and a matching `If-None-Match` is answered 304
  * without reading the bytes.
  */
@@ -74,41 +81,49 @@ export async function handleDownloadFile(
       });
     }
 
-    // Bytes outside every store: an archive bundle, or a row whose key is a
-    // path under `files/`.
-    // By its own id, or the link it records when that link is gone.
-    const fileEntry = await ctx.repos.files.findByIdOrMountLinkId(fileId);
-    if (!fileEntry) {
+    // Bytes outside every store: an archive bundle, by its id.
+    if (!isArchiveBundleId(fileId)) {
+      logger.debug('[Files v1] Download names no stored file or archive bundle', { fileId });
+      return notFound('File');
+    }
+    const sidecar = await readArchiveSidecar(fileId);
+    // The sidecar's sha256 is the plaintext digest, which a passphrase change
+    // leaves alone while it rewrites the bytes: `updatedAt` (rewritten with
+    // them) keeps the validator honest.
+    const etag = sidecar ? storedBytesETag(sidecar.sha256, sidecar.size, sidecar.updatedAt) : undefined;
+    if (ifNoneMatchHits(request, etag)) {
+      logger.debug('[Files v1] Archive bundle unchanged since the client cached it', { fileId, etag });
+      return notModifiedResponse(etag!);
+    }
+    const bytes = await readArchiveBundleBytes(fileId);
+    if (!bytes) {
+      logger.debug('[Files v1] Download names no stored file, and no archive bundle is on disk', {
+        fileId,
+        hasSidecar: !!sidecar,
+      });
       return notFound('File');
     }
 
-    if (!fileEntry.storageKey) {
-      logger.error('[Files v1] File has no storage key', { fileId });
-      return serverError('File not available - storage key missing');
-    }
-
-    const etag = storedBytesETag(fileEntry.sha256, fileEntry.size);
-    if (ifNoneMatchHits(request, etag)) {
-      logger.debug('[Files v1] File bytes unchanged since the client cached them', { fileId, etag });
-      return notModifiedResponse(etag!);
-    }
-
-    const buffer = await fileStorageManager.downloadFile(fileEntry);
-
-    logger.debug('[Files v1] Serving file bytes', { fileId, mimeType: fileEntry.mimeType, disposition, etag });
-    return serveStoredBytes(new Uint8Array(buffer), {
-      mimeType: fileEntry.mimeType,
-      filename: fileEntry.originalFilename,
+    logger.debug('[Files v1] Serving archive bundle bytes', {
+      fileId,
+      size: bytes.length,
+      hasSidecar: !!sidecar,
+      disposition,
+      etag,
+    });
+    return serveStoredBytes(new Uint8Array(bytes), {
+      mimeType: sidecar?.mimeType || ARCHIVE_BUNDLE_MIME_TYPE,
+      filename: sidecar?.originalFilename || ARCHIVE_BUNDLE_FILENAME,
       requested: disposition,
       cacheControl: REVALIDATE_CACHE_CONTROL,
       extra: etag ? { ETag: etag } : undefined,
     });
   } catch (error) {
-    // The row outlived its bytes (a dangling avatar, a deleted mount point).
+    // The link outlived its bytes (a dangling avatar, a deleted mount point).
     // That is permanent and the client's job to fall back from, so answer 404
     // rather than 500 — a server error invites a retry that can never work.
     if (error instanceof FileContentMissingError) {
-      logger.warn('[Files v1] File row has no stored content', {
+      logger.warn('[Files v1] Stored file has no readable content', {
         fileId,
         storageKey: error.storageKey,
       });

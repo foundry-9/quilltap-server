@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The boot-time structural table check (bug 176). Once a structural
  * migration is ledgered the runner never asks it again, so this pass is the
  * one boot step that looks at the mount-index and help-chunks tables. The

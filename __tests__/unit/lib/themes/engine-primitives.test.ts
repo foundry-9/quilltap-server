@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Primitive edits (Calliope Live, Spec E, Stage 0.4): add, set, rename
  * (rewriting every reference) and remove (writing the value into its users,
  * decision 3).

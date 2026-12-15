@@ -14,6 +14,7 @@ import * as S from '@/lib/schemas/types'
 import * as MI from '@/lib/schemas/mount-index.types'
 import { ChatDocumentSchema } from '@/lib/schemas/chat-document.types'
 import { ChatInformSchema } from '@/lib/schemas/chat-inform.types'
+import { HistorySchema, HistorySweepCursorSchema, HistoryFilingSchema, ChatSceneCloseSchema } from '@/lib/schemas/history.types'
 import { ChatWardrobeHistoryRowSchema } from '@/lib/schemas/chat-wardrobe-history.types'
 import { ChatAvatarTimelineRowSchema } from '@/lib/schemas/chat-avatar-timeline.types'
 import { ChatDisguiseTimelineRowSchema } from '@/lib/schemas/chat-disguise-timeline.types'
@@ -23,6 +24,7 @@ import { CharacterPluginDataSchema } from '@/lib/schemas/character-plugin-data.t
 import { LogEntrySchema } from '@/lib/schemas/log-entry.types'
 import { ConversationAnnotationSchema, ConversationChunkSchema } from '@/lib/schemas/scriptorium.types'
 import { TfidfVocabularySchema, EmbeddingStatusSchema } from '@/lib/schemas/embedding-job.types'
+import { LegacyFileRowSchema } from '@/lib/files/legacy-file-row'
 import { ID_FIELDS, ID_FIELD_EXEMPTIONS, type IdEntity } from '@/lib/backup/id-fields'
 import { INSTANCE_SETTING_KEYS, type InstanceSettingKey } from '@/lib/instance-settings/keys'
 
@@ -49,13 +51,17 @@ const SCHEMAS: Record<IdEntity, z.ZodType> = {
   project: S.ProjectSchema,
   group: S.GroupSchema,
   memory: S.MemorySchema,
-  file: S.FileEntrySchema,
+  file: LegacyFileRowSchema,
   instanceSetting: InstanceSettingRowSchema,
   llmLog: S.LLMLogSchema,
   logEntry: LogEntrySchema,
   pluginConfig: S.PluginConfigSchema,
   chatDocument: ChatDocumentSchema,
   chatInform: ChatInformSchema,
+  history: HistorySchema,
+  historySweepCursor: HistorySweepCursorSchema,
+  historyFiling: HistoryFilingSchema,
+  chatSceneClose: ChatSceneCloseSchema,
   conversationAnnotation: ConversationAnnotationSchema,
   conversationChunk: ConversationChunkSchema,
   wardrobeHistory: ChatWardrobeHistoryRowSchema,
@@ -161,6 +167,7 @@ describe('id-field table guard', () => {
       'conciergeSettings.uncensoredTextProfileId',
       'conciergeSettings.uncensoredVisionProfileId',
       'defaultRoleplayTemplateId',
+      'history.profileId',
       'imageDescriptionProfileId',
       'memoryConsolidation.connectionProfileId',
       'memoryMaintenance.perCharacterCapOverrides',

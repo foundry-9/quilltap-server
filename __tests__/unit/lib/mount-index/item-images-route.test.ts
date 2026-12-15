@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * createItemImagesRoute — the one images route behind the wardrobe's and the
  * Inventory's `[itemId]/images`. Run for two kind adapters shaped like the
  * real ones: the shared actions behave the same for both, and the kind

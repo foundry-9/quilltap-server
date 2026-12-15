@@ -40,7 +40,6 @@
 
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { logger } from '@/lib/logger';
-import { sqlInList } from '@/lib/database/backends/sqlite/in-list';
 import {
   DOC_MOUNT_LINK_META_INSERT_OR_IGNORE_SQL,
   DOC_MOUNT_LINK_SUBJECT_INSERT_SQL,
@@ -111,75 +110,6 @@ export interface LinkMetaPlan {
 
 /** Progress callback: rows examined (or written) so far, of how many. */
 export type LinkMetaProgress = (done: number, total: number) => void;
-
-const OPTIONAL_COLUMNS = [
-  'category',
-  'source',
-  'createdAt',
-  'updatedAt',
-  'width',
-  'height',
-  'generationPrompt',
-  'generationModel',
-  'generationRevisedPrompt',
-  'generationKey',
-  'generationModeration',
-  'tags',
-  'linkedTo',
-  'mountLinkId',
-] as const;
-
-function tableExists(db: DatabaseType, table: string): boolean {
-  return !!db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(table);
-}
-
-function parseIdArray(value: unknown): string[] {
-  const list: unknown[] = Array.isArray(value)
-    ? value
-    : parseJsonOr<unknown[]>(typeof value === 'string' ? value : null, [], Array.isArray);
-  return list.filter((v): v is string => typeof v === 'string');
-}
-
-/**
- * Read `files` rows for the backfill, oldest first: every row, or only the
- * rows whose ids are in `ids`. A column an older database lacks reads as
- * null (or empty; a row with no category is skipped by the plan). No
- * `files` table: none.
- */
-export function readFileRowsForLinkMeta(db: DatabaseType, ids?: ReadonlySet<string>): FileRowForLinkMeta[] {
-  if (!tableExists(db, 'files')) return [];
-  if (ids && ids.size === 0) return [];
-  const present = new Set((db.prepare('PRAGMA table_info("files")').all() as Array<{ name: string }>).map(c => c.name));
-  const columns = ['id', ...OPTIONAL_COLUMNS.filter(c => present.has(c))];
-  const select = `SELECT ${columns.map(c => `"${c}"`).join(', ')} FROM "files"`;
-  const order = present.has('createdAt') ? 'ORDER BY "createdAt", "id"' : 'ORDER BY "id"';
-  let raw: Array<Record<string, unknown>>;
-  if (ids) {
-    const list = sqlInList(Array.from(ids));
-    raw = db.prepare(`${select} WHERE "id" IN ${list.sql} ${order}`).all(...list.params) as Array<Record<string, unknown>>;
-  } else {
-    raw = db.prepare(`${select} ${order}`).all() as Array<Record<string, unknown>>;
-  }
-  const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
-  const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-  return raw.map(row => ({
-    id: String(row.id),
-    category: String(row.category ?? ''),
-    source: String(row.source ?? ''),
-    width: num(row.width),
-    height: num(row.height),
-    generationPrompt: str(row.generationPrompt),
-    generationModel: str(row.generationModel),
-    generationRevisedPrompt: str(row.generationRevisedPrompt),
-    generationKey: str(row.generationKey),
-    generationModeration: str(row.generationModeration),
-    tags: parseIdArray(row.tags),
-    linkedTo: parseIdArray(row.linkedTo),
-    mountLinkId: str(row.mountLinkId),
-    createdAt: String(row.createdAt ?? ''),
-    updatedAt: String(row.updatedAt ?? row.createdAt ?? ''),
-  }));
-}
 
 /**
  * Plan the meta and subject rows for `rows`, each on the link `linkOf`

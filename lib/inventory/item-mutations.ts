@@ -69,7 +69,7 @@ import { resolveInventoryMount } from '@/lib/inventory/vault-writes';
 import { inventoryLocationForMount, type InventoryLocation } from '@/lib/inventory/location';
 import { loadPoolForLocation, type InventoryPool } from '@/lib/inventory/pool';
 import { resolveItem, withInventoryDefaults } from '@/lib/inventory/resolve';
-import { sanitizeInventorySvg } from '@/lib/inventory/svg';
+import { sanitizeGlyphSvgForWrite } from '@/lib/glyph/write';
 import { cleanupInventoryItemImages } from '@/lib/inventory/item-images';
 import {
   lintInventoryTitle,
@@ -183,7 +183,7 @@ export async function createInventoryItem(
       folder: '',
     }),
     itemIds,
-    svg: sanitizeInventorySvg(fields.svg),
+    svg: sanitizeGlyphSvgForWrite(fields.svg, { surface: 'inventory', id: opts.preserve?.id ?? null }) ?? null,
     archivedAt: opts.preserve?.archivedAt ?? null,
     imageFileId: opts.preserve?.imageFileId ?? null,
     folder: folder ? await location.resolveFolder(folder) : '',
@@ -234,7 +234,7 @@ export async function instantiate(
   for (const [key, value] of Object.entries(opts.overrides ?? {})) {
     if ((INVENTORY_INHERITABLE_FIELDS as readonly string[]).includes(key) && value !== undefined) overrides[key] = value;
   }
-  if ('svg' in overrides) overrides.svg = sanitizeInventorySvg(overrides.svg as string | null);
+  if ('svg' in overrides) overrides.svg = sanitizeGlyphSvgForWrite(overrides.svg as string | null, { surface: 'inventory', id: archetypeId });
   const now = new Date().toISOString();
   const record: InventoryRecord = {
     id: randomUUID(),
@@ -312,7 +312,7 @@ export async function updateInventoryItem(
     }
   }
 
-  if (patch.svg !== undefined) patch.svg = sanitizeInventorySvg(patch.svg);
+  if (patch.svg !== undefined) patch.svg = sanitizeGlyphSvgForWrite(patch.svg, { surface: 'inventory', id: current.id });
   if (folder !== undefined && !isSameFolder(folder, current.folder)) patch.folder = await location.resolveFolder(folder);
   if (archived !== undefined) {
     const stamp = archivedPatch(current.archivedAt, archived, new Date().toISOString());

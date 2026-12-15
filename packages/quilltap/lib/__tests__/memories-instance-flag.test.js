@@ -6,8 +6,6 @@
  * Sandbox` searched the default instance, case-insensitively, with `Sandbox`
  * left over as a positional nobody read, and exited 0. Ignore-case is now
  * `-I` or `--ignore-case`, and a positional a verb does not take is an error.
- *
- * @jest-environment node
  */
 
 'use strict';

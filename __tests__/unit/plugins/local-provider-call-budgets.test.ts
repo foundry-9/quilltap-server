@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * How long each non-chat call of the two local providers, llama.cpp and
  * Ollama, may take (refactor-4-17-first-party-plugins.md §5.5, §6 Phase 8).
  *

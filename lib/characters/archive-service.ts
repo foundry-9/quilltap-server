@@ -14,8 +14,10 @@
  * **Ordering is chosen for crash-safety**, because the main DB and the mount
  * index cannot share a transaction:
  *
- * 1. Write the bundle to an ARCHIVE `files` row, encrypted under the instance
- *    passphrase (§4.2c — never the pepper; see lib/characters/archive-crypto).
+ * 1. Write the bundle to `files/<archiveFileId>/character-archive.qtap` with
+ *    its `bundle.json` sidecar (lib/characters/archive-bundles), encrypted
+ *    under the instance passphrase (§4.2c — never the pepper; see
+ *    lib/characters/archive-crypto).
  * 2. Verify it by decrypting and reading back the ciphertext that will be
  *    persisted — a hard gate before anything is deleted.
  * 3. Commit the tombstone in one main-DB write: `archivedAt` + `archiveFileId`,
@@ -26,7 +28,13 @@
  *    keeps — nulling them is what took the face off old messages).
  * 4. Prune (idempotent, re-runnable): own memories, the vector store, then
  *    every vault link outside the keep-set, through the document-store delete
- *    paths so link-group orphan GC runs.
+ *    paths so link-group orphan GC runs. **Only what the bundle carries** is
+ *    pruned — the memory ids and link ids captured in the verified bundle
+ *    (#675). A memory or vault document written after the snapshot (a
+ *    memory extraction batch landing mid-archive) is in no bundle, so it
+ *    survives rather than being deleted unrecoverably. Admission refuses new
+ *    memories for a holder once `archivedAt` is set (parent side,
+ *    `lib/memory/admission/admit.ts`).
  *
  * A failure before step 3 removes the bundle it wrote and leaves the character
  * fully live. A failure during step 4 reports `pruneComplete: false`; calling
@@ -41,7 +49,7 @@
 
 import { createHash, randomUUID } from 'crypto';
 import { logger } from '@/lib/logger';
-import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/factory';
 import {
   encryptArchive,
   decryptArchive,
@@ -56,14 +64,21 @@ import { reindexLinks } from '@/lib/mount-index/reindex';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
 import { retireMemories } from '@/lib/memory/retire';
 import { memoryIndex } from '@/lib/memory/index-store';
-import { fileStorageManager } from '@/lib/file-storage/manager';
 import { CHARACTER_INVENTORY_FOLDER, CHARACTER_WARDROBE_FOLDER } from '@/lib/mount-index/character-vault';
 import { CHARACTER_VAULT_KEEP_PATHS } from '@/lib/characters/vault/layout';
-import type { FileCategory } from '@/lib/schemas/file.types';
 import type { ChatParticipantBase } from '@/lib/schemas/chat.types';
 import { isTextDocumentFileType } from '@/lib/schemas/mount-index.types';
 import type { CharacterArchivedResponse, CharacterRehydratedResponse } from '@/lib/api/contract/responses/characters';
 import { getErrorMessage } from '@/lib/error-utils';
+import {
+  ARCHIVE_BUNDLE_FILENAME,
+  ARCHIVE_BUNDLE_MIME_TYPE,
+  deleteArchiveBundle,
+  readArchiveBundleBytes,
+  readArchiveSidecar,
+  writeArchiveBundleBytes,
+  writeArchiveSidecar,
+} from '@/lib/characters/archive-bundles';
 
 /**
  * What an archive and a rehydrate answer. The route sends them as they are, so
@@ -74,7 +89,7 @@ export type RehydrateCharacterResult = CharacterRehydratedResponse;
 
 /**
  * Thrown when the restore cannot run or did not complete: the bundle file is
- * missing from the library, or the bundle import reported failure. The
+ * missing from disk (or has no `bundle.json`), or the bundle import reported failure. The
  * character is left archived with the bundle untouched (§6 failure semantics),
  * so fixing the cause and re-running is always safe.
  */
@@ -119,7 +134,8 @@ export async function archiveCharacter(
   // the bundle, and never touch the tombstone fields again.
   if (character.archivedAt) {
     logger.info('Character already archived; re-running the prune only', { characterId });
-    const pruneComplete = await pruneArchivedCharacterState(characterId);
+    const bundled = await readBundledIds(characterId, character.archiveFileId ?? null);
+    const pruneComplete = bundled ? await pruneArchivedCharacterState(characterId, bundled) : false;
     return {
       archived: true,
       archiveFileId: character.archiveFileId ?? null,
@@ -141,12 +157,11 @@ export async function archiveCharacter(
     mountPointId,
   });
 
-  // Everything from here to the commit is undone on failure: an orphan ARCHIVE
-  // file per failed attempt would pile up in the library unnoticed.
+  // Everything from here to the commit is undone on failure: an orphan
+  // bundle per failed attempt would pile up on disk unnoticed.
   const written: string[] = [];
   try {
-    const archiveFileId = await createArchiveFileRecord(userId, repos, bundle);
-    written.push(archiveFileId);
+    const archiveFileId = await writeArchiveBundle(bundle, written);
 
     // The commit. Note what is NOT here: characterDocumentMountPointId (the
     // vault survives the archive), defaultImageId and avatarOverrides (they
@@ -163,11 +178,11 @@ export async function archiveCharacter(
     // commit leaves every chat exactly as it was.
     await parkCharacterSeats(characterId);
 
-    const pruneComplete = await pruneArchivedCharacterState(characterId);
+    const pruneComplete = await pruneArchivedCharacterState(characterId, bundledIdsOf(bundle.exportData));
 
     return { archived: true, archiveFileId, pruneComplete };
   } catch (error) {
-    await discardWrittenFiles(repos, written);
+    await discardWrittenBundles(written);
     throw error;
   }
 }
@@ -182,8 +197,8 @@ export async function archiveCharacter(
  *
  * 1. Load the bundle from `archiveFileId`, decrypt it (§4.2c — a wrong
  *    passphrase reports the "predates your passphrase change" diagnosis, not a
- *    GCM failure), and verify the plaintext against the file row's recorded
- *    digest.
+ *    GCM failure), and verify the plaintext against the digest its
+ *    `bundle.json` sidecar records.
  * 2. Import it with `preserveIds` in **skip-if-present** mode: an id already
  *    present inside this character's own vault (the whole keep-set, by
  *    construction) is skipped; an id living anywhere else still refuses
@@ -191,15 +206,16 @@ export async function archiveCharacter(
  *    restore re-run skips what the first pass already put back.
  * 3. Clear `archivedAt` (the single-key patch the §4.4 guard sanctions), then
  *    — on the now-live row — `archiveFileId` and any pre-revision
- *    `archivedAvatarFileId` (whose thumbnail file row is deleted).
+ *    `archivedAvatarFileId` (a 4.17 migration nulled the column and left the
+ *    thumbnail a stray, so there is nothing else to remove).
  * 4. Give each parked chat seat back the status it held before the archive
  *    (a seat from an older archive, with no record, comes back active), re-chunk the restored text
  *    documents, and enqueue embedding jobs. Restored memories were already
  *    enqueued by the import itself.
  *
  * Any failure before step 3's clear throws and leaves the character archived
- * with the bundle intact. The bundle file stays in the library afterwards
- * (cheap insurance); the UI offers its deletion.
+ * with the bundle intact. The bundle stays on disk afterwards (cheap
+ * insurance); the UI offers its deletion.
  *
  * A tombstone with no bundle (nothing was ever packed, so nothing was pruned)
  * is simply un-flagged.
@@ -239,21 +255,6 @@ export async function rehydrateCharacter(
     await repos.characters.update(characterId, followUp as never);
   }
 
-  // A pre-revision tombstone carried a standalone avatar thumbnail; the live
-  // character resolves its face through the vault again, so the thumbnail
-  // row goes (§6 step 4). Cosmetic — never fails the rehydrate.
-  if (character.archivedAvatarFileId) {
-    try {
-      await repos.files.delete(character.archivedAvatarFileId);
-    } catch (error) {
-      logger.warn('Failed to delete pre-revision archived-avatar thumbnail', {
-        characterId,
-        fileId: character.archivedAvatarFileId,
-        error: getErrorMessage(error),
-      });
-    }
-  }
-
   await restoreCharacterSeats(characterId);
 
   // Re-chunk + re-embed the restored vault content (§6 step 5). Non-fatal:
@@ -289,18 +290,23 @@ async function restoreArchiveBundle(
   character: { characterDocumentMountPointId?: string | null },
   archiveFileId: string
 ): Promise<{ restored: NonNullable<RehydrateCharacterResult['restored']>; warnings: string[] }> {
-  const repos = getRepositories();
-
-  const fileRow = await repos.files.findById(archiveFileId);
-  if (!fileRow) {
+  const sidecar = await readArchiveSidecar(archiveFileId);
+  const raw = sidecar ? await readArchiveBundleBytes(archiveFileId) : null;
+  logger.debug('Loaded archive bundle for rehydrate', {
+    characterId,
+    archiveFileId,
+    hasSidecar: !!sidecar,
+    bytes: raw?.length ?? null,
+  });
+  if (!sidecar || !raw) {
     throw new CharacterRehydrationError(
       characterId,
-      `its archive bundle (file ${archiveFileId}) is missing from the library. ` +
-        'If the bundle is gone for good, the pruned material is unrecoverable; delete the character to let them go.'
+      `its archive bundle (${archiveFileId}) is missing from disk` +
+        (sidecar ? '' : ' or has no bundle.json record') +
+        '. If the bundle is gone for good, the pruned material is unrecoverable; delete the character to let them go.'
     );
   }
 
-  const raw = await fileStorageManager.downloadFile(fileRow);
   // §4.2c: bundles written since the encryption revision carry the QTAPARC1
   // magic; a pre-encryption bundle is plaintext NDJSON and passes through.
   // decryptArchive resolves the instance passphrase itself and diagnoses a
@@ -308,27 +314,29 @@ async function restoreArchiveBundle(
   // change") via the header's key hash, before touching the ciphertext.
   const plaintext = isEncryptedArchive(raw) ? decryptArchive(raw) : raw;
 
-  // The file row's sha256 is the plaintext digest (§4.2d) — the one check
+  // The sidecar's sha256 is the plaintext digest (§4.2d) — the one check
   // that survives re-encryption and actually verifies content.
   const digest = createHash('sha256').update(plaintext).digest('hex');
   const clobberWarnings: string[] = [];
-  if (fileRow.sha256 && digest !== fileRow.sha256) {
+  if (digest !== sidecar.sha256) {
     // Bug 69 self-heal. Until the file watcher learned to leave content
     // digests alone, it re-derived this row's sha256 from the encrypted bytes
     // seconds after the archive was written, and every rehydrate afterwards
     // failed here. If the recorded digest is exactly the digest of the file as
     // stored, the bundle is intact and the ROW is what was damaged: repair it
-    // and carry on. Any other mismatch is a genuinely corrupt bundle.
+    // and carry on. Any other mismatch is a genuinely corrupt bundle. (A
+    // bundle whose row was so damaged carries the damage into the sidecar
+    // the 4.17 migration wrote from it, so the repair still applies.)
     const storedDigest = createHash('sha256').update(raw).digest('hex');
-    if (fileRow.sha256 !== storedDigest) {
+    if (sidecar.sha256 !== storedDigest) {
       throw new ArchiveVerificationError(
-        `the bundle's decrypted content does not match its recorded digest (expected ${fileRow.sha256}, got ${digest}) — the bundle is corrupt`
+        `the bundle's decrypted content does not match its recorded digest (expected ${sidecar.sha256}, got ${digest}) — the bundle is corrupt`
       );
     }
-    logger.warn('Repairing an archive row whose plaintext digest was overwritten with the ciphertext digest (bug 69)', {
+    logger.warn('Repairing an archive sidecar whose plaintext digest was overwritten with the ciphertext digest (bug 69)', {
       characterId,
       archiveFileId,
-      recordedDigest: fileRow.sha256.slice(0, 12) + '...',
+      recordedDigest: sidecar.sha256.slice(0, 12) + '...',
       plaintextDigest: digest.slice(0, 12) + '...',
     });
     clobberWarnings.push(
@@ -336,9 +344,9 @@ async function restoreArchiveBundle(
         'the contents verified against the file as stored, and the record has been repaired.'
     );
     try {
-      await repos.files.update(archiveFileId, { sha256: digest });
+      await writeArchiveSidecar({ ...sidecar, sha256: digest, updatedAt: new Date().toISOString() });
     } catch (error) {
-      logger.warn('Failed to repair the archive row digest; the rehydrate continues', {
+      logger.warn('Failed to repair the archive sidecar digest; the rehydrate continues', {
         characterId,
         archiveFileId,
         error: getErrorMessage(error),
@@ -401,6 +409,74 @@ async function restoreArchiveBundle(
     },
     warnings: [...clobberWarnings, ...result.warnings],
   };
+}
+
+/**
+ * What a bundle carries, by id: the prune's whole delete-set is drawn from
+ * here (#675), never from a fresh read of the live rows, so nothing written
+ * after the bundle's snapshot is deleted without being in it.
+ */
+interface BundledIds {
+  memoryIds: ReadonlySet<string>;
+  linkIds: ReadonlySet<string>;
+  /** Vault paths (lower-cased) of bundled records that carry no link id (older writers). */
+  pathsWithoutLinkId: ReadonlySet<string>;
+}
+
+type ExportData = Awaited<ReturnType<typeof assembleExportFromStream>>;
+
+function bundledIdsOf(exportData: ExportData): BundledIds {
+  const data = exportData.data as Record<string, unknown> | undefined;
+  const list = (key: string): Array<Record<string, unknown>> => {
+    const value = data?.[key];
+    return Array.isArray(value) ? (value as Array<Record<string, unknown>>) : [];
+  };
+  const memoryIds = new Set<string>();
+  for (const memory of list('memories')) {
+    if (typeof memory.id === 'string') memoryIds.add(memory.id);
+  }
+  const linkIds = new Set<string>();
+  const pathsWithoutLinkId = new Set<string>();
+  for (const record of [...list('documents'), ...list('blobs')]) {
+    if (typeof record.linkId === 'string' && record.linkId.length > 0) linkIds.add(record.linkId);
+    else if (typeof record.relativePath === 'string') pathsWithoutLinkId.add(record.relativePath.toLowerCase());
+  }
+  logger.debug('Archive bundle carries', {
+    memories: memoryIds.size,
+    links: linkIds.size,
+    pathsWithoutLinkId: pathsWithoutLinkId.size,
+  });
+  return { memoryIds, linkIds, pathsWithoutLinkId };
+}
+
+/**
+ * Re-running the prune of an archived character: read back what its bundle
+ * carries. No bundle means nothing was packed, so nothing may be pruned (an
+ * empty delete-set). A bundle that cannot be read answers null: the prune
+ * cannot know what is safe to delete, so it does not run.
+ */
+async function readBundledIds(characterId: string, archiveFileId: string | null): Promise<BundledIds | null> {
+  if (!archiveFileId) {
+    logger.debug('Archived character has no bundle; the prune has nothing it may delete', { characterId });
+    return { memoryIds: new Set(), linkIds: new Set(), pathsWithoutLinkId: new Set() };
+  }
+  try {
+    const raw = await readArchiveBundleBytes(archiveFileId);
+    if (!raw) {
+      logger.warn('Archive prune not re-run: the bundle is missing from disk', { characterId, archiveFileId });
+      return null;
+    }
+    const plaintext = isEncryptedArchive(raw) ? decryptArchive(raw) : raw;
+    const exportData = await assembleExportFromStream(readNdjsonLines(bufferToByteStream(plaintext)));
+    return bundledIdsOf(exportData);
+  } catch (error) {
+    logger.warn('Archive prune not re-run: the bundle cannot be read', {
+      characterId,
+      archiveFileId,
+      error: getErrorMessage(error),
+    });
+    return null;
+  }
 }
 
 /** Wrap a buffer as the single-chunk byte stream the NDJSON reader expects. */
@@ -579,70 +655,52 @@ async function countLiveVault(mountPointId: string): Promise<{ documents: number
 }
 
 /**
- * Create the ARCHIVE `files` row and upload the encrypted bytes.
+ * Write the encrypted bundle and its `bundle.json` sidecar under a fresh id
+ * (refactor 4.17 file identity spec §5.7): no `files` row.
  *
  * The recorded sha256 is the digest of the **plaintext** bundle (§4.2d step
- * 1), not the ciphertext: this row is the only copy of an archived
+ * 1), not the ciphertext: this bundle is the only copy of an archived
  * character's pruned material, and the plaintext digest is what rehydration
  * verifies after decrypting — a ciphertext digest would change on every
  * re-encryption (passphrase change) and verify nothing about the content.
  * `size` is the real on-disk (encrypted) byte count.
+ *
+ * The id is pushed onto `written` before anything lands on disk, so a failure
+ * part-way (bytes written, sidecar not) is still rolled back.
  */
-async function createArchiveFileRecord(
-  userId: string,
-  repos: RepositoryContainer,
-  bundle: ArchiveBundle
-): Promise<string> {
+async function writeArchiveBundle(bundle: ArchiveBundle, written: string[]): Promise<string> {
   const sha256 = createHash('sha256').update(bundle.plaintext).digest('hex');
-  const mimeType = 'application/octet-stream';
+  const archiveFileId = randomUUID();
+  const now = new Date().toISOString();
+  written.push(archiveFileId);
 
-  // Mint the id up front so the row carries its storageKey from the first
-  // write. The bytes land on disk *after* the row exists, so the file
-  // watcher's add event finds the record by storageKey and stays silent —
-  // creating the row keyless and patching it post-upload raced the watcher
-  // into adopting the fresh bundle as an orphaned DOCUMENT.
-  const fileId = randomUUID();
-  const storageKey = `${fileId}/character-archive.qtap`;
-
-  const file = await repos.files.create(
-    {
-      userId,
-      sha256,
-      originalFilename: `${new Date().toISOString().replace(/[:.]/g, '-')}-character-archive.qtap`,
-      mimeType,
-      size: bundle.encrypted.length,
-      source: 'SYSTEM',
-      category: 'ARCHIVE' as FileCategory,
-      linkedTo: [],
-      tags: [],
-      projectId: null,
-      folderPath: '/archives',
-      storageKey,
-      fileStatus: 'ok',
-    } as never,
-    { id: fileId }
-  );
-
-  await fileStorageManager.uploadRaw({
-    storageKey,
-    content: bundle.encrypted,
-    contentType: mimeType,
+  await writeArchiveBundleBytes(archiveFileId, bundle.encrypted);
+  await writeArchiveSidecar({
+    id: archiveFileId,
+    sha256,
+    size: bundle.encrypted.length,
+    originalFilename: `${now.replace(/[:.]/g, '-')}-${ARCHIVE_BUNDLE_FILENAME}`,
+    mimeType: ARCHIVE_BUNDLE_MIME_TYPE,
+    createdAt: now,
+    updatedAt: now,
   });
 
-  return file.id;
+  logger.debug('Wrote archive bundle and sidecar', {
+    archiveFileId,
+    size: bundle.encrypted.length,
+  });
+  return archiveFileId;
 }
 
-/** Roll back the file rows a failed pre-commit attempt created. */
-async function discardWrittenFiles(
-  repos: RepositoryContainer,
-  fileIds: string[]
-): Promise<void> {
-  for (const fileId of fileIds) {
+/** Roll back the bundles a failed pre-commit attempt wrote. */
+async function discardWrittenBundles(archiveFileIds: string[]): Promise<void> {
+  for (const archiveFileId of archiveFileIds) {
     try {
-      await repos.files.delete(fileId);
+      const removed = await deleteArchiveBundle(archiveFileId);
+      logger.debug('Discarded an archive bundle after a failed archive attempt', { archiveFileId, removed });
     } catch (error) {
-      logger.warn('Failed to discard an archive file after a failed archive attempt', {
-        fileId,
+      logger.warn('Failed to discard an archive bundle after a failed archive attempt', {
+        archiveFileId,
         error: getErrorMessage(error),
       });
     }
@@ -719,17 +777,18 @@ async function restoreCharacterSeats(characterId: string): Promise<void> {
 }
 
 /**
- * Idempotent prune of everything the bundle now carries (§4.2a).
+ * Idempotent prune of everything the bundle now carries (§4.2a) — and only
+ * that: `bundled` is the delete-set's outer bound (#675).
  *
  * Every step reports whether it succeeded and the result is their conjunction —
  * a caller must be able to tell "archived, prune incomplete" from "archived,
  * done", or the failure semantics are a fiction. Steps do not abort each other:
  * a vault link that refuses to delete should not also strand the memories.
  */
-async function pruneArchivedCharacterState(characterId: string): Promise<boolean> {
+async function pruneArchivedCharacterState(characterId: string, bundled: BundledIds): Promise<boolean> {
   const steps = [
-    await deleteOwnMemories(characterId),
-    await pruneVault(characterId),
+    await deleteOwnMemories(characterId, bundled),
+    await pruneVault(characterId, bundled),
   ];
   const complete = steps.every(Boolean);
   if (!complete) {
@@ -738,19 +797,25 @@ async function pruneArchivedCharacterState(characterId: string): Promise<boolean
   return complete;
 }
 
-async function deleteOwnMemories(characterId: string): Promise<boolean> {
+async function deleteOwnMemories(characterId: string, bundled: BundledIds): Promise<boolean> {
   const repos = getRepositories();
   const globalRepos = getRepositories();
   try {
-    const memories = await repos.memories.findByCharacterId(characterId);
+    const live = await repos.memories.findByCharacterId(characterId);
+    // Only what the bundle carries: a memory written after the snapshot is in
+    // no bundle, and deleting it would lose it for good.
+    const memories = live.filter((memory) => bundled.memoryIds.has(memory.id));
+    if (memories.length < live.length) {
+      logger.info('Archive prune keeps memories written after the bundle was made', {
+        characterId,
+        kept: live.length - memories.length,
+      });
+    }
     if (memories.length > 0) {
       // Through the deletion chokepoint, never a bare row delete: it scrubs
       // the retired ids out of every surviving row's links and evicts their
-      // vectors (bug 200).
+      // vectors (bug 200), and deletes their embedding status rows (#702).
       await retireMemories(memories.map((memory) => memory.id), { reason: 'character-archive' });
-      for (const memory of memories) {
-        await globalRepos.embeddingStatus.deleteByEntity('MEMORY', memory.id);
-      }
     }
     // The vectors lived on those rows; drop whatever the cache still holds.
     memoryIndex.reload(characterId);
@@ -779,11 +844,14 @@ async function deleteOwnMemories(characterId: string): Promise<boolean> {
  * tears down the whole store, which is exactly what this revision stopped
  * doing. The mount point and `characterDocumentMountPointId` are never touched.
  *
+ * Only links the bundle carries are candidates (#675): a link written into
+ * the vault after the bundle's snapshot survives.
+ *
  * Honesty check: after the loop the surviving links are re-listed; any doomed
  * link still present (deleteWithGC swallows backend errors into a no-op)
  * fails the step so the caller reports "prune incomplete".
  */
-async function pruneVault(characterId: string): Promise<boolean> {
+async function pruneVault(characterId: string, bundled: BundledIds): Promise<boolean> {
   const globalRepos = getRepositories();
   try {
     // Raw read: the
@@ -820,9 +888,20 @@ async function pruneVault(characterId: string): Promise<boolean> {
       const path = link.relativePath.toLowerCase();
       return KEPT_MANAGED_PATHS.has(path) || keptPrefixes.some((prefix) => path.startsWith(prefix));
     };
+    const isBundled = (link: { id: string; relativePath: string }): boolean =>
+      bundled.linkIds.has(link.id) || bundled.pathsWithoutLinkId.has(link.relativePath.toLowerCase());
+    const isDoomed = (link: { id: string; relativePath: string }): boolean => !isKeptLink(link) && isBundled(link);
 
     const links = await globalRepos.docMountFileLinks.findByMountPointId(mountPointId);
-    const doomed = links.filter((link) => !isKeptLink(link));
+    const doomed = links.filter(isDoomed);
+    const unbundled = links.filter((link) => !isKeptLink(link) && !isBundled(link));
+    if (unbundled.length > 0) {
+      logger.info('Archive prune keeps vault files the bundle does not carry', {
+        characterId,
+        mountPointId,
+        kept: unbundled.length,
+      });
+    }
 
     for (const link of doomed) {
       // Chunk ids first: the delete cascades them away, and their
@@ -835,7 +914,7 @@ async function pruneVault(characterId: string): Promise<boolean> {
     }
 
     const survivors = await globalRepos.docMountFileLinks.findByMountPointId(mountPointId);
-    const undead = survivors.filter((link) => !isKeptLink(link));
+    const undead = survivors.filter(isDoomed);
     if (undead.length > 0) {
       logger.warn('Vault prune left doomed links behind', {
         characterId,

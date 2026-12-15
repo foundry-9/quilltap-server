@@ -3,8 +3,6 @@
  * chips the queue changed, as every other queue chokepoint does: without the
  * `jobs` hint a chip keeps a deleted job's failure mark until some other job
  * moves. A refused action changes nothing and publishes nothing.
- *
- * @jest-environment node
  */
 
 import { describe, it, expect, beforeEach } from '@jest/globals';

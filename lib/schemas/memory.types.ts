@@ -126,6 +126,12 @@ export const MemorySchema = z.object({
   /** Declared memory kind — see {@link MemoryKindEnum}. */
   kind: MemoryKindEnum.default('semantic'),
   sourceMessageId: UUIDSchema.nullable().optional(), // If auto-created, which message triggered it
+  /**
+   * The scene close that wrote this memory (`chat_scene_closes.id`). The
+   * memories of one close share it; recall shows the `read_conversation`
+   * handle for it.
+   */
+  sceneCloseId: UUIDSchema.nullable().optional(),
   lastAccessedAt: TimestampSchema.nullable().optional(), // For housekeeping decisions
   // Memory Gate fields — reinforcement tracking
   reinforcementCount: z.number().int().min(1).default(1),  // How many times this memory has been observed

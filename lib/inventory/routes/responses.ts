@@ -14,9 +14,8 @@
  */
 
 import type { NextResponse } from 'next/server';
-import { badRequest } from '@/lib/api/responses';
+import { glyphSvgErrorResponse } from '@/lib/api/responses';
 import { InventoryRefusal } from '@/lib/inventory/errors';
-import { InventorySvgError } from '@/lib/inventory/svg';
 import { ForeignInventoryImageError } from '@/lib/inventory/item-images';
 import { itemErrorResponse, itemRefusalErrors, withItemErrors, type ItemErrorKind } from '@/lib/mount-index/item-folder-routes';
 
@@ -25,7 +24,7 @@ export const INVENTORY_ITEM_ERRORS: ItemErrorKind = itemRefusalErrors({
   noun: 'inventory',
   refusal: InventoryRefusal,
   foreignImage: { error: ForeignInventoryImageError, message: "imageFileId must name one of this object's own pictures" },
-  extra: (error) => (error instanceof InventorySvgError ? badRequest(error.message, { code: 'INVALID_SVG' }) : null),
+  extra: glyphSvgErrorResponse,
 });
 
 /** The response for an Inventory refusal, or rethrow anything else. */

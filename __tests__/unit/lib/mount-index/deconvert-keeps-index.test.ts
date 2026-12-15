@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Database → folder conversion, against real SQLite and a real directory.
  *
  * The conversion writes every document and blob out, and only then lets go of

@@ -126,8 +126,8 @@ async function assertOk(response, what) {
   logger.error("OpenRouter API error", { context: what, status: response.status, error: errorText });
   throw new Error(`OpenRouter API error: ${response.status} - ${errorText}`);
 }
-async function getModelList(path, apiKey, call) {
-  const response = await fetch(`${OPENROUTER_API_BASE}${path}`, {
+async function getModelList(path, apiKey, call, query = "") {
+  const response = await fetch(`${OPENROUTER_API_BASE}${path}${query}`, {
     method: "GET",
     headers: openRouterHeaders(apiKey),
     signal: (0, import_runtime.callSignal)(call)
@@ -141,8 +141,9 @@ async function getModelList(path, apiKey, call) {
   logger.debug("Fetched OpenRouter model list", { context: `GET ${path}`, count: models.length });
   return models;
 }
-function listOpenRouterModels(apiKey, call = "modelList") {
-  return getModelList("/models", apiKey, call);
+function listOpenRouterModels(apiKey, call = "modelList", options = {}) {
+  const query = options.outputModalities ? `?output_modalities=${encodeURIComponent(options.outputModalities)}` : "";
+  return getModelList("/models", apiKey, call, query);
 }
 
 // plugins/dist/qtap-plugin-openrouter/provider.ts
@@ -750,6 +751,10 @@ var REFUSAL_PATTERNS = [
   "prompt_blocked",
   "image_safety"
 ];
+function isOpenRouterRefusalBody(body) {
+  const lowered = body.toLowerCase();
+  return REFUSAL_PATTERNS.some((p) => lowered.includes(p));
+}
 function httpError(status, body) {
   const message = `OpenRouter API error: ${status} - ${body}`;
   const rejection = (0, import_runtime5.toModerationRejection)(
@@ -769,10 +774,36 @@ var FALLBACK_IMAGE_MODELS = [
   "openai/gpt-5-image",
   "openai/gpt-5-image-mini"
 ];
+function imageRequestModalities(outputModalities) {
+  if (Array.isArray(outputModalities) && outputModalities.includes("image") && !outputModalities.includes("text")) {
+    return ["image"];
+  }
+  return ["image", "text"];
+}
+var outputsByModel = /* @__PURE__ */ new Map();
 var OpenRouterImageProvider = class {
   constructor() {
     this.provider = "OPENROUTER";
     this.supportedModels = [...FALLBACK_IMAGE_MODELS];
+  }
+  /** The image models OpenRouter lists, remembering each one's output types. */
+  async listImageModels(apiKey) {
+    const models = await listOpenRouterModels(apiKey, "modelList", { outputModalities: "image" });
+    const imageModels = [];
+    for (const model of models) {
+      const outputModalities = model.architecture?.output_modalities;
+      if (Array.isArray(outputModalities) && outputModalities.includes("image")) {
+        imageModels.push({ id: model.id, outputs: outputModalities });
+        outputsByModel.set(model.id, outputModalities);
+      }
+    }
+    logger4.debug("Filtered OpenRouter model list for image output", {
+      context: "OpenRouterImageProvider.listImageModels",
+      listed: models.length,
+      imageModels: imageModels.length,
+      imageOnly: imageModels.filter((m) => !m.outputs.includes("text")).length
+    });
+    return imageModels;
   }
   async generateImage(params, apiKey) {
     if (!apiKey) {
@@ -796,12 +827,20 @@ Avoid the following in the image: ${params.negativePrompt}`;
 
 Use a ${params.style} artistic style.`;
     }
+    const known = outputsByModel.get(model);
+    const modalities = imageRequestModalities(known);
+    logger4.debug("Chose OpenRouter image request modalities", {
+      context: "OpenRouterImageProvider.generateImage",
+      model,
+      modalities,
+      outputsKnown: known !== void 0
+    });
     const body = {
       model,
       messages: [
         { role: "user", content: prompt }
       ],
-      modalities: ["image", "text"]
+      modalities
     };
     const imageConfig = {};
     if (params.aspectRatio) {
@@ -813,22 +852,50 @@ Use a ${params.style} artistic style.`;
     if (Object.keys(imageConfig).length > 0) {
       body.image_config = imageConfig;
     }
+    const post = (requestBody) => fetch(`${OPENROUTER_API_BASE}/chat/completions`, {
+      method: "POST",
+      headers: openRouterHeaders(apiKey),
+      body: JSON.stringify(requestBody),
+      signal: (0, import_runtime5.callSignal)("image")
+    });
     try {
-      const response = await fetch(`${OPENROUTER_API_BASE}/chat/completions`, {
-        method: "POST",
-        headers: openRouterHeaders(apiKey),
-        body: JSON.stringify(body),
-        signal: (0, import_runtime5.callSignal)("image")
-      });
+      let response = await post(body);
       if (!response.ok) {
         const errorText = await response.text();
-        logger4.error("OpenRouter image generation API error", {
+        const firstStatus = response.status;
+        const mayBeImageOnly = known === void 0 && modalities.length === 2 && response.status >= 400 && response.status < 500 && response.status !== 401 && response.status !== 429 && !isOpenRouterRefusalBody(errorText);
+        if (!mayBeImageOnly) {
+          logger4.error("OpenRouter image generation API error", {
+            context: "OpenRouterImageProvider.generateImage",
+            status: response.status,
+            error: errorText,
+            model,
+            modalities
+          });
+          throw httpError(response.status, errorText);
+        }
+        logger4.debug("Retrying OpenRouter image generation with image output only", {
           context: "OpenRouterImageProvider.generateImage",
-          status: response.status,
-          error: errorText,
+          model,
+          firstStatus,
+          firstError: errorText
+        });
+        response = await post({ ...body, modalities: ["image"] });
+        if (!response.ok) {
+          const retryText = await response.text();
+          logger4.error("OpenRouter image generation API error (image output only)", {
+            context: "OpenRouterImageProvider.generateImage",
+            status: response.status,
+            error: retryText,
+            model
+          });
+          throw isOpenRouterRefusalBody(retryText) ? httpError(response.status, retryText) : httpError(firstStatus, errorText);
+        }
+        outputsByModel.set(model, ["image"]);
+        logger4.debug("Remembered OpenRouter model as image-only", {
+          context: "OpenRouterImageProvider.generateImage",
           model
         });
-        throw httpError(response.status, errorText);
       }
       const data = await response.json();
       logger4.debug("OpenRouter image generation raw response structure", {
@@ -959,8 +1026,9 @@ Use a ${params.style} artistic style.`;
   }
   /**
    * Get available image generation models.
-   * Dynamically discovers models via the OpenRouter models API by checking
-   * each model's architecture.output_modalities for "image" support.
+   * Dynamically discovers models via the OpenRouter models API, asked for
+   * image-output models (image-only ones included, #639), by checking each
+   * model's architecture.output_modalities for "image" support.
    * Returns the static list if no API key is provided; with a key, throws on
    * transport failure or an empty result so the caller can fall back to
    * `supportedModels` and label the list as built-in rather than live.
@@ -972,19 +1040,7 @@ Use a ${params.style} artistic style.`;
       });
       return [...FALLBACK_IMAGE_MODELS];
     }
-    const models = await listOpenRouterModels(apiKey);
-    const imageModels = [];
-    for (const model of models) {
-      const outputModalities = model.architecture?.output_modalities;
-      if (Array.isArray(outputModalities) && outputModalities.includes("image")) {
-        imageModels.push(model.id);
-      }
-    }
-    logger4.debug("Filtered OpenRouter model list for image output", {
-      context: "OpenRouterImageProvider.getAvailableModels",
-      listed: models.length,
-      imageModels: imageModels.length
-    });
+    const imageModels = (await this.listImageModels(apiKey)).map((m) => m.id);
     if (imageModels.length === 0) {
       throw new Error("OpenRouter listed no image-output models for this API key");
     }

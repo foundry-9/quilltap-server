@@ -1,3 +1,7 @@
+/**
+ * @jest-environment jsdom
+ */
+
 import { renderHook, act } from '@testing-library/react'
 
 jest.mock('@/lib/toast', () => ({ showErrorToast: jest.fn() }))

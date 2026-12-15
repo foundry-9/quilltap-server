@@ -11,7 +11,8 @@
 
 import { WARDROBE_SLOT_TYPES } from '@/lib/schemas/wardrobe.types';
 import type { WardrobeItemType, EquippedSlots } from '@/lib/schemas/wardrobe.types';
-import type { FileEntry } from '@/lib/schemas/file.types';
+import type { LegacyFileRow } from '@/lib/files/legacy-file-row';
+import type { FileRowFactsSource } from '@/lib/files/file-row-facts';
 import type {
   DocMountLinkAlias,
   DocMountLinkMeta,
@@ -131,7 +132,7 @@ export function upgradeLegacyEquippedSlots(
 export interface LegacyFileRowInput {
   /** The row (remapped in a new-account restore). */
   row: Pick<
-    FileEntry,
+    LegacyFileRow,
     | 'id'
     | 'originalFilename'
     | 'category'
@@ -148,7 +149,7 @@ export interface LegacyFileRowInput {
     | 'mountLinkId'
     | 'createdAt'
     | 'updatedAt'
-  >;
+  > & Partial<Pick<LegacyFileRow, 'description' | 'projectId' | 'folderPath'>>;
   /** The row's id in the backup: what the backup's text quotes. */
   archivedId: string;
   /**
@@ -182,7 +183,11 @@ export interface LegacyFileFoldResult {
   mapped: number;
   /** Of those, through an alias the backup carries. */
   viaCarriedAlias: number;
-  /** Carried rows no archived link in their store holds: restored as rows with no link. */
+  /**
+   * Carried rows no archived link in their store holds. Not restored: such a
+   * row's upload was deleted from its store while the row stayed, so it names
+   * nothing the source instance showed (refactor 4.17 Phase 11).
+   */
   unmatched: number;
   /** Mapped rows whose link the backup carries meta for (that meta stands). */
   metaCarried: number;
@@ -228,7 +233,21 @@ export interface LegacyFileFold {
 export interface CarriedFileRow {
   plan: MountBlobFileRow;
   metaRow: FileRowForLinkMeta;
+  /** What only the row knew (caption, project, recorded folder): `planFileRowFacts`' input. */
+  facts: FileRowFactsSource;
   archivedId: string;
+}
+
+/** The part of a row the facts planner reads (`planFileRowFacts`). */
+export function factsSourceOf(row: LegacyFileRowInput['row']): FileRowFactsSource {
+  return {
+    id: row.id,
+    category: row.category,
+    description: row.description ?? null,
+    projectId: row.projectId ?? null,
+    folderPath: row.folderPath ?? null,
+    createdAt: row.createdAt,
+  };
 }
 
 function emptyAliasPlanResult(): AliasPlanResult {
@@ -281,9 +300,15 @@ function rowForLinkMeta(row: LegacyFileRowInput['row']): FileRowForLinkMeta {
  *   and subjects from the row (`planLinkMetaForFileRows`) when the backup
  *   carries none for that link.
  * - A carried row no archived link holds (its store's copy was deleted while
- *   the row stayed) is restored as a row with no link, as it was in the
- *   instance the backup came from; it is not replayed, which would bring a
- *   deleted file back.
+ *   the row stayed) is counted (`unmatched`) and not restored: it is not
+ *   replayed, which would bring a deleted file back, and since refactor 4.17
+ *   Phase 11 there is no `files` row to restore it as.
+ *
+ * What only a row knew (its caption, its project, the folder a re-filed file
+ * was filed under) is not planned here: the links' captions and meta are the
+ * instance's once they land, so restore plans those facts
+ * (`planFileRowFacts`) against the landed links at the end
+ * (`applyRestoredFileFold`), from each carried row's `facts`.
  *
  * `ARCHIVE` and `BACKUP` rows are never a file in a store: they get no meta
  * (and an archive bundle's disk key sends it to the replay, as before).
@@ -313,7 +338,7 @@ export function foldLegacyFileRows(input: FoldLegacyFileRowsInput): LegacyFileFo
       originalFilename: row.originalFilename,
       createdAt: row.createdAt,
     };
-    carriedRows.push({ plan: planRow, metaRow: rowForLinkMeta(row), archivedId });
+    carriedRows.push({ plan: planRow, metaRow: rowForLinkMeta(row), facts: factsSourceOf(row), archivedId });
     const alias = carried.get(archivedId);
     if (alias && index.linkIds.has(alias.linkId)) {
       storedFiles.set(row.id, alias.linkId);

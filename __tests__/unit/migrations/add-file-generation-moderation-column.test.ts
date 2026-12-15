@@ -1,4 +1,3 @@
-/** @jest-environment node */
 /**
  * add-file-generation-moderation-column-v1 — adds `files.generationModeration` against a real in-memory SQLite database.
  */

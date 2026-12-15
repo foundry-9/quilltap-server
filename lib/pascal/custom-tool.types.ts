@@ -690,7 +690,8 @@ const WHEN_SUBJECTS_SHAPE = {
     .describe(
       'Test the invoking character\'s timed progressions, keyed "<id>.<field>" — percent, complete, remainingMs, ' +
         'state and the rest, derived from the wall clock at run start. A progression the character does not carry ' +
-        'does not match, exactly as an absent metadata key does not.'
+        'does not match, exactly as an absent metadata key does not. An open-ended progression (openEnded true, no ' +
+        'end) has no percent, remainingMs, endTime or remaining, so tests on those do not match either.'
     ),
   llm: LlmComparatorSchema.optional().describe(
     "Test the LLM consult's answer (or, via `ok`, whether it succeeded). Only valid on a tool that declares an `llm` block."

@@ -12,7 +12,7 @@
  * Runs in the parent (the wear operations are an HTTP request). One seat's
  * failure is a `warn` and never stops the others; nothing here throws.
  *
- * Design of record: docs/developer/features/disguises.md ("Memory").
+ * Design of record: docs/developer/features/complete/disguises.md ("Memory").
  *
  * @module disguises/reveal-memories
  */

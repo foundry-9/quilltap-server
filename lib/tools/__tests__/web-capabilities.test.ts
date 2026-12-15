@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `resolveProfileWebReach` (lib/tools/web-capabilities.ts): what a run on one
  * connection profile can reach on the web — `search_web` (the profile allows
  * it and a search provider has its key), native search, and curl.

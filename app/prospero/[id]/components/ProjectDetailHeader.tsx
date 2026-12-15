@@ -9,6 +9,8 @@
 import Link from 'next/link'
 import type { Project, HeaderDraft } from '../types'
 import { Icon } from '@/components/ui/icon'
+import { Glyph } from '@/components/ui/glyph'
+import { GlyphEditor } from '@/components/ui/glyph-editor'
 
 interface ProjectDetailHeaderProps {
   project: Project
@@ -18,6 +20,8 @@ interface ProjectDetailHeaderProps {
   onEditClick: () => void
   onCancelEdit: () => void
   onSave: () => void
+  /** The server's refusal of the icon's SVG, shown under its box while editing. */
+  svgError?: string | null
   /** In-view back (workspace tab). When omitted, the route Link is used. */
   onBack?: () => void
 }
@@ -31,6 +35,7 @@ export function ProjectDetailHeader({
   onEditClick,
   onCancelEdit,
   onSave,
+  svgError = null,
   onBack,
 }: ProjectDetailHeaderProps) {
   return (
@@ -49,7 +54,12 @@ export function ProjectDetailHeader({
           className="w-12 h-12 rounded-lg flex items-center justify-center text-xl"
           style={{ backgroundColor: project.color || 'var(--color-muted)' }}
         >
-          {project.icon || <Icon name="folder" className="w-6 h-6 qt-text-secondary" />}
+          <Glyph
+            svg={isEditing ? draft.iconSvg : project.iconSvg}
+            emoji={isEditing ? draft.icon : project.icon}
+            size="md"
+            fallback={<Icon name="folder" className="w-6 h-6 qt-text-secondary" />}
+          />
         </div>
         <div>
           {isEditing ? (
@@ -109,6 +119,24 @@ export function ProjectDetailHeader({
           </button>
         )}
       </div>
+      {isEditing && (
+        <div className="basis-full max-w-xl">
+          <div className="text-sm qt-text mb-2">Icon</div>
+          <GlyphEditor
+            emoji={draft.icon}
+            svg={draft.iconSvg}
+            svgError={svgError}
+            emojiPlaceholder="e.g., 📜 or 🗺️"
+            onChange={(patch) =>
+              onDraftChange({
+                ...draft,
+                ...(patch.emoji !== undefined && { icon: patch.emoji }),
+                ...(patch.svg !== undefined && { iconSvg: patch.svg }),
+              })
+            }
+          />
+        </div>
+      )}
     </div>
   )
 }

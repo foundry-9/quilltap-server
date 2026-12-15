@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The Inventory pool's within-tier order (Refactor 4.12, tier walk §5.1):
  * inside a tier the earlier mount wins — membership order for groups, the
  * official store first for the project. Before 4.12 the last mount won.

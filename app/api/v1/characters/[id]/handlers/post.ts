@@ -441,7 +441,7 @@ function hydratedPostHandlers(
         // The boot step left the tombstone's vault alone: re-address its item
         // pictures now it is live (refactor 4.17 Phase 5). Never fails the
         // rehydrate; a failure is a warning.
-        const readdressed = await readdressRehydratedVault(id, repos);
+        const readdressed = await readdressRehydratedVault(id, repos, { archiveBundleFileId: result.archiveBundleFileId });
         if (readdressed.warning) result.warnings.push(readdressed.warning);
         logger.info('[Characters v1] Character rehydrated', {
           itemPicturesReaddressed: readdressed.itemsUpdated,

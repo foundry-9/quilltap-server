@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * No per-user scoped repository layer (refactor-4-17-data-model-leftovers
  * §5.7 U2, Phase 8). Quilltap has one user, and Phase 7 moved every row saved
  * under another owner id to that user, so the scoped container that filtered

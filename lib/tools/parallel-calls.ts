@@ -51,6 +51,7 @@ export const PARALLEL_SAFE_BUILT_IN_TOOLS: ReadonlySet<string> = new Set<string>
   'lookup_group',
   'lookup_memories',
   'lookup_messages',
+  'lookup_pictures',
   'lookup_project',
   'lookup_wardrobe',
   'read_messages',

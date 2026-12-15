@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * An AsyncLocalStorage scope is process-wide (#643).
  *
  * Next may evaluate one module once per bundle. With a bare module-level

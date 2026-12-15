@@ -33,7 +33,7 @@ export const mountPoints = defineResource({
       GET: {
         default: read('List every document store with its embedded chunk count, marking the Uploads store'),
         actions: {
-          'stray-files': read('Count the files lying loose in the files directory, in no store'),
+          'stray-files': read('Count the files lying loose in the files directory, in no store, as copies of stored bytes (duplicates) or bytes held nowhere else (unique); thumbnails, archive bundles, migration archives and the directory of a project that names no store are not counted; all zeros with `waitingForStartupFiling: true` until the start-up filing has finished'),
           'search-files': read('Find documents by file name or path (the composer\'s # menu)', { query: searchFilesQuery }),
         },
       },
@@ -41,7 +41,7 @@ export const mountPoints = defineResource({
         default: write('Create a document store', { input: createMountPointSchema }),
         actions: {
           'semantic-search': read('Search document chunks by meaning; calls the embedding provider', { input: semanticSearchSchema }),
-          'settle-stray-files': destructive('File the loose files into the Uploads store, or discard them', { input: settleStrayFilesSchema }),
+          'settle-stray-files': destructive('Remove the loose files that copy stored bytes, and file the unique ones into the Uploads store under `recovered/` (`mode: file`) or delete them (`mode: discard`); 409 until the start-up filing has finished', { input: settleStrayFilesSchema }),
         },
       },
     },

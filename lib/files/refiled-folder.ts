@@ -7,20 +7,18 @@
  * backdrop under `story-backgrounds/` and a repaint under `images/history/`,
  * and the link keeps that. Three paths re-file a project-less file into
  * Quilltap Uploads under a folder of their own, so its link's folder no longer
- * says what it was: the start-up filing of disk-keyed rows and the stray-file
- * tool (`recovered/`), restore's replay (`restored/`) and the `.qtap` import
- * (`imported/`). The `/story-backgrounds/` or `/character-avatars/` folder
- * such a file was filed under survives only on its `files` row, and the link
- * meta has no folder.
+ * says what it was: the start-up filing of pre-4.17 loose files (`recovered/`),
+ * restore's replay of a pre-4.18 backup's rows (`restored/`) and the `.qtap`
+ * import (`imported/`).
  *
  * So for a link under one of those folders, and only there, the folder is
- * read from the row behind the link (its recorded link or its alias,
- * `findFileRowsForIds`), else from the link's own path below the re-filed
- * folder: from refactor 4.17 Phase 8 part 2 the `.qtap` import files a
- * project-less file under `imported/<folder>/` and writes no row, so
- * `imported/story-backgrounds/x.webp` was filed under `/story-backgrounds/`.
- * Phase 11, which drops the `files` table, must carry the rows' folders
- * before it goes.
+ * the meta's `refiledFromFolder` (written by the re-filing path; for a file
+ * re-filed before refactor 4.17 Phase 11, moved there from its retired
+ * `files` row by `move-file-row-facts-onto-links-v1`), else the folder its
+ * path records below the re-filed folder (the `.qtap` import files a
+ * project-less file under `imported/<folder>/`, so
+ * `imported/story-backgrounds/x.webp` was filed under `/story-backgrounds/`),
+ * else the link's own folder.
  *
  * Server-only.
  *
@@ -31,13 +29,17 @@ import path from 'path'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import { normalizeFolderPath } from '@/lib/files/folder-utils'
-import { findFileRowsForIds } from '@/lib/files/stored-file-ref'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
 
 const LOG_CONTEXT = 'files.refiled-folder'
 
 /** The Uploads folders a re-filing path writes under. */
 const REFILED_FOLDERS = /^(recovered|restored|imported)\//i
+
+/** True when a link's path is under a folder a re-filing path writes under. Pure. */
+export function isRefiledPath(relativePath: string): boolean {
+  return REFILED_FOLDERS.test(relativePath)
+}
 
 /**
  * The folder a link's path records below its re-filed folder
@@ -58,24 +60,24 @@ export function folderPathOfLink(relativePath: string): string {
 }
 
 /**
- * The folder each link in `links` was filed under: the folder its row
- * recorded when the link was re-filed (above) and the row recorded one, else
- * the folder its path records below the re-filed folder, else the link's own
- * folder. Never throws: a failed row read leaves the links'
- * own folders (logged).
+ * The folder each link in `links` was filed under: for a re-filed link (above)
+ * its meta's `refiledFromFolder` when it records one, else the folder its path
+ * records below the re-filed folder; for any other link its own folder. Never
+ * throws: a failed meta read leaves the links' own folders (logged).
  */
 export async function filedFolderPaths(
   links: ReadonlyArray<{ id: string; relativePath: string }>,
-  repos: Pick<RepositoryContainer, 'files' | 'docMountLinkAliases'>,
+  repos: Pick<RepositoryContainer, 'docMountLinkMeta'>,
 ): Promise<Map<string, string>> {
   const out = new Map(links.map((link) => [link.id, folderBelowRefiled(link.relativePath) ?? folderPathOfLink(link.relativePath)]))
-  const refiled = links.filter((link) => REFILED_FOLDERS.test(link.relativePath)).map((link) => link.id)
+  const refiled = links.filter((link) => isRefiledPath(link.relativePath)).map((link) => link.id)
   if (refiled.length === 0) return out
   try {
     let recorded = 0
-    for (const [linkId, row] of await findFileRowsForIds(refiled, repos)) {
-      if (row.folderPath && row.folderPath !== '/') {
-        out.set(linkId, normalizeFolderPath(row.folderPath))
+    for (const [linkId, meta] of await repos.docMountLinkMeta.findByLinkIds(refiled)) {
+      const folder = meta.refiledFromFolder ? normalizeFolderPath(meta.refiledFromFolder) : null
+      if (folder && folder !== '/') {
+        out.set(linkId, folder)
         recorded++
       }
     }

@@ -1,8 +1,8 @@
 # Dead Code Analysis Report
 
-**Last Updated**: 2026-12-12
+**Last Updated**: 2026-12-14
 **Tool Used**: knip
-**Codebase**: Quilltap v4.18-dev
+**Codebase**: Quilltap v4.19-dev
 
 ---
 
@@ -18,6 +18,28 @@ Dead code analysis is performed periodically using knip. A knip configuration fi
 | Unused Exported Types | 338 (2026-12-01, compact reporter; 341 before the sweep, 290 on 2026-11-11). 982 (2026-11-10; 984 before the sweep). 859 (2026-11-02; 860 before the sweep). 856 (2026-10-26). 915 (2026-10-13; 918 before the sweep). 768 (2026-09-04; 753 on 2026-08-26 — growth is new `z.infer` surface from the realtime, LoRA, scenario and fallback work); all reviewed — intentional plugin contracts and Zod `z.infer` data-model surface |
 | Unused Enum Members | 0 flagged as of 2026-12-01. Earlier: 4 in ErrorCode (preserved for future use; `UNAUTHORIZED` joined the list on 2026-09-04 when its only consumer, `requireAuth`, was removed) |
 | Duplicate Exports | 96 (2026-12-01). 88 (2026-11-10). 78 (2026-11-02, unchanged). 78 (2026-10-26). 68 (2026-10-13; named + default pattern and schema aliases, low priority) |
+
+---
+
+## 2026-12-14 — v4.19 release sweep (knip)
+
+Scope: changes since `rel/4.18.0`, working tree included. knip 6 with the repository's `knip.json`, `tsconfig.build.json`.
+
+knip, whole tree, before removals: **0 unused files**, **0 unused dependencies**, 2 unused devDependencies (`html-to-text`, `tsup`; kept, used by `plugins/` and `packages/`), 43 unlisted dependencies (36 on 2026-12-12; all test-only `@quilltap/plugin-sdk/*` subpath imports; kept), 1665 unused exports (1635), 1023 unused exported types (1016), 102 duplicate exports (99).
+
+### Removed
+
+- `deleteHistoryCursorsOfChat` (`lib/history/manage.ts`): no callers; a chat's sweep cursors already go with the chat by the table's `ON DELETE CASCADE`.
+- `hasReadableLines` (`lib/history/sources.ts`): no callers.
+- `isAfterLatestClose` (`lib/scene-close/stretch.ts`): no callers; `stretchThrough` makes the same check.
+- `PictureRouteRequest` (`lib/console-engine/picture-consent.ts`): an interface nothing referenced.
+
+### Kept
+
+- `encodeMountBlobPath` (`lib/files/mount-file-url.ts`) is used only in its own file; its export predates the move from `components/files/mountBlobUrl.ts`.
+- New 4.19 exports used in-module, by tests, or as schema and `z.infer` surface, as in earlier sweeps.
+
+No stubs or `TODO` markers were added in the range.
 
 ---
 
@@ -83,7 +105,7 @@ No `TODO`, `FIXME` or stub in non-test code since `rel/4.16.0`. Flagged for the 
 
 ## 2026-12-07 — Gates and tooling, Phase 6 (dead weight)
 
-Not a knip run: a hand sweep of scripts and dependencies that nothing calls ([spec](features/refactor-4-17-gates-and-tooling.md) §5.7, §5.8).
+Not a knip run: a hand sweep of scripts and dependencies that nothing calls ([spec](features/complete/refactor-4-17-gates-and-tooling.md) §5.7, §5.8).
 
 - **Dependencies removed:** `node-fetch` (its one import, in `lib/images-v2.ts`, was unused; the function uses `safeFetch`), `ts-node` (Jest 30 loads both configs under Node's native type stripping; the `"ts-node"` block in `tsconfig.json` and its `knip.json` ignore went with it) and `@types/adm-zip` (nothing imports `adm-zip`). knip had not flagged them: `node-fetch` was imported, and the other two are typings or tooling.
 - **Kept:** `openai`, which the first-party plugins lend to plugins at run time.
@@ -368,7 +390,7 @@ Verified with `npx tsc` (exit 0), `eslint` on every changed file (clean), `npm r
 | File | Why it was dead |
 |------|-----------------|
 | `lib/database/meta.ts` (+ `__tests__/unit/lib/database/migration/meta.test.ts`) | The Mongo-era "preferred backend" store. No production importer; the only thing that ever created or read the `quilltap_meta` table was this module, and `highest_app_version` (the one value the docs attribute to it) actually lives in `instance_settings` (`lib/startup/version-guard.ts`). It had been kept compiling by the `applySqlcipherKey` refactor, which is why it showed up in the since-set. `docs/developer/features/native-port-phase-0.md` used it as the worked example of the SQLCipher key path; that pointer now names `sqlcipher-key.ts`. |
-| `lib/sillytavern/persona.ts` (+ the persona `describe` in `__tests__/unit/sillytavern.test.ts`) | `importSTPersona` (already `@deprecated`), `importSTPersonaAsCharacter` (the thing it was deprecated in favour of) and `exportSTPersona` had no importer outside the test. Character and chat import/export in the same directory are live and untouched. |
+| `lib/sillytavern/persona.ts` (+ the persona `describe` in `__tests__/unit/lib/sillytavern/sillytavern.test.ts`) | `importSTPersona` (already `@deprecated`), `importSTPersonaAsCharacter` (the thing it was deprecated in favour of) and `exportSTPersona` had no importer outside the test. Character and chat import/export in the same directory are live and untouched. |
 | `hooks/useNavbarCollapse.ts` (+ `__tests__/unit/hooks/useNavbarCollapse.test.ts`) | ResizeObserver overflow hook for a navbar that no longer exists; last touched 2026-01-23, referenced by nothing but its 357-line test. |
 
 ### Removed — functions / consts / types

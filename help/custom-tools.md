@@ -262,7 +262,7 @@ Write the object, then `.metadata.`, then the key. As the whole `roll`, the fall
 
 ## Timed progress: `progress`
 
-A character can carry progressions, which are named spans of time with a start and an end, such as a recharging cannon, a pregnancy or a burning fuse. See [Character Progressions](character-progressions.md). A `progress` test asks about one, keyed `"<identifier>.<field>"`:
+A character can carry progressions, which are named spans of time with a start and an end, such as a recharging cannon, a pregnancy or a burning fuse. Some have no end and only count up, such as a child's age. See [Character Progressions](character-progressions.md). A `progress` test asks about one, keyed `"<identifier>.<field>"`:
 
 ```json
 { "when": { "progress": { "cannon.complete": { "eq": true } } },
@@ -282,6 +282,9 @@ Every field is worked out from the clock at the moment of the roll. Nothing is s
 | `name` | the progression's display name |
 | `quantity` | the current amount, when the progression fills one |
 | `public` | true when others may know of it (the default), false when private |
+| `openEnded` | true when the progression has no end and only counts up |
+
+A progression with no end is never `complete` and has no `percent`, `remainingMs`, `endTime` or `remaining`. A test on one of those fields does not match, the same as a field that does not exist. To give it an end, write an `endTime` with a `progress.` effect.
 
 The comparisons are the same eight, ANDed the same way, and `{ "$param": … }` operands work. As with metadata, a character who carries no such progression does not match, and neither does a field name that does not exist. Your final `true` row decides what that means.
 

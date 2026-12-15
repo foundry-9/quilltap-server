@@ -54,7 +54,8 @@ import { getErrorMessage } from '@/lib/error-utils';
 const logger = createServiceLogger('KnowledgeInjector');
 
 const DEFAULT_CANDIDATE_LIMIT = 5;
-const DEFAULT_INLINE_TOKEN_THRESHOLD = 500;
+/** A Knowledge file of up to this many tokens arrives whole; a longer one arrives as a pointer. */
+export const DEFAULT_INLINE_TOKEN_THRESHOLD = 500;
 const DEFAULT_MIN_SCORE = 0.3;
 const POINTER_TEASER_MAX_CHARS = 120;
 

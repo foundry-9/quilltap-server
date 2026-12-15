@@ -11,10 +11,11 @@
  * Read in two ways. By an id found in text Quilltap cannot rewrite (old
  * prose URLs, uuids a model quotes from old chat history), through
  * `resolveStoredFile(…, { fromText: true })` (`lib/files/stored-file-ref.ts`)
- * only. And by a `files` row in hand that records no `mountLinkId` (most rows
- * written before 4.17): the alias is that row's link, read by
- * `linkIdForFileRow` and by the item picture list (`listWardrobeItemImages`).
- * The boot step, restore and the backup read the whole table.
+ * only. And by the item pictures (`lib/wardrobe/item-images.ts`): an item
+ * written before 4.17 may still name a picture by a retired id, which its
+ * alias maps to the picture's link, and a transfer carries that mapping to
+ * the picture's new link. The boot step, restore and the backup read the
+ * whole table.
  *
  * Nothing here deletes. A link's aliases leave with the link, inside
  * `removeLinkTx` / `removeLinksTx` (`doc-mount-file-links.repository.ts`);
@@ -123,10 +124,9 @@ export class DocMountLinkAliasesRepository {
    * For many retired `files.id`s at once (the rows an item's picture list
    * holds), the link each was re-addressed to, **only while that link
    * exists**: a map from `legacyFileId` to `linkId`, with ids that have no
-   * live alias absent. One query. The row-in-hand answer for a `files` row
-   * with no recorded `mountLinkId` (most rows written before 4.17), never an
-   * id read from text. An unreadable table answers an empty map (the reason
-   * is logged), so a caller falls back to the row's own id.
+   * live alias absent. One query. For an item's stored picture reference,
+   * never an id read from text. An unreadable table answers an empty map
+   * (the reason is logged), so the reference names nothing.
    */
   async findLinkIdsByLegacyFileIds(legacyFileIds: readonly string[]): Promise<Map<string, string>> {
     const out = new Map<string, string>();
@@ -162,9 +162,9 @@ export class DocMountLinkAliasesRepository {
   /**
    * The retired `files.id`s re-addressed to one link, oldest alias first;
    * empty when none (or the table cannot be read; the reason is logged). The
-   * reverse of {@link findLinkIdByLegacyFileId}, for a door given a link id
-   * that needs the `files` row behind it when the row records no
-   * `mountLinkId` (`findFileRowForId`, `lib/files/stored-file-ref.ts`).
+   * reverse of {@link findLinkIdByLegacyFileId}, for an item transfer that
+   * maps the retired ids an item may still name a picture by to the
+   * picture's new link (`carryItemImages`, `lib/wardrobe/item-images.ts`).
    */
   async findLegacyFileIdsByLinkId(linkId: string): Promise<string[]> {
     try {

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Embedding jobs held for an API key (#648) against a real in-memory SQLite
  * database. Same harness as held-avatar-jobs-real-sqlite.test.ts.
  *

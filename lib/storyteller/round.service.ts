@@ -35,7 +35,7 @@ import {
   type StorytellerRound,
   type StorytellerSelection,
 } from '@/lib/schemas/storyteller.types';
-import type { MessageEvent } from '@/lib/schemas/chat.types';
+import { isParticipantPresent, isUserDrivenSeat, type MessageEvent } from '@/lib/schemas/chat.types';
 import { cardFromOutcome } from './cards';
 import { biddableSeats, chooseInvitees, type StorytellerSeat } from './invite';
 import { runWithStorytellerRoundId } from './round-context';
@@ -285,7 +285,7 @@ export async function planStorytellerRun(params: {
   }
   const chosen = [...new Set(params.participantIds)];
   if (chosen.length === 0) throw new StorytellerRoundError('Choose at least one bid, or let the round lie', 400);
-  const bids = chosen.map((id) => {
+  let bids = chosen.map((id) => {
     const bid = round.bids.find((b) => b.participantId === id);
     if (!bid || bid.status !== 'bid' || !bid.tier) {
       throw new StorytellerRoundError('Only a seat that bid to speak can be chosen', 400);
@@ -298,6 +298,37 @@ export async function planStorytellerRun(params: {
 
   const chat = await repos.chats.findById(params.chatId);
   if (!chat) throw new StorytellerRoundError('Chat not found', 404);
+
+  // The board was drawn when the round opened; seat control may have moved
+  // since (#686). A seat the operator now plays (owned or taken over), or one
+  // that was removed or made absent, is no longer the model's to speak for:
+  // drop its bid rather than write a line in the operator's voice.
+  const stillTheModels = (participantId: string): boolean => {
+    const seat = chat.participants.find((p) => p.id === participantId);
+    return !!seat
+      && seat.type === 'CHARACTER'
+      && isParticipantPresent(seat.status)
+      && !isUserDrivenSeat(seat, chat.impersonatingParticipantIds);
+  };
+  const dropped = bids.filter((bid) => !stillTheModels(bid.participantId)).map((bid) => bid.participantId);
+  if (dropped.length > 0) {
+    logger.info('Storyteller run drops seats no longer the model\'s to play', {
+      context: CONTEXT,
+      chatId: params.chatId,
+      roundId: params.roundId,
+      dropped,
+    });
+    bids = bids.filter((bid) => !dropped.includes(bid.participantId));
+    if (bids.length === 0) {
+      throw new StorytellerRoundError('The chosen seats are no longer the model\'s to play; choose another bid or let the round lie', 409);
+    }
+  }
+  logger.debug('Storyteller run seats checked against current control', {
+    context: CONTEXT,
+    chatId: params.chatId,
+    roundId: params.roundId,
+    kept: bids.map((bid) => bid.participantId),
+  });
 
   let ordered: StorytellerBid[];
   if (params.keepOrder) {
@@ -395,42 +426,58 @@ export async function runStorytellerRound(params: {
   const runOne = async (turn: StorytellerPlannedTurn, spokenSince: string[]): Promise<StorytellerTurnOutcome> => {
     const myDepth = ++depth;
     params.onTurnStart?.(turn, myDepth);
-    const outcome = await runWithStorytellerRoundId(round.id, () => params.runTurn(turn, contextFor(turn, spokenSince)));
+    let outcome: StorytellerTurnOutcome;
+    try {
+      outcome = await runWithStorytellerRoundId(round.id, () => params.runTurn(turn, contextFor(turn, spokenSince)));
+    } catch (error) {
+      // One failed turn must not strand the round or silence the speakers after it (#686).
+      logger.warn('Storyteller turn failed; the round carries on', {
+        context: CONTEXT,
+        chatId,
+        roundId: round.id,
+        participantId: turn.participantId,
+        error: getErrorMessage(error),
+      });
+      outcome = { spoke: false, yielded: false, messageId: null };
+    }
     params.onTurnEnd?.(turn, myDepth, outcome);
     if (outcome.spoke) spoken.push(turn.characterName);
     lastOutcome = outcome;
     return outcome;
   };
 
-  // The concurrent group (all at once): everyone sees the transcript as it
-  // stood at the operator's post; no one in the group answers another.
-  const concurrent = turns.filter((t) => t.concurrent);
-  if (concurrent.length > 0) {
-    const byProfile = new Map<string, StorytellerPlannedTurn[]>();
-    for (const turn of concurrent) byProfile.set(turn.profileKey, [...(byProfile.get(turn.profileKey) ?? []), turn]);
-    await Promise.all(
-      [...byProfile.values()].map((group) => mapLimited(group, STORYTELLER_CONCURRENCY_PER_PROFILE, (turn) => runOne(turn, [])))
-    );
-    if (isCurrentTurnStopped()) ended = 'stopped';
-  }
+  try {
+    // The concurrent group (all at once): everyone sees the transcript as it
+    // stood at the operator's post; no one in the group answers another.
+    const concurrent = turns.filter((t) => t.concurrent);
+    if (concurrent.length > 0) {
+      const byProfile = new Map<string, StorytellerPlannedTurn[]>();
+      for (const turn of concurrent) byProfile.set(turn.profileKey, [...(byProfile.get(turn.profileKey) ?? []), turn]);
+      await Promise.all(
+        [...byProfile.values()].map((group) => mapLimited(group, STORYTELLER_CONCURRENCY_PER_PROFILE, (turn) => runOne(turn, [])))
+      );
+      if (isCurrentTurnStopped()) ended = 'stopped';
+    }
 
-  // The sequential part (in order, or the all-at-once Act / Destroy tail).
-  if (ended === 'ran') {
-    for (const turn of turns.filter((t) => !t.concurrent)) {
-      if (isCurrentTurnStopped()) {
-        ended = 'stopped';
-        break;
-      }
-      const outcome = await runOne(turn, [...spoken]);
-      if (outcome.yielded) {
-        ended = 'yielded';
-        break;
+    // The sequential part (in order, or the all-at-once Act / Destroy tail).
+    if (ended === 'ran') {
+      for (const turn of turns.filter((t) => !t.concurrent)) {
+        if (isCurrentTurnStopped()) {
+          ended = 'stopped';
+          break;
+        }
+        const outcome = await runOne(turn, [...spoken]);
+        if (outcome.yielded) {
+          ended = 'yielded';
+          break;
+        }
       }
     }
+  } finally {
+    // Close the round whatever happened above, so it never stays `running`.
+    await withRoundLock(round.id, () => repos.storytellerRounds.markClosed(round.id, 'ran', selection));
+    publishRealtime('storytellerRounds', chatId);
   }
-
-  await withRoundLock(round.id, () => repos.storytellerRounds.markClosed(round.id, 'ran', selection));
-  publishRealtime('storytellerRounds', chatId);
   logger.info('Storyteller round closed', { context: CONTEXT, chatId, roundId: round.id, ended, spoke: spoken });
   return { ended, lastOutcome };
 }

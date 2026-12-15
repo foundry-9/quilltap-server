@@ -66,6 +66,7 @@ export { runExtractionDryRun, toExtractedCandidate, type DryRunHooks, type Extra
 export {
   HARD_CANDIDATE_CAP,
   EVENT_EXTRA_SLOT,
+  AUTOMATIC_EPISODE_KEYWORD,
   EPISODE_TARGETING,
   passCap,
   capWithEventSlot,

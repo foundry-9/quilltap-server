@@ -19,8 +19,6 @@
  *
  * Generated bundles (`*.generated.js`) are built from the server's own
  * modules and are not scanned. Comments are stripped first.
- *
- * @jest-environment node
  */
 
 'use strict';

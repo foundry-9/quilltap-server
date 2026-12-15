@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Brahma Console routes — Writing Assistant (create with mode and context,
  * set-context, save-output) and attachments (upload, discard-upload, the
  * messages route's fileId check, delete with attachments).

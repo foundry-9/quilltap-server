@@ -1,4 +1,3 @@
-/** @jest-environment node */
 /**
  * Text-block create calls for wardrobe and inventory: the block's body is the
  * item's description, and the picture field arrives under its own name

@@ -12,7 +12,7 @@
  */
 
 import type { RouteAttempt } from '@/lib/schemas/chat.types'
-import type { FileSource } from '@/lib/schemas/file.types'
+import type { FileSource } from '@/lib/schemas/mount-index.types'
 import type { WardrobeContainer } from '@/lib/wardrobe/wardrobe-container'
 import { encodeWardrobeContainer } from '@/lib/wardrobe/wardrobe-container'
 import { errorSentence } from '@/lib/api/contract/errors'

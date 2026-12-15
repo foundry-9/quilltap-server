@@ -10,6 +10,7 @@ import {
   enqueueEmbeddingGenerate,
   enqueueSceneStateTracking,
   enqueueTitleUpdate,
+  enqueueStoryBackgroundGeneration,
   getJobStatus,
   getQueueStats,
   cancelJob,
@@ -354,6 +355,31 @@ describe('held avatar refreshes', () => {
     expect(await cancelHeldAvatarRefreshes('chat-1')).toBe(1);
     expect(backgroundJobs.cancel).toHaveBeenCalledWith('held-a');
     expect(backgroundJobs.cancel).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('enqueueStoryBackgroundGeneration (#681)', () => {
+  const plain = { chatId: 'c1', imageProfileId: 'img-1', characterIds: ['char-1'] };
+  const forced = { ...plain, forceUncensored: true, excludeImageProfileIds: ['desk-d'] };
+
+  it('a "Try uncensored" request is never absorbed by an ordinary pending job', async () => {
+    queued = [{ id: 'ordinary', type: 'STORY_BACKGROUND_GENERATION', status: 'PENDING', payload: plain }];
+    const result = await enqueueStoryBackgroundGeneration(forced);
+    expect(result).toEqual({ jobId: 'job-123', isNew: true });
+    expect(backgroundJobs.create).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'STORY_BACKGROUND_GENERATION',
+      payload: expect.objectContaining({ forceUncensored: true, excludeImageProfileIds: ['desk-d'] }),
+    }));
+  });
+
+  it('a pending job of the same kind still absorbs the request', async () => {
+    queued = [
+      { id: 'ordinary', type: 'STORY_BACKGROUND_GENERATION', status: 'PENDING', payload: plain },
+      { id: 'forced', type: 'STORY_BACKGROUND_GENERATION', status: 'PENDING', payload: forced },
+    ];
+    expect(await enqueueStoryBackgroundGeneration(plain)).toEqual({ jobId: 'ordinary', isNew: false });
+    expect(await enqueueStoryBackgroundGeneration(forced)).toEqual({ jobId: 'forced', isNew: false });
+    expect(backgroundJobs.create).not.toHaveBeenCalled();
   });
 });
 

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Google key check (#485) — a key is proven by listing models, never by a
  * generation.
  *

@@ -331,6 +331,79 @@ export class EmbeddingStatusRepository extends AbstractBaseRepository<EmbeddingS
   }
 
   /**
+   * Every distinct entity id with a status row of `entityType`, any profile.
+   * Read by the prune that drops rows for entities that are gone (#624).
+   */
+  async listEntityIdsByType(entityType: EmbeddableEntityType): Promise<string[]> {
+    return this.safeQuery(
+      async () => {
+        const rows = await rawQuery<Array<{ entityId: string }>>(
+          'SELECT DISTINCT entityId FROM embedding_status WHERE entityType = ?',
+          [entityType],
+        );
+        return rows.map(r => r.entityId);
+      },
+      'Error listing embedding status entity ids',
+      { entityType },
+      []
+    );
+  }
+
+  /**
+   * Every distinct profile id that has status rows.
+   */
+  async listProfileIds(): Promise<string[]> {
+    return this.safeQuery(
+      async () => {
+        const rows = await rawQuery<Array<{ profileId: string }>>(
+          'SELECT DISTINCT profileId FROM embedding_status',
+        );
+        return rows.map(r => r.profileId);
+      },
+      'Error listing embedding status profile ids',
+      {},
+      []
+    );
+  }
+
+  /**
+   * Delete the status rows of these entities, for every profile.
+   */
+  async deleteByEntityIds(entityType: EmbeddableEntityType, entityIds: string[]): Promise<number> {
+    if (entityIds.length === 0) return 0;
+    return this.safeQuery(
+      async () => {
+        const collection = await this.getCollection();
+        let deleted = 0;
+        for (let i = 0; i < entityIds.length; i += 500) {
+          const result = await collection.deleteMany({ entityType, entityId: { $in: entityIds.slice(i, i + 500) } });
+          deleted += result.deletedCount;
+        }
+        logger.debug('Deleted embedding status rows by entity ids', { entityType, requested: entityIds.length, deleted });
+        return deleted;
+      },
+      'Error deleting embedding status by entity ids',
+      { entityType, count: entityIds.length }
+    );
+  }
+
+  /**
+   * Delete every status row of a profile (the profile is being deleted, #624).
+   */
+  async deleteByProfileId(profileId: string): Promise<number> {
+    return this.safeQuery(
+      async () => {
+        const collection = await this.getCollection();
+        const result = await collection.deleteMany({ profileId });
+        logger.debug('Deleted embedding status rows for profile', { profileId, deleted: result.deletedCount });
+        return result.deletedCount;
+      },
+      'Error deleting embedding status by profile',
+      { profileId }
+    );
+  }
+
+  /**
    * Embedding statistics for a profile: one grouped COUNT, never the rows.
    * `total` counts every row of the profile, whatever its status.
    */

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The Atlas routes (atlas spec §5.6) over the in-memory store: the factory's
  * action dispatch (an unknown action is a 400), NAME_TAKEN as a 409 with its
  * code, folders, overlaps, and transfers (a move keeps the id, a clash at the

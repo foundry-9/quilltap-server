@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The recursive watcher core shared by the document-store watcher and the
  * `files/` watcher. fs.watch reports only a path and "rename" / "change", so
  * the core resolves each event against the disk — these tests pin that

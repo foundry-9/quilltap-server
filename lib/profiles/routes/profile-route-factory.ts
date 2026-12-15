@@ -59,7 +59,7 @@ import type { VerbSpec } from '@/lib/api/contract/define';
 import type { ActionsOf } from '@/lib/api/contract/define';
 import { conflict, created, errorResponse, notFound, serverError, successResponse, badRequest } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
-import { toError } from '@/lib/error-utils';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 import { requiresBaseUrl } from '@/lib/plugins/provider-validation';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { DefaultableProfile, DefaultableProfileRepository } from '@/lib/database/repositories/defaultable-profile.repository';
@@ -148,6 +148,8 @@ export interface ProfileKindDescriptor<P extends DefaultableProfile, C extends P
    * re-embedding, `reembeddingTriggered`). `before` is null on create.
    */
   afterWrite?: (write: { profile: P; before: P | null; input: C | U; ctx: RequestContext }) => Promise<Record<string, unknown> | void>;
+  /** Side effects after a delete (embedding: the profile's status rows, #624). A failure is logged; the delete stands. */
+  afterDelete?: (deleted: { profile: P; ctx: RequestContext }) => Promise<void>;
   /** The list's order. */
   listOrder: (a: EnrichedProfileRow<P>, b: EnrichedProfileRow<P>) => number;
   /** After the sort: query-string filters and per-row extras (image `sortByCharacter`; embedding stats). */
@@ -410,6 +412,13 @@ export function createProfileItemRoutes<P extends DefaultableProfile, C extends 
       }
       await repo.delete(id);
       logger.info(`${d.logPrefix} Profile deleted`, { profileId: id, wasDefault: existing.isDefault });
+      if (d.afterDelete) {
+        try {
+          await d.afterDelete({ profile: existing, ctx });
+        } catch (error) {
+          logger.warn(`${d.logPrefix} After-delete step failed`, { profileId: id, error: getErrorMessage(error) });
+        }
+      }
       return successResponse(d.shapes.deleted);
     } catch (error) {
       logger.error(`${d.logPrefix} Error deleting profile`, { profileId: id }, toError(error));

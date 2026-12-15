@@ -123,13 +123,41 @@ const TabTitleSetterContext = createContext<WorkspaceContextValue['setTabTitle']
 
 export interface WorkspaceProviderProps {
   children: ReactNode
-  /** Scopes the localStorage key (per Quilltap instance). */
+  /** Scopes the localStorage key (per Quilltap instance, #663). */
   instanceId?: string | null
+  /**
+   * The instance's id is not known yet (the session is still loading): the
+   * saved layout is not read until it is, so a layout saved by another
+   * instance on this origin never loads here (#663).
+   */
+  scopePending?: boolean
   /** Validates persisted chat references on hydrate (dead-tab pruning). */
   isChatValid?: PruneOptions['isChatValid']
 }
 
-export function WorkspaceProvider({ children, instanceId, isChatValid }: WorkspaceProviderProps) {
+/**
+ * The saved layout for this instance. A layout saved before layouts were
+ * scoped (#663) sits under the unscoped key: the first instance to load after
+ * the upgrade takes it over (moved to its own key, the unscoped copy removed),
+ * so a second instance on the origin does not inherit it. Tabs it holds for
+ * chats this instance lacks are dropped after hydration.
+ */
+export function readScopedLayout(storage: Storage, storageKey: string, instanceId: string | null): string | null {
+  const own = storage.getItem(storageKey)
+  if (own || !instanceId) return own
+  const unscopedKey = workspaceStorageKey(null)
+  const legacy = storage.getItem(unscopedKey)
+  if (!legacy) return null
+  try {
+    storage.setItem(storageKey, legacy)
+    storage.removeItem(unscopedKey)
+  } catch {
+    // Storage full or unavailable: use the legacy layout this once.
+  }
+  return legacy
+}
+
+export function WorkspaceProvider({ children, instanceId, scopePending = false, isChatValid }: WorkspaceProviderProps) {
   // Server-safe deterministic default; real layout is hydrated after mount to
   // avoid SSR/localStorage hydration mismatches.
   const [state, dispatch] = useReducer(
@@ -163,12 +191,14 @@ export function WorkspaceProvider({ children, instanceId, isChatValid }: Workspa
     isChatValidRef.current = isChatValid
   }, [isChatValid])
 
-  // Hydrate from localStorage once, after mount.
+  // Hydrate from localStorage once, after mount and once the instance's id is
+  // known (#663: a layout saved by another instance on this origin must not
+  // load here).
   useEffect(() => {
-    if (hydratedRef.current) return
+    if (hydratedRef.current || scopePending) return
     hydratedRef.current = true
     try {
-      const raw = window.localStorage.getItem(storageKey)
+      const raw = readScopedLayout(window.localStorage, storageKey, instanceId ?? null)
       if (raw) {
         const next = hydrateWorkspaceState(
           raw,
@@ -181,7 +211,7 @@ export function WorkspaceProvider({ children, instanceId, isChatValid }: Workspa
       // Corrupt/unavailable storage — keep the default.
     }
     setHydrated(true)
-  }, [storageKey])
+  }, [storageKey, scopePending, instanceId])
 
   // Persist (debounced) after every change, but only once hydrated so we never
   // clobber a stored layout with the pre-hydration default.

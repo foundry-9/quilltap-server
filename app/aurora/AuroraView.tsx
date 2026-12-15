@@ -578,13 +578,13 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
         <form onSubmit={handleImport}>
           <div className="mb-4">
             <label htmlFor={`${fieldId}-f0`} className="mb-2 qt-label">
-              Select SillyTavern character file (PNG or JSON)
+              Select a SillyTavern character card (PNG, CharX or JSON)
             </label>
             <input
               id={`${fieldId}-f0`}
               type="file"
               name="file"
-              accept=".png,.json"
+              accept=".png,.json,.charx"
               required
               className="block w-full qt-text-small file:mr-4 file:rounded-md file:border-0 file:qt-bg-primary/20 file:px-4 file:py-2 file:font-semibold file:text-primary hover:file:qt-bg-primary/30"
             />

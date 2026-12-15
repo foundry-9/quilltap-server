@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Inform rows go into the archive and come back out again.
  *
  * `chat_informs` has no `userId` column (single-user), so nothing in the
@@ -48,6 +46,7 @@ jest.mock('@/lib/file-storage/user-uploads-bridge', () => ({
 
 jest.mock('@/lib/paths', () => ({
   getNpmPluginsDir: jest.fn(() => '/tmp/qt-informs-test-absent-plugins'),
+  getFilesDir: jest.fn(() => '/tmp/qt-backup-test-absent-files'),
   getThemesDir: jest.fn(() => '/tmp/qt-informs-test-absent-themes'),
 }));
 

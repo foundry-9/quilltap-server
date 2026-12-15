@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * Unit tests for useFormState hook
  * Tests form state management, input handling, and field updates
  */

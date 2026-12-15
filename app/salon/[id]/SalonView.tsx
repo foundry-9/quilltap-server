@@ -85,6 +85,7 @@ import { toTurnEvents } from './turn-events'
 import { appendMessageOnce } from './hooks/useSSEStreaming'
 import { useSalonAvatars } from './hooks/useSalonAvatars'
 import { useMessageReveal } from './hooks/useMessageReveal'
+import { useRoomRunControls } from './hooks/useRoomRunControls'
 import { continueAllLLMRoom } from './hooks/all-llm-pause-actions'
 import { buildRenderItems, insertGreenRoomItems } from './announcement-render-items'
 import { isOffSceneMentionIntroduction } from '@/lib/services/host-notifications/off-scene-kinds'
@@ -103,6 +104,8 @@ import { OVERLAY_TOGGLE_ATTRIBUTE } from '@/components/chat/sidebar-overlay-dism
 import type { ComposerEditorHandle } from '@/components/chat/lexical/types'
 import {
   ChatComposer,
+  SeatlessComposerNotice,
+  AutonomousRoomComposerNotice,
   VirtualizedMessageList,
   ChatModals,
 } from './components'
@@ -128,6 +131,10 @@ import { ChatHeaderBreadcrumb } from '@/components/chat/ChatHeaderBreadcrumb'
 import { ReplyAnnouncer } from '@/components/chat/ReplyAnnouncer'
 import { resolveChatSetting } from '@/lib/settings/chat-ladder'
 import { getErrorMessage } from '@/lib/error-utils'
+import { useSceneCloses, type SceneCloseView } from '@/lib/hooks/use-scene-closes'
+import { SceneCloseProvider } from '@/components/chat/scene-close/scene-close-context'
+import { showConfirmation } from '@/lib/alert'
+import { apiErrorMessage } from '@/lib/query/fetcher'
 
 export interface SalonViewProps {
   /** The conversation this Salon tab renders. */
@@ -448,7 +455,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
   })
 
   // --- Draft persistence hook ---
-  const { persistDraft, clearDraft } = useDraftPersistence({ chatId: id, setInput })
+  const { persistDraft, clearDraft, restoreDraft } = useDraftPersistence({ chatId: id, setInput })
 
   // --- Memory actions hook ---
   const memoryActions = useMemoryActions({
@@ -578,26 +585,32 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
       showErrorToast('The New Chat dialog is not available here.')
       return
     }
-    const opener = chat.participants.find((p) => p.controlledBy !== 'user')?.character
+    // Every present seat the operator plays is carried, ticked; with none, the
+    // seats they have taken over. An autonomous room's continuation is a room.
+    const isRoom = chat.chatType === 'autonomous'
+    const present = chat.participants.filter((p) => p.type === 'CHARACTER' && !p.removedAt && p.character?.id)
+    const owned = present.filter((p) => p.controlledBy === 'user')
+    const takenOver = present.filter((p) => impersonation.impersonatingParticipantIds.includes(p.id))
+    const playedSeats = isRoom ? [] : owned.length > 0 ? owned : takenOver
+    const playedIds = new Set(playedSeats.map((p) => p.id))
+    const opener = present.find((p) => !playedIds.has(p.id))?.character
     newChatModal.open({
       characterId: opener?.id,
       characterName: opener?.name,
       projectId: chat.projectId ?? undefined,
       continuationFromChatId: id,
-      initialSelectedCharacterIds: chat.participants
-        .filter((p) => p.type === 'CHARACTER' && p.controlledBy !== 'user' && !p.removedAt)
-        .map((p) => p.character?.id)
-        .filter((cid): cid is string => typeof cid === 'string' && cid.length > 0),
-      initialUserCharacterId: chat.participants
-        .find((p) => p.type === 'CHARACTER' && p.controlledBy === 'user' && !p.removedAt)
-        ?.character?.id ?? null,
+      initialSelectedCharacterIds: present
+        .filter((p) => !playedIds.has(p.id))
+        .map((p) => p.character!.id),
+      initialUserCharacterIds: playedSeats.map((p) => p.character!.id),
+      autonomous: isRoom,
       initialImageProfileId: chat.imageProfileId ?? null,
       initialAvatarGenerationEnabled: chat.avatarGenerationEnabled ?? false,
       // A spicy conversation that changes venue stays spicy by default — and
       // the new chat's Concierge bubble says so. Overridable on the form.
       initialConciergeState: getConciergeState(chat),
     })
-  }, [modals, chat, id, newChatModal])
+  }, [modals, chat, id, newChatModal, impersonation.impersonatingParticipantIds])
 
   // Two spellings of "busy": `isResponding` is a reply on the wire (stream
   // open or awaited); `isGenerating` also counts the send still being posted.
@@ -748,6 +761,23 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
   // presentation of the rotation (the same shape `turnSelectionResult` already
   // holds, recomputed from history once a message is sent); an LLM mid-stream is
   // left undisturbed so we never interrupt a generation in flight.
+  // An ordinary chat where the operator plays nobody: the server refuses a post
+  // in their voice, so the composer gives way to a notice that offers a seat.
+  const seatless = !!chat && (chat.chatType ?? 'salon') === 'salon'
+    && participantsWithImpersonation.controlledCharacters.length === 0
+  // The composer unmounts under the notice; its editor flushed what was typed
+  // into the saved draft as it went. Seed `input` from that draft now, so the
+  // composer comes back with the operator's words when they take a seat again
+  // — not with the stale `input`, whose next keystroke would overwrite the
+  // saved draft.
+  useEffect(() => {
+    if (seatless) restoreDraft()
+  }, [seatless, restoreDraft])
+  // An autonomous room: nobody has a seat and the runner never waits for the
+  // operator, so the composer gives way to the room's own controls (#670).
+  const isAutonomousRoom = chat?.chatType === 'autonomous'
+  const roomRun = useRoomRunControls(id, isAutonomousRoom, chat)
+
   const handleImpersonateAndTakeTurn = useCallback(async (participantId: string) => {
     await impersonation.handleStartImpersonation(participantId)
     if (!streamingRef.current) {
@@ -1307,6 +1337,42 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
     setConversationSearch,
   })
 
+  // --- Scene closing ---
+  // Help and console chats keep no history; Salon chats and autonomous rooms do.
+  const closesOffered = !!chat && (chat.chatType === 'salon' || chat.chatType === 'autonomous' || !chat.chatType)
+  const sceneCloses = useSceneCloses(closesOffered ? id : null)
+  const sceneCloseCharacterNames = useMemo(() => new Map(
+    participantsWithImpersonation.participantData
+      .filter(p => p.character?.id && p.character?.name)
+      .map(p => [p.character!.id, p.character!.name]),
+  ), [participantsWithImpersonation.participantData])
+  const handleCloseSceneThrough = useCallback((messageId: string) => modals.openSceneClose(messageId), [modals])
+  const handleDismissBefore = useCallback(async (messageId: string) => {
+    const ok = await showConfirmation({
+      body: 'Dismiss everything before this message? Nothing in it will be filed to any history or closed scene, and the daily sweeps will pass over it.',
+      confirmLabel: 'Dismiss earlier messages',
+      tone: 'danger',
+    })
+    if (!ok) return
+    try {
+      await sceneCloses.dismissBefore.mutateAsync(messageId)
+      showSuccessToast('Everything before that message is dismissed.')
+    } catch (err) {
+      showErrorToast(apiErrorMessage(err, 'The messages could not be dismissed'))
+    }
+  }, [sceneCloses.dismissBefore])
+  const handleRemoveClose = useCallback(async (close: SceneCloseView) => {
+    await sceneCloses.remove.mutateAsync(close.id)
+  }, [sceneCloses.remove])
+  const handleCloseSceneFromDrawer = useCallback(() => {
+    const last = [...messages].reverse().find(m => m.role !== 'TOOL')
+    if (!last) {
+      showErrorToast('There is nothing in this chat to close yet.')
+      return
+    }
+    modals.openSceneClose(last.id)
+  }, [messages, modals])
+
   // --- Reattribute handler ---
   const handleReattribute = useCallback((messageId: string) => {
     const message = messages.find(m => m.id === messageId)
@@ -1469,6 +1535,13 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
         {greenRoom.pinned && (
           <GreenRoomPanel state={greenRoom.pinned} onToggle={greenRoom.toggle} onClose={greenRoom.dock} />
         )}
+        <SceneCloseProvider
+          closes={closesOffered ? sceneCloses.closes : []}
+          onCloseThrough={handleCloseSceneThrough}
+          onDismissBefore={handleDismissBefore}
+          onRemoveClose={handleRemoveClose}
+          characterNames={sceneCloseCharacterNames}
+        >
         <VirtualizedMessageList
           messages={renderMessages}
           renderItems={renderItems}
@@ -1531,6 +1604,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
           showScrollToBottom={isSettled && !isAtBottom}
           onScrollToBottom={scrollToBottom}
         />
+        </SceneCloseProvider>
 
         {/* Speaker Selector - shown when controlling multiple characters */}
         {participantsWithImpersonation.controlledCharacters.length >= 2 && (
@@ -1659,135 +1733,160 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
             researcher is doing while this chat waits on it. Empty otherwise. */}
         <AgentRunLog scope={id} variant="strip" />
 
-        {/* Chat Composer */}
-        <ChatComposer
-          id={id}
-          speakingAs={speakingAsSeat}
-          voiceRehearsal={impersonationVoiceCue}
-          mentionPriorityCharacterIds={castCharacterIds}
-          input={input}
-          setInput={setInput}
-          // Bug 67: in raw-source view the textarea is the visible surface and
-          // the editor bridge is suspended, so `input` — not the editor's
-          // presence flag — is what decides whether there is anything to send.
-          hasContent={resolveComposerHasContent(modals.showPreview, input, hasComposerContent)}
-          onContentChange={handleComposerContentChange}
-          onPersistDraft={persistDraft}
-          attachedFiles={attachedFiles}
-          onRemoveAttachedFile={removeAttachedFile}
-          pendingToolResults={pendingToolResults}
-          onRemovePendingToolResult={handleRemovePendingToolResult}
-          inputRef={inputRef}
-          disabled={sseStreaming.sending || regenerationController.isRegenerating}
-          sending={sseStreaming.sending}
-          streamInFlight={sseStreaming.isStreamInFlight}
-          hasActiveCharacters={participantsWithImpersonation.hasActiveCharacters}
-          streaming={sseStreaming.streaming}
-          waitingForResponse={sseStreaming.waitingForResponse}
-          // A regeneration owns the strip while it runs; nothing else can be
-          // generating at the same time, so there is no contest for it.
-          responseStatus={regenerationController.regenerationStatus ?? sseStreaming.responseStatus}
-          showSource={modals.showPreview}
-          setShowSource={modals.setShowPreview}
-          uploadingFile={uploadingFile}
-          toolExecutionStatus={sseStreaming.toolExecutionStatus}
-          onDismissToolExecutionStatus={sseStreaming.dismissToolExecutionStatus}
-          customToolsAvailable={customToolsAvailable}
-          onCustomToolsClick={() => modals.openCustomTool()}
-          onOpenRunTool={modals.openRunTool}
-          onOpenCustomTool={modals.openCustomTool}
-          onSlashToolRan={fetchChat}
-          slashDefaultCharacterId={slashDefaultCharacterId}
-          roleplayTemplateId={chat?.roleplayTemplateId}
-          proseMode={composerProseMode}
-          documentEditingMode={chatControls.documentEditingMode}
-          onToggleDocumentEditingMode={chatControls.handleToggleDocumentEditingMode}
-          onOpenDocumentClick={() => setShowDocumentPicker(true)}
-          isDocumentModeActive={documentModeHook.documentMode !== 'normal'}
-          onSubmit={(e, submitOpts) => {
-            const establishedFact = !!submitOpts?.establishedFact
-            // Read the live text straight from the editor handle — page `input`
-            // intentionally lags while typing (that's the decoupling). Except in
-            // raw-source view (bug 67), where the textarea is the edited surface
-            // and the editor's bridge is suspended: its handle still holds the
-            // pre-toggle document, so send what the writer can see.
-            const text = resolveComposerSubmitText(
-              modals.showPreview,
-              input,
-              inputRef.current?.getMarkdown(),
-            )
-            const sendArgs = {
-              setInput: clearComposerInput,
-              setPendingToolResults,
-              clearDraft,
-              persistDraft,
-            }
-            // Deus Ex Machina: a fact needs words, and the server refuses one
-            // without them. Nothing is cleared, and the composer stays armed.
-            if (establishedFact && !text.trim()) {
-              e.preventDefault()
-              showInfoToast('A fact must be written down — attachments alone cannot be established.')
-              return false
-            }
-            // In Their Own Words takes the submit over when it is armed; it has
-            // already called preventDefault and nothing has been cleared. It
-            // never takes an established fact: the exact words are what is true.
-            if (
-              impersonationVoice.intercept(e, {
+        {/* Chat Composer — or, in an autonomous room, the room's controls
+            (#670); or, where the operator plays nobody in an ordinary chat,
+            the notice that offers them a seat (#671). */}
+        {isAutonomousRoom ? (
+          <AutonomousRoomComposerNotice
+            runState={roomRun.runState}
+            runStateMessage={roomRun.runStateMessage}
+            runBusy={roomRun.busy}
+            onRunAction={roomRun.run}
+            llmSeats={participantsWithImpersonation.llmParticipants.map((p) => ({ id: p.id, name: p.characterName }))}
+            onTakeOver={handleImpersonateAndTakeTurn}
+            onInform={modals.openInform}
+            onInsertAnnouncement={modals.openInsertAnnouncement}
+            onGenerateImage={modals.openStandaloneGenerateImage}
+            onEditRoom={modals.openEditEnclave}
+            disabled={isGenerating}
+          />
+        ) : seatless ? (
+          <SeatlessComposerNotice
+            llmSeats={participantsWithImpersonation.llmParticipants.map((p) => ({ id: p.id, name: p.characterName }))}
+            onTakeOver={handleImpersonateAndTakeTurn}
+            onAddCharacter={modals.openAddCharacterAsUser}
+            disabled={isGenerating}
+          />
+        ) : (
+          <ChatComposer
+            id={id}
+            speakingAs={speakingAsSeat}
+            voiceRehearsal={impersonationVoiceCue}
+            mentionPriorityCharacterIds={castCharacterIds}
+            input={input}
+            setInput={setInput}
+            // Bug 67: in raw-source view the textarea is the visible surface and
+            // the editor bridge is suspended, so `input` — not the editor's
+            // presence flag — is what decides whether there is anything to send.
+            hasContent={resolveComposerHasContent(modals.showPreview, input, hasComposerContent)}
+            onContentChange={handleComposerContentChange}
+            onPersistDraft={persistDraft}
+            attachedFiles={attachedFiles}
+            onRemoveAttachedFile={removeAttachedFile}
+            pendingToolResults={pendingToolResults}
+            onRemovePendingToolResult={handleRemovePendingToolResult}
+            inputRef={inputRef}
+            disabled={sseStreaming.sending || regenerationController.isRegenerating}
+            sending={sseStreaming.sending}
+            streamInFlight={sseStreaming.isStreamInFlight}
+            hasActiveCharacters={participantsWithImpersonation.hasActiveCharacters}
+            streaming={sseStreaming.streaming}
+            waitingForResponse={sseStreaming.waitingForResponse}
+            // A regeneration owns the strip while it runs; nothing else can be
+            // generating at the same time, so there is no contest for it.
+            responseStatus={regenerationController.regenerationStatus ?? sseStreaming.responseStatus}
+            showSource={modals.showPreview}
+            setShowSource={modals.setShowPreview}
+            uploadingFile={uploadingFile}
+            toolExecutionStatus={sseStreaming.toolExecutionStatus}
+            onDismissToolExecutionStatus={sseStreaming.dismissToolExecutionStatus}
+            customToolsAvailable={customToolsAvailable}
+            onCustomToolsClick={() => modals.openCustomTool()}
+            onOpenRunTool={modals.openRunTool}
+            onOpenCustomTool={modals.openCustomTool}
+            onSlashToolRan={fetchChat}
+            slashDefaultCharacterId={slashDefaultCharacterId}
+            roleplayTemplateId={chat?.roleplayTemplateId}
+            proseMode={composerProseMode}
+            documentEditingMode={chatControls.documentEditingMode}
+            onToggleDocumentEditingMode={chatControls.handleToggleDocumentEditingMode}
+            onOpenDocumentClick={() => setShowDocumentPicker(true)}
+            isDocumentModeActive={documentModeHook.documentMode !== 'normal'}
+            onSubmit={(e, submitOpts) => {
+              const establishedFact = !!submitOpts?.establishedFact
+              // Read the live text straight from the editor handle — page `input`
+              // intentionally lags while typing (that's the decoupling). Except in
+              // raw-source view (bug 67), where the textarea is the edited surface
+              // and the editor's bridge is suspended: its handle still holds the
+              // pre-toggle document, so send what the writer can see.
+              const text = resolveComposerSubmitText(
+                modals.showPreview,
+                input,
+                inputRef.current?.getMarkdown(),
+              )
+              const sendArgs = {
+                setInput: clearComposerInput,
+                setPendingToolResults,
+                clearDraft,
+                persistDraft,
+              }
+              // Deus Ex Machina: a fact needs words, and the server refuses one
+              // without them. Nothing is cleared, and the composer stays armed.
+              if (establishedFact && !text.trim()) {
+                e.preventDefault()
+                showInfoToast('A fact must be written down — attachments alone cannot be established.')
+                return false
+              }
+              // In Their Own Words takes the submit over when it is armed; it has
+              // already called preventDefault and nothing has been cleared. It
+              // never takes an established fact: the exact words are what is true.
+              if (
+                impersonationVoice.intercept(e, {
+                  text,
+                  seat: speakingSeat,
+                  seatTarget: rehearsalTarget,
+                  mode: impersonationVoiceMode,
+                  impersonatingParticipantIds: impersonation.impersonatingParticipantIds,
+                  attachedFiles,
+                  pendingToolResults,
+                  sendArgs,
+                  establishedFact,
+                })
+              ) {
+                return
+              }
+              void sseStreaming.sendMessage(
+                e,
                 text,
-                seat: speakingSeat,
-                seatTarget: rehearsalTarget,
-                mode: impersonationVoiceMode,
-                impersonatingParticipantIds: impersonation.impersonatingParticipantIds,
+                sendArgs.setInput,
                 attachedFiles,
                 pendingToolResults,
-                sendArgs,
-                establishedFact,
-              })
-            ) {
-              return
-            }
-            void sseStreaming.sendMessage(
-              e,
-              text,
-              sendArgs.setInput,
-              attachedFiles,
-              pendingToolResults,
-              sendArgs.setPendingToolResults,
-              sendArgs.clearDraft,
-              sendArgs.persistDraft,
-              establishedFact ? { establishedFact: true } : undefined,
-            )
-          }}
-          onFileSelect={handleFileSelect}
-          onImagePaste={async (file: File) => {
-            try {
-              const success = await uploadFile(file)
-              if (success) {
-                showSuccessToast('Image pasted and attached')
+                sendArgs.setPendingToolResults,
+                sendArgs.clearDraft,
+                sendArgs.persistDraft,
+                establishedFact ? { establishedFact: true } : undefined,
+              )
+            }}
+            onFileSelect={handleFileSelect}
+            onImagePaste={async (file: File) => {
+              try {
+                const success = await uploadFile(file)
+                if (success) {
+                  showSuccessToast('Image pasted and attached')
+                }
+              } catch (err) {
+                showErrorToast(getErrorMessage(err, 'Failed to upload pasted image'))
               }
-            } catch (err) {
-              showErrorToast(getErrorMessage(err, 'Failed to upload pasted image'))
-            }
-          }}
-          onLibraryFileClick={modals.openLibraryFilePicker}
-          onStandaloneGenerateImageClick={modals.openStandaloneGenerateImage}
-          onInsertAnnouncementClick={modals.openInsertAnnouncement}
-          onComposeMailClick={modals.openComposeMail}
-          onInformClick={modals.openInform}
-          informParticipantNames={participantNames}
-          onStopStreaming={sseStreaming.stopStreaming}
-          onToggleRaisedHand={sseStreaming.toggleRaisedHand}
-          handRaised={sseStreaming.handRaised}
-          handStatus={sseStreaming.handStatus}
-          onDismissHandStatus={sseStreaming.dismissHandStatus}
-          canRaiseHand={!participantsWithImpersonation.isSingleCharacterChat && chat?.chatType !== 'autonomous'}
-          stopping={sseStreaming.stopping}
-          onPendingToolResult={handleAddPendingToolResult}
-          narrationDelimiters={narrationDelimiters}
-          onOpenTerminalClick={handleOpenTerminal}
-          isTerminalModeActive={isTerminalModeActive}
-        />
+            }}
+            onLibraryFileClick={modals.openLibraryFilePicker}
+            onStandaloneGenerateImageClick={modals.openStandaloneGenerateImage}
+            onInsertAnnouncementClick={modals.openInsertAnnouncement}
+            onComposeMailClick={modals.openComposeMail}
+            onInformClick={modals.openInform}
+            informParticipantNames={participantNames}
+            onStopStreaming={sseStreaming.stopStreaming}
+            onToggleRaisedHand={sseStreaming.toggleRaisedHand}
+            handRaised={sseStreaming.handRaised}
+            handStatus={sseStreaming.handStatus}
+            onDismissHandStatus={sseStreaming.dismissHandStatus}
+            canRaiseHand={!participantsWithImpersonation.isSingleCharacterChat && !isAutonomousRoom}
+            stopping={sseStreaming.stopping}
+            onPendingToolResult={handleAddPendingToolResult}
+            narrationDelimiters={narrationDelimiters}
+            onOpenTerminalClick={handleOpenTerminal}
+            isTerminalModeActive={isTerminalModeActive}
+          />
+        )}
             </>
           }
           documentPanes={documentModeHook.openDocs.map((entry) => ({
@@ -1973,6 +2072,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
           }}
           onToolSettingsClick={modals.openToolSettings}
           onRunToolClick={() => modals.openRunTool()}
+          onCloseSceneClick={closesOffered ? handleCloseSceneFromDrawer : undefined}
           storyBackgroundsEnabled={chatSettings?.storyBackgroundsSettings?.enabled ?? false}
           onRegenerateBackgroundClick={chatControls.handleRegenerateBackground}
           // Visibility section
@@ -2007,7 +2107,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
           onRebuildSummaryClick={summaryActions.handleRebuildSummary}
           galleryCount={chatGalleryTotal}
           onGalleryClick={modals.openGallery}
-          isAutonomousRoom={chat?.chatType === 'autonomous'}
+          isAutonomousRoom={isAutonomousRoom}
           onEditEnclaveClick={modals.openEditEnclave}
           // Edit Content section
           onSearchReplaceClick={modals.openSearchReplace}

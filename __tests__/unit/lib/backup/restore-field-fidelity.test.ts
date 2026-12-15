@@ -79,6 +79,7 @@ jest.mock('@/lib/file-storage/library-file-writer', () => ({
 
 jest.mock('@/lib/paths', () => ({
   getNpmPluginsDir: jest.fn(() => '/tmp/qt-test-plugins'),
+  getFilesDir: jest.fn(() => '/tmp/qt-backup-test-absent-files'),
   getThemesDir: jest.fn(() => '/tmp/qt-test-themes'),
 }))
 
@@ -1453,9 +1454,10 @@ describe('restore field fidelity — 4.14 data-model additions', () => {
 
     await restore('/tmp/backup.zip', { mode: MODE })
 
-    expect(filesCreate).toHaveBeenCalledTimes(1)
-    expect(filesCreate.mock.calls[0][0]).toHaveProperty('generationModeration', 'uncensored-failover')
-    expect(filesCreate.mock.calls[0][1]).toEqual({ id: 'file-1' })
+    // The replayed row's meta rides with its write; no `files` row (refactor 4.17 Phase 11).
+    expect(filesCreate).not.toHaveBeenCalled()
+    expect(mockedWriteBytes).toHaveBeenCalledTimes(1)
+    expect(mockedWriteBytes.mock.calls[0][0].meta).toHaveProperty('generationModeration', 'uncensored-failover')
   })
 })
 

@@ -3,8 +3,6 @@
  *
  * The flag was parsed as `parseInt(value, 10) || 100`, and 0 is falsy, so the
  * documented "0 = full file" became the default of 100 lines.
- *
- * @jest-environment node
  */
 
 'use strict';

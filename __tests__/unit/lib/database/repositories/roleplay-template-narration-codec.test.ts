@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * narrationDelimiters storage codec: a pair and a null must survive the SQLite
  * round trip, and legacy raw rows must still read correctly.
  */

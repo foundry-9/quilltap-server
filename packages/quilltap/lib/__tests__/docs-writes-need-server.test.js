@@ -18,8 +18,6 @@
  *
  * That the offline write helpers stay gone is held by the no-hand-twins gate
  * (`__tests__/unit/cli/cli-no-hand-twins.test.ts`).
- *
- * @jest-environment node
  */
 
 'use strict';

@@ -33,7 +33,7 @@ import { markMailAlertsDelivered, type MailAlertsOwed } from '@/lib/post-office/
 import { postHostTurnPassAnnouncement, postHostTurnYieldAnnouncement } from '@/lib/services/host-notifications/writer'
 import { flushPendingWardrobeAnnouncements } from '@/lib/wardrobe/outfit-change-effects'
 import { flushPendingInventoryAnnouncements } from '@/lib/inventory/equip-effects'
-import { extractFinishReason } from '@/lib/llm/extract-finish-reason'
+import { extractFinishReason, extractRefusalText } from '@/lib/llm/extract-finish-reason'
 import { isModerationFinishReason } from '@/lib/llm/moderation-finish-reason'
 import type { ToolExecutionContext } from '@/lib/chat/tool-executor'
 import type { getRepositories } from '@/lib/repositories/factory'
@@ -500,13 +500,19 @@ function closeStopped(params: SettleTurnParams): ProcessMessageResult {
  */
 function closeEmpty(params: SettleTurnParams): ProcessMessageResult {
   const { streaming, recovery, conciergePolicy } = params
-  const finishReason = extractFinishReason(streaming.rawResponse)
+  // The refusing call's own testimony, kept by the recovery: a chain walk
+  // clears `streaming.rawResponse` on its way out, so the buffers alone would
+  // lose the finish reason and the refusal sentence (bug 93, #640).
+  const testimony = recovery.refusalTestimony
+  const finishReason = testimony ? testimony.finishReason : extractFinishReason(streaming.rawResponse)
+  const refusalText = testimony ? testimony.refusalText : extractRefusalText(streaming.rawResponse)
   const emptyReason = getEmptyResponseReason({
     uncensoredRetryAttempted: recovery.uncensoredRetryAttempted,
     sameProviderRetryAttempted: recovery.sameProviderRetryAttempted,
     contentWasFlaggedDangerous: params.contentWasFlaggedDangerous,
     chainAttempts: recovery.chainAttempts,
     finishReason,
+    refusalText,
     provider: streaming.effectiveProfile.provider,
     modelName: streaming.effectiveProfile.modelName,
   })
@@ -521,6 +527,8 @@ function closeEmpty(params: SettleTurnParams): ProcessMessageResult {
     })),
     finishReason,
     moderationRefusal: isModerationFinishReason(finishReason),
+    hasRefusalText: !!refusalText,
+    testimonyKeptByRecovery: !!testimony,
     conciergeSource: conciergePolicy.source,
     conciergeState: conciergePolicy.state,
     provider: streaming.effectiveProfile.provider,

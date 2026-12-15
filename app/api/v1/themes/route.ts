@@ -25,7 +25,7 @@ import {
   installRegistrySchema,
   removeSourceSchema,
 } from '@/lib/api/contract/schemas/themes';
-import { createContextFreeHandler } from '@/lib/api/middleware';
+import { createContextFreeHandler, whenServerReady } from '@/lib/api/middleware';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 // Dynamic imports prevent Turbopack from tracing the extensive filesystem
 // operations in the plugin/theme systems into the NFT list
@@ -81,9 +81,12 @@ export const GET = createContextFreeHandler(async (request: NextRequest) => {
       request,
       API['/api/v1/themes'].GET,
       {
-        registry: () => handleGetRegistry(request),
-        'registry-sources': () => handleGetRegistrySources(),
-        updates: () => handleGetUpdates(),
+        // The registry actions wait for the instance like any other route's;
+        // only the plain list answers before unlock (the theme provider
+        // reads it on every screen, the unlock and start-up screens included).
+        registry: () => whenServerReady('GET /api/v1/themes?action=registry', () => handleGetRegistry(request)),
+        'registry-sources': () => whenServerReady('GET /api/v1/themes?action=registry-sources', () => handleGetRegistrySources()),
+        updates: () => whenServerReady('GET /api/v1/themes?action=updates', () => handleGetUpdates()),
       },
       () => handleGetThemes()
     );
@@ -169,15 +172,20 @@ async function handleGetUpdates() {
  */
 export const POST = createContextFreeHandler(async (request: NextRequest) => {
   try {
-    await ensureInitialized();
+    // Installs, source changes and refreshes write the instance's themes
+    // directory, so they wait until it is unlocked and started, like any
+    // other write.
+    return await whenServerReady('POST /api/v1/themes', async () => {
+      await ensureInitialized();
 
-    return await dispatchAction(request, API['/api/v1/themes'].POST, {
-      install: () => handleInstall(request),
-      'install-from-url': () => handleInstallFromUrl(request),
-      'add-source': () => handleAddSource(request),
-      'remove-source': () => handleRemoveSource(request),
-      refresh: () => handleRefresh(),
-      'install-registry': () => handleInstallFromRegistryAction(request),
+      return dispatchAction(request, API['/api/v1/themes'].POST, {
+        install: () => handleInstall(request),
+        'install-from-url': () => handleInstallFromUrl(request),
+        'add-source': () => handleAddSource(request),
+        'remove-source': () => handleRemoveSource(request),
+        refresh: () => handleRefresh(),
+        'install-registry': () => handleInstallFromRegistryAction(request),
+      });
     });
   } catch (error) {
     logger.error(

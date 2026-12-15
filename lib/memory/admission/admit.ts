@@ -17,8 +17,13 @@
  *     reinforces it instead of inserting a twin (bug 209), and the count moves
  *     only through the atomic `incrementReinforcement`.
  *
- * Three guards keep the parent half honest:
+ * Four guards keep the parent half honest:
  *
+ *  - **No memory for an archived holder.** Once a character's `archivedAt` is
+ *    set the archive prunes what its bundle carries; a memory admitted after
+ *    that is in no bundle and lands on a tombstone (#675). The parent reads
+ *    the holder's row afresh under the lock (a job child's read is buffered
+ *    and may be stale) and rejects the write (`holder-archived`).
  *  - **One admission per character at a time.** Search → decide → write spans
  *    several awaits; two jobs admitting for one character would each miss the
  *    other's new row and both insert. A per-character lock serialises them.
@@ -89,6 +94,12 @@ export interface AdmitOptions {
    * inserts are neighbours too (`dry-run-book.ts`).
    */
   dryRunBook?: DryRunBook
+  /**
+   * Rows the caller is about to retire (a scene close's automatic episodes):
+   * searched past, so the candidate never folds into or links to a row that
+   * will not survive the caller's own job.
+   */
+  searchPast?: readonly string[]
 }
 
 /** What the child hands the parent over host-RPC (`admitMemory`). Structured-clone safe. */
@@ -109,6 +120,8 @@ export interface AdmitPreparedRequest {
   dryRun?: boolean
   /** Not counted towards the rate limit; see {@link AdmitOptions.backfill}. */
   backfill?: boolean
+  /** Rows searched past; see {@link AdmitOptions.searchPast}. */
+  searchPast?: string[]
 }
 
 /** The candidate's text, for neighbours the index cannot compare (bug 237). */
@@ -116,7 +129,7 @@ function neighbourProbe(row: AdmissionRow, userId: string): NeighbourProbe {
   return { text: `${row.summary}\n${row.content}`, userId }
 }
 
-function rejected(reason: 'embedding-failed' | 'empty', notes: string[], attempts: number): AdmissionOutcome {
+function rejected(reason: 'embedding-failed' | 'empty' | 'holder-archived', notes: string[], attempts: number): AdmissionOutcome {
   return {
     action: { kind: 'reject', reason },
     memory: null,
@@ -219,6 +232,7 @@ export async function admitRow(row: AdmissionRow, opts: AdmitOptions): Promise<A
       notes,
       ...(opts.dryRun ? { dryRun: true } : {}),
       ...(opts.backfill ? { backfill: true } : {}),
+      ...(opts.searchPast && opts.searchPast.length > 0 ? { searchPast: [...opts.searchPast] } : {}),
     }
     let outcome: AdmissionOutcome
     if (opts.dryRun && !isJobChild()) {
@@ -271,6 +285,21 @@ function recordAdmission(key: string, outcome: AdmissionOutcome, now: number): v
   for (const [oldest, entry] of admissionLedger) {
     if (admissionLedger.size <= ADMISSION_LEDGER_MAX && now - entry.at <= ADMISSION_LEDGER_TTL_MS) break
     admissionLedger.delete(oldest)
+  }
+}
+
+/**
+ * Whether the holder is archived, read on the parent's own connection. A read
+ * that fails does not block admission (logged): the archive's prune keeps
+ * anything its bundle does not carry, so a memory let through is not lost.
+ */
+async function holderIsArchived(characterId: string): Promise<boolean> {
+  try {
+    const holder = await getRepositories().characters.findByIdRaw(characterId)
+    return !!holder?.archivedAt
+  } catch (error) {
+    log.debug('Could not read the holder before admission; admitting', { characterId, error: getErrorMessage(error) })
+    return false
   }
 }
 
@@ -330,6 +359,13 @@ export async function admitPrepared(request: AdmitPreparedRequest): Promise<Admi
       }
     }
 
+    if (await holderIsArchived(characterId)) {
+      log.info('Memory not admitted: its holder is archived', { characterId, source: row.source, keyed: !!idempotencyKey })
+      const outcome = rejected('holder-archived', [...request.notes, 'holder is archived; nothing written'], request.embeddingAttempts)
+      if (idempotencyKey) recordAdmission(idempotencyKey, outcome, now)
+      return outcome
+    }
+
     const notes = [...request.notes]
     let trace: AdmissionTrace | null = null
     let applied: Applied | null = null
@@ -337,8 +373,13 @@ export async function admitPrepared(request: AdmitPreparedRequest): Promise<Admi
     let bestCosine: number | null = null
 
     const thresholds = admissionThresholdsForProvider(request.embeddingProvider)
+    const searchPast = request.searchPast && request.searchPast.length > 0 ? new Set(request.searchPast) : null
+    if (searchPast) log.debug('Admission searches past rows the caller is retiring', { characterId, count: searchPast.size })
     for (let attempt = 0; attempt < 2 && !applied; attempt++) {
-      const gathered = await gatherNeighbours(characterId, embedding, { probe: neighbourProbe(row, userId) })
+      const gathered = await gatherNeighbours(characterId, embedding, {
+        probe: neighbourProbe(row, userId),
+        ...(searchPast ? { exclude: searchPast } : {}),
+      })
       const decision = decideAdmission({
         candidate: {
           holderId: characterId,

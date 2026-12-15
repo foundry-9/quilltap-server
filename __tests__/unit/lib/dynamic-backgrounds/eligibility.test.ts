@@ -1,12 +1,10 @@
 /**
- * @jest-environment node
- *
  * filterForCollage (lib/dynamic-backgrounds/eligibility.ts): the one judge of
  * whether a picture may hang in a collage (spec §5).
  */
 
 import { filterForCollage } from '@/lib/dynamic-backgrounds/eligibility'
-import type { GenerationModeration } from '@/lib/schemas/file.types'
+import type { GenerationModeration } from '@/lib/schemas/mount-index.types'
 
 const sha = (c: string) => c.repeat(64)
 

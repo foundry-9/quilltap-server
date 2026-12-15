@@ -88,6 +88,7 @@ import {
   emptyTerminal,
 } from './phase3-ledgers';
 import { collectScriptorium, emptyScriptorium } from './phase4-scriptorium';
+import { collectContentProblems, emptyContentProblems } from './phase4-content-problems';
 import { collectPersonae, emptyPersonae } from './phase5-personae';
 import { collectWireRecords, emptyWireRecords } from './phase6-wire-records';
 import { renderAlmanackMarkdown } from './render';
@@ -202,9 +203,14 @@ export async function generateAlmanackData(
 
   // --- Phase 4: Touring the Scriptorium -----------------------------------
   announce(progress, 'scriptorium');
-  const scriptorium = await collect('scriptorium', emptyScriptorium(), () =>
-    collectScriptorium(userId, chatBreakdown.chatsWithNonEmptyState),
-  );
+  // The content-problems check reads the same stores, so it rides in this
+  // phase, in parallel with the tour.
+  const [scriptorium, contentProblems] = await Promise.all([
+    collect('scriptorium', emptyScriptorium(), () =>
+      collectScriptorium(userId, chatBreakdown.chatsWithNonEmptyState),
+    ),
+    collect('contentProblems', emptyContentProblems(), () => collectContentProblems(userId)),
+  ]);
 
   // --- Phase 5: Assembling the dramatis personae --------------------------
   announce(progress, 'personae');
@@ -258,6 +264,7 @@ export async function generateAlmanackData(
     storageStats,
 
     scriptorium,
+    contentProblems,
 
     personae,
 

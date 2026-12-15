@@ -165,11 +165,5 @@ export interface CharacterVaultSummary {
   name: string
 }
 
-/** Lightweight group descriptor for the header badges (color + emoji). */
-export interface GroupBadge {
-  id: string
-  name: string
-  description?: string | null
-  color?: string | null
-  icon?: string | null
-}
+/** The group-membership badge shape; one source in `lib/groups/group-badge.types.ts`. */
+export type { GroupBadge } from '@/lib/groups/group-badge.types'

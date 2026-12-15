@@ -9,6 +9,7 @@ import { dispatchAction } from '@/lib/api/middleware/actions';
 import { handlePutDefault, handleSetState } from '../actions';
 import type { RequestContext } from '@/lib/api/middleware';
 import { API } from '@/lib/api/contract';
+import { handleGetHistory, handleHistoryFiling, handleHistorySweepNow, handlePutHistory } from '@/lib/history/routes/owner-history-actions';
 
 /**
  * PUT handler for individual group
@@ -24,7 +25,10 @@ export async function handlePut(
   return dispatchAction(
     req,
     API['/api/v1/groups/[id]'].PUT,
-    { 'set-state': () => handleSetState(req, groupId, ctx) },
+    {
+      'set-state': () => handleSetState(req, groupId, ctx),
+      history: () => handlePutHistory(req, 'group', groupId),
+    },
     () => handlePutDefault(req, groupId, ctx)
   );
 }

@@ -63,6 +63,8 @@ export const queryKeys = {
     lists: ['chats', 'list'] as const,
     list: (filters?: Filters) => ['chats', 'list', filters ?? {}] as const,
     detail: (id: string) => ['chats', 'detail', id] as const,
+    /** Which of these chat ids exist (`?action=existing`), asked once after the workspace restores its tabs (#663). */
+    existing: (ids: readonly string[]) => ['chats', 'existing', [...ids].sort()] as const,
     state: (id: string) => ['chats', id, 'state'] as const,
     photoAlbums: (id: string) => ['chats', id, 'photo-albums'] as const,
     /** Document stores this chat can reach (`?action=accessible-stores`); `all` = "Look everywhere". */
@@ -77,6 +79,10 @@ export const queryKeys = {
      * answer, which is what stops them disagreeing (bug 129).
      */
     gallery: (id: string) => ['chats', id, 'gallery'] as const,
+    /** A chat's scene closes, for the transcript dividers (`?action=scene-closes`). */
+    sceneCloses: (id: string) => ['chats', 'scene-closes-all', id] as const,
+    /** Prefix of every chat's scene-close list; the `histories` topic refreshes them. */
+    sceneClosesAll: ['chats', 'scene-closes-all'] as const,
     /**
      * Pending Inform batches for one conversation, from `?action=informs`.
      * Drives the composer's "Informing …" chips. It rides the `chats` realtime
@@ -195,6 +201,12 @@ export const queryKeys = {
     /** Groups any of these characters belongs to; keyed by comma-joined, sorted ids. */
     byCharacters: (characterIdsKey: string) => ['groups', 'by-characters', characterIdsKey] as const,
   },
+  /** Running histories (`?action=history` on a project or a group). */
+  histories: {
+    all: ['histories'] as const,
+    /** One owner's history with the filings that want attention. */
+    byOwner: (ownerKind: 'project' | 'group', ownerId: string) => ['histories', ownerKind, ownerId] as const,
+  },
   /**
    * What a prospective cast would get if the operator changed nothing
    * (`GET /api/v1/chats?action=casting-defaults`) — the New Chat dialog's
@@ -228,6 +240,7 @@ export const queryKeys = {
     characterLog: ['settings', 'character-log'] as const,
     brahmaConsole: ['settings', 'brahma-console'] as const,
     calliope: ['settings', 'calliope'] as const,
+    history: ['settings', 'history'] as const,
     characterGeneration: ['settings', 'character-generation'] as const,
     chatParallelCalls: ['settings', 'chat-parallel-calls'] as const,
     webSearch: ['settings', 'web-search'] as const,
@@ -619,6 +632,10 @@ export const queryKeys = {
     images: (entryId: string) => ['atlas', 'images', entryId] as const,
     /** The connection profile Brahma would draft from the lore with, for a tier. */
     loreDefaults: (tierKey: string) => ['atlas', 'lore-defaults', tierKey] as const,
+    /** Prefix of every `cardLorebook(...)` key. */
+    cardLorebookLists: ['atlas', 'card-lorebook'] as const,
+    /** Whether a character's imported card carried a lorebook, and how much of it is not yet filed. */
+    cardLorebook: (characterId: string) => ['atlas', 'card-lorebook', characterId] as const,
   },
   /**
    * Disguises: false faces kept on four tiers of shelf. `tierKey` is
@@ -671,6 +688,11 @@ export const queryKeys = {
     all: ['calliope'] as const,
     byDraft: (draftId: string) => ['calliope', 'draft', draftId] as const,
     messages: (chatId: string) => ['calliope', 'messages', chatId] as const,
+    /** Every picture route (refetched when her model changes). */
+    pictureRoutes: ['calliope', 'picture-route'] as const,
+    /** What a Send would do with an attached picture, for a conversation (or none yet) and the describers tried. */
+    pictureRoute: (chatId: string, tried: readonly string[]) =>
+      ['calliope', 'picture-route', chatId, tried.join(',')] as const,
   },
   /**
    * The global search dialog (`GET /api/v1/ui/search`), an infinite query:

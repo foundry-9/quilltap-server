@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The shared wardrobe proposal parser: the outline it insists on, everything
  * it forgives, and the two fields (`outfit.reuse`, `notes`) it reads only for
  * a caller that showed the model a numbered list.

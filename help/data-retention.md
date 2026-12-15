@@ -47,6 +47,7 @@ These run on their own schedules, apart from the setting on this page:
 
 - Finished background tasks are removed after 7 days, and tasks that failed every attempt after 30 days. See [Managing Tasks](system-tasks-queue.md).
 - Closed terminal sessions and their transcripts are removed after 30 days.
+- Once a day, leftover search-index entries are removed: conversation chunks (the searchable pieces of a chat) whose chat was deleted, and embedding records for memories, chunks and help pages that no longer exist. Conversations indexed by an older version as one oversized chunk are split again so they can be searched. See [Conversation Records and Search](scriptorium.md). `npx quilltap maintenance status` reports this backlog. `npx quilltap maintenance run --write`, run while Quilltap is stopped, removes the leftover chunks and records; the re-splitting happens only when Quilltap is running.
 - LLM request logs follow their own retention setting, **Keep LLM logs for**, 30 days by default. Change it in the **LLM Logging** card in the **Data & Maintenance** group. See [LLM Logs](system-llm-logs.md).
 - The Log (the shared book characters write lines in) keeps every line by default. To have old lines removed, set **Keep Log lines for** on **The Log** card in the **Context & Memory** group. See [The Log](the-log.md).
 

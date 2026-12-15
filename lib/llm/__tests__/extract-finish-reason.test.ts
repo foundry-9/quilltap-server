@@ -1,4 +1,4 @@
-import { extractFinishReason, isTruncatedFinishReason } from '../extract-finish-reason';
+import { extractFinishReason, extractRefusalText, isTruncatedFinishReason } from '../extract-finish-reason';
 
 describe('extractFinishReason', () => {
   it('reads OpenAI Chat Completions / Z.AI / OpenRouter shape', () => {
@@ -54,5 +54,21 @@ describe('isTruncatedFinishReason', () => {
     expect(isTruncatedFinishReason('stop')).toBe(false);
     expect(isTruncatedFinishReason(null)).toBe(false);
     expect(isTruncatedFinishReason(undefined)).toBe(false);
+  });
+});
+
+describe('extractRefusalText (#640)', () => {
+  it('reads the refusal sentence from the chat shape the OpenAI and Grok plugins write', () => {
+    const raw = { choices: [{ message: { role: 'assistant', content: '', refusal: ' I cannot help with that. ' }, finish_reason: 'refusal' }] };
+    expect(extractRefusalText(raw)).toBe('I cannot help with that.');
+  });
+
+  it('is null when there is no sentence, a blank one, or no recognisable shape', () => {
+    expect(extractRefusalText({ choices: [{ message: { content: '' }, finish_reason: 'refusal' }] })).toBeNull();
+    expect(extractRefusalText({ choices: [{ message: { refusal: '   ' } }] })).toBeNull();
+    expect(extractRefusalText({ choices: [{ message: { refusal: 42 } }] })).toBeNull();
+    expect(extractRefusalText({ stop_reason: 'refusal' })).toBeNull();
+    expect(extractRefusalText(null)).toBeNull();
+    expect(extractRefusalText('refusal')).toBeNull();
   });
 });

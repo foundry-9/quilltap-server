@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The scene state's outward overlay decides by the face an entry was written
  * under against the face the room sees now: after a disguise comes off, the
  * stored entry (written under the disguise) is re-dressed in the real name and

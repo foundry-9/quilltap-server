@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * useProposalImport: pieces are created first (one ordinary POST each), the
  * outfit second, bundling created plus reused pieces.
  */

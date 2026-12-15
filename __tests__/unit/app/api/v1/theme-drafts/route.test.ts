@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The theme-drafts routes' Spec G additions: `?action=import` (multipart,
  * refused on its length before the body is read), the stylesheet save on
  * `PUT`, and the two stylesheet actions. The drafts module is mocked; its own

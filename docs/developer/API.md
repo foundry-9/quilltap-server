@@ -64,7 +64,7 @@ Status codes in use:
 - `423` Locked: the database is waiting for its passphrase; the body carries `unlockUrl`
 - `429` Too Many Requests: only the failed-passphrase throttle on `POST /api/v1/system/unlock`; there is no general rate limiter
 - `500` Internal Server Error
-- `503` Service Unavailable: start-up has not finished, the instance still needs first-run setup, start-up has stopped for good, or a store it needs is unavailable. A start-up that has stopped (an instance-lock conflict, a version-guard block, the `failed` phase) is answered at once with `{ error: 'Start-up stopped', reason, errorMessage, statusUrl }`, where `reason` is `lock-conflict`, `version-blocked` or `failed`, plus `instanceLockConflict` or `versionGuardBlock` as `GET /api/v1/system/startup-status` gives them. A start-up that is still running is waited for up to 30 seconds. If its database migrations have still not run by then, the answer is `503` `{ error: 'Start-up in progress', phase, statusUrl }` with a `Retry-After` header (seconds), so the client tries again; once they have run, the request is let through (#611). The context-free routes (`/api/health`, `/api/v1/system/status`, `/api/v1/system/startup-status`, `/api/v1/system/unlock`, the theme routes and the other `createContextFreeHandler` routes) do not pass this gate, so the start-up screen can still say why
+- `503` Service Unavailable: start-up has not finished, the instance still needs first-run setup, start-up has stopped for good, or a store it needs is unavailable. A start-up that has stopped (an instance-lock conflict, a version-guard block, the `failed` phase) is answered at once with `{ error: 'Start-up stopped', reason, errorMessage, statusUrl }`, where `reason` is `lock-conflict`, `version-blocked` or `failed`, plus `instanceLockConflict` or `versionGuardBlock` as `GET /api/v1/system/startup-status` gives them. A start-up that is still running is waited for up to 30 seconds. If its database migrations have still not run by then, the answer is `503` `{ error: 'Start-up in progress', phase, statusUrl }` with a `Retry-After` header (seconds), so the client tries again; once they have run, the request is let through (#611). The context-free routes (`/api/health`, `/api/v1/system/status`, `/api/v1/system/startup-status`, `/api/v1/system/unlock`, the theme list, one theme's metadata and its `?action=tokens`, and the other `createContextFreeHandler` routes) do not pass this gate (the theme routes' writes and their registry and export actions do), so the start-up screen can still say why
 
 ## Validation, paging and downloads
 
@@ -263,7 +263,8 @@ Routes: [`characters`](#characters).
 
 #### Import and the AI wizard
 
-- `POST /api/v1/characters?action=import` takes a multipart `file` (a SillyTavern PNG card or a `.json` file) or a JSON body (`{ characterData }` or the card object itself). A PNG card's image becomes the new character's avatar in its vault.
+- `POST /api/v1/characters?action=import` takes a multipart `file` (a PNG card, a `.charx` archive or a `.json` card: Character Card V3, V2, V1 or Pygmalion; the format is read from the bytes, not the name) or a JSON body (`{ characterData }` or the card object itself). A PNG card's image, or a CharX archive's main icon, becomes the new character's avatar in its vault. The card's tags become tags by name (`tags.findOrCreateByName`). An unreadable file or a card with no name is a 400.
+- `GET /api/v1/characters/[id]?action=export&format=json|png`: `json` is a V2 card with the V1 fields mirrored at the top level (what SillyTavern exports); `png` is the avatar (converted to PNG, or a placeholder) carrying base64 `chara` (V2) and `ccv3` (V3) tEXt chunks.
 - `?action=ai-wizard` generates `name` first when it is requested; the other fields then run in parallel, at most `characterGeneration.maxParallelCalls` at a time (`GET /api/v1/settings/character-generation`). `generated` lists fields in request order.
 - `?action=ai-wizard-stream` sends one `data: {...}` line per wizard progress event and closes when generation finishes. Several `field_start` events can arrive before the first `field_complete` / `field_error`, and fields settle in any order.
 - On both wizard actions `imageId` and `documentId` are stored files' link ids (an upload or a gallery entry answers one); any other id is a 400 naming the field.
@@ -299,7 +300,7 @@ Routes: [`characters`](#characters).
 
 #### Archive and rehydrate
 
-- `POST ?action=archive` writes the encrypted `.qtap` bundle (an `ARCHIVE` file row), verifies it, commits the tombstone (`archivedAt` + `archiveFileId`), then parks the character's chat seats at absent (each records its prior status in `archivedFromStatus`; removed seats are left alone), then prunes the vault: mail, non-avatar photos, conversation summaries, its own memories and their embeddings go. Managed fields, avatar, wardrobe, every image in its per-chat avatar timeline and every disguise portrait still shown in a chat stay. `pruneComplete: false` means the tombstone committed but a prune step failed; calling again re-runs only the prune. 400 when this server process has not seen the passphrase (unlock first).
+- `POST ?action=archive` writes the encrypted `.qtap` bundle (`files/<archiveFileId>/character-archive.qtap`, described by its `bundle.json` sidecar), verifies it, commits the tombstone (`archivedAt` + `archiveFileId`), then parks the character's chat seats at absent (each records its prior status in `archivedFromStatus`; removed seats are left alone), then prunes the vault: mail, non-avatar photos, conversation summaries, its own memories and their embeddings go. Managed fields, avatar, wardrobe, every image in its per-chat avatar timeline and every disguise portrait still shown in a chat stay. `pruneComplete: false` means the tombstone committed but a prune step failed; calling again re-runs only the prune. 400 when this server process has not seen the passphrase (unlock first).
 - `POST ?action=rehydrate` decrypts the bundle (checking the recorded sha256), imports it with preserved ids in skip-if-present mode (ids already in the character's own vault are skipped; ids anywhere else refuse the whole import), clears the tombstone, returns each parked seat to its `archivedFromStatus` (active when none was recorded), re-chunks restored documents and queues re-embedding. The bundle file stays in the library. A tombstone with no `archiveFileId` just un-flags (`restored` absent, `archiveBundleFileId` null). 400 with a named diagnosis when the bundle predates a passphrase change, the passphrase has not been seen, the bundle file is missing, or the import fails; 500 when the bundle fails digest, format or integrity checks. Every failure leaves the character archived, and re-running is safe.
 - `DELETE /api/v1/files/[id]` refuses (400, code `ARCHIVE_BUNDLE_HELD`) to delete a bundle a still-archived character points at unless `force=true`.
 
@@ -350,11 +351,11 @@ The character tier shares the rules under [`inventory`](#notes-inventory), [`atl
 
 Routes: [`chat-files`](#chat-files).
 
-The file's chat is the first of its link's subjects (`doc_mount_link_subjects`, which also hold message ids; a row no link holds uses its own `linkedTo`) that resolves to a chat. Both `?action=tag` and DELETE are a 404 when the file is missing or no subject resolves to a chat (nothing is deleted then); `tag` is also a 404 for a missing character. Both take the link id a chat attachment or gallery entry holds (or a row's own id, which reaches its row's link through `findFileRowForId`). `tag` adds the character to the link meta's tags (from 4.18, never a `files` row); a file with no meta is a 404.
+The file's chat is the first of its link's subjects (`doc_mount_link_subjects`, which also hold message ids) that resolves to a chat. Both `?action=tag` and DELETE are a 404 when the file is missing or no subject resolves to a chat (nothing is deleted then); `tag` is also a 404 for a missing character. Both take the link id a chat attachment or gallery entry holds; a retired `files.id` is a 404 (from 4.19). `tag` adds the character to the link meta's tags (from 4.18, never a `files` row); a file with no meta is a 404.
 
 ### Notes: chats
 
-Only the chat actions for wardrobe-adjacent families are noted here.
+Only the chat actions for wardrobe-adjacent families and the operator's seat are noted here.
 
 #### Inventory in a chat
 
@@ -365,6 +366,12 @@ Only the chat actions for wardrobe-adjacent families are noted here.
 #### Atlas mentions
 
 `GET /api/v1/chats/[id]?action=atlas-mentions` searches every entry in the cast's view (present seats' vaults, the cast's groups, the project, General; shadowed by name) and returns, per entry, the first spoken line or Host `scenario` / `scenario-change` row that names it, with a card. Terms a workspace character answers to are excluded.
+
+#### Who the operator plays
+
+- `POST /api/v1/chats` refuses (400) an ordinary chat whose resolved seats include no character the operator plays, and an autonomous room with one; a seat that omits `controlledBy` takes the character's own (#671).
+- A chat where the operator plays nobody (`chatType: 'salon'`, no present played or impersonated seat) refuses an operator post with 409 `OPERATOR_SEAT_REQUIRED`: a send on `POST /api/v1/chats/[id]/messages` or `POST /api/v1/messages` (continue mode is not a post), `inform`, `announcement` and `send-mail`.
+- In an autonomous room, `impersonate`, `add-participant` (a seat played by `controlledBy: 'user'` or by the character's own flag) and `update-participant` to `controlledBy: 'user'` need `convertToSalon: true`; without it they answer 409 `AUTONOMOUS_ROOM_CONVERSION_REQUIRED` and change nothing. With it the room's run stops, its queued turns are cancelled, the chat becomes `chatType: 'salon'` with its schedule and budgets cleared, and the Host posts a `room-converted` notice.
 
 #### Disguises in a chat
 
@@ -579,7 +586,7 @@ Only the chat actions for wardrobe-adjacent families are noted here.
 - `GET ?action=photo-albums` offers each participant with a character vault, the project's own store, every store linked to the project, and Quilltap General. `kind` is `character`, `project`, `document-store` or `general`. Exactly one is `isDefault`: the active impersonated user character, else the first user-controlled participant with a vault, else Quilltap General.
 - `GET ?action=gallery` lists every image in the chat, from a single enumerator (`lib/photos/chat-gallery.ts`): uploads and library links, `generate_image` output, Generate Image output, `show_image` re-shows, Librarian attaches, story backgrounds and avatar repaints (superseded ones included), the cast's standing portraits, and images referenced only by Markdown in prose. Entries are deduped by content hash, else by `(idKind, id)`, and sorted newest first; portraits carry the character's `createdAt`, so they land at the end. An enumerator failure is a 500, never an empty list.
 - `idKind` is `link` (a `doc_mount_file_links.id`): from 4.18 the uploads and generated pictures filed for the chat are enumerated from their links' subjects, not `files` rows, so no entry carries a `files.id`; a retired `files.id` quoted in prose is listed under its alias's link. `source` is `story-background`, `avatar`, `portrait`, `generated`, `attachment`, `kept` or `inline`. `isCurrent` marks the background or avatar on display. `deletable` is true only for chat-minted records (`attachment`, `generated`, `story-background`, `avatar`) filed for the chat, never the one on display.
-- `POST ?action=save-image` is the chat-scoped twin of `POST /api/v1/chats/[id]/messages/[messageId]?action=save-image`: same body, album service (`lib/photos/save-image-to-album.ts`) and attribution rule (`lib/photos/save-attribution.ts`). The guard differs: it checks that `fileId` is in this chat's gallery (a link id; a `files.id` from an older client is matched through its row's link), not attached to a message. The message-scoped route accepts an id the message's `attachments` name or a link filed for the message. 400 for a malformed body, an image not in the gallery, or any album error other than a duplicate; 409 `code: 'ALREADY_SAVED'` with `relativePath` and `keptAt` when the album already holds the bytes. The message-scoped route answers the same 409.
+- `POST ?action=save-image` is the chat-scoped twin of `POST /api/v1/chats/[id]/messages/[messageId]?action=save-image`: same body, album service (`lib/photos/save-image-to-album.ts`) and attribution rule (`lib/photos/save-attribution.ts`). The guard differs: it checks that `fileId` is in this chat's gallery (a link id; from 4.19 a retired `files.id` matches nothing), not attached to a message. The message-scoped route accepts an id the message's `attachments` name or a link filed for the message. 400 for a malformed body, an image not in the gallery, or any album error other than a duplicate; 409 `code: 'ALREADY_SAVED'` with `relativePath` and `keptAt` when the album already holds the bytes. The message-scoped route answers the same 409.
 
 #### Files
 
@@ -636,7 +643,7 @@ Routes: [`custom-tools`](#custom-tools).
 
 ### Notes: disguises
 
-Routes: [`disguises`](#disguises). One `.md` file per disguise under a tier's `Disguises/` folder (body headings `## Identity`, `## Description`, `## Physical description`, `## Notes for the wearer`); four tiers, one factory (`lib/disguises/routes/disguise-route-factory.ts`). Design of record: [features/disguises.md](features/disguises.md).
+Routes: [`disguises`](#disguises). One `.md` file per disguise under a tier's `Disguises/` folder (body headings `## Identity`, `## Description`, `## Physical description`, `## Notes for the wearer`); four tiers, one factory (`lib/disguises/routes/disguise-route-factory.ts`). Design of record: [features/complete/disguises.md](features/complete/disguises.md).
 
 #### Refusals and cascades
 
@@ -693,32 +700,33 @@ Routes: [`files`](#files). The file library addresses content by file id and car
 
 #### Ids
 
-A stored file's id is its document-store link id (`doc_mount_file_links.id`). Every route here that answers a file answers that id as `id`, and every byte URL it builds is `/api/v1/files/<linkId>`. From 4.18 no `files` row describes a stored file (refactor 4.17 Phase 8 part 2): `GET /api/v1/files` and the upload answer the link id as `fileId` too; only an archive bundle, which keeps its row until Phase 11, answers its row id in both. From refactor 4.17 Phase 5 a reference names a link id and nothing else: `resolveStoredFile` (`lib/files/stored-file-ref.ts`) finds a link by its id and answers nothing for a `files.id`. Only the byte routes (`/api/v1/files/[id]`, `/api/v1/images/[id]`) still take an old `files.id` from a pasted URL or quoted prose, through its alias (`doc_mount_link_aliases`). A route that stores a reference (character `?action=avatar`, chat `?action=set-avatar`, the profile avatar, an item's picture, a message's attachments, a project's files, a gallery save) refuses an id that is not a link's with a 400 whose message names the body field, and a body that still sends the retired `fileId` (or `fileIds`) field is a 400 naming that field: send `linkId` (or `linkIds`).
+A stored file's id is its document-store link id (`doc_mount_file_links.id`). Every route here that answers a file answers that id as `id`, and every byte URL it builds is `/api/v1/files/<linkId>`. From 4.18 no `files` row describes a stored file (refactor 4.17 Phase 8 part 2): `GET /api/v1/files` and the upload answer the link id as `fileId` too; an archive bundle answers its bundle id (`characters.archiveFileId`) in both. From 4.19 (refactor 4.17 Phase 11) there is no `files` table: an archive bundle is described by its `bundle.json` sidecar beside it. From refactor 4.17 Phase 5 a reference names a link id and nothing else: `resolveStoredFile` (`lib/files/stored-file-ref.ts`) finds a link by its id and answers nothing for a `files.id`. Only the byte routes (`/api/v1/files/[id]`, `/api/v1/images/[id]`) still take an old `files.id` from a pasted URL or quoted prose, through its alias (`doc_mount_link_aliases`). A route that stores a reference (character `?action=avatar`, chat `?action=set-avatar`, the profile avatar, an item's picture, a message's attachments, a project's files, a gallery save) refuses an id that is not a link's with a 400 whose message names the body field, and a body that still sends the retired `fileId` (or `fileIds`) field is a 400 naming that field: send `linkId` (or `linkIds`).
 
 #### Upload
 
-`POST /api/v1/files?action=upload` takes `multipart/form-data` with fields `file` (required), `projectId`, `folderPath` and `tags` (a JSON string of tag associations). A project upload lands in the project's own store under `folderPath`; a project-less one in Quilltap Uploads under `folderPath`, from the store's root (at the root, `uploads/`, or `images/` for a picture), so the folder lives on the file's path. A file Quilltap filed under the same name in that same folder of that store is replaced (never one in another folder): it is removed where it is, the new file takes its meta and subjects, and the answer is `200`; a new file is `201`. The answer names the new link. Chat uploads (`POST /api/v1/chats/[id]/files`) answer the new link's id; a project-less upload of bytes already filed in Quilltap Uploads answers that existing link instead of writing a second copy, and a project upload is checked for the same bytes or name among the files in the project's own store and its older `files` rows.
+`POST /api/v1/files?action=upload` takes `multipart/form-data` with fields `file` (required), `projectId`, `folderPath` and `tags` (a JSON string of tag associations). A project upload lands in the project's own store under `folderPath`; a project-less one in Quilltap Uploads under `folderPath`, from the store's root (at the root, `uploads/`, or `images/` for a picture), so the folder lives on the file's path. A file Quilltap filed under the same name in that same folder of that store is replaced (never one in another folder): it is removed where it is, the new file takes its meta and subjects, and the answer is `200`; a new file is `201`. The answer names the new link. Chat uploads (`POST /api/v1/chats/[id]/files`) answer the new link's id; a project-less upload of bytes already filed in Quilltap Uploads answers that existing link instead of writing a second copy, and a project upload is checked for the same bytes or name among the files in the project's own store and the files filed for the project by subject (an older file's project, moved onto its link in 4.19).
 
-`GET /api/v1/files` lists every stored file (a live link with meta, in any store) and every archive bundle or backup (still `files` rows), newest first. `category` filters by the meta's category (`ARCHIVE` and `BACKUP` read the rows, exactly as before); `projectId` keeps files in that project's own store; `filter=general` keeps files in no project's own store; `folderPath` keeps files in that folder of their store. `description` is the link's caption, else the caption a `files` row written before 4.18 held. A file whose bytes are gone is not listed.
+`GET /api/v1/files` lists every stored file (a live link with meta, in any store) and every archive bundle (from its `bundle.json` sidecar), newest first. `category` filters by the meta's category (`ARCHIVE` lists the bundles; `BACKUP` is accepted and lists nothing: nothing has written a backup row for several releases); `projectId` keeps files in that project's own store; `filter=general` keeps files in no project's own store; `folderPath` keeps files in that folder of their store. `description` is the link's caption (4.19 moved every older row's caption onto its link). A file whose bytes are gone is not listed.
 
 #### Serving bytes and caching
 
-- `GET /api/v1/files/[id]` (and its `?action=thumbnail`) takes a link id or a `files.id`. It serves the link's bytes when the id resolves to one, and falls back to the `files` row for bytes outside any store (an archive bundle, a disk-keyed row). It answers `Cache-Control: private, no-cache` with a strong `ETag` built from the content's `sha256` and `size`; a thumbnail's tag adds its edge size. A matching `If-None-Match` (or `*`) gets `304` with no body, before any bytes are read or a thumbnail generated. A row with no `sha256` gets no `ETag` and never a `304`. Helpers: `REVALIDATE_CACHE_CONTROL` and `storedBytesETag` in `lib/api/serve-stored-bytes.ts`.
+- `GET /api/v1/files/[id]` (and its `?action=thumbnail`) takes a link id, or a retired `files.id` through its alias. It serves the link's bytes when the id resolves to one; otherwise `GET` serves an archive bundle by its id (bytes, name and type from its sidecar), and anything else is a `404`. A thumbnail is cached under the link's id. It answers `Cache-Control: private, no-cache` with a strong `ETag` built from the content's `sha256` and `size`; a thumbnail's tag adds its edge size. A matching `If-None-Match` (or `*`) gets `304` with no body, before any bytes are read or a thumbnail generated. An archive bundle's tag adds its sidecar's `updatedAt`, since a passphrase change re-encrypts the bytes under the same plaintext digest. Helpers: `REVALIDATE_CACHE_CONTROL` and `storedBytesETag` in `lib/api/serve-stored-bytes.ts`.
 - A server-side cached thumbnail is kept under the id it was asked for (`_thumbnails/<id>_<size>.webp`) and is dropped only by an overwrite upload or a delete (both of the file's ids), not by an edit on disk.
-- `download=1` (or `true`) on `GET /api/v1/files/[id]`, `GET /api/v1/files/proxy/[...key]` and `GET /api/v1/mount-points/[id]/blobs/[...path]` changes only `Content-Disposition` from `inline` to `attachment`; a non-ASCII filename still carries an RFC 5987 `filename*`. It lets the client hand a URL to the browser (or the Electron shell's download handler) instead of buffering a Blob. Client helpers: `downloadImageUrl` and `downloadGalleryEntry` in `lib/download-utils.ts`.
-- `404` covers both a missing row and a row whose content is gone (a dangling pointer into a deleted store, or a storage key with nothing behind it). That is permanent: fall back, don't retry. `500` means the read itself failed. The same applies to `GET /api/v1/files/proxy/[...key]`.
+- `download=1` (or `true`) on `GET /api/v1/files/[id]` and `GET /api/v1/mount-points/[id]/blobs/[...path]` changes only `Content-Disposition` from `inline` to `attachment`; a non-ASCII filename still carries an RFC 5987 `filename*`. It lets the client hand a URL to the browser (or the Electron shell's download handler) instead of buffering a Blob. Client helpers: `downloadImageUrl` and `downloadGalleryEntry` in `lib/download-utils.ts`.
+- `404` covers both a missing row and a row whose content is gone (a dangling pointer into a deleted store, or a storage key with nothing behind it). That is permanent: fall back, don't retry. `500` means the read itself failed.
 
 #### Delete refusal
 
-Every route that deletes a stored file goes through one door, `deleteStoredFile(linkId, { dissociate })` (`lib/files/delete-stored-file.ts`): `DELETE /api/v1/files/[id]`, `/api/v1/images/[id]`, `/api/v1/chat-files/[id]`, `/api/v1/photos/[id]`, `/api/v1/characters/[id]/photos/[linkId]`, `/api/v1/characters/[id]/avatar-rolls/[fileId]`, and `DELETE` on `/api/v1/mount-points/[id]/files/[...path]` and `/blobs/[...path]`. The door works by link id, so a link with no `files` row deletes like any other. It counts the file's uses (a character's portrait or chat avatar, a message attachment) under the link id and any old row id that names the same link. A file in use is refused with `400`, `details.code: "FILE_HAS_ASSOCIATIONS"` and `details.associations` (`{ characters: [{ id, name, usage }], messages: [{ chatId, chatName, messageId }] }`). `dissociate=true` takes the file out of those uses first (a message that carried it gets a note that its attachment was deleted). The door then removes the link where it now is (a moved link included) with its meta, subjects and aliases, deletes any `files` row that describes that link, and drops cached thumbnails. Content another link still holds stays. A disabled store refuses with `409`. Deletes are permanent.
+Every route that deletes a stored file goes through one door, `deleteStoredFile(linkId, { dissociate })` (`lib/files/delete-stored-file.ts`): `DELETE /api/v1/files/[id]`, `/api/v1/images/[id]`, `/api/v1/chat-files/[id]`, `/api/v1/photos/[id]`, `/api/v1/characters/[id]/photos/[linkId]`, `/api/v1/characters/[id]/avatar-rolls/[fileId]`, and `DELETE` on `/api/v1/mount-points/[id]/files/[...path]` and `/blobs/[...path]`. The door works by link id, so a link with no `files` row deletes like any other. It counts the file's uses (a character's portrait or chat avatar, a message attachment) under the link id. A file in use is refused with `400`, `details.code: "FILE_HAS_ASSOCIATIONS"` and `details.associations` (`{ characters: [{ id, name, usage }], messages: [{ chatId, chatName, messageId }] }`). `dissociate=true` takes the file out of those uses first (a message that carried it gets a note that its attachment was deleted). The door then removes the link where it now is (a moved link included) with its meta, subjects and aliases, and drops cached thumbnails. Content another link still holds stays. A disabled store refuses with `409`. Deletes are permanent.
 
-On `DELETE /api/v1/files/[id]`, `force=true` also means `dissociate=true`, and for a row with no link (an archive bundle, bytes outside any store) it discards an archive bundle that still holds the only copy of archived effects.
+On `DELETE /api/v1/files/[id]`, `force=true` also means `dissociate=true`, and for an archive bundle (an id that is no link, alias or stored file) it discards a bundle that still holds the only copy of archived effects (without it, `400 ARCHIVE_BUNDLE_HELD`).
 
 ### Notes: groups
 
 #### Group state
 
 - Groups are instance-global (existence check only). `GET /api/v1/groups/[id]?action=get-state` returns the group's own state with no parent tier; the cascade merge happens on the chat.
+- The group, project and General (`GET /api/v1/settings/general-state`) state reads also return `unreadable`: `null`, or `{ raw, error }` when the store's `state.json` exists but every reader treats it as `{}` (not valid JSON, or valid JSON that is not an object). `state` is then `{}`; the State dialog shows `raw` and refuses to save until it is edited (#700).
 - In the chat's `GET /api/v1/chats/[id]?action=get-state`, the cascade is chat → project → group → general, narrower tiers winning. The group tier is the union of groups across the chat's active character participants and merges only when exactly one applies: `groupTier.status` is `none`, `single` (merged, `appliedGroupId` set) or `ambiguous` (skipped from the merged view; edit per group). `projectState`, `groupState` and `generalState` are omitted when empty. `PUT ?action=set-state` on the chat replaces only the chat tier.
 
 #### Listing and membership
@@ -788,7 +796,7 @@ The body is `ImageProfileCreateSchema` (`lib/image-gen/image-profile-input.ts`),
 
 #### Generation
 
-`POST /api/v1/image-profiles/[id]?action=generate` takes `{ prompt, count?, size?, quality?, style?, aspectRatio?, negativePrompt?, chatId? }`. With a `chatId`, `{{me}}`, `{{I}}` and `{{char}}` are the user's seat in that chat: the first seat the user owns (the one the Generate Image dialog's Quick Insert names), else a seat the user is impersonating; `{{user}}` is then the first seat the model plays. A chat with no such seat has no caller, and those placeholders take the chat's first character (logged at `warn`). Success is `201` `{ success, data, expandedPrompt, metadata }`. A failed or refused generation is a `400` with the image tool's sentence (for a provider failure, `Image generation failed: <the provider's reason>`) in `error` and its code (`PROVIDER_ERROR`, `STORAGE_ERROR`, `UNKNOWN_ERROR` and the like) in `details.code`.
+`POST /api/v1/image-profiles/[id]?action=generate` takes `{ prompt, count?, size?, quality?, style?, aspectRatio?, negativePrompt?, chatId?, parameters?, fileForChat?, useScene?, progressId? }`. `parameters` overrides the profile's stored `parameters` for this call only (`null` clears one; `loras`, `model`, `prompt` and `n` are ignored), and never applies to a Concierge understudy. `fileForChat: false` stores the pictures with no chat subject, tags or Lantern notice; `POST /api/v1/chats/[id]?action=keep-generated-images` files the ones the user keeps. `useScene: true` (needs `chatId`) treats the prompt as the brief for a picture built from the chat's scene (`prepareScenePicture`); `{{placeholders}}` in it pin figures. With a `progressId` (a UUID), the stages (`preparing`, `reading-scene`, `expanding`, `crafting`, `painting`, `saving`) are published as `{ kind: 'stage', stage, label, ts }` events, then `done` or `error`, readable at `GET /api/v1/image-profiles?action=generate-progress&id=<progressId>` (SSE, buffered per id, so a reader opened late misses nothing). With a `chatId`, `{{me}}`, `{{I}}` and `{{char}}` are the user's seat in that chat: the first seat the user owns (the one the Generate Image dialog's Quick Insert names), else a seat the user is impersonating; `{{user}}` is then the first seat the model plays. A chat with no such seat has no caller, and those placeholders take the chat's first character (logged at `warn`). Success is `201` `{ success, data, expandedPrompt, metadata }`; `expandedPrompt` is the prompt sent (expanded, or crafted from the scene) and `metadata` adds `profileName` (the profile that answered), `durationMs` and, after a reroute, `routeTrail`. A failed or refused generation is a `400` with the image tool's sentence (for a provider failure, `Image generation failed: <the provider's reason>`) in `error`, its code (`PROVIDER_ERROR`, `STORAGE_ERROR`, `NO_PROMPT`, `NO_SCENE`, `UNKNOWN_ERROR` and the like) in `code`, and beside them `provider`, `model`, `profileName` and `failure`: `{ stage, kind, summary, detail?, durationMs, profilesTried }` (`ImageGenerationFailure`, `lib/image-gen/generation-record.ts`). `kind` is one of `timeout`, `unreachable`, `refused`, `rejected-request`, `bad-key`, `rate-limited`, `provider-error`, `no-key`, `profile-unavailable`, `invalid-request`, `no-prompt`, `storage`, `unknown`.
 
 ### Notes: images
 
@@ -802,7 +810,7 @@ In `POST /api/v1/images?action=generate`, `profileId` names an image profile (fr
 
 #### Ids
 
-Every image this resource answers is named by its link id and read from the link and its meta, never a `files` row (from 4.18): `GET /api/v1/images` lists every live link whose meta says `IMAGE`, with `id` and `fileId` both the link id, tags from the meta and `_count` counting references to the link; a picture whose bytes are gone is not listed. `POST` (upload, import and `?action=generate`) answers link ids and writes no row; an upload of bytes already stored with meta anywhere answers that stored file. `GET /api/v1/images/[id]` answers `id`, `linkId` and `fileId` as the link id; a retired `files.id` whose bytes are gone is a `404`. `[id]` accepts a link id, or an old `files.id` through its alias (see [Notes: files](#notes-files)). The tag actions edit the meta's tags (an older client's row id reaches its row's link); a stored file with no meta is a `404`. `DELETE` goes through the delete door (see [Delete refusal](#delete-refusal)), which counts a picture's uses under both ids. `GET /api/v1/images` is agent-only from 4.18: the avatar pickers browse the Library's views instead.
+Every image this resource answers is named by its link id and read from the link and its meta, never a `files` row (from 4.18): `GET /api/v1/images` lists every live link whose meta says `IMAGE`, with `id` and `fileId` both the link id, tags from the meta and `_count` counting references to the link; a picture whose bytes are gone is not listed. `POST` (upload, import and `?action=generate`) answers link ids and writes no row; an upload of bytes already stored with meta anywhere answers that stored file. `GET /api/v1/images/[id]` answers `id`, `linkId` and `fileId` as the link id; a retired `files.id` whose bytes are gone is a `404`. `[id]` accepts a link id, or an old `files.id` through its alias (see [Notes: files](#notes-files)). The tag actions edit the meta's tags and take a link id only (a retired `files.id` is a `404` from 4.19); a stored file with no meta is a `404`. `DELETE` goes through the delete door (see [Delete refusal](#delete-refusal)), which counts a picture's uses. `GET /api/v1/images` is agent-only from 4.18: the avatar pickers browse the Library's views instead.
 
 #### Album link ids
 
@@ -856,7 +864,7 @@ Routes: [`memories`](#memories). Rules: [memory.md](rules/memory.md).
 #### Creating and editing
 
 - `POST /api/v1/memories` always goes through the memory gate (`admitCandidate`, `lib/memory/admission`) and stores `source: 'MANUAL'`, `witnessedContext: 'manual'`; a client-sent `source` or `skipGate` is ignored. Blank `content` or `summary` (after trimming) is a 400. `projectId` defaults to the chat's project; an unknown `projectId` or `chatId` is a 404.
-- It answers 201 `{ memory, action }` when a row was inserted (`insert` or `insert-linked`), and 200 with the existing row when admission folded the write in (`reinforce`, `absorb`, `promote-and-reinforce`). A hand-written memory never folds into an `AUTO` row; it is inserted and linked instead. Folded into a `MANUAL` row or digest, it raises that row's `importance` when higher. 502 when the embedding could not be generated.
+- It answers 201 `{ memory, action }` when a row was inserted (`insert` or `insert-linked`), and 200 with the existing row when admission folded the write in (`reinforce`, `absorb`, `promote-and-reinforce`). A hand-written memory never folds into an `AUTO` row; it is inserted and linked instead. Folded into a `MANUAL` row or digest, it raises that row's `importance` when higher. 502 when the embedding could not be generated; 409 when the character is archived (admission refuses it, `holder-archived`), and nothing is written.
 - `PUT /api/v1/memories/[id]` goes through `updateMemory` (`lib/memory/admission/update-memory.ts`): a text change re-embeds before the write (502 and no change if that fails); `importance` recomputes `reinforcedImportance`; `relatedMemoryIds` must name memories of the same character (else 400) and is written on both sides; the character's frozen archive is invalidated; editing a hot digest rewrites its `Commonplace/` mirror file.
 
 #### Maintenance
@@ -946,8 +954,8 @@ Routes: [`mount-points`](#mount-points). Store kinds: `filesystem` (a host direc
 
 #### Stray files
 
-- `GET /api/v1/mount-points?action=stray-files` counts `files` rows whose bytes sit loose in the instance's `files/` directory (marked `fileStatus: 'orphaned'` by the watcher or startup reconciliation), plus files an earlier clean-up set aside in `/orphans/`. It changes nothing. `strayCount = duplicateCount + uniqueCount`. A referenced file (an avatar or override, a row with `linkedTo` entries, or the same bytes as one) is not stray. A duplicate has the same SHA-256 as a tracked file; a unique one is held nowhere else. Rules: `lib/files/stray-files.ts`.
-- `POST /api/v1/mount-points?action=settle-stray-files` keeps referenced files (marked `ok`) and deletes duplicates in either mode. With `mode: "file"`, each unique stray is written into the Uploads store under `recovered/`, its row is repointed at the store's copy (`projectId` and `folderPath` cleared), and the loose bytes are removed. With `mode: "discard"`, its bytes, thumbnails and row are deleted. The answer adds `filed`, `discarded`, `kept` and `errors` (one `"<name>: <reason>"` per failed file; the rest still settle) to the survey's counts.
+- `GET /api/v1/mount-points?action=stray-files` counts the files lying loose in the instance's `files/` directory, read from the directory itself (no row describes them). It changes nothing. Not counted: what the `files/` scanner skips (`_thumbnails/`, the store migrations' `*_archive` directories and their `_vN` second passes, hidden files, `.meta.json` sidecars), an archive bundle directory (`files/<uuid>/` holding `character-archive.qtap` or `bundle.json`), and the legacy `files/<projectId>/` directory of a project that names no official store (the doc tools still use it as the project's files). `strayCount = duplicateCount + uniqueCount`. A duplicate has exactly the bytes (the same SHA-256) of content a document store holds, or of another stray earlier in path order; a unique one is held nowhere else. A picture's original is not a duplicate of the WebP a store made from it. `totalSize` and `uniqueSize` are byte counts. Until the start-up filing (`settleLegacyFileReferences`, instance setting `fileReferenceRetarget`) has finished, the answer is all zeros with `waitingForStartupFiling: true` (else `false`) and the directory is not read. A file is hashed only when its size matches some stored content's or another stray's, and its hash is cached by path, size and modification time. Rules: `lib/files/stray-files.ts`.
+- `POST /api/v1/mount-points?action=settle-stray-files` deletes duplicates in either mode. With `mode: "file"`, each unique stray is written into the Uploads store under `recovered/` (meta: category `IMAGE` or `DOCUMENT` by type, source `UPLOADED`), then the loose file is removed. With `mode: "discard"`, the loose file is deleted. Until the start-up filing has finished it touches nothing and answers 409. The answer adds `mode`, `filed`, `discarded` and `errors` (one `"<path under files/>: <reason>"` per failed file; the rest still settle) to the survey's counts.
 
 #### Searching
 
@@ -1063,9 +1071,9 @@ With a `version`, exactly that version is installed, an older one included. With
 
 #### Files and delete
 
-- `?action=list-files` lists the linked primary document store's files (each with `mountPointId` and `relativePath`) when there is one; otherwise it filters the legacy files table by `projectId`, answering each row by its link id (recorded, else its alias's link), the id `add-file` / `remove-file` take. A row no link holds (its bytes are gone) still answers its row id, which `add-file` refuses with a 400.
+- `?action=list-files` lists the linked primary document store's files (each with `mountPointId` and `relativePath`) when there is one; otherwise it lists the files filed for the project by subject (`doc_mount_link_subjects`; an older file's `projectId` was moved onto its link as that subject in 4.19), each by its link id, the id `add-file` / `remove-file` take.
 - `?action=add-file` (agent-only) moves the file named by `linkId` into the project's own store (the store `list-files` lists) at the same relative path, through the store browser's Move door, so its link id is kept. A file already there succeeds with nothing moved. Only a file in Quilltap Uploads or another project's own store is taken; one in a character vault, a group store, Quilltap General, Lantern Backgrounds or any other store is a `400` that says why. A project with no store of its own, or a folder-backed store at either end of the move, is a `400`; a file already at that path in the project's store is `409 { code: 'DEST_EXISTS', path }`.
-- `?action=remove-file` moves a file in the project's store out to Quilltap Uploads at the same relative path (`409 { code: 'DEST_EXISTS', path }` when Uploads already holds that path); a file not in the project's store succeeds with nothing moved. The file's `files` row keeps its `projectId` in step while rows are still written. `DELETE /api/v1/projects/[id]` detaches chats and files; nothing is deleted with them.
+- `?action=remove-file` moves a file in the project's store out to Quilltap Uploads at the same relative path (`409 { code: 'DEST_EXISTS', path }` when Uploads already holds that path); a file not in the project's store succeeds with nothing moved. Either way the project's id is taken off the file's subjects, so a file filed for the project by subject stops counting as the project's; a move that is refused leaves it. `DELETE /api/v1/projects/[id]` detaches chats and files (the project's id leaves every file's subjects); nothing is deleted with them.
 
 #### Linked stores
 
@@ -1210,7 +1218,7 @@ Restore is upload-then-reference, which avoids the Next.js `FormData` body limit
 
 - `POST /api/v1/system/restore?action=upload` takes the zip as a raw body (`Content-Type: application/octet-stream`), not multipart, and streams it to a temp file. It answers `{ uploadId, size }`; `400` with no body, `500` if the file could not be written (the partial file is removed). Uploads unused for an hour are discarded on the next request to this route, and they live in process memory, so a restart forgets them.
 - `?action=preview` answers `{ preview }`, a `RestoreSummary` (`lib/backup/types.ts`) counted from the backup and kept for the restore. `npmPluginNames` lists plugins the backup holds, which a restore never installs; `userInstalledThemes` is always 0 in a preview. An unknown or expired `uploadId` is `400` (`"Upload not found or expired"`); an unreadable zip is `500`.
-- `POST /api/v1/system/restore` with no action restores; an unknown `?action=` is a `400`, never a restore. The summary's `embeddingProfilesNeedingKey` names the embedding profiles that need an API key and have none once the restore is done (a backup leaves keys out); their embedding jobs are held until a key is saved (#648). `keepArchivedCharacterBundles` (default `true`, replace mode only) spares archived-character `.qtap` bundles (`files` rows of category `ARCHIVE`) from the wipe; their tombstone character rows are still replaced, so a spared bundle is importable, not rehydratable. The temp upload is deleted when the restore ends, success or not, so a retry needs a new upload.
+- `POST /api/v1/system/restore` with no action restores; an unknown `?action=` is a `400`, never a restore. The summary's `embeddingProfilesNeedingKey` names the embedding profiles that need an API key and have none once the restore is done (a backup leaves keys out); their embedding jobs are held until a key is saved (#648). `keepArchivedCharacterBundles` (default `true`, replace mode only) spares archived-character `.qtap` bundles (`files/<id>/` with their `bundle.json` sidecars) from the wipe; their tombstone character rows are still replaced, so a spared bundle is importable, not rehydratable. The temp upload is deleted when the restore ends, success or not, so a retry needs a new upload.
 
 #### Data directory
 
@@ -1250,10 +1258,10 @@ Warnings come from server start-up (for example API keys that could not be decry
 
 `/api/v1/system/tools` is a dispatch table; each feature lives in `lib/system-tools/` (`delete-data.ts`, `tasks-queue.ts`, `export.ts`, `import.ts`, `almanack-reports.ts`, `ai-import.ts`) with its body and query schemas beside its handlers. A malformed body or query is the middleware's `400`.
 
-- `delete-data`: `confirm` must be `DELETE_ALL_MY_DATA` verbatim. `keepArchivedCharacterBundles` (default `true`) spares archived-character `.qtap` bundles (`files` rows of category `ARCHIVE` and their bytes); the character rows are still deleted, so what survives is a loose, importable bundle. The `summary` reports `archiveBundles` and `archiveBundlesKept`; `files` counts only files actually deleted. `delete-data-preview` returns the same counts and deletes nothing.
+- `delete-data`: `confirm` must be `DELETE_ALL_MY_DATA` verbatim. `keepArchivedCharacterBundles` (default `true`) spares archived-character `.qtap` bundles (their bytes and `bundle.json` sidecars); the character rows are still deleted, so what survives is a loose, importable bundle. The `summary` reports `archiveBundles` and `archiveBundlesKept`; `files` counts the stored files (links with meta) deleted. From 4.19 there is no `backups` count. `delete-data-preview` returns the same counts and deletes nothing.
 - `tasks-queue` lists `jobs` in run order: running jobs, then claimable jobs by lane and age, then jobs not yet claimable (retry backoff, held or paused) by `scheduledAt`. Each job carries `priority` and `lane` (`null` for a stored priority that names no lane). It also reports `maxConcurrentJobs`.
 - `job-concurrency` (`POST`, `{ concurrency }`, integer 1–32) applies within about 2 seconds without a restart.
-- `export-entities` scoping: `document-stores` and `provider-models` are instance-scoped; `prompt-templates` and `roleplay-templates` exclude built-ins; `files` excludes backups (`category === 'BACKUP'` or `folderPath === '/backups'`); `instance-settings` is keyed by setting key, not id, and lists only the keys the instance-settings registry declares portable (class `preference` or `setting`), never a `state` key (the mount-point pointers, `lastMaintenanceSweepAt`, `highest_app_version`, one-shot upgrade markers) or an unregistered one. `memoryCount` / `totalMemoryCount` appear only for `characters` and `chats`. An unknown `type` is `400`.
+- `export-entities` scoping: `document-stores` and `provider-models` are instance-scoped; `prompt-templates` and `roleplay-templates` exclude built-ins; `files` lists every stored file with meta (`listExportableLibraryFiles`; archive bundles are not stored files); `instance-settings` is keyed by setting key, not id, and lists only the keys the instance-settings registry declares portable (class `preference` or `setting`), never a `state` key (the mount-point pointers, `lastMaintenanceSweepAt`, `highest_app_version`, one-shot upgrade markers) or an unregistered one. `memoryCount` / `totalMemoryCount` appear only for `characters` and `chats`. An unknown `type` is `400`.
 - `export` streams NDJSON as `quilltap-<type>-<date>.qtap`; body `{ type, scope: "all" | "selected", selectedIds, includeMemories }`.
 - `import-preview` and `import-execute` take `multipart/form-data` with `file` (`.qtap`, NDJSON or legacy JSON; `import-execute` adds an `options` JSON string), or a JSON body `{ exportData, options }`. A file that is not `quilltap-export` v1.0 is `400`. `options.conflictStrategy` is required: `skip`, `overwrite`, `replace` (alias of `overwrite`) or `duplicate`; `selectedIds` limits the import per entity type.
 - `ai-import-stream` emits one `data: {...}` progress event per line. `profileId` is required, and at least one of `sourceFileIds` / `sourceText` must be non-empty (`400` otherwise). Each `sourceFileIds` entry must be a stored file's link id (400 naming `sourceFileIds` otherwise). `existingResult` with `regenerateSteps` re-runs selected steps against an earlier result.
@@ -1274,6 +1282,8 @@ The Almanack (system report) is served by the `capabilities-report-*` actions; t
 - `recentChats`: Salon chats only, newest first, up to 12 (more than the page shows, so quick-hide has spares). `summaryExcerpt` is one plain line from `summaryExcerpt()` (`lib/chat/summary-excerpt.ts`) over the context summary; the summary itself is not sent.
 - `projects`: most recently active first, up to 12.
 - `characters`: favorites, then most used, up to 48; NPCs and user-controlled characters are left out. `latestChat` is the newest Salon chat the character is in, with what quick-hide needs, or `null`. `characterTotal` counts every character the page could show.
+- `characters[].groups`: the character's groups as `GroupBadge`s (`lib/groups/group-badge.types.ts`), ordered by name, the description cut to a 240-character excerpt (`groupDescriptionExcerpt`). One read of the membership table and one `groups.findByIds` for all characters; a degraded mount index gives `[]`.
+- `characters[].progressions`: the parsed progressions (`parseProgressions`) whose end is still ahead, pending or active, keyed by id. Nothing else of `metadata` is sent. The portrait card keeps the ones active when it opens.
 - There is no "continue last chat" id: only the client can decide which chat quick-hide allows.
 
 #### Dynamic backgrounds
@@ -1508,7 +1518,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `3e1fbbdf1abdb3799e7ad211fee952d117e4803cf7b16e1b896be1bec5406ca1`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `aa4d304777264270e1ed3099c8ec1a6d5ebb328e176d5b89d1e0188585cdf3ab`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -1528,7 +1538,7 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 | [`disguises`](#disguises) |  | Disguises at Quilltap General: faces a character can wear in a chat, their folders, portraits and held mail | 3 |
 | [`documents`](#documents) |  | Document Mode operations on open documents (here the chat-less editor), not the document stores themselves | 1 |
 | [`embedding-profiles`](#embedding-profiles) |  | Embedding profiles: the provider and model that turn memories, documents and help into vectors | 2 |
-| [`files`](#files) |  | Stored files by link id: uploads, project files, archive bundles and their bytes by id or storage key | 3 |
+| [`files`](#files) |  | Stored files by link id: uploads, project files, archive bundles and their bytes by id | 2 |
 | [`groups`](#groups) |  | Character groups: members, standing instructions, state, and a document store with Scenarios and Knowledge folders | 13 |
 | [`health`](#health) |  | The health check for monitoring (outside /api/v1, unwrapped, takes no actions) | 1 |
 | [`help-chats`](#help-chats) |  | Help chats: conversations with help-enabled characters about the page the user is on | 3 |
@@ -1552,7 +1562,7 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 | [`scenarios`](#scenarios) |  | Scenario files in the Quilltap General store's Scenarios folder, and the catalogue of every scenario in the instance | 2 |
 | [`search-replace`](#search-replace) |  | Search and replace: within one chat or character, or across the whole instance | 1 |
 | [`session`](#session) |  | The current session: always the instance's single user | 1 |
-| [`settings`](#settings) | The Foundry | Settings: chat settings, instance-wide settings, general state and text replacement rules | 12 |
+| [`settings`](#settings) | The Foundry | Settings: chat settings, instance-wide settings, general state and text replacement rules | 13 |
 | [`system`](#system) |  | The server itself: start-up, unlock, backup and restore, background jobs, plugins, export and import, and system tools | 22 |
 | [`tags`](#tags) |  | Tags on characters, chats, connection, image and embedding profiles, and files | 2 |
 | [`terminals`](#terminals) | Ariel | Terminal sessions opened in a chat | 2 |
@@ -1598,6 +1608,7 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | List the tier's Atlas entries |  | json |
+| GET | `export-lorebook` | read | The tier's entries (or one folder's) as a SillyTavern World Info file |  | json |
 | GET | `folders` | read | List the folders of the tier's store for this kind of item |  | json |
 | GET | `lore-defaults` | read | The Brahma profile a lore draft filed in the named tier would use |  | json |
 | GET | `overlaps` | read | The terms the tier's entries share with other reachable entries or with characters |  | json |
@@ -1608,12 +1619,15 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 | POST | `delete-folder` | write | Delete a folder, moving its items and subfolders up to its parent |  | json |
 | POST | `draft-from-lore` | read | Stream Brahma's draft of an entry from lore; calls the LLM provider; files nothing |  | sse |
 | POST | `duplicate` | write | Make a copy of one item beside it |  | json |
+| POST | `import-lorebook` | write | File a SillyTavern World Info file or character book as Atlas entries in the tier |  | json |
 | POST | `move-items` | write | Move items into another folder of the same store |  | json |
 | POST | `move-to-tier` | write | Move an item to another tier's store |  | json |
 | POST | `rename-folder` | write | Rename a folder in place; its items follow |  | json |
 
 - `GET` query: `includeArchived` string
+- `GET ?action=export-lorebook` query: `folder` string; `includeArchived` string
 - `GET ?action=lore-defaults` query: `scope` string; `id` string
+- `POST ?action=import-lorebook` body: `lorebook` any, required; `name` string | null; `folder` string | null
 
 #### `/api/v1/atlas/[entryId]`
 
@@ -1696,11 +1710,13 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | List the conversations about a theme draft, most recent first |  | json |
+| GET | `picture-route` | read | Report what a Send would do with an attached picture: whether the model reads it, and which describer would write a description instead; calls no provider |  | json |
 | POST | — | write | Open a conversation about a theme draft |  | json |
 | POST | `discard-upload` | destructive | Remove an upload dropped before sending, while it is still under Calliope/ |  | json |
 | POST | `upload` | write | Store a reference picture (multipart) under Calliope/ in Quilltap General |  | json |
 
 - `GET` query: `draftId` string, required
+- `GET ?action=picture-route` query: `chatId` string (uuid); `tried` string
 - `POST` body: `draftId` string, required; `connectionProfileId` string (uuid)
 - `POST ?action=discard-upload` body: `fileId` string (uuid), required
 
@@ -1727,9 +1743,9 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | Load the messages, with each proposal judged against the draft as it now is |  | json |
-| POST | — | write | Send a message and stream Calliope's reply; calls the LLM provider |  | sse |
+| POST | — | write | Send a message and stream Calliope's reply; calls the LLM provider. A picture her model cannot read is first described by one describer, the one the composer named; 409 with nothing sent when that route is stale or the describer fails |  | sse |
 
-- `POST` body: `content` string, required; `fileIds` (string (uuid))[]
+- `POST` body: `content` string, required; `fileIds` (string (uuid))[]; `pictureRoute` object
 
 ### `characters`
 
@@ -1743,7 +1759,7 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 | POST | — | write | Create a character from the full set of writable fields |  | json |
 | POST | `ai-wizard` | read | Generate character fields with the AI wizard; calls the LLM provider and saves nothing |  | json |
 | POST | `ai-wizard-stream` | read | Generate character fields with the AI wizard as an event stream; calls the LLM provider and saves nothing |  | sse |
-| POST | `import` | write | Import a SillyTavern character from a PNG card, a JSON file or a JSON body |  | json |
+| POST | `import` | write | Import a SillyTavern character from a PNG card, a CharX archive, a JSON file or a JSON body |  | json |
 | POST | `quick-create` | write | Create a character with only a name and an optional connection profile | yes | json |
 | POST | `reset-builtins` | destructive | Delete the built-in characters and import them again under their old ids |  | json |
 
@@ -1807,6 +1823,8 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | List the tier's Atlas entries |  | json |
+| GET | `card-lorebook` | read | Whether the character's imported SillyTavern card carried a lorebook, its name and entry count |  | json |
+| GET | `export-lorebook` | read | The tier's entries (or one folder's) as a SillyTavern World Info file |  | json |
 | GET | `folders` | read | List the folders of the tier's store for this kind of item |  | json |
 | GET | `overlaps` | read | The terms the tier's entries share with other reachable entries or with characters |  | json |
 | POST | — | write | Create an Atlas entry in the tier's store |  | json |
@@ -1814,10 +1832,15 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 | POST | `create-folder` | write | Create a folder for this kind of item, provisioning the tier's store if it has none |  | json |
 | POST | `delete-folder` | write | Delete a folder, moving its items and subfolders up to its parent |  | json |
 | POST | `duplicate` | write | Make a copy of one item beside it |  | json |
+| POST | `import-card-lorebook` | write | File the lorebook the character's imported SillyTavern card carried as Atlas entries in the character's tier |  | json |
+| POST | `import-lorebook` | write | File a SillyTavern World Info file or character book as Atlas entries in the tier |  | json |
 | POST | `move-items` | write | Move items into another folder of the same store |  | json |
 | POST | `rename-folder` | write | Rename a folder in place; its items follow |  | json |
 
 - `GET` query: `includeArchived` string
+- `GET ?action=export-lorebook` query: `folder` string; `includeArchived` string
+- `POST ?action=import-card-lorebook` body: `folder` string | null
+- `POST ?action=import-lorebook` body: `lorebook` any, required; `name` string | null; `folder` string | null
 
 #### `/api/v1/characters/[id]/atlas/[entryId]`
 
@@ -2060,12 +2083,14 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 |---|---|---|---|---|---|
 | GET | — | read | List salon chats (and autonomous rooms when asked), with a title search and tag exclusion |  | json |
 | GET | `casting-defaults` | read | Resolve the defaults a prospective cast would get, before the chat is created |  | json |
+| GET | `existing` | read | Which of the given chat ids exist; the workspace drops saved tabs for chats that do not |  | json |
 | POST | — | write | Cast a chat; answers 201 with openingState pending, and the Salon or ?action=open runs the opening |  | json |
 | POST | `import` | write | Import a SillyTavern chat, multi-character with mappings or single-character; may queue memory jobs |  | json |
 
 - `GET` query: `excludeTagIds` string; `includeAutonomous` string; `q` string; `limit` string; `offset` string
 - `GET` response: `ChatListResponse`
 - `GET ?action=casting-defaults` query: `characterIds` string; `userCharacterIds` string; `projectId` string; `continuationFromChatId` string; `chatType` string
+- `GET ?action=existing` query: `ids` string, required
 
 #### `/api/v1/chats/[id]`
 
@@ -2093,6 +2118,7 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 | GET | `photo-albums` | read | The photo albums an image from this chat can be saved to, one marked as the default |  | json |
 | GET | `run-tool-choices` | read | The choices Run Tool offers for a built-in tool's parameters |  | json |
 | GET | `scenario-source` | read | Where the chat's scene came from, and whether its source file has changed |  | json |
+| GET | `scene-closes` | read | The chat's scene closes in order, with where each filed its items |  | json |
 | GET | `storyteller-round` | read | Get the chat's open storyteller round, or else its latest closed one |  | json |
 | GET | `wardrobe-history` | read | One character's outfit timeline in this chat |  | json |
 | POST | `add-participant` | write | Add a character, or bring back a removed one, dressed and announced; narrate: true answers with an SSE stream |  | json |
@@ -2114,6 +2140,7 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 | POST | `inventory-give` | write | Hand one of a character's own objects to another seated character |  | json |
 | POST | `inventory-reset-defaults` | write | Return a character's carried Inventory to the equipped-by-default set |  | json |
 | POST | `inventory-unequip` | write | Set down Inventory objects or kits for a character |  | json |
+| POST | `keep-generated-images` | write | File pictures chosen in the Generate Image dialog for the chat (its subject and tags, the Lantern's notice) and enter them in the transcript as the user's generate_image result |  | json |
 | POST | `merge-conversation` | write | Bring another chat's characters and summary into this chat |  | json |
 | POST | `open` | write | Run the opening of a chat cast but not yet opened, answering when it is done; calls the LLM provider |  | json |
 | POST | `open-document` | write | Open a document beside the chat, creating it when new; the Librarian announces it |  | json |
@@ -2141,6 +2168,10 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 | POST | `run-tool` | write | Run a tool at the operator's request and post its result; the tool may call a provider |  | json |
 | POST | `save-image` | write | Save an image from the chat's gallery to a photo album |  | json |
 | POST | `scenario` | write | Change or clear the chat's scenario, recompile the cast's prompts and announce it |  | json |
+| POST | `scene-close` | write | Close the stretch through a message: file its items to witnesses and histories, or record a dismissal |  | json |
+| POST | `scene-close-dismiss-before` | write | Record a dismissal of everything before a message |  | json |
+| POST | `scene-close-draft` | write | Draft the items of one slice of the stretch through a message, for a scene close; calls the LLM provider |  | json |
+| POST | `scene-close-standing` | write | Propose standing facts for each history a close's world changes reach; calls the LLM provider |  | json |
 | POST | `send-mail` | write | Post a letter as a character the operator plays |  | json |
 | POST | `set-active-speaker` | write | Set the participant the operator types as; a user-controlled seat joins the impersonation |  | json |
 | POST | `set-avatar` | write | Set a character's avatar in this chat |  | json |
@@ -2165,6 +2196,7 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 | PATCH | `turn` | write | Record the last participant to take a turn |  | json |
 | DELETE | — | destructive | Delete the chat and cancel its held avatar refreshes |  | json |
 | DELETE | `reset-state` | destructive | Clear the chat's own state; answers with what it held |  | json |
+| DELETE | `scene-close` | destructive | Remove the chat's latest scene close and retire the memories it wrote; filed documents stay |  | json |
 | DELETE | `stop-impersonate` | write | Stop impersonating a participant, optionally giving the seat a connection profile |  | json |
 
 - `GET ?action=accessible-stores` query: `all` string
@@ -2172,7 +2204,7 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 - `GET ?action=mailbox` query: `characterId` string
 - `GET ?action=run-tool-choices` query: `tool` string, required; `characterId` string; `args` string
 - `GET ?action=wardrobe-history` query: `characterId` string
-- `POST ?action=add-participant` body: `type` 'CHARACTER', required; `characterId` string (uuid), required; `connectionProfileId` string (uuid); `imageProfileId` string (uuid) | null; `displayOrder` number; `hasHistoryAccess` boolean; `joinScenario` string | null; `controlledBy` 'llm' | 'user'; `outfitSelection` object; `disguiseSelection` object; `narrate` boolean
+- `POST ?action=add-participant` body: `type` 'CHARACTER', required; `characterId` string (uuid), required; `connectionProfileId` string (uuid); `imageProfileId` string (uuid) | null; `displayOrder` number; `hasHistoryAccess` boolean; `joinScenario` string | null; `controlledBy` 'llm' | 'user'; `convertToSalon` boolean; `outfitSelection` object; `disguiseSelection` object; `narrate` boolean
 - `POST ?action=add-tag` body: `tagId` string (uuid), required
 - `POST ?action=add-tool-result` body: `tool` string, required; `initiatedBy` 'user' | 'character'; `prompt` string; `result` any; `images` object[]
 - `POST ?action=announcement` body: `contentMarkdown` string, required; `sender` object, required; `targetParticipantIds` (string (uuid))[] | null
@@ -2184,13 +2216,14 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 - `POST ?action=disguise` body: `participantId` string, required; `op` 'put-on' | 'take-off' | 'change' | 'refresh' | 'set-audience', required; `disguise` object; `announce` 'swap' | 'reveal' | 'none'; `knownTo` 'everyone' | string[]; `dress` boolean; `changeBack` boolean
 - `POST ?action=equip` body: `characterId` string, required; `mode` 'wear' | 'replace' | 'equip' | 'add_to_slot' | 'remove_from_slot' | 'clear_slot' | 'set_all', required; `slot` 'top' | 'bottom' | 'footwear' | 'accessories' | 'hair'; `itemId` string | null; `slots` object; `wornBundleIds` string[]
 - `POST ?action=extract-memories-dry-run` query: `concurrency` string
-- `POST ?action=impersonate` body: `participantId` string (uuid), required
+- `POST ?action=impersonate` body: `participantId` string (uuid), required; `convertToSalon` boolean
 - `POST ?action=impersonation-voice-preview` body: `participantId` string (uuid), required; `seedMarkdown` string, required; `connectionProfileId` string (uuid); `systemPromptId` string (uuid)
 - `POST ?action=inform` body: `contentMarkdown` string, required; `targetParticipantIds` (string (uuid))[] | null, required; `permanent` boolean
 - `POST ?action=inventory-equip` body: `characterId` string, required; `ids` (string (uuid))[], required
 - `POST ?action=inventory-give` body: `characterId` string, required; `itemId` string (uuid), required; `toCharacterId` string, required
 - `POST ?action=inventory-reset-defaults` body: `characterId` string, required
 - `POST ?action=inventory-unequip` body: `characterId` string, required; `ids` (string (uuid))[], required
+- `POST ?action=keep-generated-images` body: `prompt` string; `images` object[], required
 - `POST ?action=merge-conversation` body: `sourceChatId` string (uuid), required; `characterIds` (string (uuid))[]; `outfitSelections` object[]; `disguiseSelections` object[]
 - `POST ?action=raise-hand` body: `raised` boolean
 - `POST ?action=regenerate-avatar` body: `characterId` string, required; `imageProfileId` string; `equippedSlots` object
@@ -2202,6 +2235,10 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 - `POST ?action=rng` body: `type` integer | 'flip_coin' | 'spin_the_bottle', required; `rolls` integer; `preview` boolean
 - `POST ?action=run-tool` body: `toolName` string, required; `arguments` Record<string, any>; `characterId` string; `private` boolean
 - `POST ?action=scenario` body: `scenario` string | null; `scenarioRef` object | null; `reload` boolean; `scenarioId` string (uuid) | null; `projectScenarioPath` string | null; `groupScenarioPath` string | null; `groupScenarioGroupId` string (uuid) | null; `generalScenarioPath` string | null
+- `POST ?action=scene-close` body: `throughMessageId` string, required; `title` string; `dismiss` boolean; `items` object[]; `standing` object[]
+- `POST ?action=scene-close-dismiss-before` body: `beforeMessageId` string, required
+- `POST ?action=scene-close-draft` body: `throughMessageId` string, required; `afterMessageId` string | null
+- `POST ?action=scene-close-standing` body: `items` object[], required
 - `POST ?action=send-mail` body: `fromCharacterId` string (uuid), required; `toCharacterId` string (uuid); `toDisguiseId` string (uuid); `bodyMarkdown` string, required; `inReplyToPath` string | null
 - `POST ?action=set-active-speaker` body: `participantId` string (uuid), required
 - `POST ?action=set-avatar` body: `characterId` string, required; `imageId` string, required
@@ -2211,8 +2248,9 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 - `POST ?action=toggle-agent-mode` body: `enabled` boolean | null
 - `POST ?action=update-tool-settings` body: `disabledTools` string[]; `disabledToolGroups` string[]
 - `POST ?action=wardrobe-rollback` body: `characterId` string, required; `index` integer, required
-- `PUT` body: `chat` object; `updateParticipant` object; `addParticipant` object; `removeParticipantId` string (uuid); `roleplayTemplateId` string | null; `imageProfileId` string (uuid) | null; `conciergeState` 'moderated' | 'unmoderated' | 'locked'; `turnMode` 'rotation' | 'turns' | 'storyteller'
+- `PUT` body: `chat` object; `removeParticipantId` string (uuid); `roleplayTemplateId` string | null; `imageProfileId` string (uuid) | null; `conciergeState` 'moderated' | 'unmoderated' | 'locked'; `turnMode` 'rotation' | 'turns' | 'storyteller'
 - `PATCH ?action=turn` body: `lastTurnParticipantId` string (uuid) | null, required
+- `DELETE ?action=scene-close` query: `sceneCloseId` string
 - `DELETE ?action=stop-impersonate` body: `participantId` string (uuid), required; `newConnectionProfileId` string (uuid)
 
 #### `/api/v1/chats/[id]/autonomous-room`
@@ -2445,17 +2483,20 @@ Embedding profiles: the provider and model that turn memories, documents and hel
 
 ### `files`
 
-Stored files by link id: uploads, project files, archive bundles and their bytes by id or storage key.
+Stored files by link id: uploads, project files, archive bundles and their bytes by id.
 
 #### `/api/v1/files`
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| GET | — | read | List stored files (every link with meta, in any store) and archive bundles, newest first, filtered by category, project (its own store), folder (in its store) or `filter=general` (no project's store); `id` and `fileId` are the link id (an archive bundle answers its row id) |  | json |
+| GET | — | read | List stored files (every link with meta, in any store) and archive bundles (from their `bundle.json` sidecars), newest first, filtered by category, project (its own store), folder (in its store; `/archives/` for a bundle) or `filter=general` (no project's store); `id` and `fileId` are the link id (an archive bundle answers its id, `characters.archiveFileId`). `category=ARCHIVE` lists only the bundles; `category=BACKUP` is accepted and lists nothing (backups are downloads and `data/backups/`, never stored files) |  | json |
+| GET | `find-by-sha256` | read | Where content with this SHA-256 is already stored: every live link to those bytes, in any store, oldest first, with its store, path, size and whether Quilltap filed it (has meta); an empty list when nothing holds it. Hash a file before uploading it to learn whether it is already here. Reads only |  | json |
 | POST | `relink-from-backup` | write | Point stored references that name a deleted file row back at a document-store link holding the same content, matched through the row's content hash in an older main-database backup; `dryRun` (default true) plans only |  | json |
 | POST | `upload` | write | Upload a file (multipart) to a project or the Uploads store; a same-named file filed in the same place is replaced; answers with the stored file's link id |  | json |
 
 - `GET` query: `projectId` string; `folderPath` string; `filter` string; `category` string
+- `GET ?action=find-by-sha256` query: `sha256` string, required
+- `GET ?action=find-by-sha256` response: `StoredContentMatchesResponse`
 - `POST ?action=relink-from-backup` body: `backup` string, required; `dryRun` boolean
 - `POST ?action=relink-from-backup` response: `RelinkFromBackupResponse`
 - `POST ?action=upload` response: `FileUploadedResponse`
@@ -2464,22 +2505,14 @@ Stored files by link id: uploads, project files, archive bundles and their bytes
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| GET | — | read | Serve a stored file's bytes by its link id (or a `files.id` from before 4.17); `download=1` makes it an attachment |  | bytes |
-| GET | `thumbnail` | read | Serve a WebP thumbnail of an image file by its link id or `files.id`, generating and caching it under that id when needed |  | bytes |
-| DELETE | — | destructive | Delete a stored file by its link id (or the `files.id` of a row describing it) through `deleteStoredFile`: the link goes, the bytes when no other link holds them, and the rows describing it; refuses a file in use (`FILE_HAS_ASSOCIATIONS`) unless `dissociate` (or `force`) is set. A row no link holds (an archive bundle) is deleted on its own |  | json |
+| GET | — | read | Serve a stored file's bytes by its link id (or, through its alias, a `files.id` from before 4.17), or an archive bundle's encrypted bytes by its id; `download=1` makes it an attachment |  | bytes |
+| GET | `thumbnail` | read | Serve a WebP thumbnail of an image file by its link id (or, through its alias, a `files.id` from before 4.17), generating and caching it under that id when needed |  | bytes |
+| DELETE | — | destructive | Delete a stored file by its link id (or, through its alias, a `files.id` from before 4.17) through `deleteStoredFile`: the link goes, its meta and aliases with it, and the bytes when no other link holds them; refuses a file in use (`FILE_HAS_ASSOCIATIONS`) unless `dissociate` (or `force`) is set. An archive bundle's id deletes the bundle and its sidecar, refused while an archived character holds it (`ARCHIVE_BUNDLE_HELD`) unless `force` is set |  | json |
 
 - `GET` query: `download` string
 - `GET ?action=thumbnail` query: `size` string
 - `DELETE` query: `force` string; `dissociate` string
 - `DELETE` response: `FileDeletedResponse`
-
-#### `/api/v1/files/proxy/[...key]`
-
-| Verb | Action | Effect | Summary | Agent-only | Returns |
-|---|---|---|---|---|---|
-| GET | — | read | Serve a file's bytes by its storage key; `download=1` makes it an attachment |  | bytes |
-
-- `GET` query: `download` string
 
 ### `groups`
 
@@ -2495,7 +2528,7 @@ Character groups: members, standing instructions, state, and a document store wi
 
 - `GET` query: `characterIds` string
 - `GET ?action=scenarios` query: `characterIds` string; `includeArchived` string
-- `POST` body: `name` string, required; `description` string | null; `instructions` string | null; `color` string | null; `icon` string | null
+- `POST` body: `name` string, required; `description` string | null; `instructions` string | null; `color` string | null; `icon` string | null; `iconSvg` string | null
 
 #### `/api/v1/groups/[id]`
 
@@ -2503,16 +2536,22 @@ Character groups: members, standing instructions, state, and a document store wi
 |---|---|---|---|---|---|
 | GET | — | read | Get one group with its member count |  | json |
 | GET | `get-state` | read | Get the group's own state |  | json |
+| GET | `history` | read | Read the group's running history, with the filings that want attention |  | json |
 | GET | `members` | read | List the group's member characters, archived ones flagged |  | json |
 | POST | `addMember` | write | Add a character to the group; archived characters are refused |  | json |
+| POST | `history-filing` | write | Mark a history entry reviewed, delete it, or accept or discard a standing-facts proposal (accepting may call a provider) |  | json |
+| POST | `history-sweep` | write | Queue a sweep of the group's history now; the sweep calls a provider |  | json |
 | PUT | — | write | Update a group's name, description, instructions, color or icon |  | json |
+| PUT | `history` | write | Start the group's running history, or change its sweep and the projects it reads |  | json |
 | PUT | `set-state` | write | Replace the group's state |  | json |
 | DELETE | — | destructive | Delete a group, its memberships and its store links; its own store is left orphaned |  | json |
 | DELETE | `removeMember` | write | Remove a character from the group |  | json |
 | DELETE | `reset-state` | destructive | Clear the group's state, returning the previous state |  | json |
 
 - `POST ?action=addMember` body: `characterId` string (uuid), required
-- `PUT` body: `name` string; `description` string | null; `instructions` string | null; `color` string | null; `icon` string | null
+- `POST ?action=history-filing` body: `filingId` string (uuid), required; `op` 'mark-reviewed' | 'delete' | 'clear' | 'accept' | 'discard', required; `text` string
+- `PUT` body: `name` string; `description` string | null; `instructions` string | null; `color` string | null; `icon` string | null; `iconSvg` string | null
+- `PUT ?action=history` body: `start` boolean; `sweepEnabled` boolean; `sourceProjectIds` (string (uuid))[]; `sweepFrom` string
 - `DELETE ?action=removeMember` body: `characterId` string (uuid), required
 
 #### `/api/v1/groups/[id]/atlas`
@@ -2520,6 +2559,7 @@ Character groups: members, standing instructions, state, and a document store wi
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | List the tier's Atlas entries |  | json |
+| GET | `export-lorebook` | read | The tier's entries (or one folder's) as a SillyTavern World Info file |  | json |
 | GET | `folders` | read | List the folders of the tier's store for this kind of item |  | json |
 | GET | `overlaps` | read | The terms the tier's entries share with other reachable entries or with characters |  | json |
 | POST | — | write | Create an Atlas entry in the tier's store |  | json |
@@ -2527,10 +2567,13 @@ Character groups: members, standing instructions, state, and a document store wi
 | POST | `create-folder` | write | Create a folder for this kind of item, provisioning the tier's store if it has none |  | json |
 | POST | `delete-folder` | write | Delete a folder, moving its items and subfolders up to its parent |  | json |
 | POST | `duplicate` | write | Make a copy of one item beside it |  | json |
+| POST | `import-lorebook` | write | File a SillyTavern World Info file or character book as Atlas entries in the tier |  | json |
 | POST | `move-items` | write | Move items into another folder of the same store |  | json |
 | POST | `rename-folder` | write | Rename a folder in place; its items follow |  | json |
 
 - `GET` query: `includeArchived` string
+- `GET ?action=export-lorebook` query: `folder` string; `includeArchived` string
+- `POST ?action=import-lorebook` body: `lorebook` any, required; `name` string | null; `folder` string | null
 
 #### `/api/v1/groups/[id]/atlas/[entryId]`
 
@@ -2740,15 +2783,17 @@ The bundled help documents the Guide shows and searches.
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | List image profiles with their keys and tags; `sortByCharacter` puts those matching a character's tags first |  | json |
+| GET | `generate-progress` | read | Stream the stages of a generation started with this `progressId` (SSE: `stage` events, then `done` or `error`) |  | sse |
 | GET | `list-models` | write | List a provider's image models, live with a key (or none, for a provider that needs none) or its built-in list, and cache a live list (the provider door's image list); calls the image provider | yes | json |
 | GET | `list-providers` | read | List the image providers with their declared models and legacy names (the provider catalogue, filtered) | yes | json |
-| GET | `options-schema` | read | Get the option fields and LoRA support the profile editor shows for a provider and model |  | json |
+| GET | `options-schema` | read | Get the option fields and LoRA support the profile editor and the Generate Image dialog show for a provider and model |  | json |
 | POST | — | write | Create an image profile; 409 when the name is taken; 400 when a named key was saved for another provider |  | json |
 | POST | `lora-metadata` | read | Ask HuggingFace what it knows about a LoRA source; renders no verdict |  | json |
 | POST | `validate-key` | read | Check a stored key by listing the provider's models (the provider door's image probe); calls the image provider | yes | json |
 
 - `GET` query: `sortByCharacter` string
 - `GET` response: `ImageProfileListResponse`
+- `GET ?action=generate-progress` query: `id` string
 - `GET ?action=list-models` query: `provider` string; `apiKeyId` string
 - `GET ?action=options-schema` query: `provider` string; `model` string
 - `POST` response: `ImageProfileCreatedResponse`
@@ -2758,7 +2803,7 @@ The bundled help documents the Guide shows and searches.
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | Get one image profile with its key information and tags |  | json |
-| POST | `generate` | write | Generate images with this profile and store them; calls the image provider, and the LLM provider to expand placeholders |  | json |
+| POST | `generate` | write | Generate images with this profile and store them; calls the image provider, and the LLM provider to expand placeholders or (`useScene`) to craft the prompt from the chat's scene. `parameters` overrides the profile's options for this call only; `fileForChat: false` leaves the pictures unfiled until kept; a failure answers `failure` (stage, kind, the provider's message, duration) |  | json |
 | PUT | — | write | Update an image profile; any subset of fields, `null` clears one; 409 when the new name is taken; 400 when a named key was saved for another provider |  | json |
 | DELETE | — | destructive | Delete an image profile |  | json |
 
@@ -3021,10 +3066,10 @@ Provider models: the cached model lists, the one door that lists and probes a pr
 |---|---|---|---|---|---|
 | GET | — | read | List every document store with its embedded chunk count, marking the Uploads store |  | json |
 | GET | `search-files` | read | Find documents by file name or path (the composer's # menu) |  | json |
-| GET | `stray-files` | read | Count the files lying loose in the files directory, in no store |  | json |
+| GET | `stray-files` | read | Count the files lying loose in the files directory, in no store, as copies of stored bytes (duplicates) or bytes held nowhere else (unique); thumbnails, archive bundles, migration archives and the directory of a project that names no store are not counted; all zeros with `waitingForStartupFiling: true` until the start-up filing has finished |  | json |
 | POST | — | write | Create a document store |  | json |
 | POST | `semantic-search` | read | Search document chunks by meaning; calls the embedding provider |  | json |
-| POST | `settle-stray-files` | destructive | File the loose files into the Uploads store, or discard them |  | json |
+| POST | `settle-stray-files` | destructive | Remove the loose files that copy stored bytes, and file the unique ones into the Uploads store under `recovered/` (`mode: file`) or delete them (`mode: discard`); 409 until the start-up filing has finished |  | json |
 
 - `GET ?action=search-files` query: `q` string; `limit` string; `mountPointIds` string
 - `POST` body: `name` string, required; `basePath` string; `mountType` 'filesystem' | 'obsidian' | 'database'; `storeType` 'documents' | 'character'; `includePatterns` string[]; `excludePatterns` string[]; `enabled` boolean
@@ -3185,7 +3230,7 @@ Stored files as gallery entries: the /photos view, the user's saved pictures and
 | GET | — | read | List projects, newest first, with chat, file and character counts |  | json |
 | POST | — | write | Create a project with its document store and Scenarios folder |  | json |
 
-- `POST` body: `name` string, required; `description` string | null; `instructions` string | null; `allowAnyCharacter` boolean; `characterRoster` (string (uuid))[]; `color` string | null; `icon` string | null
+- `POST` body: `name` string, required; `description` string | null; `instructions` string | null; `allowAnyCharacter` boolean; `characterRoster` (string (uuid))[]; `color` string | null; `icon` string | null; `iconSvg` string | null
 
 #### `/api/v1/projects/[id]`
 
@@ -3195,15 +3240,19 @@ Stored files as gallery entries: the /photos view, the user's saved pictures and
 | GET | `aesthetic` | read | Read the project's Lantern or Aurora aesthetic file |  | json |
 | GET | `get-background` | read | Get the project's story background URL according to its display mode |  | json |
 | GET | `get-state` | read | Get the project's state |  | json |
+| GET | `history` | read | Read the project's running history, with the filings that want attention |  | json |
 | GET | `list-characters` | read | List the project's roster characters | yes | json |
 | GET | `list-chats` | read | List the project's chats, most recent activity first, paged, with participants and tags |  | json |
 | GET | `list-files` | read | List the project's files from its document store, else from the files table |  | json |
 | POST | `add-character` | write | Add a character to the roster; archived characters are refused |  | json |
 | POST | `add-chat` | write | Move a chat into the project | yes | json |
 | POST | `add-file` | write | Move a file from Quilltap Uploads or another project's store into the project's store | yes | json |
+| POST | `history-filing` | write | Mark a history entry reviewed, delete it, or accept or discard a standing-facts proposal (accepting may call a provider) |  | json |
+| POST | `history-sweep` | write | Queue a sweep of the project's history now; the sweep calls a provider |  | json |
 | POST | `update-tool-settings` | write | Set the project's default disabled tools and tool groups |  | json |
 | PUT | — | write | Update a project's fields and defaults |  | json |
 | PUT | `aesthetic` | write | Write the project's Lantern or Aurora aesthetic file; an empty body deletes it |  | json |
+| PUT | `history` | write | Start the project's running history, or change its sweep |  | json |
 | PUT | `set-state` | write | Replace the project's state |  | json |
 | DELETE | — | destructive | Delete a project, detaching its chats and files |  | json |
 | DELETE | `remove-character` | write | Remove a character from the roster |  | json |
@@ -3216,9 +3265,11 @@ Stored files as gallery entries: the /photos view, the user's saved pictures and
 - `POST ?action=add-character` body: `characterId` string (uuid), required
 - `POST ?action=add-chat` body: `chatId` string (uuid), required
 - `POST ?action=add-file` body: `linkId` string, required; `fileId` refused (400)
+- `POST ?action=history-filing` body: `filingId` string (uuid), required; `op` 'mark-reviewed' | 'delete' | 'clear' | 'accept' | 'discard', required; `text` string
 - `POST ?action=update-tool-settings` body: `defaultDisabledTools` string[], required; `defaultDisabledToolGroups` string[], required
-- `PUT` body: `name` string; `description` string | null; `instructions` string | null; `allowAnyCharacter` boolean; `characterRoster` (string (uuid))[]; `color` string | null; `icon` string | null; `defaultAgentModeEnabled` boolean | null; `defaultAvatarGenerationEnabled` boolean | null; `defaultImageProfileId` string (uuid) | null; `defaultRoleplayTemplateId` string (uuid) | null; `defaultAlertCharactersOfLanternImages` boolean | null; `answerConfirmationOverride` 'ON' | 'OFF' | null; `brahmaConnectionProfileId` string (uuid) | null; `webSearchProviderName` string | null; `backgroundDisplayMode` 'latest_chat' | 'theme'
+- `PUT` body: `name` string; `description` string | null; `instructions` string | null; `allowAnyCharacter` boolean; `characterRoster` (string (uuid))[]; `color` string | null; `icon` string | null; `iconSvg` string | null; `defaultAgentModeEnabled` boolean | null; `defaultAvatarGenerationEnabled` boolean | null; `defaultImageProfileId` string (uuid) | null; `defaultRoleplayTemplateId` string (uuid) | null; `defaultAlertCharactersOfLanternImages` boolean | null; `answerConfirmationOverride` 'ON' | 'OFF' | null; `brahmaConnectionProfileId` string (uuid) | null; `webSearchProviderName` string | null; `backgroundDisplayMode` 'latest_chat' | 'theme'
 - `PUT ?action=aesthetic` query: `kind` string
+- `PUT ?action=history` body: `start` boolean; `sweepEnabled` boolean; `sourceProjectIds` (string (uuid))[]; `sweepFrom` string
 - `DELETE ?action=remove-character` body: `characterId` string (uuid), required
 - `DELETE ?action=remove-chat` body: `chatId` string (uuid), required
 - `DELETE ?action=remove-file` body: `linkId` string, required; `fileId` refused (400)
@@ -3228,6 +3279,7 @@ Stored files as gallery entries: the /photos view, the user's saved pictures and
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | List the tier's Atlas entries |  | json |
+| GET | `export-lorebook` | read | The tier's entries (or one folder's) as a SillyTavern World Info file |  | json |
 | GET | `folders` | read | List the folders of the tier's store for this kind of item |  | json |
 | GET | `overlaps` | read | The terms the tier's entries share with other reachable entries or with characters |  | json |
 | POST | — | write | Create an Atlas entry in the tier's store |  | json |
@@ -3235,10 +3287,13 @@ Stored files as gallery entries: the /photos view, the user's saved pictures and
 | POST | `create-folder` | write | Create a folder for this kind of item, provisioning the tier's store if it has none |  | json |
 | POST | `delete-folder` | write | Delete a folder, moving its items and subfolders up to its parent |  | json |
 | POST | `duplicate` | write | Make a copy of one item beside it |  | json |
+| POST | `import-lorebook` | write | File a SillyTavern World Info file or character book as Atlas entries in the tier |  | json |
 | POST | `move-items` | write | Move items into another folder of the same store |  | json |
 | POST | `rename-folder` | write | Rename a folder in place; its items follow |  | json |
 
 - `GET` query: `includeArchived` string
+- `GET ?action=export-lorebook` query: `folder` string; `includeArchived` string
+- `POST ?action=import-lorebook` body: `lorebook` any, required; `name` string | null; `folder` string | null
 
 #### `/api/v1/projects/[id]/atlas/[entryId]`
 
@@ -3559,6 +3614,13 @@ The current session: always the instance's single user.
 | GET | — | read | Read the instance-wide general state (the bottom tier of the state cascade) |  | json |
 | PUT | — | write | Replace the instance-wide general state |  | json |
 | DELETE | — | destructive | Reset the instance-wide general state to {} |  | json |
+
+#### `/api/v1/settings/history`
+
+| Verb | Action | Effect | Summary | Agent-only | Returns |
+|---|---|---|---|---|---|
+| GET | — | read | Read The running history's instance-wide settings |  | json |
+| PUT | — | write | Update The running history's instance-wide settings; the body is merged over the stored value and validated |  | json |
 
 #### `/api/v1/settings/taboo`
 

@@ -2,8 +2,6 @@
  * Every research surface (research-kit.md §9, and a custom tool's researched
  * consult) takes the kit, the shared discipline and a research agent kind from one place, and none spells its
  * own research instructions or offers `doc_grep` beside the kit.
- *
- * @jest-environment node
  */
 
 import fs from 'fs'

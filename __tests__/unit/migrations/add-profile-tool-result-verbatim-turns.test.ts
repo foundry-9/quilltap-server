@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * add-profile-tool-result-verbatim-turns-v1 — adds
  * `connection_profiles.toolResultVerbatimTurns` and backfills existing rows to the
  * previous fixed rule of 3, idempotently. Real SQLite, so the backfill UPDATE

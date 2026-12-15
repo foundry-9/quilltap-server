@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * #413 — repository reads documented as strict, against a real in-memory
  * SQLite database whose collection `find` / `findOne` can be made to fail:
  *

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Theme draft operations on the manifest and its files, and the install that
  * leaves out what nothing uses and converts TrueType to WOFF2 (Calliope Live,
  * Spec F §0.2–§0.4), over an in-memory Quilltap General. The registry, the

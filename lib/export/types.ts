@@ -111,6 +111,8 @@ export interface QuilltapExportCounts {
   conversationAnnotations?: number;
   chatDocuments?: number;
   chatInforms?: number;
+  /** Scene closes (`chat_scene_closes`) for exported chats. */
+  chatSceneCloses?: number;
   /** Outfit-history rows (`chat_wardrobe_history`) for exported chats. */
   wardrobeHistory?: number;
   /** Avatar-timeline rows (`chat_avatar_timeline`) for exported chats. */
@@ -294,6 +296,11 @@ export interface ChatsExportData {
    * reason as conversationAnnotations.
    */
   chatInforms?: import('@/lib/schemas/chat-inform.types').ChatInform[];
+  /**
+   * Scene closes (`chat_scene_closes`) of any exported chat: the ledger with
+   * each close's record. Histories, sweep cursors and filings do not travel.
+   */
+  chatSceneCloses?: import('@/lib/schemas/history.types').ChatSceneClose[];
   /**
    * Outfit-history rows (`chat_wardrobe_history`) for any exported chat: each
    * character's numbered timeline and its cursor. Optional — bundles written
@@ -487,7 +494,7 @@ export interface ExportedProjectDocMountLink {
  */
 export interface ExportedLinkMeta {
   category: import('@/lib/schemas/mount-index.types').LinkMetaCategory;
-  source: import('@/lib/schemas/file.types').FileSource;
+  source: import('@/lib/schemas/mount-index.types').FileSource;
   width?: number | null;
   height?: number | null;
   generationPrompt?: string | null;
@@ -495,8 +502,14 @@ export interface ExportedLinkMeta {
   generationRevisedPrompt?: string | null;
   /** The avatar cache key (`lib/image-gen/avatar-cache.ts`). */
   generationKey?: string | null;
-  generationModeration?: import('@/lib/schemas/file.types').GenerationModeration | null;
+  generationModeration?: import('@/lib/schemas/mount-index.types').GenerationModeration | null;
   tags: string[];
+  /**
+   * For a file Quilltap re-filed under `recovered/`, `restored/` or
+   * `imported/`: the folder it was filed under before (4.19 on). Absent from
+   * older bundles.
+   */
+  refiledFromFolder?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -576,7 +589,7 @@ export interface ExportedFolder {
  * the same reason; the importer records the link its own write created.
  */
 export interface ExportedFile
-  extends Omit<import('@/lib/schemas/file.types').FileEntry, 'userId' | 'storageKey' | 'mountLinkId'> {
+  extends Omit<import('@/lib/files/legacy-file-row').LegacyFileRow, 'storageKey' | 'mountLinkId'> {
   /** Where the bytes lived on the exporting instance. Provenance only. */
   _sourceStorageKey?: string | null;
   /** Set when the bytes could not be read at export time; metadata still travels. */
@@ -963,6 +976,17 @@ export interface QtapChatInformRecord {
 }
 
 /**
+ * One scene close streamed after its chat's messages: the ledger row with its
+ * all-seeing record. Its message ids point at messages already seen in this
+ * stream.
+ */
+export interface QtapChatSceneCloseRecord {
+  kind: 'chat_scene_close';
+  chatId: string;
+  data: import('@/lib/schemas/history.types').ChatSceneClose;
+}
+
+/**
  * One outfit-history row streamed alongside its parent chat: one entry of one
  * character's numbered timeline, `isCurrent` marking the cursor. Ids are
  * source-instance ids; the importer mints a fresh `id`, remaps `chatId`,
@@ -1172,6 +1196,7 @@ export type QtapRecord =
   | QtapChatRecord
   | QtapChatMessageRecord
   | QtapChatInformRecord
+  | QtapChatSceneCloseRecord
   | QtapWardrobeHistoryRecord
   | QtapAvatarTimelineRecord
   | QtapDisguiseTimelineRecord

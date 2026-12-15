@@ -7,10 +7,8 @@
  * tier mount. The link carries the picture's meta (`doc_mount_link_meta`:
  * category, source, dimensions, the generation prompt and model) and the
  * item as its subject (`doc_mount_link_subjects`), written with the link by
- * the bridge (refactor 4.17 Phase 7). A `files` row (`linkedTo: [itemId]`,
- * category IMAGE, recording the link as `mountLinkId`) is still written
- * beside it for the doors that read rows until they retire; nothing here
- * reads one to list, compare or show a picture.
+ * the bridge (refactor 4.17 Phase 7). No `files` row stands beside it
+ * (refactor 4.17 Phase 11 retired the table).
  *
  * The history is the item's subject's links (`findStoredFilesBySubject`)
  * filtered by {@link isItemPicture}, newest first — never a frontmatter list.
@@ -24,8 +22,8 @@
  * link id in `imageFileId`; an item written before 4.17 that still holds a
  * row's `files.id` (a folder-backed store the boot step skipped) names its
  * picture through that row's alias ({@link resolvePictureRefs}) until it is
- * rewritten. A write that still needs the `files` row behind a picture (the
- * row delete, a transfer's repoint or copy) finds it with `findFileRowForId`.
+ * rewritten; a transfer maps such an id to the picture's new link through the
+ * same alias.
  *
  * Server-only.
  *
@@ -38,7 +36,6 @@ import {
   writeWardrobeItemImage,
   type WardrobeImageKind,
 } from '@/lib/file-storage/wardrobe-image-bridge';
-import { buildMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
 import { linkMetaForGenerated, type GeneratedPicture } from '@/lib/files/generated-file-row';
 import {
   findStoredFilesByLinkIds,
@@ -47,9 +44,9 @@ import {
   type StoredFileRecord,
   type StoredFileRecordRepos,
 } from '@/lib/files/stored-file-records';
-import { findFileRowForId, readStoredFileBytes } from '@/lib/files/stored-file-ref';
+import { readStoredFileBytes } from '@/lib/files/stored-file-ref';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
-import type { FileSource } from '@/lib/schemas/file.types';
+import type { FileSource } from '@/lib/schemas/mount-index.types';
 import type { DocMountLinkMeta, LinkMetaInput, LinkMetaWrite } from '@/lib/schemas/mount-index.types';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 import { resolveWardrobeLocation, type WardrobeLocation } from '@/lib/wardrobe/location';
@@ -558,17 +555,14 @@ function deleteImageLink(mountPointId: string, itemId: string, leafName: string,
 
 /**
  * Remove one picture: its mount link (the blob goes only when no sibling
- * still links it, `deleteWithGC`) and the `files` row behind it. The row is
- * found before the link goes, since a row known only by alias loses its
- * alias with the link. Never throws on a missing link.
+ * still links it, `deleteWithGC`; its meta, subjects and aliases go with
+ * it). Never throws on a missing link.
  */
 export async function removeImageFile(
-  repos: RepositoryContainer,
   itemId: string,
   picture: ItemPicture,
   imagesFolder?: string,
 ): Promise<void> {
-  const row = await findFileRowForId(picture.linkId, repos);
   const dropped = await deleteImageLink(picture.link.mountPointId, itemId, picture.link.fileName, imagesFolder);
   if (!dropped) {
     logger.warn('[WardrobeImages] No picture link at the item\'s images path; the link was left in place', {
@@ -579,11 +573,7 @@ export async function removeImageFile(
       relativePath: picture.link.relativePath,
     });
   }
-  if (row) {
-    await repos.files.delete(row.id);
-  } else {
-    logger.debug('[WardrobeImages] No files row behind the removed picture', { context: LOG_CONTEXT, itemId, linkId: picture.linkId });
-  }
+  logger.debug('[WardrobeImages] Removed a picture link', { context: LOG_CONTEXT, itemId, linkId: picture.linkId, dropped });
 }
 
 /**
@@ -601,7 +591,7 @@ export async function deleteWardrobeItemImage(
 
   // Refuse a tombstone before touching anything.
   await home.resolveMount();
-  await removeImageFile(repos, home.item.id, target);
+  await removeImageFile(home.item.id, target);
 
   const { current, changed } = await currentAfterRemoval(repos, images, target, home.item.imageFileId ?? null);
   if (changed) await home.update({ imageFileId: current });
@@ -622,7 +612,7 @@ export async function deleteWardrobeItemImage(
 
 /**
  * Drop every picture of a deleted item: each mount link (`deleteWithGC`) and
- * the `files` row behind it. Called by all three delete routes after the item
+ * its meta and subjects with it. Called by all three delete routes after the item
  * is gone; a composite's deletion takes only its own pictures, never its
  * components'. Logs (never throws).
  */
@@ -650,7 +640,7 @@ export async function cleanupItemImages(
   let removed = 0;
   for (const picture of images) {
     try {
-      await removeImageFile(repos, itemId, picture, imagesFolder);
+      await removeImageFile(itemId, picture, imagesFolder);
       removed++;
     } catch (error) {
       logger.warn(`${logTag} Failed to remove a wardrobe item image; continuing`, {
@@ -676,21 +666,20 @@ export async function cleanupItemImages(
  *
  * - `move` (same item id): each picture is re-linked at the same relative path
  *   in the destination (the same bytes de-duplicate to one blob), with its
- *   meta and its subjects. Nothing else changes yet: the `files` rows keep
- *   their source storage key and the source links stay, so a transfer that
- *   fails part-way leaves the source item whole (the shared blob reads the
- *   same through either link). The returned `pendingMove` is applied by
- *   {@link commitMovedImages} once the item has landed and the source copy is
- *   gone.
+ *   meta and its subjects. Nothing else changes yet: the source links stay,
+ *   so a transfer that fails part-way leaves the source item whole (the
+ *   shared blob reads the same through either link). The returned
+ *   `pendingMove` is applied by {@link commitMovedImages} once the item has
+ *   landed and the source copy is gone.
  * - `copy` (fresh item id): each picture is linked under the new id, its meta
- *   filed for the new item, with a new `files` row linked to the new item.
+ *   filed for the new item.
  *
  * Pictures are carried oldest first: each destination link's meta is stamped
  * as it is written, so the newest picture stays the newest.
  *
- * Either way the returned map takes each picture's old ids (its link, and the
- * id and recorded link of the row behind it) to the destination link it now
- * lives at, so the landed item's `imageFileId` names its picture by its link
+ * Either way the returned map takes each picture's old ids (its link, and any
+ * retired `files.id` whose alias names that link) to the destination link it
+ * now lives at, so the landed item's `imageFileId` names its picture by its link
  * (refactor 4.17).
  */
 export async function carryItemImages(
@@ -724,10 +713,9 @@ export async function carryItemImages(
       });
       continue;
     }
-    // The row behind the picture (one written before refactor 4.17 Phase 8
-    // part 2): a move repoints it, and an item that still names the picture
-    // by it is mapped through it. A copy writes no row.
-    const row = await findFileRowForId(picture.linkId, repos);
+    // The retired `files.id`s whose alias names the picture: an item written
+    // before 4.17 that still names it by one is mapped through it.
+    const retiredIds = await repos.docMountLinkAliases.findLegacyFileIdsByLinkId(picture.linkId);
 
     // The destination link takes the picture's meta with its bytes (refactor
     // 4.17 Phase 7).
@@ -745,19 +733,13 @@ export async function carryItemImages(
       ...(args.imagesFolder && { imagesFolder: args.imagesFolder }),
       ...carried,
     });
-    const storageKey = buildMountBlobStorageKey(args.destinationMountPointId, written.blobId);
 
     // The landed item references this picture by its destination link.
     fileIdMap.set(picture.linkId, written.linkId);
-    if (row) {
-      fileIdMap.set(row.id, written.linkId);
-      if (row.mountLinkId) fileIdMap.set(row.mountLinkId, written.linkId);
-    }
+    for (const retiredId of retiredIds) fileIdMap.set(retiredId, written.linkId);
 
     if (args.mode === 'move') {
       pendingMove.repoints.push({
-        fileId: row?.id ?? null,
-        storageKey,
         linkId: written.linkId,
         destinationLink: { mountPointId: args.destinationMountPointId, leafName: written.leafName },
         sourceLink: link.mountPointId !== args.destinationMountPointId
@@ -765,8 +747,7 @@ export async function carryItemImages(
           : null,
       });
     } else {
-      // A copy is its new link and the meta it carried: no `files` row
-      // (refactor 4.17 Phase 8 part 2), whether or not the source has one.
+      // A copy is its new link and the meta it carried.
       logger.debug('[WardrobeImages] Copied a picture for a transfer; its link and meta only', {
         context: LOG_CONTEXT,
         linkId: picture.linkId,
@@ -788,53 +769,38 @@ export async function carryItemImages(
   return { fileIdMap, pendingMove };
 }
 
-/** What a move still owes once its item has landed: row repoints, then source links to drop. */
+/** What a move still owes once its item has landed: the source links to drop. */
 export interface PendingImageMove {
+  /** Each moved picture (the name is historical: moves once repointed a `files` row too). */
   repoints: Array<{
-    /** The `files` row behind the picture, to repoint; null when it has none. */
-    fileId: string | null;
-    storageKey: string;
-    /** The destination link the row will own (`files.mountLinkId`). */
+    /** The destination link the picture now lives at. */
     linkId: string;
     /** Where that link is, so a move that does not finish can drop it ({@link discardMovedImages}). */
     destinationLink: { mountPointId: string; leafName: string };
-    /** The link to drop once the row points at the destination; null when there is none. */
+    /** The source link to drop once the item has landed; null when there is none. */
     sourceLink: { mountPointId: string; leafName: string } | null;
   }>;
 }
 
 /**
  * Finish a move's pictures after the item has landed at the destination and
- * left the source: point each `files` row at its destination link, then drop
- * the source links. A row that fails to repoint keeps its source link (it is
- * still readable there) rather than being left pointing at nothing; a picture
- * with no row behind it has nothing to repoint, and its source link goes.
+ * left the source: drop the source links (the picture reads from its
+ * destination link from then on).
  */
 export async function commitMovedImages(
-  repos: Pick<RepositoryContainer, 'files'>,
   itemId: string,
   pending: PendingImageMove,
   imagesFolder?: string,
 ): Promise<void> {
-  const toDrop: Array<{ mountPointId: string; leafName: string }> = [];
-  for (const { fileId, storageKey, linkId, sourceLink } of pending.repoints) {
-    if (!fileId) {
-      logger.debug('[WardrobeImages] Moved picture has no files row to repoint', { context: LOG_CONTEXT, itemId, linkId });
-      if (sourceLink) toDrop.push(sourceLink);
-      continue;
-    }
-    try {
-      await repos.files.update(fileId, { storageKey, mountLinkId: linkId });
-      if (sourceLink) toDrop.push(sourceLink);
-    } catch (error) {
-      logger.warn('[WardrobeImages] Failed to repoint a moved wardrobe picture; keeping its source link', {
-        context: LOG_CONTEXT,
-        itemId,
-        fileId,
-        error: getErrorMessage(error),
-      });
-    }
-  }
+  const toDrop = pending.repoints
+    .map(({ sourceLink }) => sourceLink)
+    .filter((link): link is { mountPointId: string; leafName: string } => !!link);
+  logger.debug('[WardrobeImages] Committing a move\'s pictures', {
+    context: LOG_CONTEXT,
+    itemId,
+    moved: pending.repoints.length,
+    sourceLinksToDrop: toDrop.length,
+  });
   await dropSourceImageLinks(itemId, toDrop, imagesFolder);
 }
 
@@ -842,8 +808,8 @@ export async function commitMovedImages(
  * Undo a move's carry when the move does not finish (refused at the
  * destination, beaten to the source by another move, or stopped part-way
  * through the carry): drop the links the carry wrote at the destination. The
- * `files` rows were never repointed and the source links never dropped, so
- * the pictures still read from the source. A link the carry did not add (the
+ * source links were never dropped, so the pictures still read from the
+ * source. A link the carry did not add (the
  * destination is the source's own mount, so the "destination link" is the
  * source link itself) is left alone.
  */
@@ -853,7 +819,7 @@ export async function discardMovedImages(
   imagesFolder?: string,
 ): Promise<void> {
   let dropped = 0;
-  for (const { fileId, destinationLink, sourceLink } of pending.repoints) {
+  for (const { linkId, destinationLink, sourceLink } of pending.repoints) {
     if (!sourceLink) continue;
     try {
       if (await deleteImageLink(destinationLink.mountPointId, itemId, destinationLink.leafName, imagesFolder)) dropped++;
@@ -861,7 +827,7 @@ export async function discardMovedImages(
       logger.warn('[WardrobeImages] Failed to drop a carried picture link after an unfinished move', {
         context: LOG_CONTEXT,
         itemId,
-        fileId,
+        linkId,
         mountPointId: destinationLink.mountPointId,
         leafName: destinationLink.leafName,
         error: getErrorMessage(error),

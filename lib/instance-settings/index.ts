@@ -20,6 +20,7 @@
  * right row out of the pile. A key names one value for the instance.
  */
 
+import { randomUUID } from 'crypto';
 import type { z } from 'zod';
 import { rawQuery } from '@/lib/database/manager';
 import { sqlInList } from '@/lib/database/backends/sqlite/in-list';
@@ -51,6 +52,8 @@ import {
   type BrahmaConsoleSettings,
   CalliopeSettingsSchema,
   type CalliopeSettings,
+  HistorySettingsSchema,
+  type HistorySettings,
   CharacterGenerationSettingsSchema,
   type CharacterGenerationSettings,
   CharacterLogSettingsSchema,
@@ -89,6 +92,7 @@ const KEY_LAST_MAINTENANCE_SWEEP_AT = 'lastMaintenanceSweepAt';
 const KEY_DATA_RETENTION = 'dataRetention';
 const KEY_BRAHMA_CONSOLE = 'brahmaConsole';
 const KEY_CALLIOPE = 'calliope';
+const KEY_HISTORY = 'history';
 const KEY_TABOO = 'taboo';
 const KEY_CHARACTER_GENERATION = 'characterGeneration';
 const KEY_CHAT_PARALLEL_CALLS = 'chatParallelCalls';
@@ -98,6 +102,7 @@ const KEY_FILE_REFERENCE_RETARGET = 'fileReferenceRetarget';
 
 /** Key the version guard writes (see `lib/startup/version-guard.ts`). */
 const KEY_HIGHEST_APP_VERSION = 'highest_app_version';
+const KEY_WORKSPACE_SCOPE_ID = 'workspaceScopeId';
 
 // Every default is the registry's (`./keys.ts`): one copy each.
 const DEFAULTS = INSTANCE_SETTING_KEYS;
@@ -111,6 +116,7 @@ const DEFAULT_MEMORY_EXTRACTION_MODE_SETTINGS =
 const DEFAULT_DATA_RETENTION_SETTINGS = DEFAULTS.dataRetention.default as DataRetentionSettings;
 const DEFAULT_BRAHMA_CONSOLE_SETTINGS = DEFAULTS.brahmaConsole.default as BrahmaConsoleSettings;
 const DEFAULT_CALLIOPE_SETTINGS = DEFAULTS.calliope.default as CalliopeSettings;
+const DEFAULT_HISTORY_SETTINGS = DEFAULTS.history.default as HistorySettings;
 const DEFAULT_CHARACTER_GENERATION_SETTINGS = DEFAULTS.characterGeneration.default as CharacterGenerationSettings;
 const DEFAULT_CHAT_PARALLEL_CALLS_SETTINGS = DEFAULTS.chatParallelCalls.default as ChatParallelCallsSettings;
 const DEFAULT_WEB_SEARCH_SETTINGS = DEFAULTS.webSearch.default as WebSearchSettings;
@@ -414,6 +420,16 @@ export async function getBrahmaConsoleSettings(): Promise<BrahmaConsoleSettings>
   return readJsonSetting(KEY_BRAHMA_CONSOLE, BrahmaConsoleSettingsSchema, DEFAULT_BRAHMA_CONSOLE_SETTINGS);
 }
 
+/** The running history's settings: drafting profile, standing-facts cap, Recent History size. */
+export async function getHistorySettings(): Promise<HistorySettings> {
+  return readJsonSetting(KEY_HISTORY, HistorySettingsSchema, DEFAULT_HISTORY_SETTINGS);
+}
+
+/** Persist the running history's settings; returns exactly what was stored. */
+export async function setHistorySettings(value: HistorySettings): Promise<HistorySettings> {
+  return writeJsonSetting(KEY_HISTORY, HistorySettingsSchema, value);
+}
+
 /** Calliope's settings: her default engine and her turn budget (defaults when unwritten). */
 export async function getCalliopeSettings(): Promise<CalliopeSettings> {
   return readJsonSetting(KEY_CALLIOPE, CalliopeSettingsSchema, DEFAULT_CALLIOPE_SETTINGS);
@@ -580,6 +596,33 @@ export async function markFileReferenceRetargetDone(): Promise<void> {
   }
   await writeSetting(KEY_FILE_REFERENCE_RETARGET, JSON.stringify('done'));
   logger.debug('[InstanceSettings] Recorded the stored-file reference retarget as done');
+}
+
+/**
+ * This instance's workspace scope id (`workspaceScopeId`): a random id the
+ * browser keys its saved tab layout by, so two instances served from one
+ * origin (`localhost:3000` today, another instance there tomorrow) never see
+ * each other's tabs (#663). Minted on the first read in the parent and kept;
+ * the job child and a failed write answer null (the browser then uses the
+ * unscoped key, as before).
+ */
+export async function getOrCreateWorkspaceScopeId(): Promise<string | null> {
+  const existing = await readSetting(KEY_WORKSPACE_SCOPE_ID);
+  if (existing) return existing;
+  if (isJobChild()) return null;
+  try {
+    // DO NOTHING on a race: whichever request wrote first wins, and both read it back.
+    await rawQuery(
+      'INSERT INTO "instance_settings" ("key", "value") VALUES (?, ?) ON CONFLICT("key") DO NOTHING',
+      [KEY_WORKSPACE_SCOPE_ID, randomUUID()],
+    );
+    const minted = await readSetting(KEY_WORKSPACE_SCOPE_ID);
+    logger.debug('[InstanceSettings] Minted the workspace scope id', { minted: minted !== null });
+    return minted;
+  } catch (error) {
+    logger.warn('[InstanceSettings] Could not mint the workspace scope id', { error: getErrorMessage(error) });
+    return null;
+  }
 }
 
 /**
@@ -778,6 +821,7 @@ export type {
 export {
   BrahmaConsoleSettingsSchema,
   CalliopeSettingsSchema,
+  HistorySettingsSchema,
   CharacterGenerationSettingsSchema,
   CharacterLogSettingsSchema,
   ChatParallelCallsSettingsSchema,
@@ -793,6 +837,7 @@ export {
 export type {
   BrahmaConsoleSettings,
   CalliopeSettings,
+  HistorySettings,
   CharacterGenerationSettings,
   CharacterLogSettings,
   ChatParallelCallsSettings,

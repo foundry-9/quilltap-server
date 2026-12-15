@@ -97,6 +97,8 @@ describe('queryKeysForTopic', () => {
       queryKeys.atlas.lists,
       queryKeys.atlas.folderLists,
       queryKeys.atlas.overlapLists,
+      // A card lorebook's offer counts what is not yet filed.
+      queryKeys.atlas.cardLorebookLists,
       queryKeys.chats.atlasMentionLists,
     ]);
     // The chip prefix reaches every chat's chips.

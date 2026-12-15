@@ -35,7 +35,8 @@ import type { LLMMessage } from '@quilltap/plugin-sdk'
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { ChatMetadataBase, Character } from '@/lib/schemas/types'
 import type { ProcessMessageResult, StreamingState } from './types'
-import { findFileRowForId, resolveStoredFile, storedFileUrl } from '@/lib/files/stored-file-ref'
+import { resolveStoredFile, storedFileUrl } from '@/lib/files/stored-file-ref'
+import { storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records'
 import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('CourierTransport')
@@ -299,8 +300,8 @@ async function buildCourierDeltaEvents(
     }
 
     // Look up attachment descriptors. Each id resolves through the stored-file
-    // door; the descriptor names the link (`fileId`, `downloadUrl`), with the
-    // `files` row's name and type where one describes it. Ids that name
+    // door; the descriptor names the link (`fileId`, `downloadUrl`), with its
+    // stored name, type and size. Ids that name
     // nothing are skipped (with the same "we already logged this" pattern
     // other call sites use).
     const attachments: CourierAttachmentDescriptor[] = []
@@ -312,13 +313,12 @@ async function buildCourierDeltaEvents(
           logger.debug('Courier delta: attachment names no stored file; left out', { fileId })
           continue
         }
-        const file = await findFileRowForId(resolved.linkId, repos)
         const { link } = resolved
         attachments.push({
           fileId: resolved.linkId,
-          filename: file?.originalFilename ?? link.originalFileName ?? link.fileName,
-          mimeType: file?.mimeType ?? link.originalMimeType ?? 'application/octet-stream',
-          sizeBytes: file?.size ?? link.fileSizeBytes,
+          filename: storedFileNameOf(link),
+          mimeType: storedMimeTypeOf(link),
+          sizeBytes: link.fileSizeBytes,
           downloadUrl: storedFileUrl(resolved.linkId),
         })
       } catch (err) {

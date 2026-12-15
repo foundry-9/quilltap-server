@@ -111,7 +111,7 @@ const transfer = createItemTransfer<InventoryRecord, InventoryLocation, Resolved
   keepAbsentImageFileId: true,
   images: {
     carry: (repos, args) => carryInventoryItemImages(repos, args),
-    commitMoved: (repos, itemId, pending) => commitMovedInventoryImages(repos, itemId, pending),
+    commitMoved: (itemId, pending) => commitMovedInventoryImages(itemId, pending),
     discardMoved: (itemId, pending) => discardMovedInventoryImages(itemId, pending),
     cleanup: (repos, itemId, logTag, meta) => cleanupInventoryItemImages(repos, itemId, logTag, meta),
   },

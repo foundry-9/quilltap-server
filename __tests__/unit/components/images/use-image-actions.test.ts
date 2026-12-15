@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * Regression coverage for useImageActions:
  *
  * - #297 — the hook froze the character list it was first handed. The viewer

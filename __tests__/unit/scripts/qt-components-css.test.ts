@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Pins the shape of what scripts/lib/qt-components-css.mjs gets back from
  * Tailwind's compiler, so a Tailwind upgrade that changes it fails here rather
  * than as a styled-by table that quietly misreads the app's rules.

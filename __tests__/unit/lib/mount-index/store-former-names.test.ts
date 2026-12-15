@@ -5,8 +5,6 @@
  *  1. A name some store holds now is nobody's former name.
  *  2. A former name belongs to one store: the last to give it up.
  *  3. A store's own current name is not among its former names.
- *
- * @jest-environment node
  */
 
 import { cleanFormerNames, foldStoreName, planFormerNames, type FormerNameRow } from '@/lib/mount-index/store-names'

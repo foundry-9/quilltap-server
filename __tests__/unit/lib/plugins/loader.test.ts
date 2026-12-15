@@ -9,8 +9,6 @@
  * registry, the real `require` — is the real code. A fixture module records
  * each time it is evaluated, and each `dispose()`, in a file beside it,
  * because a plugin module runs outside Jest's sandbox.
- *
- * @jest-environment node
  */
 
 import fs from 'fs';

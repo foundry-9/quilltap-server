@@ -14,8 +14,6 @@
  * parent forks a child with `execArgv: process.execArgv`, as
  * `lib/background-jobs/host/processor-host.ts` does, and the child loads
  * through `loadPluginModuleFile`.
- *
- * @jest-environment node
  */
 
 import { spawnSync } from 'child_process';

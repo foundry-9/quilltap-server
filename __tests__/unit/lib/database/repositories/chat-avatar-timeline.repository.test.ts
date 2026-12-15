@@ -2,8 +2,6 @@
  * The Salon avatar timeline against a real SQLite connection: `record`'s
  * first-time baseline (from the prior per-chat avatar, or none), the no-op on
  * an unchanged image, removal rows, and the read order.
- *
- * @jest-environment node
  */
 
 jest.mock('@/lib/logger', () => {

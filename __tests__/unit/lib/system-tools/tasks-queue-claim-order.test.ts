@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The Tasks Queue lists jobs in the order they will run (jobs 4.15 §7):
  * running first, then claimable jobs as the claimer takes them (lane, then
  * oldest), then jobs not yet claimable by when they are scheduled, and last

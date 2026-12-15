@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The theme token registry's invariants (Calliope Live, Spec A): unique
  * names, resolvable references, no cycles, tiers respected, and the
  * generated sheets in step.

@@ -7,8 +7,6 @@
  * whose manifest cannot be read.
  *
  * Runs the real scan over the bundled plugins and a temp data folder.
- *
- * @jest-environment node
  */
 
 import fs from 'fs';

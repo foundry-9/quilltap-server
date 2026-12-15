@@ -3,8 +3,6 @@
  * scope resolution (a store outside the pool is "not found" with the nearest
  * names), `find_documents` folding, deduplication by file and the miss
  * message, and `list_documents` collapsing.
- *
- * @jest-environment node
  */
 
 const mockScan = jest.fn()

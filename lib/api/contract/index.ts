@@ -16,7 +16,7 @@
  *
  * Every v1 `route.ts`, and `/api/health`, has exactly one entry here;
  * `__tests__/unit/lib/api/contract/registry-completeness.test.ts` holds it.
- * Design: docs/developer/features/refactor-4-17-api-contract.md §5.1–§5.3, §5.5.
+ * Design: docs/developer/features/complete/refactor-4-17-api-contract.md §5.1–§5.3, §5.5.
  */
 import { createHash } from 'node:crypto';
 import { z, type ZodType } from 'zod';

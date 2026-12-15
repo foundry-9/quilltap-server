@@ -10,8 +10,11 @@
  * Collection: `GET` lists the tier's entries (`?includeArchived`),
  * `?action=folders`, `?action=overlaps` (the terms this tier's entries share
  * with other reachable entries or with characters, for the editor's notices).
- * `POST` creates; `?action=duplicate`, `create-folder`, `rename-folder`,
- * `delete-folder`, `move-items`, `copy-items`.
+ * `?action=export-lorebook` (the tier, or one folder, as a SillyTavern World
+ * Info file). `POST` creates; `?action=duplicate`, `create-folder`,
+ * `rename-folder`, `delete-folder`, `move-items`, `copy-items`,
+ * `import-lorebook` (a World Info file or character book filed as entries;
+ * `lib/atlas/lorebook-import.ts`).
  *
  * Item: `GET` one entry; `PUT` an edit (`archived` archives, `imageFileId`
  * picks the current picture); `DELETE`.
@@ -29,7 +32,7 @@ import { createContextParamsHandler, withActionDispatch } from '@/lib/api/middle
 import type { AtlasCollectionRoute } from '@/lib/api/contract/families/atlas';
 import type { RequestContext } from '@/lib/api/middleware/context';
 import { logger } from '@/lib/logger';
-import { created, notFound, successResponse } from '@/lib/api/responses';
+import { badRequest, created, notFound, successResponse } from '@/lib/api/responses';
 import { readIncludeArchived } from '@/lib/api/query-params';
 import {
   atlasFolderPathBodySchema,
@@ -63,6 +66,9 @@ import { resolveAtlasLocation, type AtlasLocation } from '@/lib/atlas/location';
 import { loadAtlasPoolForLocation, withOrigin } from '@/lib/atlas/pool';
 import { atlasTermsOf, foldAtlasTerm } from '@/lib/atlas/match';
 import { ATLAS_ITEM_ERRORS } from '@/lib/atlas/routes/responses';
+import { importAtlasLorebookSchema } from '@/lib/api/contract/schemas/item-families';
+import { exportAtlasLorebook, importLorebookIntoAtlas } from '@/lib/atlas/lorebook-import';
+import { LorebookFormatError, parseLorebook, type ParsedLorebook } from '@/lib/sillytavern/lorebook';
 
 type Params = Record<string, string>;
 
@@ -227,11 +233,51 @@ export function createAtlasCollectionHandlers<
     return created({ entry: withOrigin(location, record) });
   }
 
+  async function handleImportLorebook(req: NextRequest, ctx: RequestContext, params: P) {
+    // Parse before resolving: a file that is not a lorebook must never provision a store.
+    const body = importAtlasLorebookSchema.parse(await req.json());
+    let book: ParsedLorebook;
+    try {
+      book = parseLorebook(body.lorebook);
+    } catch (error) {
+      if (error instanceof LorebookFormatError) return badRequest(error.message);
+      throw error;
+    }
+    const resolved = await resolveLocation(ctx, params, true);
+    if (!resolved.ok) return resolved.response;
+    const { location } = resolved;
+    const result = await importLorebookIntoAtlas(location, book, { bookName: body.name, folder: body.folder });
+    logger.info(`${logTag} Imported lorebook into atlas`, {
+      [logIdKey]: location.id,
+      mountPointId: location.mountPointId,
+      format: book.format,
+      created: result.created,
+      skipped: result.skipped.length,
+      context: 'atlas',
+    });
+    return successResponse({ result });
+  }
+
+  async function handleExportLorebook(req: NextRequest, ctx: RequestContext, params: P) {
+    const probed = await probe(ctx, params);
+    if (!probed.ok) return probed.response;
+    const location = probed.location;
+    if (!location) return successResponse({ fileName: 'Atlas.json', lorebook: { entries: {} }, count: 0 });
+    const folder = req.nextUrl.searchParams.get('folder');
+    const exported = await exportAtlasLorebook(location, { folder, includeArchived: readIncludeArchived(req) });
+    logger.debug(`${logTag} Exported atlas lorebook`, { [logIdKey]: location.id, folder, count: exported.count, context: 'atlas' });
+    return successResponse(exported);
+  }
+
   const extraGet = (config.extraGetActions ?? {}) as Record<G, ItemRouteActionHandler<P>>;
   const extraPost = (config.extraPostActions ?? {}) as Record<Po, ItemRouteActionHandler<P>>;
 
   const GET = createContextParamsHandler<P>(
-    withActionDispatch(config.contract.GET, { folders: preamble.getFolders, overlaps: handleOverlaps, ...extraGet }, handleList),
+    withActionDispatch(
+      config.contract.GET,
+      { folders: preamble.getFolders, overlaps: handleOverlaps, 'export-lorebook': withErrors(handleExportLorebook), ...extraGet },
+      handleList,
+    ),
   );
 
   const POST = createContextParamsHandler<P>(
@@ -242,6 +288,7 @@ export function createAtlasCollectionHandlers<
         'move-items': withErrors((req: NextRequest, ctx: RequestContext, params: P) => handleFileEntries('move', req, ctx, params)),
         'copy-items': withErrors((req: NextRequest, ctx: RequestContext, params: P) => handleFileEntries('copy', req, ctx, params)),
         duplicate: withErrors(handleDuplicate),
+        'import-lorebook': withErrors(handleImportLorebook),
         ...extraPost,
       },
       withErrors(handleCreate),

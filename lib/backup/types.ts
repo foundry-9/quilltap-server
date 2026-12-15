@@ -15,7 +15,6 @@ import type {
   ImageProfile,
   EmbeddingProfile,
   Memory,
-  FileEntry,
   MessageEvent,
   PromptTemplate,
   RoleplayTemplate,
@@ -33,6 +32,7 @@ import type {
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import type { ChatInform } from '@/lib/schemas/chat-inform.types';
+import type { History, HistorySweepCursor, HistoryFiling, ChatSceneClose } from '@/lib/schemas/history.types';
 import type { TextReplacementRule } from '@/lib/schemas/text-replacement.types';
 import type { WardrobeWearStatsRow } from '@/lib/schemas/wardrobe-wear.types';
 import type { ChatWardrobeHistoryRow } from '@/lib/schemas/chat-wardrobe-history.types';
@@ -55,6 +55,54 @@ import type {
   DocMountLinkMeta,
   DocMountLinkSubject,
 } from '@/lib/schemas/mount-index.types';
+import type { LegacyFileRow } from '@/lib/files/legacy-file-row';
+import type { ArchiveBundleSidecar } from '@/lib/characters/archive-bundles';
+
+/**
+ * One file of a project's legacy directory, `files/<projectId>/`, that a
+ * backup carries (4.19 on). A project that names no official document store
+ * keeps its files there, and the doc tools read and write that directory as
+ * the project's files (`resolveProjectPath`, `lib/doc-edit/path-resolver.ts`).
+ * Before 4.19 the `files` rows the filesystem watcher made for them carried
+ * them into backups; since the table's retirement (refactor 4.17 Phase 11)
+ * the backup stages each one at its own path, `files/<projectId>/<relativePath>`,
+ * and lists it in `data/legacy-project-files.json`
+ * (`lib/backup/legacy-project-files.ts`).
+ */
+export interface BackupLegacyProjectFile {
+  /** The project (remapped in a new-account restore). */
+  projectId: string;
+  /** Path below the project's directory, `/`-separated. */
+  relativePath: string;
+  /** Size in bytes when backed up. */
+  size: number;
+  /**
+   * Where the bytes sit, relative to the backup's `files/` directory: the
+   * backup's own path, never remapped.
+   */
+  bytesKey: string;
+}
+
+/**
+ * One character archive bundle a backup carries: its sidecar and where its
+ * encrypted bytes sit inside the backup's `files/` directory.
+ *
+ * A backup made from 4.19 on stages each bundle at
+ * `files/<archiveFileId>/character-archive.qtap` beside its sidecar
+ * `files/<archiveFileId>/bundle.json` (refactor 4.17 file identity §5.7 and
+ * §5.9, Phase 11). An older backup described a bundle by an `ARCHIVE` row of
+ * `data/files.json`; restore reads that row as the sidecar
+ * (`archiveSidecarFromLegacyRow`) and the bytes from the row's key.
+ */
+export interface BackupArchiveBundle {
+  /** The sidecar (its `id` remapped in a new-account restore). */
+  sidecar: ArchiveBundleSidecar;
+  /**
+   * Paths relative to the backup's `files/` directory where the bytes may
+   * be, tried in order. The backup's own paths: never remapped.
+   */
+  bytesKeys: string[];
+}
 
 /**
  * One instance_settings row, captured as a key/value pair. Backup serialisation
@@ -197,8 +245,19 @@ export interface BackupManifest {
     embeddingProfiles: number;
     /** Number of Memory entities */
     memories: number;
-    /** Number of FileEntry entities (file metadata, not the actual files) */
-    files: number;
+    /**
+     * Rows of `data/files.json`. Written by backups made before 4.19 only:
+     * from 4.19 a stored file is its document-store link (the doc-mount
+     * counts below), and the backup carries no `files.json`.
+     */
+    files?: number;
+    /** Character archive bundles staged under `files/<id>/` with their sidecars (4.19 on) */
+    archiveBundles?: number;
+    /**
+     * Files of store-less projects' legacy directories staged under
+     * `files/<projectId>/` (4.19 on; {@link BackupLegacyProjectFile})
+     */
+    legacyProjectFiles?: number;
     /** Number of PromptTemplate entities (user-created only) */
     promptTemplates: number;
     /** Number of RoleplayTemplate entities (user-created only) */
@@ -229,6 +288,11 @@ export interface BackupManifest {
     chatDocuments?: number;
     /** Number of ChatInform rows (out-of-character passages handed to seats) */
     chatInforms?: number;
+    /** Number of running-history rows, sweep cursors, filings and scene closes */
+    histories?: number;
+    historySweepCursors?: number;
+    historyFilings?: number;
+    chatSceneCloses?: number;
     /** Number of instance_settings key/value rows */
     instanceSettings?: number;
     /** Number of EmbeddingStatus entities */
@@ -316,8 +380,27 @@ export interface BackupData {
   /** Array of Memory entities, embeddings encoded as number[] */
   memories: SerializedMemory[];
 
-  /** Array of FileEntry entities (metadata only, not actual file contents) */
-  files: FileEntry[];
+  /**
+   * The rows of a pre-4.19 backup's `data/files.json` (the retired `files`
+   * table), less its `ARCHIVE` rows (read into {@link archiveBundles}) and
+   * `BACKUP` rows (ignored). Restore folds them into links, meta and aliases
+   * and writes no row. Absent from a backup made from 4.19 on, which writes
+   * no `files.json`.
+   */
+  files?: LegacyFileRow[];
+
+  /**
+   * Character archive bundles (4.19 on: staged under `files/<id>/` with their
+   * sidecars; read back from an older backup's `ARCHIVE` rows too).
+   */
+  archiveBundles?: BackupArchiveBundle[];
+
+  /**
+   * Files of the legacy `files/<projectId>/` directories of projects that
+   * name no official store (4.19 on; {@link BackupLegacyProjectFile}).
+   * Absent from an older backup, whose `files.json` rows carried them.
+   */
+  legacyProjectFiles?: BackupLegacyProjectFile[];
 
   /** Array of user-created PromptTemplate entities (excludes built-in templates) */
   promptTemplates: PromptTemplate[];
@@ -374,6 +457,17 @@ export interface BackupData {
    * after a restore.
    */
   chatInforms?: ChatInform[];
+  /** Running histories (one per owner), with their sweep settings. */
+  histories?: History[];
+  /**
+   * Where each history's sweep has read each chat to. Carried so a restored
+   * instance does not sweep the same messages again.
+   */
+  historySweepCursors?: HistorySweepCursor[];
+  /** What each history filed (entries and standing-facts proposals) and their review state. */
+  historyFilings?: HistoryFiling[];
+  /** The ledger of scene closes, with each close's all-seeing record. */
+  chatSceneCloses?: ChatSceneClose[];
 
   /**
    * Array of instance_settings key/value pairs. Includes references to
@@ -581,8 +675,19 @@ export interface RestoreSummary {
   /** Number of Tag entities restored */
   tags: number;
 
-  /** Number of FileEntry entities restored (metadata only) */
+  /**
+   * Stored files restored: links that came back with meta (the backup's own
+   * meta, or meta planned from an older backup's `files.json` rows), plus the
+   * older rows whose bytes the restore re-wrote under `restored/`, plus the
+   * files of store-less projects' legacy directories written into their
+   * projects' stores. In a preview: the meta rows the backup carries (or,
+   * for a backup made before 4.18, which has no meta, its `files.json`
+   * rows), plus the legacy project files it carries.
+   */
   files: number;
+
+  /** Character archive bundles restored (a preview: the bundles the backup carries) */
+  archiveBundles?: number;
 
   /** Number of Memory entities restored */
   memories: number;
@@ -655,6 +760,11 @@ export interface RestoreSummary {
   chatDocuments?: number;
   /** Number of ChatInform rows restored */
   chatInforms?: number;
+  /** Running-history rows, sweep cursors, filings and scene closes restored */
+  histories?: number;
+  historySweepCursors?: number;
+  historyFilings?: number;
+  chatSceneCloses?: number;
 
   /** Number of instance_settings rows restored */
   instanceSettings?: number;

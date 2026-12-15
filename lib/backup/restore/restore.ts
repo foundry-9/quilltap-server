@@ -18,12 +18,20 @@ import { reloadPlugins } from '@/lib/plugins/loader';
 import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
 import { linkMetaFromFileRow } from '@/lib/files/link-meta-from-row';
 import { applyRestoredFileFold, type ReplayedFileRow } from './stored-file-map';
+import { restoreLegacyProjectFiles } from '../legacy-project-files';
 import { foldLegacyFileRows } from './legacy-migrations';
 import { stripScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary';
 import { withConciergeModeFromLegacy } from '@/lib/concierge/chat-override';
 import { makeCarriedStoreRowsResolver } from './carried-store-rows';
-import { parseMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
-import { getThemesDir } from '@/lib/paths';
+import { isLegacyMountBlobKey, parseLegacyMountBlobKey, type LegacyFileRow } from '@/lib/files/legacy-file-row';
+import { recordedFolderOf } from '@/lib/files/file-row-facts';
+import {
+  archiveBundleExistsSync,
+  readArchiveSidecar,
+  writeArchiveBundleBytes,
+  writeArchiveSidecar,
+} from '@/lib/characters/archive-bundles';
+import { getFilesDir, getThemesDir } from '@/lib/paths';
 import { isLLMLogsDegraded } from '@/lib/database/backends/sqlite/llm-logs-client';
 import { restoreInstanceSettingRows } from '@/lib/instance-settings/restore-rows';
 import {
@@ -42,7 +50,7 @@ import { getDefaultEmbeddingProfile } from '@/lib/embedding/embedding-service';
 import { findEmbeddingProfilesLackingKey } from '@/lib/embedding/profile-key';
 import type { RestoreOptions, RestoreSummary } from '../types';
 import { UuidRemapper } from '../uuid-remapper';
-import { parseBackupZip, getFileFromExtractedBackup, cleanupDir } from './archive';
+import { parseBackupZip, getFileFromExtractedBackup, getArchiveBundleFromExtractedBackup, cleanupDir } from './archive';
 import { readArchiveFile, listNpmPluginsInExtractedBackup } from './archive-guard';
 import { deleteUserData } from './delete-service';
 import { instanceSettingRowsOfArchive } from './archived-settings';
@@ -78,20 +86,53 @@ import { isRetiredChatEventType } from '@/lib/schemas/types';
 const moduleLogger = logger.child({ module: 'backup:restore-service' });
 
 /**
- * Strip the columns a backup's `files` row must not hand to `files.create`:
- * the auto-generated ones (`userId`, `createdAt`, `updatedAt`), the
- * `storageKey` (every restore path rewrites it — from the bridge that stored
- * the bytes, or from the carried-store resolver), and the legacy S3 /
- * mount-point fields older backups still carry.
+ * The bytes of an older backup's `files.json` row whose bytes are in no store
+ * the backup carries: from the backup's own `files/` directory, else from
+ * this instance (the row's disk key under `files/`, or the store blob its
+ * `mount-blob:` key names, when this instance still holds it: a new-account
+ * restore beside the instance the backup came from). Null when they are
+ * nowhere.
  */
-function stripLegacyFileRowFields<T extends object>(
-  file: T
-): Omit<T, 'userId' | 'createdAt' | 'updatedAt' | 'storageKey'> {
-  const { userId, createdAt, updatedAt, storageKey, ...fileData } = file as T & Record<string, unknown>;
-  delete (fileData as Record<string, unknown>).s3Key;
-  delete (fileData as Record<string, unknown>).s3Bucket;
-  delete (fileData as Record<string, unknown>).mountPointId;
-  return fileData;
+async function readReplayBytes(
+  rootPath: string,
+  row: LegacyFileRow,
+  backupFormat: number | undefined,
+): Promise<Buffer | null> {
+  const fromBackup = await getFileFromExtractedBackup(rootPath, row, backupFormat);
+  if (fromBackup) return fromBackup;
+  const key = row.storageKey;
+  if (!key) return null;
+  try {
+    if (isLegacyMountBlobKey(key)) {
+      const blob = parseLegacyMountBlobKey(key);
+      const bytes = blob ? await getRepositories().docMountBlobs.readData(blob.blobId) : null;
+      if (bytes) moduleLogger.debug('Backup file row\'s bytes found in a store blob here', { fileId: row.id });
+      return bytes;
+    }
+    const bytes = await readArchiveFile(getFilesDir(), key);
+    moduleLogger.debug('Backup file row\'s bytes found on disk here', { fileId: row.id });
+    return bytes;
+  } catch (error) {
+    moduleLogger.debug('Backup file row\'s bytes are not on this instance either', { fileId: row.id, error: getErrorMessage(error) });
+    return null;
+  }
+}
+
+/**
+ * The one warning about an older backup's `files.json` rows a restore left
+ * out, or null when it left none: rows whose bytes were nowhere (not in the
+ * backup, not on this instance), and carried rows no archived link held (the
+ * file was deleted from its store on the instance the backup came from, while
+ * its row stayed).
+ */
+function filesLeftOutWarning(withoutBytes: number, unmatched: number): string | null {
+  const total = withoutBytes + unmatched;
+  if (total === 0) return null;
+  const reasons = [
+    ...(withoutBytes > 0 ? [`${withoutBytes} had their contents neither in the backup nor on this instance`] : []),
+    ...(unmatched > 0 ? [`${unmatched} named a file the instance the backup came from no longer had`] : []),
+  ];
+  return `${total} file(s) the backup listed were left out: ${reasons.join(', and ')}`;
 }
 
 /**
@@ -166,7 +207,7 @@ export async function restore(
     if (mode === 'new-account') {
       remapper = new UuidRemapper();
       // Planned against the original data with the same remapper, so each
-      // pointer resolves to the id its `files` row is about to receive.
+      // pointer resolves to the id its link (or an older backup's row) receives.
       wardrobeImagePointerFixes = planWardrobeImagePointerFixes(data, remapper);
       inventoryImagePointerFixes = planInventoryImagePointerFixes(data, remapper);
       atlasImagePointerFixes = planAtlasImagePointerFixes(data, remapper);
@@ -262,7 +303,6 @@ export async function restore(
     // 22a. Restoring here worked only when the target instance happened to
     // already hold those stores; into a fresh or wiped instance — the
     // disaster-recovery case — not one byte landed.
-    let filesRestored = 0;
 
     // 6. Characters. One bound to its archived vault is written as a slim row
     // only; its vault arrives at 22a–22f, so nothing may read it through the
@@ -668,10 +708,14 @@ export async function restore(
     // 22a-bis. Files (deferred from step 5). The mount points now exist, so
     // both bridges resolve: projects (13) own their official stores and the
     // Quilltap Uploads mount is back under the id its `instance_settings`
-    // pointer still names. Read from the extracted dir on disk, write through
-    // the bridge, then record the row.
-    // In new-account mode, file IDs are remapped but on-disk filenames use original IDs.
-    // Use parsedData.files (original) for disk lookup, data.files (remapped) for DB records.
+    // pointer still names.
+    //
+    // Only a backup made before 4.19 carries `files.json` (the retired
+    // `files` table; refactor 4.17 Phase 11). Its rows are folded into the
+    // links, meta and aliases the backup carries, and no `files` row is
+    // written for any of them. In new-account mode, file IDs are remapped but
+    // on-disk filenames use original IDs: `parsedFiles` (original) for disk
+    // lookup, `legacyFiles` (remapped) for everything written.
     //
     // Bug 12: a second-generation archive (a backup of an instance that was
     // itself restored) already carries the doc-store rows (file/link/blob) for
@@ -681,10 +725,12 @@ export async function restore(
     // at that same path (the replay gets there first), so 22d's archived link
     // then collides on UNIQUE(mountPointId, relativePath) and loses its id, and
     // the store rows duplicate one more copy per generation. So detect the
-    // carried rows and skip the replay: keep the (remapped) archived storageKey
-    // and let the archived rows restore intact. First-generation archives are
-    // unaffected — their files' bytes aren't yet in a mount blob, so the
-    // storageKey isn't a `mount-blob:` key and the replay runs as before.
+    // carried rows and skip the replay: the fold maps each to the archived
+    // link that holds its bytes. First-generation archives are unaffected —
+    // their files' bytes aren't yet in a mount blob, so the storageKey isn't a
+    // `mount-blob:` key and the replay runs as before.
+    const legacyFiles = data.files ?? [];
+    const parsedFiles = parsedData.files ?? [];
     const carriedStorageKeyFor = makeCarriedStoreRowsResolver(
       parsedData.docMountBlobs || [],
       data.docMountBlobs || [],
@@ -692,19 +738,9 @@ export async function restore(
       data.docMountPoints || [],
     );
 
-    // The carried branch below skips the replay, so it never sees a bridge and
-    // cannot take its `sha256` from one. The archived blob rows restore
-    // verbatim and carry the hash of their own bytes, which is the same answer
-    // the bridge would have given — so index them by id and use that, rather
-    // than trusting a `files.sha256` a pre-4.9.0 source instance may have
-    // written from its pre-transcode input (bug 117).
-    const carriedBlobSha256ById = new Map<string, string>(
-      (data.docMountBlobs || []).map(b => [b.id, b.sha256] as const)
-    );
-
     // Each row's carried key (null: its bytes are in no store the backup
     // carries, so the replay re-ingests them), by index.
-    const carriedStorageKeys = data.files.map((_file, i) => carriedStorageKeyFor(parsedData.files[i]?.storageKey));
+    const carriedStorageKeys = legacyFiles.map((_file, i) => carriedStorageKeyFor(parsedFiles[i]?.storageKey));
 
     // The archived files.json folded into link identity (refactor 4.17 file
     // identity §5.9, Phase 10), before anything is written: each carried row
@@ -712,11 +748,11 @@ export async function restore(
     // migration's rule, with the aliases and link meta that gives. Pure over
     // the backup's own rows, links, blobs, aliases and meta, as about to be
     // written (remapped in new-account mode). Its meta lands at 22d-ter, its
-    // map and aliases at 22p.
+    // map, aliases and the rows' captions, projects and folders at 22p.
     const foldInput = {
-      rows: data.files.map((file, i) => ({
+      rows: legacyFiles.map((file, i) => ({
         row: file,
-        archivedId: parsedData.files[i]?.id ?? file.id,
+        archivedId: parsedFiles[i]?.id ?? file.id,
         carriedStorageKey: carriedStorageKeys[i],
       })),
       links: (data.docMountFileLinks || []).map(link => ({
@@ -736,6 +772,13 @@ export async function restore(
     try {
       fileFold = foldLegacyFileRows(foldInput);
       moduleLogger.debug('Folded the backup\'s file rows into link identity', fileFold.result);
+      if (fileFold.result.unmatched > 0) {
+        // A carried row no archived link holds: its upload was deleted from
+        // its store while the row stayed, so it named nothing the source
+        // instance showed. There is no `files` row to restore it as; it is
+        // counted in the one warning about files left out (22h-bis).
+        moduleLogger.debug('Left out backup file rows no stored copy holds', { unmatched: fileFold.result.unmatched });
+      }
     } catch (error) {
       // A backup whose rows the fold cannot read still restores; only the
       // replayed rows are re-addressed then.
@@ -746,56 +789,73 @@ export async function restore(
 
     // The rows the replay re-ingested, with the links their writes made, for 22p.
     const replayedFileRows: ReplayedFileRow[] = [];
+    // Rows whose bytes are nowhere: not in the backup, not on this instance.
+    let filesWithoutBytes = 0;
+    // Rows filed for a project that is not here (the backup did not carry it,
+    // or it failed to restore): replayed into Uploads `restored/` instead.
+    let filesOfAbsentProjects = 0;
+    // Whether each project a replayed row names is here (restored at 13, or
+    // already present), read once per project. The raw row: a project bound
+    // to its archived store has no store content to overlay until 22e.
+    const projectHereMemo = new Map<string, boolean>();
+    const isProjectHere = async (projectId: string): Promise<boolean> => {
+      let here = projectHereMemo.get(projectId);
+      if (here === undefined) {
+        here = !!(await repos.projects.findByIdRaw(projectId));
+        projectHereMemo.set(projectId, here);
+      }
+      return here;
+    };
 
-    // Re-ingest one user file's bytes through the bridges and record its row.
-    // The bridges may transcode bytes (bitmaps → WebP), so the row takes the
-    // post-bridge mime/size/sha256 rather than what the backup row claimed — a
-    // backup made before that fix may carry the pre-transcode lie, and
-    // re-writing it would re-introduce the "media_type X but bytes are Y"
-    // error, and (for sha256) a FileEntry that cannot be joined to the mount
-    // blob it points at (bug 117).
-    const replayFile = async (file: (typeof data.files)[number], originalFile: (typeof parsedData.files)[number]): Promise<void> => {
-      const fileBuffer = await getFileFromExtractedBackup(rootPath, originalFile, data.manifest?.backupFormat);
+    // Re-ingest one user file's bytes through the bridges, with what its row
+    // knew beside the new link (meta, subjects, caption, the project it was
+    // filed for, and for a project-less file the folder it recorded, since
+    // `restored/` is flat); no `files` row is written. The bridges may
+    // transcode bytes (bitmaps → WebP); the link records what was stored.
+    const replayFile = async (file: (typeof legacyFiles)[number], originalFile: (typeof parsedFiles)[number]): Promise<void> => {
+      const fileBuffer = await readReplayBytes(rootPath, originalFile, data.manifest?.backupFormat);
       if (!fileBuffer) {
-        warnings.push(`File not found in backup: ${file.originalFilename}`);
+        filesWithoutBytes++;
+        moduleLogger.debug('Backup file row has its bytes nowhere; leaving it out', { fileId: file.id, name: file.originalFilename });
         return;
       }
       // Project-bound files restore into the project mount (via FSM →
       // project-store-bridge). Project-less files land in the Quilltap
-      // Uploads mount under restored/, not the catch-all _general/.
-      const {
-        storageKey: restoredStorageKey,
-        storedMimeType: restoredMimeType,
-        sizeBytes: restoredSize,
-        sha256: restoredSha256,
-        linkId: restoredLinkId,
-      } = await writeLibraryFileBytes({
+      // Uploads mount under restored/, not the catch-all _general/. A row
+      // filed for a project that is not here has no store to go to and must
+      // not name the project as a subject (it would name nothing): it lands
+      // under restored/ too, as the carried rows' facts do (22p).
+      let projectId = file.projectId ?? null;
+      if (projectId && !(await isProjectHere(projectId))) {
+        filesOfAbsentProjects++;
+        moduleLogger.debug('Backup file row\'s project is not here; replaying it into Uploads', { fileId: file.id, projectId });
+        projectId = null;
+      }
+      const written = linkMetaFromFileRow(file);
+      const refiledFromFolder = projectId ? null : recordedFolderOf(file.folderPath);
+      const subjects = [...(written?.subjects ?? []), ...(projectId ? [projectId] : [])];
+      const { linkId: restoredLinkId } = await writeLibraryFileBytes({
         filename: file.originalFilename,
         content: fileBuffer,
         contentType: file.mimeType,
-        projectId: file.projectId,
+        projectId,
         folderPath: file.folderPath,
         subfolder: 'restored',
-        // The row's meta, links and caption land beside the new link
-        // (refactor 4.17 Phases 7 and 10).
         ...(file.description ? { description: file.description } : {}),
-        ...linkMetaFromFileRow(file),
+        ...(written
+          ? {
+              meta: { ...written.meta, ...(refiledFromFolder ? { refiledFromFolder } : {}) },
+              subjects: Array.from(new Set(subjects)),
+            }
+          : {}),
       });
-      const fileData = stripLegacyFileRowFields(file);
-      await repos.files.create(
-        {
-          ...fileData,
-          mimeType: restoredMimeType,
-          size: restoredSize,
-          sha256: restoredSha256,
-          storageKey: restoredStorageKey,
-          // The link the replay just made, not whatever the backup row named.
-          mountLinkId: restoredLinkId,
-        },
-        { id: file.id, ...archivedTimestamps(file) }
-      );
-      filesRestored++;
       replayedFileRows.push({ id: file.id, archivedId: originalFile.id, linkId: restoredLinkId });
+      moduleLogger.debug('Replayed a backup file row as a stored file', {
+        fileId: file.id,
+        linkId: restoredLinkId,
+        projectId,
+        refiledFromFolder,
+      });
     };
 
     // A project bound to its archived store (13) has no link to it until 22h,
@@ -805,31 +865,16 @@ export async function restore(
     const boundProjectIds = new Set(boundProjects.map(({ project }) => project.id));
     const deferredFileIndices: number[] = [];
 
-    for (let i = 0; i < data.files.length; i++) {
-      const file = data.files[i];
-      const originalFile = parsedData.files[i]; // original IDs for disk lookup
+    for (let i = 0; i < legacyFiles.length; i++) {
+      const file = legacyFiles[i];
+      const originalFile = parsedFiles[i]; // original IDs for disk lookup
       try {
-        // Carried store rows (Bug 12): skip the replay, preserve the archived
-        // storageKey. This covers project-bound files too: with the project
-        // bound to its archived store (bug 185), a replay would write into
-        // the very store whose archived link for the file lands at 22d and
-        // would collide with it.
-        const carriedStorageKey = carriedStorageKeys[i];
-        if (carriedStorageKey) {
-          const fileData = stripLegacyFileRowFields(file);
-          const carriedBlobId = parseMountBlobStorageKey(carriedStorageKey)?.blobId;
-          const carriedSha256 = carriedBlobId ? carriedBlobSha256ById.get(carriedBlobId) : undefined;
-          await repos.files.create(
-            {
-              ...fileData,
-              ...(carriedSha256 ? { sha256: carriedSha256 } : {}),
-              storageKey: carriedStorageKey,
-            },
-            { id: file.id, ...archivedTimestamps(file) }
-          );
-          filesRestored++;
-          continue;
-        }
+        // Carried store rows (Bug 12): skip the replay. The fold maps the row
+        // to the archived link that holds its bytes. This covers
+        // project-bound files too: with the project bound to its archived
+        // store (bug 185), a replay would write into the very store whose
+        // archived link for the file lands at 22d and would collide with it.
+        if (carriedStorageKeys[i]) continue;
 
         if (file.projectId && boundProjectIds.has(file.projectId)) {
           deferredFileIndices.push(i);
@@ -842,6 +887,45 @@ export async function restore(
         moduleLogger.warn('Failed to restore file', { fileId: file.id, error });
       }
     }
+
+    // 22a-ter. Character archive bundles: each bundle's encrypted bytes and its
+    // `bundle.json` sidecar back under `files/<id>/` (refactor 4.17 Phase 11).
+    // A 4.19 backup carries them as such; an older one as `ARCHIVE` rows,
+    // read into sidecars when the backup was parsed. In new-account mode the
+    // bundle took a new id, which `characters.archiveFileId` followed. A
+    // bundle already here under that id (one a replace restore spared) is
+    // kept as it is.
+    let archiveBundlesRestored = 0;
+    let archiveBundlesWithoutBytes = 0;
+    for (const bundle of data.archiveBundles ?? []) {
+      const id = bundle.sidecar.id;
+      try {
+        if (archiveBundleExistsSync(id)) {
+          if (!(await readArchiveSidecar(id))) await writeArchiveSidecar(bundle.sidecar);
+          moduleLogger.debug('Archive bundle already here; kept', { archiveFileId: id });
+          continue;
+        }
+        const bytes = await getArchiveBundleFromExtractedBackup(rootPath, bundle);
+        if (!bytes) {
+          archiveBundlesWithoutBytes++;
+          continue;
+        }
+        await writeArchiveBundleBytes(id, bytes);
+        await writeArchiveSidecar(bundle.sidecar);
+        archiveBundlesRestored++;
+      } catch (error) {
+        warnings.push(`Failed to restore the archived character bundle "${bundle.sidecar.originalFilename}": ${getErrorMessage(error)}`);
+        moduleLogger.warn('Failed to restore an archive bundle', { archiveFileId: id, error });
+      }
+    }
+    if (archiveBundlesWithoutBytes > 0) {
+      warnings.push(`${archiveBundlesWithoutBytes} archived character bundle(s) were described in the backup without their contents and were left out`);
+    }
+    moduleLogger.debug('Restored archive bundles', {
+      carried: data.archiveBundles?.length ?? 0,
+      restored: archiveBundlesRestored,
+      withoutBytes: archiveBundlesWithoutBytes,
+    });
 
     // 22b. Document store folders — sort by path length so parents precede
     // children (parentId is a self-FK into the same table).
@@ -1023,7 +1107,7 @@ export async function restore(
     }
 
     // 22f-ter. Wardrobe picture pointers (new-account mode). The vaults and
-    // the picture `files` rows are in place; each item's frontmatter
+    // the picture links are in place; each item's frontmatter
     // `imageFileId` still names the file's pre-remap id. Repoint it through
     // the ordinary per-mount wardrobe update, which re-projects the document
     // (so its content hash follows the new text). The mount-scoped writer is
@@ -1128,9 +1212,9 @@ export async function restore(
     // still needed re-ingesting (deferred from 22a-bis). The links just
     // restored let the bridge find each project's store.
     for (const i of deferredFileIndices) {
-      const file = data.files[i];
+      const file = legacyFiles[i];
       try {
-        await replayFile(file, parsedData.files[i]);
+        await replayFile(file, parsedFiles[i]);
       } catch (error) {
         warnings.push(`Failed to restore file "${file.originalFilename}": ${getErrorMessage(error)}`);
         moduleLogger.warn('Failed to restore deferred project file', { fileId: file.id, projectId: file.projectId, error });
@@ -1138,6 +1222,27 @@ export async function restore(
     }
     if (deferredFileIndices.length > 0) {
       moduleLogger.debug('Replayed deferred project files', { count: deferredFileIndices.length });
+    }
+    if (filesOfAbsentProjects > 0) {
+      warnings.push(`${filesOfAbsentProjects} file(s) the backup filed for a project that is not here were put in Quilltap Uploads, under restored/`);
+    }
+    const fileWarning = filesLeftOutWarning(filesWithoutBytes, fileFold.result.unmatched);
+    if (fileWarning) {
+      warnings.push(fileWarning);
+      moduleLogger.warn('Backup file rows left out', { filesWithoutBytes, unmatched: fileFold.result.unmatched });
+    }
+
+    // 22h-ter. The legacy files/<projectId>/ directories of projects that
+    // named no official store when the backup was made (4.19 on; an older
+    // backup carried them as files.json rows, replayed above). Every restored
+    // project has a store now (13: a fresh one for a project the backup gave
+    // none), so each file goes into its project's store at the same relative
+    // path, where the doc tools read the project's files; a taken name gets
+    // a numbered suffix, never an overwrite (`legacy-project-files.ts`).
+    let legacyProjectFilesRestored = 0;
+    if ((data.legacyProjectFiles?.length ?? 0) > 0) {
+      const legacy = await restoreLegacyProjectFiles(rootPath, data.legacyProjectFiles ?? [], warnings);
+      legacyProjectFilesRestored = legacy.restored;
     }
 
     // 22h-i. Group ↔ document-store links (a group's *additional* linked stores;
@@ -1184,6 +1289,57 @@ export async function restore(
     moduleLogger.debug('Restored chat informs', {
       total: (data.chatInforms || []).length,
       restored: chatInformsTally.written,
+    });
+
+    // 22i-iii. Running histories, the scene-close ledger, filings and sweep
+    // cursors. After the projects, groups and chats they point at; the
+    // cursors carry over so a restored instance does not sweep the same
+    // messages again. An owner keeps one history (the unique owner index):
+    // when the instance already has one for the backup history's owner (the
+    // General history, on a new-account restore) the backup's merges onto it,
+    // and its filings and cursors follow through `historyIds`.
+    const historiesTally = new OutcomeTally();
+    const historyIds = new Map<string, string>();
+    for (const history of data.histories || []) {
+      const outcome = await restoreRow(historiesTally, 'history', String(history.id), history.id, async () => {
+        const { id, createdAt, updatedAt, ...row } = history;
+        await globalRepos.histories.create(row, { id: history.id, ...archivedTimestamps(history) });
+      }, () => globalRepos.histories.findByOwner(history.ownerKind, history.ownerId ?? null));
+      if (outcome.id && outcome.id !== history.id) {
+        historyIds.set(history.id, outcome.id);
+        moduleLogger.debug('Backup history merged onto the instance\'s history of the same owner', {
+          backupHistoryId: history.id,
+          historyId: outcome.id,
+          ownerKind: history.ownerKind,
+        });
+      }
+    }
+    const historyIdOf = (id: string) => historyIds.get(id) ?? id;
+    const chatSceneClosesTally = new OutcomeTally();
+    for (const close of data.chatSceneCloses || []) {
+      await restoreRow(chatSceneClosesTally, 'scene close', String(close.id), close.id, async () => {
+        const { id, createdAt, updatedAt, ...row } = close;
+        await globalRepos.chatSceneCloses.create(row, { id: close.id, ...archivedTimestamps(close) });
+      });
+    }
+    const historyFilingsTally = new OutcomeTally();
+    for (const filing of data.historyFilings || []) {
+      await restoreRow(historyFilingsTally, 'history filing', String(filing.id), filing.id, async () => {
+        const { id, createdAt, updatedAt, ...row } = filing;
+        await globalRepos.historyFilings.create({ ...row, historyId: historyIdOf(row.historyId) }, { id: filing.id, ...archivedTimestamps(filing) });
+      });
+    }
+    const historySweepCursorsTally = new OutcomeTally();
+    for (const cursor of data.historySweepCursors || []) {
+      await restoreRow(historySweepCursorsTally, 'history sweep cursor', String(cursor.id), cursor.id, async () => {
+        await globalRepos.historySweepCursors.setCursor(historyIdOf(cursor.historyId), cursor.chatId, cursor.lastMessageId, cursor.lastMessageAt);
+      });
+    }
+    moduleLogger.debug('Restored histories and scene closes', {
+      histories: historiesTally.written,
+      chatSceneCloses: chatSceneClosesTally.written,
+      historyFilings: historyFilingsTally.written,
+      historySweepCursors: historySweepCursorsTally.written,
     });
 
     // 22k. Conversation chunks (semantic chunks with embeddings).
@@ -1398,17 +1554,22 @@ export async function restore(
     // replayed rows' new links are recorded as aliases, and every holder
     // (main database, project backgrounds, item pictures) is rewritten
     // through them. A newer backup holds link ids already and is unchanged.
+    let refoldLinkMetaWritten = 0;
     try {
       const settled = await applyRestoredFileFold(fileFold, replayedFileRows);
       warnings.push(...settled.warnings);
+      refoldLinkMetaWritten = settled.linkMetaWritten;
       moduleLogger.debug('Re-addressed restored stored-file references', {
-        files: data.files.length,
+        files: legacyFiles.length,
         ...fileFold.result,
         mapped: settled.mapped,
         replayed: settled.replayed,
         notLanded: settled.notLanded,
         rematched: settled.rematched,
         aliasesWritten: settled.aliasesWritten,
+        captionsWritten: settled.captionsWritten,
+        projectSubjectsWritten: settled.projectSubjectsWritten,
+        refiledFoldersWritten: settled.refiledFoldersWritten,
         rowsRewritten: settled.rowsRewritten,
         linkMetaWritten: foldedLinkMetaWritten + settled.linkMetaWritten,
         projectsUpdated: settled.projectsUpdated,
@@ -1590,7 +1751,10 @@ export async function restore(
       chats: chatTally.written,
       messages: messagesRestored,
       tags: tagTally.written,
-      files: filesRestored,
+      // Stored files: links that came back with meta (the backup's, or meta
+      // planned from an older backup's rows) and the rows replayed.
+      files: docMountLinkMetaRestored + foldedLinkMetaWritten + refoldLinkMetaWritten + replayedFileRows.length + legacyProjectFilesRestored,
+      archiveBundles: archiveBundlesRestored,
       memories: memoryTally.written,
       profiles: {
         connection: profileTallies.connection.written,
@@ -1614,6 +1778,10 @@ export async function restore(
       userInstalledThemes: userInstalledThemesRestored,
       chatDocuments: chatDocumentsTally.written,
       chatInforms: chatInformsTally.written,
+      histories: historiesTally.written,
+      historySweepCursors: historySweepCursorsTally.written,
+      historyFilings: historyFilingsTally.written,
+      chatSceneCloses: chatSceneClosesTally.written,
       instanceSettings: instanceSettingsRestored,
       embeddingStatus: embeddingStatusTally.written,
       conversationChunks: conversationChunksTally.written,

@@ -51,12 +51,16 @@ jest.mock('@/lib/embedding/embedding-service', () => ({
 }));
 
 jest.mock('@/lib/instance-settings', () => ({ getUserUploadsMountPointId: jest.fn() }));
-jest.mock('@/lib/files/stray-files', () => ({ surveyStrayFiles: jest.fn(), settleStrayFiles: jest.fn() }));
+jest.mock('@/lib/files/stray-files', () => ({
+  surveyStrayFiles: jest.fn(),
+  settleStrayFiles: jest.fn(),
+  StrayFilesNotReadyError: class StrayFilesNotReadyError extends Error {},
+}));
 
 import { NextRequest } from 'next/server';
 import { GET, POST } from '@/app/api/v1/mount-points/route';
 import { getUserUploadsMountPointId } from '@/lib/instance-settings';
-import { settleStrayFiles, surveyStrayFiles } from '@/lib/files/stray-files';
+import { settleStrayFiles, StrayFilesNotReadyError, surveyStrayFiles } from '@/lib/files/stray-files';
 
 const repos = jest.requireMock('@/lib/api/middleware').__repos as {
   docMountPoints: { findAll: jest.Mock };
@@ -66,7 +70,7 @@ const uploadsIdMock = getUserUploadsMountPointId as jest.Mock;
 const surveyMock = surveyStrayFiles as jest.Mock;
 const settleMock = settleStrayFiles as jest.Mock;
 
-const SURVEY = { strayCount: 2, referencedCount: 0, duplicateCount: 1, uniqueCount: 1, totalSize: 40, uniqueSize: 30 };
+const SURVEY = { strayCount: 2, duplicateCount: 1, uniqueCount: 1, totalSize: 40, uniqueSize: 30, waitingForStartupFiling: false };
 
 const get = (query = '') => (GET as any)(new NextRequest(`http://localhost/api/v1/mount-points${query}`));
 const post = (query: string, body: unknown) =>
@@ -85,7 +89,7 @@ beforeEach(() => {
   repos.docMountChunks.countEmbeddedByMountPointIds.mockResolvedValue(new Map([['mp-lore', 7]]));
   uploadsIdMock.mockResolvedValue('mp-uploads');
   surveyMock.mockResolvedValue(SURVEY);
-  settleMock.mockResolvedValue({ ...SURVEY, mode: 'file', filed: 1, discarded: 1, kept: 0, errors: [] });
+  settleMock.mockResolvedValue({ ...SURVEY, mode: 'file', filed: 1, discarded: 1, errors: [] });
 });
 
 describe('GET /api/v1/mount-points', () => {
@@ -126,6 +130,13 @@ describe('POST /api/v1/mount-points?action=settle-stray-files', () => {
     expect(res.status).toBe(200);
     expect(settleMock).toHaveBeenCalledWith(expect.anything(), mode);
     expect((await res.json()).filed).toBe(1);
+  });
+
+  it('answers 409 with the reason while the start-up filing has not finished', async () => {
+    settleMock.mockRejectedValue(Object.assign(new StrayFilesNotReadyError(), { message: 'still filing older files' }));
+    const res = await post('?action=settle-stray-files', { mode: 'discard' });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe('still filing older files');
   });
 
   it.each([{}, { mode: 'delete' }, { mode: 'file', dryRun: true }])(

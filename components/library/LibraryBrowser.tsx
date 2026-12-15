@@ -62,12 +62,13 @@ import {
 import { folderName, isUnderFolder, joinFolder, parentFolder, rebaseFolder } from '@/lib/mount-index/item-folders'
 import { apiErrorMessage } from '@/lib/query/fetcher'
 import { showConfirmation } from '@/lib/alert'
-import { showErrorToast, showSuccessToast } from '@/lib/toast'
+import { showErrorToast, showInfoToast, showSuccessToast } from '@/lib/toast'
+import { findStoredCopies } from '@/lib/library/stored-copies'
 import { useShare } from '@/hooks/useShare'
 import { formatBytes } from '@/lib/utils/format-bytes'
 import type { DocMountLinkLocation } from '@/lib/schemas/mount-index.types'
 import type { DestinationMode } from '@/components/item-browser/DestinationPickerDialog'
-import { buildMountFileRawUrl } from '@/components/files/mountBlobUrl'
+import { buildMountFileRawUrl } from '@/lib/files/mount-file-url'
 import { useLibrarySource, type LibraryEntry, type LibrarySourceState } from './useLibrarySource'
 import { useRememberedLayout } from './layout-memory'
 import { DocumentRow } from './DocumentRow'
@@ -491,6 +492,14 @@ function LibraryListing({
     try {
       for (const file of Array.from(files)) {
         try {
+          // The same bytes already in this store are not filed twice (#659):
+          // say where they are instead. A copy in another store does not stop
+          // the upload; the two share the stored bytes.
+          const here = storeId ? (await findStoredCopies(file)).find((copy) => copy.mountPointId === storeId) : undefined
+          if (here) {
+            showInfoToast(`${file.name} is already in this store, at ${here.relativePath}`)
+            continue
+          }
           await ops.uploadFile(toStorePath(joinFolder(currentFolder, file.name)), file)
           done++
         } catch (error) {

@@ -6,6 +6,7 @@
     "migrations/*.ts",
     "jest.integration.config.ts",
     "jest.integration.setup.ts",
+    "jest.setup.dom.ts",
     "lib/database/index.ts",
     "lib/cli-core/index.ts",
     "lib/cli-core/plugins/index.ts",

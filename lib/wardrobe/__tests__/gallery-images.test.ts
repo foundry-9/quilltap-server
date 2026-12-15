@@ -5,8 +5,6 @@
  * refactor 4.17 Phase 8), captions each with the item's title and tier, flags
  * archived items and the item's current pick, and sorts newest first. A
  * missing character throws; an archived one returns nothing.
- *
- * @jest-environment node
  */
 
 jest.mock('@/lib/logger', () => {
@@ -81,8 +79,6 @@ describe('listWardrobeGalleryImages', () => {
 
     expect(mockLoadPool).toHaveBeenCalledWith(repos, CHAR, [])
     expect(repos.docMountLinkMeta.findLinksBySubjects).toHaveBeenCalledWith(['i-own', 'i-grp', 'i-gen'])
-    // No `files` row is read.
-    expect(repos.files.findByIdOrMountLinkId).not.toHaveBeenCalled()
     expect(result.total).toBe(3)
     expect(result.entries.map((e) => e.fileId)).toEqual(['f-grp', 'f-gen', 'f-own'])
 

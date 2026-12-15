@@ -125,7 +125,7 @@ describe('Almanack reports on links (refactor 4.17 Phase 8 part 2)', () => {
   })
 
   it.each(['link-new', 'link-old'])('deletes report %s through the stored-file door', async (reportId) => {
-    jest.mocked(deleteStoredFile).mockResolvedValue({ status: 'deleted', linkId: reportId, mountPointId: 'uploads', relativePath: 'x', rowsDeleted: reportId === 'link-old' ? 1 : 0, dissociated: true })
+    jest.mocked(deleteStoredFile).mockResolvedValue({ status: 'deleted', linkId: reportId, mountPointId: 'uploads', relativePath: 'x', dissociated: true })
 
     const res = await handleCapabilitiesReportDelete(postReq({ reportId }), context)
 

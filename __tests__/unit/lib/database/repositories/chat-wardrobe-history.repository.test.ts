@@ -3,8 +3,6 @@
  * chokepoint's append and cursor intents, the first-touch seed, the no-op on
  * an unchanged outfit, and the two invariants (contiguous indices, exactly one
  * current row) the unique indexes back.
- *
- * @jest-environment node
  */
 
 jest.mock('@/lib/logger', () => {

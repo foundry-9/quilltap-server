@@ -33,7 +33,15 @@ export type * from './types'
  * values that moved into a flyout; those items are `qt-left-sidebar-menu-item`
  * rows now, with the same `data-nav` values.
  */
-export const HOOK_CATALOGUE_VERSION = 2
+/**
+ * 3 (2026-12-13): the group pills inside `qt-character-tags` (Aurora's
+ * character header) became `qt-group-badge`s, the one membership badge the
+ * home page's portrait card draws too; a theme that styled them through
+ * `.qt-character-tags a` now reaches a different element. Added with it:
+ * `qt-group-badge` and its parts, `qt-model-badge-wrap`, and the card's
+ * groups and progressions.
+ */
+export const HOOK_CATALOGUE_VERSION = 3
 
 /** Surfaces in the order the reference document presents them. */
 export const HOOK_SURFACES: readonly HookSurface[] = [

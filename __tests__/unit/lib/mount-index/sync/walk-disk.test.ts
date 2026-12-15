@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * walkDisk over a real temp directory: dot-entries, sidecars, symlinks,
  * invalid UTF-8, exclusion patterns, and the missing-target case.
  */

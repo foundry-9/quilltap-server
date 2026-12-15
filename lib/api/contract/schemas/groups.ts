@@ -1,9 +1,10 @@
 /**
  * Request schemas for the `/api/v1/groups` routes. The routes parse with these
  * objects and the registry (`../resources/groups.ts`) declares them, so the
- * two never disagree. Data layer: imports only `zod`.
+ * two never disagree. Data layer: imports only `zod` and `lib/schemas/**`.
  */
 import { z } from 'zod';
+import { GlyphSvgSchema } from '@/lib/schemas/glyph.types';
 
 export const createGroupSchema = z.object({
   name: z.string().min(1, 'Name is required').max(100),
@@ -13,6 +14,7 @@ export const createGroupSchema = z.object({
   instructions: z.string().max(10000).nullable().optional(),
   color: z.string().regex(/^#(?:[0-9a-fA-F]{3}){1,2}$/).nullable().optional(),
   icon: z.string().max(50).nullable().optional(),
+  iconSvg: GlyphSvgSchema.nullable().optional(),
 });
 
 export const updateGroupSchema = z.object({
@@ -23,6 +25,7 @@ export const updateGroupSchema = z.object({
   instructions: z.string().max(10000).nullable().optional(),
   color: z.string().regex(/^#(?:[0-9a-fA-F]{3}){1,2}$/).nullable().optional(),
   icon: z.string().max(50).nullable().optional(),
+  iconSvg: GlyphSvgSchema.nullable().optional(),
 });
 
 export const addMemberSchema = z.object({

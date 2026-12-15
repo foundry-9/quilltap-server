@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * applyThemeToDom: mode, theme id, and the app-owned feature attributes
  * (Calliope Live, Spec A Stage 2.3).
  */

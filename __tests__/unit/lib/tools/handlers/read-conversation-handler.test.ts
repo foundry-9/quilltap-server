@@ -142,7 +142,7 @@ describe('read-conversation-handler', () => {
 
     const result = await executeReadConversationTool({}, context)
 
-    expect(mockRenderChatConversation).toHaveBeenCalledWith(chat)
+    expect(mockRenderChatConversation).toHaveBeenCalledWith(chat, { heard: expect.any(Function) })
     expect(result).toEqual({
       success: true,
       markdown: '# Conversation\n\n## Interchange 1\n\n### Message 1\nHello',

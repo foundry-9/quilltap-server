@@ -38,7 +38,7 @@ function renderCard() {
   const value: CharacterPageContextValue = {
     characterId: 'c1',
     character,
-    autosave: { engine, saveNow: jest.fn().mockResolvedValue(true), run: jest.fn(), patchCache: jest.fn(), flush: jest.fn() },
+    autosave: { engine, saveNow: jest.fn().mockResolvedValue(true), run: jest.fn(), patchCache: jest.fn(), refreshListsFor: jest.fn(), flush: jest.fn() },
     readOnly: false,
     externalToken: 0,
     reload: jest.fn(),

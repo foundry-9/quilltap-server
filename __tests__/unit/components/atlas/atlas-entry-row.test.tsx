@@ -16,9 +16,12 @@ const ENTRY: AtlasEntryWithOrigin = {
   id: '00000000-0000-4000-8000-0000000000a1',
   name: 'Convertible',
   aliases: [],
+  alwaysOn: false,
   graphicPrompt: 'A cream 1930s roadster',
   knowledge: null,
   imageFileId: '00000000-0000-4000-8000-0000000000f1',
+  emoji: null,
+  svg: null,
   metadata: {},
   folder: '',
   archivedAt: null,
@@ -69,6 +72,25 @@ describe('AtlasEntryRow thumbnail', () => {
     render(<AtlasEntryRow entry={{ ...ENTRY, imageFileId: null }} manageable actions={makeActions({ onOpenImage: jest.fn() })} />)
     expect(screen.queryByTestId('atlas-entry-picture-open')).toBeNull()
     expect(screen.queryByRole('img')).toBeNull()
+  })
+
+  it('the picture leads; without one the glyph stands in; without either, the atlas icon', () => {
+    const glyphed = { ...ENTRY, emoji: '🚗', svg: '<svg><circle r="2" fill="#ff0000"/></svg>' }
+    const { rerender, container } = render(<AtlasEntryRow entry={glyphed} manageable actions={makeActions()} />)
+    expect(screen.getByRole('img', { name: 'Picture of Convertible' })).toBeInTheDocument()
+    expect(container.querySelector('[data-glyph]')).toBeNull()
+
+    rerender(<AtlasEntryRow entry={{ ...glyphed, imageFileId: null }} manageable actions={makeActions()} />)
+    const placeholder = screen.getByTestId('item-thumbnail-placeholder')
+    expect(placeholder.querySelector('[data-glyph="image"]')).not.toBeNull()
+
+    rerender(<AtlasEntryRow entry={{ ...glyphed, svg: null, imageFileId: null }} manageable actions={makeActions()} />)
+    expect(screen.getByTestId('item-thumbnail-placeholder').querySelector('[data-glyph="emoji"]')?.textContent).toBe('🚗')
+
+    rerender(<AtlasEntryRow entry={{ ...ENTRY, imageFileId: null }} manageable actions={makeActions()} />)
+    expect(screen.getByTestId('item-thumbnail-placeholder').querySelector('[data-glyph]')).toBeNull()
+    // The family's atlas icon.
+    expect(screen.getByTestId('item-thumbnail-placeholder').children).toHaveLength(1)
   })
 
   it('is a plain named picture without the action', () => {

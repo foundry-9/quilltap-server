@@ -136,6 +136,12 @@ jest.mock('@/components/providers/quick-hide-provider', () => ({
 
 const mockUseQuickHide = require('@/components/providers/quick-hide-provider').useQuickHide
 
+// The card's model line reads the connection profile; most tests have none.
+const mockGetProfileProvider = jest.fn((_id: string): { provider: string; modelName: string; name: string } | null => null)
+jest.mock('@/hooks/useConnectionProfiles', () => ({
+  useConnectionProfiles: () => ({ getProfileProvider: (id: string) => mockGetProfileProvider(id) }),
+}))
+
 /** Point the provider mock at a hide predicate for one test. */
 function stubQuickHide(shouldHideChat: (chat: { characterTags?: string[]; conciergeState?: ConciergeState }) => boolean) {
   const spy = jest.fn(shouldHideChat)
@@ -215,6 +221,8 @@ function createMockCharacter(overrides: Partial<HomepageCharacter> = {}): Homepa
     isFavorite: false,
     npc: false,
     chatCount: 0,
+    groups: [],
+    progressions: {},
     ...overrides,
   }
 }
@@ -1289,6 +1297,217 @@ describe('CharacterCard', () => {
     )
     expect(screen.getByRole('button', { name: 'Start a chat with Alice' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Start a chat with Bob' })).toBeInTheDocument()
+  })
+})
+
+describe('CharacterCard — the model, groups and progressions', () => {
+  const NOW = Date.parse('2026-12-13T12:00:00Z')
+  let focusVisible: jest.SpyInstance
+
+  beforeEach(() => {
+    jest.useFakeTimers({ now: NOW })
+    focusVisible = stubFocusVisible(true)
+    mockGetProfileProvider.mockReturnValue(null)
+  })
+
+  afterEach(() => {
+    act(() => { jest.runOnlyPendingTimers() })
+    jest.useRealTimers()
+    focusVisible.mockRestore()
+    mockGetProfileProvider.mockReset()
+  })
+
+  function openCard(name: string) {
+    fireEvent.focus(screen.getByRole('button', { name: `Start a chat with ${name}` }))
+  }
+
+  /** Rest the pointer on something and let the tooltip's delay pass. */
+  function hover(element: Element) {
+    fireEvent.pointerEnter(element.closest('.qt-tooltip-anchor') ?? element)
+    act(() => { jest.advanceTimersByTime(300) })
+  }
+
+  const group = (id: string, name: string, description: string | null = null) => ({
+    id, name, description, color: '#336699', icon: '🎭',
+  })
+
+  /** A progression spanning `startDays`…`endDays` from now. */
+  function progression(name: string, startDays: number, endDays: number, over: Record<string, unknown> = {}) {
+    const day = 24 * 60 * 60 * 1000
+    return {
+      name,
+      startTime: new Date(NOW + startDays * day).toISOString(),
+      endTime: new Date(NOW + endDays * day).toISOString(),
+      timeIncrement: 'day' as const,
+      percentageReport: true,
+      reportFrequency: 'turn',
+      onComplete: 'keep' as const,
+      public: true,
+      ...over,
+    }
+  }
+
+  it('shows the whole profile name, wrapping, with the full name in a Quilltap tooltip', () => {
+    const longName = 'An Exceedingly Long Connection Profile Name For The Evening Salon'
+    mockGetProfileProvider.mockReturnValue({ provider: 'OPENAI', modelName: 'gpt-invented-9', name: longName })
+    const { container } = render(
+      <CharacterCard character={createMockCharacter({ name: 'Alice', defaultConnectionProfileId: 'prof-1' })} />
+    )
+    openCard('Alice')
+
+    const badge = container.querySelector('.qt-model-badge-wrap')!
+    expect(badge).toBeInTheDocument()
+    expect(badge).toHaveTextContent(longName)
+    expect(badge.querySelector('.truncate')).toBeNull()
+    expect(badge.closest('[title]')).toBeNull()
+
+    hover(badge)
+    const bubble = screen.getByRole('tooltip', { hidden: true })
+    expect(bubble).toHaveTextContent(longName)
+    expect(bubble).toHaveTextContent('OPENAI · gpt-invented-9')
+  })
+
+  it('draws group badges as links to the group, described in a Quilltap tooltip', () => {
+    const character = createMockCharacter({
+      name: 'Alice',
+      groups: [group('g-1', 'The Clockwork Society', 'Tinkerers of the invented kind.'), group('g-2', 'Zeppelin Club')],
+    })
+    const { container } = render(<CharacterCard character={character} />)
+    openCard('Alice')
+
+    const link = screen.getByRole('link', { name: 'The Clockwork Society' })
+    expect(link).toHaveAttribute('href', '/aurora/groups/g-1')
+    expect(screen.getByRole('link', { name: 'Zeppelin Club' })).toHaveAttribute('href', '/aurora/groups/g-2')
+    expect(container.querySelectorAll('.qt-group-badge[title], .qt-group-badge [title]')).toHaveLength(0)
+
+    hover(link)
+    expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent('Tinkerers of the invented kind.')
+  })
+
+  it('folds a seventh group into a "+1" badge that leads to the character page', () => {
+    const groups = ['A', 'B', 'C', 'D', 'E', 'F', 'G'].map((letter) => group(`g-${letter}`, `Society ${letter}`))
+    const { container } = render(<CharacterCard character={createMockCharacter({ id: 'char-7', name: 'Alice', groups })} />)
+    openCard('Alice')
+
+    const badges = container.querySelectorAll('.qt-character-card-groups .qt-group-badge')
+    expect(badges).toHaveLength(7)
+    const more = container.querySelector('.qt-group-badge[data-overflow="true"]')!
+    expect(more).toHaveTextContent('+1')
+    expect(more).toHaveAttribute('href', '/aurora/char-7')
+    expect(screen.queryByRole('link', { name: 'Society G' })).not.toBeInTheDocument()
+
+    hover(more)
+    expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent('Society G')
+  })
+
+  it('lists only the progressions under way, soonest end first, the private one locked', () => {
+    const character = createMockCharacter({
+      name: 'Alice',
+      progressions: {
+        pending: progression('Not yet begun', 2, 10),
+        later: progression('Rebuilding the orrery', -5, 20),
+        complete: progression('Long finished', -20, -1),
+        secret: progression('A quiet errand', -1, 3, { public: false }),
+      },
+    })
+    const { container } = render(<CharacterCard character={character} />)
+    openCard('Alice')
+
+    const rows = [...container.querySelectorAll('.qt-character-card-progression')]
+    expect(rows.map((row) => row.querySelector('[role="progressbar"]')?.getAttribute('aria-label'))).toEqual([
+      'A quiet errand',
+      'Rebuilding the orrery',
+    ])
+    expect(rows[0]).toHaveAttribute('data-private', 'true')
+    expect(rows[0].querySelector('[data-icon="lock"]')).not.toBeNull()
+    expect(rows[1].querySelector('[data-icon="lock"]')).toBeNull()
+    expect(rows[1]).toHaveTextContent('5/25 days · 20%')
+    expect(rows[1].querySelector('[role="progressbar"]')).toHaveAttribute('aria-valuenow', '20')
+
+    hover(rows[0].querySelector('.qt-character-card-progression-body')!)
+    const bubble = screen.getByRole('tooltip', { hidden: true })
+    expect(bubble).toHaveTextContent('Private: only Alice is told of this.')
+    expect(bubble).toHaveTextContent('A quiet errand:')
+  })
+
+  it('lists an open-ended progression last, with no meter, as the time since it began', () => {
+    const { endTime: _omit, ...since } = progression('Years at sea', -800, 0, { timeIncrement: 'year' })
+    void _omit
+    const character = createMockCharacter({
+      name: 'Alice',
+      progressions: { sea: since, later: progression('Rebuilding the orrery', -5, 20) },
+    })
+    const { container } = render(<CharacterCard character={character} />)
+    openCard('Alice')
+
+    const rows = [...container.querySelectorAll('.qt-character-card-progression')]
+    expect(rows.map((row) => row.querySelector('.qt-character-card-progression-name')?.textContent)).toEqual([
+      'Rebuilding the orrery',
+      'Years at sea',
+    ])
+    expect(rows[1].querySelector('[role="progressbar"]')).toBeNull()
+    expect(rows[1]).toHaveTextContent('2 years')
+
+    hover(rows[1].querySelector('.qt-character-card-progression-body')!)
+    expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent('Since ')
+  })
+
+  it('shows three progressions and links the rest to the character page', () => {
+    const progressions = Object.fromEntries(
+      [1, 2, 3, 4, 5].map((n) => [`p${n}`, progression(`Errand ${n}`, -1, n)])
+    )
+    const { container } = render(<CharacterCard character={createMockCharacter({ id: 'char-7', name: 'Alice', progressions })} />)
+    openCard('Alice')
+
+    expect(container.querySelectorAll('.qt-character-card-progression')).toHaveLength(3)
+    expect(screen.getByRole('link', { name: 'and 2 more under way' })).toHaveAttribute(
+      'href',
+      '/aurora/char-7?section=details&anchor=progressions',
+    )
+  })
+
+  it('leaves the groups and progressions rows out when there is nothing to show', () => {
+    const { container } = render(<CharacterCard character={createMockCharacter({ name: 'Alice' })} />)
+    openCard('Alice')
+    expect(container.querySelector('.qt-character-card-groups')).toBeNull()
+    expect(container.querySelector('.qt-character-card-progressions')).toBeNull()
+  })
+
+  it('closes the card and its tooltip with one Escape from a focused badge', () => {
+    const { container } = render(
+      <CharacterCard character={createMockCharacter({ name: 'Alice', groups: [group('g-1', 'The Clockwork Society')] })} />
+    )
+    openCard('Alice')
+    const badge = screen.getByRole('link', { name: 'The Clockwork Society' })
+    fireEvent.focus(badge)
+    expect(screen.getByRole('tooltip', { hidden: true })).toBeInTheDocument()
+
+    fireEvent.keyDown(badge, { key: 'Escape' })
+    expect(container.querySelector('.qt-character-card-popover')).toBeNull()
+    expect(document.body.querySelector('[role="tooltip"]')).toBeNull()
+  })
+
+  it('shifts itself back inside the viewport and opens below when there is no room above', () => {
+    const rects = new Map<string, DOMRect>([
+      ['qt-character-card-popover', { left: 200, right: 520, top: -150, bottom: 50, width: 320, height: 200, x: 200, y: -150 } as DOMRect],
+      ['qt-character-card', { left: 200, right: 296, top: 50, bottom: 170, width: 96, height: 120, x: 200, y: 50 } as DOMRect],
+    ])
+    const rectSpy = jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      for (const [cls, rect] of rects) if (this.classList.contains(cls)) return rect
+      return { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0 } as DOMRect
+    })
+    const width = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 400 })
+    try {
+      const { container } = render(<CharacterCard character={createMockCharacter({ name: 'Alice' })} placement="above" />)
+      openCard('Alice')
+      const popover = container.querySelector('.qt-character-card-popover') as HTMLElement
+      expect(popover).toHaveAttribute('data-placement', 'below')
+      expect(popover.style.getPropertyValue('--qt-character-card-nudge')).toBe('-128px')
+    } finally {
+      rectSpy.mockRestore()
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+    }
   })
 })
 

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A store's stats pass and embedding pass count in SQL; they never build a
  * row per file or chunk.
  *

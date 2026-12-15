@@ -815,18 +815,6 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
     },
   },
 
-  // Filesystem reconciliation, after file storage is initialized.
-  {
-    id: 'reconcile-filesystem',
-    roles: SERVER,
-    needs: ['file-storage'],
-    onError: warn('Error during filesystem reconciliation, continuing startup'),
-    async run() {
-      const { reconcileFilesystem } = await import('@/lib/file-storage/reconciliation');
-      await reconcileFilesystem();
-    },
-  },
-
   // Character vault backfill (fire-and-forget). For every Character that
   // isn't already linked to a character document store, create a
   // database-backed vault, scaffold the preset structure, and populate it
@@ -942,7 +930,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
   {
     id: 'mount-point-scan',
     roles: SERVER,
-    needs: ['reconcile-filesystem'],
+    needs: ['file-storage'],
     onError: warn('Error initializing document mount point scanner, continuing startup'),
     async run(ctx) {
       const { logger } = booted(ctx);
@@ -1148,7 +1136,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
     },
   },
 
-  // Start the background schedulers, the job processor and both watchers
+  // Start the background schedulers, the job processor and the mount watchers
   // (non-critical). One phase: a throw skips the rest of the block.
   {
     id: 'schedulers-and-watchers',
@@ -1208,10 +1196,6 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       ensureProcessorRunning();
       logger.debug('Background-job processor started at boot', { context: 'instrumentation.register' });
 
-      // Start filesystem watcher for real-time sync
-      const { startWatcher } = await import('@/lib/file-storage/watcher');
-      startWatcher();
-
       // Start mount point watchers for real-time Scriptorium re-indexing
       const { startMountWatchers } = await import('@/lib/mount-index/watcher');
       startMountWatchers().catch((watcherError) => {
@@ -1221,7 +1205,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
         });
       });
 
-      // Stop both watchers in the shutdown drain, ahead of the database close.
+      // Stop the mount watchers in the shutdown drain, ahead of the database close.
       const { registerWatcherShutdownDrain } = await import('@/lib/startup/watcher-shutdown');
       registerWatcherShutdownDrain();
 
@@ -1320,6 +1304,20 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
           error: getErrorMessage(dimReconcileError),
         });
       });
+    },
+  },
+
+  // Drop embedding status rows whose document chunk or embedding profile no
+  // longer exists (#624), so each profile's counts describe live entities.
+  // Fire-and-forget: two id reads and a delete, never blocking readiness.
+  {
+    id: 'prune-embedding-status',
+    roles: SERVER,
+    needs: ['reconcile-embedding-dimensions'],
+    onError: warn('Failed to import the embedding status prune'),
+    async run() {
+      const { pruneEmbeddingStatus } = await import('@/lib/embedding/prune-embedding-status');
+      void pruneEmbeddingStatus();
     },
   },
 

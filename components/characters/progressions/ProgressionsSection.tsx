@@ -42,6 +42,9 @@ const STATE_BADGE: Record<string, { label: string; className: string }> = {
   complete: { label: 'complete', className: 'qt-badge qt-badge-warning' },
 }
 
+/** An open-ended progression under way never completes; it only counts up. */
+const OPEN_ENDED_BADGE = { label: 'counting up', className: 'qt-badge qt-badge-success' }
+
 export function ProgressionsSection({ characterId, characterName }: Readonly<ProgressionsSectionProps>) {
   const { progressions, invalidIds, isArchived, isLoading, save, remove } =
     useCharacterProgressions(characterId)
@@ -160,7 +163,7 @@ export function ProgressionsSection({ characterId, characterName }: Readonly<Pro
         <div className="space-y-3">
           {entries.map(([id, progression]) => {
             const derived = deriveProgression(id, progression, nowMs)
-            const badge = STATE_BADGE[derived.state]
+            const badge = derived.openEnded && derived.state === 'active' ? OPEN_ENDED_BADGE : STATE_BADGE[derived.state]
             return (
               <div key={id} className="qt-card hover:qt-bg-surface-hover transition">
                 <div className="flex justify-between items-start">

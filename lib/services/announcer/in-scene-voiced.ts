@@ -39,6 +39,7 @@ import type { LLMMessage } from '@/lib/llm/base'
 import { buildSystemPrompt } from '@/lib/chat/context/system-prompt-builder'
 import { getCompiledIdentityStack } from '@/lib/services/system-prompt-compiler/compiler'
 import { resolveStandingInstructionsSection } from '@/lib/chat/context/standing-instructions'
+import { resolveStandingFactsSection } from '@/lib/chat/context/standing-facts'
 import { getTabooSettings } from '@/lib/instance-settings'
 import { getRoleplayTemplate } from '@/lib/services/chat-message/participant-resolver.service'
 import { resolveUserIdentity } from '@/lib/services/chat-message/user-identity-resolver.service'
@@ -223,6 +224,10 @@ export async function generateInSceneVoicedLine(
       projectId: chat.projectId ?? null,
       characterId: character.id,
     })
+    const standingFacts = await resolveStandingFactsSection({
+      projectId: chat.projectId ?? null,
+      characterId: character.id,
+    })
 
     // The line is PLAYED, so it gets the per-turn prompt the seat would get —
     // template, Taboo, standing instructions, the lot. No tool instructions:
@@ -237,6 +242,7 @@ export async function generateInSceneVoicedLine(
       precompiledIdentityStack,
       tabooPhrases,
       standingInstructions,
+      standingFacts,
       subprompts: precompiledIdentityStack ? null : subprompts,
     })
 

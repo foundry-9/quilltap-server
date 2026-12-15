@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Unit tests for the Brahma Console's read-only SQL handler (`executeRunSqlTool`).
  *
  * The load-bearing guarantee is read-only enforcement. We cover all three
@@ -12,8 +10,9 @@
  *
  * Strategy: real in-memory SQLite via the native binding (not the jest mock
  * stub), wired into the handler by mocking the three raw-database accessors.
- * The `@jest-environment node` docblock is mandatory for real-binding suites —
- * it keeps native Buffers off the jsdom realm boundary that segfaults SQLCipher.
+ * A real-binding suite must run in the node environment (every `.ts` test
+ * does): it keeps native Buffers off the jsdom realm boundary that segfaults
+ * SQLCipher.
  */
 
 import path from 'path';

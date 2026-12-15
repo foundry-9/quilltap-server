@@ -2,7 +2,7 @@
 
 /**
  * `quilltap characters`: vault readiness and the archive shelf (was
- * `db characters …`; those spellings are hidden aliases until 4.19.0).
+ * `db characters …`; those spellings are hidden aliases until 4.20.0).
  */
 
 const STATUS_FLAGS = [
@@ -80,7 +80,8 @@ module.exports = [
     name: 'characters archives',
     summary: 'Archived characters and the archive bundles on the shelf',
     grammar: '',
-    details: 'Loose bundles are listed too. Read-only.',
+    details: 'Bundles are read from their bundle.json records under files/. Loose bundles are listed too, and an archived ' +
+      'character whose bundle has no record is flagged. Read-only.',
     flags: [],
     effect: 'read',
     needsServer: 'never',

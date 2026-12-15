@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Locking the instance holds every interval scheduler: stopped, with runs in
  * progress waited for, and started again at the unlock (#437). A file of its
  * own: the scheduler registry is process-wide, and a run another file's test

@@ -15,7 +15,7 @@
  * a provider that needs a key, and for one no installed plugin answers to,
  * each path behaves as it did when "usable" meant "has an `apiKeyId`".
  *
- * Design: docs/developer/features/refactor-4-17-profile-kernel.md §5.8.
+ * Design: docs/developer/features/complete/refactor-4-17-profile-kernel.md §5.8.
  *
  * @module profiles/resolve-api-key
  */

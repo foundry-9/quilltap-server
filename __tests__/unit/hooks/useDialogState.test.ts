@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * Unit tests for useDialogState hook
  * Tests dialog state management with automatic reset
  */

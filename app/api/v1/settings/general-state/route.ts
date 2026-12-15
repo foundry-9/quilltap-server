@@ -18,13 +18,15 @@ import { createContextHandler } from '@/lib/api/middleware';
 import { successResponse, serverError, validationError } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { stateBodySchema } from '@/lib/api/state-handlers';
-import { readGeneralState, writeGeneralState } from '@/lib/mount-index/general-state';
+import { readGeneralState, readGeneralStateUnreadable, writeGeneralState } from '@/lib/mount-index/general-state';
 import { toError } from '@/lib/error-utils';
 
 export const GET = createContextHandler(async () => {
   try {
-    const state = await readGeneralState();
-    return successResponse({ success: true, state });
+    const [state, unreadable] = await Promise.all([readGeneralState(), readGeneralStateUnreadable()]);
+    // `unreadable`: the file exists but reads as `{}` — its raw text, so the
+    // State dialog can show it instead of an empty object (#700).
+    return successResponse({ success: true, state, unreadable });
   } catch (error) {
     logger.error('[Settings v1] Error reading general state', {}, toError(error));
     return serverError('Failed to read general state');

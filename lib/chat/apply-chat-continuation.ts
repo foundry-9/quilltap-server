@@ -239,7 +239,12 @@ function projectMessageForNewChat(
 
   // Remap host event participantId when present (presence transitions).
   let newHostEvent: MessageEvent['hostEvent'] = source.hostEvent ?? null;
-  if (source.hostEvent && typeof source.hostEvent === 'object') {
+  if (source.systemSender === 'host' && source.systemKind === 'user-character') {
+    // The source chat's introduction of a played seat is history here, not
+    // this chat's: its seat marker is dropped, never remapped, so the new
+    // chat's opening still introduces the seat itself (#690).
+    newHostEvent = null;
+  } else if (source.hostEvent && typeof source.hostEvent === 'object') {
     const remapped: NonNullable<MessageEvent['hostEvent']> = { ...source.hostEvent };
     if (source.hostEvent.participantId) {
       const mappedHostPid = participantMap.get(source.hostEvent.participantId);

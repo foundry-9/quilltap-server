@@ -61,6 +61,12 @@ jest.mock('@/lib/logger', () => ({
   },
 }));
 
+// The announcement diff is built by glyph-redaction's glyphHiddenUnifiedDiff,
+// which reads the diff module directly.
+jest.mock('@/lib/doc-edit/unified-diff', () => ({
+  generateUnifiedDiff: jest.fn().mockReturnValue('--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b'),
+}));
+
 jest.mock('@/lib/doc-edit', () => {
   class PathResolutionError extends Error {
     code: string;

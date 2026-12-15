@@ -43,6 +43,8 @@ export function useModalState() {
   const [mergeConversationModalOpen, setMergeConversationModalOpen] = useState(false)
   const [renameModalOpen, setRenameModalOpen] = useState(false)
   const [addCharacterDialogOpen, setAddCharacterDialogOpen] = useState(false)
+  // Opened from the seatless notice: the operator's control is chosen for them.
+  const [addCharacterAsUser, setAddCharacterAsUser] = useState(false)
   const [searchReplaceModalOpen, setSearchReplaceModalOpen] = useState(false)
   const [bulkReplaceModalOpen, setBulkReplaceModalOpen] = useState(false)
   const [toolSettingsModalOpen, setToolSettingsModalOpen] = useState(false)
@@ -57,6 +59,8 @@ export function useModalState() {
   const [insertAnnouncementOpen, setInsertAnnouncementOpen] = useState(false)
   const [composeMailOpen, setComposeMailOpen] = useState(false)
   const [informOpen, setInformOpen] = useState(false)
+  /** The message a scene close runs through, while the close dialog is open. */
+  const [sceneCloseThrough, setSceneCloseThrough] = useState<string | null>(null)
   const [editEnclaveModalOpen, setEditEnclaveModalOpen] = useState(false)
   const [showPreview, setShowPreview] = useState(false)
   const [showParticipantSidebar, setShowParticipantSidebar] = useState(true)
@@ -69,6 +73,8 @@ export function useModalState() {
 
   // Convenience open/close helpers
   const openGallery = useCallback(() => setGalleryOpen(true), [])
+  const openSceneClose = useCallback((throughMessageId: string) => setSceneCloseThrough(throughMessageId), [])
+  const closeSceneClose = useCallback(() => setSceneCloseThrough(null), [])
   const closeGallery = useCallback(() => setGalleryOpen(false), [])
   const openChatProject = useCallback(() => setChatProjectModalOpen(true), [])
   const closeChatProject = useCallback(() => setChatProjectModalOpen(false), [])
@@ -78,7 +84,14 @@ export function useModalState() {
   const closeMergeConversation = useCallback(() => setMergeConversationModalOpen(false), [])
   const openRename = useCallback(() => setRenameModalOpen(true), [])
   const closeRename = useCallback(() => setRenameModalOpen(false), [])
-  const openAddCharacter = useCallback(() => setAddCharacterDialogOpen(true), [])
+  const openAddCharacter = useCallback(() => {
+    setAddCharacterAsUser(false)
+    setAddCharacterDialogOpen(true)
+  }, [])
+  const openAddCharacterAsUser = useCallback(() => {
+    setAddCharacterAsUser(true)
+    setAddCharacterDialogOpen(true)
+  }, [])
   const closeAddCharacter = useCallback(() => setAddCharacterDialogOpen(false), [])
   const openSearchReplace = useCallback(() => setSearchReplaceModalOpen(true), [])
   const closeSearchReplace = useCallback(() => setSearchReplaceModalOpen(false), [])
@@ -124,6 +137,7 @@ export function useModalState() {
     mergeConversationModalOpen,
     renameModalOpen,
     addCharacterDialogOpen,
+    addCharacterAsUser,
     searchReplaceModalOpen,
     bulkReplaceModalOpen,
     toolSettingsModalOpen,
@@ -147,7 +161,7 @@ export function useModalState() {
     openContinueChat, closeContinueChat,
     openMergeConversation, closeMergeConversation,
     openRename, closeRename,
-    openAddCharacter, closeAddCharacter,
+    openAddCharacter, openAddCharacterAsUser, closeAddCharacter,
     openSearchReplace, closeSearchReplace,
     openBulkReplace, closeBulkReplace,
     openToolSettings, closeToolSettings,
@@ -164,6 +178,8 @@ export function useModalState() {
     openComposeMail, closeComposeMail,
     informOpen,
     openInform, closeInform,
+    sceneCloseThrough,
+    openSceneClose, closeSceneClose,
     editEnclaveModalOpen,
     openEditEnclave, closeEditEnclave,
   }

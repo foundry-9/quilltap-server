@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The gate every mount-index repository opens with.
  *
  * A degraded mount index is a *known-partial* index, and the danger is that it

@@ -401,6 +401,17 @@ const pipeClosedListeners = [];
 const guarded = new WeakSet();
 
 /**
+ * The listener a copy of this module put on a stream, kept on the stream
+ * itself. A stream outlives the module when the module is loaded again in the
+ * same process (Jest's resetModules and isolateModules do that hundreds of
+ * times in one worker), and a WeakSet of this copy's own cannot see what an
+ * earlier copy added: each load stacked another error listener on the real
+ * process.stdout and process.stderr until Node warned of a leak. A new copy
+ * takes the stream over instead, so a stream never carries more than one.
+ */
+const GUARD_LISTENER = Symbol.for('quilltap.cli.output.streamGuard');
+
+/**
  * The codes a write gets when the reader has gone. EPIPE for a pipe; on
  * macOS a child's stdio is a Unix socket, and a write racing the reader's
  * close can fail with ENOTCONN instead (#644).
@@ -434,7 +445,13 @@ function guardProcessStreams(streams = [process.stdout, process.stderr]) {
   streams.forEach((stream, i) => {
     if (stream && typeof stream.on === 'function' && !guarded.has(stream)) {
       guarded.add(stream);
-      stream.on('error', streamErrorListener(stream, i === 0));
+      const previous = stream[GUARD_LISTENER];
+      if (previous && typeof stream.removeListener === 'function') {
+        stream.removeListener('error', previous);
+      }
+      const listener = streamErrorListener(stream, i === 0);
+      stream[GUARD_LISTENER] = listener;
+      stream.on('error', listener);
     }
   });
 }

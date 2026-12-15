@@ -10,7 +10,7 @@
  * not catch, and registers its builder there.
  *
  * The locator's own test imports it by relative path.
- * (docs/developer/features/refactor-4-17-layering.md §5.3, Phase 12.)
+ * (docs/developer/features/complete/refactor-4-17-layering.md §5.3, Phase 12.)
  */
 
 export { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory';

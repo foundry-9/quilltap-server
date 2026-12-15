@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * drop-legacy-folders-table-v1 — drops the legacy `folders` table (the
  * pre-Scriptorium file tree), against a real SQLite database built from the
  * initial schema's own `folders` DDL plus the unique index

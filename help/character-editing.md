@@ -28,7 +28,7 @@ The header stays at the top as you scroll. It shows:
 - **A line of counts:** memories, conversations, wardrobe items, inventory objects (and how many are carried by default), archetypes, kits, photos, scenarios, knowledge, core, and character files. Each count is a link to the place where those things live.
 - **Start Chat**, the main button. It begins a new chat with this character.
 - **Generate ▾**, a menu of three actions that use an AI model to write into the character: **AI Wizard…**, **Refine from memories & instructions…** (see [Character Optimizer](character-optimizer.md)), and **Non-Quilltap prompt…** (see [Non-Quilltap Prompt Generator](character-external-prompt.md)). These calls go to your connected provider and may cost money.
-- **⋯**, a menu with **Export…**, **Convert to NPC** (or **Convert to character**), **Archive…**, and **Delete…**.
+- **⋯**, a menu with **Export SillyTavern JSON**, **Export SillyTavern PNG card**, **Convert to NPC** (or **Convert to character**), **Archive…**, and **Delete…**.
 - **The star** marks the character as a favorite in lists.
 - **The save chip.** It shows whether your edits are saved. See the next section.
 

@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * The group page: a refetch never overwrites an edited form (#170), a save
  * refreshes the Aurora group list on the same client, and a member change
  * re-reads the members.

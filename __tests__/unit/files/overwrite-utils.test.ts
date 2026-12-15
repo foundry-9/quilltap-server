@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Tests for file overwrite utilities (refactor 4.17 Phase 8 part 2).
  *
  * `findAndPrepareOverwrite` finds a stored file Quilltap filed with meta under
@@ -44,21 +42,12 @@ function link(id: string, mountPointId: string, relativePath: string, originalFi
   };
 }
 
-/** `filed` links carry meta in their store; `subjects` by link id; `rows` are older `files` rows recording a link. */
+/** `filed` links carry meta in their store; `subjects` by link id. */
 function makeRepos(
   filed: ReturnType<typeof link>[],
   subjects: Record<string, string[]> = {},
-  rows: Array<{ id: string; mountLinkId: string }> = [],
 ) {
   return {
-    files: {
-      findByMountLinkId: jest.fn(async (linkId: string) => rows.find((row) => row.mountLinkId === linkId) ?? null),
-      findById: jest.fn(async () => null),
-      delete: jest.fn(async () => true),
-    },
-    docMountLinkAliases: {
-      findLegacyFileIdsByLinkId: jest.fn(async () => []),
-    },
     docMountLinkMeta: {
       findInMountPoints: jest.fn(async (ids: string[]) =>
         filed.filter((l) => ids.includes(l.mountPointId)).map((l) => ({ mountPointId: l.mountPointId, meta: { linkId: l.id, category: 'DOCUMENT', source: 'UPLOADED', tags: [] } }))),
@@ -115,18 +104,6 @@ describe('findAndPrepareOverwrite', () => {
     expect(cleanupThumbnails).toHaveBeenCalledWith('l2');
   });
 
-  it('takes an older file\'s files row with its link (a file stored before 4.18)', async () => {
-    const repos = makeRepos([link('l5', 'project-store', 'docs/old.txt')], {}, [{ id: 'row-5', mountLinkId: 'l5' }]) as unknown as {
-      files: { delete: jest.Mock }
-    };
-    const result = await findAndPrepareOverwrite(repos as never, {
-      projectId: 'proj-001', folderPath: '/docs/', filename: 'old.txt', category: 'DOCUMENT',
-    });
-    expect(result?.replaced.linkId).toBe('l5');
-    expect(deleteFile).toHaveBeenCalledWith({ mountPointId: 'project-store', relativePath: 'docs/old.txt' });
-    expect(repos.files.delete).toHaveBeenCalledWith('row-5');
-  });
-
   it('a project-less upload looks in Quilltap Uploads uploads/ (images/ for a picture)', async () => {
     const doc = link('l3', 'mock-uploads-mount', 'uploads/notes.txt');
     const pic = link('l4', 'mock-uploads-mount', 'images/notes.txt');
@@ -173,15 +150,12 @@ describe('findAndPrepareOverwrite', () => {
     expect(result).toBeNull();
   });
 
-  it('continues when the store refuses the removal, and keeps an older file\'s row', async () => {
+  it('continues when the store refuses the removal', async () => {
     jest.mocked(deleteFile).mockRejectedValueOnce(new Error('store disabled'));
-    const repos = makeRepos([link('l1', 'project-store', 'notes.txt')], {}, [{ id: 'row-1', mountLinkId: 'l1' }]) as unknown as {
-      files: { delete: jest.Mock }
-    };
-    const result = await findAndPrepareOverwrite(repos as never, {
+    const result = await findAndPrepareOverwrite(makeRepos([link('l1', 'project-store', 'notes.txt')]), {
       projectId: 'proj-001', folderPath: '/', filename: 'notes.txt', category: 'DOCUMENT',
     });
     expect(result?.replaced.linkId).toBe('l1');
-    expect(repos.files.delete).not.toHaveBeenCalled();
+    expect(cleanupThumbnails).not.toHaveBeenCalled();
   });
 });

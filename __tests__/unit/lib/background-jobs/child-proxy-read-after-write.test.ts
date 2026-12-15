@@ -4,8 +4,8 @@
  * Three reads tripped "Read after buffered write on same table" on every chat
  * turn. Each is pinned here, run through the real code that makes it:
  *
- *   - `conversationChunks.findByInterchangeIndex` (`CONVERSATION_RENDER`): the
- *     handler reads every chunk before it upserts any, so no read follows a
+ *   - `conversationChunks` reads (`CONVERSATION_RENDER`): the handler reads
+ *     the chat's chunks once, before it upserts any, so no read follows a
  *     chunk write. The read itself is not exempt: after an upsert it warns.
  *   - `backgroundJobs.findAbsorbers` (every deduped enqueue): answered through
  *     the queued-job overlay, so an enqueue sees a job this job already
@@ -111,10 +111,13 @@ function realRepos(options: { queued?: BackgroundJob[] } = {}) {
       addMessage: jest.fn(),
       addCallUsage: jest.fn(),
       update: jest.fn(),
+      findWhisperTargets: jest.fn(async () => []),
     },
     conversationChunks: {
+      findByChatId: jest.fn(async () => []),
       findByInterchangeIndex: jest.fn(async () => null),
       upsert: jest.fn(),
+      deleteByIdsForChat: jest.fn(),
     },
     embeddingProfiles: {
       findAll: jest.fn(async () => [{ id: 'profile-1', isDefault: true }]),
@@ -142,7 +145,7 @@ afterAll(() => {
   delete process.env.QUILLTAP_JOB_CHILD;
 });
 
-describe('conversationChunks.findByInterchangeIndex (CONVERSATION_RENDER)', () => {
+describe('conversationChunks reads (CONVERSATION_RENDER)', () => {
   it('a render of several interchanges reads before it writes, so nothing warns', async () => {
     const repos = realRepos();
     install(repos);
@@ -160,7 +163,7 @@ describe('conversationChunks.findByInterchangeIndex (CONVERSATION_RENDER)', () =
       return flushPendingWrites().map((write) => write.method);
     }, 'CONVERSATION_RENDER');
 
-    expect(repos.conversationChunks.findByInterchangeIndex).toHaveBeenCalledTimes(3);
+    expect(repos.conversationChunks.findByChatId).toHaveBeenCalledTimes(1);
     // Every chunk upserted, and one embedding job per chunk enqueued through
     // the deduped enqueue, whose absorber read follows the first create.
     expect(methods.filter((m) => m === 'conversationChunks.upsert')).toHaveLength(3);

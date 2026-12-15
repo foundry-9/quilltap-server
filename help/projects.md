@@ -36,7 +36,7 @@ The new project appears as a card on the Projects page. Each card shows the name
 
 ## The Project Page
 
-The page opens with a header. It has a **← Projects** link back to the list, the project name and description, a **New Chat** button and an **Edit** button. **Edit** turns the name and description into text boxes. Click **Save** to keep your changes or **Cancel** to discard them.
+The page opens with a header. It has a **← Projects** link back to the list, the project name and description, a **New Chat** button and an **Edit** button. **Edit** turns the name and description into text boxes and opens an **Icon** editor for the project's emoji or SVG icon (see Project Settings). Click **Save** to keep your changes or **Cancel** to discard them.
 
 Below the header is a grid of cards. Click a card's title to open or close it. The first time you visit a project every card is open. On later visits every card starts closed, so click a title to open the one you need.
 
@@ -108,8 +108,13 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/prospero")`
 
+## Keeping a History
+
+A project can keep a running history: once a day Quilltap records what its chats' rubric calls significant, and every character in the project's chats knows about it. Start one on the project page's **History** card. See [Running Histories](histories.md).
+
 ## Related Pages
 
+- [Running Histories](histories.md) — a daily record of what happens in the project's chats
 - [Project Chats](project-chats.md) — What a chat gains from belonging to a project
 - [Project Files](project-files.md) — Adding, browsing and organizing project files
 - [Project Characters](project-characters.md) — The character roster and file access

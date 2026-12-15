@@ -3,7 +3,8 @@
  *
  * `changePassphrase` re-wraps `.dbkey` and nothing else; archive bundles in
  * `files/` would silently still want the old passphrase. This second phase
- * enumerates every ARCHIVE file, decrypts it with the old passphrase, and
+ * enumerates every bundle with a `bundle.json` sidecar
+ * (`listArchiveBundles`, lib/characters/archive-bundles), decrypts it with the old passphrase, and
  * re-encrypts it with the new one — including bundles written before archive
  * encryption existed, which are plaintext NDJSON and simply gain a header.
  *
@@ -16,8 +17,12 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getRepositories } from '@/lib/repositories/factory';
-import { fileStorageManager } from '@/lib/file-storage/manager';
+import {
+  listArchiveBundles,
+  readArchiveBundleBytes,
+  writeArchiveBundleBytes,
+  writeArchiveSidecar,
+} from '@/lib/characters/archive-bundles';
 import {
   encryptArchive,
   decryptArchive,
@@ -34,7 +39,7 @@ export interface ArchiveReencryptFailure {
 }
 
 export interface ArchiveReencryptResult {
-  /** How many ARCHIVE files exist. */
+  /** How many archive bundles exist. */
   total: number;
   /** How many were successfully rewritten under the new passphrase. */
   reencrypted: number;
@@ -51,8 +56,8 @@ export async function reencryptArchiveBundles(
   oldPassphrase: string,
   newPassphrase: string
 ): Promise<ArchiveReencryptResult> {
-  const repos = getRepositories();
-  const archives = await repos.files.findByCategory('ARCHIVE');
+  const archives = await listArchiveBundles();
+  logger.debug('Enumerated archive bundles for re-encryption', { total: archives.length });
 
   const result: ArchiveReencryptResult = {
     total: archives.length,
@@ -70,11 +75,11 @@ export async function reencryptArchiveBundles(
 
   for (const [index, file] of archives.entries()) {
     try {
-      if (!file.storageKey) {
-        throw new Error('file row has no storageKey — bytes were never uploaded');
+      const bytes = await readArchiveBundleBytes(file.id);
+      if (!bytes) {
+        throw new Error('the bundle has a record but its bytes are missing from disk');
       }
 
-      const bytes = await fileStorageManager.downloadFile(file);
       // Pre-encryption bundles are plaintext NDJSON; they "decrypt" to
       // themselves and simply gain a header on the way back out.
       const plaintext = isEncryptedArchive(bytes)
@@ -82,12 +87,8 @@ export async function reencryptArchiveBundles(
         : bytes;
       const reencrypted = encryptArchive(plaintext, newPassphrase);
 
-      await fileStorageManager.uploadRaw({
-        storageKey: file.storageKey,
-        content: reencrypted,
-        contentType: file.mimeType || 'application/octet-stream',
-      });
-      await repos.files.update(file.id, { size: reencrypted.length } as never);
+      await writeArchiveBundleBytes(file.id, reencrypted);
+      await writeArchiveSidecar({ ...file, size: reencrypted.length, updatedAt: new Date().toISOString() });
 
       result.reencrypted++;
       logger.info('Archive bundle re-encrypted', {

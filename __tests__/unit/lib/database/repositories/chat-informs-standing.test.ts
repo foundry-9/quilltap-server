@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `ChatInformsRepository` and standing informs (`permanent: true`).
  *
  * A standing row is in force for every generation its seat makes in the chat

@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * useHelpChatStreaming reading the help chat's frame stream: content, the
  * multi-character turn start, `done` handing back the saved message, the
  * links pulled from help_navigate / help_search results, a status clearing

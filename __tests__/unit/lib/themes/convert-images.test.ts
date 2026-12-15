@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Install-time image conversion (`lib/themes/convert-images.ts`, Spec D
  * decision 11): each PNG / JPEG / GIF becomes a WebP and every reference to
  * it is rewritten — in theme.json, in token and primitive values, and in the

@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * Regression tests for the CSS that lets a story or dynamic background take
  * precedence over a theme's own page and home pictures.
  *

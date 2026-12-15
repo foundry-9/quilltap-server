@@ -13,7 +13,6 @@
 import { DELETE, GET } from '@/app/api/v1/images/[id]/route'
 import { getServerSession } from '@/lib/auth/session'
 import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory'
-import { fileStorageManager } from '@/lib/file-storage/manager'
 import { logger } from '@/lib/logger'
 import { createMockRepositoryContainer, setupAuthMocks } from '@/__tests__/unit/lib/fixtures/mock-repositories'
 import { NextRequest } from 'next/server'
@@ -44,12 +43,6 @@ const ALBUM_LINK = {
 }
 
 function install() {
-  ;(mockRepos as any).files = {
-    ...(mockRepos as any).files,
-    findByIdOrMountLinkId: jest.fn(async () => null),
-    findById: jest.fn(async () => null),
-    delete: jest.fn(async () => true),
-  }
   ;(mockRepos as any).docMountFileLinks = {
     ...(mockRepos as any).docMountFileLinks,
     findByIdWithContent: jest.fn(async (id: string) => (id === 'link-album' ? ALBUM_LINK : null)),
@@ -82,17 +75,14 @@ beforeEach(() => {
   install()
 })
 
-it('DELETE of an album link with no files row deletes it by its link through deleteStoredFile (#597)', async () => {
+it('DELETE of an album link with no meta deletes it by its link through deleteStoredFile (#597)', async () => {
   mockDeleteStoredFile.mockResolvedValue({
-    status: 'deleted', linkId: 'link-album', mountPointId: 'mp-vault', relativePath: 'photos/portrait.webp', rowsDeleted: 0, dissociated: false,
+    status: 'deleted', linkId: 'link-album', mountPointId: 'mp-vault', relativePath: 'photos/portrait.webp', dissociated: false,
   })
   const res = await DELETE(new NextRequest('http://localhost:3000/api/v1/images/link-album', { method: 'DELETE' }), ctx('link-album'))
 
   expect(res.status).toBe(200)
   expect(mockDeleteStoredFile).toHaveBeenCalledWith('link-album', { dissociate: false }, mockRepos)
-  // Nothing is deleted by a row: the door deletes the link.
-  expect(fileStorageManager.deleteFile).not.toHaveBeenCalled()
-  expect((mockRepos as any).files.delete).not.toHaveBeenCalled()
 })
 
 it('DELETE of a picture in use answers FILE_HAS_ASSOCIATIONS; dissociate=true is passed to the door', async () => {
@@ -103,7 +93,7 @@ it('DELETE of a picture in use answers FILE_HAS_ASSOCIATIONS; dissociate=true is
   expect((await refused.json()).details).toEqual({ code: 'FILE_HAS_ASSOCIATIONS', associations })
 
   mockDeleteStoredFile.mockResolvedValueOnce({
-    status: 'deleted', linkId: 'link-album', mountPointId: 'mp-vault', relativePath: 'photos/portrait.webp', rowsDeleted: 0, dissociated: true,
+    status: 'deleted', linkId: 'link-album', mountPointId: 'mp-vault', relativePath: 'photos/portrait.webp', dissociated: true,
   })
   const res = await DELETE(
     new NextRequest('http://localhost:3000/api/v1/images/link-album?dissociate=true', { method: 'DELETE' }),
@@ -126,9 +116,6 @@ it.each([
 ] as const)('%s logs the image id when the lookup throws (#558)', async (verb, message) => {
   ;(mockRepos as any).docMountFileLinks.findByIdWithContent = jest.fn(async () => {
     throw new Error('mount index unavailable')
-  })
-  ;(mockRepos as any).files.findByIdOrMountLinkId = jest.fn(async () => {
-    throw new Error('database unavailable')
   })
   const errorSpy = jest.spyOn(logger, 'error').mockImplementation(() => undefined)
   const handler = verb === 'GET' ? GET : DELETE

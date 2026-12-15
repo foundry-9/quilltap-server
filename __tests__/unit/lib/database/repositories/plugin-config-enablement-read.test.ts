@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `PluginConfigRepository.findEnablementChoicesOrThrow()` is the plugin
  * loader's read of the saved on/off choices. It reads the `pluginName` and
  * `enabled` columns alone and throws when the table cannot be read, so a

@@ -13,6 +13,7 @@ export const settings = defineResource({
   routes: {
     '/api/v1/settings/brahma-console': instanceSettingRoute('the instance-wide Brahma Console settings'),
     '/api/v1/settings/calliope': instanceSettingRoute("Calliope's instance-wide settings"),
+    '/api/v1/settings/history': instanceSettingRoute("The running history's instance-wide settings"),
     '/api/v1/settings/character-generation': instanceSettingRoute('the parallel-call cap for character generation'),
     '/api/v1/settings/character-log': instanceSettingRoute("how long the characters' Log keeps its lines"),
     '/api/v1/settings/chat': {

@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * verifyCalliopeChat: the one type gate for Calliope routes.
  */
 

@@ -31,6 +31,27 @@ export type AutonomousRoomActionVerb = 'start' | 'pause' | 'stop' | 'resume'
 
 type RunState = NonNullable<AutonomousRoomRow['runState']>
 
+/**
+ * The room's first run button: Pause while it runs, Resume when paused, Start
+ * otherwise (a stopped or spent room begins a new run). `null` in the error
+ * state, where nothing may be started until the cause is looked at.
+ */
+export function primaryRoomVerb(state: RunState | null | undefined): 'pause' | 'resume' | 'start' | null {
+  const s = state ?? 'idle'
+  if (s === 'running') return 'pause'
+  if (s === 'paused') return 'resume'
+  if (s === 'error') return null
+  return 'start'
+}
+
+/** The button label for {@link primaryRoomVerb}'s verb. */
+export const ROOM_VERB_LABEL: Record<AutonomousRoomActionVerb, string> = {
+  start: 'Start',
+  pause: 'Pause',
+  resume: 'Resume',
+  stop: 'Stop',
+}
+
 export function useAutonomousRoomAction(errorLabel: string) {
   const queryClient = useQueryClient()
   const [busyChatId, setBusyChatId] = useState<string | null>(null)

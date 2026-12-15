@@ -8,7 +8,7 @@
  * list. Pure, with no imports, so synchronous readers and client-safe code
  * can use it.
  *
- * Design: docs/developer/features/refactor-4-17-profile-kernel.md §5.11.
+ * Design: docs/developer/features/complete/refactor-4-17-profile-kernel.md §5.11.
  *
  * @module llm/model-entry
  */

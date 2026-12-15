@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The disguise ledger and held mail survive a `.qtap` round-trip.
  *
  * - A chat's ledger exports as `disguise_timeline` records, assembles back into

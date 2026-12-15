@@ -12,7 +12,7 @@ import type { IPty } from 'node-pty';
 import { createWriteStream, mkdirSync } from 'fs';
 import { randomUUID } from 'crypto';
 import type { WebSocket } from 'ws';
-import { getBaseDataDir, getFilesDir, getLogsDir } from '@/lib/paths';
+import { getBaseDataDir, getLogsDir, getTerminalsDir } from '@/lib/paths';
 import { logger } from '@/lib/logger';
 import { childProcessEnv } from '@/lib/process/child-env';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -182,7 +182,20 @@ class PtyManager {
         ? process.env.COMSPEC ?? 'powershell.exe'
         : process.env.SHELL ?? '/bin/bash');
 
-    const cwd = opts.cwd || getFilesDir();
+    // The default folder is the instance's own `terminals/`, not `files/`:
+    // anything loose in `files/` is a stray the Files page offers to discard (#664).
+    const cwd = opts.cwd || getTerminalsDir();
+    if (!opts.cwd) {
+      try {
+        mkdirSync(cwd, { recursive: true });
+        ptyLogger.debug('[PTY] Using the default terminal folder', { cwd });
+      } catch (dirErr) {
+        ptyLogger.warn('[PTY] Failed to create the default terminal folder', {
+          cwd,
+          error: getErrorMessage(dirErr),
+        });
+      }
+    }
     const cols = opts.cols ?? 80;
     const rows = opts.rows ?? 24;
     // Every terminal carries QUILLTAP_DATA_DIR for the current instance (set authoritatively,

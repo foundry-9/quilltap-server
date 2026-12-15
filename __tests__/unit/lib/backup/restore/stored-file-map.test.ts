@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * Restore's `storedFiles` map (refactor 4.17 file identity spec §5.9, Phases
  * 5 and 10) against real SQLite: a main database and a mount index, as a
  * restore leaves them. The map is folded from the backup's own rows, links,
@@ -14,7 +12,11 @@
  * Phase 5 a stored reference that is a `files.id` names nothing. The fold maps
  * each carried row to its link by the migration's rule, the apply step records
  * the alias under the id the backup's text quotes and rewrites every holder,
- * so the attachments and avatars end as link ids that resolve.
+ * so the attachments and avatars end as link ids that resolve. No `files`
+ * row is written (refactor 4.17 Phase 11): what only a carried row knew (its
+ * caption, its project, the folder a re-filed file recorded) lands on the
+ * link it maps to. The `files` table below is the test's fixture for the
+ * backup's `files.json` rows, read back as the fold's input.
  *
  * Guards:
  *   - lib/backup/restore/legacy-migrations.ts (`foldLegacyFileRows`)
@@ -55,7 +57,7 @@ import { applyRestoredFileFold, type ReplayedFileRow } from '@/lib/backup/restor
 import { foldLegacyFileRows } from '@/lib/backup/restore/legacy-migrations';
 import { getRepositories } from '@/lib/repositories/factory';
 import { rewriteStoreHeldReferences } from '@/lib/startup/settle-legacy-file-references';
-import { linkIdsForFileRows, resolveStoredFile } from '@/lib/files/stored-file-ref';
+import { resolveStoredFile } from '@/lib/files/stored-file-ref';
 import { registerTextCodecFunction } from '@/lib/database/backends/sqlite/text-codec-function';
 import {
   DOC_MOUNT_LINK_ALIASES_INSERT_SQL,
@@ -96,7 +98,7 @@ function makeMountDb() {
     CREATE TABLE "doc_mount_blobs" ("id" TEXT PRIMARY KEY, "fileId" TEXT NOT NULL);
     CREATE TABLE "doc_mount_file_links" (
       "id" TEXT PRIMARY KEY, "fileId" TEXT NOT NULL, "mountPointId" TEXT NOT NULL, "relativePath" TEXT NOT NULL,
-      "fileName" TEXT NOT NULL, "originalFileName" TEXT, "createdAt" TEXT NOT NULL
+      "fileName" TEXT NOT NULL, "originalFileName" TEXT, "createdAt" TEXT NOT NULL, "description" TEXT
     );
   `);
   ensureDocMountLinkAliasesTable(db);
@@ -107,7 +109,7 @@ function seedContent(contentId: string, links: Array<{ id: string; path: string;
   mountDb.prepare('INSERT INTO doc_mount_blobs (id, fileId) VALUES (?, ?)').run(`blob-${contentId}`, contentId);
   for (const link of links) {
     mountDb
-      .prepare('INSERT INTO doc_mount_file_links VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .prepare('INSERT INTO doc_mount_file_links (id, fileId, mountPointId, relativePath, fileName, originalFileName, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .run(link.id, contentId, UPLOADS, link.path, path.posix.basename(link.path), path.posix.basename(link.path), link.createdAt);
   }
 }
@@ -118,15 +120,37 @@ function seedRow(id: string, opts: { content: string; name: string; createdAt: s
     .run(id, opts.name, `mount-blob:${UPLOADS}:blob-${opts.content}`, opts.mountLinkId ?? null, opts.createdAt);
 }
 
+/** The links repository the facts step reads and writes captions through, over the mount index. */
+const linksRepo = () => ({
+  findByIdsWithContent: async (ids: string[]) =>
+    (mountDb.prepare('SELECT * FROM doc_mount_file_links').all() as Array<{ id: string }>).filter((l) => ids.includes(l.id)),
+  update: jest.fn(async (id: string, data: { description: string }) => {
+    mountDb.prepare('UPDATE doc_mount_file_links SET description = ? WHERE id = ?').run(data.description, id);
+  }),
+});
+
 /** The repositories the step and the resolver read, over the mount index. */
 function installRepos() {
   const addAliases = jest.fn(async (aliases: Array<{ legacyFileId: string; linkId: string; matchedBy: string }>) => {
     const insert = mountDb.prepare(DOC_MOUNT_LINK_ALIASES_INSERT_SQL);
     return aliases.reduce((sum, a) => sum + insert.run(a.legacyFileId, a.linkId, a.matchedBy, at(59)).changes, 0);
   });
-  (getRepositories as jest.Mock).mockReturnValue({ docMountLinkAliases: { addAliases } });
+  (getRepositories as jest.Mock).mockReturnValue({
+    docMountLinkAliases: { addAliases },
+    docMountFileLinks: linksRepo(),
+    docMountLinkMeta: {
+      findByLinkIds: jest.fn(async () => new Map()),
+      addSubject: jest.fn(async () => true),
+      setRefiledFromFolder: jest.fn(async () => true),
+    },
+    projects: { findById: jest.fn(async () => null) },
+  });
   return addAliases;
 }
+
+/** The link an alias names for a retired id, as the alias door answers it. */
+const aliasOf = (legacyFileId: string): string | null =>
+  (mountDb.prepare('SELECT linkId FROM doc_mount_link_aliases WHERE legacyFileId = ?').get(legacyFileId) as { linkId: string } | undefined)?.linkId ?? null;
 
 /** A resolver-facing view of the mount index, to check every rewritten id resolves. */
 const resolverRepos = () => ({
@@ -136,22 +160,6 @@ const resolverRepos = () => ({
   docMountLinkAliases: {
     findLinkIdByLegacyFileId: async (id: string) =>
       (mountDb.prepare('SELECT linkId FROM doc_mount_link_aliases WHERE legacyFileId = ?').get(id) as { linkId: string } | undefined)?.linkId ?? null,
-  },
-});
-
-/** The row-in-hand reads (`linkIdsForFileRows`) over the mount index. */
-const rowInHandRepos = () => ({
-  docMountFileLinks: {
-    findByIdsWithContent: async (ids: string[]) =>
-      (mountDb.prepare('SELECT * FROM doc_mount_file_links').all() as Array<{ id: string }>).filter((l) => ids.includes(l.id)),
-  },
-  docMountLinkAliases: {
-    findLinkIdsByLegacyFileIds: async (ids: string[]) => {
-      const rows = mountDb
-        .prepare('SELECT a.legacyFileId, a.linkId FROM doc_mount_link_aliases a JOIN doc_mount_file_links l ON l.id = a.linkId')
-        .all() as Array<{ legacyFileId: string; linkId: string }>;
-      return new Map(rows.filter((r) => ids.includes(r.legacyFileId)).map((r) => [r.legacyFileId, r.linkId] as [string, string]));
-    },
   },
 });
 
@@ -342,10 +350,8 @@ describe('the file fold, applied — other backups', () => {
       { legacyFileId: 'old-file-portrait', linkId: 'link-new-portrait', matchedBy: 'inferred' },
       { legacyFileId: 'new-file-portrait', linkId: 'link-new-portrait', matchedBy: 'inferred' },
     ]);
-    // The row records no link and is never given one from a guess.
-    expect(value('SELECT mountLinkId FROM files').mountLinkId).toBeNull();
-    const links = await linkIdsForFileRows([{ id: 'new-file-portrait', mountLinkId: null }], rowInHandRepos() as never);
-    expect(links.get('new-file-portrait')).toBe('link-new-portrait');
+    // The row's id here answers its link through its alias.
+    expect(aliasOf('new-file-portrait')).toBe('link-new-portrait');
   });
 
   it("a new-account restore of a backup made after Phase 4: the backup's alias answers for the row's new id too", async () => {
@@ -364,8 +370,7 @@ describe('the file fold, applied — other backups', () => {
     expect(result).toMatchObject({ aliasesWritten: 1 });
     expect(addAliases).toHaveBeenCalledWith([{ legacyFileId: 'new-file-portrait', linkId: 'link-copy', matchedBy: 'inferred' }]);
     expect(value('SELECT defaultImageId FROM characters').defaultImageId).toBe('link-copy');
-    const links = await linkIdsForFileRows([{ id: 'new-file-portrait', mountLinkId: null }], rowInHandRepos() as never);
-    expect(links.get('new-file-portrait')).toBe('link-copy');
+    expect(aliasOf('new-file-portrait')).toBe('link-copy');
   });
 
   it("a new-account restore of this same instance's backup ends on the copy's links, never the original's", async () => {
@@ -399,8 +404,7 @@ describe('the file fold, applied — other backups', () => {
 
     expect(fold.result.viaCarriedAlias).toBe(1);
     expect(value('SELECT defaultImageId FROM characters WHERE id = ?', 'copy-char').defaultImageId).toBe('link-copy');
-    const links = await linkIdsForFileRows([{ id: 'copy-file-portrait', mountLinkId: null }], rowInHandRepos() as never);
-    expect(links.get('copy-file-portrait')).toBe('link-copy');
+    expect(aliasOf('copy-file-portrait')).toBe('link-copy');
     // The instance's own alias is untouched.
     expect((mountDb.prepare('SELECT linkId FROM doc_mount_link_aliases WHERE legacyFileId = ?').get('file-portrait') as { linkId: string }).linkId).toBe('link-original');
   });
@@ -517,6 +521,9 @@ describe('the file fold — link meta for a backup made before 4.18 (refactor 4.
   const LINK_PORTRAIT = '44444444-4444-4444-8444-444444444444';
   const LINK_MAP = '55555555-5555-4555-8555-555555555555';
   const LINK_MAP_KEPT = '66666666-6666-4666-8666-666666666666';
+  const LINK_BACKDROP = '77777777-7777-4777-8777-777777777777';
+  const PROJECT = '88888888-8888-4888-8888-888888888888';
+  const PROJECT_GONE = '99999999-9999-4999-8999-999999999999';
   const ROWS = [
     { id: 'file-portrait', archivedId: 'file-portrait' },
     { id: 'file-map', archivedId: 'file-map' },
@@ -527,7 +534,7 @@ describe('the file fold — link meta for a backup made before 4.18 (refactor 4.
   function seedBackup() {
     for (const column of ['source TEXT', 'width REAL', 'height REAL', 'generationPrompt TEXT', 'generationModel TEXT',
       'generationRevisedPrompt TEXT', 'generationKey TEXT', 'generationModeration TEXT', "tags TEXT DEFAULT '[]'",
-      "linkedTo TEXT DEFAULT '[]'", 'updatedAt TEXT']) {
+      "linkedTo TEXT DEFAULT '[]'", 'updatedAt TEXT', 'description TEXT', 'projectId TEXT', 'folderPath TEXT']) {
       mainDb.exec(`ALTER TABLE files ADD COLUMN ${column}`);
     }
     seedContent('content-portrait', [{ id: LINK_PORTRAIT, path: 'images/ada.webp', createdAt: at(1) }]);
@@ -556,7 +563,12 @@ describe('the file fold — link meta for a backup made before 4.18 (refactor 4.
       const insert = mountDb.prepare(DOC_MOUNT_LINK_ALIASES_INSERT_SQL);
       return aliases.reduce((sum, a) => sum + insert.run(a.legacyFileId, a.linkId, a.matchedBy, at(59)).changes, 0);
     });
-    (getRepositories as jest.Mock).mockReturnValue({ docMountLinkAliases: { addAliases }, docMountLinkMeta: metaRepo });
+    (getRepositories as jest.Mock).mockReturnValue({
+      docMountLinkAliases: { addAliases },
+      docMountLinkMeta: metaRepo,
+      docMountFileLinks: linksRepo(),
+      projects: { findById: jest.fn(async (id: string) => (id === PROJECT ? { id } : null)) },
+    });
     return metaRepo;
   }
 
@@ -598,5 +610,40 @@ describe('the file fold — link meta for a backup made before 4.18 (refactor 4.
     expect(fold.meta.map((m) => m.linkId)).toEqual([LINK_MAP]);
     expect(written.meta).toBe(1);
     expect((await metaRepo.findByLinkIds([LINK_PORTRAIT])).get(LINK_PORTRAIT)).toMatchObject({ category: 'AVATAR', source: 'UPLOADED' });
+  });
+
+  it('lands what only the rows knew on their links: caption, project (when here), re-filed folder; and writes no files row', async () => {
+    seedBackup();
+    // A story background Quilltap had re-filed under `restored/`: its row
+    // recorded the folder its path no longer says.
+    seedContent('content-backdrop', [{ id: LINK_BACKDROP, path: 'restored/harbour-dusk.webp', createdAt: at(4) }]);
+    seedRow('file-backdrop', { content: 'content-backdrop', name: 'harbour-dusk.webp', createdAt: at(4), mountLinkId: LINK_BACKDROP });
+    mainDb.prepare(`UPDATE files SET source = 'GENERATED', folderPath = '/story-backgrounds/', updatedAt = createdAt WHERE id = 'file-backdrop'`).run();
+    mainDb.prepare(`UPDATE files SET description = 'Ada at the window', projectId = ? WHERE id = 'file-portrait'`).run(PROJECT);
+    mainDb.prepare(`UPDATE files SET projectId = ? WHERE id = 'file-map'`).run(PROJECT_GONE);
+    // The map's link already has a caption of its own: it stands.
+    mountDb.prepare('UPDATE doc_mount_file_links SET description = ? WHERE id = ?').run('The harbour chart', LINK_MAP);
+    mainDb.prepare(`UPDATE files SET description = 'An older caption' WHERE id = 'file-map'`).run();
+    const metaRepo = installMetaRepo();
+    const rowsBefore = (mainDb.prepare('SELECT COUNT(*) AS n FROM files').get() as { n: number }).n;
+
+    const fold = foldSeeded([...ROWS, { id: 'file-backdrop', archivedId: 'file-backdrop' }]);
+    await metaRepo.addRows(fold.meta, fold.subjects);
+    const result = await applyRestoredFileFold(fold, []);
+
+    expect(result).toMatchObject({ mapped: 3, captionsWritten: 1, projectSubjectsWritten: 1, refiledFoldersWritten: 1, warnings: [] });
+    const caption = (id: string) => (mountDb.prepare('SELECT description FROM doc_mount_file_links WHERE id = ?').get(id) as { description: string | null }).description;
+    expect(caption(LINK_PORTRAIT)).toBe('Ada at the window');
+    expect(caption(LINK_MAP)).toBe('The harbour chart');
+    // The project that is here is a subject; the one that is not is left off.
+    expect(await metaRepo.findLinksBySubject(PROJECT)).toEqual([LINK_PORTRAIT]);
+    expect(await metaRepo.findLinksBySubject(PROJECT_GONE)).toEqual([]);
+    expect((await metaRepo.findByLinkIds([LINK_BACKDROP])).get(LINK_BACKDROP)).toMatchObject({ refiledFromFolder: '/story-backgrounds/' });
+    // Restore writes no `files` row: the fixture table holds only what the test seeded.
+    expect((mainDb.prepare('SELECT COUNT(*) AS n FROM files').get() as { n: number }).n).toBe(rowsBefore);
+
+    // A second run changes nothing.
+    const again = await applyRestoredFileFold(foldSeeded([...ROWS, { id: 'file-backdrop', archivedId: 'file-backdrop' }]), []);
+    expect(again).toMatchObject({ captionsWritten: 0, projectSubjectsWritten: 0, refiledFoldersWritten: 0 });
   });
 });

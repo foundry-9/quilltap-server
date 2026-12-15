@@ -17,7 +17,7 @@
  * @module lib/navigation/workspace-address
  */
 
-import { resolveCharacterPageSection } from '@/lib/characters/page-sections'
+import { resolveCharacterPageAnchor, resolveCharacterPageSection } from '@/lib/characters/page-sections'
 import {
   TAB_KINDS,
   standaloneDocKey,
@@ -142,7 +142,8 @@ export function parseWorkspaceIntent(params: URLSearchParams): WorkspaceIntent |
       break
     case 'character': {
       const sectionId = resolveCharacterPageSection(section, tab)
-      payload = { characterId, ...(sectionId ? { section: sectionId } : {}) }
+      const anchor = resolveCharacterPageAnchor(params.get('anchor'))
+      payload = { characterId, ...(sectionId ? { section: sectionId } : {}), ...(anchor ? { anchor } : {}) }
       break
     }
     case 'prospero':
@@ -242,7 +243,11 @@ export function workspaceAddressFor(tab: Pick<WorkspaceTab, 'kind' | 'payload'> 
     case 'character': {
       const characterId = field(payload, 'characterId')
       if (!characterId) return WORKSPACE_PATH
-      return addressOf(kind, { characterId, section: field(payload, 'section') })
+      return addressOf(kind, {
+        characterId,
+        section: field(payload, 'section'),
+        anchor: resolveCharacterPageAnchor(field(payload, 'anchor')),
+      })
     }
     case 'prospero':
       return addressOf(kind, { projectId: field(payload, 'projectId') })

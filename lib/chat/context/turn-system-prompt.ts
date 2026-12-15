@@ -17,6 +17,7 @@ import { estimateTokens, truncateToTokenLimit } from '@/lib/tokens/token-counter
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import { resolveStandingInstructionsSection } from './standing-instructions'
+import { resolveStandingFactsSection } from './standing-facts'
 import { buildSystemPrompt } from './system-prompt-builder'
 import type {
   Character,
@@ -67,9 +68,10 @@ export async function buildTurnSystemPrompt(input: TurnSystemPromptInput): Promi
 
   // The standing-instructions resolver fails soft internally (never throws):
   // the section is guidance, not payload.
-  const [tabooPhrases, standingInstructions] = await Promise.all([
+  const [tabooPhrases, standingInstructions, standingFacts] = await Promise.all([
     readTabooPhrases(chat.id),
     resolveStandingInstructionsSection({ projectId: chat.projectId ?? null, characterId: character.id }),
+    resolveStandingFactsSection({ projectId: chat.projectId ?? null, characterId: character.id }),
   ])
 
   const built = buildSystemPrompt({
@@ -85,6 +87,7 @@ export async function buildTurnSystemPrompt(input: TurnSystemPromptInput): Promi
     precompiledIdentityStack,
     tabooPhrases,
     standingInstructions,
+    standingFacts,
     subprompts,
   })
 

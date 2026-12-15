@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * One write, one re-chunk. `writeDocument` hands a database-store write to the
  * store's own writer (`writeDatabaseDocument`), which re-chunks the document
  * and its hard-link siblings before it returns (`reindexAfterDatabaseWrite`).

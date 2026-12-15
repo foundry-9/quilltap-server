@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * add-profile-unique-name-indexes-v1 — image and embedding profile names
  * become unique within their kind, ignoring capitals and surrounding spaces
  * (refactor 4.17 profile kernel, §5.3). Real SQLite, with the three profile

@@ -48,13 +48,14 @@ import { attemptRequestLimitRecovery } from './recovery.service'
 import { attemptHardErrorFailover } from './provider-failover.service'
 import { collectAttachmentMimeTypes } from '@/lib/chat/image-transport-budget'
 import { getConciergeState } from '@/lib/concierge/chat-override'
+import { isCurrentTurnStopped } from '@/lib/chat/turn-control'
 import { summarizeFallbackAttempts } from '@/lib/llm/fallback'
 import { isRecoverableRequestError, isToolUnsupportedError } from '@/lib/llm/errors'
 import { recordNativeToolRefusal } from '@/lib/llm/model-catalog'
 import { stripCharacterNamePrefix, normalizeContentBlockFormat } from '@/lib/llm/message-formatter'
 
 import type { getRepositories } from '@/lib/repositories/factory'
-import type { Character, ChatMetadataBase, ConnectionProfile } from '@/lib/schemas/types'
+import type { Character, ChatMetadataBase } from '@/lib/schemas/types'
 import type {
   AttachedFile,
   FormatToolsFor,
@@ -213,8 +214,6 @@ export interface RunPrimaryStreamOptions {
   preGeneratedAssistantMessageId: string
   attachedFiles: AttachedFile[]
   originalMessage?: string
-  /** Connection profile used for recovery (matches `streaming.effectiveProfile`). */
-  connectionProfile: ConnectionProfile
   /**
    * Whether this turn is running in dangerous-routed territory. Threaded into
    * the fallback chain so an auto-picked stand-in stays `isDangerousCompatible`
@@ -257,7 +256,7 @@ export async function runPrimaryStream(opts: RunPrimaryStreamOptions): Promise<P
     chatId, userId, chat, character, characterParticipant, userParticipantId, isMultiCharacter,
     formattedMessages, modelParams, actualTools, useNativeWebSearch,
     stop, resolvedToolMode, formatToolsFor, preGeneratedAssistantMessageId,
-    attachedFiles, originalMessage, connectionProfile, isDangerousRouted, conciergePolicy,
+    attachedFiles, originalMessage, isDangerousRouted, conciergePolicy,
     streaming, controller, encoder, preservePartialOnError,
     repos,
   } = opts
@@ -355,11 +354,13 @@ export async function runPrimaryStream(opts: RunPrimaryStreamOptions): Promise<P
         error: getErrorMessage(streamingError),
       })
 
+      // Recovery runs on the profile the turn actually ran on, and that
+      // profile's key: `effectiveProfile` and `effectiveApiKey` are one pair.
       const recoveryResult = await attemptRequestLimitRecovery({
         controller,
         encoder,
         character,
-        connectionProfile,
+        connectionProfile: streaming.effectiveProfile,
         apiKey: streaming.effectiveApiKey,
         attachedFiles,
         originalMessage,
@@ -427,6 +428,19 @@ export async function runPrimaryStream(opts: RunPrimaryStreamOptions): Promise<P
     })
 
     if (failover.recovered) {
+      return {}
+    }
+
+    // The operator pressed Stop while the failover was under way. The walk
+    // stopped calling stand-ins; the turn ends as a stop — what streamed is
+    // kept by the turn's close — never as the primary's error.
+    if (failover.clientGone && isCurrentTurnStopped()) {
+      logger.info('Failover ended by the operator\'s stop; closing the turn as stopped', {
+        chatId,
+        profileId: streaming.effectiveProfile.id,
+        attempts: failover.attempts.length,
+        partialLength: streaming.fullResponse.length,
+      })
       return {}
     }
 

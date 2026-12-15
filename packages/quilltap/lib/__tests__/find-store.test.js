@@ -10,8 +10,6 @@
  * names fold alike are reported as ambiguous before any match is tried.
  *
  * Replaces `find-mount-by-former-name.test.js`: the former-name cases are here.
- *
- * @jest-environment node
  */
 
 'use strict';

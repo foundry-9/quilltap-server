@@ -10,7 +10,7 @@
  * null answer.
  *
  * Pure and client-safe: it imports nothing. Design:
- * docs/developer/features/refactor-4-17-profile-kernel.md §5.9. The grep-test
+ * docs/developer/features/complete/refactor-4-17-profile-kernel.md §5.9. The grep-test
  * `__tests__/unit/lib/profiles/default-pick-chokepoint.test.ts` keeps a
  * second spelling of "the default profile" out of `components/` and `app/`.
  *

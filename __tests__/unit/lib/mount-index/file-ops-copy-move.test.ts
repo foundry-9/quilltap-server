@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The store browser's copy, move and write, against real SQLite and real
  * directories. Each case is something these operations used to get wrong:
  *
@@ -359,7 +357,10 @@ describe('a forced copy onto a folder file that is there', () => {
     expect((await fs.readdir(path.join(workDir, 'b'))).filter((n) => n.endsWith('.qtwrite'))).toEqual([]);
   });
 
-  it('keeps the file that was there when the copy cannot be written', async () => {
+  // The failure is made with chmod, which root ignores (a container, a
+  // cloud session): there the write succeeds and the case proves nothing.
+  const canDenyWrite = process.platform !== 'win32' && process.getuid?.() !== 0;
+  (canDenyWrite ? it : it.skip)('keeps the file that was there when the copy cannot be written', async () => {
     await putIndexed(FS_A, 'plan.md', 'the new plan');
     await fs.mkdir(path.join(workDir, 'b', 'locked'));
     const { link: before } = await putIndexed(FS_B, 'locked/plan.md', 'the old plan');

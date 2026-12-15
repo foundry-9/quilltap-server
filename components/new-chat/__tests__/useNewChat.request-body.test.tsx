@@ -48,6 +48,9 @@ const BOB_CHAR: Character = { id: BOB_ID, name: 'Bob' }
 
 const ALICE: SelectedCharacter = { character: ALICE_CHAR, connectionProfileId: PROFILE_ID, controlledBy: 'llm' }
 const BOB: SelectedCharacter = { character: BOB_CHAR, connectionProfileId: PROFILE_ID, controlledBy: 'llm' }
+const WREN_ID = '55555555-5555-4555-8555-555555555555'
+/** The seat the operator plays: an ordinary chat cannot start without one (#671). */
+const WREN: SelectedCharacter = { character: { id: WREN_ID, name: 'Wren' }, connectionProfileId: '', controlledBy: 'user' }
 
 /** The server's defaults: Alice alone opens on the moor; with Bob, in the atrium. */
 function defaultsFor(characterIds: string[]): CastingDefaults {
@@ -113,9 +116,14 @@ async function renderLoaded(options: UseNewChatOptions = {}) {
   return hook
 }
 
+/**
+ * Set the cast. An ordinary chat needs a seat the operator plays, so Wren is
+ * added to a cast that has none (an autonomous room plays nobody).
+ */
 async function withCast(result: { current: ReturnType<typeof useNewChat> }, cast: SelectedCharacter[]) {
+  const needsSeat = !result.current.state.autonomous.enabled && !cast.some((sc) => sc.controlledBy === 'user')
   act(() => {
-    result.current.setSelectedCharacters(cast)
+    result.current.setSelectedCharacters(needsSeat ? [...cast, WREN] : cast)
   })
   await waitFor(() => expect(result.current.defaults).not.toBeNull())
 }
@@ -147,6 +155,7 @@ describe('useNewChat create request — absent means default', () => {
     expect(Object.keys(body)).toEqual(['participants'])
     expect(body.participants).toEqual([
       { type: 'CHARACTER', characterId: ALICE_ID, connectionProfileId: PROFILE_ID, controlledBy: 'llm' },
+      { type: 'CHARACTER', characterId: WREN_ID, controlledBy: 'user' },
     ])
     expect(navigate).toHaveBeenCalledWith(`/salon/${NEW_CHAT_ID}`)
   })
@@ -316,7 +325,7 @@ describe('useNewChat — a cast change', () => {
     act(() => result.current.setOverrides((prev) => ({ ...prev, conciergeState: 'locked' })))
     expect(result.current.state.roleplayTemplateId).toBe('tpl-solo')
 
-    act(() => result.current.setSelectedCharacters([ALICE, BOB]))
+    act(() => result.current.setSelectedCharacters([ALICE, BOB, WREN]))
     await waitFor(() => expect(result.current.state.roleplayTemplateId).toBe('tpl-duet'))
     expect(result.current.state.scenarioSelection).toEqual({ kind: 'general', path: 'Scenarios/atrium.md' })
     expect(result.current.state.conciergeState).toBe('locked')
@@ -349,5 +358,53 @@ describe('useNewChat create request — subprompts', () => {
     const participants = body.participants as Array<Record<string, unknown>>
     expect(participants[0].selectedSubpromptIds).toEqual(['terse', 'verse'])
     expect(participants[1]).not.toHaveProperty('selectedSubpromptIds')
+  })
+})
+
+// --- The dialog's rules (#671) ----------------------------------------------
+
+describe('useNewChat — the blocker and several played seats', () => {
+  it('refuses to start an ordinary chat with nobody played, and sends nothing', async () => {
+    const { result } = await renderLoaded()
+    act(() => result.current.setSelectedCharacters([ALICE]))
+    expect(result.current.blocker).toBe('Choose at least one character to chat as.')
+    await act(async () => {
+      expect(await result.current.handleCreateChat()).toBeNull()
+    })
+    expect(fetchStub.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toBe(false)
+  })
+
+  it('sends every ticked seat as played', async () => {
+    const { result } = await renderLoaded()
+    await withCast(result, [ALICE, BOB])
+    act(() => result.current.setSeatPlayed(BOB_ID, true))
+    const body = await submit(result)
+    expect((body.participants as Array<{ characterId: string; controlledBy: string }>).map((p) => [p.characterId, p.controlledBy]))
+      .toEqual([[ALICE_ID, 'llm'], [BOB_ID, 'user'], [WREN_ID, 'user']])
+  })
+
+  it('gives an unticked seat its default connection profile back', async () => {
+    const { result } = await renderLoaded()
+    await withCast(result, [ALICE, BOB])
+    act(() => result.current.setSeatPlayed(BOB_ID, true))
+    expect(result.current.selectedCharacters[1]).toMatchObject({ controlledBy: 'user', connectionProfileId: '' })
+    act(() => result.current.setSeatPlayed(BOB_ID, false))
+    expect(result.current.selectedCharacters[1]).toMatchObject({ controlledBy: 'llm', connectionProfileId: PROFILE_ID })
+  })
+
+  it('hands the ticks to the AI in an autonomous room and restores them on the way back', async () => {
+    const { result } = await renderLoaded()
+    await withCast(result, [ALICE, BOB])
+    act(() => result.current.setAutonomousEnabled(true))
+    expect(result.current.selectedCharacters.every((sc) => sc.controlledBy === 'llm')).toBe(true)
+    expect(result.current.blocker).toBeNull()
+    act(() => result.current.setAutonomousEnabled(false))
+    expect(result.current.selectedCharacters.map((sc) => sc.controlledBy)).toEqual(['llm', 'llm', 'user'])
+  })
+
+  it('asks for two characters in an autonomous room', async () => {
+    const { result } = await renderLoaded({ initialAutonomous: true })
+    act(() => result.current.setSelectedCharacters([ALICE]))
+    expect(result.current.blocker).toBe('An autonomous room needs at least two characters.')
   })
 })

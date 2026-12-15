@@ -13,8 +13,8 @@ Quilltap can move characters in and out as files. You can back up a character, c
 | You want to... | Use this |
 |---|---|
 | Back up or move a character with everything: memories, wardrobe, photos, mail | **Export Data** in Settings (a `.qtap` file) |
-| Give a character to someone who uses SillyTavern | The download button on the character, or **Export…** on the character's page (a SillyTavern `.json` file) |
-| Bring in a SillyTavern card (`.png` or `.json`) | **Import from SillyTavern** on the Characters page |
+| Give a character to someone who uses SillyTavern | The download button on the character (a `.json` file), or **Export SillyTavern JSON** or **Export SillyTavern PNG card** in the character page's **⋯** menu |
+| Bring in a SillyTavern card (`.png`, `.charx` or `.json`) | **Import from SillyTavern** on the Characters page |
 | Bring in a `.qtap` file from Quilltap | **Import Data** in Settings |
 | Build a character from notes, a wiki page or a story | **Summon From Lore**; see [AI Character Import](ai-character-import.md) |
 
@@ -44,14 +44,28 @@ Archived characters (characters you have put away from the Characters page) cann
 
 ## Export for SillyTavern
 
-This is a quick, single-character download in the format SillyTavern reads.
+This is a quick, single-character download in a format SillyTavern reads. There are two kinds:
 
-1. Open the **Characters** page and click the download icon on the character's card, or open the character and choose **⋯** (More actions) then **Export…**.
-2. A `.json` file named after the character downloads at once. There are no options to choose.
+- **JSON card.** A `.json` file. Click the download icon on the character's card on the **Characters** page, or open the character and choose **⋯** (More actions) then **Export SillyTavern JSON**.
+- **PNG card.** The character's avatar as a `.png` image with the card data hidden inside it. This is the usual way SillyTavern cards are shared. Open the character and choose **⋯** then **Export SillyTavern PNG card**. If the avatar is in another image format, it is converted to PNG. If the character has no avatar, a plain colored square is used.
 
-What the file contains: name, title, description, personality, scenario, first message, example dialogues and the default system prompt. If the character has more than one scenario, they are joined into one scenario text, each under its own heading. Memories, wardrobe, photos, the avatar and tags are not included.
+The file downloads at once. There are no options to choose.
 
-If the character was originally imported from SillyTavern, Quilltap keeps the original card data and writes your current values over it, so extra SillyTavern fields survive the round trip.
+What the card contains: name, title, description, personality, scenario, first message, example dialogues, the default system prompt, tags, talkativeness, the first alias as the card's nickname, and the character's lorebook (described below). If the character has more than one scenario, they are joined into one scenario text, each under its own heading. Memories, wardrobe and photos are not included.
+
+The JSON file is a version 2 card, the format SillyTavern itself exports. The PNG card holds both a version 2 and a version 3 card, as SillyTavern writes them, so older and newer programs can both read it.
+
+If the character was originally imported from SillyTavern, Quilltap keeps the original card data and writes your current values over it. Extra SillyTavern fields, such as alternate greetings and creator notes, survive the round trip.
+
+## The lorebook in an exported card
+
+A SillyTavern card can carry a lorebook (a list of places and things that SillyTavern adds to the conversation). Quilltap writes the card's lorebook from the character's own Atlas entries, the ones on the character's own shelf. The Atlas is Quilltap's list of named places and things; see [The Atlas](atlas.md). Entries on a project's, a group's or Quilltap General's shelf are not included, because other characters share them.
+
+- If the character's own shelf has no Atlas entries, the card keeps the lorebook it was imported with, unchanged, or has none.
+- Otherwise each Atlas entry becomes a lorebook entry. Its name becomes the title and a key, its aliases become the other keys, and its knowledge becomes the text. An archived entry goes out turned off, and an **Always on** entry goes out as "constant".
+- The Atlas wins over the lorebook the card was imported with. A lorebook entry with the same name as an Atlas entry is written from the Atlas entry, so your edits are what go out. If you rename an entry that came from the card's lorebook, the card carries it once, under the new name. A lorebook entry with no Atlas entry of that name is kept as it was. For example, if you brought in only some of a card's lorebook, the rest still goes out unchanged.
+- To leave an entry out of the card's lorebook, archive it rather than deleting it: an archived entry goes out turned off. Deleting an entry that the imported lorebook also had brings back the original lorebook entry.
+- An entry that came from a SillyTavern lorebook keeps the settings it came with, such as insertion order, position and secondary keys.
 
 ## Import a .qtap file
 
@@ -70,7 +84,7 @@ The vault arrives whole, so the avatar, photos, mail and wardrobe are in place i
 ## Import a SillyTavern card
 
 1. On the **Characters** page, click **Import from SillyTavern**.
-2. Choose a `.png` or `.json` file. A SillyTavern card is often a PNG image with the character data hidden inside it.
+2. Choose a `.png`, `.charx` or `.json` file. A SillyTavern card is often a PNG image with the character data hidden inside it. A `.charx` file is a zipped card used by RisuAI and newer SillyTavern versions.
 3. Click **Import**. The new character appears in your list.
 
 What comes across:
@@ -81,13 +95,16 @@ What comes across:
 | First message, example dialogues | The same fields |
 | Scenario | One scenario titled **Default** |
 | System prompt | One system prompt named **Default**, set as the default prompt |
-| The card image (PNG only) | The character's avatar |
+| Tags | Tags of the same name, created if you do not have them yet |
+| Talkativeness | Talkativeness |
+| Nickname (version 3 cards) | An alias |
+| The card image (PNG), or the main icon (CharX) | The character's avatar |
 
 If the card has no scenario or no system prompt, Quilltap does not create an empty one. Quilltap also keeps a copy of the original card data, which is what lets extra SillyTavern fields survive if you export the character again.
 
-What does not come across: tags, memories, wardrobe and relationships. SillyTavern has no equivalent of a manifesto either, so that field starts empty.
+What does not come across as Quilltap fields: alternate greetings, creator notes and post-history instructions. They are kept in the stored card data and go back out if you export the character, but Quilltap does not use them. An embedded lorebook is kept the same way, and you can bring its entries into the character's Atlas (Quilltap's list of named places and things) with **Bring In the Card's Lorebook**. See the **A character card's lorebook** section of [The Atlas](atlas.md). A CharX file's other pictures (expressions, backgrounds) are not imported. SillyTavern has no equivalent of a manifesto either, so that field starts empty.
 
-Quilltap reads the version 2 card format, and also files that hold the character fields directly. A card in another format may be refused.
+Quilltap reads every card format SillyTavern reads as a character card: version 3 and version 2 cards (as PNG, CharX or JSON), older version 1 JSON files that hold the fields directly, and Pygmalion-style JSON. It tells the formats apart by the file's contents, so a file with the wrong extension still works. A file that holds no card, such as a PNG with no card inside it, is refused with a message saying so.
 
 After importing a card, open the character and read through the prompts. Prompts written for another program often need small changes to suit the model you use. Then start a chat and see how the character behaves. See [Character Editing](character-editing.md) for how to change fields.
 
@@ -144,3 +161,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Character Editing](character-editing.md) — changing a character's fields
 - [Import & Export Data](system-import-export.md) — the full Import / Export tool in Settings
 - [System Backup and Restore](system-backup-restore.md) — backing up the whole instance
+- [The Atlas](atlas.md) — named places and things; bring in a card's lorebook

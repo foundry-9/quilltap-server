@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A body that cannot be parsed is the caller's 400, never a 500 (#221) and
  * never silently `{}` (#220).
  */
