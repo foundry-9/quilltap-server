@@ -40,6 +40,30 @@ import {
 } from './shared';
 import { getErrorMessage } from '@/lib/error-utils';
 import { buildMountBlobUrl } from '@/lib/files/mount-file-url';
+import { isCharacterCaller, isHiddenFromCharacterCaller } from '@/lib/doc-edit/path-resolver';
+
+/**
+ * Whether a stored picture is closed to the caller of a picture tool. A
+ * character never reaches a picture under a store's `Disguises/` folder
+ * (the same rule the path resolver and the blob tools apply), nor one whose
+ * link says characters may not read it. The tools answer such a picture as
+ * not found, so the refusal does not confirm it exists. The operator's own
+ * gallery saves call `saveImageToAlbum` directly and never pass here.
+ */
+function storedPictureClosedToCaller(
+  link: Pick<DocMountFileLinkWithContent, 'id' | 'relativePath' | 'allowCharacterRead'>,
+  context: DocEditToolContext
+): boolean {
+  const closed = isHiddenFromCharacterCaller(link.relativePath, context)
+    || (isCharacterCaller(context) && link.allowCharacterRead === false);
+  if (closed) {
+    logger.debug('Picture tools: picture closed to this character; answered as not found', {
+      linkId: link.id,
+      characterId: context.characterId,
+    });
+  }
+  return closed;
+}
 
 interface ResolvedCharacterVault {
   characterId: string;
@@ -116,6 +140,12 @@ export async function handleKeepImage(
     return { success: false, error: resolved.error };
   }
   const vault = resolved.vault;
+
+  const source = await resolveStoredFile(input.uuid, getRepositories(), { fromText: true });
+  if (source && storedPictureClosedToCaller(source.link, context)) {
+    // The same words saveImageToAlbum uses for a picture that is not there.
+    return { success: false, error: `Image not found: ${input.uuid}` };
+  }
 
   try {
     const saved = await saveImageToAlbum({
@@ -565,7 +595,8 @@ export async function handleDescribeImage(
   error?: string;
   formattedText?: string;
 }> {
-  const found = await resolveDescribableImage(input.uuid);
+  const resolvedFound = await resolveDescribableImage(input.uuid);
+  const found = resolvedFound && storedPictureClosedToCaller(resolvedFound.link, context) ? null : resolvedFound;
   if (!found) {
     return {
       success: false,

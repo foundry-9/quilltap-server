@@ -985,4 +985,77 @@ describe('photo album handlers', () => {
       expect(result.error).toMatch(/No image found/);
     });
   });
+  describe('pictures closed to characters', () => {
+    const closedLink = (overrides: Record<string, unknown>) => buildLink({
+      id: 'closed-1',
+      mountPointId: 'mp-friday',
+      relativePath: 'Disguises/the-masked-guest.webp',
+      fileName: 'the-masked-guest.webp',
+      originalFileName: 'the-masked-guest.webp',
+      description: 'A guest in a feathered mask.',
+      allowCharacterRead: true,
+      ...overrides,
+    });
+
+    beforeEach(() => {
+      mockExtraMeta.set('closed-1', { linkId: 'closed-1', category: 'IMAGE', source: 'GENERATED', width: 512, height: 512, tags: [] });
+    });
+
+    it('keep_image answers a picture under Disguises/ as not found and keeps nothing', async () => {
+      mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValue(closedLink({}));
+
+      const result = await executeDocEditTool('keep_image', { uuid: 'closed-1' }, baseContext);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Image not found: closed-1');
+      expect(mockRepos.docMountFileLinks.linkBlobContent).not.toHaveBeenCalled();
+    });
+
+    it('keep_image answers a picture characters may not read as not found', async () => {
+      mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValue(
+        closedLink({ relativePath: 'images/private-sketch.webp', allowCharacterRead: false })
+      );
+
+      const result = await executeDocEditTool('keep_image', { uuid: 'closed-1' }, baseContext);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Image not found: closed-1');
+      expect(mockRepos.docMountFileLinks.linkBlobContent).not.toHaveBeenCalled();
+    });
+
+    it('describe_image answers a picture under Disguises/ as not found, with no vision call', async () => {
+      mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValue(closedLink({}));
+
+      const result = await executeDocEditTool('describe_image', { uuid: 'closed-1' }, baseContext);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/No image found for uuid closed-1/);
+      expect(result.formattedText ?? '').not.toContain('feathered mask');
+      expect(mockAutoDescribe).not.toHaveBeenCalled();
+    });
+
+    it('describe_image answers a picture characters may not read as not found', async () => {
+      mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValue(
+        closedLink({ relativePath: 'images/private-sketch.webp', allowCharacterRead: false })
+      );
+
+      const result = await executeDocEditTool('describe_image', { uuid: 'closed-1' }, baseContext);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/No image found/);
+    });
+
+    it('describe_image still serves the operator a Disguises/ picture', async () => {
+      mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValue(closedLink({}));
+
+      const result = await executeDocEditTool(
+        'describe_image',
+        { uuid: 'closed-1' },
+        { ...baseContext, operatorOverride: true }
+      );
+
+      expect(result.success).toBe(true);
+    });
+  });
 });
+

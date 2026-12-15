@@ -40,6 +40,7 @@
 
 #### Fixes
 
+- The picture tools `keep_image` and `describe_image` follow the same read rules as the other document tools: a picture a character may not read is answered as not found.
 - Adding a memory by hand for an archived character now returns a clear 409 saying the character is archived, instead of a generic "memory was not saved" error. (#696)
 - `generate_image` in an autonomous room's job child no longer logs a false "Read after buffered write" warning when it makes more than one picture. It now reads the chat's tags, the requester's name and the Lantern alert setting before it writes anything. (#697)
 - Conversation chunk embeddings are now computed from only the untargeted messages in each chunk, so a character's `search` ranking can no longer be influenced by a whisper it did not hear. Stored chunk text still includes whispers for the operator. A migration clears the embeddings of existing chunks that contain a whisper, and they are re-embedded in the background. (#698)
