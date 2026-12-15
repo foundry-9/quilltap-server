@@ -326,6 +326,8 @@ import { dropChatRenderedMarkdownMigration } from './drop-chat-rendered-markdown
 import { addChatInformsPermanentMigration } from './add-chat-informs-permanent';
 // The running history and scene closes: histories, sweep cursors, filings, the close ledger
 import { addHistoryAndSceneCloseTablesMigration } from './add-history-and-scene-close-tables';
+// Scriptorium: chunks holding a whisper re-embedded from the room's view (#698)
+import { reembedWhisperConversationChunksMigration } from './reembed-whisper-conversation-chunks-v1';
 // Impersonated lines: impersonationVoiceRewrite (on/off) → impersonationVoiceMode (off / ask / always)
 import { impersonationVoiceModeMigration } from './impersonation-voice-mode';
 // Add textReplacementsEnabled column to chat_settings (Layer 1.5 master toggle)
@@ -1122,6 +1124,8 @@ export const migrations: Migration[] = [
   dropFilesTableMigration,
   // The running history and scene closes: histories, sweep cursors, filings, the close ledger
   addHistoryAndSceneCloseTablesMigration,
+  // Scriptorium: chunks holding a whisper re-embedded from the room's view (#698)
+  reembedWhisperConversationChunksMigration,
 ];
 
 export {
@@ -1633,5 +1637,6 @@ export {
   moveFileRowFactsOntoLinksMigration,
   dropFilesTableMigration,
   addHistoryAndSceneCloseTablesMigration,
+  reembedWhisperConversationChunksMigration,
 };
 

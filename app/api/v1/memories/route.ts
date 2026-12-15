@@ -71,7 +71,7 @@ import { KEYSTONES_PER_SUBJECT_MAX, MemoryKindEnum } from '@/lib/schemas/memory.
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { MemoryListSortSchema, MemoryListSortOrderSchema } from '@/lib/memory/list-sort';
-import { notFound, badRequest, serverError, validationError, successResponse, errorResponse } from '@/lib/api/responses';
+import { notFound, badRequest, conflict, serverError, validationError, successResponse, errorResponse } from '@/lib/api/responses';
 import type { ChatEvent, MessageEvent, ChatMetadata } from '@/lib/schemas/types';
 import { readConciergeSettings } from '@/lib/concierge/resolver';
 import { API } from '@/lib/api/contract';
@@ -524,6 +524,14 @@ async function handleCreateMemory(
     });
     if (reason === 'empty') {
       return badRequest('Memory content and summary must not be blank.');
+    }
+    if (reason === 'holder-archived') {
+      // Admission refuses a memory for an archived character: the archive has
+      // already pruned what its bundle carries, so a new row would land on a
+      // tombstone (#675). That is a state conflict, not a server fault (#696).
+      return conflict(
+        `${character.name ?? 'This character'} is archived, so no new memories can be added. Restore the character first.`
+      );
     }
     if (reason === 'embedding-failed') {
       // A memory without an embedding would be invisible to every future

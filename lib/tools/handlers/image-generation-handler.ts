@@ -30,7 +30,7 @@ import { craftImagePrompt, extractRoomConversation, type ChatMessage } from '@/l
 import { buildCheapLLMConfig, resolveUncensoredCheapLLMSelection, type CheapLLMSelection, selectionFromProfile } from '@/lib/llm/cheap-llm';
 import { resolveCheapLLMSelectionForUser, selectCheapLLMFromProfiles } from '@/lib/llm/cheap-llm-user-selection';
 import type { CheapLLMSettings } from '@/lib/schemas/settings.types';
-import type { ImageProfile } from '@/lib/schemas/types';
+import type { ChatMetadata, ImageProfile } from '@/lib/schemas/types';
 import {
   equippedWardrobeItemsForAppearance,
   resolveCharacterAppearances,
@@ -56,7 +56,7 @@ import {
   getConciergeTrail,
 } from '@/lib/services/dangerous-content/image-failover';
 import type { RouteAttempt, RouteAttemptVia } from '@/lib/schemas/chat.types';
-import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer';
+import { postLanternImageNotification, readLanternImageAlert } from '@/lib/services/lantern-notifications/writer';
 import { nameOfSeatNow } from '@/lib/chat/speaker-names';
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 import { resolveProjectMountPointIdsForChat } from '@/lib/mount-index/tiered-mount-pool';
@@ -148,28 +148,71 @@ export class ImageGenerationError extends Error {
 
 /**
  * Resolve the display name of the character/persona calling a tool, or return
- * "the storyteller" when the user invoked it directly (no participantId).
+ * "the storyteller" when the user invoked it directly (no participantId). Reads
+ * from the chat the caller already loaded, never `chats` again (#697).
  */
 async function resolveRequesterName(
-  chatId: string | undefined,
+  chat: Pick<ChatMetadata, 'id' | 'participants'>,
   callingParticipantId: string | undefined
 ): Promise<string> {
-  if (!chatId || !callingParticipantId) {
+  if (!callingParticipantId) {
     return 'the storyteller';
   }
   try {
-    const repos = getRepositories();
-    const chat = await repos.chats.findById(chatId);
-    if (!chat) return 'the storyteller';
     const participant = chat.participants.find(p => p.id === callingParticipantId);
     if (!participant?.characterId) return 'the storyteller';
     const inForce = await nameOfSeatNow(chat, callingParticipantId);
     if (inForce) return inForce;
-    const character = await repos.characters.findById(participant.characterId);
+    const character = await getRepositories().characters.findById(participant.characterId);
     return character?.name || 'the storyteller';
   } catch {
     return 'the storyteller';
   }
+}
+
+/**
+ * How the pictures are filed for their chat: its tags, who the Lantern's
+ * notice credits, and whether the notice is posted at all.
+ */
+interface ChatFiling {
+  chatId: string;
+  tags: string[];
+  requesterName: string;
+  alertEnabled: boolean;
+}
+
+/**
+ * Everything filing a picture for its chat reads, read once, before the
+ * generation writes anything. In an autonomous turn's job child a read of
+ * `chats` after the job's own buffered writes (a picture's Lantern notice,
+ * the next picture's filing) sees the pre-job snapshot and trips the
+ * read-your-writes warning (#697, as #693 for the job handlers); the writer
+ * then gets `alertEnabled` and reads neither `chats` nor `projects`.
+ *
+ * Null when the pictures are not filed for a chat. A chat that could not be
+ * loaded still has its pictures linked to it, with no inherited tags and no
+ * notice, as before.
+ */
+async function prepareChatFiling(
+  chat: ChatMetadata | null,
+  chatId: string | undefined,
+  callingParticipantId: string | undefined,
+  fileForChat: boolean,
+): Promise<ChatFiling | null> {
+  if (!chatId || !fileForChat) {
+    logger.debug('[ImageGeneration] Pictures not filed for a chat', { chatId: chatId ?? null, fileForChat });
+    return null;
+  }
+  const tags = chat ? await getInheritedTags([chatId]) : [];
+  const requesterName = chat ? await resolveRequesterName(chat, callingParticipantId) : 'the storyteller';
+  const alertEnabled = chat ? await readLanternImageAlert(chat) : false;
+  logger.debug('[ImageGeneration] Chat filing read ahead of the generation\'s writes', {
+    chatId,
+    chatLoaded: !!chat,
+    tagCount: tags.length,
+    alertEnabled,
+  });
+  return { chatId, tags, requesterName, alertEnabled };
 }
 
 /**
@@ -178,8 +221,7 @@ async function resolveRequesterName(
 async function saveGeneratedImage(
   decoded: DecodedProviderImage,
   userId: string,
-  chatId: string | undefined, // Now used to tag the image with the chat
-  callingParticipantId: string | undefined,
+  filing: ChatFiling | null,
   metadata: {
     prompt: string;
     revisedPrompt?: string;
@@ -194,7 +236,7 @@ async function saveGeneratedImage(
   try {
     const { buffer, mimeType: finalMimeType, filename: originalFilename } = decoded;
 
-    // Build linkedTo array
+    const chatId = filing?.chatId;
     const linkedTo = chatId ? [chatId] : [];
 
     // Generic image-tool output goes into the Lantern Backgrounds mount under
@@ -206,8 +248,8 @@ async function saveGeneratedImage(
         'Lantern Backgrounds mount is not provisioned; cannot persist generate_image output.',
       );
     }
-    // Inherit tags from linked entities (e.g., the chat)
-    const inheritedTags = await getInheritedTags(linkedTo);
+    // The chat's tags, inherited and read before any write (prepareChatFiling).
+    const inheritedTags = filing?.tags ?? [];
     const picture: GeneratedPicture = {
       width: decoded.width,
       height: decoded.height,
@@ -242,13 +284,13 @@ async function saveGeneratedImage(
     const filepath = storedFileUrl(linkId);
     logger.debug('[ImageGeneration] Generated image stored', { linkId, chatId: chatId ?? null });
 
-    if (chatId) {
-      const requesterName = await resolveRequesterName(chatId, callingParticipantId);
+    if (filing) {
       await postLanternImageNotification({
-        chatId,
+        chatId: filing.chatId,
         linkId,
-        kind: { kind: 'character-image', requesterName },
+        kind: { kind: 'character-image', requesterName: filing.requesterName },
         routeTrail: metadata.routeTrail,
+        alertEnabled: filing.alertEnabled,
       });
     }
 
@@ -407,11 +449,14 @@ interface ProviderGenerationOptions {
   userId: string;
   conciergePolicy: ResolvedConciergePolicy;
   chatId?: string;
-  callingParticipantId?: string;
   primaryVia?: RouteAttemptVia;
   chat?: ConciergeChat | null;
-  /** File the pictures for `chatId` (subject, tags, the Lantern's notice). Default true. */
-  fileForChat?: boolean;
+  /**
+   * How the pictures are filed for `chatId` (subject, tags, the Lantern's
+   * notice), read before anything was written (`prepareChatFiling`); null
+   * leaves them unfiled.
+   */
+  filing: ChatFiling | null;
   /**
    * The prompt for the profile the failover asks, when it may differ by
    * profile ("Use the scene": a concealed prompt re-crafted candidly for the
@@ -433,13 +478,12 @@ async function generateImagesWithProvider(options: ProviderGenerationOptions): P
     userId,
     conciergePolicy,
     chatId,
-    callingParticipantId,
     primaryVia = 'primary',
     chat,
+    filing,
     promptFor,
     excludeImageProfileIds,
   } = options;
-  const fileForChat = options.fileForChat !== false;
   // One call against one profile. Owns everything profile-specific: the
   // shared builder merges that profile's defaults under the tool's input,
   // resolves the orientation onto its own mechanism and appends its LoRA
@@ -514,7 +558,7 @@ async function generateImagesWithProvider(options: ProviderGenerationOptions): P
         }
         // Not filed for the chat yet (the dialog's pictures): no subject, no
         // tags, no notice — keeping one files it (#593).
-        return saveGeneratedImage(decoded, userId, fileForChat ? chatId : undefined, callingParticipantId, {
+        return saveGeneratedImage(decoded, userId, filing, {
           prompt: sentPrompt,
           revisedPrompt: decoded.revisedPrompt ?? undefined,
           model: activeProfile.modelName,
@@ -1413,6 +1457,14 @@ async function runScenePictureGeneration(
     };
   }
 
+  // Read before the scene's crafting and the picture write anything (#697).
+  const filing = await prepareChatFiling(
+    chat,
+    context.chatId,
+    context.userRequested ? undefined : context.callingParticipantId,
+    context.fileForChat !== false,
+  );
+
   tracker.enter('reading-scene');
 
   // The brief's placeholders: an Atlas `{{Thing}}` becomes the entry's name
@@ -1488,10 +1540,9 @@ async function runScenePictureGeneration(
     userId: context.userId,
     conciergePolicy: plan.conciergePolicy,
     chatId: context.chatId,
-    callingParticipantId: context.userRequested ? undefined : context.callingParticipantId,
     primaryVia: context.primaryVia ?? (primary.id !== imageProfile.id ? 'concierge' : 'primary'),
     chat,
-    fileForChat: context.fileForChat,
+    filing,
     promptFor: plan.promptFor,
     honorProfileShape: context.userRequested === true,
     onSaving: () => tracker.enter('saving'),
@@ -1556,7 +1607,7 @@ async function runImageGenerationTool(
     }
 
     // Fetch chat once so its Concierge state is honored everywhere downstream.
-    let chatForOverride: ConciergeChat | null = null;
+    let chatForOverride: ChatMetadata | null = null;
     if (context.chatId) {
       try {
         const fetched = await repos.chats.findById(context.chatId);
@@ -1568,6 +1619,17 @@ async function runImageGenerationTool(
         });
       }
     }
+
+    // How the pictures are filed for the chat (tags, the notice's credit and
+    // whether it is posted), read before anything this call writes (#697).
+    // Whom the notice credits: the calling character's seat, or nobody (the
+    // storyteller) when the user asked directly (#591).
+    const filing = await prepareChatFiling(
+      chatForOverride,
+      context.chatId,
+      context.userRequested ? undefined : context.callingParticipantId,
+      context.fileForChat !== false,
+    );
 
     // 4b-4c. Resolve the Concierge policy and build cheap LLM selection
     const { conciergePolicy, cheapLLMSelection } = await loadSettingsAndBuildCheapLLM(
@@ -1638,12 +1700,9 @@ async function runImageGenerationTool(
       userId: context.userId,
       conciergePolicy,
       chatId: context.chatId,
-      // Whom the Lantern's notice credits: the calling character's seat, or
-      // nobody (the storyteller) when the user asked directly (#591).
-      callingParticipantId: context.userRequested ? undefined : context.callingParticipantId,
       primaryVia: context.primaryVia ?? (finalProfile.id !== imageProfile.id ? 'concierge' : 'primary'),
       chat: chatForOverride,
-      fileForChat: context.fileForChat,
+      filing,
       honorProfileShape: context.userRequested === true,
       onSaving: () => tracker.enter('saving'),
       excludeImageProfileIds: context.excludeImageProfileIds,

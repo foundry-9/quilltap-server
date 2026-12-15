@@ -526,6 +526,14 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
     return this.messagesOps.updateMessage(chatId, messageId, updates);
   }
 
+  /** Some messages' whisper targets, with no message text read (#698). */
+  async findWhisperTargets(
+    chatId: string,
+    messageIds: readonly string[],
+  ): Promise<Array<{ id: string; targetParticipantIds: string[] | null }>> {
+    return this.messagesOps.findWhisperTargets(chatId, messageIds);
+  }
+
   async findChatIdForMessage(messageId: string): Promise<string | null> {
     return this.messagesOps.findChatIdForMessage(messageId);
   }

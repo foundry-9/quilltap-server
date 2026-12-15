@@ -88,6 +88,7 @@ An archived character:
 - takes no turns in any chat, receives no mail and answers no @-queries,
 - cannot be added to new groups or project rosters, though existing memberships stay,
 - cannot be exported, because the bundle is their export,
+- gains no new memories. Adding one by hand is refused with a message saying the character is archived; restore the character first,
 - and cannot be edited. Their page is read-only.
 
 The Characters page hides archived characters. Click **Show Archived** to see them at the end of the list, each marked "Resting in the archive."

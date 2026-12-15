@@ -10,7 +10,9 @@
  *
  *  - the CONVERSATION_RENDER job, which only keeps the interchange chunks;
  *  - `read_conversation`, which hands the transcript to a character;
- *  - `upsert_conversation_annotation`, which validates a message index.
+ *  - `upsert_conversation_annotation`, which validates a message index;
+ *  - a character's `search` and the chunk embedder, one chunk at a time
+ *    (`renderChunkAsHeard`).
  *
  * Speaker names come from `loadSpeakerNames`, the one place a participantId
  * becomes a display name — raw reads, so a character whose vault is broken
@@ -25,7 +27,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { loadSpeakerNames } from '@/lib/chat/speaker-names';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types';
-import type { RenderedConversation } from '@/lib/schemas/scriptorium.types';
+import type { ConversationChunk, RenderedConversation } from '@/lib/schemas/scriptorium.types';
 import { renderConversationMarkdown } from './markdown-renderer';
 
 const logger = createServiceLogger('Scriptorium:RenderChat');
@@ -93,4 +95,44 @@ export async function renderChatConversation(
   });
 
   return result;
+}
+
+/**
+ * One stored chunk's text as a reader heard it: the chat rendered by `heard`,
+ * limited to the chunk's own messages, keeping the stored chunk's interchange
+ * heading and the whole chat's message numbers. Empty when nothing of the
+ * chunk is left.
+ *
+ * Two callers: a character's search rebuilds a hit for its seat (#692), and
+ * the chunk embedder embeds the room's view — only untargeted messages — so a
+ * stored vector never encodes a whisper (#698).
+ */
+export async function renderChunkAsHeard(
+  chat: Pick<ChatMetadata, 'id' | 'title' | 'createdAt' | 'updatedAt' | 'participants'>,
+  chunk: Pick<ConversationChunk, 'chatId' | 'interchangeIndex' | 'content' | 'messageIds'>,
+  heard: (message: MessageEvent) => boolean,
+): Promise<string> {
+  const own = new Set(chunk.messageIds ?? []);
+  const rendered = await renderChatConversation(chat, {
+    heard: (message) => own.has(message.id) && heard(message),
+  });
+  if (!rendered) return '';
+  const bodies = rendered.interchanges
+    .map((ic) => {
+      // Drop the render's own header (and chunk 0's metadata header, which
+      // describes the reader's whole view, not this chunk).
+      const heading = /^## Interchange [^\n]*\n/m.exec(ic.content);
+      return heading ? ic.content.slice(heading.index + heading[0].length).trim() : '';
+    })
+    .filter((body) => body.length > 0);
+  logger.debug('Chunk rendered as heard', {
+    chatId: chunk.chatId,
+    interchangeIndex: chunk.interchangeIndex,
+    storedMessages: own.size,
+    renderedInterchanges: bodies.length,
+  });
+  if (bodies.length === 0) return '';
+  const storedHeading = /^## Interchange [^\n]*/m.exec(chunk.content)?.[0]
+    ?? `## Interchange ${chunk.interchangeIndex}`;
+  return `${storedHeading}\n\n${bodies.join('\n\n')}\n`;
 }

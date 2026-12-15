@@ -12,13 +12,16 @@ jest.mock('@/lib/logger', () => ({ logger: { debug: jest.fn(), warn: jest.fn(), 
 jest.mock('@/lib/files/stored-file-ref', () => ({ resolveStoredFile: jest.fn() }))
 jest.mock('@/lib/files/stored-file-records', () => ({ findStoredFilesByLinkIds: jest.fn() }))
 jest.mock('@/lib/files/tag-inheritance', () => ({ getInheritedTags: jest.fn() }))
-jest.mock('@/lib/services/lantern-notifications/writer', () => ({ postLanternImageNotification: jest.fn() }))
+jest.mock('@/lib/services/lantern-notifications/writer', () => ({
+  postLanternImageNotification: jest.fn(),
+  readLanternImageAlert: jest.fn(async () => true),
+}))
 
 import { handleKeepGeneratedImages } from '@/app/api/v1/chats/[id]/actions/tools'
 import { resolveStoredFile } from '@/lib/files/stored-file-ref'
 import { findStoredFilesByLinkIds } from '@/lib/files/stored-file-records'
 import { getInheritedTags } from '@/lib/files/tag-inheritance'
-import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer'
+import { postLanternImageNotification, readLanternImageAlert } from '@/lib/services/lantern-notifications/writer'
 
 const CHAT_ID = 'chat-glasshouse'
 
@@ -30,10 +33,13 @@ function context() {
   return {
     user: { id: 'user-1', name: 'Wren', username: 'wren' },
     repos: {
-      chats: { addMessage: jest.fn(async (_chatId: string, message: Record<string, unknown>) => message) },
+      chats: {
+        findById: jest.fn(async (id: string) => ({ id, projectId: null, alertCharactersOfLanternImages: true })),
+        addMessage: jest.fn(async (_chatId: string, message: Record<string, unknown>) => message),
+      },
       docMountLinkMeta: { addSubjects: jest.fn(async () => 1), addTag: jest.fn(async () => true) },
     },
-  } as never as { user: unknown; repos: { chats: { addMessage: jest.Mock }; docMountLinkMeta: { addSubjects: jest.Mock; addTag: jest.Mock } } }
+  } as never as { user: unknown; repos: { chats: { findById: jest.Mock; addMessage: jest.Mock }; docMountLinkMeta: { addSubjects: jest.Mock; addTag: jest.Mock } } }
 }
 
 beforeEach(() => {
@@ -57,6 +63,9 @@ describe('keep-generated-images', () => {
     expect(ctx.repos.docMountLinkMeta.addSubjects.mock.calls).toEqual([['link-a', [CHAT_ID]], ['link-b', [CHAT_ID]]])
     expect(ctx.repos.docMountLinkMeta.addTag.mock.calls).toEqual([['link-a', 'tag-gothic'], ['link-b', 'tag-gothic']])
     expect(jest.mocked(postLanternImageNotification).mock.calls.map((c) => c[0].linkId)).toEqual(['link-a', 'link-b'])
+    // The alert is read once, before any notice, and handed to every notice (#697).
+    expect(jest.mocked(readLanternImageAlert)).toHaveBeenCalledTimes(1)
+    expect(jest.mocked(postLanternImageNotification).mock.calls.map((c) => c[0].alertEnabled)).toEqual([true, true])
 
     const [chatId, message] = ctx.repos.chats.addMessage.mock.calls[0]
     expect(chatId).toBe(CHAT_ID)

@@ -63,7 +63,10 @@ jest.mock('@/lib/file-storage/lantern-store-bridge', () => ({
 jest.mock('@/lib/files/webp-conversion', () => ({ convertToWebP: jest.fn() }))
 jest.mock('@/lib/files/tag-inheritance', () => ({ getInheritedTags: jest.fn() }))
 jest.mock('@/lib/services/llm-logging.service', () => ({ logLLMCall: jest.fn() }))
-jest.mock('@/lib/services/lantern-notifications/writer', () => ({ postLanternImageNotification: jest.fn() }))
+jest.mock('@/lib/services/lantern-notifications/writer', () => ({
+  postLanternImageNotification: jest.fn(),
+  readLanternImageAlert: jest.fn(async () => true),
+}))
 jest.mock('@/lib/services/concierge-notifications/writer', () => ({ postConciergeRefusalAnnouncement: jest.fn() }))
 jest.mock('@/lib/atlas/image-reference', () => ({
   ...jest.requireActual('@/lib/atlas/image-reference'),

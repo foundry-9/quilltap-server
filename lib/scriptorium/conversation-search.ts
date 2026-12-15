@@ -14,7 +14,7 @@ import {
 } from '@/lib/embedding/literal-boost'
 import { getRepositories } from '@/lib/repositories/factory'
 import { createServiceLogger } from '@/lib/logging/create-logger'
-import { renderChatConversation } from '@/lib/scriptorium/render-chat'
+import { renderChunkAsHeard } from '@/lib/scriptorium/render-chat'
 import { hasWhisperTargets } from '@/lib/schemas/chat.types'
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types'
 import type { ConversationChunk } from '@/lib/schemas/scriptorium.types'
@@ -79,9 +79,11 @@ export interface ConversationSearchOptions {
  * Loads embedded chunks for those conversations, computes cosine similarity
  * against the query embedding, and returns ranked results with conversation titles.
  *
- * The stored chunks are the operator's view of a chat, whispers included. A
- * character's search returns each hit as the character's seat heard it
- * (`selectHeardHits`); the operator-wide search returns them as stored.
+ * The stored chunk text is the operator's view of a chat, whispers included;
+ * its embedding is the room's view, untargeted messages only (#698), so no
+ * whisper moves a chunk's score. A character's search returns each hit as the
+ * character's seat heard it (`selectHeardHits`); the operator-wide search
+ * returns them as stored.
  */
 export async function searchConversationChunks(
   queryEmbedding: Float32Array,
@@ -286,7 +288,7 @@ async function selectHeardHits(
       continue
     }
 
-    const content = await renderHeardChunk(view, candidate.chunk)
+    const content = await renderChunkAsHeard(view.chat, candidate.chunk, view.heard)
     if (!content) {
       passedOver++
       continue
@@ -314,36 +316,4 @@ async function selectHeardHits(
     rebuilt,
   })
   return accepted
-}
-
-/**
- * The chunk's text as the seat heard it: the chat rendered by the seat's
- * `heard` rule and the chunk's own messages, keeping the stored chunk's
- * interchange heading and the whole chat's message numbers. Empty when
- * nothing of the chunk is left to show.
- */
-async function renderHeardChunk(view: SeatView, chunk: ConversationChunk): Promise<string> {
-  const own = new Set(chunk.messageIds)
-  const rendered = await renderChatConversation(view.chat, {
-    heard: message => own.has(message.id) && view.heard(message),
-  })
-  if (!rendered) return ''
-  const bodies = rendered.interchanges
-    .map(ic => {
-      // Drop the render's own header (and chunk 0's metadata header, which
-      // describes the reader's whole view, not this chunk).
-      const heading = /^## Interchange [^\n]*\n/m.exec(ic.content)
-      return heading ? ic.content.slice(heading.index + heading[0].length).trim() : ''
-    })
-    .filter(body => body.length > 0)
-  logger.debug('Conversation search: chunk rebuilt for seat', {
-    chatId: chunk.chatId,
-    interchangeIndex: chunk.interchangeIndex,
-    storedMessages: chunk.messageIds.length,
-    renderedInterchanges: bodies.length,
-  })
-  if (bodies.length === 0) return ''
-  const storedHeading = /^## Interchange [^\n]*/m.exec(chunk.content)?.[0]
-    ?? `## Interchange ${chunk.interchangeIndex}`
-  return `${storedHeading}\n\n${bodies.join('\n\n')}\n`
 }

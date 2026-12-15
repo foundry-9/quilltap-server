@@ -40,6 +40,9 @@
 
 #### Fixes
 
+- Adding a memory by hand for an archived character now returns a clear 409 saying the character is archived, instead of a generic "memory was not saved" error. (#696)
+- `generate_image` in an autonomous room's job child no longer logs a false "Read after buffered write" warning when it makes more than one picture. It now reads the chat's tags, the requester's name and the Lantern alert setting before it writes anything. (#697)
+- Conversation chunk embeddings are now computed from only the untargeted messages in each chunk, so a character's `search` ranking can no longer be influenced by a whisper it did not hear. Stored chunk text still includes whispers for the operator. A migration clears the embeddings of existing chunks that contain a whisper, and they are re-embedded in the background. (#698)
 - Fixed the retired files table never being dropped when an archived character's bundle had no `bundle.json` sidecar. The migration now writes the missing sidecar from the bundle's own bytes and carries the vault rows into it. Rows waiting on that last pass no longer hold the drop, and those bundles can be rehydrated again. (#674)
 - Fixed archiving a character deleting memories and vault files written while the archive was running, which left them in no bundle. The prune now deletes only the memories and files the verified bundle carries. Memory admission also refuses new memories for an archived character, checked in the main process. (#675)
 - A chat seat with no chosen system prompt and a SillyTavern card export now use the same default system prompt as the rest of the app, even when a prompt file's isDefault flag disagrees with the character's default setting. (#676)

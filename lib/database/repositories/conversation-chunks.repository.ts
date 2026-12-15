@@ -286,4 +286,36 @@ export class ConversationChunksRepository extends AbstractBaseRepository<Convers
       { id }
     );
   }
+
+  /**
+   * Drop a chunk's embedding: the chunk has nothing the room may be shown
+   * (every message in it is a whisper), so no vector may stand for it (#698).
+   * With `expectedTextHash`, only while the chunk still holds the text that
+   * was judged; a chunk re-rendered since is left to its own job.
+   *
+   * @returns whether the embedding was cleared
+   */
+  async clearEmbedding(
+    id: string,
+    options: { expectedTextHash?: string } = {}
+  ): Promise<boolean> {
+    return this.safeQuery(
+      async () => {
+        const current = await this.findById(id);
+        if (!current) {
+          logger.debug('Chunk gone before its embedding could be cleared', { id });
+          return false;
+        }
+        if (options.expectedTextHash !== undefined && embeddedTextHash(current.content) !== options.expectedTextHash) {
+          logger.debug('Skipped a stale embedding clear: the chunk changed since it was judged', { id });
+          return false;
+        }
+        await this._update(id, { embedding: null } as Partial<ConversationChunk>);
+        logger.debug('Cleared chunk embedding', { id });
+        return true;
+      },
+      'Error clearing chunk embedding',
+      { id }
+    );
+  }
 }

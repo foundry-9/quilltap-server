@@ -15,7 +15,7 @@ import { badRequest } from '@/lib/api/responses';
 import { resolveStoredFile } from '@/lib/files/stored-file-ref';
 import { findStoredFilesByLinkIds } from '@/lib/files/stored-file-records';
 import { getInheritedTags } from '@/lib/files/tag-inheritance';
-import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer';
+import { postLanternImageNotification, readLanternImageAlert } from '@/lib/services/lantern-notifications/writer';
 
 type ToolResultInput = z.infer<typeof toolResultSchema>;
 
@@ -109,6 +109,16 @@ export async function handleKeepGeneratedImages(
   }
 
   const chatTags = await getInheritedTags([chatId]);
+  // The image-alert setting, read once before the loop writes: every notice
+  // answers to the same setting, and no `chats` read follows a notice the
+  // loop has already posted (#697).
+  const chat = await repos.chats.findById(chatId);
+  const alertEnabled = chat ? await readLanternImageAlert(chat) : false;
+  logger.debug('[Chats v1] keep-generated-images: image alert read ahead of the notices', {
+    chatId,
+    chatFound: !!chat,
+    alertEnabled,
+  });
   for (const linkId of linkIds) {
     await repos.docMountLinkMeta.addSubjects(linkId, [chatId]);
     for (const tagId of chatTags) {
@@ -118,6 +128,7 @@ export async function handleKeepGeneratedImages(
       chatId,
       linkId,
       kind: { kind: 'character-image', requesterName: 'the storyteller' },
+      alertEnabled,
     });
   }
   logger.debug('[Chats v1] keep-generated-images: filed for the chat', {

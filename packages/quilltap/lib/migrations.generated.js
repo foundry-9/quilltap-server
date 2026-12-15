@@ -1139,5 +1139,9 @@ module.exports = [
   {
     "id": "add-history-and-scene-close-tables-v1",
     "description": "The running history and scene closes: histories, sweep cursors, filings, the close ledger"
+  },
+  {
+    "id": "reembed-whisper-conversation-chunks-v1",
+    "description": "Scriptorium: chunks holding a whisper re-embedded from the room's view (#698)"
   }
 ];
