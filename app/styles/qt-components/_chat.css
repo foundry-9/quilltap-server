@@ -1993,9 +1993,10 @@
   }
 
   /**
-   * Source mode toggle button
+   * Source and Read toggle buttons (Read: Document Mode's reading view)
    */
-  .qt-formatting-button-source {
+  .qt-formatting-button-source,
+  .qt-formatting-button-read {
     @apply flex items-center justify-center;
     min-width: 1.75rem;
     height: 1.75rem;
@@ -2767,6 +2768,15 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+  }
+
+  /* Document Mode's reading view: a Markdown document rendered read-only
+     (MarkdownDocumentView), scrolling in the space the editor would take. */
+  .qt-doc-reading-view {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 1rem;
   }
 
   /* Document Mode's code editor (JSON and CSS): fills the pane edge to edge,

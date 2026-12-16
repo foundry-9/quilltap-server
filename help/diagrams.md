@@ -6,7 +6,7 @@ url: /aurora/:id?section=abilities
 
 > **[Open this page in Quilltap](/aurora)**
 
-A character can draw a diagram in the middle of a conversation: a flowchart, a family tree, a map of who knows whom, a floor plan. The Salon (Quilltap's chat screen) shows it as a picture instead of a block of code. This page explains how to let a character draw, what kinds of drawing are possible, and how to enlarge, copy or save one.
+A character can draw a diagram in the middle of a conversation: a flowchart, a family tree, a map of who knows whom, a floor plan. The Salon (Quilltap's chat screen) shows it as a picture instead of a block of code. The same drawing also appears when the diagram is in a Markdown document you read in the Scriptorium or in Document Mode, and in help pages. This page explains how to let a character draw, what kinds of drawing are possible, and how to enlarge, copy or save one.
 
 ## Let a Character Draw
 
@@ -101,12 +101,27 @@ The copied picture matches what you see, in your theme's colors and lettering.
 
 Diagrams follow your theme, light or dark, and change when you change it. A diagram wider than the message scrolls sideways inside its frame.
 
+## Where Diagrams Are Drawn
+
+A diagram block is drawn as a picture in these places:
+
+- **The Salon**, in finished messages.
+- **File previews** in the Scriptorium (the screen that lists your document stores) and in the store browser beside a chat, for Markdown (`.md`) files. See [Searching and Previewing Files](file-search-preview.md).
+- **Document Mode's reading view.** Document Mode (the document editor beside a chat) edits a diagram block as code. Click the **Read** button (the eye) at the right end of the formatting bar to see the document formatted and read-only, with its diagrams drawn. See the **The document desk (Document Mode)** section of [Conversation Records and Search](scriptorium.md).
+- **Help pages** in the Help window.
+
+Every one of these has the same buttons and the same full-window viewer. A diagram that cannot be drawn shows its code under the same note as in the Salon.
+
+Other places show a diagram block as code: the Brahma Console, the help chat, the theme editor's assistant, and the thinking a model shows before its reply. A separate diagram file (`.mmd`, `.dot` or `.gv`) also shows as text. An `.svg` file previews as a picture.
+
 ## Whose Drawing Style Applies
 
-Each diagram uses the style of whoever wrote the message.
+In the Salon, each diagram uses the style of whoever wrote the message.
 
 - A character's message uses that character's **Drawing style**. This includes your own lines when you speak as a character you control.
 - A message you post as no one in particular, and any message from the Staff, is drawn **Clean**.
+
+Outside the Salon, in documents and help pages, diagrams are always drawn **Clean**, because a document has no author whose style could apply.
 
 Anyone can post a diagram. The **Draws diagrams** setting only controls whether a character is told it can. If you paste a `mermaid` block into the Salon yourself, it renders as a drawing.
 
@@ -126,7 +141,13 @@ Check that **Draws diagrams** is ticked on that character's **Abilities** sectio
 
 ### The diagram looks like plain code
 
-It is either still streaming, or it is shown somewhere other than the Salon. Diagrams are drawn only in the Salon. In help pages, file previews and the Scriptorium, a diagram block appears as ordinary code. If it is in the Salon and the message is finished, the language name on the first line of the block may be wrong. It must be `mermaid`, `dot`, `graphviz` or `svg`.
+Check these causes:
+
+- **The reply is still arriving.** In the Salon, a diagram is drawn when the message is finished.
+- **You are in Document Mode's editor.** The editor always shows a diagram as code so you can change it. Click **Read** in the formatting bar to see it drawn.
+- **It is somewhere diagrams are not drawn.** See the **Where Diagrams Are Drawn** section above.
+- **The language name is wrong.** The first line of the block must name `mermaid`, `dot`, `graphviz` or `svg`.
+- **The block is unclosed or is inside another block.** A block with no closing line of backticks, or one quoted inside a longer block (as the examples on this page are), stays code.
 
 ### Do diagrams count as images for Quick-Hide?
 
@@ -145,6 +166,8 @@ Characters with help tools enabled can navigate directly to this page:
 ## Related Pages
 
 - [Editing Characters](character-editing.md) — the Abilities section, where drawing is allowed
+- [Searching and Previewing Files](file-search-preview.md) — file previews, which draw diagrams in Markdown files
+- [Conversation Records and Search](scriptorium.md) — Document Mode and its reading view
 - [Mathematical Notation](math-notation.md) — the Salon's other formatting feature
 - [Quick-Hide](quick-hide.md) — filters for what the Salon shows
 - [Chats Overview](chats.md) — the Salon and how it works

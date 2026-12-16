@@ -51,6 +51,8 @@ You cannot change a file in the viewer. To edit a text document, open it in Docu
 
 Mathematical notation in Markdown files is displayed as formulas. See [Mathematical Notation](math-notation.md).
 
+Diagram blocks (`mermaid`, `dot`, `graphviz` and `svg`) in Markdown files are drawn as pictures, in the **Clean** style, with the same buttons and full-window viewer as in the Salon. See [Diagrams](diagrams.md).
+
 To save a copy, choose **Download** from the file's **⋮** menu, or click **Download** in the viewer.
 
 To send the file to another app instead, choose **Share…** in the same two places. It appears only where your system can share files; see [Sharing a File or Picture](sharing.md).

@@ -133,6 +133,17 @@ In rich mode, press Tab inside a list to nest an item under the one above, and S
 
 Your changes are saved automatically. If a save is refused (for example, because a character changed the file in the meantime), a notice explains why and your text stays in the pane until a save succeeds.
 
+### Reading a Markdown document
+
+To see a Markdown document as a reader would, click **Read** (the eye) at the right end of the formatting bar, beside the source button. The document appears formatted and read-only, the way the file preview in the Scriptorium shows it. Diagram blocks are drawn as pictures (see [Diagrams](diagrams.md)), and math is shown as formulas. Click **Read** again to go back to the editor, or click the source button to go straight to the raw Markdown. **Read** and source view cannot both be on.
+
+- Quilltap saves your pending edits before it switches to the reading view.
+- The formatting buttons are greyed out while you read.
+- If a character edits the document while you are reading, the change appears in place.
+- If a character points to a passage with `doc_focus` while you are reading, the editor shows it when you go back. Source view works the same way.
+- Links to other files (`[[wikilinks]]` and relative links) are shown, but do not open anything from the reading view. Open the file from the store browser instead.
+- Quilltap does not remember the choice. A document always opens in the editor.
+
 ### Rename and delete
 
 To rename a document, click its title at the top of the editor, type a new name and press Enter. The file is renamed in place. If you leave off the extension, the old one is added back. Path separators and `..` are refused. Quilltap saves any pending edits first. If that save fails, the rename waits and a notice appears.
