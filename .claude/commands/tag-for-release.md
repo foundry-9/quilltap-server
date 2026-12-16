@@ -128,10 +128,12 @@ git checkout main
 Call the new minor version (e.g., `4.2.0`) NEWDEVVERSION and stamp its first dev build into all three version fields (the badge turns yellow):
 
 ```bash
-scripts/update_version.sh --set NEWDEVVERSION-dev.0 && npm install
+scripts/update_version.sh --set NEWDEVVERSION-dev.0 && npm install && npm run build:plugins
 ```
 
 (Replace NEWDEVVERSION with the actual version, e.g., `scripts/update_version.sh --set 4.2.0-dev.0`.)
+
+**The plugin rebuild is part of the stamp.** The build writes the host's version, without its prerelease suffix, into every bundled plugin's `manifest.json` (and into any bundle that inlines its manifest). The release stamp leaves that unchanged (`4.1.0-dev.N` and `4.1.0` both give `4.1.0`), but starting a new line changes it (`4.2.0-dev.0` gives `4.2.0`), so the bundles must be rebuilt and committed with the version. Skip it and `npm run lint` and the plugin version tests fail in CI on this commit and every one after it, until something rebuilds the bundles.
 
 ### Step 7: Fix changelog for main branch
 
@@ -152,7 +154,7 @@ The older sections already moved to `docs/changes/` in the release commit (Step 
 ### Step 8: Commit main
 
 ```bash
-git add package.json packages/quilltap/package.json package-lock.json README.md docs/CHANGELOG.md
+git add package.json packages/quilltap/package.json package-lock.json README.md docs/CHANGELOG.md plugins/dist
 git commit --no-verify -m "dev: started NEWDEVVERSION development"
 ```
 
@@ -178,11 +180,11 @@ git commit --no-verify -m "merge: NEWRELEASE into bugfix"
 
 This is the bugfix counterpart of Step 5's merge-back: afterwards `git merge-base --is-ancestor NEWRELEASE bugfix` holds, and this merge commit is where the release entered bugfix's first-parent line — `scripts/last-release-tag.sh` finds it and uses it as the "since the release" base on bugfix (the `rel/` anchors live on main and aren't reachable from here; `git log NEWRELEASE..bugfix` has the same squash problem as on main). The merge resolves to release's tree exactly (the tree-copy, not the merge strategy, decides the content), so a stale merge base can never leak old bugfix code into the new branch. Never resolve this merge any other way.
 
-Stamp the next patch with the bugfix suffix into all three version fields (the badge turns yellow again), then commit:
+Stamp the next patch with the bugfix suffix into all three version fields (the badge turns yellow again), rebuild the plugin bundles so they carry the new patch version (see the `main`-branch flow's Step 6), then commit:
 
 ```bash
-scripts/update_version.sh --set X.Y.(Z+1)-bugfix.0 && npm install
-git add package.json packages/quilltap/package.json package-lock.json README.md
+scripts/update_version.sh --set X.Y.(Z+1)-bugfix.0 && npm install && npm run build:plugins
+git add package.json packages/quilltap/package.json package-lock.json README.md plugins/dist
 git commit --no-verify -m "bugfix: started NEWRELEASE bug branch"
 ```
 
@@ -258,6 +260,7 @@ This brings the release commit and tag into main's history; the `rel/` anchor pl
 
 - **package.json, packages/quilltap/package.json, package-lock.json, README.md**: keep main's version (the in-progress dev version, e.g. `4.1.0-dev.N`). Do not downgrade main to the bugfix release version.
 - **docs/CHANGELOG.md**: keep both sets of entries — main's dev-cycle section first, then this bugfix release's section, then the rest of the current line (e.g. `### 4.1-dev`, `### 4.0.2`, `### 4.0.1`, `### 4.0.0`). Nothing in `docs/changes/` conflicts: only a minor release from `main` moves sections there.
+- **plugins/dist/**: don't resolve by hand. Both sides restamped the bundles (the release with its patch version, main with its dev line's), so the manifests conflict. Resolve every other conflict first, run `npm run build:plugins` (it stamps main's version and picks up any plugin source the bugfix changed), and `git add plugins/dist`.
 - **Code conflicts**: resolve case-by-case. The bugfix change is usually the intended fix; if the dev branch already supersedes it, prefer the dev version.
 
 Commit the merge resolution before moving on. Then place the anchor tag on the merge-back commit (now at `main`'s HEAD):
@@ -286,11 +289,11 @@ git commit --no-verify -m "merge: NEWRELEASE into bugfix"
 
 (Replace NEWRELEASE with the actual version, e.g., `4.0.2`.) See the `main`-branch flow's Step 9 for why the merge is resolved by tree-copy.
 
-Stamp the next patch with the bugfix suffix into all three version fields (the badge turns yellow again), then commit:
+Stamp the next patch with the bugfix suffix into all three version fields (the badge turns yellow again), rebuild the plugin bundles so they carry the new patch version (see the `main`-branch flow's Step 6), then commit:
 
 ```bash
-scripts/update_version.sh --set X.Y.(Z+1)-bugfix.0 && npm install
-git add package.json packages/quilltap/package.json package-lock.json README.md
+scripts/update_version.sh --set X.Y.(Z+1)-bugfix.0 && npm install && npm run build:plugins
+git add package.json packages/quilltap/package.json package-lock.json README.md plugins/dist
 git commit --no-verify -m "bugfix: started NEWRELEASE bug branch"
 ```
 

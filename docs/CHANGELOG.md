@@ -4,6 +4,10 @@
 
 ### 4.20-dev
 
+#### Release process
+
+- CI on `main` and `bugfix` no longer fails after a release. Starting a new version line (`4.20.0-dev.0`, `4.19.1-bugfix.0`) changes the version the build stamps into every bundled plugin, but the release steps did not rebuild the bundles, so lint's stale-bundle check and four plugin version tests failed on every push until something rebuilt them. `/tag-for-release` now runs `npm run build:plugins` with each new-line stamp and commits `plugins/dist`, and says how to resolve `plugins/dist` when a bugfix release merges back into main. The bundles on main are rebuilt for 4.20.0.
+
 #### Docs
 
 - Roadmap: drawing diagrams in the Scriptorium preview, a Document Mode reading view and help topics is filed as #704 and listed under Next. The "Diagrams, iteration 2" item under Later keeps server rendering, saving and the repair suggestion.
