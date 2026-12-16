@@ -16,7 +16,7 @@ Nothing is under way at present.
 
 ## Next
 
-Nothing is waiting here at present.
+- **Diagrams outside the Salon** ([#704](https://github.com/foundry-9/quilltap-server/issues/704)). A diagram fence in a Markdown document is drawn in the Scriptorium's file preview, in a new reading view of Document Mode, and in help topics. Designed; split out of "Diagrams, iteration 2" below.
 
 ## Later
 
@@ -35,7 +35,7 @@ The largest goal on this page: Quilltap as a rule-based engine for tabletop role
 - **Character checkpointing.** Keep a copy of a character as they were at a point in time, and go back to it.
 - **Visual Novel options.** A presentation of a chat closer to a visual novel than to a transcript.
 - **Operator-defined content limits.** The Concierge handles content most providers refuse. This adds limits the operator sets for themselves ("this chat does not discuss politics"), routed the same way.
-- **Diagrams, iteration 2.** Today diagrams render live in the Salon and nothing is saved. Next: render on the server (Graphviz as WASM in Node; Mermaid through a headless browser or a DOM-free build), save a diagram to the gallery or a store through the existing image and file chokepoints, offer a corrected source as a suggestion when a diagram fails to parse, and show diagrams in Document Mode, the Scriptorium preview and help topics.
+- **Diagrams, iteration 2.** Today diagrams render live in the Salon and nothing is saved. Next: render on the server (Graphviz as WASM in Node; Mermaid through a headless browser or a DOM-free build), save a diagram to the gallery or a store through the existing image and file chokepoints, and offer a corrected source as a suggestion when a diagram fails to parse. Showing diagrams in Document Mode, the Scriptorium preview and help topics is [#704](https://github.com/foundry-9/quilltap-server/issues/704), under Next.
 
 ### Providers and tools (The Foundry, Prospero)
 

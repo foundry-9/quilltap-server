@@ -4,6 +4,10 @@
 
 ### 4.20-dev
 
+#### Docs
+
+- Roadmap: drawing diagrams in the Scriptorium preview, a Document Mode reading view and help topics is filed as #704 and listed under Next. The "Diagrams, iteration 2" item under Later keeps server rendering, saving and the repair suggestion.
+
 ### 4.19.0
 
 #### Features
