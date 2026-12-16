@@ -7,6 +7,7 @@
 #### Docs
 
 - Roadmap: drawing diagrams in the Scriptorium preview, a Document Mode reading view and help topics is filed as #704 and listed under Next. The "Diagrams, iteration 2" item under Later keeps server rendering, saving and the repair suggestion.
+- Spec for places and coordinates, the first step toward maps (`docs/developer/features/places-and-coordinates.md`): a position is absolute (`lat`/`lon` on a globe, Earth by default) or relative (`x`/`y` from a named place's origin), with optional timeline, heights, `z` and velocity; a place declares a frame (plane or globe, unit, rotation); Atlas entries and scenarios carry an optional `place` block in frontmatter. Designed, not built. The roadmap's Maps item links it.
 
 ### 4.19.0
 

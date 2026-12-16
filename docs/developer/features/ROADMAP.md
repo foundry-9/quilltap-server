@@ -27,7 +27,7 @@ Long-term goals, grouped by area. The order within a group is not a ranking. Non
 The largest goal on this page: Quilltap as a rule-based engine for tabletop roleplaying games, with AI characters as the other players at the table.
 
 - **Rules that run the table.** Today a game's rules advise; the Salon decides who speaks next and a character may do anything on a turn. The goal is for the rules of the game to decide which players may take a turn and what each may do on it. Pascal's dice, custom tools, state and Inventory are most of the work toward this so far. Putting rules in charge of the turn is a large change to the Salon's turn code.
-- **Maps.** A way to map large areas and dungeons, connected to the rules engine so that where the players are is part of the state of the game.
+- **Maps.** A way to map large areas and dungeons, connected to the rules engine so that where the players are is part of the state of the game. The first step, one coordinate system for places at every scale, is designed: [places-and-coordinates.md](places-and-coordinates.md).
 - **Document the game and state system.** Write up the current form of Pascal's game and state system, which the rules engine builds on.
 
 ### The Salon (chat)
