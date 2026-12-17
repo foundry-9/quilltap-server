@@ -36,6 +36,7 @@ import { logger } from '../lib/logger';
 import { reportProgress } from '../lib/progress';
 import { isSQLiteBackend, openLlmLogsDbIfPresent, tableExists } from '../lib/database-utils';
 import { textToBlob, isCompressedTextBlob } from '@/lib/database/text-compression';
+import { hasUncompressedText } from '../lib/compressed-text-gate';
 
 const MIGRATION_ID = 'compress-llm-log-payloads-v1';
 
@@ -44,9 +45,6 @@ const COLUMNS = ['request', 'response'] as const;
 
 /** Rows fetched and rewritten per transaction. */
 const BATCH_SIZE = 250;
-
-/** shouldRun() samples at most this many rows. */
-const SAMPLE_LIMIT = 50;
 
 interface LogRow {
   rowid: number;
@@ -124,15 +122,10 @@ export const compressLlmLogPayloadsMigration: Migration = {
     if (!db) return false;
     try {
       if (!tableExists(db, 'llm_logs')) return false;
-      const rows = db
-        .prepare(
-          `SELECT "request" FROM llm_logs
-            WHERE "request" IS NOT NULL AND length("request") >= 512
-            LIMIT ${SAMPLE_LIMIT}`,
-        )
-        .all() as { request: unknown }[];
-      // Work remains if any sampled payload is still plaintext.
-      return rows.some((r) => !(Buffer.isBuffer(r.request) && isCompressedTextBlob(r.request)));
+      // Work remains if any payload, anywhere in the table, is still
+      // plaintext. A sample of the first rows read the ones an interrupted
+      // pass converted first and answered false for good (#734).
+      return hasUncompressedText(db, 'llm_logs', COLUMNS);
     } finally {
       db.close();
     }
