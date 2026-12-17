@@ -280,4 +280,17 @@ describe('realign-file-entry-sha256-v2', () => {
     expect(result.itemsAffected).toBe(1);
     expect(shaOf('file-gen')).toBe(STORED_WEBP_SHA);
   });
+
+  it('has nothing to do, and does not throw, when the mount index has no blob table', async () => {
+    seedFile('f-upload', INPUT_PNG_SHA, `mount-blob:${MOUNT}:blob-1`);
+    mountDb.exec('DROP TABLE "doc_mount_blobs"');
+    mountDb.exec('CREATE TABLE "doc_mount_points" ("id" TEXT PRIMARY KEY)');
+
+    for (const migration of [realignFileEntrySha256Migration, realignFileEntrySha256V2Migration]) {
+      const result = await migration.run();
+      expect(result.error).toBeUndefined();
+      expect(result).toMatchObject({ success: true, itemsAffected: 0 });
+    }
+    expect(shaOf('f-upload')).toBe(INPUT_PNG_SHA);
+  });
 });

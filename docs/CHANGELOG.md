@@ -87,6 +87,7 @@
 - `migrate-user-plugins-to-site-v1` copies each plugin all-or-nothing (#748). A plugin whose file-by-file copy failed part-way was skipped as "already exists" at the next start, left partial, and its registry entry never merged. Each plugin is now copied into a hidden sibling directory and renamed into place. Creating the site directory no longer throws outside the error handling, and the migration is resumable, so a failure is retried at the next start without stopping this one.
 - `migrate-site-plugins-to-data-dir-v1` copies each plugin all-or-nothing (#748), the same way: a hidden sibling directory renamed into place, so a copy that fails part-way is not taken for done at the next start. The migration is resumable.
 - `rp-delimiter-kinds-v1` keeps hand-written `renderingPatterns` (#754). It replaced every migrated template's patterns with generated ones, though the API had stored caller-supplied patterns verbatim. Patterns are now regenerated only when the template has none or they are exactly what the old generator produced from its old delimiters; anything else is left as it is.
+- `realign-file-entry-sha256` (v1 and v2) treats a mount index with no `doc_mount_blobs` table as nothing to do (#713). It prepared a statement against the table without checking, which throws when the mount index was made only by the provisioning migrations or has been replaced.
 
 #### Dependencies
 
