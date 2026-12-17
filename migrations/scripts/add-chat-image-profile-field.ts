@@ -54,43 +54,50 @@ export const addChatImageProfileFieldMigration: Migration = {
     try {
       const db = getSQLiteDatabase();
 
-      // Add imageProfileId column to chats table
-      db.exec(`ALTER TABLE "chats" ADD COLUMN "imageProfileId" TEXT DEFAULT NULL`);
-      logger.info('Added imageProfileId column to chats table', {
-        context: 'migration.add-chat-image-profile-field',
-      });
+      // The column and its backfill land together or not at all. The add used
+      // to be its own statement, with "the column is missing" as the only
+      // test of done, so an interruption before the backfill left every chat
+      // without the image profile its participants carried (#738).
+      const addAndPopulate = db.transaction(() => {
+        db.exec(`ALTER TABLE "chats" ADD COLUMN "imageProfileId" TEXT DEFAULT NULL`);
 
-      // Populate imageProfileId from first participant's imageProfileId
-      // We need to parse the participants JSON and find the first one with an imageProfileId
-      const chats = db
-        .prepare('SELECT id, participants FROM chats WHERE participants IS NOT NULL')
-        .all() as Array<{ id: string; participants: string }>;
+        logger.info('Added imageProfileId column to chats table', {
+          context: 'migration.add-chat-image-profile-field',
+        });
 
-      for (const chat of chats) {
-        try {
-          const participants = JSON.parse(chat.participants);
+        // Populate imageProfileId from first participant's imageProfileId
+        // We need to parse the participants JSON and find the first one with an imageProfileId
+        const chats = db
+          .prepare('SELECT id, participants FROM chats WHERE participants IS NOT NULL')
+          .all() as Array<{ id: string; participants: string }>;
+        const setImageProfile = db.prepare('UPDATE chats SET imageProfileId = ? WHERE id = ?');
+
+        for (const chat of chats) {
+          let participants: unknown;
+          try {
+            participants = JSON.parse(chat.participants);
+          } catch (parseError) {
+            logger.warn('Failed to parse participants for chat, skipping', {
+              context: 'migration.add-chat-image-profile-field',
+              chatId: chat.id,
+              error: parseError instanceof Error ? parseError.message : String(parseError),
+            });
+            continue;
+          }
           if (!Array.isArray(participants)) continue;
 
           // Find the first participant with an imageProfileId
           const participantWithImage = participants.find(
-            (p: { imageProfileId?: string | null }) => p.imageProfileId
+            (p: { imageProfileId?: string | null } | null) => p?.imageProfileId
           );
 
           if (participantWithImage?.imageProfileId) {
-            db.prepare('UPDATE chats SET imageProfileId = ? WHERE id = ?').run(
-              participantWithImage.imageProfileId,
-              chat.id
-            );
+            setImageProfile.run(participantWithImage.imageProfileId, chat.id);
             chatsUpdated++;
           }
-        } catch (parseError) {
-          logger.warn('Failed to parse participants for chat, skipping', {
-            context: 'migration.add-chat-image-profile-field',
-            chatId: chat.id,
-            error: parseError instanceof Error ? parseError.message : String(parseError),
-          });
         }
-      }
+      });
+      addAndPopulate();
 
       const durationMs = Date.now() - startTime;
 
