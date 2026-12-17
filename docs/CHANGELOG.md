@@ -17,6 +17,10 @@
 - Deleting a past Help conversation asks first (#708). The row's delete button is always drawn (it was `opacity-0` until hover, so invisible on touch and to the keyboard), has an `aria-label`, and opens a `DeleteConfirmPopover` with **Delete conversation**. A failed delete no longer removes the row.
 - Document Mode and the standalone document tab save unsaved edits when the page is hidden or closed (#709). `DocumentSaver` keeps a set of savers holding unwritten text and flushes them on `visibilitychange` to `hidden` and on `pagehide`; those writes reach the transport with `keepalive: true`, and both transports (`requestDocumentWrite`, `StandaloneDocumentView`'s `postDocumentsAction`) send with `keepalive` when the body fits the browser's 64 KiB quota (`keepaliveFits`).
 
+#### Dependencies
+
+- Dependency update (`npm update -S`, root and `packages/quilltap`): `next` and `eslint-config-next` 16.5.2, `openai` 7.77.0, `@anthropic-ai/sdk` 1.22.0, `@tanstack/react-virtual` 3.15.2, `tar` 8.1.9 (root and CLI), `ws` 8.23.3. The Anthropic plugin bundle is rebuilt. Major updates (`typescript` 7, `@types/node` 26, `mermaid` 13, `fontkit` 3, `emojibase-data` 18, `@testing-library/jest-dom` 8) are not taken.
+
 #### Release process
 
 - CI on `main` and `bugfix` no longer fails after a release. Starting a new version line (`4.20.0-dev.0`, `4.19.1-bugfix.0`) changes the version the build stamps into every bundled plugin, but the release steps did not rebuild the bundles, so lint's stale-bundle check and four plugin version tests failed on every push until something rebuilt them. `/tag-for-release` now runs `npm run build:plugins` with each new-line stamp and commits `plugins/dist`, and says how to resolve `plugins/dist` when a bugfix release merges back into main. The bundles on main are rebuilt for 4.20.0.

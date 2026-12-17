@@ -501,7 +501,7 @@ var init_timeout = __esm({
 var VERSION;
 var init_version = __esm({
   "node_modules/@anthropic-ai/sdk/version.mjs"() {
-    VERSION = "1.21.0";
+    VERSION = "1.22.0";
   }
 });
 
@@ -2602,6 +2602,20 @@ function setResponseAttributes(span, name, data) {
     } catch {
     }
   }
+  const sums = SPAN_ATTRIBUTES[name]?.responseSums;
+  if (!sums) {
+    return;
+  }
+  for (const [attribute, paths] of sums.attributes) {
+    try {
+      const counts = summedEntries(data, sums).flatMap((entry) => paths.map((path3) => dig(entry, path3))).filter((count2) => typeof count2 === "number");
+      if (counts.length > 0) {
+        const total = counts.reduce((sum, count2) => sum + count2);
+        span.setAttribute(attribute, total);
+      }
+    } catch {
+    }
+  }
 }
 function dig(data, path3) {
   let value = data;
@@ -2634,6 +2648,11 @@ function headerValue(value, type) {
     return void 0;
   }
   return typeof type === "object" ? items : value;
+}
+function summedEntries(data, { over, types, otherwise }) {
+  const list = dig(data, over);
+  const entries = Array.isArray(list) ? list.filter((entry) => types.includes(entry?.type)) : [];
+  return entries.length > 0 ? entries : [dig(data, otherwise)];
 }
 function serverAttributes(url) {
   try {
@@ -2891,20 +2910,7 @@ var init_tracing = __esm({
         response: [
           ["gen_ai.response.id", ["id"], "string"],
           ["gen_ai.response.model", ["model"], "string"],
-          ["gen_ai.usage.cache_write.input_tokens", ["usage", "cache_creation_input_tokens"], "integer"],
-          ["gen_ai.usage.cache_read.input_tokens", ["usage", "cache_read_input_tokens"], "integer"],
-          [
-            "anthropic.usage.cache_creation.ephemeral_5m_input_tokens",
-            ["usage", "cache_creation", "ephemeral_5m_input_tokens"],
-            "integer"
-          ],
-          [
-            "anthropic.usage.cache_creation.ephemeral_1h_input_tokens",
-            ["usage", "cache_creation", "ephemeral_1h_input_tokens"],
-            "integer"
-          ],
           ["anthropic.response.service_tier", ["usage", "service_tier"], "string"],
-          ["gen_ai.usage.output_tokens", ["usage", "output_tokens"], "integer"],
           [
             "gen_ai.usage.reasoning.output_tokens",
             ["usage", "output_tokens_details", "thinking_tokens"],
@@ -2912,7 +2918,29 @@ var init_tracing = __esm({
           ],
           ["anthropic.message.stop_reason", ["stop_reason"], "string"],
           ["anthropic.message.stop_details.category", ["stop_details", "category"], "string"]
-        ]
+        ],
+        responseSums: {
+          over: ["usage", "iterations"],
+          types: ["message", "fallback_message"],
+          otherwise: ["usage"],
+          attributes: [
+            [
+              "gen_ai.usage.input_tokens",
+              [["input_tokens"], ["cache_read_input_tokens"], ["cache_creation_input_tokens"]]
+            ],
+            ["gen_ai.usage.output_tokens", [["output_tokens"]]],
+            ["gen_ai.usage.cache_read.input_tokens", [["cache_read_input_tokens"]]],
+            ["gen_ai.usage.cache_write.input_tokens", [["cache_creation_input_tokens"]]],
+            [
+              "anthropic.usage.cache_creation.ephemeral_5m_input_tokens",
+              [["cache_creation", "ephemeral_5m_input_tokens"]]
+            ],
+            [
+              "anthropic.usage.cache_creation.ephemeral_1h_input_tokens",
+              [["cache_creation", "ephemeral_1h_input_tokens"]]
+            ]
+          ]
+        }
       },
       "anthropic.messages.count_tokens": {
         request: [["gen_ai.request.model", ["model"], "string"]],
@@ -3186,7 +3214,7 @@ var init_uploads = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/lib/internal/tracing/attributes.mjs
-var ATTR_GEN_AI_AGENT_ID, ATTR_GEN_AI_INPUT_MESSAGES, ATTR_GEN_AI_OPERATION_NAME, ATTR_GEN_AI_OUTPUT_MESSAGES, ATTR_GEN_AI_OUTPUT_TYPE, ATTR_GEN_AI_REQUEST_MODEL, ATTR_GEN_AI_REQUEST_STOP_SEQUENCES, ATTR_GEN_AI_RESPONSE_TIME_TO_FIRST_CHUNK, ATTR_GEN_AI_SYSTEM_INSTRUCTIONS, ATTR_GEN_AI_TOOL_CALL_ARGUMENTS, ATTR_GEN_AI_TOOL_CALL_ID, ATTR_GEN_AI_TOOL_DESCRIPTION, ATTR_GEN_AI_TOOL_NAME, ATTR_GEN_AI_TOOL_TYPE, ATTR_GEN_AI_USAGE_INPUT_TOKENS, GEN_AI_OPERATION_NAME_VALUE_EXECUTE_TOOL, GEN_AI_OPERATION_NAME_VALUE_INVOKE_AGENT, GEN_AI_OUTPUT_TYPE_VALUE_JSON, GEN_AI_TOOL_TYPE_VALUE_FUNCTION, ATTR_ANTHROPIC_CONTENT_TRUNCATED, ATTR_ANTHROPIC_TOOL_RESULT_CONTENT, ATTR_ANTHROPIC_TOOLSET_NAME, ATTR_ANTHROPIC_USAGE_COMPACTION_INPUT_TOKENS, ATTR_ANTHROPIC_USAGE_COMPACTION_OUTPUT_TOKENS;
+var ATTR_GEN_AI_AGENT_ID, ATTR_GEN_AI_INPUT_MESSAGES, ATTR_GEN_AI_OPERATION_NAME, ATTR_GEN_AI_OUTPUT_MESSAGES, ATTR_GEN_AI_OUTPUT_TYPE, ATTR_GEN_AI_REQUEST_MODEL, ATTR_GEN_AI_REQUEST_STOP_SEQUENCES, ATTR_GEN_AI_RESPONSE_TIME_TO_FIRST_CHUNK, ATTR_GEN_AI_SYSTEM_INSTRUCTIONS, ATTR_GEN_AI_TOOL_CALL_ARGUMENTS, ATTR_GEN_AI_TOOL_CALL_ID, ATTR_GEN_AI_TOOL_DESCRIPTION, ATTR_GEN_AI_TOOL_NAME, ATTR_GEN_AI_TOOL_TYPE, GEN_AI_OPERATION_NAME_VALUE_EXECUTE_TOOL, GEN_AI_OPERATION_NAME_VALUE_INVOKE_AGENT, GEN_AI_OUTPUT_TYPE_VALUE_JSON, GEN_AI_TOOL_TYPE_VALUE_FUNCTION, ATTR_ANTHROPIC_CONTENT_TRUNCATED, ATTR_ANTHROPIC_TOOL_RESULT_CONTENT, ATTR_ANTHROPIC_TOOLSET_NAME, ATTR_ANTHROPIC_USAGE_COMPACTION_INPUT_TOKENS, ATTR_ANTHROPIC_USAGE_COMPACTION_OUTPUT_TOKENS;
 var init_attributes = __esm({
   "node_modules/@anthropic-ai/sdk/lib/internal/tracing/attributes.mjs"() {
     init_tracing();
@@ -3205,7 +3233,6 @@ var init_attributes = __esm({
     ATTR_GEN_AI_TOOL_DESCRIPTION = "gen_ai.tool.description";
     ATTR_GEN_AI_TOOL_NAME = "gen_ai.tool.name";
     ATTR_GEN_AI_TOOL_TYPE = "gen_ai.tool.type";
-    ATTR_GEN_AI_USAGE_INPUT_TOKENS = "gen_ai.usage.input_tokens";
     GEN_AI_OPERATION_NAME_VALUE_EXECUTE_TOOL = "execute_tool";
     GEN_AI_OPERATION_NAME_VALUE_INVOKE_AGENT = "invoke_agent";
     GEN_AI_OUTPUT_TYPE_VALUE_JSON = "json";
@@ -3496,13 +3523,7 @@ var init_content = __esm({
 
 // node_modules/@anthropic-ai/sdk/lib/internal/tracing/response.mjs
 function setUsageSumAttributes(span, usage, complete) {
-  if (!isObj(usage)) {
-    return;
-  }
-  if (typeof usage["input_tokens"] === "number") {
-    span.setAttribute(ATTR_GEN_AI_USAGE_INPUT_TOKENS, inputTokens(usage));
-  }
-  if (!complete) {
+  if (!complete || !isObj(usage)) {
     return;
   }
   const iterations = Array.isArray(usage["iterations"]) ? usage["iterations"] : [];
@@ -16867,7 +16888,8 @@ var init_connector_request_blocks = __esm({
          *
          * **Accepted credentials:** an Admin API key with the `read:connectors` or
          * `read:org_audit` scope, or a Compliance Access Key with the
-         * `read:compliance_org_data` scope.
+         * `read:compliance_org_data` scope. That scope is accepted only while the
+         * Compliance API is enabled.
          *
          * Every request must include the beta header
          * `anthropic-beta: ce-connectors-2026-09-16`. A request without it returns `404`,
@@ -16916,7 +16938,8 @@ var init_connector_request_blocks = __esm({
          *
          * **Accepted credentials:** an Admin API key with the `read:connectors` or
          * `read:org_audit` scope, or a Compliance Access Key with the
-         * `read:compliance_org_data` scope.
+         * `read:compliance_org_data` scope. That scope is accepted only while the
+         * Compliance API is enabled.
          *
          * Every request must include the beta header
          * `anthropic-beta: ce-connectors-2026-09-16`. A request without it returns `404`,
@@ -17345,7 +17368,7 @@ var init_external_storage = __esm({
          *     provider_config: {
          *       account_id: '111122223333',
          *       bucket_name: 'acme-safety-retention',
-         *       region: 'us-east-2',
+         *       region: 'us-east-1',
          *       type: 'aws',
          *     },
          *   });
@@ -17877,7 +17900,12 @@ var init_plugin_marketplaces = __esm({
        *
        * **Accepted credentials:** an Admin API key with the `read:plugins` or
        * `read:org_audit` scope, or a Compliance Access Key with the
-       * `read:compliance_org_data` scope.
+       * `read:compliance_org_data` scope. That scope is accepted only while the
+       * Compliance API is enabled.
+       *
+       * **Rate limit:** 300 requests per minute for the organization the key was created
+       * in (the parent organization, if the key has no organization of its own), shared
+       * by all Plugins API `GET` and validation requests.
        *
        * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
        * A request without it must send `anthropic-version`. The Plugins API is available
@@ -17919,6 +17947,9 @@ var init_plugin_marketplaces = __esm({
        * cannot be updated here (403).
        *
        * **Accepted credentials:** an Admin API key with the `write:plugins` scope.
+       *
+       * **Rate limit:** 60 requests per minute per organization, shared by all Plugins
+       * API requests that create, change, or delete something.
        *
        * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
        * A request without it must send `anthropic-version`. The Plugins API is available
@@ -17965,7 +17996,12 @@ var init_plugin_marketplaces = __esm({
        *
        * **Accepted credentials:** an Admin API key with the `read:plugins` or
        * `read:org_audit` scope, or a Compliance Access Key with the
-       * `read:compliance_org_data` scope.
+       * `read:compliance_org_data` scope. That scope is accepted only while the
+       * Compliance API is enabled.
+       *
+       * **Rate limit:** 300 requests per minute for the organization the key was created
+       * in (the parent organization, if the key has no organization of its own), shared
+       * by all Plugins API `GET` and validation requests.
        *
        * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
        * A request without it must send `anthropic-version`. The Plugins API is available
@@ -18022,6 +18058,10 @@ var init_plugin_marketplaces = __esm({
        * `write:plugins` scope; `read:org_audit` and `read:compliance_org_data` do not
        * grant it.
        *
+       * **Rate limit:** 10 requests per minute per organization, shared by both
+       * validation endpoints. Each request also counts toward the 300 per minute that
+       * Plugins API `GET` requests share.
+       *
        * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
        * A request without it must send `anthropic-version`. The Plugins API is available
        * to Claude Enterprise organizations only. It is not available to Claude Platform
@@ -18077,6 +18117,10 @@ var init_plugin_marketplaces = __esm({
        * **Accepted credentials:** an Admin API key with the `read:plugins` or
        * `write:plugins` scope; `read:org_audit` and `read:compliance_org_data` do not
        * grant it.
+       *
+       * **Rate limit:** 10 requests per minute per organization, shared by both
+       * validation endpoints. Each request also counts toward the 300 per minute that
+       * Plugins API `GET` requests share.
        *
        * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
        * A request without it must send `anthropic-version`. The Plugins API is available
@@ -20109,7 +20153,8 @@ var init_requesters = __esm({
        *
        * **Accepted credentials:** an Admin API key with the `read:connectors` or
        * `read:org_audit` scope, or a Compliance Access Key with the
-       * `read:compliance_org_data` scope.
+       * `read:compliance_org_data` scope. That scope is accepted only while the
+       * Compliance API is enabled.
        *
        * Every request must include the beta header
        * `anthropic-beta: ce-connectors-2026-09-16`. A request without it returns `404`,
@@ -20195,7 +20240,8 @@ var init_connector_requests = __esm({
          *
          * **Accepted credentials:** an Admin API key with the `read:connectors` or
          * `read:org_audit` scope, or a Compliance Access Key with the
-         * `read:compliance_org_data` scope.
+         * `read:compliance_org_data` scope. That scope is accepted only while the
+         * Compliance API is enabled.
          *
          * Every request must include the beta header
          * `anthropic-beta: ce-connectors-2026-09-16`. A request without it returns `404`,
@@ -20252,7 +20298,8 @@ var init_connector_requests = __esm({
          *
          * **Accepted credentials:** an Admin API key with the `read:connectors` or
          * `read:org_audit` scope, or a Compliance Access Key with the
-         * `read:compliance_org_data` scope.
+         * `read:compliance_org_data` scope. That scope is accepted only while the
+         * Compliance API is enabled.
          *
          * Every request must include the beta header
          * `anthropic-beta: ce-connectors-2026-09-16`. A request without it returns `404`,
@@ -20468,7 +20515,8 @@ var init_rbac_roles = __esm({
        *
        * **Accepted credentials:** an Admin API key with the `read:connectors` or
        * `read:org_audit` scope, or a Compliance Access Key with the
-       * `read:compliance_org_data` scope.
+       * `read:compliance_org_data` scope. That scope is accepted only while the
+       * Compliance API is enabled.
        *
        * Every request must include the beta header
        * `anthropic-beta: ce-connectors-2026-09-16`. A request without it returns `404`,
@@ -20557,7 +20605,8 @@ var init_connectors2 = __esm({
          *
          * **Accepted credentials:** an Admin API key with the `read:connectors` or
          * `read:org_audit` scope, or a Compliance Access Key with the
-         * `read:compliance_org_data` scope.
+         * `read:compliance_org_data` scope. That scope is accepted only while the
+         * Compliance API is enabled.
          *
          * Every request must include the beta header
          * `anthropic-beta: ce-connectors-2026-09-16`. A request without it returns `404`,
@@ -20604,7 +20653,8 @@ var init_connectors2 = __esm({
          *
          * **Accepted credentials:** an Admin API key with the `read:connectors` or
          * `read:org_audit` scope, or a Compliance Access Key with the
-         * `read:compliance_org_data` scope.
+         * `read:compliance_org_data` scope. That scope is accepted only while the
+         * Compliance API is enabled.
          *
          * Every request must include the beta header
          * `anthropic-beta: ce-connectors-2026-09-16`. A request without it returns `404`,
@@ -21291,6 +21341,9 @@ var init_installation_settings = __esm({
        *
        * **Accepted credentials:** an Admin API key with the `write:plugins` scope.
        *
+       * **Rate limit:** 60 requests per minute per organization, shared by all Plugins
+       * API requests that create, change, or delete something.
+       *
        * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
        * A request without it must send `anthropic-version`. The Plugins API is available
        * to Claude Enterprise organizations only. It is not available to Claude Platform
@@ -21340,7 +21393,12 @@ var init_installation_settings = __esm({
        *
        * **Accepted credentials:** an Admin API key with the `read:plugins` or
        * `read:org_audit` scope, or a Compliance Access Key with the
-       * `read:compliance_org_data` scope.
+       * `read:compliance_org_data` scope. That scope is accepted only while the
+       * Compliance API is enabled.
+       *
+       * **Rate limit:** 300 requests per minute for the organization the key was created
+       * in (the parent organization, if the key has no organization of its own), shared
+       * by all Plugins API `GET` and validation requests.
        *
        * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
        * A request without it must send `anthropic-version`. The Plugins API is available
@@ -21396,6 +21454,9 @@ var init_installation_settings = __esm({
        * gone.
        *
        * **Accepted credentials:** an Admin API key with the `write:plugins` scope.
+       *
+       * **Rate limit:** 60 requests per minute per organization, shared by all Plugins
+       * API requests that create, change, or delete something.
        *
        * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
        * A request without it must send `anthropic-version`. The Plugins API is available
@@ -21457,7 +21518,12 @@ var init_shares = __esm({
        *
        * **Accepted credentials:** an Admin API key with the `read:plugins` or
        * `read:org_audit` scope, or a Compliance Access Key with the
-       * `read:compliance_org_data` scope.
+       * `read:compliance_org_data` scope. That scope is accepted only while the
+       * Compliance API is enabled.
+       *
+       * **Rate limit:** 300 requests per minute for the organization the key was created
+       * in (the parent organization, if the key has no organization of its own), shared
+       * by all Plugins API `GET` and validation requests.
        *
        * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
        * A request without it must send `anthropic-version`. The Plugins API is available
@@ -21531,6 +21597,9 @@ var init_versions2 = __esm({
        *
        * **Accepted credentials:** an Admin API key with the `write:plugins` scope.
        *
+       * **Rate limit:** 60 requests per minute per organization, shared by all Plugins
+       * API requests that create, change, or delete something.
+       *
        * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
        * A request without it must send `anthropic-version`. The Plugins API is available
        * to Claude Enterprise organizations only. It is not available to Claude Platform
@@ -21575,7 +21644,12 @@ var init_versions2 = __esm({
        *
        * **Accepted credentials:** an Admin API key with the `read:plugins` or
        * `read:org_audit` scope, or a Compliance Access Key with the
-       * `read:compliance_org_data` scope.
+       * `read:compliance_org_data` scope. That scope is accepted only while the
+       * Compliance API is enabled.
+       *
+       * **Rate limit:** 300 requests per minute for the organization the key was created
+       * in (the parent organization, if the key has no organization of its own), shared
+       * by all Plugins API `GET` and validation requests.
        *
        * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
        * A request without it must send `anthropic-version`. The Plugins API is available
@@ -21620,7 +21694,12 @@ var init_versions2 = __esm({
        *
        * **Accepted credentials:** an Admin API key with the `read:plugins` or
        * `read:org_audit` scope, or a Compliance Access Key with the
-       * `read:compliance_org_data` scope.
+       * `read:compliance_org_data` scope. That scope is accepted only while the
+       * Compliance API is enabled.
+       *
+       * **Rate limit:** 300 requests per minute for the organization the key was created
+       * in (the parent organization, if the key has no organization of its own), shared
+       * by all Plugins API `GET` and validation requests.
        *
        * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
        * A request without it must send `anthropic-version`. The Plugins API is available
@@ -21666,7 +21745,8 @@ var init_versions2 = __esm({
        *
        * **Accepted credentials:** an Admin API key with the `read:plugins` or
        * `read:org_audit` scope, or a Compliance Access Key with the
-       * `read:compliance_org_data` scope.
+       * `read:compliance_org_data` scope. That scope is accepted only while the
+       * Compliance API is enabled.
        *
        * Every read scope above (`read:plugins`, `read:org_audit`, and
        * `read:compliance_org_data`) can download the files of plugins in members'
@@ -21680,6 +21760,10 @@ var init_versions2 = __esm({
        * for the plugin's organization, and a record is not guaranteed even then. The
        * files are served whether or not the download is recorded. Downloads of
        * organization-owned plugins are not recorded.
+       *
+       * **Rate limit:** 300 requests per minute for the organization the key was created
+       * in (the parent organization, if the key has no organization of its own), shared
+       * by all Plugins API `GET` and validation requests.
        *
        * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
        * A request without it must send `anthropic-version`. The Plugins API is available
@@ -21786,6 +21870,9 @@ var init_plugins3 = __esm({
          *
          * **Accepted credentials:** an Admin API key with the `write:plugins` scope.
          *
+         * **Rate limit:** 60 requests per minute per organization, shared by all Plugins
+         * API requests that create, change, or delete something.
+         *
          * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
          * A request without it must send `anthropic-version`. The Plugins API is available
          * to Claude Enterprise organizations only. It is not available to Claude Platform
@@ -21829,7 +21916,12 @@ var init_plugins3 = __esm({
          *
          * **Accepted credentials:** an Admin API key with the `read:plugins` or
          * `read:org_audit` scope, or a Compliance Access Key with the
-         * `read:compliance_org_data` scope.
+         * `read:compliance_org_data` scope. That scope is accepted only while the
+         * Compliance API is enabled.
+         *
+         * **Rate limit:** 300 requests per minute for the organization the key was created
+         * in (the parent organization, if the key has no organization of its own), shared
+         * by all Plugins API `GET` and validation requests.
          *
          * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
          * A request without it must send `anthropic-version`. The Plugins API is available
@@ -21894,6 +21986,9 @@ var init_plugins3 = __esm({
          *
          * **Accepted credentials:** an Admin API key with the `write:plugins` scope.
          *
+         * **Rate limit:** 60 requests per minute per organization, shared by all Plugins
+         * API requests that create, change, or delete something.
+         *
          * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
          * A request without it must send `anthropic-version`. The Plugins API is available
          * to Claude Enterprise organizations only. It is not available to Claude Platform
@@ -21947,7 +22042,12 @@ var init_plugins3 = __esm({
          *
          * **Accepted credentials:** an Admin API key with the `read:plugins` or
          * `read:org_audit` scope, or a Compliance Access Key with the
-         * `read:compliance_org_data` scope.
+         * `read:compliance_org_data` scope. That scope is accepted only while the
+         * Compliance API is enabled.
+         *
+         * **Rate limit:** 300 requests per minute for the organization the key was created
+         * in (the parent organization, if the key has no organization of its own), shared
+         * by all Plugins API `GET` and validation requests.
          *
          * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
          * A request without it must send `anthropic-version`. The Plugins API is available
@@ -22007,6 +22107,9 @@ var init_plugins3 = __esm({
          * repository is removed by removing it from the repository (400).
          *
          * **Accepted credentials:** an Admin API key with the `write:plugins` scope.
+         *
+         * **Rate limit:** 60 requests per minute per organization, shared by all Plugins
+         * API requests that create, change, or delete something.
          *
          * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
          * A request without it must send `anthropic-version`. The Plugins API is available
@@ -23321,7 +23424,7 @@ var init_workspaces3 = __esm({
           query,
           ...options,
           headers: buildHeaders([
-            { "anthropic-beta": [...betas ?? [], "telemetry-destinations-2026-08-11"].toString() },
+            { ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0 },
             options?.headers
           ]),
           __qualifiers: { beta: "true" },
@@ -23362,7 +23465,7 @@ var init_workspaces3 = __esm({
         return this._client.post(path`/v1/organizations/telemetry_destinations/${destination_id}/workspaces/${workspaceID}`, {
           ...options,
           headers: buildHeaders([
-            { "anthropic-beta": [...betas ?? [], "telemetry-destinations-2026-08-11"].toString() },
+            { ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0 },
             options?.headers
           ]),
           __qualifiers: { beta: "true" },
@@ -23402,7 +23505,7 @@ var init_workspaces3 = __esm({
         return this._client.delete(path`/v1/organizations/telemetry_destinations/${destination_id}/workspaces/${workspaceID}`, {
           ...options,
           headers: buildHeaders([
-            { "anthropic-beta": [...betas ?? [], "telemetry-destinations-2026-08-11"].toString() },
+            { ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0 },
             options?.headers
           ]),
           __qualifiers: { beta: "true" },
@@ -23431,7 +23534,7 @@ var init_telemetry_destinations = __esm({
     init_tracing();
     init_path();
     TelemetryDestinations = /* @__PURE__ */ (() => {
-      class TelemetryDestinations2 extends APIResource {
+      class TelemetryDestinations3 extends APIResource {
         constructor() {
           super(...arguments);
           this.workspaces = new Workspaces3(this._client);
@@ -23463,7 +23566,7 @@ var init_telemetry_destinations = __esm({
             body,
             ...options,
             headers: buildHeaders([
-              { "anthropic-beta": [...betas ?? [], "telemetry-destinations-2026-08-11"].toString() },
+              { ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0 },
               options?.headers
             ]),
             __qualifiers: { beta: "true" },
@@ -23493,7 +23596,7 @@ var init_telemetry_destinations = __esm({
           return this._client.get(path`/v1/organizations/telemetry_destinations/${destinationID}`, {
             ...options,
             headers: buildHeaders([
-              { "anthropic-beta": [...betas ?? [], "telemetry-destinations-2026-08-11"].toString() },
+              { ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0 },
               options?.headers
             ]),
             __qualifiers: { beta: "true" },
@@ -23535,7 +23638,7 @@ var init_telemetry_destinations = __esm({
             body,
             ...options,
             headers: buildHeaders([
-              { "anthropic-beta": [...betas ?? [], "telemetry-destinations-2026-08-11"].toString() },
+              { ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0 },
               options?.headers
             ]),
             __qualifiers: { beta: "true" },
@@ -23567,7 +23670,7 @@ var init_telemetry_destinations = __esm({
             query,
             ...options,
             headers: buildHeaders([
-              { "anthropic-beta": [...betas ?? [], "telemetry-destinations-2026-08-11"].toString() },
+              { ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0 },
               options?.headers
             ]),
             __qualifiers: { beta: "true" },
@@ -23601,7 +23704,7 @@ var init_telemetry_destinations = __esm({
           return this._client.delete(path`/v1/organizations/telemetry_destinations/${destinationID}`, {
             ...options,
             headers: buildHeaders([
-              { "anthropic-beta": [...betas ?? [], "telemetry-destinations-2026-08-11"].toString() },
+              { ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0 },
               options?.headers
             ]),
             __qualifiers: { beta: "true" },
@@ -23634,7 +23737,7 @@ var init_telemetry_destinations = __esm({
           return this._client.post(path`/v1/organizations/telemetry_destinations/${destinationID}/test`, {
             ...options,
             headers: buildHeaders([
-              { "anthropic-beta": [...betas ?? [], "telemetry-destinations-2026-08-11"].toString() },
+              { ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0 },
               options?.headers
             ]),
             __qualifiers: { beta: "true" },
@@ -23645,8 +23748,8 @@ var init_telemetry_destinations = __esm({
           });
         }
       }
-      TelemetryDestinations2.Workspaces = Workspaces3;
-      return TelemetryDestinations2;
+      TelemetryDestinations3.Workspaces = Workspaces3;
+      return TelemetryDestinations3;
     })();
   }
 });
@@ -24164,7 +24267,7 @@ var init_workspaces4 = __esm({
       return BetaWorkspaceChangedConcurrentlyError2;
     })();
     Workspaces4 = /* @__PURE__ */ (() => {
-      class Workspaces8 extends APIResource {
+      class Workspaces9 extends APIResource {
         constructor() {
           super(...arguments);
           this.rateLimits = new RateLimits2(this._client);
@@ -24368,13 +24471,13 @@ var init_workspaces4 = __esm({
           });
         }
       }
-      Workspaces8.BetaHumanReviewOnWithExternalStorageError = BetaHumanReviewOnWithExternalStorageError;
-      Workspaces8.BetaTranscriptsStorageRequiredError = BetaTranscriptsStorageRequiredError;
-      Workspaces8.BetaWorkspaceChangedConcurrentlyError = BetaWorkspaceChangedConcurrentlyError;
-      Workspaces8.RateLimits = RateLimits2;
-      Workspaces8.Members = Members2;
-      Workspaces8.ServiceAccounts = ServiceAccounts2;
-      return Workspaces8;
+      Workspaces9.BetaHumanReviewOnWithExternalStorageError = BetaHumanReviewOnWithExternalStorageError;
+      Workspaces9.BetaTranscriptsStorageRequiredError = BetaTranscriptsStorageRequiredError;
+      Workspaces9.BetaWorkspaceChangedConcurrentlyError = BetaWorkspaceChangedConcurrentlyError;
+      Workspaces9.RateLimits = RateLimits2;
+      Workspaces9.Members = Members2;
+      Workspaces9.ServiceAccounts = ServiceAccounts2;
+      return Workspaces9;
     })();
   }
 });
@@ -31138,7 +31241,12 @@ var init_plugin_marketplaces2 = __esm({
        *
        * **Accepted credentials:** an Admin API key with the `read:plugins` or
        * `read:org_audit` scope, or a Compliance Access Key with the
-       * `read:compliance_org_data` scope.
+       * `read:compliance_org_data` scope. That scope is accepted only while the
+       * Compliance API is enabled.
+       *
+       * **Rate limit:** 300 requests per minute for the organization the key was created
+       * in (the parent organization, if the key has no organization of its own), shared
+       * by all Plugins API `GET` and validation requests.
        *
        * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
        * A request without it must send `anthropic-version`. The Plugins API is available
@@ -31174,6 +31282,9 @@ var init_plugin_marketplaces2 = __esm({
        * cannot be updated here (403).
        *
        * **Accepted credentials:** an Admin API key with the `write:plugins` scope.
+       *
+       * **Rate limit:** 60 requests per minute per organization, shared by all Plugins
+       * API requests that create, change, or delete something.
        *
        * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
        * A request without it must send `anthropic-version`. The Plugins API is available
@@ -31214,7 +31325,12 @@ var init_plugin_marketplaces2 = __esm({
        *
        * **Accepted credentials:** an Admin API key with the `read:plugins` or
        * `read:org_audit` scope, or a Compliance Access Key with the
-       * `read:compliance_org_data` scope.
+       * `read:compliance_org_data` scope. That scope is accepted only while the
+       * Compliance API is enabled.
+       *
+       * **Rate limit:** 300 requests per minute for the organization the key was created
+       * in (the parent organization, if the key has no organization of its own), shared
+       * by all Plugins API `GET` and validation requests.
        *
        * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
        * A request without it must send `anthropic-version`. The Plugins API is available
@@ -31265,6 +31381,10 @@ var init_plugin_marketplaces2 = __esm({
        * `write:plugins` scope; `read:org_audit` and `read:compliance_org_data` do not
        * grant it.
        *
+       * **Rate limit:** 10 requests per minute per organization, shared by both
+       * validation endpoints. Each request also counts toward the 300 per minute that
+       * Plugins API `GET` requests share.
+       *
        * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
        * A request without it must send `anthropic-version`. The Plugins API is available
        * to Claude Enterprise organizations only. It is not available to Claude Platform
@@ -31314,6 +31434,10 @@ var init_plugin_marketplaces2 = __esm({
        * **Accepted credentials:** an Admin API key with the `read:plugins` or
        * `write:plugins` scope; `read:org_audit` and `read:compliance_org_data` do not
        * grant it.
+       *
+       * **Rate limit:** 10 requests per minute per organization, shared by both
+       * validation endpoints. Each request also counts toward the 300 per minute that
+       * Plugins API `GET` requests share.
        *
        * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
        * A request without it must send `anthropic-version`. The Plugins API is available
@@ -32483,6 +32607,9 @@ var init_installation_settings2 = __esm({
        *
        * **Accepted credentials:** an Admin API key with the `write:plugins` scope.
        *
+       * **Rate limit:** 60 requests per minute per organization, shared by all Plugins
+       * API requests that create, change, or delete something.
+       *
        * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
        * A request without it must send `anthropic-version`. The Plugins API is available
        * to Claude Enterprise organizations only. It is not available to Claude Platform
@@ -32527,7 +32654,12 @@ var init_installation_settings2 = __esm({
        *
        * **Accepted credentials:** an Admin API key with the `read:plugins` or
        * `read:org_audit` scope, or a Compliance Access Key with the
-       * `read:compliance_org_data` scope.
+       * `read:compliance_org_data` scope. That scope is accepted only while the
+       * Compliance API is enabled.
+       *
+       * **Rate limit:** 300 requests per minute for the organization the key was created
+       * in (the parent organization, if the key has no organization of its own), shared
+       * by all Plugins API `GET` and validation requests.
        *
        * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
        * A request without it must send `anthropic-version`. The Plugins API is available
@@ -32577,6 +32709,9 @@ var init_installation_settings2 = __esm({
        * gone.
        *
        * **Accepted credentials:** an Admin API key with the `write:plugins` scope.
+       *
+       * **Rate limit:** 60 requests per minute per organization, shared by all Plugins
+       * API requests that create, change, or delete something.
        *
        * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
        * A request without it must send `anthropic-version`. The Plugins API is available
@@ -32632,7 +32767,12 @@ var init_shares2 = __esm({
        *
        * **Accepted credentials:** an Admin API key with the `read:plugins` or
        * `read:org_audit` scope, or a Compliance Access Key with the
-       * `read:compliance_org_data` scope.
+       * `read:compliance_org_data` scope. That scope is accepted only while the
+       * Compliance API is enabled.
+       *
+       * **Rate limit:** 300 requests per minute for the organization the key was created
+       * in (the parent organization, if the key has no organization of its own), shared
+       * by all Plugins API `GET` and validation requests.
        *
        * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
        * A request without it must send `anthropic-version`. The Plugins API is available
@@ -32700,6 +32840,9 @@ var init_versions4 = __esm({
        *
        * **Accepted credentials:** an Admin API key with the `write:plugins` scope.
        *
+       * **Rate limit:** 60 requests per minute per organization, shared by all Plugins
+       * API requests that create, change, or delete something.
+       *
        * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
        * A request without it must send `anthropic-version`. The Plugins API is available
        * to Claude Enterprise organizations only. It is not available to Claude Platform
@@ -32738,7 +32881,12 @@ var init_versions4 = __esm({
        *
        * **Accepted credentials:** an Admin API key with the `read:plugins` or
        * `read:org_audit` scope, or a Compliance Access Key with the
-       * `read:compliance_org_data` scope.
+       * `read:compliance_org_data` scope. That scope is accepted only while the
+       * Compliance API is enabled.
+       *
+       * **Rate limit:** 300 requests per minute for the organization the key was created
+       * in (the parent organization, if the key has no organization of its own), shared
+       * by all Plugins API `GET` and validation requests.
        *
        * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
        * A request without it must send `anthropic-version`. The Plugins API is available
@@ -32778,7 +32926,12 @@ var init_versions4 = __esm({
        *
        * **Accepted credentials:** an Admin API key with the `read:plugins` or
        * `read:org_audit` scope, or a Compliance Access Key with the
-       * `read:compliance_org_data` scope.
+       * `read:compliance_org_data` scope. That scope is accepted only while the
+       * Compliance API is enabled.
+       *
+       * **Rate limit:** 300 requests per minute for the organization the key was created
+       * in (the parent organization, if the key has no organization of its own), shared
+       * by all Plugins API `GET` and validation requests.
        *
        * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
        * A request without it must send `anthropic-version`. The Plugins API is available
@@ -32818,7 +32971,8 @@ var init_versions4 = __esm({
        *
        * **Accepted credentials:** an Admin API key with the `read:plugins` or
        * `read:org_audit` scope, or a Compliance Access Key with the
-       * `read:compliance_org_data` scope.
+       * `read:compliance_org_data` scope. That scope is accepted only while the
+       * Compliance API is enabled.
        *
        * Every read scope above (`read:plugins`, `read:org_audit`, and
        * `read:compliance_org_data`) can download the files of plugins in members'
@@ -32832,6 +32986,10 @@ var init_versions4 = __esm({
        * for the plugin's organization, and a record is not guaranteed even then. The
        * files are served whether or not the download is recorded. Downloads of
        * organization-owned plugins are not recorded.
+       *
+       * **Rate limit:** 300 requests per minute for the organization the key was created
+       * in (the parent organization, if the key has no organization of its own), shared
+       * by all Plugins API `GET` and validation requests.
        *
        * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
        * A request without it must send `anthropic-version`. The Plugins API is available
@@ -32955,6 +33113,9 @@ var init_plugins5 = __esm({
          *
          * **Accepted credentials:** an Admin API key with the `write:plugins` scope.
          *
+         * **Rate limit:** 60 requests per minute per organization, shared by all Plugins
+         * API requests that create, change, or delete something.
+         *
          * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
          * A request without it must send `anthropic-version`. The Plugins API is available
          * to Claude Enterprise organizations only. It is not available to Claude Platform
@@ -32991,7 +33152,12 @@ var init_plugins5 = __esm({
          *
          * **Accepted credentials:** an Admin API key with the `read:plugins` or
          * `read:org_audit` scope, or a Compliance Access Key with the
-         * `read:compliance_org_data` scope.
+         * `read:compliance_org_data` scope. That scope is accepted only while the
+         * Compliance API is enabled.
+         *
+         * **Rate limit:** 300 requests per minute for the organization the key was created
+         * in (the parent organization, if the key has no organization of its own), shared
+         * by all Plugins API `GET` and validation requests.
          *
          * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
          * A request without it must send `anthropic-version`. The Plugins API is available
@@ -33049,6 +33215,9 @@ var init_plugins5 = __esm({
          *
          * **Accepted credentials:** an Admin API key with the `write:plugins` scope.
          *
+         * **Rate limit:** 60 requests per minute per organization, shared by all Plugins
+         * API requests that create, change, or delete something.
+         *
          * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
          * A request without it must send `anthropic-version`. The Plugins API is available
          * to Claude Enterprise organizations only. It is not available to Claude Platform
@@ -33094,7 +33263,12 @@ var init_plugins5 = __esm({
          *
          * **Accepted credentials:** an Admin API key with the `read:plugins` or
          * `read:org_audit` scope, or a Compliance Access Key with the
-         * `read:compliance_org_data` scope.
+         * `read:compliance_org_data` scope. That scope is accepted only while the
+         * Compliance API is enabled.
+         *
+         * **Rate limit:** 300 requests per minute for the organization the key was created
+         * in (the parent organization, if the key has no organization of its own), shared
+         * by all Plugins API `GET` and validation requests.
          *
          * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
          * A request without it must send `anthropic-version`. The Plugins API is available
@@ -33148,6 +33322,9 @@ var init_plugins5 = __esm({
          * repository is removed by removing it from the repository (400).
          *
          * **Accepted credentials:** an Admin API key with the `write:plugins` scope.
+         *
+         * **Rate limit:** 60 requests per minute per organization, shared by all Plugins
+         * API requests that create, change, or delete something.
          *
          * The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
          * A request without it must send `anthropic-version`. The Plugins API is available
@@ -34068,6 +34245,316 @@ var init_spend_limits2 = __esm({
   }
 });
 
+// node_modules/@anthropic-ai/sdk/resources/organization/telemetry-destinations/workspaces.mjs
+var Workspaces7;
+var init_workspaces7 = __esm({
+  "node_modules/@anthropic-ai/sdk/resources/organization/telemetry-destinations/workspaces.mjs"() {
+    init_resource();
+    init_pagination();
+    init_tracing();
+    init_path();
+    Workspaces7 = class extends APIResource {
+      /**
+       * List the workspaces on a destination's workspace list, newest entry first.
+       *
+       * A destination whose `workspaces.type` is `all` doesn't have a list, so its page
+       * is empty. The list includes archived workspaces.
+       *
+       * See the
+       * [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#choose-workspaces-for-a-destination)
+       * to learn more about choosing the workspaces of a destination.
+       *
+       * @example
+       * ```ts
+       * // Automatically fetches more pages as needed.
+       * for await (const telemetryDestinationWorkspace of client.organization.telemetryDestinations.workspaces.list(
+       *   'destination_id',
+       * )) {
+       *   // ...
+       * }
+       * ```
+       */
+      list(destinationID, query = {}, options) {
+        return this._client.getAPIList(path`/v1/organizations/telemetry_destinations/${destinationID}/workspaces`, PageCursor, {
+          query,
+          ...options,
+          __span: startAPICallSpan(this._client, "anthropic.organization.telemetry_destinations.workspaces.list", options, {
+            route: "/v1/organizations/telemetry_destinations/{destination_id}/workspaces",
+            queryParams: ["limit", "page"],
+            attributes: { "anthropic.organization.telemetry_destination.id": destinationID }
+          })
+        });
+      }
+      /**
+       * Add one workspace to a destination's workspace list.
+       *
+       * Under `include` the workspace's spans start going to the destination. Under
+       * `exclude` they stop. A list holds at most 1,000 workspaces.
+       *
+       * Adding a workspace that is already on the list changes nothing and returns the
+       * existing entry. An archived workspace that isn't on the list yet can't be added.
+       * A destination whose `workspaces.type` is `all` doesn't have a list, so the API
+       * returns 400. To change which workspaces such a destination covers, update its
+       * `workspaces`.
+       *
+       * See the
+       * [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#choose-workspaces-for-a-destination)
+       * to learn more about choosing the workspaces of a destination.
+       *
+       * @example
+       * ```ts
+       * const telemetryDestinationWorkspace =
+       *   await client.organization.telemetryDestinations.workspaces.add(
+       *     'workspace_id',
+       *     { destination_id: 'destination_id' },
+       *   );
+       * ```
+       */
+      add(workspaceID, params, options) {
+        const { destination_id } = params;
+        return this._client.post(path`/v1/organizations/telemetry_destinations/${destination_id}/workspaces/${workspaceID}`, {
+          ...options,
+          __span: startAPICallSpan(this._client, "anthropic.organization.telemetry_destinations.workspaces.add", options, {
+            route: "/v1/organizations/telemetry_destinations/{destination_id}/workspaces/{workspace_id}",
+            attributes: {
+              "anthropic.organization.telemetry_destination.id": destination_id,
+              "anthropic.organization.telemetry_destination.workspace.id": workspaceID
+            }
+          })
+        });
+      }
+      /**
+       * Remove one workspace from a destination's workspace list.
+       *
+       * Under `include` the workspace's spans stop going to the destination. Under
+       * `exclude` they start. An archived workspace can be removed too.
+       *
+       * The API returns 404 when the workspace isn't on the list. A destination whose
+       * `workspaces.type` is `all` doesn't have a list, so the API returns 400.
+       *
+       * See the
+       * [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#choose-workspaces-for-a-destination)
+       * to learn more about choosing the workspaces of a destination.
+       *
+       * @example
+       * ```ts
+       * const deletedTelemetryDestinationWorkspace =
+       *   await client.organization.telemetryDestinations.workspaces.remove(
+       *     'workspace_id',
+       *     { destination_id: 'destination_id' },
+       *   );
+       * ```
+       */
+      remove(workspaceID, params, options) {
+        const { destination_id } = params;
+        return this._client.delete(path`/v1/organizations/telemetry_destinations/${destination_id}/workspaces/${workspaceID}`, {
+          ...options,
+          __span: startAPICallSpan(this._client, "anthropic.organization.telemetry_destinations.workspaces.remove", options, {
+            route: "/v1/organizations/telemetry_destinations/{destination_id}/workspaces/{workspace_id}",
+            attributes: {
+              "anthropic.organization.telemetry_destination.id": destination_id,
+              "anthropic.organization.telemetry_destination.workspace.id": workspaceID
+            }
+          })
+        });
+      }
+    };
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/resources/organization/telemetry-destinations/telemetry-destinations.mjs
+var TelemetryDestinations2;
+var init_telemetry_destinations2 = __esm({
+  "node_modules/@anthropic-ai/sdk/resources/organization/telemetry-destinations/telemetry-destinations.mjs"() {
+    init_resource();
+    init_workspaces7();
+    init_workspaces7();
+    init_pagination();
+    init_tracing();
+    init_path();
+    TelemetryDestinations2 = /* @__PURE__ */ (() => {
+      class TelemetryDestinations3 extends APIResource {
+        constructor() {
+          super(...arguments);
+          this.workspaces = new Workspaces7(this._client);
+        }
+        /**
+         * Register an OpenTelemetry destination for the organization.
+         *
+         * The destination starts in state `enabled`. An organization can have at most 10
+         * destinations, including disabled ones.
+         *
+         * See the
+         * [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#add-a-destination)
+         * to learn more about adding a destination.
+         *
+         * @example
+         * ```ts
+         * const telemetryDestination =
+         *   await client.organization.telemetryDestinations.create({
+         *     endpoint_url: 'https://gateway.example.com',
+         *     workspaces: { type: 'all' },
+         *   });
+         * ```
+         */
+        create(body, options) {
+          return this._client.post("/v1/organizations/telemetry_destinations", {
+            body,
+            ...options,
+            __span: startAPICallSpan(this._client, "anthropic.organization.telemetry_destinations.create", options, {
+              route: "/v1/organizations/telemetry_destinations",
+              createdIDAttribute: "anthropic.organization.telemetry_destination.id"
+            })
+          });
+        }
+        /**
+         * Read a destination's configuration, state, and most recent delivery results.
+         *
+         * See the
+         * [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-and-health)
+         * to learn how the API delivers spans and when it disables a destination.
+         *
+         * @example
+         * ```ts
+         * const telemetryDestination =
+         *   await client.organization.telemetryDestinations.retrieve(
+         *     'destination_id',
+         *   );
+         * ```
+         */
+        retrieve(destinationID, options) {
+          return this._client.get(path`/v1/organizations/telemetry_destinations/${destinationID}`, {
+            ...options,
+            __span: startAPICallSpan(this._client, "anthropic.organization.telemetry_destinations.retrieve", options, {
+              route: "/v1/organizations/telemetry_destinations/{destination_id}",
+              attributes: { "anthropic.organization.telemetry_destination.id": destinationID }
+            })
+          });
+        }
+        /**
+         * Change a telemetry destination's settings, its state, or which workspaces it
+         * covers.
+         *
+         * Send at least one field. Omitted fields keep their stored values, except the
+         * registered headers, which a change of the endpoint's hostname or port removes.
+         * Only `display_name`, `traces`, `traces.endpoint_url`, `traces.content_mode`,
+         * `traces.max_content_bytes`, and individual `headers` values accept `null`.
+         *
+         * If another request changes the destination while the update runs, the API
+         * returns a 409 `conflict_error`. Read the destination again, then retry the
+         * update.
+         *
+         * See the
+         * [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-and-health)
+         * to learn more about changing a destination.
+         *
+         * @example
+         * ```ts
+         * const telemetryDestination =
+         *   await client.organization.telemetryDestinations.update(
+         *     'destination_id',
+         *     {},
+         *   );
+         * ```
+         */
+        update(destinationID, body, options) {
+          return this._client.post(path`/v1/organizations/telemetry_destinations/${destinationID}`, {
+            body,
+            ...options,
+            __span: startAPICallSpan(this._client, "anthropic.organization.telemetry_destinations.update", options, {
+              route: "/v1/organizations/telemetry_destinations/{destination_id}",
+              attributes: { "anthropic.organization.telemetry_destination.id": destinationID }
+            })
+          });
+        }
+        /**
+         * List the organization's destinations, newest first, optionally only those that
+         * cover given workspaces.
+         *
+         * See the
+         * [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api)
+         * to learn more about destinations.
+         *
+         * @example
+         * ```ts
+         * // Automatically fetches more pages as needed.
+         * for await (const telemetryDestination of client.organization.telemetryDestinations.list()) {
+         *   // ...
+         * }
+         * ```
+         */
+        list(query = {}, options) {
+          return this._client.getAPIList("/v1/organizations/telemetry_destinations", PageCursor, {
+            query,
+            ...options,
+            __span: startAPICallSpan(this._client, "anthropic.organization.telemetry_destinations.list", options, {
+              route: "/v1/organizations/telemetry_destinations",
+              queryParams: ["limit", "page", "workspace_ids"]
+            })
+          });
+        }
+        /**
+         * Delete a destination and its workspace list.
+         *
+         * The API stops sending spans to the destination. The spans of the workspaces it
+         * covered still go to the other destinations that cover them. A deleted
+         * destination can't be read, listed, or restored.
+         *
+         * See the
+         * [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-and-health)
+         * to learn more about managing a destination.
+         *
+         * @example
+         * ```ts
+         * const deletedTelemetryDestination =
+         *   await client.organization.telemetryDestinations.delete(
+         *     'destination_id',
+         *   );
+         * ```
+         */
+        delete(destinationID, options) {
+          return this._client.delete(path`/v1/organizations/telemetry_destinations/${destinationID}`, {
+            ...options,
+            __span: startAPICallSpan(this._client, "anthropic.organization.telemetry_destinations.delete", options, {
+              route: "/v1/organizations/telemetry_destinations/{destination_id}",
+              attributes: { "anthropic.organization.telemetry_destination.id": destinationID }
+            })
+          });
+        }
+        /**
+         * Send one test span, named `anthropic.test`, to the destination with its
+         * registered headers, once and without retries, and report the destination's
+         * answer. The response is 200 whether or not the destination answered with a 2xx
+         * status: its `result` has the type `success`, or the type `failure` and the
+         * reason in `error`. The destination's configuration, `state` and
+         * `delivery_health` do not change. A disabled destination can be tested too. Wait
+         * 10 seconds between tests of one destination; a request that comes sooner may be
+         * answered with status 429.
+         *
+         * @example
+         * ```ts
+         * const telemetryDestinationTestResponse =
+         *   await client.organization.telemetryDestinations.test(
+         *     'destination_id',
+         *   );
+         * ```
+         */
+        test(destinationID, options) {
+          return this._client.post(path`/v1/organizations/telemetry_destinations/${destinationID}/test`, {
+            ...options,
+            __span: startAPICallSpan(this._client, "anthropic.organization.telemetry_destinations.test", options, {
+              route: "/v1/organizations/telemetry_destinations/{destination_id}/test",
+              attributes: { "anthropic.organization.telemetry_destination.id": destinationID }
+            })
+          });
+        }
+      }
+      TelemetryDestinations3.Workspaces = Workspaces7;
+      return TelemetryDestinations3;
+    })();
+  }
+});
+
 // node_modules/@anthropic-ai/sdk/resources/organization/workspaces/members.mjs
 var Members4;
 var init_members4 = __esm({
@@ -34512,8 +34999,8 @@ var init_service_accounts4 = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/organization/workspaces/workspaces.mjs
-var BAAConfirmationRequiredError, KeyProfileMismatchError, StorageProfileMismatchError, UserProfileClearedError, WorkspaceMemberLimitExceededError, WorkspacePolicyViolationError, StorageAttachedDuringArchiveError, WorkspaceCreatedIncompleteError, Workspaces7;
-var init_workspaces7 = __esm({
+var BAAConfirmationRequiredError, KeyProfileMismatchError, StorageProfileMismatchError, UserProfileClearedError, WorkspaceMemberLimitExceededError, WorkspacePolicyViolationError, StorageAttachedDuringArchiveError, WorkspaceCreatedIncompleteError, Workspaces8;
+var init_workspaces8 = __esm({
   "node_modules/@anthropic-ai/sdk/resources/organization/workspaces/workspaces.mjs"() {
     init_resource();
     init_members4();
@@ -34574,8 +35061,8 @@ var init_workspaces7 = __esm({
       WorkspaceCreatedIncompleteError2._errorName = "WorkspaceCreatedIncompleteError";
       return WorkspaceCreatedIncompleteError2;
     })();
-    Workspaces7 = /* @__PURE__ */ (() => {
-      class Workspaces8 extends APIResource {
+    Workspaces8 = /* @__PURE__ */ (() => {
+      class Workspaces9 extends APIResource {
         constructor() {
           super(...arguments);
           this.rateLimits = new RateLimits4(this._client);
@@ -34719,18 +35206,18 @@ var init_workspaces7 = __esm({
           });
         }
       }
-      Workspaces8.BAAConfirmationRequiredError = BAAConfirmationRequiredError;
-      Workspaces8.KeyProfileMismatchError = KeyProfileMismatchError;
-      Workspaces8.StorageProfileMismatchError = StorageProfileMismatchError;
-      Workspaces8.UserProfileClearedError = UserProfileClearedError;
-      Workspaces8.WorkspaceMemberLimitExceededError = WorkspaceMemberLimitExceededError;
-      Workspaces8.WorkspacePolicyViolationError = WorkspacePolicyViolationError;
-      Workspaces8.StorageAttachedDuringArchiveError = StorageAttachedDuringArchiveError;
-      Workspaces8.WorkspaceCreatedIncompleteError = WorkspaceCreatedIncompleteError;
-      Workspaces8.RateLimits = RateLimits4;
-      Workspaces8.Members = Members4;
-      Workspaces8.ServiceAccounts = ServiceAccounts4;
-      return Workspaces8;
+      Workspaces9.BAAConfirmationRequiredError = BAAConfirmationRequiredError;
+      Workspaces9.KeyProfileMismatchError = KeyProfileMismatchError;
+      Workspaces9.StorageProfileMismatchError = StorageProfileMismatchError;
+      Workspaces9.UserProfileClearedError = UserProfileClearedError;
+      Workspaces9.WorkspaceMemberLimitExceededError = WorkspaceMemberLimitExceededError;
+      Workspaces9.WorkspacePolicyViolationError = WorkspacePolicyViolationError;
+      Workspaces9.StorageAttachedDuringArchiveError = StorageAttachedDuringArchiveError;
+      Workspaces9.WorkspaceCreatedIncompleteError = WorkspaceCreatedIncompleteError;
+      Workspaces9.RateLimits = RateLimits4;
+      Workspaces9.Members = Members4;
+      Workspaces9.ServiceAccounts = ServiceAccounts4;
+      return Workspaces9;
     })();
   }
 });
@@ -34768,8 +35255,10 @@ var init_organization2 = __esm({
     init_service_accounts3();
     init_spend_limits2();
     init_spend_limits2();
-    init_workspaces7();
-    init_workspaces7();
+    init_telemetry_destinations2();
+    init_telemetry_destinations2();
+    init_workspaces8();
+    init_workspaces8();
     init_error();
     init_tracing();
     OrgMemberLimitExceededError = /* @__PURE__ */ (() => {
@@ -34812,7 +35301,7 @@ var init_organization2 = __esm({
           this.invites = new Invites2(this._client);
           this.serviceAccounts = new ServiceAccounts3(this._client);
           this.users = new Users3(this._client);
-          this.workspaces = new Workspaces7(this._client);
+          this.workspaces = new Workspaces8(this._client);
           this.rateLimits = new RateLimits3(this._client);
           this.complianceSettings = new ComplianceSettings2(this._client);
           this.analytics = new Analytics2(this._client);
@@ -34821,6 +35310,7 @@ var init_organization2 = __esm({
           this.rbacRoles = new RBACRoles3(this._client);
           this.plugins = new Plugins5(this._client);
           this.pluginMarketplaces = new PluginMarketplaces2(this._client);
+          this.telemetryDestinations = new TelemetryDestinations2(this._client);
         }
         /**
          * Retrieve information about the organization associated with the authenticated
@@ -34863,7 +35353,7 @@ var init_organization2 = __esm({
       Organization3.ServiceAccounts = ServiceAccounts3;
       Organization3.Users = Users3;
       Organization3.CannotRemoveLastMemberError = CannotRemoveLastMemberError;
-      Organization3.Workspaces = Workspaces7;
+      Organization3.Workspaces = Workspaces8;
       Organization3.BAAConfirmationRequiredError = BAAConfirmationRequiredError;
       Organization3.KeyProfileMismatchError = KeyProfileMismatchError;
       Organization3.StorageProfileMismatchError = StorageProfileMismatchError;
@@ -34887,6 +35377,7 @@ var init_organization2 = __esm({
       Organization3.ScanPendingError = ScanPendingError;
       Organization3.RegistrationPendingError = RegistrationPendingError;
       Organization3.PluginMarketplaces = PluginMarketplaces2;
+      Organization3.TelemetryDestinations = TelemetryDestinations2;
       return Organization3;
     })();
   }
@@ -35442,7 +35933,7 @@ var init_error_classes = __esm({
     init_eligibility_lists();
     init_plugins5();
     init_rbac_groups3();
-    init_workspaces7();
+    init_workspaces8();
     init_claude_tag();
     init_connector_requests();
     init_connectors2();
