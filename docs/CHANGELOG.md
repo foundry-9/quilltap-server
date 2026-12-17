@@ -84,6 +84,7 @@
 - `add-profile-supports-image-upload-field-v1` adds its column and seeds the historic vision providers in one transaction (#749). An interruption between the two left OpenAI, Anthropic, Google and Grok profiles at 0 for good.
 - `fix-text-embeddings-after-update-v1` reads `memories` and `vector_entries` a page at a time (#747). It selected every text embedding of each table in one read before the first write, which on a large instance could exhaust memory at every start.
 - `normalize-vector-storage-v1` reads a page at a time (#747). It loaded every `vector_indices.entries` JSON, then every text embedding in `memories`, then every embedding lacking a vector entry, each in a single read. The index rows are now read one at a time and the memories 500 at a time.
+- `migrate-user-plugins-to-site-v1` copies each plugin all-or-nothing (#748). A plugin whose file-by-file copy failed part-way was skipped as "already exists" at the next start, left partial, and its registry entry never merged. Each plugin is now copied into a hidden sibling directory and renamed into place. Creating the site directory no longer throws outside the error handling, and the migration is resumable, so a failure is retried at the next start without stopping this one.
 
 #### Dependencies
 
