@@ -80,6 +80,7 @@
 - `drop-wardrobe-items-table-v1` no longer drops the table while it holds rows of a character with no vault (#742, #752). The vault projection skips such a character and still sets the flag the drop waits on, so the next start dropped the only copy of that character's wardrobe apart from a JSON file nothing reads. The drop now waits while any row belongs to a vault-less character. It also writes its cleartext JSON snapshot only when the table has rows.
 - `drop-outfit-presets-table-v1` writes its JSON snapshot only when the table has rows (#752). A fresh instance used to get an empty `backup/pre-drop-outfit-presets.json`.
 - `migrate-plugin-templates-to-native-v1` runs as one transaction (#749). Its steps committed one by one with "`annotationButtons` still exists" as the only test of done, so a failure before the final drop left `delimiters` added and every later start failing on "duplicate column name: delimiters". A database already left in that state is now finished instead of refused.
+- `rename-persona-columns-v1` no longer strips partner ids when it is re-run after an interruption (#749). The `personaId` to `partnerId` rewrite committed row by row before the column rename; a re-run read `personaId` from links already rewritten, got nothing, and saved every link without its id. The rewrite and the rename are now one transaction, and a link that already has `partnerId` keeps it.
 
 #### Dependencies
 
