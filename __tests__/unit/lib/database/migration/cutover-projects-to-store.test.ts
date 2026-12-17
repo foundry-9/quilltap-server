@@ -17,13 +17,20 @@ jest.mock('../../../../../migrations/lib/logger', () => ({
 }));
 jest.mock('../../../../../migrations/lib/database-utils', () => ({
   isSQLiteBackend: () => true,
-  getSQLiteDatabase: () => ({}),
+  getSQLiteDatabase: () => ({ prepare: () => ({ run: mockProjectUpdate }) }),
   sqliteTableExists: () => true,
   getSQLiteTableColumns: () => [],
 }));
 const mockFindById = jest.fn();
+const mockProjectUpdate = jest.fn();
+const mockFindAllMounts = jest.fn<() => Promise<Array<{ name: string }>>>();
+const mockCreateMount = jest.fn<(data: { name: string }) => Promise<{ id: string }>>();
+const mockLink = jest.fn<(projectId: string, mountPointId: string) => Promise<void>>();
 jest.mock('../../../../../lib/repositories/factory', () => ({
-  getRepositories: () => ({ docMountPoints: { findById: mockFindById, findAll: jest.fn(), create: jest.fn() } }),
+  getRepositories: () => ({
+    docMountPoints: { findById: mockFindById, findAll: mockFindAllMounts, create: mockCreateMount },
+    projectDocMountLinks: { link: mockLink },
+  }),
 }));
 jest.mock('../../../../../lib/mount-index/project-store-naming', () => ({
   PROJECT_OWN_STORE_NAME_PREFIX: 'Project Files: ',
@@ -33,6 +40,8 @@ jest.mock('../../../../../lib/projects/project-store/write-overlay', () => ({
 }));
 jest.mock('../../../../../lib/mount-index/database-store', () => ({
   readDatabaseDocument: jest.fn(),
+  readDatabaseDocumentIfExists: jest.fn(),
+  moveDatabaseFile: jest.fn(),
 }));
 
 describe('mapLegacyProjectRow', () => {
@@ -132,12 +141,76 @@ describe('resolveStoreForLegacyProject', () => {
     ({ resolveStoreForLegacyProject } = await import('@/migrations/scripts/cutover-projects-to-store'));
   });
 
-  it('trusts an existing officialMountPointId without re-reading the project or probing the mount', async () => {
+  it('uses an officialMountPointId whose store exists, without a validating read of the mount', async () => {
     const project = { id: 'p1', name: 'Church', officialMountPointId: 'mp-existing' } as never;
-    const result = await resolveStoreForLegacyProject(project);
+    const exists = jest.fn((id: string) => id === 'mp-existing');
+    const result = await resolveStoreForLegacyProject(project, exists);
     expect(result).toBe('mp-existing');
-    // Critical: it must NOT probe the mount point (a validating read that can
-    // mis-validate mid-migration and trigger a duplicate store).
+    expect(exists).toHaveBeenCalledWith('mp-existing');
+    // Critical: it must NOT probe the mount point through the repository (a
+    // validating read that can mis-validate mid-migration and trigger a
+    // duplicate store).
     expect(mockFindById).not.toHaveBeenCalled();
+    expect(mockCreateMount).not.toHaveBeenCalled();
+  });
+
+  it('creates a store when officialMountPointId names none (#730)', async () => {
+    mockFindAllMounts.mockResolvedValue([{ name: 'Project Files: Church' }]);
+    mockCreateMount.mockResolvedValue({ id: 'mp-new' });
+    mockLink.mockResolvedValue(undefined);
+    const project = { id: 'p1', name: 'Church', officialMountPointId: 'mp-ghost' } as never;
+
+    const result = await resolveStoreForLegacyProject(project, () => false);
+
+    expect(result).toBe('mp-new');
+    expect(mockCreateMount).toHaveBeenCalledTimes(1);
+    expect(mockCreateMount.mock.calls[0][0].name).not.toBe('Project Files: Church');
+    expect(mockLink).toHaveBeenCalledWith('p1', 'mp-new');
+    expect(mockProjectUpdate).toHaveBeenCalledWith('mp-new', expect.any(String), 'p1');
+    expect(mockFindById).not.toHaveBeenCalled();
+  });
+});
+
+describe('overlay files and the user\'s own files (#729)', () => {
+  let mod: typeof import('@/migrations/scripts/cutover-projects-to-store');
+
+  beforeEach(async () => {
+    mod = await import('@/migrations/scripts/cutover-projects-to-store');
+  });
+
+  const project = () =>
+    mod.mapLegacyProjectRow({
+      id: 'p1',
+      name: 'Lighthouse',
+      description: 'A novel about a keeper.',
+      instructions: null,
+      state: JSON.stringify({ chapter: 3 }),
+    });
+
+  it('recognises the files an earlier attempt of the cutover wrote', () => {
+    const p = project();
+    expect(mod.isCutoverOverlayFile('description.md', 'A novel about a keeper.', p)).toBe(true);
+    expect(mod.isCutoverOverlayFile('instructions.md', '', p)).toBe(true);
+    expect(mod.isCutoverOverlayFile('state.json', JSON.stringify({ chapter: 3 }, null, 2), p)).toBe(true);
+    expect(
+      mod.isCutoverOverlayFile('properties.json', JSON.stringify({ allowAnyCharacter: false, characterRoster: [] }), p),
+    ).toBe(true);
+  });
+
+  it('takes anything else at those names for the user\'s own', () => {
+    const p = project();
+    expect(mod.isCutoverOverlayFile('instructions.md', '# How to assemble the lamp', p)).toBe(false);
+    expect(mod.isCutoverOverlayFile('description.md', 'Notes on the island.', p)).toBe(false);
+    expect(mod.isCutoverOverlayFile('state.json', '{"mine": true}', p)).toBe(false);
+    expect(mod.isCutoverOverlayFile('properties.json', '{"width": 3, "height": 4}', p)).toBe(false);
+    expect(mod.isCutoverOverlayFile('properties.json', 'not json', p)).toBe(false);
+    // A blob at the path has no document content.
+    expect(mod.isCutoverOverlayFile('description.md', null, p)).toBe(false);
+  });
+
+  it('names the file it moves aside after the original', () => {
+    expect(mod.setAsideName('instructions.md', 1)).toBe('instructions (your file).md');
+    expect(mod.setAsideName('Instructions.md', 2)).toBe('Instructions (your file 2).md');
+    expect(mod.setAsideName('state.json', 1)).toBe('state (your file).json');
   });
 });

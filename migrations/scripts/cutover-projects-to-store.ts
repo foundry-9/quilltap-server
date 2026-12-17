@@ -15,9 +15,11 @@
  * (single-user-per-instance). Mirrors the 4.6 character vault cutover
  * (`cutover-characters-to-vault-v1`) deliberately.
  *
- * Per-project procedure: ensure the official store exists, write all four
- * overlay files from the (still-wide) DB row, then re-read and verify them. Any
- * project whose store can't be populated/verified is marked `blocked`.
+ * Per-project procedure: ensure the official store exists (a pointer that
+ * names no store gets a fresh one), move any file of the user's own out from
+ * under the four overlay names, write all four overlay files from the
+ * (still-wide) DB row, then re-read and verify them. Any project whose store
+ * can't be populated/verified is marked `blocked`.
  *
  * Safety: before any per-project work, take a page-level encrypted snapshot of
  * the three SQLCipher databases unless one younger than 24h already exists. The
@@ -61,7 +63,7 @@ import { loadMountIndexConfig } from '../../lib/database/config';
 import { PROJECT_OWN_STORE_NAME_PREFIX } from '../../lib/mount-index/project-store-naming';
 import { nextUniqueMountPointName } from '../../lib/mount-index/unique-mount-point-name';
 import { writeProjectStoreManagedFields } from '../../lib/projects/project-store/write-overlay';
-import { readDatabaseDocument } from '../../lib/mount-index/database-store';
+import { moveDatabaseFile, readDatabaseDocument, readDatabaseDocumentIfExists } from '../../lib/mount-index/database-store';
 import type { Project } from '../../lib/schemas/project.types';
 
 const BACKUP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -265,17 +267,31 @@ function loadLegacyProjectRows(db: DatabaseType): Project[] {
  * isn't applied this early, so the row fails validation). Like the character
  * cutover, we operate on the raw-loaded row instead.
  *
- * If `officialMountPointId` is set we trust it: the v4.10 migration backfilled
- * it from a real linked store, and the per-project verify step below catches a
- * genuinely-broken pointer (the write/read-back would fail → blocked). We
- * deliberately do NOT probe the mount point via `repos.docMountPoints.findById`
- * here — that read could also mis-validate this early and make us create a
- * duplicate store, orphaning the project's existing files. We only create a
- * fresh store when the pointer is genuinely null.
+ * A set `officialMountPointId` is used when the store it names exists. That
+ * is checked with a raw read of `doc_mount_points` on the mount-index
+ * connection, never through `repos.docMountPoints.findById`: a validating read
+ * could mis-validate this early and make us create a duplicate store,
+ * orphaning the project's existing files. A pointer that names no store
+ * (#730: at 4.6 deleting a store in the Scriptorium left the project pointing
+ * at it until the next start healed it) gets a fresh store, as a null pointer
+ * does. Trusting it wrote the project's files under a store that does not
+ * exist: start-up blocked on a foreign key, or the content lost when the
+ * columns were dropped.
  */
-export async function resolveStoreForLegacyProject(project: Project): Promise<string> {
+export async function resolveStoreForLegacyProject(
+  project: Project,
+  mountPointExists: (mountPointId: string) => boolean = mountPointRowExists,
+): Promise<string> {
   if (project.officialMountPointId) {
-    return project.officialMountPointId;
+    if (mountPointExists(project.officialMountPointId)) {
+      return project.officialMountPointId;
+    }
+    logger.warn('Project names an official store that does not exist; creating one', {
+      context: `migration.${MIGRATION_ID}`,
+      projectId: project.id,
+      projectName: project.name,
+      danglingMountPointId: project.officialMountPointId,
+    });
   }
 
   const repos = getRepositories();
@@ -313,6 +329,178 @@ export async function resolveStoreForLegacyProject(project: Project): Promise<st
   return mountPoint.id;
 }
 
+/** The mount-index connection `run()` opened (the client is a process singleton). */
+function mountIndexConnection(): DatabaseType | null {
+  return getMountIndexSQLiteClient(loadMountIndexConfig());
+}
+
+function mountIndexTableExists(db: DatabaseType, table: string): boolean {
+  return db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(table) !== undefined;
+}
+
+/** Whether `doc_mount_points` holds a row with this id, by a raw read. */
+function mountPointRowExists(mountPointId: string): boolean {
+  const db = mountIndexConnection();
+  if (!db || !mountIndexTableExists(db, 'doc_mount_points')) return false;
+  return db.prepare('SELECT 1 FROM "doc_mount_points" WHERE id = ?').get(mountPointId) !== undefined;
+}
+
+/** The path a store holds at `relativePath` (the store's names are case-insensitive), or null. */
+function heldPathAt(mountPointId: string, relativePath: string): string | null {
+  const db = mountIndexConnection();
+  if (!db || !mountIndexTableExists(db, 'doc_mount_file_links')) return null;
+  const row = db
+    .prepare(
+      `SELECT relativePath FROM "doc_mount_file_links"
+        WHERE mountPointId = ? AND relativePath = ? COLLATE NOCASE`,
+    )
+    .get(mountPointId, relativePath) as { relativePath: string } | undefined;
+  return row?.relativePath ?? null;
+}
+
+/**
+ * Whether the file a store holds at one of the four overlay paths is the one
+ * this cutover writes for the project. True on a re-run after an earlier
+ * attempt wrote it; false for a file of the user's own that happens to have
+ * the name. `properties.json` is told by its keys, the other three by their
+ * exact content.
+ */
+export function isCutoverOverlayFile(file: string, content: string | null, project: Project): boolean {
+  if (content === null) return false;
+  switch (file) {
+    case 'description.md':
+      return content === (project.description ?? '');
+    case 'instructions.md':
+      return content === (project.instructions ?? '');
+    case 'state.json':
+      return content === JSON.stringify(project.state ?? {}, null, 2);
+    case 'properties.json':
+      try {
+        const parsed = JSON.parse(content) as unknown;
+        return (
+          !!parsed &&
+          typeof parsed === 'object' &&
+          !Array.isArray(parsed) &&
+          'allowAnyCharacter' in parsed &&
+          'characterRoster' in parsed
+        );
+      } catch {
+        return false;
+      }
+    default:
+      return false;
+  }
+}
+
+/** `instructions.md` → `instructions (your file).md`, then `(your file 2)`, … */
+export function setAsideName(relativePath: string, attempt: number): string {
+  const dot = relativePath.lastIndexOf('.');
+  const stem = dot > 0 ? relativePath.slice(0, dot) : relativePath;
+  const ext = dot > 0 ? relativePath.slice(dot) : '';
+  return `${stem} (your file${attempt > 1 ? ` ${attempt}` : ''})${ext}`;
+}
+
+/**
+ * Move a file of the user's own out from under each overlay path (#729).
+ *
+ * The cutover writes four fixed names at the root of the project's store, and
+ * the store is usually the adopted `Project Files: <name>`, which holds the
+ * user's files. `instructions.md` and `description.md` are ordinary names in
+ * a writing project; the write replaced such a file with the old column
+ * value. The user's file is renamed beside it instead, whole (its caption,
+ * chunks and link id go with it). Returns the moves made.
+ */
+async function setAsideUserFiles(
+  mountPointId: string,
+  project: Project,
+): Promise<Array<{ from: string; to: string }>> {
+  const moves: Array<{ from: string; to: string }> = [];
+  for (const file of REQUIRED_STORE_FILES) {
+    const held = heldPathAt(mountPointId, file);
+    if (!held) continue;
+
+    // A blob at the path has no document content; it is the user's by definition.
+    let content: string | null = null;
+    try {
+      content = await readDatabaseDocumentIfExists(mountPointId, held);
+    } catch (err) {
+      logger.debug('Could not read the file at an overlay path as a document; treating it as the user\'s', {
+        context: `migration.${MIGRATION_ID}`,
+        projectId: project.id,
+        mountPointId,
+        path: held,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+    if (isCutoverOverlayFile(file, content, project)) continue;
+
+    let target = setAsideName(held, 1);
+    for (let attempt = 2; heldPathAt(mountPointId, target) !== null; attempt++) {
+      if (attempt > 1000) throw new Error(`no free name to move ${held} aside`);
+      target = setAsideName(held, attempt);
+    }
+    await moveDatabaseFile(
+      { mountPointId, relativePath: held },
+      { mountPointId, relativePath: target },
+    );
+    moves.push({ from: held, to: target });
+    logger.warn('A file of the user\'s own held a project overlay name; moved it aside', {
+      context: `migration.${MIGRATION_ID}`,
+      projectId: project.id,
+      projectName: project.name,
+      mountPointId,
+      from: held,
+      to: target,
+    });
+  }
+  return moves;
+}
+
+/** The top-level fields a schema error names, when the error is a Zod one. */
+function invalidFieldsOf(error: unknown): string[] {
+  const issues = (error as { issues?: unknown } | null)?.issues;
+  if (!Array.isArray(issues)) return [];
+  const fields = new Set<string>();
+  for (const issue of issues) {
+    const first = (issue as { path?: unknown[] } | null)?.path?.[0];
+    if (typeof first === 'string') fields.add(first);
+  }
+  return [...fields];
+}
+
+/**
+ * Write the project's four overlay files. A legacy value the current schema
+ * refuses (a colour that is not hex, an id that is not a UUID) used to throw
+ * out of the whole migration and stop every later start (#735). The fields
+ * the schema names are reset to what a row without them maps to, and the
+ * write is tried once more; the refused values are logged.
+ */
+async function writeOverlayFiles(mountPointId: string, project: Project): Promise<string[]> {
+  const entity = { ...project, officialMountPointId: mountPointId };
+  try {
+    await writeProjectStoreManagedFields(mountPointId, entity);
+    return [];
+  } catch (err) {
+    const invalid = invalidFieldsOf(err);
+    if (invalid.length === 0) throw err;
+    const defaults = mapLegacyProjectRow({ id: project.id, name: project.name }) as unknown as Record<string, unknown>;
+    const repaired = { ...entity } as unknown as Record<string, unknown>;
+    const refused: Record<string, unknown> = {};
+    for (const field of invalid) {
+      refused[field] = repaired[field];
+      repaired[field] = defaults[field];
+    }
+    logger.warn('Project row holds values the current schema refuses; reset those fields to their defaults', {
+      context: `migration.${MIGRATION_ID}`,
+      projectId: project.id,
+      projectName: project.name,
+      refused,
+    });
+    await writeProjectStoreManagedFields(mountPointId, repaired as unknown as Project);
+    return invalid;
+  }
+}
+
 async function processOneProject(project: Project): Promise<ProjectOutcome> {
   let mountPointId: string;
   try {
@@ -326,10 +514,18 @@ async function processOneProject(project: Project): Promise<ProjectOutcome> {
     };
   }
 
-  await writeProjectStoreManagedFields(mountPointId, {
-    ...project,
-    officialMountPointId: mountPointId,
-  });
+  try {
+    await setAsideUserFiles(mountPointId, project);
+    await writeOverlayFiles(mountPointId, project);
+  } catch (err) {
+    return {
+      id: project.id,
+      name: project.name,
+      action: 'blocked',
+      blockedReason: `could not write the project's store files: ${err instanceof Error ? err.message : String(err)}`,
+      mountPointId,
+    };
+  }
 
   const missing: string[] = [];
   for (const file of REQUIRED_STORE_FILES) {
