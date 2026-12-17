@@ -48,6 +48,7 @@ migrations/
 │   ├── retired.ts               # retiredMigration(): keeps an id in the registry, records it, does nothing
 │   ├── about-character-gate.ts  # When the align-about-character-id repairs may still run
 │   ├── retired-columns.ts       # columnRetiredBy(): an add-column migration stands down once its column is dropped
+│   ├── paged-rows.ts            # forEachPageByRowid(): read a table a page at a time instead of in one .all()
 │   ├── legacy-project-files.ts  # Shared by the two legacy project-directory imports: the pre-split gate, exact UTF-8 decoding, archiving what was imported
 │   ├── secrets.ts               # Encryption utilities
 │   ├── legacy-api-key-crypto.ts # The pre-3.2 per-key API key encryption, for the migrations that undo it
