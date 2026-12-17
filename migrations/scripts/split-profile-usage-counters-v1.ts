@@ -86,16 +86,22 @@ function readAutomaticUsageFromLogs(): AutomaticRow[] {
       return [];
     }
     const hasCache = columnExists(db, 'llm_logs', 'cacheUsage');
-    const write = hasCache ? `COALESCE(json_extract("cacheUsage", '$.cacheCreationInputTokens'), 0)` : '0';
-    const read = hasCache ? `COALESCE(json_extract("cacheUsage", '$.cacheReadInputTokens'), 0)` : '0';
-    const prompt = `COALESCE(json_extract("usage", '$.promptTokens'), 0)`;
+    // One row whose usage or cacheUsage is not JSON would make json_extract
+    // throw and fail the whole aggregate, and with it start-up, at every boot
+    // (#735). Such a row counts as a call with no tokens.
+    const number = (column: string, jsonPath: string): string =>
+      `COALESCE(CASE WHEN json_valid("${column}") THEN json_extract("${column}", '${jsonPath}') END, 0)`;
+    const write = hasCache ? number('cacheUsage', '$.cacheCreationInputTokens') : '0';
+    const read = hasCache ? number('cacheUsage', '$.cacheReadInputTokens') : '0';
+    const prompt = number('usage', '$.promptTokens');
+    const completion = number('usage', '$.completionTokens');
     const placeholders = CHAT_LOG_TYPES.map(() => '?').join(', ');
     return db.prepare(
       `SELECT "connectionProfileId" AS profileId,
               COUNT(*) AS calls,
               SUM(CASE WHEN upper("provider") = 'ANTHROPIC' THEN ${prompt}
                        ELSE MAX(0, ${prompt} - MIN(${write}, ${prompt})) END) AS prompt,
-              SUM(COALESCE(json_extract("usage", '$.completionTokens'), 0)) AS completion,
+              SUM(${completion}) AS completion,
               SUM(${read}) AS cacheRead,
               SUM(CASE WHEN upper("provider") = 'ANTHROPIC' THEN ${write}
                        ELSE MIN(${write}, ${prompt}) END) AS cacheWrite

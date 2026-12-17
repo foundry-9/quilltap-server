@@ -161,4 +161,23 @@ describe('split-profile-usage-counters-v1', () => {
     expect(result.success).toBe(true);
     expect(profile('p1')).toMatchObject({ chatCallCount: 12, automaticCallCount: 0 });
   });
+
+  it('counts a log row whose usage is not JSON as a call with no tokens, instead of failing', async () => {
+    log({ profileId: 'p1', type: 'MEMORY_EXTRACTION', prompt: 100, completion: 20 });
+    logs.prepare(
+      `INSERT INTO "llm_logs" ("id", "type", "provider", "connectionProfileId", "usage", "cacheUsage") VALUES (?, ?, ?, ?, ?, ?)`
+    ).run('log-damaged', 'MEMORY_EXTRACTION', 'OPENROUTER', 'p1', '{"promptTokens": 5', 'not json');
+
+    const result = await migration.run();
+
+    expect(result.error).toBeUndefined();
+    expect(result.success).toBe(true);
+    expect(profile('p1')).toMatchObject({
+      automaticCallCount: 2,
+      automaticPromptTokens: 100,
+      automaticCompletionTokens: 20,
+      automaticCacheReadTokens: 0,
+      automaticCacheWriteTokens: 0,
+    });
+  });
 });
