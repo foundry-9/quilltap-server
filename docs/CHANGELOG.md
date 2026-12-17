@@ -63,6 +63,7 @@
 - `add-chat-image-profile-field-v1` adds its column and backfills it in one transaction (#738). The add was its own autocommitted statement and `shouldRun` was "the column is missing", so an interruption before the backfill left every chat without the image profile its participants carried. A participants list that is not an array, or has an empty entry, no longer stops the run.
 - `add-memory-gate-fields-v1` adds its four columns and syncs `reinforcedImportance` in one transaction (#738). Each add was its own autocommitted statement, so an interruption after the last one left every memory at the 0.5 default and nothing re-ran the sync.
 - `add-chat-type-field-v1` checks for both of its columns and its index, and adds them in one transaction (#738). `shouldRun` looked only at `chatType`, so a run cut off after that column left `chats.helpPageUrl` and `idx_chats_chatType` missing for good.
+- `add-memory-tiers-v1` finishes a run that was cut off between its column adds (#738, #744). Its work check named `consolidatedFrom` whenever `tier` existed, so a run stopped between those two adds threw "no such column" at every later start, and the remaining columns, the index and `chats.otherExtractionWatermarkMessageId` were never added. The check now names only the columns that exist, and the whole run is one transaction.
 
 #### Dependencies
 
