@@ -43,6 +43,7 @@ import { addCharacterManifestoFieldMigration } from '../../../migrations/scripts
 import { addReadPropertiesFromDocumentStoreFieldMigration } from '../../../migrations/scripts/add-read-properties-from-document-store-field';
 import { addProjectDefaultImageProfileMigration } from '../../../migrations/scripts/add-project-default-image-profile';
 import { addRenderedMarkdownFieldMigration } from '../../../migrations/scripts/add-rendered-markdown-field';
+import { addAutoHousekeepingSettingsFieldMigration } from '../../../migrations/scripts/add-auto-housekeeping-settings-field';
 
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
 
@@ -56,6 +57,7 @@ const CASES: Array<[Migration, string, string, string]> = [
   [addReadPropertiesFromDocumentStoreFieldMigration, 'characters', 'readPropertiesFromDocumentStore', 'cutover-characters-to-vault-v1'],
   [addProjectDefaultImageProfileMigration, 'projects', 'defaultImageProfileId', 'cutover-projects-to-store-v1'],
   [addRenderedMarkdownFieldMigration, 'chats', 'renderedMarkdown', 'drop-chat-rendered-markdown-v1'],
+  [addAutoHousekeepingSettingsFieldMigration, 'chat_settings', 'autoHousekeepingSettings', 'move-memory-maintenance-settings-v1'],
 ];
 
 let db: any;
