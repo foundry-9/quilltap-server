@@ -32,6 +32,21 @@
  * `_doc_store_archive` sibling directory already exists, so re-running the
  * migration is a no-op for projects already handled.
  *
+ * Each project's store is built in one transaction on the mount index and
+ * committed before the directory is touched. A run cut off between the two
+ * finds the project's store at the next start and only finishes the
+ * archiving; it does not import the directory a second time.
+ *
+ * A file that cannot be imported stays in the project directory (see
+ * `archiveImportedFiles`), and a text file whose bytes are not UTF-8 is kept
+ * as a blob rather than decoded with replacement characters. A project that
+ * fails as a whole fails the migration, so the next start tries it again.
+ * The migration is deliberately not `resumable`: the provisioning migrations
+ * depend on the tables it creates.
+ *
+ * It writes the mount index in its pre-4.5 shape, so it stands down once the
+ * content split has happened (`legacyProjectImportCanRun`).
+ *
  * Migration ID: convert-project-files-to-document-stores-v1
  */
 
@@ -49,6 +64,12 @@ import {
   sqliteTableExists,
 } from '../lib/database-utils';
 import { alignDocMountPointsSchema, alignDocMountFileLinksSchema } from '../lib/mount-index-schema';
+import {
+  archiveImportedFiles,
+  decodeUtf8Exactly,
+  legacyProjectImportCanRun,
+  type WalkedProjectFile,
+} from '../lib/legacy-project-files';
 import { getFilesDir, getMountIndexDatabasePath } from '../../lib/paths';
 import { convertBufferToPlainText } from '../../lib/mount-index/converters';
 import { PROJECT_OWN_STORE_NAME_PREFIX } from '../../lib/mount-index/project-store-naming';
@@ -273,10 +294,7 @@ function guessMimeType(ext: string): string {
   }
 }
 
-interface WalkedFile {
-  relativePath: string;   // POSIX, no leading slash
-  absolutePath: string;
-}
+type WalkedFile = WalkedProjectFile;
 
 async function walkProjectDirectory(rootDir: string): Promise<WalkedFile[]> {
   const results: WalkedFile[] = [];
@@ -363,13 +381,21 @@ interface ImportCounts {
   errors: number;
 }
 
+interface ImportOutcome {
+  counts: ImportCounts;
+  /** Every file found in the project directory. */
+  files: WalkedProjectFile[];
+  /** Relative paths of the files the store now holds. */
+  imported: Set<string>;
+}
+
 async function importProjectDirectory(
   mountDb: DatabaseType,
   projectId: string,
   mountPointId: string,
   projectDir: string,
   outerTier?: { current: number; total: number; unit: string }
-): Promise<ImportCounts> {
+): Promise<ImportOutcome> {
   const counts: ImportCounts = {
     textDocuments: 0,
     blobsWithText: 0,
@@ -378,6 +404,7 @@ async function importProjectDirectory(
   };
 
   const files = await walkProjectDirectory(projectDir);
+  const imported = new Set<string>();
   let fileIndex = 0;
 
   const insertDocument = mountDb.prepare(
@@ -412,6 +439,9 @@ async function importProjectDirectory(
     } else {
       reportProgress(fileIndex, files.length, 'files');
     }
+    // One savepoint per file: a file that fails part-way leaves no rows
+    // behind, so "the store has a row for this path" means it was imported.
+    mountDb.exec('SAVEPOINT import_file');
     try {
       const bytes = await fsPromises.readFile(file.absolutePath);
       const ext = path.extname(file.relativePath);
@@ -423,9 +453,11 @@ async function importProjectDirectory(
       const lastModified = stat.mtime.toISOString();
       const now = nowIso();
       const classification = classifyExtension(ext);
+      // Text whose bytes are not UTF-8 is kept whole as a blob.
+      const content = classification.kind === 'text' ? decodeUtf8Exactly(bytes) : null;
+      const blobType: BlobFileType = classification.kind === 'blob' ? classification.type : 'blob';
 
-      if (classification.kind === 'text') {
-        const content = bytes.toString('utf-8');
+      if (classification.kind === 'text' && content !== null) {
         const sha = sha256String(content);
         insertDocument.run(
           randomUUID(),
@@ -467,9 +499,9 @@ async function importProjectDirectory(
         let extractionStatus: 'none' | 'converted' | 'failed' = 'none';
         let extractionError: string | null = null;
 
-        if (classification.type === 'pdf' || classification.type === 'docx') {
+        if (blobType === 'pdf' || blobType === 'docx') {
           try {
-            const text = await convertBufferToPlainText(bytes, classification.type);
+            const text = await convertBufferToPlainText(bytes, blobType);
             if (text && text.trim().length > 0) {
               extractedText = text;
               extractedTextSha256 = sha256String(text);
@@ -508,7 +540,7 @@ async function importProjectDirectory(
           mountPointId,
           file.relativePath,
           fileName,
-          classification.type,
+          blobType,
           sha,
           bytes.length,
           lastModified,
@@ -523,7 +555,11 @@ async function importProjectDirectory(
         if (hasText) counts.blobsWithText += 1;
         else counts.blobsWithoutText += 1;
       }
+      mountDb.exec('RELEASE import_file');
+      imported.add(file.relativePath);
     } catch (err) {
+      mountDb.exec('ROLLBACK TO import_file');
+      mountDb.exec('RELEASE import_file');
       counts.errors += 1;
       logger.warn('Failed to import file into project document store', {
         context: 'migration.convert-project-files-to-document-stores',
@@ -535,7 +571,7 @@ async function importProjectDirectory(
     }
   }
 
-  return counts;
+  return { counts, files, imported };
 }
 
 function uniqueMountPointName(mountDb: DatabaseType, desiredName: string): string {
@@ -563,11 +599,13 @@ function updateMountPointTotals(mountDb: DatabaseType, mountPointId: string): vo
 // Migration
 // ============================================================================
 
+const LOG_CONTEXT = 'migration.convert-project-files-to-document-stores';
+
 export const convertProjectFilesToDocumentStoresMigration: Migration = {
   id: 'convert-project-files-to-document-stores-v1',
   description:
     'Convert each project\'s on-disk file storage into a database-backed Scriptorium document store and archive the original directory',
-  introducedInVersion: '4.4.0',
+  introducedInVersion: '4.3.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {
@@ -579,14 +617,15 @@ export const convertProjectFilesToDocumentStoresMigration: Migration = {
 
     const db = getSQLiteDatabase();
     const projects = db.prepare(`SELECT id FROM "projects"`).all() as Array<{ id: string }>;
-    for (const { id } of projects) {
+    const hasLegacyDirectory = projects.some(({ id }) => {
       const projectDir = path.join(filesDir, id);
-      const archiveDir = `${projectDir}_doc_store_archive`;
-      if (fs.existsSync(projectDir) && !fs.existsSync(archiveDir)) {
-        return true;
-      }
-    }
-    return false;
+      return fs.existsSync(projectDir) && !fs.existsSync(`${projectDir}_doc_store_archive`);
+    });
+    if (!hasLegacyDirectory) return false;
+
+    // A legacy project directory can appear on a current instance too; there
+    // the mount index is already split and this import cannot write it.
+    return legacyProjectImportCanRun(LOG_CONTEXT);
   },
 
   async run(): Promise<MigrationResult> {
@@ -594,6 +633,7 @@ export const convertProjectFilesToDocumentStoresMigration: Migration = {
 
     let mountDb: DatabaseType | null = null;
     let projectsMigrated = 0;
+    let filesLeftInPlace = 0;
     const failedProjects: Array<{ projectId: string; error: string }> = [];
 
     try {
@@ -633,24 +673,37 @@ export const convertProjectFilesToDocumentStoresMigration: Migration = {
          (id, projectId, mountPointId, createdAt, updatedAt)
          VALUES (?, ?, ?, ?, ?)`
       );
-      const deleteMountPointStmt = mountDb.prepare(
-        `DELETE FROM "doc_mount_points" WHERE id = ?`
+      // A store an earlier, cut-off run of this migration committed for the
+      // project: database-backed, linked to it, and carrying the name this
+      // migration gives.
+      const earlierStoreStmt = mountDb.prepare(
+        `SELECT mp.id AS id FROM "project_doc_mount_links" l
+           JOIN "doc_mount_points" mp ON mp.id = l.mountPointId
+          WHERE l.projectId = ? AND mp.mountType = 'database'
+            AND substr(mp.name, 1, length(?)) = ?
+          ORDER BY mp.createdAt LIMIT 1`
       );
-      const deleteDocsStmt = mountDb.prepare(
-        `DELETE FROM "doc_mount_documents" WHERE mountPointId = ?`
+      const storeHoldsPathStmt = mountDb.prepare(
+        `SELECT 1 FROM "doc_mount_files" WHERE mountPointId = ? AND relativePath = ?`
       );
-      const deleteFilesStmt = mountDb.prepare(
-        `DELETE FROM "doc_mount_files" WHERE mountPointId = ?`
-      );
-      const deleteFoldersStmt = mountDb.prepare(
-        `DELETE FROM "doc_mount_folders" WHERE mountPointId = ?`
-      );
-      const deleteBlobsStmt = mountDb.prepare(
-        `DELETE FROM "doc_mount_blobs" WHERE mountPointId = ?`
-      );
-      const deleteLinkStmt = mountDb.prepare(
-        `DELETE FROM "project_doc_mount_links" WHERE mountPointId = ?`
-      );
+
+      /**
+       * Archive what the store holds, leaving in the project directory what
+       * it does not. The archive directory is this migration's "done" marker,
+       * so it is made even when there was nothing to move.
+       */
+      const archiveProject = async (
+        projectDir: string,
+        archiveDir: string,
+        files: WalkedProjectFile[],
+        wasImported: (relativePath: string) => boolean
+      ): Promise<number> => {
+        const outcome = await archiveImportedFiles(projectDir, archiveDir, files, wasImported, LOG_CONTEXT);
+        if (outcome.leftInPlace.length > 0) {
+          await fsPromises.mkdir(archiveDir, { recursive: true });
+        }
+        return outcome.leftInPlace.length;
+      };
 
       let projectIndex = 0;
       for (const project of projects) {
@@ -670,11 +723,50 @@ export const convertProjectFilesToDocumentStoresMigration: Migration = {
           continue;
         }
 
+        try {
+          const earlier = earlierStoreStmt.get(
+            project.id,
+            PROJECT_OWN_STORE_NAME_PREFIX,
+            PROJECT_OWN_STORE_NAME_PREFIX
+          ) as { id: string } | undefined;
+          if (earlier) {
+            // An earlier run committed this project's store and was cut off
+            // before the directory was archived. Finish that; importing again
+            // would build a second store.
+            const files = await walkProjectDirectory(projectDir);
+            const leftInPlace = await archiveProject(projectDir, archiveDir, files, (relativePath) =>
+              storeHoldsPathStmt.get(earlier.id, relativePath) !== undefined
+            );
+            filesLeftInPlace += leftInPlace;
+            projectsMigrated += 1;
+            logger.info('Finished archiving a project directory an earlier run had imported', {
+              context: LOG_CONTEXT,
+              projectId: project.id,
+              mountPointId: earlier.id,
+              leftInPlace,
+            });
+            continue;
+          }
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          failedProjects.push({ projectId: project.id, error: message });
+          logger.error('Failed to finish archiving a project directory; it will be tried again', {
+            context: LOG_CONTEXT,
+            projectId: project.id,
+            error: message,
+          });
+          continue;
+        }
+
         const mountPointId = randomUUID();
         const desiredName = `${PROJECT_OWN_STORE_NAME_PREFIX}${(project.name || 'Untitled').trim()}`.slice(0, 200);
         const mountPointName = uniqueMountPointName(mountDb, desiredName);
         const now = nowIso();
 
+        // The store is built in one transaction: a failure, or a process that
+        // dies part-way, leaves nothing of it behind.
+        let outcome: ImportOutcome;
+        mountDb.exec('BEGIN IMMEDIATE');
         try {
           insertMountPointStmt.run(
             mountPointId,
@@ -685,7 +777,7 @@ export const convertProjectFilesToDocumentStoresMigration: Migration = {
             now
           );
 
-          const counts = await importProjectDirectory(
+          outcome = await importProjectDirectory(
             mountDb,
             project.id,
             mountPointId,
@@ -696,71 +788,81 @@ export const convertProjectFilesToDocumentStoresMigration: Migration = {
           insertLinkStmt.run(randomUUID(), project.id, mountPointId, now, now);
 
           updateMountPointTotals(mountDb, mountPointId);
-
-          // Final safety gate — only rename the on-disk directory after every
-          // database write has succeeded. If the rename itself fails, roll
-          // back the mount-point rows so a retry starts clean.
-          try {
-            await fsPromises.rename(projectDir, archiveDir);
-          } catch (renameErr) {
-            const renameMsg = renameErr instanceof Error ? renameErr.message : String(renameErr);
-            logger.error('Failed to rename project directory after import', {
-              context: 'migration.convert-project-files-to-document-stores',
-              projectId: project.id,
-              mountPointId,
-              projectDir,
-              archiveDir,
-              error: renameMsg,
-            });
-            deleteLinkStmt.run(mountPointId);
-            deleteBlobsStmt.run(mountPointId);
-            deleteFoldersStmt.run(mountPointId);
-            deleteDocsStmt.run(mountPointId);
-            deleteFilesStmt.run(mountPointId);
-            deleteMountPointStmt.run(mountPointId);
-            throw renameErr;
-          }
-
-          projectsMigrated += 1;
-          logger.info('Migrated project file storage to document store', {
-            context: 'migration.convert-project-files-to-document-stores',
-            projectId: project.id,
-            mountPointId,
-            mountPointName,
-            textDocuments: counts.textDocuments,
-            blobsWithText: counts.blobsWithText,
-            blobsWithoutText: counts.blobsWithoutText,
-            errors: counts.errors,
-          });
+          mountDb.exec('COMMIT');
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
-          failedProjects.push({ projectId: project.id, error: message });
           try {
-            deleteLinkStmt.run(mountPointId);
-            deleteBlobsStmt.run(mountPointId);
-            deleteFoldersStmt.run(mountPointId);
-            deleteDocsStmt.run(mountPointId);
-            deleteFilesStmt.run(mountPointId);
-            deleteMountPointStmt.run(mountPointId);
-          } catch (cleanupErr) {
-            logger.warn('Failed to clean up partial migration state', {
-              context: 'migration.convert-project-files-to-document-stores',
+            mountDb.exec('ROLLBACK');
+          } catch (rollbackErr) {
+            logger.warn('Failed to roll back a partial project import', {
+              context: LOG_CONTEXT,
               projectId: project.id,
               mountPointId,
-              error: cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr),
+              error: rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr),
             });
           }
+          failedProjects.push({ projectId: project.id, error: message });
           logger.error('Project file storage migration failed; continuing with remaining projects', {
-            context: 'migration.convert-project-files-to-document-stores',
+            context: LOG_CONTEXT,
             projectId: project.id,
             error: message,
           });
+          continue;
         }
+
+        // The store is committed; only now is the directory touched. If this
+        // fails the store stays, and the next start finishes the archiving
+        // through the earlier-store branch above.
+        try {
+          const leftInPlace = await archiveProject(projectDir, archiveDir, outcome.files, (relativePath) =>
+            outcome.imported.has(relativePath)
+          );
+          filesLeftInPlace += leftInPlace;
+        } catch (archiveErr) {
+          const archiveMsg = archiveErr instanceof Error ? archiveErr.message : String(archiveErr);
+          failedProjects.push({ projectId: project.id, error: archiveMsg });
+          logger.error('Failed to archive project directory after import; it will be tried again', {
+            context: LOG_CONTEXT,
+            projectId: project.id,
+            mountPointId,
+            projectDir,
+            archiveDir,
+            error: archiveMsg,
+          });
+          continue;
+        }
+
+        projectsMigrated += 1;
+        logger.info('Migrated project file storage to document store', {
+          context: LOG_CONTEXT,
+          projectId: project.id,
+          mountPointId,
+          mountPointName,
+          textDocuments: outcome.counts.textDocuments,
+          blobsWithText: outcome.counts.blobsWithText,
+          blobsWithoutText: outcome.counts.blobsWithoutText,
+          errors: outcome.counts.errors,
+        });
       }
 
-      const message = failedProjects.length === 0
-        ? `Converted ${projectsMigrated} project file directory(ies) to document stores`
-        : `Converted ${projectsMigrated} project directory(ies); ${failedProjects.length} failed: ${failedProjects.map(f => `${f.projectId}: ${f.error}`).join('; ')}`;
+      const leftNote = filesLeftInPlace > 0
+        ? `; ${filesLeftInPlace} file(s) could not be imported and stay in their project directories`
+        : '';
+      if (failedProjects.length > 0) {
+        const failures = failedProjects.map(f => `${f.projectId}: ${f.error}`).join('; ');
+        // Not recorded, so the next start tries the failed projects again.
+        return {
+          id: 'convert-project-files-to-document-stores-v1',
+          success: false,
+          itemsAffected: projectsMigrated,
+          message: `Converted ${projectsMigrated} project directory(ies); ${failedProjects.length} failed${leftNote}`,
+          error: failures,
+          durationMs: Date.now() - startTime,
+          timestamp: new Date().toISOString(),
+        };
+      }
+
+      const message = `Converted ${projectsMigrated} project file directory(ies) to document stores${leftNote}`;
 
       return {
         id: 'convert-project-files-to-document-stores-v1',
