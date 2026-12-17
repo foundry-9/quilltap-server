@@ -47,12 +47,18 @@ export const addProfileSupportsImageUploadFieldMigration: Migration = {
 
     try {
       const db = getSQLiteDatabase();
-      db.exec('ALTER TABLE "connection_profiles" ADD COLUMN "supportsImageUpload" INTEGER DEFAULT 0');
 
+      // The column and its seed land together or not at all. The add used to
+      // commit on its own with "the column is missing" as the only test of
+      // done, so a run cut off before the seed left the vision providers'
+      // profiles at 0 for good (#749).
       const placeholders = VISION_SEED_PROVIDERS.map(() => '?').join(',');
-      const seedResult = db
-        .prepare(`UPDATE "connection_profiles" SET "supportsImageUpload" = 1 WHERE "provider" IN (${placeholders})`)
-        .run(...VISION_SEED_PROVIDERS);
+      const seedResult = db.transaction(() => {
+        db.exec('ALTER TABLE "connection_profiles" ADD COLUMN "supportsImageUpload" INTEGER DEFAULT 0');
+        return db
+          .prepare(`UPDATE "connection_profiles" SET "supportsImageUpload" = 1 WHERE "provider" IN (${placeholders})`)
+          .run(...VISION_SEED_PROVIDERS);
+      })();
 
       const columns = getSQLiteTableColumns('connection_profiles');
       const hasColumn = columns.some((col) => col.name === 'supportsImageUpload');
