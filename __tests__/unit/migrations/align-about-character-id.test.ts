@@ -31,10 +31,14 @@ jest.mock('../../../migrations/lib/database-utils', () => {
 
 import type { Migration } from '../../../migrations/types';
 import { alignAboutCharacterIdMigration } from '../../../migrations/scripts/align-about-character-id';
+import { alignAboutCharacterIdV2Migration } from '../../../migrations/scripts/align-about-character-id-v2';
 
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
 
-const PASSES: Array<[string, Migration]> = [['v1', alignAboutCharacterIdMigration]];
+const PASSES: Array<[string, Migration]> = [
+  ['v1', alignAboutCharacterIdMigration],
+  ['v2', alignAboutCharacterIdV2Migration],
+];
 
 let db: any;
 
