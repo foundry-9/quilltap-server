@@ -13,14 +13,27 @@
  * flips a column to `0`. Non-markdown links keep the permissive defaults — they
  * carry no frontmatter.
  *
- * Backfill is required (committed decision): existing protected documents — the
- * reference being `Roleplay/ad-Daiat/ad-Daiat Recurring Scenarios.md` — must be
- * shielded the instant the release lands, not on their next reindex. For every
- * markdown link we read the current bytes (the file on disk for filesystem
- * mounts; `doc_mount_documents.content` for database-backed mounts), parse the
- * policy, and write the columns. When a document resolves to `embed:false` we
- * also NULL its chunks' embeddings so an already-indexed document is stripped
- * of its vectors on upgrade.
+ * Backfill is required (committed decision): a document its author already
+ * closed in frontmatter must be shielded the instant the release lands, not
+ * on its next reindex. For every markdown link that still has a flag open we
+ * read the current bytes (the file on disk for filesystem mounts;
+ * `doc_mount_documents.content` for database-backed mounts), parse the
+ * policy, and close whatever the frontmatter closes. When a document resolves
+ * to `embed:false` we also NULL its chunks' embeddings so an already-indexed
+ * document is stripped of its vectors on upgrade.
+ *
+ * The backfill only ever closes a flag, never opens one, the same rule the
+ * scanner follows for an unchanged file. That makes it safe to run against a
+ * database whose columns already exist and already carry decisions (a path
+ * that closes a file, a caller's explicit choice), which is what lets the
+ * ledger, not the columns, say whether this migration is done:
+ *
+ *   - a run cut off after the columns were added but before the backfill
+ *     finished used to read as done at the next start (#738);
+ *   - a database whose columns were added by another migration's schema
+ *     alignment never got the backfill at all (#713).
+ *
+ * Both now run the backfill, once, the next time they start.
  *
  * Migration ID: add-doc-mount-file-policy-flags-v1
  */
@@ -81,6 +94,9 @@ interface MarkdownLinkRow {
   mountPointId: string;
   relativePath: string;
   source: string;
+  allowEmbed: number;
+  allowCharacterRead: number;
+  allowCharacterWrite: number;
 }
 
 export const addDocMountFilePolicyFlagsMigration: Migration = {
@@ -96,9 +112,12 @@ export const addDocMountFilePolicyFlagsMigration: Migration = {
     const db = openMountIndexDb();
     if (!db) return false;
     try {
-      if (!tableExists(db, 'doc_mount_file_links')) return false;
-      // Run only while any of the three columns is still missing.
-      return POLICY_COLUMNS.some(col => !hasColumn(db, 'doc_mount_file_links', col.name));
+      // The ledger says when this is done, not the columns: they can exist
+      // with the backfill unfinished, or never started (see the header). The
+      // runner asks only while the migration is unrecorded, and the backfill
+      // only ever closes flags, so running it against columns that already
+      // exist is safe.
+      return tableExists(db, 'doc_mount_file_links');
     } finally {
       try { db.close(); } catch { /* ignore */ }
     }
@@ -151,10 +170,13 @@ export const addDocMountFilePolicyFlagsMigration: Migration = {
       });
       const markdownLinks = !hasFiles ? [] : db.prepare(
         `SELECT l.id AS id, l.fileId AS fileId, l.mountPointId AS mountPointId,
-                l.relativePath AS relativePath, f.source AS source
+                l.relativePath AS relativePath, f.source AS source,
+                l.allowEmbed AS allowEmbed, l.allowCharacterRead AS allowCharacterRead,
+                l.allowCharacterWrite AS allowCharacterWrite
          FROM doc_mount_file_links l
          JOIN doc_mount_files f ON f.id = l.fileId
-         WHERE f.fileType = 'markdown'`
+         WHERE f.fileType = 'markdown'
+           AND (l.allowEmbed != 0 OR l.allowCharacterRead != 0 OR l.allowCharacterWrite != 0)`
       ).all() as MarkdownLinkRow[];
 
       const total = markdownLinks.length;
@@ -201,21 +223,28 @@ export const addDocMountFilePolicyFlagsMigration: Migration = {
         const content = readContent(link);
         if (content !== null) {
           const policy = policyFromContent(content);
-          const now = new Date().toISOString();
-          updatePolicyStmt.run(
-            policy.embed ? 1 : 0,
-            policy.characterRead ? 1 : 0,
-            policy.characterWrite ? 1 : 0,
-            now,
-            link.id
-          );
-          if (!policy.embed || !policy.characterRead || !policy.characterWrite) {
-            documentsProtected += 1;
-          }
-          if (!policy.embed && nullEmbeddingsStmt) {
-            const res = nullEmbeddingsStmt.run(link.id);
-            if (res.changes > 0) documentsDeEmbedded += 1;
-          }
+          // Close what the frontmatter closes; leave a flag that is already
+          // closed alone, whatever the frontmatter says.
+          const allowEmbed = link.allowEmbed !== 0 && policy.embed ? 1 : 0;
+          const allowCharacterRead = link.allowCharacterRead !== 0 && policy.characterRead ? 1 : 0;
+          const allowCharacterWrite = link.allowCharacterWrite !== 0 && policy.characterWrite ? 1 : 0;
+          const closesSomething =
+            allowEmbed !== (link.allowEmbed !== 0 ? 1 : 0) ||
+            allowCharacterRead !== (link.allowCharacterRead !== 0 ? 1 : 0) ||
+            allowCharacterWrite !== (link.allowCharacterWrite !== 0 ? 1 : 0);
+          // The flags and the vectors they retire change together, so a run
+          // cut off here never leaves a document closed to embedding with
+          // its vectors still in place.
+          db.transaction(() => {
+            if (closesSomething) {
+              updatePolicyStmt.run(allowEmbed, allowCharacterRead, allowCharacterWrite, new Date().toISOString(), link.id);
+              documentsProtected += 1;
+            }
+            if (!policy.embed && nullEmbeddingsStmt) {
+              const res = nullEmbeddingsStmt.run(link.id);
+              if (res.changes > 0) documentsDeEmbedded += 1;
+            }
+          })();
         }
 
         // Throttled progress; safe to call every iteration.

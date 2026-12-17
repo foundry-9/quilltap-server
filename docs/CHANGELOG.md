@@ -67,6 +67,7 @@
 - `add-profile-multi-character-prefill-field-v1` adds its column and backfills it in one transaction (#738). The add committed on its own, so a run cut off before the backfill left Anthropic profiles on the default of 1, a prefill that provider rejects.
 - `add-connection-profile-sort-index-v1` adds its column and works out the initial ordering in one transaction (#738). A run cut off between the two left every profile at 0 and the ordering was never set.
 - `create-outfit-presets-and-archive-v1` checks for both the `outfit_presets` table and `wardrobe_items.archivedAt`, and does both in one transaction (#738). `shouldRun` looked only at the table, so a run cut off after creating it never added the column. It also stands down once `drop-outfit-presets-table-v1` is recorded, instead of creating the retired table again on a database that never recorded it.
+- `add-doc-mount-file-policy-flags-v1` runs its frontmatter backfill whenever it is unrecorded, not only while its columns are missing (#738, #713). A run cut off after the columns were added, and any database whose columns were added first by another migration's schema alignment, used to skip the backfill for good: documents marked `character_read: false` stayed readable to characters and documents marked `embed: false` kept their vectors. The backfill now only closes flags and never opens one, so it is safe over columns that already hold decisions; affected instances run it once at their next start.
 
 #### Dependencies
 
