@@ -540,4 +540,97 @@ describe('collapse-duplicate-avatar-rolls-v1', () => {
     seedRoll('only', PROMPT_A, '2026-01-01T00:00:00.000Z');
     expect(await collapseDuplicateAvatarRollsMigration.shouldRun()).toBe(true);
   });
+  describe('#732: owners, survivors with bytes, and victims that would not go', () => {
+    /** Give the fixture the owner columns the avatar job fills. */
+    function withOwners(owners: Record<string, { tags?: string[]; linkedTo?: string[] }>) {
+      mainDb.exec('ALTER TABLE "files" ADD COLUMN "tags" TEXT; ALTER TABLE "files" ADD COLUMN "linkedTo" TEXT;');
+      const update = mainDb.prepare('UPDATE files SET tags = ?, linkedTo = ? WHERE id = ?');
+      for (const [id, owner] of Object.entries(owners)) {
+        update.run(JSON.stringify(owner.tags ?? []), JSON.stringify(owner.linkedTo ?? []), id);
+      }
+    }
+
+    it('never collapses one character\'s rolls into another\'s', async () => {
+      mainDb.prepare('INSERT INTO characters (id) VALUES (?), (?)').run('char-a', 'char-b');
+      seedRoll('a-old', PROMPT_A, '2026-01-01T00:00:00.000Z');
+      seedRoll('a-new', PROMPT_A, '2026-02-01T00:00:00.000Z');
+      seedRoll('b-only', PROMPT_A, '2026-06-01T00:00:00.000Z');
+      seedRoll('b-linked', PROMPT_B, '2026-06-01T00:00:00.000Z');
+      seedRoll('a-linked', PROMPT_B, '2026-07-01T00:00:00.000Z');
+      withOwners({
+        'a-old': { tags: ['char-a'] },
+        'a-new': { tags: ['char-a'] },
+        'b-only': { tags: ['char-b'] },
+        // The photos migration stripped these rows' tags; linkedTo still names the character.
+        'b-linked': { linkedTo: ['chat-1', 'char-b'] },
+        'a-linked': { linkedTo: ['chat-2', 'char-a'] },
+      });
+
+      const result = await collapseDuplicateAvatarRollsMigration.run();
+
+      expect(result.success).toBe(true);
+      expect(fileIds()).toEqual(['a-linked', 'a-new', 'b-linked', 'b-only']);
+      const key = deriveLegacyAvatarCacheKey({ modelName: MODEL, prompt: PROMPT_A });
+      expect(keyOf('a-new')).toBe(key);
+      expect(keyOf('b-only')).toBe(key);
+    });
+
+    it('keeps the newest roll that still has its bytes', async () => {
+      seedRoll('old', PROMPT_A, '2026-01-01T00:00:00.000Z');
+      seedRoll('new-no-bytes', PROMPT_A, '2026-06-01T00:00:00.000Z');
+      mountDb.prepare('DELETE FROM doc_mount_blobs WHERE id = ?').run('blob-new-no-bytes');
+      mainDb
+        .prepare('INSERT INTO chats (id, characterAvatars) VALUES (?, ?)')
+        .run('chat-1', JSON.stringify({ [CHARACTER]: { imageId: 'new-no-bytes' } }));
+
+      const result = await collapseDuplicateAvatarRollsMigration.run();
+
+      expect(result.success).toBe(true);
+      expect(fileIds()).toEqual(['old']);
+      expect(mountDb.prepare('SELECT id FROM doc_mount_blobs').all()).toEqual([{ id: 'blob-old' }]);
+      const avatars = JSON.parse(
+        (mainDb.prepare('SELECT characterAvatars FROM chats WHERE id = ?').get('chat-1') as { characterAvatars: string })
+          .characterAvatars,
+      );
+      expect(avatars[CHARACTER].imageId).toBe('old');
+    });
+
+    it('reports failure, so the next start retries, when a duplicate could not be removed', async () => {
+      seedRoll('old', PROMPT_A, '2026-01-01T00:00:00.000Z');
+      seedRoll('new', PROMPT_A, '2026-06-01T00:00:00.000Z');
+      mountDb.exec(`
+        CREATE TRIGGER "refuse_link_delete" BEFORE DELETE ON "doc_mount_file_links"
+        BEGIN SELECT RAISE(ABORT, 'link delete refused'); END;
+      `);
+
+      const result = await collapseDuplicateAvatarRollsMigration.run();
+
+      expect(collapseDuplicateAvatarRollsMigration.resumable).toBe(true);
+      expect(result.success).toBe(false);
+      expect(fileIds()).toEqual(['new', 'old']);
+      expect(keyOf('old')).toBeNull();
+      await expect(collapseDuplicateAvatarRollsMigration.shouldRun()).resolves.toBe(true);
+
+      // With the obstacle gone, the retry finishes the pair.
+      mountDb.exec('DROP TRIGGER "refuse_link_delete"');
+      const retry = await collapseDuplicateAvatarRollsMigration.run();
+      expect(retry.success).toBe(true);
+      expect(fileIds()).toEqual(['new']);
+    });
+
+    it('does not fail on a mount index that has no content tables (#713)', async () => {
+      seedRoll('old', PROMPT_A, '2026-01-01T00:00:00.000Z');
+      seedRoll('new', PROMPT_A, '2026-06-01T00:00:00.000Z');
+      mountDb.exec(`
+        DROP TABLE "doc_mount_chunks"; DROP TABLE "doc_mount_file_links";
+        DROP TABLE "doc_mount_blobs"; DROP TABLE "doc_mount_documents"; DROP TABLE "doc_mount_files";
+        CREATE TABLE "doc_mount_points" ("id" TEXT PRIMARY KEY);
+      `);
+
+      const result = await collapseDuplicateAvatarRollsMigration.run();
+
+      expect(result.success).toBe(true);
+      expect(fileIds()).toEqual(['new']);
+    });
+  });
 });

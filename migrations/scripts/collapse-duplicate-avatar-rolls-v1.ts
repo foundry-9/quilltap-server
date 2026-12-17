@@ -78,12 +78,28 @@ interface AvatarRow {
   generationKey: string | null;
   storageKey: string | null;
   createdAt: string;
+  /** JSON arrays of ids; null where the column does not exist. */
+  tags: string | null;
+  linkedTo: string | null;
+}
+
+function hasColumn(db: DatabaseType, table: string, column: string): boolean {
+  return (db.prepare(`PRAGMA table_info("${table}")`).all() as Array<{ name: string }>).some(
+    (c) => c.name === column,
+  );
+}
+
+function hasTable(db: DatabaseType, table: string): boolean {
+  return db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(table) !== undefined;
 }
 
 function selectAvatarRows(db: DatabaseType): AvatarRow[] {
+  const tags = hasColumn(db, 'files', 'tags') ? 'tags' : 'NULL';
+  const linkedTo = hasColumn(db, 'files', 'linkedTo') ? 'linkedTo' : 'NULL';
   return db
     .prepare(
-      `SELECT id, generationPrompt, generationModel, generationKey, storageKey, createdAt
+      `SELECT id, generationPrompt, generationModel, generationKey, storageKey, createdAt,
+              ${tags} AS tags, ${linkedTo} AS linkedTo
          FROM files
         WHERE ${AVATAR_FILENAME_PREDICATE}
           AND category = 'IMAGE'
@@ -91,6 +107,36 @@ function selectAvatarRows(db: DatabaseType): AvatarRow[] {
           AND generationPrompt != ''`
     )
     .all() as AvatarRow[];
+}
+
+function parseIdList(json: string | null): string[] {
+  if (!json) return [];
+  try {
+    const parsed = JSON.parse(json) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The character a roll was painted for: the character ids among its `tags`
+ * (the avatar job writes `tags: [characterId]`), else among its `linkedTo`
+ * (`[chatId, characterId]`). Empty when the row names none.
+ *
+ * The cache key is the prompt and the model, and two characters can share
+ * both (a duplicated or cloned character has the same description and
+ * outfit). Grouping by the key alone made every roll of one character a
+ * victim of the other's (#732); the runtime lookup refuses to cross
+ * characters (`lookupCachedAvatar`), and so must the collapse.
+ */
+export function avatarRollOwner(
+  row: { tags: string | null; linkedTo: string | null },
+  characterIds: ReadonlySet<string>,
+): string {
+  const fromTags = parseIdList(row.tags).filter((id) => characterIds.has(id));
+  const owners = fromTags.length > 0 ? fromTags : parseIdList(row.linkedTo).filter((id) => characterIds.has(id));
+  return [...new Set(owners)].sort().join(',');
 }
 
 /** `mount-blob:<mountPointId>:<blobId>` → its two halves, or null for any other shape. */
@@ -179,6 +225,11 @@ function dropVictimRollLink(
   blobId: string,
   rollMountPointId: string | null
 ): { linkDropped: boolean; bytesFreed: boolean } {
+  // The mount index's tables are created on first access, after the
+  // migrations (#713): with no blobs or links table this roll has nothing here.
+  if (!hasTable(mountDb, 'doc_mount_blobs') || !hasTable(mountDb, 'doc_mount_file_links')) {
+    return { linkDropped: false, bytesFreed: false };
+  }
   const blob = mountDb
     .prepare('SELECT fileId FROM doc_mount_blobs WHERE id = ?')
     .get(blobId) as { fileId: string } | undefined;
@@ -198,7 +249,9 @@ function dropVictimRollLink(
     ) ?? null;
 
   if (rollLink) {
-    mountDb.prepare('DELETE FROM doc_mount_chunks WHERE linkId = ?').run(rollLink.id);
+    if (hasTable(mountDb, 'doc_mount_chunks')) {
+      mountDb.prepare('DELETE FROM doc_mount_chunks WHERE linkId = ?').run(rollLink.id);
+    }
     mountDb.prepare('DELETE FROM doc_mount_file_links WHERE id = ?').run(rollLink.id);
   }
 
@@ -370,9 +423,30 @@ export const collapseDuplicateAvatarRollsMigration: Migration = {
 
       const rows = selectAvatarRows(db);
 
+      const characterIds = new Set(
+        hasTable(db, 'characters')
+          ? (db.prepare('SELECT id FROM characters').all() as Array<{ id: string }>).map((r) => r.id)
+          : [],
+      );
+
+      // Whether a roll's bytes can still be read. Only a `mount-blob:` key can
+      // be checked here; anything else is taken to have them.
+      const blobExists =
+        mountDb && hasTable(mountDb, 'doc_mount_blobs')
+          ? mountDb.prepare('SELECT 1 FROM doc_mount_blobs WHERE id = ?')
+          : null;
+      const hasBytes = (row: AvatarRow): boolean => {
+        const blobId = blobIdFromStorageKey(row.storageKey);
+        if (!blobId || !blobExists) return true;
+        return blobExists.get(blobId) !== undefined;
+      };
+
       // Group by the v0 key: the most faithful reconstruction available for a
-      // row generated before the cache existed.
+      // row generated before the cache existed. A group is one character's
+      // rolls of one configuration; the key stored on the rows stays the
+      // configuration's alone.
       const groups = new Map<string, AvatarRow[]>();
+      const keyOfGroup = new Map<string, string>();
       for (let i = 0; i < rows.length; i += 1) {
         const row = rows[i];
         reportProgress(i + 1, rows.length, 'portraits examined');
@@ -380,9 +454,11 @@ export const collapseDuplicateAvatarRollsMigration: Migration = {
           modelName: row.generationModel,
           prompt: row.generationPrompt ?? '',
         });
-        const bucket = groups.get(key);
+        const groupId = `${key}\u0000${avatarRollOwner(row, characterIds)}`;
+        keyOfGroup.set(groupId, key);
+        const bucket = groups.get(groupId);
         if (bucket) bucket.push(row);
-        else groups.set(key, [row]);
+        else groups.set(groupId, [row]);
       }
 
       // Survivor per group, and the victim → survivor remap driving every
@@ -397,11 +473,23 @@ export const collapseDuplicateAvatarRollsMigration: Migration = {
       // fact makes a perfectly correct keep look like an unexplained duplicate.
       const protectedKept: string[] = [];
 
-      for (const [key, bucket] of groups) {
+      for (const [groupId, bucket] of groups) {
+        const key = keyOfGroup.get(groupId) as string;
         const ordered = [...bucket].sort((a, b) =>
           String(b.createdAt).localeCompare(String(a.createdAt))
         );
-        const [survivor, ...rest] = ordered;
+        // The newest roll whose bytes are still there. Every reference is
+        // about to be repointed at the survivor, and the others' bytes freed:
+        // a survivor with no bytes would leave the whole group showing nothing.
+        const survivor = ordered.find(hasBytes) ?? ordered[0];
+        if (survivor !== ordered[0]) {
+          logger.info('Newest avatar roll has no bytes; keeping the newest one that has', {
+            context: 'migration.collapse-duplicate-avatar-rolls',
+            newestFileId: ordered[0].id,
+            survivorFileId: survivor.id,
+          });
+        }
+        const rest = ordered.filter((row) => row !== survivor);
         survivors.push({ id: survivor.id, key });
         for (const victim of rest) {
           const blobId = blobIdFromStorageKey(victim.storageKey);
@@ -580,6 +668,7 @@ export const collapseDuplicateAvatarRollsMigration: Migration = {
       let blobsDeleted = 0;
 
       let albumCopiesKept = 0;
+      let victimsLeft = 0;
 
       for (let i = 0; i < victims.length; i += 1) {
         const victim = victims[i];
@@ -601,8 +690,10 @@ export const collapseDuplicateAvatarRollsMigration: Migration = {
               albumCopiesKept += 1;
             }
           } catch (error) {
-            // A blob that refuses to go is not a reason to abandon the pass;
-            // the files row stays too, and the next run retries the pair.
+            // A blob that refuses to go is not a reason to abandon the pass.
+            // The files row stays too, unkeyed, and the pass reports failure
+            // below so that the next boot runs again and retries the pair.
+            victimsLeft += 1;
             logger.warn('Failed to delete avatar blob, leaving its file row in place', {
               context: 'migration.collapse-duplicate-avatar-rolls',
               fileId: victim.id,
@@ -635,6 +726,20 @@ export const collapseDuplicateAvatarRollsMigration: Migration = {
       });
 
       reportCensus(db, protectedKept);
+
+      if (victimsLeft > 0) {
+        // No ledger row: this migration is resumable, the victims left behind
+        // are still unkeyed, so the next boot's shouldRun finds them (#732).
+        return {
+          id: MIGRATION_ID,
+          success: false,
+          itemsAffected: rows.length - victimsLeft,
+          message: `Collapsed avatar rolls, but ${victimsLeft} duplicate(s) could not be removed; the next start retries`,
+          error: `${victimsLeft} duplicate avatar roll(s) could not be removed`,
+          durationMs,
+          timestamp: new Date().toISOString(),
+        };
+      }
 
       return {
         id: MIGRATION_ID,
