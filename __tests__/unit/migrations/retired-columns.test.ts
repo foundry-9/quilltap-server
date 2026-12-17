@@ -41,6 +41,7 @@ import { addCharacterClothingRecordsFieldMigration } from '../../../migrations/s
 import { addCharacterIdentityFieldMigration } from '../../../migrations/scripts/add-character-identity-field';
 import { addCharacterManifestoFieldMigration } from '../../../migrations/scripts/add-character-manifesto-field';
 import { addReadPropertiesFromDocumentStoreFieldMigration } from '../../../migrations/scripts/add-read-properties-from-document-store-field';
+import { addProjectDefaultImageProfileMigration } from '../../../migrations/scripts/add-project-default-image-profile';
 
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
 
@@ -52,6 +53,7 @@ const CASES: Array<[Migration, string, string, string]> = [
   [addCharacterIdentityFieldMigration, 'characters', 'identity', 'cutover-characters-to-vault-v1'],
   [addCharacterManifestoFieldMigration, 'characters', 'manifesto', 'cutover-characters-to-vault-v1'],
   [addReadPropertiesFromDocumentStoreFieldMigration, 'characters', 'readPropertiesFromDocumentStore', 'cutover-characters-to-vault-v1'],
+  [addProjectDefaultImageProfileMigration, 'projects', 'defaultImageProfileId', 'cutover-projects-to-store-v1'],
 ];
 
 let db: any;
