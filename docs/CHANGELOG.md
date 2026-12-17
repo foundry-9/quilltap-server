@@ -83,6 +83,7 @@
 - `rename-persona-columns-v1` no longer strips partner ids when it is re-run after an interruption (#749). The `personaId` to `partnerId` rewrite committed row by row before the column rename; a re-run read `personaId` from links already rewritten, got nothing, and saved every link without its id. The rewrite and the rename are now one transaction, and a link that already has `partnerId` keeps it.
 - `add-profile-supports-image-upload-field-v1` adds its column and seeds the historic vision providers in one transaction (#749). An interruption between the two left OpenAI, Anthropic, Google and Grok profiles at 0 for good.
 - `fix-text-embeddings-after-update-v1` reads `memories` and `vector_entries` a page at a time (#747). It selected every text embedding of each table in one read before the first write, which on a large instance could exhaust memory at every start.
+- `normalize-vector-storage-v1` reads a page at a time (#747). It loaded every `vector_indices.entries` JSON, then every text embedding in `memories`, then every embedding lacking a vector entry, each in a single read. The index rows are now read one at a time and the memories 500 at a time.
 
 #### Dependencies
 
