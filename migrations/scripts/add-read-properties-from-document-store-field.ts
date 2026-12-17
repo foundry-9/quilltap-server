@@ -17,6 +17,7 @@ import {
   sqliteTableExists,
   getSQLiteTableColumns,
 } from '../lib/database-utils';
+import { columnRetiredBy } from '../lib/retired-columns';
 
 export const addReadPropertiesFromDocumentStoreFieldMigration: Migration = {
   id: 'add-read-properties-from-document-store-field-v1',
@@ -30,6 +31,12 @@ export const addReadPropertiesFromDocumentStoreFieldMigration: Migration = {
     }
 
     if (!sqliteTableExists('characters')) {
+      return false;
+    }
+
+    // `characters.readPropertiesFromDocumentStore` was dropped by cutover-characters-to-vault-v1. Once that is recorded the
+    // column is gone on purpose, and "missing" no longer means "add it" (#746).
+    if (columnRetiredBy('cutover-characters-to-vault-v1', 'add-read-properties-from-document-store-field-v1', 'characters.readPropertiesFromDocumentStore')) {
       return false;
     }
 

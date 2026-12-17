@@ -40,6 +40,7 @@ import { addCharacterPronounsFieldMigration } from '../../../migrations/scripts/
 import { addCharacterClothingRecordsFieldMigration } from '../../../migrations/scripts/add-character-clothing-records-field';
 import { addCharacterIdentityFieldMigration } from '../../../migrations/scripts/add-character-identity-field';
 import { addCharacterManifestoFieldMigration } from '../../../migrations/scripts/add-character-manifesto-field';
+import { addReadPropertiesFromDocumentStoreFieldMigration } from '../../../migrations/scripts/add-read-properties-from-document-store-field';
 
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
 
@@ -50,6 +51,7 @@ const CASES: Array<[Migration, string, string, string]> = [
   [addCharacterClothingRecordsFieldMigration, 'characters', 'clothingRecords', 'cutover-characters-to-vault-v1'],
   [addCharacterIdentityFieldMigration, 'characters', 'identity', 'cutover-characters-to-vault-v1'],
   [addCharacterManifestoFieldMigration, 'characters', 'manifesto', 'cutover-characters-to-vault-v1'],
+  [addReadPropertiesFromDocumentStoreFieldMigration, 'characters', 'readPropertiesFromDocumentStore', 'cutover-characters-to-vault-v1'],
 ];
 
 let db: any;
