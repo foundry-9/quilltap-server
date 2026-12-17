@@ -36,6 +36,8 @@ import {
   blobToFloat32,
   float32ToQuantized,
   isQuantizedEmbeddingBlob,
+  EMBEDDING_BLOB_MAGIC,
+  EMBEDDING_BLOB_VERSION,
 } from '@/lib/embedding/float32-conversion';
 
 const TABLES = ['memories', 'conversation_chunks', 'vector_entries'] as const;
@@ -43,8 +45,15 @@ const TABLES = ['memories', 'conversation_chunks', 'vector_entries'] as const;
 /** Rows fetched (keyset-paginated by rowid) and updated per transaction. */
 const BATCH_SIZE = 500;
 
-/** shouldRun() samples at most this many rows per table. */
-const SAMPLE_LIMIT = 50;
+/**
+ * SQL that is true for a BLOB embedding without the quantized format's
+ * magic and version bytes: a legacy raw Float32 vector.
+ */
+const RAW_BLOB_PREDICATE =
+  `embedding IS NOT NULL AND typeof(embedding) = 'blob' ` +
+  `AND hex(substr(embedding, 1, 2)) != '${[EMBEDDING_BLOB_MAGIC, EMBEDDING_BLOB_VERSION]
+    .map((byte) => byte.toString(16).padStart(2, '0').toUpperCase())
+    .join('')}'`;
 
 export const quantizeEmbeddingsMigration: Migration = {
   id: 'quantize-embeddings-v1',
@@ -57,20 +66,15 @@ export const quantizeEmbeddingsMigration: Migration = {
       return false;
     }
 
-    // Sample a bounded number of non-null blob embeddings per table; run if
-    // any is still legacy raw Float32. (Migration state prevents re-runs;
-    // this guards re-entry if a prior run was interrupted mid-table.)
+    // Run if any blob embedding, anywhere in a table, is still legacy raw
+    // Float32. The pass walks each table in rowid order and commits a batch
+    // at a time, so a sample of the first rows read the ones an interrupted
+    // pass converted first and answered false for good (#734).
     const db = getSQLiteDatabase();
     for (const table of TABLES) {
       if (!sqliteTableExists(table)) continue;
-      const rows = db
-        .prepare(
-          `SELECT embedding FROM "${table}"
-            WHERE embedding IS NOT NULL AND typeof(embedding) = 'blob'
-            LIMIT ${SAMPLE_LIMIT}`,
-        )
-        .all() as { embedding: Buffer }[];
-      if (rows.some((r) => !isQuantizedEmbeddingBlob(r.embedding))) {
+      const raw = db.prepare(`SELECT 1 FROM "${table}" WHERE ${RAW_BLOB_PREDICATE} LIMIT 1`).get();
+      if (raw !== undefined) {
         return true;
       }
     }

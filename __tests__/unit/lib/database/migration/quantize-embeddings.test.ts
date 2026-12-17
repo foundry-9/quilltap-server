@@ -158,6 +158,22 @@ describe('quantize-embeddings-v1', () => {
     expect(second.itemsAffected).toBe(0);
   });
 
+  it('sees raw vectors past the first rows after an interrupted pass (#734)', async () => {
+    // A table whose first 60 rows the interrupted pass converted, with raw rows after them.
+    db.exec('DELETE FROM memories; DELETE FROM conversation_chunks; DELETE FROM vector_entries;');
+    const insert = db.prepare('INSERT INTO vector_entries (id, embedding) VALUES (?, ?)');
+    for (let i = 0; i < 60; i++) {
+      insert.run(`done-${String(i).padStart(3, '0')}`, float32ToQuantized(unitVector(16, i + 1)));
+    }
+    for (let i = 0; i < 3; i++) insert.run(`left-${i}`, float32ToBlobRaw(unitVector(16, 200 + i)));
+
+    await expect(quantizeEmbeddingsMigration.shouldRun()).resolves.toBe(true);
+
+    const result = await quantizeEmbeddingsMigration.run();
+    expect(result.itemsAffected).toBe(3);
+    await expect(quantizeEmbeddingsMigration.shouldRun()).resolves.toBe(false);
+  });
+
   it('leaves an already-quantized row byte-identical', async () => {
     const before = (db
       .prepare(`SELECT embedding FROM memories WHERE id = 'memories-pre'`)
