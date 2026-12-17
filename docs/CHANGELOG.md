@@ -51,6 +51,7 @@
 - `add-character-pronouns-field-v1` no longer puts `characters.pronouns` back after `cutover-characters-to-vault-v1` dropped it (#746): it stands down once `cutover-characters-to-vault-v1` is recorded.
 - `add-character-clothing-records-field-v1` no longer puts `characters.clothingRecords` back after `cutover-characters-to-vault-v1` dropped it (#746): it stands down once `cutover-characters-to-vault-v1` is recorded.
 - `add-character-identity-field-v1` no longer puts `characters.identity` back after `cutover-characters-to-vault-v1` dropped it (#746): it stands down once `cutover-characters-to-vault-v1` is recorded.
+- `add-character-manifesto-field-v1` no longer puts `characters.manifesto` back after `cutover-characters-to-vault-v1` dropped it (#746): it stands down once `cutover-characters-to-vault-v1` is recorded.
 
 #### Dependencies
 
