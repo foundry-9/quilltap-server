@@ -72,8 +72,9 @@ export const dropOutfitPresetsTableMigration: Migration = {
         };
       }
 
-      // Snapshot rows before dropping. Always write the snapshot file (even if
-      // there are zero rows) so the operator can confirm the migration ran.
+      // Snapshot rows before dropping, when there are any. Nothing reads the
+      // snapshot, so an instance with no presets is not left with an empty
+      // file (#752).
       const rows = db
         .prepare(
           `SELECT id, characterId, name, description, slots, createdAt, updatedAt FROM outfit_presets`
@@ -81,24 +82,31 @@ export const dropOutfitPresetsTableMigration: Migration = {
         .all() as OutfitPresetRow[];
       backupRowCount = rows.length;
 
-      const backupDir = path.join(getBaseDataDir(), 'backup');
-      if (!fs.existsSync(backupDir)) {
-        fs.mkdirSync(backupDir, { recursive: true });
+      let backupPath: string | null = null;
+      if (backupRowCount > 0) {
+        const backupDir = path.join(getBaseDataDir(), 'backup');
+        if (!fs.existsSync(backupDir)) {
+          fs.mkdirSync(backupDir, { recursive: true });
+        }
+        backupPath = path.join(backupDir, 'pre-drop-outfit-presets.json');
+
+        const payload = {
+          droppedAt: new Date().toISOString(),
+          rowCount: backupRowCount,
+          rows,
+        };
+        fs.writeFileSync(backupPath, JSON.stringify(payload, null, 2), 'utf8');
+
+        logger.info('Wrote outfit_presets snapshot before dropping table', {
+          context: 'migration.drop-outfit-presets-table',
+          backupPath,
+          rowCount: backupRowCount,
+        });
+      } else {
+        logger.debug('outfit_presets is empty; no snapshot written', {
+          context: 'migration.drop-outfit-presets-table',
+        });
       }
-      const backupPath = path.join(backupDir, 'pre-drop-outfit-presets.json');
-
-      const payload = {
-        droppedAt: new Date().toISOString(),
-        rowCount: backupRowCount,
-        rows,
-      };
-      fs.writeFileSync(backupPath, JSON.stringify(payload, null, 2), 'utf8');
-
-      logger.info('Wrote outfit_presets snapshot before dropping table', {
-        context: 'migration.drop-outfit-presets-table',
-        backupPath,
-        rowCount: backupRowCount,
-      });
 
       // Drop the index first (idempotent), then the table.
       db.exec(`DROP INDEX IF EXISTS "idx_outfit_presets_character"`);
@@ -122,7 +130,9 @@ export const dropOutfitPresetsTableMigration: Migration = {
         id: 'drop-outfit-presets-table-v1',
         success: true,
         itemsAffected: backupRowCount,
-        message: `Dropped outfit_presets table (snapshot of ${backupRowCount} row(s) at ${backupPath})`,
+        message: backupPath
+          ? `Dropped outfit_presets table (snapshot of ${backupRowCount} row(s) at ${backupPath})`
+          : 'Dropped the empty outfit_presets table',
         durationMs,
         timestamp: new Date().toISOString(),
       };
