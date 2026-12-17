@@ -18,12 +18,21 @@ import type { Migration } from '../../../migrations/types';
 import { retiredMigration } from '../../../migrations/lib/retired';
 import { baselineReason } from '../../../migrations/lib/baseline';
 import { migrateGeneralStoryBackgroundsToMountMigration } from '../../../migrations/scripts/migrate-general-story-backgrounds-to-mount';
+import { migrateCharacterAvatarsToVaultsMigration } from '../../../migrations/scripts/migrate-character-avatars-to-vaults';
 
 /** Each retired sweep, with the migrations it must still be ordered after. */
 const RETIRED_SWEEPS: Array<[Migration, string[]]> = [
   [
     migrateGeneralStoryBackgroundsToMountMigration,
     ['provision-lantern-backgrounds-mount-v1', 'relink-files-to-mount-blobs-v1'],
+  ],
+  [
+    migrateCharacterAvatarsToVaultsMigration,
+    [
+      'add-character-document-mount-point-field-v1',
+      'convert-project-files-to-document-stores-v1',
+      'relink-files-to-mount-blobs-v1',
+    ],
   ],
 ];
 
