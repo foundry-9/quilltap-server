@@ -54,6 +54,7 @@
 - `add-character-manifesto-field-v1` no longer puts `characters.manifesto` back after `cutover-characters-to-vault-v1` dropped it (#746): it stands down once `cutover-characters-to-vault-v1` is recorded.
 - `add-read-properties-from-document-store-field-v1` no longer puts `characters.readPropertiesFromDocumentStore` back after `cutover-characters-to-vault-v1` dropped it (#746): it stands down once `cutover-characters-to-vault-v1` is recorded.
 - `add-project-default-image-profile-v1` no longer puts `projects.defaultImageProfileId` back after `cutover-projects-to-store-v1` dropped it (#746): it stands down once `cutover-projects-to-store-v1` is recorded.
+- `add-rendered-markdown-field-v1` no longer puts `chats.renderedMarkdown` back after `drop-chat-rendered-markdown-v1` dropped it (#746): it stands down once `drop-chat-rendered-markdown-v1` is recorded.
 
 #### Dependencies
 

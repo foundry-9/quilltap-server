@@ -17,6 +17,7 @@ import {
   sqliteTableExists,
   getSQLiteTableColumns,
 } from '../lib/database-utils';
+import { columnRetiredBy } from '../lib/retired-columns';
 
 /**
  * Add Rendered Markdown Field Migration
@@ -35,6 +36,12 @@ export const addRenderedMarkdownFieldMigration: Migration = {
 
     // Check if the chats table is missing the renderedMarkdown column
     if (!sqliteTableExists('chats')) {
+      return false;
+    }
+
+    // `chats.renderedMarkdown` was dropped by drop-chat-rendered-markdown-v1. Once that is recorded the
+    // column is gone on purpose, and "missing" no longer means "add it" (#746).
+    if (columnRetiredBy('drop-chat-rendered-markdown-v1', 'add-rendered-markdown-field-v1', 'chats.renderedMarkdown')) {
       return false;
     }
 
