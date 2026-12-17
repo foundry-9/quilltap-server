@@ -37,6 +37,7 @@ jest.mock('../../../migrations/lib/database-utils', () => {
 import type { Migration } from '../../../migrations/types';
 import { addCharacterAliasesFieldMigration } from '../../../migrations/scripts/add-character-aliases-field';
 import { addCharacterPronounsFieldMigration } from '../../../migrations/scripts/add-character-pronouns-field';
+import { addCharacterClothingRecordsFieldMigration } from '../../../migrations/scripts/add-character-clothing-records-field';
 
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
 
@@ -44,6 +45,7 @@ const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite
 const CASES: Array<[Migration, string, string, string]> = [
   [addCharacterAliasesFieldMigration, 'characters', 'aliases', 'cutover-characters-to-vault-v1'],
   [addCharacterPronounsFieldMigration, 'characters', 'pronouns', 'cutover-characters-to-vault-v1'],
+  [addCharacterClothingRecordsFieldMigration, 'characters', 'clothingRecords', 'cutover-characters-to-vault-v1'],
 ];
 
 let db: any;
