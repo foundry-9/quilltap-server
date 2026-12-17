@@ -62,6 +62,7 @@
 - `add-episode-extraction-watermark-v1` adds its column and backfills it in one transaction (#738). The add was its own autocommitted statement and `shouldRun` was "the column is missing", so an interruption before the backfill from `summaryAnchorMessageIds` skipped it for good, and the next fold of each unstamped chat re-extracted episodes over its whole history.
 - `add-chat-image-profile-field-v1` adds its column and backfills it in one transaction (#738). The add was its own autocommitted statement and `shouldRun` was "the column is missing", so an interruption before the backfill left every chat without the image profile its participants carried. A participants list that is not an array, or has an empty entry, no longer stops the run.
 - `add-memory-gate-fields-v1` adds its four columns and syncs `reinforcedImportance` in one transaction (#738). Each add was its own autocommitted statement, so an interruption after the last one left every memory at the 0.5 default and nothing re-ran the sync.
+- `add-chat-type-field-v1` checks for both of its columns and its index, and adds them in one transaction (#738). `shouldRun` looked only at `chatType`, so a run cut off after that column left `chats.helpPageUrl` and `idx_chats_chatType` missing for good.
 
 #### Dependencies
 
