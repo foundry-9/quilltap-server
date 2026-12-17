@@ -57,6 +57,7 @@
 - `add-rendered-markdown-field-v1` no longer puts `chats.renderedMarkdown` back after `drop-chat-rendered-markdown-v1` dropped it (#746): it stands down once `drop-chat-rendered-markdown-v1` is recorded.
 - `add-auto-housekeeping-settings-field-v1` no longer puts `chat_settings.autoHousekeepingSettings` back after `move-memory-maintenance-settings-v1` dropped it (#746): it stands down once `move-memory-maintenance-settings-v1` is recorded.
 - `add-memory-extraction-limits-field-v1` no longer puts `chat_settings.memoryExtractionLimits` back after `move-memory-maintenance-settings-v1` dropped it (#746): it stands down once `move-memory-maintenance-settings-v1` is recorded.
+- `add-lantern-image-alert-fields-v1` no longer puts `projects.defaultAlertCharactersOfLanternImages` back after `cutover-projects-to-store-v1` dropped it (#746). It still adds `chats.alertCharactersOfLanternImages`; only the `projects` half stands down once the cutover is recorded. This is the last of the eleven add-column migrations in #746.
 
 #### Dependencies
 
