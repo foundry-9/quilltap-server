@@ -9,6 +9,17 @@
  * Cached thumbnails for converted files are also cleaned up since they will
  * be regenerated on demand in WebP format (which they already were).
  *
+ * What a conversion must not cost (#719):
+ *   - An image sharp cannot decode (truncated, empty, mislabelled, over the
+ *     pixel limit) is skipped with its row and bytes untouched. It used to
+ *     fail the migration, which stopped every later start on the same file.
+ *   - The target name is one nothing else holds: `cover.png` and `cover.jpg`
+ *     in one folder become `cover.webp` and `cover (2).webp`, and an existing
+ *     `cover.webp` is never written over.
+ *   - Every frame of an animated image is kept, and a still image is turned
+ *     upright by its EXIF orientation before the tag is dropped with the
+ *     rest of the metadata.
+ *
  * Migration ID: convert-images-to-webp-v1
  */
 
@@ -77,12 +88,43 @@ function replaceExtension(filename: string): string {
 /**
  * Convert a buffer to WebP using sharp.
  * Sharp is imported dynamically since it's a native module.
+ *
+ * An animated input keeps all its frames. A still one is rotated to its EXIF
+ * orientation first, because the WebP carries no orientation tag.
  */
-async function convertBufferToWebP(buffer: Buffer): Promise<Buffer> {
+export async function convertBufferToWebP(buffer: Buffer): Promise<Buffer> {
   const sharp = (await import('sharp')).default;
+  const metadata = await sharp(buffer, { animated: true }).metadata();
+  if ((metadata.pages ?? 1) > 1) {
+    return sharp(buffer, { animated: true })
+      .webp({ quality: WEBP_QUALITY })
+      .toBuffer();
+  }
   return sharp(buffer)
+    .rotate()
     .webp({ quality: WEBP_QUALITY })
     .toBuffer();
+}
+
+/**
+ * A storage key for the converted file that nothing else holds: not a file
+ * on disk and not another row's key. `desired` itself when it is the row's
+ * own key (a `.webp` name under a non-WebP MIME type is rewritten in place).
+ */
+export function pickFreeStorageKey(
+  desired: string,
+  ownKey: string,
+  isTaken: (key: string) => boolean,
+): string {
+  if (desired === ownKey || !isTaken(desired)) return desired;
+  const dotIndex = desired.lastIndexOf('.');
+  const stem = desired.slice(0, dotIndex);
+  const ext = desired.slice(dotIndex);
+  for (let n = 2; n < 10_000; n++) {
+    const candidate = `${stem} (${n})${ext}`;
+    if (!isTaken(candidate)) return candidate;
+  }
+  throw new Error(`No free name for ${desired} after 10000 attempts`);
 }
 
 // ============================================================================
@@ -92,7 +134,8 @@ async function convertBufferToWebP(buffer: Buffer): Promise<Buffer> {
 export const convertImagesToWebPMigration: Migration = {
   id: 'convert-images-to-webp-v1',
   description: 'Convert all non-WebP, non-SVG images to WebP format',
-  introducedInVersion: '2.14.0',
+  // First shipped in 4.2.0 (the label used to say 2.14.0, a release that never existed).
+  introducedInVersion: '4.2.0',
   dependsOn: [
     'restructure-file-storage-v1',
     'restructure-file-storage-cleanup-v1',
@@ -114,6 +157,7 @@ export const convertImagesToWebPMigration: Migration = {
     const startTime = Date.now();
     let converted = 0;
     let skipped = 0;
+    let undecodable = 0;
     let failed = 0;
     const errors: string[] = [];
 
@@ -132,6 +176,10 @@ export const convertImagesToWebPMigration: Migration = {
       context: 'migrations.convert-images-to-webp',
       totalImages: imageFiles.length,
     });
+
+    const keyHeldByAnotherRow = getSQLiteDatabase().prepare(
+      'SELECT 1 FROM files WHERE storageKey = ? AND id != ? LIMIT 1'
+    );
 
     let processed = 0;
     for (const file of imageFiles) {
@@ -162,11 +210,33 @@ export const convertImagesToWebPMigration: Migration = {
         // 3. Read the original file
         const originalBuffer = fs.readFileSync(oldFullPath);
 
-        // 4. Convert to WebP
-        const webpBuffer = await convertBufferToWebP(originalBuffer);
+        // 4. Convert to WebP. An image that cannot be decoded is left as it
+        // is: its row and bytes are untouched and the migration goes on.
+        let webpBuffer: Buffer;
+        try {
+          webpBuffer = await convertBufferToWebP(originalBuffer);
+        } catch (decodeError) {
+          logger.warn('[WebP Migration] Image could not be decoded, leaving it as it is', {
+            context: 'migrations.convert-images-to-webp',
+            fileId: file.id,
+            storageKey: file.storageKey,
+            bytes: originalBuffer.length,
+            error: decodeError instanceof Error ? decodeError.message : String(decodeError),
+          });
+          undecodable++;
+          skipped++;
+          continue;
+        }
 
-        // 5. Compute new storage key, filename, and hash
-        const newStorageKey = replaceExtension(file.storageKey);
+        // 5. Compute new storage key, filename, and hash. The key is one no
+        // file on disk and no other row holds.
+        const newStorageKey = pickFreeStorageKey(
+          replaceExtension(file.storageKey),
+          file.storageKey,
+          (key) =>
+            fs.existsSync(path.join(filesDir, key)) ||
+            keyHeldByAnotherRow.get(key, file.id) !== undefined,
+        );
         const newFilename = replaceExtension(file.originalFilename);
         const newSha256 = createHash('sha256').update(new Uint8Array(webpBuffer)).digest('hex');
         const newFullPath = path.join(filesDir, newStorageKey);
@@ -236,11 +306,15 @@ export const convertImagesToWebPMigration: Migration = {
     const durationMs = Date.now() - startTime;
     const success = failed === 0;
 
-    const message = `Converted ${converted} images to WebP, skipped ${skipped}, failed ${failed}`;
+    const message =
+      `Converted ${converted} images to WebP, skipped ${skipped}` +
+      (undecodable > 0 ? ` (${undecodable} could not be decoded and were left as they are)` : '') +
+      `, failed ${failed}`;
     logger.info('[WebP Migration] Complete', {
       context: 'migrations.convert-images-to-webp',
       converted,
       skipped,
+      undecodable,
       failed,
       durationMs,
     });
