@@ -10,6 +10,17 @@
  * 3. .DS_Store files on macOS preventing empty directory cleanup
  * 4. Remaining files under users/ that didn't have matching DB records
  *
+ * Step 4 used to delete every file still under users/, on the assumption that
+ * each was a leftover copy of something already moved. Nothing checked that:
+ * a file the first pass could not move, or one no `files` row ever pointed
+ * at, was deleted with the rest (#743). Now a file a row still points at is
+ * left where it is, and anything else is moved, not deleted, into
+ * `_legacy_users_leftovers/` at the top of the files directory, keeping its
+ * path, where the stray-files survey can see it.
+ *
+ * The `files` table is the legacy data this cleans up after. Once it is gone
+ * the migration has nothing to do, whatever directories exist.
+ *
  * Migration ID: restructure-file-storage-cleanup-v1
  */
 
@@ -42,6 +53,9 @@ const LEGACY_CATEGORY_DIRS = [
 
 /** Pattern matching thumbnail filenames: {uuid}_thumb_{size}_{uuid}_{size}.webp */
 const THUMB_PATTERN = /_thumb_\d+_/;
+
+/** Where files left under users/ that no row points at are set aside. */
+export const LEFTOVERS_DIR_NAME = '_legacy_users_leftovers';
 
 /** Files we should delete silently during cleanup */
 const JUNK_PATTERN = /\.(meta\.json|DS_Store)$/;
@@ -192,6 +206,12 @@ async function cleanEmptyTree(dir: string): Promise<boolean> {
 // ============================================================================
 
 async function checkNeedsRun(filesDir: string): Promise<boolean> {
+  // Without the `files` table there is no legacy layout to clean up after,
+  // and a directory that merely has one of the old names is not ours (#743).
+  if (!isSQLiteBackend() || !sqliteTableExists('files')) {
+    return false;
+  }
+
   // Check for users/ directory
   if (fsSync.existsSync(path.join(filesDir, 'users'))) {
     return true;
@@ -249,10 +269,15 @@ export const restructureFileStorageCleanupMigration: Migration = {
 
   async run(): Promise<MigrationResult> {
     const startTime = Date.now();
+    // Database write failures: these fail the migration.
     const errors: string[] = [];
+    // Files that could not be copied: logged, left at their old key (#735).
+    const skipped: string[] = [];
     let filesRelocated = 0;
     let thumbnailsMoved = 0;
     let junkFilesRemoved = 0;
+    let leftoversSetAside = 0;
+    let leftoversKept = 0;
     let dbRecordsUpdated = 0;
 
     const filesDir = getFilesDir();
@@ -316,8 +341,15 @@ export const restructureFileStorageCleanupMigration: Migration = {
 
             dbUpdates.push({ id: record.id, newKey, oldKey: record.storageKey });
           } catch (err) {
+            // The row keeps its old key and the bytes stay where they are.
             const msg = err instanceof Error ? err.message : String(err);
-            errors.push(`Category file ${record.id}: ${msg}`);
+            skipped.push(`Category file ${record.id}: ${msg}`);
+            logger.warn('Could not relocate category file; leaving it at its old key', {
+              context: 'migration.restructure-file-storage-cleanup',
+              fileId: record.id,
+              storageKey: record.storageKey,
+              error: msg,
+            });
           }
         }
 
@@ -422,30 +454,63 @@ export const restructureFileStorageCleanupMigration: Migration = {
     }
 
     // ------------------------------------------------------------------
-    // Step 4: Delete remaining old files under users/ that are duplicates
-    //         of already-migrated files (the originals that weren't cleaned up)
+    // Step 4: Set aside what is still under users/
     // ------------------------------------------------------------------
 
     if (fsSync.existsSync(usersDir)) {
       const remainingFiles = await collectFilesRecursively(usersDir, usersDir);
+      const leftoversDir = path.join(filesDir, LEFTOVERS_DIR_NAME);
+      const pointedAtStmt =
+        isSQLiteBackend() && sqliteTableExists('files')
+          ? getSQLiteDatabase().prepare(`SELECT 1 FROM files WHERE storageKey = ?`)
+          : null;
 
-      let removed = 0;
+      let handled = 0;
       for (const file of remainingFiles) {
-        reportProgress(++removed, remainingFiles.length, 'leftover files');
-        // These are files that still exist under users/ but whose DB
-        // records have already been migrated to new paths. They're just
-        // leftover copies. Safe to delete.
-        try {
-          await fsPromises.unlink(file.absolutePath);
-          junkFilesRemoved++;
+        reportProgress(++handled, remainingFiles.length, 'leftover files');
+        const relativePosix = file.relativePath.split(path.sep).join('/');
 
-          logger.debug('Removed leftover file from users/ tree', {
+        // A row still points here: the first pass could not move this file.
+        // It is the only copy, and the row is how the app finds it.
+        if (pointedAtStmt?.get(`users/${relativePosix}`)) {
+          leftoversKept++;
+          logger.info('A file record still points into users/; leaving the file in place', {
             context: 'migration.restructure-file-storage-cleanup',
             path: file.relativePath,
           });
-        } catch {
-          // Non-fatal
+          continue;
         }
+
+        // No row points here. It may be a leftover copy, or the only copy of
+        // something that never had a row; nothing here can tell, so it is
+        // moved aside rather than deleted.
+        const destination = path.join(leftoversDir, file.relativePath);
+        try {
+          await fsPromises.mkdir(path.dirname(destination), { recursive: true });
+          await fsPromises.rename(file.absolutePath, destination);
+          leftoversSetAside++;
+
+          logger.debug('Set aside leftover file from users/ tree', {
+            context: 'migration.restructure-file-storage-cleanup',
+            path: file.relativePath,
+            movedTo: path.join(LEFTOVERS_DIR_NAME, file.relativePath),
+          });
+        } catch (err) {
+          // Non-fatal: the file stays where it is.
+          logger.warn('Could not set aside leftover file from users/ tree', {
+            context: 'migration.restructure-file-storage-cleanup',
+            path: file.relativePath,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+
+      if (leftoversSetAside > 0) {
+        logger.warn('Files under users/ that no file record points at were set aside, not deleted', {
+          context: 'migration.restructure-file-storage-cleanup',
+          count: leftoversSetAside,
+          directory: leftoversDir,
+        });
       }
     }
 
@@ -485,7 +550,8 @@ export const restructureFileStorageCleanupMigration: Migration = {
 
     const success = errors.length === 0;
     const durationMs = Date.now() - startTime;
-    const itemsAffected = filesRelocated + thumbnailsMoved + junkFilesRemoved + dbRecordsUpdated;
+    const itemsAffected =
+      filesRelocated + thumbnailsMoved + junkFilesRemoved + dbRecordsUpdated + leftoversSetAside;
 
     logger.info('File storage cleanup migration completed', {
       context: 'migration.restructure-file-storage-cleanup',
@@ -494,7 +560,10 @@ export const restructureFileStorageCleanupMigration: Migration = {
       thumbnailsMoved,
       junkFilesRemoved,
       dbRecordsUpdated,
+      leftoversSetAside,
+      leftoversKept,
       errorCount: errors.length,
+      skippedCount: skipped.length,
       durationMs,
     });
 
@@ -505,7 +574,14 @@ export const restructureFileStorageCleanupMigration: Migration = {
       message: success
         ? `Cleaned up file storage: ${filesRelocated} file(s) relocated, ` +
           `${thumbnailsMoved} thumbnail(s) moved, ${junkFilesRemoved} junk file(s) removed, ` +
-          `${dbRecordsUpdated} DB record(s) updated`
+          `${dbRecordsUpdated} DB record(s) updated` +
+          (leftoversSetAside > 0
+            ? `; ${leftoversSetAside} unclaimed file(s) under users/ set aside in ${LEFTOVERS_DIR_NAME}/`
+            : '') +
+          (leftoversKept > 0 ? `; ${leftoversKept} file(s) under users/ still in use, left in place` : '') +
+          (skipped.length > 0
+            ? `; ${skipped.length} file(s) could not be moved and keep their old key (${skipped.join('; ')})`
+            : '')
         : `Cleanup completed with ${errors.length} error(s): ` +
           `${filesRelocated} file(s) relocated, ${junkFilesRemoved} junk file(s) removed`,
       error: errors.length > 0 ? errors.join('; ') : undefined,
