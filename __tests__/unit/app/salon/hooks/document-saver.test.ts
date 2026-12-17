@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * The shared per-document save machine (Document Mode and the standalone
  * document tab).
  */
@@ -8,6 +10,8 @@ import {
   AUTOSAVE_DEBOUNCE_MS,
   DocumentSaver,
   documentWriteOutcome,
+  KEEPALIVE_BODY_LIMIT,
+  keepaliveFits,
   refusalMessage,
   type DocumentSaverOptions,
   type DocumentWriteOutcome,
@@ -135,8 +139,8 @@ describe('DocumentSaver.save', () => {
     resolveFirst({ kind: 'saved', data: { mtime: 2 } })
     await expect(first).resolves.toBe(true)
     expect(write.mock.calls.map(c => c[1])).toEqual([
-      { content: 'v1', saved: 'v0', mtime: 1 },
-      { content: 'v2', saved: 'v1', mtime: 2 },
+      { content: 'v1', saved: 'v0', mtime: 1, keepalive: false },
+      { content: 'v2', saved: 'v1', mtime: 2, keepalive: false },
     ])
     expect(options.onSaved).toHaveBeenNthCalledWith(1, 'v1', { mtime: 2 }, true)
     expect(options.onSaved).toHaveBeenNthCalledWith(2, 'v2', { mtime: 3 }, false)
@@ -247,5 +251,64 @@ describe('DocumentSaver refusals (#352)', () => {
     expect(refusalMessage('{"error":"Nope"}', 'fb')).toBe('Nope')
     expect(refusalMessage('<html>', 'fb')).toBe('fb')
     expect(refusalMessage('', 'fb')).toBe('fb')
+  })
+})
+
+describe('flushing when the page is hidden or closed (#709)', () => {
+  function setVisibility(state: 'visible' | 'hidden') {
+    Object.defineProperty(document, 'visibilityState', { value: state, configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+
+  afterEach(() => setVisibility('visible'))
+
+  it('writes unsaved text with keepalive when the page is hidden, before the debounce', async () => {
+    jest.useFakeTimers()
+    const { saver, options } = makeSaver()
+    saver.change('typed just now')
+    setVisibility('hidden')
+    await Promise.resolve()
+    expect(options.write).toHaveBeenCalledTimes(1)
+    expect(options.write).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ content: 'typed just now', keepalive: true }))
+  })
+
+  it('writes on pagehide', async () => {
+    const { saver, options } = makeSaver()
+    saver.change('closing the tab')
+    window.dispatchEvent(new Event('pagehide'))
+    await Promise.resolve()
+    expect(options.write).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ content: 'closing the tab', keepalive: true }))
+    window.dispatchEvent(new Event('pageshow'))
+  })
+
+  it('leaves clean, saved and closed documents alone', async () => {
+    const clean = makeSaver()
+    const saved = makeSaver()
+    const closed = makeSaver()
+    saved.saver.change('written')
+    await saved.saver.save()
+    closed.saver.change('discarded')
+    closed.saver.dispose()
+    ;(saved.options.write as jest.Mock).mockClear()
+
+    setVisibility('hidden')
+    await Promise.resolve()
+    expect(clean.options.write).not.toHaveBeenCalled()
+    expect(saved.options.write).not.toHaveBeenCalled()
+    expect(closed.options.write).not.toHaveBeenCalled()
+  })
+
+  it('sends ordinary writes, without keepalive, while the page is visible', async () => {
+    const { saver, options } = makeSaver()
+    saver.change('visible edit')
+    await saver.save()
+    expect(options.write).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ keepalive: false }))
+  })
+
+  it('keeps a body over the keepalive quota off keepalive', () => {
+    expect(keepaliveFits('x'.repeat(KEEPALIVE_BODY_LIMIT))).toBe(true)
+    expect(keepaliveFits('x'.repeat(KEEPALIVE_BODY_LIMIT + 1))).toBe(false)
+    // Counted in bytes, not characters.
+    expect(keepaliveFits('é'.repeat(KEEPALIVE_BODY_LIMIT / 2 + 1))).toBe(false)
   })
 })

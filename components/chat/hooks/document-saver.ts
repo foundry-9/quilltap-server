@@ -12,6 +12,12 @@
  * (#175). The transport (which route, which body) and what the screen shows
  * are the caller's, through {@link DocumentSaverOptions}.
  *
+ * Every saver holding unwritten text is flushed when the page is hidden
+ * (`visibilitychange` to `hidden`) or torn down (`pagehide`): closing a tab or
+ * window does not reliably blur the editor first, and a phone may discard a
+ * hidden page with no blur at all (#709). Those writes ask the transport for
+ * `keepalive` so the request outlives the page.
+ *
  * Plain TypeScript, no React: a caller keeps one instance per open document.
  *
  * @module components/chat/hooks/document-saver
@@ -32,6 +38,21 @@ export const AUTOSAVE_DEBOUNCE_MS = 30000
  */
 export function absorbsFirstChange(filePath: string, content: string): boolean {
   return documentEditorKind(filePath, 0) === 'markdown' && content !== ''
+}
+
+/**
+ * The browser's cap on the bodies of `keepalive` requests in flight (64 KiB),
+ * less some room for anything else the page has sent that way.
+ */
+export const KEEPALIVE_BODY_LIMIT = 60 * 1024
+
+/**
+ * Whether a request body is small enough to send with `keepalive`. A larger
+ * one makes `fetch` reject outright, so it goes as an ordinary request, which
+ * the browser still usually completes for a hidden page.
+ */
+export function keepaliveFits(body: string): boolean {
+  return new TextEncoder().encode(body).length <= KEEPALIVE_BODY_LIMIT
 }
 
 /** What one write came back as. */
@@ -75,8 +96,12 @@ export interface DocumentSaverOptions<Doc extends { filePath: string; mtime?: nu
   logPrefix: string
   /** The document as it stands, or null when it is no longer open. Read once at the start of a save. */
   current: () => Doc | null
-  /** Write `content`; `saved` is the text last written, for a diff. */
-  write: (doc: Doc, args: { content: string; saved: string; mtime: number | undefined }) => Promise<DocumentWriteOutcome<Saved>>
+  /**
+   * Write `content`; `saved` is the text last written, for a diff.
+   * `keepalive`: the page is being hidden or closed, so send the request with
+   * `keepalive` when its body fits ({@link keepaliveFits}).
+   */
+  write: (doc: Doc, args: { content: string; saved: string; mtime: number | undefined; keepalive: boolean }) => Promise<DocumentWriteOutcome<Saved>>
   /** Re-read the stored copy after a conflict. Throw, or resolve null, when it cannot be read. */
   read: (doc: Doc) => Promise<ReloadedDocument | null>
   setSaving: (saving: boolean) => void
@@ -101,6 +126,35 @@ export type DocumentChange = 'absorbed' | 'clean' | 'dirty'
  * nothing and so is never absorbed (#307).
  */
 export type DocumentChangeOrigin = 'editor' | 'source'
+
+// ---- Page-hide flush -------------------------------------------------------
+
+/** Savers holding unwritten text. */
+const dirtySavers = new Set<{ flush(): void }>()
+let pageHiding = false
+let pageListenersInstalled = false
+
+function flushDirtySavers(): void {
+  if (dirtySavers.size === 0) return
+  console.debug('[DocumentSaver] Page hidden; flushing unsaved documents', { count: dirtySavers.size })
+  for (const saver of Array.from(dirtySavers)) saver.flush()
+}
+
+function installPageListeners(): void {
+  if (pageListenersInstalled || typeof window === 'undefined' || typeof document === 'undefined') return
+  pageListenersInstalled = true
+  document.addEventListener('visibilitychange', () => {
+    pageHiding = document.visibilityState === 'hidden'
+    if (pageHiding) flushDirtySavers()
+  })
+  window.addEventListener('pagehide', () => {
+    pageHiding = true
+    flushDirtySavers()
+  })
+  window.addEventListener('pageshow', () => {
+    pageHiding = document.visibilityState === 'hidden'
+  })
+}
 
 export class DocumentSaver<Doc extends { filePath: string; mtime?: number }, Saved extends { mtime?: number }> {
   private content = ''
@@ -131,6 +185,7 @@ export class DocumentSaver<Doc extends { filePath: string; mtime?: number }, Sav
     this.content = content
     this.saved = content
     this.absorbNext = absorbNext
+    dirtySavers.delete(this)
   }
 
   /** The text last written to the store (the diff and changed-line baseline). */
@@ -154,7 +209,12 @@ export class DocumentSaver<Doc extends { filePath: string; mtime?: number }, Sav
       this.saved = content
       return 'absorbed'
     }
-    if (content === this.saved) return 'clean'
+    if (content === this.saved) {
+      dirtySavers.delete(this)
+      return 'clean'
+    }
+    installPageListeners()
+    dirtySavers.add(this)
     this.cancelAutosave()
     this.timer = setTimeout(() => {
       void this.save()
@@ -178,6 +238,7 @@ export class DocumentSaver<Doc extends { filePath: string; mtime?: number }, Sav
   /** Stop the autosave; the document is closing. */
   dispose(): void {
     this.cancelAutosave()
+    dirtySavers.delete(this)
   }
 
   /**
@@ -205,7 +266,7 @@ export class DocumentSaver<Doc extends { filePath: string; mtime?: number }, Sav
     try {
       while (this.hasUnsavedEdits()) {
         const content = this.content
-        const outcome = await options.write(doc, { content, saved: this.saved, mtime })
+        const outcome = await options.write(doc, { content, saved: this.saved, mtime, keepalive: pageHiding })
 
         if (outcome.kind === 'conflict') {
           // The file was written elsewhere (likely the LLM) while it was open.
@@ -237,6 +298,7 @@ export class DocumentSaver<Doc extends { filePath: string; mtime?: number }, Sav
         mtime = outcome.data.mtime
         options.onSaved(content, outcome.data, this.hasUnsavedEdits())
       }
+      dirtySavers.delete(this)
       return true
     } catch (error) {
       console.error(`${options.logPrefix} Failed to save document`, error)

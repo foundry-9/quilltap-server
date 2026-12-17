@@ -35,6 +35,7 @@ import type {
 } from '@/lib/search-replace/types'
 import type { GlobalReplaceStatus } from '@/lib/search-replace/run-lock'
 import { readReplaceProgress } from './progress-stream'
+import { clientUuid } from '@/lib/utils/client-uuid'
 
 /** How often a re-attached page asks whether the run it is watching has ended. */
 export const REATTACH_POLL_MS = 2000
@@ -384,7 +385,7 @@ export function useGlobalSearchReplace() {
     })
     if (!confirmed) return
 
-    const progressId = crypto.randomUUID()
+    const progressId = clientUuid()
     const controller = new AbortController()
     runAbortRef.current = controller
     setRunning(true)

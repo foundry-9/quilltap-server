@@ -135,6 +135,7 @@ import { useSceneCloses, type SceneCloseView } from '@/lib/hooks/use-scene-close
 import { SceneCloseProvider } from '@/components/chat/scene-close/scene-close-context'
 import { showConfirmation } from '@/lib/alert'
 import { apiErrorMessage } from '@/lib/query/fetcher'
+import { clientUuid } from '@/lib/utils/client-uuid'
 
 export interface SalonViewProps {
   /** The conversation this Salon tab renders. */
@@ -921,7 +922,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
   const handleAddPendingToolResult = useCallback((result: Omit<PendingToolResult, 'id' | 'createdAt'>) => {
     const newResult: PendingToolResult = {
       ...result,
-      id: crypto.randomUUID(),
+      id: clientUuid(),
       createdAt: new Date().toISOString(),
     }
     setPendingToolResults(prev => [...prev, newResult])

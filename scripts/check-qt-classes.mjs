@@ -85,6 +85,7 @@ const MARKERS = {
   'qt-inventory-tab': 'tab anchor in the item control dialog; the look is qt-tab',
   'qt-wardrobe-tab': 'tab anchor in the item control dialog; the look is qt-tab',
   'qt-chat-concepts-group': 'grouping wrapper; its label and list carry the look',
+  'qt-doc-open-button': 'composer Open document anchor for themes and the #707 test; the look is qt-chat-toolbar-button',
   'qt-chat-sidebar-cards': 'participant card list wrapper, laid out by utilities',
   'qt-chat-sidebar-section': 'sidebar section anchor (base of the -<name> markers)',
   'qt-chat-sidebar-section-chat': 'sidebar section anchor for themes and tests',

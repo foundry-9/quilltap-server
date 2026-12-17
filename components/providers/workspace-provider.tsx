@@ -40,6 +40,7 @@ import {
   workspaceStorageKey,
   type PruneOptions,
 } from '@/lib/workspace/workspace-persistence'
+import { clientUuid } from '@/lib/utils/client-uuid'
 
 /** Stable id for the default home tab (home is a singleton). */
 const HOME_TAB_ID = 'home'
@@ -48,11 +49,7 @@ const HOME_TAB_ID = 'home'
 const PERSIST_DEBOUNCE_MS = 250
 
 function freshId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID()
-  }
-  // Extremely defensive fallback for environments without Web Crypto.
-  return `tab-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`
+  return clientUuid()
 }
 
 /**

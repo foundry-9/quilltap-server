@@ -2750,17 +2750,6 @@
     background: var(--qt-success-fg, #22c55e);
   }
 
-  /**
-   * "Open document" button in composer toolbar
-   * Hidden at viewport widths below 1026px (not enough space for split pane)
-   * When used inside qt-chat-toolbar, inherits toolbar button styling
-   */
-  @media (max-width: 1025px) {
-    .qt-doc-open-button {
-      display: none !important;
-    }
-  }
-
   /* Document Gutter */
   .qt-doc-editor-with-gutter {
     display: flex;

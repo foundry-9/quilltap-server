@@ -109,7 +109,7 @@ Document Mode puts a document beside the conversation so you and a character can
 
 Details of the tools characters use here are in [Document Editing Tools](document-editing-tools.md). The two ways in are:
 
-- In a chat, use the **Open document** button in the composer's toolbar, or press Cmd+Shift+D (Mac) or Ctrl+Shift+D (Windows and Linux) when no document is open.
+- In a chat, use the **Open document** button in the composer's toolbar (behind the **Tools** button when the chat is narrow, as on a phone), or press Cmd+Shift+D (Mac) or Ctrl+Shift+D (Windows and Linux) when no document is open.
 - With no chat at all, open **Library** and choose **Open Document…**. The same dialog and editor open, with no chat attached and no announcements. See [The Tabbed Workspace](tabbed-workspace.md).
 
 ### The Open Document picker
@@ -131,7 +131,7 @@ Markdown files open in a rich-text editor, and you can switch to the raw source.
 
 In rich mode, press Tab inside a list to nest an item under the one above, and Shift+Tab to lift it back out. The formatting bar has buttons for the same. Elsewhere in the editor, Tab moves focus as usual. The document keeps whatever indentation it already used.
 
-Your changes are saved automatically. If a save is refused (for example, because a character changed the file in the meantime), a notice explains why and your text stays in the pane until a save succeeds.
+Your changes are saved automatically, 30 seconds after you stop typing, and right away when you click outside the editor, close the tab or window, or switch to another app on a phone or tablet. If a save is refused (for example, because a character changed the file in the meantime), a notice explains why and your text stays in the pane until a save succeeds.
 
 ### Reading a Markdown document
 
