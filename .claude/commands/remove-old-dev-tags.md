@@ -30,7 +30,7 @@ It also accepts **`all`**. Without it, the newest tag of the label is kept if it
 5. Delete the GitHub releases for the delete set. Check which ones exist with `gh release list --limit 200 --json tagName,isPrerelease,isDraft --jq '.[] | select(.isPrerelease or .isDraft) | .tagName'`, then `gh release delete --yes <tag>` for each one in the delete set. A tag with no release is fine; skip it.
 6. Delete the tags, first from GitHub with `git push origin --delete <tag> <tag> …`, then locally with `git tag --delete <tag> <tag> …`.
 7. Remove the images from Docker Hub **by digest, not by tag** (see below).
-8. Unpublish the CLI's prerelease versions from npm (see [npm](#npm) below).
+8. Have the user unpublish the CLI's prerelease versions from npm with `scripts/npm-unpublish-prereleases.sh` (see [npm](#npm) below).
 
 ## Docker Hub
 
@@ -99,28 +99,21 @@ The npm sweep works from **npm's own list**, not from the delete set of step 4, 
 - **`all` mode:** keep nothing. If `dev` points to a doomed version, remove the dist-tag first with `npm dist-tag rm quilltap dev`, then unpublish.
 - Never touch a bare `X.Y.Z` version or the `latest` dist-tag, and never versions of the other label.
 
-First check the user is signed in: `npm whoami`. If it fails (`E401`), stop this step and ask the user to run `npm login` themselves; never sign in for them. Unpublishing usually needs a one-time code from their authenticator: if npm answers `EOTP`, ask the user for the code and pass it as `--otp <code>`, or have them run the commands. Then:
+**The user runs this step, not you.** Each `npm unpublish` asks for a browser approval (npm's web two-factor flow), which you cannot give, and with stdin piped npm skips that flow and fails with `EOTP`. So once steps 1–7 are done, state what the npm sweep will keep and tell the user to run, in their own terminal:
 
 ```bash
-PKG=quilltap
-LABEL=dev                       # or bugfix
-MODE=default                    # or all
-KEEP_VERSIONS="4.19.0-dev.71"   # the kept version from step 4, if any; empty in `all` mode
-DEV_TAG=$(npm view "$PKG" dist-tags.dev 2>/dev/null)
-[ "$MODE" != all ] && KEEP_VERSIONS="$KEEP_VERSIONS $DEV_TAG"
-
-DOOMED_NPM=$(npm view "$PKG" versions --json \
-  | grep -oE "\"[0-9]+\.[0-9]+\.[0-9]+-${LABEL}\.[0-9]+\"" | tr -d '"' | sort -V \
-  | grep -vxF -e "#" $(for k in $KEEP_VERSIONS; do printf -- '-e %s ' "$k"; done))
-echo "npm delete set:"; echo "$DOOMED_NPM"
+scripts/npm-unpublish-prereleases.sh <label> [all] [--keep <the version kept in step 4>]
 ```
 
-State the npm delete set and what it keeps before going on. Then unpublish them one at a time, so one refusal doesn't stop the rest:
+For example `scripts/npm-unpublish-prereleases.sh dev --keep 4.20.0-dev.12`, or `scripts/npm-unpublish-prereleases.sh bugfix all`. Leave `--keep` out when step 4 kept nothing. The script:
 
-```bash
-for v in $DOOMED_NPM; do npm unpublish "$PKG@$v" && echo "unpublished $v" || echo "FAILED $v"; done
-npm view "$PKG" versions --json | grep -E -- "-${LABEL}\." ; npm view "$PKG" dist-tags
-```
+- checks `npm whoami` and stops if they aren't signed in (they run `npm login` themselves; never sign in for them);
+- builds the delete set from npm's list with the keep rules above, shows the count and asks before going on;
+- in `all` mode, removes the `dev` dist-tag first if it points at a doomed version;
+- unpublishes one version at a time through `expect`, pressing ENTER at npm's "Press ENTER to open in the browser..." prompt, so the user only approves in the browser (npm's "skip two-factor for 5 minutes" option there saves most of the approvals);
+- reports each version as unpublished, refused by npm policy or failed, stops after three failures in a row, and prints what's left. It is safe to stop and rerun.
+
+When they report back, check the result yourself (`npm view quilltap versions --json | grep -c -- "-${LABEL}\."` and `npm view quilltap dist-tags`) and include it in the final report.
 
 - **npm's unpublish policy can refuse.** A version more than 72 hours old can only be unpublished if no other public package depends on it, it had fewer than 300 downloads in the last week, and the package has a single owner. A refused version answers `E405` or `E403` with a message about the policy. Report each one; don't retry, and don't deprecate it instead without asking. `npm deprecate "$PKG@<version>" "Old prerelease; install quilltap@latest or quilltap@dev."` is the fallback to offer: it hides nothing but warns anyone who installs it.
 - An unpublished version number can never be published again. That's fine here, since a prerelease number is never reused.

@@ -13,6 +13,8 @@
 
 - CI on `main` and `bugfix` no longer fails after a release. Starting a new version line (`4.20.0-dev.0`, `4.19.1-bugfix.0`) changes the version the build stamps into every bundled plugin, but the release steps did not rebuild the bundles, so lint's stale-bundle check and four plugin version tests failed on every push until something rebuilt them. `/tag-for-release` now runs `npm run build:plugins` with each new-line stamp and commits `plugins/dist`, and says how to resolve `plugins/dist` when a bugfix release merges back into main. The bundles on main are rebuilt for 4.20.0.
 
+- New `scripts/npm-unpublish-prereleases.sh` unpublishes old `quilltap` CLI prereleases from npm (`dev` or `bugfix`, optional `all` and `--keep`). It is run by hand in a terminal: it presses ENTER at npm's browser-approval prompt through `expect`, so each unpublish needs only the browser approval, and it reports npm-policy refusals separately. `/remove-old-dev-tags` now hands its npm step to the user with this script instead of running `npm unpublish` itself, which failed with `EOTP`.
+
 #### Docs
 
 - The `### 4.19.0` section is now `docs/changes/CHANGELOG_V4.19.md`, unchanged. `docs/CHANGELOG.md` holds 4.20-dev only.
