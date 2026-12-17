@@ -45,6 +45,7 @@ migrations/
 │   ├── logger.ts                # Migration logging
 │   ├── progress.ts              # reportProgress() for the loading screen
 │   ├── secrets.ts               # Encryption utilities
+│   ├── legacy-api-key-crypto.ts # The pre-3.2 per-key API key encryption, for the migrations that undo it
 │   ├── database-utils.ts        # SQLite database utilities
 │   ├── mount-index-schema.ts    # Mount-index DDL used by migrations
 │   └── legacy-wardrobe-rows.ts  # Legacy wardrobe row shapes for migrations
