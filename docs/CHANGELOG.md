@@ -66,6 +66,7 @@
 - `add-memory-tiers-v1` finishes a run that was cut off between its column adds (#738, #744). Its work check named `consolidatedFrom` whenever `tier` existed, so a run stopped between those two adds threw "no such column" at every later start, and the remaining columns, the index and `chats.otherExtractionWatermarkMessageId` were never added. The check now names only the columns that exist, and the whole run is one transaction.
 - `add-profile-multi-character-prefill-field-v1` adds its column and backfills it in one transaction (#738). The add committed on its own, so a run cut off before the backfill left Anthropic profiles on the default of 1, a prefill that provider rejects.
 - `add-connection-profile-sort-index-v1` adds its column and works out the initial ordering in one transaction (#738). A run cut off between the two left every profile at 0 and the ordering was never set.
+- `create-outfit-presets-and-archive-v1` checks for both the `outfit_presets` table and `wardrobe_items.archivedAt`, and does both in one transaction (#738). `shouldRun` looked only at the table, so a run cut off after creating it never added the column. It also stands down once `drop-outfit-presets-table-v1` is recorded, instead of creating the retired table again on a database that never recorded it.
 
 #### Dependencies
 
