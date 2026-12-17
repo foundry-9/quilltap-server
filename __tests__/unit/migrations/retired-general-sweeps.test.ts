@@ -19,6 +19,8 @@ import { retiredMigration } from '../../../migrations/lib/retired';
 import { baselineReason } from '../../../migrations/lib/baseline';
 import { migrateGeneralStoryBackgroundsToMountMigration } from '../../../migrations/scripts/migrate-general-story-backgrounds-to-mount';
 import { migrateCharacterAvatarsToVaultsMigration } from '../../../migrations/scripts/migrate-character-avatars-to-vaults';
+import { migrateRemainingGeneralToUploadsMigration } from '../../../migrations/scripts/migrate-remaining-general-to-uploads';
+import { migrations } from '../../../migrations/scripts';
 
 /** Each retired sweep, with the migrations it must still be ordered after. */
 const RETIRED_SWEEPS: Array<[Migration, string[]]> = [
@@ -32,6 +34,14 @@ const RETIRED_SWEEPS: Array<[Migration, string[]]> = [
       'add-character-document-mount-point-field-v1',
       'convert-project-files-to-document-stores-v1',
       'relink-files-to-mount-blobs-v1',
+    ],
+  ],
+  [
+    migrateRemainingGeneralToUploadsMigration,
+    [
+      'provision-user-uploads-mount-v1',
+      'migrate-general-story-backgrounds-to-mount-v1',
+      'migrate-character-avatars-to-vaults-v1',
     ],
   ],
 ];
@@ -77,5 +87,15 @@ describe.each(RETIRED_SWEEPS)('retired sweep %#', (migration, dependsOn) => {
       isSettled: () => true,
     });
     expect(reason).toMatch(/introduced in 4\.4\.0/);
+  });
+});
+
+describe('the registry', () => {
+  it('still lists all three sweeps, and the Uploads store they sat behind keeps its 4.4.0 label', () => {
+    const byId = new Map(migrations.map((m) => [m.id, m]));
+    for (const [migration] of RETIRED_SWEEPS) {
+      expect(byId.get(migration.id)).toBe(migration);
+    }
+    expect(byId.get('provision-user-uploads-mount-v1')?.introducedInVersion).toBe('4.4.0');
   });
 });
