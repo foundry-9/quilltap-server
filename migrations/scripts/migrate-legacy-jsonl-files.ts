@@ -15,6 +15,14 @@
  * 3. Copies physical files to the centralized files directory
  * 4. Sets storageKey so files are served through the API route
  *
+ * One unusable line does not stop the import (#735). A line that is not an
+ * object with an id is skipped. A missing filename, MIME type or size is
+ * filled in (the id, `application/octet-stream`, the size of the bytes on
+ * disk); a missing owner is the instance's only user, and the line is
+ * skipped when there is no such single user. An entry whose bytes cannot be
+ * copied is skipped too. The bytes are copied before the row is written, so
+ * a failed copy never leaves a row pointing at nothing.
+ *
  * Migration ID: migrate-legacy-jsonl-files-v1
  */
 
@@ -34,11 +42,13 @@ import {
 
 interface LegacyFileEntry {
   id: string;
-  userId: string;
+  // Present in every entry the app wrote; a damaged or hand-edited line may
+  // lack any of these four.
+  userId?: unknown;
   sha256?: string;
-  originalFilename: string;
-  mimeType: string;
-  size: number;
+  originalFilename?: unknown;
+  mimeType?: unknown;
+  size?: unknown;
   width?: number;
   height?: number;
   isPlainText?: boolean;
@@ -85,7 +95,16 @@ function readJsonlFile(filePath: string): LegacyFileEntry[] {
     if (!trimmed) continue;
 
     try {
-      entries.push(JSON.parse(trimmed));
+      const parsed: unknown = JSON.parse(trimmed);
+      const id = parsed && typeof parsed === 'object' ? (parsed as { id?: unknown }).id : undefined;
+      if (typeof id !== 'string' || id === '') {
+        logger.warn('Skipping JSONL line that is not a file entry with an id', {
+          context: 'migration.legacy-jsonl-files',
+          line: trimmed.substring(0, 100),
+        });
+        continue;
+      }
+      entries.push(parsed as LegacyFileEntry);
     } catch (error) {
       logger.warn('Failed to parse JSONL line', {
         context: 'migration.legacy-jsonl-files',
@@ -96,6 +115,18 @@ function readJsonlFile(filePath: string): LegacyFileEntry[] {
   }
 
   return entries;
+}
+
+/** A non-empty string, or null. */
+function text(value: unknown): string | null {
+  return typeof value === 'string' && value !== '' ? value : null;
+}
+
+/** The instance's only user, for an entry that names no owner; null when there is not exactly one. */
+function soleUserId(): string | null {
+  if (!sqliteTableExists('users')) return null;
+  const users = querySQLite<{ id: string }>('SELECT id FROM users LIMIT 2');
+  return users.length === 1 ? users[0].id : null;
 }
 
 /**
@@ -208,6 +239,8 @@ export const migrateLegacyJsonlFilesMigration: Migration = {
   async run(): Promise<MigrationResult> {
     const startTime = Date.now();
     const errors: string[] = [];
+    // Entries that could not be imported: logged, never fatal.
+    const skipped: string[] = [];
     let itemsAffected = 0;
 
     const jsonlPath = getLegacyJsonlPath();
@@ -243,24 +276,48 @@ export const migrateLegacyJsonlFilesMigration: Migration = {
       )
     `);
 
+    const fallbackUserId = soleUserId();
+
     for (const entry of entries) {
       if (existingIds.has(entry.id)) {
         continue;
       }
 
       try {
+        const userId = text(entry.userId) ?? fallbackUserId;
+        if (!userId) {
+          skipped.push(`File ${entry.id}: no owner, and the instance has no single user to give it to`);
+          logger.warn('Skipping legacy file entry with no owner', {
+            context: 'migration.legacy-jsonl-files',
+            fileId: entry.id,
+          });
+          continue;
+        }
+        const originalFilename = text(entry.originalFilename) ?? entry.id;
+        const mimeType = text(entry.mimeType) ?? 'application/octet-stream';
+
         // Determine storageKey: use existing s3Key, or construct one
-        const ext = getExtension(entry.originalFilename);
-        const storageKey = entry.storageKey || entry.s3Key || `users/${entry.userId}/files/${entry.id}${ext}`;
+        const ext = getExtension(originalFilename);
+        const storageKey = text(entry.storageKey) || text(entry.s3Key) || `users/${userId}/files/${entry.id}${ext}`;
         const now = new Date().toISOString();
+
+        // Bytes first, then the row: a copy that fails must not leave a row
+        // that the next start takes as done.
+        copyLegacyFile(entry.id, originalFilename, storageKey, filesDir, legacyStorageDir);
+
+        let size = typeof entry.size === 'number' && Number.isFinite(entry.size) ? entry.size : null;
+        if (size === null) {
+          const targetPath = path.join(filesDir, storageKey);
+          size = fs.existsSync(targetPath) ? fs.statSync(targetPath).size : 0;
+        }
 
         insertStmt.run(
           entry.id,
-          entry.userId,
+          userId,
           entry.sha256 || '',
-          entry.originalFilename,
-          entry.mimeType,
-          entry.size,
+          originalFilename,
+          mimeType,
+          size,
           entry.width ?? null,
           entry.height ?? null,
           entry.isPlainText ? 1 : null,
@@ -279,20 +336,19 @@ export const migrateLegacyJsonlFilesMigration: Migration = {
           entry.updatedAt || now,
         );
 
-        // Copy the physical file to the centralized directory
-        copyLegacyFile(entry.id, entry.originalFilename, storageKey, filesDir, legacyStorageDir);
-
         itemsAffected++;
         logger.debug('Migrated legacy file entry', {
           context: 'migration.legacy-jsonl-files',
           fileId: entry.id,
-          filename: entry.originalFilename,
+          filename: originalFilename,
           storageKey,
         });
       } catch (error) {
+        // Skipped, not fatal: the entry stays in the JSONL file and its
+        // bytes stay in the legacy storage directory.
         const errorMsg = error instanceof Error ? error.message : String(error);
-        errors.push(`File ${entry.id}: ${errorMsg}`);
-        logger.error('Failed to migrate legacy file entry', {
+        skipped.push(`File ${entry.id}: ${errorMsg}`);
+        logger.warn('Could not migrate legacy file entry; skipping it', {
           context: 'migration.legacy-jsonl-files',
           fileId: entry.id,
           error: errorMsg,
@@ -308,6 +364,7 @@ export const migrateLegacyJsonlFilesMigration: Migration = {
       success,
       itemsAffected,
       errorCount: errors.length,
+      skippedCount: skipped.length,
       durationMs,
     });
 
@@ -316,7 +373,8 @@ export const migrateLegacyJsonlFilesMigration: Migration = {
       success,
       itemsAffected,
       message: success
-        ? `Migrated ${itemsAffected} legacy file entries to SQLite`
+        ? `Migrated ${itemsAffected} legacy file entries to SQLite` +
+          (skipped.length > 0 ? `; skipped ${skipped.length} unusable entry(ies) (${skipped.join('; ')})` : '')
         : `Migration completed with ${errors.length} errors`,
       error: errors.length > 0 ? errors.join('; ') : undefined,
       durationMs,
