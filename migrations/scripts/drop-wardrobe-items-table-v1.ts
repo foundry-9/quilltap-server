@@ -21,6 +21,8 @@
  * the table. Gating on BOTH flags is the safety interlock: it guarantees every
  * character-owned item has been projected into its vault AND every shared
  * archetype has been moved into Quilltap General before the rows disappear.
+ * An empty table needs no interlock and is dropped on the first startup (a
+ * fresh database creates it in `create-wardrobe-items-table-v1`).
  *
  * Migration ID: drop-wardrobe-items-table-v1
  */
@@ -71,6 +73,16 @@ export const dropWardrobeItemsTableMigration: Migration = {
     }
     if (!sqliteTableExists('wardrobe_items')) {
       return false;
+    }
+    // An empty table has nothing for the startup tasks to project, so it
+    // drops now rather than a boot later. This is a fresh database's case:
+    // `create-wardrobe-items-table-v1` makes the table on its first boot.
+    // Both startup tasks treat a missing table as nothing to do.
+    if (querySQLite<{ one: number }>(`SELECT 1 AS one FROM wardrobe_items LIMIT 1`).length === 0) {
+      logger.debug('wardrobe_items is empty; dropping it without waiting for the startup tasks', {
+        context: 'migration.drop-wardrobe-items-table',
+      });
+      return true;
     }
     // Safety interlock — only drop once BOTH one-time population passes (startup
     // tasks, which run after migrations) have completed. See the header comment.

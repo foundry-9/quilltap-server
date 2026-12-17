@@ -457,6 +457,25 @@ describe('drop-files-table-v1', () => {
     expect(fs.existsSync(path.join(filesDir, ROW_ARCHIVE, 'bundle.json'))).toBe(true);
   });
 
+  it('drops an empty table on a fresh instance whose mount index has no links table yet', async () => {
+    // A fresh instance: migrations run before the mount-index repositories
+    // create their tables, so the file exists and holds none of them.
+    mainDb.exec('DELETE FROM files');
+    const freshPath = path.join(tmpDir, 'fresh-mount-index.db');
+    const fresh = new Database(freshPath);
+    const pepper = process.env.ENCRYPTION_MASTER_PEPPER;
+    if (pepper) fresh.pragma(`key = "x'${Buffer.from(pepper, 'base64').toString('hex')}'"`);
+    fresh.exec('CREATE TABLE "placeholder" ("id" TEXT)');
+    fresh.close();
+    (global as Record<string, unknown>).__testMountIndexPath = freshPath;
+
+    expect(await dropTable.shouldRun()).toBe(true);
+    const result = await dropTable.run();
+    expect(result.error).toBeUndefined();
+    expect(result.success).toBe(true);
+    expect(filesTableExists()).toBe(false);
+  });
+
   it('does nothing when the table is gone', async () => {
     mainDb.exec('DROP TABLE files');
     expect(await dropTable.shouldRun()).toBe(false);

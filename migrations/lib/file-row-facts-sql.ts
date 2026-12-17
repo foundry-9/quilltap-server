@@ -358,24 +358,34 @@ export function moveFileRowFacts(
   result.facts = { ...plan.result, rows: rows.length };
 
   const now = new Date().toISOString();
-  const setCaption = mountDb.prepare(
-    `UPDATE doc_mount_file_links SET description = ?, descriptionUpdatedAt = ?
-      WHERE id = ? AND (description IS NULL OR trim(description) = '')`,
-  );
-  const insertSubject = mountDb.prepare(DOC_MOUNT_LINK_SUBJECT_INSERT_SQL);
-  const setFolder = mountDb.prepare(
-    `UPDATE doc_mount_link_meta SET refiledFromFolder = ?, updatedAt = ? WHERE linkId = ? AND refiledFromFolder IS NULL`,
-  );
-  const work: Array<() => void> = [
-    ...Array.from(plan.captions).map(([linkId, caption]) => () => { result.captionsWritten += setCaption.run(caption, now, linkId).changes; }),
-    ...plan.projectSubjects.map(s => () => { result.subjectsWritten += insertSubject.run(s.linkId, s.subjectId, now, s.linkId).changes; }),
-    ...Array.from(plan.refiledFolders).map(([linkId, folder]) => () => { result.foldersWritten += setFolder.run(folder, now, linkId).changes; }),
-  ];
-  const BATCH = 500;
-  for (let i = 0; i < work.length; i += BATCH) {
-    const batch = work.slice(i, i + BATCH);
-    mountDb.transaction(() => batch.forEach(step => step()))();
-    options.onProgress?.(Math.min(i + BATCH, work.length), work.length, 'facts moved');
+  // The statements are compiled only when there is something to write.
+  // SQLite resolves table names when a statement is prepared, and a mount
+  // index created this boot has no `doc_mount_file_links` yet (its
+  // repository creates it on first access, after the migrations); with no
+  // links table no row has a link, so the plan is empty.
+  const factCount = plan.captions.size + plan.projectSubjects.length + plan.refiledFolders.size;
+  if (factCount === 0) {
+    logger.debug('No facts to move onto links', { context: LOG_CONTEXT, rows: rows.length, unmarked: unmarked.length });
+  } else {
+    const setCaption = mountDb.prepare(
+      `UPDATE doc_mount_file_links SET description = ?, descriptionUpdatedAt = ?
+        WHERE id = ? AND (description IS NULL OR trim(description) = '')`,
+    );
+    const insertSubject = mountDb.prepare(DOC_MOUNT_LINK_SUBJECT_INSERT_SQL);
+    const setFolder = mountDb.prepare(
+      `UPDATE doc_mount_link_meta SET refiledFromFolder = ?, updatedAt = ? WHERE linkId = ? AND refiledFromFolder IS NULL`,
+    );
+    const work: Array<() => void> = [
+      ...Array.from(plan.captions).map(([linkId, caption]) => () => { result.captionsWritten += setCaption.run(caption, now, linkId).changes; }),
+      ...plan.projectSubjects.map(s => () => { result.subjectsWritten += insertSubject.run(s.linkId, s.subjectId, now, s.linkId).changes; }),
+      ...Array.from(plan.refiledFolders).map(([linkId, folder]) => () => { result.foldersWritten += setFolder.run(folder, now, linkId).changes; }),
+    ];
+    const BATCH = 500;
+    for (let i = 0; i < work.length; i += BATCH) {
+      const batch = work.slice(i, i + BATCH);
+      mountDb.transaction(() => batch.forEach(step => step()))();
+      options.onProgress?.(Math.min(i + BATCH, work.length), work.length, 'facts moved');
+    }
   }
   // Marked after the writes: a pass cut off before this repeats only these.
   result.rowsMarked = markLegacyFileRowsFactsMoved(mainDb, unmarked.map(row => row.id), now);

@@ -76,7 +76,20 @@ interface LinkedStoreRow {
   storeType: string;
 }
 
+function mountTableExists(mountDb: DatabaseType, name: string): boolean {
+  return mountDb.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(name) !== undefined;
+}
+
 function findOfficialStoreId(mountDb: DatabaseType, projectId: string): string | null {
+  // The mount index's tables are created on first access, after the
+  // migrations: a mount index with no project links holds no candidate.
+  if (!mountTableExists(mountDb, 'project_doc_mount_links') || !mountTableExists(mountDb, 'doc_mount_points')) {
+    logger.debug('No project link or mount point table in the mount index; no store to backfill from', {
+      context: 'migration.add-project-official-mount-point',
+      projectId,
+    });
+    return null;
+  }
   const rows = mountDb.prepare(
     `SELECT mp.id as id, mp.name as name, mp.mountType as mountType, mp.storeType as storeType
      FROM "project_doc_mount_links" link

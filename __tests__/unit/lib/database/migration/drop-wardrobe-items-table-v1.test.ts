@@ -8,7 +8,8 @@
  * `move-shared-wardrobe-to-general`). These tests pin:
  *
  * - shouldRun() only fires on SQLite when the table exists AND BOTH population
- *   flags are 'true' (the two-startup safety interlock),
+ *   flags are 'true' (the two-startup safety interlock), or when the table is
+ *   empty (nothing to protect, so a fresh database drops it on its first boot),
  * - run() snapshots the rows to a JSON backup before dropping, then drops the
  *   index and the table.
  */
@@ -62,6 +63,8 @@ jest.mock('../../../../../lib/paths', () => ({
 // Flag state the querySQLite mock reads from (mutated per-test).
 let flagWardrobeFolder = 'true';
 let flagSharedMoved = 'true';
+// Rows the table holds, as the emptiness probe sees them.
+let wardrobeRowCount = 1;
 
 describe('drop-wardrobe-items-table-v1 migration', () => {
   let migration: typeof import('@/migrations/scripts/drop-wardrobe-items-table-v1');
@@ -73,6 +76,7 @@ describe('drop-wardrobe-items-table-v1 migration', () => {
 
     flagWardrobeFolder = 'true';
     flagSharedMoved = 'true';
+    wardrobeRowCount = 1;
 
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'drop-wardrobe-test-'));
     mockBaseDataDir = tmpDir;
@@ -81,7 +85,10 @@ describe('drop-wardrobe-items-table-v1 migration', () => {
     mockSqliteTableExists = jest.fn<(name: string) => boolean>().mockReturnValue(true);
     mockQuerySQLite = jest
       .fn<(sql: string, params?: unknown[]) => Array<{ value: string }>>()
-      .mockImplementation((_sql, params) => {
+      .mockImplementation((sql, params) => {
+        if (/FROM wardrobe_items/.test(sql)) {
+          return wardrobeRowCount > 0 ? [{ value: '1' }] : [];
+        }
         const key = params?.[0];
         if (key === 'wardrobe_folder_migrated_v1') return [{ value: flagWardrobeFolder }];
         if (key === 'shared_wardrobe_moved_to_general_v1') return [{ value: flagSharedMoved }];
@@ -128,6 +135,14 @@ describe('drop-wardrobe-items-table-v1 migration', () => {
     it('returns false when instance_settings does not exist (defensive)', async () => {
       mockSqliteTableExists.mockImplementation((name) => name !== 'instance_settings');
       expect(await migration.dropWardrobeItemsTableMigration.shouldRun()).toBe(false);
+    });
+
+    it('returns true for an empty table even with both flags unset', async () => {
+      wardrobeRowCount = 0;
+      flagWardrobeFolder = 'false';
+      flagSharedMoved = 'false';
+      mockSqliteTableExists.mockImplementation((name) => name !== 'instance_settings');
+      expect(await migration.dropWardrobeItemsTableMigration.shouldRun()).toBe(true);
     });
 
     it('returns false when the wardrobe-folder flag is unset', async () => {

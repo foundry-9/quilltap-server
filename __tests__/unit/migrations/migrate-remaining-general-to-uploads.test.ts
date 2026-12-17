@@ -134,6 +134,26 @@ describe('migrate-remaining-general-to-uploads-v1 shouldRun', () => {
   });
 });
 
+describe('migrate-remaining-general-to-uploads-v1 run', () => {
+  it('stands down, and succeeds, on a mount index the provisioning migrations made with no content tables', async () => {
+    // provision-*-mount creates the file with only these two tables; the
+    // repositories create the rest, split, after the migrations.
+    makeMountDb(`
+      CREATE TABLE "doc_mount_points" ("id" TEXT PRIMARY KEY);
+      CREATE TABLE "doc_mount_folders" ("id" TEXT PRIMARY KEY);`);
+    writeGeneralDocument();
+    mainDb.exec(`CREATE TABLE "instance_settings" ("key" TEXT PRIMARY KEY, "value" TEXT);`);
+    mainDb.prepare(`INSERT INTO "instance_settings" VALUES ('userUploadsMountPointId', 'mp-uploads')`).run();
+
+    await expect(migrateRemainingGeneralToUploadsMigration.shouldRun()).resolves.toBe(true);
+    const result = await migrateRemainingGeneralToUploadsMigration.run();
+    expect(result.error).toBeUndefined();
+    expect(result.success).toBe(true);
+    expect(result.itemsAffected).toBe(0);
+    expect(fs.existsSync(path.join(tmpDir, 'files', '_general', 'Untitled Document.md'))).toBe(true);
+  });
+});
+
 describe('version labels', () => {
   it.each([
     ['migrate-remaining-general-to-uploads-v1', migrateRemainingGeneralToUploadsMigration],

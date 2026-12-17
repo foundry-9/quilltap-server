@@ -679,18 +679,32 @@ export const migrateCharacterPhotosToVaultMigration: Migration = {
       const touchedVaultIds = new Set(
         work.map((w) => w.character.vaultId)
       );
-      const updateTotals = mountConn.prepare(
-        `UPDATE "doc_mount_points"
-           SET fileCount = (SELECT COUNT(*) FROM "doc_mount_file_links" WHERE mountPointId = ?),
-               totalSizeBytes = (SELECT COALESCE(SUM(f.fileSizeBytes), 0)
-                                 FROM "doc_mount_file_links" l
-                                 JOIN "doc_mount_files" f ON f.id = l.fileId
-                                 WHERE l.mountPointId = ?),
-               updatedAt = ?
-           WHERE id = ?`
+      // Compiled only when a vault was touched and the tables it reads are
+      // there: SQLite resolves table names at prepare, and the mount index's
+      // tables are created on first access, after the migrations.
+      const totalsTablesPresent = ['doc_mount_points', 'doc_mount_file_links', 'doc_mount_files'].every(
+        (name) => mountConn.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(name) !== undefined,
       );
-      for (const vid of touchedVaultIds) {
-        try { updateTotals.run(vid, vid, nowIso(), vid); } catch { /* ignore */ }
+      if (touchedVaultIds.size > 0 && totalsTablesPresent) {
+        const updateTotals = mountConn.prepare(
+          `UPDATE "doc_mount_points"
+             SET fileCount = (SELECT COUNT(*) FROM "doc_mount_file_links" WHERE mountPointId = ?),
+                 totalSizeBytes = (SELECT COALESCE(SUM(f.fileSizeBytes), 0)
+                                   FROM "doc_mount_file_links" l
+                                   JOIN "doc_mount_files" f ON f.id = l.fileId
+                                   WHERE l.mountPointId = ?),
+                 updatedAt = ?
+             WHERE id = ?`
+        );
+        for (const vid of touchedVaultIds) {
+          try { updateTotals.run(vid, vid, nowIso(), vid); } catch { /* ignore */ }
+        }
+      } else {
+        logger.debug('Vault totals not refreshed', {
+          context: `migration.${MIGRATION_ID}`,
+          touchedVaults: touchedVaultIds.size,
+          totalsTablesPresent,
+        });
       }
 
       // ============================================================================

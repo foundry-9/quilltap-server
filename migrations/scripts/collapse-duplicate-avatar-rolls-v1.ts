@@ -132,6 +132,12 @@ function protectedBlobIds(db: DatabaseType, mountDb: DatabaseType | null): Set<s
   ).map((r) => r.linkId);
 
   const protectedIds = new Set<string>();
+  // The mount index's tables are created on first access, after the
+  // migrations: with no links or blobs table no portrait has bytes here.
+  const hasTables = ['doc_mount_file_links', 'doc_mount_blobs'].every(
+    (name) => mountDb.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(name) !== undefined,
+  );
+  if (linkIds.length === 0 || !hasTables) return protectedIds;
   const blobsForLink = mountDb.prepare(
     `SELECT b.id AS blobId
        FROM doc_mount_file_links l

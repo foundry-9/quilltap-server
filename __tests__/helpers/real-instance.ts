@@ -43,7 +43,8 @@ export interface RealInstance {
 
 /**
  * Create the instance, migrate it and connect. Throws if any migration
- * failed, naming it, since a half-migrated instance proves nothing.
+ * failed, deferred failures included, naming it, since a half-migrated
+ * instance proves nothing.
  */
 export async function startRealInstance(prefix: string): Promise<RealInstance> {
   const baseDir = fs.mkdtempSync(path.join(os.tmpdir(), `${prefix}-`));
@@ -59,8 +60,11 @@ export async function startRealInstance(prefix: string): Promise<RealInstance> {
   const { migrationRunner } = await import('@/migrations');
   const result = await migrationRunner.runMigrations();
   await migrationRunner.cleanup();
-  if (!result.success) {
-    const failed = result.results.filter((r) => !r.success).map((r) => `${r.id}: ${r.error ?? r.message}`);
+  // A resumable migration's failure is deferred to the next boot, which
+  // leaves `result.success` true; a fresh instance should have none, so each
+  // migration's own result is checked too.
+  const failed = result.results.filter((r) => !r.success).map((r) => `${r.id}: ${r.error ?? r.message}`);
+  if (!result.success || failed.length > 0) {
     throw new Error(`Migrations failed on the test instance: ${failed.join('; ') || result.error}`);
   }
 

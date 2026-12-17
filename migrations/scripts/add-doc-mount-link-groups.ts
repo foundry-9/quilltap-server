@@ -51,6 +51,7 @@ export const addDocMountLinkGroupsMigration: Migration = {
       if (!columnExists(db, 'doc_mount_file_links', COLUMN_NAME)) return true;
       // Column present but orphans may still be waiting (upgrade from a build
       // that added the column before the GC landed).
+      if (!tableExists(db, 'doc_mount_files')) return false;
       const orphans = db.prepare(
         `SELECT COUNT(*) AS count FROM doc_mount_files f
          WHERE NOT EXISTS (SELECT 1 FROM doc_mount_file_links l WHERE l.fileId = f.id)`
@@ -95,7 +96,10 @@ export const addDocMountLinkGroupsMigration: Migration = {
       // ----------------------------------------------------------------------
       // Step 2: collect content rows no link references any more.
       // ----------------------------------------------------------------------
-      const orphans = db.prepare(
+      // The mount index's tables are created on first access, after the
+      // migrations, so the content tables may be absent: no files table
+      // means no orphans, and a missing payload table has nothing to delete.
+      const orphans = !tableExists(db, 'doc_mount_files') ? [] : db.prepare(
         `SELECT f.id AS id, f.fileSizeBytes AS fileSizeBytes FROM doc_mount_files f
          WHERE NOT EXISTS (SELECT 1 FROM doc_mount_file_links l WHERE l.fileId = f.id)`
       ).all() as Array<{ id: string; fileSizeBytes: number }>;
@@ -105,15 +109,23 @@ export const addDocMountLinkGroupsMigration: Migration = {
       // on databases whose tables came from add-doc-mount-file-links; tables
       // generated from the Zod schema carry no foreign keys, and there a
       // cascade would leave every document body behind.
-      const deleteDocStmt = db.prepare('DELETE FROM doc_mount_documents WHERE fileId = ?');
-      const deleteBlobStmt = db.prepare('DELETE FROM doc_mount_blobs WHERE fileId = ?');
-      const deleteFileStmt = db.prepare('DELETE FROM doc_mount_files WHERE id = ?');
+      const hasDocuments = total > 0 && tableExists(db, 'doc_mount_documents');
+      const hasBlobs = total > 0 && tableExists(db, 'doc_mount_blobs');
+      logger.debug('Orphaned content rows to collect', {
+        context: `migration.${MIGRATION_ID}`,
+        orphans: total,
+        hasDocuments,
+        hasBlobs,
+      });
+      const deleteDocStmt = hasDocuments ? db.prepare('DELETE FROM doc_mount_documents WHERE fileId = ?') : null;
+      const deleteBlobStmt = hasBlobs ? db.prepare('DELETE FROM doc_mount_blobs WHERE fileId = ?') : null;
+      const deleteFileStmt = total > 0 ? db.prepare('DELETE FROM doc_mount_files WHERE id = ?') : null;
 
       for (let i = 0; i < orphans.length; i++) {
         const orphan = orphans[i];
-        deleteDocStmt.run(orphan.id);
-        deleteBlobStmt.run(orphan.id);
-        const res = deleteFileStmt.run(orphan.id);
+        deleteDocStmt?.run(orphan.id);
+        deleteBlobStmt?.run(orphan.id);
+        const res = deleteFileStmt!.run(orphan.id);
         if (res.changes > 0) {
           orphansCollected += 1;
           bytesReclaimed += orphan.fileSizeBytes ?? 0;

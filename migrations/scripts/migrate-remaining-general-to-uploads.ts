@@ -38,6 +38,7 @@ import path from 'path';
 import { randomUUID, createHash } from 'crypto';
 import type { Migration, MigrationResult } from '../types';
 import { logger } from '../lib/logger';
+import { hasPreSplitContentTables } from '../lib/mount-index-schema';
 import { reportProgress } from '../lib/progress';
 import {
   isSQLiteBackend,
@@ -274,6 +275,19 @@ export const migrateRemainingGeneralToUploadsMigration: Migration = {
           success: true,
           itemsAffected: 0,
           message: 'No mount-index database present; nothing to migrate',
+          durationMs: Date.now() - startTime,
+          timestamp: new Date().toISOString(),
+        };
+      }
+      if (!hasPreSplitContentTables(mountDb)) {
+        logger.info('Mount index has no pre-split content tables; standing down', {
+          context: `migration.${MIGRATION_ID}`,
+        });
+        return {
+          id: MIGRATION_ID,
+          success: true,
+          itemsAffected: 0,
+          message: 'The mount index has no pre-split content tables to write; nothing this sweep can do',
           durationMs: Date.now() - startTime,
           timestamp: new Date().toISOString(),
         };

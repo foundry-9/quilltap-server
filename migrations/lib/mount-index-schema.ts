@@ -76,3 +76,23 @@ export function alignDocMountFileLinksSchema(db: DatabaseType): void {
     db.exec(`ALTER TABLE "doc_mount_file_links" ADD COLUMN ${col.definition}`);
   }
 }
+
+/**
+ * Whether the mount index holds the content tables in their pre-4.5 shape,
+ * before `add-doc-mount-file-links-v1` split content from links:
+ * `doc_mount_points`, `doc_mount_files`, and `doc_mount_blobs` keyed by
+ * `mountPointId` / `relativePath`. The 4.4-era sweeps that write that shape
+ * (the `_general/` moves and the avatar-to-vault move) run only when this
+ * holds. Otherwise the tables are split already, so the statements would
+ * fail on a missing column, or they are absent (a mount index made only by
+ * the provisioning migrations; the repositories create the rest, in the
+ * split shape, after the migrations), so they would fail on a missing table.
+ * Neither state can ever take the old writes.
+ */
+export function hasPreSplitContentTables(db: DatabaseType): boolean {
+  const has = (name: string): boolean =>
+    db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(name) !== undefined;
+  if (!has('doc_mount_points') || !has('doc_mount_files') || !has('doc_mount_blobs')) return false;
+  const blobColumns = db.prepare(`PRAGMA table_info("doc_mount_blobs")`).all() as Array<{ name: string }>;
+  return blobColumns.some((c) => c.name === 'mountPointId');
+}

@@ -137,7 +137,19 @@ export const addDocMountFilePolicyFlagsMigration: Migration = {
       // ----------------------------------------------------------------------
       // Step 2: backfill from markdown frontmatter.
       // ----------------------------------------------------------------------
-      const markdownLinks = db.prepare(
+      // The mount index's tables are created on first access by their
+      // repositories, after the migrations, so any of these may be absent:
+      // no files table means no markdown to read; no documents, points or
+      // chunks table means that step has nothing to read or clear.
+      const hasFiles = tableExists(db, 'doc_mount_files');
+      const hasPoints = tableExists(db, 'doc_mount_points');
+      const hasDocuments = tableExists(db, 'doc_mount_documents');
+      const hasChunks = tableExists(db, 'doc_mount_chunks');
+      logger.debug('Policy backfill tables present', {
+        context: `migration.${MIGRATION_ID}`,
+        hasFiles, hasPoints, hasDocuments, hasChunks,
+      });
+      const markdownLinks = !hasFiles ? [] : db.prepare(
         `SELECT l.id AS id, l.fileId AS fileId, l.mountPointId AS mountPointId,
                 l.relativePath AS relativePath, f.source AS source
          FROM doc_mount_file_links l
@@ -148,20 +160,20 @@ export const addDocMountFilePolicyFlagsMigration: Migration = {
       const total = markdownLinks.length;
 
       const basePathByMount = new Map<string, string | null>();
-      const basePathStmt = db.prepare(`SELECT basePath FROM doc_mount_points WHERE id = ?`);
-      const docContentStmt = db.prepare(`SELECT content FROM doc_mount_documents WHERE fileId = ?`);
+      const basePathStmt = hasPoints ? db.prepare(`SELECT basePath FROM doc_mount_points WHERE id = ?`) : null;
+      const docContentStmt = hasDocuments ? db.prepare(`SELECT content FROM doc_mount_documents WHERE fileId = ?`) : null;
       const updatePolicyStmt = db.prepare(
         `UPDATE doc_mount_file_links
            SET allowEmbed = ?, allowCharacterRead = ?, allowCharacterWrite = ?, updatedAt = ?
          WHERE id = ?`
       );
-      const nullEmbeddingsStmt = db.prepare(
+      const nullEmbeddingsStmt = hasChunks ? db.prepare(
         `UPDATE doc_mount_chunks SET embedding = NULL WHERE linkId = ? AND embedding IS NOT NULL`
-      );
+      ) : null;
 
       const resolveBasePath = (mountPointId: string): string | null => {
         if (basePathByMount.has(mountPointId)) return basePathByMount.get(mountPointId) ?? null;
-        const row = basePathStmt.get(mountPointId) as { basePath: string | null } | undefined;
+        const row = basePathStmt?.get(mountPointId) as { basePath: string | null } | undefined;
         const basePath = row?.basePath ?? null;
         basePathByMount.set(mountPointId, basePath);
         return basePath;
@@ -169,7 +181,7 @@ export const addDocMountFilePolicyFlagsMigration: Migration = {
 
       const readContent = (link: MarkdownLinkRow): string | null => {
         if (link.source === 'database') {
-          const row = docContentStmt.get(link.fileId) as { content: string } | undefined;
+          const row = docContentStmt?.get(link.fileId) as { content: string } | undefined;
           return row?.content ?? null;
         }
         // filesystem / obsidian: bytes live on disk under the mount's basePath.
@@ -200,7 +212,7 @@ export const addDocMountFilePolicyFlagsMigration: Migration = {
           if (!policy.embed || !policy.characterRead || !policy.characterWrite) {
             documentsProtected += 1;
           }
-          if (!policy.embed) {
+          if (!policy.embed && nullEmbeddingsStmt) {
             const res = nullEmbeddingsStmt.run(link.id);
             if (res.changes > 0) documentsDeEmbedded += 1;
           }
