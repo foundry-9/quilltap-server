@@ -24,6 +24,17 @@
  * An empty table needs no interlock and is dropped on the first startup (a
  * fresh database creates it in `create-wardrobe-items-table-v1`).
  *
+ * The folder flag alone does not say that: `refresh-vault-wardrobe` skips a
+ * character that has no vault at that boot (archived before it got one, or
+ * its vault could not be made) and still sets the flag when nothing errored.
+ * So the drop also waits while any row belongs to a character without a
+ * vault: those rows have been projected nowhere, and the table is their only
+ * home (#742).
+ *
+ * The JSON snapshot is a safety net only; nothing reads it. It is written
+ * only when there are rows to keep, so an instance with nothing to snapshot
+ * is not left with an empty file (#752).
+ *
  * Migration ID: drop-wardrobe-items-table-v1
  */
 
@@ -35,6 +46,7 @@ import {
   isSQLiteBackend,
   getSQLiteDatabase,
   sqliteTableExists,
+  sqliteColumnExists,
   querySQLite,
 } from '../lib/database-utils';
 import { getBaseDataDir } from '../../lib/paths';
@@ -55,6 +67,24 @@ function isInstanceFlagSet(key: string): boolean {
     [key],
   );
   return rows[0]?.value === 'true';
+}
+
+/**
+ * Whether any wardrobe row belongs to a character that has no vault: the
+ * projection skipped it, so the row exists nowhere else.
+ */
+function hasRowsOfVaultlessCharacters(): boolean {
+  if (!sqliteTableExists('characters') || !sqliteColumnExists('characters', 'characterDocumentMountPointId')) {
+    return false;
+  }
+  return (
+    querySQLite<{ one: number }>(
+      `SELECT 1 AS one FROM wardrobe_items w
+         JOIN characters c ON c.id = w.characterId
+        WHERE c.characterDocumentMountPointId IS NULL
+        LIMIT 1`,
+    ).length > 0
+  );
 }
 
 export const dropWardrobeItemsTableMigration: Migration = {
@@ -86,9 +116,18 @@ export const dropWardrobeItemsTableMigration: Migration = {
     }
     // Safety interlock — only drop once BOTH one-time population passes (startup
     // tasks, which run after migrations) have completed. See the header comment.
-    return (
-      isInstanceFlagSet(WARDROBE_FOLDER_FLAG) && isInstanceFlagSet(SHARED_MOVED_FLAG)
-    );
+    if (!isInstanceFlagSet(WARDROBE_FOLDER_FLAG) || !isInstanceFlagSet(SHARED_MOVED_FLAG)) {
+      return false;
+    }
+    // The folder flag is set even when the projection skipped a character
+    // for having no vault. Its rows are only here, so the table stays.
+    if (hasRowsOfVaultlessCharacters()) {
+      logger.warn('wardrobe_items still holds rows of a character with no vault; not dropping it', {
+        context: 'migration.drop-wardrobe-items-table',
+      });
+      return false;
+    }
+    return true;
   },
 
   async run(): Promise<MigrationResult> {
@@ -118,33 +157,39 @@ export const dropWardrobeItemsTableMigration: Migration = {
         };
       }
 
-      // Snapshot rows before dropping. Always write the snapshot file (even if
-      // there are zero rows) so the operator can confirm the migration ran.
-      // `SELECT *` captures every column, including any added by later
-      // migrations (e.g. componentItemIds).
+      // Snapshot rows before dropping, when there are any. `SELECT *` captures
+      // every column, including any added by later migrations (e.g.
+      // componentItemIds).
       const rows = db.prepare(`SELECT * FROM wardrobe_items`).all() as Array<
         Record<string, unknown>
       >;
       backupRowCount = rows.length;
 
-      const backupDir = path.join(getBaseDataDir(), 'backup');
-      if (!fs.existsSync(backupDir)) {
-        fs.mkdirSync(backupDir, { recursive: true });
+      let backupPath: string | null = null;
+      if (backupRowCount > 0) {
+        const backupDir = path.join(getBaseDataDir(), 'backup');
+        if (!fs.existsSync(backupDir)) {
+          fs.mkdirSync(backupDir, { recursive: true });
+        }
+        backupPath = path.join(backupDir, 'pre-drop-wardrobe-items.json');
+
+        const payload = {
+          droppedAt: new Date().toISOString(),
+          rowCount: backupRowCount,
+          rows,
+        };
+        fs.writeFileSync(backupPath, JSON.stringify(payload, null, 2), 'utf8');
+
+        logger.info('Wrote wardrobe_items snapshot before dropping table', {
+          context: 'migration.drop-wardrobe-items-table',
+          backupPath,
+          rowCount: backupRowCount,
+        });
+      } else {
+        logger.debug('wardrobe_items is empty; no snapshot written', {
+          context: 'migration.drop-wardrobe-items-table',
+        });
       }
-      const backupPath = path.join(backupDir, 'pre-drop-wardrobe-items.json');
-
-      const payload = {
-        droppedAt: new Date().toISOString(),
-        rowCount: backupRowCount,
-        rows,
-      };
-      fs.writeFileSync(backupPath, JSON.stringify(payload, null, 2), 'utf8');
-
-      logger.info('Wrote wardrobe_items snapshot before dropping table', {
-        context: 'migration.drop-wardrobe-items-table',
-        backupPath,
-        rowCount: backupRowCount,
-      });
 
       // Drop the index first (idempotent), then the table.
       db.exec(`DROP INDEX IF EXISTS "idx_wardrobe_items_character"`);
@@ -168,7 +213,9 @@ export const dropWardrobeItemsTableMigration: Migration = {
         id: 'drop-wardrobe-items-table-v1',
         success: true,
         itemsAffected: backupRowCount,
-        message: `Dropped wardrobe_items table (snapshot of ${backupRowCount} row(s) at ${backupPath})`,
+        message: backupPath
+          ? `Dropped wardrobe_items table (snapshot of ${backupRowCount} row(s) at ${backupPath})`
+          : 'Dropped the empty wardrobe_items table',
         durationMs,
         timestamp: new Date().toISOString(),
       };

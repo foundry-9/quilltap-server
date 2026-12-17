@@ -10,8 +10,10 @@
  * - shouldRun() only fires on SQLite when the table exists AND BOTH population
  *   flags are 'true' (the two-startup safety interlock), or when the table is
  *   empty (nothing to protect, so a fresh database drops it on its first boot),
+ * - shouldRun() still answers false while a row belongs to a character with
+ *   no vault: the projection skipped it, so the table is its only home (#742),
  * - run() snapshots the rows to a JSON backup before dropping, then drops the
- *   index and the table.
+ *   index and the table; an empty table leaves no snapshot file (#752).
  */
 
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
@@ -47,11 +49,13 @@ let mockIsSQLiteBackend = jest.fn<() => boolean>();
 let mockGetSQLiteDatabase = jest.fn<() => FakeDb>();
 let mockSqliteTableExists = jest.fn<(name: string) => boolean>();
 let mockQuerySQLite = jest.fn<(sql: string, params?: unknown[]) => Array<{ value: string }>>();
+let mockSqliteColumnExists = jest.fn<(table: string, column: string) => boolean>();
 
 jest.mock('../../../../../migrations/lib/database-utils', () => ({
   isSQLiteBackend: () => mockIsSQLiteBackend(),
   getSQLiteDatabase: () => mockGetSQLiteDatabase(),
   sqliteTableExists: (name: string) => mockSqliteTableExists(name),
+  sqliteColumnExists: (table: string, column: string) => mockSqliteColumnExists(table, column),
   querySQLite: (sql: string, params?: unknown[]) => mockQuerySQLite(sql, params),
 }));
 
@@ -65,6 +69,8 @@ let flagWardrobeFolder = 'true';
 let flagSharedMoved = 'true';
 // Rows the table holds, as the emptiness probe sees them.
 let wardrobeRowCount = 1;
+// Whether some row belongs to a character that has no vault.
+let vaultlessCharacterHasRows = false;
 
 describe('drop-wardrobe-items-table-v1 migration', () => {
   let migration: typeof import('@/migrations/scripts/drop-wardrobe-items-table-v1');
@@ -77,15 +83,20 @@ describe('drop-wardrobe-items-table-v1 migration', () => {
     flagWardrobeFolder = 'true';
     flagSharedMoved = 'true';
     wardrobeRowCount = 1;
+    vaultlessCharacterHasRows = false;
 
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'drop-wardrobe-test-'));
     mockBaseDataDir = tmpDir;
 
     mockIsSQLiteBackend = jest.fn<() => boolean>().mockReturnValue(true);
     mockSqliteTableExists = jest.fn<(name: string) => boolean>().mockReturnValue(true);
+    mockSqliteColumnExists = jest.fn<(table: string, column: string) => boolean>().mockReturnValue(true);
     mockQuerySQLite = jest
       .fn<(sql: string, params?: unknown[]) => Array<{ value: string }>>()
       .mockImplementation((sql, params) => {
+        if (/JOIN characters/.test(sql)) {
+          return vaultlessCharacterHasRows ? [{ value: '1' }] : [];
+        }
         if (/FROM wardrobe_items/.test(sql)) {
           return wardrobeRowCount > 0 ? [{ value: '1' }] : [];
         }
@@ -158,6 +169,17 @@ describe('drop-wardrobe-items-table-v1 migration', () => {
     it('returns true only when both population flags are set and the table exists', async () => {
       expect(await migration.dropWardrobeItemsTableMigration.shouldRun()).toBe(true);
     });
+
+    it('returns false, flags set, while a row belongs to a character with no vault', async () => {
+      vaultlessCharacterHasRows = true;
+      expect(await migration.dropWardrobeItemsTableMigration.shouldRun()).toBe(false);
+    });
+
+    it('does not ask about vaults when characters has no vault column', async () => {
+      vaultlessCharacterHasRows = true;
+      mockSqliteColumnExists.mockReturnValue(false);
+      expect(await migration.dropWardrobeItemsTableMigration.shouldRun()).toBe(true);
+    });
   });
 
   describe('run', () => {
@@ -193,12 +215,11 @@ describe('drop-wardrobe-items-table-v1 migration', () => {
       expect(execSql.some((s) => /DROP TABLE IF EXISTS "wardrobe_items"/.test(s))).toBe(true);
     });
 
-    it('writes a zero-row snapshot when the table is empty', async () => {
+    it('writes no snapshot when the table is empty', async () => {
       const result = await migration.dropWardrobeItemsTableMigration.run();
       expect(result.success).toBe(true);
-      const backupPath = path.join(tmpDir, 'backup', 'pre-drop-wardrobe-items.json');
-      expect(fs.existsSync(backupPath)).toBe(true);
-      expect(JSON.parse(fs.readFileSync(backupPath, 'utf8')).rowCount).toBe(0);
+      expect(result.message).toBe('Dropped the empty wardrobe_items table');
+      expect(fs.existsSync(path.join(tmpDir, 'backup'))).toBe(false);
     });
 
     it('is a no-op when the table is already absent', async () => {
