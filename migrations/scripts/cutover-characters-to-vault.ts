@@ -11,14 +11,19 @@
  *
  * Per-character procedure (branches on `readPropertiesFromDocumentStore`):
  *
- *   - flag == 1 (vault authoritative): verify the expected files exist; do
- *     NOT push DB → vault, because the DB row has been frozen since the
- *     overlay was enabled and the vault holds the current values. If any
- *     expected file is missing, merge the existing vault snapshot back on
- *     top of the DB row and re-populate — this preserves present files and
- *     fills only the gaps from the (stale) DB row.
- *   - flag == 0 / NULL (DB authoritative): call writeCharacterVaultManagedFields
- *     to push the DB row into the vault wholesale.
+ *   - flag == 1 with a linked vault (vault authoritative): do NOT push
+ *     DB → vault, because the DB row has been frozen since the overlay was
+ *     enabled and the vault holds the current values (#715). Only the gaps
+ *     are filled from the row ({@link planVaultGapFill}): a managed file the
+ *     vault lacks is written; a present markdown file is kept, even when
+ *     empty; a present JSON file keeps every key it has and gains only the
+ *     keys it lacks; `Prompts/` and `Scenarios/` are left as they are, since
+ *     under the overlay an empty folder meant an empty list. A JSON file the
+ *     overlay could not read fell back to the row then, and is written from
+ *     the row now.
+ *   - flag == 0 / NULL, or no vault yet (DB authoritative): call
+ *     writeCharacterVaultManagedFields to push the DB row into the vault
+ *     wholesale.
  *
  * After the per-character loop, drop the 16 content columns in a single
  * transaction. `systemTransparency` is intentionally NOT dropped — it stays
@@ -68,7 +73,8 @@ import { getMountIndexSQLiteClient } from '../../lib/database/backends/sqlite/mo
 import { loadMountIndexConfig } from '../../lib/database/config';
 import { getRepositories } from '../../lib/repositories/factory';
 import { readLegacyWardrobeRows } from '../lib/legacy-wardrobe-rows';
-import { writeDatabaseDocument } from '../../lib/mount-index/database-store';
+import { readDatabaseDocumentIfExists, writeDatabaseDocument } from '../../lib/mount-index/database-store';
+import { CHARACTER_VAULT_ENTRIES, type VaultContext } from '../../lib/characters/vault/layout';
 import type { Character } from '../../lib/schemas/character.types';
 
 const BACKUP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -548,6 +554,97 @@ export const cutoverCharactersToVaultMigration: Migration = {
   },
 };
 
+/**
+ * Whether the pre-cutover overlay read this character from its vault: the
+ * flag was on and a vault was linked when the migration began. For such a
+ * character the row's content columns have been frozen since the flag went
+ * on, so the vault is the current text.
+ */
+export function isVaultAuthoritative(character: Character): boolean {
+  const row = character as unknown as Record<string, unknown>;
+  const flag = row.readPropertiesFromDocumentStore;
+  return (flag === 1 || flag === true) && !!character.characterDocumentMountPointId;
+}
+
+export interface VaultGapWrite {
+  path: string;
+  content: string;
+  /** `missing`: the vault had no such file. `merged`: keys the file lacked. `unreadable`: not a JSON object. */
+  reason: 'missing' | 'merged' | 'unreadable';
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * What one managed file should become, given what the vault holds now, or
+ * null to leave it alone. `stillValid` is asked of a merged JSON file: when
+ * the merge no longer reads as the file it is, the row's version is used, as
+ * the overlay fell back to the row for a file it could not read.
+ */
+function planOneVaultFile(
+  path: string,
+  rendered: string,
+  existing: string | null,
+  stillValid: (content: string) => boolean,
+): VaultGapWrite | null {
+  if (existing === null) return { path, content: rendered, reason: 'missing' };
+  if (!path.toLowerCase().endsWith('.json')) return null;
+
+  let current: unknown;
+  let fromRow: unknown;
+  try {
+    current = JSON.parse(existing);
+    fromRow = JSON.parse(rendered);
+  } catch {
+    return { path, content: rendered, reason: 'unreadable' };
+  }
+  if (!isPlainObject(current) || !isPlainObject(fromRow)) {
+    return { path, content: rendered, reason: 'unreadable' };
+  }
+  const gaps = Object.keys(fromRow).filter((key) => !(key in current));
+  if (gaps.length === 0) return null;
+  const merged = JSON.stringify({ ...fromRow, ...current }, null, 2);
+  if (!stillValid(merged)) return { path, content: rendered, reason: 'unreadable' };
+  return { path, content: merged, reason: 'merged' };
+}
+
+/**
+ * The writes that fill a vault-authoritative character's gaps from its row,
+ * and nothing else. See the header for the rule.
+ */
+export async function planVaultGapFill(
+  character: Character,
+  ctx: VaultContext,
+  current: (path: string) => Promise<string | null>,
+): Promise<VaultGapWrite[]> {
+  const writes: VaultGapWrite[] = [];
+  for (const entry of CHARACTER_VAULT_ENTRIES) {
+    if (entry.kind === 'file') {
+      const rendered = entry.render(character);
+      if (rendered === null) continue;
+      const write = planOneVaultFile(
+        entry.path,
+        rendered,
+        await current(entry.path),
+        (content) => Object.keys(entry.parse(content, ctx)).length > 0,
+      );
+      if (write) writes.push(write);
+    } else if (entry.kind === 'composite') {
+      const files = entry.render(character, ctx);
+      if (files === null) continue;
+      for (const [path, rendered] of files) {
+        const write = planOneVaultFile(path, rendered, await current(path), () => true);
+        if (write) writes.push(write);
+      }
+    }
+    // A folder entry is left alone: under the overlay the vault folder was the
+    // whole list, and an empty folder meant an empty list.
+  }
+  return writes;
+}
+
 async function processOneCharacter(character: Character): Promise<CharacterOutcome> {
   const outcome: CharacterOutcome = {
     id: character.id,
@@ -584,17 +681,37 @@ async function processOneCharacter(character: Character): Promise<CharacterOutco
   const initial = await listVaultPaths(mountPointId);
   outcome.missingAtStart = initial.missing.slice();
 
-  // Step 3: Post-cutover the schema no longer carries the
-  // `readPropertiesFromDocumentStore` flag, so the only remaining path is
-  // "DB row is authoritative; push it into the vault wholesale".
+  // Step 3: populate. A character that was reading its properties from the
+  // vault keeps what the vault holds and takes only the gaps from the row;
+  // every other character's row is pushed into the vault wholesale.
+  const vaultAuthoritative = isVaultAuthoritative(character);
+  outcome.flag = vaultAuthoritative ? 1 : 0;
   try {
     const wardrobeItems = readLegacyWardrobeRows(character.id);
-    await writeCharacterVaultManagedFields(mountPointId, { character });
+    if (vaultAuthoritative) {
+      const ctx: VaultContext = { characterId: character.id, mountPointId };
+      const writes = await planVaultGapFill(character, ctx, (path) =>
+        readDatabaseDocumentIfExists(mountPointId, path),
+      );
+      for (const write of writes) {
+        await writeDatabaseDocument(mountPointId, write.path, write.content);
+      }
+      outcome.filledFromDb = writes.map((w) => w.path);
+      outcome.action = writes.length > 0 ? 'filled-gaps' : 'verified';
+      logger.info('Character reads from its vault; kept the vault and filled only the gaps', {
+        context: `migration.${MIGRATION_ID}`,
+        characterId: character.id,
+        characterName: character.name,
+        writes: writes.map((w) => `${w.path} (${w.reason})`),
+      });
+    } else {
+      await writeCharacterVaultManagedFields(mountPointId, { character });
+      if (outcome.action !== 'vault-created') outcome.action = 'populated';
+    }
     // Wardrobe is projected separately now that the full-character writer no
     // longer handles it. The raw DB rows are still the source here (the table
     // exists when this cutover runs) and project into the vault's Wardrobe/ folder.
     await projectVaultWardrobe(mountPointId, character.id, wardrobeItems);
-    if (outcome.action !== 'vault-created') outcome.action = 'populated';
   } catch (err) {
     outcome.action = 'blocked';
     outcome.blockedReason = `populate failed: ${err instanceof Error ? err.message : String(err)}`;
