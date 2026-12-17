@@ -16,6 +16,7 @@ import {
   sqliteTableExists,
   getSQLiteTableColumns,
 } from '../lib/database-utils';
+import { columnRetiredBy } from '../lib/retired-columns';
 
 /**
  * Add Character Pronouns Field Migration
@@ -32,6 +33,12 @@ export const addCharacterPronounsFieldMigration: Migration = {
     }
 
     if (!sqliteTableExists('characters')) {
+      return false;
+    }
+
+    // `characters.pronouns` was dropped by cutover-characters-to-vault-v1. Once that is recorded the
+    // column is gone on purpose, and "missing" no longer means "add it" (#746).
+    if (columnRetiredBy('cutover-characters-to-vault-v1', 'add-character-pronouns-field-v1', 'characters.pronouns')) {
       return false;
     }
 

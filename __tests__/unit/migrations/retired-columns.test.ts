@@ -36,12 +36,14 @@ jest.mock('../../../migrations/lib/database-utils', () => {
 
 import type { Migration } from '../../../migrations/types';
 import { addCharacterAliasesFieldMigration } from '../../../migrations/scripts/add-character-aliases-field';
+import { addCharacterPronounsFieldMigration } from '../../../migrations/scripts/add-character-pronouns-field';
 
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
 
 /** [migration, table, the column it adds, the migration that later drops that column] */
 const CASES: Array<[Migration, string, string, string]> = [
   [addCharacterAliasesFieldMigration, 'characters', 'aliases', 'cutover-characters-to-vault-v1'],
+  [addCharacterPronounsFieldMigration, 'characters', 'pronouns', 'cutover-characters-to-vault-v1'],
 ];
 
 let db: any;
