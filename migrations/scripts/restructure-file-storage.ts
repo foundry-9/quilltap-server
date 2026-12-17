@@ -19,6 +19,20 @@
  * Also removes any legacy .meta.json sidecar files, and cleans up the
  * now-empty users/ directory tree once all files have been moved.
  *
+ * Each file is handled on its own: copied, its row repointed, the old copy
+ * removed. A file that cannot be copied (a name too long for the file
+ * system, a directory where the file should be, a permission error) is
+ * logged and skipped: its row keeps the old key and its bytes stay where
+ * they are. Only a database write failure fails the migration. One bad row
+ * used to fail it at every boot (#735).
+ *
+ * A run cut off after a copy and before its row was repointed leaves the
+ * copy unclaimed; the next run recognises it (same bytes, no row pointing at
+ * it) and uses it instead of copying again as `name (2).ext`.
+ *
+ * The `files` table is the legacy data this reads. Once it is gone the
+ * migration has nothing to do, whatever directories exist (#743).
+ *
  * Migration ID: restructure-file-storage-v1
  */
 
@@ -27,6 +41,7 @@ import { logger } from '../lib/logger';
 import fsSync from 'fs';
 import fsPromises from 'fs/promises';
 import path from 'path';
+import { createHash } from 'crypto';
 import { getFilesDir } from '../../lib/paths';
 import { safeFilename } from '../lib/safe-filename';
 import { reportProgress } from '../lib/progress';
@@ -132,50 +147,60 @@ function buildNewStorageKey(
   return `${pathParts.join('/')}/${safe}`;
 }
 
-/**
- * Resolve a collision-free storage key by checking whether the target path
- * already exists on disk and appending " (N)" before the extension if needed.
- *
- * Returns the chosen storage key (may have a numeric suffix).
- */
-async function resolveCollisionFreeKey(
-  filesDir: string,
-  baseKey: string
-): Promise<string> {
-  const targetPath = path.join(filesDir, baseKey);
-
-  try {
-    await fsPromises.access(targetPath);
-    // File already exists — try suffixed variants
-  } catch {
-    // File does not exist — base key is free
-    return baseKey;
+async function sha256OfFile(filePath: string): Promise<string> {
+  const hash = createHash('sha256');
+  for await (const chunk of fsSync.createReadStream(filePath)) {
+    hash.update(chunk as Buffer);
   }
+  return hash.digest('hex');
+}
 
+/** Whether two files hold the same bytes (size first, then hash). */
+async function sameBytes(a: string, b: string): Promise<boolean> {
+  const [statA, statB] = await Promise.all([fsPromises.stat(a), fsPromises.stat(b)]);
+  if (!statA.isFile() || !statB.isFile() || statA.size !== statB.size) return false;
+  return (await sha256OfFile(a)) === (await sha256OfFile(b));
+}
+
+/**
+ * Pick the storage key a file moves to: the base key, or the first
+ * " (N)"-suffixed variant that is free.
+ *
+ * A key that is taken on disk is still usable when it is this file's own
+ * copy from a run that was cut off: no other row points at it and it holds
+ * the same bytes as the source. That is reported as `alreadyCopied`.
+ */
+async function pickTargetKey(
+  filesDir: string,
+  baseKey: string,
+  sourcePath: string | null,
+  isClaimedByAnotherRow: (key: string) => boolean
+): Promise<{ key: string; alreadyCopied: boolean }> {
   const dotIndex = baseKey.lastIndexOf('.');
-  for (let attempt = 2; attempt <= 999; attempt++) {
-    let suffixed: string;
-    if (dotIndex > 0) {
-      suffixed = `${baseKey.slice(0, dotIndex)} (${attempt})${baseKey.slice(dotIndex)}`;
-    } else {
-      suffixed = `${baseKey} (${attempt})`;
-    }
+  const candidate = (attempt: number): string => {
+    if (attempt === 1) return baseKey;
+    return dotIndex > 0
+      ? `${baseKey.slice(0, dotIndex)} (${attempt})${baseKey.slice(dotIndex)}`
+      : `${baseKey} (${attempt})`;
+  };
 
-    const suffixedPath = path.join(filesDir, suffixed);
-    try {
-      await fsPromises.access(suffixedPath);
-      // Still exists — try next
-    } catch {
-      return suffixed;
+  for (let attempt = 1; attempt <= 999; attempt++) {
+    const key = candidate(attempt);
+    const targetPath = path.join(filesDir, key);
+    if (!fsSync.existsSync(targetPath)) {
+      return { key, alreadyCopied: false };
+    }
+    if (sourcePath && !isClaimedByAnotherRow(key) && (await sameBytes(sourcePath, targetPath))) {
+      return { key, alreadyCopied: true };
     }
   }
 
   // Extreme fallback: timestamp suffix
   const ts = Date.now();
-  if (dotIndex > 0) {
-    return `${baseKey.slice(0, dotIndex)}_${ts}${baseKey.slice(dotIndex)}`;
-  }
-  return `${baseKey}_${ts}`;
+  const key = dotIndex > 0
+    ? `${baseKey.slice(0, dotIndex)}_${ts}${baseKey.slice(dotIndex)}`
+    : `${baseKey}_${ts}`;
+  return { key, alreadyCopied: false };
 }
 
 /**
@@ -234,7 +259,13 @@ const LEGACY_CATEGORY_DIRS = [
  *   - Any DB records use category-based storageKeys
  */
 async function checkNeedsRun(filesDir: string): Promise<boolean> {
-  // Check filesystem first (quick, no DB needed)
+  // The `files` table is the legacy data. Without it there is nothing to
+  // restructure, and a directory that merely has one of the old names
+  // (`users`, `image`, `document`, ...) is not ours to tidy (#743).
+  if (!isSQLiteBackend() || !sqliteTableExists('files')) {
+    return false;
+  }
+
   const usersDir = path.join(filesDir, 'users');
   if (fsSync.existsSync(usersDir)) {
     logger.debug('Found legacy users/ directory in files dir', {
@@ -253,15 +284,6 @@ async function checkNeedsRun(filesDir: string): Promise<boolean> {
       });
       return true;
     }
-  }
-
-  // Check DB records
-  if (!isSQLiteBackend()) {
-    return false;
-  }
-
-  if (!sqliteTableExists('files')) {
-    return false;
   }
 
   // Check for users/ prefix
@@ -314,7 +336,10 @@ export const restructureFileStorageMigration: Migration = {
 
   async run(): Promise<MigrationResult> {
     const startTime = Date.now();
+    // Database write failures: these fail the migration.
     const errors: string[] = [];
+    // Files that could not be copied: logged, left at their old key.
+    const skipped: string[] = [];
     let filesRelocated = 0;
     let thumbnailsMoved = 0;
     let sidecarFilesRemoved = 0;
@@ -331,6 +356,118 @@ export const restructureFileStorageMigration: Migration = {
     // Step 1: Migrate file records with old-format storageKeys
     // ------------------------------------------------------------------
 
+    /**
+     * Move each record's file to its new key, one record at a time: copy,
+     * repoint the row, remove the old copy. A file that cannot be copied is
+     * skipped; a row that cannot be written is an error.
+     */
+    const relocateRecords = async (
+      records: FileRecord[],
+      unit: string,
+      newKeyFor: (record: FileRecord) => string
+    ): Promise<void> => {
+      const db = getSQLiteDatabase();
+      const updateStmt = db.prepare(`UPDATE files SET storageKey = ?, updatedAt = ? WHERE id = ?`);
+      const claimedStmt = db.prepare(`SELECT 1 FROM files WHERE storageKey = ? AND id != ?`);
+
+      let seen = 0;
+      for (const record of records) {
+        reportProgress(++seen, records.length, unit);
+        const oldPhysicalPath = path.join(filesDir, record.storageKey);
+
+        let newKey: string;
+        let oldFileExists: boolean;
+        try {
+          oldFileExists = fsSync.existsSync(oldPhysicalPath);
+          if (oldFileExists && !fsSync.statSync(oldPhysicalPath).isFile()) {
+            throw new Error('the old path is not a file');
+          }
+
+          const picked = await pickTargetKey(
+            filesDir,
+            newKeyFor(record),
+            oldFileExists ? oldPhysicalPath : null,
+            (key) => claimedStmt.get(key, record.id) !== undefined
+          );
+          newKey = picked.key;
+
+          if (oldFileExists && !picked.alreadyCopied) {
+            const newPhysicalPath = path.join(filesDir, newKey);
+            await fsPromises.mkdir(path.dirname(newPhysicalPath), { recursive: true });
+            await fsPromises.copyFile(oldPhysicalPath, newPhysicalPath);
+          }
+          if (oldFileExists) {
+            filesRelocated++;
+            logger.debug('Copied file to new location', {
+              context: 'migration.restructure-file-storage',
+              fileId: record.id,
+              from: record.storageKey,
+              to: newKey,
+              reusedEarlierCopy: picked.alreadyCopied,
+            });
+          } else {
+            logger.warn('Old physical file not found on disk; updating DB key only', {
+              context: 'migration.restructure-file-storage',
+              fileId: record.id,
+              missingPath: record.storageKey,
+              newKey,
+            });
+          }
+        } catch (err) {
+          // The row keeps its old key and the bytes stay where they are.
+          const msg = err instanceof Error ? err.message : String(err);
+          skipped.push(`File ${record.id}: ${msg}`);
+          logger.warn('Could not relocate file; leaving it at its old key', {
+            context: 'migration.restructure-file-storage',
+            fileId: record.id,
+            storageKey: record.storageKey,
+            error: msg,
+          });
+          continue;
+        }
+
+        try {
+          updateStmt.run(newKey, new Date().toISOString(), record.id);
+          dbRecordsUpdated++;
+        } catch (dbErr) {
+          const msg = dbErr instanceof Error ? dbErr.message : String(dbErr);
+          errors.push(`File ${record.id}: ${msg}`);
+          logger.error('Failed to update storageKey after copying file', {
+            context: 'migration.restructure-file-storage',
+            fileId: record.id,
+            storageKey: record.storageKey,
+            newKey,
+            error: msg,
+          });
+          continue;
+        }
+
+        // The row now points at the new copy; the old one can go. Leaving it
+        // behind on a failure is harmless.
+        if (oldFileExists) {
+          try {
+            await fsPromises.unlink(oldPhysicalPath);
+          } catch (unlinkErr) {
+            logger.warn('Could not remove old file after copy', {
+              context: 'migration.restructure-file-storage',
+              fileId: record.id,
+              path: record.storageKey,
+              error: unlinkErr instanceof Error ? unlinkErr.message : String(unlinkErr),
+            });
+          }
+          const metaPath = oldPhysicalPath + '.meta.json';
+          if (fsSync.existsSync(metaPath)) {
+            try {
+              await fsPromises.unlink(metaPath);
+              sidecarFilesRemoved++;
+            } catch {
+              // Non-fatal
+            }
+          }
+        }
+      }
+    };
+
     if (isSQLiteBackend() && sqliteTableExists('files')) {
       const oldRecords = querySQLite<FileRecord>(
         `SELECT id, storageKey, originalFilename, projectId, folderPath
@@ -343,162 +480,23 @@ export const restructureFileStorageMigration: Migration = {
         count: oldRecords.length,
       });
 
-      const db = getSQLiteDatabase();
-      const updateStmt = db.prepare(
-        `UPDATE files SET storageKey = ?, updatedAt = ? WHERE id = ?`
-      );
+      await relocateRecords(oldRecords, 'files', (record) => {
+        const parsed = parseOldStorageKey(record.storageKey);
 
-      // Wrap all DB updates in a single transaction for atomicity and speed.
-      // We still copy files outside the transaction (disk I/O cannot be
-      // rolled back), but we defer DB updates until all copies succeed per
-      // record so partial failures leave the DB unchanged for that record.
-      const dbUpdates: Array<{ id: string; newKey: string }> = [];
+        // Prefer originalFilename from the DB record (it carries the real
+        // name the user uploaded). Fall back to whatever was stored in the
+        // old sanitized portion of the storageKey if needed.
+        const filenameForKey =
+          record.originalFilename || (parsed ? parsed.sanitizedFilename : record.id);
 
-      let relocated = 0;
-      for (const record of oldRecords) {
-        reportProgress(++relocated, oldRecords.length, 'files');
-        try {
-          const parsed = parseOldStorageKey(record.storageKey);
+        // The project/folder come from the DB record (authoritative),
+        // falling back to what we parsed from the key.
+        const effectiveProjectId = record.projectId ?? (parsed ? parsed.projectId : null);
+        const effectiveFolderPath =
+          record.folderPath ?? (parsed ? parsed.folderPath || null : null);
 
-          // Determine what filename to use for the new key.
-          // Prefer originalFilename from the DB record (it carries the real
-          // name the user uploaded). Fall back to whatever was stored in
-          // the old sanitized portion of the storageKey if needed.
-          const filenameForKey =
-            record.originalFilename ||
-            (parsed ? parsed.sanitizedFilename : record.id);
-
-          // The project/folder come from the DB record (authoritative),
-          // falling back to what we parsed from the key.
-          const effectiveProjectId =
-            record.projectId ?? (parsed ? parsed.projectId : null);
-          const effectiveFolderPath =
-            record.folderPath ?? (parsed ? parsed.folderPath || null : null);
-
-          const baseNewKey = buildNewStorageKey(
-            filenameForKey,
-            effectiveProjectId,
-            effectiveFolderPath
-          );
-
-          // Resolve collisions on the filesystem
-          const newKey = await resolveCollisionFreeKey(filesDir, baseNewKey);
-
-          const oldPhysicalPath = path.join(filesDir, record.storageKey);
-          const newPhysicalPath = path.join(filesDir, newKey);
-
-          // Only copy if the old file actually exists on disk
-          const oldFileExists = fsSync.existsSync(oldPhysicalPath);
-
-          if (oldFileExists) {
-            // Ensure target directory exists
-            await fsPromises.mkdir(path.dirname(newPhysicalPath), {
-              recursive: true,
-            });
-
-            // Copy first — then delete old after DB is updated
-            await fsPromises.copyFile(oldPhysicalPath, newPhysicalPath);
-
-            filesRelocated++;
-
-            logger.debug('Copied file to new location', {
-              context: 'migration.restructure-file-storage',
-              fileId: record.id,
-              from: record.storageKey,
-              to: newKey,
-            });
-          } else {
-            logger.warn('Old physical file not found on disk; updating DB key only', {
-              context: 'migration.restructure-file-storage',
-              fileId: record.id,
-              missingPath: record.storageKey,
-              newKey,
-            });
-          }
-
-          // Queue the DB update
-          dbUpdates.push({ id: record.id, newKey });
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          errors.push(`File ${record.id}: ${msg}`);
-          logger.error('Failed to relocate file', {
-            context: 'migration.restructure-file-storage',
-            fileId: record.id,
-            storageKey: record.storageKey,
-            error: msg,
-          });
-        }
-      }
-
-      // Apply all DB updates in a single transaction
-      if (dbUpdates.length > 0) {
-        const now = new Date().toISOString();
-        const runTransaction = db.transaction(() => {
-          for (const { id, newKey } of dbUpdates) {
-            updateStmt.run(newKey, now, id);
-            dbRecordsUpdated++;
-          }
-        });
-
-        try {
-          runTransaction();
-
-          logger.info('DB storageKey updates committed', {
-            context: 'migration.restructure-file-storage',
-            count: dbRecordsUpdated,
-          });
-
-          // Now that DB is updated, remove the old physical files.
-          // We do this after the DB commit so that if something fails here
-          // the DB is still consistent (new key) and the extra file on disk
-          // is harmless — a subsequent run won't re-process it.
-          let cleared = 0;
-          for (const record of oldRecords) {
-            reportProgress(++cleared, oldRecords.length, 'old files');
-            if (!dbUpdates.find((u) => u.id === record.id)) {
-              // This record had an error; skip cleanup
-              continue;
-            }
-
-            const oldPhysicalPath = path.join(filesDir, record.storageKey);
-            if (fsSync.existsSync(oldPhysicalPath)) {
-              try {
-                await fsPromises.unlink(oldPhysicalPath);
-              } catch (unlinkErr) {
-                const msg =
-                  unlinkErr instanceof Error
-                    ? unlinkErr.message
-                    : String(unlinkErr);
-                logger.warn('Could not remove old file after copy', {
-                  context: 'migration.restructure-file-storage',
-                  fileId: record.id,
-                  path: record.storageKey,
-                  error: msg,
-                });
-                // Non-fatal — the old file being left behind is harmless
-              }
-
-              // Remove accompanying .meta.json sidecar if present
-              const metaPath = oldPhysicalPath + '.meta.json';
-              if (fsSync.existsSync(metaPath)) {
-                try {
-                  await fsPromises.unlink(metaPath);
-                  sidecarFilesRemoved++;
-                } catch {
-                  // Non-fatal
-                }
-              }
-            }
-          }
-        } catch (txErr) {
-          const msg = txErr instanceof Error ? txErr.message : String(txErr);
-          errors.push(`DB transaction failed: ${msg}`);
-          logger.error('DB storageKey transaction failed', {
-            context: 'migration.restructure-file-storage',
-            error: msg,
-          });
-        }
-      }
+        return buildNewStorageKey(filenameForKey, effectiveProjectId, effectiveFolderPath);
+      });
     }
 
     // ------------------------------------------------------------------
@@ -519,84 +517,13 @@ export const restructureFileStorageMigration: Migration = {
           count: categoryRecords.length,
         });
 
-        const db = getSQLiteDatabase();
-        const catUpdateStmt = db.prepare(
-          `UPDATE files SET storageKey = ?, updatedAt = ? WHERE id = ?`
+        await relocateRecords(categoryRecords, 'legacy files', (record) =>
+          buildNewStorageKey(
+            record.originalFilename || path.basename(record.storageKey),
+            record.projectId,
+            record.folderPath
+          )
         );
-
-        const catDbUpdates: Array<{ id: string; newKey: string; oldKey: string }> = [];
-
-        let relocatedLegacy = 0;
-        for (const record of categoryRecords) {
-          reportProgress(++relocatedLegacy, categoryRecords.length, 'legacy files');
-          try {
-            const filenameForKey = record.originalFilename || path.basename(record.storageKey);
-            const baseNewKey = buildNewStorageKey(
-              filenameForKey,
-              record.projectId,
-              record.folderPath
-            );
-            const newKey = await resolveCollisionFreeKey(filesDir, baseNewKey);
-
-            const oldPhysicalPath = path.join(filesDir, record.storageKey);
-            const newPhysicalPath = path.join(filesDir, newKey);
-
-            if (fsSync.existsSync(oldPhysicalPath)) {
-              await fsPromises.mkdir(path.dirname(newPhysicalPath), { recursive: true });
-              await fsPromises.copyFile(oldPhysicalPath, newPhysicalPath);
-              filesRelocated++;
-
-              logger.debug('Copied category file to new location', {
-                context: 'migration.restructure-file-storage',
-                fileId: record.id,
-                from: record.storageKey,
-                to: newKey,
-              });
-            }
-
-            catDbUpdates.push({ id: record.id, newKey, oldKey: record.storageKey });
-          } catch (err) {
-            const msg = err instanceof Error ? err.message : String(err);
-            errors.push(`Category file ${record.id}: ${msg}`);
-            logger.error('Failed to relocate category file', {
-              context: 'migration.restructure-file-storage',
-              fileId: record.id,
-              storageKey: record.storageKey,
-              error: msg,
-            });
-          }
-        }
-
-        if (catDbUpdates.length > 0) {
-          const now = new Date().toISOString();
-          const runCatTransaction = db.transaction(() => {
-            for (const { id, newKey } of catDbUpdates) {
-              catUpdateStmt.run(newKey, now, id);
-              dbRecordsUpdated++;
-            }
-          });
-
-          try {
-            runCatTransaction();
-
-            // Delete old files after DB commit
-            let clearedLegacy = 0;
-            for (const { oldKey } of catDbUpdates) {
-              reportProgress(++clearedLegacy, catDbUpdates.length, 'old legacy files');
-              const oldPath = path.join(filesDir, oldKey);
-              if (fsSync.existsSync(oldPath)) {
-                try {
-                  await fsPromises.unlink(oldPath);
-                } catch {
-                  // Non-fatal
-                }
-              }
-            }
-          } catch (txErr) {
-            const msg = txErr instanceof Error ? txErr.message : String(txErr);
-            errors.push(`Category DB transaction failed: ${msg}`);
-          }
-        }
       }
     }
 
@@ -817,6 +744,7 @@ export const restructureFileStorageMigration: Migration = {
       sidecarFilesRemoved,
       dbRecordsUpdated,
       errorCount: errors.length,
+      skippedCount: skipped.length,
       durationMs,
     });
 
@@ -826,7 +754,10 @@ export const restructureFileStorageMigration: Migration = {
       itemsAffected,
       message: success
         ? `Restructured file storage: ${filesRelocated} file(s) relocated, ` +
-          `${thumbnailsMoved} thumbnail(s) moved, ${dbRecordsUpdated} DB record(s) updated`
+          `${thumbnailsMoved} thumbnail(s) moved, ${dbRecordsUpdated} DB record(s) updated` +
+          (skipped.length > 0
+            ? `; ${skipped.length} file(s) could not be moved and keep their old key (${skipped.join('; ')})`
+            : '')
         : `Migration completed with ${errors.length} error(s): ` +
           `${filesRelocated} file(s) relocated, ${thumbnailsMoved} thumbnail(s) moved, ` +
           `${dbRecordsUpdated} DB record(s) updated`,
