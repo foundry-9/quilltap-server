@@ -375,6 +375,22 @@ describe('retarget-file-references-to-links-v1', () => {
     expect(one('SELECT id FROM files WHERE id = ?', 'file-archive')).toEqual({ id: 'file-archive' });
   });
 
+  it('keeps a store-held archived thumbnail another character names as its portrait (#756)', async () => {
+    // Row X is one character's archived thumbnail and another's portrait, and
+    // lives in a store: the rewrite turns the portrait's id into X's link id.
+    seedContent('c-held-thumb', [{ id: 'link-held-thumb', path: 'images/held-thumb.webp', createdAt: at(70) }]);
+    seedRow('file-held-thumb', { content: 'c-held-thumb', name: 'held-thumb.webp', createdAt: at(70), mountLinkId: 'link-held-thumb' });
+    mainDb.prepare('INSERT INTO characters VALUES (?, ?, ?, ?, ?)').run('char-archived', null, '[]', null, 'file-held-thumb');
+    mainDb.prepare('INSERT INTO characters VALUES (?, ?, ?, ?, ?)').run('char-portrait', 'file-held-thumb', '[]', null, null);
+
+    await migration.run();
+
+    expect(one('SELECT defaultImageId FROM characters WHERE id = ?', 'char-portrait')).toEqual({ defaultImageId: 'link-held-thumb' });
+    expect(one('SELECT archivedAvatarFileId FROM characters WHERE id = ?', 'char-archived')).toEqual({ archivedAvatarFileId: null });
+    // The row survives, so the later copy passes can carry its facts to the link.
+    expect(one('SELECT id FROM files WHERE id = ?', 'file-held-thumb')).toEqual({ id: 'file-held-thumb' });
+  });
+
   describe('more matching cases', () => {
     beforeEach(() => {
       // A recorded link that now holds other bytes: the row falls to inference.

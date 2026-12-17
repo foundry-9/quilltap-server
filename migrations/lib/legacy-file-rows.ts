@@ -211,6 +211,24 @@ export function readLiveMountBlobFileRows(opts: { mountPointId?: string } = {}):
 // retarget-file-references-to-links-v1's one write
 // ============================================================================
 
+/** Every id a character holds in `archivedAvatarFileId`; empty when the column is gone. */
+export function archivedAvatarFileIds(db: DatabaseType): Set<string> {
+  if (!columnsOf(db, 'characters').has('archivedAvatarFileId')) return new Set();
+  return new Set(
+    (db.prepare('SELECT "archivedAvatarFileId" AS id FROM "characters" WHERE "archivedAvatarFileId" IS NOT NULL').all() as Array<{ id: string }>)
+      .map(row => row.id),
+  );
+}
+
+/**
+ * The archived-avatar ids some other holder names (a portrait, a chat's
+ * avatar, an attachment). Call it BEFORE the holders are rewritten, and hand
+ * the answer to {@link retireArchivedAvatarFiles}.
+ */
+export function archivedAvatarIdsNamedByHolders(db: DatabaseType): Set<string> {
+  return collectReferencedIds(db, archivedAvatarFileIds(db));
+}
+
 /** What {@link retireArchivedAvatarFiles} did. */
 export interface ArchivedAvatarRetirement {
   /** Characters whose `archivedAvatarFileId` was nulled. */
@@ -228,16 +246,23 @@ export interface ArchivedAvatarRetirement {
  * names it, and every value is nulled, in one transaction. The thumbnail's
  * bytes on disk are left; they become a stray. Deleting the row is what keeps
  * the 4.17 boot step from filing old thumbnails into Quilltap Uploads.
+ *
+ * `namedElsewhere` is the ids a holder named before the caller rewrote the
+ * holders (see {@link archivedAvatarIdsNamedByHolders}). A store-held
+ * thumbnail that is also a portrait has its `files.id` turned into a link id
+ * by that rewrite, so a look at the holders afterwards no longer finds it,
+ * and its row, with the category, tags, caption and project the later copy
+ * passes carry to the link, was deleted (#756).
  */
-export function retireArchivedAvatarFiles(db: DatabaseType): ArchivedAvatarRetirement {
+export function retireArchivedAvatarFiles(
+  db: DatabaseType,
+  namedElsewhere: ReadonlySet<string> = new Set(),
+): ArchivedAvatarRetirement {
   const result: ArchivedAvatarRetirement = { cleared: 0, rowsDeleted: 0, rowsKept: 0 };
-  if (!columnsOf(db, 'characters').has('archivedAvatarFileId')) return result;
-  const ids = new Set(
-    (db.prepare('SELECT "archivedAvatarFileId" AS id FROM "characters" WHERE "archivedAvatarFileId" IS NOT NULL').all() as Array<{ id: string }>)
-      .map(row => row.id),
-  );
+  const ids = archivedAvatarFileIds(db);
   if (ids.size === 0) return result;
   const named = collectReferencedIds(db, ids);
+  for (const id of namedElsewhere) named.add(id);
   const deleteRow = legacyFilesTableExists(db) ? db.prepare('DELETE FROM "files" WHERE "id" = ?') : null;
   db.transaction(() => {
     for (const id of ids) {
