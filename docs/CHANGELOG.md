@@ -50,6 +50,7 @@
 - `add-character-aliases-field-v1` no longer puts `characters.aliases` back after `cutover-characters-to-vault-v1` dropped it (#746). The column was in `sqlite-initial-schema` from the release that also shipped this migration, so a database born with it never ran or recorded the migration; its `shouldRun` is "the column is missing", which turned true at the start after the drop, and the column returned, empty and unused. It now stands down once `cutover-characters-to-vault-v1` is recorded (`columnRetiredBy`, `migrations/lib/retired-columns.ts`). A column already put back is inert and is left where it is.
 - `add-character-pronouns-field-v1` no longer puts `characters.pronouns` back after `cutover-characters-to-vault-v1` dropped it (#746): it stands down once `cutover-characters-to-vault-v1` is recorded.
 - `add-character-clothing-records-field-v1` no longer puts `characters.clothingRecords` back after `cutover-characters-to-vault-v1` dropped it (#746): it stands down once `cutover-characters-to-vault-v1` is recorded.
+- `add-character-identity-field-v1` no longer puts `characters.identity` back after `cutover-characters-to-vault-v1` dropped it (#746): it stands down once `cutover-characters-to-vault-v1` is recorded.
 
 #### Dependencies
 
