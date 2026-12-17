@@ -1,13 +1,17 @@
 /**
  * Migration: Apply Embedding Profile Truncation (Matryoshka)
  *
- * Slices and renormalises every stored vector BLOB whose dimension is an
- * integer multiple of the smallest active `truncateToDimensions` setting on
- * `embedding_profiles`. Mirrors the runtime `EMBEDDING_REAPPLY_PROFILE` job
- * (`lib/embedding/reapply-profile.ts`) but runs at startup so an instance
- * that flips a profile to a Matryoshka target gets its corpus aligned the
- * next time the server boots, without anyone having to push the manual
- * "Re-apply (Matryoshka)" button.
+ * Slices and renormalises every stored raw Float32 vector BLOB whose
+ * dimension is an integer multiple of the default embedding profile's
+ * `truncateToDimensions`. Mirrors the runtime `EMBEDDING_REAPPLY_PROFILE` job
+ * (`lib/embedding/reapply-profile.ts`), once, at the start-up that first
+ * finds such rows; a later change of profile is the "Re-apply (Matryoshka)"
+ * button's business, not this migration's.
+ *
+ * Only the default profile counts (#733). The runtime embeds with the
+ * default profile, so cutting the corpus to another profile's target (it
+ * used to take the smallest target of any profile) left every stored vector
+ * shorter than the query vectors it is compared with.
  *
  * Conservative scope: only touches rows whose stored dimension is a clean
  * integer multiple of the target (e.g. 4096 → 1024 at 4×). Non-multiple
@@ -26,9 +30,13 @@
  *   - doc_mount_chunks         (mount index DB)
  *
  * Safety:
- *   - `VACUUM INTO` backup of each affected DB before any writes.
- *   - Per-table rewrite runs in a single transaction.
+ *   - `VACUUM INTO` backup of each affected DB before any writes. A backup
+ *     made earlier the same day is reused, so a retry does not pile up
+ *     copies of the database.
+ *   - Rows are read a page at a time and written a transaction a page.
  *   - VACUUM after writes to reclaim space.
+ *   - Resumable: a failure (a backup with no room to write, say) is deferred
+ *     to the next start instead of stopping this one.
  *
  * Migration ID: apply-embedding-profile-truncation-v1
  */
@@ -37,6 +45,8 @@ import path from 'path';
 import Database, { Database as DatabaseType } from 'better-sqlite3';
 import type { Migration, MigrationResult } from '../types';
 import { logger } from '../lib/logger';
+import { reportProgress } from '../lib/progress';
+import { isQuantizedEmbeddingBlob } from '@/lib/embedding/float32-conversion';
 import {
   isSQLiteBackend,
   getSQLiteDatabase,
@@ -172,27 +182,45 @@ function vacuumIntoBackup(db: DatabaseType, srcPath: string): string {
   const base = path.basename(srcPath, '.db');
   const stamp = new Date().toISOString().split('T')[0];
   const dst = path.join(dir, `${base}.bak-pre-matryoshka-${stamp}.db`);
-  if (fs.existsSync(dst)) {
-    const dstStamped = path.join(
-      dir,
-      `${base}.bak-pre-matryoshka-${stamp}-${Date.now()}.db`,
-    );
-    db.exec(`VACUUM INTO '${dstStamped.replace(/'/g, "''")}'`);
-    return dstStamped;
+  if (fs.existsSync(dst) && fs.statSync(dst).size > 0) {
+    // Today's backup, from an earlier attempt of this pass. It was taken
+    // before any write, so it is still the pre-truncation copy.
+    logger.info('Reusing the backup already made today', {
+      context: 'migration.apply-embedding-profile-truncation',
+      backupPath: dst,
+    });
+    return dst;
   }
-  db.exec(`VACUUM INTO '${dst.replace(/'/g, "''")}'`);
+  // VACUUM INTO refuses a file that exists; a zero-byte one is a failed write.
+  if (fs.existsSync(dst)) fs.unlinkSync(dst);
+  try {
+    db.exec(`VACUUM INTO '${dst.replace(/'/g, "''")}'`);
+  } catch (error) {
+    // Leave no partial copy to be mistaken for a backup next time.
+    try { fs.unlinkSync(dst); } catch { /* nothing was written */ }
+    throw error;
+  }
   return dst;
 }
 
+/**
+ * The default embedding profile, when it truncates. Null when there is no
+ * default profile, or the default does not truncate.
+ */
 function findActiveTruncationProfile(): ActiveTruncationProfile | null {
   if (!sqliteTableExists('embedding_profiles')) return null;
   const db = getSQLiteDatabase();
+  const columns = new Set(
+    (db.prepare('PRAGMA table_info("embedding_profiles")').all() as Array<{ name: string }>).map((c) => c.name),
+  );
+  if (!columns.has('isDefault') || !columns.has('truncateToDimensions')) return null;
   const row = db
     .prepare(
-      `SELECT id, "truncateToDimensions" AS truncateToDimensions, COALESCE("normalizeL2", 1) AS normalizeL2
+      `SELECT id, "truncateToDimensions" AS truncateToDimensions,
+              ${columns.has('normalizeL2') ? 'COALESCE("normalizeL2", 1)' : '1'} AS normalizeL2
        FROM embedding_profiles
-       WHERE "truncateToDimensions" IS NOT NULL AND "truncateToDimensions" > 0
-       ORDER BY "truncateToDimensions" ASC
+       WHERE "isDefault" = 1
+         AND "truncateToDimensions" IS NOT NULL AND "truncateToDimensions" > 0
        LIMIT 1`,
     )
     .get() as
@@ -233,19 +261,35 @@ function rewriteTable(
   normalize: boolean,
 ): PerTableResult {
   const targetBytes = targetDim * BYTES_PER_FLOAT;
+  const count = (where: string, ...params: number[]): number =>
+    (db
+      .prepare(`SELECT COUNT(*) AS n FROM "${table}" WHERE embedding IS NOT NULL AND typeof(embedding) = 'blob' AND ${where}`)
+      .get(...params) as { n: number }).n;
+
   const result: PerTableResult = {
     table,
     truncated: 0,
-    alreadyAtTarget: 0,
-    shorterThanTarget: 0,
-    nonMultipleDimension: 0,
+    alreadyAtTarget: count('length(embedding) = ?', targetBytes),
+    shorterThanTarget: count('length(embedding) < ?', targetBytes),
+    // E.g. 1536-d row when target is 1024: a 1.5× ratio. Slicing is valid
+    // for Matryoshka-trained models in general, but the resulting 1024-d
+    // vector would live in a different embedding space than the active
+    // profile's. Such a row is left alone for the operator to re-embed.
+    nonMultipleDimension: count('length(embedding) > ? AND length(embedding) % ? != 0', targetBytes, targetBytes),
     degenerate: 0,
   };
 
-  const rows = db
-    .prepare(`SELECT id, embedding FROM "${table}" WHERE embedding IS NOT NULL`)
-    .all() as { id: string; embedding: Buffer | string | null }[];
-
+  // Only the rows there is something to do for, a page at a time by rowid
+  // (#747): the pass used to load every embedding of the table at once,
+  // rows already at the target included.
+  const candidates = count('length(embedding) > ? AND length(embedding) % ? = 0', targetBytes, targetBytes);
+  const page = db.prepare(
+    `SELECT rowid AS rid, id, embedding FROM "${table}"
+      WHERE rowid > ?
+        AND embedding IS NOT NULL AND typeof(embedding) = 'blob'
+        AND length(embedding) > ? AND length(embedding) % ? = 0
+      ORDER BY rowid LIMIT ${FLUSH_BATCH}`,
+  );
   const update = db.prepare(`UPDATE "${table}" SET embedding = ? WHERE id = ?`);
   const writeMany = db.transaction(
     (items: { id: string; blob: Buffer }[]) => {
@@ -253,44 +297,31 @@ function rewriteTable(
     },
   );
 
-  const batch: { id: string; blob: Buffer }[] = [];
-  for (const row of rows) {
-    if (!row.embedding || typeof row.embedding === 'string') continue;
-    const buf = row.embedding;
-    if (buf.byteLength === targetBytes) {
-      result.alreadyAtTarget++;
-      continue;
-    }
-    if (buf.byteLength < targetBytes) {
-      result.shorterThanTarget++;
-      continue;
-    }
-    if (buf.byteLength % targetBytes !== 0) {
-      // E.g. 1536-d row when target is 1024: a 1.5× ratio. Slicing is valid
-      // for Matryoshka-trained models in general, but the resulting 1024-d
-      // vector would live in a different embedding space than the active
-      // profile's. Leave the row alone and let the operator re-embed it.
-      result.nonMultipleDimension++;
-      continue;
-    }
+  let cursor = -Number.MAX_SAFE_INTEGER;
+  let scanned = 0;
+  for (;;) {
+    const rows = page.all(cursor, targetBytes, targetBytes) as { rid: number; id: string; embedding: Buffer }[];
+    if (rows.length === 0) break;
+    cursor = rows[rows.length - 1].rid;
 
-    const src = blobToFloat32(buf);
-    const { dst, magnitude } = sliceAndNormalize(src, targetDim, normalize);
-    if (magnitude < ZERO_MAG) {
-      result.degenerate++;
-      continue;
+    const batch: { id: string; blob: Buffer }[] = [];
+    for (const row of rows) {
+      // A quantized blob is not raw Float32 and is never sliced as if it were.
+      if (isQuantizedEmbeddingBlob(row.embedding)) continue;
+      const src = blobToFloat32(row.embedding);
+      const { dst, magnitude } = sliceAndNormalize(src, targetDim, normalize);
+      if (magnitude < ZERO_MAG) {
+        result.degenerate++;
+        continue;
+      }
+      batch.push({ id: row.id, blob: float32ToBlob(dst) });
     }
-
-    batch.push({ id: row.id, blob: float32ToBlob(dst) });
-    if (batch.length >= FLUSH_BATCH) {
+    if (batch.length > 0) {
       writeMany(batch);
       result.truncated += batch.length;
-      batch.length = 0;
     }
-  }
-  if (batch.length > 0) {
-    writeMany(batch);
-    result.truncated += batch.length;
+    scanned += rows.length;
+    reportProgress(scanned, candidates, table);
   }
 
   return result;
@@ -299,8 +330,12 @@ function rewriteTable(
 export const applyEmbeddingProfileTruncationMigration: Migration = {
   id: 'apply-embedding-profile-truncation-v1',
   description:
-    'Slice + renormalise stored vectors to match the active embedding profile\'s truncateToDimensions (Matryoshka). Conservative: only touches rows whose stored dim is an integer multiple of the target.',
-  introducedInVersion: '4.5.0',
+    'Slice + renormalise stored vectors to match the default embedding profile\'s truncateToDimensions (Matryoshka). Conservative: only touches rows whose stored dim is an integer multiple of the target.',
+  // First shipped in 4.4.0 (the label used to say 4.5.0).
+  introducedInVersion: '4.4.0',
+  // A failed pass writes no ledger row and leaves the unsliced rows as they
+  // were, so the next boot's shouldRun finds them again.
+  resumable: true,
   dependsOn: [
     'add-embedding-profile-truncation-fields-v1',
     'normalize-embeddings-unit-vectors-v1',
@@ -342,7 +377,7 @@ export const applyEmbeddingProfileTruncationMigration: Migration = {
           success: true,
           itemsAffected: 0,
           message:
-            'No embedding profile has truncateToDimensions set; nothing to do.',
+            'The default embedding profile does not truncate; nothing to do.',
           durationMs: Date.now() - startTime,
           timestamp: new Date().toISOString(),
         };
