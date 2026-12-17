@@ -56,6 +56,7 @@
 - `add-project-default-image-profile-v1` no longer puts `projects.defaultImageProfileId` back after `cutover-projects-to-store-v1` dropped it (#746): it stands down once `cutover-projects-to-store-v1` is recorded.
 - `add-rendered-markdown-field-v1` no longer puts `chats.renderedMarkdown` back after `drop-chat-rendered-markdown-v1` dropped it (#746): it stands down once `drop-chat-rendered-markdown-v1` is recorded.
 - `add-auto-housekeeping-settings-field-v1` no longer puts `chat_settings.autoHousekeepingSettings` back after `move-memory-maintenance-settings-v1` dropped it (#746): it stands down once `move-memory-maintenance-settings-v1` is recorded.
+- `add-memory-extraction-limits-field-v1` no longer puts `chat_settings.memoryExtractionLimits` back after `move-memory-maintenance-settings-v1` dropped it (#746): it stands down once `move-memory-maintenance-settings-v1` is recorded.
 
 #### Dependencies
 
