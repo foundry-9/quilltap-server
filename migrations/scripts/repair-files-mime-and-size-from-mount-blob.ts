@@ -168,6 +168,28 @@ function createRepairFilesMimeAndSizeMigration(spec: RepairMigrationSpec): Migra
 
         const mainDb = getSQLiteDatabase();
 
+        // The mount index's tables are made by their repositories after the
+        // migrations, so the file can exist without a blob table (one made
+        // only by the provisioning migrations, or one that was replaced).
+        // There is then nothing to read the MIME types and sizes from, and preparing a
+        // statement against the missing table would throw (#713).
+        const hasBlobTable = mountDb
+          .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'doc_mount_blobs'`)
+          .get();
+        if (!hasBlobTable) {
+          logger.debug('The mount index has no doc_mount_blobs table; nothing to reconcile', {
+            context: `migration.${MIGRATION_ID}`,
+          });
+          return {
+            id: MIGRATION_ID,
+            success: true,
+            itemsAffected: 0,
+            message: 'The mount index holds no blobs; nothing to reconcile',
+            durationMs: Date.now() - startTime,
+            timestamp: new Date().toISOString(),
+          };
+        }
+
         const total = (mainDb.prepare(
           `SELECT COUNT(*) AS n FROM "files" WHERE storageKey LIKE 'mount-blob:%'`,
         ).get() as { n: number }).n;

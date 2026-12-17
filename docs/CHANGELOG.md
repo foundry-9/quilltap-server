@@ -88,6 +88,7 @@
 - `migrate-site-plugins-to-data-dir-v1` copies each plugin all-or-nothing (#748), the same way: a hidden sibling directory renamed into place, so a copy that fails part-way is not taken for done at the next start. The migration is resumable.
 - `rp-delimiter-kinds-v1` keeps hand-written `renderingPatterns` (#754). It replaced every migrated template's patterns with generated ones, though the API had stored caller-supplied patterns verbatim. Patterns are now regenerated only when the template has none or they are exactly what the old generator produced from its old delimiters; anything else is left as it is.
 - `realign-file-entry-sha256` (v1 and v2) treats a mount index with no `doc_mount_blobs` table as nothing to do (#713). It prepared a statement against the table without checking, which throws when the mount index was made only by the provisioning migrations or has been replaced.
+- `repair-files-mime-and-size-from-mount-blob` (v1 and v2) treats a mount index with no `doc_mount_blobs` table as nothing to do (#713), for the same reason.
 
 #### Dependencies
 
