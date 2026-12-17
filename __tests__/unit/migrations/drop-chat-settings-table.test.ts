@@ -240,6 +240,43 @@ describe('drop-chat-settings-table-v1', () => {
     );
   });
 
+  it('folds the row of a user still under a pre-2.8 id, about to be adopted as the single user', async () => {
+    db.exec('CREATE TABLE "users" ("id" TEXT PRIMARY KEY, "email" TEXT)');
+    db.prepare('INSERT INTO "users" ("id", "email") VALUES (?, ?)').run(RETIRED_USER_ID, 'user@localhost.localdomain');
+    storeRow(ROW_IDS.retired, RETIRED_USER_ID, '2026-09-01T00:00:00.000Z', { timezone: 'America/Denver', composerEmoji: false });
+
+    const result = await migration.run();
+
+    expect(result.success).toBe(true);
+    expect(result.message).toMatch(/first folded 25 preference key/);
+    expect(tableExists()).toBe(false);
+    expect(readBack()).toMatchObject({ timezone: 'America/Denver', composerEmoji: false });
+    expect(logger.info).not.toHaveBeenCalledWith(expect.stringMatching(/retired user ids/), expect.anything());
+  });
+
+  it('still drops another id\'s row unread when the single user exists', async () => {
+    db.exec('CREATE TABLE "users" ("id" TEXT PRIMARY KEY, "email" TEXT)');
+    db.prepare('INSERT INTO "users" ("id", "email") VALUES (?, ?)').run(SINGLE_USER_ID, 'user@localhost.localdomain');
+    db.prepare('INSERT INTO "users" ("id", "email") VALUES (?, ?)').run(RETIRED_USER_ID, 'someone@example.com');
+    storeRow(ROW_IDS.retired, RETIRED_USER_ID, '2026-09-01T00:00:00.000Z', { timezone: 'America/Denver' });
+
+    const result = await migration.run();
+
+    expect(result.success).toBe(true);
+    expect(tableExists()).toBe(false);
+    expect(storedKeys()).toEqual({});
+  });
+
+  it('does not adopt a row when the user under another id has a different email', async () => {
+    db.exec('CREATE TABLE "users" ("id" TEXT PRIMARY KEY, "email" TEXT)');
+    db.prepare('INSERT INTO "users" ("id", "email") VALUES (?, ?)').run(RETIRED_USER_ID, 'someone@example.com');
+    storeRow(ROW_IDS.retired, RETIRED_USER_ID, '2026-09-01T00:00:00.000Z', { timezone: 'America/Denver' });
+
+    await migration.run();
+
+    expect(storedKeys()).toEqual({});
+  });
+
   it('drops nothing when the fold it has to run first fails', async () => {
     storeRow(ROW_IDS.current, SINGLE_USER_ID, '2026-06-01T00:00:00.000Z', { timezone: 'Asia/Tokyo' });
     db.exec('DROP TABLE "instance_settings"');

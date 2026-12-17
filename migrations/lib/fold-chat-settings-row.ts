@@ -12,6 +12,11 @@
  * (`SINGLE_USER_ID`), newest `updatedAt` first; the first that passes the row
  * schema wins, and if none does the newest is repaired field by field to
  * defaults (`pickInstanceRow`). Rows for any other `userId` are never read.
+ *
+ * One exception, which the drop passes in as `ownerId`: a database from
+ * before 2.8 whose user has not yet been moved to the fixed id (that happens
+ * after the migrations). Its preferences are under that user's old id, and
+ * `legacyUserAwaitingAdoption` names it.
  * Writes: the keys of `legacyRowToKeys` with `ON CONFLICT("key") DO NOTHING`,
  * so a key already stored is kept and a rerun writes nothing.
  *
@@ -24,7 +29,7 @@
 
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { logger } from './logger';
-import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { SINGLE_USER_ID, SINGLE_USER_EMAIL } from '@/lib/auth/single-user-id';
 import { classifySchemaColumns } from '@/lib/database/schema-translator';
 import {
   LegacyChatSettingsRowSchema,
@@ -47,16 +52,42 @@ export interface ChatSettingsFoldOutcome {
 }
 
 /**
- * Fold the single user's row into preference keys on `db`, logging under
- * `logContext`. Throws on a database error (the transaction is rolled back).
+ * The id of the instance's user when it is still under a pre-2.8 id: `users`
+ * has no row for `SINGLE_USER_ID` and has one with the single user's email
+ * under another id. That is the user `getOrCreateSingleUser` moves to the
+ * fixed id once the migrations are done, so its rows are the instance's own.
+ * Null in every other case, including a `users` table that already holds the
+ * single user: rows under other ids there are retired leftovers.
  */
-export function foldSingleUserChatSettingsRow(db: DatabaseType, logContext: string): ChatSettingsFoldOutcome {
+export function legacyUserAwaitingAdoption(db: DatabaseType): string | null {
+  const hasUsers = db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'users'`).get();
+  if (!hasUsers) return null;
+  const columns = db.prepare(`PRAGMA table_info("users")`).all() as Array<{ name: string }>;
+  if (!columns.some((c) => c.name === 'email')) return null;
+  if (db.prepare('SELECT 1 FROM "users" WHERE "id" = ?').get(SINGLE_USER_ID)) return null;
+  const legacy = db
+    .prepare('SELECT "id" FROM "users" WHERE "email" = ? AND "id" != ?')
+    .all(SINGLE_USER_EMAIL, SINGLE_USER_ID) as Array<{ id: string }>;
+  return legacy.length === 1 ? legacy[0].id : null;
+}
+
+/**
+ * Fold the single user's row into preference keys on `db`, logging under
+ * `logContext`. `ownerId` is the single user's id unless the caller found the
+ * user still under a legacy one (`legacyUserAwaitingAdoption`). Throws on a
+ * database error (the transaction is rolled back).
+ */
+export function foldSingleUserChatSettingsRow(
+  db: DatabaseType,
+  logContext: string,
+  ownerId: string = SINGLE_USER_ID,
+): ChatSettingsFoldOutcome {
   const kinds = classifySchemaColumns('chat_settings', LegacyChatSettingsRowSchema);
 
   return db.transaction((): ChatSettingsFoldOutcome => {
     const stored = db
       .prepare('SELECT * FROM "chat_settings" WHERE "userId" = ? ORDER BY "updatedAt" DESC')
-      .all(SINGLE_USER_ID) as Array<Record<string, unknown>>;
+      .all(ownerId) as Array<Record<string, unknown>>;
     const row = pickInstanceRow(stored.map((r) => decodeStoredLegacyRow(r, kinds)));
     if (!row) {
       logger.warn('No single-user chat settings row could be read; nothing to fold', {
