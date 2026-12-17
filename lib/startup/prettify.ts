@@ -187,6 +187,7 @@ const PRETTY_LABELS: Record<string, string> = {
   'add-memory-superseded-at-v1': 'Chalking a date on every bottle laid down in the cellar…',
   'recompute-reinforced-importance-v1': 'Re-weighing every remembrance on an honest scale…',
   'rezone-legacy-memory-occurred-at-v1': 'Resetting the older diary dates to the household clock…',
+  'repair-memory-occurred-at-from-source-v1': 'Re-dating the remembrances that were filed by the day they were written down…',
   'move-memory-maintenance-settings-v1': 'Moving the Commonplace Book’s tidying orders to the household ledger…',
   'add-memories-superseded-by-index-v1': 'Cross-indexing the cellar, so every bottle may be traced to its vintage…',
   'retire-memory-vector-entries-v1': 'Retiring the duplicate ledger of recollections, now that each one keeps its own…',

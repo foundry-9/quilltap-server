@@ -873,6 +873,10 @@ module.exports = [
     "description": "rezone-legacy-memory-occurred-at-v1"
   },
   {
+    "id": "repair-memory-occurred-at-from-source-v1",
+    "description": "Memory: event time re-derived from the source message where the 4.9 backfill fell back to the write time (#739)"
+  },
+  {
     "id": "add-memories-superseded-by-index-v1",
     "description": "Memory: partial supersededById index for the delete chokepoint's digest scrub"
   },

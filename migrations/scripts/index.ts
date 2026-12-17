@@ -479,6 +479,8 @@ import { addEpisodeExtractionWatermarkMigration } from './add-episode-extraction
 // Memory: recompute reinforcedImportance with the count-1-equals-importance formula (bug 216)
 import { recomputeReinforcedImportanceMigration } from './recompute-reinforced-importance-v1';
 import { rezoneLegacyMemoryOccurredAtMigration } from './rezone-legacy-memory-occurred-at-v1';
+// Memory: event time re-derived from the source message where the 4.9 backfill fell back to the write time (#739)
+import { repairMemoryOccurredAtFromSourceMigration } from './repair-memory-occurred-at-from-source-v1';
 // Memory: partial supersededById index for the delete chokepoint's digest scrub
 import { addMemoriesSupersededByIndexMigration } from './add-memories-superseded-by-index-v1';
 // Memory: housekeeping settings into instance_settings.memoryMaintenance; dead knobs dropped (refactor phase A)
@@ -990,6 +992,7 @@ export const migrations: Migration[] = [
   recomputeReinforcedImportanceMigration,
   // Memory: re-stamp legacy UTC-midnight occurredAt at local midnight (PR 90 review)
   rezoneLegacyMemoryOccurredAtMigration,
+  repairMemoryOccurredAtFromSourceMigration,
   // Memory: partial supersededById index (delete chokepoint digest scrub)
   addMemoriesSupersededByIndexMigration,
   // Memory: housekeeping settings → instance_settings.memoryMaintenance; dead memory knobs dropped
@@ -1550,6 +1553,7 @@ export {
   recomputeReinforcedImportanceMigration,
   // Memory: re-stamp legacy UTC-midnight occurredAt at local midnight (PR 90 review)
   rezoneLegacyMemoryOccurredAtMigration,
+  repairMemoryOccurredAtFromSourceMigration,
   // Memory: partial supersededById index (delete chokepoint digest scrub)
   addMemoriesSupersededByIndexMigration,
   // Memory: housekeeping settings → instance_settings.memoryMaintenance; dead memory knobs dropped

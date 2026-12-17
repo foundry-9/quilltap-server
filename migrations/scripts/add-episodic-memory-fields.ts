@@ -155,10 +155,18 @@ export const addEpisodicMemoryFieldsMigration: Migration = {
                   SELECT m.createdAt FROM chat_messages m WHERE m.id = memories.sourceMessageId
                 )
                 WHERE occurredAt IS NULL
-                  AND sourceMessageId IS NOT NULL
-                  AND EXISTS (SELECT 1 FROM chat_messages m WHERE m.id = memories.sourceMessageId)
                   AND id IN (
-                    SELECT id FROM memories WHERE occurredAt IS NULL LIMIT ?
+                    -- The batch is the next rows that CAN be anchored. It used
+                    -- to be "the first rows still NULL": rows whose source
+                    -- message is gone stay NULL, so once such rows filled the
+                    -- window no row changed, the loop ended, and every
+                    -- anchorable memory after them was stamped with its
+                    -- write time instead (#739).
+                    SELECT mm.id FROM memories mm
+                     WHERE mm.occurredAt IS NULL
+                       AND mm.sourceMessageId IS NOT NULL
+                       AND EXISTS (SELECT 1 FROM chat_messages m WHERE m.id = mm.sourceMessageId)
+                     LIMIT ?
                   )
               `)
             : null;
