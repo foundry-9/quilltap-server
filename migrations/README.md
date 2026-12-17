@@ -45,6 +45,7 @@ migrations/
 │   ├── logger.ts                # Migration logging
 │   ├── progress.ts              # reportProgress() for the loading screen
 │   ├── compressed-text-gate.ts  # "Does any row still hold uncompressed text?" for the compression passes
+│   ├── retired.ts               # retiredMigration(): keeps an id in the registry, records it, does nothing
 │   ├── secrets.ts               # Encryption utilities
 │   ├── legacy-api-key-crypto.ts # The pre-3.2 per-key API key encryption, for the migrations that undo it
 │   ├── database-utils.ts        # SQLite database utilities
