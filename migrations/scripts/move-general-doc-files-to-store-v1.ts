@@ -67,8 +67,7 @@ import {
 } from '../lib/database-utils';
 import { getFilesDir } from '../../lib/paths';
 import { getRepositories } from '../../lib/repositories/factory';
-import { getMountIndexSQLiteClient } from '../../lib/database/backends/sqlite/mount-index-client';
-import { loadMountIndexConfig } from '../../lib/database/config';
+import { openMountIndexForRepositories } from '../lib/mount-index-repositories';
 import { getGeneralMountPointId } from '../../lib/instance-settings';
 import { storeMountFile } from '../../lib/mount-index/store-file';
 import { destExists } from '../../lib/mount-index/file-ops';
@@ -419,10 +418,10 @@ export const moveGeneralDocFilesToStoreMigration: Migration = {
 
       // The store write door reaches the mount index through its repositories,
       // whose connection the app normally opens after migrations. Open it here
-      // first, as the project cutover does.
-      const mountIndexDb = getMountIndexSQLiteClient(loadMountIndexConfig());
-      if (!mountIndexDb) {
-        const message = 'The mount-index database could not be opened; nothing was moved';
+      // first, with every table in place. See the helper.
+      const mountIndex = await openMountIndexForRepositories(LOG_CONTEXT);
+      if (!mountIndex.ok) {
+        const message = `${mountIndex.reason[0].toUpperCase()}${mountIndex.reason.slice(1)}; nothing was moved`;
         logger.error(message, LOG_CONTEXT);
         return result(startTime, false, 0, message, 'mount index unavailable');
       }
