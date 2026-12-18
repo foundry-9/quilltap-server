@@ -26,6 +26,8 @@ jest.mock('@/lib/logger', () => ({
 
 import {
   ensureFolderNocaseUniqueIndex,
+  ensureFolderPathUniqueIndex,
+  FOLDER_PATH_INDEX,
   ensureLinkGroupColumn,
   ensureLinkNocaseUniqueIndex,
   isReadOnlyHandle,
@@ -101,6 +103,66 @@ function insertLink(db: any, id: string, relativePath: string, folderId: string 
 function indexExists(db: any, name: string): boolean {
   return db.prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?`).get(name) !== undefined;
 }
+
+describe('ensureFolderPathUniqueIndex', () => {
+  let db: any;
+  afterEach(() => db.close());
+
+  const sqlOf = (name: string): string | undefined =>
+    (db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?`).get(name) as { sql: string } | undefined)?.sql;
+
+  it('creates the unique index, and a second folder row with the same path is refused', () => {
+    db = freshDb();
+    insertFolder(db, 'a', null, 'Lore', 'Lore', '2024-01-01T00:00:00.000Z');
+
+    ensureFolderPathUniqueIndex(db);
+
+    expect(sqlOf(FOLDER_PATH_INDEX)).toMatch(/CREATE UNIQUE INDEX/);
+    // A different name under another parent, but a stale copy of the same path.
+    expect(() => insertFolder(db, 'b', 'a', 'Notes', 'Lore', '2024-02-01T00:00:00.000Z')).toThrow(/UNIQUE/i);
+  });
+
+  it('leaves the unique index the provisioning migrations made as it is', () => {
+    db = freshDb();
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS "${FOLDER_PATH_INDEX}" ON "doc_mount_folders" ("mountPointId", "path")`);
+    const before = sqlOf(FOLDER_PATH_INDEX);
+
+    ensureFolderPathUniqueIndex(db);
+
+    expect(sqlOf(FOLDER_PATH_INDEX)).toBe(before);
+  });
+
+  it('replaces a plain index of that name with the unique one', () => {
+    db = freshDb();
+    db.exec(`CREATE INDEX "${FOLDER_PATH_INDEX}" ON "doc_mount_folders" ("mountPointId", "path")`);
+    insertFolder(db, 'a', null, 'Lore', 'Lore', '2024-01-01T00:00:00.000Z');
+
+    ensureFolderPathUniqueIndex(db);
+
+    expect(sqlOf(FOLDER_PATH_INDEX)).toMatch(/CREATE UNIQUE INDEX/);
+  });
+
+  it('keeps a plain index when two rows already share a path, instead of failing the table init', () => {
+    db = freshDb();
+    db.exec(`DROP INDEX "idx_doc_mount_folders_mp_parent_name"`);
+    insertFolder(db, 'a', null, 'Lore', 'Lore', '2024-01-01T00:00:00.000Z');
+    insertFolder(db, 'b', 'a', 'Notes', 'Lore', '2024-02-01T00:00:00.000Z');
+
+    expect(() => ensureFolderPathUniqueIndex(db)).not.toThrow();
+
+    expect(sqlOf(FOLDER_PATH_INDEX)).toMatch(/^CREATE INDEX/);
+  });
+
+  it('writes nothing on a read-only connection', () => {
+    db = freshDb();
+    const readOnly = { readonly: true, prepare: jest.fn(), exec: jest.fn() };
+
+    ensureFolderPathUniqueIndex(readOnly as never);
+
+    expect(readOnly.exec).not.toHaveBeenCalled();
+    expect(readOnly.prepare).not.toHaveBeenCalled();
+  });
+});
 
 describe('ensureFolderNocaseUniqueIndex', () => {
   let db: any;

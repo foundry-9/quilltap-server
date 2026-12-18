@@ -15,7 +15,7 @@ import { DocMountFolder, DocMountFolderSchema } from '@/lib/schemas/mount-index.
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
-import { ensureFolderNocaseUniqueIndex } from './mount-index-case-repair';
+import { ensureFolderNocaseUniqueIndex, ensureFolderPathUniqueIndex } from './mount-index-case-repair';
 import { foldStorePath } from '@/lib/mount-index/store-path-fold';
 import { getRepositories } from '@/lib/repositories/locator';
 import { backfillFolderRowsForMountPoint } from '@/lib/mount-index/database-store';
@@ -42,11 +42,9 @@ export class DocMountFoldersRepository extends AbstractDedicatedDbRepository<Doc
     // NOCASE index.
     ensureFolderNocaseUniqueIndex(db);
 
-    // Fast path lookup by (mountPointId, path)
-    db.exec(
-      `CREATE INDEX IF NOT EXISTS "idx_${this.collectionName}_mp_path" ` +
-      `ON "${this.collectionName}" ("mountPointId", "path")`
-    );
+    // One folder row per path in a store, and the fast path lookup. Unique,
+    // as the provisioning migrations have always created it (#750).
+    ensureFolderPathUniqueIndex(db);
   }
 
   /**
