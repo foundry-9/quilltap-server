@@ -606,6 +606,14 @@ Never edit the generated file. After adding, removing or renaming a migration, r
 `npm run build:cli-migrations`; `npm run lint` runs it with `--check` and fails while the file is
 stale. CLI tests: `packages/quilltap/lib/__tests__/migrations-source-ids.test.js`.
 
+The parser reads `migrations/scripts/index.ts` as text. A migration's description is the `//`
+comment directly above its import; in an import that names several migrations, each name takes
+the comment directly above it inside the braces, or else the one above the import. Its id is read
+from its own `export const` in the imported file, so a file may define more than one migration
+(#760). `--check` only compares the generated file with the parser's own output, so
+`__tests__/unit/migrations/cli-list-matches-registry.test.ts` compares the parser's ids with the
+runner's registry: a migration the parser cannot read fails there.
+
 ## The server cache (`lib/download-manager.js`)
 
 Bare `quilltap` runs the server from the release tarball, cached per version under the CLI's own

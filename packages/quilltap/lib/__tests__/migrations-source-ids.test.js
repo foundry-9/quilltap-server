@@ -31,6 +31,86 @@ describe('extractMigrationId', () => {
   it('returns null when no id is declared', () => {
     expect(extractMigrationId('export const nothing = 1;')).toBeNull();
   });
+
+  // #760: a file that defines two migrations gave both the first one's id.
+  it('reads each export\'s own id from a file that defines two migrations', () => {
+    const src = [
+      'function make(meta) { return { ...meta, run() { return { id: meta.id }; } }; }',
+      "export const fooMigration = make({\n  id: 'foo-v1',\n});",
+      "export const fooV2Migration = make({\n  id: 'foo-v2',\n});",
+    ].join('\n\n');
+    expect(extractMigrationId(src, 'fooMigration')).toBe('foo-v1');
+    expect(extractMigrationId(src, 'fooV2Migration')).toBe('foo-v2');
+    expect(extractMigrationId(src)).toBe('foo-v1');
+  });
+
+  it('falls back to the first id in the file when the named export holds none', () => {
+    const src = `const m = {\n  id: 'qux-v1',\n};\nexport const quxMigration = m;`;
+    expect(extractMigrationId(src, 'quxMigration')).toBe('qux-v1');
+    expect(extractMigrationId(src, 'notThere')).toBe('qux-v1');
+  });
+});
+
+describe('extractMigrationsFromSource', () => {
+  const os = require('os');
+  let dir;
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qt-migrations-source-'));
+    fs.writeFileSync(path.join(dir, 'one.ts'), "export const oneMigration = {\n  id: 'one-v1',\n};\n");
+    fs.writeFileSync(
+      path.join(dir, 'pair.ts'),
+      "export const pairMigration = make({\n  id: 'pair-v1',\n});\n\nexport const pairV2Migration = make({\n  id: 'pair-v2',\n});\n"
+    );
+  });
+
+  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  // #760: an import of two names over several lines was not read at all.
+  it('reads a multi-line import of two migrations, each with its own description', () => {
+    fs.writeFileSync(
+      path.join(dir, 'index.ts'),
+      [
+        "import type { Migration } from '../types';",
+        '// The first one',
+        "import { oneMigration } from './one';",
+        '// The pair, first version',
+        'import {',
+        '  pairMigration,',
+        '  // The pair, second version',
+        '  pairV2Migration,',
+        "} from './pair';",
+        '',
+        'export const migrations: Migration[] = [',
+        '  oneMigration,',
+        '  pairMigration,',
+        '  pairV2Migration,',
+        '];',
+      ].join('\n')
+    );
+
+    expect(extractMigrationsFromSource(dir)).toEqual([
+      { id: 'one-v1', description: 'The first one' },
+      { id: 'pair-v1', description: 'The pair, first version' },
+      { id: 'pair-v2', description: 'The pair, second version' },
+    ]);
+  });
+
+  it('does not borrow a comment that is not directly above the import', () => {
+    fs.writeFileSync(
+      path.join(dir, 'index.ts'),
+      [
+        '// A comment about something else',
+        "import type { Migration } from '../types';",
+        "import { oneMigration } from './one';",
+        'export const migrations: Migration[] = [',
+        '  oneMigration,',
+        '];',
+      ].join('\n')
+    );
+
+    expect(extractMigrationsFromSource(dir)).toEqual([{ id: 'one-v1', description: 'one-v1' }]);
+  });
 });
 
 describe('every migration script yields an id', () => {

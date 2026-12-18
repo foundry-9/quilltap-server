@@ -565,6 +565,10 @@ module.exports = [
     "description": "Add pseudoToolMode column to connection_profiles (selects native/simple-json/text-block pseudo-tool surface)"
   },
   {
+    "id": "repair-files-mime-and-size-from-mount-blob-v1",
+    "description": "Reconcile files.mimeType/size with the mount blob (bridges transcode bitmaps to WebP; the FileEntry must reflect what is on disk)"
+  },
+  {
     "id": "repair-mount-blob-sha256-from-bytes-v1",
     "description": "Recompute doc_mount_blobs.sha256 from stored bytes; upload paths recorded input-bytes hash instead of stored-bytes hash"
   },
@@ -751,6 +755,10 @@ module.exports = [
   {
     "id": "collapse-duplicate-folders-v1",
     "description": "collapse-duplicate-folders-v1"
+  },
+  {
+    "id": "realign-file-entry-sha256-v1",
+    "description": "files.sha256 must name the bytes on disk, not the pre-transcode input (bug 117)"
   },
   {
     "id": "add-route-trail-message-column-v1",
@@ -1005,6 +1013,10 @@ module.exports = [
     "description": "Brahma Console Writing Assistant: consoleMode + consoleContext on chats"
   },
   {
+    "id": "repair-files-mime-and-size-from-mount-blob-v2",
+    "description": "Files: mimeType / size realigned after the 4.10 blob re-encode left them stale"
+  },
+  {
     "id": "add-calliope-theme-draft-field-v1",
     "description": "add-calliope-theme-draft-field-v1"
   },
@@ -1015,6 +1027,10 @@ module.exports = [
   {
     "id": "add-dynamic-backgrounds-settings-field-v1",
     "description": "Dynamic backgrounds: chat_settings.dynamicBackgrounds (the page-background collage)"
+  },
+  {
+    "id": "realign-file-entry-sha256-v2",
+    "description": "Files: sha256 realigned again for generated images that took the provider's raw-bytes hash"
   },
   {
     "id": "retire-prefill-on-gateway-claude-profiles-v1",

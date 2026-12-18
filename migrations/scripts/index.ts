@@ -295,6 +295,7 @@ import { addPseudoToolModeFieldMigration } from './add-pseudo-tool-mode-field';
 // Reconcile files.mimeType/size with the mount blob (bridges transcode bitmaps to WebP; the FileEntry must reflect what is on disk)
 import {
   repairFilesMimeAndSizeFromMountBlobMigration,
+  // Files: mimeType / size realigned after the 4.10 blob re-encode left them stale
   repairFilesMimeAndSizeFromMountBlobV2Migration,
 } from './repair-files-mime-and-size-from-mount-blob';
 // Recompute doc_mount_blobs.sha256 from stored bytes; upload paths recorded input-bytes hash instead of stored-bytes hash
@@ -415,6 +416,7 @@ import { collapseDuplicateFoldersMigration } from './collapse-duplicate-folders'
 // files.sha256 must name the bytes on disk, not the pre-transcode input (bug 117)
 import {
   realignFileEntrySha256Migration,
+  // Files: sha256 realigned again for generated images that took the provider's raw-bytes hash
   realignFileEntrySha256V2Migration,
 } from './realign-file-entry-sha256';
 // The [Name] prefill off on profiles reaching Claude through another provider
