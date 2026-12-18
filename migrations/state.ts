@@ -101,6 +101,38 @@ export async function loadMigrationState(): Promise<MigrationState> {
 }
 
 /**
+ * Insert ledger rows and stamp the metadata on `db`. The caller supplies the
+ * transaction. Rows already on disk are left alone unless one has the same id.
+ */
+function insertLedgerRecords(
+  db: ReturnType<typeof getSQLiteDatabase>,
+  records: MigrationRecord[],
+  lastChecked: string,
+  version: string
+): void {
+  const insertStmt = db.prepare(`
+    INSERT OR REPLACE INTO "${SQLITE_MIGRATIONS_TABLE}" (id, completedAt, quilltapVersion, itemsAffected, message)
+    VALUES (?, ?, ?, ?, ?)
+  `);
+  for (const record of records) {
+    insertStmt.run(
+      record.id,
+      record.completedAt,
+      record.quilltapVersion,
+      record.itemsAffected,
+      record.message || null
+    );
+  }
+
+  const upsertMeta = db.prepare(`
+    INSERT INTO "${SQLITE_METADATA_TABLE}" (key, value) VALUES (?, ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value
+  `);
+  upsertMeta.run('lastChecked', lastChecked);
+  upsertMeta.run('quilltapVersion', version);
+}
+
+/**
  * Add rows to the ledger and stamp the metadata, in one transaction. Rows
  * already on disk are left alone unless one has the same id.
  */
@@ -110,26 +142,7 @@ function writeLedgerRecords(records: MigrationRecord[], lastChecked: string, ver
     const db = getSQLiteDatabase();
 
     const write = db.transaction(() => {
-      const insertStmt = db.prepare(`
-        INSERT OR REPLACE INTO "${SQLITE_MIGRATIONS_TABLE}" (id, completedAt, quilltapVersion, itemsAffected, message)
-        VALUES (?, ?, ?, ?, ?)
-      `);
-      for (const record of records) {
-        insertStmt.run(
-          record.id,
-          record.completedAt,
-          record.quilltapVersion,
-          record.itemsAffected,
-          record.message || null
-        );
-      }
-
-      const upsertMeta = db.prepare(`
-        INSERT INTO "${SQLITE_METADATA_TABLE}" (key, value) VALUES (?, ?)
-        ON CONFLICT(key) DO UPDATE SET value = excluded.value
-      `);
-      upsertMeta.run('lastChecked', lastChecked);
-      upsertMeta.run('quilltapVersion', version);
+      insertLedgerRecords(db, records, lastChecked, version);
     });
 
     write();
@@ -145,6 +158,60 @@ function writeLedgerRecords(records: MigrationRecord[], lastChecked: string, ver
     });
     throw error;
   }
+}
+
+/** The ledger message of a migration settled because the bootstrap created the schema it leads to. */
+export const CREATED_AT_CURRENT_SCHEMA_MESSAGE =
+  'Settled without running: the database was created at the current schema';
+
+/**
+ * Create the main database's schema and record migrations as settled, in one
+ * transaction: the bootstrap of a new instance (`migrations/bootstrap`).
+ * `createSchema` runs the DDL on the connection it is given. Either the
+ * tables and their ledger rows are both there afterward or neither is, so a
+ * process killed partway leaves a database the next boot still sees as new.
+ * Throws when the schema or the ledger could not be written.
+ */
+export function recordCreatedAtCurrentSchema(
+  state: MigrationState,
+  migrationIds: string[],
+  createSchema: (db: ReturnType<typeof getSQLiteDatabase>) => void
+): MigrationState {
+  const now = new Date().toISOString();
+  const version = getQuilltapVersion();
+  const records: MigrationRecord[] = migrationIds.map((id) => ({
+    id,
+    completedAt: now,
+    quilltapVersion: version,
+    itemsAffected: 0,
+    message: CREATED_AT_CURRENT_SCHEMA_MESSAGE,
+  }));
+
+  try {
+    ensureLedgerTables();
+    const db = getSQLiteDatabase();
+    db.transaction(() => {
+      createSchema(db);
+      insertLedgerRecords(db, records, now, version);
+    })();
+    logger.debug('Created the main schema and recorded its migrations as settled', {
+      context: 'migrations.state.recordCreatedAtCurrentSchema',
+      settled: records.length,
+    });
+  } catch (error) {
+    logger.error('Could not create the main schema with its ledger rows', {
+      context: 'migrations.state.recordCreatedAtCurrentSchema',
+      error: error instanceof Error ? error.message : String(error),
+    });
+    throw error;
+  }
+
+  return {
+    ...state,
+    completedMigrations: [...state.completedMigrations, ...records],
+    lastChecked: now,
+    quilltapVersion: version,
+  };
 }
 
 /**

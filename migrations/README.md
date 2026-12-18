@@ -13,6 +13,7 @@ Server Start
 instrumentation.ts
     │
     ├── Run Migrations (must complete)
+    │   ├── New instance: create the databases at the current schema (the bootstrap)
     │   ├── Sort by dependencies
     │   ├── Check if each migration should run
     │   ├── Execute pending migrations
@@ -47,6 +48,10 @@ migrations/
 ├── index.ts              # MigrationRunner class
 ├── types.ts              # Migration interfaces
 ├── state.ts              # Migration state persistence
+├── bootstrap/
+│   ├── index.ts                       # createInstanceAtCurrentSchema(): a new instance's three databases, and its settled ledger
+│   ├── schema-snapshot.ts             # readSchema() / applySchema() / describeSchema()
+│   └── current-schema.generated.json  # The snapshot. Generated (npm run build:schema-bootstrap); never edited
 ├── lib/
 │   ├── logger.ts                # Migration logging
 │   ├── progress.ts              # reportProgress() for the loading screen
@@ -76,6 +81,23 @@ migrations/
     ├── create-folder-entities.ts             # v2.8.0
     └── remove-auth-tables.ts                 # v2.8.0
 ```
+
+## New instances (the bootstrap)
+
+A new instance is not built by running the migrations. When the runner finds an empty ledger, a main database with no tables, and mount-index and LLM-logs files that are absent or empty, it creates all three databases directly at the current schema (`migrations/bootstrap/index.ts`) and records the migrations as settled, with the message `Settled without running: the database was created at the current schema`. The `sqlite-initial-schema-v1` row is among them and carries the running version, which is the database's birth release.
+
+The schema comes from `migrations/bootstrap/current-schema.generated.json`: the statements SQLite stored for every table, index, trigger and virtual table of the three databases, plus each `user_version`, read from an instance that was built by the whole chain and whose repositories had all been used once. Replaying the stored statements reproduces the chain's schema exactly, column order included.
+
+- **Regenerate it after any schema change:** `npm run build:schema-bootstrap`. Commit the result. Never edit the file.
+- **The drift test** (`__tests__/integration/migrations/bootstrap-matches-chain.integration.test.ts`) builds one instance with the bootstrap and one with the chain and compares every `sqlite_master` row, every table's columns, `user_version`, the rows left behind, and the ledger, across all three databases. It also fails when the committed snapshot is not what the chain produces now.
+- **`npm run lint`** runs `scripts/check-schema-bootstrap.mjs`, which fails when the snapshot's list of migrations differs from the registry's.
+
+Two kinds of migration still run on a new instance:
+
+- one marked **`provisionsNewInstance: true`**, which gives the instance rows it needs: `provision-general-mount-v1`, `provision-user-uploads-mount-v1` and `provision-lantern-backgrounds-mount-v1`;
+- one the snapshot does not list, because it was added after the snapshot was generated. It runs as it would on an upgrade, so a stale snapshot still ends at the right schema.
+
+The main database's tables and its ledger rows are written in one transaction, after the two sibling databases. A start that stops before then leaves a main database that is still empty, and the next start repeats the bootstrap, creating only what is missing. If the bootstrap fails, or the instance is not wholly new, the runner logs why and builds the database with the chain. `runMigrations({ replayChain: true })` forces the chain; only the generator and the drift test use it.
 
 ## Adding a New Migration
 
@@ -137,6 +159,8 @@ export const migrations: Migration[] = [
 ];
 ```
 
+3. **If it changes the schema, regenerate the snapshot** new instances are created from: `npm run build:schema-bootstrap` (see [New instances](#new-instances-the-bootstrap)). Run `npm run build:cli-migrations` as well.
+
 ## Migration Dependencies
 
 Migrations can declare dependencies on other migrations:
@@ -173,6 +197,8 @@ Migration state is stored in SQLite in the `migrations_state` table:
 ```
 
 ## Baseline (skipped migrations that can never have work)
+
+The bootstrap settles every migration it covers on a new instance, so the baseline now matters for what is left: an instance built by the chain (the bootstrap declined or failed, or an older release created it), and a migration newer than the snapshot.
 
 A migration whose `shouldRun()` answers false writes no ledger row, so it is asked again at every boot. That is right while legacy data may still arrive, and wrong when it never can: on a database created this boot the migrations run before the app creates its tables and seeds its rows, so every historical data pass answers "nothing to do" — and a later boot used to find rows written by current code and convert them as if they were legacy (the photo-to-vault pass nulled the seeded avatars; the about-character backfill re-attributed the seeded memories).
 

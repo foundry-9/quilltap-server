@@ -4,6 +4,8 @@ This document describes the three SQLite databases used by Quilltap, how to acce
 
 ## Database Overview
 
+**This document describes the schema; two things define it.** An existing instance reaches it through the migrations in `migrations/scripts/`. A new instance is created at it directly, from `migrations/bootstrap/current-schema.generated.json`, a generated snapshot of the three databases a full migration chain leaves. A schema change therefore updates three things together: its migration, the snapshot (`npm run build:schema-bootstrap`, never by hand) and this document. `__tests__/integration/migrations/bootstrap-matches-chain.integration.test.ts` fails when the snapshot and the migrations disagree. See [migrations/README.md](../../migrations/README.md#new-instances-the-bootstrap).
+
 | Database | Filename | Purpose |
 |----------|----------|---------|
 | **Main** | `quilltap.db` | All application data: users, characters, chats, messages, projects, files, memories, settings, etc. |
@@ -2680,7 +2682,7 @@ Cascade off `doc_mount_files` reaps the blob row (and its bytes) when the last l
 
 ## Notes
 
-- **No triggers or views** exist in any database.
+- **Three triggers, no views.** The main database has three triggers on `chat_messages` that keep the message search index current: `chat_messages_fts_ai` (after insert), `chat_messages_fts_ad` (after delete) and `chat_messages_fts_au` (after an update of `content`). Their DDL is in `lib/database/backends/sqlite/chat-message-fts.ts`, the only place that spells it. The mount-index and LLM-logs databases have no triggers, and no database has a view.
 - **No foreign key constraints** are defined between tables (referential integrity is enforced at the application layer), except `tfidf_vocabularies.profileId → embedding_profiles.id`, `conversation_annotations.chatId → chats.id`, and `conversation_chunks.chatId → chats.id` with `ON DELETE CASCADE`.
 - All `TEXT DEFAULT '[]'` and `TEXT DEFAULT '{}'` columns store JSON. The application parses them with Zod schemas.
 - All IDs are UUIDs stored as TEXT.
@@ -2707,4 +2709,5 @@ Cascade off `doc_mount_files` reaps the blob row (and its bytes) when the last l
 | `lib/startup/dbkey.ts` | Pepper lifecycle and `.dbkey` management |
 | `lib/paths.ts` | Centralized path resolution |
 | `migrations/` | All migration scripts |
+| `migrations/bootstrap/` | The bootstrap that creates a new instance's three databases at the current schema, and its generated snapshot `current-schema.generated.json` |
 | `docs/developer/DATABASE_ENCRYPTION.md` | Encryption architecture details |

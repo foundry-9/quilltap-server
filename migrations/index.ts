@@ -17,7 +17,8 @@ import {
   detectDatabaseBackend,
   isMainDatabaseEmpty,
 } from './lib/database-utils';
-import { baselineReason, bornVersionOf } from './lib/baseline';
+import { baselineReason, bornVersionOf, INITIAL_SCHEMA_MIGRATION_ID } from './lib/baseline';
+import { createInstanceAtCurrentSchema } from './bootstrap';
 import { beginMigration, endMigration } from './lib/progress';
 import { addMigrationWarning } from './lib/warnings';
 import {
@@ -102,14 +103,26 @@ function deferResumable(migration: Migration, deferred: string[]): boolean {
 export interface RunMigrationsOptions {
   /**
    * Called once, as soon as the first migration of this run is in the
-   * ledger: from then on this version has changed the database. Start-up
+   * ledger, or as soon as this run has created the instance at the current
+   * schema: from then on this version has changed the database. Start-up
    * stores the highest-version marker here (#724), so an older version is
    * refused even if a later migration fails or the process is killed. Not
    * called for a run that runs nothing, nor for baselined migrations, which
    * change no data. A throw is logged and does not fail the run.
    */
   onFirstMigrationRecorded?: () => void | Promise<void>;
+  /**
+   * Build a new instance by running every migration from
+   * `sqlite-initial-schema-v1`, as every version before the bootstrap did,
+   * instead of creating it at the current schema. For the snapshot generator
+   * and the drift test, which need the schema the chain leaves; start-up
+   * never sets it.
+   */
+  replayChain?: boolean;
 }
+
+/** The loading-screen label while a new instance's databases are created. */
+const BOOTSTRAP_PROGRESS_LABEL = 'subsystem:migrations:bootstrap';
 
 export class MigrationRunner {
   private migrations: Migration[];
@@ -191,6 +204,50 @@ export class MigrationRunner {
     // creation; the marker goes when a run finishes with nothing left over.
     const freshRun = this.resolveFreshRun(state);
     const freshDatabase = freshRun.fresh;
+
+    // A wholly new instance is created at the current schema, with the
+    // migrations that lead to it settled unrun (`migrations/bootstrap`). What
+    // the bootstrap leaves (a migration that provisions a new instance, one
+    // newer than the snapshot) runs below as usual. If it cannot be done the
+    // chain builds the instance, as it always did.
+    let createdAtCurrentSchema: string[] = [];
+    let firstRecordedNotified = false;
+    const notifyFirstRecorded = async (migrationId: string): Promise<void> => {
+      if (firstRecordedNotified || !options.onFirstMigrationRecorded) return;
+      firstRecordedNotified = true;
+      try {
+        await options.onFirstMigrationRecorded();
+      } catch (error) {
+        logger.error('The first-migration-recorded callback failed; continuing the run', {
+          context: 'migrations.runMigrations',
+          migrationId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    };
+    if (freshDatabase && !options.replayChain && state.completedMigrations.length === 0) {
+      beginMigration(BOOTSTRAP_PROGRESS_LABEL);
+      try {
+        const outcome = createInstanceAtCurrentSchema(state, this.migrations);
+        if (outcome.created) {
+          state = outcome.state;
+          createdAtCurrentSchema = outcome.settled;
+          await notifyFirstRecorded(INITIAL_SCHEMA_MIGRATION_ID);
+        } else {
+          logger.info('Not creating the instance at the current schema; running the migrations', {
+            context: 'migrations.runMigrations',
+            reason: outcome.reason,
+          });
+        }
+      } catch (error) {
+        logger.error('Could not create the instance at the current schema; running the migrations instead', {
+          context: 'migrations.runMigrations',
+          error: error instanceof Error ? error.message : String(error),
+        });
+      } finally {
+        endMigration();
+      }
+    }
     const bornVersion = bornVersionOf(state);
     logger.debug('Migration baseline context', {
       context: 'migrations.runMigrations',
@@ -309,17 +366,7 @@ export class MigrationRunner {
           }
           results.push(result);
           migrationsRun++;
-          if (migrationsRun === 1 && options.onFirstMigrationRecorded) {
-            try {
-              await options.onFirstMigrationRecorded();
-            } catch (error) {
-              logger.error('The first-migration-recorded callback failed; continuing the run', {
-                context: 'migrations.runMigrations',
-                migrationId: migration.id,
-                error: error instanceof Error ? error.message : String(error),
-              });
-            }
-          }
+          await notifyFirstRecorded(migration.id);
           logger.info('Migration completed successfully', {
             context: 'migrations.runMigrations',
             migrationId: migration.id,
@@ -425,6 +472,7 @@ export class MigrationRunner {
       migrationsRun,
       migrationsSkipped,
       baselined: baselined.length,
+      createdAtCurrentSchema: createdAtCurrentSchema.length,
       failed: failed.length > 0 ? failed : undefined,
       deferred: deferred.length > 0 ? deferred : undefined,
       unanswered: unanswered.length > 0 ? unanswered : undefined,
@@ -441,6 +489,7 @@ export class MigrationRunner {
       deferred: deferred.length > 0 ? deferred : undefined,
       unanswered: unanswered.length > 0 ? unanswered : undefined,
       baselined: baselined.length > 0 ? baselined : undefined,
+      createdAtCurrentSchema: createdAtCurrentSchema.length > 0 ? createdAtCurrentSchema : undefined,
     };
   }
 
