@@ -269,10 +269,10 @@ async function scrubSystemTransparency(
   return true;
 }
 
-interface CharacterOutcome {
+export interface CharacterOutcome {
   id: string;
   name: string;
-  action: 'verified' | 'populated' | 'filled-gaps' | 'vault-created' | 'blocked';
+  action: 'verified' | 'populated' | 'filled-gaps' | 'vault-created' | 'vault-recreated' | 'blocked';
   flag: number | null;
   vaultMountPointId: string | null;
   missingAtStart: string[];
@@ -448,6 +448,36 @@ export const cutoverCharactersToVaultMigration: Migration = {
           durationMs: Date.now() - startTime,
           timestamp: new Date().toISOString(),
         };
+      }
+
+      // A character whose vault is missing from the mount index gets a new
+      // vault from its row (see processOneCharacter). That is right for the odd
+      // deleted vault, and wrong when the mount index is not this instance's at
+      // all: an empty or foreign file would have every vault rebuilt from rows
+      // that the real vaults had long since outgrown. So when characters point
+      // at vaults and the mount index holds not one of them, stop.
+      const census = censusVaultPointers(
+        legacy.map(l => l.character.characterDocumentMountPointId),
+        (await getRepositories().docMountPoints.findAllOrThrow()).map(mp => mp.id),
+      );
+      if (census.pointers > 0) {
+        logger.info('Checked character vault pointers against the mount index', { ...ctx, ...census });
+        if (census.present === 0) {
+          const message =
+            `Refusing to migrate — ${census.pointers} character(s) point at a vault and the mount index ` +
+            'holds none of them. The mount-index database is probably not the one that belongs with this ' +
+            'main database (restore the two from the same backup). Aborting before any destructive work.';
+          logger.error(message, ctx);
+          return {
+            id: MIGRATION_ID,
+            success: false,
+            itemsAffected: 0,
+            message,
+            error: 'mount index holds none of the character vaults',
+            durationMs: Date.now() - startTime,
+            timestamp: new Date().toISOString(),
+          };
+        }
       }
 
       for (let i = 0; i < legacy.length; i++) {
@@ -637,7 +667,22 @@ export async function planVaultGapFill(
   return writes;
 }
 
-async function processOneCharacter(character: Character): Promise<CharacterOutcome> {
+/**
+ * How many characters point at a vault, and how many of those vaults the mount
+ * index holds. `present === 0` with `pointers > 0` means the mount index is
+ * not this main database's.
+ */
+export function censusVaultPointers(
+  characterPointers: Array<string | null | undefined>,
+  heldMountPointIds: string[],
+): { pointers: number; present: number; missing: number } {
+  const held = new Set(heldMountPointIds);
+  const pointers = characterPointers.filter((id): id is string => !!id);
+  const present = pointers.filter(id => held.has(id)).length;
+  return { pointers: pointers.length, present, missing: pointers.length - present };
+}
+
+export async function processOneCharacter(character: Character): Promise<CharacterOutcome> {
   const outcome: CharacterOutcome = {
     id: character.id,
     name: character.name,
@@ -650,15 +695,44 @@ async function processOneCharacter(character: Character): Promise<CharacterOutco
     physicalArrayTruncatedFrom: 0,
   };
 
-  // Step 1: ensure the vault exists.
-  if (!character.characterDocumentMountPointId) {
+  // Step 1: ensure the vault exists. A pointer to a mount point the mount
+  // index does not hold (the vault was deleted while the row stayed, or the two
+  // databases come from different backups) counts as no vault: every write to
+  // it would fail on the mount point's foreign key, and the row is the only
+  // copy of the character there is. `ensureCharacterVault` trusts a stale
+  // pointer, so it is handed a null one.
+  let vaultMissing = false;
+  if (character.characterDocumentMountPointId) {
+    const mountPoint = await getRepositories().docMountPoints.findById(
+      character.characterDocumentMountPointId,
+    );
+    if (!mountPoint) {
+      vaultMissing = true;
+      logger.warn('Character points at a vault the mount index does not hold; making a new vault from its row', {
+        context: `migration.${MIGRATION_ID}`,
+        characterId: character.id,
+        characterName: character.name,
+        missingMountPointId: character.characterDocumentMountPointId,
+      });
+    }
+  }
+  // Whether the vault's own content outranks the row's: true only when the
+  // vault the character was reading from is still there, or a populated vault
+  // of its name was adopted in its place.
+  let vaultHoldsContent = !vaultMissing && !!character.characterDocumentMountPointId;
+  if (!character.characterDocumentMountPointId || vaultMissing) {
     try {
-      const provisioned = await ensureCharacterVault(character);
+      const provisioned = await ensureCharacterVault({
+        id: character.id,
+        name: character.name,
+        characterDocumentMountPointId: null,
+      });
       outcome.vaultMountPointId = provisioned.mountPointId;
+      vaultHoldsContent = provisioned.adopted === true;
       if (provisioned.created) {
         // ensureCharacterVault no longer projects content (it scaffolds only),
         // so a freshly created vault falls through to the populate step below.
-        outcome.action = 'vault-created';
+        outcome.action = vaultMissing ? 'vault-recreated' : 'vault-created';
       }
     } catch (err) {
       outcome.action = 'blocked';
@@ -676,7 +750,7 @@ async function processOneCharacter(character: Character): Promise<CharacterOutco
   // Step 3: populate. A character that was reading its properties from the
   // vault keeps what the vault holds and takes only the gaps from the row;
   // every other character's row is pushed into the vault wholesale.
-  const vaultAuthoritative = isVaultAuthoritative(character);
+  const vaultAuthoritative = isVaultAuthoritative(character) && vaultHoldsContent;
   outcome.flag = vaultAuthoritative ? 1 : 0;
   try {
     const wardrobeItems = readLegacyWardrobeRows(character.id);
@@ -698,7 +772,7 @@ async function processOneCharacter(character: Character): Promise<CharacterOutco
       });
     } else {
       await writeCharacterVaultManagedFields(mountPointId, { character });
-      if (outcome.action !== 'vault-created') outcome.action = 'populated';
+      if (outcome.action !== 'vault-created' && outcome.action !== 'vault-recreated') outcome.action = 'populated';
     }
     // Wardrobe is projected separately now that the full-character writer no
     // longer handles it. The raw DB rows are still the source here (the table
@@ -738,6 +812,7 @@ function summarizeOutcomes(outcomes: CharacterOutcome[], droppedCount: number): 
     populated: 0,
     filledGaps: 0,
     vaultCreated: 0,
+    vaultRecreated: 0,
     scrubbed: 0,
     physicalTruncated: 0,
   };
@@ -746,12 +821,14 @@ function summarizeOutcomes(outcomes: CharacterOutcome[], droppedCount: number): 
     else if (o.action === 'populated') counts.populated++;
     else if (o.action === 'filled-gaps') counts.filledGaps++;
     else if (o.action === 'vault-created') counts.vaultCreated++;
+    else if (o.action === 'vault-recreated') counts.vaultRecreated++;
     if (o.scrubbedSystemTransparency) counts.scrubbed++;
     if (o.physicalArrayTruncatedFrom > 0) counts.physicalTruncated++;
   }
   return `Cutover complete — ${outcomes.length} character(s): ` +
     `${counts.verified} verified, ${counts.populated} populated, ` +
-    `${counts.filledGaps} filled gaps, ${counts.vaultCreated} provisioned. ` +
+    `${counts.filledGaps} filled gaps, ${counts.vaultCreated} provisioned, ` +
+    `${counts.vaultRecreated} given a new vault in place of a missing one. ` +
     `${counts.scrubbed} properties.json scrubbed, ` +
     `${counts.physicalTruncated} physicalDescriptions truncated. ` +
     `${droppedCount} columns dropped.`;
