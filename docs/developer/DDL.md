@@ -1308,7 +1308,7 @@ CREATE TABLE "conversation_chunks" (
 CREATE INDEX "idx_conversation_chunks_chatId" ON "conversation_chunks"("chatId");
 ```
 
-The chunks are the only stored form of the Scriptorium transcript: the full Markdown is rendered on demand from `chat_messages` (`lib/scriptorium/render-chat.ts`), and the chat card's Scriptorium status is derived from these rows alone (`lib/scriptorium/status.ts`). `chats.renderedMarkdown` was dropped by `drop-chat-rendered-markdown-v1`.
+The chunks are the only stored form of the Scriptorium transcript: the full Markdown is rendered on demand from `chat_messages` (`lib/scriptorium/render-chat.ts`), and the chat card's Scriptorium status is derived from these rows alone (`lib/scriptorium/status.ts`). `chats.renderedMarkdown` was dropped by `drop-chat-rendered-markdown-v1`, and again by `drop-resurrected-columns-v1` (4.20, #767) on an instance where an add-column migration had put it back.
 
 | Column | Type | Description |
 |--------|------|-------------|
@@ -2517,9 +2517,9 @@ A group's *additional linked* stores (the official store is recorded on the
 
 ```sql
 CREATE TABLE IF NOT EXISTS "group_doc_mount_links" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "groupId" TEXT NOT NULL,
-  "mountPointId" TEXT NOT NULL REFERENCES "doc_mount_points"("id"),
+  "mountPointId" TEXT NOT NULL,
   "createdAt" TEXT NOT NULL,
   "updatedAt" TEXT NOT NULL
 );
@@ -2543,7 +2543,7 @@ indexed.
 
 ```sql
 CREATE TABLE IF NOT EXISTS "group_character_members" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "groupId" TEXT NOT NULL,
   "characterId" TEXT NOT NULL,
   "createdAt" TEXT NOT NULL,
@@ -2559,6 +2559,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS "idx_group_character_members_group_char"
 ```
 
 Both indexes are created by `create-group-join-tables-v1` and, since 4.20, by `GroupCharacterMembersRepository.onTableEnsured` on first table access (removing the later copy of any duplicate membership first), so a table the repository made before that migration was asked has them too.
+
+Before 4.20, `create-group-join-tables-v1` created both group tables with `"id" TEXT PRIMARY KEY`, which lets SQLite store a NULL id; the generated DDL a new instance gets says `NOT NULL`. `rebuild-group-join-tables-not-null-id-v1` (4.20, #767) rebuilds an older table in one transaction under the generated statements, with its rows and indexes, and leaves alone a table that holds a NULL id.
 
 Note: both `groupId` and `characterId` reference tables in the main database (`groups`, `characters`). Cross-database foreign keys are not enforced by SQLite; referential integrity is maintained at the application layer.
 

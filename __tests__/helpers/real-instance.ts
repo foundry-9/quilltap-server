@@ -99,6 +99,10 @@ export async function startRealInstance(
   for (const repo of Object.values(repos)) {
     if (repo && typeof repo.findAll === 'function') await repo.findAll();
   }
+  // `api_keys` is the one table a repository reaches outside its own
+  // `findAll`: the connections repository ensures it, with its generated
+  // `idx_api_keys_createdAt`, on the first read of the keys (#767).
+  await getRepositories().connections.getApiKeys();
 
   return {
     baseDir,

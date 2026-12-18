@@ -1175,5 +1175,13 @@ module.exports = [
   {
     "id": "drop-resurrected-wardrobe-items-table-v1",
     "description": "Drop an empty wardrobe_items table a lazy table ensure re-created after its drop (#766)"
+  },
+  {
+    "id": "drop-resurrected-columns-v1",
+    "description": "Drop empty characters/chats columns an add-column migration put back after their drop (#767)"
+  },
+  {
+    "id": "rebuild-group-join-tables-not-null-id-v1",
+    "description": "Rebuild the group join tables with the NOT NULL id a new instance has (#767)"
   }
 ];

@@ -335,6 +335,10 @@ import { removeOutfitPresetsSnapshotMigration } from './remove-outfit-presets-sn
 import { removeWardrobeItemsSnapshotMigration } from './remove-wardrobe-items-snapshot-v1';
 // Drop an empty wardrobe_items table a lazy table ensure re-created after its drop (#766)
 import { dropResurrectedWardrobeItemsTableMigration } from './drop-resurrected-wardrobe-items-table-v1';
+// Drop empty characters/chats columns an add-column migration put back after their drop (#767)
+import { dropResurrectedColumnsMigration } from './drop-resurrected-columns-v1';
+// Rebuild the group join tables with the NOT NULL id a new instance has (#767)
+import { rebuildGroupJoinTablesNotNullIdMigration } from './rebuild-group-join-tables-not-null-id-v1';
 // Impersonated lines: impersonationVoiceRewrite (on/off) → impersonationVoiceMode (off / ask / always)
 import { impersonationVoiceModeMigration } from './impersonation-voice-mode';
 // Add textReplacementsEnabled column to chat_settings (Layer 1.5 master toggle)
@@ -1143,6 +1147,10 @@ export const migrations: Migration[] = [
   removeWardrobeItemsSnapshotMigration,
   // Wardrobe: an empty wardrobe_items table re-created after its drop goes again (#766)
   dropResurrectedWardrobeItemsTableMigration,
+  // Upgraded instances: columns that came back after their drop go again (#767)
+  dropResurrectedColumnsMigration,
+  // Upgraded instances: the group join tables get the NOT NULL id a new instance has (#767)
+  rebuildGroupJoinTablesNotNullIdMigration,
 ];
 
 export {
@@ -1659,5 +1667,7 @@ export {
   removeOutfitPresetsSnapshotMigration,
   removeWardrobeItemsSnapshotMigration,
   dropResurrectedWardrobeItemsTableMigration,
+  dropResurrectedColumnsMigration,
+  rebuildGroupJoinTablesNotNullIdMigration,
 };
 

@@ -292,7 +292,9 @@
     "reembed-whisper-conversation-chunks-v1",
     "remove-outfit-presets-snapshot-v1",
     "remove-wardrobe-items-snapshot-v1",
-    "drop-resurrected-wardrobe-items-table-v1"
+    "drop-resurrected-wardrobe-items-table-v1",
+    "drop-resurrected-columns-v1",
+    "rebuild-group-join-tables-not-null-id-v1"
   ],
   "databases": {
     "main": {
@@ -1227,6 +1229,12 @@
           "name": "idx_text_replacement_rules_createdAt",
           "table": "text_replacement_rules",
           "sql": "CREATE INDEX \"idx_text_replacement_rules_createdAt\" ON \"text_replacement_rules\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_api_keys_createdAt",
+          "table": "api_keys",
+          "sql": "CREATE INDEX \"idx_api_keys_createdAt\" ON \"api_keys\" (\"createdAt\" DESC)"
         }
       ]
     },

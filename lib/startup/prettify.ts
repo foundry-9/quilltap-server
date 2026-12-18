@@ -308,6 +308,8 @@ const PRETTY_LABELS: Record<string, string> = {
   'drop-wardrobe-items-table-v1': 'Clearing out the old wardrobe ledger',
   'remove-outfit-presets-snapshot-v1': 'Burning the spare copy of the outfit-presets ledger, which had been left lying about…',
   'drop-resurrected-wardrobe-items-table-v1': 'Showing the door to a wardrobe ledger that crept back in after hours',
+  'drop-resurrected-columns-v1': 'Evicting a few empty pigeonholes that crept back into the character and chat ledgers',
+  'rebuild-group-join-tables-not-null-id-v1': 'Rebinding the group rosters so that every entry must sign its name',
   'remove-wardrobe-items-snapshot-v1': 'Seeing whether the spare wardrobe ledger may safely go on the fire…',
 
   // Files + storage
