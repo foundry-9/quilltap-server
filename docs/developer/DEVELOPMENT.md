@@ -435,21 +435,22 @@ Walk this before every release. In Claude Code, `/release-checklist` walks it: a
 7. **qt-classes** — Verify that new UI components that were created adhere to the standard of using `qt-*` theme utility classes
 8. **plugins** — As much as possible, plugins should be self-contained or use `@quilltap/plugin-sdk` to access Quilltap internals; even distributed plugins in `plugins/dist/` should use these, since these plugins are models to independent plugin developers
 9. **backup-restore** — Verify that the backup/restore system includes everything that can be backed up (usually everything but things that are so secret they need to be encrypted, like API keys)
-10. **cli** — Verify that documentation, completions, and tooling for the [Quilltap CLI](../../packages/quilltap/) are up-to-date
-11. **tests** — Create unit tests to expand coverage for any new functionality, and test specifically for the bugs that were fixed when we apply bugfixes (to ensure there are no regression issues going forward). This comes after the steps above so that it covers what they changed.
-12. **packages** — If we updated any packages (in `packages/`), make sure that those are published to npmjs and properly installed in any NPM package.json files that exist throughout the application, including other packages and the primary one at the root level
-13. **ui** — Take a fresh look at the whole UI and its look-and-feel under every bundled theme, in light and dark mode, and verify it meets WCAG 2.2 Level AA (contrast, keyboard and focus, accessible names, reflow, colour-only cues)
-14. **verify** — Run lint, both type-checks, the full unit suite and the integration suites on the result of everything above, and make sure that lint/test/build in Github Actions are working
-15. **startup** — Start a brand-new instance and use it end to end in the browser — first-run setup, the setup wizard with real API keys, a first chat, memory, character creation, tools, projects, images, backup/restore and a restart — and fix whatever a new user would trip over
-16. **docs** — Check the following files to be sure they are up-to-date:
+10. **migrations** — Prove that a new instance still runs no migration (its databases are created at the current schema, #712, and the list of provisioning exceptions has not grown), and that every migration added since the last release is correct and leaves nothing behind: it brings an instance of the last release to exactly a new instance's schema, is tested against rows in the old shape, and leaves no stray table, column, index, file or reference. When the cycle has a data migration, upgrade a copy of a real instance as well and compare its schema with a new instance's (`node scripts/compare-instance-schema.mjs`)
+11. **cli** — Verify that documentation, completions, and tooling for the [Quilltap CLI](../../packages/quilltap/) are up-to-date
+12. **tests** — Create unit tests to expand coverage for any new functionality, and test specifically for the bugs that were fixed when we apply bugfixes (to ensure there are no regression issues going forward). This comes after the steps above so that it covers what they changed.
+13. **packages** — If we updated any packages (in `packages/`), make sure that those are published to npmjs and properly installed in any NPM package.json files that exist throughout the application, including other packages and the primary one at the root level
+14. **ui** — Take a fresh look at the whole UI and its look-and-feel under every bundled theme, in light and dark mode, and verify it meets WCAG 2.2 Level AA (contrast, keyboard and focus, accessible names, reflow, colour-only cues)
+15. **verify** — Run lint, both type-checks, the full unit suite and the integration suites on the result of everything above, and make sure that lint/test/build in Github Actions are working
+16. **startup** — Start a brand-new instance and use it end to end in the browser — first-run setup, the setup wizard with real API keys, a first chat, memory, character creation, tools, projects, images, backup/restore and a restart — and fix whatever a new user would trip over
+17. **docs** — Check the following files to be sure they are up-to-date:
     - [README](../../README.md)
     - [Changelog](../CHANGELOG.md)
     - [API Documentation](API.md)
     - [Developer Documentation](DEVELOPMENT.md)
     - [Claude instructions](../../CLAUDE.md) and the [developer rules](rules/README.md) it points at
     - [About Page](../../app/about/AboutView.tsx)
-17. **release-notes** — Write the [release notes for this release](../releases/), or bring an existing draft up to date. They **MUST EXIST FOR PRODUCTION RELEASE** and must match the version number in package.json exactly, or the version we are going to release at any rate
-18. Run the **verify** step again if anything but docs changed after it, and review what is still open.
+18. **release-notes** — Write the [release notes for this release](../releases/), or bring an existing draft up to date. They **MUST EXIST FOR PRODUCTION RELEASE** and must match the version number in package.json exactly, or the version we are going to release at any rate
+19. Run the **verify** step again if anything but docs changed after it, and review what is still open.
 
 ## Git and Github release instructions
 

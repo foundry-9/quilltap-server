@@ -91,6 +91,8 @@ The schema comes from `migrations/bootstrap/current-schema.generated.json`: the 
 - **Regenerate it after any schema change:** `npm run build:schema-bootstrap`. Commit the result. Never edit the file.
 - **The drift test** (`__tests__/integration/migrations/bootstrap-matches-chain.integration.test.ts`) builds one instance with the bootstrap and one with the chain and compares every `sqlite_master` row, every table's columns, `user_version`, the rows left behind, and the ledger, across all three databases. It also fails when the committed snapshot is not what the chain produces now.
 - **`npm run lint`** runs `scripts/check-schema-bootstrap.mjs`, which fails when the snapshot's list of migrations differs from the registry's.
+- **The upgrade test** (`__tests__/integration/migrations/upgrade-from-last-release.integration.test.ts`) creates an instance from the snapshot in the last release's tree (`scripts/last-release-tag.sh`; `UPGRADE_FROM_REF=<commit or tag>` names another), with that release's migrations settled, and starts the current code on it. It fails when a migration added since fails, is deferred or cannot answer, when the upgraded schema differs from the current snapshot in any of the three databases, and when a second start runs anything. Its tables are empty, so it proves the schema and not what a migration does to rows. Without a released snapshot to read (a shallow clone, a release from before #712) it is skipped and says so.
+- **`node scripts/compare-instance-schema.mjs --data-dir <instance>`** compares a real instance's three databases with the snapshot, read-only through the CLI: what the instance has that a new one does not, what it lacks, and tables whose columns differ. Tables that differ only in column order are counted, and listed with `--order`. Run it on an upgraded copy of an instance to find what the migrations left behind.
 
 Two kinds of migration still run on a new instance:
 
@@ -250,6 +252,8 @@ logger.error('Migration failed', {
 ```
 
 ## Testing Migrations
+
+Before a release, the `migrations` step of the [release checklist](../.claude/release-checklist/migrations.md) walks all of this: the suites above, a review of every migration added since the last release, and an upgrade of a copy of a real instance.
 
 1. **Local testing**:
    - Create test data with old format
