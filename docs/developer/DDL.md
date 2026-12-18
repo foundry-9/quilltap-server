@@ -2187,6 +2187,8 @@ CREATE TABLE "migrations_metadata" (
 );
 ```
 
+Keys: `lastChecked` and `quilltapVersion` (stamped with every ledger write), and `freshRunVersion`: the version whose migration runner began creating this database, written when a run starts with no ledger rows and no tables and deleted when a run finishes with nothing failed, deferred or unanswered. While it names the running version, the baseline treats the database as fresh (`migrations/lib/baseline.ts`, #745).
+
 ### SQLite statistics tables (auto-managed)
 
 ```sql

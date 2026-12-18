@@ -24,6 +24,10 @@ import {
   isMigrationCompleted,
   recordCompletedMigration,
   recordBaselinedMigrations,
+  getQuilltapVersion,
+  readFreshRunVersion,
+  writeFreshRunVersion,
+  clearFreshRunVersion,
 } from './state';
 import type { Migration, MigrationResult, MigrationState, MigrationRunResult } from './types';
 
@@ -112,6 +116,7 @@ export class MigrationRunner {
     let migrationsSkipped = 0;
     const failed: string[] = [];
     const deferred: string[] = [];
+    let shouldRunThrew = 0;
 
     const backend = detectDatabaseBackend();
     logger.info('Starting migration runner', {
@@ -165,18 +170,12 @@ export class MigrationRunner {
     }
 
     // What the baseline needs to know, read before anything runs: a database
-    // with an empty ledger and no tables is being created by this boot.
-    let freshDatabase = false;
-    if (state.completedMigrations.length === 0) {
-      try {
-        freshDatabase = isMainDatabaseEmpty();
-      } catch (error) {
-        logger.warn('Could not tell whether the database is new; baselining only by birth release', {
-          context: 'migrations.runMigrations',
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    }
+    // with an empty ledger and no tables is being created by this boot. That
+    // is written down (the fresh-run marker) so that a boot which stops
+    // partway is still known, at the next one, as this release's own
+    // creation; the marker goes when a run finishes with nothing left over.
+    const freshRun = this.resolveFreshRun(state);
+    const freshDatabase = freshRun.fresh;
     const bornVersion = bornVersionOf(state);
     logger.debug('Migration baseline context', {
       context: 'migrations.runMigrations',
@@ -239,6 +238,7 @@ export class MigrationRunner {
           error: errorMessage,
         });
         // Skip this migration if we can't determine if it should run
+        shouldRunThrew++;
         migrationsSkipped++;
         continue;
       }
@@ -355,6 +355,26 @@ export class MigrationRunner {
       }
     }
 
+    // The first run is over once nothing is left for a later boot to settle
+    // under it: no failure, no deferral, no shouldRun that could not answer,
+    // and the baseline written.
+    if (
+      freshRun.markerHeld &&
+      failed.length === 0 &&
+      deferred.length === 0 &&
+      shouldRunThrew === 0 &&
+      baselined.length === baselines.length
+    ) {
+      try {
+        clearFreshRunVersion();
+      } catch (error) {
+        logger.warn('Could not clear the fresh-run marker; it is checked again next boot', {
+          context: 'migrations.runMigrations',
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+
     const totalDurationMs = Date.now() - startTime;
     const allSucceeded = failed.length === 0;
 
@@ -379,6 +399,80 @@ export class MigrationRunner {
       deferred: deferred.length > 0 ? deferred : undefined,
       baselined: baselined.length > 0 ? baselined : undefined,
     };
+  }
+
+  /**
+   * Whether this run is (still) the database's first: it began on a database
+   * with no ledger rows and no tables, or an earlier boot of this same
+   * version did and no run has finished since. `markerHeld` says the marker
+   * is on disk for this version, to be cleared when the run finishes clean.
+   * A marker left by another version is removed: its release is over, and
+   * the birth-release rule applies from here on.
+   */
+  private resolveFreshRun(state: MigrationState): { fresh: boolean; markerHeld: boolean } {
+    const version = getQuilltapVersion();
+    // Without a version there is nothing to tell one release's marker from
+    // another's, so only this boot's own look at the database counts.
+    const versionKnown = version !== 'unknown';
+
+    let marker: string | null = null;
+    try {
+      marker = readFreshRunVersion();
+    } catch (error) {
+      logger.warn('Could not read the fresh-run marker; baselining without it', {
+        context: 'migrations.runMigrations',
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+
+    if (marker !== null) {
+      if (versionKnown && marker === version) {
+        logger.info('Continuing the first migration run of a database this release created', {
+          context: 'migrations.runMigrations',
+          version,
+        });
+        return { fresh: true, markerHeld: true };
+      }
+      logger.info('Removing a fresh-run marker left by another version', {
+        context: 'migrations.runMigrations',
+        marker,
+        version,
+      });
+      try {
+        clearFreshRunVersion();
+      } catch (error) {
+        logger.warn('Could not remove the stale fresh-run marker', {
+          context: 'migrations.runMigrations',
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+      return { fresh: false, markerHeld: false };
+    }
+
+    if (state.completedMigrations.length > 0) return { fresh: false, markerHeld: false };
+
+    let fresh = false;
+    try {
+      fresh = isMainDatabaseEmpty();
+    } catch (error) {
+      logger.warn('Could not tell whether the database is new; baselining only by birth release', {
+        context: 'migrations.runMigrations',
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+    if (!fresh) return { fresh: false, markerHeld: false };
+
+    if (!versionKnown) return { fresh: true, markerHeld: false };
+    try {
+      writeFreshRunVersion(version);
+      return { fresh: true, markerHeld: true };
+    } catch (error) {
+      logger.warn('Could not record the fresh-run marker; a boot that stops early will not be known as fresh', {
+        context: 'migrations.runMigrations',
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return { fresh: true, markerHeld: false };
+    }
   }
 
   /**

@@ -43,6 +43,10 @@ jest.mock('../../../migrations/state', () => ({
   isMigrationCompleted: jest.fn(() => false),
   recordCompletedMigration: jest.fn(async (state: unknown) => state),
   recordBaselinedMigrations: jest.fn(async (state: unknown) => state),
+  getQuilltapVersion: jest.fn(() => '9.9.9'),
+  readFreshRunVersion: jest.fn(() => null),
+  writeFreshRunVersion: jest.fn(),
+  clearFreshRunVersion: jest.fn(),
 }));
 
 jest.mock('../../../migrations/scripts', () => ({

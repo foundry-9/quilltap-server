@@ -50,6 +50,10 @@ jest.mock('../../../migrations/state', () => ({
     ],
   })),
   recordBaselinedMigrations: jest.fn(async (state: MigrationState) => state),
+  getQuilltapVersion: jest.fn(() => '9.9.9'),
+  readFreshRunVersion: jest.fn(() => null),
+  writeFreshRunVersion: jest.fn(),
+  clearFreshRunVersion: jest.fn(),
 }));
 
 jest.mock('../../../migrations/scripts', () => ({

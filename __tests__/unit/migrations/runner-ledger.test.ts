@@ -7,10 +7,16 @@
  * is now an error that fails the run, and a write adds its own rows and
  * touches no other.
  *
+ * #745: a first boot that stopped partway left a database that was no longer
+ * "fresh" at the next boot, so the migrations of its birth release that the
+ * first boot never reached stayed armed. The runner now writes a marker when
+ * a fresh run starts and honours it until a run finishes clean.
+ *
  * Guards:
  *   - migrations/state.ts (`loadMigrationState`, `recordCompletedMigration`,
- *     `recordBaselinedMigrations`)
- *   - migrations/index.ts (the ledger read and the ledger write in the run)
+ *     `recordBaselinedMigrations`, the fresh-run marker)
+ *   - migrations/index.ts (the ledger read and the ledger write in the run,
+ *     `resolveFreshRun`)
  */
 
 import fs from 'fs';
@@ -58,6 +64,9 @@ import {
   loadMigrationState,
   recordBaselinedMigrations,
   recordCompletedMigration,
+  getQuilltapVersion,
+  readFreshRunVersion,
+  writeFreshRunVersion,
 } from '../../../migrations/state';
 import { querySQLite } from '../../../migrations/lib/database-utils';
 import { migrations as registry } from '../../../migrations/scripts';
@@ -272,6 +281,128 @@ describe('the migration ledger', () => {
 
       expect(state.completedMigrations).toEqual([]);
       expect(state.quilltapVersion).toBe('4.12.0');
+    });
+  });
+
+  describe('a first run that stops partway (#745)', () => {
+    // Never older than the release that creates the database, so the
+    // birth-release rule cannot settle it: only the fresh-run rule can.
+    const SAME_RELEASE = '999.0.0';
+
+    function firstBootRegistry(failing: Migration) {
+      const schema = migration('sqlite-initial-schema-v1', {
+        run: jest.fn(async () => {
+          db().exec('CREATE TABLE IF NOT EXISTS "characters" ("id" TEXT PRIMARY KEY)');
+          return result('sqlite-initial-schema-v1');
+        }),
+      });
+      const late = migration('same-release-backfill-v1', {
+        introducedInVersion: SAME_RELEASE,
+        shouldRun: async () => false,
+      });
+      setRegistry([schema, failing, late]);
+      return { schema, late };
+    }
+
+    it('still baselines the birth release\'s unreached migrations at the next boot', async () => {
+      let healthy = false;
+      const failing = migration('fails-once-v1', {
+        introducedInVersion: SAME_RELEASE,
+        run: jest.fn(async () => result('fails-once-v1', healthy)),
+      });
+      const { schema, late } = firstBootRegistry(failing);
+
+      const first = await new MigrationRunner().runMigrations();
+
+      expect(first.success).toBe(false);
+      expect(first.failed).toEqual(['fails-once-v1']);
+      expect(ledgerIds()).toEqual(['sqlite-initial-schema-v1']);
+      expect(readFreshRunVersion()).toBe(getQuilltapVersion());
+
+      healthy = true;
+      const second = await new MigrationRunner().runMigrations();
+
+      expect(second.success).toBe(true);
+      expect(schema.run).toHaveBeenCalledTimes(1);
+      expect(late.run).not.toHaveBeenCalled();
+      expect(second.baselined).toEqual(['same-release-backfill-v1']);
+      expect(ledgerIds()).toEqual(['fails-once-v1', 'same-release-backfill-v1', 'sqlite-initial-schema-v1']);
+      // The first run is over: the marker is gone.
+      expect(readFreshRunVersion()).toBeNull();
+    });
+
+    it('keeps the marker while a resumable migration is deferred, and clears it once that settles', async () => {
+      let healthy = false;
+      const deferred = migration('resumable-pass-v1', {
+        introducedInVersion: SAME_RELEASE,
+        resumable: true,
+        run: jest.fn(async () => result('resumable-pass-v1', healthy)),
+      });
+      const dependant = migration('after-the-pass-v1', {
+        introducedInVersion: SAME_RELEASE,
+        dependsOn: ['resumable-pass-v1'],
+        shouldRun: async () => false,
+      });
+      setRegistry([migration('sqlite-initial-schema-v1'), deferred, dependant]);
+
+      const first = await new MigrationRunner().runMigrations();
+
+      expect(first.success).toBe(true);
+      expect(first.deferred).toEqual(['resumable-pass-v1', 'after-the-pass-v1']);
+      expect(readFreshRunVersion()).toBe(getQuilltapVersion());
+
+      healthy = true;
+      const second = await new MigrationRunner().runMigrations();
+
+      expect(second.baselined).toEqual(['after-the-pass-v1']);
+      expect(readFreshRunVersion()).toBeNull();
+    });
+
+    it('clears the marker at the end of a first boot that finishes', async () => {
+      setRegistry([
+        migration('sqlite-initial-schema-v1'),
+        migration('same-release-backfill-v1', { introducedInVersion: SAME_RELEASE, shouldRun: async () => false }),
+      ]);
+
+      const outcome = await new MigrationRunner().runMigrations();
+
+      expect(outcome.baselined).toEqual(['same-release-backfill-v1']);
+      expect(readFreshRunVersion()).toBeNull();
+
+      // A migration added later by the same release is not settled by it.
+      setRegistry([
+        migration('sqlite-initial-schema-v1'),
+        migration('added-later-v1', { introducedInVersion: SAME_RELEASE, shouldRun: async () => false }),
+      ]);
+      const later = await new MigrationRunner().runMigrations();
+      expect(later.baselined).toBeUndefined();
+    });
+
+    it('ignores and removes a marker left by another version', async () => {
+      await loadMigrationState();
+      plantRow('sqlite-initial-schema-v1', '4.19.0');
+      writeFreshRunVersion('4.19.0');
+      setRegistry([
+        migration('sqlite-initial-schema-v1'),
+        migration('newer-release-backfill-v1', { introducedInVersion: SAME_RELEASE, shouldRun: async () => false }),
+      ]);
+
+      const outcome = await new MigrationRunner().runMigrations();
+
+      expect(outcome.success).toBe(true);
+      expect(outcome.baselined).toBeUndefined();
+      expect(readFreshRunVersion()).toBeNull();
+    });
+
+    it('writes no marker on a database that already has tables', async () => {
+      db().exec('CREATE TABLE "characters" ("id" TEXT PRIMARY KEY)');
+      setRegistry([
+        migration('fails-v1', { run: jest.fn(async () => result('fails-v1', false)) }),
+      ]);
+
+      await new MigrationRunner().runMigrations();
+
+      expect(readFreshRunVersion()).toBeNull();
     });
   });
 });

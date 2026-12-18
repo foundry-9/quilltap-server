@@ -172,7 +172,7 @@ A migration whose `shouldRun()` answers false writes no ledger row, so it is ask
 
 So the runner (`migrations/lib/baseline.ts`) writes a skipped migration to the ledger as settled, with a `Baselined without running: …` message and no `run()`, when:
 
-- **the database is fresh** — the run began with an empty ledger and no tables (`isMainDatabaseEmpty`); or
+- **the database is fresh** — the run began with an empty ledger and no tables (`isMainDatabaseEmpty`). The runner records that when the run starts (`freshRunVersion` in `migrations_metadata`, holding the running version) and removes it when a run finishes with nothing failed, deferred or unanswered, so a first boot that stops partway is still fresh at the next boot of the same version. A marker left by another version is removed and ignored; or
 - **the migration predates the database** — its `introducedInVersion` is strictly older than the release recorded on the `sqlite-initial-schema-v1` ledger row (pre-release tags ignored, so a migration from the birth release itself stays armed).
 
 It never baselines a migration whose `shouldRun()` threw, one deferred this boot, one with a dependency not yet settled, or one marked `skipMeansNotYet: true`.

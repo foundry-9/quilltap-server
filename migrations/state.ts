@@ -148,6 +148,51 @@ function writeLedgerRecords(records: MigrationRecord[], lastChecked: string, ver
 }
 
 /**
+ * The `migrations_metadata` key that says which release's runner created this
+ * database (#745). Written when a run starts on a database with no ledger
+ * rows and no tables, and removed when a run finishes with nothing left over.
+ * While it is there and names the running version, a later boot is still
+ * settling the database's first run (see `migrations/lib/baseline.ts`).
+ */
+const FRESH_RUN_VERSION_KEY = 'freshRunVersion';
+
+/**
+ * The version whose runner began creating this database and has not yet
+ * finished a run, or null. Throws when the ledger cannot be read.
+ */
+export function readFreshRunVersion(): string | null {
+  ensureLedgerTables();
+  const rows = querySQLite<{ value: string }>(
+    `SELECT value FROM "${SQLITE_METADATA_TABLE}" WHERE key = ?`,
+    [FRESH_RUN_VERSION_KEY]
+  );
+  return rows[0]?.value ?? null;
+}
+
+/** Record that this version's runner is creating the database. */
+export function writeFreshRunVersion(version: string): void {
+  ensureLedgerTables();
+  executeSQLite(
+    `INSERT INTO "${SQLITE_METADATA_TABLE}" (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    [FRESH_RUN_VERSION_KEY, version]
+  );
+  logger.debug('Recorded that this release is creating the database', {
+    context: 'migrations.state.writeFreshRunVersion',
+    version,
+  });
+}
+
+/** The database's first run is finished, or belongs to another version. */
+export function clearFreshRunVersion(): void {
+  ensureLedgerTables();
+  executeSQLite(`DELETE FROM "${SQLITE_METADATA_TABLE}" WHERE key = ?`, [FRESH_RUN_VERSION_KEY]);
+  logger.debug('Cleared the fresh-run marker', {
+    context: 'migrations.state.clearFreshRunVersion',
+  });
+}
+
+/**
  * Check if a migration has already been completed
  */
 export function isMigrationCompleted(state: MigrationState, migrationId: string): boolean {
