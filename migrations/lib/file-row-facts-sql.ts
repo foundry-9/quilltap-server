@@ -40,7 +40,10 @@
  *   when its bytes are gone, or once the start-up filing has finished
  *   (`fileReferenceRetarget: "done"`): then nothing references it and its
  *   bytes are a stray for the stray-file tool. Until then it may still be
- *   filed and aliased (an instance upgraded straight from before 4.17);
+ *   filed and aliased (an instance upgraded straight from before 4.17).
+ *   One whose bytes a 4.4 sweep archived (`sweep-archives.ts`, #721) is not
+ *   accounted for until it has a link, whether or not the filing has
+ *   finished: the start-up filing runs again for it;
  * - **no key** — always.
  *
  * @module migrations/lib/file-row-facts-sql
@@ -83,6 +86,7 @@ import {
   readRawLegacyFileRows,
 } from './legacy-file-rows';
 import { logger } from './logger';
+import { findSweepArchivedKey } from './sweep-archives';
 
 const LOG_CONTEXT = 'migrations.file-row-facts-sql';
 
@@ -448,7 +452,7 @@ export function moveFileRowFacts(
 
 export interface FileRowAccounting {
   rows: number;
-  /** Rows that hold the drop: `looseNotYetFiled` + `noMountIndex`. */
+  /** Rows that hold the drop: `looseNotYetFiled` + `sweepArchivedNotYetFiled` + `noMountIndex`. */
   unaccounted: number;
   /**
    * Rows the drop's own last pass settles before it drops (`moveFileRowFacts`
@@ -464,6 +468,8 @@ export interface FileRowAccounting {
     archiveWithoutSidecar: number;
     /** A disk-keyed row with bytes, no live link, while the start-up filing has not finished. */
     looseNotYetFiled: number;
+    /** A disk-keyed row with no live link whose bytes a 4.4 sweep archived (#721): the start-up filing files it. */
+    sweepArchivedNotYetFiled: number;
     /** A `mount-blob:` row while the mount-index database is missing: no link can be read. */
     noMountIndex: number;
     /** A row of an archived character's vault no live link holds, not yet carried in its bundle's sidecar (awaiting the last pass). */
@@ -494,7 +500,7 @@ export function accountFileRows(
     rows: rows.length,
     unaccounted: 0,
     awaitingLastPass: 0,
-    reasons: { archiveWithoutSidecar: 0, looseNotYetFiled: 0, noMountIndex: 0, archivedVaultRowNotCarried: 0 },
+    reasons: { archiveWithoutSidecar: 0, looseNotYetFiled: 0, sweepArchivedNotYetFiled: 0, noMountIndex: 0, archivedVaultRowNotCarried: 0 },
   };
 
   for (const row of rows) {
@@ -522,9 +528,10 @@ export function accountFileRows(
     if (!storageKey) continue;
     if (mountDb && linkIdOfRow(row, live, aliases)) continue;
     if (!retargetDone && diskBytesExist(filesDir, storageKey)) out.reasons.looseNotYetFiled++;
+    else if (findSweepArchivedKey(filesDir, storageKey)) out.reasons.sweepArchivedNotYetFiled++;
   }
   const r = out.reasons;
-  out.unaccounted = r.looseNotYetFiled + r.noMountIndex;
+  out.unaccounted = r.looseNotYetFiled + r.sweepArchivedNotYetFiled + r.noMountIndex;
   out.awaitingLastPass = r.archiveWithoutSidecar + r.archivedVaultRowNotCarried;
   logger.debug('Accounted for retired file rows', { context: LOG_CONTEXT, ...out, retargetDone });
   return out;

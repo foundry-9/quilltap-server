@@ -29,6 +29,14 @@
  *      bitmap is stored transcoded, so the original may be the only lossless
  *      copy; the Files page's stray-file tool lists it as a copy of stored
  *      bytes. A row whose bytes are gone is left; it names nothing.
+ *      **Bytes a 4.4 sweep archived (#721).** The retired `_general/` sweeps
+ *      moved every source file into a safety-net directory, including one
+ *      whose import they had skipped, so its row kept a key with nothing at
+ *      it. When a row's key is empty the bytes are looked for in those
+ *      directories (`migrations/lib/sweep-archives.ts`) and filed from there
+ *      as the row's own; a stray found that way is filed whether or not
+ *      anything references it, because the stray-file tool never reads an
+ *      archive directory.
  *   2. **Main-database references**, rewritten again through every live alias
  *      (`rewriteMainDbReferences`): this picks up the rows step 1 filed, and
  *      any reference a concurrent writer put back.
@@ -47,7 +55,10 @@
  * not be read. A row whose bytes are gone, a malformed alias, a refused
  * project store or folder are settled as they are. When a full pass ends with
  * no such failure it records `fileReferenceRetarget: "done"` in
- * `instance_settings`, and later boots return at once. Everything it does is
+ * `instance_settings`, and later boots return at once, unless a retired row
+ * with no link still has bytes in a sweep archive: an instance that finished
+ * this step before the archives were read (4.17 to 4.19) runs one more pass
+ * for them, and the `files` table's drop waits for it. Everything it does is
  * idempotent: a row with a live alias is not filed again (its link is given
  * any meta or fact a cut-off pass left out), bytes already in the target
  * store are aliased rather than written again, and a value that is already a
@@ -88,6 +99,9 @@ import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import type { VaultFolderMount } from '@/lib/mount-index/item-folder-ops';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
 import { isMigrationRecordedIn } from '@/migrations/lib/ledger-read';
+import { findSweepArchivedKey } from '@/migrations/lib/sweep-archives';
+import { getFilesDir } from '@/lib/paths';
+import { startupState } from '@/lib/startup/startup-state';
 import {
   markLiveLegacyFileRowsFactsMoved,
   readLiveLegacyFileRows,
@@ -115,6 +129,10 @@ export interface SettleLegacyFileReferencesResult {
   alreadyFiled: number;
   /** Disk-keyed rows whose bytes are gone: left, no alias. Not a failure. */
   noBytes: number;
+  /** Rows filed (or found in a store) from bytes a 4.4 sweep had archived (#721); also counted in `filed` / `foundInStore`. */
+  recoveredFromArchive: number;
+  /** Rows with bytes in a sweep archive that could not be filed this pass; they are tried again next boot. */
+  archivedNotFiled: number;
   /** Rows filed into Uploads because their project's store or folder refused them. */
   projectFallbacks: number;
   /** Strays nothing references: left for the Files page's stray tool. */
@@ -134,7 +152,7 @@ export interface SettleLegacyFileReferencesResult {
 function emptyResult(): SettleLegacyFileReferencesResult {
   return {
     alreadyDone: false, waitingForMigration: false, filed: 0, foundInStore: 0, alreadyFiled: 0, noBytes: 0,
-    projectFallbacks: 0, straysLeft: 0, holders: [], projectsUpdated: 0, itemsUpdated: 0,
+    recoveredFromArchive: 0, archivedNotFiled: 0, projectFallbacks: 0, straysLeft: 0, holders: [], projectsUpdated: 0, itemsUpdated: 0,
     archivedVaultsSkipped: 0, folderStoresSkipped: 0, errors: 0, done: false,
   };
 }
@@ -145,6 +163,32 @@ function isDiskKeyedRow(row: LegacyFileRow): boolean {
     && !isLegacyMountBlobKey(row.storageKey)
     && row.category !== 'ARCHIVE'
     && row.category !== 'BACKUP';
+}
+
+/**
+ * Where a 4.4 sweep archived each row's bytes, for the rows whose own key is
+ * empty and whose file one of the sweep archives holds (#721). By row id.
+ */
+function sweepArchivedKeysOf(rows: readonly LegacyFileRow[]): Map<string, string> {
+  const filesDir = getFilesDir();
+  const out = new Map<string, string>();
+  for (const row of rows) {
+    const archived = findSweepArchivedKey(filesDir, row.storageKey);
+    if (archived) out.set(row.id, archived);
+  }
+  return out;
+}
+
+/**
+ * Whether a retired row with no live link still has bytes in a sweep
+ * archive: work for one more pass on an instance that already finished the
+ * step. Reads the links only when some row has archived bytes.
+ */
+async function hasUnfiledSweepArchivedRows(): Promise<boolean> {
+  const archived = sweepArchivedKeysOf(readLiveLegacyFileRows().rows.filter(isDiskKeyedRow));
+  if (archived.size === 0) return false;
+  const aliased = new Set((await getRepositories().docMountLinkAliases.findAllWithLiveLink()).map(a => a.legacyFileId));
+  return [...archived.keys()].some(id => !aliased.has(id));
 }
 
 /** Where the retired clean-up's "move" left a file: a virtual folder, the bytes still loose. */
@@ -451,6 +495,7 @@ async function fileDiskKeyedRow(
   projectIds: ReadonlySet<string>,
   claimed: Set<string>,
   result: SettleLegacyFileReferencesResult,
+  archivedKey: string | null,
 ): Promise<FilingOutcome> {
   // Loaded on use: the storage manager and the bridges pull in the store
   // write pipeline, which a boot that has already finished never needs.
@@ -460,7 +505,20 @@ async function fileDiskKeyedRow(
   // Only a file that is truly absent counts as "no bytes". A read that fails
   // (permissions, I/O) throws, so the row counts as an error and the
   // retarget stays undone — the files table is not dropped over it.
-  const content = row.storageKey ? await fileStorageManager.readRawOrThrow(row.storageKey) : null;
+  let content = row.storageKey ? await fileStorageManager.readRawOrThrow(row.storageKey) : null;
+  let fromArchive = false;
+  if (!content && archivedKey) {
+    // A 4.4 sweep moved the source aside without importing it (#721).
+    content = await fileStorageManager.readRawOrThrow(archivedKey);
+    fromArchive = !!content;
+    if (fromArchive) {
+      logger.info('A disk-keyed row\'s bytes were found in a sweep archive; filing them from there', {
+        fileId: row.id,
+        storageKey: row.storageKey,
+        archivedKey,
+      });
+    }
+  }
   if (!content) {
     logger.info('Disk-keyed file row has no bytes; it names nothing and is left as it is', { fileId: row.id, storageKey: row.storageKey });
     return 'no-bytes';
@@ -503,7 +561,8 @@ async function fileDiskKeyedRow(
   // link found by hash already has stands. Then the facts only the row held.
   await addLinkMetaForFileRow(row, linkId, repos);
   await moveRowFactsOntoLink(repos, row, link, target.projectId);
-  logger.debug('Filed a disk-keyed file row into a store', { fileId: row.id, linkId, mountPointId: target.mountPointId, written: !existing });
+  if (fromArchive) result.recoveredFromArchive++;
+  logger.debug('Filed a disk-keyed file row into a store', { fileId: row.id, linkId, mountPointId: target.mountPointId, written: !existing, fromArchive });
   return existing ? 'found-in-store' : 'filed';
 }
 
@@ -546,7 +605,8 @@ async function storedReferencesAmong(
  * Step 1: every disk-keyed row — given what its link lacks when it already
  * has a live alias, else filed. A stray ({@link isLoose}) is filed only
  * when a stored reference names it, so the reference can be rewritten; a
- * stray nothing references is the Files page's stray tool's to decide.
+ * stray nothing references is the Files page's stray tool's to decide,
+ * unless its bytes are in a sweep archive, which that tool never reads.
  */
 async function fileDiskKeyedRows(
   repos: RepositoryContainer,
@@ -560,17 +620,19 @@ async function fileDiskKeyedRows(
   const aliasOf = new Map(aliases.map(a => [a.legacyFileId, a.linkId]));
   const claimed = new Set(aliases.map(a => a.linkId));
   const projectIds = new Set((await repos.projects.findAllRawOrThrow()).map(p => p.id));
-  const strays = diskKeyed.filter(row => isLoose(row) && !aliasOf.has(row.id));
+  const archivedKeys = sweepArchivedKeysOf(diskKeyed.filter(row => !aliasOf.has(row.id)));
+  const strays = diskKeyed.filter(row => isLoose(row) && !aliasOf.has(row.id) && !archivedKeys.has(row.id));
   const referencedStrays = strays.length > 0
     ? await storedReferencesAmong(repos, new Set(strays.map(row => row.id)), mounts)
     : new Set<string>();
-  const rows = diskKeyed.filter(row => !isLoose(row) || aliasOf.has(row.id) || referencedStrays.has(row.id));
+  const rows = diskKeyed.filter(row => !isLoose(row) || aliasOf.has(row.id) || referencedStrays.has(row.id) || archivedKeys.has(row.id));
   result.straysLeft = diskKeyed.length - rows.length;
   logger.debug('Disk-keyed file rows to file', {
     diskKeyed: diskKeyed.length,
     alreadyAliased: rows.filter(r => aliasOf.has(r.id)).length,
     straysReferenced: referencedStrays.size,
     straysLeft: result.straysLeft,
+    inSweepArchives: archivedKeys.size,
   });
 
   for (const row of rows) {
@@ -590,14 +652,16 @@ async function fileDiskKeyedRows(
         result.alreadyFiled++;
         continue;
       }
-      const outcome = await fileDiskKeyedRow(repos, row, projectIds, claimed, result);
+      const outcome = await fileDiskKeyedRow(repos, row, projectIds, claimed, result, archivedKeys.get(row.id) ?? null);
       if (outcome === 'filed') result.filed++;
       else if (outcome === 'found-in-store') result.foundInStore++;
       else result.noBytes++;
     } catch (error) {
       result.errors++;
+      if (archivedKeys.has(row.id)) result.archivedNotFiled++;
       logger.warn('Could not file a disk-keyed file row into a store; trying again next boot', {
         fileId: row.id,
+        archivedKey: archivedKeys.get(row.id),
         error: getErrorMessage(error),
       });
     }
@@ -966,8 +1030,11 @@ async function stage(
 export async function settleLegacyFileReferences(): Promise<SettleLegacyFileReferencesResult> {
   const result = emptyResult();
   if (await isFileReferenceRetargetDone()) {
-    logger.debug('Stored-file references already settled; nothing to do');
-    return { ...result, alreadyDone: true };
+    if (!(await hasUnfiledSweepArchivedRows())) {
+      logger.debug('Stored-file references already settled; nothing to do');
+      return { ...result, alreadyDone: true };
+    }
+    logger.info('Stored-file references were settled, but some retired rows\' bytes are in a sweep archive; settling again to file them');
   }
   if (!isMigrationRecordedIn(requireMainDb('Settling legacy file references'), RETARGET_MIGRATION_ID)) {
     logger.info('Waiting for the reference migration to finish before settling legacy file references', {
@@ -1003,11 +1070,19 @@ export async function settleLegacyFileReferences(): Promise<SettleLegacyFileRefe
     await markFileReferenceRetargetDone();
     result.done = true;
   }
+  if (result.archivedNotFiled > 0) {
+    startupState.addMigrationWarning(
+      `${result.archivedNotFiled} older file(s) found in a safety-net folder under files/_general could not be copied into a document store. ` +
+      'Quilltap will try again the next time it starts; the log has the details.',
+    );
+  }
   logger.info('Stored-file references settled', {
     filed: result.filed,
     foundInStore: result.foundInStore,
     alreadyFiled: result.alreadyFiled,
     noBytes: result.noBytes,
+    recoveredFromArchive: result.recoveredFromArchive,
+    archivedNotFiled: result.archivedNotFiled,
     projectFallbacks: result.projectFallbacks,
     straysLeft: result.straysLeft,
     referencesRewritten: result.holders.reduce((sum, h) => sum + h.rewritten, 0),

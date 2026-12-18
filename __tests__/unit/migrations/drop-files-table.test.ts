@@ -284,6 +284,24 @@ describe('drop-files-table-v1', () => {
     );
   });
 
+  it('waits on a row whose bytes a 4.4 sweep archived, even after the start-up filing finished (#721)', async () => {
+    await moveFacts.run();
+    seedRow('row-swept', { storageKey: '_general/uploads/skipped.png', createdAt: at(9) });
+    fs.mkdirSync(path.join(filesDir, '_general', '_uploads_archive', 'uploads'), { recursive: true });
+    fs.writeFileSync(path.join(filesDir, '_general', '_uploads_archive', 'uploads', 'skipped.png'), Buffer.from('png'));
+    mainDb.prepare(`INSERT INTO instance_settings VALUES ('fileReferenceRetarget', '"done"')`).run();
+
+    expect(await dropTable.shouldRun()).toBe(false);
+    expect(migrationLogger.info).toHaveBeenLastCalledWith(
+      expect.stringContaining('are not accounted for'),
+      expect.objectContaining({ sweepArchivedNotYetFiled: 1, looseNotYetFiled: 0 }),
+    );
+
+    // Once the archived copy is gone too, the row names nothing.
+    fs.rmSync(path.join(filesDir, '_general', '_uploads_archive'), { recursive: true, force: true });
+    expect(await dropTable.shouldRun()).toBe(true);
+  });
+
   it('does not wait on a caption or project a user took off after the facts moved, and does not put them back', async () => {
     await moveFacts.run();
     seedLooseFile();

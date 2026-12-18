@@ -11,7 +11,10 @@
  * project's row into Uploads, aliases bytes a store already holds instead of
  * writing them again, files a stray only when a stored reference names it,
  * and marks itself done after a pass with no failure a retry could cure (a
- * row whose bytes are gone is not one); a boot after that reads nothing.
+ * row whose bytes are gone is not one); a boot after that reads only the
+ * retired rows. A row whose bytes a 4.4 sweep archived is filed from the
+ * archive, stray or not, and brings a finished step back for one more pass
+ * (#721).
  *
  * Guards: lib/startup/settle-legacy-file-references.ts
  */
@@ -58,6 +61,10 @@ jest.mock('@/migrations/lib/legacy-file-rows', () => ({
   readLiveLegacyFileRows: jest.fn(),
   readLiveMountBlobFileRows: jest.fn(),
 }));
+// Where a 4.4 sweep archived a row's bytes: nowhere, unless a test says so.
+jest.mock('@/migrations/lib/sweep-archives', () => ({ findSweepArchivedKey: jest.fn(() => null) }));
+jest.mock('@/lib/paths', () => ({ ...jest.requireActual('@/lib/paths'), getFilesDir: jest.fn(() => '/instance/files') }));
+jest.mock('@/lib/startup/startup-state', () => ({ startupState: { addMigrationWarning: jest.fn() } }));
 jest.mock('@/lib/file-storage/library-file-writer', () => ({ writeLibraryFileBytes: jest.fn() }));
 // The stray module's own writers; only its `isLoose` is used here.
 jest.mock('@/lib/file-storage/user-uploads-bridge', () => ({
@@ -85,6 +92,8 @@ import { readMountDisguises, updateDisguisesManyInMount } from '@/lib/disguises/
 import { ensureDocMountLinkAliasesTable } from '@/lib/database/backends/sqlite/doc-mount-link-aliases-ddl';
 import { markFileReferenceRetargetDone } from '@/lib/instance-settings';
 import { isMigrationRecordedIn } from '@/migrations/lib/ledger-read';
+import { findSweepArchivedKey } from '@/migrations/lib/sweep-archives';
+import { startupState } from '@/lib/startup/startup-state';
 import { resolveProjectUploadTarget } from '@/lib/file-storage/project-store-bridge';
 import { createHash } from 'crypto';
 import { RETARGET_MIGRATION_ID } from '@/lib/startup/settle-legacy-file-references';
@@ -182,6 +191,7 @@ beforeEach(() => {
   storeHashes = [];
   metaStore = new Map();
   jest.mocked(isMigrationRecordedIn).mockReturnValue(true);
+  jest.mocked(findSweepArchivedKey).mockReturnValue(null);
   jest.mocked(resolveProjectUploadTarget).mockResolvedValue({ ok: true, target: { mountPointId: STORE, mountPointName: 'Project Files' } });
   fileRows = [
     { id: 'file-disk', storageKey: 'file-disk/scan.png', category: 'IMAGE', originalFilename: 'scan.png', mimeType: 'image/png', size: 99, sha256: 'c'.repeat(64), projectId: null, folderPath: '/', fileStatus: 'ok' },
@@ -347,7 +357,7 @@ describe('settleLegacyFileReferences', () => {
     expect(result).toMatchObject({ itemsUpdated: 1, archivedVaultsSkipped: 1 });
   });
 
-  it('records the step as done after a clean pass, and a boot after that reads nothing', async () => {
+  it('records the step as done after a clean pass, and a boot after that reads only the retired rows', async () => {
     expect((await settleLegacyFileReferences()).done).toBe(true);
     expect(markFileReferenceRetargetDone).toHaveBeenCalledTimes(1);
     jest.clearAllMocks();
@@ -356,8 +366,87 @@ describe('settleLegacyFileReferences', () => {
 
     expect(second).toMatchObject({ alreadyDone: true, done: false });
     expect(getRepositories).not.toHaveBeenCalled();
-    expect(readLiveLegacyFileRows).not.toHaveBeenCalled();
+    expect(writeLibraryFileBytes).not.toHaveBeenCalled();
     expect(markFileReferenceRetargetDone).not.toHaveBeenCalled();
+  });
+
+  describe('bytes a 4.4 sweep archived (#721)', () => {
+    const ARCHIVED = '_general/_uploads_archive/lost.png';
+    /** `file-disk-gone`'s bytes are in the sweep archive, not at its key. */
+    function archiveTheGoneFile(rowId = 'file-disk-gone') {
+      jest.mocked(findSweepArchivedKey).mockImplementation((_dir, key) =>
+        (key && key === fileRows.find(r => r.id === rowId)?.storageKey ? ARCHIVED : null));
+      const read = jest.mocked(fileStorageManager.readRawOrThrow).getMockImplementation()!;
+      const ownKey = fileRows.find(r => r.id === rowId)?.storageKey;
+      jest.mocked(fileStorageManager.readRawOrThrow).mockImplementation(async (storageKey: string) => {
+        if (storageKey === ARCHIVED) return Buffer.from('archived bytes');
+        return storageKey === ownKey ? null : read(storageKey);
+      });
+    }
+
+    it('files the row from the archive, aliases it and rewrites its references', async () => {
+      withoutStrays();
+      archiveTheGoneFile();
+      let n = 0;
+      jest.mocked(writeLibraryFileBytes).mockImplementation(async () => {
+        const linkId = `link-recovered-${++n}`;
+        liveLinks.add(linkId);
+        return { storageKey: `mount-blob:mp-uploads:blob-${n}`, storedMimeType: 'image/webp', sizeBytes: 10, sha256: 'a'.repeat(64), linkId };
+      });
+
+      const result = await settleLegacyFileReferences();
+
+      expect(writeLibraryFileBytes).toHaveBeenCalledWith(expect.objectContaining({
+        filename: 'lost.png', content: Buffer.from('archived bytes'), subfolder: 'recovered',
+      }));
+      const linkId = aliasStore.get('file-disk-gone');
+      expect(linkId).toBeDefined();
+      expect(mainDb.prepare('SELECT storyBackgroundImageId AS v FROM chats WHERE id = ?').get('chat-2')).toEqual({ v: linkId });
+      expect(result).toMatchObject({ filed: 2, noBytes: 0, recoveredFromArchive: 1, archivedNotFiled: 0, errors: 0, done: true });
+      expect(startupState.addMigrationWarning).not.toHaveBeenCalled();
+    });
+
+    it('files a stray from the archive even when nothing references it', async () => {
+      archiveTheGoneFile('file-stray');
+
+      const result = await settleLegacyFileReferences();
+
+      expect(aliasStore.has('file-stray')).toBe(true);
+      expect(result).toMatchObject({ recoveredFromArchive: 1, straysLeft: 0 });
+    });
+
+    it('runs one more pass on an instance that had already finished, then stops', async () => {
+      withoutStrays();
+      flagDone = true;
+      archiveTheGoneFile();
+
+      const first = await settleLegacyFileReferences();
+
+      expect(first).toMatchObject({ alreadyDone: false, recoveredFromArchive: 1, done: true });
+      expect(aliasStore.has('file-disk-gone')).toBe(true);
+      jest.mocked(writeLibraryFileBytes).mockClear();
+
+      // The row now has a live link, so the finished step has nothing left.
+      const second = await settleLegacyFileReferences();
+
+      expect(second).toMatchObject({ alreadyDone: true });
+      expect(writeLibraryFileBytes).not.toHaveBeenCalled();
+    });
+
+    it('warns the user when an archived file cannot be filed, and leaves the step unfinished', async () => {
+      withoutStrays();
+      archiveTheGoneFile();
+      jest.mocked(writeLibraryFileBytes).mockImplementation(async (input: { filename: string }) => {
+        if (input.filename === 'lost.png') throw new Error('store is being converted');
+        liveLinks.add('link-recovered');
+        return { storageKey: 'mount-blob:mp-uploads:blob-new', storedMimeType: 'image/webp', sizeBytes: 10, sha256: 'a'.repeat(64), linkId: 'link-recovered' };
+      });
+
+      const result = await settleLegacyFileReferences();
+
+      expect(result).toMatchObject({ archivedNotFiled: 1, done: false });
+      expect(startupState.addMigrationWarning).toHaveBeenCalledWith(expect.stringContaining('1 older file(s)'));
+    });
   });
 
   it('an item that fails to save leaves the step unfinished, and the next boot saves it', async () => {

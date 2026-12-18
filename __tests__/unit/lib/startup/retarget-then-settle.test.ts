@@ -47,6 +47,7 @@ jest.mock('../../../../migrations/lib/database-utils', () => {
 });
 jest.mock('../../../../lib/paths', () => ({
   getMountIndexDatabasePath: jest.fn(() => (global as Record<string, unknown>).__testMountIndexPath as string),
+  getFilesDir: jest.fn(() => require('path').join(require('os').tmpdir(), 'retarget-then-settle-no-files')),
 }));
 jest.mock('better-sqlite3', () => require(require('path').join(process.cwd(), 'node_modules', 'better-sqlite3')));
 
