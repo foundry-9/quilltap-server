@@ -225,7 +225,6 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       const platform = getPlatform();
       const baseDirInfo = getBaseDataDirWithSource();
       const baseDir = baseDirInfo.path;
-      ctx.dataDirectories = { platform, baseDir };
 
       logger.info('Quilltap data directory configuration', {
         context: 'instrumentation.register',
@@ -270,126 +269,35 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
     },
   },
 
-  // On macOS/Windows, copy legacy data (~/.quilltap) to the new location
-  // BEFORE database init. Each copy has its own catch, logged at error.
+  // A pre-2.8 instance still in ~/.quilltap, on macOS or Windows, beside a
+  // default instance that is new: tell the user, who moves it by hand. This
+  // phase used to copy the old database and files across (`copy-legacy-data`);
+  // it did so for any instance, a second one included, so it is retired
+  // (#736) and nothing is copied.
   {
-    id: 'copy-legacy-data',
+    id: 'notice-legacy-data',
     roles: SERVER,
     needs: ['claim-instance-lock'],
-    onError: 'fail-startup',
+    onError: warn('Could not check for a pre-2.8 instance in the home folder'),
     async run(ctx) {
-      const { logger } = booted(ctx);
-      if (!ctx.dataDirectories) {
-        throw new Error('copy-legacy-data ran before ensure-data-directories found the instance');
+      const { logger, startupState } = booted(ctx);
+      const { findUnmovedLegacyHomeData } = await import('@/lib/paths');
+      const legacy = findUnmovedLegacyHomeData();
+      if (!legacy) {
+        logger.debug('No unmoved pre-2.8 instance in the home folder', { context: 'instrumentation.register' });
+        return;
       }
-      const { platform, baseDir } = ctx.dataDirectories;
-      if (platform === 'darwin' || platform === 'win32') {
-        const {
-          getDataDir,
-          getFilesDir,
-          getLegacyPaths,
-          hasMigrationMarker,
-          createMigrationMarker,
-        } = await import('@/lib/paths');
-        const fs = await import('fs');
-        const path = await import('path');
-
-        const legacy = getLegacyPaths();
-        const newDataDir = getDataDir();
-        const newFilesDir = getFilesDir();
-        const homeDir = process.env.HOME || process.env.USERPROFILE || '';
-        const legacyBase = path.default.join(homeDir, '.quilltap');
-
-        // Only migrate if paths are different
-        if (path.default.resolve(baseDir) !== path.default.resolve(legacyBase)) {
-          // Check for legacy database at ~/.quilltap/data/quilltap.db
-          const legacyDbPath = path.default.join(legacy.homeDataDir, 'quilltap.db');
-          const newDbPath = path.default.join(newDataDir, 'quilltap.db');
-
-          if (fs.default.existsSync(legacyDbPath) && !hasMigrationMarker(legacy.homeDataDir)) {
-            // Check if new database doesn't exist OR is much smaller (empty)
-            let shouldCopy = !fs.default.existsSync(newDbPath);
-            if (!shouldCopy) {
-              const legacySize = fs.default.statSync(legacyDbPath).size;
-              const newSize = fs.default.statSync(newDbPath).size;
-              // If new file is less than 10% the size of old, it's probably empty
-              shouldCopy = newSize < legacySize * 0.1;
-            }
-
-            if (shouldCopy) {
-              logger.info('Copying legacy database to new location', {
-                context: 'instrumentation.register',
-                from: legacyDbPath,
-                to: newDbPath,
-              });
-
-              try {
-                fs.default.copyFileSync(legacyDbPath, newDbPath);
-                // Also copy WAL files if they exist
-                const walPath = legacyDbPath + '-wal';
-                const shmPath = legacyDbPath + '-shm';
-                if (fs.default.existsSync(walPath)) {
-                  fs.default.copyFileSync(walPath, newDbPath + '-wal');
-                }
-                if (fs.default.existsSync(shmPath)) {
-                  fs.default.copyFileSync(shmPath, newDbPath + '-shm');
-                }
-                createMigrationMarker(legacy.homeDataDir, newDataDir);
-                logger.info('Legacy database copied successfully', {
-                  context: 'instrumentation.register',
-                });
-              } catch (err) {
-                logger.error('Failed to copy legacy database', {
-                  context: 'instrumentation.register',
-                  error: getErrorMessage(err),
-                });
-              }
-            }
-          }
-
-          // Check for legacy files at ~/.quilltap/files
-          if (fs.default.existsSync(legacy.filesDir) && !hasMigrationMarker(legacy.filesDir)) {
-            const files = fs.default.readdirSync(legacy.filesDir);
-            if (files.length > 0 && files.some(f => f !== '.MIGRATED')) {
-              logger.info('Copying legacy files to new location', {
-                context: 'instrumentation.register',
-                from: legacy.filesDir,
-                to: newFilesDir,
-              });
-
-              try {
-                // Copy files recursively
-                const copyRecursive = (src: string, dest: string) => {
-                  const entries = fs.default.readdirSync(src, { withFileTypes: true });
-                  for (const entry of entries) {
-                    if (entry.name === '.MIGRATED') continue;
-                    const srcPath = path.default.join(src, entry.name);
-                    const destPath = path.default.join(dest, entry.name);
-                    if (entry.isDirectory()) {
-                      if (!fs.default.existsSync(destPath)) {
-                        fs.default.mkdirSync(destPath, { recursive: true });
-                      }
-                      copyRecursive(srcPath, destPath);
-                    } else if (!fs.default.existsSync(destPath)) {
-                      fs.default.copyFileSync(srcPath, destPath);
-                    }
-                  }
-                };
-                copyRecursive(legacy.filesDir, newFilesDir);
-                createMigrationMarker(legacy.filesDir, newFilesDir);
-                logger.info('Legacy files copied successfully', {
-                  context: 'instrumentation.register',
-                });
-              } catch (err) {
-                logger.error('Failed to copy legacy files', {
-                  context: 'instrumentation.register',
-                  error: getErrorMessage(err),
-                });
-              }
-            }
-          }
-        }
-      }
+      logger.warn('A pre-2.8 instance is still in the home folder and was not copied; it is moved by hand', {
+        context: 'instrumentation.register',
+        legacyBaseDir: legacy.legacyBaseDir,
+        currentBaseDir: legacy.currentBaseDir,
+      });
+      startupState.addMigrationWarning(
+        `An earlier establishment of yours still resides at ${legacy.legacyBaseDir}, and the House has left it ` +
+          `precisely where it stands: nothing has been carried across to ${legacy.currentBaseDir}. ` +
+          'Should you wish your former characters and chats restored to you, the Data Directory page of the Guide ' +
+          'sets out how to move the old folder, a task best performed by your own hand.',
+      );
     },
   },
 
@@ -399,7 +307,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
   {
     id: 'encrypt-databases',
     roles: SERVER,
-    needs: ['claim-instance-lock', 'copy-legacy-data'],
+    needs: ['claim-instance-lock', 'notice-legacy-data'],
     onError: 'fail-startup',
     async run(ctx) {
       const { logger, startupState } = booted(ctx);

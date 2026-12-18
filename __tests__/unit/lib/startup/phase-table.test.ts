@@ -46,7 +46,7 @@ const FROZEN_SERVER_ORDER = [
   'refuse-retired-db-paths',
   'ensure-data-directories',
   'claim-instance-lock',
-  'copy-legacy-data',
+  'notice-legacy-data',
   'encrypt-databases',
   'version-guard',
   'daily-db-optimize',

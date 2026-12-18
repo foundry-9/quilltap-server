@@ -242,7 +242,7 @@ Only v2.7.0+ migrations are included in the codebase. Legacy migrations (v2.0.0â
 | cleanup-orphan-file-records-v1 | 2.7.0 | Cleanup orphaned file records without mount points (SQLite only - no-op) | None |
 | fix-orphan-persona-participants-v1 | 2.7.0 | Fix orphaned PERSONA participants in chats (SQLite only - no-op) | None |
 | add-llm-logs-collection-v1 | 2.8.0 | Create llm_logs table with indexes for LLM logging (SQLite only - no-op) | None |
-| migrate-to-centralized-data-dir-v1 | 2.8.0 | Migrate data to centralized data directory for platform-specific paths | None |
+| migrate-to-centralized-data-dir-v1 | 2.8.0 | Retired in 4.20 (#736): it copied a data directory from the working directory or `~/.quilltap` into whatever instance was starting. Does nothing | create-mount-points-v1 |
 | sqlite-initial-schema-v1 | 2.8.0 | Create SQLite database schema with all tables and indexes | None |
 | create-mount-points-v1 | 2.7.0 | Create mount_points table and migrate files to use mount point system | sqlite-initial-schema-v1 |
 | per-project-mount-points-v1 | 2.8.0 | Update schema for per-project mount points (SQLite only - no-op) | None |
@@ -270,7 +270,7 @@ Only v2.7.0+ migrations are included in the codebase. Legacy migrations (v2.0.0â
 | add-character-clothing-records-field-v1 | 2.10.0 | Add clothingRecords field to characters table | sqlite-initial-schema-v1 |
 | fix-chat-message-counts | 2.10.0 | Reset chat messageCount to only count visible message bubbles (USER/ASSISTANT) | sqlite-initial-schema-v1 |
 | add-memory-gate-fields-v1 | 2.10.0 | Add memory gate fields (reinforcement tracking, related links) to memories table | sqlite-initial-schema-v1 |
-| migrate-legacy-jsonl-files-v1 | 2.13.0 | Migrate file entries from legacy public/data/files/files.jsonl to SQLite database | None |
+| migrate-legacy-jsonl-files-v1 | 2.13.0 | Retired in 4.20 (#736): it imported `public/data/files/files.jsonl` from the working directory. Does nothing | migrate-to-centralized-data-dir-v1 |
 | add-chat-message-missing-columns-v1 | 2.13.0 | Add renderedHtml and dangerFlags columns to chat_messages, fix empty JSON strings | sqlite-initial-schema-v1 |
 | normalize-vector-storage-v1 | 2.11.0 | Normalize vector embeddings from JSON text to Float32 BLOBs | sqlite-initial-schema-v1 |
 | add-profile-allow-tool-use-field-v1 | 3.0.0 | Add allowToolUse field to connection profiles for master tool use override | sqlite-initial-schema-v1 |

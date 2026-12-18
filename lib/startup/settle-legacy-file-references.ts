@@ -1072,8 +1072,9 @@ export async function settleLegacyFileReferences(): Promise<SettleLegacyFileRefe
   }
   if (result.archivedNotFiled > 0) {
     startupState.addMigrationWarning(
-      `${result.archivedNotFiled} older file(s) found in a safety-net folder under files/_general could not be copied into a document store. ` +
-      'Quilltap will try again the next time it starts; the log has the details.',
+      `${result.archivedNotFiled} older file(s), discovered in a safety-net folder beneath files/_general, declined to be ` +
+      'carried into a document store on this occasion. The House will make the attempt again at the next start; ' +
+      'the particulars are set down in the log.',
     );
   }
   logger.info('Stored-file references settled', {
