@@ -282,3 +282,13 @@ export function getRepositories(): RepositoryContainer {
 
   return repositoryInstance;
 }
+
+/**
+ * Drop the cached container, so the next `getRepositories()` builds new
+ * repositories. For tests that start a second instance in one process: each
+ * repository remembers that it has ensured its table, which is true only of
+ * the database it ensured it on. Nothing in the server calls this.
+ */
+export function _resetRepositoriesForTesting(): void {
+  repositoryInstance = null;
+}

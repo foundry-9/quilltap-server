@@ -13,6 +13,12 @@
  * the gallery's `files` rows, and the about-character backfill re-attributed
  * the seeded memories).
  *
+ * Since #712 a new instance is created at the current schema and its
+ * migrations settled by the bootstrap (`migrations/bootstrap`), so on one the
+ * baseline is left with the migrations the bootstrap does not cover (one
+ * newer than its snapshot). It still settles everything on a database the
+ * chain builds: one the bootstrap declined, or one an older release created.
+ *
  * The rule: a migration whose `shouldRun` answered false is written to the
  * ledger as settled when the database cannot hold the data it converts —
  *
