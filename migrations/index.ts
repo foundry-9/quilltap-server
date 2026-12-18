@@ -98,6 +98,19 @@ function deferResumable(migration: Migration, deferred: string[]): boolean {
  * Orchestrates the execution of all migrations at server startup.
  * Ensures migrations run in dependency order and tracks completion state.
  */
+/** What a caller may ask of one run. */
+export interface RunMigrationsOptions {
+  /**
+   * Called once, as soon as the first migration of this run is in the
+   * ledger: from then on this version has changed the database. Start-up
+   * stores the highest-version marker here (#724), so an older version is
+   * refused even if a later migration fails or the process is killed. Not
+   * called for a run that runs nothing, nor for baselined migrations, which
+   * change no data. A throw is logged and does not fail the run.
+   */
+  onFirstMigrationRecorded?: () => void | Promise<void>;
+}
+
 export class MigrationRunner {
   private migrations: Migration[];
 
@@ -108,9 +121,10 @@ export class MigrationRunner {
   /**
    * Run all pending migrations
    *
+   * @param options see `RunMigrationsOptions`
    * @returns MigrationRunResult with success status and details
    */
-  async runMigrations(): Promise<MigrationRunResult> {
+  async runMigrations(options: RunMigrationsOptions = {}): Promise<MigrationRunResult> {
     const startTime = Date.now();
     const results: MigrationResult[] = [];
     let migrationsRun = 0;
@@ -290,6 +304,17 @@ export class MigrationRunner {
           }
           results.push(result);
           migrationsRun++;
+          if (migrationsRun === 1 && options.onFirstMigrationRecorded) {
+            try {
+              await options.onFirstMigrationRecorded();
+            } catch (error) {
+              logger.error('The first-migration-recorded callback failed; continuing the run', {
+                context: 'migrations.runMigrations',
+                migrationId: migration.id,
+                error: error instanceof Error ? error.message : String(error),
+              });
+            }
+          }
           logger.info('Migration completed successfully', {
             context: 'migrations.runMigrations',
             migrationId: migration.id,

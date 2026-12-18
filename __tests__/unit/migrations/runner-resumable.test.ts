@@ -229,6 +229,53 @@ describe('MigrationRunner failure rules', () => {
     });
   });
 
+  describe('onFirstMigrationRecorded (#724)', () => {
+    it('is called once, after the first migration is recorded and before the next runs', async () => {
+      const order: string[] = [];
+      (recordCompletedMigration as jest.Mock).mockImplementation(async (state: unknown, r: { id: string }) => {
+        order.push(`recorded ${r.id}`);
+        return state;
+      });
+      const onFirstMigrationRecorded = jest.fn(async () => {
+        order.push('callback');
+      });
+      setRegistry([
+        migration('first', { run: jest.fn(async () => (order.push('run first'), result('first', true))) }),
+        migration('second', { run: jest.fn(async () => (order.push('run second'), result('second', true))) }),
+      ]);
+
+      await new MigrationRunner().runMigrations({ onFirstMigrationRecorded });
+
+      expect(onFirstMigrationRecorded).toHaveBeenCalledTimes(1);
+      expect(order).toEqual(['run first', 'recorded first', 'callback', 'run second', 'recorded second']);
+    });
+
+    it('is not called when nothing runs or the only migration fails', async () => {
+      const onFirstMigrationRecorded = jest.fn();
+      setRegistry([migration('idle', { shouldRun: async () => false })]);
+      await new MigrationRunner().runMigrations({ onFirstMigrationRecorded });
+
+      setRegistry([migration('fails', { run: jest.fn(async () => result('fails', false)) })]);
+      await new MigrationRunner().runMigrations({ onFirstMigrationRecorded });
+
+      expect(onFirstMigrationRecorded).not.toHaveBeenCalled();
+    });
+
+    it('does not fail the run when it throws', async () => {
+      const second = migration('second');
+      setRegistry([migration('first'), second]);
+
+      const outcome = await new MigrationRunner().runMigrations({
+        onFirstMigrationRecorded: () => {
+          throw new Error('planted callback failure');
+        },
+      });
+
+      expect(outcome.success).toBe(true);
+      expect(second.run).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('marks the avatar-roll collapse resumable', async () => {
     const { collapseDuplicateAvatarRollsMigration } = jest.requireActual(
       '../../../migrations/scripts/collapse-duplicate-avatar-rolls-v1'

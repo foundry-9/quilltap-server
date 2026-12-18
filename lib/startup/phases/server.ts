@@ -576,7 +576,10 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
   },
 
   // Run the migrations, before anything else touches the data, so it is
-  // compatible before any API request. A failed run exits the process.
+  // compatible before any API request. A failed run exits the process. The
+  // highest-version marker is stored as soon as the first migration of the
+  // run is recorded (and again after a successful run), so a run that fails
+  // or is killed partway still leaves the database refusing older versions.
   {
     id: 'run-migrations',
     roles: SERVER,
@@ -592,7 +595,12 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
         context: 'instrumentation.register',
       });
 
-      const migrationResult = await migrationRunner.runMigrations();
+      const { storeCurrentVersion } = await import('@/lib/startup/version-guard');
+      const migrationResult = await migrationRunner.runMigrations({
+        // This version has now changed the database: an older one must not
+        // open it, whatever becomes of the rest of the run (#724).
+        onFirstMigrationRecorded: storeCurrentVersion,
+      });
 
       if (!migrationResult.success) {
         logger.error('Migrations failed - cannot start server', {
@@ -621,11 +629,9 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       startupProgress.publish({ rawLabel: 'subsystem:migrations:complete', detail: `${migrationResult.migrationsRun} migrations run, ${migrationResult.migrationsSkipped} already current` });
 
       // Store current version in instance_settings so future older versions
-      // know not to touch this database
-      {
-        const { storeCurrentVersion } = await import('@/lib/startup/version-guard');
-        await storeCurrentVersion();
-      }
+      // know not to touch this database. Already done if a migration ran;
+      // this covers the start that ran none.
+      await storeCurrentVersion();
 
       // Clean up migration runner's database connection
       await migrationRunner.cleanup();

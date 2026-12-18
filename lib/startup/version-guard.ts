@@ -170,8 +170,13 @@ function announceGuardFailure(warning: string, log: ReturnType<typeof logger.chi
 /**
  * Store the current app version as the highest version in instance_settings.
  *
- * Called after migrations complete on every startup, so the stored version
- * always reflects the latest version that successfully initialized this database.
+ * Called by the `run-migrations` start-up phase twice: as soon as the first
+ * migration of a run is recorded, and after a run that succeeds. The first
+ * call is what makes the marker hold after a run that fails or is killed
+ * partway: by then this version has changed the schema, and an older version
+ * must not open it (#724). The way back from there is the backup made before
+ * the upgrade, which the version-guard screen says. A start that runs no
+ * migration and then fails stores nothing, so it does not block a downgrade.
  *
  * Bug 65: reached with `await import(...)` for the reason spelled out on
  * `checkVersionGuard` above. A sync `require()` here writes nothing at all —

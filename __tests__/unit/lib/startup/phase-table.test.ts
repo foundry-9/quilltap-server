@@ -227,7 +227,7 @@ describe('the start-up orders the table holds', () => {
   it('clears the gate once, after the migrations and before the plugin phases', () => {
     expect(tableSource.split('markStartupMigrationsSettled(').length - 1).toBe(1)
     expect(phasesCalling('markStartupMigrationsSettled()')).toEqual(['mark-migrations-settled'])
-    expect(phasesCalling('await migrationRunner.runMigrations()')).toEqual(['run-migrations'])
+    expect(phasesCalling('await migrationRunner.runMigrations(')).toEqual(['run-migrations'])
     expect(phase('plugin-updates').progress?.statePhase).toBe('plugin-updates')
     expect(phasesCalling("startupState.setPhase('plugins')")).toEqual(['initialize-plugins'])
 
@@ -246,7 +246,7 @@ describe('the start-up orders the table holds', () => {
       ['convertDatabaseToEncrypted(mainDbPath', 'encrypt-databases'],
       ['checkVersionGuard()', 'version-guard'],
       ['runDailyDbOptimize()', 'daily-db-optimize'],
-      ['migrationRunner.runMigrations()', 'run-migrations'],
+      ['migrationRunner.runMigrations(', 'run-migrations'],
     ]) {
       expect(phasesCalling(needle)).toEqual([id])
       expect(check).toBeLessThan(at(id))

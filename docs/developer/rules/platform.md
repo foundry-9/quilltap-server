@@ -101,6 +101,8 @@ Two runtime checks stay literal on purpose: `process.env.NEXT_RUNTIME === 'nodej
 | 40 | `mark-ready` | 37 | fail-startup | in `run`: `complete`, `markReady()`, `subsystem:ready` |
 | 41 | `track-background-settling` | 22, 23, 32 | fail-startup; fire-and-forget, 5-minute cap | — |
 
+**The version guard's marker is stored inside `run-migrations`, by `storeCurrentVersion` and nothing else:** once as soon as the first migration of the run is recorded (the runner's `onFirstMigrationRecorded`), and once after a run that succeeds. Never move it to after the run only: a run that fails partway has already changed the schema, and the previous version must be refused (#724).
+
 The job child has two, `connect-databases` then `load-plugins` (`lib/startup/phases/child.ts`, each with an error-level catch), run by `initializeChildRuntime` ([BACKGROUND_JOBS_CHILD.md](../BACKGROUND_JOBS_CHILD.md#start-up)).
 
 **A phase** (`StartupPhase`, `lib/startup/phases/types.ts`) is `{ id, roles, needs?, onError, progress?, run(ctx) }`:

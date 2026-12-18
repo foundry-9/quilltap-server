@@ -150,6 +150,8 @@ A crash or power loss at the wrong moment can leave the lock file empty or damag
 
 Quilltap records the highest version that has ever opened your database. If an older version later tries to open it, it refuses and shows a page titled "A Most Regrettable Anachronism", naming both versions. The fix is to install the newer version. Normal upgrades need nothing from you.
 
+The version is recorded as soon as an upgrade makes its first change to the database, not only when the upgrade finishes. So if a new version fails partway through its startup changes, the previous version will refuse to open the database, because it may already be in a shape the older version cannot read. To go back to the previous version, restore the backup made before the upgrade: the physical backups in `data/backups/` (see "Restoring from a physical backup" below, and restore all three database files from the same time), or a Backup & Restore download you made beforehand.
+
 ### When startup stops
 
 When startup stops for good (the version floor above, another copy holding the lock, or an error during startup), Quilltap keeps running so it can show you why, but it answers no requests for your data. The startup screen stays up with the reason. Anything else that asks Quilltap for data, such as a script or the `quilltap` command, gets an immediate "Start-up stopped" answer that names the reason. Fix the cause and restart Quilltap.
@@ -312,7 +314,7 @@ Something is at `data/quilltap.lock` that Quilltap cannot open, most often becau
 Another Quilltap process may be creating the lock right now. Start again in a few seconds. If the file is a leftover from a crash, Quilltap claims it on that next start. `npx quilltap lock clean` also removes a damaged lock file once it is more than five seconds old.
 
 **I see "A Most Regrettable Anachronism".**
-You are running an older Quilltap than the one that last opened this data. Install the newer version. If you are certain you need to go back and you have a backup, stop Quilltap, run the `npx quilltap db sql "UPDATE instance_settings …" --write` command the page shows, and start again.
+You are running an older Quilltap than the one that last opened this data. Install the newer version. If you went back to this version because the newer one failed during an upgrade, restore the backup made before the upgrade (see "Version floor" above); the database may be partly upgraded. If you are certain you need to go back and you have a backup, stop Quilltap, run the `npx quilltap db sql "UPDATE instance_settings …" --write` command the page shows, and start again.
 
 **The unlock screen says to wait.**
 You entered the wrong passphrase several times. Wait for the time shown and try again.
