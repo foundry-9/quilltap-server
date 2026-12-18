@@ -19,6 +19,7 @@ import {
 } from './lib/database-utils';
 import { baselineReason, bornVersionOf } from './lib/baseline';
 import { beginMigration, endMigration } from './lib/progress';
+import { addMigrationWarning } from './lib/warnings';
 import {
   loadMigrationState,
   isMigrationCompleted,
@@ -116,7 +117,7 @@ export class MigrationRunner {
     let migrationsSkipped = 0;
     const failed: string[] = [];
     const deferred: string[] = [];
-    let shouldRunThrew = 0;
+    const unanswered: string[] = [];
 
     const backend = detectDatabaseBackend();
     logger.info('Starting migration runner', {
@@ -237,8 +238,18 @@ export class MigrationRunner {
           migrationId: migration.id,
           error: errorMessage,
         });
-        // Skip this migration if we can't determine if it should run
-        shouldRunThrew++;
+        // Skip this migration if we can't determine if it should run. It is
+        // left out of the ledger and asked again next boot, and the user is
+        // told: the same throw at every boot would otherwise go unseen.
+        // Migrations that depend on it still run (see `unanswered` on
+        // MigrationRunResult for why they do not wait).
+        unanswered.push(migration.id);
+        addMigrationWarning(
+          `One of the House's renovations ("${migration.id}") could not so much as determine ` +
+            `whether it had any work to do, and was passed over for this start. It will be ` +
+            `consulted again at the next one. Should this notice greet you at every start, ` +
+            `a word to the maintainers, with the particulars, would be most welcome. (${errorMessage})`
+        );
         migrationsSkipped++;
         continue;
       }
@@ -362,7 +373,7 @@ export class MigrationRunner {
       freshRun.markerHeld &&
       failed.length === 0 &&
       deferred.length === 0 &&
-      shouldRunThrew === 0 &&
+      unanswered.length === 0 &&
       baselined.length === baselines.length
     ) {
       try {
@@ -386,6 +397,7 @@ export class MigrationRunner {
       baselined: baselined.length,
       failed: failed.length > 0 ? failed : undefined,
       deferred: deferred.length > 0 ? deferred : undefined,
+      unanswered: unanswered.length > 0 ? unanswered : undefined,
       totalDurationMs,
     });
 
@@ -397,6 +409,7 @@ export class MigrationRunner {
       totalDurationMs,
       failed: failed.length > 0 ? failed : undefined,
       deferred: deferred.length > 0 ? deferred : undefined,
+      unanswered: unanswered.length > 0 ? unanswered : undefined,
       baselined: baselined.length > 0 ? baselined : undefined,
     };
   }

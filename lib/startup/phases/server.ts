@@ -612,6 +612,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
         migrationsRun: migrationResult.migrationsRun,
         migrationsSkipped: migrationResult.migrationsSkipped,
         deferred: migrationResult.deferred,
+        unanswered: migrationResult.unanswered,
         totalDurationMs: migrationResult.totalDurationMs,
       });
 

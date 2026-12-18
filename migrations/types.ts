@@ -115,6 +115,15 @@ export interface MigrationRunResult {
    */
   deferred?: string[];
   /**
+   * Migrations whose `shouldRun` threw. Each is skipped for this boot,
+   * written to no ledger, asked again at the next one, and reported to the
+   * user through the migration-warnings channel (`migrations/lib/warnings.ts`).
+   * Unlike a deferred migration, its dependents do not wait: a `shouldRun`
+   * that throws at every boot would then hold back every migration behind
+   * it, schema additions the app needs among them, for good (#744).
+   */
+  unanswered?: string[];
+  /**
    * Migrations whose `shouldRun` answered false and which were written to the
    * ledger as settled, because the database cannot hold the legacy data they
    * convert (see `migrations/lib/baseline.ts`).

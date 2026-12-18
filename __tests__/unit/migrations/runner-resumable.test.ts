@@ -5,9 +5,15 @@
  * the next boot, and the run carries on; anything that depends on it waits
  * with it.
  *
+ * A migration whose `shouldRun` throws is skipped for the boot and reported
+ * to the user as a start-up warning; its dependents still run (#744).
+ *
  * Guards:
- *   - migrations/index.ts (`deferResumable`, the deferred-dependency skip)
- *   - migrations/types.ts (`Migration.resumable`, `MigrationRunResult.deferred`)
+ *   - migrations/index.ts (`deferResumable`, the deferred-dependency skip,
+ *     the `shouldRun` catch)
+ *   - migrations/lib/warnings.ts (`addMigrationWarning`)
+ *   - migrations/types.ts (`Migration.resumable`, `MigrationRunResult.deferred`,
+ *     `MigrationRunResult.unanswered`)
  */
 
 import type { Migration, MigrationResult } from '../../../migrations/types';
@@ -56,6 +62,9 @@ jest.mock('../../../migrations/scripts', () => ({
 import { MigrationRunner } from '../../../migrations';
 import { recordCompletedMigration } from '../../../migrations/state';
 import { migrations as registry } from '../../../migrations/scripts';
+// The real start-up state (jest.setup.ts mocks the module): the warnings a
+// migration leaves on `globalThis` must come out of it.
+const { startupState } = jest.requireActual('../../../lib/startup/startup-state') as typeof import('../../../lib/startup/startup-state');
 
 function result(id: string, success: boolean): MigrationResult {
   return {
@@ -155,6 +164,69 @@ describe('MigrationRunner failure rules', () => {
     expect(outcome.deferred).toEqual(['collapse', 'dependant']);
     expect(dependant.run).not.toHaveBeenCalled();
     expect(unrelated.run).toHaveBeenCalledTimes(1);
+  });
+
+  describe('a migration whose shouldRun throws (#744)', () => {
+    const throwing = () =>
+      migration('unreadable', {
+        shouldRun: async () => {
+          throw new Error('no such column: consolidatedFrom');
+        },
+      });
+
+    beforeEach(() => {
+      global.__quilltapMigrationWarnings = [];
+      startupState.reset();
+    });
+
+    it('is skipped, written to no ledger and listed as unanswered', async () => {
+      const unreadable = throwing();
+      setRegistry([unreadable]);
+
+      const outcome = await new MigrationRunner().runMigrations();
+
+      expect(outcome.success).toBe(true);
+      expect(outcome.unanswered).toEqual(['unreadable']);
+      expect(outcome.deferred).toBeUndefined();
+      expect(unreadable.run).not.toHaveBeenCalled();
+      expect(recordCompletedMigration).not.toHaveBeenCalled();
+    });
+
+    it('reaches the user through the migration-warnings channel', async () => {
+      setRegistry([throwing(), migration('fine')]);
+
+      await new MigrationRunner().runMigrations();
+
+      const warnings = startupState.getMigrationWarnings();
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain('"unreadable"');
+      expect(warnings[0]).toContain('no such column: consolidatedFrom');
+      expect(startupState.hasUnnotifiedMigrationWarnings()).toBe(true);
+    });
+
+    it('raises no warning when every shouldRun answers', async () => {
+      setRegistry([migration('fine'), migration('idle', { shouldRun: async () => false })]);
+
+      const outcome = await new MigrationRunner().runMigrations();
+
+      expect(outcome.unanswered).toBeUndefined();
+      expect(startupState.getMigrationWarnings()).toEqual([]);
+    });
+
+    // Deliberate: dependents do not wait. A shouldRun that throws at every
+    // boot would hold back everything behind it for good, and the shipped
+    // shouldRuns have not all been shown unable to do that. Change this
+    // test together with the rule on `MigrationRunResult.unanswered`.
+    it('does not hold back a migration that depends on it', async () => {
+      const dependant = migration('dependant', { dependsOn: ['unreadable'] });
+      setRegistry([throwing(), dependant]);
+
+      const outcome = await new MigrationRunner().runMigrations();
+
+      expect(dependant.run).toHaveBeenCalledTimes(1);
+      expect(outcome.unanswered).toEqual(['unreadable']);
+      expect(outcome.deferred).toBeUndefined();
+    });
   });
 
   it('marks the avatar-roll collapse resumable', async () => {
