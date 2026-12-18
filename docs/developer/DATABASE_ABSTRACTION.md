@@ -177,7 +177,8 @@ class CharactersRepository extends AbstractBaseRepository<Character> {
 
 The migration system handles SQLite schema initialization:
 
-- **SQLite Initial Schema**: On first run, the `sqlite-initial-schema-v1` migration creates all required tables, indexes, and constraints
+- **New instances**: On first run, the bootstrap (`migrations/bootstrap/`) creates the main, mount-index and LLM-logs databases at the current schema from a generated snapshot, and records the migrations as settled without running them
+- **SQLite Initial Schema**: The `sqlite-initial-schema-v1` migration creates the 2.8 schema. It runs only when a database is built by the migration chain
 - **Incremental Migrations**: Additional migrations handle schema updates and data transformations
 
 All migrations are automatically applied on application startup.

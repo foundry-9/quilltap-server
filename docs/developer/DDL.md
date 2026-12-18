@@ -4,6 +4,8 @@ This document describes the three SQLite databases used by Quilltap, how to acce
 
 ## Database Overview
 
+**This document describes the schema; two things define it.** An existing instance reaches it through the migrations in `migrations/scripts/`. A new instance is created at it directly, from `migrations/bootstrap/current-schema.generated.json`, a generated snapshot of the three databases a full migration chain leaves. A schema change therefore updates three things together: its migration, the snapshot (`npm run build:schema-bootstrap`, never by hand) and this document. `__tests__/integration/migrations/bootstrap-matches-chain.integration.test.ts` fails when the snapshot and the migrations disagree. See [migrations/README.md](../../migrations/README.md#new-instances-the-bootstrap).
+
 | Database | Filename | Purpose |
 |----------|----------|---------|
 | **Main** | `quilltap.db` | All application data: users, characters, chats, messages, projects, files, memories, settings, etc. |
@@ -2707,4 +2709,5 @@ Cascade off `doc_mount_files` reaps the blob row (and its bytes) when the last l
 | `lib/startup/dbkey.ts` | Pepper lifecycle and `.dbkey` management |
 | `lib/paths.ts` | Centralized path resolution |
 | `migrations/` | All migration scripts |
+| `migrations/bootstrap/` | The bootstrap that creates a new instance's three databases at the current schema, and its generated snapshot `current-schema.generated.json` |
 | `docs/developer/DATABASE_ENCRYPTION.md` | Encryption architecture details |

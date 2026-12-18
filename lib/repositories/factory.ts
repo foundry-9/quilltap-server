@@ -16,8 +16,11 @@
  * `@/lib/repositories/locator` to a shim that re-exports from this module.
  */
 
-import { getRepositories as getDatabaseRepos } from '@/lib/database/repositories';
-import { provideRepositoryBuilder } from './locator';
+import {
+  getRepositories as getDatabaseRepos,
+  _resetRepositoriesForTesting as resetDatabaseRepos,
+} from '@/lib/database/repositories';
+import { provideRepositoryBuilder, _resetCachedRepositoriesForTesting } from './locator';
 
 export {
   getRepositories,
@@ -26,3 +29,14 @@ export {
 } from './locator';
 
 provideRepositoryBuilder(() => getDatabaseRepos());
+
+/**
+ * Drop every cached repository, as `_resetForTesting` (`lib/database/manager.ts`)
+ * drops the backend: the next `getRepositories()` builds new ones, which ensure
+ * their tables again. For tests that start more than one instance in a
+ * process (`__tests__/helpers/real-instance.ts`); nothing in the server calls it.
+ */
+export function _resetRepositoriesForTesting(): void {
+  _resetCachedRepositoriesForTesting();
+  resetDatabaseRepos();
+}

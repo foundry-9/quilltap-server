@@ -59,6 +59,12 @@ jest.mock('../../../migrations/scripts', () => ({
   migrations: [] as unknown[],
 }));
 
+// These suites are about the chain; the bootstrap has its own
+// (runner-bootstrap.test.ts), so here it declines every database.
+jest.mock('../../../migrations/bootstrap', () => ({
+  createInstanceAtCurrentSchema: jest.fn(() => ({ created: false, reason: 'not under test' })),
+}));
+
 import { MigrationRunner } from '../../../migrations';
 import {
   loadMigrationState,

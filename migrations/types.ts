@@ -56,6 +56,13 @@ export interface Migration {
    * every boot until it runs.
    */
   skipMeansNotYet?: boolean;
+  /**
+   * The migration gives a new instance something it needs beyond tables (a
+   * provisioned document store, a seeded row). The bootstrap, which settles
+   * every other migration without running it, leaves this one to run on the
+   * database it has just created (see `migrations/bootstrap`).
+   */
+  provisionsNewInstance?: boolean;
   /** Function to check if migration needs to run */
   shouldRun: () => Promise<boolean>;
   /** Function to run the migration */
@@ -133,6 +140,11 @@ export interface MigrationRunResult {
    * convert (see `migrations/lib/baseline.ts`).
    */
   baselined?: string[];
+  /**
+   * Migrations settled without running because this run created the
+   * instance's databases at the current schema (see `migrations/bootstrap`).
+   */
+  createdAtCurrentSchema?: string[];
   /** Error message if overall process failed */
   error?: string;
 }

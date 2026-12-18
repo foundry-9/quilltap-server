@@ -30,6 +30,7 @@ const PRETTY_LABELS: Record<string, string> = {
   'subsystem:db-optimize:complete': 'Ledgers dusted and squared away',
   'subsystem:migrations:start': 'Bringing the records up to date',
   'subsystem:migrations:complete': 'Records brought up to date',
+  'subsystem:migrations:bootstrap': 'Laying the foundations of a new establishment',
   'subsystem:seeding': 'Setting out the initial furnishings',
   'subsystem:plugin-updates:start': 'Polishing the plugin brass',
   'subsystem:plugins:start': 'Mustering the plugins',
