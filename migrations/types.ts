@@ -110,17 +110,21 @@ export interface MigrationRunResult {
   failed?: string[];
   /**
    * Migrations that did not complete this boot but do not stop it: resumable
-   * migrations that failed, and anything depending on one. Each is retried
-   * at the next boot.
+   * migrations that failed, and anything depending on one of those or on a
+   * migration whose `shouldRun` threw (`unanswered`). Each is retried at the
+   * next boot.
    */
   deferred?: string[];
   /**
    * Migrations whose `shouldRun` threw. Each is skipped for this boot,
    * written to no ledger, asked again at the next one, and reported to the
    * user through the migration-warnings channel (`migrations/lib/warnings.ts`).
-   * Unlike a deferred migration, its dependents do not wait: a `shouldRun`
-   * that throws at every boot would then hold back every migration behind
-   * it, schema additions the app needs among them, for good (#744).
+   * Its dependents wait with it, as for a deferred migration, and are listed
+   * in `deferred` (#744). A `shouldRun` that threw at every boot would hold
+   * back everything behind it for good, so none may: a `shouldRun` guards
+   * every table and column it names, and
+   * `should-run-never-throws.integration.test.ts` asks every registered
+   * migration against a database at the current schema.
    */
   unanswered?: string[];
   /**

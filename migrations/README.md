@@ -193,7 +193,7 @@ All migrations must be idempotent:
 - Subsequent migrations are not attempted
 - Fix the issue and restart the server
 - The failed migration will be retried on next startup
-- A migration whose `shouldRun()` **throws** is skipped for that start, written to no ledger and asked again at the next one. The runner raises a start-up warning for the user (`addMigrationWarning`, `migrations/lib/warnings.ts`) and lists the id in `MigrationRunResult.unanswered`. Migrations that depend on it still run, so guard every table and column a `shouldRun()` names: it must answer, not throw, on any schema it can meet
+- A migration whose `shouldRun()` **throws** is skipped for that start, written to no ledger and asked again at the next one. The runner raises a start-up warning for the user (`addMigrationWarning`, `migrations/lib/warnings.ts`) and lists the id in `MigrationRunResult.unanswered`. Migrations that depend on it wait with it and are listed in `deferred`, as for a deferred migration (#744), so a `shouldRun()` that threw at every start would hold back everything behind it for good. Guard every table and column a `shouldRun()` names: it must answer, not throw, on any schema it can meet. `__tests__/integration/migrations/should-run-never-throws.integration.test.ts` asks every registered migration against a database at the current schema, empty and with a row in every table
 - A ledger that cannot be read fails the start, and so does a migration that ran but whose ledger row could not be written (`migrations/state.ts`)
 
 ## Logging

@@ -6,7 +6,8 @@
  * with it.
  *
  * A migration whose `shouldRun` throws is skipped for the boot and reported
- * to the user as a start-up warning; its dependents still run (#744).
+ * to the user as a start-up warning; anything that depends on it waits with
+ * it (#744).
  *
  * Guards:
  *   - migrations/index.ts (`deferResumable`, the deferred-dependency skip,
@@ -213,19 +214,33 @@ describe('MigrationRunner failure rules', () => {
       expect(startupState.getMigrationWarnings()).toEqual([]);
     });
 
-    // Deliberate: dependents do not wait. A shouldRun that throws at every
-    // boot would hold back everything behind it for good, and the shipped
-    // shouldRuns have not all been shown unable to do that. Change this
-    // test together with the rule on `MigrationRunResult.unanswered`.
-    it('does not hold back a migration that depends on it', async () => {
+    it('holds back a migration that depends on it, and one that depends on that', async () => {
       const dependant = migration('dependant', { dependsOn: ['unreadable'] });
-      setRegistry([throwing(), dependant]);
+      const grandDependant = migration('grand-dependant', { dependsOn: ['dependant'] });
+      const unrelated = migration('unrelated');
+      setRegistry([throwing(), dependant, grandDependant, unrelated]);
 
       const outcome = await new MigrationRunner().runMigrations();
 
-      expect(dependant.run).toHaveBeenCalledTimes(1);
+      expect(dependant.run).not.toHaveBeenCalled();
+      expect(grandDependant.run).not.toHaveBeenCalled();
+      expect(unrelated.run).toHaveBeenCalledTimes(1);
+      expect(outcome.success).toBe(true);
       expect(outcome.unanswered).toEqual(['unreadable']);
-      expect(outcome.deferred).toBeUndefined();
+      expect(outcome.deferred).toEqual(['dependant', 'grand-dependant']);
+    });
+
+    it('getPendingMigrations lists it and everything waiting on it, as the run decides', async () => {
+      setRegistry([
+        throwing(),
+        migration('dependant', { dependsOn: ['unreadable'] }),
+        migration('idle', { shouldRun: async () => false }),
+        migration('fine'),
+      ]);
+
+      const pending = await new MigrationRunner().getPendingMigrations();
+
+      expect(pending).toEqual(['unreadable', 'dependant', 'fine']);
     });
   });
 

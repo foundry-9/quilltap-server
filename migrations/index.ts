@@ -212,14 +212,19 @@ export class MigrationRunner {
         continue;
       }
 
-      // A migration that depends on one deferred this boot waits with it
-      const deferredDependency = migration.dependsOn?.find(depId => deferred.includes(depId));
+      // A migration that depends on one that did not complete this boot
+      // waits with it: one deferred, or one whose shouldRun threw, so that
+      // nothing runs ahead of a step it was ordered after (#744).
+      const deferredDependency = migration.dependsOn?.find(
+        depId => deferred.includes(depId) || unanswered.includes(depId)
+      );
       if (deferredDependency) {
         deferred.push(migration.id);
         logger.warn('Migration deferred to the next boot: a dependency did not complete', {
           context: 'migrations.runMigrations',
           migrationId: migration.id,
           dependsOn: deferredDependency,
+          dependencyUnanswered: unanswered.includes(deferredDependency),
         });
         continue;
       }
@@ -255,8 +260,8 @@ export class MigrationRunner {
         // Skip this migration if we can't determine if it should run. It is
         // left out of the ledger and asked again next boot, and the user is
         // told: the same throw at every boot would otherwise go unseen.
-        // Migrations that depend on it still run (see `unanswered` on
-        // MigrationRunResult for why they do not wait).
+        // Migrations that depend on it wait with it (see `unanswered` on
+        // MigrationRunResult).
         unanswered.push(migration.id);
         addMigrationWarning(
           `One of the House's renovations ("${migration.id}") could not so much as determine ` +
@@ -526,18 +531,23 @@ export class MigrationRunner {
   async getPendingMigrations(): Promise<string[]> {
     const state = await loadMigrationState();
     const pending: string[] = [];
+    // As `runMigrations` orders and decides: a migration whose shouldRun
+    // throws is not settled, and neither is anything that depends on one
+    // that is pending, which waits for it.
+    const waiting = new Set<string>();
 
-    for (const migration of this.migrations) {
-      if (!isMigrationCompleted(state, migration.id)) {
-        try {
-          const shouldRun = await migration.shouldRun();
-          if (shouldRun) {
-            pending.push(migration.id);
-          }
-        } catch {
-          // If we can't check, assume it needs to run
-          pending.push(migration.id);
-        }
+    for (const migration of sortMigrationsByDependency(this.migrations)) {
+      if (isMigrationCompleted(state, migration.id)) continue;
+      if (migration.dependsOn?.some(depId => waiting.has(depId))) {
+        waiting.add(migration.id);
+        pending.push(migration.id);
+        continue;
+      }
+      try {
+        if (await migration.shouldRun()) pending.push(migration.id);
+      } catch {
+        waiting.add(migration.id);
+        pending.push(migration.id);
       }
     }
 
