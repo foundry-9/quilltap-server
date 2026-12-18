@@ -142,8 +142,27 @@ export class MigrationRunner {
       };
     }
 
-    // Load current state
-    let state = await loadMigrationState();
+    // Load the ledger. A ledger that cannot be read stops the run: carrying
+    // on with an empty one would ask every migration as if none had ever run.
+    let state: MigrationState;
+    try {
+      state = await loadMigrationState();
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      const message = `The migration ledger could not be read - cannot run migrations: ${errorMessage}`;
+      logger.error(message, {
+        context: 'migrations.runMigrations',
+      });
+      return {
+        success: false,
+        migrationsRun: 0,
+        migrationsSkipped: 0,
+        results: [],
+        totalDurationMs: Date.now() - startTime,
+        failed: [],
+        error: message,
+      };
+    }
 
     // What the baseline needs to know, read before anything runs: a database
     // with an empty ledger and no tables is being created by this boot.
@@ -234,10 +253,31 @@ export class MigrationRunner {
 
       try {
         const result = await migration.run();
-        results.push(result);
 
         if (result.success) {
-          state = await recordCompletedMigration(state, result);
+          try {
+            state = await recordCompletedMigration(state, result);
+          } catch (error) {
+            // The migration ran and its ledger row could not be written.
+            // There is nowhere else to record it, so the run stops here,
+            // resumable or not, and the next boot asks its shouldRun again.
+            const errorMessage = error instanceof Error ? error.message : String(error);
+            logger.error('Migration ran, but its ledger row could not be written', {
+              context: 'migrations.runMigrations',
+              migrationId: migration.id,
+              error: errorMessage,
+            });
+            results.push({
+              ...result,
+              success: false,
+              message: 'Migration ran, but its ledger row could not be written',
+              error: errorMessage,
+            });
+            failed.push(migration.id);
+            endMigration();
+            break;
+          }
+          results.push(result);
           migrationsRun++;
           logger.info('Migration completed successfully', {
             context: 'migrations.runMigrations',
@@ -246,6 +286,7 @@ export class MigrationRunner {
             durationMs: result.durationMs,
           });
         } else {
+          results.push(result);
           logger.error('Migration failed', {
             context: 'migrations.runMigrations',
             migrationId: migration.id,

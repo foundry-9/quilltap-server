@@ -1,25 +1,26 @@
 /**
  * Migration State Management
  *
- * Handles persistence of migration state to SQLite with file fallback.
- * Tracks which migrations have been completed to prevent re-running.
+ * The migration ledger: which migrations have completed, kept in the main
+ * database (`migrations_state`, one row per migration, and the key/value
+ * table `migrations_metadata`).
+ *
+ * Two rules hold the ledger together (#725):
+ *
+ *   - **A read that fails is an error, never an empty ledger.** An empty
+ *     answer would have every migration's `shouldRun` asked as if nothing had
+ *     ever run. `loadMigrationState` throws, and the runner fails the start.
+ *   - **A write adds rows; it never rewrites the table.** Each completed or
+ *     baselined migration is one `INSERT OR REPLACE`, so a ledger held in
+ *     memory that is short for any reason cannot erase rows on disk. A write
+ *     that fails throws: there is no second place to record a migration.
  */
 
-import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import { logger } from './lib/logger';
-import {
-  isSQLiteBackend,
-  getSQLiteDatabase,
-  sqliteTableExists,
-  executeSQLite,
-  querySQLite,
-} from './lib/database-utils';
+import { getSQLiteDatabase, executeSQLite, querySQLite } from './lib/database-utils';
 import type { MigrationState, MigrationRecord, MigrationResult } from './types';
-
-// Path to store migration state (file-based fallback)
-const MIGRATIONS_STATE_FILE = path.join(process.cwd(), 'data', 'settings', 'migrations.json');
 
 /**
  * Get the Quilltap version at runtime from package.json
@@ -35,60 +36,64 @@ function getQuilltapVersion(): string {
   }
 }
 
-// SQLite table name for migration state
+// SQLite table names for the ledger
 const SQLITE_MIGRATIONS_TABLE = 'migrations_state';
+const SQLITE_METADATA_TABLE = 'migrations_metadata';
 
 /**
- * Ensure SQLite migrations table exists
+ * Ensure both ledger tables exist. Each is created on its own, so a database
+ * left with one and not the other (a process killed between the two
+ * statements) is completed here instead of failing every read.
  */
-function ensureSQLiteMigrationsTable(): void {
-  if (!sqliteTableExists(SQLITE_MIGRATIONS_TABLE)) {
-    executeSQLite(`
-      CREATE TABLE IF NOT EXISTS "${SQLITE_MIGRATIONS_TABLE}" (
-        "id" TEXT PRIMARY KEY,
-        "completedAt" TEXT NOT NULL,
-        "quilltapVersion" TEXT NOT NULL,
-        "itemsAffected" INTEGER NOT NULL DEFAULT 0,
-        "message" TEXT
-      )
-    `);
-    // Also create a metadata table for lastChecked
-    executeSQLite(`
-      CREATE TABLE IF NOT EXISTS "migrations_metadata" (
-        "key" TEXT PRIMARY KEY,
-        "value" TEXT NOT NULL
-      )
-    `);
-  }
+function ensureLedgerTables(): void {
+  executeSQLite(`
+    CREATE TABLE IF NOT EXISTS "${SQLITE_MIGRATIONS_TABLE}" (
+      "id" TEXT PRIMARY KEY,
+      "completedAt" TEXT NOT NULL,
+      "quilltapVersion" TEXT NOT NULL,
+      "itemsAffected" INTEGER NOT NULL DEFAULT 0,
+      "message" TEXT
+    )
+  `);
+  executeSQLite(`
+    CREATE TABLE IF NOT EXISTS "${SQLITE_METADATA_TABLE}" (
+      "key" TEXT PRIMARY KEY,
+      "value" TEXT NOT NULL
+    )
+  `);
 }
 
 /**
- * Load migration state from SQLite
+ * Load the migration ledger. Throws when it cannot be read: the caller must
+ * not carry on as if no migration had run.
  */
-function loadMigrationStateFromSQLite(): MigrationState {
-  ensureSQLiteMigrationsTable();
-
+export async function loadMigrationState(): Promise<MigrationState> {
   try {
-    // Load completed migrations
+    ensureLedgerTables();
+
     const records = querySQLite<MigrationRecord>(`
       SELECT id, completedAt, quilltapVersion, itemsAffected, message
       FROM "${SQLITE_MIGRATIONS_TABLE}"
       ORDER BY completedAt ASC
     `);
 
-    // Load metadata
     const metadataRows = querySQLite<{ key: string; value: string }>(`
-      SELECT key, value FROM migrations_metadata
+      SELECT key, value FROM "${SQLITE_METADATA_TABLE}"
     `);
     const metadata = Object.fromEntries(metadataRows.map(r => [r.key, r.value]));
+
+    logger.debug('Loaded migration ledger', {
+      context: 'migrations.state.loadMigrationState',
+      completed: records.length,
+    });
     return {
       completedMigrations: records,
       lastChecked: metadata.lastChecked || new Date().toISOString(),
       quilltapVersion: metadata.quilltapVersion || getQuilltapVersion(),
     };
   } catch (error) {
-    logger.error('Error loading migration state from SQLite', {
-      context: 'migrations.state.loadMigrationStateFromSQLite',
+    logger.error('Could not read the migration ledger', {
+      context: 'migrations.state.loadMigrationState',
       error: error instanceof Error ? error.message : String(error),
     });
     throw error;
@@ -96,26 +101,20 @@ function loadMigrationStateFromSQLite(): MigrationState {
 }
 
 /**
- * Save migration state to SQLite
+ * Add rows to the ledger and stamp the metadata, in one transaction. Rows
+ * already on disk are left alone unless one has the same id.
  */
-function saveMigrationStateToSQLite(state: MigrationState): void {
-  ensureSQLiteMigrationsTable();
-
+function writeLedgerRecords(records: MigrationRecord[], lastChecked: string, version: string): void {
   try {
+    ensureLedgerTables();
     const db = getSQLiteDatabase();
 
-    // Use a transaction to ensure atomicity
-    const saveState = db.transaction(() => {
-      // Clear existing records
-      db.prepare(`DELETE FROM "${SQLITE_MIGRATIONS_TABLE}"`).run();
-
-      // Insert all migration records
+    const write = db.transaction(() => {
       const insertStmt = db.prepare(`
-        INSERT INTO "${SQLITE_MIGRATIONS_TABLE}" (id, completedAt, quilltapVersion, itemsAffected, message)
+        INSERT OR REPLACE INTO "${SQLITE_MIGRATIONS_TABLE}" (id, completedAt, quilltapVersion, itemsAffected, message)
         VALUES (?, ?, ?, ?, ?)
       `);
-
-      for (const record of state.completedMigrations) {
+      for (const record of records) {
         insertStmt.run(
           record.id,
           record.completedAt,
@@ -125,83 +124,27 @@ function saveMigrationStateToSQLite(state: MigrationState): void {
         );
       }
 
-      // Update metadata
       const upsertMeta = db.prepare(`
-        INSERT INTO migrations_metadata (key, value) VALUES (?, ?)
+        INSERT INTO "${SQLITE_METADATA_TABLE}" (key, value) VALUES (?, ?)
         ON CONFLICT(key) DO UPDATE SET value = excluded.value
       `);
-      upsertMeta.run('lastChecked', state.lastChecked);
-      upsertMeta.run('quilltapVersion', state.quilltapVersion);
+      upsertMeta.run('lastChecked', lastChecked);
+      upsertMeta.run('quilltapVersion', version);
     });
 
-    saveState();
+    write();
+    logger.debug('Wrote migration ledger rows', {
+      context: 'migrations.state.writeLedgerRecords',
+      ids: records.map(r => r.id),
+    });
   } catch (error) {
-    logger.error('Error saving migration state to SQLite', {
-      context: 'migrations.state.saveMigrationStateToSQLite',
+    logger.error('Could not write the migration ledger', {
+      context: 'migrations.state.writeLedgerRecords',
+      ids: records.map(r => r.id),
       error: error instanceof Error ? error.message : String(error),
     });
     throw error;
   }
-}
-
-/**
- * Load the current migration state from storage (SQLite or file fallback)
- */
-export async function loadMigrationState(): Promise<MigrationState> {
-  // Use SQLite if configured
-  if (isSQLiteBackend()) {
-    try {
-      return loadMigrationStateFromSQLite();
-    } catch (error) {
-      logger.warn('Failed to load migration state from SQLite, falling back to file', {
-        context: 'migrations.state.loadMigrationState',
-        error: error instanceof Error ? error.message : String(error),
-      });
-      // Fall through to file-based loading
-    }
-  }
-
-  // File-based loading (fallback)
-  try {
-    const content = await fs.readFile(MIGRATIONS_STATE_FILE, 'utf-8');
-    return JSON.parse(content);
-  } catch {
-    // File doesn't exist or is invalid - return empty state
-    return {
-      completedMigrations: [],
-      lastChecked: new Date().toISOString(),
-      quilltapVersion: getQuilltapVersion(),
-    };
-  }
-}
-
-/**
- * Save migration state to storage (SQLite or file fallback)
- */
-export async function saveMigrationState(state: MigrationState): Promise<void> {
-  // Save to SQLite if configured
-  if (isSQLiteBackend()) {
-    try {
-      saveMigrationStateToSQLite(state);
-      return;
-    } catch (error) {
-      logger.warn('Failed to save migration state to SQLite, falling back to file', {
-        context: 'migrations.state.saveMigrationState',
-        error: error instanceof Error ? error.message : String(error),
-      });
-      // Fall through to file-based saving
-    }
-  }
-
-  // File-based saving (fallback)
-  const dir = path.dirname(MIGRATIONS_STATE_FILE);
-  await fs.mkdir(dir, { recursive: true });
-
-  await fs.writeFile(
-    MIGRATIONS_STATE_FILE,
-    JSON.stringify(state, null, 2),
-    'utf-8'
-  );
 }
 
 /**
@@ -214,7 +157,7 @@ export function isMigrationCompleted(state: MigrationState, migrationId: string)
 /**
  * Record migrations as settled without running them — the runner's baseline
  * (see `migrations/lib/baseline.ts`). One ledger row per id, written in a
- * single save, each carrying why it was baselined.
+ * single transaction, each carrying why it was baselined.
  */
 export async function recordBaselinedMigrations(
   state: MigrationState,
@@ -232,41 +175,39 @@ export async function recordBaselinedMigrations(
     message: `Baselined without running: ${reason}`,
   }));
 
-  const updatedState: MigrationState = {
+  writeLedgerRecords(records, now, version);
+  return {
     ...state,
     completedMigrations: [...state.completedMigrations, ...records],
     lastChecked: now,
     quilltapVersion: version,
   };
-
-  await saveMigrationState(updatedState);
-  return updatedState;
 }
 
 /**
- * Record a completed migration
+ * Record a completed migration: its one ledger row.
  */
 export async function recordCompletedMigration(
   state: MigrationState,
   result: MigrationResult
 ): Promise<MigrationState> {
+  const version = getQuilltapVersion();
   const record: MigrationRecord = {
     id: result.id,
     completedAt: result.timestamp,
-    quilltapVersion: getQuilltapVersion(),
+    quilltapVersion: version,
     itemsAffected: result.itemsAffected,
     message: result.message,
   };
+  const now = new Date().toISOString();
 
-  const updatedState: MigrationState = {
+  writeLedgerRecords([record], now, version);
+  return {
     ...state,
-    completedMigrations: [...state.completedMigrations, record],
-    lastChecked: new Date().toISOString(),
-    quilltapVersion: getQuilltapVersion(),
+    completedMigrations: [...state.completedMigrations.filter(m => m.id !== record.id), record],
+    lastChecked: now,
+    quilltapVersion: version,
   };
-
-  await saveMigrationState(updatedState);
-  return updatedState;
 }
 
 /**
