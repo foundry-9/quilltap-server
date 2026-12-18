@@ -60,6 +60,7 @@ import { normalizeBackgroundDisplayMode } from '../../lib/schemas/project.types'
 import { getRepositories } from '../../lib/repositories/factory';
 import { getMountIndexSQLiteClient } from '../../lib/database/backends/sqlite/mount-index-client';
 import { loadMountIndexConfig } from '../../lib/database/config';
+import { openMountIndexForRepositories } from '../lib/mount-index-repositories';
 import { PROJECT_OWN_STORE_NAME_PREFIX } from '../../lib/mount-index/project-store-naming';
 import { nextUniqueMountPointName } from '../../lib/mount-index/unique-mount-point-name';
 import { writeProjectStoreManagedFields } from '../../lib/projects/project-store/write-overlay';
@@ -585,22 +586,15 @@ export const cutoverProjectsToStoreMigration: Migration = {
       logger.info('Ensuring physical backups exist before per-project work', ctx);
       await ensureBackupsExist(ctx);
 
-      // Open the mount-index DB connection explicitly. We write each project's
-      // overlay files into its mount-index-backed document store, but the
-      // mount-index connection is normally established by the app backend's
-      // connect(), which runs *after* migrations. The doc-mount repositories
-      // read the connection from a global singleton and never trigger the lazy
-      // `getDatabaseAsync()` path that initializes it — only a *main-DB* repo
-      // access does that. (The character vault cutover gets the connection for
-      // free because it touches a main-DB repo en route; our first store touch
-      // is a mount-index repo, so we must open it ourselves first.) Without
-      // this, every store write throws "Mount index database not initialized".
-      // The app's later connect() reuses this same connection.
-      const mountIndexDb = getMountIndexSQLiteClient(loadMountIndexConfig());
-      if (!mountIndexDb) {
+      // Open the mount index for repository writes, with every table in place:
+      // each project's overlay files go into its mount-index-backed store
+      // through the repositories, whose connection the app normally opens
+      // after the migrations. See the helper.
+      const mountIndex = await openMountIndexForRepositories(ctx);
+      if (!mountIndex.ok) {
         const message =
-          'Refusing to migrate — the mount-index database could not be opened, so project ' +
-          'document stores are unreachable. Aborting before any destructive work.';
+          `Refusing to migrate — ${mountIndex.reason}, so project document stores are unreachable. ` +
+          'Aborting before any destructive work.';
         logger.error(message, ctx);
         return {
           id: MIGRATION_ID,

@@ -2548,6 +2548,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS "idx_group_character_members_group_char"
   ON "group_character_members" ("groupId", "characterId");
 ```
 
+Both indexes are created by `create-group-join-tables-v1` and, since 4.20, by `GroupCharacterMembersRepository.onTableEnsured` on first table access (removing the later copy of any duplicate membership first), so a table the repository made before that migration was asked has them too.
+
 Note: both `groupId` and `characterId` reference tables in the main database (`groups`, `characters`). Cross-database foreign keys are not enforced by SQLite; referential integrity is maintained at the application layer.
 
 ### doc_mount_link_aliases

@@ -69,8 +69,7 @@ import {
 import { ensureCharacterVault } from '../../lib/mount-index/character-vault';
 import { writeCharacterVaultManagedFields } from '../../lib/characters/vault/write';
 import { projectVaultWardrobe } from '../../lib/wardrobe/vault-sync';
-import { getMountIndexSQLiteClient } from '../../lib/database/backends/sqlite/mount-index-client';
-import { loadMountIndexConfig } from '../../lib/database/config';
+import { openMountIndexForRepositories } from '../lib/mount-index-repositories';
 import { getRepositories } from '../../lib/repositories/factory';
 import { readLegacyWardrobeRows } from '../lib/legacy-wardrobe-rows';
 import { readDatabaseDocumentIfExists, writeDatabaseDocument } from '../../lib/mount-index/database-store';
@@ -398,23 +397,16 @@ export const cutoverCharactersToVaultMigration: Migration = {
       logger.info('Ensuring physical backups exist before per-character work', ctx);
       await ensureBackupsExist(ctx);
 
-      // Open the mount-index DB connection explicitly. `ensureCharacterVault`'s
-      // first DB touch is `docMountPoints.create` — a mount-index repository
-      // that reads its connection from a process-global singleton and never
-      // triggers the lazy main-DB `connect()` that would populate it. That
-      // singleton is normally established either by the app backend's
-      // `connect()` (which runs *after* migrations) or, in a warm dev process,
-      // by a prior boot left over in `globalThis`. On a genuinely cold boot —
-      // e.g. an instance restarted after a long dormancy, where the projects
-      // cutover (which opens this itself) already applied in an earlier run —
-      // nothing has opened it yet, so every vault write throws "Mount index
-      // database not initialized". Open it here first; the app's later
-      // `connect()` reuses this same connection.
-      const mountIndexDb = getMountIndexSQLiteClient(loadMountIndexConfig());
-      if (!mountIndexDb) {
+      // Open the mount index for repository writes, with every table in place.
+      // `ensureCharacterVault` writes through the mount-index repositories,
+      // whose connection the app normally opens after the migrations, and on
+      // an upgrade from before 4.4 the mount index holds only the tables the
+      // provisioning migrations made. See the helper.
+      const mountIndex = await openMountIndexForRepositories(ctx);
+      if (!mountIndex.ok) {
         const message =
-          'Refusing to migrate — the mount-index database could not be opened, so character ' +
-          'vaults are unreachable. Aborting before any destructive work.';
+          `Refusing to migrate — ${mountIndex.reason}, so character vaults are unreachable. ` +
+          'Aborting before any destructive work.';
         logger.error(message, ctx);
         return {
           id: MIGRATION_ID,
