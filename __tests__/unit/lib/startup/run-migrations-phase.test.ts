@@ -223,6 +223,44 @@ describe('the run-migrations phase and the highest-version marker', () => {
     expect(guard).toEqual({ blocked: false });
   });
 
+  describe('the key file\'s floor, which no database backup carries', () => {
+    const keyFile = (): string => (global as Record<string, any>).__testDbKeyPath;
+    const floor = (): unknown => JSON.parse(fs.readFileSync(keyFile(), 'utf-8')).minServerVersion;
+
+    beforeEach(() => {
+      fs.writeFileSync(keyFile(), JSON.stringify({ version: 1, minServerVersion: '4.0.0' }), { mode: 0o600 });
+    });
+
+    it('is left alone by a run that fails partway, so a restored database opens under the old version', async () => {
+      let seenBySecond: unknown = null;
+      setRegistry([
+        migration('alters-schema-v1'),
+        migration('fails-v1', {
+          run: jest.fn(async () => {
+            seenBySecond = floor();
+            return result('fails-v1', false);
+          }),
+        }),
+      ]);
+
+      await expect(runPhase()).rejects.toThrow('process would exit: migrations failed');
+
+      // The database refuses the old version; the key file does not.
+      expect(storedHighestVersion()).toBe(RUNNING_VERSION);
+      expect(seenBySecond).toBe('4.0.0');
+      expect(floor()).toBe('4.0.0');
+    });
+
+    it('is raised once the run succeeds', async () => {
+      setRegistry([migration('alters-schema-v1'), migration('second-v1')]);
+
+      await runPhase();
+
+      expect(storedHighestVersion()).toBe(RUNNING_VERSION);
+      expect(floor()).toBe(RUNNING_VERSION);
+    });
+  });
+
   it('stores the running version after a start that runs no migration', async () => {
     setRegistry([migration('nothing-to-do-v1', { shouldRun: async () => false })]);
 

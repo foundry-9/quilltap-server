@@ -578,8 +578,9 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
   // Run the migrations, before anything else touches the data, so it is
   // compatible before any API request. A failed run exits the process. The
   // highest-version marker is stored as soon as the first migration of the
-  // run is recorded (and again after a successful run), so a run that fails
-  // or is killed partway still leaves the database refusing older versions.
+  // run is recorded (and again after a successful run, which also raises the
+  // key file's floor), so a run that fails or is killed partway still leaves
+  // the database refusing older versions.
   {
     id: 'run-migrations',
     roles: SERVER,
@@ -598,8 +599,11 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       const { storeCurrentVersion } = await import('@/lib/startup/version-guard');
       const migrationResult = await migrationRunner.runMigrations({
         // This version has now changed the database: an older one must not
-        // open it, whatever becomes of the rest of the run (#724).
-        onFirstMigrationRecorded: storeCurrentVersion,
+        // open it, whatever becomes of the rest of the run (#724). Only the
+        // marker inside the database is stored here. The key file's floor
+        // waits for a run that succeeds, so that restoring the database
+        // from a backup is enough to let the previous version back in.
+        onFirstMigrationRecorded: () => storeCurrentVersion({ keyFile: false }),
       });
 
       if (!migrationResult.success) {
