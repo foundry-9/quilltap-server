@@ -1,6 +1,6 @@
 {
   "name": "@foundry-9/quilltap",
-  "version": "4.20.0-dev.115",
+  "version": "4.20.0-dev.116",
   "private": true,
   "author": {
     "name": "Charles Sebold",
@@ -91,7 +91,7 @@
     "mermaid": "^13.0.0",
     "next": "^16.5.3",
     "node-pty": "^1.1.0",
-    "openai": "^7.77.0",
+    "openai": "^7.79.0",
     "pdfjs-dist": "^6.5.438",
     "postcss": "^8.5.35",
     "prismjs": "^1.30.0",
@@ -111,10 +111,10 @@
     "semver": "^7.8.6",
     "sharp": "^0.35.6",
     "svg2roughjs": "^3.2.3",
-    "tar": "^8.1.9",
+    "tar": "^8.1.10",
     "unified": "^11.0.5",
     "wawoff2": "2.0.1",
-    "ws": "^8.23.3",
+    "ws": "^8.23.4",
     "yaml": "^2.9.1",
     "yauzl": "^3.4.0",
     "zod": "^4.6.7"
