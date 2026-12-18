@@ -64,10 +64,11 @@ const shared: Config = {
     '^arctic$': '<rootDir>/__mocks__/arctic.ts',
     '^jose$': '<rootDir>/__mocks__/jose.ts',
   },
-  // Lexical went ESM-only in 0.51 and must be transformed; see the export
-  // below for the matching change to next/jest's own pattern.
+  // Lexical went ESM-only in 0.51, and fontkit and five of its dependencies
+  // in fontkit 3; all must be transformed. See the export below for the
+  // matching change to next/jest's own pattern.
   transformIgnorePatterns: [
-    'node_modules/(?!(jose|lexical|@lexical/[^/]+|@preact/signals-core)/)',
+    'node_modules/(?!(jose|lexical|@lexical/[^/]+|@preact/signals-core|fontkit|restructure|unicode-trie|unicode-properties|dfa|brotli)/)',
   ],
   testPathIgnorePatterns: [
     '/node_modules/',
@@ -95,7 +96,8 @@ const shared: Config = {
 // next/jest prepends its own node_modules ignore pattern, which exempts only
 // `transpilePackages` and so swallows the exemptions above. Patterns are OR'd,
 // so the ESM-only packages are added to that pattern's exemption list too.
-const ESM_ONLY_PACKAGES = 'lexical|@lexical/[^/]+|@preact/signals-core'
+const ESM_ONLY_PACKAGES =
+  'lexical|@lexical/[^/]+|@preact/signals-core|fontkit|restructure|unicode-trie|unicode-properties|dfa|brotli'
 
 // The environment a test runs in follows from its file name:
 //

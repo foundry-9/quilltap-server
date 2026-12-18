@@ -57,20 +57,17 @@ const nextConfig = {
       './node_modules/source-map-js/**/*',
       // Theme fonts (Calliope Live, Spec F): fontkit reads them, wawoff2
       // converts them at install. Both are external, so they and fontkit's
-      // dependencies ship in the standalone tree.
+      // dependencies ship in the standalone tree. The list is fontkit 3's
+      // whole dependency closure; next-config-font-externals.test.ts fails
+      // when a fontkit update adds a package that is not here.
       './node_modules/fontkit/**/*',
       './node_modules/wawoff2/**/*',
       './node_modules/restructure/**/*',
       './node_modules/brotli/**/*',
-      './node_modules/base64-js/**/*',
       './node_modules/dfa/**/*',
-      './node_modules/clone/**/*',
-      './node_modules/tiny-inflate/**/*',
+      './node_modules/fflate/**/*',
       './node_modules/unicode-trie/**/*',
       './node_modules/unicode-properties/**/*',
-      './node_modules/fast-deep-equal/**/*',
-      './node_modules/@swc/helpers/**/*',
-      './node_modules/pako/**/*',
       // The host's copy of the plugin SDK (plugins/dist/_sdk/, lent to every
       // plugin) requires `openai` from the app in its `/openai-compatible`
       // entry, and no host code imports `openai`, so tracing never finds it.
