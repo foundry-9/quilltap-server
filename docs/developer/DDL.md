@@ -403,7 +403,12 @@ physical description's id is derived from the vault
 The wardrobe became **vault-first** in 4.6; in 4.7 the legacy DB mirror and its
 sync-back machinery were removed and the table itself was dropped by
 `drop-wardrobe-items-table-v1`. The migration snapshots all rows to
-`<dataDir>/backup/pre-drop-wardrobe-items.json` before the drop, and its
+`<instance>/backup/pre-drop-wardrobe-items.json` before the drop (plain JSON,
+outside the encrypted database). `remove-wardrobe-items-snapshot-v1` (4.20,
+#752) runs after it in the same start and removes that file, unless a row in
+it belongs to a character that has no vault or got one only after the
+snapshot was written: then the file may be the only copy of that wardrobe,
+and it is kept and the user is told once. The drop's
 `shouldRun` is gated behind **both** population flags in `instance_settings`
 (`wardrobe_folder_migrated_v1` and `shared_wardrobe_moved_to_general_v1`) so the
 table can never be dropped before the one-time vault-population startup tasks
@@ -731,7 +736,7 @@ chat, no owner).
 
 ### outfit_presets — REMOVED in 4.5
 
-The `outfit_presets` table was eliminated; named outfit bundles are now expressed as composite `wardrobe_items` rows whose `componentItemIds` references the constituent items. Migrations `migrate-outfit-presets-to-composites-v1` and `drop-outfit-presets-table-v1` perform the fold-and-drop. A snapshot of the table content is written to `<dataDir>/backup/pre-drop-outfit-presets.json` before the drop, when the table has rows.
+The `outfit_presets` table was eliminated; named outfit bundles are now expressed as composite `wardrobe_items` rows whose `componentItemIds` references the constituent items. Migrations `migrate-outfit-presets-to-composites-v1` and `drop-outfit-presets-table-v1` perform the fold-and-drop. The drop writes no snapshot (#752): until 4.20 it wrote the rows to `<instance>/backup/pre-drop-outfit-presets.json`, plain JSON outside the encrypted database, and `remove-outfit-presets-snapshot-v1` removes a file an earlier release left.
 
 | Column | Type | Description |
 |--------|------|-------------|

@@ -1,16 +1,18 @@
 /**
  * Migration: Drop outfit_presets Table
  *
- * Snapshots the contents of outfit_presets to a JSON backup file in the
- * data directory, then drops its index and the table itself. The OutfitPreset
- * entity is being eliminated; preset rows have already been folded into
- * composite wardrobe_items by migrate-outfit-presets-to-composites-v1.
+ * Drops the outfit_presets table and its index. The OutfitPreset entity is
+ * being eliminated; preset rows have already been folded into composite
+ * wardrobe_items by migrate-outfit-presets-to-composites-v1.
+ *
+ * It used to write the rows to `<instance>/backup/pre-drop-outfit-presets.json`
+ * first. That file held rows from the encrypted database as plain JSON, and
+ * nothing read or removed it (#752), so no snapshot is written any more;
+ * `remove-pre-drop-snapshots-v1` removes one an earlier release wrote.
  *
  * Migration ID: drop-outfit-presets-table-v1
  */
 
-import fs from 'fs';
-import path from 'path';
 import type { Migration, MigrationResult } from '../types';
 import { logger } from '../lib/logger';
 import {
@@ -18,22 +20,11 @@ import {
   getSQLiteDatabase,
   sqliteTableExists,
 } from '../lib/database-utils';
-import { getBaseDataDir } from '../../lib/paths';
-
-interface OutfitPresetRow {
-  id: string;
-  characterId: string | null;
-  name: string;
-  description: string | null;
-  slots: string;
-  createdAt: string;
-  updatedAt: string;
-}
 
 export const dropOutfitPresetsTableMigration: Migration = {
   id: 'drop-outfit-presets-table-v1',
   description:
-    'Drop outfit_presets table (after backing up its rows to a JSON snapshot)',
+    'Drop outfit_presets table (its rows were folded into composite wardrobe items)',
   introducedInVersion: '4.5.0',
   dependsOn: ['convert-equipped-outfit-to-arrays-v1'],
 
@@ -48,7 +39,7 @@ export const dropOutfitPresetsTableMigration: Migration = {
   async run(): Promise<MigrationResult> {
     const startTime = Date.now();
     let droppedTables = 0;
-    let backupRowCount = 0;
+    let droppedRowCount = 0;
 
     try {
       const db = getSQLiteDatabase();
@@ -72,41 +63,8 @@ export const dropOutfitPresetsTableMigration: Migration = {
         };
       }
 
-      // Snapshot rows before dropping, when there are any. Nothing reads the
-      // snapshot, so an instance with no presets is not left with an empty
-      // file (#752).
-      const rows = db
-        .prepare(
-          `SELECT id, characterId, name, description, slots, createdAt, updatedAt FROM outfit_presets`
-        )
-        .all() as OutfitPresetRow[];
-      backupRowCount = rows.length;
-
-      let backupPath: string | null = null;
-      if (backupRowCount > 0) {
-        const backupDir = path.join(getBaseDataDir(), 'backup');
-        if (!fs.existsSync(backupDir)) {
-          fs.mkdirSync(backupDir, { recursive: true });
-        }
-        backupPath = path.join(backupDir, 'pre-drop-outfit-presets.json');
-
-        const payload = {
-          droppedAt: new Date().toISOString(),
-          rowCount: backupRowCount,
-          rows,
-        };
-        fs.writeFileSync(backupPath, JSON.stringify(payload, null, 2), 'utf8');
-
-        logger.info('Wrote outfit_presets snapshot before dropping table', {
-          context: 'migration.drop-outfit-presets-table',
-          backupPath,
-          rowCount: backupRowCount,
-        });
-      } else {
-        logger.debug('outfit_presets is empty; no snapshot written', {
-          context: 'migration.drop-outfit-presets-table',
-        });
-      }
+      const counted = db.prepare(`SELECT COUNT(*) AS n FROM outfit_presets`).get() as { n: number };
+      droppedRowCount = counted.n;
 
       // Drop the index first (idempotent), then the table.
       db.exec(`DROP INDEX IF EXISTS "idx_outfit_presets_character"`);
@@ -122,17 +80,15 @@ export const dropOutfitPresetsTableMigration: Migration = {
       logger.info('Drop outfit_presets migration completed', {
         context: 'migration.drop-outfit-presets-table',
         droppedTables,
-        backupRowCount,
+        droppedRowCount,
         durationMs,
       });
 
       return {
         id: 'drop-outfit-presets-table-v1',
         success: true,
-        itemsAffected: backupRowCount,
-        message: backupPath
-          ? `Dropped outfit_presets table (snapshot of ${backupRowCount} row(s) at ${backupPath})`
-          : 'Dropped the empty outfit_presets table',
+        itemsAffected: droppedRowCount,
+        message: `Dropped outfit_presets table (${droppedRowCount} row(s), already folded into composite wardrobe items)`,
         durationMs,
         timestamp: new Date().toISOString(),
       };
@@ -148,7 +104,7 @@ export const dropOutfitPresetsTableMigration: Migration = {
       return {
         id: 'drop-outfit-presets-table-v1',
         success: false,
-        itemsAffected: backupRowCount,
+        itemsAffected: droppedRowCount,
         message: 'Failed to drop outfit_presets table',
         error: errorMessage,
         durationMs,

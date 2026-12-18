@@ -328,6 +328,10 @@ import { addChatInformsPermanentMigration } from './add-chat-informs-permanent';
 import { addHistoryAndSceneCloseTablesMigration } from './add-history-and-scene-close-tables';
 // Scriptorium: chunks holding a whisper re-embedded from the room's view (#698)
 import { reembedWhisperConversationChunksMigration } from './reembed-whisper-conversation-chunks-v1';
+// Remove the cleartext snapshot the outfit-presets table drop left on disk (#752)
+import { removeOutfitPresetsSnapshotMigration } from './remove-outfit-presets-snapshot-v1';
+// Remove the cleartext snapshot the wardrobe-items table drop left on disk, unless it may be the only copy of a wardrobe (#752)
+import { removeWardrobeItemsSnapshotMigration } from './remove-wardrobe-items-snapshot-v1';
 // Impersonated lines: impersonationVoiceRewrite (on/off) → impersonationVoiceMode (off / ask / always)
 import { impersonationVoiceModeMigration } from './impersonation-voice-mode';
 // Add textReplacementsEnabled column to chat_settings (Layer 1.5 master toggle)
@@ -1129,6 +1133,10 @@ export const migrations: Migration[] = [
   addHistoryAndSceneCloseTablesMigration,
   // Scriptorium: chunks holding a whisper re-embedded from the room's view (#698)
   reembedWhisperConversationChunksMigration,
+  // Wardrobe: the cleartext snapshot the outfit-presets table drop left on disk is removed (#752)
+  removeOutfitPresetsSnapshotMigration,
+  // Wardrobe: the cleartext snapshot the wardrobe-items table drop left is removed, unless it may be the only copy
+  removeWardrobeItemsSnapshotMigration,
 ];
 
 export {
@@ -1642,5 +1650,7 @@ export {
   dropFilesTableMigration,
   addHistoryAndSceneCloseTablesMigration,
   reembedWhisperConversationChunksMigration,
+  removeOutfitPresetsSnapshotMigration,
+  removeWardrobeItemsSnapshotMigration,
 };
 

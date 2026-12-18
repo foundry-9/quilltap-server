@@ -305,6 +305,8 @@ const PRETTY_LABELS: Record<string, string> = {
   'convert-equipped-outfit-to-arrays-v1': 'Converting equipped-outfit slots to arrays',
   'drop-outfit-presets-table-v1': 'Retiring the outfit-presets table',
   'drop-wardrobe-items-table-v1': 'Clearing out the old wardrobe ledger',
+  'remove-outfit-presets-snapshot-v1': 'Burning the spare copy of the outfit-presets ledger, which had been left lying about…',
+  'remove-wardrobe-items-snapshot-v1': 'Seeing whether the spare wardrobe ledger may safely go on the fire…',
 
   // Files + storage
   'fix-missing-storage-keys-v1': 'Mending missing storage keys',

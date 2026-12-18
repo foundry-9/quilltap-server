@@ -1,6 +1,6 @@
 /**
- * drop-outfit-presets-table-v1 (#752): the cleartext JSON snapshot is written
- * only when there are rows to keep.
+ * drop-outfit-presets-table-v1 (#752): the table is dropped and no cleartext
+ * JSON snapshot of its rows is written.
  *
  * Guards: migrations/scripts/drop-outfit-presets-table-v1.ts
  */
@@ -89,22 +89,19 @@ describe('drop-outfit-presets-table-v1', () => {
     await expect(migration.shouldRun()).resolves.toBe(true);
     const result = await migration.run();
 
-    expect(result.success).toBe(true);
-    expect(result.message).toBe('Dropped the empty outfit_presets table');
+    expect(result).toMatchObject({ success: true, itemsAffected: 0 });
     expect(tableExists()).toBe(false);
     expect(fs.existsSync(path.join(baseDir, 'backup'))).toBe(false);
   });
 
-  it('snapshots the rows before dropping a table that has some', async () => {
+  it('drops a table that has rows without writing them to disk', async () => {
     db.prepare('INSERT INTO outfit_presets (id, characterId, name, slots, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)')
       .run('p1', 'c1', 'Travelling', '{}', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
 
     const result = await migration.run();
 
-    expect(result.success).toBe(true);
+    expect(result).toMatchObject({ success: true, itemsAffected: 1 });
     expect(tableExists()).toBe(false);
-    const payload = JSON.parse(fs.readFileSync(path.join(baseDir, 'backup', 'pre-drop-outfit-presets.json'), 'utf8'));
-    expect(payload.rowCount).toBe(1);
-    expect(payload.rows[0]).toMatchObject({ id: 'p1', name: 'Travelling' });
+    expect(fs.existsSync(path.join(baseDir, 'backup'))).toBe(false);
   });
 });

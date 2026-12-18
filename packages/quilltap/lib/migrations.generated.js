@@ -1147,5 +1147,13 @@ module.exports = [
   {
     "id": "reembed-whisper-conversation-chunks-v1",
     "description": "Scriptorium: chunks holding a whisper re-embedded from the room's view (#698)"
+  },
+  {
+    "id": "remove-outfit-presets-snapshot-v1",
+    "description": "Remove the cleartext snapshot the outfit-presets table drop left on disk (#752)"
+  },
+  {
+    "id": "remove-wardrobe-items-snapshot-v1",
+    "description": "Remove the cleartext snapshot the wardrobe-items table drop left on disk, unless it may be the only copy of a wardrobe (#752)"
   }
 ];
