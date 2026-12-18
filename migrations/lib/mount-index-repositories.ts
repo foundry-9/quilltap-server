@@ -18,6 +18,14 @@
  * the boot-time structural check uses, so the whole current schema is in
  * place before the first write.
  *
+ * It refuses when the database cannot be opened, when a table cannot be made
+ * (the ensure failed, or something else holds its name), or when it finds no
+ * repository to ask. A table that exists but lacks a schema column does not
+ * stop the migration: that is damage the boot-time check already reports as
+ * degraded without stopping the start, it may be in a table the caller never
+ * writes, and a write that does need the column fails on its own as it did
+ * before this helper existed. It is logged and the migration goes on.
+ *
  * @module migrations/lib/mount-index-repositories
  */
 
@@ -43,6 +51,15 @@ function isMountIndexRepository(value: unknown): value is MountIndexRepository {
   return candidate.dbTarget === target && typeof candidate.verifyStructure === 'function';
 }
 
+/**
+ * Whether a `verifyStructure()` problem says only that an existing table
+ * lacks columns (`table X is missing column(s) ...`, one clause per table),
+ * as against a table that could not be made or a database that is not there.
+ */
+export function isMissingColumnsOnly(problem: string): boolean {
+  return problem.split('; ').every((clause) => /\bis missing columns?\b/.test(clause));
+}
+
 export async function openMountIndexForRepositories(
   context: Record<string, unknown>,
 ): Promise<MountIndexForRepositories> {
@@ -54,6 +71,7 @@ export async function openMountIndexForRepositories(
   const repos = getRepositories() as unknown as Record<string, unknown>;
   const seen = new Set<unknown>();
   const problems: string[] = [];
+  const degraded: string[] = [];
   let ensured = 0;
 
   for (const [key, repo] of Object.entries(repos)) {
@@ -61,11 +79,19 @@ export async function openMountIndexForRepositories(
     seen.add(repo);
     ensured++;
     const problem = await repo.verifyStructure();
-    if (problem) problems.push(`${key}: ${problem}`);
+    if (!problem) continue;
+    (isMissingColumnsOnly(problem) ? degraded : problems).push(`${key}: ${problem}`);
   }
 
   if (ensured === 0) {
     problems.push('no mount-index repository was found to create its table');
+  }
+
+  if (degraded.length > 0) {
+    logger.warn('Mount-index tables are missing columns; going on, since no table is missing', {
+      ...context,
+      degraded,
+    });
   }
 
   if (problems.length > 0) {
