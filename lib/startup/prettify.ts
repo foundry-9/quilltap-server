@@ -307,6 +307,7 @@ const PRETTY_LABELS: Record<string, string> = {
   'drop-outfit-presets-table-v1': 'Retiring the outfit-presets table',
   'drop-wardrobe-items-table-v1': 'Clearing out the old wardrobe ledger',
   'remove-outfit-presets-snapshot-v1': 'Burning the spare copy of the outfit-presets ledger, which had been left lying about…',
+  'drop-resurrected-wardrobe-items-table-v1': 'Showing the door to a wardrobe ledger that crept back in after hours',
   'remove-wardrobe-items-snapshot-v1': 'Seeing whether the spare wardrobe ledger may safely go on the fire…',
 
   // Files + storage

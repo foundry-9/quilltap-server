@@ -291,7 +291,8 @@
     "add-history-and-scene-close-tables-v1",
     "reembed-whisper-conversation-chunks-v1",
     "remove-outfit-presets-snapshot-v1",
-    "remove-wardrobe-items-snapshot-v1"
+    "remove-wardrobe-items-snapshot-v1",
+    "drop-resurrected-wardrobe-items-table-v1"
   ],
   "databases": {
     "main": {

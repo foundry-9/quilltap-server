@@ -333,6 +333,8 @@ import { reembedWhisperConversationChunksMigration } from './reembed-whisper-con
 import { removeOutfitPresetsSnapshotMigration } from './remove-outfit-presets-snapshot-v1';
 // Remove the cleartext snapshot the wardrobe-items table drop left on disk, unless it may be the only copy of a wardrobe (#752)
 import { removeWardrobeItemsSnapshotMigration } from './remove-wardrobe-items-snapshot-v1';
+// Drop an empty wardrobe_items table a lazy table ensure re-created after its drop (#766)
+import { dropResurrectedWardrobeItemsTableMigration } from './drop-resurrected-wardrobe-items-table-v1';
 // Impersonated lines: impersonationVoiceRewrite (on/off) → impersonationVoiceMode (off / ask / always)
 import { impersonationVoiceModeMigration } from './impersonation-voice-mode';
 // Add textReplacementsEnabled column to chat_settings (Layer 1.5 master toggle)
@@ -1139,6 +1141,8 @@ export const migrations: Migration[] = [
   removeOutfitPresetsSnapshotMigration,
   // Wardrobe: the cleartext snapshot the wardrobe-items table drop left is removed, unless it may be the only copy
   removeWardrobeItemsSnapshotMigration,
+  // Wardrobe: an empty wardrobe_items table re-created after its drop goes again (#766)
+  dropResurrectedWardrobeItemsTableMigration,
 ];
 
 export {
@@ -1654,5 +1658,6 @@ export {
   reembedWhisperConversationChunksMigration,
   removeOutfitPresetsSnapshotMigration,
   removeWardrobeItemsSnapshotMigration,
+  dropResurrectedWardrobeItemsTableMigration,
 };
 

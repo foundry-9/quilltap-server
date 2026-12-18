@@ -246,6 +246,6 @@ describe('the registry', () => {
     const ids = migrations.map((m) => m.id);
     expect(ids).toContain(presets.id);
     expect(ids.indexOf(wardrobe.id)).toBeGreaterThan(ids.indexOf('drop-wardrobe-items-table-v1'));
-    expect(wardrobe.dependsOn).toEqual(['drop-wardrobe-items-table-v1']);
+    expect(wardrobe.dependsOn).toEqual(['drop-wardrobe-items-table-v1', 'drop-resurrected-wardrobe-items-table-v1']);
   });
 });

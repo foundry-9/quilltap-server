@@ -431,6 +431,14 @@ projection's catch-up pass runs at each start while the table still holds
 rows, adds such a character's rows to its vault (keeping what the vault
 already holds) and records the character, so the drop follows one start later.
 
+Releases 4.7 through 4.9 kept a vestigial wardrobe-items repository whose lazy
+table ensure re-created the table, empty, after the drop had run (with the
+generated `idx_wardrobe_items_createdAt` index). The drop was already in the
+ledger, so it never ran again. `drop-resurrected-wardrobe-items-table-v1`
+(4.20, #766) waits for the drop to be recorded, then drops the table if it is
+empty and leaves it alone if it holds rows. `remove-wardrobe-items-snapshot-v1`
+runs after it.
+
 Wardrobe items now live exclusively as `Wardrobe/*.md` frontmatter files in the
 document store:
 

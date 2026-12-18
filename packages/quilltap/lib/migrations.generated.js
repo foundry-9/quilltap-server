@@ -1171,5 +1171,9 @@ module.exports = [
   {
     "id": "remove-wardrobe-items-snapshot-v1",
     "description": "Remove the cleartext snapshot the wardrobe-items table drop left on disk, unless it may be the only copy of a wardrobe (#752)"
+  },
+  {
+    "id": "drop-resurrected-wardrobe-items-table-v1",
+    "description": "Drop an empty wardrobe_items table a lazy table ensure re-created after its drop (#766)"
   }
 ];

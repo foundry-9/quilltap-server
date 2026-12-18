@@ -87,8 +87,9 @@ export const removeWardrobeItemsSnapshotMigration: Migration = {
   description: 'Remove the cleartext JSON snapshot the wardrobe-items table drop left on disk, unless it may be the only copy of a wardrobe',
   introducedInVersion: '4.20.0',
   // After the drop in the same start, so a snapshot it has just written is
-  // judged at once.
-  dependsOn: ['drop-wardrobe-items-table-v1'],
+  // judged at once; and after the drop of a table that came back (#766), so
+  // that table no longer holds this one up.
+  dependsOn: ['drop-wardrobe-items-table-v1', 'drop-resurrected-wardrobe-items-table-v1'],
   // A false while `wardrobe_items` exists is "not yet": its drop, which
   // writes the snapshot, waits on start-up tasks. The runner keeps asking.
   skipMeansNotYet: true,
