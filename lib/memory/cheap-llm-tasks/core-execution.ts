@@ -4,8 +4,11 @@
 
 import { createLLMProvider } from '@/lib/llm'
 import { withReasoningHeadroom } from '@/lib/llm/reasoning-headroom'
-import type { LLMMessage, LLMResponse } from '@/lib/llm/base'
+import type { LLMMessage, LLMParams, LLMResponse, StreamChunk } from '@/lib/llm/base'
 import { buildCharacterCacheKey } from '@/lib/llm/cache-key'
+import { extractFinishReason } from '@/lib/llm/extract-finish-reason'
+import { normalizeContentBlockFormat } from '@/lib/llm/message-formatter'
+import { LLMStreamStalledError, withStallWatchdog } from '@/lib/llm/stream-watchdog'
 import { selectionFromProfile, type CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import { getApiKeyForCheapLLMSelection } from '@/lib/services/api-key.service'
 import { getErrorMessage } from '@/lib/error-utils'
@@ -60,6 +63,9 @@ interface ProviderResponse {
  * curve so the histogram can be re-read honestly. It stays a real ceiling —
  * a provider that accepts and never answers is still abandoned, just not one
  * that is merely slow.
+ *
+ * On a background attempt this is now the wait for the *first chunk* of a
+ * stream, not for the whole answer (see `attemptBudgetFor`).
  */
 export const CHEAP_LLM_TASK_TIMEOUT_MS = 90_000
 
@@ -176,13 +182,61 @@ export function deadlineFor(
     : CHEAP_LLM_TASK_TIMEOUT_MS
 }
 
-/** The hard per-request budget handed to the provider for a given attempt. */
-function providerBudgetFor(
+/**
+ * The most one background attempt may run while its provider keeps sending.
+ *
+ * A background attempt is read as a stream and judged by silence, not by total
+ * time ({@link attemptBudgetFor}). This is the stop for a stream that never
+ * goes quiet and never ends: far past any real answer, and reached only by a
+ * provider that is misbehaving.
+ */
+export const CHEAP_LLM_STREAM_CEILING_MS = 600_000
+
+/**
+ * How long a background attempt's stream may go quiet once it has started.
+ * A model that is thinking sends reasoning chunks, so a real gap is short.
+ */
+export const CHEAP_LLM_STREAM_IDLE_TIMEOUT_MS = 60_000
+
+/** How one attempt is bounded. */
+export interface CheapLLMAttemptBudget {
+  /** When we stop waiting on the attempt, whatever it is doing. */
+  deadlineMs: number
+  /** The budget handed to the provider as `requestTimeoutMs`. */
+  providerBudgetMs: number
+  /** Set when the attempt is read as a stream: the stall budgets it is held to. */
+  stream?: { firstChunkTimeoutMs: number; idleTimeoutMs: number }
+}
+
+/**
+ * How one attempt is bounded, by who is waiting.
+ *
+ * **Interactive:** one wall-clock deadline ({@link deadlineFor}) and a plain
+ * request. A person is waiting, so total time is the thing to bound.
+ *
+ * **Background:** a stream under the stall watchdog. `deadlineFor` is the wait
+ * for the first chunk, {@link CHEAP_LLM_STREAM_IDLE_TIMEOUT_MS} the longest gap
+ * after it, {@link CHEAP_LLM_STREAM_CEILING_MS} the total. A wall-clock budget
+ * cut off long answers that were still arriving: a fold pass over a large cast
+ * on a model that reasons first ran past 85 seconds while sending tokens the
+ * whole time, timed out the same way on every retry and stand-in, and failed
+ * its job. The provider is handed the ceiling, not the first-chunk wait,
+ * because some providers hold a stream's whole body to `requestTimeoutMs`.
+ */
+export function attemptBudgetFor(
   selection: CheapLLMSelection,
   taskType?: string,
   latency: CheapLLMLatencyClass = 'background'
-): number {
-  return deadlineFor(selection, taskType, latency) - PROVIDER_BUDGET_HEADROOM_MS
+): CheapLLMAttemptBudget {
+  const deadlineMs = deadlineFor(selection, taskType, latency)
+  if (latency === 'interactive') {
+    return { deadlineMs, providerBudgetMs: deadlineMs - PROVIDER_BUDGET_HEADROOM_MS }
+  }
+  return {
+    deadlineMs: CHEAP_LLM_STREAM_CEILING_MS + PROVIDER_BUDGET_HEADROOM_MS,
+    providerBudgetMs: CHEAP_LLM_STREAM_CEILING_MS,
+    stream: { firstChunkTimeoutMs: deadlineMs, idleTimeoutMs: CHEAP_LLM_STREAM_IDLE_TIMEOUT_MS },
+  }
 }
 
 /**
@@ -197,9 +251,14 @@ function providerBudgetFor(
  * failure or a bad key is neither.
  */
 export function isTimeoutFailure(error: unknown): boolean {
-  if (error instanceof CheapLLMTimeoutError) return true
+  if (error instanceof CheapLLMTimeoutError || error instanceof LLMStreamStalledError) return true
   const name = error instanceof Error ? error.name : ''
-  if (name === 'CheapLLMTimeoutError' || name === 'AbortError' || name === 'TimeoutError') return true
+  if (
+    name === 'CheapLLMTimeoutError' ||
+    name === 'LLMStreamStalledError' ||
+    name === 'AbortError' ||
+    name === 'TimeoutError'
+  ) return true
   return /timed?\s?out|timeout|ETIMEDOUT|ESOCKETTIMEDOUT/i.test(getErrorMessage(error, ''))
 }
 
@@ -213,6 +272,76 @@ export class CheapLLMTimeoutError extends Error {
     super(`Cheap LLM task${taskType ? ` (${taskType})` : ''} exceeded its ${timeoutMs}ms budget`)
     this.name = 'CheapLLMTimeoutError'
   }
+}
+
+/**
+ * Did this attempt run its whole budget while the provider was still answering?
+ *
+ * That is our own deadline: the stream ceiling on a background attempt. The
+ * same request on the same route would run just as long, so it is not sent
+ * again. A provider that went silent is a different failure (a stall, or the
+ * provider giving up on its budget) and is worth a fresh socket.
+ */
+export function ranOutWhileAnswering(error: unknown): boolean {
+  return error instanceof CheapLLMTimeoutError || (error instanceof Error && error.name === 'CheapLLMTimeoutError')
+}
+
+/** What one provider call came back with, whichever way it was read. */
+type ProviderAnswer = Pick<LLMResponse, 'content' | 'finishReason'> & Partial<Pick<LLMResponse, 'usage' | 'cacheUsage'>>
+
+/**
+ * Read a provider stream to its end under the stall watchdog.
+ *
+ * Throws `LLMStreamStalledError` when the provider goes quiet, and
+ * `CheapLLMTimeoutError` when it is still sending at the ceiling. Either way
+ * the watchdog asks the provider's stream to close.
+ */
+async function collectStream(
+  source: AsyncIterable<StreamChunk>,
+  budget: { firstChunkTimeoutMs: number; idleTimeoutMs: number; ceilingMs: number },
+  context: { taskType?: string; chatId?: string; characterId?: string; provider: string; model: string }
+): Promise<ProviderAnswer> {
+  const startedAt = Date.now()
+  let content = ''
+  let chunks = 0
+  let usage: ProviderAnswer['usage']
+  let cacheUsage: ProviderAnswer['cacheUsage']
+  let finishReason: string | null = null
+
+  for await (const chunk of withStallWatchdog(source, {
+    firstChunkTimeoutMs: budget.firstChunkTimeoutMs,
+    idleTimeoutMs: budget.idleTimeoutMs,
+    provider: context.provider,
+    modelName: context.model,
+    logContext: { context: 'cheap-llm', taskType: context.taskType, chatId: context.chatId, characterId: context.characterId },
+  })) {
+    chunks++
+    if (chunk.content) content += normalizeContentBlockFormat(chunk.content)
+    if (chunk.usage) usage = chunk.usage
+    if (chunk.cacheUsage) cacheUsage = chunk.cacheUsage
+    if (chunk.done) finishReason = extractFinishReason(chunk.rawResponse)
+
+    const elapsedMs = Date.now() - startedAt
+    if (!chunk.done && elapsedMs > budget.ceilingMs) {
+      logger.warn('[CheapLLM] Stream still sending at its ceiling; abandoning it', {
+        ...context,
+        ceilingMs: budget.ceilingMs,
+        elapsedMs,
+        chunks,
+        contentLength: content.length,
+      })
+      throw new CheapLLMTimeoutError(budget.ceilingMs, context.taskType)
+    }
+  }
+
+  logger.debug('[CheapLLM] Stream read to its end', {
+    ...context,
+    chunks,
+    contentLength: content.length,
+    finishReason,
+    elapsedMs: Date.now() - startedAt,
+  })
+  return { content, finishReason, usage, cacheUsage }
 }
 
 /**
@@ -363,7 +492,7 @@ async function sendToProvider(
   // timeout or an unsupported-temperature rejection shows in the Inspector
   // beside the retry that followed it.
   const logCall = (
-    outcome: { response: LLMResponse } | { error: unknown },
+    outcome: { response: ProviderAnswer } | { error: unknown },
     temperature: number | undefined,
     durationMs: number
   ) => {
@@ -401,7 +530,9 @@ async function sendToProvider(
   const strictMaxTokens = true
   const cacheKey = buildCharacterCacheKey(characterId)
 
-  const baseParams = {
+  const budget = attemptBudgetFor(selection, taskType, latency)
+
+  const baseParams: LLMParams = {
     messages,
     model: selection.modelName,
     maxTokens: effectiveMaxTokens,
@@ -412,16 +543,25 @@ async function sendToProvider(
     // deadline, so a stalled request is aborted at the socket rather than left
     // running while we walk away from it. `withDeadline` remains the backstop
     // for providers that ignore this.
-    requestTimeoutMs: providerBudgetFor(selection, taskType, latency),
+    requestTimeoutMs: budget.providerBudgetMs,
   }
+
+  // Background attempts are read as a stream, so a long answer that is still
+  // arriving is not mistaken for a stall (see `attemptBudgetFor`).
+  const stream = budget.stream
+  const call = (params: LLMParams): Promise<ProviderAnswer> =>
+    stream
+      ? collectStream(
+          provider.streamMessage(params, apiKey),
+          { ...stream, ceilingMs: CHEAP_LLM_STREAM_CEILING_MS },
+          { taskType, chatId, characterId, provider: selection.provider, model: selection.modelName }
+        )
+      : provider.sendMessage(params, apiKey)
 
   const send = async (temperature: number | undefined): Promise<ProviderResponse> => {
     const startedAt = Date.now()
     try {
-      const response: LLMResponse = await provider.sendMessage(
-        temperature !== undefined ? { ...baseParams, temperature } : baseParams,
-        apiKey
-      )
+      const response = await call(temperature !== undefined ? { ...baseParams, temperature } : baseParams)
       logCall({ response }, temperature, Date.now() - startedAt)
       return { content: response.content, usage: response.usage, finishReason: response.finishReason }
     } catch (error) {
@@ -596,7 +736,7 @@ async function runCheapLLMTask<T>(
   const attempt = (route: CheapLLMSelection) =>
     withDeadline(
       sendToProvider(route, messages, userId, taskType, chatId, messageId, maxTokens, characterId, latency, temperature),
-      deadlineFor(route, taskType, latency),
+      attemptBudgetFor(route, taskType, latency).deadlineMs,
       taskType,
       { chatId, characterId, provider: route.provider, model: route.modelName }
     )
@@ -606,7 +746,10 @@ async function runCheapLLMTask<T>(
     try {
       response = await attempt(selection)
     } catch (firstError) {
-      // One more go at a fresh socket, and only for a timeout.
+      // One more go at a fresh socket, and only for a provider that went
+      // silent. An attempt that was still answering when it ran out of budget
+      // (`ranOutWhileAnswering`) would run just as long the second time, so it
+      // goes straight to the stand-ins.
       //
       // A timed-out cheap pass is permanently lost otherwise: the SDK is given
       // `maxRetries: 0`, nothing downstream re-queues the work, and the job
@@ -618,6 +761,17 @@ async function runCheapLLMTask<T>(
       // the budget, and doubling it to rescue an optimisation they would never
       // have noticed missing is the wrong trade.
       if (!isTimeoutFailure(firstError) || latency === 'interactive') throw firstError
+      if (ranOutWhileAnswering(firstError)) {
+        logger.warn('[CheapLLM] Attempt ran out of budget while still answering; not retrying the same route', {
+          taskType,
+          chatId,
+          characterId,
+          provider: selection.provider,
+          model: selection.modelName,
+          error: getErrorMessage(firstError),
+        })
+        throw firstError
+      }
 
       logger.warn('[CheapLLM] Attempt timed out; retrying the same route once', {
         taskType,
@@ -625,7 +779,7 @@ async function runCheapLLMTask<T>(
         characterId,
         provider: selection.provider,
         model: selection.modelName,
-        budgetMs: deadlineFor(selection, taskType, latency),
+        firstChunkBudgetMs: deadlineFor(selection, taskType, latency),
         error: getErrorMessage(firstError),
       })
       response = await attempt(selection)
@@ -818,7 +972,7 @@ async function attemptCheapFallbackChain<T>(
     try {
       const response = await withDeadline(
         sendToProvider(standIn, messages, userId, taskType, chatId, messageId, maxTokens, characterId, latency, temperature),
-        deadlineFor(standIn, taskType, latency),
+        attemptBudgetFor(standIn, taskType, latency).deadlineMs,
         taskType,
         { chatId, characterId, provider: standIn.provider, model: standIn.modelName }
       )
