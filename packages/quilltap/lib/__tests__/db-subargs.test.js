@@ -92,7 +92,6 @@ describe('a boolean flag does not take the next word', () => {
 
   it('a value flag still takes its value, in either spelling', async () => {
     const ctx = ctxWith((sql) => (/count\(\*\)/.test(sql) ? [{ n: 0 }] : []));
-    // (`db chats` is a hidden alias of `chats ls` since Phase 6; `db find chat` reads with --limit too.)
     await runVerb(['find', 'chat', '--limit', '3'], ctx);
     await runVerb(['find', 'chat', '--limit=4'], ctx);
     // The row query's parameters end with LIMIT, OFFSET.
@@ -103,7 +102,7 @@ describe('a boolean flag does not take the next word', () => {
 
 describe('an unknown flag is refused', () => {
   it.each([
-    [['chats', '--limt', '3']],
+    [['logs', '--limt', '3']],
     [['find', 'character', '--jsno', 'Lorian']],
     [['optimize', '--wirte']],
     [['schema', '--grpe', 'chat']],
@@ -114,7 +113,7 @@ describe('an unknown flag is refused', () => {
   });
 
   it('a value flag with nothing after it is refused', async () => {
-    await expect(runVerb(['chats', '--limit'], ctxWith(() => []))).rejects.toThrow(/--limit/);
+    await expect(runVerb(['logs', '--limit'], ctxWith(() => []))).rejects.toThrow(/--limit/);
   });
 });
 
@@ -128,8 +127,7 @@ describe('global flags around the verb (#494)', () => {
   });
 
   it('-p after the verb is taken off too', () => {
-    const parsed = parse(['db', 'characters', 'archive', 'Lorian', '-p', '3005', '--write']);
-    // The old spelling runs its new command.
+    const parsed = parse(['characters', 'archive', 'Lorian', '-p', '3005', '--write']);
     expect(parsed.entry.name).toBe('characters archive');
     expect(parsed.args).toEqual(['Lorian']);
     expect(parsed.flags).toEqual({ write: true });

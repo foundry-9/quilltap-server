@@ -284,12 +284,12 @@ describe('with --write (or -y, --yes) the change is made', () => {
     expect(fs.existsSync(dataFile('quilltap.lock'))).toBe(false);
   });
 
-  it('the old spelling db --lock-override still removes it (it is lock override --write)', async () => {
+  it('the old spelling db --lock-override is a usage error and leaves the lock (gone since 4.20.0)', async () => {
     writeStaleLock();
     const r = await run(['db', '--lock-override', ...d()]);
-    expect(r.status).toBe(0);
-    expect(r.stderr).toContain('"quilltap db --lock-override" is now "quilltap lock override --write"');
-    expect(fs.existsSync(dataFile('quilltap.lock'))).toBe(false);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain('Unknown flag --lock-override');
+    expect(fs.existsSync(dataFile('quilltap.lock'))).toBe(true);
   });
 
   it('stores delete --write asks the server to delete the file', async () => {

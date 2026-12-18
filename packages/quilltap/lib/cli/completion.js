@@ -14,9 +14,8 @@
  * What is offered:
  *
  * - the words of every command that is not hidden, with its permanent
- *   aliases (`docs` for `stores`, `dir` for `stores ls`); hidden commands and
- *   the old spellings are never offered, but a line already typed with one
- *   still completes as its target does;
+ *   aliases (`docs` for `stores`, `dir` for `stores ls`); hidden commands are
+ *   never offered;
  * - at a command, its own flags that are not hidden (the class flags
  *   `--write`/`-y`/`--yes`, `--dry-run`, `--limit`/`--offset`/`--all`
  *   included, as the catalogue adds them), and the global flags that are not

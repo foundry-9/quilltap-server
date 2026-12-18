@@ -157,7 +157,7 @@ COPY --from=deps-prod /app/node_modules ./node_modules
 RUN node -e "const fs=require('fs'),p=require('path');const d='node_modules/better-sqlite3';const keep='linux-'+process.arch+'.node';const pb=p.join(d,'prebuilds');if(!fs.existsSync(p.join(pb,keep))){console.error('missing SQLCipher prebuild '+keep);process.exit(1)}for(const f of fs.readdirSync(pb))if(f!==keep)fs.rmSync(p.join(pb,f));for(const x of ['deps','src','binding.gyp'])fs.rmSync(p.join(d,x),{recursive:true,force:true});console.log('kept '+keep)"
 
 # Bundle the quilltap CLI so debugging inside the container can use
-# `quilltap db --tables`, `quilltap db --mount-points "..."`, etc. The CLI's
+# `quilltap db tables`, `quilltap db sql --database mounts "..."`, etc. The CLI's
 # runtime deps (better-sqlite3-multiple-ciphers, sharp, tar, yauzl) all live
 # in the root /app/node_modules above, so Node's module resolution walking
 # up from /app/packages/quilltap/bin reuses them — no duplicate install.

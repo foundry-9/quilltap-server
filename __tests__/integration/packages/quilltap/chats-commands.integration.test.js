@@ -78,14 +78,11 @@ describe('chats ls', () => {
     expect(env.page).toEqual({ limit: 1, offset: 0, returned: 1, total: 2, more: true, next: { offset: 1 } });
   });
 
-  it('"db chats --character" is the old spelling: it runs chats ls after a notice', () => {
-    const env = json(['db', 'chats', '--character', 'Émeraude']);
-    expect(env.command).toBe('chats ls');
-    expect(env.data.map((c) => c.id)).toEqual([IDS.watch]);
-    expect(codes(env)).toEqual(['DEPRECATED_ALIAS']);
-    const text = run(['db', 'chats', '--project', 'Clockwork Garden']);
-    expect(text.status).toBe(0);
-    expect(text.stderr).toContain('"quilltap db chats" is now "quilltap chats ls"');
+  it('"db chats", the spelling before 4.17, is no command since 4.20.0 (exit 2)', () => {
+    const text = run(['db', 'chats', '--character', 'Émeraude']);
+    expect(text.status).toBe(2);
+    expect(text.stderr).toContain('Unknown command "chats" under "quilltap db"');
+    expect(text.stdout).toBe('');
   });
 
   it('an unknown character is exit 3', () => {

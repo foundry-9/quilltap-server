@@ -4,12 +4,8 @@
 
 const TARGETS = { name: 'target', variadic: true, summary: 'main, llm-logs, mount-points or all (default all)' };
 
-/** --database, on the raw commands; --llm-logs and --mount-points are its hidden old spellings. */
+/** --database, on the raw commands. */
 const DATABASE = { name: 'database', type: 'enum', values: ['main', 'logs', 'mounts'], value: 'main|logs|mounts', summary: 'Which database (default main; db count finds the table itself)' };
-const OLD_DATABASE = [
-  { name: 'llm-logs', type: 'boolean', hidden: true, summary: 'Old spelling of --database logs' },
-  { name: 'mount-points', type: 'boolean', hidden: true, summary: 'Old spelling of --database mounts' },
-];
 
 module.exports = [
   {
@@ -21,22 +17,6 @@ module.exports = [
       '--database main|logs|mounts. Reads open the database read-only and work beside a running server. A SQL ' +
       'statement that changes something needs --write, and holds the instance lock while it runs. If a passphrase ' +
       'is needed and not given, the tool reads QUILLTAP_DB_PASSPHRASE, then asks on the terminal.',
-    // The 4.16 spellings (`db "<SQL>"`, `db --tables`, `db --count T`,
-    // `db --repl`, the `--lock-*` flags) are read here and turned into the
-    // new commands by lib/cli/aliases.js; with none of them, this is the help.
-    legacy: true,
-    args: [{ name: 'sql', hidden: true, summary: 'Old spelling of "db sql <SQL>"' }],
-    flags: [
-      { name: 'tables', type: 'boolean', hidden: true, summary: 'Old spelling of "db tables"' },
-      { name: 'count', type: 'string', value: 'table', hidden: true, summary: 'Old spelling of "db count <table>"' },
-      { name: 'repl', type: 'boolean', hidden: true, summary: 'Old spelling of "db repl"' },
-      { name: 'write', type: 'boolean', hidden: true, summary: 'Old place of --write' },
-      { name: 'dry-run', type: 'boolean', hidden: true, summary: 'Passed to the command an old spelling maps to' },
-      ...OLD_DATABASE,
-      { name: 'lock-status', type: 'boolean', hidden: true, summary: 'Old spelling of "lock status"' },
-      { name: 'lock-clean', type: 'boolean', hidden: true, summary: 'Old spelling of "lock clean"' },
-      { name: 'lock-override', type: 'boolean', hidden: true, summary: 'Old spelling of "lock override --write"' },
-    ],
     examples: [
       'quilltap db sql "SELECT count(*) FROM characters" --instance Sandbox',
       'quilltap db schema chat_messages --instance Sandbox',
@@ -56,7 +36,7 @@ module.exports = [
       '--read-only refuses a statement that changes anything. A statement that cannot run inside a transaction ' +
       '(VACUUM) cannot be previewed; the preview says so. A failed statement exits 1 (SQL_ERROR).',
     args: [{ name: 'sql', required: true, summary: 'One SQL statement; quote it' }],
-    flags: [DATABASE, ...OLD_DATABASE],
+    flags: [DATABASE],
     effect: 'destructive',
     dynamicEffect: true,
     needsServer: 'never',
@@ -74,7 +54,7 @@ module.exports = [
     name: 'db tables',
     summary: 'List the tables of one database',
     grammar: '[--database main|logs|mounts]',
-    flags: [DATABASE, ...OLD_DATABASE],
+    flags: [DATABASE],
     effect: 'read',
     needsServer: 'never',
     output: 'DbTables',
@@ -89,7 +69,7 @@ module.exports = [
       'Without --database it looks for the table in the main database, then the LLM logs, then the mount index, ' +
       'as "db schema <table>" does, and counts the first that holds it. With --json, data is { table, database, count }.',
     args: [{ name: 'table', required: true, summary: 'A table name' }],
-    flags: [DATABASE, ...OLD_DATABASE],
+    flags: [DATABASE],
     effect: 'read',
     needsServer: 'never',
     output: 'DbCount',
@@ -107,7 +87,6 @@ module.exports = [
       'stdin is not a terminal) refuses it. No JSON form.',
     flags: [
       DATABASE,
-      ...OLD_DATABASE,
       { name: 'write', type: 'boolean', summary: 'Open read-write and hold the instance lock while it runs (also --yes)' },
     ],
     effect: 'read',

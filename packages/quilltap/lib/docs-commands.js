@@ -381,8 +381,8 @@ async function handleList(flags) {
  * advisory goes to stderr for exactly that reason: stdout stays machine-clean
  * even when there are warnings worth a human's attention.
  *
- * `--format json` is a hidden alias of `--json`: the envelope, whose `data` is
- * the plan `{ binds, skipped, warnings, unsupported }` (lib/docker-mounts.js).
+ * Under `--json` the envelope's `data` is the plan `{ binds, skipped,
+ * warnings, unsupported }` (lib/docker-mounts.js).
  */
 async function handleDockerMounts(flags) {
   const { planStoreMounts, toDockerArgs } = require('./docker-mounts');

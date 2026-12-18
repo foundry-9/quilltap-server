@@ -1,5 +1,5 @@
 /**
- * What `quilltap db --lock-clean` *says* when it refuses.
+ * What `quilltap lock clean` *says* when it refuses.
  *
  * The refusals were covered by whether they refused; nothing read the
  * sentences, and one of them was false for two releases (bug 144): the
@@ -9,7 +9,7 @@
  * exit codes, so this drives the real binary and reads the output.
  *
  * Guards:
- *   - packages/quilltap/bin/quilltap.js (the --lock-clean arms)
+ *   - packages/quilltap/bin/quilltap.js (the `lock clean` arms)
  *   - https://github.com/foundry-9/quilltap-server/blob/dd200c695d4472ad4a268602b5a57e16dd09ca0d/docs/developer/bugs/fixed/bug-144-lock-clean-claims-dead-holder-is-alive.md
  */
 
@@ -48,7 +48,7 @@ function writeLock({ pid = DEAD_PID, heartbeatAgoMs = 82_000 }: LockFields = {})
 /** Run the real CLI and return what the operator would see, exit code included. */
 function lockClean(): { output: string; status: number } {
   try {
-    const output = execFileSync(process.execPath, [CLI, '--data-dir', dataDir, 'db', '--lock-clean'], {
+    const output = execFileSync(process.execPath, [CLI, '--data-dir', dataDir, 'lock', 'clean'], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -70,7 +70,7 @@ afterEach(() => {
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 
-describe('quilltap db --lock-clean', () => {
+describe('quilltap lock clean', () => {
   describe('a fresh heartbeat over a dead PID', () => {
     it('refuses without claiming anything is alive', () => {
       writeLock();

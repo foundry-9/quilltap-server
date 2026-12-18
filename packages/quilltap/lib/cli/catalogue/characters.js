@@ -1,8 +1,7 @@
 'use strict';
 
 /**
- * `quilltap characters`: vault readiness and the archive shelf (was
- * `db characters …`; those spellings are hidden aliases until 4.20.0).
+ * `quilltap characters`: vault readiness and the archive shelf.
  */
 
 const STATUS_FLAGS = [
@@ -73,7 +72,6 @@ module.exports = [
     list: true,
     output: 'DbCharacterStatus',
     examples: ['quilltap characters status --diverged --instance Sandbox', 'quilltap characters status --id Lorian --json --instance Sandbox'],
-    aliases: [{ spelling: 'db characters' }, { spelling: 'db characters status' }],
     handler: ['db-commands', 'charactersStatus'],
   },
   {
@@ -87,7 +85,6 @@ module.exports = [
     needsServer: 'never',
     output: 'DbCharacterArchives',
     examples: ['quilltap characters archives --instance Sandbox'],
-    aliases: [{ spelling: 'db characters archives' }],
     handler: ['db-commands', 'charactersArchives'],
   },
   {
@@ -105,7 +102,6 @@ module.exports = [
     needsServer: 'always',
     output: 'DbServerAnswer',
     examples: ['quilltap characters archive Lorian --dry-run --instance Sandbox', 'quilltap characters archive Lorian --write --instance Sandbox'],
-    aliases: [{ spelling: 'db characters archive' }],
     handler: ['db-commands', 'charactersArchive'],
   },
   {
@@ -123,7 +119,6 @@ module.exports = [
     needsServer: 'always',
     output: 'DbServerAnswer',
     examples: ['quilltap characters rehydrate Lorian --write --instance Sandbox'],
-    aliases: [{ spelling: 'db characters rehydrate' }],
     handler: ['db-commands', 'charactersRehydrate'],
   },
   {
@@ -142,7 +137,6 @@ module.exports = [
     mcp: false,
     output: 'DbCharacterExport',
     examples: ['quilltap characters export Lorian --out lorian.qtap --instance Sandbox'],
-    aliases: [{ spelling: 'db characters export' }],
     handler: ['db-commands', 'charactersExport'],
   },
 ];

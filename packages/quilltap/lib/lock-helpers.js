@@ -349,7 +349,7 @@ function acquireWriteLock(dataDir) {
       if (status.state === 'active') {
         lines.push('Stop the running Quilltap instance before opening the database read-write.');
       } else {
-        // `--lock-clean` refuses a fresh heartbeat, and a suspect lock has one.
+        // `lock clean` refuses a fresh heartbeat, and a suspect lock has one.
         lines.push('Its PID may have been reused since a crash. The lock is claimed automatically once its');
         lines.push(`heartbeat is ${Math.round(HEARTBEAT_FRESH_MS / 60000)} minutes old; try again then.`);
       }

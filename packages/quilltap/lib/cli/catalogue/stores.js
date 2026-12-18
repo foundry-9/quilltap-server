@@ -2,7 +2,7 @@
 
 /**
  * `quilltap stores`: the document stores (the Scriptorium). `docs` is a
- * permanent second name for it; `sync` an old spelling of `stores sync`.
+ * permanent second name for it.
  */
 
 const uri = { name: 'uri', type: 'boolean', summary: 'Show each row\'s qtap:// URI instead of the store and path columns' };
@@ -251,9 +251,9 @@ module.exports = [
     summary: "The bind mounts this instance's filesystem stores need under Docker",
     grammar: '[--format args]',
     details: '--format args prints only the docker run flags, one per line. With --json, data is { binds, skipped, ' +
-      'warnings, unsupported }. (--format json is the old spelling of --json, until 4.20.0.)',
-    // --format is a text-mode choice (its json value is an old spelling of --json): not an input of `quilltap mcp`.
-    flags: [{ name: 'format', type: 'enum', values: ['args', 'json'], value: 'args', mcp: false, summary: 'args: only the docker run flags; default: a table' }],
+      'warnings, unsupported }.',
+    // --format is a text-mode choice: not an input of `quilltap mcp`.
+    flags: [{ name: 'format', type: 'enum', values: ['args'], value: 'args', mcp: false, summary: 'args: only the docker run flags; default: a table' }],
     effect: 'read',
     needsServer: 'never',
     examples: ['quilltap stores docker-mounts --format args --instance Sandbox'],
@@ -332,7 +332,6 @@ module.exports = [
     // Not a tool of `quilltap mcp`: it reads and writes a host folder.
     mcp: false,
     output: 'SyncReport',
-    aliases: [{ spelling: 'sync' }],
     examples: [
       'quilltap stores sync Lore ~/Documents/lore --dry-run --instance Sandbox',
       'quilltap stores sync Lore ~/Documents/lore --prefer disk --instance Sandbox',

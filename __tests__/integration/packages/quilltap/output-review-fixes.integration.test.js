@@ -8,7 +8,7 @@
  * - what `instances restore-key` rests on (the proof table) is its preview,
  *   shown in every output mode; since Phase 4 the guard (§5.5) replaces its
  *   confirmation questions, so without --write it changes nothing and exits 2;
- * - the `--lock-override` warning about a live holder always prints on stderr.
+ * - the `lock override` warning about a live holder always prints on stderr.
  */
 
 const fs = require('fs');
@@ -28,7 +28,7 @@ describe('large output', () => {
 
   it('prints a 200,000-row raw SQL table', () => {
     const sql = 'WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE x<200000) SELECT x FROM c';
-    const r = spawnSync(process.execPath, [BIN, 'db', sql, '-d', fixture.root], {
+    const r = spawnSync(process.execPath, [BIN, 'db', 'sql', sql, '-d', fixture.root], {
       encoding: 'utf8', env: env(), maxBuffer: 64 * 1024 * 1024,
     });
     expect(r.stderr).not.toMatch(/Maximum call stack/);
@@ -141,7 +141,7 @@ describe('restore-key shows what it rests on, whatever the output mode, and writ
   });
 });
 
-describe('--lock-override always warns about a live holder', () => {
+describe('lock override always warns about a live holder', () => {
   let root;
   beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'qtap-override-warn-'));
@@ -155,7 +155,7 @@ describe('--lock-override always warns about a live holder', () => {
   afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
   it.each([[['-q']], [['--json']], [['--json', '-q']]])('%j', (extra) => {
-    const r = spawnSync(process.execPath, [BIN, 'db', '--lock-override', '-d', root, ...extra], { encoding: 'utf8', env: env() });
+    const r = spawnSync(process.execPath, [BIN, 'lock', 'override', '--write', '-d', root, ...extra], { encoding: 'utf8', env: env() });
     expect(r.status).toBe(0);
     expect(r.stderr).toContain(`WARNING: Overriding lock held by live process (PID ${process.pid}, local).`);
     if (extra.includes('--json')) {

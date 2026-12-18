@@ -2,7 +2,7 @@
 
 /**
  * The nearest match to a mistyped word, for the parser's "Did you mean"
- * (lib/cli/args.js) and the old-spelling resolver (lib/cli/aliases.js).
+ * (lib/cli/args.js).
  */
 
 function editDistance(a, b) {

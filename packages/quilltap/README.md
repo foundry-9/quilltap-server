@@ -117,10 +117,10 @@ With `--json`, which every command but `start`, `db repl` and `mcp` takes, stdou
 ```json
 {
   "ok": true,
-  "command": "db chats",
+  "command": "chats ls",
   "instance": { "name": "Sandbox", "source": "instance-flag" },
   "data": [
-    { "id": "cf51…", "title": "Sunday Coffee", "chatType": "salon", "messageCount": 12, "lastMessageAt": "2026-12-06T05:09:12.000Z", "projectId": null }
+    { "id": "cf51…", "title": "Sunday Coffee", "chatType": "salon", "messageCount": 12, "lastMessageAt": "2026-12-06T05:09:12.000Z", "project": null, "participants": [{ "name": "Lorian", "controlledBy": "llm" }] }
   ],
   "page": { "limit": 50, "offset": 0, "returned": 1, "total": 1, "more": false, "next": null },
   "warnings": []
@@ -168,7 +168,7 @@ A server 5xx is `SERVER_ERROR` (1). One exception: `quilltap start` exits with t
 
 What a few commands return when they fail: `db integrity`, `memories validate` and `themes validate` exit 8 with their report in `error.details`, and so do `themes install`/`export` when the bundle fails validation; `stores sync` (1 or 7), `db backup` (1) and `file-verify` (1) also carry their report in `error.details`. `themes update` and `themes registry refresh` exit 1 when any theme or registry failed. `dev memory-diff` exits 1 when the server's extraction stops with a fatal error. `migrations run` without `--dry-run` exits 2 (`UNKNOWN_COMMAND`, pointing at `migrations pending`). Semantic search's embedding errors, a binary `stores read` to a terminal and a corrupt lock file exit 1. A guarded command without `--write` exits 2 (`WRITE_REQUIRED`), and any write under `--read-only` exits 2 (`READ_ONLY`); see [Effect classes and the `--write` guard](#effect-classes-and-the---write-guard).
 
-**Lists.** `db find`, `db chats`, `db logs`, `db memories`, `characters status`, `stores find`, `memories ls`, `memories find`, `memories grep` and `plugins ls` are lists. They take `--limit <n>` (default 50), `--offset <n>` and `--all`, and their envelope carries `page`: `{ limit, offset, returned, total, more, next }`. `next` is `{ "offset": N }` when `more` is true, else null; `total` is null where counting would cost a second full query (`memories grep`). `--limit 0` returns no rows and still counts them; its page has `more: false` and `next: null`, so a script that follows `next` stops. In text mode a list with more rows adds one line on stderr saying how to get the next page. Other commands keep their own bounds (`stores grep --max`, `stores tree --max-nodes`, `logs --tail`, `memories grep --semantic --top`).
+**Lists.** `chats ls`, `db find`, `db logs`, `db memories`, `characters status`, `stores find`, `memories ls`, `memories find`, `memories grep` and `plugins ls` are lists. They take `--limit <n>` (default 50), `--offset <n>` and `--all`, and their envelope carries `page`: `{ limit, offset, returned, total, more, next }`. `next` is `{ "offset": N }` when `more` is true, else null; `total` is null where counting would cost a second full query (`memories grep`). `--limit 0` returns no rows and still counts them; its page has `more: false` and `next: null`, so a script that follows `next` stops. In text mode a list with more rows adds one line on stderr saying how to get the next page. Other commands keep their own bounds (`stores grep --max`, `stores tree --max-nodes`, `logs --tail`, `memories grep --semantic --top`).
 
 **Long text and BLOBs.** In a list's JSON, a string over 2,000 characters is cut to 2,000 with `… [+N chars]` appended, and one `TRUNCATED_TEXT` warning counts the cut fields. Table cells are cut at 120 characters. `--full` lifts both. A single record (`db message`, `db log`, `memories show`, `stores read`) is never cut. A BLOB (an embedding, an image) prints as `{ "blob": { "bytes": 5287 } }` in JSON and `<blob 5287 bytes>` in a table; `--blobs base64` or `--blobs hex` adds the bytes, uncut. Compressed text columns are decoded first, as before.
 
@@ -176,7 +176,7 @@ What a few commands return when they fail: `db integrity`, `memories validate` a
 
 `logs -f --json` is the one stream: it writes one JSON object per line (NDJSON) with no envelope.
 
-Example: `quilltap db chats --instance Sandbox --json | jq -r '.data[].title'`.
+Example: `quilltap chats ls --instance Sandbox --json | jq -r '.data[].title'`.
 
 ### Effect classes and the `--write` guard
 
@@ -208,7 +208,7 @@ The previews: `db sql` runs the statement inside a transaction, reports `changes
 
 ### Old spellings
 
-4.17 renamed some commands. Each old spelling still runs its new command until 4.20.0, after one line on stderr: `"quilltap <old>" is now "quilltap <new>"; the old spelling stops working in 4.20.0.` Under `--json` that is a `DEPRECATED_ALIAS` warning in the envelope (never in `data`), and `--quiet` silences it.
+4.17 renamed some commands. Each old spelling ran its new command through 4.19, after a one-line notice (`DEPRECATED_ALIAS` under `--json`). **4.20.0 removed them**: an old spelling is now a usage error (exit 2: `UNKNOWN_COMMAND`, `UNKNOWN_FLAG`, or `BAD_VALUE` for `--format json`) and runs nothing. Use the new spelling:
 
 | Old | New |
 |---|---|
@@ -229,7 +229,7 @@ The previews: `db sql` runs the statement inside a transaction, reports `changes
 
 `--passphrase <pass>` still works but is no longer shown in help or offered by completion, and it has no end date. Each use prints one line on stderr — `Warning: A passphrase given with --passphrase can be seen by other users of this computer and is kept in your shell history. Use --passphrase-file <path> or set QUILLTAP_DB_PASSPHRASE instead.` — which never contains the passphrase; under `--json` it is a `PASSPHRASE_ON_COMMAND_LINE` warning in the envelope, and `--quiet` silences it. `--passphrase-file <path>` reads the passphrase from a file: its content, with one trailing newline (`\n` or `\r\n`) removed and nothing else trimmed. A file that cannot be read, an empty one, or both flags on one line exits 2. Either flag wins over `QUILLTAP_DB_PASSPHRASE` and a passphrase stored in the instance registry.
 
-`docs` is a permanent second name for `stores`, as `docs ls`'s `dir` and the `instances` synonyms (`ls`, `where`, `create`, `rm`, `delete`, `passphrase`, `rebuild-key`) are; they print nothing. A word after `db` that is neither a command nor SQL (a word with a space, or one SQL keyword such as `VACUUM`) exits 2 and names the nearest command. `migrations run` without `--dry-run` exits 2 and points at `migrations pending`.
+`docs` is a permanent second name for `stores`, as `docs ls`'s `dir` and the `instances` synonyms (`ls`, `where`, `create`, `rm`, `delete`, `passphrase`, `rebuild-key`) are; they print nothing. A word after `db` that is not one of its commands exits 2 (`UNKNOWN_COMMAND`) and, when one is close, names the nearest command; SQL always goes after `db sql`. `migrations run`, with or without `--dry-run`, exits 2 and points at `migrations pending`.
 
 ### Colour
 
@@ -344,7 +344,7 @@ quilltap db memories --character Lorian [--about Riya] [--source AUTO] [--tier h
 quilltap characters status               # Per-character vault readiness (--id, --diverged, --blocked)
 ```
 
-For chats, characters, settings, jobs and profiles, the [read verbs](#chats-characters-settings-jobs-and-profiles) are easier: `db chats` is now `chats ls` (the old spelling runs it after a notice), and `db memories` prints a one-line pointer to `quilltap memories ls`, which has more filters.
+For chats, characters, settings, jobs and profiles, the [read verbs](#chats-characters-settings-jobs-and-profiles) are easier: `chats ls` lists chats (`db chats` was its name before 4.17), and `db memories` prints a one-line pointer to `quilltap memories ls`, which has more filters.
 
 SQLite columns are **camelCase**, mirroring the Zod/TypeScript types — `createdAt`, `updatedAt`, `chatType`, `messageCount`, `projectId`, *not* `created_at`. When in doubt, run `quilltap db schema <table>`.
 
@@ -389,7 +389,7 @@ quilltap db integrity llm-logs              # one DB; exit 0 ok, 8 issues, 1 ope
 
 `backup` and `integrity` are safe to run while the server is up (`backup` writes files, so `--read-only` refuses it); `optimize` rewrites the files, so it needs `--write`, and refuses while a live lock is held (see [Locking](#locking)). Backups default to `<instance>/data/backups/<timestamp>/` and inherit the source's encryption key transparently. With `--json`, `optimize`, `backup` and `integrity` print one envelope and nothing else. `integrity` exits 8 when a database reports issues and 1 when one cannot be opened (the report is then `error.details`); `backup` exits 1 when any snapshot failed; `optimize` exits 1 when a database could not be opened or a step (`VACUUM`, `ANALYZE`, `PRAGMA optimize`) failed, with the per-database report in `error.details` (the other databases are still optimized), and 5 while the lock is held.
 
-Every verb takes the global `--json` (the [envelope](#output-and-exit-codes)); `find`, `chats`, `logs`, `memories` and `characters [status]` are lists, with `--limit N` (default 50; `characters status` was unbounded), `--offset N` and `--all`. Each verb accepts only its own flags, after the verb: a misspelt one (`--limt`) is refused with "Unknown flag", a verb flag before the verb (`db --last 5 messages`) is refused too, both with exit status 2, and a flag that takes no value (`--json`, `--full`, `--rendered`, `--write`) never swallows the word after it. The global flags (`--port`/`-p`, `--instance`/`-i`, `--data-dir`/`-d`, `--passphrase-file`, `--json`, `--quiet`, `--full`, `--blobs`) may sit anywhere on a `db` line. Raw SQL's `--json` rows are the envelope's `data`; a BLOB column prints as `{ "blob": { "bytes": N } }` unless `--blobs base64|hex` asks for the bytes. A SQL error exits 1 (`SQL_ERROR`); a missing database file 3. `quilltap db` alone prints its help. Names are case-insensitive; aliases are searched alongside character names. A name that matches nothing exits 3; an ambiguous one prints all candidates and exits 4.
+Every verb takes the global `--json` (the [envelope](#output-and-exit-codes)); `find`, `logs` and `memories` are lists, with `--limit N` (default 50), `--offset N` and `--all`. Each verb accepts only its own flags, after the verb: a misspelt one (`--limt`) is refused with "Unknown flag", a verb flag before the verb (`db --last 5 messages`) is refused too, both with exit status 2, and a flag that takes no value (`--json`, `--full`, `--rendered`, `--write`) never swallows the word after it. The global flags (`--port`/`-p`, `--instance`/`-i`, `--data-dir`/`-d`, `--passphrase-file`, `--json`, `--quiet`, `--full`, `--blobs`) may sit anywhere on a `db` line. Raw SQL's `--json` rows are the envelope's `data`; a BLOB column prints as `{ "blob": { "bytes": N } }` unless `--blobs base64|hex` asks for the bytes. A SQL error exits 1 (`SQL_ERROR`); a missing database file 3. `quilltap db` alone prints its help. Names are case-insensitive; aliases are searched alongside character names. A name that matches nothing exits 3; an ambiguous one prints all candidates and exits 4.
 
 ### Raw SQL, tables, counts and the REPL
 
@@ -776,7 +776,7 @@ quilltap migrations status        # Counts: in-source vs recorded-applied vs not
 quilltap migrations pending       # Just the not-recorded list
 ```
 
-`--json` works on both. `migrations run --dry-run` is an old spelling of `migrations pending`; `migrations run` alone exits 2. Run from a source checkout, the CLI reads the migration list live from `migrations/scripts/`; an npm-installed CLI uses the list bundled with its release, so it reports the migrations that version of Quilltap contains. "Not yet recorded" may include migrations that were checked at a server start and had nothing to do: the server records a migration only when it runs it, so those stay on the list after every start. The CLI can't run those checks, so it can't tell "had nothing to do" from "will run at the next start"; `pending` says so above its list.
+`--json` works on both. `migrations run` exits 2 and points at `migrations pending` (before 4.20.0, `migrations run --dry-run` ran it). Run from a source checkout, the CLI reads the migration list live from `migrations/scripts/`; an npm-installed CLI uses the list bundled with its release, so it reports the migrations that version of Quilltap contains. "Not yet recorded" may include migrations that were checked at a server start and had nothing to do: the server records a migration only when it runs it, so those stay on the list after every start. The CLI can't run those checks, so it can't tell "had nothing to do" from "will run at the next start"; `pending` says so above its list.
 
 ## File Verification
 

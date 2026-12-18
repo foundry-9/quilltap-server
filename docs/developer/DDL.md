@@ -83,8 +83,8 @@ npx quilltap db find chat "physical prompts"
 npx quilltap db find project "Quilltap"
 
 # Drill-down — pass a name OR a UUID; the CLI does the right thing
-npx quilltap db chats --character Friday                    # Containing a character
-npx quilltap db chats --project "Quilltap"                  # In a project
+npx quilltap chats ls --character Friday                    # Containing a character
+npx quilltap chats ls --project "Quilltap"                  # In a project
 npx quilltap db messages --chat <id|title> --last 50 --full
 npx quilltap db logs --chat <id|title>                      # LLM logs for a chat
 npx quilltap db logs --message <id>                         # LLM logs for one message

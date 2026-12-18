@@ -11,9 +11,11 @@
  * Phase 4 (S4.P4) renamed commands (`docs` → `stores`, `sync` → `stores
  * sync`, `db characters` → `characters`, the diagnostics → `dev`, raw `db`'s
  * flags → `db sql|tables|count|repl` and `lock`). The recorded lines are the
- * old spellings, which are now hidden aliases: each still reaches its new
- * command, with what the old one received, so this file also pins the
- * aliases. The catalogue's own examples use the new spellings.
+ * old spellings, which ran as hidden aliases through 4.19 and stopped in
+ * 4.20.0. Each recorded line is put in its current spelling (`currentArgv`)
+ * before it is parsed, so the file still pins that the renamed command gets
+ * what the old one received. The catalogue's own examples use the new
+ * spellings.
  */
 
 'use strict';
@@ -38,6 +40,31 @@ function globalsOf(g) {
   return { dataDir: g.dataDir || '', instance: g.instance || '', passphrase: g.passphrase || '' };
 }
 
+const CHARACTER_VERBS = ['status', 'archives', 'archive', 'rehydrate', 'export'];
+const DIAGNOSTICS = ['memory-diff', 'recall-replay', 'anchor-probe'];
+
+/**
+ * A recorded line in today's spelling: the word renames of Phase 4 and
+ * Phase 6, raw `db`'s flags as the commands they became, and `migrations run
+ * --dry-run` as `migrations pending`.
+ */
+function currentArgv(argv) {
+  const [first, second, ...rest] = argv;
+  if (first === 'sync') return ['stores', ...argv];
+  if (DIAGNOSTICS.includes(first)) return ['dev', ...argv];
+  if (first === 'migrations' && second === 'run') return ['migrations', 'pending', ...rest.filter((w) => w !== '--dry-run')];
+  if (first !== 'db') return argv;
+  if (second === 'chats') return ['chats', 'ls', ...rest];
+  if (second === 'characters') return ['characters', ...(CHARACTER_VERBS.includes(rest[0]) ? [] : ['status']), ...rest];
+  if (second === '--tables') return ['db', 'tables', ...rest];
+  if (second === '--count') return ['db', 'count', ...rest];
+  if (second === '--repl') return ['db', 'repl', ...rest];
+  if (second === '--lock-status') return ['lock', 'status', ...rest];
+  if (second === '--write') return ['db', 'sql', rest[0], '--write', ...rest.slice(1)];
+  // Anything else after `db` that is no verb of it was the SQL.
+  return loadCatalogue().nodes.has(`db ${second}`) ? argv : ['db', 'sql', second, ...rest];
+}
+
 /** What the new parser hands a command, in the shape the old parsers gave it. */
 /** The old namespace and words of a command Phase 4 renamed. */
 function oldPath(parsed, argv) {
@@ -50,12 +77,12 @@ function oldPath(parsed, argv) {
     return ['db', 'characters', ...(rest[0] === 'status' && sub !== 'status' ? [] : rest)];
   }
   if (ns === 'lock' || (ns === 'db' && ['sql', 'tables', 'count', 'repl'].includes(rest[0]))) return ['db'];
-  // Phase 6 (S4.P6): `db chats` is the hidden old spelling of `chats ls`.
+  // Phase 6 (S4.P6): `db chats` became `chats ls`.
   if (ns === 'chats' && rest[0] === 'ls' && argv.includes('db')) return ['db', 'chats'];
   return [ns, ...rest];
 }
 
-/** Raw `db`'s old options, from the new command a raw-db spelling reached. */
+/** Raw `db`'s old options, from the command a raw-db line became. */
 function legacyDbOptions(parsed) {
   const f = parsed.flags;
   const name = parsed.entry.name;
@@ -65,7 +92,7 @@ function legacyDbOptions(parsed) {
     showTables: name === 'db tables',
     countTable: name === 'db count' ? parsed.args[0] : '',
     repl: name === 'db repl',
-    // `db --lock-override` reaches `lock override --write`; it never wrote.
+    // `db --lock-override` became `lock override --write`; it never wrote.
     writable: Boolean(f.write) && name !== 'lock override',
     sql: name === 'db sql' ? parsed.args[0] : '',
     lockStatus: name === 'lock status',
@@ -177,8 +204,8 @@ function inOldShape(parsed, argv) {
  * Each is applied to the recorded old value before comparing.
  */
 const KNOWN_DIFFERENCES = {
-  // `migrations run --dry-run` is the old spelling of `migrations pending`
-  // (Phase 4), which takes no --dry-run.
+  // `migrations run --dry-run` became `migrations pending` (Phase 4), which
+  // takes no --dry-run.
   'quilltap migrations run --dry-run --json --instance Sandbox': (old) => ({
     ...old,
     flags: { ...old.flags, dryRun: false },
@@ -303,21 +330,31 @@ describe('every runnable command has an example that reaches it', () => {
 
 describe('the fixture still covers every command it recorded', () => {
   // The catalogue's examples moved to the new spellings in Phase 4; the
-  // recorded lines are the old ones, and each still reaches a command.
+  // recorded lines are the old ones, and each, respelled, reaches a command.
   it('every recorded line parses to a command of the catalogue', () => {
     const { byName } = loadCatalogue();
     for (const record of FIXTURE.examples) {
-      const parsed = parse(record.argv);
+      const parsed = parse(currentArgv(record.argv));
       expect(parsed.help).toBe(false);
       expect(byName.get(parsed.entry.name)).toBe(parsed.entry);
     }
   });
 });
 
+describe('a recorded old spelling no longer runs (they stopped in 4.20.0)', () => {
+  const old = FIXTURE.examples.filter((r) => currentArgv(r.argv) !== r.argv && r.command !== 'migrations run');
+  it('the fixture holds old spellings to check', () => {
+    expect(old.length).toBeGreaterThan(0);
+  });
+  it.each(old.map((r) => [r.example, r]))('%s', (_example, record) => {
+    expect(() => parse(record.argv)).toThrow(expect.objectContaining({ usage: true, exitCode: 2 }));
+  });
+});
+
 describe('the new parser hands each module what the old ones did', () => {
   it.each(FIXTURE.examples.map((r) => [r.example, r]))('%s', (example, record) => {
     expect(exampleArgv(example)).toEqual(record.argv);
-    const parsed = parse(record.argv);
+    const parsed = parse(currentArgv(record.argv));
     expect(parsed.entry.name).toBe(RAW_DB[example] || RENAMED[record.command] || record.command);
     const fix = KNOWN_DIFFERENCES[example] || ((old) => old);
     const old = JSON.parse(JSON.stringify(record.old));

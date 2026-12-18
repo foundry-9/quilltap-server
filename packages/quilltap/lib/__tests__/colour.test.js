@@ -3,7 +3,7 @@
  * it off (#495).
  *
  * Escapes were hard-coded in twelve files, and only `logs`, `memories` and
- * `sync` checked whether stdout was a terminal; `db --lock-status` piped into
+ * `sync` checked whether stdout was a terminal; `lock status` piped into
  * a file carried `ESC[31m`. Every escape now comes from `lib/cli/colour.js`.
  */
 
@@ -118,7 +118,7 @@ describe('only lib/cli/colour.js spells an escape', () => {
   });
 });
 
-describe('db --lock-status through a pipe', () => {
+describe('lock status through a pipe', () => {
   let root;
 
   beforeEach(() => {
@@ -139,14 +139,14 @@ describe('db --lock-status through a pipe', () => {
   afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
   it('carries no escape', () => {
-    const r = spawnSync(process.execPath, [BIN, 'db', '--lock-status', '--data-dir', root], { encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [BIN, 'lock', 'status', '--data-dir', root], { encoding: 'utf8' });
     expect(r.status).toBe(0);
     expect(r.stdout).toContain('STALE');
     expect(r.stdout).not.toContain('\x1b');
   });
 
   it('accepts --no-color', () => {
-    const r = spawnSync(process.execPath, [BIN, '--no-color', 'db', '--lock-status', '--data-dir', root], { encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [BIN, '--no-color', 'lock', 'status', '--data-dir', root], { encoding: 'utf8' });
     expect(r.status).toBe(0);
     expect(r.stdout).toContain('STALE');
     expect(r.stdout).not.toContain('\x1b');
