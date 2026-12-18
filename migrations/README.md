@@ -32,7 +32,13 @@ instrumentation.ts
 - No configuration required
 - Migrations run automatically on startup
 
-**Upgrading from legacy versions**: Deployments running v2.6.0 or earlier must be upgraded to v2.7.0 first before upgrading to newer versions. Legacy migrations (v2.0.0–v2.6.x) are no longer included in the codebase; only v2.7.0+ migrations are available.
+**Upgrading from legacy versions**: Before 2.8.0, Quilltap stored its data in MongoDB; 2.8.0 made SQLite the only backend and removed MongoDB support. The path from an old installation is:
+
+1. **v2.6.x or earlier → v2.7.x.** Start the installation once with a 2.7 release, which runs the pre-2.7 migrations (2.0.0–2.6.x, including `migrate-json-to-mongodb`). Those migrations are no longer in this codebase.
+2. **v2.7.x MongoDB → SQLite.** Run the standalone converter `npx @quilltap/mongodb-to-sqlite --mongo-uri <uri> --output <path>` (source: [foundry-9/quilltap-mongodb-to-sqlite](https://github.com/foundry-9/quilltap-mongodb-to-sqlite); `--dry-run` counts records without writing, `--db-name` defaults to `quilltap`). It writes a 2.8-shape, unencrypted `quilltap.db`.
+3. **SQLite → current.** Put that file at `<data dir>/data/quilltap.db` and start the current version. The migrations here bring it forward from 2.8.0, and the start-up encryption converter encrypts it.
+
+Any SQLite database (2.8.0 or later) needs only step 3.
 
 ## Directory Structure
 

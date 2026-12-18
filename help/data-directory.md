@@ -76,7 +76,7 @@ To move the old folder to the default location:
 3. Move the whole `.quilltap` folder to that place and rename it `Quilltap`, so it takes the place of the default folder. Move everything in it together: `data`, `files`, `logs` and the rest.
 4. Start Quilltap.
 
-Back up the old folder before you move it. The first start after a move from a version that old takes longer than usual, because Quilltap updates the database in many steps. An installation older than 2.7 must be opened with Quilltap 2.7 first, and then with the current version.
+Back up the old folder before you move it. The first start after a move from a version that old takes longer than usual, because Quilltap updates the database in many steps. If your old installation kept its data in MongoDB, as every version before 2.8 did, convert the database first. See the **Upgrade from a MongoDB installation** section below.
 
 If you do not want the old data, delete the `.quilltap` folder, or put an empty file named `.MIGRATED` in `.quilltap/data`. Either one stops the notice. The notice also stops once your new installation has grown to a tenth of the size of the old one.
 
@@ -85,6 +85,30 @@ Quilltap never copies data from the folder you start it in. Older versions looke
 The three databases always live in the `data/` folder of the data directory. Older versions of Quilltap also accepted `SQLITE_PATH`, `SQLITE_MOUNT_INDEX_PATH` and `SQLITE_LLM_LOGS_PATH` to place one database file somewhere else, but parts of Quilltap ignored them, so they are no longer supported. If one of them points anywhere other than the database's own file in `data/`, Quilltap refuses to start and its startup screen says which variable to remove. To keep your data, move the file into `data/` (or move the whole data directory and point `QUILLTAP_DATA_DIR` at it), then unset the variable.
 
 Do not run one data directory from two copies of Quilltap at once. The folder is locked while an instance uses it. Putting a data directory inside a cloud-sync folder such as iCloud or Dropbox is risky: files that are only partly downloaded can make the databases unreadable. Keep the live folder on a local disk and sync copies of your backups instead.
+
+## Upgrade from a MongoDB installation
+
+Quilltap 2.7 and earlier kept characters, chats and settings in a MongoDB database. Since version 2.8, Quilltap keeps them in a database file named `quilltap.db` and cannot read MongoDB at all. A separate command-line tool, `@quilltap/mongodb-to-sqlite`, copies a Quilltap 2.7 MongoDB database into a `quilltap.db` file that the current version can open. You need Node.js installed to run it with `npx`.
+
+1. If your installation is older than 2.7, start it once with Quilltap 2.7 and then quit. The tool reads only the 2.7 layout, and 2.7 updates older data to it.
+2. Make sure MongoDB is running, and back up the MongoDB database.
+3. Check what will be copied. This counts the records and writes nothing:
+
+   ```
+   npx @quilltap/mongodb-to-sqlite --mongo-uri "mongodb://localhost:27017" --dry-run
+   ```
+
+   The tool reads the database named `quilltap`. If yours has another name, add `--db-name <name>`. If MongoDB needs a user name and password, put them in the address: `mongodb://user:password@host:27017`.
+4. Quit Quilltap, then write the file into the `data` folder of your data directory. If a `quilltap.db` is already there, rename it first so you can go back to it.
+
+   ```
+   npx @quilltap/mongodb-to-sqlite --mongo-uri "mongodb://localhost:27017" --output ~/.quilltap/data/quilltap.db
+   ```
+
+   Add `--verbose` to see each step.
+5. Start Quilltap. The first start takes longer than usual, because Quilltap updates the database in many steps and then encrypts it (see [Database Protection](database-protection.md)).
+
+The tool copies only the database. Keep the rest of the old data folder, such as `files`, with it, and follow the steps in the **Move an installation from before Quilltap 2.8** section above if the folder is moving.
 
 ## Docker
 
