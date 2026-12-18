@@ -3,8 +3,10 @@
  *
  * Model-written ```svg blocks and Graphviz output both pass through here
  * before they reach the page. Mermaid's own output does not: it is produced
- * under `securityLevel: 'strict'`, which sanitizes labels itself, and its
- * scoped `<style>` element is load-bearing.
+ * under `securityLevel: 'strict'`, and Mermaid 13 writes labels as SVG text
+ * only — no HTML, no `<style>`, no `<foreignObject>`, no script URLs. It does
+ * keep what this door strips from the others: `http(s)` links and image
+ * shapes.
  *
  * What is stripped, and why:
  *  - `<script>`, every `on*` handler, `javascript:` URLs — script execution.
