@@ -12,6 +12,8 @@
  *   empty (nothing to protect, so a fresh database drops it on its first boot),
  * - shouldRun() still answers false while a row belongs to a character with
  *   no vault: the projection skipped it, so the table is its only home (#742),
+ *   and while a character's vault is not proven to hold its rows (#761; the
+ *   proof itself is pinned in wardrobe-late-vault.test.ts),
  * - run() snapshots the rows to a JSON backup before dropping, then drops the
  *   index and the table; an empty table leaves no snapshot file (#752).
  */
@@ -57,6 +59,15 @@ jest.mock('../../../../../migrations/lib/database-utils', () => ({
   sqliteTableExists: (name: string) => mockSqliteTableExists(name),
   sqliteColumnExists: (table: string, column: string) => mockSqliteColumnExists(table, column),
   querySQLite: (sql: string, params?: unknown[]) => mockQuerySQLite(sql, params),
+  openMountIndexDbIfPresent: () => null,
+}));
+
+// Which owning characters the evidence check reports as unproven (per test).
+let unprovenOwners: { vaultless: string[]; unprojected: string[] } = { vaultless: [], unprojected: [] };
+let mockOwnersUnproven = jest.fn<() => { vaultless: string[]; unprojected: string[] }>();
+jest.mock('../../../../../migrations/lib/wardrobe-projection-evidence', () => ({
+  groupRowIdsByCharacter: () => new Map([['c1', new Set(['w1'])]]),
+  wardrobeOwnersUnproven: () => mockOwnersUnproven(),
 }));
 
 let mockBaseDataDir = '';
@@ -69,8 +80,6 @@ let flagWardrobeFolder = 'true';
 let flagSharedMoved = 'true';
 // Rows the table holds, as the emptiness probe sees them.
 let wardrobeRowCount = 1;
-// Whether some row belongs to a character that has no vault.
-let vaultlessCharacterHasRows = false;
 
 describe('drop-wardrobe-items-table-v1 migration', () => {
   let migration: typeof import('@/migrations/scripts/drop-wardrobe-items-table-v1');
@@ -83,7 +92,8 @@ describe('drop-wardrobe-items-table-v1 migration', () => {
     flagWardrobeFolder = 'true';
     flagSharedMoved = 'true';
     wardrobeRowCount = 1;
-    vaultlessCharacterHasRows = false;
+    unprovenOwners = { vaultless: [], unprojected: [] };
+    mockOwnersUnproven = jest.fn(() => unprovenOwners);
 
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'drop-wardrobe-test-'));
     mockBaseDataDir = tmpDir;
@@ -94,9 +104,6 @@ describe('drop-wardrobe-items-table-v1 migration', () => {
     mockQuerySQLite = jest
       .fn<(sql: string, params?: unknown[]) => Array<{ value: string }>>()
       .mockImplementation((sql, params) => {
-        if (/JOIN characters/.test(sql)) {
-          return vaultlessCharacterHasRows ? [{ value: '1' }] : [];
-        }
         if (/FROM wardrobe_items/.test(sql)) {
           return wardrobeRowCount > 0 ? [{ value: '1' }] : [];
         }
@@ -171,12 +178,24 @@ describe('drop-wardrobe-items-table-v1 migration', () => {
     });
 
     it('returns false, flags set, while a row belongs to a character with no vault', async () => {
-      vaultlessCharacterHasRows = true;
+      unprovenOwners = { vaultless: ['c1'], unprojected: [] };
+      expect(await migration.dropWardrobeItemsTableMigration.shouldRun()).toBe(false);
+    });
+
+    it('returns false, flags set, while a character has a vault that does not hold its rows', async () => {
+      unprovenOwners = { vaultless: [], unprojected: ['c1'] };
+      expect(await migration.dropWardrobeItemsTableMigration.shouldRun()).toBe(false);
+    });
+
+    it('returns false rather than throwing when the vaults cannot be checked', async () => {
+      mockOwnersUnproven = jest.fn(() => {
+        throw new Error('mount index unreadable');
+      });
       expect(await migration.dropWardrobeItemsTableMigration.shouldRun()).toBe(false);
     });
 
     it('does not ask about vaults when characters has no vault column', async () => {
-      vaultlessCharacterHasRows = true;
+      unprovenOwners = { vaultless: ['c1'], unprojected: [] };
       mockSqliteColumnExists.mockReturnValue(false);
       expect(await migration.dropWardrobeItemsTableMigration.shouldRun()).toBe(true);
     });

@@ -406,14 +406,28 @@ sync-back machinery were removed and the table itself was dropped by
 `<instance>/backup/pre-drop-wardrobe-items.json` before the drop (plain JSON,
 outside the encrypted database). `remove-wardrobe-items-snapshot-v1` (4.20,
 #752) runs after it in the same start and removes that file, unless a row in
-it belongs to a character that has no vault or got one only after the
-snapshot was written: then the file may be the only copy of that wardrobe,
-and it is kept and the user is told once. The drop's
+it belongs to a character that has no vault, or whose vault is not proven to
+hold its rows: then the file may be the only copy of that wardrobe, and it is
+kept and the user is told once. The drop's
 `shouldRun` is gated behind **both** population flags in `instance_settings`
 (`wardrobe_folder_migrated_v1` and `shared_wardrobe_moved_to_general_v1`) so the
 table can never be dropped before the one-time vault-population startup tasks
 have completed (a two-startup sequence: migrations run before startup tasks, so
 the flags are set on one startup and the table is dropped on the next).
+
+The flags alone do not say every row was projected: the projection
+(`lib/startup/refresh-vault-wardrobe.ts`) skips a character that has no vault
+and sets its flag anyway. The drop therefore also waits while a row belongs to
+a living character that has no vault (#742) or whose vault is not proven to
+hold its rows (#761). The proof, shared by the drop and the snapshot removal
+(`migrations/lib/wardrobe-projection-evidence.ts`), is either the character's
+id in `instance_settings['wardrobe_folder_projected_characters_v1']` or a
+garment file under the vault's `Wardrobe/` folder whose frontmatter `id` is one
+of the character's rows. A vault's existence or age proves nothing: a
+character skipped by the projection can be given a vault afterwards. The
+projection's catch-up pass runs at each start while the table still holds
+rows, adds such a character's rows to its vault (keeping what the vault
+already holds) and records the character, so the drop follows one start later.
 
 Wardrobe items now live exclusively as `Wardrobe/*.md` frontmatter files in the
 document store:
@@ -2092,6 +2106,7 @@ CREATE TABLE "instance_settings" (
 Known keys (others may be present from migrations / startup hooks):
 - `highest_app_version` — startup version guard (string).
 - `wardrobe_folder_migrated_v1`, `wardrobe_json_refreshed_v1` — one-shot startup migration flags ("true").
+- `wardrobe_folder_projected_characters_v1` (4.20+) — JSON array of character ids whose legacy `wardrobe_items` rows the vault wardrobe projection put in their vault. Written by `lib/startup/refresh-vault-wardrobe.ts` (the first pass, then the catch-up pass for a character given its vault later); read by `drop-wardrobe-items-table-v1` and `remove-wardrobe-items-snapshot-v1` through `migrations/lib/wardrobe-projection-evidence.ts` (#761). Absent on a database projected before 4.20, where the vault's own garment files are the proof.
 - `maxConcurrentJobs` (4.7+) — integer 1–32, default 4. Global cap on how many background jobs of any type the dispatcher runs at once. Read fresh each claim cycle by `lib/background-jobs/host/job-dispatcher.ts` (`getMaxConcurrentJobs`), so a change applies within ~2 s without a restart; updated by `POST /api/v1/system/tools?action=job-concurrency` (surfaced as the "Simultaneous Labours" slider in the Tasks Queue card). Accessors in `lib/instance-settings/index.ts`.
 - `memoryMaintenance` (4.10+) — JSON: `{enabled: boolean, perCharacterCap: number, perCharacterCapOverrides: Record<characterId, number>, phases: {foldNearDuplicates: boolean, demote: boolean, retire: boolean}}` (caps 100–100,000; defaults off, 2000, `{}`, every phase on). Memory maintenance: whether the watermark and the daily sweep run `MEMORY_MAINTENANCE` jobs, the per-character cap on demotable memories and its per-character overrides, and which of the job's own phases a scheduled or watermark request may run (a phase asked for by hand runs regardless; consolidation has its own switch in `memoryConsolidation`). A value stored before `phases` existed reads with every phase on. Read through `resolveMemorySettings()` (`lib/memory/settings.ts`), whose `maintenance.capFor(characterId)` is the one cap resolver; updated by `POST /api/v1/memories?action=maintenance-config` (the Commonplace Book tab's Maintenance card). Moved here from `chat_settings.autoHousekeepingSettings` (for SINGLE_USER_ID) by `move-memory-maintenance-settings-v1`, which dropped the retired `mergeSimilar` / `autoMergeSimilarThreshold` on the way; a restore of an older backup derives it the same way. Schema: `MemoryMaintenanceSettingsSchema` in `lib/schemas/settings.types.ts`.
 - `memoryExtractionLimits` (4.4+) — JSON: `{enabled, maxPerHour, softStartFraction, softFloor}` (`maxPerHour` 1–10,000). Per-instance memory extraction rate limits, edited on the Extraction Grain card. Read by `lib/background-jobs/handlers/memory-extraction.ts` and the dry-run extraction route; updated by `POST /api/v1/memories?action=extraction-limits-config`. Migrated from `chat_settings.memoryExtractionLimits` for SINGLE_USER_ID by `migrate-extraction-knobs-to-instance-settings-v1`.

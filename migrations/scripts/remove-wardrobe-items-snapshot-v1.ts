@@ -8,15 +8,16 @@
  *
  * This waits until `wardrobe_items` is gone (the drop can take two starts),
  * then removes the file unless it may hold the only copy of a character's
- * wardrobe. The vault projection skips a character that has no vault and is
- * not repeated, and before #742 the drop went ahead anyway, so that
- * character's rows survive only in this file. A row is held elsewhere when
- * it has no owner (a shared item, moved into Quilltap General before the
- * drop), when its character no longer exists, or when its character's vault
- * was made before the snapshot was written. If any row fails that test (its
- * character has no vault, or got one only after the snapshot), or the file
- * or the mount index cannot be read, the file is left where it is and the
- * user is told once.
+ * wardrobe. The vault projection skips a character that has no vault, and
+ * before #742 the drop went ahead anyway, so that character's rows survive
+ * only in this file. A row is held elsewhere when it has no owner (a shared
+ * item, moved into Quilltap General before the drop), when its character no
+ * longer exists, or when its character's rows are proven to be in its vault:
+ * the projection recorded the character, or the vault holds one of the rows
+ * (`migrations/lib/wardrobe-projection-evidence.ts`). A vault's existence, or
+ * its age, is not proof: a vault made after the projection holds none of
+ * them (#761). If any character fails that test, or the file cannot be read,
+ * the file is left where it is and the user is told once.
  *
  * That is also why the drop still writes the file: this migration runs after
  * it in the same start, removes the file when it is redundant, and keeps it
@@ -34,15 +35,14 @@ import type { Database as DatabaseType } from 'better-sqlite3';
 import type { Migration, MigrationResult } from '../types';
 import { logger } from '../lib/logger';
 import { addMigrationWarning } from '../lib/warnings';
-import { reportProgress } from '../lib/progress';
 import {
   isSQLiteBackend,
   getSQLiteDatabase,
   sqliteTableExists,
   sqliteColumnExists,
   openMountIndexDbIfPresent,
-  tableExists,
 } from '../lib/database-utils';
+import { groupRowIdsByCharacter, wardrobeOwnersUnproven } from '../lib/wardrobe-projection-evidence';
 import {
   WARDROBE_ITEMS_SNAPSHOT,
   removeSnapshotDirIfEmpty,
@@ -59,7 +59,7 @@ export function reasonToKeepWardrobeSnapshot(
   mainDb: DatabaseType,
   mountDb: DatabaseType | null,
 ): string | null {
-  let payload: { droppedAt?: unknown; rows?: unknown };
+  let payload: { rows?: unknown };
   try {
     payload = JSON.parse(fs.readFileSync(snapshotPath, 'utf8'));
   } catch (error) {
@@ -67,52 +67,19 @@ export function reasonToKeepWardrobeSnapshot(
   }
   const rows = Array.isArray(payload?.rows) ? (payload.rows as Array<Record<string, unknown>>) : null;
   if (!rows) return 'it is not a snapshot this migration recognizes';
-  const droppedAt = typeof payload.droppedAt === 'string' ? Date.parse(payload.droppedAt) : NaN;
 
-  const ownerIds = new Set<string>();
-  for (let i = 0; i < rows.length; i++) {
-    const row = rows[i];
-    reportProgress(i + 1, rows.length, 'wardrobe rows');
-    if (typeof row?.characterId === 'string' && row.characterId) ownerIds.add(row.characterId);
-  }
-  if (ownerIds.size === 0) return null;
+  const rowIdsByCharacter = groupRowIdsByCharacter(rows);
+  if (rowIdsByCharacter.size === 0) return null;
 
   if (!sqliteTableExists('characters') || !sqliteColumnExists('characters', 'characterDocumentMountPointId')) {
     return 'the characters table cannot say which characters have a vault';
   }
-  const findCharacter = mainDb.prepare(
-    `SELECT "characterDocumentMountPointId" AS vaultId FROM "characters" WHERE "id" = ?`,
-  );
-  const vaultIds = new Map<string, string | null>();
-  let checked = 0;
-  for (const id of ownerIds) {
-    reportProgress(++checked, ownerIds.size, 'characters');
-    const character = findCharacter.get(id) as { vaultId: string | null } | undefined;
-    // A character that no longer exists owns nothing.
-    if (character) vaultIds.set(id, character.vaultId);
+  const { vaultless, unprojected } = wardrobeOwnersUnproven(mainDb, mountDb, rowIdsByCharacter);
+  if (vaultless.length > 0) return `${vaultless.length} character(s) with rows in it have no vault`;
+  if (unprojected.length > 0) {
+    return `the vault of ${unprojected.length} character(s) with rows in it holds none of them`;
   }
-  if (vaultIds.size === 0) return null;
-
-  const vaultless = [...vaultIds.values()].filter((vaultId) => !vaultId).length;
-  if (vaultless > 0) return `${vaultless} character(s) with rows in it have no vault`;
-  if (Number.isNaN(droppedAt)) return 'it does not say when it was written';
-  if (!mountDb || !tableExists(mountDb, 'doc_mount_points')) {
-    return 'the mount index is not there to say when each vault was made';
-  }
-
-  const findVault = mountDb.prepare(`SELECT "createdAt" AS createdAt FROM "doc_mount_points" WHERE "id" = ?`);
-  let madeAfter = 0;
-  let vaultsChecked = 0;
-  for (const vaultId of vaultIds.values()) {
-    reportProgress(++vaultsChecked, vaultIds.size, 'vaults');
-    const vault = findVault.get(vaultId) as { createdAt: string | null } | undefined;
-    const createdAt = vault?.createdAt ? Date.parse(vault.createdAt) : NaN;
-    // A vault made after the snapshot was not there for the projection.
-    if (Number.isNaN(createdAt) || createdAt >= droppedAt) madeAfter++;
-  }
-  return madeAfter > 0
-    ? `${madeAfter} character(s) with rows in it got a vault only after it was written, or their vault is gone`
-    : null;
+  return null;
 }
 
 export const removeWardrobeItemsSnapshotMigration: Migration = {

@@ -31,6 +31,14 @@
  * vault: those rows have been projected nowhere, and the table is their only
  * home (#742).
  *
+ * Nor is "has a vault" enough. A character skipped that way can be given a
+ * vault later, and the first pass of the projection is not repeated. The
+ * drop therefore waits until each owning character's rows are proven to be
+ * in its vault: the projection recorded the character, or the vault holds
+ * one of the rows (`migrations/lib/wardrobe-projection-evidence.ts`). The
+ * projection's catch-up pass, a startup task like the first, supplies that
+ * proof at the start after the vault appears (#761).
+ *
  * The JSON snapshot is a safety net only; nothing reads it. It is written
  * only when there are rows to keep, so an instance with nothing to snapshot
  * is not left with an empty file (#752).
@@ -48,7 +56,9 @@ import {
   sqliteTableExists,
   sqliteColumnExists,
   querySQLite,
+  openMountIndexDbIfPresent,
 } from '../lib/database-utils';
+import { groupRowIdsByCharacter, wardrobeOwnersUnproven } from '../lib/wardrobe-projection-evidence';
 import { getBaseDataDir } from '../../lib/paths';
 
 const WARDROBE_FOLDER_FLAG = 'wardrobe_folder_migrated_v1';
@@ -70,21 +80,41 @@ function isInstanceFlagSet(key: string): boolean {
 }
 
 /**
- * Whether any wardrobe row belongs to a character that has no vault: the
- * projection skipped it, so the row exists nowhere else.
+ * Why the table must stay, or null: a row belongs to a living character that
+ * has no vault, or whose vault is not proven to hold its rows.
  */
-function hasRowsOfVaultlessCharacters(): boolean {
+function reasonRowsAreOnlyHere(): string | null {
   if (!sqliteTableExists('characters') || !sqliteColumnExists('characters', 'characterDocumentMountPointId')) {
-    return false;
+    return null;
   }
-  return (
-    querySQLite<{ one: number }>(
-      `SELECT 1 AS one FROM wardrobe_items w
-         JOIN characters c ON c.id = w.characterId
-        WHERE c.characterDocumentMountPointId IS NULL
-        LIMIT 1`,
-    ).length > 0
+  const owned = querySQLite<{ id: string; characterId: string }>(
+    `SELECT id, characterId FROM wardrobe_items WHERE characterId IS NOT NULL`,
   );
+  if (owned.length === 0) return null;
+
+  let mountDb: ReturnType<typeof openMountIndexDbIfPresent> = null;
+  try {
+    mountDb = openMountIndexDbIfPresent();
+    const { vaultless, unprojected } = wardrobeOwnersUnproven(
+      getSQLiteDatabase(),
+      mountDb,
+      groupRowIdsByCharacter(owned),
+    );
+    if (vaultless.length > 0) return `${vaultless.length} character(s) with rows have no vault`;
+    if (unprojected.length > 0) {
+      return `${unprojected.length} character(s) with rows have a vault that does not hold them yet`;
+    }
+    return null;
+  } catch (error) {
+    // Unable to judge is not proof: the table stays, and the next start asks again.
+    return `the vaults could not be checked (${error instanceof Error ? error.message : String(error)})`;
+  } finally {
+    try {
+      mountDb?.close();
+    } catch {
+      // Best-effort close.
+    }
+  }
 }
 
 export const dropWardrobeItemsTableMigration: Migration = {
@@ -120,10 +150,13 @@ export const dropWardrobeItemsTableMigration: Migration = {
       return false;
     }
     // The folder flag is set even when the projection skipped a character
-    // for having no vault. Its rows are only here, so the table stays.
-    if (hasRowsOfVaultlessCharacters()) {
-      logger.warn('wardrobe_items still holds rows of a character with no vault; not dropping it', {
+    // for having no vault, and a vault made since proves nothing by itself.
+    // Rows not proven to be in a vault are only here, so the table stays.
+    const reason = reasonRowsAreOnlyHere();
+    if (reason) {
+      logger.warn('wardrobe_items still holds rows that are in no vault; not dropping it', {
         context: 'migration.drop-wardrobe-items-table',
+        reason,
       });
       return false;
     }
