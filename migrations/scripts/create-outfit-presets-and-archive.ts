@@ -25,7 +25,7 @@ function wardrobeItemsLackArchivedAt(): boolean {
 export const createOutfitPresetsAndArchiveMigration: Migration = {
   id: 'create-outfit-presets-and-archive-v1',
   description: 'Create outfit_presets table and add archivedAt to wardrobe_items',
-  introducedInVersion: '4.3.0',
+  introducedInVersion: '4.2.0',
   dependsOn: ['create-wardrobe-items-table-v1'],
 
   async shouldRun(): Promise<boolean> {

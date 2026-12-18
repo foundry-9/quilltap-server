@@ -22,7 +22,7 @@ import {
 export const createWardrobeItemsTableMigration: Migration = {
   id: 'create-wardrobe-items-table-v1',
   description: 'Create wardrobe_items table for modular wardrobe system',
-  introducedInVersion: '4.3.0',
+  introducedInVersion: '4.2.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

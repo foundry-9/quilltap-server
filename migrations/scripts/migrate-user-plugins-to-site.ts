@@ -159,7 +159,7 @@ function saveRegistry(dir: string, registry: PluginRegistry): void {
 export const migrateUserPluginsToSiteMigration: Migration = {
   id: 'migrate-user-plugins-to-site-v1',
   description: 'Migrate per-user plugins to site-wide plugins directory (single-user mode)',
-  introducedInVersion: '2.9.0',
+  introducedInVersion: '2.8.0',
   // A plugin that cannot be copied fails the run and is tried again at the
   // next start; nothing but the other plugin-directory move depends on this,
   // so start-up carries on meanwhile.

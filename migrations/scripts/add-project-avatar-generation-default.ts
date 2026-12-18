@@ -18,7 +18,7 @@ import {
 export const addProjectAvatarGenerationDefaultMigration: Migration = {
   id: 'add-project-avatar-generation-default-v1',
   description: 'Add defaultAvatarGenerationEnabled field to projects table',
-  introducedInVersion: '4.3.0',
+  introducedInVersion: '4.2.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

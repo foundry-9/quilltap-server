@@ -27,7 +27,7 @@ import {
 export const addDangerousContentFieldsMigration: Migration = {
   id: 'add-dangerous-content-fields-v1',
   description: 'Add dangerous content handling fields to chat_settings, connection_profiles, and image_profiles tables',
-  introducedInVersion: '2.11.0',
+  introducedInVersion: '2.10.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

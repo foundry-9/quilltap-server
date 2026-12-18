@@ -22,7 +22,7 @@ import {
 export const addHelpToolsFieldMigration: Migration = {
   id: 'add-help-tools-field-v1',
   description: 'Add defaultHelpToolsEnabled field to characters table',
-  introducedInVersion: '2.14.0',
+  introducedInVersion: '3.3.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

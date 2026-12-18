@@ -113,7 +113,7 @@ export const addProjectOfficialMountPointMigration: Migration = {
   id: 'add-project-official-mount-point-v1',
   description:
     'Add officialMountPointId column to projects and backfill from existing `Project Files: <name>` document stores',
-  introducedInVersion: '4.10.0',
+  introducedInVersion: '4.3.0',
   dependsOn: ['convert-project-files-to-document-stores-v1'],
 
   async shouldRun(): Promise<boolean> {

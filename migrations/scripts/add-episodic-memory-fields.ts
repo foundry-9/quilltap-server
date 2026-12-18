@@ -93,7 +93,7 @@ export const addEpisodicMemoryFieldsMigration: Migration = {
   id: MIGRATION_ID,
   description:
     'Add occurredAt/narrativeTime/entities/kind to memories (+ occurredAt index, chats.timelineMode) and backfill event time from source messages',
-  introducedInVersion: '4.9.0',
+  introducedInVersion: '4.8.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

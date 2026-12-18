@@ -28,7 +28,7 @@ import {
 export const addStoryBackgroundsFieldsMigration: Migration = {
   id: 'add-story-backgrounds-fields-v1',
   description: 'Add story backgrounds fields to chat_settings, chats, and projects tables',
-  introducedInVersion: '2.11.0',
+  introducedInVersion: '2.10.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

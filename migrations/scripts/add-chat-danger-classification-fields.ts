@@ -29,7 +29,7 @@ import {
 export const addChatDangerClassificationFieldsMigration: Migration = {
   id: 'add-chat-danger-classification-fields-v1',
   description: 'Add chat-level danger classification fields to chats table',
-  introducedInVersion: '2.12.0',
+  introducedInVersion: '2.10.0',
   dependsOn: ['sqlite-initial-schema-v1', 'add-dangerous-content-fields-v1'],
 
   async shouldRun(): Promise<boolean> {

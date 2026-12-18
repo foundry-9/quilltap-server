@@ -448,7 +448,7 @@ export const migrateCharacterPhotosToVaultMigration: Migration = {
   id: MIGRATION_ID,
   description:
     "Mirror every CHARACTER-tagged image into the matching character's vault `photos/` folder, translate defaultImageId / avatarOverrides / characterAvatars to vault link ids, strip CHARACTER tags from files.tags, and GC unreferenced images-v2 rows.",
-  introducedInVersion: '4.5.0',
+  introducedInVersion: '4.4.0',
   dependsOn: [
     'add-doc-mount-file-links-v1',
     'migrate-character-avatars-to-vaults-v1',

@@ -24,7 +24,7 @@ import {
 export const addChatScenarioTextFieldMigration: Migration = {
   id: 'add-chat-scenario-text-field-v1',
   description: 'Add scenarioText field to chats table to persist selected scenario content',
-  introducedInVersion: '4.1.0',
+  introducedInVersion: '4.0.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

@@ -33,7 +33,7 @@ import {
 export const addCourierDeltaFieldsMigration: Migration = {
   id: 'add-courier-delta-fields-v1',
   description: 'Add Courier delta-mode column to connection_profiles, checkpoint column to chats, and full-fallback column to chat_messages',
-  introducedInVersion: '4.5.0',
+  introducedInVersion: '4.4.0',
   dependsOn: ['add-courier-transport-fields-v1'],
 
   async shouldRun(): Promise<boolean> {

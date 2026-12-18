@@ -105,8 +105,8 @@ afterEach(() => {
 });
 
 describe('split-profile-usage-counters-v1', () => {
-  it('is dated 4.14.2 and needs the profile-attribution columns on llm_logs', () => {
-    expect(migration.introducedInVersion).toBe('4.14.2');
+  it('is dated 4.15.0, its first release, and needs the profile-attribution columns on llm_logs', () => {
+    expect(migration.introducedInVersion).toBe('4.15.0');
     expect(migration.dependsOn).toContain('add-llm-logs-profile-columns-v1');
   });
 

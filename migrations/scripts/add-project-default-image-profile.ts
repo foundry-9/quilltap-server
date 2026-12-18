@@ -21,7 +21,7 @@ import { columnRetiredBy } from '../lib/retired-columns';
 export const addProjectDefaultImageProfileMigration: Migration = {
   id: 'add-project-default-image-profile-v1',
   description: 'Add defaultImageProfileId field to projects table',
-  introducedInVersion: '4.3.0',
+  introducedInVersion: '4.2.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

@@ -259,7 +259,7 @@ export const restructureFileStorageCleanupMigration: Migration = {
   id: 'restructure-file-storage-cleanup-v1',
   description:
     'Clean up remaining legacy file storage artifacts: category dirs, orphaned thumbnails, .DS_Store files',
-  introducedInVersion: '3.2.0',
+  introducedInVersion: '3.1.0',
   dependsOn: ['restructure-file-storage-v1'],
 
   async shouldRun(): Promise<boolean> {

@@ -29,7 +29,7 @@ import {
 export const addCourierTransportFieldsMigration: Migration = {
   id: 'add-courier-transport-fields-v1',
   description: 'Add Courier transport column to connection_profiles and pending-turn columns to chat_messages',
-  introducedInVersion: '4.5.0',
+  introducedInVersion: '4.4.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

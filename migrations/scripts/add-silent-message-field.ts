@@ -21,7 +21,7 @@ import {
 export const addSilentMessageFieldMigration: Migration = {
   id: 'add-silent-message-field-v1',
   description: 'Add isSilentMessage column to chat_messages for silent character mode',
-  introducedInVersion: '2.18.0',
+  introducedInVersion: '3.3.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

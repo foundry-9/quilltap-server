@@ -30,7 +30,7 @@ const NEW_COLUMNS = ['connectionProfileId', 'imageProfileId'] as const
 export const addLLMLogsProfileColumnsMigration: Migration = {
   id: MIGRATION_ID,
   description: 'Add connectionProfileId + imageProfileId columns (and indexes) to llm_logs',
-  introducedInVersion: '4.9.0',
+  introducedInVersion: '4.8.0',
   dependsOn: ['add-llm-logs-autonomous-run-id-column-v1'],
 
   async shouldRun(): Promise<boolean> {

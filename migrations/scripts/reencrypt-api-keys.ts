@@ -56,7 +56,7 @@ function tryDecrypt(ciphertext: string, iv: string, authTag: string, userId: str
 export const reencryptApiKeysMigration: Migration = {
   id: 'reencrypt-api-keys-v1',
   description: 'Re-encrypt API keys after single-user migration',
-  introducedInVersion: '2.8.1',
+  introducedInVersion: '2.8.0',
 
   async shouldRun(): Promise<boolean> {
     // Only run for SQLite backend

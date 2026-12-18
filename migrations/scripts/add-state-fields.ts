@@ -9,6 +9,7 @@
  */
 
 import type { Migration, MigrationResult } from '../types';
+import { columnRetiredBy } from '../lib/retired-columns';
 import { logger } from '../lib/logger';
 import {
   isSQLiteBackend,
@@ -20,10 +21,15 @@ import {
 /**
  * Add State Fields Migration
  */
+/** Whether the migration that dropped `projects.state` is recorded. */
+function projectsStateRetired(): boolean {
+  return columnRetiredBy('cutover-projects-to-store-v1', 'add-state-fields-v1', 'projects.state');
+}
+
 export const addStateFieldsMigration: Migration = {
   id: 'add-state-fields-v1',
   description: 'Add state field to chats and projects tables for persistent JSON state storage',
-  introducedInVersion: '2.8.0',
+  introducedInVersion: '2.9.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {
@@ -52,12 +58,10 @@ export const addStateFieldsMigration: Migration = {
     const projectColumnNames = projectColumns.map((col) => col.name);
     const projectsHasState = projectColumnNames.includes('state');
 
-    // Run if either column is missing
-    if (!chatsHasState || !projectsHasState) {
-      return true;
-    }
-
-    return false;
+    // Run if either column is missing. `projects.state` was dropped by
+    // cutover-projects-to-store-v1: once that is recorded the column is gone
+    // on purpose, and "missing" no longer means "add it" (#746, #759).
+    return !chatsHasState || (!projectsHasState && !projectsStateRetired());
   },
 
   async run(): Promise<MigrationResult> {
@@ -83,7 +87,7 @@ export const addStateFieldsMigration: Migration = {
       const projectColumns = getSQLiteTableColumns('projects');
       const projectColumnNames = projectColumns.map((col) => col.name);
 
-      if (!projectColumnNames.includes('state')) {
+      if (!projectColumnNames.includes('state') && !projectsStateRetired()) {
         db.exec(`ALTER TABLE "projects" ADD COLUMN "state" TEXT DEFAULT '{}'`);
         columnsAdded++;
         logger.info('Added state column to projects table', {

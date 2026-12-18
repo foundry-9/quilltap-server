@@ -84,7 +84,7 @@ function findPackedKeys(): PackedKeyRow[] {
 export const decryptApiKeyValuesMigration: Migration = {
   id: MIGRATION_ID,
   description: 'Decrypt API key values still held as packed encrypted parts',
-  introducedInVersion: '3.2.1',
+  introducedInVersion: '3.2.0',
   dependsOn: ['drop-api-key-encryption-columns-v1'],
 
   async shouldRun(): Promise<boolean> {

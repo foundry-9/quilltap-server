@@ -22,7 +22,7 @@ import { columnRetiredBy } from '../lib/retired-columns';
 export const addReadPropertiesFromDocumentStoreFieldMigration: Migration = {
   id: 'add-read-properties-from-document-store-field-v1',
   description: 'Add readPropertiesFromDocumentStore column to characters table',
-  introducedInVersion: '4.4.0',
+  introducedInVersion: '4.3.0',
   dependsOn: ['sqlite-initial-schema-v1', 'add-character-document-mount-point-field-v1'],
 
   async shouldRun(): Promise<boolean> {

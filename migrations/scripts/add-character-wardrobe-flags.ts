@@ -23,7 +23,7 @@ import {
 export const addCharacterWardrobeFlagsMigration: Migration = {
   id: 'add-character-wardrobe-flags-v1',
   description: 'Add canDressThemselves and canCreateOutfits flags to characters table',
-  introducedInVersion: '4.3.0',
+  introducedInVersion: '4.2.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

@@ -26,7 +26,7 @@ import {
 export const fixChatUpdatedAtTimestampsMigration: Migration = {
   id: 'fix-chat-updated-at-timestamps-v2',
   description: 'Reset chat updatedAt and lastMessageAt to last actual message timestamp',
-  introducedInVersion: '2.12.0',
+  introducedInVersion: '2.10.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

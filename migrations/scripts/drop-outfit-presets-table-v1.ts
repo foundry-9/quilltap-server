@@ -25,7 +25,7 @@ export const dropOutfitPresetsTableMigration: Migration = {
   id: 'drop-outfit-presets-table-v1',
   description:
     'Drop outfit_presets table (its rows were folded into composite wardrobe items)',
-  introducedInVersion: '4.5.0',
+  introducedInVersion: '4.4.0',
   dependsOn: ['convert-equipped-outfit-to-arrays-v1'],
 
   async shouldRun(): Promise<boolean> {

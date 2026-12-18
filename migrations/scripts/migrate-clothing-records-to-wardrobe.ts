@@ -26,7 +26,7 @@ const UNTITLED_OUTFIT = 'Untitled outfit';
 export const migrateClothingRecordsToWardrobeMigration: Migration = {
   id: 'migrate-clothing-records-to-wardrobe-v1',
   description: 'Migrate existing clothing records to wardrobe_items table',
-  introducedInVersion: '4.3.0',
+  introducedInVersion: '4.2.0',
   dependsOn: ['create-wardrobe-items-table-v1'],
 
   async shouldRun(): Promise<boolean> {

@@ -20,7 +20,7 @@ import { logger } from '../lib/logger';
 export const perProjectMountPointsMigration: Migration = {
   id: 'per-project-mount-points-v1',
   description: 'Update schema for per-project mount points (SQLite only - no-op)',
-  introducedInVersion: '2.8.0',
+  introducedInVersion: '2.7.0',
   dependsOn: [],
 
   async shouldRun(): Promise<boolean> {

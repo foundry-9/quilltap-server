@@ -23,7 +23,7 @@ import {
 export const addEmbeddingProfileTruncationFieldsMigration: Migration = {
   id: 'add-embedding-profile-truncation-fields-v1',
   description: 'Add truncateToDimensions and normalizeL2 columns to embedding_profiles',
-  introducedInVersion: '3.2.0',
+  introducedInVersion: '4.4.0',
 
   async shouldRun(): Promise<boolean> {
     if (!isSQLiteBackend()) {

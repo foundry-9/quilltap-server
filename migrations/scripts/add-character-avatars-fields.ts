@@ -20,7 +20,7 @@ import {
 export const addCharacterAvatarsFieldsMigration: Migration = {
   id: 'add-character-avatars-fields-v1',
   description: 'Add characterAvatars and avatarGenerationEnabled fields to chats table',
-  introducedInVersion: '4.3.0',
+  introducedInVersion: '4.2.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

@@ -55,7 +55,7 @@ export const convertEquippedOutfitToArraysMigration: Migration = {
   id: 'convert-equipped-outfit-to-arrays-v1',
   description:
     'Rewrite chats.equippedOutfit slot values from UUID|null to UUID[] form',
-  introducedInVersion: '4.5.0',
+  introducedInVersion: '4.4.0',
   dependsOn: ['migrate-outfit-presets-to-composites-v1'],
 
   async shouldRun(): Promise<boolean> {

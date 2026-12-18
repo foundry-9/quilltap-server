@@ -27,7 +27,7 @@ import {
 export const addChatImageProfileFieldMigration: Migration = {
   id: 'add-chat-image-profile-field-v1',
   description: 'Add imageProfileId field to chats table (move from per-participant to per-chat)',
-  introducedInVersion: '2.12.0',
+  introducedInVersion: '2.10.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

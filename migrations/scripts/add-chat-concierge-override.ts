@@ -15,6 +15,7 @@
  */
 
 import type { Migration, MigrationResult } from '../types';
+import { columnRetiredBy } from '../lib/retired-columns';
 import { logger } from '../lib/logger';
 import {
   isSQLiteBackend,
@@ -26,7 +27,7 @@ import {
 export const addChatConciergeOverrideMigration: Migration = {
   id: 'add-chat-concierge-override-v1',
   description: 'Add per-chat Concierge override (Off-duty) column to chats table',
-  introducedInVersion: '2.13.0',
+  introducedInVersion: '4.6.0',
   dependsOn: ['sqlite-initial-schema-v1', 'add-chat-danger-classification-fields-v1'],
 
   async shouldRun(): Promise<boolean> {
@@ -35,6 +36,13 @@ export const addChatConciergeOverrideMigration: Migration = {
     }
 
     if (!sqliteTableExists('chats')) {
+      return false;
+    }
+
+    // `chats.conciergeOverride` was dropped by drop-chat-concierge-override-v1
+    // (replaced by conciergeMode). Once that is recorded the column is gone on
+    // purpose, and "missing" no longer means "add it" (#746, #759).
+    if (columnRetiredBy('drop-chat-concierge-override-v1', 'add-chat-concierge-override-v1', 'chats.conciergeOverride')) {
       return false;
     }
 

@@ -25,7 +25,7 @@ const VISION_SEED_PROVIDERS = ['OPENAI', 'ANTHROPIC', 'GOOGLE', 'GROK'] as const
 export const addProfileSupportsImageUploadFieldMigration: Migration = {
   id: 'add-profile-supports-image-upload-field-v1',
   description: 'Add supportsImageUpload field to connection profiles and seed historic vision providers',
-  introducedInVersion: '3.1.0',
+  introducedInVersion: '4.3.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

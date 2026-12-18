@@ -160,7 +160,7 @@ function saveRegistry(dir: string, registry: PluginRegistry): void {
 export const migrateSitePluginsToDataDirMigration: Migration = {
   id: 'migrate-site-plugins-to-data-dir-v1',
   description: 'Migrate site plugins from app directory to data directory',
-  introducedInVersion: '2.9.0',
+  introducedInVersion: '2.8.1',
   // A plugin that cannot be copied fails the run and is tried again at the
   // next start; nothing depends on this, so start-up carries on meanwhile.
   resumable: true,

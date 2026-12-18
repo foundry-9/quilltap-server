@@ -25,7 +25,7 @@ import {
 export const addConnectionProfileMaxTokensFieldMigration: Migration = {
   id: 'add-connection-profile-max-tokens-field-v1',
   description: 'Add maxTokens field to connection profiles',
-  introducedInVersion: '3.1.0',
+  introducedInVersion: '4.0.0',
   dependsOn: ['add-connection-profile-model-class-field-v1'],
 
   async shouldRun(): Promise<boolean> {

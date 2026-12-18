@@ -37,7 +37,7 @@ const PAGE_SIZE = 500;
 export const normalizeVectorStorageMigration: Migration = {
   id: 'normalize-vector-storage-v1',
   description: 'Normalize vector embeddings from JSON text to Float32 BLOBs',
-  introducedInVersion: '2.11.0',
+  introducedInVersion: '3.0.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

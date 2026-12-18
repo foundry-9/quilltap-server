@@ -52,7 +52,7 @@ export const migrateOutfitPresetsToCompositesMigration: Migration = {
   id: 'migrate-outfit-presets-to-composites-v1',
   description:
     'Migrate outfit_presets rows into composite wardrobe_items (componentItemIds)',
-  introducedInVersion: '4.5.0',
+  introducedInVersion: '4.4.0',
   dependsOn: [
     'add-wardrobe-component-item-ids-v1',
     'create-outfit-presets-and-archive-v1',

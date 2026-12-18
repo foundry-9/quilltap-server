@@ -118,7 +118,7 @@ function readAutomaticUsageFromLogs(): AutomaticRow[] {
 export const splitProfileUsageCountersMigration: Migration = {
   id: MIGRATION_ID,
   description: 'Split connection-profile usage into chat and automatic ledgers; add chat cache-token totals',
-  introducedInVersion: '4.14.2',
+  introducedInVersion: '4.15.0',
   dependsOn: ['add-profile-tool-result-verbatim-turns-v1', 'add-llm-logs-profile-columns-v1'],
 
   async shouldRun(): Promise<boolean> {

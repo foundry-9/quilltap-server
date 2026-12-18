@@ -326,7 +326,7 @@ export const restructureFileStorageMigration: Migration = {
   id: 'restructure-file-storage-v1',
   description:
     'Move physical files and thumbnails from old users/{userId}/... layout to new flat layout, update DB storageKeys',
-  introducedInVersion: '3.2.0',
+  introducedInVersion: '3.1.0',
   dependsOn: ['add-file-status-field-v1'],
 
   async shouldRun(): Promise<boolean> {

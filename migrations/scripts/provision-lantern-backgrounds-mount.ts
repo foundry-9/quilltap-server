@@ -154,7 +154,7 @@ export const provisionLanternBackgroundsMountMigration: Migration = {
   id: MIGRATION_ID,
   description:
     'Provision the global "Lantern Backgrounds" database-backed mount point and persist its id in instance_settings',
-  introducedInVersion: '4.13.0',
+  introducedInVersion: '4.4.0',
   dependsOn: [
     'create-instance-settings-table-v1',
     'convert-project-files-to-document-stores-v1',

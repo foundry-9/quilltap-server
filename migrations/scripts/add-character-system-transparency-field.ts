@@ -27,7 +27,7 @@ import {
 export const addCharacterSystemTransparencyFieldMigration: Migration = {
   id: 'add-character-system-transparency-field-v1',
   description: 'Add systemTransparency column to characters table',
-  introducedInVersion: '4.4.0',
+  introducedInVersion: '4.3.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

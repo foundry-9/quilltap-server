@@ -45,6 +45,8 @@ import { addProjectDefaultImageProfileMigration } from '../../../migrations/scri
 import { addRenderedMarkdownFieldMigration } from '../../../migrations/scripts/add-rendered-markdown-field';
 import { addAutoHousekeepingSettingsFieldMigration } from '../../../migrations/scripts/add-auto-housekeeping-settings-field';
 import { addMemoryExtractionLimitsFieldMigration } from '../../../migrations/scripts/add-memory-extraction-limits-field';
+import { addChatConciergeOverrideMigration } from '../../../migrations/scripts/add-chat-concierge-override';
+import { addStateFieldsMigration } from '../../../migrations/scripts/add-state-fields';
 
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
 
@@ -60,6 +62,7 @@ const CASES: Array<[Migration, string, string, string]> = [
   [addRenderedMarkdownFieldMigration, 'chats', 'renderedMarkdown', 'drop-chat-rendered-markdown-v1'],
   [addAutoHousekeepingSettingsFieldMigration, 'chat_settings', 'autoHousekeepingSettings', 'move-memory-maintenance-settings-v1'],
   [addMemoryExtractionLimitsFieldMigration, 'chat_settings', 'memoryExtractionLimits', 'move-memory-maintenance-settings-v1'],
+  [addChatConciergeOverrideMigration, 'chats', 'conciergeOverride', 'drop-chat-concierge-override-v1'],
 ];
 
 let db: any;
@@ -93,5 +96,40 @@ describe.each(CASES)('%#', (migration, table, column, dropper) => {
   it(`${migration.id} has nothing to do while the column is there`, async () => {
     db.exec(`CREATE TABLE "${table}" ("id" TEXT PRIMARY KEY, "${column}" TEXT)`);
     await expect(migration.shouldRun()).resolves.toBe(false);
+  });
+});
+
+// Two tables, one of which keeps its column: `chats.state` stays, and
+// `projects.state` went with the project cutover (#759).
+describe('add-state-fields-v1', () => {
+  const columnsOf = (table: string): string[] =>
+    (db.prepare(`PRAGMA table_info("${table}")`).all() as Array<{ name: string }>).map((c) => c.name);
+
+  it('adds both columns to a database that has neither', async () => {
+    db.exec('CREATE TABLE "chats" ("id" TEXT PRIMARY KEY); CREATE TABLE "projects" ("id" TEXT PRIMARY KEY)');
+
+    await expect(addStateFieldsMigration.shouldRun()).resolves.toBe(true);
+    await addStateFieldsMigration.run();
+
+    expect(columnsOf('chats')).toContain('state');
+    expect(columnsOf('projects')).toContain('state');
+  });
+
+  it('does not put projects.state back once the project cutover is recorded', async () => {
+    db.exec('CREATE TABLE "chats" ("id" TEXT PRIMARY KEY, "state" TEXT); CREATE TABLE "projects" ("id" TEXT PRIMARY KEY)');
+    recordInLedger('cutover-projects-to-store-v1');
+
+    await expect(addStateFieldsMigration.shouldRun()).resolves.toBe(false);
+  });
+
+  it('still adds chats.state after the cutover, and leaves projects alone', async () => {
+    db.exec('CREATE TABLE "chats" ("id" TEXT PRIMARY KEY); CREATE TABLE "projects" ("id" TEXT PRIMARY KEY)');
+    recordInLedger('cutover-projects-to-store-v1');
+
+    await expect(addStateFieldsMigration.shouldRun()).resolves.toBe(true);
+    await addStateFieldsMigration.run();
+
+    expect(columnsOf('chats')).toContain('state');
+    expect(columnsOf('projects')).not.toContain('state');
   });
 });

@@ -24,7 +24,7 @@ import { retiredMigration } from '../lib/retired';
 export const migrateLegacyJsonlFilesMigration = retiredMigration({
   id: 'migrate-legacy-jsonl-files-v1',
   description: 'Import legacy JSONL file entries into SQLite and copy files to centralized directory',
-  introducedInVersion: '2.12.0',
+  introducedInVersion: '3.0.0',
   dependsOn: ['migrate-to-centralized-data-dir-v1'],
   reason:
     'it imported files from the working directory, which is not the instance\'s own data, into a table that is itself retired',
