@@ -211,7 +211,7 @@
           "requiresBaseUrl": false,
           "apiKeyLabel": "Z.AI API Key"
         },
-        "optionsSchema": "a9b7fb530196131f",
+        "optionsSchema": "ac1321c0879217e8",
         "thinkingTurnRule": {
           "optionKey": "thinking",
           "enabledValues": [
