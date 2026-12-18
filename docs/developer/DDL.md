@@ -2682,7 +2682,7 @@ Cascade off `doc_mount_files` reaps the blob row (and its bytes) when the last l
 
 ## Notes
 
-- **No triggers or views** exist in any database.
+- **Three triggers, no views.** The main database has three triggers on `chat_messages` that keep the message search index current: `chat_messages_fts_ai` (after insert), `chat_messages_fts_ad` (after delete) and `chat_messages_fts_au` (after an update of `content`). Their DDL is in `lib/database/backends/sqlite/chat-message-fts.ts`, the only place that spells it. The mount-index and LLM-logs databases have no triggers, and no database has a view.
 - **No foreign key constraints** are defined between tables (referential integrity is enforced at the application layer), except `tfidf_vocabularies.profileId → embedding_profiles.id`, `conversation_annotations.chatId → chats.id`, and `conversation_chunks.chatId → chats.id` with `ON DELETE CASCADE`.
 - All `TEXT DEFAULT '[]'` and `TEXT DEFAULT '{}'` columns store JSON. The application parses them with Zod schemas.
 - All IDs are UUIDs stored as TEXT.
