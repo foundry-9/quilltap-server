@@ -2,11 +2,15 @@
  * Tier B search tests for the EMOJI profile — driven by the shared corpus that
  * quilltap-v5 copies.
  *
- * These vectors are UNEDITED from the day the emoji feature shipped. Layer 2.0u
- * renamed the engine, renamed `shortcodes` to `aliases`, added the
- * `NameAllWords` bucket and the exact-case alias map; if any of that had moved a
- * single emoji result, this file would be red. That is the entire proof that the
- * generalization was safe.
+ * These vectors passed UNEDITED from the day the emoji feature shipped through
+ * Layer 2.0u, which renamed the engine, renamed `shortcodes` to `aliases`, added
+ * the `NameAllWords` bucket and the exact-case alias map; if any of that had
+ * moved a single emoji result, this file would have been red. That is the entire
+ * proof that the generalization was safe.
+ *
+ * Edited once since, for dataset v2 (emojibase-data 18): the four cases that
+ * expect the thumbs-up now expect it without the redundant U+FE0F. No ranking
+ * changed.
  *
  * @module lib/char-insert/__tests__/search.test
  */
@@ -16,7 +20,7 @@ import { CharIndexError } from '../types';
 import type { CharIndex } from '../types';
 
 import searchVectors from '../fixtures/emoji-search-vectors.json';
-import datasetPayload from '../../../public/emoji/emoji-index.v1.json';
+import datasetPayload from '../../../public/emoji/emoji-index.v2.json';
 
 describe('lib/char-insert/search — emoji profile', () => {
   let index: CharIndex;

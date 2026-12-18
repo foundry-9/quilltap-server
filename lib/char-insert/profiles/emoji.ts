@@ -16,7 +16,7 @@ import { createIndexLoader } from '../load';
 import type { CharProfile } from '../types';
 
 /** Versioned in the filename — a v2 dataset is a new file, never an edit. */
-export const EMOJI_INDEX_URL = '/emoji/emoji-index.v1.json';
+export const EMOJI_INDEX_URL = '/emoji/emoji-index.v2.json';
 
 export const EMOJI_PROFILE: CharProfile = {
   id: 'emoji',

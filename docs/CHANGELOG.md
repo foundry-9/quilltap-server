@@ -114,7 +114,8 @@
 
 #### Dependencies
 
-- Dependency update (root): `@testing-library/jest-dom` 8.0.0 (a major whose only breaking change is dropping Vitest below 5, which Quilltap does not use) and `@tanstack/react-virtual` 3.15.4. Still not taken: `typescript` 7, `@types/node` 26, `mermaid` 13, `fontkit` 3, `emojibase-data` 18.
+- `emojibase-data` 18.0.0 (dev dependency; Emoji 18, CLDR 49). The emoji dataset is regenerated as `public/emoji/emoji-index.v2.json`, replacing `emoji-index.v1.json`: nine new emoji, three longer flag names, reordered keywords on 49 emoji, and 152 emoji that lose a redundant trailing `U+FE0F`. The search corpus (`lib/char-insert/fixtures/emoji-search-vectors.json`) moves to `datasetVersion` 2 and its four thumbs-up cases expect the new spelling; no ranking changed. The Unicode index is unchanged. The picker's **Recently used** row still shows an emoji saved with the old trailing `U+FE0F`, once (`CharPickerPanel`). Still not taken: `typescript` 7, `@types/node` 26, `mermaid` 13, `fontkit` 3.
+- Dependency update (root): `@testing-library/jest-dom` 8.0.0 (a major whose only breaking change is dropping Vitest below 5, which Quilltap does not use) and `@tanstack/react-virtual` 3.15.4.
 - Dependency update (`npm update -S`, root; `packages/quilltap` was current): `next` and `eslint-config-next` 16.5.3, `@tanstack/react-query`, `react-query-devtools` and `eslint-plugin-query` 5.108.8, `@tanstack/react-virtual` 3.15.3, `@modelcontextprotocol/sdk` 1.32.3, `croner` 11.2.0. The MCP plugin bundle is rebuilt.
 - Dependency update (`npm update -S`, root and `packages/quilltap`): `next` and `eslint-config-next` 16.5.2, `openai` 7.77.0, `@anthropic-ai/sdk` 1.22.0, `@tanstack/react-virtual` 3.15.2, `tar` 8.1.9 (root and CLI), `ws` 8.23.3. The Anthropic plugin bundle is rebuilt. Major updates (`typescript` 7, `@types/node` 26, `mermaid` 13, `fontkit` 3, `emojibase-data` 18, `@testing-library/jest-dom` 8) are not taken.
 

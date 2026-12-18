@@ -37,7 +37,7 @@ import {
 import { insertCharAtSelection } from '@/components/chat/char-insert/insert-char'
 import { compileRules } from '@/lib/text-replacement/useTextReplacementRules'
 
-import datasetPayload from '../../../../../../public/emoji/emoji-index.v1.json'
+import datasetPayload from '../../../../../../public/emoji/emoji-index.v2.json'
 
 jest.mock('@/lib/text-replacement/useTextReplacementRules', () => {
   const actual = jest.requireActual('@/lib/text-replacement/useTextReplacementRules')
@@ -85,7 +85,7 @@ function stubFetch({ settings = {}, datasetFails = false } = {}) {
           ? input.href
           : (input as Request).url
 
-    if (url.includes('emoji-index.v1.json')) {
+    if (url.includes('emoji-index.v2.json')) {
       emojiFetchCount += 1
       if (datasetFails) return jsonResponse({ error: 'nope' }, 500)
       return jsonResponse(datasetPayload)

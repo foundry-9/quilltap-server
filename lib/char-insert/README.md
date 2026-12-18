@@ -20,7 +20,7 @@ Nothing in `types.ts`, `search.ts`, `trigger.ts`, `math-span.ts`, `load.ts` or
 | aliases | github shortcodes | LaTeX names, **case-significant** |
 | code-point queries | no | `→`, `\u{1D538}` |
 | bails inside math | no | yes |
-| dataset | `public/emoji/emoji-index.v1.json` | `public/unicode/unicode-index.v1.json` |
+| dataset | `public/emoji/emoji-index.v2.json` | `public/unicode/unicode-index.v1.json` |
 | recents key | `quilltap.emoji.recents.v1` | `quilltap.unicode.recents.v1` |
 | settings column | `composerEmoji` | `composerUnicode` |
 
@@ -64,12 +64,15 @@ way v5 treats `markdown-round-trip.spec.ts` — when a port disagrees, *fix the
 port, not the vectors.*
 
 The emoji corpora are also the **regression proof for the 2.0u generalization**:
-they are unedited from the day the emoji feature shipped, and they still pass.
+they passed unedited from the day the emoji feature shipped through that change.
+The search corpus has been edited once since, for dataset `v2` (emojibase-data
+18): the four cases that expect 👍 now expect it without the redundant `U+FE0F`
+the new data drops. No ranking changed.
 
 ## The datasets are versioned in their filenames
 
-`public/emoji/emoji-index.v1.json` (`npm run generate:emoji-index`) and
+`public/emoji/emoji-index.v2.json` (`npm run generate:emoji-index`) and
 `public/unicode/unicode-index.v1.json` (`npm run generate:unicode-index`), both
-generated and committed. A regeneration that changes search results is a **`v2`
-file plus a corpus regeneration**, never an in-place edit — otherwise v4 and v5
+generated and committed. A regeneration that changes search results is the
+**next `vN` file plus a corpus regeneration**, never an in-place edit — otherwise v4 and v5
 silently disagree about what `:smile` or `\to` means.

@@ -133,9 +133,16 @@ export function CharPickerPanel({
 
     const result: CharSection[] = []
 
-    const recentEntries = recents
-      .map((char) => byChar.get(char))
-      .filter((entry): entry is CharEntry => entry !== undefined)
+    // A recent saved from an older dataset may carry a trailing U+FE0F the
+    // current one has dropped (emoji dataset v2 did, for 152 emoji); it still
+    // names the same entry. The Set drops the pair when both spellings are saved.
+    const recentEntries = [
+      ...new Set(
+        recents
+          .map((char) => byChar.get(char) ?? (char.endsWith('\uFE0F') ? byChar.get(char.slice(0, -1)) : undefined))
+          .filter((entry): entry is CharEntry => entry !== undefined),
+      ),
+    ]
     if (recentEntries.length > 0) {
       result.push({ key: 'recents', label: 'Recently used', entries: recentEntries })
     }

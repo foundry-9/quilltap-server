@@ -1,6 +1,6 @@
 {
   "$comment": "Shared corpus — quilltap-v5 copies this file verbatim and asserts the same outputs. `expect` is a PREFIX of the result: assert expect equals result.slice(0, expect.length). Fix the port, not the vectors.",
-  "datasetVersion": 1,
+  "datasetVersion": 2,
   "cases": [
     {
       "query": "smile",
@@ -16,7 +16,7 @@
       "query": "thumbs_up",
       "limit": 8,
       "expect": [
-        "👍️"
+        "👍"
       ],
       "invariant": "An underscore folds to a space, so the query reaches the CLDR name."
     },
@@ -24,7 +24,7 @@
       "query": "thumbs-up",
       "limit": 8,
       "expect": [
-        "👍️"
+        "👍"
       ],
       "invariant": "A hyphen folds exactly as an underscore does."
     },
@@ -32,7 +32,7 @@
       "query": "THUMBS UP",
       "limit": 8,
       "expect": [
-        "👍️"
+        "👍"
       ],
       "invariant": "The query is case-folded before matching."
     },
@@ -50,7 +50,7 @@
       "query": "+1",
       "limit": 8,
       "expect": [
-        "👍️"
+        "👍"
       ],
       "invariant": "Shortcodes that are not alphabetic are still searchable."
     },
