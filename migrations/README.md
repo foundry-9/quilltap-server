@@ -53,7 +53,7 @@ migrations/
 │   ├── compressed-text-gate.ts  # "Does any row still hold uncompressed text?" for the compression passes
 │   ├── retired.ts               # retiredMigration(): keeps an id in the registry, records it, does nothing
 │   ├── about-character-gate.ts  # When the align-about-character-id repairs may still run
-│   ├── retired-columns.ts       # columnRetiredBy(): an add-column migration stands down once its column is dropped
+│   ├── retired-columns.ts       # columnRetiredBy() / tableRetiredBy(): an add or create migration stands down once its target is dropped
 │   ├── paged-rows.ts            # forEachPageByRowid(): read a table a page at a time instead of in one .all()
 │   ├── legacy-project-files.ts  # Shared by the two legacy project-directory imports: the pre-split gate, exact UTF-8 decoding, archiving what was imported
 │   ├── secrets.ts               # Encryption utilities

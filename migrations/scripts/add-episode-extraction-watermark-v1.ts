@@ -18,6 +18,7 @@
 
 import type { Migration, MigrationResult } from '../types';
 import { logger } from '../lib/logger';
+import { columnRetiredBy } from '../lib/retired-columns';
 import { reportProgress } from '../lib/progress';
 import {
   isSQLiteBackend,
@@ -54,6 +55,8 @@ export const addEpisodeExtractionWatermarkMigration: Migration = {
   async shouldRun(): Promise<boolean> {
     if (!isSQLiteBackend()) return false;
     if (!sqliteTableExists('chats')) return false;
+    // add-memory-extraction-cursors-v1 replaced the watermark and dropped the column (#762).
+    if (columnRetiredBy('add-memory-extraction-cursors-v1', MIGRATION_ID, `chats.${COLUMN}`)) return false;
     return !sqliteColumnExists('chats', COLUMN);
   },
 

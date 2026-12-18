@@ -10,7 +10,13 @@
  * says they do not (#746).
  *
  * An add-column migration asks here first, and stands down once the
- * migration that drops its column is in the ledger.
+ * migration that drops its column is in the ledger. A create-table migration
+ * does the same for its table (`tableRetiredBy`).
+ *
+ * `__tests__/integration/migrations/rerun-leaves-schema.integration.test.ts`
+ * re-runs every migration on a finished database and fails when one changes
+ * the schema, so a new add or create whose target is later dropped is caught
+ * there (#762).
  *
  * @module migrations/lib/retired-columns
  */
@@ -31,6 +37,24 @@ export function columnRetiredBy(dropperId: string, addingMigrationId: string, co
     logger.debug('Column was retired by a later migration; not adding it back', {
       context: `migration.${addingMigrationId}`,
       column,
+      droppedBy: dropperId,
+    });
+  }
+  return retired;
+}
+
+/**
+ * True when `dropperId`, the migration that drops `table`, is recorded: a
+ * create-table migration asks here and leaves the table gone (#762).
+ *
+ * @param creatingMigrationId the create-table migration asking, for the log
+ */
+export function tableRetiredBy(dropperId: string, creatingMigrationId: string, table: string): boolean {
+  const retired = isMigrationRecordedIn(getSQLiteDatabase(), dropperId);
+  if (retired) {
+    logger.debug('Table was retired by a later migration; not creating it again', {
+      context: `migration.${creatingMigrationId}`,
+      table,
       droppedBy: dropperId,
     });
   }

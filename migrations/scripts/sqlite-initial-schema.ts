@@ -9,6 +9,7 @@
  */
 
 import { logger } from '../lib/logger';
+import { tableRetiredBy } from '../lib/retired-columns';
 import {
   isSQLiteBackend,
   getSQLiteDatabase,
@@ -741,6 +742,32 @@ export const SQLITE_TABLES = [
   },
 ];
 
+/**
+ * Tables this migration creates that a later migration drops, with the id of
+ * the migration that drops each. A new instance still gets them (migrations
+ * between here and the drop read them), and the drop removes them at the same
+ * start. Once the drop is recorded the table stays gone: without this, an
+ * unrecorded initial schema would answer "tables are missing" on every
+ * finished database and bring all of them back (#762).
+ */
+const TABLE_DROPPED_BY: Record<string, string> = {
+  chat_settings: 'drop-chat-settings-table-v1',
+  file_permissions: 'drop-file-permissions-v1',
+  files: 'drop-files-table-v1',
+  folders: 'drop-legacy-folders-table-v1',
+  vector_entries: 'retire-memory-vector-entries-v1',
+  vector_indices: 'retire-memory-vector-entries-v1',
+};
+
+/** The tables that are absent and have not been retired by their dropping migration. */
+function missingTables(): Array<(typeof SQLITE_TABLES)[number]> {
+  return SQLITE_TABLES.filter((table) => {
+    if (sqliteTableExists(table.name)) return false;
+    const dropper = TABLE_DROPPED_BY[table.name];
+    return !(dropper && tableRetiredBy(dropper, 'sqlite-initial-schema-v1', table.name));
+  });
+}
+
 export const sqliteInitialSchemaMigration: Migration = {
   id: 'sqlite-initial-schema-v1',
   description: 'Create initial SQLite database schema',
@@ -753,12 +780,7 @@ export const sqliteInitialSchemaMigration: Migration = {
     }
 
     // Check if any tables are missing
-    for (const table of SQLITE_TABLES) {
-      if (!sqliteTableExists(table.name)) {
-        return true;
-      }
-    }
-    return false;
+    return missingTables().length > 0;
   },
 
   async run(): Promise<MigrationResult> {
@@ -771,16 +793,14 @@ export const sqliteInitialSchemaMigration: Migration = {
 
       // Run all table creation and index creation in a transaction
       const createSchema = db.transaction(() => {
-        for (const table of SQLITE_TABLES) {
-          if (!sqliteTableExists(table.name)) {
-            db.exec(table.sql);
-            tablesCreated++;
+        for (const table of missingTables()) {
+          db.exec(table.sql);
+          tablesCreated++;
 
-            // Create indexes for this table
-            for (const indexSql of table.indexes) {
-              db.exec(indexSql);
-              indexesCreated++;
-            }
+          // Create indexes for this table
+          for (const indexSql of table.indexes) {
+            db.exec(indexSql);
+            indexesCreated++;
           }
         }
       });

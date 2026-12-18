@@ -21,6 +21,7 @@
 
 import type { Migration, MigrationResult } from '../types';
 import { logger } from '../lib/logger';
+import { columnRetiredBy } from '../lib/retired-columns';
 import {
   isSQLiteBackend,
   getSQLiteDatabase,
@@ -87,7 +88,10 @@ function assessWork(): WorkNeeded {
   }
 
   if (sqliteTableExists('chats')) {
-    work.needsChatWatermark = !sqliteColumnExists('chats', CHAT_WATERMARK_COLUMN);
+    // add-memory-extraction-cursors-v1 replaced the watermark and dropped the column (#762).
+    work.needsChatWatermark =
+      !sqliteColumnExists('chats', CHAT_WATERMARK_COLUMN) &&
+      !columnRetiredBy('add-memory-extraction-cursors-v1', MIGRATION_ID, `chats.${CHAT_WATERMARK_COLUMN}`);
   }
 
   return work;

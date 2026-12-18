@@ -15,12 +15,18 @@
 
 import type { Migration, MigrationResult } from '../types';
 import { logger } from '../lib/logger';
+import { columnRetiredBy } from '../lib/retired-columns';
 import {
   isSQLiteBackend,
   getSQLiteDatabase,
   sqliteTableExists,
   getSQLiteTableColumns,
 } from '../lib/database-utils';
+
+/** Whether the cutover that dropped the `projects` settings columns is recorded (#762). */
+function projectsColumnsRetired(): boolean {
+  return columnRetiredBy('cutover-projects-to-store-v1', 'add-story-backgrounds-fields-v1', 'projects.storyBackgroundsEnabled and three more');
+}
 
 /**
  * Add Story Backgrounds Fields Migration
@@ -50,6 +56,10 @@ export const addStoryBackgroundsFieldsMigration: Migration = {
 
     for (const { table, column } of tablesToCheck) {
       if (!sqliteTableExists(table)) {
+        continue;
+      }
+      // The cutover moved the project's settings into its store and dropped the columns.
+      if (table === 'projects' && projectsColumnsRetired()) {
         continue;
       }
 
@@ -115,8 +125,8 @@ export const addStoryBackgroundsFieldsMigration: Migration = {
         }
       }
 
-      // Add story backgrounds fields to projects
-      if (sqliteTableExists('projects')) {
+      // Add story backgrounds fields to projects, unless the cutover has dropped them
+      if (sqliteTableExists('projects') && !projectsColumnsRetired()) {
         const projectColumns = getSQLiteTableColumns('projects');
         const projectColumnNames = projectColumns.map((col) => col.name);
 
