@@ -77,6 +77,7 @@ const INVENTORY = {
   'db memories': ['read', {}, false],
   'db optimize': ['destructive', {}, true],
   'db backup': ['write', {}, false],
+  'db backups': ['read', {}, false],
   'db integrity': ['read', {}, false],
   'lock status': ['read', {}, false],
   'lock clean': ['write', {}, false],

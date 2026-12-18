@@ -266,6 +266,25 @@ module.exports = [
     handler: ['db-commands', 'backup'],
   },
   {
+    name: 'db backups',
+    summary: 'Every backup in data/backups and the version that last opened it',
+    grammar: '',
+    details:
+      'Read-only and safe beside a running instance. Lists the start-up backups and the db backup snapshots, oldest ' +
+      'first. For a main-database backup it reads the version stamp (the version that made the backup, or the one ' +
+      'that started just before it; written since 3.3.0) and the newest migration record (the last version that ran ' +
+      'a migration, a lower bound). LLM-logs and mount-index backups share the main backup of the same start. ' +
+      '"pending" counts migrations this CLI knows that the backup has not recorded. A backup still in the cloud is ' +
+      'listed and not downloaded.',
+    args: [],
+    flags: [],
+    effect: 'read',
+    needsServer: 'never',
+    output: 'DbBackups',
+    examples: ['quilltap db backups --instance Sandbox', 'quilltap db backups --instance Sandbox --json'],
+    handler: ['backups-report-command', 'backups'],
+  },
+  {
     name: 'db integrity',
     summary: 'PRAGMA integrity_check on the encrypted databases',
     grammar: '[main|llm-logs|mount-points|all ...]',

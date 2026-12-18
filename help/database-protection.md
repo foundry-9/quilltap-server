@@ -262,6 +262,23 @@ npx quilltap db backup main --out ~/snap     # one database, to a folder you cho
 
 This is safe while Quilltap runs and takes milliseconds for a normal-sized database. Each snapshot is reopened and checked afterward. It opens with the same key file and passphrase as the original. Add `--json` for machine-readable output.
 
+### See which version made each backup
+
+```bash
+npx quilltap db backups                      # every backup in data/backups, oldest first
+npx quilltap db backups --json               # the same, machine-readable
+```
+
+This lists the daily backups and the `db backup` snapshots, with each one's time, database and size, and the version of Quilltap that opened it. It only reads the files and is safe while Quilltap runs. A backup that is still in iCloud (or another cloud folder) and not downloaded is listed but not read. Backups use the instance's key, so a backup made under a different key shows as unreadable.
+
+How the version is found:
+
+- **A version stamp.** Since 3.3, Quilltap writes its version into the main database every time it starts. The stamp shown is the version that made the backup, or the version that started just before it.
+- **No stamp.** For an older backup, the column shows the last version that ran a database update at startup, followed by "or later". The version that opened it may be newer.
+- **The LLM logs and mount index** carry no version. When the main database was backed up at the same start, they show its version. Retention keeps the three files separately, so a mount-index backup can be the only one left from its start. It then shows "no main backup from the same start".
+
+The **pending** column counts the database updates this version of Quilltap knows about that the backup has not recorded. Some of them only run when there is something to update, so the number is an upper limit, not what will run. If a backup was opened by a newer Quilltap than the one you have, the command says so. That version would refuse to open it (see "Version floor" above).
+
 ### Check database health
 
 ```bash
@@ -287,7 +304,7 @@ Use this if the main database is corrupted and you do not want to restore a full
 
 1. Stop Quilltap.
 2. Open the `backups` folder (see the table above).
-3. Pick the newest `quilltap-*.db` file that predates the damage.
+3. Pick the newest `quilltap-*.db` file that predates the damage. `npx quilltap db backups` shows which version of Quilltap opened each one and which files come from the same start.
 4. Copy it over `quilltap.db` in the `data/` folder.
 5. Delete any `quilltap.db-wal` and `quilltap.db-shm` files beside it.
 6. Start Quilltap.

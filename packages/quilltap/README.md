@@ -379,9 +379,13 @@ quilltap db backup                          # online snapshot of all three DBs
 quilltap db backup main --out /tmp/snap     # one DB to a chosen directory
 quilltap db backup --json                   # parseable per-target sizes + durations
 
+quilltap db backups                         # every backup in data/backups and the version that opened it
+
 quilltap db integrity                       # integrity_check (decrypts + verifies every page it reads)
 quilltap db integrity llm-logs              # one DB; exit 0 ok, 8 issues, 1 open failure
 ```
+
+`backups` reads every backup in `<instance>/data/backups/`, oldest first: the server's daily start-up backups (named in the server's local time) and the `db backup` snapshot folders (named in UTC). For a main-database backup it reports the version stamp (`instance_settings.highest_app_version`, written at every start since 3.3.0: the version that made the backup, or the one that started just before it), the newest `migrations_state` row (the last version that ran a migration, a lower bound, which is all a backup from before 3.3.0 has), the version that created the database, and `pending`, the migrations this CLI's list holds that the backup has not recorded. An LLM-logs or mount-index backup has none of these and takes the verdict of the main backup from the same start (`set`). `newerThanCli` marks a backup opened by a newer Quilltap than this CLI. A backup still in the cloud is listed and not downloaded (`inCloud`); one that does not open with the instance's key is listed with `readable: false` and its `reason`. It is read-only.
 
 `backup` and `integrity` are safe to run while the server is up (`backup` writes files, so `--read-only` refuses it); `optimize` rewrites the files, so it needs `--write`, and refuses while a live lock is held (see [Locking](#locking)). Backups default to `<instance>/data/backups/<timestamp>/` and inherit the source's encryption key transparently. With `--json`, `optimize`, `backup` and `integrity` print one envelope and nothing else. `integrity` exits 8 when a database reports issues and 1 when one cannot be opened (the report is then `error.details`); `backup` exits 1 when any snapshot failed; `optimize` exits 1 when a database could not be opened or a step (`VACUUM`, `ANALYZE`, `PRAGMA optimize`) failed, with the per-database report in `error.details` (the other databases are still optimized), and 5 while the lock is held.
 

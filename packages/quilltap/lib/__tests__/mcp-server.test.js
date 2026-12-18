@@ -265,7 +265,7 @@ function neverServed(entry) {
 const READ_TOOLS = [
   'status', 'doctor',
   'migrations_status', 'migrations_pending', 'maintenance_status', 'file_verify',
-  'db_tables', 'db_count', 'db_schema', 'db_find', 'db_messages', 'db_logs', 'db_message', 'db_log', 'db_memories', 'db_integrity',
+  'db_tables', 'db_count', 'db_schema', 'db_find', 'db_messages', 'db_logs', 'db_message', 'db_log', 'db_memories', 'db_backups', 'db_integrity',
   'chats_ls', 'chats_show', 'chats_grep', 'chats_export',
   'characters_ls', 'characters_show', 'characters_status', 'characters_archives',
   'stores_list', 'stores_show', 'stores_files', 'stores_ls', 'stores_tree', 'stores_read', 'stores_find', 'stores_grep',
