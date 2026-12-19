@@ -17,13 +17,27 @@ import {
   getSQLiteTableColumns,
 } from '../lib/database-utils';
 
+const LOG_CONTEXT = 'migration.add-character-wardrobe-flags';
+
+/** Every column this migration adds, with its definition. */
+const COLUMNS: ReadonlyArray<readonly [name: string, definition: string]> = [
+  ['canDressThemselves', 'INTEGER DEFAULT NULL'],
+  ['canCreateOutfits', 'INTEGER DEFAULT NULL'],
+];
+
+/** The columns of {@link COLUMNS} the characters table lacks. */
+function missingColumns(): Array<readonly [string, string]> {
+  const present = new Set(getSQLiteTableColumns('characters').map((col) => col.name));
+  return COLUMNS.filter(([name]) => !present.has(name));
+}
+
 /**
  * Add Character Wardrobe Flags Migration
  */
 export const addCharacterWardrobeFlagsMigration: Migration = {
   id: 'add-character-wardrobe-flags-v1',
   description: 'Add canDressThemselves and canCreateOutfits flags to characters table',
-  introducedInVersion: '4.3.0',
+  introducedInVersion: '4.2.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {
@@ -35,10 +49,16 @@ export const addCharacterWardrobeFlagsMigration: Migration = {
       return false;
     }
 
-    const columns = getSQLiteTableColumns('characters');
-    const columnNames = columns.map((col) => col.name);
-
-    return !columnNames.includes('canDressThemselves');
+    // Any column, not only the first: a run cut off between two ALTERs left
+    // the rest missing, and a check on the first alone never finished them.
+    const missing = missingColumns();
+    if (missing.length > 0) {
+      logger.debug('characters table lacks wardrobe flag columns', {
+        context: LOG_CONTEXT,
+        missing: missing.map(([name]) => name),
+      });
+    }
+    return missing.length > 0;
   },
 
   async run(): Promise<MigrationResult> {
@@ -49,24 +69,15 @@ export const addCharacterWardrobeFlagsMigration: Migration = {
       const db = getSQLiteDatabase();
 
       if (sqliteTableExists('characters')) {
-        const columns = getSQLiteTableColumns('characters');
-        const columnNames = columns.map((col) => col.name);
-
-        if (!columnNames.includes('canDressThemselves')) {
-          db.exec(`ALTER TABLE "characters" ADD COLUMN "canDressThemselves" INTEGER DEFAULT NULL`);
-          columnsAdded++;
-          logger.info('Added canDressThemselves column to characters table', {
-            context: 'migration.add-character-wardrobe-flags',
-          });
-        }
-
-        if (!columnNames.includes('canCreateOutfits')) {
-          db.exec(`ALTER TABLE "characters" ADD COLUMN "canCreateOutfits" INTEGER DEFAULT NULL`);
-          columnsAdded++;
-          logger.info('Added canCreateOutfits column to characters table', {
-            context: 'migration.add-character-wardrobe-flags',
-          });
-        }
+        const missing = missingColumns();
+        // One transaction: every column lands, or none does.
+        db.transaction(() => {
+          for (const [name, definition] of missing) {
+            db.exec(`ALTER TABLE "characters" ADD COLUMN "${name}" ${definition}`);
+            logger.info(`Added ${name} column to characters table`, { context: LOG_CONTEXT });
+          }
+        })();
+        columnsAdded = missing.length;
       }
 
       const durationMs = Date.now() - startTime;

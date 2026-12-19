@@ -60,7 +60,6 @@ module.exports = [
       'quilltap chats ls --character Lorian --since 7d --instance Sandbox',
       'quilltap chats ls coffee --json --instance Sandbox',
     ],
-    aliases: [{ spelling: 'db chats' }],
     handler: ['chats-commands', 'ls'],
   },
   {

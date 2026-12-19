@@ -428,9 +428,13 @@ describe('group memberships (#414)', () => {
     expect(a.id).toBe(b.id);
     expect(rowCount('group_character_members', mountDb)).toBe(1);
 
-    mountDb.exec(
-      'CREATE UNIQUE INDEX "idx_group_character_members_group_char" ON "group_character_members" ("groupId", "characterId")',
-    );
+    // The repository creates the unique pair index on first table access;
+    // it used to exist only where create-group-join-tables-v1 had made it.
+    expect(
+      mountDb
+        .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_group_character_members_group_char'`)
+        .get(),
+    ).toBeDefined();
     missOneRead(repo, 'findOneByFilterOrThrow');
     const again = await repo.addMember(GROUP, CHARACTER);
 

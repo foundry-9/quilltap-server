@@ -1,8 +1,9 @@
 /**
  * A real, throwaway Quilltap instance for integration suites.
  *
- * Builds an instance directory under the OS temp folder, runs every migration
- * against it the way start-up does (`migrationRunner.runMigrations()`), then
+ * Builds an instance directory under the OS temp folder, runs the migration
+ * runner against it the way start-up does (`migrationRunner.runMigrations()`,
+ * which creates a new instance at the current schema), then
  * connects the real SQLite backend to all three databases (main, mount index,
  * LLM logs) and touches every repository once, so the dedicated-database
  * repositories create their tables as a running server's first requests do.
@@ -30,7 +31,8 @@ import os from 'os';
 import path from 'path';
 
 import { initializeDatabase, closeDatabase, _resetForTesting } from '@/lib/database/manager';
-import { getRepositories } from '@/lib/repositories/factory';
+import { getRepositories, _resetRepositoriesForTesting } from '@/lib/repositories/factory';
+import type { MigrationRunResult } from '@/migrations/types';
 
 const LIFECYCLE_EVENTS = ['SIGTERM', 'SIGINT', 'uncaughtException', 'unhandledRejection'] as const;
 
@@ -43,9 +45,31 @@ export interface RealInstance {
 
 /**
  * Create the instance, migrate it and connect. Throws if any migration
- * failed, naming it, since a half-migrated instance proves nothing.
+ * failed, deferred failures included, naming it, since a half-migrated
+ * instance proves nothing.
  */
-export async function startRealInstance(prefix: string): Promise<RealInstance> {
+export interface RealInstanceOptions {
+  /**
+   * Build the instance by running every migration from the 2.8 schema
+   * instead of creating it at the current schema (`migrations/bootstrap`).
+   */
+  replayChain?: boolean;
+  /**
+   * Called with the instance's directory set and empty, before the migration
+   * runner starts: to lay down files a start-up would find there.
+   */
+  beforeMigrations?: (baseDir: string) => void;
+  /**
+   * Called when the migration runner has finished and closed its connection,
+   * before the backend connects and the repositories create anything.
+   */
+  afterMigrations?: (baseDir: string, result: MigrationRunResult) => void;
+}
+
+export async function startRealInstance(
+  prefix: string,
+  options: RealInstanceOptions = {},
+): Promise<RealInstance> {
   const baseDir = fs.mkdtempSync(path.join(os.tmpdir(), `${prefix}-`));
   const savedDataDir = process.env.QUILLTAP_DATA_DIR;
   process.env.QUILLTAP_DATA_DIR = baseDir;
@@ -54,15 +78,24 @@ export async function startRealInstance(prefix: string): Promise<RealInstance> {
   );
 
   _resetForTesting();
+  // A repository remembers that it has ensured its table. An instance started
+  // earlier in this process must not answer for this one's databases.
+  _resetRepositoriesForTesting();
   // Loaded here rather than at the top so a suite that never starts an
   // instance does not pull in every migration.
   const { migrationRunner } = await import('@/migrations');
-  const result = await migrationRunner.runMigrations();
+  options.beforeMigrations?.(baseDir);
+  const result = await migrationRunner.runMigrations({ replayChain: options.replayChain });
   await migrationRunner.cleanup();
-  if (!result.success) {
-    const failed = result.results.filter((r) => !r.success).map((r) => `${r.id}: ${r.error ?? r.message}`);
+  // A resumable migration's failure is deferred to the next boot, which
+  // leaves `result.success` true; a fresh instance should have none, so each
+  // migration's own result is checked too.
+  const failed = result.results.filter((r) => !r.success).map((r) => `${r.id}: ${r.error ?? r.message}`);
+  if (!result.success || failed.length > 0) {
     throw new Error(`Migrations failed on the test instance: ${failed.join('; ') || result.error}`);
   }
+
+  options.afterMigrations?.(baseDir, result);
 
   await initializeDatabase();
 
@@ -72,12 +105,21 @@ export async function startRealInstance(prefix: string): Promise<RealInstance> {
   for (const repo of Object.values(repos)) {
     if (repo && typeof repo.findAll === 'function') await repo.findAll();
   }
+  // `api_keys` is the one table a repository reaches outside its own
+  // `findAll`: the connections repository ensures it, with its generated
+  // `idx_api_keys_createdAt`, on the first read of the keys (#767).
+  await getRepositories().connections.getApiKeys();
 
   return {
     baseDir,
     async stop() {
       await closeDatabase();
+      // A suite that read the ledger (`loadMigrationState`) reopened the
+      // migration connection; left open, the next instance in this process
+      // would run its migrations against this one's deleted file.
+      await migrationRunner.cleanup();
       _resetForTesting();
+      _resetRepositoriesForTesting();
       if (savedDataDir === undefined) delete process.env.QUILLTAP_DATA_DIR;
       else process.env.QUILLTAP_DATA_DIR = savedDataDir;
       fs.rmSync(baseDir, { recursive: true, force: true });

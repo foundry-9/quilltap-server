@@ -19,6 +19,7 @@ What this means for you:
 - Anyone who copies only the database files sees unreadable bytes. The standard `sqlite3` tool cannot open these files. Neither can the `sqlcipher` tool, because the files are not SQLCipher files.
 - The key file sits in the same data directory (see the next section). If you have not set a passphrase, the key file is protected only by a passphrase built into Quilltap, so someone who copies the whole data directory can open it. Set a passphrase if that matters to you.
 - When Quilltap encrypts a database that was not encrypted before (an upgrade from an older install), it keeps an unencrypted copy named `<database>.pre-sqlcipher.bak` beside it in case the conversion has to be undone. The next time Quilltap starts and the encrypted database opens with the key, that copy is deleted.
+- Quilltap 4.5 to 4.19 left one or two unencrypted files in a `backup` folder in the data directory when they retired two old wardrobe tables: `pre-drop-outfit-presets.json` and `pre-drop-wardrobe-items.json`. Quilltap now deletes them when it starts. The one exception is a wardrobe file that may hold the only copy of a character's clothing (a character that had no document store of its own at the time, so none of that clothing is in its store now). Quilltap leaves that file in place and shows a notice once with its location, so you can move it somewhere safe or delete it yourself.
 - The physical backups Quilltap makes (described below) are byte-for-byte copies of the encrypted files, so they are equally unreadable without the key.
 - Encryption protects the files at rest. It does not hide anything from someone who can use Quilltap while it is running on your account. For that, set a passphrase and the idle lock.
 
@@ -150,6 +151,19 @@ A crash or power loss at the wrong moment can leave the lock file empty or damag
 
 Quilltap records the highest version that has ever opened your database. If an older version later tries to open it, it refuses and shows a page titled "A Most Regrettable Anachronism", naming both versions. The fix is to install the newer version. Normal upgrades need nothing from you.
 
+The version is recorded as soon as an upgrade makes its first change to the database, not only when the upgrade finishes. So if a new version fails partway through its startup changes, the previous version will refuse to open the database, because it may already be in a shape the older version cannot read. To go back to the previous version, restore your most recent backup from before the upgrade: the physical backups in `data/backups/` (see "Restoring from a physical backup" below, and restore all three database files from the same time), or a Backup & Restore download you made beforehand.
+
+Quilltap does not make a backup at the moment you upgrade. Physical backups are made once a day at startup, and a database is skipped if its newest backup is under 24 hours old. So the newest backup from before the upgrade can be up to a day old, and anything you did after it was made is not in it. If that matters, make a Backup & Restore download before you install a new version.
+
+The desktop app keeps its own note of the newest version that has finished starting on an instance, and will not launch an older one. A new version that fails partway through its startup changes does not update that note, so once you have restored the backup the desktop app will launch the previous version again.
+
+### The first start after an upgrade
+
+A new version of Quilltap brings your databases up to date the first time it starts. Usually this takes a moment. If your instance was created with a much older version, Quilltap 4.20 and later may also rebuild some tables (among them memories, the LLM logs, chat search data and the document stores' records) so they match what a new instance has. Every row is copied unchanged. On a large instance this can add several seconds or more to that one start, and the loading screen says what it is doing.
+
+- A rebuilt table leaves its old space inside the database file, so the files can be larger than before until the next daily tidying reclaims it (see "Daily tidying at startup" below).
+- A table is rebuilt only when the free disk space beside the database is at least twice the size of the table and its indexes. If there is not, Quilltap leaves that table as it is, notes it in the log, starts normally, and tries again at the next start.
+
 ### When startup stops
 
 When startup stops for good (the version floor above, another copy holding the lock, or an error during startup), Quilltap keeps running so it can show you why, but it answers no requests for your data. The startup screen stays up with the reason. Anything else that asks Quilltap for data, such as a script or the `quilltap` command, gets an immediate "Start-up stopped" answer that names the reason. Fix the cause and restart Quilltap.
@@ -255,6 +269,23 @@ npx quilltap db backup main --out ~/snap     # one database, to a folder you cho
 
 This is safe while Quilltap runs and takes milliseconds for a normal-sized database. Each snapshot is reopened and checked afterward. It opens with the same key file and passphrase as the original. Add `--json` for machine-readable output.
 
+### See which version made each backup
+
+```bash
+npx quilltap db backups                      # every backup in data/backups, oldest first
+npx quilltap db backups --json               # the same, machine-readable
+```
+
+This lists the daily backups and the `db backup` snapshots, with each one's time, database and size, and the version of Quilltap that opened it. It only reads the files and is safe while Quilltap runs. A backup that is still in iCloud (or another cloud folder) and not downloaded is listed but not read. Backups use the instance's key, so a backup made under a different key shows as unreadable.
+
+How the version is found:
+
+- **A version stamp.** Since 3.3, Quilltap writes its version into the main database every time it starts. The stamp shown is the version that made the backup, or the version that started just before it.
+- **No stamp.** For an older backup, the column shows the last version that ran a database update at startup, followed by "or later". The version that opened it may be newer.
+- **The LLM logs and mount index** carry no version. When the main database was backed up at the same start, they show its version. Retention keeps the three files separately, so a mount-index backup can be the only one left from its start. It then shows "no main backup from the same start".
+
+The **pending** column counts the database updates this version of Quilltap knows about that the backup has not recorded. Some of them only run when there is something to update, so the number is an upper limit, not what will run. If a backup was opened by a newer Quilltap than the one you have, the command says so. That version would refuse to open it (see "Version floor" above).
+
 ### Check database health
 
 ```bash
@@ -280,7 +311,7 @@ Use this if the main database is corrupted and you do not want to restore a full
 
 1. Stop Quilltap.
 2. Open the `backups` folder (see the table above).
-3. Pick the newest `quilltap-*.db` file that predates the damage.
+3. Pick the newest `quilltap-*.db` file that predates the damage. `npx quilltap db backups` shows which version of Quilltap opened each one and which files come from the same start.
 4. Copy it over `quilltap.db` in the `data/` folder.
 5. Delete any `quilltap.db-wal` and `quilltap.db-shm` files beside it.
 6. Start Quilltap.
@@ -312,7 +343,7 @@ Something is at `data/quilltap.lock` that Quilltap cannot open, most often becau
 Another Quilltap process may be creating the lock right now. Start again in a few seconds. If the file is a leftover from a crash, Quilltap claims it on that next start. `npx quilltap lock clean` also removes a damaged lock file once it is more than five seconds old.
 
 **I see "A Most Regrettable Anachronism".**
-You are running an older Quilltap than the one that last opened this data. Install the newer version. If you are certain you need to go back and you have a backup, stop Quilltap, run the `npx quilltap db sql "UPDATE instance_settings …" --write` command the page shows, and start again.
+You are running an older Quilltap than the one that last opened this data. Install the newer version. If you went back to this version because the newer one failed during an upgrade, restore your most recent backup from before the upgrade (see "Version floor" above); the database may be partly upgraded. If you are certain you need to go back and you have a backup, stop Quilltap, run the `npx quilltap db sql "UPDATE instance_settings …" --write` command the page shows, and start again.
 
 **The unlock screen says to wait.**
 You entered the wrong passphrase several times. Wait for the time shown and try again.

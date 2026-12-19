@@ -160,7 +160,7 @@ var manifest_default = {
   name: "qtap-plugin-z-ai",
   title: "Z.AI (GLM)",
   description: "Z.AI GLM models and CogView image generation for Quilltap",
-  version: "4.19.1",
+  version: "4.20.0",
   author: {
     name: "Foundry-9 LLC",
     email: "charles.sebold@foundry-9.com",
@@ -253,6 +253,28 @@ function supportsReasoningEffort(model) {
   if (major > 5) return true;
   if (major < 5) return false;
   return minor >= 2;
+}
+var ALWAYS_THINKING_MODEL_PATTERN = /^glm-5\.3-flash(?:-|$)/i;
+function alwaysThinks(model) {
+  return ALWAYS_THINKING_MODEL_PATTERN.test(model.trim());
+}
+function coerceAlwaysThinking(body, model) {
+  if (!alwaysThinks(model)) return;
+  const thinking = body.thinking;
+  if (thinking?.type === "disabled") {
+    delete body.thinking;
+    logger.debug("Dropped thinking: disabled for a model that always thinks", {
+      context: "ZAIProvider.coerceAlwaysThinking",
+      model
+    });
+  }
+  if (body.reasoning_effort === "minimal") {
+    body.reasoning_effort = "low";
+    logger.debug("Raised reasoning_effort minimal to low for a model that always thinks", {
+      context: "ZAIProvider.coerceAlwaysThinking",
+      model
+    });
+  }
 }
 function zaiUserId(cacheKey) {
   if (typeof cacheKey !== "string") return void 0;
@@ -365,6 +387,7 @@ var ZAIProvider = class extends import_openai_compatible.OpenAICompatibleProvide
     const userId = zaiUserId(params.cacheKey);
     if (userId) body.user_id = userId;
     this.applyProfileParams(body, params);
+    coerceAlwaysThinking(body, params.model);
     if (supportsReasoningEffort(params.model) && body.reasoning_effort === void 0) {
       const thinkingDisabled = body.thinking?.type === "disabled";
       if (!thinkingDisabled) {
@@ -592,7 +615,7 @@ var optionsSchema = {
           label: "Reasoning Effort",
           type: "enum",
           default: "",
-          helpText: "A dial for how hard glm-5.2 cogitates before it speaks (thinking must be lit; lesser models pay it no heed). Minimal all but silences the rumination; High and Max open the throttle \u2014 and mind that low and medium quietly fold up to High, xhigh up to Max. Leave it at (model default) and glm-5.2 still sets to High of its own accord, sparing you the API's spendthrift Max.",
+          helpText: "A dial for how hard glm-5.2 cogitates before it speaks (thinking must be lit; lesser models pay it no heed). Minimal all but silences the rumination; High and Max open the throttle \u2014 and mind that low and medium quietly fold up to High, xhigh up to Max. Leave it at (model default) and glm-5.2 still sets to High of its own accord, sparing you the API's spendthrift Max. glm-5.3-flash will not be talked out of thinking at all: Disabled thinking is quietly ignored for it, and Minimal is raised to Low.",
           enumValues: [
             { value: "", label: "(model default)" },
             { value: "minimal", label: "Minimal" },

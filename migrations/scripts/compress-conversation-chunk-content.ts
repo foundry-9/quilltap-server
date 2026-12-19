@@ -37,14 +37,12 @@ import { logger } from '../lib/logger';
 import { reportProgress } from '../lib/progress';
 import { isSQLiteBackend, getSQLiteDatabase, sqliteTableExists } from '../lib/database-utils';
 import { textToBlob, isCompressedTextBlob } from '@/lib/database/text-compression';
+import { hasUncompressedText } from '../lib/compressed-text-gate';
 
 const MIGRATION_ID = 'compress-conversation-chunk-content-v1';
 
 /** Rows fetched and rewritten per transaction. */
 const BATCH_SIZE = 250;
-
-/** shouldRun() samples at most this many rows. */
-const SAMPLE_LIMIT = 50;
 
 interface ChunkRow {
   rowid: number;
@@ -60,15 +58,9 @@ export const compressConversationChunkContentMigration: Migration = {
   async shouldRun(): Promise<boolean> {
     if (!isSQLiteBackend()) return false;
     if (!sqliteTableExists('conversation_chunks')) return false;
-    const db = getSQLiteDatabase();
-    const rows = db
-      .prepare(
-        `SELECT "content" FROM "conversation_chunks"
-          WHERE "content" IS NOT NULL AND length("content") >= 512
-          LIMIT ${SAMPLE_LIMIT}`,
-      )
-      .all() as { content: unknown }[];
-    return rows.some((r) => !(Buffer.isBuffer(r.content) && isCompressedTextBlob(r.content)));
+    // Any row, anywhere in the table: a sample of the first rows read the
+    // ones an interrupted pass converted first and answered false for good (#734).
+    return hasUncompressedText(getSQLiteDatabase(), 'conversation_chunks', ['content']);
   },
 
   async run(): Promise<MigrationResult> {

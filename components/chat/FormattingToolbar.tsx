@@ -58,6 +58,10 @@ interface FormattingToolbarProps {
   setInput?: (value: string) => void
   /** Callback to toggle source editing mode */
   onToggleSource?: () => void
+  /** Whether the read-only reading view is showing; formatting buttons are disabled while it is */
+  showRead?: boolean
+  /** Callback to toggle the reading view (Document Mode); no Read button without it */
+  onToggleRead?: () => void
   /** Narration delimiters from the active roleplay template */
   narrationDelimiters?: NarrationDelimiters | null
 }
@@ -187,8 +191,12 @@ export default function FormattingToolbar({
   sourceTextareaRef,
   setInput,
   onToggleSource,
+  showRead = false,
+  onToggleRead,
   narrationDelimiters,
 }: FormattingToolbarProps) {
+  // The view toggles stay live in the reading view; everything that edits does not.
+  const editingDisabled = disabled || showRead
   // The chat's template, read from the shared template list (which carries
   // the delimiter fields), so every toolbar shares one cached read.
   const selectTemplate = useCallback(
@@ -531,7 +539,7 @@ export default function FormattingToolbar({
               type="button"
               onMouseDown={preventFocusLoss}
               onClick={() => handleMarkdownClick(format)}
-              disabled={disabled}
+              disabled={editingDisabled}
               className={`qt-formatting-button qt-formatting-button-${format.type}`}
               aria-label={markdownButtonName(format)}
             >
@@ -544,7 +552,7 @@ export default function FormattingToolbar({
             type="button"
             onMouseDown={preventFocusLoss}
             onClick={() => handleIndentClick('outdent')}
-            disabled={disabled}
+            disabled={editingDisabled}
             className="qt-formatting-button qt-formatting-button-outdent"
             aria-label="Outdent list item"
           >
@@ -556,7 +564,7 @@ export default function FormattingToolbar({
             type="button"
             onMouseDown={preventFocusLoss}
             onClick={() => handleIndentClick('indent')}
-            disabled={disabled}
+            disabled={editingDisabled}
             className="qt-formatting-button qt-formatting-button-indent"
             aria-label="Indent list item"
           >
@@ -568,7 +576,7 @@ export default function FormattingToolbar({
             type="button"
             onMouseDown={preventFocusLoss}
             onClick={handleCodeBlockClick}
-            disabled={disabled}
+            disabled={editingDisabled}
             className={`qt-formatting-button qt-formatting-button-code-block${inCodeBlock ? ' qt-formatting-button-active' : ''}`}
             aria-label="Code block"
             aria-pressed={inCodeBlock}
@@ -589,7 +597,7 @@ export default function FormattingToolbar({
                   type="button"
                   onMouseDown={preventFocusLoss}
                   onClick={() => handleDelimiterClick(delimiter)}
-                  disabled={disabled}
+                  disabled={editingDisabled}
                   className="qt-rp-annotation-button"
                 >
                   {delimiter.buttonName}
@@ -611,7 +619,7 @@ export default function FormattingToolbar({
         title="Insert emoji (or type `:` and a name)"
         ariaLabel="Insert emoji"
         editor={editor}
-        disabled={disabled}
+        disabled={editingDisabled}
         onMouseDown={preventFocusLoss}
       />
       <CharPickerToolbarButton
@@ -620,7 +628,7 @@ export default function FormattingToolbar({
         title="Insert a symbol (or type `\` and a name)"
         ariaLabel="Insert a symbol"
         editor={editor}
-        disabled={disabled}
+        disabled={editingDisabled}
         onMouseDown={preventFocusLoss}
       />
 
@@ -648,6 +656,21 @@ export default function FormattingToolbar({
                 )}
               </button>
             </Tooltip>
+            {onToggleRead && (
+              <Tooltip content={showRead ? 'Leave the reading view' : 'Read the document as it will look'}>
+                <button
+                  type="button"
+                  onMouseDown={preventFocusLoss}
+                  onClick={onToggleRead}
+                  disabled={disabled}
+                  className={`qt-formatting-button qt-formatting-button-read ${showRead ? 'qt-formatting-button-active' : ''}`}
+                  aria-label="Read"
+                  aria-pressed={showRead}
+                >
+                  <Icon name="eye" className="w-4 h-4" />
+                </button>
+              </Tooltip>
+            )}
           </div>
         </>
       )}

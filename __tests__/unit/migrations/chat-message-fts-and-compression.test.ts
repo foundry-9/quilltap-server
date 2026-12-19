@@ -221,6 +221,34 @@ describe('compress-chat-message-text-v1', () => {
     expect(second.itemsAffected).toBe(0);
   });
 
+  it('sees the rest of the table after an interrupted pass (#734)', async () => {
+    // Enough rows that the first ones fill any small sample; only they are converted.
+    for (let i = 0; i < 80; i++) insert(`bulk-${String(i).padStart(3, '0')}`, 10 + i);
+    const { textToBlob } = jest.requireActual('@/lib/database/text-compression');
+    const firstRows = db
+      .prepare('SELECT rowid AS rid, "content" FROM "chat_messages" ORDER BY rowid LIMIT 60')
+      .all() as Array<{ rid: number; content: string | null }>;
+    const setContent = db.prepare('UPDATE "chat_messages" SET "content" = ? WHERE rowid = ?');
+    for (const row of firstRows) {
+      if (typeof row.content === 'string') setContent.run(textToBlob(row.content), row.rid);
+    }
+    db.prepare(
+      `UPDATE "chat_messages" SET "opaqueContent" = NULL, "description" = NULL, "context" = NULL`,
+    ).run();
+
+    await expect(compressChatMessageTextMigration.shouldRun()).resolves.toBe(true);
+
+    await compressChatMessageTextMigration.run();
+    await expect(compressChatMessageTextMigration.shouldRun()).resolves.toBe(false);
+  });
+
+  it('runs for a long value in a column other than content (#734)', async () => {
+    await compressChatMessageTextMigration.run();
+    db.prepare('UPDATE "chat_messages" SET "context" = ? WHERE "id" = ?').run(LONG, 'msg-02');
+
+    await expect(compressChatMessageTextMigration.shouldRun()).resolves.toBe(true);
+  });
+
   it('still indexes a NEW message written after the table was compressed', async () => {
     await compressChatMessageTextMigration.run();
     insert('msg-04', 4, { content: `${LONG} a fresh remark about zebras` });

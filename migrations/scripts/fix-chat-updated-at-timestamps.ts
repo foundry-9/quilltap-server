@@ -22,11 +22,15 @@ import {
   getSQLiteDatabase,
   sqliteTableExists,
 } from '../lib/database-utils';
+import { isMigrationRecordedIn } from '../lib/ledger-read';
+
+/** A 4.9 migration that only a database long past this 2.10 repair has recorded. */
+const SUPERSEDED_BY = 'recompute-chat-last-message-at-v1';
 
 export const fixChatUpdatedAtTimestampsMigration: Migration = {
   id: 'fix-chat-updated-at-timestamps-v2',
   description: 'Reset chat updatedAt and lastMessageAt to last actual message timestamp',
-  introducedInVersion: '2.12.0',
+  introducedInVersion: '2.10.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {
@@ -47,6 +51,25 @@ export const fixChatUpdatedAtTimestampsMigration: Migration = {
 
     try {
       const db = getSQLiteDatabase();
+
+      // This answers yes whenever it is unrecorded. A database that has
+      // recorded a later chat-timestamp migration ran this one long ago (or
+      // was born after the code fix it repairs), and its `updatedAt` values
+      // are real edits by now: record without rewriting them (#762).
+      if (isMigrationRecordedIn(db, SUPERSEDED_BY)) {
+        logger.info('Chat timestamps left alone: the database is already past this repair', {
+          context: 'migration.fix-chat-updated-at-timestamps',
+          recorded: SUPERSEDED_BY,
+        });
+        return {
+          id: 'fix-chat-updated-at-timestamps-v2',
+          success: true,
+          itemsAffected: 0,
+          message: `Nothing reset: ${SUPERSEDED_BY} is recorded, so this database is past the repair`,
+          durationMs: Date.now() - startTime,
+          timestamp: new Date().toISOString(),
+        };
+      }
 
       // Subquery: the latest actual message timestamp per chat
       const lastMessageSubquery = `

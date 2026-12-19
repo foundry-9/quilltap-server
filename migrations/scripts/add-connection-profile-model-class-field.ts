@@ -26,7 +26,7 @@ import {
 export const addConnectionProfileModelClassFieldMigration: Migration = {
   id: 'add-connection-profile-model-class-field-v1',
   description: 'Add modelClass and maxContext fields to connection profiles',
-  introducedInVersion: '3.0.0',
+  introducedInVersion: '4.0.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

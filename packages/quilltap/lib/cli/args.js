@@ -33,7 +33,6 @@
 
 const { CliUsageError } = require('./errors');
 const { parseTimeArg } = require('./time');
-const { resolveAliases } = require('./aliases');
 
 /** The flags every command takes, in every position. */
 const GLOBAL_FLAGS = Object.freeze([
@@ -224,11 +223,9 @@ function helpRequest(argv, root) {
  */
 function parseLine(argv, catalogue) {
   const { root } = catalogue;
-  let helpNode = helpRequest(argv, root);
+  const helpNode = helpRequest(argv, root);
   if (helpNode) {
-    // An old spelling's help is its new command's.
-    if (helpNode.entry && helpNode.entry.aliasOf) helpNode = catalogue.nodes.get(helpNode.entry.aliasOf);
-    return { entry: helpNode.entry, path: helpNode.path, args: [], flags: {}, globals: {}, help: true, helpPath: helpNode.path, version: false, notices: [] };
+    return { entry: helpNode.entry, path: helpNode.path, args: [], flags: {}, globals: {}, help: true, helpPath: helpNode.path, version: false };
   }
 
   const globals = {};
@@ -287,7 +284,7 @@ function parseLine(argv, catalogue) {
         node = child;
         continue;
       }
-      if (!node.entry || (!node.entry.handler && !node.entry.legacy) || node === root) {
+      if (!node.entry || !node.entry.handler || node === root) {
         const words = childWords(node).filter((w) => !node.children.get(w).entry.hidden);
         const guess = nearest(arg, words);
         throw new CliUsageError(
@@ -313,11 +310,11 @@ function parseLine(argv, catalogue) {
   }
 
   if (globals.version && !globals.help) {
-    return { entry: node.entry, path: node.path, args, flags, globals, help: false, helpPath: null, version: true, notices: [] };
+    return { entry: node.entry, path: node.path, args, flags, globals, help: false, helpPath: null, version: true };
   }
 
   const entry = node.entry;
-  if (entry && (entry.handler || entry.legacy)) {
+  if (entry && entry.handler) {
     const declared = entry.args || [];
     const variadic = declared.some((a) => a.variadic);
     if (!variadic && args.length > declared.length) {
@@ -330,17 +327,11 @@ function parseLine(argv, catalogue) {
     }
   }
 
-  // An old spelling becomes its new command (lib/cli/aliases.js).
-  const resolved = resolveAliases(
-    { entry, path: node.path, args, flags, globals, help: false, helpPath: null, version: false },
-    catalogue,
-  );
-
   // A command that runs nothing itself, named alone, shows its help.
-  if (!resolved.entry || !resolved.entry.handler) {
-    return { entry: resolved.entry, path: resolved.path, args: [], flags: {}, globals, help: true, helpPath: resolved.path, version: false, notices: [] };
+  if (!entry || !entry.handler) {
+    return { entry, path: node.path, args: [], flags: {}, globals, help: true, helpPath: node.path, version: false };
   }
-  return resolved;
+  return { entry, path: node.path, args, flags, globals, help: false, helpPath: null, version: false };
 }
 
 module.exports = {

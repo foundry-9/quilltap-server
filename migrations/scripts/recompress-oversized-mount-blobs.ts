@@ -97,6 +97,8 @@ const BITMAP_MIME_TYPES = [
 
 const MIME_PLACEHOLDERS = BITMAP_MIME_TYPES.map(() => '?').join(',');
 
+const MOUNT_BLOB_PREFIX = 'mount-blob:';
+
 /**
  * Candidate rows: every bitmap, plus every WebP big enough to be worth
  * sniffing. The lossless check needs the bytes, so it happens per row.
@@ -108,14 +110,6 @@ const CANDIDATE_SQL = `
       OR (lower(storedMimeType) = 'image/webp' AND length(data) >= ?)
    ORDER BY rowid
 `;
-
-/**
- * `shouldRun` sniffs at most this many large WebP rows. Losslessness cannot be
- * decided in SQL — it needs the RIFF chunk walk — so the probe is bounded.
- * This is only a re-entry heuristic: the migration-state table is what
- * actually prevents a second run.
- */
-const SAMPLE_LIMIT = 64;
 
 interface CandidateRow {
   id: string;
@@ -172,13 +166,23 @@ async function recompressOne(
   apply();
 
   // Keep the cross-database invariant files.sha256 == doc_mount_files.sha256
-  // (bug 117). Joined on the OLD hash, so a files row that was already adrift
-  // is simply not matched rather than being wrongly claimed.
+  // (bug 117), for the files rows this blob backs and no others: those whose
+  // storage key is `mount-blob:<mountPointId>:<this blob's id>`. Matching by
+  // hash alone also rewrote a disk-backed row that happened to hold the same
+  // bytes, whose file on disk is still the original PNG; from then on its
+  // hash, type and size described bytes it does not hold (#757). The OLD hash
+  // is still required, so a row that was already adrift is not claimed.
   if (mainDb) {
     try {
+      const keySuffix = `:${row.id}`;
       const res = mainDb
-        .prepare('UPDATE files SET sha256 = ?, mimeType = ?, size = ? WHERE sha256 = ?')
-        .run(out.sha256, out.storedMimeType, out.sizeBytes, row.sha256);
+        .prepare(
+          `UPDATE files SET sha256 = ?, mimeType = ?, size = ?
+            WHERE sha256 = ?
+              AND substr(storageKey, 1, ${MOUNT_BLOB_PREFIX.length}) = '${MOUNT_BLOB_PREFIX}'
+              AND substr(storageKey, -length(?)) = ?`,
+        )
+        .run(out.sha256, out.storedMimeType, out.sizeBytes, row.sha256, keySuffix, keySuffix);
       if (res.changes > 0) {
         logger.debug('Realigned files sha256/mimeType/size after blob re-encode', {
           context: 'migrations.recompress-oversized-mount-blobs',
@@ -215,26 +219,24 @@ export const recompressOversizedMountBlobsMigration: Migration = {
     try {
       if (!tableExists(db, 'doc_mount_blobs')) return false;
 
-      // Any untranscoded bitmap is work, and SQL can say so outright.
-      const bitmap = db
+      // A candidate is any untranscoded bitmap, or any WebP big enough to be
+      // worth re-encoding if it turns out to be lossless. Both are decided
+      // from the row's type and length, without reading a byte of image data.
+      //
+      // Whether a large WebP is lossless needs its bytes, and that question
+      // is left to run(), which reads every candidate anyway and is then
+      // recorded. This gate used to answer it itself by loading up to 64
+      // whole blobs of 512 KiB or more at every start while the migration
+      // was unrecorded, and missed a lossless WebP beyond the first 64 (#734).
+      const candidate = db
         .prepare(
           `SELECT 1 FROM doc_mount_blobs
-            WHERE lower(storedMimeType) IN (${MIME_PLACEHOLDERS}) LIMIT 1`,
+            WHERE lower(storedMimeType) IN (${MIME_PLACEHOLDERS})
+               OR (lower(storedMimeType) = 'image/webp' AND length(data) >= ?)
+            LIMIT 1`,
         )
-        .get(...BITMAP_MIME_TYPES);
-      if (bitmap) return true;
-
-      // A large WebP is only work when it is LOSSLESS, which needs the bytes.
-      // Without this check the migration would report work forever, because
-      // large *lossy* WebP is exactly what it is supposed to leave behind.
-      const webpRows = db
-        .prepare(
-          `SELECT data FROM doc_mount_blobs
-            WHERE lower(storedMimeType) = 'image/webp' AND length(data) >= ?
-            LIMIT ${SAMPLE_LIMIT}`,
-        )
-        .all(LOSSLESS_WEBP_REENCODE_MIN_BYTES) as { data: Buffer }[];
-      return webpRows.some((r) => r.data && isLosslessWebP(r.data));
+        .get(...BITMAP_MIME_TYPES, LOSSLESS_WEBP_REENCODE_MIN_BYTES);
+      return candidate !== undefined;
     } finally {
       db.close();
     }

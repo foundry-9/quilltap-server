@@ -17,6 +17,21 @@ import {
   sqliteTableExists,
   getSQLiteTableColumns,
 } from '../lib/database-utils';
+import { columnRetiredBy } from '../lib/retired-columns';
+
+/**
+ * `projects.defaultAlertCharactersOfLanternImages` was dropped by
+ * cutover-projects-to-store-v1 (the setting lives in the project's store).
+ * Once that is recorded the column is gone on purpose, and "missing" no
+ * longer means "add it" (#746). The `chats` column is not affected.
+ */
+function projectsColumnStillWanted(): boolean {
+  return !columnRetiredBy(
+    'cutover-projects-to-store-v1',
+    'add-lantern-image-alert-fields-v1',
+    'projects.defaultAlertCharactersOfLanternImages',
+  );
+}
 
 export const addLanternImageAlertFieldsMigration: Migration = {
   id: 'add-lantern-image-alert-fields-v1',
@@ -28,6 +43,7 @@ export const addLanternImageAlertFieldsMigration: Migration = {
     if (!isSQLiteBackend()) return false;
 
     const needsProjects =
+      projectsColumnStillWanted() &&
       sqliteTableExists('projects') &&
       !getSQLiteTableColumns('projects').some(
         (col) => col.name === 'defaultAlertCharactersOfLanternImages'
@@ -48,7 +64,7 @@ export const addLanternImageAlertFieldsMigration: Migration = {
     try {
       const db = getSQLiteDatabase();
 
-      if (sqliteTableExists('projects')) {
+      if (projectsColumnStillWanted() && sqliteTableExists('projects')) {
         const projectColumns = getSQLiteTableColumns('projects');
         if (!projectColumns.some((c) => c.name === 'defaultAlertCharactersOfLanternImages')) {
           db.exec(

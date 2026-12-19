@@ -77,8 +77,8 @@ const d = () => ['-d', fixture.root];
 
 /** [exit, code, argv, before?, after?] — one per row of the table. */
 const CASES = [
-  [0, null, () => ['db', 'chats', ...d()]],
-  [1, 'SQL_ERROR', () => ['db', 'SELEC 1', ...d()]],
+  [0, null, () => ['chats', 'ls', ...d()]],
+  [1, 'SQL_ERROR', () => ['db', 'sql', 'SELEC 1', ...d()]],
   [2, 'UNKNOWN_COMMAND', () => ['docs', 'lss']],
   [3, 'NOT_FOUND', () => ['db', 'messages', '--chat', 'Nobody', ...d()]],
   [4, 'AMBIGUOUS', () => ['db', 'messages', '--chat', 'Coffee', ...d()]],
@@ -132,7 +132,7 @@ describe('the exit-code table', () => {
   });
 
   it('a line that does not parse still answers with an envelope under --json', () => {
-    const r = run(['db', 'chats', '--limt', '3', ...d()], { json: true });
+    const r = run(['chats', 'ls', '--limt', '3', ...d()], { json: true });
     expect(r.status).toBe(2);
     expect(JSON.parse(r.stdout)).toEqual(expect.objectContaining({
       ok: false,

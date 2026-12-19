@@ -13,6 +13,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { apiErrorMessage } from '@/lib/query/fetcher'
+import { clientUuid } from '@/lib/utils/client-uuid'
 import {
   generationFailureOf,
   readGenerateProgress,
@@ -99,7 +100,7 @@ export function useGenerationSession(): GenerationSession {
   }, [])
 
   const generate = useCallback(async (request: GenerationRequest) => {
-    const id = crypto.randomUUID()
+    const id = clientUuid()
     const now = Date.now()
     setAttempts((prev) => [{
       ...request,

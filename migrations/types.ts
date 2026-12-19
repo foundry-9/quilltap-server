@@ -40,8 +40,10 @@ export interface Migration {
   dependsOn?: string[];
   /**
    * A failure of this migration does not stop the boot. Set it only on a
-   * data pass over rows that are already valid, which writes no state the
-   * rest of startup depends on and which a later boot can finish: its
+   * data pass over rows that are already valid, or on a schema rebuild done
+   * one table per transaction, where a failure rolls back to the old table
+   * and the old table keeps working. Either way it writes no state the rest
+   * of startup depends on and a later boot can finish it: its
    * `shouldRun` must still answer true after a failed pass, because the
    * runner records no ledger row for it. The runner logs the failure, defers
    * the migration to the next boot, and carries on. Anything that
@@ -56,6 +58,13 @@ export interface Migration {
    * every boot until it runs.
    */
   skipMeansNotYet?: boolean;
+  /**
+   * The migration gives a new instance something it needs beyond tables (a
+   * provisioned document store, a seeded row). The bootstrap, which settles
+   * every other migration without running it, leaves this one to run on the
+   * database it has just created (see `migrations/bootstrap`).
+   */
+  provisionsNewInstance?: boolean;
   /** Function to check if migration needs to run */
   shouldRun: () => Promise<boolean>;
   /** Function to run the migration */
@@ -110,16 +119,34 @@ export interface MigrationRunResult {
   failed?: string[];
   /**
    * Migrations that did not complete this boot but do not stop it: resumable
-   * migrations that failed, and anything depending on one. Each is retried
-   * at the next boot.
+   * migrations that failed, and anything depending on one of those or on a
+   * migration whose `shouldRun` threw (`unanswered`). Each is retried at the
+   * next boot.
    */
   deferred?: string[];
+  /**
+   * Migrations whose `shouldRun` threw. Each is skipped for this boot,
+   * written to no ledger, asked again at the next one, and reported to the
+   * user through the migration-warnings channel (`migrations/lib/warnings.ts`).
+   * Its dependents wait with it, as for a deferred migration, and are listed
+   * in `deferred` (#744). A `shouldRun` that threw at every boot would hold
+   * back everything behind it for good, so none may: a `shouldRun` guards
+   * every table and column it names, and
+   * `should-run-never-throws.integration.test.ts` asks every registered
+   * migration against a database at the current schema.
+   */
+  unanswered?: string[];
   /**
    * Migrations whose `shouldRun` answered false and which were written to the
    * ledger as settled, because the database cannot hold the legacy data they
    * convert (see `migrations/lib/baseline.ts`).
    */
   baselined?: string[];
+  /**
+   * Migrations settled without running because this run created the
+   * instance's databases at the current schema (see `migrations/bootstrap`).
+   */
+  createdAtCurrentSchema?: string[];
   /** Error message if overall process failed */
   error?: string;
 }

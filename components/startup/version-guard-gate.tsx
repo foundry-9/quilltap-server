@@ -46,6 +46,18 @@ export function VersionGuardGate() {
               This is by far the most civilised course of action.
             </li>
             <li>
+              If the newer edition is the very thing that would not start (an upgrade
+              that came to grief partway through its renovations), the way back is your
+              most recent backup from before the upgrade: stop Quilltap and restore all
+              three database files of the same vintage from{' '}
+              <code className="qt-code-inline">data/backups/</code>, or restore a
+              Backup &amp; Restore download taken beforehand. Mind that the House makes
+              those copies but once a day, so the newest may be the better part of a day
+              behind, and whatever was written after it will not come back. A database
+              the newer edition has begun to alter is not one this edition can safely
+              read.
+            </li>
+            <li>
               If you are quite certain you know what you are doing and have a backup,
               you may adjust the stored version via the CLI. First stop Quilltap entirely
               — the CLI will not write while a running server holds the instance lock —

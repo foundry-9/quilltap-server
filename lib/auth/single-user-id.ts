@@ -14,3 +14,10 @@
 
 /** Fixed UUID reserved for the single user. */
 export const SINGLE_USER_ID = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
+
+/**
+ * The single user's email. A database from before 2.8 holds its user under
+ * another id; `getOrCreateSingleUser` recognises that user by this email and
+ * moves it to {@link SINGLE_USER_ID}.
+ */
+export const SINGLE_USER_EMAIL = 'user@localhost.localdomain';

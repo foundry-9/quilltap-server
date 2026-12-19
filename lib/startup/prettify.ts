@@ -30,6 +30,7 @@ const PRETTY_LABELS: Record<string, string> = {
   'subsystem:db-optimize:complete': 'Ledgers dusted and squared away',
   'subsystem:migrations:start': 'Bringing the records up to date',
   'subsystem:migrations:complete': 'Records brought up to date',
+  'subsystem:migrations:bootstrap': 'Laying the foundations of a new establishment',
   'subsystem:seeding': 'Setting out the initial furnishings',
   'subsystem:plugin-updates:start': 'Polishing the plugin brass',
   'subsystem:plugins:start': 'Mustering the plugins',
@@ -125,6 +126,7 @@ const PRETTY_LABELS: Record<string, string> = {
   'add-chat-cross-character-vault-reads-field-v1': 'Adding cross-character vault permission to chats',
   'add-whisper-target-field-v1': 'Adding whisper targets to chat messages',
   'add-turn-queue-field-v1': 'Adding the turn queue to chats',
+  'migrate-participant-status-field-v1': 'Noting which guests are present, which stepped out, and which were shown the door',
   'add-scene-state-field-v1': 'Adding scene state tracking to chats',
   'add-silent-message-field-v1': 'Adding silent-message marker to messages',
   'add-established-fact-field-v1': 'Fitting the Salon with a seal for things that are simply so',
@@ -187,6 +189,7 @@ const PRETTY_LABELS: Record<string, string> = {
   'add-memory-superseded-at-v1': 'Chalking a date on every bottle laid down in the cellar…',
   'recompute-reinforced-importance-v1': 'Re-weighing every remembrance on an honest scale…',
   'rezone-legacy-memory-occurred-at-v1': 'Resetting the older diary dates to the household clock…',
+  'repair-memory-occurred-at-from-source-v1': 'Re-dating the remembrances that were filed by the day they were written down…',
   'move-memory-maintenance-settings-v1': 'Moving the Commonplace Book’s tidying orders to the household ledger…',
   'add-memories-superseded-by-index-v1': 'Cross-indexing the cellar, so every bottle may be traced to its vintage…',
   'retire-memory-vector-entries-v1': 'Retiring the duplicate ledger of recollections, now that each one keeps its own…',
@@ -304,6 +307,12 @@ const PRETTY_LABELS: Record<string, string> = {
   'convert-equipped-outfit-to-arrays-v1': 'Converting equipped-outfit slots to arrays',
   'drop-outfit-presets-table-v1': 'Retiring the outfit-presets table',
   'drop-wardrobe-items-table-v1': 'Clearing out the old wardrobe ledger',
+  'remove-outfit-presets-snapshot-v1': 'Burning the spare copy of the outfit-presets ledger, which had been left lying about…',
+  'drop-resurrected-wardrobe-items-table-v1': 'Showing the door to a wardrobe ledger that crept back in after hours',
+  'drop-resurrected-columns-v1': 'Evicting a few empty pigeonholes that crept back into the character and chat ledgers',
+  'rebuild-group-join-tables-not-null-id-v1': 'Rebinding the group rosters so that every entry must sign its name',
+  'normalize-upgraded-schema-v1': 'Refitting the older ledgers to the pattern of the newest, page by careful page',
+  'remove-wardrobe-items-snapshot-v1': 'Seeing whether the spare wardrobe ledger may safely go on the fire…',
 
   // Files + storage
   'fix-missing-storage-keys-v1': 'Mending missing storage keys',
@@ -375,6 +384,11 @@ const PRETTY_LABELS: Record<string, string> = {
   'drop-file-permissions-v1': 'Retiring the file-permissions table',
   'convert-scenario-to-scenarios-v1': "Converting character's scenario into scenarios",
 };
+
+/** Whether the pretty-label table holds a curated entry for this raw label. */
+export function hasPrettyLabel(rawLabel: string): boolean {
+  return Object.prototype.hasOwnProperty.call(PRETTY_LABELS, rawLabel);
+}
 
 /**
  * Look up a raw label in the pretty-label table; fall back to humanize() for

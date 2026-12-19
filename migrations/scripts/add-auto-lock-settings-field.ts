@@ -23,7 +23,7 @@ import {
 export const addAutoLockSettingsFieldMigration: Migration = {
   id: 'add-auto-lock-settings-field-v1',
   description: 'Add autoLockSettings column to chat_settings table',
-  introducedInVersion: '2.15.0',
+  introducedInVersion: '3.3.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

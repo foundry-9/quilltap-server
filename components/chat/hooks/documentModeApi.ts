@@ -2,6 +2,7 @@
 
 import { patchChat } from '@/lib/chat/patch-chat'
 import { apiFetch } from '@/lib/query/fetcher'
+import { keepaliveFits } from './document-saver'
 import type { Message } from '../types'
 import type { ActiveDocument, DocumentMode } from './useDocumentMode'
 import type { DocumentViewTarget } from '@/lib/folder-browser/document-actions'
@@ -168,13 +169,17 @@ export async function requestDocumentWrite(
     /** Optional pre-formatted diff — when provided, the server posts a Librarian save announcement */
     diffContent?: string
   },
+  /** The page is being hidden or closed: send with `keepalive` when the body fits (#709). */
+  keepalive = false,
 ): Promise<Response> {
   // The raw answer, not apiFetch: the save loop branches on a 409
   // (`documentWriteOutcome`, document-saver.ts).
+  const body = JSON.stringify(params)
   return fetch(`/api/v1/chats/${chatId}?action=write-document`, {
     method: 'POST',
     headers: JSON_HEADERS,
-    body: JSON.stringify(params),
+    body,
+    keepalive: keepalive && keepaliveFits(body),
   })
 }
 

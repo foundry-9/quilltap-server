@@ -64,52 +64,59 @@ export const addMemoryGateFieldsMigration: Migration = {
       const columns = getSQLiteTableColumns('memories');
       const columnNames = columns.map((col) => col.name);
 
-      // Add reinforcementCount column
-      if (!columnNames.includes('reinforcementCount')) {
-        db.exec(`ALTER TABLE "memories" ADD COLUMN "reinforcementCount" INTEGER DEFAULT 1`);
-        columnsAdded++;
-        logger.info('Added reinforcementCount column to memories table', {
-          context: 'migration.add-memory-gate-fields',
-        });
-      }
+      // The four columns and the importance sync land together or not at all.
+      // Each add used to be its own statement, so an interruption after the
+      // last add left every memory at the 0.5 default with nothing to say the
+      // sync had not happened (#738).
+      const addAndSync = db.transaction(() => {
+        // Add reinforcementCount column
+        if (!columnNames.includes('reinforcementCount')) {
+          db.exec(`ALTER TABLE "memories" ADD COLUMN "reinforcementCount" INTEGER DEFAULT 1`);
+          columnsAdded++;
+          logger.info('Added reinforcementCount column to memories table', {
+            context: 'migration.add-memory-gate-fields',
+          });
+        }
 
-      // Add lastReinforcedAt column
-      if (!columnNames.includes('lastReinforcedAt')) {
-        db.exec(`ALTER TABLE "memories" ADD COLUMN "lastReinforcedAt" TEXT DEFAULT NULL`);
-        columnsAdded++;
-        logger.info('Added lastReinforcedAt column to memories table', {
-          context: 'migration.add-memory-gate-fields',
-        });
-      }
+        // Add lastReinforcedAt column
+        if (!columnNames.includes('lastReinforcedAt')) {
+          db.exec(`ALTER TABLE "memories" ADD COLUMN "lastReinforcedAt" TEXT DEFAULT NULL`);
+          columnsAdded++;
+          logger.info('Added lastReinforcedAt column to memories table', {
+            context: 'migration.add-memory-gate-fields',
+          });
+        }
 
-      // Add relatedMemoryIds column (JSON array, stored as TEXT)
-      if (!columnNames.includes('relatedMemoryIds')) {
-        db.exec(`ALTER TABLE "memories" ADD COLUMN "relatedMemoryIds" TEXT DEFAULT '[]'`);
-        columnsAdded++;
-        logger.info('Added relatedMemoryIds column to memories table', {
-          context: 'migration.add-memory-gate-fields',
-        });
-      }
+        // Add relatedMemoryIds column (JSON array, stored as TEXT)
+        if (!columnNames.includes('relatedMemoryIds')) {
+          db.exec(`ALTER TABLE "memories" ADD COLUMN "relatedMemoryIds" TEXT DEFAULT '[]'`);
+          columnsAdded++;
+          logger.info('Added relatedMemoryIds column to memories table', {
+            context: 'migration.add-memory-gate-fields',
+          });
+        }
 
-      // Add reinforcedImportance column
-      if (!columnNames.includes('reinforcedImportance')) {
-        db.exec(`ALTER TABLE "memories" ADD COLUMN "reinforcedImportance" REAL DEFAULT 0.5`);
-        columnsAdded++;
-        logger.info('Added reinforcedImportance column to memories table', {
-          context: 'migration.add-memory-gate-fields',
-        });
+        // Add reinforcedImportance column
+        if (!columnNames.includes('reinforcedImportance')) {
+          db.exec(`ALTER TABLE "memories" ADD COLUMN "reinforcedImportance" REAL DEFAULT 0.5`);
+          columnsAdded++;
+          logger.info('Added reinforcedImportance column to memories table', {
+            context: 'migration.add-memory-gate-fields',
+          });
 
-        // Sync existing rows: set reinforcedImportance = importance
-        const result = db.prepare(
-          `UPDATE "memories" SET "reinforcedImportance" = "importance" WHERE "reinforcedImportance" != "importance"`
-        ).run();
-        rowsUpdated = result.changes;
+          // Sync existing rows: set reinforcedImportance = importance
+          const result = db.prepare(
+            `UPDATE "memories" SET "reinforcedImportance" = "importance" WHERE "reinforcedImportance" != "importance"`
+          ).run();
+          rowsUpdated = result.changes;
 
-        logger.info('Synced reinforcedImportance with importance for existing memories', {
-          context: 'migration.add-memory-gate-fields',
-          rowsUpdated,
-        });
-      }
+          logger.info('Synced reinforcedImportance with importance for existing memories', {
+            context: 'migration.add-memory-gate-fields',
+            rowsUpdated,
+          });
+        }
+      });
+      addAndSync();
 
       const durationMs = Date.now() - startTime;
 

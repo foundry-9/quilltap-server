@@ -29,9 +29,22 @@ jest.mock('@/lib/logger', () => {
 });
 
 const mockSendMessage = jest.fn();
+const mockStreamMessage = jest.fn();
+
+// A background attempt is read as a stream, an interactive one as a plain
+// request. Unless a test gives `mockStreamMessage` its own stream, the stream
+// is `mockSendMessage`'s answer as one final chunk, so one stub drives both.
+function asStream(args: any[]): AsyncGenerator<any> {
+  if (mockStreamMessage.getMockImplementation()) return mockStreamMessage(...args);
+  const { answerAsStream } = jest.requireActual('../../../../helpers/cheap-llm-stream');
+  return answerAsStream(mockSendMessage(...args));
+}
 
 jest.mock('@/lib/llm', () => ({
-  createLLMProvider: jest.fn(async () => ({ sendMessage: (...args: any[]) => mockSendMessage(...args) })),
+  createLLMProvider: jest.fn(async () => ({
+    sendMessage: (...args: any[]) => mockSendMessage(...args),
+    streamMessage: (...args: any[]) => asStream(args),
+  })),
 }));
 
 jest.mock('@/lib/services/api-key.service', () => ({
@@ -52,7 +65,12 @@ jest.mock('@/lib/memory/cheap-llm-tasks/fallback', () => ({
   buildCheapFallbackSelections: jest.fn(async () => []),
 }));
 
-import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution';
+import {
+  executeCheapLLMTask,
+  CheapLLMTimeoutError,
+  CHEAP_LLM_STREAM_CEILING_MS,
+} from '@/lib/memory/cheap-llm-tasks/core-execution';
+import { LLMStreamStalledError } from '@/lib/llm/stream-watchdog';
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm';
 
 const selection = {
@@ -83,6 +101,8 @@ const run = (taskType = 'memory-extraction-self', options?: { latency?: 'backgro
 describe('the same-route timeout retry', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockSendMessage.mockReset();
+    mockStreamMessage.mockReset();
   });
 
   it('tries the same route once more when the provider times out', async () => {
@@ -156,17 +176,122 @@ describe('the same-route timeout retry', () => {
     expect(result.timedOut).toBe(true);
   });
 
-  it('hands the provider a budget inside our own deadline', async () => {
+  it('hands the provider a budget inside our own deadline while the operator waits', async () => {
     mockSendMessage.mockResolvedValue(answered);
 
-    await run('compress-conversation-history', { latency: 'background' });
+    await run('compress-conversation-history', { latency: 'interactive' });
 
     const [params] = mockSendMessage.mock.calls[0] as any[];
     // The provider should give up first, so the failure arrives as an ordinary
     // provider error with the socket closed rather than as our deadline firing
     // while an orphaned request runs on.
     expect(params.requestTimeoutMs).toBeGreaterThan(0);
-    expect(params.requestTimeoutMs).toBeLessThan(120_000);
+    expect(params.requestTimeoutMs).toBeLessThan(75_000);
+  });
+
+  it('hands the provider the stream ceiling on a background attempt', async () => {
+    // Some providers hold a stream's whole body to `requestTimeoutMs`, so the
+    // first-chunk wait would cut a long answer off there.
+    mockSendMessage.mockResolvedValue(answered);
+
+    await run('memory-extraction-other');
+
+    const [params] = mockSendMessage.mock.calls[0] as any[];
+    expect(params.requestTimeoutMs).toBe(CHEAP_LLM_STREAM_CEILING_MS);
+  });
+});
+
+describe('a background attempt read as a stream', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockSendMessage.mockReset();
+    mockStreamMessage.mockReset();
+  });
+
+  it('puts the chunks together and reads the usage and finish reason off the last one', async () => {
+    const { logLLMCall } = jest.requireMock('@/lib/services/llm-logging.service') as { logLLMCall: jest.Mock };
+    mockStreamMessage.mockImplementation(async function* () {
+      yield { content: '', done: false, reasoningContent: 'thinking' };
+      yield { content: '{"ok"', done: false };
+      yield { content: ':true}', done: false };
+      yield { content: '', done: true, usage: answered.usage, rawResponse: { choices: [{ finish_reason: 'stop' }] } };
+    });
+
+    const result = await run();
+
+    expect(mockSendMessage).not.toHaveBeenCalled();
+    expect(result.success).toBe(true);
+    expect(result.result).toEqual({ ok: true });
+    expect(result.usage).toEqual(answered.usage);
+    expect(logLLMCall.mock.calls[0][0]).toMatchObject({
+      response: { content: '{"ok":true}', finishReason: 'stop' },
+      usage: answered.usage,
+    });
+  });
+
+  it('retries the same route once when the stream stalls, and says the pass was lost', async () => {
+    mockStreamMessage.mockImplementation(async function* () {
+      throw new LLMStreamStalledError(60_000, 3, 'NANOGPT', 'deepseek-v4-flash');
+    });
+
+    const result = await run();
+
+    expect(mockStreamMessage).toHaveBeenCalledTimes(2);
+    expect(result.success).toBe(false);
+    expect(result.timedOut).toBe(true);
+  });
+
+  it('does not send the same request again when it was still answering at the ceiling', async () => {
+    // The same prompt on the same model would run just as long.
+    mockStreamMessage.mockImplementation(async function* () {
+      throw new CheapLLMTimeoutError(CHEAP_LLM_STREAM_CEILING_MS, 'memory-extraction-self');
+    });
+
+    const result = await run();
+
+    expect(mockStreamMessage).toHaveBeenCalledTimes(1);
+    expect(result.success).toBe(false);
+    expect(result.timedOut).toBe(true);
+  });
+
+  it('abandons a stream that is still sending past the ceiling', async () => {
+    const realNow = Date.now;
+    let now = 1_000_000;
+    const nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => now);
+    let closed = false;
+    mockStreamMessage.mockImplementation(async function* () {
+      try {
+        for (;;) {
+          now += 200_000;
+          yield { content: 'x', done: false };
+        }
+      } finally {
+        closed = true;
+      }
+    });
+
+    try {
+      const result = await run();
+
+      expect(result.success).toBe(false);
+      expect(result.timedOut).toBe(true);
+      // Not retried on the same route, and the provider's stream was closed.
+      expect(mockStreamMessage).toHaveBeenCalledTimes(1);
+      expect(closed).toBe(true);
+    } finally {
+      nowSpy.mockRestore();
+      expect(Date.now).toBe(realNow);
+    }
+  });
+
+  it('reads an interactive attempt as a plain request', async () => {
+    mockSendMessage.mockResolvedValue(answered);
+
+    const result = await run('memory-recap-summarization', { latency: 'interactive' });
+
+    expect(result.success).toBe(true);
+    expect(mockSendMessage).toHaveBeenCalledTimes(1);
+    expect(mockStreamMessage).not.toHaveBeenCalled();
   });
 });
 
@@ -175,6 +300,8 @@ describe('LLM log rows for the cheap route', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockSendMessage.mockReset();
+    mockStreamMessage.mockReset();
   });
 
   it('records every attempt, the failed one with its error, against the chat', async () => {

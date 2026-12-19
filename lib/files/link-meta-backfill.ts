@@ -31,9 +31,23 @@
  * together. A link that already has meta (written by a bridge since Phase 7,
  * or carried by the backup) keeps it. So a second run changes nothing.
  *
- * Values that do not fit the meta schema are dropped one at a time rather
- * than failing the row: a tag or subject that is not an id is left out and
- * counted; a row whose meta still does not parse is counted as `malformed`.
+ * Values that do not fit the meta schema are repaired or dropped one at a
+ * time rather than failing the row, because the `files` table these rows come
+ * from is dropped afterwards and a row left out here loses its category,
+ * tags, generation record and associations for good (#740):
+ *
+ * - a category or source in the wrong case is case-folded (`image`), and one
+ *   that is not a known value at all falls back (`upload` is `UPLOADED`; an
+ *   unknown category is `IMAGE` when the row has dimensions, else
+ *   `DOCUMENT`);
+ * - a timestamp the schema refuses (`+00:00`, a space separator, no `Z`) is
+ *   normalised; an unreadable one takes the row's other timestamp;
+ * - a dimension, generation field or moderation verdict of the wrong type is
+ *   left empty;
+ * - a tag or subject that is not an id is left out.
+ *
+ * Each of these is counted (`valuesCoerced`, `valuesDropped`). A row whose
+ * meta still does not parse is counted as `malformed`.
  *
  * @module files/link-meta-backfill
  */
@@ -49,11 +63,16 @@ import {
 import {
   DocMountLinkMetaSchema,
   DocMountLinkSubjectSchema,
+  FileCategoryEnum,
+  FileSourceEnum,
+  GenerationModerationEnum,
   isLinkMetaCategory,
   type DocMountLinkMeta,
   type DocMountLinkSubject,
+  type FileCategory,
+  type FileSource,
 } from '@/lib/schemas/mount-index.types';
-import { UUIDSchema } from '@/lib/schemas/common.types';
+import { TimestampSchema, UUIDSchema } from '@/lib/schemas/common.types';
 import { parseJsonOr } from '@/lib/utils/safe-json';
 
 const LOG_CONTEXT = 'files.link-meta-backfill';
@@ -100,6 +119,117 @@ export interface LinkMetaPlanResult {
   malformed: number;
   /** Tags and `linkedTo` entries left out because they are not ids. */
   valuesDropped: number;
+  /** Legacy values repaired to fit the schema: case-folded, normalised, or given a fallback. */
+  valuesCoerced: number;
+}
+
+/** What older writers called a source, where it is not the current word in another case. */
+const LEGACY_SOURCE_WORDS: Record<string, FileSource> = {
+  UPLOAD: 'UPLOADED',
+  GENERATE: 'GENERATED',
+  IMPORT: 'IMPORTED',
+};
+
+/** A `files` row's category as the current enum spells it, or null when it is no known category. */
+export function knownFileCategory(category: unknown): FileCategory | null {
+  const folded = typeof category === 'string' ? category.trim().toUpperCase() : '';
+  const parsed = FileCategoryEnum.safeParse(folded);
+  return parsed.success ? parsed.data : null;
+}
+
+/** A timestamp the schema accepts, from one an older writer stored; null when it cannot be read. */
+function normaliseTimestamp(value: unknown): string | null {
+  if (typeof value !== 'string' || value.trim() === '') return null;
+  if (TimestampSchema.safeParse(value).success) return value;
+  let candidate = value.trim().replace(' ', 'T');
+  // No zone at all: these were written as UTC.
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(candidate)) candidate += 'Z';
+  const time = Date.parse(candidate);
+  return Number.isNaN(time) ? null : new Date(time).toISOString();
+}
+
+/** The fields of a `files` row whose legacy values {@link coerceLegacyFileRowValues} repairs. */
+type LegacyRowValueField =
+  | 'category' | 'source' | 'width' | 'height'
+  | 'generationPrompt' | 'generationModel' | 'generationRevisedPrompt' | 'generationKey' | 'generationModeration'
+  | 'createdAt' | 'updatedAt';
+
+/** A `files` row's repairable values, as an older writer may have stored them. */
+export type LegacyRowValues = { [K in LegacyRowValueField]?: unknown };
+
+/** The values of a `files` row after {@link coerceLegacyFileRowValues}. */
+export interface CoercedLegacyRowValues {
+  category: FileCategory;
+  source: FileSource;
+  width: number | null;
+  height: number | null;
+  generationPrompt: string | null;
+  generationModel: string | null;
+  generationRevisedPrompt: string | null;
+  generationKey: string | null;
+  generationModeration: string | null;
+  createdAt: string;
+  updatedAt: string;
+  /** How many values had to be repaired. */
+  coerced: number;
+}
+
+/** The entries of a tag or `linkedTo` list that are ids; anything else is left out. */
+export function idsOnly(values: readonly unknown[]): string[] {
+  return values.filter((v): v is string => typeof v === 'string' && UUIDSchema.safeParse(v).success);
+}
+
+/**
+ * A row's values as the meta schema wants them, with how many had to be
+ * repaired (see the module note). The one rule for a legacy row's odd values
+ * (#740): the start-up filing's row reader (`readLegacyFileRows`) repairs a
+ * row the strict row schema refuses with it too.
+ */
+export function coerceLegacyFileRowValues(row: LegacyRowValues): CoercedLegacyRowValues {
+  let coerced = 0;
+  const repaired = <T>(original: unknown, value: T): T => {
+    if (original !== value && !(original == null && value == null)) coerced++;
+    return value;
+  };
+  const numberOrNull = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const stringOrNull = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+
+  const width = repaired(row.width, numberOrNull(row.width));
+  const height = repaired(row.height, numberOrNull(row.height));
+  const generationPrompt = repaired(row.generationPrompt, stringOrNull(row.generationPrompt));
+  const generationModel = repaired(row.generationModel, stringOrNull(row.generationModel));
+  const generationRevisedPrompt = repaired(row.generationRevisedPrompt, stringOrNull(row.generationRevisedPrompt));
+  const generationKey = repaired(row.generationKey, stringOrNull(row.generationKey));
+  const generationModeration = repaired(
+    row.generationModeration,
+    GenerationModerationEnum.safeParse(row.generationModeration).success ? row.generationModeration as string : null,
+  );
+
+  const category = repaired(
+    row.category,
+    knownFileCategory(row.category) ?? (width !== null && height !== null ? 'IMAGE' : 'DOCUMENT'),
+  );
+
+  const foldedSource = typeof row.source === 'string' ? row.source.trim().toUpperCase() : '';
+  const parsedSource = FileSourceEnum.safeParse(foldedSource);
+  const source = repaired(
+    row.source,
+    parsedSource.success
+      ? parsedSource.data
+      : LEGACY_SOURCE_WORDS[foldedSource] ?? (generationPrompt || generationModel ? 'GENERATED' : 'UPLOADED'),
+  );
+
+  const created = normaliseTimestamp(row.createdAt);
+  const updated = normaliseTimestamp(row.updatedAt);
+  const fallbackTime = created ?? updated ?? new Date().toISOString();
+  const createdAt = repaired(row.createdAt, created ?? fallbackTime);
+  const updatedAt = repaired(row.updatedAt, updated ?? fallbackTime);
+
+  return {
+    category, source, width, height,
+    generationPrompt, generationModel, generationRevisedPrompt, generationKey, generationModeration,
+    createdAt, updatedAt, coerced,
+  };
 }
 
 export interface LinkMetaPlan {
@@ -129,12 +259,17 @@ export function planLinkMetaForFileRows(
     noLink: 0,
     malformed: 0,
     valuesDropped: 0,
+    valuesCoerced: 0,
   };
   const recordedFirst: Array<{ row: FileRowForLinkMeta; target: RowLinkTarget }> = [];
   const thenAliased: Array<{ row: FileRowForLinkMeta; target: RowLinkTarget }> = [];
   rows.forEach((row, i) => {
     options.onProgress?.(i + 1, rows.length);
-    if (!isLinkMetaCategory(row.category)) {
+    // Only a row that really is an archive or a backup is left out for its
+    // category. `image` in the wrong case, or a word no release used, is a
+    // legacy value to repair below, not a reason to drop the row.
+    const known = knownFileCategory(row.category);
+    if (known !== null && !isLinkMetaCategory(known)) {
       result.skippedCategory++;
       return;
     }
@@ -146,27 +281,28 @@ export function planLinkMetaForFileRows(
     (target.recorded ? recordedFirst : thenAliased).push({ row, target });
   });
 
-  const isId = (v: string): boolean => UUIDSchema.safeParse(v).success;
   const meta: DocMountLinkMeta[] = [];
   const subjects: DocMountLinkSubject[] = [];
   for (const { row, target } of [...recordedFirst, ...thenAliased]) {
-    const tags = row.tags.filter(isId);
-    const linkedTo = row.linkedTo.filter(isId);
-    result.valuesDropped += (row.tags.length - tags.length) + (row.linkedTo.length - linkedTo.length);
+    const rowTags = Array.isArray(row.tags) ? row.tags : [];
+    const rowLinkedTo = Array.isArray(row.linkedTo) ? row.linkedTo : [];
+    const tags = idsOnly(rowTags);
+    const linkedTo = idsOnly(rowLinkedTo);
+    result.valuesDropped += (rowTags.length - tags.length) + (rowLinkedTo.length - linkedTo.length);
+    const { coerced, ...values } = coerceLegacyFileRowValues(row);
+    if (coerced > 0) {
+      result.valuesCoerced += coerced;
+      logger.debug('Repaired legacy values on a files row for its link meta', {
+        context: LOG_CONTEXT,
+        fileId: row.id,
+        linkId: target.linkId,
+        coerced,
+      });
+    }
     const parsed = DocMountLinkMetaSchema.safeParse({
       linkId: target.linkId,
-      category: row.category,
-      source: row.source,
-      width: row.width,
-      height: row.height,
-      generationPrompt: row.generationPrompt,
-      generationModel: row.generationModel,
-      generationRevisedPrompt: row.generationRevisedPrompt,
-      generationKey: row.generationKey,
-      generationModeration: row.generationModeration,
+      ...values,
       tags,
-      createdAt: row.createdAt,
-      updatedAt: row.updatedAt,
     });
     if (!parsed.success) {
       result.malformed++;
@@ -180,7 +316,7 @@ export function planLinkMetaForFileRows(
     }
     meta.push(parsed.data);
     for (const subjectId of linkedTo) {
-      const subject = DocMountLinkSubjectSchema.safeParse({ linkId: target.linkId, subjectId, createdAt: row.createdAt });
+      const subject = DocMountLinkSubjectSchema.safeParse({ linkId: target.linkId, subjectId, createdAt: values.createdAt });
       if (subject.success) subjects.push(subject.data);
       else result.valuesDropped++;
     }

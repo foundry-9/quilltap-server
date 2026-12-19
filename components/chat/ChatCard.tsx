@@ -227,13 +227,13 @@ export function ChatCard({
     >
       {/* Highlight animation arrow for imported chats */}
       {highlighted && (
-        <div className="absolute -right-12 top-1/2 transform -translate-y-1/2 chat-card-highlight-arrow">
+        <div className="absolute right-4 top-1/2 transform -translate-y-1/2 pointer-events-none chat-card-highlight-arrow">
           <span className="text-6xl qt-text-warning font-black" style={{ textShadow: '0 0 10px rgba(255, 255, 0, 0.8)' }}>←</span>
         </div>
       )}
 
       <div className="flex items-stretch justify-between gap-4">
-        <div className="flex items-stretch flex-1 gap-4">
+        <div className="flex items-stretch flex-1 min-w-0 gap-4">
           {/* Story background thumbnail (preferred) or Avatar stack */}
           {showAvatars && chat.storyBackgroundUrl ? (
             <div className="flex-shrink-0 self-stretch w-24 min-h-[4rem] max-h-32 rounded-lg overflow-hidden qt-bg-muted">
@@ -255,7 +255,7 @@ export function ChatCard({
           <div className="flex-1 min-w-0">
             {/* Title row */}
             <div className="flex items-center gap-2 mb-1 flex-wrap">
-              <h3 className="qt-card-title truncate">
+              <h3 className="qt-card-title truncate min-w-0">
                 {displayTitle}
               </h3>
               <Tooltip content="Messages">

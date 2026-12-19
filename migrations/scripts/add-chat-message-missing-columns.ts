@@ -25,7 +25,7 @@ import {
 export const addChatMessageMissingColumnsMigration: Migration = {
   id: 'add-chat-message-missing-columns-v1',
   description: 'Add renderedHtml and dangerFlags columns to chat_messages, fix empty JSON strings',
-  introducedInVersion: '2.13.0',
+  introducedInVersion: '3.0.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

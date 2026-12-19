@@ -170,15 +170,34 @@ function announceGuardFailure(warning: string, log: ReturnType<typeof logger.chi
 /**
  * Store the current app version as the highest version in instance_settings.
  *
- * Called after migrations complete on every startup, so the stored version
- * always reflects the latest version that successfully initialized this database.
+ * Called by the `run-migrations` start-up phase twice: as soon as the first
+ * migration of a run is recorded, and after a run that succeeds. The first
+ * call is what makes the marker hold after a run that fails or is killed
+ * partway: by then this version has changed the schema, and an older version
+ * must not open it (#724). The way back from there is the backup made before
+ * a backup from before the upgrade, which the version-guard screen says. A
+ * start that runs no migration and then fails stores nothing, so it does not
+ * block a downgrade.
+ *
+ * The two calls do not write the same things. The marker in
+ * `instance_settings` lives in the database, so restoring the database from
+ * a backup takes it back with everything else. `minServerVersion` in the
+ * `.dbkey` does not: the key file is no part of a database backup, and the
+ * desktop shell reads it before it will launch a server at all. Written at
+ * the first call, it would outlive the restore and the shell would go on
+ * refusing the previous version against a database that is the previous
+ * version's again. So the first call passes `keyFile: false`, and the key
+ * file is raised only by the call after a run that succeeded. Until then
+ * the server's own guard, reading the database, is what refuses an older
+ * version.
  *
  * Bug 65: reached with `await import(...)` for the reason spelled out on
  * `checkVersionGuard` above. A sync `require()` here writes nothing at all —
  * neither the stored version nor `minServerVersion` in the .dbkey.
  */
-export async function storeCurrentVersion(): Promise<void> {
+export async function storeCurrentVersion(options: { keyFile?: boolean } = {}): Promise<void> {
   const log = logger.child({ module: 'version-guard' });
+  const raiseKeyFile = options.keyFile !== false;
 
   try {
     const {
@@ -217,8 +236,15 @@ export async function storeCurrentVersion(): Promise<void> {
     });
 
     // Also write minServerVersion into .dbkey files so the shell can
-    // reject launches before even opening the database.
-    storeMinServerVersionInDbKeys(currentVersion, log);
+    // reject launches before even opening the database. Not mid-run: see
+    // the note above.
+    if (raiseKeyFile) {
+      storeMinServerVersionInDbKeys(currentVersion, log);
+    } else {
+      log.debug('Left minServerVersion in the .dbkey as it was; the migration run has not finished', {
+        version: currentVersion,
+      });
+    }
   } catch (error) {
     const message = getErrorMessage(error);
     log.error('Failed to store current version in instance_settings', {

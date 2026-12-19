@@ -21,6 +21,7 @@ import { HelpEntityPicker, hasParamSegments } from './HelpEntityPicker'
 import { useHelpChatStreaming } from './hooks/useHelpChatStreaming'
 import { HelpGuideTab } from './HelpGuideTab'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { DeleteConfirmPopover } from '@/components/ui/DeleteConfirmPopover'
 
 type HelpTab = 'guide' | 'ask'
 
@@ -82,6 +83,8 @@ export function HelpChatDialog() {
   const [askSeed, setAskSeed] = useState<{ text: string; nonce: number } | null>(null)
   const [activeTab, setActiveTab] = useState<HelpTab>(getInitialTab)
   const [pastChats, setPastChats] = useState<PastChat[]>([])
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null)
+  const [deletingChatId, setDeletingChatId] = useState<string | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [characterMap, setCharacterMap] = useState<Map<string, CharacterInfo>>(new Map())
   const [participantToCharacter, setParticipantToCharacter] = useState<Map<string, string>>(new Map())
@@ -300,8 +303,10 @@ export function HelpChatDialog() {
   }, [setCurrentChatId, stopStreaming])
 
   const handleDeleteChat = useCallback(async (chatId: string) => {
+    setDeletingChatId(chatId)
     try {
-      await fetch(`/api/v1/help-chats/${chatId}`, { method: 'DELETE' })
+      const res = await fetch(`/api/v1/help-chats/${chatId}`, { method: 'DELETE' })
+      if (!res.ok) throw new Error(`Delete failed with status ${res.status}`)
       setPastChats(prev => prev.filter(c => c.id !== chatId))
       await mutatePastChats()
       if (currentChatId === chatId) {
@@ -310,6 +315,9 @@ export function HelpChatDialog() {
       }
     } catch (error) {
       console.error('Failed to delete help chat:', error)
+    } finally {
+      setDeletingChatId(null)
+      setDeleteConfirmId(null)
     }
   }, [currentChatId, setCurrentChatId, mutatePastChats])
 
@@ -444,7 +452,7 @@ export function HelpChatDialog() {
                     {pastChats.map(chat => (
                       <div
                         key={chat.id}
-                        className="qt-help-past-chat group"
+                        className="qt-help-past-chat"
                       >
                         <button
                           type="button"
@@ -456,14 +464,31 @@ export function HelpChatDialog() {
                         <span className="text-xs qt-text-secondary">
                           {chat.messageCount}
                         </span>
-                        <button
-                          type="button"
-                          onClick={(e) => { e.stopPropagation(); handleDeleteChat(chat.id) }}
-                          className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:qt-bg-destructive/20 qt-text-secondary hover:qt-text-destructive transition-all"
-                          title="Delete"
-                        >
-                          <Icon name="close" className="w-3.5 h-3.5" />
-                        </button>
+                        <div className="relative">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setDeleteConfirmId(prev => (prev === chat.id ? null : chat.id))
+                            }}
+                            className="qt-button-icon qt-button-ghost qt-text-secondary hover:qt-text-destructive"
+                            aria-label={`Delete conversation ${chat.title || 'Untitled'}`}
+                            aria-expanded={deleteConfirmId === chat.id}
+                            aria-controls={`delete-help-chat-${chat.id}`}
+                          >
+                            <Icon name="trash" className="w-3.5 h-3.5" />
+                          </button>
+                          <DeleteConfirmPopover
+                            id={`delete-help-chat-${chat.id}`}
+                            align="end"
+                            isOpen={deleteConfirmId === chat.id}
+                            onCancel={() => setDeleteConfirmId(null)}
+                            onConfirm={() => void handleDeleteChat(chat.id)}
+                            message="Delete this conversation?"
+                            confirmLabel="Delete conversation"
+                            isDeleting={deletingChatId === chat.id}
+                          />
+                        </div>
                       </div>
                     ))}
                   </div>

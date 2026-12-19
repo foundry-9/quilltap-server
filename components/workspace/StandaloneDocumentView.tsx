@@ -26,6 +26,7 @@ import {
   absorbsFirstChange,
   DocumentSaver,
   documentWriteOutcome,
+  keepaliveFits,
   refusalMessage,
   type DocumentChangeOrigin,
 } from '@/components/chat/hooks/document-saver'
@@ -41,11 +42,13 @@ import { getErrorMessage } from '@/lib/error-utils'
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' }
 
-async function postDocumentsAction(action: string, body: unknown): Promise<Response> {
+async function postDocumentsAction(action: string, body: unknown, keepalive = false): Promise<Response> {
+  const json = JSON.stringify(body)
   return fetch(`/api/v1/documents?action=${action}`, {
     method: 'POST',
     headers: JSON_HEADERS,
-    body: JSON.stringify(body),
+    body: json,
+    keepalive: keepalive && keepaliveFits(json),
   })
 }
 
@@ -113,13 +116,13 @@ export function StandaloneDocumentView({ payload }: { payload: DocumentStandalon
     saver.configure({
       logPrefix: '[StandaloneDocument]',
       current: () => docRef.current,
-      write: async (current, { content, mtime }) => documentWriteOutcome(await postDocumentsAction('write-document', {
+      write: async (current, { content, mtime, keepalive }) => documentWriteOutcome(await postDocumentsAction('write-document', {
         filePath: current.filePath,
         scope: current.scope,
         mountPoint: current.mountPoint ?? undefined,
         content,
         mtime,
-      })),
+      }, keepalive)),
       read: async (current) => {
         const readRes = await postDocumentsAction('read-document', {
           filePath: current.filePath,

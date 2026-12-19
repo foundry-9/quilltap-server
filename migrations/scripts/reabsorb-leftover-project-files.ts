@@ -23,8 +23,21 @@
  * provisions an official mount.
  *
  * Idempotent: a project is considered handled when its on-disk directory no
- * longer exists. Already-imported files are skipped via the unique-path
- * check rather than creating duplicates.
+ * longer exists. A leftover file whose bytes the store already holds at the
+ * same path is skipped. One that differs from the stored copy is imported
+ * beside it under a conflict name (`notes (project folder copy).md`): on
+ * 4.3.x a project-scoped write went to the recreated directory while the
+ * store kept the older text, so the leftover is often the newer of the two,
+ * and nothing here can tell which. Both are kept.
+ *
+ * Each project's imports are one transaction on the mount index. A file that
+ * cannot be imported stays in the project directory (see
+ * `archiveImportedFiles`); a text file whose bytes are not UTF-8 is kept as a
+ * blob. A project that fails as a whole fails the migration, which is
+ * `resumable`: start-up carries on and the next start tries again.
+ *
+ * It writes the mount index in its pre-4.5 shape, so it stands down once the
+ * content split has happened (`legacyProjectImportCanRun`).
  *
  * Migration ID: reabsorb-leftover-project-files-v1
  */
@@ -45,6 +58,14 @@ import {
 import { getFilesDir, getMountIndexDatabasePath } from '../../lib/paths';
 import { convertBufferToPlainText } from '../../lib/mount-index/converters';
 import { applyJournalMode } from '@/lib/database/backends/sqlite/journal-mode';
+import {
+  archiveImportedFiles,
+  decodeUtf8Exactly,
+  legacyProjectImportCanRun,
+  type WalkedProjectFile,
+} from '../lib/legacy-project-files';
+
+const LOG_CONTEXT = 'migration.reabsorb-leftover-project-files';
 
 const EXCLUDE_NAMES = new Set(['.DS_Store', 'Thumbs.db', '.meta.json']);
 const EXCLUDE_DIRS = new Set(['.git', 'node_modules', '.obsidian', '.trash']);
@@ -114,10 +135,7 @@ function guessMimeType(ext: string): string {
   }
 }
 
-interface WalkedFile {
-  relativePath: string;
-  absolutePath: string;
-}
+type WalkedFile = WalkedProjectFile;
 
 async function walkDirectory(rootDir: string): Promise<WalkedFile[]> {
   const results: WalkedFile[] = [];
@@ -227,7 +245,26 @@ interface ImportCounts {
   blobsWithText: number;
   blobsWithoutText: number;
   skippedAlreadyPresent: number;
+  importedAsConflict: number;
   errors: number;
+}
+
+interface ImportOutcome {
+  counts: ImportCounts;
+  /** Every file found in the leftover directory. */
+  files: WalkedProjectFile[];
+  /** Relative paths the store accounts for: imported now, or already held byte for byte. */
+  handled: Set<string>;
+}
+
+/** `Drafts/notes.md` → `Drafts/notes (project folder copy).md`, numbered from the second on. */
+export function conflictPathFor(relativePath: string, attempt: number): string {
+  const dir = path.posix.dirname(relativePath);
+  const ext = path.posix.extname(relativePath);
+  const base = path.posix.basename(relativePath, ext);
+  const suffix = attempt <= 1 ? ' (project folder copy)' : ` (project folder copy ${attempt})`;
+  const name = `${base}${suffix}${ext}`;
+  return dir && dir !== '.' ? `${dir}/${name}` : name;
 }
 
 async function importLeftoverFiles(
@@ -235,19 +272,21 @@ async function importLeftoverFiles(
   projectId: string,
   mountPointId: string,
   projectDir: string
-): Promise<ImportCounts> {
+): Promise<ImportOutcome> {
   const counts: ImportCounts = {
     textDocuments: 0,
     blobsWithText: 0,
     blobsWithoutText: 0,
     skippedAlreadyPresent: 0,
+    importedAsConflict: 0,
     errors: 0,
   };
 
   const files = await walkDirectory(projectDir);
+  const handled = new Set<string>();
 
-  const existsStmt = mountDb.prepare(
-    `SELECT 1 FROM "doc_mount_files" WHERE mountPointId = ? AND relativePath = ?`
+  const storedShaStmt = mountDb.prepare(
+    `SELECT sha256 FROM "doc_mount_files" WHERE mountPointId = ? AND relativePath = ?`
   );
 
   const insertDocument = mountDb.prepare(
@@ -273,30 +312,65 @@ async function importLeftoverFiles(
   );
 
   for (const file of files) {
+    // One savepoint per file: a file that fails part-way leaves no rows.
+    mountDb.exec('SAVEPOINT import_file');
     try {
-      if (existsStmt.get(mountPointId, file.relativePath)) {
-        counts.skippedAlreadyPresent += 1;
-        continue;
+      const bytes = await fsPromises.readFile(file.absolutePath);
+
+      // Where the file goes. A path the store already holds is compared by
+      // content: the same bytes are skipped, different bytes are kept beside
+      // the stored copy under a conflict name. (A stored text document's hash
+      // is of its UTF-8 text, which is the hash of the bytes it came from.)
+      const diskSha = sha256Buffer(bytes);
+      let targetPath = file.relativePath;
+      let isConflictCopy = false;
+      const stored = storedShaStmt.get(mountPointId, targetPath) as { sha256: string } | undefined;
+      if (stored) {
+        let settled = stored.sha256 === diskSha;
+        for (let attempt = 1; !settled; attempt++) {
+          targetPath = conflictPathFor(file.relativePath, attempt);
+          const taken = storedShaStmt.get(mountPointId, targetPath) as { sha256: string } | undefined;
+          if (!taken) {
+            isConflictCopy = true;
+            break;
+          }
+          // An earlier pass already kept these bytes under this conflict name.
+          settled = taken.sha256 === diskSha;
+        }
+        if (settled) {
+          counts.skippedAlreadyPresent += 1;
+          mountDb.exec('RELEASE import_file');
+          handled.add(file.relativePath);
+          continue;
+        }
+        logger.info('Leftover file differs from the stored copy; keeping both', {
+          context: LOG_CONTEXT,
+          projectId,
+          mountPointId,
+          relativePath: file.relativePath,
+          importedAs: targetPath,
+        });
       }
 
-      const bytes = await fsPromises.readFile(file.absolutePath);
-      const ext = path.extname(file.relativePath);
-      const fileName = path.basename(file.relativePath);
-      const folderDir = path.posix.dirname(file.relativePath);
+      const ext = path.extname(targetPath);
+      const fileName = path.basename(targetPath);
+      const folderDir = path.posix.dirname(targetPath);
       const folderId =
         folderDir && folderDir !== '.' ? ensureFolderPath(mountDb, mountPointId, folderDir) : null;
       const stat = await fsPromises.stat(file.absolutePath);
       const lastModified = stat.mtime.toISOString();
       const now = nowIso();
       const classification = classifyExtension(ext);
+      // Text whose bytes are not UTF-8 is kept whole as a blob.
+      const content = classification.kind === 'text' ? decodeUtf8Exactly(bytes) : null;
+      const blobType: BlobFileType = classification.kind === 'blob' ? classification.type : 'blob';
 
-      if (classification.kind === 'text') {
-        const content = bytes.toString('utf-8');
+      if (classification.kind === 'text' && content !== null) {
         const sha = sha256String(content);
         insertDocument.run(
           randomUUID(),
           mountPointId,
-          file.relativePath,
+          targetPath,
           fileName,
           classification.type,
           content,
@@ -310,7 +384,7 @@ async function importLeftoverFiles(
         insertFile.run(
           randomUUID(),
           mountPointId,
-          file.relativePath,
+          targetPath,
           fileName,
           classification.type,
           sha,
@@ -333,9 +407,9 @@ async function importLeftoverFiles(
         let extractionStatus: 'none' | 'converted' | 'failed' = 'none';
         let extractionError: string | null = null;
 
-        if (classification.type === 'pdf' || classification.type === 'docx') {
+        if (blobType === 'pdf' || blobType === 'docx') {
           try {
-            const text = await convertBufferToPlainText(bytes, classification.type);
+            const text = await convertBufferToPlainText(bytes, blobType);
             if (text && text.trim().length > 0) {
               extractedText = text;
               extractedTextSha256 = sha256String(text);
@@ -353,7 +427,7 @@ async function importLeftoverFiles(
         insertBlob.run(
           randomUUID(),
           mountPointId,
-          file.relativePath,
+          targetPath,
           fileName,
           originalMime,
           originalMime,
@@ -372,9 +446,9 @@ async function importLeftoverFiles(
         insertFile.run(
           randomUUID(),
           mountPointId,
-          file.relativePath,
+          targetPath,
           fileName,
-          classification.type,
+          blobType,
           sha,
           bytes.length,
           lastModified,
@@ -389,7 +463,12 @@ async function importLeftoverFiles(
         if (hasText) counts.blobsWithText += 1;
         else counts.blobsWithoutText += 1;
       }
+      if (isConflictCopy) counts.importedAsConflict += 1;
+      mountDb.exec('RELEASE import_file');
+      handled.add(file.relativePath);
     } catch (err) {
+      mountDb.exec('ROLLBACK TO import_file');
+      mountDb.exec('RELEASE import_file');
       counts.errors += 1;
       logger.warn('Failed to reabsorb file into project document store', {
         context: 'migration.reabsorb-leftover-project-files',
@@ -401,7 +480,7 @@ async function importLeftoverFiles(
     }
   }
 
-  return counts;
+  return { counts, files, handled };
 }
 
 function updateMountPointTotals(mountDb: DatabaseType, mountPointId: string): void {
@@ -444,17 +523,23 @@ export const reabsorbLeftoverProjectFilesMigration: Migration = {
   id: 'reabsorb-leftover-project-files-v1',
   description:
     'Re-absorb any project files left on disk after convert-project-files-to-document-stores-v1 into the project\'s database-backed official store, then archive the leftover directory',
-  introducedInVersion: '4.5.0',
+  introducedInVersion: '4.4.0',
   dependsOn: [
     'sqlite-initial-schema-v1',
     'convert-project-files-to-document-stores-v1',
     'add-project-official-mount-point-v1',
   ],
+  // A failed project fails the run and nothing later depends on this pass,
+  // so start-up carries on and the next start tries again.
+  resumable: true,
 
   async shouldRun(): Promise<boolean> {
     if (!isSQLiteBackend()) return false;
     if (!sqliteTableExists('projects')) return false;
-    return listProjectsWithLeftovers().length > 0;
+    if (listProjectsWithLeftovers().length === 0) return false;
+    // A leftover directory can appear on a current instance too; there the
+    // mount index is already split and this import cannot write it.
+    return legacyProjectImportCanRun(LOG_CONTEXT);
   },
 
   async run(): Promise<MigrationResult> {
@@ -477,6 +562,8 @@ export const reabsorbLeftoverProjectFilesMigration: Migration = {
     let projectsHandled = 0;
     let totalFilesImported = 0;
     let totalFilesSkipped = 0;
+    let totalConflictCopies = 0;
+    let totalLeftInPlace = 0;
     const failedProjects: Array<{ projectId: string; error: string }> = [];
 
     try {
@@ -517,18 +604,38 @@ export const reabsorbLeftoverProjectFilesMigration: Migration = {
             continue;
           }
 
-          const counts = await importLeftoverFiles(
-            mountDb,
-            project.id,
-            project.officialMountPointId,
-            projectDir
+          // The imports are one transaction: a failure, or a process that
+          // dies part-way, leaves the store as it was.
+          let outcome: ImportOutcome;
+          mountDb.exec('BEGIN IMMEDIATE');
+          try {
+            outcome = await importLeftoverFiles(
+              mountDb,
+              project.id,
+              project.officialMountPointId,
+              projectDir
+            );
+            updateMountPointTotals(mountDb, project.officialMountPointId);
+            mountDb.exec('COMMIT');
+          } catch (importErr) {
+            try { mountDb.exec('ROLLBACK'); } catch { /* the failure below is the one to report */ }
+            throw importErr;
+          }
+          const counts = outcome.counts;
+
+          // Only touch the directory after the store is committed. What the
+          // store holds is archived; a file that failed stays where it is. If
+          // this fails, the next run finds every archived-or-not file already
+          // in the store and only has the moving left to do.
+          const archived = await archiveImportedFiles(
+            projectDir,
+            archiveDir,
+            outcome.files,
+            (relativePath) => outcome.handled.has(relativePath),
+            LOG_CONTEXT
           );
-
-          updateMountPointTotals(mountDb, project.officialMountPointId);
-
-          // Only rename after every database write succeeded. If the rename
-          // fails, leave the directory in place so the next run retries.
-          await fsPromises.rename(projectDir, archiveDir);
+          totalLeftInPlace += archived.leftInPlace.length;
+          totalConflictCopies += counts.importedAsConflict;
 
           projectsHandled += 1;
           totalFilesImported += counts.textDocuments + counts.blobsWithText + counts.blobsWithoutText;
@@ -543,6 +650,8 @@ export const reabsorbLeftoverProjectFilesMigration: Migration = {
             blobsWithText: counts.blobsWithText,
             blobsWithoutText: counts.blobsWithoutText,
             skippedAlreadyPresent: counts.skippedAlreadyPresent,
+            importedAsConflict: counts.importedAsConflict,
+            leftInPlace: archived.leftInPlace.length,
             errors: counts.errors,
           });
         } catch (err) {
@@ -556,16 +665,29 @@ export const reabsorbLeftoverProjectFilesMigration: Migration = {
         }
       }
 
-      const message =
-        failedProjects.length === 0
-          ? `Reabsorbed ${totalFilesImported} file(s) (${totalFilesSkipped} already present) across ${projectsHandled} project directory(ies)`
-          : `Reabsorbed ${totalFilesImported} file(s) across ${projectsHandled} project(s); ${failedProjects.length} failed: ${failedProjects.map(f => `${f.projectId}: ${f.error}`).join('; ')}`;
+      const notes =
+        (totalConflictCopies > 0 ? `; ${totalConflictCopies} differed from the stored copy and were kept beside it` : '') +
+        (totalLeftInPlace > 0 ? `; ${totalLeftInPlace} could not be imported and stay in their project directories` : '');
+      const summary = `Reabsorbed ${totalFilesImported} file(s) (${totalFilesSkipped} already present) across ${projectsHandled} project directory(ies)${notes}`;
+
+      if (failedProjects.length > 0) {
+        // Not recorded, so the next start tries the failed projects again.
+        return {
+          id: 'reabsorb-leftover-project-files-v1',
+          success: false,
+          itemsAffected: projectsHandled,
+          message: `${summary}; ${failedProjects.length} project(s) failed`,
+          error: failedProjects.map(f => `${f.projectId}: ${f.error}`).join('; '),
+          durationMs: Date.now() - startTime,
+          timestamp: new Date().toISOString(),
+        };
+      }
 
       return {
         id: 'reabsorb-leftover-project-files-v1',
         success: true,
         itemsAffected: projectsHandled,
-        message,
+        message: summary,
         durationMs: Date.now() - startTime,
         timestamp: new Date().toISOString(),
       };

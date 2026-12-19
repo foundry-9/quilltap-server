@@ -1,8 +1,8 @@
 # Dead Code Analysis Report
 
-**Last Updated**: 2026-12-14
+**Last Updated**: 2026-12-18
 **Tool Used**: knip
-**Codebase**: Quilltap v4.19-dev
+**Codebase**: Quilltap v4.20-dev
 
 ---
 
@@ -18,6 +18,30 @@ Dead code analysis is performed periodically using knip. A knip configuration fi
 | Unused Exported Types | 338 (2026-12-01, compact reporter; 341 before the sweep, 290 on 2026-11-11). 982 (2026-11-10; 984 before the sweep). 859 (2026-11-02; 860 before the sweep). 856 (2026-10-26). 915 (2026-10-13; 918 before the sweep). 768 (2026-09-04; 753 on 2026-08-26 — growth is new `z.infer` surface from the realtime, LoRA, scenario and fallback work); all reviewed — intentional plugin contracts and Zod `z.infer` data-model surface |
 | Unused Enum Members | 0 flagged as of 2026-12-01. Earlier: 4 in ErrorCode (preserved for future use; `UNAUTHORIZED` joined the list on 2026-09-04 when its only consumer, `requireAuth`, was removed) |
 | Duplicate Exports | 96 (2026-12-01). 88 (2026-11-10). 78 (2026-11-02, unchanged). 78 (2026-10-26). 68 (2026-10-13; named + default pattern and schema aliases, low priority) |
+
+---
+
+## 2026-12-18 — v4.20 release sweep (knip)
+
+Scope: changes since `rel/4.19.0`, working tree included. knip 6 with the repository's `knip.json`, `tsconfig.build.json`.
+
+knip, whole tree, before removals: **0 unused files**, **0 unused dependencies**, 2 unused devDependencies (`html-to-text`, `tsup`; kept, used by `plugins/` and `packages/`), 44 unlisted dependencies (43 on 2026-12-14; all test-only `@quilltap/plugin-sdk/*` subpath imports; kept), 1667 unused exports (1665), 1021 unused exported types (1023), 102 duplicate exports (102).
+
+### Removed
+
+- `ensureSQLiteTablesExist` (`migrations/scripts/sqlite-initial-schema.ts`): no callers; it created the tables ahead of the MongoDB-to-SQLite data migration, which is long gone. It predates this cycle.
+
+### Kept
+
+- New 4.20 exports used only inside their own module, as in earlier sweeps: `isSweepArchiveFilingDone`, `isRetargetDone` (`migrations/lib/file-row-facts-sql.ts`), `vaultWardrobeItemIds`, `contentRowsNamedByFileEntries`, `uncompressedTextPredicate`, `reasonToKeepWardrobeSnapshot`, `mountIndexIsSplit`, `snapshotDir`, `SchemaObject`, `EMOJI_INDEX_URL`, `isLoose`.
+- The CLI's pre-4.17 spellings were removed this cycle and left nothing behind: `lib/cli/aliases.js` is gone and nothing refers to it. Three hidden shims remain on purpose and are not part of that set: `--last` on `chats show` (old spelling of `--limit`, still tested), `--force` on `instances` (accepted, does nothing), and `migrations run` (refuses and points at `migrations pending`).
+- The schema-snapshot bootstrap (`migrations/bootstrap/`) is wired into `build:schema-bootstrap` and `npm run lint`; no orphan file.
+
+No stubs or `TODO` markers were added in the range.
+
+### Follow-ups closed
+
+- The orphaned `quilltap_meta` table (2026-09-04 follow-up) is dropped by `normalize-upgraded-schema-v1` (4.20); `DDL.md` marks it dropped and `DEVELOPMENT.md` no longer lists it.
 
 ---
 

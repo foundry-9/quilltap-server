@@ -10,6 +10,8 @@
  * @module lib/workspace/types
  */
 
+import { clientUuid } from '@/lib/utils/client-uuid'
+
 export type PaneId = 'left' | 'right'
 
 /**
@@ -144,10 +146,7 @@ export function standaloneDocKey(
   filePath: string | null | undefined,
 ): string {
   if (filePath) return `${scope}:${mountPoint ?? ''}:${filePath}`
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID()
-  }
-  return `doc-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`
+  return clientUuid()
 }
 
 /**

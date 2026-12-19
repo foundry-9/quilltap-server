@@ -1,7 +1,7 @@
 /**
  * generate-emoji-index.ts
  *
- * Regenerates `public/emoji/emoji-index.v1.json` — the Tier A dataset behind the
+ * Regenerates `public/emoji/emoji-index.v2.json` — the Tier A dataset behind the
  * composer's `:` emoji typeahead and the toolbar picker (see
  * `docs/developer/features/complete/composer-emoji.md`).
  *
@@ -13,8 +13,8 @@
  * `_icons.css` is generated-and-committed by `generate-icon-css.ts`.
  *
  * ⚠ The dataset is versioned in its FILENAME. A regeneration that changes search
- * results is a `v2` file plus a corpus regeneration — never an in-place edit of
- * `v1` — because other code and tests refer to the asset by that name and a
+ * results is the next `vN` file plus a corpus regeneration — never an in-place edit of
+ * the current file — because other code and tests refer to the asset by that name and a
  * silent change would make committed corpora disagree with it. See the spec's Portability contract.
  *
  * `emojibase-data` is a devDependency and MUST NOT reach the runtime bundle:
@@ -29,10 +29,10 @@ import emojibaseData from 'emojibase-data/en/data.json';
 import emojibaseMessages from 'emojibase-data/en/messages.json';
 import githubShortcodes from 'emojibase-data/en/shortcodes/github.json';
 
-const OUT_PATH = join(process.cwd(), 'public', 'emoji', 'emoji-index.v1.json');
+const OUT_PATH = join(process.cwd(), 'public', 'emoji', 'emoji-index.v2.json');
 
 /** Bump alongside the filename, never on its own. */
-const DATASET_VERSION = 1;
+const DATASET_VERSION = 2;
 
 /**
  * emojibase's `component` group holds the standalone skin-tone and hair-colour

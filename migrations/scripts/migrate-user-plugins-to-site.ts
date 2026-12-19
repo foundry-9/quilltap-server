@@ -83,6 +83,41 @@ function copyDirectoryRecursive(source: string, target: string): { success: bool
 }
 
 /**
+ * Copy a plugin directory so that the target either appears whole or not at
+ * all: into a hidden sibling first, renamed into place once every file is
+ * there. "The target directory exists" is this migration's only test of a
+ * plugin being done, so a copy that failed part-way used to be skipped as
+ * done at the next start, leaving the plugin partial and its registry entry
+ * never merged (#748).
+ */
+function copyPluginDirectory(source: string, target: string): { success: boolean; filesCopied: number; error?: string } {
+  // The leading dot keeps a staging directory a dead process left behind from
+  // being taken for a plugin.
+  const staging = path.join(path.dirname(target), `.incoming-${path.basename(target)}`);
+  try {
+    fs.rmSync(staging, { recursive: true, force: true });
+  } catch (error) {
+    return { success: false, filesCopied: 0, error: error instanceof Error ? error.message : String(error) };
+  }
+  const result = copyDirectoryRecursive(source, staging);
+  if (result.success) {
+    try {
+      fs.renameSync(staging, target);
+      return result;
+    } catch (error) {
+      result.success = false;
+      result.error = error instanceof Error ? error.message : String(error);
+    }
+  }
+  try {
+    fs.rmSync(staging, { recursive: true, force: true });
+  } catch {
+    // The next run clears it before copying.
+  }
+  return result;
+}
+
+/**
  * Check if a directory name is a valid plugin directory
  */
 function isPluginDirectoryName(dirName: string): boolean {
@@ -124,7 +159,11 @@ function saveRegistry(dir: string, registry: PluginRegistry): void {
 export const migrateUserPluginsToSiteMigration: Migration = {
   id: 'migrate-user-plugins-to-site-v1',
   description: 'Migrate per-user plugins to site-wide plugins directory (single-user mode)',
-  introducedInVersion: '2.9.0',
+  introducedInVersion: '2.8.0',
+  // A plugin that cannot be copied fails the run and is tried again at the
+  // next start; nothing but the other plugin-directory move depends on this,
+  // so start-up carries on meanwhile.
+  resumable: true,
   // No dependencies - this can run independently
 
   async shouldRun(): Promise<boolean> {
@@ -182,15 +221,17 @@ export const migrateUserPluginsToSiteMigration: Migration = {
       siteDir: PLUGINS_SITE_DIR,
     });
 
-    // Ensure site plugins directory exists
-    if (!fs.existsSync(PLUGINS_SITE_DIR)) {
-      fs.mkdirSync(PLUGINS_SITE_DIR, { recursive: true });
-    }
-
-    // Load site registry to merge user plugins into
-    const siteRegistry = loadRegistry(PLUGINS_SITE_DIR);
-
     try {
+      // Ensure site plugins directory exists. Inside the try: on a read-only
+      // application directory this throws, and outside it that was an
+      // uncaught failure at every start.
+      if (!fs.existsSync(PLUGINS_SITE_DIR)) {
+        fs.mkdirSync(PLUGINS_SITE_DIR, { recursive: true });
+      }
+
+      // Load site registry to merge user plugins into
+      const siteRegistry = loadRegistry(PLUGINS_SITE_DIR);
+
       const userDirs = fs.readdirSync(PLUGINS_USERS_DIR, { withFileTypes: true });
 
       for (const userDir of userDirs) {
@@ -228,7 +269,7 @@ export const migrateUserPluginsToSiteMigration: Migration = {
           });
 
           // Copy the plugin directory
-          const copyResult = copyDirectoryRecursive(sourcePluginDir, targetPluginDir);
+          const copyResult = copyPluginDirectory(sourcePluginDir, targetPluginDir);
           if (copyResult.success) {
             pluginsMigrated++;
 

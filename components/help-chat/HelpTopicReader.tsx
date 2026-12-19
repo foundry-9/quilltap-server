@@ -12,6 +12,15 @@ import rehypeKatex from 'rehype-katex'
 import type { Components } from 'react-markdown'
 import { REMARK_MATH_OPTIONS, normalizeMathDelimiters } from '@/lib/markdown/math'
 import { QtapLink } from '@/components/qtap/QtapLink'
+import dynamic from 'next/dynamic'
+import { hasDiagramFence } from '@/lib/markdown/diagrams'
+
+/**
+ * The diagram door, loaded only for a page that has a diagram fence: the help
+ * reader is reachable from every screen, so the drawing toolbar, lightbox and
+ * engines stay out of its chunk.
+ */
+const DiagramFence = dynamic(() => import('@/components/chat/diagrams/DiagramFence'), { ssr: false })
 
 function isQtapHref(href: string): boolean {
   return href.toLowerCase().startsWith('qtap://')
@@ -111,6 +120,8 @@ export function HelpTopicReader({
     return normalizeMathDelimiters(processContent(content))
   }, [content])
 
+  const drawsDiagrams = useMemo(() => hasDiagramFence(processedContent), [processedContent])
+
   const markdownComponents = useMemo<Components>(() => ({
     // Transform blockquotes: detect "Open this page in Quilltap" pattern
     blockquote({ children }) {
@@ -176,19 +187,22 @@ export function HelpTopicReader({
       )
     },
     // Fenced code blocks get wrapped in <pre> by ReactMarkdown.
-    // We style the <pre> for wrapping.
-    pre({ children, ...props }) {
-      return (
+    // We style the <pre> for wrapping. A closed diagram fence is drawn, in the
+    // Clean style, when the page has one.
+    pre({ children, node: _node, ...props }) {
+      const codeBlock = (
         <pre className="qt-help-guide-code-block" {...props}>
           {children}
         </pre>
       )
+      if (!drawsDiagrams) return codeBlock
+      return <DiagramFence preChildren={children} fallback={codeBlock} style="clean" />
     },
     // Inline code only (single backticks, no block context)
     code({ className, children, ...props }) {
       return <code className={className || 'qt-help-guide-inline-code'} {...props}>{children}</code>
     },
-  }), [onNavigateDoc, onNavigatePage])
+  }), [onNavigateDoc, onNavigatePage, drawsDiagrams])
 
   if (loading) {
     return (

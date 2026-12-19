@@ -99,6 +99,7 @@ const KEY_CHAT_PARALLEL_CALLS = 'chatParallelCalls';
 const KEY_WEB_SEARCH = 'webSearch';
 const KEY_CHARACTER_LOG = 'characterLog';
 const KEY_FILE_REFERENCE_RETARGET = 'fileReferenceRetarget';
+const KEY_FILE_REFERENCE_SWEEP_ARCHIVE = 'fileReferenceSweepArchive';
 
 /** Key the version guard writes (see `lib/startup/version-guard.ts`). */
 const KEY_HIGHEST_APP_VERSION = 'highest_app_version';
@@ -596,6 +597,38 @@ export async function markFileReferenceRetargetDone(): Promise<void> {
   }
   await writeSetting(KEY_FILE_REFERENCE_RETARGET, JSON.stringify('done'));
   logger.debug('[InstanceSettings] Recorded the stored-file reference retarget as done');
+}
+
+/**
+ * Whether `settleLegacyFileReferences` has filed the retired rows whose bytes
+ * a 4.4 sweep archived (#721), or found none to file: the archive pass's own
+ * one-time marker. Once it is set, a finished step is not reopened for such a
+ * row (so a file the user deletes after it was recovered stays deleted), and
+ * `drop-files-table-v1` no longer waits on one. A stored value the key's
+ * schema refuses reads as not done.
+ */
+export async function isFileReferenceSweepArchiveDone(): Promise<boolean> {
+  const raw = await readSetting(KEY_FILE_REFERENCE_SWEEP_ARCHIVE);
+  if (raw === null) return false;
+  try {
+    return INSTANCE_SETTING_KEYS.fileReferenceSweepArchive.schema.safeParse(JSON.parse(raw)).success;
+  } catch {
+    logger.warn('[InstanceSettings] fileReferenceSweepArchive is not valid JSON; treating the archive pass as unfinished');
+    return false;
+  }
+}
+
+/**
+ * Record that the archive pass of `settleLegacyFileReferences` has finished
+ * (`"done"`). Parent only: in the job child it throws
+ * {@link InstanceSettingsWriteInChildError}.
+ */
+export async function markFileReferenceSweepArchiveDone(): Promise<void> {
+  if (isJobChild()) {
+    throw new InstanceSettingsWriteInChildError([KEY_FILE_REFERENCE_SWEEP_ARCHIVE]);
+  }
+  await writeSetting(KEY_FILE_REFERENCE_SWEEP_ARCHIVE, JSON.stringify('done'));
+  logger.debug('[InstanceSettings] Recorded the sweep-archive filing as done');
 }
 
 /**

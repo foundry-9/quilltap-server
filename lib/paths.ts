@@ -50,24 +50,14 @@ import { expandHome, platformAppDir } from './paths/instance-root';
 
 export type Platform = 'docker' | 'linux' | 'darwin' | 'win32';
 
-export interface LegacyDataStatus {
-  /** Whether legacy data directory exists */
-  data: boolean;
-  /** Whether legacy logs directory exists */
-  logs: boolean;
-  /** Whether legacy files directory exists */
-  files: boolean;
-}
-
-export interface LegacyPaths {
-  /** Path to legacy project-relative data directory (./data) */
-  projectDataDir: string;
-  /** Path to legacy home-relative data directory (~/.quilltap/data) */
-  homeDataDir: string;
-  /** Path to legacy logs directory (./logs) */
-  logsDir: string;
-  /** Path to legacy files directory (~/.quilltap/files) */
-  filesDir: string;
+/** A pre-2.8 instance still sitting in `~/.quilltap`, beside a default instance that is new. */
+export interface UnmovedLegacyHomeData {
+  /** The old instance folder (`~/.quilltap`). */
+  legacyBaseDir: string;
+  /** Its main database (`~/.quilltap/data/quilltap.db`). */
+  legacyDatabasePath: string;
+  /** The instance being started (the platform's default folder). */
+  currentBaseDir: string;
 }
 
 // ============================================================================
@@ -462,150 +452,53 @@ export function ensureDataDirectoriesExist(): void {
 // Legacy Data Detection
 // ============================================================================
 
-/**
- * Get paths to legacy data locations
- *
- * Returns paths that may contain legacy data from older Quilltap versions:
- * - ./data - Project-relative data directory
- * - ~/.quilltap/data - Home-relative data directory (Linux-style, used on all platforms before)
- * - ./logs - Project-relative logs directory
- * - ~/.quilltap/files - Old Linux-style files directory (on macOS/Windows)
- *
- * @returns Object containing legacy paths
- */
-export function getLegacyPaths(): LegacyPaths {
-  const cwd = process.cwd();
-  const homeDir = os.homedir();
-
-  return {
-    projectDataDir: path.join(cwd, 'data'),
-    homeDataDir: path.join(homeDir, '.quilltap', 'data'),
-    logsDir: path.join(cwd, 'logs'),
-    filesDir: path.join(homeDir, '.quilltap', 'files'),
-  };
-}
+/** The file the retired copy left in a legacy directory it had copied. */
+const LEGACY_MIGRATED_MARKER = '.MIGRATED';
 
 /**
- * Check if legacy data exists that may need migration
+ * A pre-2.8 instance the user has not moved yet, or null.
  *
- * Checks for:
- * - ./data directory with quilltap.db (project-relative)
- * - ~/.quilltap/data directory with quilltap.db (home-relative, on macOS/Windows)
- * - ./logs directory with log files
- * - ~/.quilltap/files on macOS/Windows (where it differs from the new default)
+ * Before 2.8 the instance folder was `~/.quilltap` on every platform. 2.8
+ * moved the default on macOS and Windows, and a start-up phase copied the old
+ * database across. That copy is retired (#736): it ran for any instance,
+ * including a second one made with `--instance` or `QUILLTAP_DATA_DIR`, and
+ * gave it the old instance's data. Nothing is copied any more; this only
+ * finds the case the user should be told about, so they can move the folder
+ * themselves:
  *
- * Does NOT flag as legacy if paths are the same as new paths.
+ *   - macOS or Windows, starting the platform's default instance (never one
+ *     chosen with `QUILLTAP_DATA_DIR`, which is how `--instance` and
+ *     `--data-dir` arrive);
+ *   - `~/.quilltap/data/quilltap.db` exists and carries no `.MIGRATED`
+ *     marker (the retired copy wrote one, and a user can add one to dismiss
+ *     the notice);
+ *   - the default instance has no main database yet, or one under a tenth of
+ *     the old one's size: it is new, not an instance in use.
  *
- * @returns Object indicating which legacy data types exist
+ * Read-only. A check that fails answers null.
  */
-export function hasLegacyData(): LegacyDataStatus {
-  const legacy = getLegacyPaths();
-  const currentBase = getBaseDataDir();
-  const currentDataDir = getDataDir();
-  const currentLogsDir = getLogsDir();
+export function findUnmovedLegacyHomeData(): UnmovedLegacyHomeData | null {
   const platform = getPlatform();
+  if (platform !== 'darwin' && platform !== 'win32') return null;
+  const base = getBaseDataDirWithSource();
+  if (base.source !== 'platform-default') return null;
 
-  // For Docker, there's no legacy data to migrate
-  if (platform === 'docker') {
-    return { data: false, logs: false, files: false };
-  }
-
-  // Check if legacy and current paths are different before flagging as legacy
-  const legacyBase = path.join(os.homedir(), '.quilltap');
-  const pathsAreSame = path.resolve(currentBase) === path.resolve(legacyBase);
-
-  let hasLegacyData = false;
-
-  // Check for legacy ./data directory (project-relative)
+  const legacyBaseDir = path.join(os.homedir(), '.quilltap');
+  if (path.resolve(base.path) === path.resolve(legacyBaseDir)) return null;
+  const legacyDataDir = path.join(legacyBaseDir, 'data');
+  const legacyDatabasePath = path.join(legacyDataDir, 'quilltap.db');
   try {
-    const legacyDbPath = path.join(legacy.projectDataDir, 'quilltap.db');
-    if (fs.existsSync(legacyDbPath)) {
-      // Only flag as legacy if it's different from the current data dir
-      if (path.resolve(legacy.projectDataDir) !== path.resolve(currentDataDir)) {
-        hasLegacyData = true;
-      }
+    if (!fs.existsSync(legacyDatabasePath)) return null;
+    if (fs.existsSync(path.join(legacyDataDir, LEGACY_MIGRATED_MARKER))) return null;
+    const currentDatabasePath = getSQLiteDatabasePath();
+    if (
+      fs.existsSync(currentDatabasePath) &&
+      fs.statSync(currentDatabasePath).size >= fs.statSync(legacyDatabasePath).size * 0.1
+    ) {
+      return null;
     }
   } catch {
-    // Ignore errors
+    return null;
   }
-
-  // Check for legacy ~/.quilltap/data directory (home-relative)
-  // This is important for macOS/Windows where default path changed
-  if (!hasLegacyData && (platform === 'darwin' || platform === 'win32') && !pathsAreSame) {
-    try {
-      const legacyDbPath = path.join(legacy.homeDataDir, 'quilltap.db');
-      if (fs.existsSync(legacyDbPath)) {
-        // Only flag as legacy if it's different from the current data dir
-        if (path.resolve(legacy.homeDataDir) !== path.resolve(currentDataDir)) {
-          hasLegacyData = true;
-        }
-      }
-    } catch {
-      // Ignore errors
-    }
-  }
-
-  // Check for legacy ./logs directory (project-relative)
-  let hasLegacyLogs = false;
-  try {
-    if (fs.existsSync(legacy.logsDir)) {
-      const files = fs.readdirSync(legacy.logsDir);
-      const hasLogFiles = files.some(f => f.endsWith('.log'));
-      if (hasLogFiles) {
-        // Only flag as legacy if it's different from the current logs dir
-        if (path.resolve(legacy.logsDir) !== path.resolve(currentLogsDir)) {
-          hasLegacyLogs = true;
-        }
-      }
-    }
-  } catch {
-    // Ignore errors
-  }
-
-  // Check for legacy ~/.quilltap/files on macOS/Windows where default path changed
-  let hasLegacyFiles = false;
-  if ((platform === 'darwin' || platform === 'win32') && !pathsAreSame) {
-    try {
-      if (fs.existsSync(legacy.filesDir)) {
-        const files = fs.readdirSync(legacy.filesDir);
-        if (files.length > 0) {
-          hasLegacyFiles = true;
-        }
-      }
-    } catch {
-      // Ignore errors
-    }
-  }
-
-  return {
-    data: hasLegacyData,
-    logs: hasLegacyLogs,
-    files: hasLegacyFiles,
-  };
-}
-
-/**
- * Check if a migration marker file exists
- *
- * Marker files are placed in legacy directories after migration to prevent
- * re-migration on subsequent startups.
- *
- * @param legacyDir - The legacy directory to check
- * @returns True if marker file exists
- */
-export function hasMigrationMarker(legacyDir: string): boolean {
-  const markerPath = path.join(legacyDir, '.MIGRATED');
-  return fs.existsSync(markerPath);
-}
-
-/**
- * Create a migration marker file
- *
- * @param legacyDir - The legacy directory to mark
- * @param newPath - The new path where data was migrated to
- */
-export function createMigrationMarker(legacyDir: string, newPath: string): void {
-  const markerPath = path.join(legacyDir, '.MIGRATED');
-  const content = `Data migrated to: ${newPath}\nMigrated at: ${new Date().toISOString()}\n`;
-  fs.writeFileSync(markerPath, content, 'utf8');
+  return { legacyBaseDir, legacyDatabasePath, currentBaseDir: base.path };
 }

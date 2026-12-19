@@ -565,6 +565,10 @@ module.exports = [
     "description": "Add pseudoToolMode column to connection_profiles (selects native/simple-json/text-block pseudo-tool surface)"
   },
   {
+    "id": "repair-files-mime-and-size-from-mount-blob-v1",
+    "description": "Reconcile files.mimeType/size with the mount blob (bridges transcode bitmaps to WebP; the FileEntry must reflect what is on disk)"
+  },
+  {
     "id": "repair-mount-blob-sha256-from-bytes-v1",
     "description": "Recompute doc_mount_blobs.sha256 from stored bytes; upload paths recorded input-bytes hash instead of stored-bytes hash"
   },
@@ -753,6 +757,10 @@ module.exports = [
     "description": "collapse-duplicate-folders-v1"
   },
   {
+    "id": "realign-file-entry-sha256-v1",
+    "description": "files.sha256 must name the bytes on disk, not the pre-transcode input (bug 117)"
+  },
+  {
     "id": "add-route-trail-message-column-v1",
     "description": "Message route trail: routeTrail column on chat_messages (every model tried, in order)"
   },
@@ -871,6 +879,10 @@ module.exports = [
   {
     "id": "rezone-legacy-memory-occurred-at-v1",
     "description": "rezone-legacy-memory-occurred-at-v1"
+  },
+  {
+    "id": "repair-memory-occurred-at-from-source-v1",
+    "description": "Memory: event time re-derived from the source message where the 4.9 backfill fell back to the write time (#739)"
   },
   {
     "id": "add-memories-superseded-by-index-v1",
@@ -1001,6 +1013,10 @@ module.exports = [
     "description": "Brahma Console Writing Assistant: consoleMode + consoleContext on chats"
   },
   {
+    "id": "repair-files-mime-and-size-from-mount-blob-v2",
+    "description": "Files: mimeType / size realigned after the 4.10 blob re-encode left them stale"
+  },
+  {
     "id": "add-calliope-theme-draft-field-v1",
     "description": "add-calliope-theme-draft-field-v1"
   },
@@ -1011,6 +1027,10 @@ module.exports = [
   {
     "id": "add-dynamic-backgrounds-settings-field-v1",
     "description": "Dynamic backgrounds: chat_settings.dynamicBackgrounds (the page-background collage)"
+  },
+  {
+    "id": "realign-file-entry-sha256-v2",
+    "description": "Files: sha256 realigned again for generated images that took the provider's raw-bytes hash"
   },
   {
     "id": "retire-prefill-on-gateway-claude-profiles-v1",
@@ -1143,5 +1163,29 @@ module.exports = [
   {
     "id": "reembed-whisper-conversation-chunks-v1",
     "description": "Scriptorium: chunks holding a whisper re-embedded from the room's view (#698)"
+  },
+  {
+    "id": "remove-outfit-presets-snapshot-v1",
+    "description": "Remove the cleartext snapshot the outfit-presets table drop left on disk (#752)"
+  },
+  {
+    "id": "remove-wardrobe-items-snapshot-v1",
+    "description": "Remove the cleartext snapshot the wardrobe-items table drop left on disk, unless it may be the only copy of a wardrobe (#752)"
+  },
+  {
+    "id": "drop-resurrected-wardrobe-items-table-v1",
+    "description": "Drop an empty wardrobe_items table a lazy table ensure re-created after its drop (#766)"
+  },
+  {
+    "id": "drop-resurrected-columns-v1",
+    "description": "Drop empty characters/chats columns an add-column migration put back after their drop (#767)"
+  },
+  {
+    "id": "rebuild-group-join-tables-not-null-id-v1",
+    "description": "Rebuild the group join tables with the NOT NULL id a new instance has (#767)"
+  },
+  {
+    "id": "normalize-upgraded-schema-v1",
+    "description": "Rebuild tables whose columns differ from a new instance's, respell indexes, drop quilltap_meta and idx_doc_mount_folders_mp"
   }
 ];

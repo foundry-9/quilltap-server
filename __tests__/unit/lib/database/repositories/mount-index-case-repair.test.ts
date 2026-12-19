@@ -26,6 +26,8 @@ jest.mock('@/lib/logger', () => ({
 
 import {
   ensureFolderNocaseUniqueIndex,
+  ensureFolderPathUniqueIndex,
+  FOLDER_PATH_INDEX,
   ensureLinkGroupColumn,
   ensureLinkNocaseUniqueIndex,
   isReadOnlyHandle,
@@ -102,6 +104,66 @@ function indexExists(db: any, name: string): boolean {
   return db.prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?`).get(name) !== undefined;
 }
 
+describe('ensureFolderPathUniqueIndex', () => {
+  let db: any;
+  afterEach(() => db.close());
+
+  const sqlOf = (name: string): string | undefined =>
+    (db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?`).get(name) as { sql: string } | undefined)?.sql;
+
+  it('creates the unique index, and a second folder row with the same path is refused', () => {
+    db = freshDb();
+    insertFolder(db, 'a', null, 'Lore', 'Lore', '2024-01-01T00:00:00.000Z');
+
+    ensureFolderPathUniqueIndex(db);
+
+    expect(sqlOf(FOLDER_PATH_INDEX)).toMatch(/CREATE UNIQUE INDEX/);
+    // A different name under another parent, but a stale copy of the same path.
+    expect(() => insertFolder(db, 'b', 'a', 'Notes', 'Lore', '2024-02-01T00:00:00.000Z')).toThrow(/UNIQUE/i);
+  });
+
+  it('leaves the unique index the provisioning migrations made as it is', () => {
+    db = freshDb();
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS "${FOLDER_PATH_INDEX}" ON "doc_mount_folders" ("mountPointId", "path")`);
+    const before = sqlOf(FOLDER_PATH_INDEX);
+
+    ensureFolderPathUniqueIndex(db);
+
+    expect(sqlOf(FOLDER_PATH_INDEX)).toBe(before);
+  });
+
+  it('replaces a plain index of that name with the unique one', () => {
+    db = freshDb();
+    db.exec(`CREATE INDEX "${FOLDER_PATH_INDEX}" ON "doc_mount_folders" ("mountPointId", "path")`);
+    insertFolder(db, 'a', null, 'Lore', 'Lore', '2024-01-01T00:00:00.000Z');
+
+    ensureFolderPathUniqueIndex(db);
+
+    expect(sqlOf(FOLDER_PATH_INDEX)).toMatch(/CREATE UNIQUE INDEX/);
+  });
+
+  it('keeps a plain index when two rows already share a path, instead of failing the table init', () => {
+    db = freshDb();
+    db.exec(`DROP INDEX "idx_doc_mount_folders_mp_parent_name"`);
+    insertFolder(db, 'a', null, 'Lore', 'Lore', '2024-01-01T00:00:00.000Z');
+    insertFolder(db, 'b', 'a', 'Notes', 'Lore', '2024-02-01T00:00:00.000Z');
+
+    expect(() => ensureFolderPathUniqueIndex(db)).not.toThrow();
+
+    expect(sqlOf(FOLDER_PATH_INDEX)).toMatch(/^CREATE INDEX/);
+  });
+
+  it('writes nothing on a read-only connection', () => {
+    db = freshDb();
+    const readOnly = { readonly: true, prepare: jest.fn(), exec: jest.fn() };
+
+    ensureFolderPathUniqueIndex(readOnly as never);
+
+    expect(readOnly.exec).not.toHaveBeenCalled();
+    expect(readOnly.prepare).not.toHaveBeenCalled();
+  });
+});
+
 describe('ensureFolderNocaseUniqueIndex', () => {
   let db: any;
   afterEach(() => db.close());
@@ -133,6 +195,30 @@ describe('ensureFolderNocaseUniqueIndex', () => {
 
     expect(indexExists(db, FOLDER_NOCASE_INDEX)).toBe(true);
     expect(indexExists(db, 'idx_doc_mount_folders_mp_parent_name')).toBe(false);
+  });
+
+  it('renames a colliding child under its parent\'s new name when the parent also collided', () => {
+    db = freshDb();
+    insertFolder(db, 'keep', null, 'Lore', 'Lore', '2024-01-01T00:00:00.000Z');
+    insertFolder(db, 'lose', null, 'lore', 'lore', '2024-02-01T00:00:00.000Z');
+    insertFolder(db, 'child-keep', 'lose', 'a', 'lore/a', '2024-03-01T00:00:00.000Z');
+    insertFolder(db, 'child-lose', 'lose', 'A', 'lore/A', '2024-04-01T00:00:00.000Z');
+    insertLink(db, 'l1', 'lore/A/x.md', 'child-lose', '2024-05-01T00:00:00.000Z');
+
+    ensureFolderNocaseUniqueIndex(db);
+
+    const paths = Object.fromEntries(
+      (db.prepare(`SELECT id, path FROM doc_mount_folders`).all() as Array<{ id: string; path: string }>)
+        .map(r => [r.id, r.path])
+    );
+    expect(paths).toEqual({
+      keep: 'Lore',
+      lose: 'lore (2)',
+      'child-keep': 'lore (2)/a',
+      'child-lose': 'lore (2)/A (2)',
+    });
+    expect(db.prepare(`SELECT relativePath FROM doc_mount_file_links WHERE id = 'l1'`).get())
+      .toEqual({ relativePath: 'lore (2)/A (2)/x.md' });
   });
 
   it('enforces case-insensitive sibling uniqueness afterwards, scoped to the parent', () => {

@@ -20,10 +20,13 @@ import {
 /**
  * Migrate Clothing Records to Wardrobe Items Migration
  */
+/** Title for a clothing record that has a description but no name. */
+const UNTITLED_OUTFIT = 'Untitled outfit';
+
 export const migrateClothingRecordsToWardrobeMigration: Migration = {
   id: 'migrate-clothing-records-to-wardrobe-v1',
   description: 'Migrate existing clothing records to wardrobe_items table',
-  introducedInVersion: '4.3.0',
+  introducedInVersion: '4.2.0',
   dependsOn: ['create-wardrobe-items-table-v1'],
 
   async shouldRun(): Promise<boolean> {
@@ -72,6 +75,7 @@ export const migrateClothingRecordsToWardrobeMigration: Migration = {
   async run(): Promise<MigrationResult> {
     const startTime = Date.now();
     let itemsMigrated = 0;
+    let recordsSkipped = 0;
 
     try {
       const db = getSQLiteDatabase();
@@ -93,13 +97,7 @@ export const migrateClothingRecordsToWardrobeMigration: Migration = {
 
       const insertAll = db.transaction(() => {
         for (const character of characters) {
-          let records: Array<{
-            id: string;
-            name: string;
-            description?: string | null;
-            usageContext?: string | null;
-            createdAt?: string;
-          }>;
+          let records: unknown;
 
           try {
             records = JSON.parse(character.clothingRecords);
@@ -115,24 +113,52 @@ export const migrateClothingRecordsToWardrobeMigration: Migration = {
             continue;
           }
 
-          for (let i = 0; i < records.length; i++) {
-            const record = records[i];
+          // The first record that can be migrated becomes the default.
+          let isFirst = true;
+          for (const record of records as unknown[]) {
+            // One null element or nameless record used to abort the single
+            // transaction, and with it start-up, at every boot (#735).
+            if (!record || typeof record !== 'object' || Array.isArray(record)) {
+              recordsSkipped++;
+              logger.warn('Skipping a clothing record that is not an object', {
+                context: 'migration.migrate-clothing-records-to-wardrobe',
+                characterId: character.id,
+              });
+              continue;
+            }
+            const fields = record as Record<string, unknown>;
+            const text = (value: unknown): string | null =>
+              typeof value === 'string' && value.trim() !== '' ? value : null;
+            const name = text(fields.name);
+            const description = text(fields.description);
+            const usageContext = text(fields.usageContext);
+            if (!name && !description && !usageContext) {
+              recordsSkipped++;
+              logger.warn('Skipping a clothing record with no name, description or usage context', {
+                context: 'migration.migrate-clothing-records-to-wardrobe',
+                characterId: character.id,
+              });
+              continue;
+            }
+
             const newId = crypto.randomUUID();
-            const isDefault = i === 0 ? 1 : 0;
             const types = '["top","bottom","footwear","accessories"]';
 
             insertStmt.run(
               newId,
               character.id,
-              record.name,
-              record.description ?? null,
+              // A record with a description but no name keeps its description
+              // under a stand-in title rather than being dropped.
+              name ?? UNTITLED_OUTFIT,
+              description,
               types,
-              record.usageContext ?? null,
-              isDefault,
-              record.id,
-              record.createdAt ?? now,
+              usageContext,
+              isFirst ? 1 : 0,
+              text(fields.id),
+              text(fields.createdAt) ?? now,
               now
             );
+            isFirst = false;
 
             itemsMigrated++;
           }
@@ -146,6 +172,7 @@ export const migrateClothingRecordsToWardrobeMigration: Migration = {
       logger.info('Clothing records to wardrobe migration completed', {
         context: 'migration.migrate-clothing-records-to-wardrobe',
         itemsMigrated,
+        recordsSkipped,
         charactersProcessed: characters.length,
         durationMs,
       });
@@ -154,7 +181,8 @@ export const migrateClothingRecordsToWardrobeMigration: Migration = {
         id: 'migrate-clothing-records-to-wardrobe-v1',
         success: true,
         itemsAffected: itemsMigrated,
-        message: `Migrated ${itemsMigrated} clothing record(s) to wardrobe_items table`,
+        message: `Migrated ${itemsMigrated} clothing record(s) to wardrobe_items table` +
+          (recordsSkipped > 0 ? `; skipped ${recordsSkipped} unusable record(s)` : ''),
         durationMs,
         timestamp: new Date().toISOString(),
       };

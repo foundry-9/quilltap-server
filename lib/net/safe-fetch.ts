@@ -254,14 +254,20 @@ function requestOnce(
     const { url, addresses } = target;
     const lib = url.protocol === 'https:' ? https : http;
 
-    // Pin the connection to the addresses that were validated.
+    // Pin the connection to the addresses that were validated. The answer is
+    // deferred, as a real DNS lookup's always is: answered inside
+    // `lib.request()`, a connection the system refuses at once fails before
+    // Node has wired the socket's errors to the request, and the error
+    // surfaces as an uncaught exception instead of rejecting this promise.
     const lookup = (
       _hostname: string,
       opts: { all?: boolean } | undefined,
       cb: (err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void,
     ): void => {
-      if (opts && opts.all) cb(null, addresses);
-      else cb(null, addresses[0].address, addresses[0].family);
+      setImmediate(() => {
+        if (opts && opts.all) cb(null, addresses);
+        else cb(null, addresses[0].address, addresses[0].family);
+      });
     };
 
     const req = lib.request(

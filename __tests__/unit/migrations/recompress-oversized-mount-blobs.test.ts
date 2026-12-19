@@ -172,4 +172,67 @@ describe('recompress-oversized-mount-blobs-v1', () => {
       size: blob.sizeBytes,
     });
   });
+  /** One PNG blob in the mount index, with its content row. */
+  async function seedPngBlob(): Promise<{ png: Buffer; pngSha: string }> {
+    const png = await makePng();
+    const pngSha = createHash('sha256').update(png).digest('hex');
+    mountDb
+      .prepare(
+        `INSERT INTO doc_mount_blobs (id, fileId, sha256, sizeBytes, storedMimeType, data, createdAt, updatedAt)
+         VALUES ('blob-1', 'mf-1', ?, ?, 'image/png', ?, ?, ?)`
+      )
+      .run(pngSha, png.length, png, NOW, NOW);
+    mountDb
+      .prepare(`INSERT INTO doc_mount_files (id, sha256, fileSizeBytes, updatedAt) VALUES ('mf-1', ?, ?, ?)`)
+      .run(pngSha, png.length, NOW);
+    return { png, pngSha };
+  }
+
+  it('leaves alone a files row with the same hash that the blob does not back (#757)', async () => {
+    const { png, pngSha } = await seedPngBlob();
+    const addFile = mainDb.prepare(
+      `INSERT INTO files (id, sha256, mimeType, size, storageKey) VALUES (?, ?, 'image/png', ?, ?)`
+    );
+    addFile.run('backed', pngSha, png.length, 'mount-blob:m:blob-1');
+    addFile.run('on-disk', pngSha, png.length, '_general/same-bytes.png');
+    addFile.run('other-blob', pngSha, png.length, 'mount-blob:m:blob-11');
+    addFile.run('no-key', pngSha, png.length, null);
+
+    const result = await recompressOversizedMountBlobsMigration.run();
+    expect(result.itemsAffected).toBe(1);
+
+    const rowOf = (id: string) =>
+      mainDb.prepare('SELECT sha256, mimeType, size FROM files WHERE id = ?').get(id) as {
+        sha256: string; mimeType: string; size: number;
+      };
+    expect(rowOf('backed').mimeType).toBe('image/webp');
+    for (const id of ['on-disk', 'other-blob', 'no-key']) {
+      expect(rowOf(id)).toEqual({ sha256: pngSha, mimeType: 'image/png', size: png.length });
+    }
+  });
+
+  describe('shouldRun (#734)', () => {
+    it('is true for an untranscoded bitmap', async () => {
+      await seedPngBlob();
+      await expect(recompressOversizedMountBlobsMigration.shouldRun()).resolves.toBe(true);
+    });
+
+    it('is true for a large WebP and false for a small one, without reading image data', async () => {
+      const addWebp = mountDb.prepare(
+        `INSERT INTO doc_mount_blobs (id, fileId, sha256, sizeBytes, storedMimeType, data, createdAt, updatedAt)
+         VALUES (?, ?, 'sha', ?, 'image/webp', ?, ?, ?)`
+      );
+      addWebp.run('small', 'mf-small', 16, Buffer.alloc(16), NOW, NOW);
+      await expect(recompressOversizedMountBlobsMigration.shouldRun()).resolves.toBe(false);
+
+      // Not a real WebP: the gate decides by type and length alone, and run()
+      // is where the bytes are looked at.
+      addWebp.run('large', 'mf-large', 600 * 1024, Buffer.alloc(600 * 1024), NOW, NOW);
+      await expect(recompressOversizedMountBlobsMigration.shouldRun()).resolves.toBe(true);
+
+      const result = await recompressOversizedMountBlobsMigration.run();
+      expect(result.success).toBe(true);
+      expect(result.itemsAffected).toBe(0);
+    });
+  });
 });

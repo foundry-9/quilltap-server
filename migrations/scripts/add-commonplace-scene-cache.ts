@@ -31,7 +31,7 @@ import {
 export const addCommonplaceSceneCacheMigration: Migration = {
   id: 'add-commonplace-scene-cache-v1',
   description: 'Add commonplaceSceneCache column to chats for per-target scene-state diffing',
-  introducedInVersion: '4.5.0',
+  introducedInVersion: '4.4.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

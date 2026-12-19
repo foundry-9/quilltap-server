@@ -2,6 +2,7 @@
  * #303: a failed new conversation is reported; New Chat ends a streaming reply.
  * S13.P6: a help page request (openHelpTopic) moves the dialog to the Guide,
  * again for the same page, without losing a question typed in Ask.
+ * #708: deleting a past conversation asks first, from a control always drawn.
  */
 import { screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { renderWithQuery } from '../../../helpers/renderWithQuery'
@@ -143,6 +144,44 @@ describe('HelpChatDialog', () => {
 
       renderWithQuery(<HelpChatDialog />)
       expect(await screen.findByPlaceholderText('What would you like help with?')).toHaveValue('How do I export?')
+    })
+  })
+
+  describe('deleting a past conversation (#708)', () => {
+    const chat = { id: 'old-1', title: 'Exporting a story', updatedAt: '2026-12-01T00:00:00Z', messageCount: 4 }
+    let deletes: string[]
+
+    beforeEach(() => {
+      deletes = []
+      global.fetch = jest.fn().mockImplementation((url: string, init?: RequestInit) => {
+        if (init?.method === 'DELETE') {
+          deletes.push(url)
+          return Promise.resolve({ ok: true, status: 200, json: async () => ({}) })
+        }
+        const body = { chats: [chat] }
+        return Promise.resolve({ ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => body, text: async () => JSON.stringify(body) })
+      }) as unknown as typeof fetch
+    })
+
+    it('draws the delete control without hover and asks before deleting', async () => {
+      renderWithQuery(<HelpChatDialog />)
+      const toggle = await screen.findByRole('button', { name: 'Delete conversation Exporting a story' })
+      expect(toggle.className).not.toMatch(/opacity-0/)
+
+      fireEvent.click(toggle)
+      expect(deletes).toEqual([])
+      const dialog = screen.getByRole('alertdialog')
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Delete conversation' }))
+      await waitFor(() => expect(deletes).toEqual(['/api/v1/help-chats/old-1']))
+    })
+
+    it('keeps the conversation on Cancel', async () => {
+      renderWithQuery(<HelpChatDialog />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Delete conversation Exporting a story' }))
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }))
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+      expect(screen.getByText('Exporting a story')).toBeInTheDocument()
+      expect(deletes).toEqual([])
     })
   })
 })

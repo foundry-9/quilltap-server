@@ -7,11 +7,11 @@
  * the on-page markup comes out wrong in three ways, each fixed here on a clone
  * (the drawing on the page is never touched):
  *
- *  1. **`<foreignObject>` labels.** Mermaid draws flowchart labels as SVG text
- *     here (`htmlLabels: false`), but several diagram kinds — Venn, event
- *     model, architecture, math labels, any `textPlacement: 'fo'` — still put
- *     HTML in a `<foreignObject>`. On a canvas that either taints it (no
- *     export at all) or paints empty boxes. Each one is replaced: dropped when
+ *  1. **`<foreignObject>` labels.** Mermaid 13 draws every label as SVG text
+ *     (Mermaid 12 still put HTML in a `<foreignObject>` for several diagram
+ *     kinds), so none is expected today; this stays as a guard, because one
+ *     on a canvas either taints it (no export at all) or paints empty boxes.
+ *     Each one is replaced: dropped when
  *     it sits in a `<switch>` that already carries an SVG-text fallback, and
  *     otherwise redrawn as centred SVG `<text>` in the label's own computed
  *     font, size and colour.

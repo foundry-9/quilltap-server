@@ -370,6 +370,7 @@ Grok profiles have **Show Reasoning Summary** for reasoning Grok models.
 
 - **Thinking Mode**: GLM models reason by default, and the reasoning appears in the Salon's thinking section (display only, never sent back). Choose **Disabled** for plain replies with no thinking section. **(model default)** follows Z.AI, which currently means enabled.
 - **Reasoning Effort** (glm-5.2 and newer) is **(model default)**, **Minimal**, **High** or **Max**, and sets how hard the model thinks while thinking is on. Z.AI's own scale is coarse, so low and medium count as High and xhigh counts as Max. Unless you disable thinking or pick a level, Quilltap sends High for these models, to avoid runaway thinking costs. Effort is not a hard cap: thinking tokens still count against Max Tokens.
+- **glm-5.3-flash always thinks.** Z.AI refuses requests that turn its thinking off, so for this model Quilltap ignores **Disabled** and sends **Minimal** as Low. A profile set either way still works, but the replies include thinking, and the thinking tokens count against Max Tokens.
 
 ## Provider options: NanoGPT and OpenRouter
 

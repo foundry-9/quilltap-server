@@ -17,6 +17,7 @@ import {
   sqliteTableExists,
   getSQLiteTableColumns,
 } from '../lib/database-utils';
+import { columnRetiredBy } from '../lib/retired-columns';
 
 export const addMemoryExtractionLimitsFieldMigration: Migration = {
   id: 'add-memory-extraction-limits-field-v1',
@@ -30,6 +31,12 @@ export const addMemoryExtractionLimitsFieldMigration: Migration = {
     }
 
     if (!sqliteTableExists('chat_settings')) {
+      return false;
+    }
+
+    // `chat_settings.memoryExtractionLimits` was dropped by move-memory-maintenance-settings-v1. Once that is recorded the
+    // column is gone on purpose, and "missing" no longer means "add it" (#746).
+    if (columnRetiredBy('move-memory-maintenance-settings-v1', 'add-memory-extraction-limits-field-v1', 'chat_settings.memoryExtractionLimits')) {
       return false;
     }
 

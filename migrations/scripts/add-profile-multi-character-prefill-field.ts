@@ -60,23 +60,32 @@ export const addProfileMultiCharacterPrefillFieldMigration: Migration = {
     try {
       const db = getSQLiteDatabase();
 
-      addColumnIfMissing('connection_profiles', 'multiCharacterPrefill', 'INTEGER DEFAULT 1');
+      // The column and its backfill land together or not at all. The add used
+      // to commit on its own, so a run cut off before the backfill left the
+      // Anthropic profiles on the default of 1, a prefill that provider
+      // rejects, with nothing to run the backfill again (#738).
+      const addAndBackfill = db.transaction(() => {
+        addColumnIfMissing('connection_profiles', 'multiCharacterPrefill', 'INTEGER DEFAULT 1');
 
-      // Preserve the pre-migration behaviour exactly: Anthropic was the sole
-      // provider that never received the prefill, because it 400s on a request
-      // that ends with an assistant message.
-      const anthropic = db
-        .prepare(
-          'UPDATE "connection_profiles" SET "multiCharacterPrefill" = 0 WHERE upper("provider") = \'ANTHROPIC\''
-        )
-        .run();
+        // Preserve the pre-migration behaviour exactly: Anthropic was the sole
+        // provider that never received the prefill, because it 400s on a request
+        // that ends with an assistant message.
+        const anthropicResult = db
+          .prepare(
+            'UPDATE "connection_profiles" SET "multiCharacterPrefill" = 0 WHERE upper("provider") = \'ANTHROPIC\''
+          )
+          .run();
 
-      // Backfill any rows the column default may have missed.
-      const rest = db
-        .prepare(
-          'UPDATE "connection_profiles" SET "multiCharacterPrefill" = 1 WHERE "multiCharacterPrefill" IS NULL'
-        )
-        .run();
+        // Backfill any rows the column default may have missed.
+        const restResult = db
+          .prepare(
+            'UPDATE "connection_profiles" SET "multiCharacterPrefill" = 1 WHERE "multiCharacterPrefill" IS NULL'
+          )
+          .run();
+
+        return { anthropic: anthropicResult, rest: restResult };
+      });
+      const { anthropic, rest } = addAndBackfill();
 
       const itemsAffected = (anthropic.changes ?? 0) + (rest.changes ?? 0);
 

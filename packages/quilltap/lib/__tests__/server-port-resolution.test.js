@@ -1,7 +1,7 @@
 /**
  * Universal-flag parsing and server lookup for the HTTP diagnostic tools
  * (anchor-probe, recall-replay, memory-diff), and for `docs`, `sync` and
- * `db characters`, which used to call port 3000 whatever the named instance's
+ * `characters`, which used to call port 3000 whatever the named instance's
  * lock said (#490). The lookup is the server client's `locateServer`
  * (lib/cli/server-client.js): --port, else the port of a live lock, else no
  * server at all; no port is guessed. server-client.test.js covers the rest of
@@ -39,14 +39,14 @@ const { invoke, parse, contextFor } = require('./helpers/invoke');
 const { fetchWithStatus, jsonResponse, isStatusUrl } = require('./helpers/server-stub');
 const { run } = require('../cli/dispatch');
 
-describe.each(['anchor-probe', 'recall-replay', 'memory-diff'])('%s flag parsing', (name) => {
+describe.each(['anchor-probe', 'recall-replay', 'memory-diff'])('dev %s flag parsing', (name) => {
   it.each([
     [['--instance', 'V4test', 'ID']],
     [['ID', '--instance', 'V4test']],
     [['-i', 'V4test', 'ID']],
     [['ID', '-i', 'V4test']],
   ])('accepts the instance flag around the positional id (%j)', (args) => {
-    const parsed = parse([name, ...args]);
+    const parsed = parse(['dev', name, ...args]);
     expect(parsed.globals.instance).toBe('V4test');
     expect(parsed.args).toEqual(['ID']);
   });
@@ -55,19 +55,19 @@ describe.each(['anchor-probe', 'recall-replay', 'memory-diff'])('%s flag parsing
     [['--data-dir', '/x/y', 'ID']],
     [['ID', '-d', '/x/y']],
   ])('accepts the data-dir flag (%j)', (args) => {
-    const parsed = parse([name, ...args]);
+    const parsed = parse(['dev', name, ...args]);
     expect(parsed.globals.dataDir).toBe('/x/y');
     expect(parsed.args).toEqual(['ID']);
   });
 
   it('accepts --passphrase without treating its value as the id', () => {
-    expect(parse([name, '--passphrase', 'hunter2', 'ID']).args).toEqual(['ID']);
-    expect(parse([name, 'ID', '--passphrase', 'hunter2']).args).toEqual(['ID']);
+    expect(parse(['dev', name, '--passphrase', 'hunter2', 'ID']).args).toEqual(['ID']);
+    expect(parse(['dev', name, 'ID', '--passphrase', 'hunter2']).args).toEqual(['ID']);
   });
 
   it('leaves the port undefined unless --port is given', () => {
-    expect(parse([name, 'ID']).globals.port).toBeUndefined();
-    expect(parse([name, 'ID', '--port', '3005']).globals.port).toBe(3005);
+    expect(parse(['dev', name, 'ID']).globals.port).toBeUndefined();
+    expect(parse(['dev', name, 'ID', '--port', '3005']).globals.port).toBe(3005);
   });
 });
 
@@ -146,7 +146,7 @@ describe('locateServer', () => {
   });
 });
 
-describe('docs, sync and db characters take the port from the lock (#490)', () => {
+describe('docs, sync and characters take the port from the lock (#490)', () => {
   let root;
   let server;
   let fetchedUrls;
@@ -226,27 +226,27 @@ describe('docs, sync and db characters take the port from the lock (#490)', () =
     expect(fetchedUrls).toEqual([]);
   });
 
-  it('sync --data-dir calls the port the lock records', async () => {
+  it('stores sync --data-dir calls the port the lock records', async () => {
     writeLiveLock(3005);
     // Phase 3: sync returns its report instead of calling process.exit(0).
-    await invoke(['sync', 'Lore', path.join(root, 'out'), '--data-dir', root]);
+    await invoke(['stores', 'sync', 'Lore', path.join(root, 'out'), '--data-dir', root]);
     expect(fetchedUrls.every((u) => u.startsWith('http://localhost:3005/'))).toBe(true);
     expect(fetchedUrls.filter((u) => !isStatusUrl(u))).toHaveLength(1);
   });
 
-  it.each(['abc', '0', '70000'])('sync refuses --port %s (a usage error, exit 2) instead of falling back to 3000', async (bad) => {
-    expect(await run(['sync', 'Lore', path.join(root, 'out'), '--port', bad])).toBe(2);
+  it.each(['abc', '0', '70000'])('stores sync refuses --port %s (a usage error, exit 2) instead of falling back to 3000', async (bad) => {
+    expect(await run(['stores', 'sync', 'Lore', path.join(root, 'out'), '--port', bad])).toBe(2);
     expect(fetchedUrls).toEqual([]);
   });
 
-  it.each([['archive'], ['rehydrate']])('db characters %s calls the port the lock records', async (verb) => {
+  it.each([['archive'], ['rehydrate']])('characters %s calls the port the lock records', async (verb) => {
     writeLiveLock(3005);
     const { runVerb } = require('../db-commands');
     const charDb = {
       prepare: () => ({ get: () => ({ id: CHAR_ID, name: 'Lorian' }), all: () => [] }),
       close: () => {},
     };
-    const argv = ['db', 'characters', verb, CHAR_ID, '--write', '--data-dir', root];
+    const argv = ['characters', verb, CHAR_ID, '--write', '--data-dir', root];
     const ctx = {
       dataDir: path.join(root, 'data'),
       pepper: null,
@@ -260,7 +260,7 @@ describe('docs, sync and db characters take the port from the lock (#490)', () =
     expect(fetchedUrls.filter((u) => !isStatusUrl(u))).toHaveLength(1);
   });
 
-  it('db characters export of a live character calls the port the lock records', async () => {
+  it('characters export of a live character calls the port the lock records', async () => {
     writeLiveLock(3005);
     const { runVerb } = require('../db-commands');
     const charDb = {
@@ -270,7 +270,7 @@ describe('docs, sync and db characters take the port from the lock (#490)', () =
       }),
       close: () => {},
     };
-    const argv = ['db', 'characters', 'export', CHAR_ID, '--out', path.join(root, 'x.qtap'), '--data-dir', root];
+    const argv = ['characters', 'export', CHAR_ID, '--out', path.join(root, 'x.qtap'), '--data-dir', root];
     const ctx = {
       dataDir: path.join(root, 'data'),
       pepper: null,

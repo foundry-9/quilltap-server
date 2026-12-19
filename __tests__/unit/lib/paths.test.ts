@@ -4,6 +4,7 @@
  * @module __tests__/unit/lib/paths.test
  */
 
+import fs from 'fs';
 import path from 'path';
 import os from 'os';
 
@@ -184,28 +185,81 @@ describe('lib/paths', () => {
     });
   });
 
-  describe('getLegacyPaths', () => {
-    it('should return project-relative and home-relative legacy paths', async () => {
-      const { getLegacyPaths } = await import('@/lib/paths');
-      const legacy = getLegacyPaths();
+  describe('findUnmovedLegacyHomeData', () => {
+    let home: string;
+    let homedirSpy: jest.SpyInstance;
+    const platformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform')!;
 
-      expect(legacy.projectDataDir).toBe(path.join(process.cwd(), 'data'));
-      expect(legacy.homeDataDir).toBe(path.join(os.homedir(), '.quilltap', 'data'));
-      expect(legacy.logsDir).toBe(path.join(process.cwd(), 'logs'));
-      expect(legacy.filesDir).toBe(path.join(os.homedir(), '.quilltap', 'files'));
+    /** A pre-2.8 instance in `<home>/.quilltap`, with a database of `size` bytes. */
+    function seedLegacy(size = 4096) {
+      fs.mkdirSync(path.join(home, '.quilltap', 'data'), { recursive: true });
+      fs.writeFileSync(path.join(home, '.quilltap', 'data', 'quilltap.db'), Buffer.alloc(size));
+    }
+
+    beforeEach(() => {
+      home = fs.mkdtempSync(path.join(os.tmpdir(), 'paths-legacy-home-'));
+      homedirSpy = jest.spyOn(os, 'homedir').mockReturnValue(home);
+      Object.defineProperty(process, 'platform', { value: 'darwin' });
+      delete process.env.QUILLTAP_DATA_DIR;
+      delete process.env.DOCKER_CONTAINER;
     });
-  });
 
-  describe('hasLegacyData', () => {
-    it('should return all false for Docker environment', async () => {
+    afterEach(() => {
+      homedirSpy.mockRestore();
+      Object.defineProperty(process, 'platform', platformDescriptor);
+      fs.rmSync(home, { recursive: true, force: true });
+    });
+
+    it('finds an old instance beside a default instance that has no database yet', async () => {
+      seedLegacy();
+      const { findUnmovedLegacyHomeData, getBaseDataDir } = await import('@/lib/paths');
+
+      expect(findUnmovedLegacyHomeData()).toEqual({
+        legacyBaseDir: path.join(home, '.quilltap'),
+        legacyDatabasePath: path.join(home, '.quilltap', 'data', 'quilltap.db'),
+        currentBaseDir: getBaseDataDir(),
+      });
+    });
+
+    it('answers null for an instance chosen with QUILLTAP_DATA_DIR', async () => {
+      seedLegacy();
+      process.env.QUILLTAP_DATA_DIR = path.join(home, 'second-instance');
+      const { findUnmovedLegacyHomeData } = await import('@/lib/paths');
+
+      expect(findUnmovedLegacyHomeData()).toBeNull();
+    });
+
+    it('answers null on Linux, where the default never moved, and in Docker', async () => {
+      seedLegacy();
+      Object.defineProperty(process, 'platform', { value: 'linux' });
+      const { findUnmovedLegacyHomeData } = await import('@/lib/paths');
+      expect(findUnmovedLegacyHomeData()).toBeNull();
+
+      Object.defineProperty(process, 'platform', { value: 'darwin' });
       process.env.DOCKER_CONTAINER = 'true';
+      expect(findUnmovedLegacyHomeData()).toBeNull();
+    });
 
-      const { hasLegacyData } = await import('@/lib/paths');
-      const result = hasLegacyData();
+    it('answers null once the old folder carries a .MIGRATED marker, or when there is no old database', async () => {
+      const { findUnmovedLegacyHomeData } = await import('@/lib/paths');
+      expect(findUnmovedLegacyHomeData()).toBeNull();
 
-      expect(result.data).toBe(false);
-      expect(result.logs).toBe(false);
-      expect(result.files).toBe(false);
+      seedLegacy();
+      fs.writeFileSync(path.join(home, '.quilltap', 'data', '.MIGRATED'), 'moved');
+      expect(findUnmovedLegacyHomeData()).toBeNull();
+    });
+
+    it('answers null when the default instance is in use: its database is a tenth of the old one or more', async () => {
+      seedLegacy(4096);
+      const { findUnmovedLegacyHomeData, getSQLiteDatabasePath } = await import('@/lib/paths');
+      const current = getSQLiteDatabasePath();
+      fs.mkdirSync(path.dirname(current), { recursive: true });
+
+      fs.writeFileSync(current, Buffer.alloc(100));
+      expect(findUnmovedLegacyHomeData()).not.toBeNull();
+
+      fs.writeFileSync(current, Buffer.alloc(2048));
+      expect(findUnmovedLegacyHomeData()).toBeNull();
     });
   });
 

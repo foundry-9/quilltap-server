@@ -46,7 +46,7 @@ const LONG_TEXT =
   'x'.repeat(600);
 const SHORT_TEXT = 'A brief remark, well under the compression floor.';
 
-/** Run the bin's `db` command against the fixture dir; returns stdout. */
+/** Run a `db` command (`sql`, `count`, `tables`) against the fixture dir; returns stdout. */
 function runDb(tempDir, extraArgs) {
   return execFileSync(process.execPath, [BIN, 'db', '--data-dir', tempDir, ...extraArgs], {
     encoding: 'utf-8',
@@ -102,6 +102,7 @@ describe('quilltap db — low-level path registers qt_text() (bug 162)', () => {
 
   it('reads inside a compressed column through raw SQL', () => {
     const out = runDb(tempDir, [
+      'sql',
       '--json',
       "SELECT substr(qt_text(content), 1, 40) AS s FROM chat_messages LIMIT 1",
     ]);
@@ -111,7 +112,7 @@ describe('quilltap db — low-level path registers qt_text() (bug 162)', () => {
   });
 
   it('prints a compressed column as text without qt_text() (bug 173)', () => {
-    const out = runDb(tempDir, ['--json', 'SELECT id, content FROM chat_messages ORDER BY id']);
+    const out = runDb(tempDir, ['sql', '--json', 'SELECT id, content FROM chat_messages ORDER BY id']);
     const rows = JSON.parse(out).data;
     expect(rows).toHaveLength(2);
     expect(rows[0].content).toBe(LONG_TEXT);
@@ -119,7 +120,7 @@ describe('quilltap db — low-level path registers qt_text() (bug 162)', () => {
   });
 
   it('prints a compressed column as text in table output (bug 173)', () => {
-    const full = runDb(tempDir, ['SELECT content FROM chat_messages WHERE id = \'m-1\'']);
+    const full = runDb(tempDir, ['sql', 'SELECT content FROM chat_messages WHERE id = \'m-1\'']);
     expect(full).toContain(LONG_TEXT.slice(0, 40));
     expect(full).not.toContain('Buffer');
   });
@@ -158,14 +159,15 @@ describe('quilltap db — low-level path registers qt_text() (bug 162)', () => {
   });
 
   it('leaves non-text BLOBs (embeddings) as BLOBs: their size, or their bytes with --blobs', () => {
-    const out = runDb(tempDir, ['--json', 'SELECT embedding FROM chat_messages WHERE id = \'m-1\'']);
+    const out = runDb(tempDir, ['sql', '--json', 'SELECT embedding FROM chat_messages WHERE id = \'m-1\'']);
     expect(JSON.parse(out).data[0].embedding).toEqual({ blob: { bytes: 4 } });
-    const hex = runDb(tempDir, ['--json', '--blobs', 'hex', 'SELECT embedding FROM chat_messages WHERE id = \'m-1\'']);
+    const hex = runDb(tempDir, ['sql', '--json', '--blobs', 'hex', 'SELECT embedding FROM chat_messages WHERE id = \'m-1\'']);
     expect(JSON.parse(hex).data[0].embedding).toEqual({ blob: { bytes: 4, hex: 'eb010203' } });
   });
 
   it('completes a --write UPDATE whose index trigger calls qt_text()', () => {
     const out = runDb(tempDir, [
+      'sql',
       '--write',
       '--json',
       "UPDATE chat_messages SET updatedAt = '2026-09-22T00:00:00.000Z' WHERE id = 'm-1'",
@@ -174,7 +176,7 @@ describe('quilltap db — low-level path registers qt_text() (bug 162)', () => {
   });
 
   it('still serves --tables and --count from the same opener', () => {
-    expect(runDb(tempDir, ['--count', 'chat_messages']).trim()).toBe('2');
-    expect(runDb(tempDir, ['--tables'])).toContain('chat_messages');
+    expect(runDb(tempDir, ['count', 'chat_messages']).trim()).toBe('2');
+    expect(runDb(tempDir, ['tables'])).toContain('chat_messages');
   });
 });

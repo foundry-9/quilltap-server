@@ -77,13 +77,11 @@ function request(options: RequestOptions, callback: (res: Readable) => void): Ev
   }
   req.destroy = () => {}
   req.end = () => {
-    setImmediate(() => {
-      const host = options.hostname.includes(':') ? `[${options.hostname}]` : options.hostname
-      const url = `${options.protocol}//${host}${options.port ? `:${options.port}` : ''}${options.path}`
-      let addresses: Array<{ address: string; family: number }> = []
-      options.lookup?.(options.hostname, { all: true }, (_err, found) => {
-        addresses = found
-      })
+    const host = options.hostname.includes(':') ? `[${options.hostname}]` : options.hostname
+    const url = `${options.protocol}//${host}${options.port ? `:${options.port}` : ''}${options.path}`
+    // A socket connects only once its lookup has answered, and the pinned
+    // lookup answers on a later turn of the event loop, as real DNS does.
+    const connect = (addresses: Array<{ address: string; family: number }>) => {
       state.requests.push({ url, method: options.method, headers: { ...options.headers }, body, addresses })
 
       const answer = state.route(url)
@@ -97,6 +95,13 @@ function request(options: RequestOptions, callback: (res: Readable) => void): Ev
       res.statusMessage = answer.statusText ?? ''
       res.headers = Object.fromEntries(Object.entries(answer.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]))
       callback(res)
+    }
+    setImmediate(() => {
+      if (options.lookup) {
+        options.lookup(options.hostname, { all: true }, (_err, found) => connect(found))
+      } else {
+        connect([])
+      }
     })
   }
   return req

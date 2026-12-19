@@ -115,14 +115,20 @@ export const addConciergeSettingsMigration: Migration = {
         canSeeChatModes,
       });
 
+      // Whether the instance has any Unmoderated chat, whoever's id its row
+      // carries. The instance has one user; on an old database the settings
+      // row and the chats can sit under different `userId` values until
+      // `rehome-retired-user-rows-v1` runs, and a count keyed on the settings
+      // row's id then found none: the Concierge was translated to off duty
+      // and those chats quietly went to ordinary providers (#758).
+      const hasUnmoderatedChats = canSeeChatModes
+        ? querySQLite<{ n: number }>(
+            `SELECT COUNT(*) AS n FROM "chats" WHERE "conciergeMode" = 'unmoderated'`,
+          )[0].n > 0
+        : false;
+
       for (let i = 0; i < rows.length; i++) {
         const row = rows[i];
-        const hasUnmoderatedChats = canSeeChatModes
-          ? querySQLite<{ n: number }>(
-              `SELECT COUNT(*) AS n FROM "chats" WHERE "userId" = ? AND "conciergeMode" = 'unmoderated'`,
-              [row.userId],
-            )[0].n > 0
-          : false;
 
         const migrated = mapLegacyConciergeSettings({
           dangerousContentSettings: parseJson<LegacyDangerousContentSettings>(row.dangerousContentSettings),

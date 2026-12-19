@@ -43,7 +43,13 @@ const ESBUILD_SERVER = '--bundle --platform=node --target=node24 --format=cjs --
 // <standalone>/node_modules/. The npm wrapper only installs natives, so the
 // standalone install has no fallback for missing pure-JS deps. Bundling makes the
 // child self-contained; the natives below are exactly what the wrapper symlinks.
-const ESBUILD_CHILD = '--bundle --platform=node --target=node24 --format=cjs --tsconfig=tsconfig.json';
+//
+// A CJS bundle empties `import.meta`, so any bundled ESM package that finds its
+// own files through `import.meta.url` crashes the child the moment it loads, in
+// every packaged build, while dev keeps working. esbuild only warns about that;
+// the override makes it fail the build. The fix for a package it names is an
+// --external below (and a trace in next.config.js), never a downgrade.
+const ESBUILD_CHILD = '--bundle --platform=node --target=node24 --format=cjs --tsconfig=tsconfig.json --log-override:empty-import-meta=error';
 const CHILD_NATIVE_EXTERNALS = [
   '--external:better-sqlite3',
   '--external:better-sqlite3-multiple-ciphers',
@@ -55,6 +61,9 @@ const CHILD_NATIVE_EXTERNALS = [
   // pdfjs-dist is ESM that finds @napi-rs/canvas via createRequire(import.meta.url);
   // a CJS bundle empties import.meta, so it loads from the traced node_modules copy.
   '--external:pdfjs-dist',
+  // fontkit 3 is ESM; its unicode-properties dependency reads data.trie through
+  // new URL('./data.trie', import.meta.url), so it too loads from node_modules.
+  '--external:fontkit',
 ].join(' ');
 
 function ensureParent(filePath) {

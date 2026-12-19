@@ -13,7 +13,7 @@ import { getRepositoriesSafe } from '@/lib/repositories/factory';
 
 // The fixed id of the single user lives in its own pure module, so the CLI's
 // core bundle can carry it; it is re-exported here for every server caller.
-import { SINGLE_USER_ID } from './single-user-id';
+import { SINGLE_USER_ID, SINGLE_USER_EMAIL } from './single-user-id';
 export { SINGLE_USER_ID };
 
 /**
@@ -29,7 +29,7 @@ export function getSingleUserName(): string {
  * Used for database records
  */
 export function getSingleUserEmail(): string {
-  return 'user@localhost.localdomain';
+  return SINGLE_USER_EMAIL;
 }
 
 /**

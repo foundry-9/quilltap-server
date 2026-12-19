@@ -28,7 +28,7 @@ import {
 export const addCustomAnnouncerFieldMigration: Migration = {
   id: 'add-custom-announcer-field-v1',
   description: 'Add customAnnouncer column to chat_messages for ad-hoc announcement bubbles',
-  introducedInVersion: '4.5.0',
+  introducedInVersion: '4.4.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

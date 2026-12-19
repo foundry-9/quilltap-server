@@ -97,7 +97,7 @@ function toolName(entry) {
 
 /** Whether `entry` is served, by itself (its arguments aside). */
 function servable(entry, { allowWrites = false } = {}) {
-  if (!entry.handler || entry.hidden || entry.aliasOf || entry.mcp === false) return false;
+  if (!entry.handler || entry.hidden || entry.mcp === false) return false;
   if (NEVER_SERVED.includes(entry.name.split(' ')[0])) return false;
   if (entry.stream || entry.interactive || entry.needsInput || entry.dynamicEffect) return false;
   if (entry.json === false) return false;
@@ -379,12 +379,8 @@ async function runCall(record, given, state) {
       // The line is built from the tool's own keys only; anything else is a bug here.
       throw new Error(`mcp: the arguments for ${record.tool.name} did not make a "quilltap ${entry.name}" line`);
     }
-    // The second lock: no old spelling (its rewrite is not this tool's
-    // line), only the inputs the tool offers, and never more than this server
-    // serves, whatever the arguments raised.
-    if (parsed.notices && parsed.notices.length) {
-      throw new CliUsageError('UNKNOWN_FLAG', `The tool ${record.tool.name} takes no old spelling over MCP (${parsed.notices.map((n) => n.from).join(', ')}). Nothing was run.`);
-    }
+    // The second lock: only the inputs the tool offers, and never more than
+    // this server serves, whatever the arguments raised.
     // What the listed input schema offers is all a call may use.
     const offered = new Set(Object.keys(record.tool.inputSchema.properties));
     const argNames = (entry.args || []).map((a) => a.name);

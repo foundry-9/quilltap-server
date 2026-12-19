@@ -31,13 +31,19 @@ function loadDriver() {
   }
 }
 
-/** The CREATE TABLE statement DDL.md documents for `table`. */
+/**
+ * The CREATE TABLE statement DDL.md documents for `table`. The statement ends
+ * at the first line whose code (before any `--` comment) ends in `);`: the
+ * blocks copied from the schema snapshot close with an indented `  );` or with
+ * the last column and `);` on one line, not only with a bare `);`.
+ */
 function ddlFor(table) {
   const lines = fs.readFileSync(DDL, 'utf8').split('\n');
   const start = lines.findIndex((l) =>
     l.startsWith(`CREATE TABLE "${table}" (`) || l.startsWith(`CREATE TABLE IF NOT EXISTS "${table}" (`));
   if (start === -1) throw new Error(`DDL.md documents no table "${table}"`);
-  const end = lines.findIndex((l, i) => i > start && /^\);/.test(l));
+  const end = lines.findIndex((l, i) => i > start && /\);\s*$/.test(l.replace(/--.*$/, '')));
+  if (end === -1) throw new Error(`DDL.md's CREATE TABLE "${table}" block has no closing ");"`);
   return lines.slice(start, end + 1).join('\n');
 }
 

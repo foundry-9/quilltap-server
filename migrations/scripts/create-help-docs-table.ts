@@ -25,7 +25,7 @@ import {
 export const createHelpDocsTableMigration: Migration = {
   id: 'create-help-docs-table-v1',
   description: 'Create help_docs table for runtime-embedded help documentation',
-  introducedInVersion: '2.15.0',
+  introducedInVersion: '4.3.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

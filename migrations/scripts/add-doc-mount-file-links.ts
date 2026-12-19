@@ -32,6 +32,16 @@
  * same reason. Writers dedup going forward by checking `findBySha256`
  * before creating a file row.
  *
+ * Atomic: the links, the three rebuilt tables and the rekeyed chunks are
+ * written in one transaction, so a failure or a kill leaves the pre-split
+ * mount index as it was and the next start runs the whole split again (#718).
+ * A blob or document is paired with its file row by exact path, and the
+ * split refuses to drop a table when a row of it would not be carried over.
+ * A blob or document with no file row at its path in any case (4.3.x's
+ * `doc_write_blob` and `.qtap` import wrote blobs that way) first gets the
+ * file row 4.3's upload route would have made, so it is carried over with
+ * a link like any other. Only a row whose pairing is ambiguous is refused.
+ *
  * Migration ID: add-doc-mount-file-links-v1
  */
 
@@ -115,11 +125,341 @@ interface OldBlobRow {
   extractionError: string | null;
 }
 
+/** One pre-split content row (a blob or a document): where it sits. */
+interface ContentKey {
+  id: string;
+  mountPointId: string;
+  relativePath: string;
+}
+
+/** A content row no file row was paired with. */
+interface UnmatchedContentRow extends ContentKey {
+  /**
+   * Unclaimed file rows whose path differs from this row's only by case: 0
+   * when no file row is there at all (an orphan, which the split gives a
+   * file row of its own), two or more when the pairing is ambiguous.
+   */
+  freeCandidates: number;
+}
+
+interface ContentOwners {
+  /** content row id → the `doc_mount_files` row that mirrors it. */
+  owners: Map<string, string>;
+  /** Content rows no file row mirrors. */
+  unmatched: UnmatchedContentRow[];
+}
+
+function readContentKeys(db: DatabaseType, table: 'doc_mount_blobs' | 'doc_mount_documents'): ContentKey[] {
+  return db.prepare(`SELECT id, mountPointId, relativePath FROM "${table}"`).all() as ContentKey[];
+}
+
+/**
+ * Pair each pre-split content row with its mirror `doc_mount_files` row.
+ *
+ * The pre-split unique indexes and lookups were case-sensitive, so two paths
+ * that differ only by case are two files. The pairing is therefore by exact
+ * path first; the earlier `LOWER(...) = LOWER(...)` join matched one blob to
+ * both file rows and failed on the new table's primary key (#718). A content
+ * row with no exact mirror takes a file row whose path differs only by case,
+ * when exactly one is free; anything else is unmatched.
+ */
+export function assignContentRowsToFiles(
+  files: ReadonlyArray<{ id: string; mountPointId: string; relativePath: string }>,
+  contentRows: ReadonlyArray<ContentKey>,
+): ContentOwners {
+  const exactKey = (mp: string, rel: string) => `${mp}\u0000${rel}`;
+  const looseKey = (mp: string, rel: string) => `${mp}\u0000${rel.toLowerCase()}`;
+
+  const fileByExact = new Map<string, string>();
+  const filesByLoose = new Map<string, string[]>();
+  for (const file of files) {
+    fileByExact.set(exactKey(file.mountPointId, file.relativePath), file.id);
+    const key = looseKey(file.mountPointId, file.relativePath);
+    const list = filesByLoose.get(key);
+    if (list) list.push(file.id);
+    else filesByLoose.set(key, [file.id]);
+  }
+
+  const owners = new Map<string, string>();
+  const taken = new Set<string>();
+  const pending: ContentKey[] = [];
+  for (const row of contentRows) {
+    const fileId = fileByExact.get(exactKey(row.mountPointId, row.relativePath));
+    if (fileId && !taken.has(fileId)) {
+      owners.set(row.id, fileId);
+      taken.add(fileId);
+    } else {
+      pending.push(row);
+    }
+  }
+
+  const unmatched: UnmatchedContentRow[] = [];
+  for (const row of pending) {
+    const free = (filesByLoose.get(looseKey(row.mountPointId, row.relativePath)) ?? []).filter(
+      (id) => !taken.has(id),
+    );
+    if (free.length === 1) {
+      owners.set(row.id, free[0]);
+      taken.add(free[0]);
+    } else {
+      unmatched.push({ ...row, freeCandidates: free.length });
+    }
+  }
+  return { owners, unmatched };
+}
+
+const INSERT_PRE_SPLIT_FILE_SQL =
+  `INSERT INTO "doc_mount_files" (
+     id, mountPointId, relativePath, fileName, fileType, sha256, fileSizeBytes,
+     lastModified, source, folderId, conversionStatus, conversionError,
+     plainTextLength, chunkCount, createdAt, updatedAt
+   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'database', ?, ?, ?, ?, 0, ?, ?)`;
+
+/** The file type 4.3's upload route gave a blob's mirror row (`detectBlobFileType`). */
+function blobMirrorFileType(relativePath: string): 'pdf' | 'docx' | 'blob' {
+  const ext = path.posix.extname(relativePath).toLowerCase();
+  if (ext === '.pdf') return 'pdf';
+  if (ext === '.docx') return 'docx';
+  return 'blob';
+}
+
+/**
+ * Give each orphaned content row (no file row at its path in any case) a
+ * pre-split `doc_mount_files` row and pair it with that row. 4.3.x wrote
+ * such rows as a normal state: `doc_write_blob` and the `.qtap` import
+ * stored a blob without the mirror file row the upload route made, and the
+ * split used to drop them. The new row is pushed onto `allFiles`, so step 2
+ * gives it a link like any other. A row with an ambiguous pairing is left
+ * unmatched for `refuseOnUnmatched`.
+ *
+ * The insert cannot hit the pre-split unique `(mountPointId, relativePath)`
+ * index: an orphan has no file row at its exact path. A file row that is
+ * there anyway was made a moment ago for the other content table's orphan
+ * at the same path, and is shared, unless this table already claims it.
+ *
+ * Returns the number of file rows created.
+ */
+function adoptOrphanedContentRows(
+  db: DatabaseType,
+  table: 'doc_mount_blobs' | 'doc_mount_documents',
+  contentOwners: ContentOwners,
+  allFiles: OldFileRow[],
+): number {
+  const orphans = contentOwners.unmatched.filter((row) => row.freeCandidates === 0);
+  if (orphans.length === 0) return 0;
+
+  const findFileAtPath = db.prepare(
+    `SELECT id FROM "doc_mount_files" WHERE mountPointId = ? AND relativePath = ?`
+  );
+  const insertFile = db.prepare(INSERT_PRE_SPLIT_FILE_SQL);
+  const claimed = new Set(contentOwners.owners.values());
+
+  let readMirror: (id: string) => OldFileRow | undefined;
+  if (table === 'doc_mount_blobs') {
+    const hasExtractedText = hasColumn(db, table, 'extractedText');
+    const hasExtractionError = hasColumn(db, table, 'extractionError');
+    const blobStmt = db.prepare(
+      `SELECT mountPointId, relativePath, sha256, sizeBytes, createdAt, updatedAt,
+              ${hasExtractedText ? 'extractedText' : 'NULL'} AS extractedText,
+              ${hasExtractionError ? 'extractionError' : 'NULL'} AS extractionError
+         FROM "doc_mount_blobs" WHERE id = ?`
+    );
+    readMirror = (id) => {
+      const blob = blobStmt.get(id) as {
+        mountPointId: string; relativePath: string; sha256: string; sizeBytes: number;
+        createdAt: string; updatedAt: string; extractedText: string | null; extractionError: string | null;
+      } | undefined;
+      if (!blob) return undefined;
+      const hasText = !!blob.extractedText;
+      return {
+        id: randomUUID(),
+        mountPointId: blob.mountPointId,
+        relativePath: blob.relativePath,
+        fileName: path.posix.basename(blob.relativePath),
+        fileType: blobMirrorFileType(blob.relativePath),
+        sha256: blob.sha256,
+        fileSizeBytes: blob.sizeBytes,
+        lastModified: blob.updatedAt,
+        source: 'database',
+        folderId: null,
+        conversionStatus: hasText ? 'converted' : 'skipped',
+        conversionError: blob.extractionError ?? null,
+        plainTextLength: hasText ? blob.extractedText!.length : null,
+        chunkCount: 0,
+        createdAt: blob.createdAt,
+        updatedAt: blob.updatedAt,
+      };
+    };
+  } else {
+    const hasFolderId = hasColumn(db, table, 'folderId');
+    const hasLastModified = hasColumn(db, table, 'lastModified');
+    const documentStmt = db.prepare(
+      `SELECT mountPointId, relativePath, fileName, fileType, contentSha256, plainTextLength,
+              LENGTH(CAST(content AS BLOB)) AS byteLength,
+              ${hasFolderId ? 'folderId' : 'NULL'} AS folderId,
+              ${hasLastModified ? 'lastModified' : 'updatedAt'} AS lastModified,
+              createdAt, updatedAt
+         FROM "doc_mount_documents" WHERE id = ?`
+    );
+    readMirror = (id) => {
+      const doc = documentStmt.get(id) as {
+        mountPointId: string; relativePath: string; fileName: string; fileType: string;
+        contentSha256: string; plainTextLength: number; byteLength: number; folderId: string | null;
+        lastModified: string; createdAt: string; updatedAt: string;
+      } | undefined;
+      if (!doc) return undefined;
+      // The mirror the 4.3.x `.qtap` import made for an imported document.
+      return {
+        id: randomUUID(),
+        mountPointId: doc.mountPointId,
+        relativePath: doc.relativePath,
+        fileName: doc.fileName,
+        fileType: doc.fileType,
+        sha256: doc.contentSha256,
+        fileSizeBytes: doc.byteLength,
+        lastModified: doc.lastModified,
+        source: 'database',
+        folderId: doc.folderId,
+        conversionStatus: 'converted',
+        conversionError: null,
+        plainTextLength: doc.plainTextLength,
+        chunkCount: 0,
+        createdAt: doc.createdAt,
+        updatedAt: doc.updatedAt,
+      };
+    };
+  }
+
+  let created = 0;
+  const adopted = new Set<string>();
+  for (const orphan of orphans) {
+    const existing = findFileAtPath.get(orphan.mountPointId, orphan.relativePath) as { id: string } | undefined;
+    if (existing) {
+      if (claimed.has(existing.id)) continue;
+      logger.debug('Pairing an orphaned content row with the file row made for its path', {
+        context: `migration.${MIGRATION_ID}`,
+        table,
+        contentId: orphan.id,
+        fileId: existing.id,
+        mountPointId: orphan.mountPointId,
+        relativePath: orphan.relativePath,
+      });
+      contentOwners.owners.set(orphan.id, existing.id);
+      claimed.add(existing.id);
+      adopted.add(orphan.id);
+      continue;
+    }
+
+    const mirror = readMirror(orphan.id);
+    if (!mirror) continue;
+    insertFile.run(
+      mirror.id, mirror.mountPointId, mirror.relativePath, mirror.fileName, mirror.fileType,
+      mirror.sha256, mirror.fileSizeBytes, mirror.lastModified, mirror.folderId,
+      mirror.conversionStatus, mirror.conversionError, mirror.plainTextLength,
+      mirror.createdAt, mirror.updatedAt,
+    );
+    allFiles.push(mirror);
+    contentOwners.owners.set(orphan.id, mirror.id);
+    claimed.add(mirror.id);
+    adopted.add(orphan.id);
+    created += 1;
+    logger.debug('Created a file row for a content row that had none', {
+      context: `migration.${MIGRATION_ID}`,
+      table,
+      contentId: orphan.id,
+      fileId: mirror.id,
+      mountPointId: mirror.mountPointId,
+      relativePath: mirror.relativePath,
+      fileType: mirror.fileType,
+      conversionStatus: mirror.conversionStatus,
+    });
+  }
+
+  contentOwners.unmatched = contentOwners.unmatched.filter((row) => !adopted.has(row.id));
+  return created;
+}
+
+/**
+ * A content row with no file row would be left out of the rebuilt table and
+ * destroyed by the drop. Orphans have been given file rows by now
+ * (`adoptOrphanedContentRows`), so what reaches this is a row whose pairing
+ * is ambiguous: more than one file row whose path differs from its only by
+ * case. Stop before anything is dropped; the transaction rolls back and the
+ * mount index is left as it was.
+ */
+function refuseOnUnmatched(table: string, owners: ContentOwners | null): void {
+  if (!owners || owners.unmatched.length === 0) return;
+  const sample = owners.unmatched
+    .slice(0, 5)
+    .map((row) => `${row.mountPointId}:${row.relativePath}`)
+    .join('; ');
+  throw new Error(
+    `${owners.unmatched.length} row(s) of ${table} have no doc_mount_files row and would be lost ` +
+    `by the split (${sample}). Nothing was changed.`
+  );
+}
+
+/** The rebuilt table must hold every row of the one it replaces. */
+function refuseOnShortCopy(db: DatabaseType, table: string, copied: number): void {
+  const source = (db.prepare(`SELECT COUNT(*) AS n FROM "${table}"`).get() as { n: number }).n;
+  if (copied !== source) {
+    throw new Error(
+      `Copied ${copied} of ${source} row(s) of ${table}; refusing to drop the original. Nothing was changed.`
+    );
+  }
+}
+
+/** Rebuild `doc_mount_chunks` keyed by link instead of by file. Returns the rows carried over. */
+function rebuildChunksByLink(db: DatabaseType): number {
+  db.exec(`DROP TABLE IF EXISTS "doc_mount_chunks_new"`);
+  db.exec(`
+    CREATE TABLE "doc_mount_chunks_new" (
+      "id" TEXT PRIMARY KEY,
+      "linkId" TEXT NOT NULL,
+      "mountPointId" TEXT NOT NULL,
+      "chunkIndex" INTEGER NOT NULL,
+      "content" TEXT NOT NULL,
+      "tokenCount" INTEGER NOT NULL,
+      "headingContext" TEXT,
+      "embedding" BLOB,
+      "createdAt" TEXT NOT NULL,
+      "updatedAt" TEXT NOT NULL,
+      FOREIGN KEY ("linkId") REFERENCES "doc_mount_file_links" ("id") ON DELETE CASCADE
+    )
+  `);
+
+  // Insert by joining each chunk to its file's new link row.
+  // (file_id, link_id) is 1:1 at migration time so this is safe.
+  const chunksRes = db.prepare(
+    `INSERT INTO "doc_mount_chunks_new" (
+      id, linkId, mountPointId, chunkIndex, content, tokenCount,
+      headingContext, embedding, createdAt, updatedAt
+    )
+    SELECT c.id, l.id, c.mountPointId, c.chunkIndex, c.content, c.tokenCount,
+           c.headingContext, c.embedding, c.createdAt, c.updatedAt
+    FROM "doc_mount_chunks" c
+    JOIN "doc_mount_file_links" l ON l.fileId = c.fileId`
+  ).run();
+
+  db.exec(`DROP TABLE "doc_mount_chunks"`);
+  db.exec(`ALTER TABLE "doc_mount_chunks_new" RENAME TO "doc_mount_chunks"`);
+  db.exec(
+    `CREATE INDEX IF NOT EXISTS "idx_doc_mount_chunks_linkId" ` +
+    `ON "doc_mount_chunks" ("linkId")`
+  );
+  db.exec(
+    `CREATE INDEX IF NOT EXISTS "idx_doc_mount_chunks_mp" ` +
+    `ON "doc_mount_chunks" ("mountPointId")`
+  );
+  return chunksRes.changes;
+}
+
 export const addDocMountFileLinksMigration: Migration = {
   id: MIGRATION_ID,
   description:
     'Split doc_mount_files into content + link rows so a single file can be hard-linked from multiple mount points; rekey doc_mount_chunks to linkId and make doc_mount_documents / doc_mount_blobs content-addressable',
-  introducedInVersion: '4.5.0',
+  // First shipped in 4.4.0 (the label used to say 4.5.0).
+  introducedInVersion: '4.4.0',
   dependsOn: [],
 
   async shouldRun(): Promise<boolean> {
@@ -157,9 +497,11 @@ export const addDocMountFileLinksMigration: Migration = {
     }
 
     let linksCreated = 0;
+    let linksReused = 0;
     let chunksRekeyed = 0;
     let documentsRekeyed = 0;
     let blobsRekeyed = 0;
+    let filesCreated = 0;
 
     try {
       // ============================================================================
@@ -206,35 +548,89 @@ export const addDocMountFileLinksMigration: Migration = {
       );
 
       // ============================================================================
-      // Step 2: Populate links from existing doc_mount_files (joining blobs)
+      // Steps 2-6 run in one transaction (#718). Each used to commit on its
+      // own, so a failure or a kill after step 2 left links behind that the
+      // next run inserted again, and every later start failed on the unique
+      // (mountPointId, relativePath) index. SQLite DDL is transactional, and
+      // foreign keys are already off outside the transaction.
       // ============================================================================
       const filesHasMountPointId = hasColumn(db, 'doc_mount_files', 'mountPointId');
 
       if (filesHasMountPointId) {
-        const totalRow = db.prepare('SELECT COUNT(*) AS n FROM "doc_mount_files"').get() as { n: number };
-        const totalFiles = totalRow?.n ?? 0;
+        const splitTx = db.transaction(() => {
+        const allFiles = db.prepare(
+          `SELECT id, mountPointId, relativePath, fileName, fileType, sha256,
+                  fileSizeBytes, lastModified, source, folderId,
+                  conversionStatus, conversionError, plainTextLength, chunkCount,
+                  createdAt, updatedAt
+           FROM "doc_mount_files"`
+        ).all() as OldFileRow[];
 
-        // Stream files in batches. We need to also map oldFileId → newLinkId
-        // for the chunk rekey step, so collect that map as we go.
-        const fileIdToLinkId = new Map<string, string>();
+        // Which file row each pre-split blob and document belongs to. Worked
+        // out once, here, so the link metadata (step 2) and the rebuilt
+        // tables (steps 4 and 5) cannot disagree.
+        const blobsPreSplit = tableExists(db, 'doc_mount_blobs') && hasColumn(db, 'doc_mount_blobs', 'mountPointId');
+        const documentsPreSplit = tableExists(db, 'doc_mount_documents')
+          && hasColumn(db, 'doc_mount_documents', 'mountPointId');
+        const blobOwners = blobsPreSplit
+          ? assignContentRowsToFiles(allFiles, readContentKeys(db, 'doc_mount_blobs'))
+          : null;
+        const documentOwners = documentsPreSplit
+          ? assignContentRowsToFiles(allFiles, readContentKeys(db, 'doc_mount_documents'))
+          : null;
+        // A blob or document with no file row at all gets the one 4.3.x
+        // would have made; documents first, so a blob at the same path
+        // shares the document's row.
+        if (documentOwners) {
+          filesCreated += adoptOrphanedContentRows(db, 'doc_mount_documents', documentOwners, allFiles);
+        }
+        if (blobOwners) {
+          filesCreated += adoptOrphanedContentRows(db, 'doc_mount_blobs', blobOwners, allFiles);
+        }
+        refuseOnUnmatched('doc_mount_blobs', blobOwners);
+        refuseOnUnmatched('doc_mount_documents', documentOwners);
+        const totalFiles = allFiles.length;
 
+        const blobIdByFileId = new Map<string, string>();
+        if (blobOwners) {
+          for (const [blobId, fileId] of blobOwners.owners) blobIdByFileId.set(fileId, blobId);
+        }
+
+        // ============================================================================
+        // Step 2: Populate links from existing doc_mount_files (joining blobs)
+        // ============================================================================
         // Detect which optional blob columns exist (in-repo migrations may
         // have added some/all of these in pre-existing instances).
-        const blobHasExtracted = tableExists(db, 'doc_mount_blobs')
-          && hasColumn(db, 'doc_mount_blobs', 'extractedText');
+        const blobHasExtracted = blobsPreSplit && hasColumn(db, 'doc_mount_blobs', 'extractedText');
 
-        const findBlobStmt = tableExists(db, 'doc_mount_blobs')
+        // The blob is looked up for every file row that has one, whatever its
+        // fileType (#728): an uploaded PDF or DOCX has fileType 'pdf' / 'docx'
+        // on its file row and keeps its caption and extracted text on its blob.
+        const findBlobStmt = blobsPreSplit
           ? db.prepare(
               blobHasExtracted
                 ? `SELECT id, mountPointId, relativePath, originalFileName, originalMimeType,
                           description, descriptionUpdatedAt,
                           extractedText, extractedTextSha256, extractionStatus, extractionError
-                   FROM "doc_mount_blobs" WHERE mountPointId = ? AND relativePath = ?`
+                   FROM "doc_mount_blobs" WHERE id = ?`
                 : `SELECT id, mountPointId, relativePath, originalFileName, originalMimeType,
                           description, descriptionUpdatedAt
-                   FROM "doc_mount_blobs" WHERE mountPointId = ? AND relativePath = ?`
+                   FROM "doc_mount_blobs" WHERE id = ?`
             )
           : null;
+
+        // A link left by an interrupted run of an earlier build is kept, not
+        // inserted again.
+        const findLinkStmt = db.prepare(
+          `SELECT id, description, extractedText FROM "doc_mount_file_links"
+            WHERE mountPointId = ? AND relativePath = ?`
+        );
+        const fillLinkBlobFactsStmt = db.prepare(
+          `UPDATE "doc_mount_file_links"
+              SET originalFileName = ?, originalMimeType = ?, description = ?, descriptionUpdatedAt = ?,
+                  extractedText = ?, extractedTextSha256 = ?, extractionStatus = ?, extractionError = ?
+            WHERE id = ?`
+        );
 
         const insertLinkStmt = db.prepare(
           `INSERT INTO "doc_mount_file_links" (
@@ -254,32 +650,35 @@ export const addDocMountFileLinksMigration: Migration = {
           )`
         );
 
-        // Materialise all file rows up front rather than iterating a live
-        // cursor. better-sqlite3 forbids running another query (the blob
-        // lookup, the link insert) while a cursor is mid-iteration on the
-        // same connection — "This database connection is busy executing a
-        // query." For multi-thousand-row migrations the memory cost of an
-        // array is acceptable.
-        const allFiles = db.prepare(
-          `SELECT id, mountPointId, relativePath, fileName, fileType, sha256,
-                  fileSizeBytes, lastModified, source, folderId,
-                  conversionStatus, conversionError, plainTextLength, chunkCount,
-                  createdAt, updatedAt
-           FROM "doc_mount_files"`
-        ).all() as OldFileRow[];
+        let i = 0;
+        for (const row of allFiles) {
+          let blob: OldBlobRow | undefined;
+          const blobId = blobIdByFileId.get(row.id);
+          if (findBlobStmt && blobId) {
+            blob = findBlobStmt.get(blobId) as OldBlobRow | undefined;
+          }
 
-        const tx = db.transaction(() => {
-          let i = 0;
-          for (const row of allFiles) {
-            const linkId = randomUUID();
-
-            let blob: OldBlobRow | undefined;
-            if (findBlobStmt && row.fileType === 'blob') {
-              blob = findBlobStmt.get(row.mountPointId, row.relativePath) as OldBlobRow | undefined;
+          const existingLink = findLinkStmt.get(row.mountPointId, row.relativePath) as
+            | { id: string; description: string | null; extractedText: string | null }
+            | undefined;
+          if (existingLink) {
+            linksReused += 1;
+            if (blob && !existingLink.description && existingLink.extractedText === null) {
+              fillLinkBlobFactsStmt.run(
+                blob.originalFileName ?? null,
+                blob.originalMimeType ?? null,
+                blob.description ?? '',
+                blob.descriptionUpdatedAt ?? null,
+                blob.extractedText ?? null,
+                blob.extractedTextSha256 ?? null,
+                blob.extractionStatus ?? 'none',
+                blob.extractionError ?? null,
+                existingLink.id
+              );
             }
-
+          } else {
             insertLinkStmt.run(
-              linkId,
+              randomUUID(),
               row.id,
               row.mountPointId,
               row.relativePath,
@@ -301,68 +700,28 @@ export const addDocMountFileLinksMigration: Migration = {
               row.createdAt,
               row.updatedAt
             );
-
-            fileIdToLinkId.set(row.id, linkId);
             linksCreated += 1;
-            i += 1;
-            if (i % 100 === 0) {
-              reportProgress(i, totalFiles, 'files');
-            }
           }
-          reportProgress(totalFiles, totalFiles, 'files');
-        });
-        tx();
+
+          i += 1;
+          if (i % 100 === 0) {
+            reportProgress(i, totalFiles, 'files');
+          }
+        }
+        reportProgress(totalFiles, totalFiles, 'files');
 
         // ============================================================================
         // Step 3: Rebuild doc_mount_chunks with linkId instead of fileId
         // ============================================================================
         if (tableExists(db, 'doc_mount_chunks') && hasColumn(db, 'doc_mount_chunks', 'fileId')) {
-          db.exec(`
-            CREATE TABLE "doc_mount_chunks_new" (
-              "id" TEXT PRIMARY KEY,
-              "linkId" TEXT NOT NULL,
-              "mountPointId" TEXT NOT NULL,
-              "chunkIndex" INTEGER NOT NULL,
-              "content" TEXT NOT NULL,
-              "tokenCount" INTEGER NOT NULL,
-              "headingContext" TEXT,
-              "embedding" BLOB,
-              "createdAt" TEXT NOT NULL,
-              "updatedAt" TEXT NOT NULL,
-              FOREIGN KEY ("linkId") REFERENCES "doc_mount_file_links" ("id") ON DELETE CASCADE
-            )
-          `);
-
-          // Insert by joining each chunk to its file's new link row.
-          // (file_id, link_id) is 1:1 at migration time so this is safe.
-          const chunksRes = db.prepare(
-            `INSERT INTO "doc_mount_chunks_new" (
-              id, linkId, mountPointId, chunkIndex, content, tokenCount,
-              headingContext, embedding, createdAt, updatedAt
-            )
-            SELECT c.id, l.id, c.mountPointId, c.chunkIndex, c.content, c.tokenCount,
-                   c.headingContext, c.embedding, c.createdAt, c.updatedAt
-            FROM "doc_mount_chunks" c
-            JOIN "doc_mount_file_links" l ON l.fileId = c.fileId`
-          ).run();
-          chunksRekeyed = chunksRes.changes;
-
-          db.exec(`DROP TABLE "doc_mount_chunks"`);
-          db.exec(`ALTER TABLE "doc_mount_chunks_new" RENAME TO "doc_mount_chunks"`);
-          db.exec(
-            `CREATE INDEX IF NOT EXISTS "idx_doc_mount_chunks_linkId" ` +
-            `ON "doc_mount_chunks" ("linkId")`
-          );
-          db.exec(
-            `CREATE INDEX IF NOT EXISTS "idx_doc_mount_chunks_mp" ` +
-            `ON "doc_mount_chunks" ("mountPointId")`
-          );
+          chunksRekeyed = rebuildChunksByLink(db);
         }
 
         // ============================================================================
         // Step 4: Rebuild doc_mount_documents content-addressable (drop mountPointId etc.)
         // ============================================================================
-        if (tableExists(db, 'doc_mount_documents') && hasColumn(db, 'doc_mount_documents', 'mountPointId')) {
+        if (documentOwners) {
+          db.exec(`DROP TABLE IF EXISTS "doc_mount_documents_new"`);
           db.exec(`
             CREATE TABLE "doc_mount_documents_new" (
               "id" TEXT PRIMARY KEY,
@@ -375,17 +734,17 @@ export const addDocMountFileLinksMigration: Migration = {
               FOREIGN KEY ("fileId") REFERENCES "doc_mount_files" ("id") ON DELETE CASCADE
             )
           `);
-          const docRes = db.prepare(
+          const copyDocument = db.prepare(
             `INSERT INTO "doc_mount_documents_new" (
               id, fileId, content, contentSha256, plainTextLength, createdAt, updatedAt
             )
-            SELECT d.id, f.id, d.content, d.contentSha256, d.plainTextLength, d.createdAt, d.updatedAt
-            FROM "doc_mount_documents" d
-            JOIN "doc_mount_files" f
-              ON f.mountPointId = d.mountPointId
-             AND LOWER(f.relativePath) = LOWER(d.relativePath)`
-          ).run();
-          documentsRekeyed = docRes.changes;
+            SELECT d.id, ?, d.content, d.contentSha256, d.plainTextLength, d.createdAt, d.updatedAt
+            FROM "doc_mount_documents" d WHERE d.id = ?`
+          );
+          for (const [documentId, fileId] of documentOwners.owners) {
+            documentsRekeyed += copyDocument.run(fileId, documentId).changes;
+          }
+          refuseOnShortCopy(db, 'doc_mount_documents', documentsRekeyed);
 
           db.exec(`DROP TABLE "doc_mount_documents"`);
           db.exec(`ALTER TABLE "doc_mount_documents_new" RENAME TO "doc_mount_documents"`);
@@ -398,7 +757,8 @@ export const addDocMountFileLinksMigration: Migration = {
         // ============================================================================
         // Step 5: Rebuild doc_mount_blobs content-addressable (drop link-level columns)
         // ============================================================================
-        if (tableExists(db, 'doc_mount_blobs') && hasColumn(db, 'doc_mount_blobs', 'mountPointId')) {
+        if (blobOwners) {
+          db.exec(`DROP TABLE IF EXISTS "doc_mount_blobs_new"`);
           db.exec(`
             CREATE TABLE "doc_mount_blobs_new" (
               "id" TEXT PRIMARY KEY,
@@ -412,17 +772,19 @@ export const addDocMountFileLinksMigration: Migration = {
               FOREIGN KEY ("fileId") REFERENCES "doc_mount_files" ("id") ON DELETE CASCADE
             )
           `);
-          const blobRes = db.prepare(
+          // Copied inside SQLite, one row a statement, so the bytes never
+          // pass through JS.
+          const copyBlob = db.prepare(
             `INSERT INTO "doc_mount_blobs_new" (
               id, fileId, sha256, sizeBytes, storedMimeType, data, createdAt, updatedAt
             )
-            SELECT b.id, f.id, b.sha256, b.sizeBytes, b.storedMimeType, b.data, b.createdAt, b.updatedAt
-            FROM "doc_mount_blobs" b
-            JOIN "doc_mount_files" f
-              ON f.mountPointId = b.mountPointId
-             AND LOWER(f.relativePath) = LOWER(b.relativePath)`
-          ).run();
-          blobsRekeyed = blobRes.changes;
+            SELECT b.id, ?, b.sha256, b.sizeBytes, b.storedMimeType, b.data, b.createdAt, b.updatedAt
+            FROM "doc_mount_blobs" b WHERE b.id = ?`
+          );
+          for (const [blobId, fileId] of blobOwners.owners) {
+            blobsRekeyed += copyBlob.run(fileId, blobId).changes;
+          }
+          refuseOnShortCopy(db, 'doc_mount_blobs', blobsRekeyed);
 
           db.exec(`DROP TABLE "doc_mount_blobs"`);
           db.exec(`ALTER TABLE "doc_mount_blobs_new" RENAME TO "doc_mount_blobs"`);
@@ -435,6 +797,7 @@ export const addDocMountFileLinksMigration: Migration = {
         // ============================================================================
         // Step 6: Rebuild doc_mount_files with content-only columns
         // ============================================================================
+        db.exec(`DROP TABLE IF EXISTS "doc_mount_files_new"`);
         db.exec(`
           CREATE TABLE "doc_mount_files_new" (
             "id" TEXT PRIMARY KEY,
@@ -459,59 +822,26 @@ export const addDocMountFileLinksMigration: Migration = {
           `CREATE INDEX IF NOT EXISTS "idx_doc_mount_files_sha256" ` +
           `ON "doc_mount_files" ("sha256")`
         );
+        });
+        splitTx();
       } else if (tableExists(db, 'doc_mount_chunks') && hasColumn(db, 'doc_mount_chunks', 'fileId')) {
         // Files table already migrated, but chunks were left half-done by an
         // earlier interrupted run. This branch finishes that work.
-        const linkByFile = db.prepare(
-          'SELECT fileId, id AS linkId FROM "doc_mount_file_links"'
-        ).all() as Array<{ fileId: string; linkId: string }>;
-        if (linkByFile.length > 0) {
-          db.exec(`
-            CREATE TABLE "doc_mount_chunks_new" (
-              "id" TEXT PRIMARY KEY,
-              "linkId" TEXT NOT NULL,
-              "mountPointId" TEXT NOT NULL,
-              "chunkIndex" INTEGER NOT NULL,
-              "content" TEXT NOT NULL,
-              "tokenCount" INTEGER NOT NULL,
-              "headingContext" TEXT,
-              "embedding" BLOB,
-              "createdAt" TEXT NOT NULL,
-              "updatedAt" TEXT NOT NULL,
-              FOREIGN KEY ("linkId") REFERENCES "doc_mount_file_links" ("id") ON DELETE CASCADE
-            )
-          `);
-          const chunksRes = db.prepare(
-            `INSERT INTO "doc_mount_chunks_new" (
-              id, linkId, mountPointId, chunkIndex, content, tokenCount,
-              headingContext, embedding, createdAt, updatedAt
-            )
-            SELECT c.id, l.id, c.mountPointId, c.chunkIndex, c.content, c.tokenCount,
-                   c.headingContext, c.embedding, c.createdAt, c.updatedAt
-            FROM "doc_mount_chunks" c
-            JOIN "doc_mount_file_links" l ON l.fileId = c.fileId`
-          ).run();
-          chunksRekeyed = chunksRes.changes;
-
-          db.exec(`DROP TABLE "doc_mount_chunks"`);
-          db.exec(`ALTER TABLE "doc_mount_chunks_new" RENAME TO "doc_mount_chunks"`);
-          db.exec(
-            `CREATE INDEX IF NOT EXISTS "idx_doc_mount_chunks_linkId" ` +
-            `ON "doc_mount_chunks" ("linkId")`
-          );
-          db.exec(
-            `CREATE INDEX IF NOT EXISTS "idx_doc_mount_chunks_mp" ` +
-            `ON "doc_mount_chunks" ("mountPointId")`
-          );
+        const linkCount = (db.prepare('SELECT COUNT(*) AS n FROM "doc_mount_file_links"').get() as { n: number }).n;
+        if (linkCount > 0) {
+          chunksRekeyed = db.transaction(() => rebuildChunksByLink(db))();
         }
       }
 
       const message =
-        `Created ${linksCreated} link row(s); ` +
-        `rekeyed ${chunksRekeyed} chunk(s), ${documentsRekeyed} document(s), ${blobsRekeyed} blob(s)`;
+        `Created ${linksCreated} link row(s)${linksReused > 0 ? `, kept ${linksReused} from an earlier run` : ''}; ` +
+        `rekeyed ${chunksRekeyed} chunk(s), ${documentsRekeyed} document(s), ${blobsRekeyed} blob(s)` +
+        (filesCreated > 0 ? `; made ${filesCreated} file row(s) for content that had none` : '');
       logger.info(message, {
         context: `migration.${MIGRATION_ID}`,
+        filesCreated,
         linksCreated,
+        linksReused,
         chunksRekeyed,
         documentsRekeyed,
         blobsRekeyed,
@@ -534,7 +864,7 @@ export const addDocMountFileLinksMigration: Migration = {
       return {
         id: MIGRATION_ID,
         success: false,
-        itemsAffected: linksCreated,
+        itemsAffected: 0,
         message: 'add-doc-mount-file-links migration aborted',
         error: errorMessage,
         durationMs: Date.now() - startTime,

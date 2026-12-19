@@ -12,12 +12,18 @@
 
 import type { Migration, MigrationResult } from '../types';
 import { logger } from '../lib/logger';
+import { columnRetiredBy } from '../lib/retired-columns';
 import {
   isSQLiteBackend,
   getSQLiteDatabase,
   sqliteTableExists,
   getSQLiteTableColumns,
 } from '../lib/database-utils';
+
+/** Whether the cutover that dropped the `projects` settings columns is recorded (#762). */
+function projectsColumnsRetired(): boolean {
+  return columnRetiredBy('cutover-projects-to-store-v1', 'add-project-tool-settings-fields-v1', 'projects.defaultDisabledTools / defaultDisabledToolGroups');
+}
 
 /**
  * Add Project Tool Settings Fields Migration
@@ -36,6 +42,11 @@ export const addProjectToolSettingsFieldsMigration: Migration = {
 
     // Check if projects table exists
     if (!sqliteTableExists('projects')) {
+      return false;
+    }
+
+    // The cutover moved both settings into the project's store and dropped the columns.
+    if (projectsColumnsRetired()) {
       return false;
     }
 
@@ -61,7 +72,11 @@ export const addProjectToolSettingsFieldsMigration: Migration = {
     try {
       const db = getSQLiteDatabase();
       const columns = getSQLiteTableColumns('projects');
-      const columnNames = columns.map((col) => col.name);
+      // Once the cutover has dropped them, both columns count as present.
+      const retired = projectsColumnsRetired();
+      const columnNames = retired
+        ? ['defaultDisabledTools', 'defaultDisabledToolGroups']
+        : columns.map((col) => col.name);
 
       // Add defaultDisabledTools column if missing
       if (!columnNames.includes('defaultDisabledTools')) {

@@ -16,7 +16,7 @@ Nothing is under way at present.
 
 ## Next
 
-Nothing is waiting here at present.
+- **Quilltap on phones and tablets** ([#710](https://github.com/foundry-9/quilltap-server/issues/710)). A phone shell for chatting and reading (one bar, a drawer, a tab switcher), every surface usable by touch on a tablet, and installing to the home screen. Designed in five files, starting at [mobile-web-ui.md](mobile-web-ui.md); twenty-seven phases, none started.
 
 ## Later
 
@@ -27,7 +27,7 @@ Long-term goals, grouped by area. The order within a group is not a ranking. Non
 The largest goal on this page: Quilltap as a rule-based engine for tabletop roleplaying games, with AI characters as the other players at the table.
 
 - **Rules that run the table.** Today a game's rules advise; the Salon decides who speaks next and a character may do anything on a turn. The goal is for the rules of the game to decide which players may take a turn and what each may do on it. Pascal's dice, custom tools, state and Inventory are most of the work toward this so far. Putting rules in charge of the turn is a large change to the Salon's turn code.
-- **Maps.** A way to map large areas and dungeons, connected to the rules engine so that where the players are is part of the state of the game.
+- **Maps.** A way to map large areas and dungeons, connected to the rules engine so that where the players are is part of the state of the game. The first step, one coordinate system for places at every scale, is designed: [places-and-coordinates.md](places-and-coordinates.md).
 - **Document the game and state system.** Write up the current form of Pascal's game and state system, which the rules engine builds on.
 
 ### The Salon (chat)
@@ -35,7 +35,7 @@ The largest goal on this page: Quilltap as a rule-based engine for tabletop role
 - **Character checkpointing.** Keep a copy of a character as they were at a point in time, and go back to it.
 - **Visual Novel options.** A presentation of a chat closer to a visual novel than to a transcript.
 - **Operator-defined content limits.** The Concierge handles content most providers refuse. This adds limits the operator sets for themselves ("this chat does not discuss politics"), routed the same way.
-- **Diagrams, iteration 2.** Today diagrams render live in the Salon and nothing is saved. Next: render on the server (Graphviz as WASM in Node; Mermaid through a headless browser or a DOM-free build), save a diagram to the gallery or a store through the existing image and file chokepoints, offer a corrected source as a suggestion when a diagram fails to parse, and show diagrams in Document Mode, the Scriptorium preview and help topics.
+- **Diagrams, iteration 2.** Today diagrams render live in the Salon and nothing is saved. Next: render on the server (Graphviz as WASM in Node; Mermaid through a headless browser or a DOM-free build), save a diagram to the gallery or a store through the existing image and file chokepoints, and offer a corrected source as a suggestion when a diagram fails to parse. Drawing diagrams in Document Mode's reading view, the Scriptorium preview and help topics shipped in 4.20 ([#704](https://github.com/foundry-9/quilltap-server/issues/704)).
 
 ### Providers and tools (The Foundry, Prospero)
 

@@ -154,10 +154,16 @@ export const provisionLanternBackgroundsMountMigration: Migration = {
   id: MIGRATION_ID,
   description:
     'Provision the global "Lantern Backgrounds" database-backed mount point and persist its id in instance_settings',
-  introducedInVersion: '4.13.0',
+  introducedInVersion: '4.4.0',
+  provisionsNewInstance: true,
   dependsOn: [
     'create-instance-settings-table-v1',
     'convert-project-files-to-document-stores-v1',
+    // `alignDocMountFileLinksSchema` adds the policy columns with their
+    // permissive defaults. On an upgrade from before 4.7 that would make the
+    // policy migration see its columns and skip the frontmatter backfill,
+    // so it runs first.
+    'add-doc-mount-file-policy-flags-v1',
   ],
 
   async shouldRun(): Promise<boolean> {

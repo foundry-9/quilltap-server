@@ -302,7 +302,7 @@ export function columnExists(db: DatabaseType, table: string, column: string): b
 }
 
 /** The migration ledger's own tables: bookkeeping, not data. */
-const MIGRATION_LEDGER_TABLES = new Set(['migrations_state', 'migrations_metadata']);
+export const MIGRATION_LEDGER_TABLES: ReadonlySet<string> = new Set(['migrations_state', 'migrations_metadata']);
 
 /**
  * Whether the main database holds no table but the migration ledger's — a

@@ -14,7 +14,7 @@ const { loadCatalogue } = require('../cli/catalogue');
 const { GLOBAL_FLAGS } = require('../cli/args');
 const { readSourceFiles, stripComments } = require('../../../../__tests__/helpers/source-tree');
 
-const { entries, byName, aliases: oldSpellings } = loadCatalogue();
+const { entries, byName } = loadCatalogue();
 const runnable = entries.filter((e) => e.handler);
 const modules = [...new Set(runnable.map((e) => e.handler[0]))];
 
@@ -70,11 +70,25 @@ describe('every command the CLI had is in the catalogue', () => {
   ];
 
   // Phase 4 (S4.P4) renamed some: `docs` is `stores` (a permanent second
-  // name), and the old spellings (`sync`, `db characters …`, the three
-  // diagnostics) are hidden aliases of their new commands until 4.20.0.
+  // name), and `sync`, `db chats`, `db characters …` and the three
+  // diagnostics moved. Their old spellings ran as hidden aliases through
+  // 4.19 and stopped in 4.20.0, so each is looked up under its new name.
+  const RENAMED = {
+    sync: 'stores sync',
+    'db chats': 'chats ls',
+    'db characters': 'characters status',
+    'memory-diff': 'dev memory-diff',
+    'recall-replay': 'dev recall-replay',
+    'anchor-probe': 'dev anchor-probe',
+  };
+  const nowNamed = (name) => RENAMED[name] || name.replace(/^db characters\b/, 'characters').replace(/^docs\b/, 'stores');
+
   it.each(BEFORE)('%s', (name) => {
-    const reached = byName.has(name) || oldSpellings.has(name) || byName.has(name.replace(/^docs\b/, 'stores'));
-    expect(reached).toBe(true);
+    expect(byName.has(nowNamed(name))).toBe(true);
+  });
+
+  it.each(Object.keys(RENAMED).concat('db characters archive'))('%s is no longer a command', (name) => {
+    expect(byName.has(name)).toBe(false);
   });
 
   it('and the old synonyms still reach their commands', () => {

@@ -295,6 +295,7 @@ import { addPseudoToolModeFieldMigration } from './add-pseudo-tool-mode-field';
 // Reconcile files.mimeType/size with the mount blob (bridges transcode bitmaps to WebP; the FileEntry must reflect what is on disk)
 import {
   repairFilesMimeAndSizeFromMountBlobMigration,
+  // Files: mimeType / size realigned after the 4.10 blob re-encode left them stale
   repairFilesMimeAndSizeFromMountBlobV2Migration,
 } from './repair-files-mime-and-size-from-mount-blob';
 // Recompute doc_mount_blobs.sha256 from stored bytes; upload paths recorded input-bytes hash instead of stored-bytes hash
@@ -328,6 +329,18 @@ import { addChatInformsPermanentMigration } from './add-chat-informs-permanent';
 import { addHistoryAndSceneCloseTablesMigration } from './add-history-and-scene-close-tables';
 // Scriptorium: chunks holding a whisper re-embedded from the room's view (#698)
 import { reembedWhisperConversationChunksMigration } from './reembed-whisper-conversation-chunks-v1';
+// Remove the cleartext snapshot the outfit-presets table drop left on disk (#752)
+import { removeOutfitPresetsSnapshotMigration } from './remove-outfit-presets-snapshot-v1';
+// Remove the cleartext snapshot the wardrobe-items table drop left on disk, unless it may be the only copy of a wardrobe (#752)
+import { removeWardrobeItemsSnapshotMigration } from './remove-wardrobe-items-snapshot-v1';
+// Drop an empty wardrobe_items table a lazy table ensure re-created after its drop (#766)
+import { dropResurrectedWardrobeItemsTableMigration } from './drop-resurrected-wardrobe-items-table-v1';
+// Drop empty characters/chats columns an add-column migration put back after their drop (#767)
+import { dropResurrectedColumnsMigration } from './drop-resurrected-columns-v1';
+// Rebuild the group join tables with the NOT NULL id a new instance has (#767)
+import { rebuildGroupJoinTablesNotNullIdMigration } from './rebuild-group-join-tables-not-null-id-v1';
+// Rebuild tables whose columns differ from a new instance's, respell indexes, drop quilltap_meta and idx_doc_mount_folders_mp
+import { normalizeUpgradedSchemaMigration } from './normalize-upgraded-schema-v1';
 // Impersonated lines: impersonationVoiceRewrite (on/off) → impersonationVoiceMode (off / ask / always)
 import { impersonationVoiceModeMigration } from './impersonation-voice-mode';
 // Add textReplacementsEnabled column to chat_settings (Layer 1.5 master toggle)
@@ -411,6 +424,7 @@ import { collapseDuplicateFoldersMigration } from './collapse-duplicate-folders'
 // files.sha256 must name the bytes on disk, not the pre-transcode input (bug 117)
 import {
   realignFileEntrySha256Migration,
+  // Files: sha256 realigned again for generated images that took the provider's raw-bytes hash
   realignFileEntrySha256V2Migration,
 } from './realign-file-entry-sha256';
 // The [Name] prefill off on profiles reaching Claude through another provider
@@ -479,6 +493,8 @@ import { addEpisodeExtractionWatermarkMigration } from './add-episode-extraction
 // Memory: recompute reinforcedImportance with the count-1-equals-importance formula (bug 216)
 import { recomputeReinforcedImportanceMigration } from './recompute-reinforced-importance-v1';
 import { rezoneLegacyMemoryOccurredAtMigration } from './rezone-legacy-memory-occurred-at-v1';
+// Memory: event time re-derived from the source message where the 4.9 backfill fell back to the write time (#739)
+import { repairMemoryOccurredAtFromSourceMigration } from './repair-memory-occurred-at-from-source-v1';
 // Memory: partial supersededById index for the delete chokepoint's digest scrub
 import { addMemoriesSupersededByIndexMigration } from './add-memories-superseded-by-index-v1';
 // Memory: housekeeping settings into instance_settings.memoryMaintenance; dead knobs dropped (refactor phase A)
@@ -990,6 +1006,7 @@ export const migrations: Migration[] = [
   recomputeReinforcedImportanceMigration,
   // Memory: re-stamp legacy UTC-midnight occurredAt at local midnight (PR 90 review)
   rezoneLegacyMemoryOccurredAtMigration,
+  repairMemoryOccurredAtFromSourceMigration,
   // Memory: partial supersededById index (delete chokepoint digest scrub)
   addMemoriesSupersededByIndexMigration,
   // Memory: housekeeping settings → instance_settings.memoryMaintenance; dead memory knobs dropped
@@ -1126,6 +1143,18 @@ export const migrations: Migration[] = [
   addHistoryAndSceneCloseTablesMigration,
   // Scriptorium: chunks holding a whisper re-embedded from the room's view (#698)
   reembedWhisperConversationChunksMigration,
+  // Wardrobe: the cleartext snapshot the outfit-presets table drop left on disk is removed (#752)
+  removeOutfitPresetsSnapshotMigration,
+  // Wardrobe: the cleartext snapshot the wardrobe-items table drop left is removed, unless it may be the only copy
+  removeWardrobeItemsSnapshotMigration,
+  // Wardrobe: an empty wardrobe_items table re-created after its drop goes again (#766)
+  dropResurrectedWardrobeItemsTableMigration,
+  // Upgraded instances: columns that came back after their drop go again (#767)
+  dropResurrectedColumnsMigration,
+  // Upgraded instances: the group join tables get the NOT NULL id a new instance has (#767)
+  rebuildGroupJoinTablesNotNullIdMigration,
+  // Upgraded instances: tables, indexes and leftovers brought to a new instance's statements
+  normalizeUpgradedSchemaMigration,
 ];
 
 export {
@@ -1550,6 +1579,7 @@ export {
   recomputeReinforcedImportanceMigration,
   // Memory: re-stamp legacy UTC-midnight occurredAt at local midnight (PR 90 review)
   rezoneLegacyMemoryOccurredAtMigration,
+  repairMemoryOccurredAtFromSourceMigration,
   // Memory: partial supersededById index (delete chokepoint digest scrub)
   addMemoriesSupersededByIndexMigration,
   // Memory: housekeeping settings → instance_settings.memoryMaintenance; dead memory knobs dropped
@@ -1638,5 +1668,11 @@ export {
   dropFilesTableMigration,
   addHistoryAndSceneCloseTablesMigration,
   reembedWhisperConversationChunksMigration,
+  removeOutfitPresetsSnapshotMigration,
+  removeWardrobeItemsSnapshotMigration,
+  dropResurrectedWardrobeItemsTableMigration,
+  dropResurrectedColumnsMigration,
+  rebuildGroupJoinTablesNotNullIdMigration,
+  normalizeUpgradedSchemaMigration,
 };
 

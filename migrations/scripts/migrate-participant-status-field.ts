@@ -17,6 +17,7 @@
 
 import type { Migration, MigrationResult } from '../types';
 import { logger } from '../lib/logger';
+import { reportProgress } from '../lib/progress';
 import {
   isSQLiteBackend,
   getSQLiteDatabase,
@@ -27,7 +28,8 @@ export const migrateParticipantStatusFieldMigration: Migration = {
   id: 'migrate-participant-status-field-v1',
   description:
     'Migrate participant isActive boolean to four-state status enum in chat participants',
-  introducedInVersion: '2.18.0',
+  // First shipped in 3.3.0 (the label used to say 2.18.0, a release that never existed).
+  introducedInVersion: '3.3.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {
@@ -40,32 +42,28 @@ export const migrateParticipantStatusFieldMigration: Migration = {
     }
 
     try {
-      const db = getSQLiteDatabase();
-
-      // Check if any chat has participants without a status field
-      const result = db
-        .prepare('SELECT participants FROM chats LIMIT 1')
-        .get() as { participants: string } | undefined;
-
-      if (!result || !result.participants) {
-        return false;
-      }
-
-      try {
-        const participants = JSON.parse(result.participants);
-        if (
-          Array.isArray(participants) &&
-          participants.length > 0 &&
-          participants[0]
-        ) {
-          // If first participant has status field, migration already ran
-          return !('status' in participants[0]);
-        }
-        return false;
-      } catch {
-        return false;
-      }
-    } catch {
+      // Any participant, in any chat, that has no `status` key. The check
+      // used to read one arbitrary chat and its first participant only, so a
+      // first chat with no participants, or one already converted, settled
+      // the question for every other chat (#737). A `participants` value that
+      // is not valid JSON is read as an empty list here; run() skips it too.
+      const unconverted = getSQLiteDatabase()
+        .prepare(
+          `SELECT 1
+             FROM chats c,
+                  json_each(CASE WHEN json_valid(c.participants) THEN c.participants ELSE '[]' END) p
+            WHERE c.participants IS NOT NULL
+              AND p.type = 'object'
+              AND json_type(p.value, '$.status') IS NULL
+            LIMIT 1`,
+        )
+        .get();
+      return unconverted !== undefined;
+    } catch (error) {
+      logger.warn('Could not tell whether any participant lacks a status; not running', {
+        context: 'migration.migrate-participant-status-field',
+        error: error instanceof Error ? error.message : String(error),
+      });
       return false;
     }
   },
@@ -83,7 +81,10 @@ export const migrateParticipantStatusFieldMigration: Migration = {
 
       let affectedChats = 0;
 
+      let scanned = 0;
       for (const chat of chats) {
+        scanned++;
+        reportProgress(scanned, chats.length, 'chats');
         try {
           const participants = JSON.parse(chat.participants);
 

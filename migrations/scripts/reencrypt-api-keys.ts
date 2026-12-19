@@ -5,6 +5,10 @@
  * exists after migration to single-user mode. It detects keys encrypted with an
  * old user ID and re-encrypts them with the SINGLE_USER_ID.
  *
+ * It runs only while `api_keys` still has its per-key encryption columns
+ * (`ciphertext`, `iv`, `authTag`, dropped in 3.2), and reads old user ids
+ * from this instance's own `files/users/` directory.
+ *
  * The migration:
  * 1. Looks for user directories in the files folder to find the old user ID
  * 2. For each API key belonging to SINGLE_USER_ID, attempts decryption with old user ID
@@ -15,132 +19,34 @@
  */
 
 import { logger } from '../lib/logger';
+import { reportProgress } from '../lib/progress';
 import {
   isSQLiteBackend,
   getSQLiteDatabase,
   sqliteTableExists,
+  getSQLiteTableColumns,
 } from '../lib/database-utils';
 import type { Migration, MigrationResult } from '../types';
-import * as fs from 'fs';
-import * as path from 'path';
-import crypto from 'crypto';
+import {
+  SINGLE_USER_ID,
+  encryptLegacyApiKey,
+  findLegacyUserIds,
+  tryDecryptLegacyApiKey,
+} from '../lib/legacy-api-key-crypto';
 
-// ============================================================================
-// Constants
-// ============================================================================
-
-const SINGLE_USER_ID = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
-const ALGORITHM = 'aes-256-gcm';
-const KEY_LENGTH = 32;
-const IV_LENGTH = 16;
-const PBKDF2_ITERATIONS = 100000;
-const PBKDF2_DIGEST = 'sha256';
-
-// ============================================================================
-// Encryption Functions (duplicated to avoid import issues in migrations)
-// ============================================================================
-
-function deriveUserKey(userId: string): Buffer {
-  const masterPepper = process.env.ENCRYPTION_MASTER_PEPPER || '';
-  if (!masterPepper) {
-    throw new Error('ENCRYPTION_MASTER_PEPPER environment variable is not set');
-  }
-  return crypto.pbkdf2Sync(
-    userId,
-    masterPepper,
-    PBKDF2_ITERATIONS,
-    KEY_LENGTH,
-    PBKDF2_DIGEST
-  );
+/**
+ * Whether `api_keys` still has the per-key encryption columns this pass
+ * reads and writes. Since 3.2 it does not (`key_value` holds the key), and a
+ * statement naming them would throw "no such column" (#744).
+ */
+function hasEncryptionColumns(): boolean {
+  if (!sqliteTableExists('api_keys')) return false;
+  const columns = new Set(getSQLiteTableColumns('api_keys').map((c) => c.name));
+  return ['userId', 'ciphertext', 'iv', 'authTag'].every((name) => columns.has(name));
 }
 
-function encryptApiKey(apiKey: string, userId: string) {
-  const key = deriveUserKey(userId);
-  const iv = crypto.randomBytes(IV_LENGTH);
-  const cipher = crypto.createCipheriv(ALGORITHM, new Uint8Array(key), new Uint8Array(iv));
-
-  let encrypted = cipher.update(apiKey, 'utf8', 'hex');
-  encrypted += cipher.final('hex');
-
-  const authTag = cipher.getAuthTag();
-
-  return {
-    encrypted,
-    iv: iv.toString('hex'),
-    authTag: authTag.toString('hex'),
-  };
-}
-
-function decryptApiKey(
-  encrypted: string,
-  iv: string,
-  authTag: string,
-  userId: string
-): string {
-  const key = deriveUserKey(userId);
-  const decipher = crypto.createDecipheriv(
-    ALGORITHM,
-    new Uint8Array(key),
-    new Uint8Array(Buffer.from(iv, 'hex'))
-  );
-
-  decipher.setAuthTag(new Uint8Array(Buffer.from(authTag, 'hex')));
-
-  let decrypted = decipher.update(encrypted, 'hex', 'utf8');
-  decrypted += decipher.final('utf8');
-
-  return decrypted;
-}
-
-function tryDecrypt(
-  encrypted: string,
-  iv: string,
-  authTag: string,
-  userId: string
-): string | null {
-  try {
-    return decryptApiKey(encrypted, iv, authTag, userId);
-  } catch {
-    return null;
-  }
-}
-
-// ============================================================================
-// Helper Functions
-// ============================================================================
-
-function findOldUserIds(): string[] {
-  // Try to find old user IDs from the files directory structure
-  const possiblePaths = [
-    // macOS
-    path.join(process.env.HOME || '', 'Library/Application Support/Quilltap/files/users'),
-    // Linux
-    path.join(process.env.HOME || '', '.quilltap/files/users'),
-    // Docker
-    '/app/quilltap/files/users',
-  ];
-
-  const oldUserIds: string[] = [];
-
-  for (const usersDir of possiblePaths) {
-    if (fs.existsSync(usersDir)) {
-      try {
-        const entries = fs.readdirSync(usersDir, { withFileTypes: true });
-        for (const entry of entries) {
-          if (entry.isDirectory() && entry.name !== SINGLE_USER_ID && entry.name !== '.DS_Store') {
-            // Validate it looks like a UUID
-            if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(entry.name)) {
-              oldUserIds.push(entry.name);
-            }
-          }
-        }
-      } catch {
-        // Directory might not be accessible
-      }
-    }
-  }
-
-  return oldUserIds;
+function tryDecrypt(ciphertext: string, iv: string, authTag: string, userId: string): string | null {
+  return tryDecryptLegacyApiKey({ ciphertext, iv, authTag }, userId);
 }
 
 // ============================================================================
@@ -150,7 +56,7 @@ function findOldUserIds(): string[] {
 export const reencryptApiKeysMigration: Migration = {
   id: 'reencrypt-api-keys-v1',
   description: 'Re-encrypt API keys after single-user migration',
-  introducedInVersion: '2.8.1',
+  introducedInVersion: '2.8.0',
 
   async shouldRun(): Promise<boolean> {
     // Only run for SQLite backend
@@ -158,13 +64,13 @@ export const reencryptApiKeysMigration: Migration = {
       return false;
     }
 
-    // Check if api_keys table exists
-    if (!sqliteTableExists('api_keys')) {
+    // The table must exist in its pre-3.2 shape
+    if (!hasEncryptionColumns()) {
       return false;
     }
 
     // Find potential old user IDs
-    const oldUserIds = findOldUserIds();
+    const oldUserIds = findLegacyUserIds();
     if (oldUserIds.length === 0) {
       return false;
     }
@@ -205,10 +111,21 @@ export const reencryptApiKeysMigration: Migration = {
     const errors: string[] = [];
 
     try {
+      if (!hasEncryptionColumns()) {
+        return {
+          id: 'reencrypt-api-keys-v1',
+          success: true,
+          itemsAffected: 0,
+          message: 'api_keys has no per-key encryption columns; nothing to re-encrypt',
+          durationMs: Date.now() - startTime,
+          timestamp: new Date().toISOString(),
+        };
+      }
+
       const db = getSQLiteDatabase();
 
       // Find old user IDs
-      const oldUserIds = findOldUserIds();
+      const oldUserIds = findLegacyUserIds();
       logger.info('Found potential old user IDs', {
         context: 'migrations.reencrypt-api-keys.run',
         oldUserIds,
@@ -234,7 +151,10 @@ export const reencryptApiKeysMigration: Migration = {
         WHERE id = ?
       `);
 
+      let scanned = 0;
       for (const key of apiKeys) {
+        scanned++;
+        reportProgress(scanned, apiKeys.length, 'API keys');
         // First try to decrypt with SINGLE_USER_ID (already correct)
         const alreadyValid = tryDecrypt(key.ciphertext, key.iv, key.authTag, SINGLE_USER_ID);
         if (alreadyValid !== null) {
@@ -266,10 +186,10 @@ export const reencryptApiKeysMigration: Migration = {
         }
 
         // Re-encrypt with SINGLE_USER_ID
-        const reencrypted = encryptApiKey(decrypted, SINGLE_USER_ID);
+        const reencrypted = encryptLegacyApiKey(decrypted, SINGLE_USER_ID);
 
         updateStmt.run(
-          reencrypted.encrypted,
+          reencrypted.ciphertext,
           reencrypted.iv,
           reencrypted.authTag,
           new Date().toISOString(),

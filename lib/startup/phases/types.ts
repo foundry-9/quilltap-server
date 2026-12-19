@@ -61,12 +61,6 @@ export interface StartupPhase {
   run(ctx: StartupContext): Promise<void | 'halt'>;
 }
 
-/** Where `ensure-data-directories` found the instance, for `copy-legacy-data`. */
-export interface StartupDataDirectories {
-  platform: string;
-  baseDir: string;
-}
-
 /**
  * What the phases of one start-up share. The logger, state and progress are
  * set by `boot-progress` on the server (the job child's runner is given its
@@ -79,7 +73,6 @@ export interface StartupContext {
   startupProgress?: typeof startupProgress;
   /** The `context` field of the runner's error lines; none when unset. */
   errorLogContext?: string;
-  dataDirectories?: StartupDataDirectories;
   vaultBackfillSettled: Promise<unknown>;
   mountScanSettled: Promise<unknown>;
   fileReferencesSettled: Promise<unknown>;

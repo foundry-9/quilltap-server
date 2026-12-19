@@ -97,10 +97,20 @@ describe('reembed-whisper-conversation-chunks-v1', () => {
     expect(migration.introducedInVersion).toBe('4.19.0');
   });
 
-  it('runs only when some message has whisper targets', async () => {
+  it('runs once whether or not a whisper exists, and clears nothing when there is none (#755)', async () => {
     expect(await migration.shouldRun()).toBe(true);
     db.exec(`UPDATE chat_messages SET targetParticipantIds = NULL WHERE id = 'a2'`);
-    expect(await migration.shouldRun()).toBe(false);
+
+    // No whisper anywhere: the pass must still run, so that it is recorded
+    // now and not at the first start after a whisper is sent.
+    expect(await migration.shouldRun()).toBe(true);
+    const result = await migration.run();
+
+    expect(result).toMatchObject({ success: true, itemsAffected: 0 });
+    const vectors = db.prepare('SELECT COUNT(*) AS n FROM conversation_chunks WHERE embedding IS NOT NULL').get() as { n: number };
+    expect(vectors.n).toBe(3);
+    const pending = db.prepare(`SELECT COUNT(*) AS n FROM embedding_status WHERE status = 'PENDING'`).get() as { n: number };
+    expect(pending.n).toBe(0);
   });
 
   it('clears the vector of a chunk holding a whisper and resets its status, text untouched', async () => {

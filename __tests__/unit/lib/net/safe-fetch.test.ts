@@ -108,6 +108,16 @@ describe('safeFetch transfer behaviour (allowPrivate, local server)', () => {
   });
 });
 
+describe('safeFetch when the system refuses the connection at once', () => {
+  it('rejects with NETWORK instead of leaving the socket error unhandled', async () => {
+    // An address whose family does not match fails inside connect(), before
+    // any I/O: the same path as a connection a firewall or a missing route
+    // refuses immediately.
+    lookupMock.mockResolvedValue([{ address: '::1', family: 4 }]);
+    expect(await code(safeFetch('http://refused-at-once.test:9/', { maxBytes: 100, allowPrivate: true }))).toBe('NETWORK');
+  });
+});
+
 describe('safeFetch options for the plugin service (first-party plugins spec §5.9)', () => {
   it("redirect: 'manual' returns a 3xx unfollowed", async () => {
     let hits = 0;

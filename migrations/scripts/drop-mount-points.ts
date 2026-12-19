@@ -150,7 +150,7 @@ function runMigration(): MigrationResult {
 export const dropMountPointsMigration: Migration = {
   id: 'drop-mount-points-v1',
   description: 'Remove mount points table and related columns from files, projects, and folders',
-  introducedInVersion: '2.9.0',
+  introducedInVersion: '3.0.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

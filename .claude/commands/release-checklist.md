@@ -31,17 +31,18 @@ Walking the checklist does not release anything. [/tag-for-release](tag-for-rele
 | 7 | `qt-classes` | [qt-classes.md](../release-checklist/qt-classes.md) | subagent | Audit in parallel, fix in series. |
 | 8 | `plugins` | [plugins.md](../release-checklist/plugins.md) | subagent | Audit in parallel, fix in series. |
 | 9 | `backup-restore` | [backup-restore.md](../release-checklist/backup-restore.md) | subagent | Audit in parallel, fix in series. |
-| 10 | `cli` | [cli.md](../release-checklist/cli.md) | subagent | Audit in parallel, fix in series. |
-| 11 | `tests` | [tests.md](../release-checklist/tests.md) | subagent | Coverage and regression tests; first full run of the unit and integration suites. |
-| 12 | `packages` | [packages.md](../release-checklist/packages.md) | coordinator | Checks version bumps; both packages publish at release. |
-| 13 | `ui` | [ui.md](../release-checklist/ui.md) | coordinator | Live browser pass; the static contrast table may go to a subagent. |
-| 14 | `verify` | [verify.md](../release-checklist/verify.md) | subagent | The verification gate: lint, type-check, full suite, GitHub Actions. |
-| 15 | `startup` | [startup.md](../release-checklist/startup.md) | coordinator | Fresh-instance startup test; **the human enters the keys**. |
-| 16 | `docs` | [docs.md](../release-checklist/docs.md) | subagent | Documentation freshness. |
-| 17 | `release-notes` | [release-notes.md](../release-checklist/release-notes.md) | subagent, then coordinator | Draft or revise; **the human reviews**. |
-| 18 | *wrap-up* | (below) | coordinator | Closing gate if needed, ledger, final report. |
+| 10 | `migrations` | [migrations.md](../release-checklist/migrations.md) | subagent, then coordinator | Audit in parallel, fix in series; a real-data upgrade **with the human** when the cycle has a data migration. |
+| 11 | `cli` | [cli.md](../release-checklist/cli.md) | subagent | Audit in parallel, fix in series. |
+| 12 | `tests` | [tests.md](../release-checklist/tests.md) | subagent | Coverage and regression tests; first full run of the unit and integration suites. |
+| 13 | `packages` | [packages.md](../release-checklist/packages.md) | coordinator | Checks version bumps; both packages publish at release. |
+| 14 | `ui` | [ui.md](../release-checklist/ui.md) | coordinator | Live browser pass; the static contrast table may go to a subagent. |
+| 15 | `verify` | [verify.md](../release-checklist/verify.md) | subagent | The verification gate: lint, type-check, full suite, GitHub Actions. |
+| 16 | `startup` | [startup.md](../release-checklist/startup.md) | coordinator | Fresh-instance startup test; **the human enters the keys**. |
+| 17 | `docs` | [docs.md](../release-checklist/docs.md) | subagent | Documentation freshness. |
+| 18 | `release-notes` | [release-notes.md](../release-checklist/release-notes.md) | subagent, then coordinator | Draft or revise; **the human reviews**. |
+| 19 | *wrap-up* | (below) | coordinator | Closing gate if needed, ledger, final report. |
 
-Why this order: bugs are fixed first so their fixes are audited like everything else. Dependencies are updated next, so every later step tests the versions that will ship. The audits come before the tests step so it can cover what they changed. Everything that changes code comes before the gate. The startup test runs on the gated tree — the code that will ship — and just before the docs, so the docs and the release notes describe the release as it finally is.
+Why this order: bugs are fixed first so their fixes are audited like everything else. Dependencies are updated next, so every later step tests the versions that will ship. The audits come before the tests step so it can cover what they changed; `migrations` sits beside `backup-restore` because both read the cycle's data-model changes. Everything that changes code comes before the gate. The startup test runs on the gated tree — the code that will ship — and just before the docs, so the docs and the release notes describe the release as it finally is.
 
 ## Before you start
 
@@ -84,33 +85,35 @@ Run `bug-hunt` if it was asked for, exactly as its brief says, and carry its lis
 
 `deps`, in a subagent, in `whole` mode, alone — nothing else writes while it runs. It follows [/npm-update-deps](npm-update-deps.md) and then runs `npx tsc`, the full unit suite and the integration suites, so a break is pinned on the update and not found ten steps later. Commit it on its own (rebuilt `plugins/dist/` bundles included). If it reports a source fix to the plugin SDK, the `packages` step checks its bump. Pass the majors it left behind to the human in the final report.
 
-### Audits (steps 3–10)
+### Audits (steps 3–11)
 
-1. **Audit, all at once.** Launch the eight audit subagents in a single message, each in `audit` mode. They only read, so they cannot collide.
+1. **Audit, all at once.** Launch the nine audit subagents in a single message, each in `audit` mode. They only read, so they cannot collide.
 2. **Collect.** When all have reported, record each step's findings in the ledger and show the human a short summary: per step, the number of violations and the worst one. Do not wait for an answer — carry on — unless a finding is large, design-heavy, or would change behavior a user relies on; put those to the human and fix the rest meanwhile.
 3. **Fix, one step at a time, in table order.** Subagents share this checkout, so two must never write at once. For each step with findings, launch one `fix` subagent with that step's findings, wait for it, check its diff, commit (if this branch allows — see below), update the ledger, then start the next. A step with nothing to fix is recorded as clean and skipped. Trivial fixes — a line or two — you may make yourself.
 
 The order matters in one place: `dead-code` deletes files, so a later fix step is told which files are gone.
 
-### Tests, packages, UI (steps 11–13)
+`migrations` has a part the subagent cannot do: an upgrade of a copy of a real instance, which needs the human and the browser pane. Its brief says when that part is called for. If it is, ask the human for the copy when you show the audit summary, carry on with the fixes and the steps after them, and run the upgrade yourself once the copy is ready and the migration fixes are in — before the gate if it can be, and in any case before wrap-up. Until then the step is `waiting`. If a migration is fixed after the upgrade ran, the upgrade runs again on a fresh clone.
+
+### Tests, packages, UI (steps 12–14)
 
 In series. `tests` is told what the bug fixes and audit fixes changed, so it writes regression tests for them; its full-suite run is the proof that nothing broke, the dead-code removal above all. If it fails, find which step's change did it before going on.
 
 `packages` and `ui` run in your own session. For `ui`, a subagent may build the static contrast table (step 1 of its brief) while you set up the browser.
 
-### The gate (step 14)
+### The gate (step 15)
 
 `verify`, in a subagent, in `whole` mode: it runs lint, `npx tsc`, the test type-check, the full unit suite and the integration suites, fixes what fails, and checks GitHub Actions. Record the commit the gate passed on. **From here on, any change to anything but docs means the gate runs again at wrap-up.**
 
-### Startup test (step 15)
+### Startup test (step 16)
 
 Yourself, in the browser pane, as its brief says. It pauses for the human more than once; each time, say exactly what you need, end your turn, and wait. If it leads to code fixes, note that the gate must run again.
 
-### Docs, then release notes (steps 16–17)
+### Docs, then release notes (steps 17–18)
 
 `docs` in a subagent, in `whole` mode, with the API.md drift from `api-standard` and a list of every user-visible change the walk itself made. Then `release-notes` in a subagent with the docs step's notes. When the draft or revision comes back, read it yourself against its brief's voice and accuracy rules, then **put it in front of the human**: where the file is, what was added, changed and removed, and the questions the drafter raised. The notes are theirs to approve; record the step as "awaiting review" until they say so.
 
-### Wrap-up (step 18)
+### Wrap-up (step 19)
 
 1. If anything but docs changed since the gate passed, run `verify` again. If only docs changed, run `npm run lint` (it sweeps docs for the misspelled project name and for stale generated tables).
 2. Make sure nothing is left running or lying about: every preview you started is stopped, the launch entries you added are removed, the viewport is reset.
@@ -132,6 +135,7 @@ Never push a protected branch, never tag, never start `/tag-for-release`.
 These are the only places the walk waits. Everywhere else, carry on.
 
 - `bugs`: what to do with each open bug.
+- `migrations`: whether there is a copy of a real instance to upgrade, and the copy itself.
 - `startup`: API keys, a passphrase, choices that are theirs; and any `sudo`.
 - `release-notes`: review of the notes.
 - Anywhere: a finding that is large, design-heavy or changes behavior users rely on; an outward-facing action (filing, closing or commenting on an issue, pushing); a security finding (which goes to `.claude/plans/`, never to a tracked file).
@@ -154,7 +158,7 @@ Started YYYY-MM-DD on `<branch>`. Range: `<last-release ref>`..HEAD. Scope: sinc
 | 2 | deps | done | 0a1b2c3 | 41 packages moved; 6 plugins bumped; suite green; 2 majors left behind |
 | 3 | file-provider | clean | | 14 hits, all allowed |
 | … | | | | |
-| 14 | verify | passed | 9f8e7d6 | lint, tsc, 8,412 tests; Actions green on 9f8e7d6 |
+| 15 | verify | passed | 9f8e7d6 | lint, tsc, 8,412 tests; Actions green on 9f8e7d6 |
 
 ## Waiting on the human
 - …

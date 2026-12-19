@@ -8,7 +8,7 @@
  *   npm run generate:unicode-index
  *
  * The output is COMMITTED; CI never regenerates it. This mirrors how
- * `emoji-index.v1.json` is generated-and-committed by `generate-emoji-index.ts`.
+ * `emoji-index.v2.json` is generated-and-committed by `generate-emoji-index.ts`.
  *
  * ⚠ The dataset is versioned in its FILENAME. A regeneration that changes search
  * results is a `v2` file plus a corpus regeneration — never an in-place edit of
@@ -30,7 +30,7 @@
  *    would have rendered. It is smaller (~490 commands rather than ~2,000);
  *    the difference is almost entirely commands with no single-character
  *    replacement, which this feature could not have used anyway.
- * 3. **`public/emoji/emoji-index.v1.json`** — read only to DEDUPE, so `\` and `:`
+ * 3. **`public/emoji/emoji-index.v2.json`** — read only to DEDUPE, so `\` and `:`
  *    never both offer ☂.
  *
  * A shape change in any of the three throws rather than quietly producing a
@@ -48,7 +48,7 @@ import katexSymbols from '../node_modules/katex/src/symbols';
 import { UNICODE_BLOCK_LABELS } from '../lib/char-insert/profiles/unicode';
 
 const NAMES_PATH = join(process.cwd(), 'scripts', 'vendor', 'unicode-names.txt');
-const EMOJI_INDEX_PATH = join(process.cwd(), 'public', 'emoji', 'emoji-index.v1.json');
+const EMOJI_INDEX_PATH = join(process.cwd(), 'public', 'emoji', 'emoji-index.v2.json');
 const OUT_PATH = join(process.cwd(), 'public', 'unicode', 'unicode-index.v1.json');
 
 /** Bump alongside the filename, never on its own. */

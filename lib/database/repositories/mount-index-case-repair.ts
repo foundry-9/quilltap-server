@@ -155,7 +155,19 @@ interface FolderRow {
  * the folder's repaired path).
  */
 function renameFolderRow(db: RawDb, folder: FolderRow, newName: string): void {
-  const dir = posixPath.dirname(folder.path);
+  // Read the path as it stands now, not from the caller's snapshot: an
+  // ancestor renamed earlier in the same repair has already rewritten it.
+  const current = db.prepare(`SELECT path FROM doc_mount_folders WHERE id = ?`)
+    .get(folder.id) as { path: string } | undefined;
+  const currentPath = current?.path ?? folder.path;
+  if (currentPath !== folder.path) {
+    logger.debug('Mount-index case repair: folder path moved since the snapshot; renaming from its current path', {
+      folderId: folder.id,
+      snapshotPath: folder.path,
+      currentPath,
+    });
+  }
+  const dir = posixPath.dirname(currentPath);
   const newPath = dir === '.' ? newName : `${dir}/${newName}`;
   db.prepare(`UPDATE doc_mount_folders SET name = ?, path = ? WHERE id = ?`)
     .run(newName, newPath, folder.id);
@@ -250,6 +262,66 @@ export function ensureFolderNocaseUniqueIndex(db: RawDb): void {
     `CREATE UNIQUE INDEX "${FOLDER_NOCASE_INDEX}" ` +
     `ON "doc_mount_folders" ("mountPointId", COALESCE("parentId", ''), "name" COLLATE NOCASE)`
   );
+}
+
+// ============================================================================
+// Folders: UNIQUE (mountPointId, path)
+// ============================================================================
+
+export const FOLDER_PATH_INDEX = 'idx_doc_mount_folders_mp_path';
+
+const FOLDER_PATH_INDEX_COLUMNS = `"doc_mount_folders" ("mountPointId", "path")`;
+
+function indexSql(db: RawDb, name: string): string | null {
+  const row = db
+    .prepare(`SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?`)
+    .get(name) as { sql: string | null } | undefined;
+  return row?.sql ?? null;
+}
+
+/**
+ * Ensure the unique index on a folder's path within its store (#750).
+ *
+ * A store has one folder row per path: every writer resolves a path to the
+ * row that already holds it (`ensureFolderPath`). The index is the backstop
+ * and the fast path lookup. The provisioning migrations have always created
+ * it UNIQUE, and they run before this repository on every start, so nearly
+ * every instance already has that definition; this used to say `CREATE INDEX
+ * IF NOT EXISTS` under the same name, which is a no-op beside it and
+ * described an index no instance had.
+ *
+ * A database old enough to have the plain index instead is given the unique
+ * one, unless it holds two folder rows with the same path (very old databases
+ * did). Then the plain index stays, with a warning: a lookup still works, and
+ * failing the table's init over it would take the whole store down.
+ */
+export function ensureFolderPathUniqueIndex(db: RawDb): void {
+  if (skippedOnReadOnlyHandle(db, 'folder path index')) return;
+  const existing = indexSql(db, FOLDER_PATH_INDEX);
+  if (existing && /^\s*CREATE\s+UNIQUE\s+INDEX/i.test(existing)) return;
+
+  const duplicate = db
+    .prepare(
+      `SELECT "mountPointId" AS mountPointId, "path" AS path FROM "doc_mount_folders"
+        GROUP BY "mountPointId", "path" HAVING COUNT(*) > 1 LIMIT 1`
+    )
+    .get() as { mountPointId: string; path: string } | undefined;
+  if (duplicate) {
+    logger.warn('Two folder rows in one store share a path; keeping the folder path index non-unique', {
+      context: 'mount-index-case-repair',
+      mountPointId: duplicate.mountPointId,
+      path: duplicate.path,
+    });
+    db.exec(`CREATE INDEX IF NOT EXISTS "${FOLDER_PATH_INDEX}" ON ${FOLDER_PATH_INDEX_COLUMNS}`);
+    return;
+  }
+  if (existing) {
+    logger.info('Replacing the non-unique folder path index with the unique one', {
+      context: 'mount-index-case-repair',
+    });
+  }
+  db.exec(`DROP INDEX IF EXISTS "${FOLDER_PATH_INDEX}"`);
+  db.exec(`CREATE UNIQUE INDEX "${FOLDER_PATH_INDEX}" ON ${FOLDER_PATH_INDEX_COLUMNS}`);
 }
 
 // ============================================================================

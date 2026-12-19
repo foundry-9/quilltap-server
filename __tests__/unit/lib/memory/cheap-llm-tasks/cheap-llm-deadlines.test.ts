@@ -46,8 +46,13 @@ import {
   CHEAP_LLM_TASK_TIMEOUT_MS,
   CHEAP_LLM_TASK_TIMEOUT_INTERACTIVE_MS,
   CHEAP_LLM_TASK_TIMEOUT_LOCAL_MS,
+  CHEAP_LLM_STREAM_CEILING_MS,
+  CHEAP_LLM_STREAM_IDLE_TIMEOUT_MS,
+  attemptBudgetFor,
+  ranOutWhileAnswering,
 } from '@/lib/memory/cheap-llm-tasks/core-execution';
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm';
+import { LLMStreamStalledError } from '@/lib/llm/stream-watchdog';
 
 const remote = { isLocal: false } as CheapLLMSelection;
 const local = { isLocal: true } as CheapLLMSelection;
@@ -169,6 +174,48 @@ describe('isTimeoutFailure', () => {
     expect(isTimeoutFailure(new Error('401 Unauthorized'))).toBe(false);
     expect(isTimeoutFailure(new Error('Empty response from provider'))).toBe(false);
     expect(isTimeoutFailure(new Error('Unexpected token in JSON'))).toBe(false);
+  });
+});
+
+describe('attemptBudgetFor', () => {
+  it('judges a background attempt by silence, with the old deadline as the first-chunk wait', () => {
+    const budget = attemptBudgetFor(remote, 'memory-extraction-other');
+    expect(budget.stream).toEqual({
+      firstChunkTimeoutMs: CHEAP_LLM_TASK_TIMEOUT_MS,
+      idleTimeoutMs: CHEAP_LLM_STREAM_IDLE_TIMEOUT_MS,
+    });
+    // The provider gets the ceiling: some hold a stream's whole body to it.
+    expect(budget.providerBudgetMs).toBe(CHEAP_LLM_STREAM_CEILING_MS);
+    // Our own deadline is only the backstop behind the ceiling.
+    expect(budget.deadlineMs).toBeGreaterThan(CHEAP_LLM_STREAM_CEILING_MS);
+  });
+
+  it('gives a local provider its longer first-chunk wait', () => {
+    expect(attemptBudgetFor(local, 'memory-extraction-other').stream?.firstChunkTimeoutMs).toBe(
+      CHEAP_LLM_TASK_TIMEOUT_LOCAL_MS
+    );
+  });
+
+  it('keeps one wall-clock deadline, and no stream, while the operator waits', () => {
+    const budget = attemptBudgetFor(remote, 'memory-recap-summarization', 'interactive');
+    expect(budget.stream).toBeUndefined();
+    expect(budget.deadlineMs).toBe(CHEAP_LLM_TASK_TIMEOUT_INTERACTIVE_MS);
+    expect(budget.providerBudgetMs).toBeLessThan(budget.deadlineMs);
+  });
+});
+
+describe('a stalled stream and a spent ceiling', () => {
+  it('reads a stalled stream as a timeout worth a fresh socket', () => {
+    const stalled = new LLMStreamStalledError(60_000, 4);
+    expect(isTimeoutFailure(stalled)).toBe(true);
+    expect(ranOutWhileAnswering(stalled)).toBe(false);
+  });
+
+  it('reads our own deadline as an attempt that was still answering', () => {
+    const spent = new CheapLLMTimeoutError(CHEAP_LLM_STREAM_CEILING_MS, 'memory-extraction-other');
+    expect(isTimeoutFailure(spent)).toBe(true);
+    expect(ranOutWhileAnswering(spent)).toBe(true);
+    expect(ranOutWhileAnswering(new Error('Request timed out.'))).toBe(false);
   });
 });
 

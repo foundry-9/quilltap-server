@@ -48,48 +48,56 @@ export const addConnectionProfileSortIndexMigration: Migration = {
     try {
       const db = getSQLiteDatabase();
 
-      // Add the column with default 0
-      db.exec('ALTER TABLE "connection_profiles" ADD COLUMN "sortIndex" INTEGER DEFAULT 0');
+      // The column and the initial ordering land together or not at all; the
+      // add used to commit on its own, so a cut-off run left every profile at
+      // 0 and the ordering was never worked out (#738).
+      const addAndOrder = db.transaction(() => {
+        // Add the column with default 0
+        db.exec('ALTER TABLE "connection_profiles" ADD COLUMN "sortIndex" INTEGER DEFAULT 0');
 
-      // Verify column was added
-      const columns = getSQLiteTableColumns('connection_profiles');
-      const hasColumn = columns.some((col) => col.name === 'sortIndex');
+        // Verify column was added
+        const columns = getSQLiteTableColumns('connection_profiles');
+        const hasColumn = columns.some((col) => col.name === 'sortIndex');
 
-      if (!hasColumn) {
-        throw new Error('Column was not added successfully');
-      }
-
-      // Initialize existing profiles with smart ordering:
-      // Default first (0), then non-cheap alphabetically, then cheap alphabetically
-      const profiles = db.prepare(
-        'SELECT id, name, isDefault, isCheap FROM connection_profiles ORDER BY name COLLATE NOCASE ASC'
-      ).all() as Array<{ id: string; name: string; isDefault: number; isCheap: number }>;
-
-      if (profiles.length > 0) {
-        const updateStmt = db.prepare('UPDATE connection_profiles SET "sortIndex" = ? WHERE id = ?');
-
-        let sortIndex = 0;
-
-        // Default profile first
-        const defaultProfile = profiles.find((p) => p.isDefault === 1);
-        if (defaultProfile) {
-          updateStmt.run(sortIndex++, defaultProfile.id);
+        if (!hasColumn) {
+          throw new Error('Column was not added successfully');
         }
 
-        // Non-cheap, non-default profiles next (already sorted alphabetically)
-        for (const profile of profiles) {
-          if (profile.isDefault === 1) continue;
-          if (profile.isCheap === 1) continue;
-          updateStmt.run(sortIndex++, profile.id);
+        // Initialize existing profiles with smart ordering:
+        // Default first (0), then non-cheap alphabetically, then cheap alphabetically
+        const profiles = db.prepare(
+          'SELECT id, name, isDefault, isCheap FROM connection_profiles ORDER BY name COLLATE NOCASE ASC'
+        ).all() as Array<{ id: string; name: string; isDefault: number; isCheap: number }>;
+
+        if (profiles.length > 0) {
+          const updateStmt = db.prepare('UPDATE connection_profiles SET "sortIndex" = ? WHERE id = ?');
+
+          let sortIndex = 0;
+
+          // Default profile first
+          const defaultProfile = profiles.find((p) => p.isDefault === 1);
+          if (defaultProfile) {
+            updateStmt.run(sortIndex++, defaultProfile.id);
+          }
+
+          // Non-cheap, non-default profiles next (already sorted alphabetically)
+          for (const profile of profiles) {
+            if (profile.isDefault === 1) continue;
+            if (profile.isCheap === 1) continue;
+            updateStmt.run(sortIndex++, profile.id);
+          }
+
+          // Cheap profiles last (already sorted alphabetically)
+          for (const profile of profiles) {
+            if (profile.isDefault === 1) continue;
+            if (profile.isCheap !== 1) continue;
+            updateStmt.run(sortIndex++, profile.id);
+          }
         }
 
-        // Cheap profiles last (already sorted alphabetically)
-        for (const profile of profiles) {
-          if (profile.isDefault === 1) continue;
-          if (profile.isCheap !== 1) continue;
-          updateStmt.run(sortIndex++, profile.id);
-        }
-      }
+        return profiles;
+      });
+      const profiles = addAndOrder();
 
       logger.info('Added sortIndex column to connection_profiles and initialized ordering', {
         context: 'migration.add-connection-profile-sort-index',

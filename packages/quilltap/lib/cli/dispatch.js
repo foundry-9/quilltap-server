@@ -34,11 +34,10 @@
  */
 
 const { parseLine } = require('./args');
-const { loadCatalogue, ALIAS_UNTIL } = require('./catalogue');
+const { loadCatalogue } = require('./catalogue');
 const output = require('./output');
 const { CliError, CliUsageError, toCliError } = require('./errors');
 const { effectOf, isGuarded, readOnlyFromEnvironment } = require('./effects');
-const { noticeText } = require('./aliases');
 
 const DEFAULT_SOURCES = new Set(['registered-default', 'platform-default']);
 
@@ -278,8 +277,6 @@ async function run(argv) {
   const noInput = Boolean(g.noInput) || !process.stdin.isTTY;
   const out = output.setCurrent(output.createOutput({ json, quiet: g.quiet, full: g.full, blobs: g.blobs, noInput }));
   if (g.noColor || json) require('./colour').disableColour();
-  // An old spelling still runs, after one line naming the new one (§5.7).
-  for (const n of parsed.notices || []) out.warn('DEPRECATED_ALIAS', noticeText(n, ALIAS_UNTIL));
 
   if (parsed.help) {
     const { renderHelp } = require('./help');
