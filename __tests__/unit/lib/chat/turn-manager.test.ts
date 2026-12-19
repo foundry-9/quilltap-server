@@ -17,6 +17,7 @@ import {
   getActiveCharacterParticipants,
   isMultiCharacterChat,
   isGroupChat,
+  isWhisperableChat,
   computeSpokenThisCycleAfterMessage,
   computeSpokenThisCycleAfterSkip,
   getPresentCharacterSeats,
@@ -344,6 +345,28 @@ describe('turn manager state', () => {
     expect(isGroupChat([userChar, char1, absent])).toBe(false)
     expect(isGroupChat([char1, char2])).toBe(true)
     expect(isGroupChat([userChar, char1, char2])).toBe(true)
+  })
+})
+
+describe('isWhisperableChat (#775)', () => {
+  const played = makeUserControlledParticipant('u-1', 'char-u1')
+  const played2 = makeUserControlledParticipant('u-2', 'char-u2')
+  const model = makeCharacterParticipant('p-1', 'char-1')
+  const model2 = makeCharacterParticipant('p-2', 'char-2')
+
+  it('offers no whisper with one played seat and one model seat', () => {
+    expect(isWhisperableChat([played, model])).toBe(false)
+    expect(isWhisperableChat([model])).toBe(false)
+  })
+
+  it('offers a whisper when there is a third party', () => {
+    expect(isWhisperableChat([played, model, model2])).toBe(true)
+    expect(isWhisperableChat([model, model2])).toBe(true)
+    expect(isWhisperableChat([played, played2, model])).toBe(true)
+  })
+
+  it('offers none when no model seat could use it', () => {
+    expect(isWhisperableChat([played, played2])).toBe(false)
   })
 })
 

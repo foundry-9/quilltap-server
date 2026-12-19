@@ -174,3 +174,28 @@ describe('reanchorMultiCharacterTurn — a substitute follows its own prefill se
     expect(reanchorMultiCharacterTurn(messages, 'Marie', false)).toBe(messages)
   })
 })
+
+describe('multiCharacterAnchorTokens (#773)', () => {
+  // The anchor joins the request after the context is budgeted, so the
+  // builder reserves this much: never less than either route adds.
+  const { multiCharacterAnchorTokens } = jest.requireActual('@/lib/chat/multi-character-anchor')
+  const { countMessagesTokens } = jest.requireActual('@/lib/tokens/token-counter')
+
+  it.each([
+    [false, true], [true, true], [false, false], [true, false],
+  ])('covers what the anchor adds (prefill %s, group scene %s)', (usePrefill, groupScene) => {
+    const before = baseMessages()
+    const after = baseMessages()
+    applyMultiCharacterTurnAnchor(after, 'Marie', usePrefill, 'Marie', groupScene)
+    const added = countMessagesTokens(after, 'OLLAMA') - countMessagesTokens(before, 'OLLAMA')
+    expect(multiCharacterAnchorTokens('Marie', groupScene, 'OLLAMA')).toBeGreaterThanOrEqual(added)
+  })
+
+  it('leaves the group-scene discipline out of a chat with one model character', () => {
+    const messages = baseMessages()
+    applyMultiCharacterTurnAnchor(messages, 'Marie', false, 'Marie', false)
+    expect(messages[0].content).not.toContain(GROUP_SCENE_DISCIPLINE)
+    expect(messages[0].content).toContain('Respond as Marie and ONLY Marie')
+    expect(multiCharacterAnchorTokens('Marie', false)).toBeLessThan(multiCharacterAnchorTokens('Marie', true))
+  })
+})

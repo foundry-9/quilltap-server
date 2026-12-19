@@ -22,6 +22,7 @@
 import { loadSeatNameTerms } from '@/lib/characters/outward/seat-names'
 import { loadOutwardCast, seatViewer } from '@/lib/characters/outward'
 import { createServiceLogger } from '@/lib/logging/create-logger'
+import { isWhisperableChat } from '@/lib/chat/turn-manager'
 import { takeRaisedHand, waitForEarlierTurns } from '@/lib/chat/turn-control'
 import { collectAttachmentMimeTypes } from '@/lib/chat/image-transport-budget'
 import { frameEstablishedFact } from '@/lib/chat/established-fact'
@@ -850,7 +851,7 @@ async function processMessage(
     imageProfile,
     compressionEnabled,
     offerSubmitFinalResponse: agentMode.enabled && agentMode.flavor === 'research',
-    isMultiCharacter,
+    offerWhisper: isWhisperableChat(chat.participants),
     storytellerCeiling: storytellerTurn?.effectCeiling,
   }
   // Reassigned once if the provider refuses native tools (the text-tool retry below).

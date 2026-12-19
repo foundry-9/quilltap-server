@@ -82,7 +82,8 @@ import {
   turnHistoryRows,
   type HistoryCast,
 } from './context/turn-history'
-import type { SelectableMessage } from './context/message-selector'
+import { selectableMessageTokens, type SelectableMessage } from './context/message-selector'
+import { yieldRecallToNewestLine } from './context/recall-yield'
 
 /**
  * Message format expected by the context manager
@@ -412,6 +413,15 @@ export interface BuildContextOptions {
    */
   reservedOutgoingTokens?: number
 
+  /**
+   * Tokens the caller appends to system block 1 once this returns: the
+   * multi-character turn anchor (`multiCharacterAnchorTokens`). They are system
+   * prompt, so they come out of the system prompt's share
+   * (`INPUT_BUDGET_SHARES.systemPrompt`), and they are held back from history
+   * like `reservedOutgoingTokens` (#773).
+   */
+  systemPromptAdditionTokens?: number
+
   // ============================================================================
   // Turn notes (ephemeral, never persisted)
   // ============================================================================
@@ -594,7 +604,8 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
 
   const announcedTime = await resolveAnnouncedTime(options, transcript)
 
-  // 1. System block 1.
+  // 1. System block 1. What the caller appends to it later shares its budget.
+  const systemPromptAdditionTokens = options.systemPromptAdditionTokens ?? 0
   const systemPrompt = await buildTurnSystemPrompt({
     provider,
     character,
@@ -606,7 +617,7 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
     timestampConfig: options.timestampConfig,
     isInitialMessage: options.isInitialMessage,
     timezone: options.timezone,
-    budgetTokens: budget.systemPromptBudget,
+    budgetTokens: Math.max(0, budget.systemPromptBudget - systemPromptAdditionTokens),
     cast,
     warnings,
   })
@@ -932,8 +943,8 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
   const newUserName = newUserMessage && cast && outwardCast
     ? findUserParticipantName(cast.allParticipants, outwardCast, options.activeUserParticipantId, chat.impersonatingParticipantIds)
     : undefined
-  const composeTrailing = (narrationAnchor: string) =>
-    composeTrailingMessage({ newUserMessage, newUserName, sections, narrationAnchor })
+  const composeTrailing = (narrationAnchor: string, recall: string = recallText) =>
+    composeTrailingMessage({ newUserMessage, newUserName, sections: { ...sections, recall }, narrationAnchor })
   // The chained-turn scene note: in a multi-character chain the human's
   // narration sits mid-history and the newest line is another character's.
   const narrationAnchorFor = (historyWindow: ReadonlyArray<SelectableMessage>) => buildUserNarrationAnchor({
@@ -965,14 +976,41 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
     summaryAnchorIds: chat.summaryAnchorMessageIds ?? [],
   })
   const draftAnchor = narrationAnchorFor(historyRows)
-  const trailingDraft = composeTrailing(draftAnchor)
   const outsideHistory = (trailing: ContextMessage | null): ContextMessage[] => [
     ...systemBlocks,
     ...(timestampLine ? [timestampLine] : []),
     ...(trailing ? [trailing] : []),
   ]
-  const reservedOutgoingTokens = options.reservedOutgoingTokens ?? 0
-  const fixedTokens = countMessagesTokens(outsideHistory(trailingDraft), provider) + reservedOutgoingTokens
+  const reservedOutgoingTokens = (options.reservedOutgoingTokens ?? 0) + systemPromptAdditionTokens
+  const fixedTokensFor = (trailing: ContextMessage | null) =>
+    countMessagesTokens(outsideHistory(trailing), provider) + reservedOutgoingTokens
+
+  // The packer always keeps the newest line. When it would not fit in what is
+  // left, the recalled memories give up their room first, so the request
+  // stays under `safeInputLimit` rather than going over it by that line
+  // (#773). The scene's present state never yields.
+  const newestLineTokens = historyRows.length > 0
+    ? selectableMessageTokens(historyRows[historyRows.length - 1], provider)
+    : 0
+  let deliveredRecall = recallText
+  if (recallText && newestLineTokens > budget.safeInputLimit - fixedTokensFor(composeTrailing(draftAnchor))) {
+    const yielded = yieldRecallToNewestLine({
+      parts: { ...commonplaceParts, retrospectiveRecall: retrospectiveRecall || undefined },
+      newestLineTokens,
+      remainingFor: text => budget.safeInputLimit - fixedTokensFor(composeTrailing(draftAnchor, text)),
+    })
+    deliveredRecall = yielded.text
+    logger.info('[ContextManager] Recalled memories gave way so the newest history line fits', {
+      chatId: chat.id,
+      participantId: respondingParticipant?.id,
+      newestLineTokens,
+      dropped: yielded.dropped,
+      remainingTokens: yielded.remainingTokens,
+      fits: newestLineTokens <= yielded.remainingTokens,
+    })
+  }
+  const trailingDraft = composeTrailing(draftAnchor, deliveredRecall)
+  const fixedTokens = fixedTokensFor(trailingDraft)
   const remainingTokens = budget.safeInputLimit - fixedTokens
   if (remainingTokens <= 0) {
     // The symptom is a character with no apparent memory of the exchange,
@@ -999,12 +1037,12 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
   // The draft is the message unless packing dropped the human line the
   // scene note pointed at.
   const finalAnchor = narrationAnchorFor(history.messages)
-  const trailing = finalAnchor === draftAnchor ? trailingDraft : composeTrailing(finalAnchor)
-  if (!newUserMessage && recallText) {
+  const trailing = finalAnchor === draftAnchor ? trailingDraft : composeTrailing(finalAnchor, deliveredRecall)
+  if (!newUserMessage && deliveredRecall) {
     logger.debug('[CommonplaceWhisper] Delivering recall in the trailing-only message (no new user message)', {
       chatId: chat.id,
       participantId: respondingParticipant?.id,
-      length: recallText.length,
+      length: deliveredRecall.length,
     })
   }
   const contextMessages: ContextMessage[] = [
@@ -1019,8 +1057,8 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
   // accessed, the head recorded in the anti-repetition ring and the debug
   // record composed — and only for lines whose memory is still in the text.
   // A bid delivers nothing: it is a plan, not a turn.
-  const recallDelivery = character.id && recallText && options.purpose !== 'bid'
-    ? await deliverRecall(recall, { characterId: character.id, chat, deliveredText: recallText })
+  const recallDelivery = character.id && deliveredRecall && options.purpose !== 'bid'
+    ? await deliverRecall(recall, { characterId: character.id, chat, deliveredText: deliveredRecall })
     : null
 
   const memoryTokens = recall.tokens.recap + memories.semantic.tokens + memories.interCharacter.tokens

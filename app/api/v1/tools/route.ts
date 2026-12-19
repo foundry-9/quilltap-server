@@ -29,6 +29,7 @@ import {
   type ToolAvailabilityContext,
 } from '@/lib/tools/tool-picker';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { isWhisperableChat } from '@/lib/chat/turn-manager';
 
 /**
  * GET /api/v1/tools
@@ -78,11 +79,8 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
             allowsWebSearch = !!connectionProfile?.allowWebSearch;
           }
 
-          // Check if chat has multiple active character participants (for whisper)
-          const activeCharacterCount = chat.participants.filter(
-            p => p.type === 'CHARACTER' && p.isActive
-          ).length;
-          const isMultiCharacter = activeCharacterCount > 1;
+          // Whisper needs somebody to whisper past (#775): the turn's own rule.
+          const isMultiCharacter = isWhisperableChat(chat.participants);
 
           // Check wardrobe capability flags from character (default: enabled when null)
           let canDressThemselves = true;

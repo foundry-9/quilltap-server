@@ -664,7 +664,7 @@ function unmetReason(requirement: ToolRequirement, ctx: ToolAvailabilityContext)
         ? null
         : 'No search provider configured. Please add a search provider API key in Settings > API Keys.';
     case 'multiCharacter':
-      return ctx.isMultiCharacter ? null : 'Whisper requires a multi-character chat with more than one active character';
+      return ctx.isMultiCharacter ? null : 'Whisper needs someone to whisper past: two or more model characters, or three or more characters in all';
     case 'canDressThemselves':
       return ctx.canDressThemselves ? null : 'Character does not have wardrobe self-dressing enabled';
     case 'canCreateOutfits':

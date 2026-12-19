@@ -31,7 +31,7 @@ A tool appears in the tool lists only if Quilltap has it. It is usable in a part
 - **Search Web** needs **Allow web search tool** on the connection profile (a connection profile is a saved choice of provider, model and options) and a search provider key in Settings, in the **Connections** group, on the **API Keys** card.
 - **Project Info** needs the chat to belong to a project.
 - The document tools (`doc_*`) need the chat's project to have a linked document store.
-- **Whisper** needs more than one active character in the chat.
+- **Whisper** needs someone to whisper past: two or more characters played by AI models, or three or more characters in all. In a chat with just you and one AI character, there is nobody to keep a whisper from, so the tool is not offered.
 - Wardrobe, Inventory and memory-editing tools depend on per-character permissions. Wardrobe and Inventory are on by default. Memory editing is off until you turn it on for the character.
 - The Help tools need **Help tools** turned on for the character, on the character's **Chat Defaults** page (in the **Tools in a new chat** card).
 - **Self-Inventory** is offered only to a character who is set to be transparent (see [Character System Transparency](character-system-transparency.md)).
@@ -54,7 +54,7 @@ The **Tools…** dialog sorts built-in tools into groups. These are the tools an
 | State Manager | Gets, sets or deletes saved values for the chat (chat state). |
 | Ask Carina | Asks a designated answerer character a quick question outside the conversation. See [Carina](carina.md). |
 | Send Mail, List Mail, Read Mail | The Post Office: letters between characters. See [The Post Office](post-office.md). |
-| Whisper | Sends a private message to one character in a multi-character chat. |
+| Whisper | Sends a private message to one character in a chat with at least three people in it. |
 | Self-Inventory | Reports on the character itself. The character can ask for any of these parts: the files in its own vault (the document store Quilltap keeps for it) and its groups' stores, who can read or write them, memory totals and the memories loaded into this turn, how many conversations it has had, the system prompt, the last turn's provider, model and token use, Quilltap's version and release notes, where it is right now (chat, project, groups, other characters present, attached files), and what it holds (wardrobe, Inventory, custom tools). Transparent characters only. |
 | Read Conversation, Annotate Conversation | Reads this or another conversation's transcript and adds or revises the character's own margin notes. |
 | List Terminals, Read Terminal | Read-only view of the chat's terminals. |

@@ -94,7 +94,7 @@ function slateParams(over: Partial<TurnToolSlateParams> = {}): TurnToolSlatePara
     imageProfile: null,
     compressionEnabled: false,
     offerSubmitFinalResponse: false,
-    isMultiCharacter: false,
+    offerWhisper: false,
     ...over,
   }
 }

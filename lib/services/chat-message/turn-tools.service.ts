@@ -95,7 +95,11 @@ export interface TurnToolSlateParams {
    * (an assistant character). An in-character turn is never offered it.
    */
   offerSubmitFinalResponse: boolean
-  isMultiCharacter: boolean
+  /**
+   * Offer `whisper`: the chat has someone to whisper past (`isWhisperableChat`,
+   * #775). A one-to-one chat with one played seat and one model seat has not.
+   */
+  offerWhisper: boolean
   /** A storyteller turn starts at its bid's tier. */
   storytellerCeiling?: ToolEffect
   /**
@@ -186,7 +190,7 @@ export async function resolveTurnToolSlate(params: TurnToolSlateParams): Promise
     disabledTools,
     disabledToolGroups: chat.disabledToolGroups ?? [],
     agentModeEnabled: params.offerSubmitFinalResponse,
-    isMultiCharacter: params.isMultiCharacter,
+    isMultiCharacter: params.offerWhisper,
     helpToolsEnabled,
     canDressThemselves,
     canCreateOutfits,
@@ -218,7 +222,7 @@ export async function resolveTurnToolSlate(params: TurnToolSlateParams): Promise
     const textOptions = determineTextBlockToolOptions(
       imageProfileId,
       profile.allowWebSearch,
-      params.isMultiCharacter,
+      params.offerWhisper,
       !!chat.projectId,
       helpToolsEnabled,
       canDressThemselves,
@@ -243,6 +247,7 @@ export async function resolveTurnToolSlate(params: TurnToolSlateParams): Promise
     toolCount: built.tools.length,
     resolvedToolMode,
     effectCeiling,
+    offerWhisper: params.offerWhisper,
     toolSettingsChanged,
     withheldForBudget: built.withheldForBudget,
   })

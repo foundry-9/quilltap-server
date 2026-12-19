@@ -979,7 +979,8 @@ export function selectAttachmentAnchorIndex(
 // The multi-character turn anchor lives in lib/chat/multi-character-anchor.ts
 // so the failover service can re-anchor a substitute without importing this module (#217).
 export { GROUP_SCENE_DISCIPLINE, applyMultiCharacterTurnAnchor } from '@/lib/chat/multi-character-anchor'
-import { applyMultiCharacterTurnAnchor } from '@/lib/chat/multi-character-anchor'
+import { applyMultiCharacterTurnAnchor, multiCharacterAnchorTokens } from '@/lib/chat/multi-character-anchor'
+import { isGroupChat } from '@/lib/chat/turn-manager'
 
 /**
  * Record-only: a transcript row that exists for the operator and must never
@@ -1321,6 +1322,17 @@ export async function buildMessageContext(
   )
 
   // Build context with intelligent token management
+  // The multi-character turn anchor joins the system message after history is
+  // packed (applyMultiCharacterTurnAnchor, below), so its room is measured
+  // now, at the larger of its two routes: a substitute may swap them (#773).
+  // The group-scene discipline rides only with two or more model characters.
+  const groupScene = isGroupChat(chat.participants)
+  const anchorTokens = isMultiCharacter
+    ? multiCharacterAnchorTokens(character.name, groupScene, connectionProfile.provider)
+    : 0
+  if (anchorTokens > 0) {
+    logger.debug('Reserving room for the multi-character turn anchor', { chatId: chat.id, anchorTokens, groupScene })
+  }
   const builtContext = await buildContext({
     provider: connectionProfile.provider,
     modelName: connectionProfile.modelName,
@@ -1373,6 +1385,9 @@ export async function buildMessageContext(
     // Room held back for the tool schemas and the system messages the caller
     // splices in after this returns.
     reservedOutgoingTokens: options.reservedOutgoingTokens,
+    // The multi-character turn anchor this function appends to the system
+    // message once the context is built: inside the system prompt's share (#773).
+    systemPromptAdditionTokens: anchorTokens,
     // "Nothing to add" turn-skipping — per-turn ephemeral instruction control.
     turnSkip: options.turnSkip,
     // Raised hand — the yield Turn note, same ephemeral footing.
@@ -1528,6 +1543,7 @@ export async function buildMessageContext(
       // A stored boolean wins; a profile that never chose gets the default (off).
       profileUsesNamePrefill(connectionProfile),
       builtContext.seatNames?.anchorName ?? character.name,
+      groupScene,
     )
   }
 

@@ -1661,6 +1661,69 @@ describe('Context Manager', () => {
     // The trailing sections keep one order on both kinds of turn.
     // ------------------------------------------------------------------
 
+    // ------------------------------------------------------------------
+    // #773: the newest line always rides; recall gives way before the
+    // request goes over safeInputLimit for it.
+    // ------------------------------------------------------------------
+
+    describe('the newest history line on a small window (#773)', () => {
+      const newest = `Iris answers at length: ${'the lamplight shivers on the water '.repeat(60)}`
+
+      const buildTight = (reservedOutgoingTokens: number) => {
+        mockedGetRepositories.mockReturnValue({
+          memories: {
+            findByCharacterAboutCharacters: jest.fn().mockResolvedValue([memory]),
+            findHotDigests: jest.fn().mockResolvedValue([]),
+          },
+          chatInforms: {
+            findPendingForParticipant: jest.fn().mockResolvedValue([]),
+            findConsumedByMessages: jest.fn().mockResolvedValue([]),
+          },
+          chats: { getMessages: jest.fn().mockResolvedValue([]) },
+        } as any)
+        return buildContext({
+          provider: 'OPENAI',
+          modelName: 'gpt-4o',
+          userId: 'user',
+          character: { ...characterA, characterDocumentMountPointId: 'vault-a' } as any,
+          userCharacter: { name: 'Alex', description: 'Curious' },
+          chat: {
+            id: 'chat-1', userId: 'user', participants: allParticipants, title: 'Test Chat',
+            contextSummary: null, sillyTavernMetadata: null, tags: [], messageCount: 2,
+            lastMessageAt: timestamp, lastRenameCheckInterchange: 0, createdAt: timestamp, updatedAt: timestamp,
+          } as any,
+          existingMessages: [{ role: 'ASSISTANT', content: newest, id: 'm2' }],
+          newUserMessage: 'And then?',
+          embeddingProfileId: null,
+          skipMemories: false,
+          minMemoryImportance: 0.3,
+          respondingParticipant: participantA,
+          allParticipants,
+          participantCharacters,
+          messagesWithParticipants: [
+            { role: 'ASSISTANT', content: newest, participantId: 'participant-b', createdAt: timestamp },
+          ],
+          connectionProfile: { maxContext: 8192, maxTokens: 1000 } as any,
+          reservedOutgoingTokens,
+        } as any)
+      }
+
+      it('drops the recalled memories rather than send the newest line over the limit', async () => {
+        // Measure the roomy build, then reserve just enough that the newest
+        // line no longer fits beside the recall — but would without it.
+        // The history is the newest line alone, so five tokens short of the
+        // roomy build's total is five tokens short of room for it.
+        const roomy = await buildTight(0)
+        expect(roomy.messages[roomy.messages.length - 1].content).toContain('Detailed history')
+        const reserve = roomy.budget.safeInputLimit - roomy.tokenUsage.total + 5
+
+        const tight = await buildTight(reserve)
+        expect(tight.messages.some(m => m.content.includes('the lamplight shivers'))).toBe(true)
+        expect(tight.messages[tight.messages.length - 1].content).not.toContain('Detailed history')
+        expect(tight.tokenUsage.total + reserve).toBeLessThanOrEqual(tight.budget.safeInputLimit)
+      })
+    })
+
     describe('trailing sections on a turn with and without a new user message', () => {
       const CORE = 'CORE-WHISPER-SECTION'
       const PROGRESSIONS = 'PROGRESSIONS-SECTION'

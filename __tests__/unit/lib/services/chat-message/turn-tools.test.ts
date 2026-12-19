@@ -44,7 +44,7 @@ function params(over: Partial<TurnToolSlateParams> = {}): TurnToolSlateParams {
     imageProfile: null,
     compressionEnabled: true,
     offerSubmitFinalResponse: false,
-    isMultiCharacter: true,
+    offerWhisper: true,
     ...over,
   }
 }
@@ -81,6 +81,11 @@ describe('resolveTurnToolSlate', () => {
       askCarinaEnabled: false,
       customToolContext: expect.objectContaining({ characterId: 'char-1', chatId: 'chat-1' }),
     })
+  })
+
+  it('asks for no whisper when the chat has nobody to whisper past (#775)', async () => {
+    await resolveTurnToolSlate(params({ offerWhisper: false }))
+    expect(jest.mocked(buildTools).mock.calls[0][0].isMultiCharacter).toBe(false)
   })
 
   it('offers the memory tools only to a character granted canEditMemories', async () => {

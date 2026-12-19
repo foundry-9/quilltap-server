@@ -105,7 +105,7 @@ Either way, if a reply wanders into another character's turn, Quilltap cuts it o
 
 ## Keeping the Group from Sounding Alike
 
-Models in a group scene often fall into the same pattern: each speaker summarizes what the others said, agrees with all of it, adds one small point, and reuses a phrase another speaker just coined. Quilltap adds standing instructions for every speaker in a group scene to prevent this. A character is told:
+Models in a group scene often fall into the same pattern: each speaker summarizes what the others said, agrees with all of it, adds one small point, and reuses a phrase another speaker just coined. Quilltap adds standing instructions for every speaker in a group scene, a chat with two or more characters played by AI models, to prevent this. A chat with just one AI character does not get them, since there is no other AI speaker to echo. A character is told:
 
 - Not to open by summarizing the other characters.
 - Not to agree and then add a small extra point.
