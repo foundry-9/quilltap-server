@@ -8,6 +8,9 @@
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { createLLMProvider, type LLMMessage } from '@/lib/llm'
 import { buildToolsForProvider, checkModelSupportsTools, type DocToolsMode, type ResearchKitMode } from '@/lib/tools'
+import { resolveToolMode } from '@/lib/tools/pseudo-tool-support'
+import { fitToolsToBudget } from '@/lib/tools/tool-budget'
+import { getRecommendedContextAllocation } from '@/lib/llm/model-context-data'
 import { logLLMCall } from '@/lib/services/llm-logging.service'
 import { normalizeContentBlockFormat } from '@/lib/llm/message-formatter'
 import { computeRequestPrefixHashes } from '@/lib/llm/cache-prefix-hashes'
@@ -317,6 +320,13 @@ export interface BuildToolsOptions {
    * `submit_final_response` under agent mode; every flag above is ignored.
    */
   onlyTools?: readonly UniversalTool[]
+  /**
+   * The most tokens the tool schemas may take. Absent, it is the profile's
+   * own tool budget (`getRecommendedContextAllocation(...).toolSchemas`).
+   * `0` sends no tools: the turn's last resort when a request would not
+   * otherwise fit the model's window.
+   */
+  toolBudgetTokens?: number
 }
 
 export interface BuiltTools {
@@ -334,6 +344,11 @@ export interface BuiltTools {
    * above the ceiling is refused with the ceiling's own message).
    */
   offer: ToolOffer
+  /**
+   * Names of the tools left out because the slate cost more than the model's
+   * tool budget (`lib/tools/tool-budget.ts`); empty when everything fit.
+   */
+  withheldForBudget: string[]
 }
 
 /**
@@ -405,7 +420,7 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
   // Profile-level tool override - a profile that allows no tools gets none
   if (!profileAllowsTools(connectionProfile)) {
     logger.debug('Profile allows no tools; the offer is empty', { userId, profileId: connectionProfile.id })
-    return { tools: [], modelSupportsNativeTools, useNativeWebSearch, customToolEffects, pluginToolEffects, offer: offeredTools([]) }
+    return { tools: [], modelSupportsNativeTools, useNativeWebSearch, customToolEffects, pluginToolEffects, offer: offeredTools([]), withheldForBudget: [] }
   }
 
   // Fetch user's plugin tool configurations from database, keyed by each
@@ -554,18 +569,59 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
     })
   }
 
-  const offer = offeredTools(tools.map(toolNameOf).filter((name): name is string => !!name))
+  // The names the flags and switches left standing, before the ceiling.
+  const standingNames = tools.map(toolNameOf).filter((name): name is string => !!name)
+
+  if (effectCeiling) {
+    tools = applyEffectCeilingToTools(tools, effectCeiling, { customToolEffects, pluginToolEffects })
+  }
+
+  // Cut the slate to the model's tool budget (`lib/tools/tool-budget.ts`).
+  // Only schemas that will be sent cost anything: under a text protocol the
+  // tools are described in the system prompt, which has a budget of its own.
+  let withheldForBudget: string[] = []
+  const sendsSchemas = resolveToolMode(modelSupportsNativeTools, connectionProfile.pseudoToolMode ?? undefined) === 'native'
+  if (sendsSchemas && tools.length > 0) {
+    const budgetTokens = options.toolBudgetTokens ?? getRecommendedContextAllocation(
+      connectionProfile.provider,
+      connectionProfile.modelName,
+      connectionProfile,
+    ).toolSchemas
+    const fitted = fitToolsToBudget(tools, budgetTokens, connectionProfile.provider)
+    if (fitted.withheld.length > 0) {
+      logger.info('Tool slate cut to the model\'s tool budget', {
+        userId,
+        profileId: connectionProfile.id,
+        provider: connectionProfile.provider,
+        modelName: connectionProfile.modelName,
+        budgetTokens,
+        requestedTokens: fitted.requestedTokens,
+        keptTokens: fitted.keptTokens,
+        kept: fitted.kept.map(toolNameOf),
+        withheld: fitted.withheld,
+      })
+      tools = fitted.kept
+      withheldForBudget = fitted.withheld
+    } else {
+      logger.debug('Tool slate fits the model\'s tool budget', {
+        profileId: connectionProfile.id,
+        budgetTokens,
+        requestedTokens: fitted.requestedTokens,
+      })
+    }
+  }
+
+  // A tool left out for room is not offered: the executor refuses a call to
+  // it, as it would for a tool the seat never held.
+  const withheld = new Set(withheldForBudget)
+  const offer = offeredTools(standingNames.filter(name => !withheld.has(name)))
   logger.debug('Tool offer built', {
     userId,
     offered: offer.kind === 'offered' ? [...offer.names] : [],
     effectCeiling,
   })
 
-  if (effectCeiling) {
-    tools = applyEffectCeilingToTools(tools, effectCeiling, { customToolEffects, pluginToolEffects })
-  }
-
-  return { tools, modelSupportsNativeTools, useNativeWebSearch, customToolEffects, pluginToolEffects, offer }
+  return { tools, modelSupportsNativeTools, useNativeWebSearch, customToolEffects, pluginToolEffects, offer, withheldForBudget }
 }
 
 /**

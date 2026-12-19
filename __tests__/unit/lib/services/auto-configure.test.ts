@@ -747,6 +747,13 @@ describe('deriveModelClass', () => {
     expect(deriveModelClass(200000, 8192)).toBe('Extended')
   })
 
+  it('should put a model between 200,000 and 400,000 tokens in Expansive, and a larger one in Deep', () => {
+    expect(deriveModelClass(262144, 32768)).toBe('Expansive')
+    expect(deriveModelClass(400000, 128000)).toBe('Expansive')
+    expect(deriveModelClass(400001, 128000)).toBe('Deep')
+    expect(deriveModelClass(1000000, 64000)).toBe('Deep')
+  })
+
   it('should fall back to the largest class when nothing holds the limits', () => {
     expect(deriveModelClass(50_000_000, 1_000_000)).toBe('Deep')
   })

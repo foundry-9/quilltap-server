@@ -14,7 +14,7 @@
 export interface ModelClass {
   /** Unique identifier / display name */
   name: string
-  /** Single-letter tier designation (A = smallest, D = largest) */
+  /** Single-letter tier designation (A = smallest, E = largest) */
   tier: string
   /** Maximum context window size in tokens */
   maxContext: number
@@ -32,7 +32,14 @@ export interface ModelClass {
  * - Compact (A): Small/local models with limited context
  * - Standard (B): Mid-range models suitable for general use
  * - Extended (C): Large-context models for creative and reasoning tasks
- * - Deep (D): Maximum-context models for the most demanding workloads
+ * - Expansive (D): Models between the 200,000-token and million-token classes
+ * - Deep (E): Maximum-context models for the most demanding workloads
+ *
+ * A profile stores the class's name, never its letter or its quality, so a
+ * class may be added between two others without touching stored profiles.
+ * Expansive was added in 4.21 because nearly every current model has more
+ * than 200,000 tokens of context and landed in Deep, which left the fallback
+ * tier pick ("the same class or better") with nothing to tell models apart.
  */
 export const MODEL_CLASSES: readonly ModelClass[] = [
   {
@@ -60,12 +67,20 @@ export const MODEL_CLASSES: readonly ModelClass[] = [
     quality: 2,
   },
   {
-    name: 'Deep',
+    name: 'Expansive',
     tier: 'D',
+    maxContext: 400000,
+    maxOutput: 128000,
+    tags: ['LONGFORM'],
+    quality: 3,
+  },
+  {
+    name: 'Deep',
+    tier: 'E',
     maxContext: 1000000,
     maxOutput: 128000,
     tags: ['MAX'],
-    quality: 3,
+    quality: 4,
   },
 ] as const
 

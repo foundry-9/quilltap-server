@@ -75,6 +75,8 @@ export interface TurnToolSlate extends ProfileToolFormat {
   toolOffer: ToolOffer
   /** The operator changed tool settings since the last turn (the tool-change notice fires). */
   toolSettingsChanged: boolean
+  /** Tools left out because the slate cost more than the model's tool budget (`BuiltTools.withheldForBudget`). */
+  withheldForBudget: string[]
 }
 
 export interface TurnToolSlateParams {
@@ -108,6 +110,12 @@ export interface TurnToolSlateParams {
    * instructions.
    */
   nativeToolsUnavailable?: boolean
+  /**
+   * The request did not fit the model's window with tools on it: resolve the
+   * slate with no tools at all (a tool budget of nothing), for the one
+   * rebuild the turn makes before it refuses.
+   */
+  noRoomForTools?: boolean
 }
 
 /**
@@ -143,6 +151,7 @@ export async function resolveTurnToolSlate(params: TurnToolSlateParams): Promise
       pluginToolEffects: new Map(),
       toolOffer: offeredTools([]),
       toolSettingsChanged,
+      withheldForBudget: [],
     }
   }
 
@@ -187,6 +196,7 @@ export async function resolveTurnToolSlate(params: TurnToolSlateParams): Promise
     askCarinaEnabled,
     customToolContext: customToolRosterFor(chat, userId, character, chatSettings),
     effectCeiling,
+    ...(params.noRoomForTools ? { toolBudgetTokens: 0 } : {}),
   }
   const builtForProfile = await buildTools({ ...buildOptions, connectionProfile: profile, apiKey: params.apiKey })
   const built = params.nativeToolsUnavailable
@@ -234,6 +244,7 @@ export async function resolveTurnToolSlate(params: TurnToolSlateParams): Promise
     resolvedToolMode,
     effectCeiling,
     toolSettingsChanged,
+    withheldForBudget: built.withheldForBudget,
   })
 
   const formatToolsFor: FormatToolsFor = async (candidate) => {
@@ -273,6 +284,7 @@ export async function resolveTurnToolSlate(params: TurnToolSlateParams): Promise
     pluginToolEffects: built.pluginToolEffects,
     toolOffer: built.offer,
     toolSettingsChanged,
+    withheldForBudget: built.withheldForBudget,
   }
 }
 

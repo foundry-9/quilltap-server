@@ -129,7 +129,7 @@ export const ConnectionProfileSchema = z.object({
    * falls back to `DEFAULT_MULTI_CHARACTER_PREFILL` (off).
    */
   multiCharacterPrefill: z.boolean().nullable().optional(),
-  /** Optional model class name for capability tier classification (e.g., 'Compact', 'Standard', 'Extended', 'Deep') */
+  /** Optional model class name for capability tier classification (e.g., 'Compact', 'Standard', 'Extended', 'Expansive', 'Deep') */
   modelClass: z.string().nullable().optional(),
   /**
    * The understudy: another connection profile to try when a call through this

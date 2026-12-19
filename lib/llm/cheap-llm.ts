@@ -29,7 +29,7 @@ import { isLocalProvider } from './local-providers'
 import { isLocalProfileReachable } from './local-reachability'
 import { getDefaultBaseUrl } from '@/lib/plugins/provider-validation'
 import { providerServes } from '@/lib/plugins/provider-catalogue'
-import { resolveMaxTokens } from './model-context-data'
+import { resolveContextWindow, resolveMaxTokens } from './model-context-data'
 
 /**
  * The profiles with every local one whose provider no loaded plugin serves
@@ -105,6 +105,14 @@ export interface CheapLLMSelection {
    * profile's own, whose ceiling the profile does not describe.
    */
   maxOutputTokens?: number
+  /**
+   * The window the model is known to have: the profile's stated Max Context,
+   * or for Ollama the window every request asks the server to load. A task
+   * whose prompt will not fit it is not sent (`sendToProvider`). Absent when
+   * neither holds (a table's guess is not grounds to refuse background work)
+   * or when the selection runs a model other than the profile's own.
+   */
+  contextWindow?: number
 }
 
 /**
@@ -115,25 +123,29 @@ export interface CheapLLMSelection {
  * utility calls (auto-configure, wizards, optimizer, greeting, …) — so a
  * profile's "reasoning off" setting takes effect uniformly.
  *
- * For Ollama profiles this also injects `num_ctx` from the profile's
- * Max Context. Ollama allocates its own default context window (typically far
- * below the model's capability) unless the request carries `options.num_ctx`,
- * so without this the budgeter sizes prompts against Max Context while the
- * server silently truncates at its default. An explicit `num_ctx` already in
- * the parameters blob wins over the injected value.
+ * For Ollama profiles this also sets `num_ctx`, on every request. Ollama
+ * loads a model with the window the request names, and with its own default
+ * (typically far below the model's capability) when it names none, so without
+ * this the budgeter sizes prompts against one window while the server
+ * silently truncates at another. The figure is `resolveContextWindow`'s, the
+ * same one every budget reads: an explicit `num_ctx` already in the parameters
+ * blob, else the profile's Max Context, else a modest default
+ * (`OLLAMA_UNSTATED_CONTEXT_WINDOW`).
  */
 export function profileParams(
-  profile: Pick<ConnectionProfile, 'provider' | 'parameters'> & { maxContext?: number | null }
+  profile: Pick<ConnectionProfile, 'provider' | 'parameters'> & { maxContext?: number | null; modelName?: string }
 ): Record<string, unknown> | undefined {
   const params = profile.parameters
   const base = params && typeof params === 'object' ? (params as Record<string, unknown>) : undefined
-  if (
-    profile.provider === 'OLLAMA' &&
-    typeof profile.maxContext === 'number' &&
-    profile.maxContext > 0 &&
-    base?.num_ctx == null
-  ) {
-    return { ...(base ?? {}), num_ctx: profile.maxContext }
+  if (profile.provider === 'OLLAMA' && base?.num_ctx == null) {
+    const numCtx = resolveContextWindow(profile.provider, profile.modelName ?? '', profile)
+    if (profile.maxContext == null || profile.maxContext <= 0) {
+      logger.debug('[CheapLLM] Ollama profile states no Max Context; asking for the default window', {
+        modelName: profile.modelName,
+        numCtx,
+      })
+    }
+    return { ...(base ?? {}), num_ctx: numCtx }
   }
   return base
 }
@@ -175,6 +187,10 @@ export function selectionFromProfile(
     isLocal,
     profileParameters: profileParams(profile),
     maxOutputTokens: resolveMaxTokens(profile),
+    // Ollama is always told its window (`profileParams`), so it is always known.
+    contextWindow: profile.provider === 'OLLAMA'
+      ? resolveContextWindow(profile.provider, profile.modelName, profile)
+      : typeof profile.maxContext === 'number' && profile.maxContext > 0 ? profile.maxContext : undefined,
   }
 }
 
@@ -370,7 +386,7 @@ export function getCheapLLMProvider(
 
   // The current profile, but on its provider's cheapest model. The profile's
   // output ceiling describes its own model, not this one, so it is dropped.
-  return { ...selectionFromProfile(currentProfile), modelName: cheapModel, maxOutputTokens: undefined }
+  return { ...selectionFromProfile(currentProfile), modelName: cheapModel, maxOutputTokens: undefined, contextWindow: undefined }
 }
 
 /**

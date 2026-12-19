@@ -301,6 +301,31 @@ describe('Model Context Data', () => {
     })
   })
 
+  describe('small-window budget shares (#770)', () => {
+    it('keeps the fixed parts of a request inside an 8,192-token input budget', () => {
+      const a = getRecommendedContextAllocation('OLLAMA', 'some-unknown-9b', { maxContext: 8192 })
+      expect(a.safeInputLimit).toBe(5324)
+      expect(a.systemPrompt).toBe(Math.floor(5324 * 0.40))
+      expect(a.toolSchemas).toBe(Math.floor(5324 * 0.25))
+      expect(a.memories).toBe(Math.floor(5324 * 0.10))
+      expect(a.knowledge).toBe(Math.floor(5324 * 0.05))
+      // What is left is the conversation's: at least a fifth of the input budget.
+      const fixed = a.systemPrompt + a.toolSchemas + a.memories + a.knowledge
+      expect(a.safeInputLimit - fixed).toBeGreaterThanOrEqual(Math.floor(a.safeInputLimit * 0.2))
+    })
+
+    it('leaves the system prompt, memory and knowledge budgets of a large window as they were', () => {
+      const a = getRecommendedContextAllocation('OPENAI', 'gpt-x', { maxContext: 128000 })
+      expect(a.systemPrompt).toBe(Math.floor(128000 * 0.20))
+      expect(a.memories).toBe(Math.floor(128000 * 0.04))
+      expect(a.knowledge).toBe(Math.floor(128000 * 0.02))
+      const b = getRecommendedContextAllocation('OPENAI', 'gpt-x', { maxContext: 32000 })
+      expect(b.systemPrompt).toBe(6400)
+      expect(b.memories).toBe(2000)
+      expect(b.knowledge).toBe(800)
+    })
+  })
+
   describe('computeSafeInputLimit', () => {
     it('holds back the response reserve and a 10% margin', () => {
       // 8192 − 2048 − ceil(819.2) = 5324, the figure the pre-send check has
@@ -327,10 +352,19 @@ describe('Model Context Data', () => {
     })
 
     it('should fall back to the table when maxContext is absent or degenerate', () => {
-      expect(resolveContextWindow('OLLAMA', 'llama3.2:3b')).toBe(131072)
-      expect(resolveContextWindow('OLLAMA', 'llama3.2:3b', null)).toBe(131072)
-      expect(resolveContextWindow('OLLAMA', 'llama3.2:3b', { maxContext: null })).toBe(131072)
-      expect(resolveContextWindow('OLLAMA', 'llama3.2:3b', { maxContext: 0 })).toBe(131072)
+      expect(resolveContextWindow('OPENAI', 'gpt-4-0613')).toBe(8192)
+      expect(resolveContextWindow('OPENAI', 'gpt-4-32k', null)).toBe(32768)
+      expect(resolveContextWindow('OPENAI', 'gpt-4-32k', { maxContext: null })).toBe(32768)
+      expect(resolveContextWindow('OPENAI', 'gpt-4-32k', { maxContext: 0 })).toBe(32768)
+    })
+
+    it('should give an Ollama profile that states no window 8,192 at most (#770)', () => {
+      // The table knows llama3.2:3b as 131,072, but Ollama is loaded with what
+      // the request asks for, and unasked Quilltap asks for a modest window.
+      expect(resolveContextWindow('OLLAMA', 'llama3.2:3b')).toBe(8192)
+      expect(resolveContextWindow('OLLAMA', 'llama3.2:3b', { maxContext: null })).toBe(8192)
+      // A model whose own figure is smaller keeps it.
+      expect(resolveContextWindow('OLLAMA', 'phi3:mini')).toBe(4096)
     })
   })
 

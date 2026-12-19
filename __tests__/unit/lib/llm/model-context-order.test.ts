@@ -125,8 +125,20 @@ describe('the order, over invented plugins', () => {
 
   it('lets the profile win over every table', () => {
     expect(resolveContextWindow('OLLAMA', 'mistral:7b', { maxContext: 12000 })).toBe(12000)
-    expect(resolveContextWindow('OLLAMA', 'mistral:7b', { maxContext: null })).toBe(65536)
-    expect(resolveContextWindow('OLLAMA', 'mistral:7b', { maxContext: 0 })).toBe(65536)
+    expect(resolveContextWindow('ACME', 'acme-large', { maxContext: 12000 })).toBe(12000)
+    expect(resolveContextWindow('ACME', 'acme-large', { maxContext: null })).toBe(500000)
+    expect(resolveContextWindow('ACME', 'acme-large', { maxContext: 0 })).toBe(500000)
+  })
+
+  it('caps an Ollama profile that states no window, and reads an explicit num_ctx first (#770)', () => {
+    // The table knows mistral:7b as far larger; unasked, Ollama is loaded with 8,192.
+    expect(resolveContextWindow('OLLAMA', 'mistral:7b', { maxContext: null })).toBe(8192)
+    expect(resolveContextWindow('OLLAMA', 'mistral:7b', { maxContext: 0 })).toBe(8192)
+    // What is sent is the window: an explicit num_ctx wins over Max Context.
+    expect(resolveContextWindow('OLLAMA', 'mistral:7b', { maxContext: 65536, parameters: { num_ctx: 16384 } })).toBe(16384)
+    expect(resolveContextWindow('OLLAMA', 'mistral:7b', { maxContext: 65536, parameters: { num_ctx: 0 } })).toBe(65536)
+    // Only Ollama: another provider's num_ctx parameter means nothing.
+    expect(resolveContextWindow('ACME', 'acme-large', { maxContext: null, parameters: { num_ctx: 16384 } })).toBe(500000)
   })
 
   it('gives Auto-Configure the host per-model tables after the plugin table, and no provider-wide figure', async () => {

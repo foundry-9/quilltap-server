@@ -170,6 +170,26 @@ export function getModelContextLimit(
  */
 export interface ContextWindowSource {
   maxContext?: number | null
+  /** The profile's provider parameters; for Ollama an explicit `num_ctx` here is the window. */
+  parameters?: unknown
+}
+
+/**
+ * The window an Ollama profile gets when it states none. Ollama loads a model
+ * with whatever `num_ctx` a request carries, and with its own default (often
+ * 4,096) when the request carries none. So that the window budgeted is the
+ * window loaded, Quilltap always sends one (`profileParams`,
+ * `lib/llm/cheap-llm.ts`), and this is the most it will ask for unasked: a
+ * table figure such as 131,072 would have the server set aside memory the
+ * machine may not have. A model whose own figure is smaller keeps that.
+ */
+export const OLLAMA_UNSTATED_CONTEXT_WINDOW = 8192
+
+/** An explicit positive `num_ctx` in a profile's provider parameters, if any. */
+function explicitNumCtx(parameters: unknown): number | undefined {
+  if (!parameters || typeof parameters !== 'object') return undefined
+  const value = (parameters as Record<string, unknown>).num_ctx
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
 }
 
 /**
@@ -188,6 +208,11 @@ export interface ContextWindowSource {
  * `getModelContextLimit` directly, or the budget and the compression trigger
  * end up working from two different windows.
  *
+ * **For Ollama this is also the `num_ctx` every request carries**
+ * (`profileParams`), so the window budgeted is the window the server loads
+ * (#770): an explicit `num_ctx` in the profile's parameters, else Max Context,
+ * else the looked-up figure capped at {@link OLLAMA_UNSTATED_CONTEXT_WINDOW}.
+ *
  * @param provider The LLM provider
  * @param modelName The model name/identifier
  * @param profile Connection profile whose `maxContext` overrides the lookup
@@ -198,11 +223,21 @@ export function resolveContextWindow(
   modelName: string,
   profile?: ContextWindowSource | null
 ): number {
+  // Ollama is loaded with what the request says. An explicit `num_ctx` in the
+  // profile's parameters is sent as it is, so it is the window.
+  if (provider === 'OLLAMA') {
+    const numCtx = explicitNumCtx(profile?.parameters)
+    if (numCtx !== undefined) return numCtx
+  }
+
   if (profile?.maxContext != null && profile.maxContext > 0) {
     return profile.maxContext
   }
 
-  return getModelContextLimit(provider, modelName)
+  const looked = getModelContextLimit(provider, modelName)
+  // With nothing stated, Ollama is asked for a modest window, and that is the
+  // window budgeted (see OLLAMA_UNSTATED_CONTEXT_WINDOW).
+  return provider === 'OLLAMA' ? Math.min(looked, OLLAMA_UNSTATED_CONTEXT_WINDOW) : looked
 }
 
 /**
@@ -211,6 +246,39 @@ export function resolveContextWindow(
  * real tokenizer.
  */
 export const CONTEXT_SAFETY_MARGIN_RATIO = 0.10
+
+/**
+ * The least room a reply is left when the input runs past
+ * {@link computeSafeInputLimit}: below this the request is not sent.
+ */
+export const MIN_RESPONSE_ROOM_TOKENS = 1024
+
+/**
+ * The most each fixed part of a request may take of the safe input limit.
+ * The budgets below have floors (4,000 tokens of system prompt, 2,000 of
+ * memories) that suit a large window and add up to more than a small one
+ * holds; these shares cap them, so the parts of a request always sum to less
+ * than the input budget and the rest is left for the conversation (#770).
+ * On a window of about 32,000 tokens or more the caps on the system prompt,
+ * memories and knowledge change nothing.
+ */
+export const INPUT_BUDGET_SHARES = {
+  systemPrompt: 0.40,
+  toolSchemas: 0.25,
+  memories: 0.10,
+  knowledge: 0.05,
+} as const
+
+/**
+ * The line a request is refused above: the window less the safety margin and
+ * {@link MIN_RESPONSE_ROOM_TOKENS}. Between the safe input limit and this
+ * line a request still goes out, with less room for its reply; the token
+ * counts are estimates, and a turn is not refused on a near miss.
+ */
+export function computeHardInputLimit(totalLimit: number): number {
+  const safetyMargin = Math.ceil(totalLimit * CONTEXT_SAFETY_MARGIN_RATIO)
+  return Math.max(1000, totalLimit - safetyMargin - MIN_RESPONSE_ROOM_TOKENS)
+}
 
 /**
  * The ceiling the outgoing payload must fit under: window, less the response
@@ -288,6 +356,8 @@ export function getRecommendedContextAllocation(
   systemPrompt: number
   memories: number
   knowledge: number
+  /** The most the tool schemas may take; a larger slate is cut to it (`fitToolsToBudget`). */
+  toolSchemas: number
   conversationSummary: number
   recentMessages: number
   responseReserve: number
@@ -302,18 +372,24 @@ export function getRecommendedContextAllocation(
   // wardrobe, tool instructions, status reminders, mentioned-characters
   // dossier) routinely runs 4–10k tokens, and the previous 5%/1000-floor
   // budget caused recently-appended sections to be lopped off the end.
-  const systemPrompt = Math.max(4000, Math.floor(totalLimit * 0.20))
-  const memories = Math.max(2000, Math.floor(totalLimit * 0.04))
-  // Knowledge: per-turn recall of relevant files from the responding
-  // character's vault Knowledge/ folder. Floor of 800 fits roughly one full
-  // inline file (≤500-token body + frontmatter + framing) or several
-  // pointer entries; 2% of total context lets larger windows scale up.
-  const knowledge = Math.max(800, Math.floor(totalLimit * 0.02))
-  const conversationSummary = Math.max(1000, Math.floor(totalLimit * 0.02))
   const responseReserve = totalLimit >= 200000 ? 8192
     : totalLimit >= 100000 ? 4096
     : totalLimit >= 32000 ? 4096
     : 2048
+  const safeInputLimit = computeSafeInputLimit(totalLimit, responseReserve)
+  // A floor suits a large window; on a small one it is capped at the part's
+  // share of the input budget (INPUT_BUDGET_SHARES).
+  const share = (ratio: number) => Math.floor(safeInputLimit * ratio)
+  const systemPrompt = Math.min(Math.max(4000, Math.floor(totalLimit * 0.20)), share(INPUT_BUDGET_SHARES.systemPrompt))
+  const memories = Math.min(Math.max(2000, Math.floor(totalLimit * 0.04)), share(INPUT_BUDGET_SHARES.memories))
+  // Knowledge: per-turn recall of relevant files from the responding
+  // character's vault Knowledge/ folder. Floor of 800 fits roughly one full
+  // inline file (≤500-token body + frontmatter + framing) or several
+  // pointer entries; 2% of total context lets larger windows scale up.
+  const knowledge = Math.min(Math.max(800, Math.floor(totalLimit * 0.02)), share(INPUT_BUDGET_SHARES.knowledge))
+  const conversationSummary = Math.max(1000, Math.floor(totalLimit * 0.02))
+  // Tool schemas ride beside the messages and count against the same window.
+  const toolSchemas = share(INPUT_BUDGET_SHARES.toolSchemas)
   const recentMessages = totalLimit >= 200000 ? totalLimit * 0.6
     : totalLimit >= 100000 ? totalLimit * 0.55
     : totalLimit >= 32000 ? totalLimit * 0.5
@@ -324,11 +400,12 @@ export function getRecommendedContextAllocation(
     systemPrompt,
     memories,
     knowledge,
+    toolSchemas,
     conversationSummary,
     recentMessages,
     responseReserve,
     safetyMargin: Math.ceil(totalLimit * CONTEXT_SAFETY_MARGIN_RATIO),
-    safeInputLimit: computeSafeInputLimit(totalLimit, responseReserve),
+    safeInputLimit,
   }
 }
 

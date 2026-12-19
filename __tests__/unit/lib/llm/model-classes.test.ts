@@ -13,8 +13,8 @@ import {
 
 describe('Model Classes', () => {
   describe('MODEL_CLASSES', () => {
-    it('should contain exactly 4 model classes', () => {
-      expect(MODEL_CLASSES).toHaveLength(4)
+    it('should contain exactly 5 model classes', () => {
+      expect(MODEL_CLASSES).toHaveLength(5)
     })
 
     it('should have Compact as the first class with correct properties', () => {
@@ -47,13 +47,23 @@ describe('Model Classes', () => {
       expect(extended.tags).toEqual(['CREATIVE', 'THINKING'])
     })
 
-    it('should have Deep as the fourth class with correct properties', () => {
-      const deep = MODEL_CLASSES[3]
+    it('should have Expansive as the fourth class, between Extended and Deep', () => {
+      const expansive = MODEL_CLASSES[3]
+      expect(expansive.name).toBe('Expansive')
+      expect(expansive.tier).toBe('D')
+      expect(expansive.maxContext).toBe(400000)
+      expect(expansive.maxOutput).toBe(128000)
+      expect(expansive.quality).toBe(3)
+      expect(expansive.tags).toEqual(['LONGFORM'])
+    })
+
+    it('should have Deep as the fifth class with correct properties', () => {
+      const deep = MODEL_CLASSES[4]
       expect(deep.name).toBe('Deep')
-      expect(deep.tier).toBe('D')
+      expect(deep.tier).toBe('E')
       expect(deep.maxContext).toBe(1000000)
       expect(deep.maxOutput).toBe(128000)
-      expect(deep.quality).toBe(3)
+      expect(deep.quality).toBe(4)
       expect(deep.tags).toEqual(['MAX'])
     })
 
@@ -102,6 +112,7 @@ describe('Model Classes', () => {
       expect(MODEL_CLASS_NAMES).toContain('Compact')
       expect(MODEL_CLASS_NAMES).toContain('Standard')
       expect(MODEL_CLASS_NAMES).toContain('Extended')
+      expect(MODEL_CLASS_NAMES).toContain('Expansive')
       expect(MODEL_CLASS_NAMES).toContain('Deep')
     })
 
@@ -136,7 +147,7 @@ describe('Model Classes', () => {
       const result = getModelClass('Deep')
       expect(result).toBeDefined()
       expect(result!.name).toBe('Deep')
-      expect(result!.tier).toBe('D')
+      expect(result!.tier).toBe('E')
     })
 
     it('should return undefined for an invalid name', () => {

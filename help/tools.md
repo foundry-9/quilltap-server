@@ -83,6 +83,22 @@ Installed plugins can add tools. They appear as their own group in **Tools…**,
 
 ## What a tool does to your data (effects)
 
+### Small models get a shorter tool list
+
+Tool descriptions are sent to the model with every request, and they take up room in its context window (the amount of text the model can read at once). The full set is about 15,000 tokens, which is more than some local models can read in total. Quilltap therefore gives tools at most a quarter of the room a model has for its input.
+
+When a character's tools need more than that, Quilltap offers a shorter list. It goes through the groups below in order, and through each group in the order written, keeping each tool that still fits. The first group that does not fit completely is the last one it takes tools from.
+
+1. The final-answer tool in Agent Mode, then search, then **Whisper**.
+2. Tools used in play: dice, chat state, wearing and taking off garments, listing garments, listing, equipping, unequipping and giving items, and custom tools.
+3. Tools that reach outside the scene: images, web search, mail, project information, and reading a garment or an item.
+4. Tools that read and keep records: reading documents, conversations and memories, the log, annotations, and plugin tools.
+5. Tools that write or tidy up: editing documents and memories, creating or archiving garments and items, pictures in the album, help and terminals.
+
+Search is the largest of these tools. On a model with an 8,192-token window it takes nearly the whole tool budget, so the character keeps search and nothing else. **Whisper** joins at about 9,000 tokens and dice at about 10,500.
+
+A status line in the chat says how many tools the character holds that turn. A tool that was left out cannot be called on that turn. How large a window a character needs depends on how many tools it holds. The tools every character holds need a window of about 75,000 tokens. With images, web search, help and memory editing switched on, that rises to about 100,000. In a project with a linked document store, which adds the document tools, it is about 150,000. Plugin tools add to these figures. To choose the list yourself, untick tools in **Tools…** until what remains fits. See [Configuring Chat Tools](tools-settings.md).
+
 Every tool declares an effect: **none** (a calculation), **read** (looks things up, changes nothing), **write** (changes saved data) or **destroy** (deletes something for good). Quilltap uses the effect in two places. [Storyteller Mode](storyteller-mode.md) decides from it which tools a chosen character may use. Autonomous rooms keep deleting tools behind the owner's permission. A plugin tool that does not declare an effect counts as a write.
 
 ## Common questions
@@ -90,6 +106,8 @@ Every tool declares an effect: **none** (a calculation), **read** (looks things 
 **Why did the AI not use a tool I turned on?** A tool being on only means it is offered. The model decides whether to call it. Ask for what you want more directly ("search the web for…").
 
 **How do I see what a tool did?** Unfold the tool's panel in the message. It shows the request and the reply.
+
+**Why does my local model have fewer tools than my other models?** Its context window is small, so Quilltap offers a shorter list. See "Small models get a shorter tool list" above.
 
 **Can I stop the AI from using tools?** Yes. Untick tools or groups in **Tools…**, or untick **Allow tool use** on the connection profile for no tools at all. See [Configuring Chat Tools](tools-settings.md).
 

@@ -3,6 +3,8 @@
  */
 
 import { createLLMProvider } from '@/lib/llm'
+import { computeHardInputLimit } from '@/lib/llm/model-context-data'
+import { estimateInputTokens } from '@/lib/llm/output-ceiling'
 import { withReasoningHeadroom } from '@/lib/llm/reasoning-headroom'
 import type { LLMMessage, LLMParams, LLMResponse, StreamChunk } from '@/lib/llm/base'
 import { buildCharacterCacheKey } from '@/lib/llm/cache-key'
@@ -464,6 +466,32 @@ async function sendToProvider(
     selection.provider,
     selection.baseUrl
   )
+
+  // A prompt larger than the model's stated window is not sent (#770): a
+  // lenient local server would cut the front off it, instructions first, and
+  // answer from what was left.
+  if (selection.contextWindow) {
+    const estimatedInputTokens = estimateInputTokens({ messages, model: selection.modelName })
+    const hardInputLimit = computeHardInputLimit(selection.contextWindow)
+    if (estimatedInputTokens > hardInputLimit) {
+      logger.warn('[CheapLLM] Task prompt does not fit the model context window; not sent', {
+        taskType,
+        chatId,
+        characterId,
+        provider: selection.provider,
+        model: selection.modelName,
+        connectionProfileId: selection.connectionProfileId ?? null,
+        estimatedInputTokens,
+        hardInputLimit,
+        contextWindow: selection.contextWindow,
+      })
+      const error = new Error(
+        `The ${taskType ?? 'background'} prompt (about ${estimatedInputTokens} tokens) does not fit ${selection.modelName}'s context window (${selection.contextWindow} tokens), so it was not sent.`
+      )
+      error.name = 'ContextWindowExceededError'
+      throw error
+    }
+  }
 
   const profileKey = `${selection.provider}:${selection.modelName}`
   // Headroom so a model that thinks by default still has room to answer —

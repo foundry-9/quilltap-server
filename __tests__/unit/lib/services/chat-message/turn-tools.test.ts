@@ -59,6 +59,7 @@ describe('resolveTurnToolSlate', () => {
       customToolEffects: new Map(),
       pluginToolEffects: new Map(),
       offer: offeredTools(['wardrobe_list']),
+      withheldForBudget: [],
     })
   })
 
@@ -155,6 +156,24 @@ describe('resolveTurnToolSlate', () => {
     expect(slate.toolInstructions).toBeUndefined()
   })
 
+  it('carries the tools left out for room, and asks for none at all when the turn has no room (#770)', async () => {
+    jest.mocked(buildTools).mockResolvedValueOnce({
+      tools: [TOOL],
+      modelSupportsNativeTools: true,
+      useNativeWebSearch: false,
+      customToolEffects: new Map(),
+      pluginToolEffects: new Map(),
+      offer: offeredTools(['wardrobe_list']),
+      withheldForBudget: ['doc_write_file'],
+    })
+    const slate = await resolveTurnToolSlate(params())
+    expect(slate.withheldForBudget).toEqual(['doc_write_file'])
+    expect(jest.mocked(buildTools).mock.calls[0][0].toolBudgetTokens).toBeUndefined()
+
+    await resolveTurnToolSlate(params({ noRoomForTools: true }))
+    expect(jest.mocked(buildTools).mock.calls[1][0].toolBudgetTokens).toBe(0)
+  })
+
   it('spends forceToolsOnNextMessage and reports the change', async () => {
     const p = params({ chat: { id: 'chat-1', participants: [], forceToolsOnNextMessage: true } as never })
     const slate = await resolveTurnToolSlate(p)
@@ -184,6 +203,7 @@ describe('TurnToolSlate.formatToolsFor (#181)', () => {
       customToolEffects: new Map(),
       pluginToolEffects: new Map(),
       offer: { kind: 'all' } as never,
+      withheldForBudget: [],
     }))
   })
 
