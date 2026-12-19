@@ -34,7 +34,7 @@ import path from 'path';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { sha256OfBuffer, sha256OfString } from '@/lib/utils/sha256';
-import { detectNativeText, isExtractableBlobPath, isValidUtf8, mimeForExtension } from '@/lib/mount-index/path-utils';
+import { isExtractableBlobPath, mimeForExtension, textDocumentTypeOf } from '@/lib/mount-index/path-utils';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { deleteDatabaseFolder } from '@/lib/mount-index/database-store';
 import { reindexAfterDatabaseWrite } from '@/lib/mount-index/post-write-reindex';
@@ -84,8 +84,8 @@ export async function writeStoreFile(
   const folderId = folderDir !== '.' ? await ensureFolderPath(mountPointId, folderDir) : null;
   const createdAt = times.createdAt ?? undefined;
 
-  const nativeText = detectNativeText(relativePath);
-  if (nativeText && isValidUtf8(bytes)) {
+  const nativeText = textDocumentTypeOf(relativePath, bytes);
+  if (nativeText) {
     const content = bytes.toString('utf-8');
     const contentSha256 = sha256OfString(content);
     await repos.docMountFileLinks.linkDocumentContent({

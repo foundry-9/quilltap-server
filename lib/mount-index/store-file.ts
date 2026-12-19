@@ -34,7 +34,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import type { DocMountFile, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { FileOpError } from './file-op-error';
-import { normaliseRelativePath, detectNativeText, mimeForExtension, detectBlobFileType, isExtractableBlobPath, isValidUtf8 } from './path-utils';
+import { normaliseRelativePath, detectNativeText, mimeForExtension, detectBlobFileType, isExtractableBlobPath, textDocumentTypeOf } from './path-utils';
 import { destExists, writeFsFileBytes, resolveFsAbsolute } from './file-ops';
 import { normaliseBlobRelativePath } from './blob-transcode';
 import { transcodeBlobForStore } from './normalize-blob-image';
@@ -347,18 +347,18 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
   // ---------------------------------------------------------------------------
   // A text file that is not valid UTF-8 (Latin-1, a stray byte) cannot be a
   // document: decoding it replaces what it cannot read, and the store would
-  // hold different bytes from the ones it was given. It is kept whole as a
-  // blob below.
-  const nativeText = detectNativeText(rel);
-  const decodesCleanly = nativeText ? isValidUtf8(input.data) : false;
-  if (nativeText && !decodesCleanly) {
-    logger.debug('storeMountFile: text file is not valid UTF-8; storing its bytes as a blob', {
+  // hold different bytes from the ones it was given. Nor can a standalone SVG
+  // over the size cap (#768). Either is kept whole as a blob below.
+  const namedText = detectNativeText(rel);
+  const nativeText = textDocumentTypeOf(rel, input.data);
+  if (namedText && !nativeText) {
+    logger.debug('storeMountFile: text-named file cannot be a document (not UTF-8, or an SVG over the cap); storing its bytes as a blob', {
       mountPointId: mp.id,
       relativePath: rel,
       bytes: input.data.length,
     });
   }
-  if (treatNativeTextAsDocument && nativeText && decodesCleanly && mp.mountType === 'database') {
+  if (treatNativeTextAsDocument && nativeText && mp.mountType === 'database') {
     if (strategy === 'error-if-exists' && (await databaseDocumentExists(mp.id, rel)) && !input.force) {
       throw new FileOpError(`Destination already exists: ${rel}. Use force to overwrite.`, 'DEST_EXISTS');
     }

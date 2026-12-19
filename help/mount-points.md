@@ -95,13 +95,16 @@ Filesystem and Obsidian stores index four kinds of file:
 
 Database-backed stores accept more:
 
-- Markdown, plain text, JSON and JSONL files are kept as editable text.
+- Text files are kept as editable text: Markdown, plain text, JSON and JSONL, and also YAML, XML, HTML, CSS, CSV, TOML, code files and the other text kinds a character's document tools accept.
+- Diagram files (`.mmd`, `.mermaid`, `.dot`, `.gv` and `.svg`) are kept as editable text too. They are not indexed for search or embedded, but `doc_grep` searches them. An `.svg` larger than 1 MB, or one that is not text, is kept as a picture. See [Diagrams](diagrams.md).
 - PDF and Word files are kept as the original file plus an extracted text copy, which is what gets indexed and searched.
 - Images (PNG, JPEG, GIF, TIFF, HEIC, HEIF and AVIF) are converted to WebP when uploaded, and when they are moved or copied in from a store that reads a folder. WebP images are kept as they are. The exception is [sync](cli-sync.md), which keeps every file exactly as it is on disk.
 - When a character reads a PDF or Word file with `doc_read_file`, it receives the extracted text with a note saying the text was taken from the original file.
 - Any other file type can be uploaded. It is stored as is, with no text, so it does not appear in searches. It is still backed up and can be downloaded.
 
 On a filesystem store, **Upload here** writes the file to disk. If the file is not one of the four indexed kinds, it stays on disk but does not appear in the store's list.
+
+A filesystem store can index other text files, including diagram files, if you add a pattern for them to **Include Patterns** (for example `*.mmd` or `*.yaml`). A store with no include patterns at all indexes every text file. A character's document tools can read and edit a text file on disk either way. A diagram file in a filesystem store is listed but, as in a database-backed store, it is not split into pieces for search.
 
 ## How Quilltap keeps a store current
 

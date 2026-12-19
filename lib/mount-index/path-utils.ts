@@ -13,12 +13,21 @@
 import path from 'path';
 import { FileOpError } from './file-op-error';
 import { EDITABLE_TEXT_FILE_TYPES, isTextDocumentFileType } from '@/lib/schemas/mount-index.types';
+import {
+  SVG_TEXT_DOCUMENT_MAX_BYTES,
+  TEXT_FILE_EXTENSIONS,
+  isSvgFilePath,
+  textExtensionOf,
+  textFileTypeFor,
+  type NativeTextType,
+} from './text-file-types';
 
 /**
- * Native-text extensions that belong in `doc_mount_documents` (chunkable text)
- * rather than the binary blob mirror.
+ * Native-text types: what a text file is stored as in `doc_mount_documents`
+ * rather than the binary blob mirror. The list of text files is
+ * `lib/mount-index/text-file-types.ts`.
  */
-export type NativeTextType = 'markdown' | 'txt' | 'json' | 'jsonl';
+export type { NativeTextType };
 
 /**
  * Normalise a caller-supplied relative path: collapse `./` and redundant
@@ -75,24 +84,52 @@ export function isSafeRelativePath(rel: string): boolean {
 
 /**
  * Map a path's extension to a native-text file type, or null when the file is
- * binary (or otherwise not a chunkable text format).
+ * binary (or otherwise not a text format). Every text file the doc tools
+ * accept is one (`lib/mount-index/text-file-types.ts`), so a database-backed
+ * store keeps the same text files as a document that a folder-backed one
+ * keeps on disk.
  */
 export function detectNativeText(relativePath: string): NativeTextType | null {
-  const ext = path.extname(relativePath).toLowerCase();
-  switch (ext) {
-    case '.md':
-    case '.markdown':
-      return 'markdown';
-    case '.txt':
-      return 'txt';
-    case '.json':
-      return 'json';
-    case '.jsonl':
-    case '.ndjson':
-      return 'jsonl';
-    default:
-      return null;
-  }
+  return textFileTypeFor(relativePath);
+}
+
+/**
+ * Whether a standalone SVG's bytes may be kept as a text document: UTF-8 XML
+ * no larger than {@link SVG_TEXT_DOCUMENT_MAX_BYTES}. No attempt is made to
+ * tell a diagram from an icon or an illustration; the file does not record
+ * its purpose. An SVG that fails stays a blob.
+ */
+export function svgFitsAsTextDocument(bytes: Buffer): boolean {
+  if (bytes.length === 0 || bytes.length > SVG_TEXT_DOCUMENT_MAX_BYTES) return false;
+  if (!isValidUtf8(bytes)) return false;
+  // XML: an optional BOM and whitespace, then a tag, a declaration or a comment.
+  const head = bytes.subarray(0, 1024).toString('utf-8').replace(/^\uFEFF/, '').trimStart();
+  return head.startsWith('<') && /<svg[\s>]/i.test(bytes.toString('utf-8'));
+}
+
+/**
+ * The text type a file at `relativePath` with these bytes is stored as in a
+ * database-backed store, or null when it must be kept whole as a blob: not a
+ * text name, not valid UTF-8 (decoding would replace what it cannot read, and
+ * the store would hold different bytes from the ones it was given), or an SVG
+ * that {@link svgFitsAsTextDocument} refuses. Every writer that chooses
+ * between a document and a blob by the bytes asks here.
+ */
+export function textDocumentTypeOf(relativePath: string, bytes: Buffer): NativeTextType | null {
+  const type = detectNativeText(relativePath);
+  if (!type) return null;
+  if (isSvgFilePath(relativePath)) return svgFitsAsTextDocument(bytes) ? type : null;
+  return isValidUtf8(bytes) ? type : null;
+}
+
+/**
+ * Whether a text-named file whose bytes cannot be a document has no blob to
+ * fall back to. Every text kind but SVG: a standalone `.svg` that is too large
+ * or not UTF-8 is an ordinary blob (an image), while a `.md` that is not UTF-8
+ * is a text file the store cannot hold verbatim.
+ */
+export function textNameRequiresText(relativePath: string): boolean {
+  return detectNativeText(relativePath) !== null && !isSvgFilePath(relativePath);
 }
 
 /**
@@ -142,15 +179,20 @@ export function locationFileType(relativePath: string, contentFileType: ContentF
  * upload is, since the storage bridges write whole blobs (bug 260).
  */
 export function isExtractableBlobPath(relativePath: string): boolean {
-  return EXTRACTABLE_BLOB_EXTENSIONS.includes(path.extname(relativePath).toLowerCase());
+  return EXTRACTABLE_BLOB_EXTENSIONS.includes(textExtensionOf(relativePath));
 }
 
 /**
- * The extensions `isExtractableBlobPath` accepts: every `detectNativeText`
- * extension plus PDF and DOCX. A test holds it to `detectNativeText`.
+ * The extensions `isExtractableBlobPath` accepts: every text file extension
+ * (`TEXT_FILE_EXTENSIONS`, the list `detectNativeText` reads) but `.svg`,
+ * plus PDF and DOCX. A standalone SVG kept as a blob is one too large or not
+ * text (`svgFitsAsTextDocument`), so it has no text worth extracting; one
+ * that fits is a document, or is read as one from its own bytes.
  */
 export const EXTRACTABLE_BLOB_EXTENSIONS: readonly string[] = [
-  '.md', '.markdown', '.txt', '.json', '.jsonl', '.ndjson', '.pdf', '.docx',
+  ...TEXT_FILE_EXTENSIONS.filter(ext => ext !== '.svg'),
+  '.pdf',
+  '.docx',
 ];
 
 /**

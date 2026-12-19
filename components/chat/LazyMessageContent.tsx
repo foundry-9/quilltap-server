@@ -5,7 +5,7 @@ import MessageContent from './MessageContent'
 import { useImagesHidden } from '@/components/quick-hide/images-hidden-context'
 import type { RenderingPattern, DialogueDetection } from '@/lib/schemas/template.types'
 import type { MentionChipData } from './MentionChip'
-import { hasDiagramFence, type DiagramStyle } from '@/lib/markdown/diagrams'
+import { hasDiagramFence, hasDiagramImageLink, type DiagramStyle } from '@/lib/markdown/diagrams'
 
 interface LazyMessageContentProps {
   content: string
@@ -69,7 +69,8 @@ function LazyMessageContentInner({
   // A closed diagram fence must reach the React renderer: the server's HTML
   // shows it as a highlighted code block. Checked here (not only on the
   // server) because rows cached before diagrams existed carry that HTML too.
-  const hasDiagram = !!renderedHtml && hasDiagramFence(content)
+  // So must an image link to a diagram file (#768), which it draws.
+  const hasDiagram = !!renderedHtml && (hasDiagramFence(content) || hasDiagramImageLink(content))
   if (renderedHtml && !hasQtapUri && !hasMentions && !hasDiagram && !(imagesHidden && htmlHasImage)) {
     return (
       <div

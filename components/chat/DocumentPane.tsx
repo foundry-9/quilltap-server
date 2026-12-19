@@ -51,6 +51,7 @@ import type { ActiveDocument, DocumentMode, FocusRequest } from './hooks/useDocu
 import type { DocumentChangeOrigin } from './hooks/document-saver'
 import { documentEditorKind, documentTypeLabel, focusLineInText } from './document-editor-kind'
 import { DOCUMENT_EDITOR_NODES, frontmatterLineCount } from './markdown-source-lines'
+import DocumentDiagramEditor from './DocumentDiagramEditor'
 import dynamic from 'next/dynamic'
 
 /**
@@ -859,6 +860,17 @@ export default function DocumentPane({
             </div>
           )}
         </LexicalComposer>
+      ) : editorKind === 'diagram' ? (
+        /* A diagram file: its drawing above, its source below (#768). The
+         * source's bytes go straight to and from the store. */
+        <DocumentDiagramEditor
+          filePath={document.filePath}
+          content={document.content}
+          onContentChange={handleSourceChange}
+          onBlur={onBlur}
+          onScroll={handleScroll}
+          scrollContainerRef={scrollContainerRef}
+        />
       ) : codeLanguage ? (
         /* JSON and CSS: the code editor, which highlights them and hands back
          * exactly the bytes it was given. A change from outside (a character's

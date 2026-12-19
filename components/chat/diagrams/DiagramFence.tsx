@@ -1,7 +1,8 @@
 'use client'
 
 /**
- * DiagramFence — the one door for "is this fenced block a diagram?".
+ * DiagramFence — the one door for "is this fenced block a diagram?", and for
+ * drawing a diagram file's source (`DiagramFile`, #768).
  *
  * Every Markdown surface that draws diagrams (the Salon's `MessageContent`,
  * the Scriptorium's `MarkdownDocumentView`, the help reader) calls
@@ -11,13 +12,18 @@
  * newline trim, and it is the only importer of `DiagramBlock`
  * (`diagram-fence-chokepoint.test.ts`).
  *
+ * A diagram file (`flow.mmd`, `graph.dot`, `logo.svg`) is drawn the same way
+ * by `DiagramFile`: its engine is read from its name (`diagramEngineForPath`),
+ * never guessed from its text, and an SVG goes through `sanitize-svg.ts` like
+ * a fenced one.
+ *
  * A host that must not pull the drawing code into its own chunk loads the
- * default export with `next/dynamic`, and only when its Markdown has a diagram
- * fence (`hasDiagramFence`).
+ * default export (or `DiagramFile`) with `next/dynamic`, and only when its
+ * Markdown has a diagram fence (`hasDiagramFence`) or it shows a diagram file.
  */
 
 import type { ReactElement, ReactNode } from 'react'
-import { diagramEngineFor, type DiagramStyle } from '@/lib/markdown/diagrams'
+import { diagramEngineFor, diagramEngineForPath, type DiagramStyle } from '@/lib/markdown/diagrams'
 import { DiagramBlock } from './DiagramBlock'
 
 export interface DiagramFenceOptions {
@@ -79,4 +85,33 @@ export interface DiagramFenceProps extends DiagramFenceOptions {
 /** `renderDiagramFence` as a component, for hosts that load this module lazily. */
 export default function DiagramFence({ preChildren, fallback, style, streaming }: DiagramFenceProps) {
   return renderDiagramFence(preChildren, { style, streaming }) ?? <>{fallback}</>
+}
+
+export interface DiagramFileProps {
+  /** The file's path or name (or a link's URL): its extension picks the engine. */
+  path: string
+  /** The file's source text. */
+  source: string
+  /** How Mermaid and Graphviz are drawn. Surfaces outside the Salon pass `'clean'`. */
+  style: DiagramStyle
+  /** What to show when the path names no diagram engine. */
+  fallback?: ReactNode
+}
+
+/**
+ * A diagram file's source, drawn by the engine its name names. Null (or the
+ * fallback) when the name is not a diagram file's.
+ */
+export function DiagramFile({ path, source, style, fallback = null }: DiagramFileProps) {
+  const engine = diagramEngineForPath(path)
+  if (!engine) return <>{fallback}</>
+  return (
+    <DiagramBlock
+      engine={engine}
+      language={engine}
+      source={source.replace(/\n$/, '')}
+      style={style}
+      streaming={false}
+    />
+  )
 }

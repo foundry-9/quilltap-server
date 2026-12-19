@@ -3,7 +3,8 @@
 /**
  * A document-store file shown read-only, in whichever viewer its kind takes
  * (`documentPreviewKind`): images and PDFs from the file's raw bytes,
- * Markdown and text from its UTF-8 read, a `.docx` from the server's HTML
+ * Markdown and text from its UTF-8 read, a diagram file (`.svg`, `.mmd`,
+ * `.dot`, …) from its UTF-8 read, drawn (#768), a `.docx` from the server's HTML
  * rendering, anything else as metadata and a download.
  *
  * `DocumentViewer` is the body alone, so the Salon's Document pane can host
@@ -34,6 +35,10 @@ import FilePreviewFallback from '@/components/files/FilePreview/FilePreviewFallb
 const FilePreviewPdf = dynamic(() => import('@/components/files/FilePreview/FilePreviewPdf'), {
   ssr: false,
   loading: () => <div className="animate-pulse qt-text-secondary p-6">Loading PDF viewer…</div>,
+})
+const DiagramFileView = dynamic(() => import('@/components/files/FilePreview/DiagramFileView'), {
+  ssr: false,
+  loading: () => <div className="qt-diagram-file-status qt-diagram-file-status--loading">Unrolling the diagram…</div>,
 })
 const FilePreviewText = dynamic(() => import('@/components/files/FilePreview/FilePreviewText'), {
   ssr: false,
@@ -77,7 +82,7 @@ export function DocumentViewer({ entry }: { entry: ViewableEntry }) {
       ).then(
         (r) => r.content,
       ),
-    enabled: kind === 'markdown' || kind === 'text',
+    enabled: kind === 'markdown' || kind === 'text' || kind === 'diagram',
   })
   const rendered = useQuery({
     queryKey: queryKeys.mountPoints.rendered(entry.mountPointId, entry.relativePath),
@@ -100,6 +105,15 @@ export function DocumentViewer({ entry }: { entry: ViewableEntry }) {
           html={rendered.data ?? null}
           isLoading={rendered.isLoading}
           error={rendered.error ? apiErrorMessage(rendered.error, 'The document would not open') : null}
+        />
+      )
+    case 'diagram':
+      return (
+        <DiagramFileView
+          path={entry.relativePath}
+          content={text.data ?? null}
+          isLoading={text.isLoading}
+          error={text.error ? apiErrorMessage(text.error, 'The diagram would not open') : null}
         />
       )
     case 'markdown':

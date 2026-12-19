@@ -43,6 +43,7 @@ import { assertBasePathAvailable, BasePathUnavailableError } from '@/lib/mount-i
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isTextFilePath } from '@/lib/mount-index/text-file-types';
 
 const logger = createServiceLogger('DocEdit:PathResolver');
 
@@ -1179,42 +1180,9 @@ export async function getAccessibleMountPoints(
 
 /**
  * Check if a file path points to a text-like file (safe to read/write as text).
- * Rejects binary files like images, PDFs, etc.
+ * Rejects binary files like images, PDFs, etc. The list is the one text-file
+ * door, `lib/mount-index/text-file-types.ts`, diagram files included (#768).
  */
 export function isTextFile(filePath: string): boolean {
-  const allowedExtensions = new Set([
-    '.md',
-    '.markdown',
-    '.txt',
-    '.json',
-    '.jsonl',
-    '.ndjson',
-    '.yaml',
-    '.yml',
-    '.xml',
-    '.html',
-    '.htm',
-    '.css',
-    '.js',
-    '.ts',
-    '.jsx',
-    '.tsx',
-    '.py',
-    '.rb',
-    '.sh',
-    '.bash',
-    '.zsh',
-    '.csv',
-    '.toml',
-    '.ini',
-    '.cfg',
-    '.conf',
-    '.log',
-    '.env',
-    '.gitignore',
-    '.editorconfig',
-  ]);
-
-  const ext = path.extname(filePath).toLowerCase();
-  return allowedExtensions.has(ext);
+  return isTextFilePath(filePath);
 }

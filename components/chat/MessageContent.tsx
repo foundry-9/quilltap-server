@@ -29,6 +29,8 @@ import {
 import { linkifyBareQtapUris } from '@/lib/chat/qtap-linkify'
 import { isQtapUri } from '@/lib/doc-edit/qtap-uri'
 import { QtapLink } from '@/components/qtap/QtapLink'
+import DiagramLink, { paragraphHoldsDiagramLink } from '@/components/chat/diagrams/DiagramLink'
+import { isDiagramLinkTarget } from '@/lib/markdown/diagrams'
 import { HiddenInlineImage, useImagesHidden } from '@/components/quick-hide/images-hidden-context'
 import { MentionChipsContext, withMentionChips, type MentionChipData } from '@/components/chat/MentionChip'
 import { rehypeMentionMarkers } from '@/lib/chat/mention-markers'
@@ -347,7 +349,12 @@ export default function MessageContent({
     },
     // Paragraph - CSS handles spacing; custom behavior is dialogue detection,
     // whole-line (line-scoped) styling, and inline roleplay pattern processing.
-    p({ children }) {
+    p({ children, node }) {
+      // A diagram image link draws block content, which a <p> may not hold.
+      if (diagramStyle && paragraphHoldsDiagramLink(node)) {
+        const { content } = renderLineBlock(children, compiledRules)
+        return <div className="qt-diagram-link-block">{content}</div>
+      }
       const textContent = extractTextContent(children)
       const isDialogue = isDialogueParagraph(textContent, dialogueConfig)
       const { className: lineClass, content } = renderLineBlock(children, compiledRules)
@@ -437,6 +444,11 @@ export default function MessageContent({
     // blob API. Absolute URLs, data URIs, and paths under the existing /api
     // tree pass through untouched.
     img({ src, alt, title, ...props }) {
+      // An image whose target is a diagram file at a qtap:// address or a
+      // URL is drawn as the diagram (#768); the server reads its source.
+      if (diagramStyle && typeof src === 'string' && isDiagramLinkTarget(src)) {
+        return <DiagramLink href={src} alt={alt || undefined} style={diagramStyle} />
+      }
       let resolvedSrc = typeof src === 'string' ? src : ''
       if (
         blobMountPointId &&

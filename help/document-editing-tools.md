@@ -137,6 +137,18 @@ Quilltap treats JSON files as structured data.
 - **`.jsonl` and `.ndjson`** (one JSON value per line): reads return a list of lines. Each entry has `line` and either `value` or `error`, so one bad line does not spoil the others. Writes need an array, one line per element.
 - **`doc_str_replace`** works on the raw text of a JSON file. For changes to keys and values, writing the whole object with `doc_write_file` is safer.
 
+## Diagram Files
+
+A diagram can be a file of its own: a `.mmd` or `.mermaid` file (Mermaid), a `.dot` or `.gv` file (Graphviz) or an `.svg` file (a freeform drawing). The file holds only the diagram's code. The tools treat it as text:
+
+- `doc_write_file` creates or replaces it, `doc_read_file` reads it, and `doc_str_replace` and `doc_insert_text` change part of it. This works in both kinds of store.
+- `doc_grep` searches inside it. Semantic search does not, because a diagram file is not embedded.
+- `doc_copy_file`, `doc_move_file` and `doc_delete_file` work as for any file.
+- `doc_open_document` opens it beside the chat, where it is drawn above its code. With `create: true` it makes a new, empty diagram file.
+- `doc_read_frontmatter`, `doc_update_frontmatter`, `doc_read_heading` and `doc_update_heading` refuse it, because a diagram has no front matter or headings.
+
+To show a diagram file in a reply, a character can write an image link to it, such as `![Flow](qtap://Notes/flow.mmd)`. See [Diagrams](diagrams.md).
+
 ## Curly Quotes and Dashes in Edits
 
 Characters often write curly quotes and long dashes, and Quilltap saves their text as written. Later, a character may quote a sentence back using plain straight quotes. To avoid failed edits over this, `doc_str_replace` and `doc_insert_text` work in two steps:

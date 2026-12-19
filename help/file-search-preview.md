@@ -40,9 +40,10 @@ Click a file's name, or choose **Open** from its **⋮** menu. The file opens in
 
 | Type of file | What you see |
 |---|---|
-| Images | The picture |
+| Images | The picture. An `.svg` larger than 1 MB, or one that is not text, also shows as a picture |
 | PDFs | The document, page by page |
 | Markdown | Formatted text: headings, emphasis, lists, tables and links |
+| Diagram files (`.mmd`, `.mermaid`, `.dot`, `.gv`, `.svg`) | The diagram, drawn in the **Clean** style, with **View source** to see its code. See [Diagrams](diagrams.md) |
 | Plain text, JSON and code | The text as text |
 | Word documents (`.docx`) | A reading copy. Headings, emphasis, lists, tables and links are kept. Fine typography is not |
 | Anything else | The file's details and a **Download** button |
@@ -53,7 +54,7 @@ In a Markdown file, a link to a web page or an email address opens in a new tab,
 
 Mathematical notation in Markdown files is displayed as formulas. See [Mathematical Notation](math-notation.md).
 
-Diagram blocks (`mermaid`, `dot`, `graphviz` and `svg`) in Markdown files are drawn as pictures, in the **Clean** style, with the same buttons and full-window viewer as in the Salon. See [Diagrams](diagrams.md).
+Diagram blocks (`mermaid`, `dot`, `graphviz` and `svg`) in Markdown files are drawn as pictures, in the **Clean** style, with the same buttons and full-window viewer as in the Salon. So is an image link to a diagram file at a `qtap://` address or a web address, such as `![Flow](qtap://Notes/flow.mmd)`. See [Diagrams](diagrams.md).
 
 To save a copy, choose **Download** from the file's **⋮** menu, or click **Download** in the viewer.
 

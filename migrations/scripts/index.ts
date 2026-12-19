@@ -341,6 +341,8 @@ import { dropResurrectedColumnsMigration } from './drop-resurrected-columns-v1';
 import { rebuildGroupJoinTablesNotNullIdMigration } from './rebuild-group-join-tables-not-null-id-v1';
 // Rebuild tables whose columns differ from a new instance's, respell indexes, drop quilltap_meta and idx_doc_mount_folders_mp
 import { normalizeUpgradedSchemaMigration } from './normalize-upgraded-schema-v1';
+// Scriptorium: standalone .svg blobs in database stores become text documents (#768)
+import { convertSvgBlobsToDocumentsMigration } from './convert-svg-blobs-to-documents-v1';
 // Impersonated lines: impersonationVoiceRewrite (on/off) → impersonationVoiceMode (off / ask / always)
 import { impersonationVoiceModeMigration } from './impersonation-voice-mode';
 // Add textReplacementsEnabled column to chat_settings (Layer 1.5 master toggle)
@@ -1155,6 +1157,8 @@ export const migrations: Migration[] = [
   rebuildGroupJoinTablesNotNullIdMigration,
   // Upgraded instances: tables, indexes and leftovers brought to a new instance's statements
   normalizeUpgradedSchemaMigration,
+  // Scriptorium: standalone .svg blobs in database stores become documents (#768)
+  convertSvgBlobsToDocumentsMigration,
 ];
 
 export {
@@ -1674,5 +1678,6 @@ export {
   dropResurrectedColumnsMigration,
   rebuildGroupJoinTablesNotNullIdMigration,
   normalizeUpgradedSchemaMigration,
+  convertSvgBlobsToDocumentsMigration,
 };
 

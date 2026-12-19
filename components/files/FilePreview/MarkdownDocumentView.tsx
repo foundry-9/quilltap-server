@@ -14,7 +14,7 @@
  */
 
 import { useCallback, useMemo } from 'react'
-import ReactMarkdown from 'react-markdown'
+import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
@@ -22,6 +22,8 @@ import type { Components } from 'react-markdown'
 import { REMARK_MATH_OPTIONS, normalizeMathDelimiters } from '@/lib/markdown/math'
 import { QtapLink } from '@/components/qtap/QtapLink'
 import { renderDiagramFence } from '@/components/chat/diagrams/DiagramFence'
+import DiagramLink, { paragraphHoldsDiagramLink } from '@/components/chat/diagrams/DiagramLink'
+import { isDiagramLinkTarget } from '@/lib/markdown/diagrams'
 import type { FileInfo } from '../types'
 
 function isQtapHref(href: string): boolean {
@@ -309,6 +311,17 @@ export default function MarkdownDocumentView({
         </a>
       )
     },
+    // An image whose target is a diagram file at a qtap:// address or a URL
+    // is drawn as the diagram (#768); the server reads its source.
+    img: ({ src, alt, node: _node, ...restProps }) =>
+      typeof src === 'string' && isDiagramLinkTarget(src)
+        ? <DiagramLink href={src} alt={alt || undefined} style="clean" />
+        : <img src={typeof src === 'string' ? src : undefined} alt={alt || ''} {...restProps} />,
+    // A drawing is block content, which a <p> may not hold.
+    p: ({ children, node, ...restProps }) =>
+      paragraphHoldsDiagramLink(node)
+        ? <div className="qt-diagram-link-block">{children}</div>
+        : <p {...restProps}>{children}</p>,
     // A closed diagram fence is drawn; any other fence stays a plain block.
     pre: ({ children, node: _node, ...restProps }) =>
       renderDiagramFence(children, { style: 'clean' }) ?? <pre {...restProps}>{children}</pre>,
@@ -336,6 +349,9 @@ export default function MarkdownDocumentView({
         <ReactMarkdown
           remarkPlugins={[remarkGfm, [remarkMath, REMARK_MATH_OPTIONS]]}
           rehypePlugins={[rehypeKatex]}
+          // The default URL sanitizer drops `qtap://`, which the links
+          // (QtapLink) and diagram images (DiagramLink) here need.
+          urlTransform={(url) => (isQtapHref(url) ? url : defaultUrlTransform(url))}
           components={markdownComponents}
         >
           {normalizeMathDelimiters(parsed.content)}

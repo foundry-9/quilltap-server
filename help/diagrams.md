@@ -6,7 +6,7 @@ url: /aurora/:id?section=abilities
 
 > **[Open this page in Quilltap](/aurora)**
 
-A character can draw a diagram in the middle of a conversation: a flowchart, a family tree, a map of who knows whom, a floor plan. The Salon (Quilltap's chat screen) shows it as a picture instead of a block of code. The same drawing also appears when the diagram is in a Markdown document you read in the Scriptorium or in Document Mode, and in help pages. This page explains how to let a character draw, what kinds of drawing are possible, and how to enlarge, copy or save one.
+A character can draw a diagram in the middle of a conversation: a flowchart, a family tree, a map of who knows whom, a floor plan. The Salon (Quilltap's chat screen) shows it as a picture instead of a block of code. The same drawing also appears when the diagram is in a Markdown document you read in the Scriptorium or in Document Mode, and in help pages. A diagram can also be a file of its own in a document store, which a character can create and edit like any other document. This page explains how to let a character draw, what kinds of drawing are possible, how diagram files work, and how to enlarge, copy or save a drawing.
 
 ## Let a Character Draw
 
@@ -77,6 +77,64 @@ A freeform drawing ignores the drawing style. For safety, Quilltap strips anythi
 
 Styles on the shapes of a freeform drawing can set colors, lines, lettering and similar details, but not where the drawing sits on the page or how large it is. Quilltap sizes every drawing to fit its frame.
 
+## Diagram Files
+
+A diagram does not have to live inside a message or a Markdown document. It can be a file of its own in a document store (a collection of files in the Scriptorium), so you can keep it, link to it and change it without rewriting the document around it.
+
+A diagram file is a text file whose name says which kind of diagram it is:
+
+| File name ends in | Kind of diagram |
+|---|---|
+| `.mmd` or `.mermaid` | Mermaid (flowcharts, sequences, timelines and the rest) |
+| `.dot` or `.gv` | Graphviz (networks of connections) |
+| `.svg` | A freeform drawing |
+
+The file holds only the diagram's code, with no fence around it. For example, a file named `kettle.mmd` might contain:
+
+```
+flowchart TD
+  A[Fill the kettle] --> B[Boil]
+```
+
+### Making and Changing Diagram Files
+
+A character with the document tools can create a diagram file with `doc_write_file`, read it with `doc_read_file`, change part of it with `doc_str_replace` or `doc_insert_text`, search it with `doc_grep`, and copy, move or delete it like any other file. It can also open one beside the chat with `doc_open_document`, which creates the file when it does not exist yet. A character that has **Draws diagrams** turned on is told that diagram files exist. See [Document Editing Tools](document-editing-tools.md).
+
+You can do the same yourself: upload a diagram file to a store, or open it in Document Mode and edit it.
+
+The tools that work with Markdown front matter and headings (`doc_read_frontmatter`, `doc_update_frontmatter`, `doc_read_heading` and `doc_update_heading`) refuse diagram files, because a diagram has neither.
+
+### Seeing a Diagram File
+
+- **In the Scriptorium**, open the file from a store. The viewer draws it, with the usual buttons, including **View source**.
+- **In Document Mode**, the drawing appears at the top of the pane and the code below it. Edit the code and the drawing catches up a moment after you stop typing. If a character changes the file while it is open, the code and the drawing both update.
+
+Diagram files are always drawn in the **Clean** style.
+
+### Linking to a Diagram File
+
+In a message or a Markdown document, write an image link whose address is the diagram file, and the diagram is drawn where the link is:
+
+```
+![How the kettle boils](qtap://Kitchen%20Notes/diagrams/kettle.mmd)
+```
+
+The address can be a `qtap://` address of a file in one of your stores (see [Document Editing Tools](document-editing-tools.md) for how these addresses are written), or a web address (`https://…`) of a diagram file on the internet. Quilltap reads the file for you: a web address is fetched by the Quilltap server, never by your browser, and only from public internet addresses. A linked diagram can be at most 1 MB.
+
+If the file cannot be read (the address is wrong, the file is gone, or the website does not answer), the link's text is shown instead of the drawing.
+
+A link to a diagram file by a relative path, such as `![](../diagrams/flow.mmd)`, is not drawn.
+
+### Search and Memory
+
+A diagram file is not split into pieces for search, and no embedding is made of it, because its code says little in words. So a character's semantic search does not find it, and the search bar's **Documents** search finds it only by its name. `doc_grep` still searches its text.
+
+### SVG Files
+
+Every `.svg` file of up to 1 MB that is ordinary text is kept as a diagram file, whether it is a diagram, an icon or an illustration. A larger `.svg`, or one that is not text, is kept as a picture and cannot be edited as text.
+
+When you upgrade to this version, Quilltap turns the `.svg` files already in your database-backed stores into diagram files by the same rule. Each keeps its name, its place and its description, and anything that showed it as a picture still does.
+
 ## Links and Pictures in Diagrams
 
 Diagrams do not load pictures from the web. A Mermaid image shape that points to a web address is left out of the drawing, and the rest of the diagram is drawn as usual. A picture written into the diagram's code itself (a `data:` address) is still shown.
@@ -120,7 +178,9 @@ A diagram block is drawn as a picture in these places:
 
 Every one of these has the same buttons and the same full-window viewer. A diagram that cannot be drawn shows its code under the same note as in the Salon.
 
-Other places show a diagram block as code: the Brahma Console, the help chat, the theme editor's assistant, and the thinking a model shows before its reply. A separate diagram file (`.mmd`, `.dot` or `.gv`) also shows as text. An `.svg` file previews as a picture.
+Other places show a diagram block as code: the Brahma Console, the help chat, the theme editor's assistant, and the thinking a model shows before its reply.
+
+Diagram files (`.mmd`, `.dot`, `.svg` and the rest) are drawn when you open them in the Scriptorium or in Document Mode, and wherever a message or a Markdown document links to one as an image. See **Diagram Files** above.
 
 ## Whose Drawing Style Applies
 
@@ -157,6 +217,18 @@ Check these causes:
 - **The language name is wrong.** The first line of the block must name `mermaid`, `dot`, `graphviz` or `svg`.
 - **The block is unclosed or is inside another block.** A block with no closing line of backticks, or one quoted inside a longer block (as the examples on this page are), stays code.
 
+### A linked diagram file shows as its link text
+
+Quilltap could not read the file. Check that the address is right, that the file still exists, and that the store it names is enabled. A web address must be public, must answer, and must name a diagram file of no more than 1 MB. A `qtap://` address that uses `self` cannot be read here; name the store instead.
+
+### A character's doc_read_heading or doc_update_frontmatter refuses a diagram file
+
+That is expected. Diagram files have no headings or front matter. The character should use `doc_read_file`, `doc_str_replace` or `doc_insert_text`.
+
+### An .svg file opens as a picture and cannot be edited
+
+It is larger than 1 MB, or it is not plain text, so Quilltap keeps it as a picture. See **SVG Files** above.
+
 ### Do diagrams count as images for Quick-Hide?
 
 No. The **Salon Images** filter in Quick-Hide leaves diagrams alone, because they are drawn on the page and are not pictures. See [Quick-Hide](quick-hide.md).
@@ -174,7 +246,8 @@ Characters with help tools enabled can navigate directly to this page:
 ## Related Pages
 
 - [Editing Characters](character-editing.md) — the Abilities section, where drawing is allowed
-- [Searching and Previewing Files](file-search-preview.md) — file previews, which draw diagrams in Markdown files
+- [Searching and Previewing Files](file-search-preview.md) — file previews, which draw diagram files and the diagrams in Markdown files
+- [Document Editing Tools](document-editing-tools.md) — how a character makes and changes diagram files
 - [Conversation Records and Search](scriptorium.md) — Document Mode and its reading view
 - [Mathematical Notation](math-notation.md) — the Salon's other formatting feature
 - [Quick-Hide](quick-hide.md) — filters for what the Salon shows

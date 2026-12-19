@@ -1187,5 +1187,9 @@ module.exports = [
   {
     "id": "normalize-upgraded-schema-v1",
     "description": "Rebuild tables whose columns differ from a new instance's, respell indexes, drop quilltap_meta and idx_doc_mount_folders_mp"
+  },
+  {
+    "id": "convert-svg-blobs-to-documents-v1",
+    "description": "Scriptorium: standalone .svg blobs in database stores become text documents (#768)"
   }
 ];

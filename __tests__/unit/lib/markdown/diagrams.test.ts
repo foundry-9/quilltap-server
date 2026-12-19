@@ -10,6 +10,8 @@ import {
   diagramEngineFor,
   diagramStyleOrDefault,
   hasDiagramFence,
+  hasDiagramImageLink,
+  isDiagramLinkTarget,
 } from '@/lib/markdown/diagrams'
 
 describe('diagramEngineFor', () => {
@@ -108,5 +110,29 @@ describe('hasDiagramFence', () => {
 
   it('handles empty input', () => {
     expect(hasDiagramFence('')).toBe(false)
+  })
+})
+
+describe('diagram image links (#768)', () => {
+  it.each([
+    ['qtap://Notes/diagrams/flow.mmd', true],
+    ['qtap://Notes/graph.dot#top', true],
+    ['https://example.com/logo.svg', true],
+    ['http://example.com/g.gv?raw=1', true],
+    ['https://example.com/photo.png', false],
+    ['../diagrams/flow.mmd', false],
+    ['data:image/svg+xml;base64,AAAA', false],
+    ['ftp://example.com/flow.mmd', false],
+    ['', false],
+  ])('%s → %s', (src, expected) => {
+    expect(isDiagramLinkTarget(src)).toBe(expected)
+  })
+
+  it('finds an image link to a diagram file, and only that', () => {
+    expect(hasDiagramImageLink('See ![the flow](qtap://Notes/flow.mmd) above.')).toBe(true)
+    expect(hasDiagramImageLink('![logo](<https://example.com/logo.svg>)')).toBe(true)
+    expect(hasDiagramImageLink('A [link](qtap://Notes/flow.mmd), not an image.')).toBe(false)
+    expect(hasDiagramImageLink('![photo](https://example.com/cat.png)')).toBe(false)
+    expect(hasDiagramImageLink('![rel](diagrams/flow.mmd)')).toBe(false)
   })
 })

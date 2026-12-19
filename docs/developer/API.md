@@ -663,6 +663,7 @@ These actions use the same document core as the chat-scoped document actions (`l
 - `recent-documents` draws on `chat_documents` history, dedupes by file identity and drops `project`-scoped rows.
 - `open-document` with no `filePath` creates a collision-safe "Untitled Document.md" in `targetFolder`. The answer's `document.mountPoint` is always the store id, whatever reference was sent, so a tab survives a store rename; `mountPointName` is the current name. A read-only store file comes back with a `viewer` instead of editable content. A named file that is missing is a `404`.
 - `resolve-document` backs `qtap://` links rendered outside any chat (`components/providers/qtap-link-provider.tsx`). It answers `{ exists, kind, mountPointId }`; an unresolvable path (including `self`) is `{ exists: false, kind: 'other', mountPointId: null }`.
+- `read-diagram-source` takes `{ href }`, a Markdown image link's target, and answers `{ engine, source }`: the source text of the diagram file (`.svg`, `.mmd`, `.mermaid`, `.dot`, `.gv`) it names, so the Salon and the Scriptorium can draw `![flow](qtap://Notes/flow.mmd)` as the diagram (#768). A `qtap://` target is resolved and read as the operator; an `http(s)` URL is fetched on the server through `safeFetch` (public addresses only), never by the browser. The source is capped at 1 MB. A link that is not a diagram file's, too large or not UTF-8 is a `422`, one that names nothing readable a `404`, a failed or refused fetch a `502`; `code` says which (`not-a-diagram-link`, `too-large`, `not-text`, `not-found`, `fetch-failed`), and the renderer then shows the plain link.
 - `write-document` is mtime-checked: `409` when the file changed since it was read, `400` for a read-only store file. Writes to a document store schedule re-index, embedding and a stats refresh.
 - `rename-document` keeps the directory, inherits the old extension and rejects separators; `409` if the destination exists.
 - A write, create, rename or delete refused because the store is disabled or being converted is a `423` with the store's reason in `error` (`lib/documents/operator-doc-http.ts`), because `409` already means a content or name conflict on these routes.
@@ -1518,7 +1519,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `aa4d304777264270e1ed3099c8ec1a6d5ebb328e176d5b89d1e0188585cdf3ab`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `73bbc6005e11e893ae72a5fa1830a5a76fc40daa464982aa3f42cf2cb71e04dc`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -2440,6 +2441,7 @@ Document Mode operations on open documents (here the chat-less editor), not the 
 | GET | `accessible-stores` | read | List every enabled document store and the General library for the document picker |  | json |
 | POST | `delete-document` | destructive | Delete a document's file |  | json |
 | POST | `open-document` | write | Open a document, or create a blank one when no path is given, and record it in recent history |  | json |
+| POST | `read-diagram-source` | read | Read the source of a diagram file a Markdown image links to: a qtap:// target as the operator, or an http(s) URL fetched on the server with a byte cap |  | json |
 | POST | `read-document` | read | Read a document's content for the editor |  | json |
 | POST | `recent-documents` | read | List recently opened documents across all chats |  | json |
 | POST | `rename-document` | write | Rename a document's file and update recent history |  | json |

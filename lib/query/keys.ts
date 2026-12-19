@@ -504,6 +504,8 @@ export const queryKeys = {
     all: ['documents'] as const,
     accessibleStores: () => ['documents', 'accessible-stores'] as const,
     recentDocuments: () => ['documents', 'recent-documents'] as const,
+    /** The source of a diagram file a Markdown image links to (`?action=read-diagram-source`, #768). */
+    diagramSource: (href: string) => ['documents', 'diagram-source', href] as const,
   },
   files: {
     all: ['files'] as const,

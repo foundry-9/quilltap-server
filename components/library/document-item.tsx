@@ -21,6 +21,7 @@ export const KIND_ICONS: Record<PreviewKind, IconName> = {
   pdf: 'file',
   docx: 'file',
   markdown: 'book',
+  diagram: 'layers',
   text: 'file',
   unsupported: 'file',
 }

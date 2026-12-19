@@ -6,7 +6,7 @@
 
 import path from 'path';
 import { isTextFile, statResolvedFile, type ResolvedPath } from '@/lib/doc-edit';
-import { detectNativeText } from '@/lib/mount-index/path-utils';
+import { isSvgFilePath } from '@/lib/mount-index/text-file-types';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { DocumentViewTarget } from '@/lib/folder-browser/document-actions';
 
@@ -20,16 +20,16 @@ import type { DocumentViewTarget } from '@/lib/folder-browser/document-actions';
  */
 export async function viewTargetFor(resolved: ResolvedPath): Promise<DocumentViewTarget | null> {
   if (!resolved.mountPointId) return null;
-  // A database store saves only native text (.md, .txt, .json, .jsonl), so
-  // any other text kind there (.yaml, .html, …) is shown, not edited.
-  const editable = resolved.mountType === 'database'
-    ? !!detectNativeText(resolved.relativePath)
-    : isTextFile(resolved.relativePath);
-  if (editable) return null;
+  // Both kinds of store keep the same text files as documents (#768), so one
+  // list decides. The exception is a standalone SVG a database store kept as
+  // a blob (too large, or not text): it is an image to look at.
+  const maybeSvgBlob = resolved.mountType === 'database' && isSvgFilePath(resolved.relativePath);
+  if (isTextFile(resolved.relativePath) && !maybeSvgBlob) return null;
   const link = await getRepositories().docMountFileLinks.findByMountPointAndPath(
     resolved.mountPointId,
     resolved.relativePath,
   );
+  if (maybeSvgBlob && link?.fileType !== 'blob') return null;
   if (link) {
     return {
       mountPointId: resolved.mountPointId,

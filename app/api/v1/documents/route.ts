@@ -14,6 +14,7 @@
  * POST /api/v1/documents?action=open-document     - read a document, or create a blank one
  * POST /api/v1/documents?action=read-document     - read file content for the editor
  * POST /api/v1/documents?action=resolve-document  - does a qtap:// target exist, and what is it (#248)
+ * POST /api/v1/documents?action=read-diagram-source - the source of a diagram file an image links to (#768)
  * POST /api/v1/documents?action=write-document    - write file content (mtime-checked)
  * POST /api/v1/documents?action=rename-document   - rename the underlying file
  * POST /api/v1/documents?action=delete-document   - delete the underlying file
@@ -52,6 +53,7 @@ import {
   type DocumentHttpLog,
 } from '@/lib/documents/operator-doc-http';
 import { getErrorMessage } from '@/lib/error-utils';
+import { readDiagramLinkSource } from '@/lib/documents/diagram-link-source';
 import { MAX_RECENT_DOCUMENTS, STANDALONE_CHAT_ID } from '@/lib/chat-documents/constants';
 import { recordedMountPoint, storeNameLookup } from '@/lib/chat-documents/store-ref';
 import { API } from '@/lib/api/contract';
@@ -77,6 +79,9 @@ const renameDocumentSchema = z.object({
 });
 
 const deleteDocumentSchema = z.object(documentTargetFields(standaloneScopeSchema));
+
+/** A Markdown image link's target: a `qtap://` or `http(s)` address of a diagram file. */
+const readDiagramSourceSchema = z.object({ href: z.string().min(1).max(4096) });
 
 /** How this route's log lines name the file. No chat to attribute them to. */
 const STANDALONE_LOG: DocumentHttpLog = { subject: 'standalone document' };
@@ -249,6 +254,28 @@ async function handleResolveDocument(
   }
 }
 
+/**
+ * The source of the diagram file a Markdown image links to (#768): a qtap://
+ * target read as the operator, or an http(s) URL fetched on the server through
+ * `safeFetch` (never by the browser), capped in size. A link that cannot be
+ * read is a 404 or 422 the renderer answers by showing the plain link.
+ */
+async function handleReadDiagramSource(
+  req: NextRequest,
+  _ctx: RequestContext,
+): Promise<NextResponse> {
+  const body = await req.json();
+  const { href } = readDiagramSourceSchema.parse(body);
+  const answer = await readDiagramLinkSource(href);
+  if (answer.ok) {
+    logger.debug('read-diagram-source', { href, engine: answer.engine, length: answer.source.length });
+    return successResponse({ engine: answer.engine, source: answer.source });
+  }
+  logger.debug('read-diagram-source refused', { href, reason: answer.reason });
+  const status = answer.reason === 'not-found' ? 404 : answer.reason === 'fetch-failed' ? 502 : 422;
+  return errorResponse(answer.message, status, { code: answer.reason });
+}
+
 /** Write file content from the standalone editor (mtime-checked, no Librarian). */
 async function handleWriteDocument(
   req: NextRequest,
@@ -384,6 +411,7 @@ export const POST = createContextHandler(
     'open-document': handleOpenDocument,
     'read-document': handleReadDocument,
     'resolve-document': handleResolveDocument,
+    'read-diagram-source': handleReadDiagramSource,
     'write-document': handleWriteDocument,
     'rename-document': handleRenameDocument,
     'delete-document': handleDeleteDocument,

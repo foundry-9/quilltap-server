@@ -34,6 +34,7 @@
 
 import { parseFrontmatter } from '@/lib/doc-edit/markdown-parser';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
+import { isDiagramFilePath } from '@/lib/markdown/diagrams';
 
 export interface DocumentPolicy {
   /** Embed for semantic retrieval. Default true. */
@@ -124,11 +125,23 @@ export const CLOSED_DOCUMENT_POLICY: DocumentPolicy = {
 };
 
 /**
+ * What a diagram file gets: characters read and edit it with the doc tools
+ * (and `doc_grep` searches it), but its source is never embedded.
+ */
+export const DIAGRAM_FILE_POLICY: DocumentPolicy = {
+  embed: false,
+  characterRead: true,
+  characterWrite: true,
+};
+
+/**
  * The policy of the file at `relativePath`: the one door for the link flags.
  *
  *   - Under a store's `Disguises/` folder (any depth, any file type): closed
  *     ({@link CLOSED_DOCUMENT_POLICY}).
  *   - Markdown with content: its frontmatter ({@link policyFromContent}).
+ *   - A diagram file (`.svg`, `.mmd`, `.dot`, …): open to characters, never
+ *     embedded ({@link DIAGRAM_FILE_POLICY}; #768).
  *   - Anything else: the permissive default.
  *
  * `fileType` is the location's file type (`'markdown'`, `'txt'`, `'blob'`, …);
@@ -141,5 +154,6 @@ export function policyFor(
 ): DocumentPolicy {
   if (isUnderDisguisesFolder(relativePath)) return { ...CLOSED_DOCUMENT_POLICY };
   if (fileType === 'markdown' && typeof content === 'string') return policyFromContent(content);
+  if (isDiagramFilePath(relativePath)) return { ...DIAGRAM_FILE_POLICY };
   return { ...DEFAULT_DOCUMENT_POLICY };
 }

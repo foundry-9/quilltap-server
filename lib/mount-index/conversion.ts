@@ -25,7 +25,7 @@ import { sha256OfBuffer, sha256OfString } from '@/lib/utils/sha256';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { DocMountPoint, DocMountFile } from '@/lib/schemas/mount-index.types';
 import { assertPersistentTarget } from './persistent-target';
-import { detectBlobFileType, isValidUtf8 } from './path-utils';
+import { detectBlobFileType, textDocumentTypeOf } from './path-utils';
 import { isTextDocumentFileType } from '@/lib/schemas/mount-index.types';
 import { foldStorePath } from './store-path-fold';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
@@ -247,8 +247,10 @@ export async function convertMountPointToDatabase(
       // one: a `.json` stored as a blob under a text type was a file the
       // database store looked for in its documents and did not find.
       const textType = isTextDocumentFileType(file.fileType) ? file.fileType : null;
+      // Not UTF-8, or a standalone SVG over the cap (#768): the bytes, as a blob.
+      const keptAsText = textType !== null && textDocumentTypeOf(file.relativePath, bytes) !== null;
       let contentRow: DocMountFile;
-      if (textType && isValidUtf8(bytes)) {
+      if (textType && keptAsText) {
         const content = bytes.toString('utf-8');
         const contentSha256 = sha256OfString(content);
         const linked = await repos.docMountFileLinks.linkDocumentContent({
@@ -268,7 +270,7 @@ export async function convertMountPointToDatabase(
         // pdf, docx, or text that is not UTF-8: the original bytes, as a blob.
         const isText = textType !== null;
         if (isText) {
-          logger.warn('Text file is not valid UTF-8; stored as a blob so its bytes survive', {
+          logger.warn('Text file cannot be a document (not UTF-8, or an SVG over the cap); stored as a blob so its bytes survive', {
             mountPointId: mountPoint.id,
             relativePath: file.relativePath,
           });

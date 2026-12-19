@@ -18,7 +18,8 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { getRepositories } from '@/lib/repositories/factory';
 import { convertBufferToPlainText, type SupportedFileType } from './converters';
-import { chunkDocument } from './chunker';
+import { chunkStoreFile } from './chunker';
+import { textFileTypeFor } from './text-file-types';
 import { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { policyFor } from '@/lib/doc-edit/document-policy';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
@@ -91,15 +92,10 @@ export type ProcessFileOutcome =
  */
 export function detectFileType(filePath: string): SupportedFileType | null {
   const ext = path.extname(filePath).toLowerCase();
-  switch (ext) {
-    case '.pdf': return 'pdf';
-    case '.docx': return 'docx';
-    case '.md': case '.markdown': return 'markdown';
-    case '.txt': return 'txt';
-    case '.json': return 'json';
-    case '.jsonl': case '.ndjson': return 'jsonl';
-    default: return null;
-  }
+  if (ext === '.pdf') return 'pdf';
+  if (ext === '.docx') return 'docx';
+  // Every text file, by the one text-file door (#768).
+  return textFileTypeFor(filePath);
 }
 
 /** A store-relative path's segments, split on either separator. */
@@ -315,7 +311,7 @@ type LinkFilesystemFileInput = Parameters<
 async function recordIndexedFile(
   existingLinkId: string | null,
   link: Omit<LinkFilesystemFileInput, 'chunkCount'>,
-  chunks: ReturnType<typeof chunkDocument>,
+  chunks: ReturnType<typeof chunkStoreFile>,
 ): Promise<void> {
   const repos = getRepositories();
   if (existingLinkId) {
@@ -514,7 +510,7 @@ async function indexFileOnDisk(
     return { status: 'modified', chunksCreated: 0 };
   }
 
-  const chunks = chunkDocument(text);
+  const chunks = chunkStoreFile(relativePath, text);
 
   // Per-document policy (`policyFor`): closed under `Disguises/`; elsewhere
   // the markdown frontmatter, which the text still carries. Non-markdown files

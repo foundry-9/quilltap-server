@@ -45,11 +45,12 @@ jest.mock('@/lib/logger', () => ({
   },
 }));
 
-jest.mock('@/lib/mount-index/chunker', () => ({
-  chunkDocument: jest.fn().mockReturnValue([
+jest.mock('@/lib/mount-index/chunker', () => {
+  const chunkDocument = jest.fn().mockReturnValue([
     { chunkIndex: 0, content: 'Hello chunk', tokenCount: 2, headingContext: null },
-  ]),
-}));
+  ]);
+  return { chunkDocument, chunkStoreFile: (_path: string, text: string) => chunkDocument(text) };
+});
 
 jest.mock('@/lib/repositories/factory');
 const getRepositoriesMock = jest.requireMock('@/lib/repositories/factory')

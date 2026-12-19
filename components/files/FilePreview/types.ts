@@ -23,7 +23,7 @@ export interface FilePreviewRendererProps {
  */
 export function getPreviewType(mimeType: string, isPlainText?: boolean): PreviewType {
   const kind = previewKindOf({ mimeType, isPlainText })
-  if (kind === 'markdown') return 'text'
+  if (kind === 'markdown' || kind === 'diagram') return 'text'
   if (kind === 'docx') return 'unsupported'
   return kind
 }

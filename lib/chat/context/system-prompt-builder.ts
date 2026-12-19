@@ -39,13 +39,16 @@ $$`
  * a character whose vault `properties.json` says `canDrawDiagrams: true`.
  * Every other character hears nothing about diagrams. The Salon renders a
  * closed ```mermaid / ```dot / ```graphviz / ```svg fence as a picture (see
- * `lib/markdown/diagrams.ts`); this note teaches the format and nothing more.
+ * `lib/markdown/diagrams.ts`); this note teaches the format and nothing more,
+ * and says once that a diagram may also be a file of its own in a store
+ * (`.mmd`, `.dot`, `.svg`), which the doc tools edit like any document (#768).
  * It does not ask the character to draw often — an operator who wants a
  * prolific sketcher says so in the character's own prompt — and it never
  * mentions `diagramStyle`, which is a rendering choice the model doesn't need.
  */
 export const DIAGRAM_FORMATTING_INSTRUCTION = `[FORMATTING: DIAGRAMS]
-You can draw diagrams. Write one in a fenced code block and it renders as a picture: \`\`\`mermaid for flowcharts, sequences, timelines, mind maps and the like; \`\`\`dot for graphs of connections (Graphviz DOT); \`\`\`svg for freeform drawings. Put only the diagram source inside the fence.`
+You can draw diagrams. Write one in a fenced code block and it renders as a picture: \`\`\`mermaid for flowcharts, sequences, timelines, mind maps and the like; \`\`\`dot for graphs of connections (Graphviz DOT); \`\`\`svg for freeform drawings. Put only the diagram source inside the fence.
+If you can write documents, a diagram can also be a file of its own: a .mmd (Mermaid), .dot (Graphviz) or .svg file in a document store, written, read and edited with the same doc_ tools as any other document. It renders as a picture when opened, and ![name](qtap://Store/path/flow.mmd) in your reply draws it.`
 
 /**
  * Preamble of the Taboo section — the instance-wide list of phrases no

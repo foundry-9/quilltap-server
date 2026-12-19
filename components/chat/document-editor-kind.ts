@@ -2,7 +2,9 @@
  * Which editor Document Mode opens a file in (Calliope Live, Spec G,
  * Stage 3).
  *
- * Markdown goes to the rich Lexical editor. JSON and CSS go to the code
+ * Markdown goes to the rich Lexical editor. A diagram file (`.svg`, `.mmd`,
+ * `.dot`, …; `isDiagramFilePath`) goes to the diagram editor: its drawing
+ * above a textarea of its source (#768). JSON and CSS go to the code
  * editor (`components/code-editor/`), which highlights them and hands back
  * exactly the bytes it was given. Everything else — and a JSON or CSS file
  * too large to highlight comfortably — stays in the plain `<textarea>`, whose
@@ -11,7 +13,9 @@
  * @module components/chat/document-editor-kind
  */
 
-export type DocumentEditorKind = 'markdown' | 'json' | 'css' | 'plain'
+import { diagramEngineForPath, isDiagramFilePath } from '@/lib/markdown/diagrams'
+
+export type DocumentEditorKind = 'markdown' | 'diagram' | 'json' | 'css' | 'plain'
 
 /**
  * Above this many characters a JSON or CSS file opens in the textarea. The
@@ -31,9 +35,16 @@ function extensionOf(filePath: string): string {
 export function documentEditorKind(filePath: string, length: number): DocumentEditorKind {
   const ext = extensionOf(filePath)
   if (ext === '.md' || ext === '.markdown') return 'markdown'
+  if (isDiagramFilePath(filePath)) return 'diagram'
   if ((ext === '.json' || ext === '.css') && length <= CODE_EDITOR_MAX_CHARS) return ext === '.json' ? 'json' : 'css'
   return 'plain'
 }
+
+const DIAGRAM_TYPE_LABELS = {
+  mermaid: 'Mermaid diagram',
+  graphviz: 'Graphviz diagram',
+  svg: 'SVG drawing',
+} as const
 
 /** What the status bar calls a file of this kind, by its extension (a large JSON file is still JSON). */
 export function documentTypeLabel(filePath: string): string {
@@ -41,6 +52,8 @@ export function documentTypeLabel(filePath: string): string {
   if (ext === '.md' || ext === '.markdown') return 'Markdown'
   if (ext === '.json') return 'JSON'
   if (ext === '.css') return 'CSS'
+  const engine = diagramEngineForPath(filePath)
+  if (engine) return DIAGRAM_TYPE_LABELS[engine]
   return 'Plain text'
 }
 

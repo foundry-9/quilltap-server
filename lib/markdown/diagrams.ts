@@ -1,14 +1,19 @@
 /**
  * Shared, client-safe diagram configuration for markdown pipelines.
  *
- * A fenced code block in one of the languages below renders as a diagram in
- * the Salon instead of as code (see `components/chat/diagrams/`). The message
- * keeps the source text, so a diagram is stored, searched, exported and backed
- * up as ordinary markdown — nothing about it lives anywhere else.
+ * A diagram lives in one of two forms, and both keep only its source text:
  *
- * This module is the single source of truth for which fence languages count as
- * diagrams, and for the two values a character's `diagramStyle` may take. It
- * is pure: no DOM, no imports, safe on the server and in the client bundle.
+ *   - a fenced code block in one of the languages below, inside Markdown (a
+ *     Salon message, a document), which renders as a diagram instead of as
+ *     code (see `components/chat/diagrams/`);
+ *   - a file of its own in a document store (`flow.mmd`, `graph.dot`,
+ *     `logo.svg`), a text document like any other, which the doc tools read
+ *     and edit and Document Mode renders (#768).
+ *
+ * This module is the single source of truth for which fence languages and
+ * which file extensions count as diagrams, and for the two values a
+ * character's `diagramStyle` may take. It is pure: no DOM, no imports, safe on
+ * the server and in the client bundle.
  */
 
 /** Fence language → the engine that draws it. Keys are lower-case. */
@@ -49,6 +54,78 @@ export function diagramEngineFor(language: string | null | undefined): DiagramEn
   return Object.prototype.hasOwnProperty.call(DIAGRAM_LANGUAGES, key)
     ? DIAGRAM_LANGUAGES[key as keyof typeof DIAGRAM_LANGUAGES]
     : null;
+}
+
+/**
+ * Engine → the file extensions a diagram file of that engine takes, lower-case
+ * with the leading dot. Keyed by engine, so an engine added to
+ * {@link DIAGRAM_LANGUAGES} does not compile until it has its extensions. This
+ * is the one list of diagram file extensions (a grep-test keeps a second one
+ * from appearing); the text-file door (`lib/mount-index/text-file-types.ts`)
+ * reads it.
+ */
+export const DIAGRAM_FILE_EXTENSIONS: Readonly<Record<DiagramEngine, readonly string[]>> = {
+  mermaid: ['.mmd', '.mermaid'],
+  graphviz: ['.dot', '.gv'],
+  svg: ['.svg'],
+};
+
+/** Every diagram file extension, lower-case with the leading dot. */
+export const DIAGRAM_EXTENSIONS: readonly string[] = Object.values(DIAGRAM_FILE_EXTENSIONS).flat();
+
+/** A path's extension, lower-case with the dot; '' when it has none. Pure (no `path`). */
+function extensionOfPath(filePath: string | null | undefined): string {
+  const base = (filePath ?? '').split(/[\\/]/).pop() ?? '';
+  // Strip a query or fragment, so a URL's `flow.mmd?raw=1` still reads `.mmd`.
+  const bare = base.replace(/[?#].*$/, '');
+  const dot = bare.lastIndexOf('.');
+  return dot > 0 ? bare.slice(dot).toLowerCase() : '';
+}
+
+/**
+ * The engine that draws a diagram file, from its path's extension (a store
+ * path, a file name or a URL), or null when the file is not a diagram file.
+ */
+export function diagramEngineForPath(filePath: string | null | undefined): DiagramEngine | null {
+  const ext = extensionOfPath(filePath);
+  if (!ext) return null;
+  for (const engine of Object.keys(DIAGRAM_FILE_EXTENSIONS) as DiagramEngine[]) {
+    if (DIAGRAM_FILE_EXTENSIONS[engine].includes(ext)) return engine;
+  }
+  return null;
+}
+
+/** Whether a path names a diagram file (`.svg`, `.mmd`, `.mermaid`, `.dot`, `.gv`). */
+export function isDiagramFilePath(filePath: string | null | undefined): boolean {
+  return diagramEngineForPath(filePath) !== null;
+}
+
+/**
+ * Whether a Markdown image link may draw a diagram file: a `qtap://` or
+ * `http(s)://` target whose path names a diagram file (`![flow](qtap://Notes/flow.mmd)`).
+ * Such a link renders as the diagram (#768). A relative target is not one
+ * (#769), and neither is a link of any other scheme.
+ */
+export function isDiagramLinkTarget(src: string | null | undefined): boolean {
+  if (!src) return false;
+  if (!/^(qtap|https?):\/\//i.test(src.trim())) return false;
+  return isDiagramFilePath(src.trim());
+}
+
+/** Markdown image syntax: `![alt](target …)`, the target up to whitespace or `)`. */
+const IMAGE_LINK = /!\[[^\]]*\]\(\s*<?([^\s)>]+)/g;
+
+/**
+ * True if the Markdown has an image link that draws a diagram file
+ * ({@link isDiagramLinkTarget}). Used, like {@link hasDiagramFence}, to send a
+ * message past the pre-rendered fast path to the renderer that draws it.
+ */
+export function hasDiagramImageLink(markdown: string): boolean {
+  if (!markdown || !markdown.includes('![')) return false;
+  for (const match of markdown.matchAll(IMAGE_LINK)) {
+    if (isDiagramLinkTarget(match[1])) return true;
+  }
+  return false;
 }
 
 /**

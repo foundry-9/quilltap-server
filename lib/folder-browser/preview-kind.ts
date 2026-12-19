@@ -1,11 +1,15 @@
 /**
  * Which viewer a file opens in, stated once for every browser and preview
  * surface: `image`, `pdf`, `docx` (rendered read-only to HTML), `markdown`,
+ * `diagram` (a diagram file's source, drawn: `.svg`, `.mmd`, `.dot`, …; #768),
  * `text`, or `unsupported` (metadata and a download). `getPreviewType`
  * (`components/files/FilePreview/types.ts`) is a caller.
  *
- * A file is judged by its MIME type when one is known, then by its stored
- * file type, then by its extension — document-store rows often carry no MIME
+ * A diagram file is judged by its name first, since an `.svg` is
+ * `image/svg+xml` and a `.mmd` has no MIME type anyone agrees on; a
+ * standalone SVG that a database store kept as a blob (too large, or not
+ * text) stays an image. Otherwise a file is judged by its MIME type when one
+ * is known, then by its stored file type, then by its extension — document-store rows often carry no MIME
  * type at all, so the extension has to be enough.
  *
  * Client-safe: pure.
@@ -13,7 +17,10 @@
  * @module lib/folder-browser/preview-kind
  */
 
-export type PreviewKind = 'image' | 'pdf' | 'docx' | 'markdown' | 'text' | 'unsupported'
+import { isDiagramFilePath } from '@/lib/markdown/diagrams'
+import { isTextFilePath } from '@/lib/mount-index/text-file-types'
+
+export type PreviewKind = 'image' | 'pdf' | 'docx' | 'markdown' | 'diagram' | 'text' | 'unsupported'
 
 export interface PreviewSubject {
   /** A file name or path; its extension is the last resort. */
@@ -93,6 +100,7 @@ function kindOfMime(mime: string): PreviewKind | null {
 
 /** The viewer a file opens in. */
 export function previewKindOf(subject: PreviewSubject): PreviewKind {
+  if (subject.name && isDiagramFilePath(subject.name) && subject.fileType !== 'blob') return 'diagram'
   const mime = (subject.mimeType ?? '').toLowerCase()
   const byMime = mime && mime !== 'application/octet-stream' ? kindOfMime(mime) : null
   if (byMime) return byMime
@@ -100,5 +108,7 @@ export function previewKindOf(subject: PreviewSubject): PreviewKind {
   if (byFileType) return byFileType
   const byExtension = kindOfMime(mimeTypeForName(subject.name))
   if (byExtension) return byExtension
+  // Any other text file (`.toml`, `.py`, …), by the one text-file door.
+  if (isTextFilePath(subject.name)) return 'text'
   return subject.isPlainText ? 'text' : 'unsupported'
 }

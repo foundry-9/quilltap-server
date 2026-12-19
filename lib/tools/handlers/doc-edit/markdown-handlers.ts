@@ -8,6 +8,7 @@
  */
 
 import path from 'path';
+import { isDiagramFilePath } from '@/lib/markdown/diagrams';
 import {
   resolveDocEditPath,
   isTextFile,
@@ -41,6 +42,15 @@ import {
 import { getErrorMessage } from '@/lib/error-utils';
 import { glyphHiddenUnifiedDiff, hideGlyphSvg, restoreHiddenGlyphSvg } from '@/lib/doc-edit/glyph-redaction';
 
+/**
+ * A diagram file (`.svg`, `.mmd`, `.dot`, …) is a text document but not
+ * Markdown: it has no front matter and no headings, so these tools refuse it
+ * and point at the text tools (#768).
+ */
+function diagramNotMarkdownError(filePath: string): string {
+  return `${filePath} is a diagram file, not Markdown: it has no front matter or headings. Use doc_read_file, doc_str_replace or doc_insert_text to work on its source.`;
+}
+
 // --- doc_read_frontmatter ---
 
 export async function handleReadFrontmatter(
@@ -57,6 +67,9 @@ export async function handleReadFrontmatter(
 
   if (!isTextFile(resolved.relativePath)) {
     return { success: false, error: `File is not a supported text format: ${input.path}` };
+  }
+  if (isDiagramFilePath(resolved.relativePath)) {
+    return { success: false, error: diagramNotMarkdownError(input.path) };
   }
 
   const uri = await uriForResolvedPath(resolved);
@@ -113,6 +126,9 @@ export async function handleUpdateFrontmatter(
 
   if (!isTextFile(resolved.relativePath)) {
     return { success: false, error: `File is not a supported text format: ${input.path}` };
+  }
+  if (isDiagramFilePath(resolved.relativePath)) {
+    return { success: false, error: diagramNotMarkdownError(input.path) };
   }
 
   const { content } = await readDocument(resolved);
@@ -180,6 +196,9 @@ export async function handleReadHeading(
   if (!isTextFile(resolved.relativePath)) {
     return { success: false, error: `File is not a supported text format: ${input.path}` };
   }
+  if (isDiagramFilePath(resolved.relativePath)) {
+    return { success: false, error: diagramNotMarkdownError(input.path) };
+  }
 
   const uri = await uriForResolvedPath(resolved);
   const { content } = await readDocument(resolved);
@@ -231,6 +250,9 @@ export async function handleUpdateHeading(
 
   if (!isTextFile(resolved.relativePath)) {
     return { success: false, error: `File is not a supported text format: ${input.path}` };
+  }
+  if (isDiagramFilePath(resolved.relativePath)) {
+    return { success: false, error: diagramNotMarkdownError(input.path) };
   }
 
   const { content } = await readDocument(resolved);

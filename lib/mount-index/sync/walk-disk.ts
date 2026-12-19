@@ -26,7 +26,7 @@ import { createHash } from 'crypto';
 import { logger } from '@/lib/logger';
 import { matchesPattern } from '@/lib/mount-index/scanner';
 import { walkTree } from '@/lib/files/walk';
-import { detectNativeText, isValidUtf8 } from '@/lib/mount-index/path-utils';
+import { isValidUtf8, textNameRequiresText } from '@/lib/mount-index/path-utils';
 import { isSidecarPath, parseSidecar, partnerPathFor } from './sidecar';
 import { DISK_TEMP_SUFFIX, type SyncEntry, type SyncEntryMap } from './types';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -124,7 +124,8 @@ export async function walkDisk(
       // A database store holds text-native content as a string, so a `.md`
       // that is not valid UTF-8 could not be stored verbatim — and a sync that
       // is not byte-preserving never converges.
-      if (detectNativeText(relativePath) && !isValidUtf8(bytes)) {
+      // (A standalone SVG is the exception: one that is not text is a blob.)
+      if (textNameRequiresText(relativePath) && !isValidUtf8(bytes)) {
         unreadable.push(relativePath);
         warnings.push(
           `${relativePath} has a text extension but is not valid UTF-8; a database store cannot hold it verbatim`
