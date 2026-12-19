@@ -103,13 +103,31 @@ export function isDiagramFilePath(filePath: string | null | undefined): boolean 
 /**
  * Whether a Markdown image link may draw a diagram file: a `qtap://` or
  * `http(s)://` target whose path names a diagram file (`![flow](qtap://Notes/flow.mmd)`).
- * Such a link renders as the diagram (#768). A relative target is not one
- * (#769), and neither is a link of any other scheme.
+ * Such a link renders as the diagram (#768). A relative target is not one: it
+ * needs the document that holds it ({@link isRelativeDiagramLinkTarget}).
+ * Neither is a link of any other scheme.
  */
 export function isDiagramLinkTarget(src: string | null | undefined): boolean {
   if (!src) return false;
   if (!/^(qtap|https?):\/\//i.test(src.trim())) return false;
   return isDiagramFilePath(src.trim());
+}
+
+/**
+ * Whether a Markdown image link names a diagram file by a relative path
+ * (`![](flow.mmd)`, `![](./flow.mmd)`, `![](../diagrams/flow.svg)`): no scheme,
+ * no leading `/`, and a path that names a diagram file. Such a link draws the
+ * diagram only where the renderer knows which document holds it, since the
+ * path is resolved against that document's folder, inside its own store
+ * (#769). Where it does not (a Salon message), the link is left as it is.
+ */
+export function isRelativeDiagramLinkTarget(src: string | null | undefined): boolean {
+  const target = (src ?? '').trim();
+  if (!target) return false;
+  // A scheme (`https:`, `qtap:`, `data:`, `mailto:`), a protocol-relative or
+  // root-relative address, a bare fragment or query, or a Windows-style path.
+  if (/^[a-z][a-z0-9+.-]*:/i.test(target) || /^[/\\#?]/.test(target)) return false;
+  return isDiagramFilePath(target);
 }
 
 /** Markdown image syntax: `![alt](target …)`, the target up to whitespace or `)`. */

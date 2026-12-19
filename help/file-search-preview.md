@@ -54,7 +54,7 @@ In a Markdown file, a link to a web page or an email address opens in a new tab,
 
 Mathematical notation in Markdown files is displayed as formulas. See [Mathematical Notation](math-notation.md).
 
-Diagram blocks (`mermaid`, `dot`, `graphviz` and `svg`) in Markdown files are drawn as pictures, in the **Clean** style, with the same buttons and full-window viewer as in the Salon. So is an image link to a diagram file at a `qtap://` address or a web address, such as `![Flow](qtap://Notes/flow.mmd)`. See [Diagrams](diagrams.md).
+Diagram blocks (`mermaid`, `dot`, `graphviz` and `svg`) in Markdown files are drawn as pictures, in the **Clean** style, with the same buttons and full-window viewer as in the Salon. So is an image link to a diagram file at a `qtap://` address or a web address, such as `![Flow](qtap://Notes/flow.mmd)`, and an image link to a diagram file in the same store by a relative path, such as `![Flow](../diagrams/flow.mmd)`. See [Diagrams](diagrams.md).
 
 To save a copy, choose **Download** from the file's **⋮** menu, or click **Download** in the viewer.
 

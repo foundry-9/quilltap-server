@@ -820,7 +820,14 @@ export default function DocumentPane({
               aria-label="Document reading view"
               role="region"
             >
-              <MarkdownDocumentView content={document.content} />
+              <MarkdownDocumentView
+                content={document.content}
+                // Relative diagram links are read against this document (#769).
+                // A project-scoped document has no address outside its chat.
+                document={document.scope === 'general' || (document.scope === 'document_store' && document.mountPoint)
+                  ? { scope: document.scope, mountPoint: document.mountPoint, filePath: document.filePath }
+                  : null}
+              />
             </div>
           ) : showSource ? (
             <DocumentTextarea

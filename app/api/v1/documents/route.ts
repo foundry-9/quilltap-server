@@ -80,8 +80,20 @@ const renameDocumentSchema = z.object({
 
 const deleteDocumentSchema = z.object(documentTargetFields(standaloneScopeSchema));
 
-/** A Markdown image link's target: a `qtap://` or `http(s)` address of a diagram file. */
-const readDiagramSourceSchema = z.object({ href: z.string().min(1).max(4096) });
+/**
+ * A Markdown image link's target: a `qtap://` or `http(s)` address of a
+ * diagram file, or (#769) a relative path with the `document` that holds the
+ * link, which it is resolved against.
+ */
+const readDiagramSourceSchema = z.object({
+  href: z.string().min(1).max(4096),
+  document: z
+    .object({
+      ...documentTargetFields(standaloneScopeSchema),
+      filePath: z.string().min(1).max(4096),
+    })
+    .optional(),
+});
 
 /** How this route's log lines name the file. No chat to attribute them to. */
 const STANDALONE_LOG: DocumentHttpLog = { subject: 'standalone document' };
@@ -257,16 +269,21 @@ async function handleResolveDocument(
 /**
  * The source of the diagram file a Markdown image links to (#768): a qtap://
  * target read as the operator, or an http(s) URL fetched on the server through
- * `safeFetch` (never by the browser), capped in size. A link that cannot be
- * read is a 404 or 422 the renderer answers by showing the plain link.
+ * `safeFetch` (never by the browser), capped in size. A relative target is
+ * resolved against the folder of the `document` sent with it, inside that
+ * document's own store (#769). A link that cannot be read is a 404 or 422 the
+ * renderer answers by showing the plain link.
  */
 async function handleReadDiagramSource(
   req: NextRequest,
   _ctx: RequestContext,
 ): Promise<NextResponse> {
   const body = await req.json();
-  const { href } = readDiagramSourceSchema.parse(body);
-  const answer = await readDiagramLinkSource(href);
+  const { href, document } = readDiagramSourceSchema.parse(body);
+  const answer = await readDiagramLinkSource(
+    href,
+    document && { scope: document.scope, mountPoint: document.mountPoint ?? undefined, filePath: document.filePath },
+  );
   if (answer.ok) {
     logger.debug('read-diagram-source', { href, engine: answer.engine, length: answer.source.length });
     return successResponse({ engine: answer.engine, source: answer.source });

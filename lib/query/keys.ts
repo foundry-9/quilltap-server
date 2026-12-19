@@ -504,8 +504,18 @@ export const queryKeys = {
     all: ['documents'] as const,
     accessibleStores: () => ['documents', 'accessible-stores'] as const,
     recentDocuments: () => ['documents', 'recent-documents'] as const,
-    /** The source of a diagram file a Markdown image links to (`?action=read-diagram-source`, #768). */
-    diagramSource: (href: string) => ['documents', 'diagram-source', href] as const,
+    /**
+     * The source of a diagram file a Markdown image links to
+     * (`?action=read-diagram-source`, #768). A relative link (#769) is keyed
+     * by the document it is resolved against as well.
+     */
+    diagramSource: (
+      href: string,
+      document?: { scope: string; mountPoint?: string | null; filePath: string } | null,
+    ) =>
+      document
+        ? (['documents', 'diagram-source', href, document.scope, document.mountPoint ?? null, document.filePath] as const)
+        : (['documents', 'diagram-source', href] as const),
   },
   files: {
     all: ['files'] as const,

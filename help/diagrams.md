@@ -123,7 +123,29 @@ The address can be a `qtap://` address of a file in one of your stores (see [Doc
 
 If the file cannot be read (the address is wrong, the file is gone, or the website does not answer), the link's text is shown instead of the drawing.
 
-A link to a diagram file by a relative path, such as `![](../diagrams/flow.mmd)`, is not drawn.
+#### Linking by a Relative Path
+
+In a Markdown document that is kept in a store, you can also link to a diagram file in the same store by its path from the document's own folder. You do not have to write the store's name, and the link keeps working if the store is renamed or the folder is copied somewhere else with its diagrams.
+
+For a document at `plans/launch.md`:
+
+| Link | File that is drawn |
+|---|---|
+| `![](flow.mmd)` or `![](./flow.mmd)` | `plans/flow.mmd`, beside the document |
+| `![](parts/flow.mmd)` | `plans/parts/flow.mmd`, in a folder below it |
+| `![](../diagrams/flow.svg)` | `diagrams/flow.svg`, one folder up and then into `diagrams` |
+
+Write a space in a folder or file name as `%20`, as in `![](my%20diagrams/flow.mmd)`.
+
+Relative links are drawn where Quilltap knows which document it is showing: in the Scriptorium (Quilltap's document stores) when you preview a Markdown file, and in Document Mode's **Read** view. They have these limits:
+
+- The path must stay inside the document's store. A path with enough `../` to climb out of the store is not drawn. To show a diagram from another store, use its `qtap://` address.
+- A relative link in a chat message is not drawn, because a message is not in any folder. Use a `qtap://` address there.
+- A path that starts with `/` is not a relative path and is not drawn.
+- A document that a character opened with the `project` scope does not draw relative links in Document Mode. Open the same file from its store instead.
+- Only diagram files are shown this way. A relative link to a picture or another document is not.
+
+If a relative link is not drawn, its text is shown in its place, or the path if the link has no text. Check the path against the table above, and check that the diagram file is still where the path says.
 
 ### Search and Memory
 

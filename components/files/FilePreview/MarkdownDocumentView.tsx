@@ -22,8 +22,8 @@ import type { Components } from 'react-markdown'
 import { REMARK_MATH_OPTIONS, normalizeMathDelimiters } from '@/lib/markdown/math'
 import { QtapLink } from '@/components/qtap/QtapLink'
 import { renderDiagramFence } from '@/components/chat/diagrams/DiagramFence'
-import DiagramLink, { paragraphHoldsDiagramLink } from '@/components/chat/diagrams/DiagramLink'
-import { isDiagramLinkTarget } from '@/lib/markdown/diagrams'
+import DiagramLink, { paragraphHoldsDiagramLink, type DiagramLinkDocument } from '@/components/chat/diagrams/DiagramLink'
+import { isDiagramLinkTarget, isRelativeDiagramLinkTarget } from '@/lib/markdown/diagrams'
 import type { FileInfo } from '../types'
 
 function isQtapHref(href: string): boolean {
@@ -181,13 +181,33 @@ interface MarkdownDocumentViewProps {
   files?: FileInfo[]
   /** Called when a wikilink or relative link to a listed file is clicked. */
   onNavigate?: (file: FileInfo, heading?: string) => void
+  /**
+   * Where the document is kept. An image that names a diagram file by a
+   * relative path (`![](../diagrams/flow.mmd)`) is resolved against this
+   * document's folder, inside its own store (#769). Without it such a link
+   * shows as its label.
+   */
+  document?: DiagramLinkDocument | null
 }
 
 export default function MarkdownDocumentView({
   content,
   files = [],
   onNavigate,
+  document,
 }: Readonly<MarkdownDocumentViewProps>) {
+  // Held by its fields, so a host that builds the object afresh on each
+  // render does not rebuild the renderers below.
+  const documentScope = document?.scope
+  const documentMountPoint = document?.mountPoint
+  const documentFilePath = document?.filePath
+  const diagramDocument = useMemo<DiagramLinkDocument | null>(
+    () => (documentScope && documentFilePath
+      ? { scope: documentScope, mountPoint: documentMountPoint, filePath: documentFilePath }
+      : null),
+    [documentScope, documentMountPoint, documentFilePath],
+  )
+
   const parsed = useMemo(() => {
     const frontmatter = parseFrontmatter(content)
     return {
@@ -312,20 +332,21 @@ export default function MarkdownDocumentView({
       )
     },
     // An image whose target is a diagram file at a qtap:// address or a URL
-    // is drawn as the diagram (#768); the server reads its source.
+    // is drawn as the diagram (#768); the server reads its source. So is one
+    // at a relative path, read against this document's folder (#769).
     img: ({ src, alt, node: _node, ...restProps }) =>
-      typeof src === 'string' && isDiagramLinkTarget(src)
-        ? <DiagramLink href={src} alt={alt || undefined} style="clean" />
+      typeof src === 'string' && (isDiagramLinkTarget(src) || isRelativeDiagramLinkTarget(src))
+        ? <DiagramLink href={src} alt={alt || undefined} style="clean" document={diagramDocument} />
         : <img src={typeof src === 'string' ? src : undefined} alt={alt || ''} {...restProps} />,
     // A drawing is block content, which a <p> may not hold.
     p: ({ children, node, ...restProps }) =>
-      paragraphHoldsDiagramLink(node)
+      paragraphHoldsDiagramLink(node, { relative: true })
         ? <div className="qt-diagram-link-block">{children}</div>
         : <p {...restProps}>{children}</p>,
     // A closed diagram fence is drawn; any other fence stays a plain block.
     pre: ({ children, node: _node, ...restProps }) =>
       renderDiagramFence(children, { style: 'clean' }) ?? <pre {...restProps}>{children}</pre>,
-  }), [files, handleLinkClick])
+  }), [files, handleLinkClick, diagramDocument])
 
   return (
     <div className="qt-file-preview-panel">

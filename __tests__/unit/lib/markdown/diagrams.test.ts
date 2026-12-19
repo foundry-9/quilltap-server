@@ -12,6 +12,7 @@ import {
   hasDiagramFence,
   hasDiagramImageLink,
   isDiagramLinkTarget,
+  isRelativeDiagramLinkTarget,
 } from '@/lib/markdown/diagrams'
 
 describe('diagramEngineFor', () => {
@@ -134,5 +135,37 @@ describe('diagram image links (#768)', () => {
     expect(hasDiagramImageLink('A [link](qtap://Notes/flow.mmd), not an image.')).toBe(false)
     expect(hasDiagramImageLink('![photo](https://example.com/cat.png)')).toBe(false)
     expect(hasDiagramImageLink('![rel](diagrams/flow.mmd)')).toBe(false)
+  })
+})
+
+describe('isRelativeDiagramLinkTarget (#769)', () => {
+  it.each([
+    ['flow.mmd', true],
+    ['./flow.mmd', true],
+    ['../diagrams/flow.svg', true],
+    ['diagrams/My%20Flow.dot', true],
+    ['graph.gv#top', true],
+    // An address with a scheme is not relative, whatever it names.
+    ['qtap://Notes/flow.mmd', false],
+    ['https://example.com/flow.mmd', false],
+    ['data:image/svg+xml;base64,AAAA.svg', false],
+    ['C:\\diagrams\\flow.mmd', false],
+    // Neither is a root-relative or protocol-relative one.
+    ['/diagrams/flow.mmd', false],
+    ['//example.com/flow.mmd', false],
+    ['\\\\share\\flow.mmd', false],
+    // A relative path to anything else is left alone.
+    ['../photos/cat.png', false],
+    ['notes.md', false],
+    ['#flow.mmd', false],
+    ['', false],
+  ])('%s → %s', (src, expected) => {
+    expect(isRelativeDiagramLinkTarget(src)).toBe(expected)
+  })
+
+  it('is never also an absolute diagram link', () => {
+    for (const src of ['flow.mmd', '../diagrams/flow.svg', 'qtap://Notes/flow.mmd', 'https://example.com/a.dot']) {
+      expect(isDiagramLinkTarget(src) && isRelativeDiagramLinkTarget(src)).toBe(false)
+    }
   })
 })

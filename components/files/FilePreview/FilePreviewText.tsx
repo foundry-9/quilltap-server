@@ -262,7 +262,15 @@ export default function FilePreviewText({
       <div className="qt-file-preview-text-container">
         <CopyButton content={content} />
         <div ref={scrollContainerRef} className="qt-file-preview-scroll">
-          <MarkdownDocumentView content={content} files={files} onNavigate={onNavigate} />
+          <MarkdownDocumentView
+            content={content}
+            files={files}
+            onNavigate={onNavigate}
+            // A store file's relative diagram links are read against it (#769).
+            document={file.mountPointId && file.relativePath
+              ? { scope: 'document_store', mountPoint: file.mountPointId, filePath: file.relativePath }
+              : null}
+          />
         </div>
       </div>
     )
