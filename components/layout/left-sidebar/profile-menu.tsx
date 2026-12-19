@@ -9,6 +9,7 @@
  * @module components/layout/left-sidebar/profile-menu
  */
 
+import { useState } from 'react'
 import { useSession } from '@/components/providers/session-provider'
 import { Icon } from '@/components/ui/icon'
 import { NAV_PROFILE } from '@/lib/navigation/registry'
@@ -18,8 +19,13 @@ import { navFlyoutId } from './nav-flyout'
 export function ProfileMenu() {
   const { data: session } = useSession()
   const { openMenu, toggleFlyout, openFlyout } = useNavRail()
+  // The picture URL that last failed to load. Keyed by URL so choosing a new
+  // picture tries again instead of staying on the placeholder.
+  const [failedImage, setFailedImage] = useState<string | null>(null)
   const user = session?.user
   if (!user) return null
+
+  const image = user.image && user.image !== failedImage ? user.image : null
 
   const isOpen = openMenu?.id === NAV_PROFILE.id
 
@@ -41,11 +47,12 @@ export function ProfileMenu() {
       aria-haspopup="menu"
       aria-controls={isOpen ? navFlyoutId(NAV_PROFILE.id) : undefined}
     >
-      {user.image ? (
+      {image ? (
         <img
-          src={user.image}
+          src={image}
           alt=""
           className="qt-left-sidebar-profile-avatar object-cover"
+          onError={() => setFailedImage(image)}
         />
       ) : (
         <div className="qt-left-sidebar-profile-avatar flex items-center justify-center">
