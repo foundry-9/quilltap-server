@@ -155,7 +155,19 @@ interface FolderRow {
  * the folder's repaired path).
  */
 function renameFolderRow(db: RawDb, folder: FolderRow, newName: string): void {
-  const dir = posixPath.dirname(folder.path);
+  // Read the path as it stands now, not from the caller's snapshot: an
+  // ancestor renamed earlier in the same repair has already rewritten it.
+  const current = db.prepare(`SELECT path FROM doc_mount_folders WHERE id = ?`)
+    .get(folder.id) as { path: string } | undefined;
+  const currentPath = current?.path ?? folder.path;
+  if (currentPath !== folder.path) {
+    logger.debug('Mount-index case repair: folder path moved since the snapshot; renaming from its current path', {
+      folderId: folder.id,
+      snapshotPath: folder.path,
+      currentPath,
+    });
+  }
+  const dir = posixPath.dirname(currentPath);
   const newPath = dir === '.' ? newName : `${dir}/${newName}`;
   db.prepare(`UPDATE doc_mount_folders SET name = ?, path = ? WHERE id = ?`)
     .run(newName, newPath, folder.id);

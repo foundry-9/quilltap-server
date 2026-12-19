@@ -75,6 +75,14 @@ Use an `svg` block for anything that is not really a diagram: a floor plan, a sk
 
 A freeform drawing ignores the drawing style. For safety, Quilltap strips anything that could run a script, load something from elsewhere or embed a picture. That includes scripts, style blocks, images and links to outside files. A drawing that depends on those will look incomplete.
 
+Styles on the shapes of a freeform drawing can set colors, lines, lettering and similar details, but not where the drawing sits on the page or how large it is. Quilltap sizes every drawing to fit its frame.
+
+## Links and Pictures in Diagrams
+
+Diagrams do not load pictures from the web. A Mermaid image shape that points to a web address is left out of the drawing, and the rest of the diagram is drawn as usual. A picture written into the diagram's code itself (a `data:` address) is still shown.
+
+A link in a Mermaid diagram (written with `click … href`) to a web page or an email address opens in a new tab, so the page you are on stays open. Links of any other kind are removed, and the shape stays in the drawing without a link. Freeform `svg` drawings and Graphviz graphs keep no links to outside pages at all.
+
 ## Buttons on Each Diagram
 
 Each diagram has a row of buttons along its top:

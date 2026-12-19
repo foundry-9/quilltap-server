@@ -348,7 +348,7 @@ Schemas drift fast and there are 30+ tables across these three databases, so the
 - **promptTemplates / roleplayTemplates** — prompt / roleplay format templates
 - **background_jobs / embedding_status** — Prospero job queue
 - **tfidf_vocabularies** — TF-IDF search vocabularies (memory vectors live on `memories.embedding`)
-- **plugin_configs / instance_settings / quilltap_meta / migrations_state / migrations_metadata** — instance plumbing
+- **plugin_configs / instance_settings / migrations_state / migrations_metadata** — instance plumbing
 - **help_docs** — built MessagePack help index
 
 The SQLite database file location depends on platform:

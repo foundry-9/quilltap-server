@@ -294,12 +294,16 @@ export default function MarkdownDocumentView({
         )
       }
 
-      // External links use normal anchor behavior
+      // A web or mail link opens in a new tab: this view lives in the
+      // workspace, which a same-tab navigation would replace. An in-page
+      // `#anchor` stays in place.
+      const opensNewTab = /^(https?:|mailto:)/i.test(href)
       return (
         <a
           {...restProps}
           href={href}
           className={linkClassName}
+          {...(opensNewTab ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
         >
           {children}
         </a>

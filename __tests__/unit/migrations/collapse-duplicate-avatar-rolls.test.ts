@@ -618,6 +618,27 @@ describe('collapse-duplicate-avatar-rolls-v1', () => {
       expect(fileIds()).toEqual(['new']);
     });
 
+    it('leaves rolls the runtime keyed since a failed pass alone, key and all', async () => {
+      // An unkeyed roll the failed pass left, and two the running server
+      // painted afterwards: same prompt and model, different LoRAs, so
+      // different keys of a newer format.
+      seedRoll('left-over', PROMPT_A, '2026-01-01T00:00:00.000Z');
+      seedRoll('lora-a', PROMPT_A, '2026-06-01T00:00:00.000Z');
+      seedRoll('lora-b', PROMPT_A, '2026-07-01T00:00:00.000Z');
+      mainDb.prepare('UPDATE files SET generationKey = ? WHERE id = ?').run('key-with-lora-a', 'lora-a');
+      mainDb.prepare('UPDATE files SET generationKey = ? WHERE id = ?').run('key-with-lora-b', 'lora-b');
+
+      expect(await collapseDuplicateAvatarRollsMigration.shouldRun()).toBe(true);
+      const result = await collapseDuplicateAvatarRollsMigration.run();
+
+      expect(result.success).toBe(true);
+      expect(fileIds()).toEqual(['left-over', 'lora-a', 'lora-b']);
+      expect(keyOf('lora-a')).toBe('key-with-lora-a');
+      expect(keyOf('lora-b')).toBe('key-with-lora-b');
+      expect(keyOf('left-over')).toBe(deriveLegacyAvatarCacheKey({ modelName: MODEL, prompt: PROMPT_A }));
+      expect(await collapseDuplicateAvatarRollsMigration.shouldRun()).toBe(false);
+    });
+
     it('does not fail on a mount index that has no content tables (#713)', async () => {
       seedRoll('old', PROMPT_A, '2026-01-01T00:00:00.000Z');
       seedRoll('new', PROMPT_A, '2026-06-01T00:00:00.000Z');

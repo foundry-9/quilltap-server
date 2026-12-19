@@ -1033,7 +1033,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
   // After the vault backfills (items live in vaults) and the database-store
   // scan; held inside the UI gate (`track-background-settling`), so no one is
   // editing while it runs. A no-op once it has recorded
-  // `fileReferenceRetarget: "done"`.
+  // `fileReferenceRetarget: "done"` and `fileReferenceSweepArchive: "done"`.
   {
     id: 'settle-legacy-file-references',
     roles: SERVER,

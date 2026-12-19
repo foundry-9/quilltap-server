@@ -339,6 +339,8 @@ import { dropResurrectedWardrobeItemsTableMigration } from './drop-resurrected-w
 import { dropResurrectedColumnsMigration } from './drop-resurrected-columns-v1';
 // Rebuild the group join tables with the NOT NULL id a new instance has (#767)
 import { rebuildGroupJoinTablesNotNullIdMigration } from './rebuild-group-join-tables-not-null-id-v1';
+// Rebuild tables whose columns differ from a new instance's, respell indexes, drop quilltap_meta and idx_doc_mount_folders_mp
+import { normalizeUpgradedSchemaMigration } from './normalize-upgraded-schema-v1';
 // Impersonated lines: impersonationVoiceRewrite (on/off) → impersonationVoiceMode (off / ask / always)
 import { impersonationVoiceModeMigration } from './impersonation-voice-mode';
 // Add textReplacementsEnabled column to chat_settings (Layer 1.5 master toggle)
@@ -1151,6 +1153,8 @@ export const migrations: Migration[] = [
   dropResurrectedColumnsMigration,
   // Upgraded instances: the group join tables get the NOT NULL id a new instance has (#767)
   rebuildGroupJoinTablesNotNullIdMigration,
+  // Upgraded instances: tables, indexes and leftovers brought to a new instance's statements
+  normalizeUpgradedSchemaMigration,
 ];
 
 export {
@@ -1669,5 +1673,6 @@ export {
   dropResurrectedWardrobeItemsTableMigration,
   dropResurrectedColumnsMigration,
   rebuildGroupJoinTablesNotNullIdMigration,
+  normalizeUpgradedSchemaMigration,
 };
 

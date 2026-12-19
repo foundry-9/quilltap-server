@@ -37,6 +37,7 @@ jest.mock('../../../../../lib/mount-index/character-vault', () => ({
   ensureCharacterVault: (...a: unknown[]) => mockEnsureCharacterVault(...a),
 }));
 jest.mock('../../../../../lib/wardrobe/vault-sync', () => ({ projectVaultWardrobe: jest.fn() }));
+jest.mock('../../../../../lib/wardrobe/vault-readers', () => ({ readCharacterVaultWardrobe: async () => null }));
 jest.mock('../../../../../migrations/lib/legacy-wardrobe-rows', () => ({ readLegacyWardrobeRows: () => [] }));
 jest.mock('../../../../../lib/characters/vault/write', () => ({
   writeCharacterVaultManagedFields: (...a: unknown[]) => mockWriteManagedFields(...a),
@@ -128,6 +129,7 @@ describe('cutover-characters-to-vault: a vault pointer the mount index does not 
 
     expect(outcome.vaultMountPointId).toBe('mp-adopted');
     expect(outcome.flag).toBe(1);
+    expect(outcome.blockedReason).toBeUndefined();
     expect(mockWriteManagedFields).not.toHaveBeenCalled();
   });
 

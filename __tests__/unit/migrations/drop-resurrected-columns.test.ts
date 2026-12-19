@@ -95,6 +95,23 @@ describe('drop-resurrected-columns-v1', () => {
     expect(db.prepare(`SELECT COUNT(*) AS n FROM "characters"`).get().n).toBe(2);
   });
 
+  it('changes nothing when run a second time', async () => {
+    createUpgradedTables();
+    record(CUTOVER);
+    record(RENDERED_DROP);
+    await migration.run();
+    const schema = () => db.prepare(`SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name`).all();
+    const before = schema();
+
+    const second = await migration.run();
+
+    expect(second.success).toBe(true);
+    expect(second.itemsAffected).toBe(0);
+    expect(schema()).toEqual(before);
+    expect(db.prepare(`SELECT COUNT(*) AS n FROM "characters"`).get().n).toBe(2);
+    expect(db.prepare(`SELECT COUNT(*) AS n FROM "chats"`).get().n).toBe(1);
+  });
+
   it('waits for every first drop, and drops only the columns whose first drop is recorded', async () => {
     createUpgradedTables();
     record(RENDERED_DROP);

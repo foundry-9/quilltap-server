@@ -18,14 +18,18 @@
  * What a main-database backup says about the version that opened it:
  *   - `instance_settings.highest_app_version` (written at every start since
  *     3.3.0, and only ever raised in practice: an older version refuses to
- *     open the database). A start that runs a migration writes it before the
- *     backup; a start with nothing to migrate writes it after. So the stamp
- *     names the version that made the backup or the one that started just
- *     before it.
+ *     open the database). The daily backup is taken before the migrations
+ *     run, and so before this start writes its stamp; the backup the backend
+ *     starts, without waiting, when it connects can land on either side of
+ *     it. So the stamp names the version that made the backup or the one
+ *     that started just before it.
  *   - `migrations_state.quilltapVersion` of the newest ledger row: the last
  *     version that ran a migration. A floor, not the version that opened it.
  * An LLM-logs or mount-index backup carries neither; it shares the verdict of
- * the main backup taken at the same start.
+ * the main backup taken at the same start. That is the latest main backup
+ * before it: a start backs up main first, and on the daily path a full VACUUM
+ * of each database runs before the next one is backed up, so on a large
+ * instance a sibling can be stamped many minutes after its main backup.
  */
 
 const fs = require('fs');
@@ -54,8 +58,15 @@ const SNAPSHOT_FILES = {
 
 const CONNECTIONS = { main: 'main', 'llm-logs': 'llm-logs', 'mount-index': 'mount-index' };
 
-/** One start writes its three backups within moments; a sibling joins the main backup this close before it. */
-const SAME_START_WINDOW_MS = 5 * 60 * 1000;
+/**
+ * How far after its main backup a sibling may be stamped and still belong to
+ * the same start. One start backs up main, then llm-logs, then mount-index,
+ * but the daily optimize VACUUMs each database before backing up the next, so
+ * the gap can run to many minutes. The bound is the backup gate: each
+ * database is backed up at most once every 24 hours, so a main backup more
+ * than that before a sibling is from another start.
+ */
+const SAME_START_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 const PLAINTEXT_HEADER = Buffer.from('SQLite format 3\0', 'latin1');
 
@@ -127,7 +138,11 @@ function findBackups(backupsDir) {
 
 /**
  * Give each backup a `set`: the `takenAt` of the main backup made at the same
- * start (a snapshot folder is one set), or null when there is none.
+ * start (a snapshot folder is one set), or null when there is none. A start-up
+ * sibling belongs to the latest start-up main backup at or before it, within
+ * SAME_START_WINDOW_MS, unless another backup of its own database falls
+ * between the two: one start backs up each database once, so that one is the
+ * main backup's sibling and this one is from a later start.
  */
 function groupIntoSets(backups) {
   const mains = backups.filter((b) => b.database === 'main');
@@ -136,11 +151,17 @@ function groupIntoSets(backups) {
       b.set = b.takenAt;
       continue;
     }
-    const owner = mains
-      .filter((m) => m.kind === b.kind && (b.kind === 'snapshot'
-        ? path.dirname(m.file) === path.dirname(b.file)
-        : b.order >= m.order && b.order - m.order <= SAME_START_WINDOW_MS))
-      .pop();
+    let owner;
+    if (b.kind === 'snapshot') {
+      owner = mains.filter((m) => m.kind === 'snapshot' && path.dirname(m.file) === path.dirname(b.file)).pop();
+    } else {
+      owner = mains
+        .filter((m) => m.kind === 'startup' && b.order >= m.order && b.order - m.order <= SAME_START_WINDOW_MS)
+        .pop();
+      const claimed = owner && backups.some((s) => s !== b && s.kind === 'startup' && s.database === b.database
+        && s.order >= owner.order && s.order < b.order);
+      if (claimed) owner = undefined;
+    }
     b.set = owner ? owner.takenAt : null;
   }
   return backups;

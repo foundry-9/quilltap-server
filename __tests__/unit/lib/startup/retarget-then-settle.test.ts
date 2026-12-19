@@ -55,6 +55,8 @@ let flagDone = false;
 jest.mock('@/lib/instance-settings', () => ({
   isFileReferenceRetargetDone: jest.fn(async () => flagDone),
   markFileReferenceRetargetDone: jest.fn(async () => { flagDone = true; }),
+  isFileReferenceSweepArchiveDone: jest.fn(async () => false),
+  markFileReferenceSweepArchiveDone: jest.fn(async () => undefined),
   getGeneralMountPointId: jest.fn(async () => null),
 }));
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }));

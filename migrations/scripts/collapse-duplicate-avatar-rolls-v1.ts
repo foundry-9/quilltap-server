@@ -45,7 +45,8 @@
  *
  * Resumable rather than transactional: grouping reads every avatar row
  * regardless of whether it is already keyed, so a re-run after an interrupted
- * pass picks the same survivor and finishes the work that remains.
+ * pass picks the same survivor and finishes the work that remains. A row the
+ * runtime keyed since (any key but its own v0 one) is left exactly as it is.
  *
  * Migration ID: collapse-duplicate-avatar-rolls-v1
  */
@@ -447,6 +448,13 @@ export const collapseDuplicateAvatarRollsMigration: Migration = {
       // configuration's alone.
       const groups = new Map<string, AvatarRow[]>();
       const keyOfGroup = new Map<string, string>();
+      // Rows that already carry a key other than their v0 one. The runtime
+      // wrote it (a pass that failed leaves the server running, and the next
+      // start runs this again), and it names a configuration the v0 key
+      // cannot see — LoRAs, profile options. Such a row is its own group and
+      // keeps its key: grouping it on v0 merged differently configured rolls,
+      // deleted the older and overwrote the survivor's key.
+      const alreadyKeyed: string[] = [];
       for (let i = 0; i < rows.length; i += 1) {
         const row = rows[i];
         reportProgress(i + 1, rows.length, 'portraits examined');
@@ -454,11 +462,22 @@ export const collapseDuplicateAvatarRollsMigration: Migration = {
           modelName: row.generationModel,
           prompt: row.generationPrompt ?? '',
         });
+        if (row.generationKey && row.generationKey !== key) {
+          alreadyKeyed.push(row.id);
+          continue;
+        }
         const groupId = `${key}\u0000${avatarRollOwner(row, characterIds)}`;
         keyOfGroup.set(groupId, key);
         const bucket = groups.get(groupId);
         if (bucket) bucket.push(row);
         else groups.set(groupId, [row]);
+      }
+      if (alreadyKeyed.length > 0) {
+        logger.debug('Leaving avatar rolls that already carry a newer key alone', {
+          context: 'migration.collapse-duplicate-avatar-rolls',
+          count: alreadyKeyed.length,
+          fileIds: alreadyKeyed.slice(0, 20),
+        });
       }
 
       // Survivor per group, and the victim → survivor remap driving every

@@ -151,6 +151,27 @@ describe('db backups', () => {
     }
   });
 
+  it('pairs siblings stamped many minutes after their main backup, as the daily optimize leaves them', async () => {
+    // The daily optimize VACUUMs main, then llm-logs, between the three backups.
+    makeDb(path.join(backupsDir, 'quilltap-2026-12-01T090000.db'), pepper, stamped('4.18.2', []));
+    makeDb(path.join(backupsDir, 'quilltap-llm-logs-2026-12-01T091200.db'), pepper);
+    makeDb(path.join(backupsDir, 'quilltap-mount-index-2026-12-01T094500.db'), pepper);
+    const { byFile } = await run();
+    for (const sibling of ['quilltap-llm-logs-2026-12-01T091200.db', 'quilltap-mount-index-2026-12-01T094500.db']) {
+      expect(byFile[sibling]).toMatchObject({ set: '2026-12-01 09:00:00', openedBy: '4.18.2', basis: 'stamp' });
+    }
+  });
+
+  it('gives a main backup only one sibling of each database', async () => {
+    makeDb(path.join(backupsDir, 'quilltap-2026-12-01T090000.db'), pepper, stamped('4.18.2', []));
+    makeDb(path.join(backupsDir, 'quilltap-llm-logs-2026-12-01T090010.db'), pepper);
+    // A later start whose main backup is gone: not the 09:00 start's.
+    makeDb(path.join(backupsDir, 'quilltap-llm-logs-2026-12-01T180000.db'), pepper);
+    const { byFile } = await run();
+    expect(byFile['quilltap-llm-logs-2026-12-01T090010.db']).toMatchObject({ set: '2026-12-01 09:00:00' });
+    expect(byFile['quilltap-llm-logs-2026-12-01T180000.db']).toMatchObject({ set: null, basis: 'none' });
+  });
+
   it('leaves a backup with no main backup from its start undated', async () => {
     const { byFile } = await run();
     expect(byFile['quilltap-mount-index-2026-11-20T075611.db']).toMatchObject({

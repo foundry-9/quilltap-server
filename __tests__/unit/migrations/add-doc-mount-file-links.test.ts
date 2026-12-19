@@ -5,6 +5,9 @@
  *   - #718: the split is atomic, pairs a blob or document with its file row
  *     by exact path, finishes a run an earlier build left half-done, and
  *     refuses to drop a table when a row would be lost.
+ *   - 4.20: a blob or document 4.3.x stored with no file row (the
+ *     `doc_write_blob` tool, the `.qtap` import) is given one and carried
+ *     over, instead of stopping every start.
  *   - #728: a PDF or DOCX blob's caption and extracted text reach its link.
  *
  * Guards: migrations/scripts/add-doc-mount-file-links.ts
@@ -214,10 +217,112 @@ describe('add-doc-mount-file-links-v1', () => {
     expect(db.prepare('SELECT COUNT(*) AS n FROM doc_mount_file_links').get().n).toBe(4);
   });
 
-  it('leaves the mount index untouched when a row would be lost, and says so (#718)', async () => {
+  it('keeps a blob that has no file row, giving it one (#718)', async () => {
     addFile('f-img', 'pics/a.webp', 'blob');
     addBlob('b1', 'pics/a.webp');
-    addBlob('b-orphan', 'pics/no-file-row.webp');
+    addBlob('b-orphan', 'pics/no-file-row.webp', { description: 'A gull.' });
+
+    const result = await migration.run();
+
+    expect(result.error).toBeUndefined();
+    expect(result.success).toBe(true);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM doc_mount_blobs').get().n).toBe(2);
+    const link = db.prepare(
+      'SELECT fileId, fileName, folderId, description, conversionStatus, chunkCount FROM doc_mount_file_links WHERE relativePath = ?',
+    ).get('pics/no-file-row.webp');
+    expect(link).toMatchObject({
+      fileName: 'no-file-row.webp',
+      folderId: null,
+      description: 'A gull.',
+      conversionStatus: 'skipped',
+      chunkCount: 0,
+    });
+    expect(db.prepare('SELECT fileId FROM doc_mount_blobs WHERE id = ?').get('b-orphan').fileId).toBe(link.fileId);
+    expect(db.prepare('SELECT sha256, fileSizeBytes, fileType, source FROM doc_mount_files WHERE id = ?').get(link.fileId))
+      .toEqual({ sha256: 'sha-b-orphan', fileSizeBytes: 10, fileType: 'blob', source: 'database' });
+  });
+
+  it('keeps a document that has no file row, giving it one from its own columns', async () => {
+    addFile('f-doc', 'notes/a.md', 'markdown');
+    addDocument('d1', 'notes/a.md', '# A');
+    addDocument('d-orphan', 'notes/b.md', '# Bée');
+
+    const result = await migration.run();
+
+    expect(result.error).toBeUndefined();
+    expect(result.success).toBe(true);
+    const link = db.prepare(
+      'SELECT fileId, fileName, conversionStatus, plainTextLength FROM doc_mount_file_links WHERE relativePath = ?',
+    ).get('notes/b.md');
+    expect(link).toMatchObject({ fileName: 'b.md', conversionStatus: 'converted', plainTextLength: 5 });
+    expect(db.prepare('SELECT fileId FROM doc_mount_documents WHERE id = ?').get('d-orphan').fileId).toBe(link.fileId);
+    expect(db.prepare('SELECT sha256, fileSizeBytes, fileType FROM doc_mount_files WHERE id = ?').get(link.fileId))
+      .toEqual({ sha256: 'sha-d-orphan', fileSizeBytes: Buffer.byteLength('# Bée'), fileType: 'markdown' });
+  });
+
+  it('carries over a blob 4.3.1 doc_write_blob stored with no file row, at the first start', async () => {
+    // An ordinary upload: 4.3.1's upload route wrote the blob and its mirror file row.
+    addFile('f-upload', 'images/upload.webp', 'blob');
+    addBlob('b-upload', 'images/upload.webp');
+    // Exactly the INSERT 4.3.1's DocMountBlobsRepository.create ran for
+    // doc_write_blob (and the .qtap import), with no mirror file row.
+    const insertBlob = db.prepare(
+      `INSERT INTO doc_mount_blobs (id, mountPointId, relativePath, originalFileName, originalMimeType,
+         storedMimeType, sizeBytes, sha256, description, descriptionUpdatedAt, data, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    insertBlob.run(
+      'b-tool', MP, 'sketches/lighthouse.webp', 'lighthouse.png', 'image/png', 'image/webp', 3, 'sha-tool',
+      'A sketch', TS, Buffer.from('xyz'), TS, TS,
+    );
+    // An imported PDF blob whose text 4.3.1 extracted, also with no file row.
+    insertBlob.run(
+      'b-pdf', MP, 'papers/Report.PDF', 'Report.PDF', 'application/pdf', 'application/pdf', 4, 'sha-pdf',
+      '', null, Buffer.from('%PDF'), TS, TS,
+    );
+    db.prepare(`UPDATE doc_mount_blobs SET extractedText = 'Revenue rose.', extractionStatus = 'converted' WHERE id = ?`)
+      .run('b-pdf');
+
+    await expect(migration.shouldRun()).resolves.toBe(true);
+    const result = await migration.run();
+
+    expect(result.error).toBeUndefined();
+    expect(result.success).toBe(true);
+    await expect(migration.shouldRun()).resolves.toBe(false);
+    const links = db.prepare(
+      `SELECT l.relativePath, l.fileName, l.description, l.extractedText, l.conversionStatus, l.plainTextLength,
+              f.fileType, f.sha256, f.fileSizeBytes, b.id AS blobId
+         FROM doc_mount_file_links l
+         JOIN doc_mount_files f ON f.id = l.fileId
+         JOIN doc_mount_blobs b ON b.fileId = l.fileId
+        ORDER BY l.relativePath`,
+    ).all();
+    expect(links).toEqual([
+      {
+        relativePath: 'images/upload.webp', fileName: 'upload.webp', description: '', extractedText: null,
+        conversionStatus: 'pending', plainTextLength: null, fileType: 'blob', sha256: 'sha-f-upload',
+        fileSizeBytes: 10, blobId: 'b-upload',
+      },
+      {
+        relativePath: 'papers/Report.PDF', fileName: 'Report.PDF', description: '', extractedText: 'Revenue rose.',
+        conversionStatus: 'converted', plainTextLength: 13, fileType: 'pdf', sha256: 'sha-pdf',
+        fileSizeBytes: 4, blobId: 'b-pdf',
+      },
+      {
+        relativePath: 'sketches/lighthouse.webp', fileName: 'lighthouse.webp', description: 'A sketch',
+        extractedText: null, conversionStatus: 'skipped', plainTextLength: null, fileType: 'blob',
+        sha256: 'sha-tool', fileSizeBytes: 3, blobId: 'b-tool',
+      },
+    ]);
+    expect(result.message).toMatch(/made 2 file row\(s\) for content that had none/);
+  });
+
+  it('leaves the mount index untouched when a row cannot be paired, and says so (#718)', async () => {
+    // Two file rows whose paths differ only by case, neither claimed by a
+    // blob, and a blob whose path matches both loosely and neither exactly.
+    addFile('f-lower', 'pics/a.webp', 'blob');
+    addFile('f-upper', 'pics/A.webp', 'blob');
+    addBlob('b-ambiguous', 'PICS/A.WEBP');
     const before = tables();
 
     const result = await migration.run();
@@ -226,15 +331,16 @@ describe('add-doc-mount-file-links-v1', () => {
     expect(result.error).toMatch(/doc_mount_blobs.*no doc_mount_files row/);
     expect(columns('doc_mount_files')).toContain('mountPointId');
     expect(columns('doc_mount_blobs')).toContain('mountPointId');
+    expect(db.prepare('SELECT COUNT(*) AS n FROM doc_mount_files').get().n).toBe(2);
     expect(db.prepare('SELECT COUNT(*) AS n FROM doc_mount_file_links').get().n).toBe(0);
-    expect(db.prepare('SELECT COUNT(*) AS n FROM doc_mount_blobs').get().n).toBe(2);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM doc_mount_blobs').get().n).toBe(1);
     expect(tables().filter((t) => !before.includes(t))).toEqual(['doc_mount_file_links']);
 
     // Once the stray row is dealt with, the same split completes.
-    db.prepare('DELETE FROM doc_mount_blobs WHERE id = ?').run('b-orphan');
+    db.prepare('DELETE FROM doc_mount_blobs WHERE id = ?').run('b-ambiguous');
     const second = await migration.run();
     expect(second.success).toBe(true);
-    expect(db.prepare('SELECT COUNT(*) AS n FROM doc_mount_file_links').get().n).toBe(1);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM doc_mount_file_links').get().n).toBe(2);
   });
 
   it('finishes a split an earlier build left after its link step (#718)', async () => {
@@ -308,7 +414,7 @@ describe('assignContentRowsToFiles', () => {
       [row('r-none', 'gone.md'), row('r-ambiguous', 'X.MD')],
     );
     expect(owners.size).toBe(0);
-    expect(unmatched.map((u) => u.id).sort()).toEqual(['r-ambiguous', 'r-none']);
+    expect(unmatched.map((u) => [u.id, u.freeCandidates]).sort()).toEqual([['r-ambiguous', 2], ['r-none', 0]]);
   });
 });
 

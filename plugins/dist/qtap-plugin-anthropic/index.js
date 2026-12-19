@@ -501,7 +501,7 @@ var init_timeout = __esm({
 var VERSION;
 var init_version = __esm({
   "node_modules/@anthropic-ai/sdk/version.mjs"() {
-    VERSION = "1.22.0";
+    VERSION = "1.23.0";
   }
 });
 
@@ -678,12 +678,12 @@ function getDefaultFetch() {
   }
   throw new Error("`fetch` is not defined as a global; Either pass `fetch` to the client, `new Anthropic({ fetch })` or polyfill the global, `globalThis.fetch = fetch`");
 }
-function makeReadableStream(...args) {
+function makeReadableStream(...args2) {
   const ReadableStream = globalThis.ReadableStream;
   if (typeof ReadableStream === "undefined") {
     throw new Error("`ReadableStream` is not defined as a global; You will need to polyfill it, `globalThis.ReadableStream = ReadableStream`");
   }
-  return new ReadableStream(...args);
+  return new ReadableStream(...args2);
 }
 function ReadableStreamFrom(iterable) {
   let iter = Symbol.asyncIterator in iterable ? iterable[Symbol.asyncIterator]() : iterable[Symbol.iterator]();
@@ -941,10 +941,10 @@ var init_global_utils = __esm({
 });
 
 // node_modules/@opentelemetry/api/dist/diag/ComponentLogger.mjs
-function logProxy(funcName, namespace, args) {
+function logProxy(funcName, namespace, args2) {
   const logger2 = getGlobal("diag");
   if (!logger2) return;
-  return logger2[funcName](namespace, ...args);
+  return logger2[funcName](namespace, ...args2);
 }
 var DiagComponentLogger;
 var init_ComponentLogger = __esm({
@@ -954,20 +954,20 @@ var init_ComponentLogger = __esm({
       constructor(props) {
         this._namespace = props.namespace || "DiagComponentLogger";
       }
-      debug(...args) {
-        return logProxy("debug", this._namespace, args);
+      debug(...args2) {
+        return logProxy("debug", this._namespace, args2);
       }
-      error(...args) {
-        return logProxy("error", this._namespace, args);
+      error(...args2) {
+        return logProxy("error", this._namespace, args2);
       }
-      info(...args) {
-        return logProxy("info", this._namespace, args);
+      info(...args2) {
+        return logProxy("info", this._namespace, args2);
       }
-      warn(...args) {
-        return logProxy("warn", this._namespace, args);
+      warn(...args2) {
+        return logProxy("warn", this._namespace, args2);
       }
-      verbose(...args) {
-        return logProxy("verbose", this._namespace, args);
+      verbose(...args2) {
+        return logProxy("verbose", this._namespace, args2);
       }
     };
   }
@@ -1017,10 +1017,10 @@ var init_diag = __esm({
       */
       constructor() {
         function _logProxy(funcName) {
-          return function(...args) {
+          return function(...args2) {
             const logger2 = getGlobal("diag");
             if (!logger2) return;
-            return logger2[funcName](...args);
+            return logger2[funcName](...args2);
           };
         }
         const self2 = this;
@@ -1362,8 +1362,8 @@ var init_NoopContextManager = __esm({
       active() {
         return ROOT_CONTEXT;
       }
-      with(_context, fn, thisArg, ...args) {
-        return fn.call(thisArg, ...args);
+      with(_context, fn, thisArg, ...args2) {
+        return fn.call(thisArg, ...args2);
       }
       bind(_context, target) {
         return target;
@@ -1426,8 +1426,8 @@ var init_context2 = __esm({
       * @param thisArg optional receiver to be used for calling fn
       * @param args optional arguments forwarded to fn
       */
-      with(context2, fn, thisArg, ...args) {
-        return this._getContextManager().with(context2, fn, thisArg, ...args);
+      with(context2, fn, thisArg, ...args2) {
+        return this._getContextManager().with(context2, fn, thisArg, ...args2);
       }
       /**
       * Bind a context to a target function or event emitter
@@ -3803,8 +3803,8 @@ function failEnvironmentWorkSpan(span, signal, error) {
   }
   span.end();
 }
-function inEnvironmentWorkSpan(span, run) {
-  return span ? contextManager().with(trace.setSpan(contextManager().active(), span), run) : run();
+function inEnvironmentWorkSpan(span, run2) {
+  return span ? contextManager().with(trace.setSpan(contextManager().active(), span), run2) : run2();
 }
 async function withEnvironmentWorkSpan(client, span, signal, handle) {
   try {
@@ -3897,10 +3897,10 @@ function startToolRunnerSpan(client, params, conversationId) {
     }
   });
 }
-async function withToolUseSpan(client, tool, toolUse, options, run) {
+async function withToolUseSpan(client, tool, toolUse, options, run2) {
   const tracer = client._tracer;
   if (!tracer)
-    return run();
+    return run2();
   const { signal, conversationId, sessionID, parentContext = contextManager().active() } = options;
   const description = "description" in tool ? tool.description : void 0;
   const attributes = {
@@ -3920,10 +3920,10 @@ async function withToolUseSpan(client, tool, toolUse, options, run) {
   const operation = toolUse.type === "agent.tool_use" ? "anthropic.tool_use" : wasCreatedByStainlessHelper(tool) && tool[SDK_HELPER_SYMBOL] === "mcpTool" ? "anthropic.mcp_tool_use" : "anthropic.custom_tool_use";
   const span = guardTracing(client, () => tracer.startSpan(`${operation} ${toolUse.name}`, { kind: SpanKind.INTERNAL, attributes }, parentContext));
   if (!span)
-    return run();
+    return run2();
   let result;
   try {
-    result = await contextManager().with(trace.setSpan(parentContext, span), run);
+    result = await contextManager().with(trace.setSpan(parentContext, span), run2);
     return result;
   } finally {
     const succeeded = result !== void 0 && !result.isError;
@@ -4163,7 +4163,7 @@ function createMiddlewareContext(options, client, requestURL) {
   };
 }
 function requestThroughNext(client, options, built, request, next) {
-  const send = (attempt) => {
+  const send2 = (attempt) => {
     const headers = new Headers(request.headers);
     attempt.headers.forEach((value, name) => {
       if (headers.get(name) === built.get(name))
@@ -4171,7 +4171,7 @@ function requestThroughNext(client, options, built, request, next) {
     });
     return next({ ...request, headers, signal: attempt.signal ?? null });
   };
-  const props = client["makeRequest"]({ ...options, body: void 0, signal: request.signal, __middleware: [send] }, null, void 0);
+  const props = client["makeRequest"]({ ...options, body: void 0, signal: request.signal, __middleware: [send2] }, null, void 0);
   return new APIPromise(client, props.then((props2) => ({ ...props2, options: { ...props2.options, __span: void 0 } })));
 }
 async function parseMiddlewareResponse(response, options, client, requestURL) {
@@ -4993,9 +4993,9 @@ var init_files = __esm({
          * const deletedFile = await client.files.delete('file_id');
          * ```
          */
-        delete(fileID2, params = {}, options) {
+        delete(fileID, params = {}, options) {
           const { workspace_id } = params ?? {};
-          return this._client.delete(path`/v1/files/${fileID2}`, {
+          return this._client.delete(path`/v1/files/${fileID}`, {
             ...options,
             headers: buildHeaders([
               { ...workspace_id != null ? { "anthropic-workspace-id": workspace_id } : void 0 },
@@ -5003,7 +5003,7 @@ var init_files = __esm({
             ]),
             __span: startAPICallSpan(this._client, "anthropic.files.delete", options, {
               route: "/v1/files/{file_id}",
-              attributes: { "anthropic.file.id": fileID2 }
+              attributes: { "anthropic.file.id": fileID }
             })
           });
         }
@@ -5025,9 +5025,9 @@ var init_files = __esm({
          * console.log(content);
          * ```
          */
-        download(fileID2, params = {}, options) {
+        download(fileID, params = {}, options) {
           const { workspace_id } = params ?? {};
-          return this._client.get(path`/v1/files/${fileID2}/content`, {
+          return this._client.get(path`/v1/files/${fileID}/content`, {
             ...options,
             headers: buildHeaders([
               {
@@ -5039,7 +5039,7 @@ var init_files = __esm({
             __binaryResponse: true,
             __span: startAPICallSpan(this._client, "anthropic.files.download", options, {
               route: "/v1/files/{file_id}/content",
-              attributes: { "anthropic.file.id": fileID2 }
+              attributes: { "anthropic.file.id": fileID }
             })
           });
         }
@@ -5058,9 +5058,9 @@ var init_files = __esm({
          * );
          * ```
          */
-        retrieveMetadata(fileID2, params = {}, options) {
+        retrieveMetadata(fileID, params = {}, options) {
           const { workspace_id } = params ?? {};
-          return this._client.get(path`/v1/files/${fileID2}`, {
+          return this._client.get(path`/v1/files/${fileID}`, {
             ...options,
             headers: buildHeaders([
               { ...workspace_id != null ? { "anthropic-workspace-id": workspace_id } : void 0 },
@@ -5068,7 +5068,7 @@ var init_files = __esm({
             ]),
             __span: startAPICallSpan(this._client, "anthropic.files.retrieve_metadata", options, {
               route: "/v1/files/{file_id}",
-              attributes: { "anthropic.file.id": fileID2 }
+              attributes: { "anthropic.file.id": fileID }
             })
           });
         }
@@ -5114,7 +5114,7 @@ var init_files = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/shared.mjs
-var ClaudeCodeKeyCreatorNotMemberError, ClaudeCodeVersionTooOldError, CMEKKeyDisabledError, CMEKKeyNetworkBlockedError, InferenceGeoRequiredError, OrganizationOnHoldError, OrganizationTypeNotSupportedError, OrganizationURLFetchDisabledError, ParentOrganizationRequiredError, RequestBodyEncodingInvalidError, RequestBodyEncodingUnsupportedError, RequestJSONValuesLimitExceededError, UnsupportedCharsetError, WorkspaceHumanReviewDisabledError, LinkedOrganizationBillingUnavailableError, LinkedOrganizationSpendLimitReachedError, LinkedBillingRequiredError, SandboxEgressRestrictedError, SkillNameTakenError, RequestBodyTooLargeAfterDecodingError, ContractSpendLimitReachedError, EnforcedSpendLimitReachedError, RampLimitExceededError, CMEKContextUnavailableError, CMEKKeyUnreachableError, StorageNotReadyError;
+var ClaudeCodeKeyCreatorNotMemberError, ClaudeCodeVersionTooOldError, CMEKKeyDisabledError, CMEKKeyNetworkBlockedError, InferenceGeoRequiredError, OrganizationOnHoldError, OrganizationTypeNotSupportedError, OrganizationURLFetchDisabledError, ParentOrganizationRequiredError, RequestBodyEncodingInvalidError, RequestBodyEncodingUnsupportedError, RequestJSONValuesLimitExceededError, UnsupportedCharsetError, WorkspaceHumanReviewDisabledError, LinkedOrganizationBillingUnavailableError, LinkedOrganizationSpendLimitReachedError, LinkedBillingRequiredError, OrganizationMediaURLsDisabledError, SandboxEgressRestrictedError, SkillNameTakenError, RequestBodyTooLargeAfterDecodingError, ContractSpendLimitReachedError, EnforcedSpendLimitReachedError, RampLimitExceededError, CMEKContextUnavailableError, CMEKKeyUnreachableError, StorageNotReadyError;
 var init_shared = __esm({
   "node_modules/@anthropic-ai/sdk/resources/shared.mjs"() {
     init_error();
@@ -5219,6 +5219,12 @@ var init_shared = __esm({
       }
       LinkedBillingRequiredError2._errorName = "LinkedBillingRequiredError";
       return LinkedBillingRequiredError2;
+    })();
+    OrganizationMediaURLsDisabledError = /* @__PURE__ */ (() => {
+      class OrganizationMediaURLsDisabledError2 extends PermissionDeniedError {
+      }
+      OrganizationMediaURLsDisabledError2._errorName = "OrganizationMediaURLsDisabledError";
+      return OrganizationMediaURLsDisabledError2;
     })();
     SandboxEgressRestrictedError = /* @__PURE__ */ (() => {
       class SandboxEgressRestrictedError2 extends PermissionDeniedError {
@@ -5894,9 +5900,9 @@ var init_files2 = __esm({
        * );
        * ```
        */
-      delete(fileID2, params = {}, options) {
+      delete(fileID, params = {}, options) {
         const { betas, workspace_id } = params ?? {};
-        return this._client.delete(path`/v1/files/${fileID2}`, {
+        return this._client.delete(path`/v1/files/${fileID}`, {
           ...options,
           headers: buildHeaders([
             {
@@ -5908,7 +5914,7 @@ var init_files2 = __esm({
           __qualifiers: { beta: "true" },
           __span: startAPICallSpan(this._client, "anthropic.files.delete", options, {
             route: "/v1/files/{file_id}",
-            attributes: { "anthropic.file.id": fileID2 }
+            attributes: { "anthropic.file.id": fileID }
           })
         });
       }
@@ -5932,9 +5938,9 @@ var init_files2 = __esm({
        * console.log(content);
        * ```
        */
-      download(fileID2, params = {}, options) {
+      download(fileID, params = {}, options) {
         const { betas, workspace_id } = params ?? {};
-        return this._client.get(path`/v1/files/${fileID2}/content`, {
+        return this._client.get(path`/v1/files/${fileID}/content`, {
           ...options,
           headers: buildHeaders([
             {
@@ -5948,7 +5954,7 @@ var init_files2 = __esm({
           __binaryResponse: true,
           __span: startAPICallSpan(this._client, "anthropic.files.download", options, {
             route: "/v1/files/{file_id}/content",
-            attributes: { "anthropic.file.id": fileID2 }
+            attributes: { "anthropic.file.id": fileID }
           })
         });
       }
@@ -5966,9 +5972,9 @@ var init_files2 = __esm({
        *   await client.beta.files.retrieveMetadata('file_id');
        * ```
        */
-      retrieveMetadata(fileID2, params = {}, options) {
+      retrieveMetadata(fileID, params = {}, options) {
         const { betas, workspace_id } = params ?? {};
-        return this._client.get(path`/v1/files/${fileID2}`, {
+        return this._client.get(path`/v1/files/${fileID}`, {
           ...options,
           headers: buildHeaders([
             {
@@ -5980,7 +5986,7 @@ var init_files2 = __esm({
           __qualifiers: { beta: "true" },
           __span: startAPICallSpan(this._client, "anthropic.files.retrieve_metadata", options, {
             route: "/v1/files/{file_id}",
-            attributes: { "anthropic.file.id": fileID2 }
+            attributes: { "anthropic.file.id": fileID }
           })
         });
       }
@@ -7532,12 +7538,12 @@ function linkAbort(external, controller, afterMs) {
     external?.removeEventListener("abort", onAbort);
   };
 }
-async function withDeadline(ms, run, external) {
+async function withDeadline(ms, run2, external) {
   const controller = new AbortController();
   const detach = linkAbort(external, controller);
   const timer = setTimeout(() => controller.abort(), ms);
   try {
-    return await run(controller.signal);
+    return await run2(controller.signal);
   } finally {
     clearTimeout(timer);
     detach();
@@ -8207,21 +8213,21 @@ var init_SessionToolRunner = __esm({
           }
           __classPrivateFieldSet(this, _SessionToolRunner_consumed, true, "f");
           const results = new AsyncQueue();
-          const run = new SessionRun({
+          const run2 = new SessionRun({
             runner: this,
             maxConcurrentCalls: __classPrivateFieldGet(this, _SessionToolRunner_maxConcurrentCalls, "f"),
             requestOptions: __classPrivateFieldGet(this, _SessionToolRunner_requestOptions, "f"),
             results
           });
-          const finished = run.readUntilStop().finally(() => results.close());
+          const finished = run2.readUntilStop().finally(() => results.close());
           finished.catch(() => {
           });
           try {
             for (let next = await results.next(); !next.done && !this.signal.aborted; next = await results.next()) {
               yield next.value;
             }
-            if (run.refusal && !this.signal.aborted)
-              throw run.refusal;
+            if (run2.refusal && !this.signal.aborted)
+              throw run2.refusal;
           } finally {
             __classPrivateFieldGet(this, _SessionToolRunner_controller, "f").abort();
             __classPrivateFieldGet(this, _SessionToolRunner_detachExternal, "f").call(this);
@@ -8689,14 +8695,14 @@ var init_SessionToolRunner = __esm({
         has(thread) {
           return [...__classPrivateFieldGet(this, _RunningCalls_calls, "f").keys()].some((call) => threadOf(call) === thread);
         }
-        tryStart(call, run) {
+        tryStart(call, run2) {
           if (this.size >= __classPrivateFieldGet(this, _RunningCalls_limit, "f"))
             return;
           const { concurrencyGroupOf } = __classPrivateFieldGet(this, _RunningCalls_hooks, "f");
           if ([...__classPrivateFieldGet(this, _RunningCalls_calls, "f").keys()].some((running) => concurrencyGroupOf(running) === concurrencyGroupOf(call)))
             return;
           const controller = new AbortController();
-          const finished = run(controller.signal).then(() => {
+          const finished = run2(controller.signal).then(() => {
             __classPrivateFieldGet(this, _RunningCalls_calls, "f").delete(call);
             __classPrivateFieldGet(this, _RunningCalls_hooks, "f").afterEach();
           });
@@ -8798,12 +8804,12 @@ var init_SessionToolRunner = __esm({
       }
       _ResultPoster_options = /* @__PURE__ */ new WeakMap(), _ResultPoster_beganAt = /* @__PURE__ */ new WeakMap(), _ResultPoster_attempts = /* @__PURE__ */ new WeakMap(), _ResultPoster_instances = /* @__PURE__ */ new WeakSet(), _ResultPoster_send = async function _ResultPoster_send2(result) {
         var _a2, _b;
-        const { call, send, abandoned, log } = __classPrivateFieldGet(this, _ResultPoster_options, "f");
+        const { call, send: send2, abandoned, log } = __classPrivateFieldGet(this, _ResultPoster_options, "f");
         while (true) {
           const attempt = (__classPrivateFieldSet(this, _ResultPoster_attempts, (_b = __classPrivateFieldGet(this, _ResultPoster_attempts, "f"), _a2 = _b++, _b), "f"), _a2);
           try {
             const timeoutMs = backoff(attempt, REQUEST_TIMEOUT_MS, REQUEST_TIMEOUT_CAP_MS);
-            checkJSON(await withDeadline(timeoutMs, (signal) => send(result, signal), abandoned));
+            checkJSON(await withDeadline(timeoutMs, (signal) => send2(result, signal), abandoned));
             return void 0;
           } catch (e) {
             log("warn", "tool result send failed", { tool_use_id: call.id, error: String(e) });
@@ -8950,11 +8956,11 @@ var init_lease = __esm({
         }
       }, _Lease_sendHeartbeat = async function _Lease_sendHeartbeat2() {
         const sentAt = performance.now();
-        const send = (signal) => __classPrivateFieldGet(this, _Lease_client, "f").beta.environments.work.heartbeat(__classPrivateFieldGet(this, _Lease_work, "f").id, {
+        const send2 = (signal) => __classPrivateFieldGet(this, _Lease_client, "f").beta.environments.work.heartbeat(__classPrivateFieldGet(this, _Lease_work, "f").id, {
           environment_id: __classPrivateFieldGet(this, _Lease_work, "f").environment_id,
           expected_last_heartbeat: __classPrivateFieldGet(this, _Lease_lastHeartbeat, "f")
         }, { ...__classPrivateFieldGet(this, _Lease_requestOptions, "f"), maxRetries: 0, signal });
-        const heartbeat = await withDeadline(WORK_REQUEST_TIMEOUT_MS, send, __classPrivateFieldGet(this, _Lease_heartbeats, "f").signal);
+        const heartbeat = await withDeadline(WORK_REQUEST_TIMEOUT_MS, send2, __classPrivateFieldGet(this, _Lease_heartbeats, "f").signal);
         __classPrivateFieldGet(this, _Lease_instances, "m", _Lease_recordResponse).call(this, checkJSON(heartbeat), sentAt);
       }, _Lease_recordResponse = function _Lease_recordResponse2(heartbeat, sentAt) {
         if (!heartbeat.lease_extended) {
@@ -9002,7 +9008,7 @@ var init_utils3 = __esm({
 
 // node_modules/@anthropic-ai/sdk/helpers/beta/json-schema.mjs
 function betaTool(options) {
-  const { name, inputSchema, description, run, ...extraProps } = options;
+  const { name, inputSchema, description, run: run2, ...extraProps } = options;
   if (inputSchema.type !== "object") {
     throw new Error(`JSON schema for tool "${name}" must be an object, but got ${inputSchema.type}`);
   }
@@ -9012,7 +9018,7 @@ function betaTool(options) {
     name,
     input_schema: inputSchema,
     description,
-    run,
+    run: run2,
     parse: (content) => content
   };
 }
@@ -9022,7 +9028,7 @@ var init_json_schema = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/internal/builtins/node.mjs
-var buffer, child_process, crypto, import_node_events, fs, os, path2, readline, stream, util, worker_threads;
+var buffer, child_process, crypto, import_node_events, fs, os, path2, readline, stream, util, worker_threads, zlib;
 var init_node = __esm({
   "node_modules/@anthropic-ai/sdk/internal/builtins/node.mjs"() {
     buffer = __toESM(require("node:buffer"), 1);
@@ -9036,6 +9042,7 @@ var init_node = __esm({
     stream = __toESM(require("node:stream"), 1);
     util = __toESM(require("node:util"), 1);
     worker_threads = __toESM(require("node:worker_threads"), 1);
+    zlib = __toESM(require("node:zlib"), 1);
   }
 });
 
@@ -9052,7 +9059,8 @@ __export(node_exports, {
   readline: () => readline,
   stream: () => stream,
   util: () => util,
-  worker_threads: () => worker_threads
+  worker_threads: () => worker_threads,
+  zlib: () => zlib
 });
 var init_node2 = __esm({
   "node_modules/@anthropic-ai/sdk/internal/node.mjs"() {
@@ -9060,235 +9068,1460 @@ var init_node2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/tools/agent-toolset/fs-util.mjs
-function isWithin(root, p) {
-  const from = path2.resolve(root);
-  const to = path2.resolve(p);
-  return to === from || to.startsWith(from.endsWith(path2.sep) ? from : from + path2.sep);
+// node_modules/@anthropic-ai/sdk/internal/secure-fs/fold-name.mjs
+function foldName(name, windows) {
+  const folded = name.replace(/[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g, "").normalize("NFD").toLowerCase().toUpperCase().toLowerCase();
+  return windows ? folded.replace(/:.*$/s, "").replace(/[. ]+$/, "") : folded;
 }
-function isWithinAnyCase(root, p) {
-  const rel = path2.relative(root, p);
-  return rel === "" || !rel.startsWith(".." + path2.sep) && rel !== ".." && !path2.isAbsolute(rel);
+var init_fold_name = __esm({
+  "node_modules/@anthropic-ai/sdk/internal/secure-fs/fold-name.mjs"() {
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/internal/secure-fs/node.mjs
+var node_exports2 = {};
+__export(node_exports2, {
+  OwnedRoot: () => OwnedRoot,
+  Root: () => Root,
+  SecureFSError: () => SecureFSError,
+  SubprocessPath: () => SubprocessPath,
+  TrustedPath: () => TrustedPath,
+  insideAny: () => insideAny,
+  nameProblem: () => nameProblem,
+  openUploadFile: () => openUploadFile,
+  readConfigFile: () => readConfigFile,
+  readSecretFile: () => readSecretFile,
+  readUncheckedFile: () => readUncheckedFile,
+  resolveTrusted: () => resolveTrusted,
+  setAnchoringForTests: () => setAnchoringForTests,
+  writeDownloadFile: () => writeDownloadFile,
+  writeSecretFile: () => writeSecretFile
+});
+function readSecretFile(path3) {
+  return readChecked(path3, 63, "chmod 600");
 }
-function isWithinFolded(root, p) {
-  const names = (dir) => path2.resolve(dir).split(path2.sep).map(fold).filter((name) => name !== "" && name !== ".");
-  const [outer, inner] = [names(root), names(p)];
-  return isWithin(root, p) || [...outer, ...inner].includes("..") || outer.every((name, i) => name === inner[i]);
+function readConfigFile(path3) {
+  return readChecked(path3, 18, "chmod go-w");
 }
-function fold(name) {
-  return name.replace(IGNORED_BY_HFS, "").toLowerCase().toUpperCase().normalize("NFC");
+function readUncheckedFile(path3) {
+  return fsp.readFile(path3.value).catch((e) => absent(translate(e, path3.value)));
 }
-async function isInside(root, p, configuredRoot = root) {
-  if (isWithinAnyCase(root, p))
-    return true;
+async function writeSecretFile(path3, data) {
+  const shown = path3.value;
+  const parent = await Root.ensure(TrustedPath.trust(path2.dirname(shown)), {
+    replacedFiles: "owner-only"
+  });
+  await lookup(stateOf(parent), [path2.basename(shown)], shown, { followLeaf: false }, async ({ dir, leaf }) => {
+    await writeViaTemp(dir, leaf, FILE_MODE, data, shown);
+    const handle = await fsp.open(dir.self(), flags("dir", true)).catch(() => void 0);
+    await handle?.sync().catch(() => {
+    });
+    await handle?.close().catch(() => {
+    });
+  });
+}
+function openUploadFile(path3) {
+  return fsp.open(path3.value);
+}
+function writeDownloadFile(path3, data, options) {
+  return fsp.writeFile(path3.value, data, { flag: options.ifExists === "replace" ? "w" : "wx" });
+}
+async function resolveTrusted(path3) {
   try {
-    for (let folder = p; ; folder = path2.dirname(folder)) {
-      if (await isSameFile(folder, root))
-        return true;
-      if (folder === path2.dirname(folder))
-        return false;
-    }
+    return (await walkTrusted(path3)).places;
   } catch (e) {
-    throw new ToolError(fsErrorMessage(e, `cannot check ${configuredRoot}`));
+    throw translate(e, path3);
   }
 }
-async function isSameFile(a, b) {
-  const [idA, idB] = [await fileID(a), await fileID(b)];
-  if (idA === "unknown" || idB === "unknown" || idA === "missing" && idB === "missing") {
-    return fold(a) === fold(b);
-  }
-  if (idA === idB)
-    return true;
-  if (idA === "missing" || idB === "missing" || fold(a) !== fold(b))
-    return false;
-  for (; a !== path2.dirname(a); a = path2.dirname(a), b = path2.dirname(b)) {
-    const [nameA, nameB] = [path2.basename(a), path2.basename(b)];
-    if (nameA === nameB)
+async function insideAny(dirs) {
+  const prefixes = await Promise.all(dirs.map(async ({ value }) => fold(splitPath((await resolveTrusted(value))[0]))));
+  return (resolved) => prefixes.some((prefix) => startsWith(fold(splitPath(resolved)), prefix));
+}
+function nameProblem(name, windows) {
+  return (
+    // Half a surrogate pair is written to disk as U+FFFD, so two strings would name one file.
+    name.search(UNPRINTABLE) >= 0 ? "the name has a character that cannot be shown" : TEMP_NAME.test(name) ? "the name is reserved for temporary files" : windows && WINDOWS_ALIAS.test(name) ? "Windows takes the name for another file or for a device" : void 0
+  );
+}
+function checkName(name, shown) {
+  const why = nameProblem(name, WINDOWS);
+  if (why)
+    throw new SecureFSError("invalid-path", shown, { detail: why });
+}
+function parsePath(path3) {
+  if (Buffer.byteLength(path3) > MAX_PATH_BYTES)
+    throw new SecureFSError("invalid-path", path3, { detail: "the path is too long" });
+  const parts = path3.split(SEPARATORS);
+  if (path3 !== "" && parts[0] === "")
+    throw new SecureFSError("invalid-path", path3, { detail: "the path must be relative" });
+  const names = [];
+  for (const part of parts) {
+    if (part === "" || part === ".")
       continue;
-    const listed = await fs.promises.readdir(path2.dirname(a));
-    if (listed.includes(nameA) && listed.includes(nameB))
-      return false;
+    if (part !== "..")
+      names.push(part);
+    else if (names.pop() === void 0)
+      throw new SecureFSError("escapes-root", path3);
   }
-  return true;
+  if (names.length > MAX_LEVELS)
+    throw new SecureFSError("invalid-path", path3, { detail: "the path is too long" });
+  for (const name of names)
+    checkName(name, path3);
+  return names;
 }
-async function fileID(p) {
+function parseName(name) {
+  if (name === "" || name === "." || name === ".." || SEPARATORS.test(name)) {
+    throw new SecureFSError("invalid-path", name, { detail: "one file name is expected" });
+  }
+  checkName(name, name);
+  return name;
+}
+async function lookup(state, names, shown, options, use) {
+  const floor = state.floor.length;
+  const guard = options.changes && state.readOnly.length > 0 ? await readOnlyGuard(state, shown) : void 0;
+  const parts = [...state.floor, ...names];
+  let links = 0;
+  let steps = 0;
+  const follow = (i, target) => {
+    if (i < floor || ++links > MAX_LINKS || path2.isAbsolute(target))
+      throw new SecureFSError("escapes-root", shown);
+    const targetParts = splitPath(target);
+    for (const part of targetParts)
+      if (part !== "..")
+        checkName(part, shown);
+    parts.splice(i, 1, ...targetParts);
+  };
+  restart: for (; ; ) {
+    let dir;
+    let i = 0;
+    try {
+      dir = await openTop(state.top);
+      for (; i < parts.length; i++) {
+        const part = parts[i];
+        if (++steps > MAX_STEPS)
+          throw new SecureFSError("escapes-root", shown);
+        if (part === "..") {
+          if (i <= floor)
+            throw new SecureFSError("escapes-root", shown);
+          parts.splice(i - 1, 2);
+          continue restart;
+        }
+        await guard?.(parts.slice(0, i + 1), dir.at(part), false);
+        if (i === parts.length - 1 && i >= floor) {
+          const link = options.followLeaf ? await readLink(dir.at(part)) : void 0;
+          if (link === void 0)
+            break;
+          follow(i, link);
+          continue restart;
+        }
+        if (options.makeParents && i >= floor) {
+          await fsp.mkdir(dir.at(part), { mode: DIR_MODE }).then(options.onMkdir, ignore("EEXIST"));
+        }
+        const child = await dir.open(part);
+        if ("link" in child) {
+          follow(i, child.link);
+          continue restart;
+        }
+        await dir.close();
+        dir = child;
+      }
+      const leaf = parts.length > floor ? parts[parts.length - 1] : void 0;
+      await guard?.(parts, dir.at(leaf ?? "."), true);
+      return await use({ dir, leaf, names: parts });
+    } catch (e) {
+      if (errnoOf(e) === "ENOTDIR" && (!dir || i < floor))
+        throw new SecureFSError("not-a-directory", "", { detail: "the root is not a directory" });
+      throw translate(e, shown);
+    } finally {
+      await dir?.close();
+    }
+  }
+}
+async function openLeafDir({ dir, leaf }, shown) {
+  const child = await dir.open(leaf ?? ".");
+  if ("link" in child)
+    throw new SecureFSError("escapes-root", shown);
+  return child;
+}
+async function openTop(path3) {
+  anchoring ?? (anchoring = process.platform === "linux" && !OLD_DENO && // In Node's permission model, a grant to write in a directory does not cover its path in /proc.
+  process.permission?.has("fs.write", "/proc/self/fd") !== false && !!await fsp.stat("/proc/self/fd").catch(ignore("ENOENT", "EACCES", "EPERM", "NotCapable")));
+  if (anchoring)
+    return new AnchoredDir(await fsp.open(path3, flags("dir", true)));
+  if (!(await fsp.stat(path3)).isDirectory())
+    throw osError("ENOTDIR");
+  return new PlainDir(path3);
+}
+function setAnchoringForTests(value) {
+  anchoring = value;
+}
+async function* listDir(path3) {
+  if ("bun" in process.versions || "deno" in process.versions) {
+    for (const name of await fsp.readdir(path3, NAMES))
+      yield Buffer.from(name);
+    return;
+  }
+  const dir = await fsp.opendir(path3, { encoding: "buffer" });
+  for await (const { name } of dir)
+    yield Buffer.from(name);
+}
+async function readLink(path3) {
+  const raw = await fsp.readlink(path3, { encoding: "buffer" }).then((bytes) => Buffer.from(bytes), ignore("EINVAL", "ENOENT", "ENOTDIR"));
+  if (raw && !Buffer.from(raw.toString()).equals(raw))
+    throw osError("EILSEQ");
+  return raw?.toString();
+}
+function flags(what, followLinks = false) {
+  if (WINDOWS)
+    return what === "create" ? "wx" : "r";
+  const c = fs.constants;
+  const O_CLOEXEC = process.platform === "linux" ? 524288 : process.platform === "darwin" ? 16777216 : 0;
+  const how = what === "dir" ? c.O_RDONLY | c.O_DIRECTORY : what === "file" ? c.O_RDONLY | c.O_NONBLOCK : c.O_WRONLY | c.O_CREAT | c.O_EXCL;
+  return how | O_CLOEXEC | (followLinks ? 0 : c.O_NOFOLLOW);
+}
+async function walkTrusted(path3) {
+  const links = [];
+  const ups = [];
+  let at = path2.parse(path3).root;
+  const rest = splitPath(path3.slice(at.length));
+  let steps = 0;
+  for (let name = rest.shift(); name !== void 0; name = rest.shift()) {
+    if (++steps > MAX_STEPS)
+      throw osError("ELOOP");
+    const next = path2.join(at, name);
+    if (name === "..")
+      ups.push(at + path2.sep + name);
+    const target = name === ".." ? void 0 : await readLink(next);
+    if (target === void 0) {
+      at = await longPath(next);
+      continue;
+    }
+    if (links.push(next) > MAX_TRUSTED_LINKS)
+      throw osError("ELOOP");
+    if (path2.isAbsolute(target))
+      at = path2.parse(target).root;
+    rest.unshift(...splitPath(path2.isAbsolute(target) ? target.slice(at.length) : target));
+  }
+  return { places: [await longPath(at), ...links], ups };
+}
+async function readOnlyGuard(state, shown) {
+  const known = /* @__PURE__ */ new Map();
+  const enter = async (parent, name, entry) => {
+    const names = [...parent, ...fold([name])];
+    const st = WINDOWS ? void 0 : await fsp.lstat(entry, { bigint: true }).catch(() => void 0);
+    if (st === void 0)
+      return names;
+    const id = st.dev + ":" + st.ino;
+    if (!known.has(id))
+      known.set(id, names);
+    return known.get(id);
+  };
+  const namesAt = /* @__PURE__ */ new Map();
+  const namesOf = async (path3) => {
+    const up = path2.dirname(path3);
+    const names = namesAt.get(path3) ?? (up === path3 ? fold(splitPath(path3)) : await enter(await namesOf(up), path2.basename(path3), path3));
+    namesAt.set(path3, names);
+    return names;
+  };
+  const dirs = [];
+  let top;
   try {
-    const { dev, ino } = await fs.promises.lstat(p, { bigint: true });
-    return ino === 0n || BigInt.asIntN(64, ino) === -1n ? "unknown" : `${dev}:${ino}`;
+    top = await namesOf((await walkTrusted(state.top)).places[0]);
+    for (const path3 of state.readOnly) {
+      const { places, ups } = await walkTrusted(path3);
+      for (const place of places)
+        dirs.push(await namesOf(place));
+      for (const up of ups)
+        dirs.push([...await namesOf(path2.dirname(up)), ".."]);
+    }
+  } catch {
+    throw new SecureFSError("read-only", shown, { detail: "a read-only directory could not be resolved" });
+  }
+  const real = [top];
+  return async (names, entry, whole) => {
+    const last = names.length;
+    if (last > 0)
+      real[last] = await enter(real[last - 1], names[last - 1], entry);
+    const target = real[last];
+    if (dirs.some((dir) => startsWith(target, dir) || whole && startsWith(dir, target)))
+      throw new SecureFSError("read-only", shown);
+  };
+}
+function withFile(state, path3, use) {
+  return lookup(state, parsePath(path3), path3, { followLeaf: true }, async ({ dir, leaf }) => {
+    if (leaf === void 0)
+      throw new SecureFSError("not-a-file", path3);
+    const handle = await fsp.open(dir.at(leaf), flags("file"));
+    try {
+      const st = await handle.stat();
+      if (!st.isFile())
+        throw new SecureFSError("not-a-file", path3);
+      return await use(handle, st.size);
+    } finally {
+      await handle.close();
+    }
+  });
+}
+async function readCapped(handle, maxBytes, shown) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of readChunks(handle)) {
+    total += chunk.length;
+    if (total > maxBytes)
+      throw new SecureFSError("too-large", shown);
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks, total);
+}
+async function* readChunks(handle) {
+  const size = 64 * 1024;
+  for (; ; ) {
+    const { bytesRead, buffer: buffer2 } = await handle.read(Buffer.alloc(size), 0, size, null);
+    if (bytesRead === 0)
+      return;
+    yield buffer2.subarray(0, bytesRead);
+  }
+}
+async function readChecked(path3, forbidden, fix) {
+  const shown = path3.value;
+  let handle;
+  try {
+    handle = await fsp.open(shown, flags("file", true));
+    const st = await handle.stat();
+    if (!st.isFile())
+      throw new SecureFSError("not-a-file", shown);
+    const uid = process.geteuid?.();
+    if (uid !== void 0) {
+      const ownerOk = uid === 0 || st.uid === uid || st.uid === 0;
+      if (!ownerOk || (st.mode & forbidden) !== 0) {
+        const found = "It belongs to uid " + st.uid + " with mode " + octal(st.mode);
+        const wanted = "It must belong to uid " + uid + " or to the root user, with none of the bits " + octal(forbidden);
+        throw new SecureFSError("insecure-permissions", shown, {
+          detail: found + ". " + wanted + ". Fix: " + (ownerOk ? fix : "chown " + uid)
+        });
+      }
+    }
+    return await readCapped(handle, MAX_CHECKED_BYTES, shown);
   } catch (e) {
-    if (["ENOENT", "ENOTDIR"].includes(errnoCode(e) ?? ""))
-      return "missing";
+    return absent(translate(e, shown));
+  } finally {
+    await handle?.close();
+  }
+}
+async function writeViaTemp(dir, leaf, mode, data, shown) {
+  const temp = tempName();
+  await writeExclusive(dir, temp, mode, data, shown);
+  await fsp.rename(dir.at(temp), dir.at(leaf)).catch(async (e) => {
+    await fsp.unlink(dir.at(temp)).catch(() => {
+    });
+    throw e;
+  });
+}
+async function writeExclusive(dir, name, mode, data, shown, common) {
+  const whole = typeof data === "string" || data instanceof Uint8Array;
+  const budget = common ?? { bytes: whole ? Infinity : data.maxBytes ?? Infinity };
+  const handle = await fsp.open(dir.at(name), flags("create"), FILE_MODE);
+  try {
+    if (mode !== FILE_MODE)
+      await handle.chmod(mode).catch(ignore(...NOT_ON_THIS_DISK));
+    for await (const chunk of whole ? [data] : data.stream) {
+      budget.bytes -= typeof chunk === "string" ? Buffer.byteLength(chunk) : chunk.byteLength;
+      if (budget.bytes < 0)
+        throw new SecureFSError(common ? "limit-exceeded" : "too-large", shown);
+      await handle.writeFile(chunk);
+    }
+    if (!common)
+      await handle.sync().catch(ignore(...NOT_ON_THIS_DISK));
+    await handle.close();
+  } catch (e) {
+    await handle.close().catch(() => {
+    });
+    await fsp.unlink(dir.at(name)).catch(() => {
+    });
     throw e;
   }
 }
-async function containingRoot(roots, target, contains = isWithin) {
-  for (const root of roots) {
-    if (await contains(await canonicalize(path2.resolve(root)), target, root))
-      return root;
-  }
-  return void 0;
+function withEntry(state, path3, use) {
+  return lookup(state, parsePath(path3), path3, { followLeaf: false, changes: true }, async ({ dir, leaf }) => {
+    if (leaf === void 0)
+      throw new SecureFSError("invalid-path", path3);
+    return use(dir, leaf);
+  });
 }
-function errnoCode(err) {
-  const code = err?.code;
-  return typeof code === "string" ? code : void 0;
-}
-async function canonicalize(abs) {
-  const tail = [];
-  let prefix = abs;
-  let hops = 0;
-  for (; ; ) {
-    let real;
-    try {
-      real = await fs.promises.realpath(prefix);
-    } catch (realpathErr) {
-      let isLink;
-      try {
-        isLink = (await fs.promises.lstat(prefix)).isSymbolicLink();
-      } catch (lstatErr) {
-        const code = errnoCode(lstatErr);
-        if (code !== "ENOENT" && code !== "ENOTDIR")
-          throw lstatErr;
-        const parent2 = path2.dirname(prefix);
-        if (parent2 === prefix)
-          throw lstatErr;
-        tail.push(path2.basename(prefix));
-        prefix = parent2;
-        continue;
-      }
-      if (!isLink)
-        throw realpathErr;
-      if (++hops > MAX_SYMLINK_HOPS) {
-        throw Object.assign(new Error("too many levels of symbolic links"), { code: "ELOOP" });
-      }
-      const parent = await fs.promises.realpath(path2.dirname(prefix));
-      prefix = path2.resolve(parent, await fs.promises.readlink(prefix), ...tail.splice(0).reverse());
-      continue;
-    }
-    return tail.length ? path2.join(real, ...tail.reverse()) : real;
-  }
-}
-async function confineToRoot(root, p, opts) {
-  const allowedRoots = opts?.allowedRoots ?? [];
-  const realRoot = await canonicalize(path2.resolve(root));
-  let real;
+async function removeEntry(dir, name, depth = 1) {
+  if (!(await fsp.lstat(dir.at(name))).isDirectory())
+    return fsp.unlink(dir.at(name));
+  if (depth > MAX_LEVELS + 1)
+    throw osError("ENAMETOOLONG");
+  const child = await dir.open(name);
+  if ("link" in child)
+    return fsp.unlink(dir.at(name));
   try {
-    real = await canonicalize(path2.resolve(realRoot, p));
-  } catch (err) {
-    throw new ToolError(fsErrorMessage(err, `path ${JSON.stringify(p)}`));
+    for (const entry of await fsp.readdir(child.self(), NAMES))
+      await removeEntry(child, entry, depth + 1).catch(ignore("ENOENT"));
+  } finally {
+    await child.close();
   }
-  if (isWithin(realRoot, real) || await containingRoot(allowedRoots, real) !== void 0) {
-    return real;
-  }
-  const permitted = allowedRoots.length ? "the session's working directory and its other permitted directories" : "the session's working directory";
-  throw new ToolError(`path ${JSON.stringify(p)} is outside ${permitted}`);
+  await fsp.rmdir(dir.at(name));
 }
-async function atomicWriteFile(targetPath, content) {
-  const dir = path2.dirname(targetPath);
-  const tempPath = path2.join(dir, `.tmp-${process.pid}-${crypto.randomUUID()}`);
-  const existingMode = await fs.promises.stat(targetPath).then((st) => st.mode & 511, () => void 0);
-  let handle;
-  try {
-    handle = await fs.promises.open(tempPath, "wx", FILE_CREATE_MODE);
-    if (existingMode !== void 0)
-      await handle.chmod(existingMode);
-    await handle.writeFile(content, "utf-8");
-    await handle.sync();
-    await handle.close();
-    handle = void 0;
-    await fs.promises.rename(tempPath, targetPath);
-  } catch (err) {
-    if (handle)
-      await handle.close().catch(() => {
-      });
-    await fs.promises.unlink(tempPath).catch(() => {
+function translate(e, shown) {
+  if (typeof e?.syscall !== "string")
+    return e;
+  const errno = errnoOf(e) ?? "UNKNOWN";
+  if (errno === "EILSEQ")
+    return new SecureFSError("invalid-path", shown, {
+      detail: "a link on the way has a target that is not valid UTF-8"
     });
-    throw err;
-  }
+  const code = ERRNO_CODES[errno];
+  return code ? new SecureFSError(code, shown) : new SecureFSError("io", shown, { errno });
 }
-function fsErrorMessage(err, file) {
-  const code = errnoCode(err);
-  switch (code) {
-    case "ENOENT":
-      return `${file}: no such file or directory`;
-    case "EACCES":
-    case "EPERM":
-      return `${file}: permission denied`;
-    case "ENOTDIR":
-      return `${file}: not a directory`;
-    case "EISDIR":
-      return `${file}: is a directory`;
-    case "ELOOP":
-      return `${file}: too many levels of symbolic links`;
-    case "ENAMETOOLONG":
-      return `${file}: file name too long`;
-    case "ENOSPC":
-      return `${file}: no space left on device`;
-    case "EMFILE":
-    case "ENFILE":
-      return `${file}: too many open files`;
-    default:
-      return `${file}: ${code !== void 0 ? `i/o error (${code})` : "i/o error"}`;
-  }
-}
-async function findExecutable(name, notInside = [], searchPath = readEnv("PATH") ?? "") {
-  for (const dir of absolutePathEntries(searchPath)) {
-    const candidate = path2.join(dir, name);
-    try {
-      await fs.promises.access(candidate, fs.constants.X_OK);
-      if (!(await fs.promises.stat(candidate)).isFile())
-        continue;
-      if (notInside.length === 0)
-        return candidate;
-      const real = await fs.promises.realpath(candidate);
-      if (await containingRoot(notInside, real, isWithinFolded) === void 0)
-        return real;
-    } catch {
-    }
-  }
-  return null;
-}
-async function searchPathOutside(notInside, helpers) {
-  const resolve = (p) => fs.promises.realpath(p).catch(() => void 0);
-  const isInside2 = async (real, contains = isWithinFolded) => await containingRoot(notInside, real, contains) !== void 0;
-  let outside = null;
-  nextEntry: for (const dir of absolutePathEntries(readEnv("PATH") ?? "")) {
-    const real = await resolve(dir);
-    if (await isInside2(real ?? await canonicalize(dir).catch(() => dir), isWithin))
-      continue;
-    outside ?? (outside = []);
-    if (real === void 0 || real.includes(path2.delimiter) || await isInside2(real))
-      continue;
-    for (const name of helpers) {
-      const helper = await resolve(path2.join(real, name));
-      if (helper !== void 0 && await isInside2(helper))
-        continue nextEntry;
-    }
-    outside.push(real);
-  }
-  return outside && outside.join(path2.delimiter);
-}
-function absolutePathEntries(searchPath) {
-  return searchPath.split(path2.delimiter).filter((dir) => path2.isAbsolute(dir) && path2.resolve(dir) === path2.join(dir, "."));
-}
-function scrubbedShellEnv() {
-  const env = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (key.toUpperCase().startsWith("ANTHROPIC_"))
-      continue;
-    env[key] = value;
-  }
-  return env;
-}
-var DIR_CREATE_MODE, FILE_CREATE_MODE, IGNORED_BY_HFS, MAX_SYMLINK_HOPS;
-var init_fs_util = __esm({
-  "node_modules/@anthropic-ai/sdk/tools/agent-toolset/fs-util.mjs"() {
+var _TrustedPath_path, _SubprocessPath_path, _AnchoredDir_handle, _PlainDir_path, fsp, MESSAGES, SecureFSError, TrustedPath, Root, OwnedRoot, SubprocessPath, fold, tempName, startsWith, splitPath, states, stateOf, construct, OLD_DENO, NAMES, anchoring, join, AnchoredDir, PlainDir, longPath, octal, kindOf, infoOf, ERRNO_CODES, absent, osError, errnoOf, ignore, NOT_ON_THIS_DISK, FILE_MODE, EXECUTABLE_MODE, DIR_MODE, MAX_LINKS, MAX_STEPS, MAX_PATH_BYTES, MAX_LEVELS, MAX_TRUSTED_LINKS, MAX_CHECKED_BYTES, TEMP_NAME, WINDOWS, SEPARATORS, WINDOWS_ALIAS, UNPRINTABLE;
+var init_node3 = __esm({
+  "node_modules/@anthropic-ai/sdk/internal/secure-fs/node.mjs"() {
+    init_tslib();
     init_node2();
-    init_env();
-    init_ToolError();
-    DIR_CREATE_MODE = 448;
-    FILE_CREATE_MODE = 384;
-    IGNORED_BY_HFS = /[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g;
-    MAX_SYMLINK_HOPS = 40;
+    init_fold_name();
+    fsp = fs.promises;
+    MESSAGES = {
+      "invalid-path": "not a path this module accepts",
+      "escapes-root": "path leads outside the root",
+      "not-found": "no such file or directory",
+      exists: "already exists",
+      "not-a-file": "not a regular file",
+      "not-a-directory": "not a directory",
+      "read-only": "inside a read-only directory",
+      "too-large": "larger than the limit",
+      "limit-exceeded": "more entries or bytes than the limit",
+      "insecure-permissions": "owner or permissions are too open",
+      io: "file system error"
+    };
+    SecureFSError = /* @__PURE__ */ (() => {
+      class SecureFSError2 extends Error {
+        constructor(code, path3, more = {}) {
+          path3 = path3.replace(UNPRINTABLE, "\uFFFD");
+          super(MESSAGES[code] + (more.errno ? " (" + more.errno + ")" : "") + ": " + JSON.stringify(path3) + (more.detail ? ". " + more.detail : ""));
+          this.name = "SecureFSError";
+          this.code = code;
+          this.path = path3;
+          this.errno = more.errno;
+        }
+      }
+      return SecureFSError2;
+    })();
+    TrustedPath = /* @__PURE__ */ (() => {
+      class TrustedPath2 {
+        constructor(_key, path3) {
+          _TrustedPath_path.set(this, void 0);
+          __classPrivateFieldSet(this, _TrustedPath_path, path2.resolve(path3), "f");
+        }
+        /** States that whoever chose this string may point anywhere the process can reach. */
+        static trust(path3) {
+          return new TrustedPath2(construct, path3);
+        }
+        /** The value of an environment variable, trimmed. Unset or empty is undefined. */
+        static fromEnv(variable) {
+          const value = process.env[variable]?.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "");
+          return value ? new TrustedPath2(construct, value) : void 0;
+        }
+        static home() {
+          let home = "";
+          try {
+            home = os.homedir();
+          } catch {
+          }
+          if (!path2.isAbsolute(home))
+            throw new SecureFSError("invalid-path", "~", { detail: "the home directory is not known" });
+          return new TrustedPath2(construct, home);
+        }
+        /** One more name, from anyone. A link at the name is followed. */
+        child(name) {
+          return new TrustedPath2(construct, path2.join(__classPrivateFieldGet(this, _TrustedPath_path, "f"), parseName(name)));
+        }
+        /** To show to someone, or to hand to a process. */
+        get value() {
+          return __classPrivateFieldGet(this, _TrustedPath_path, "f");
+        }
+      }
+      _TrustedPath_path = /* @__PURE__ */ new WeakMap();
+      return TrustedPath2;
+    })();
+    Root = class _Root {
+      constructor(_key, state) {
+        states.set(this, state);
+      }
+      /** The directory at a trusted path. Links on the way are followed, so no untrusted party may write on the way. */
+      static at(dir, options) {
+        return new _Root(construct, {
+          top: dir.value,
+          floor: [],
+          keepPermissions: options.replacedFiles === "keep-permissions",
+          readOnly: []
+        });
+      }
+      /** The same, created owner-only with any missing parents. One that is there is taken as it is, owner and mode too. */
+      static async ensure(dir, options) {
+        await fsp.mkdir(dir.value, { recursive: true, mode: DIR_MODE }).catch((e) => {
+          if (["EEXIST", "ENOENT", "ELOOP"].includes(errnoOf(e)))
+            throw new SecureFSError("not-a-directory", dir.value);
+          throw translate(e, dir.value);
+        });
+        return _Root.at(dir, options);
+      }
+      /** The first of `dirs` that holds `path`, and the way from there. A relative `path` starts at the first. */
+      static async locate(dirs, path3, options) {
+        const names = splitPath(path2.resolve(dirs[0]?.value ?? path2.sep, path3));
+        for (const dir of dirs) {
+          for (const top of [dir.value, await fsp.realpath(dir.value).catch(() => dir.value)]) {
+            const prefix = splitPath(top);
+            if (startsWith(names, prefix)) {
+              return { root: _Root.at(dir, options), path: names.slice(prefix.length).join("/") };
+            }
+          }
+        }
+        throw new SecureFSError("escapes-root", path3);
+      }
+      /** The whole file, or undefined if there is none. */
+      async read(path3, limits2) {
+        return withFile(stateOf(this), path3, (handle) => readCapped(handle, limits2.maxBytes ?? Infinity, path3)).catch(absent);
+      }
+      /** The file in chunks, or undefined if there is none. It is closed when use ends. */
+      async readStream(path3, use) {
+        let opened = false;
+        return withFile(stateOf(this), path3, (handle, size) => {
+          opened = true;
+          return use({ size, chunks: readChunks(handle) });
+        }).catch((e) => opened ? Promise.reject(e) : absent(e));
+      }
+      /** What is at the path, or undefined if nothing is. */
+      async stat(path3) {
+        return lookup(stateOf(this), parsePath(path3), path3, { followLeaf: true }, async ({ dir, leaf }) => {
+          const st = await fsp.lstat(dir.at(leaf ?? "."), { bigint: true });
+          return { kind: kindOf(st), ...infoOf(st) };
+        }).catch(absent);
+      }
+      /**
+       * Calls visit for every entry below path, sorted, parents first. Links are reported and never entered.
+       * visit can return 'skip' to stay out of a directory, or 'stop'. A directory more than 128 levels down is refused.
+       */
+      async walk(path3, options, visit) {
+        let entriesLeft = options.maxEntries ?? Infinity;
+        const maxDepth = options.maxDepth ?? Infinity;
+        const gone = options.ifUnlistable === "skip" ? () => void 0 : ignore("ENOENT");
+        const descend = async (dir, names2, depth) => {
+          try {
+            const listed = [];
+            try {
+              for await (const raw of listDir(dir.self())) {
+                const name = raw.toString("utf8");
+                if (TEMP_NAME.test(name))
+                  continue;
+                if (!Buffer.from(name, "utf8").equals(raw) || nameProblem(name, WINDOWS)) {
+                  if (options.ifUnlistable === "refuse")
+                    throw new SecureFSError("invalid-path", path3, {
+                      detail: "the directory has a name that cannot be listed"
+                    });
+                  continue;
+                }
+                if (--entriesLeft < 0)
+                  throw new SecureFSError("limit-exceeded", path3);
+                listed.push({ raw, name });
+              }
+            } catch (e) {
+              if (depth === 1 || e instanceof SecureFSError)
+                throw e;
+              gone(e);
+              return true;
+            }
+            listed.sort((a, b) => Buffer.compare(a.raw, b.raw));
+            for (const { name } of listed) {
+              const st = await fsp.lstat(dir.at(name), { bigint: true }).catch(gone);
+              if (!st)
+                continue;
+              const verdict = await visit({ path: [...names2, name].join("/"), kind: kindOf(st), ...infoOf(st) });
+              if (verdict === "stop")
+                return false;
+              if (!st.isDirectory() || verdict === "skip" || depth >= maxDepth)
+                continue;
+              if (depth > MAX_LEVELS)
+                throw new SecureFSError("invalid-path", path3);
+              const child = await dir.open(name).catch(gone);
+              if (child && !("link" in child) && !await descend(child, [...names2, name], depth + 1))
+                return false;
+            }
+            return true;
+          } finally {
+            await dir.close();
+          }
+        };
+        const names = parsePath(path3);
+        await lookup(stateOf(this), names, path3, { followLeaf: true }, async (found) => descend(await openLeafDir(found, path3), names, 1));
+      }
+      /** Creates the file. If one is there already, 'replace' swaps it atomically and 'refuse' throws. */
+      async write(path3, data, options) {
+        const state = stateOf(this);
+        const replace = options.ifExists === "replace";
+        await lookup(state, parsePath(path3), path3, { followLeaf: replace, makeParents: true, changes: true }, async ({ dir, leaf }) => {
+          if (leaf === void 0)
+            throw new SecureFSError(replace ? "not-a-file" : "exists", path3);
+          const existing = await fsp.lstat(dir.at(leaf)).catch(ignore("ENOENT"));
+          if (existing && !replace)
+            throw new SecureFSError("exists", path3);
+          if (existing && !existing.isFile())
+            throw new SecureFSError("not-a-file", path3);
+          const mode = state.keepPermissions && existing ? existing.mode & 511 : FILE_MODE;
+          await (replace ? writeViaTemp : writeExclusive)(dir, leaf, mode, data, path3);
+        });
+      }
+      /** Removes a file or a link. */
+      async remove(path3) {
+        await withEntry(stateOf(this), path3, async (dir, leaf) => {
+          if ((await fsp.lstat(dir.at(leaf))).isDirectory())
+            throw new SecureFSError("not-a-file", path3);
+          await fsp.unlink(dir.at(leaf));
+        });
+      }
+      /**
+       * Removes what is at the path, with everything in it. Nothing there is no failure. Links are removed, not entered.
+       * The root itself is refused, and so is a directory more than 128 levels down.
+       */
+      async removeTree(path3) {
+        await withEntry(stateOf(this), path3, (dir, leaf) => removeEntry(dir, leaf)).catch((e) => {
+          if (e.code !== "not-found")
+            throw e;
+        });
+      }
+      /** Moves a file or directory. Refuses if the destination exists. */
+      async rename(from, to) {
+        const state = stateOf(this);
+        await withEntry(state, from, async (dir, leaf) => {
+          await fsp.lstat(dir.at(leaf));
+          await lookup(state, parsePath(to), to, { followLeaf: false, makeParents: true, changes: true }, async (target) => {
+            if (target.leaf === void 0)
+              throw new SecureFSError("exists", to);
+            if (await fsp.lstat(target.dir.at(target.leaf)).catch(ignore("ENOENT")))
+              throw new SecureFSError("exists", to);
+            await fsp.rename(dir.at(leaf), target.dir.at(target.leaf));
+          });
+        });
+      }
+      /**
+       * Writes a whole directory in this one, or nothing. One name, from anyone. Refuses if it exists at the start.
+       * maxEntries counts what the call creates, not what is handed in.
+       */
+      async writeTree(name, entries, limits2) {
+        const state = stateOf(this);
+        let entriesLeft = limits2.maxEntries ?? Infinity;
+        const count2 = () => {
+          if (--entriesLeft < 0)
+            throw new SecureFSError("limit-exceeded", name);
+        };
+        const budget = { bytes: limits2.maxTotalBytes ?? Infinity };
+        const floor = await lookup(state, [parseName(name)], name, { followLeaf: false, changes: true }, async ({ dir, names }) => {
+          if (await fsp.lstat(dir.at(name)).catch(ignore("ENOENT")))
+            throw new SecureFSError("exists", name);
+          const temp = tempName();
+          await fsp.mkdir(dir.at(temp), { mode: DIR_MODE });
+          try {
+            const staged = { ...state, floor: [...names.slice(0, -1), temp] };
+            for await (const entry of entries) {
+              const options = { followLeaf: false, makeParents: true, onMkdir: count2 };
+              await lookup(staged, parsePath(entry.path), entry.path, options, async ({ dir: dir2, leaf }) => {
+                if (leaf === void 0)
+                  throw new SecureFSError("invalid-path", entry.path);
+                if (entry.kind === "dir")
+                  return fsp.mkdir(dir2.at(leaf), { mode: DIR_MODE }).then(count2, ignore("EEXIST"));
+                count2();
+                await writeExclusive(dir2, leaf, entry.executable ? EXECUTABLE_MODE : FILE_MODE, entry.content, entry.path, budget);
+              });
+            }
+            await fsp.rename(dir.at(temp), dir.at(name));
+          } catch (e) {
+            await removeEntry(dir, temp).catch(() => {
+            });
+            throw e;
+          }
+          return names;
+        });
+        return new OwnedRoot(construct, { ...state, floor, keepPermissions: false });
+      }
+      /** A narrower root at a directory in this one, created if it is missing. One name, from anyone, and never a path. */
+      async ensureRoot(name) {
+        const state = stateOf(this);
+        parseName(name);
+        const floor = await lookup(state, [name], name, { followLeaf: true }, async (found) => {
+          await (await openLeafDir(found, name)).close();
+          return found.names;
+        }).catch((e) => {
+          if (e.code !== "not-found")
+            throw e;
+          const options = { followLeaf: false, makeParents: true, changes: true };
+          return lookup(state, [name, tempName()], name, options, async (found) => found.names.slice(0, -1));
+        });
+        return new _Root(construct, { ...state, floor });
+      }
+      /** A new directory in this one. Refuses if anything is already there. One name, like ensureRoot. */
+      async createRoot(name) {
+        const state = stateOf(this);
+        const options = { followLeaf: false, changes: true };
+        const floor = await lookup(state, [parseName(name)], name, options, async ({ dir, names }) => {
+          await fsp.mkdir(dir.at(name), { mode: DIR_MODE });
+          return names;
+        });
+        return new OwnedRoot(construct, { ...state, floor, keepPermissions: false });
+      }
+      /** The same root, refusing every change under these directories, by any path or link. Touches nothing. */
+      withReadOnly(dirs) {
+        const state = stateOf(this);
+        return new _Root(construct, {
+          ...state,
+          readOnly: [...state.readOnly, ...dirs.map((dir) => dir.value)]
+        });
+      }
+      /**
+       * Where something inside this root is on the host, for a process to be spawned on it.
+       * The process looks the path up again, so what was checked here holds for this instant only.
+       */
+      async pathForSubprocess(path3) {
+        const state = stateOf(this);
+        return lookup(state, parsePath(path3), path3, { followLeaf: true }, async ({ dir, leaf, names }) => {
+          await fsp.lstat(dir.at(leaf ?? "."));
+          return new SubprocessPath(construct, path2.join(await fsp.realpath(state.top), ...names));
+        });
+      }
+    };
+    OwnedRoot = class extends Root {
+      /** Removes the directory and everything in it. */
+      async destroy() {
+        const state = stateOf(this);
+        const name = state.floor[state.floor.length - 1];
+        const parent = { ...state, floor: state.floor.slice(0, -1) };
+        await lookup(parent, [name], "", { followLeaf: false, changes: true }, async ({ dir }) => {
+          if (!(await fsp.lstat(dir.at(name))).isDirectory())
+            throw new SecureFSError("not-a-directory", "");
+          await removeEntry(dir, name);
+        }).catch(absent);
+      }
+    };
+    SubprocessPath = /* @__PURE__ */ (() => {
+      class SubprocessPath2 {
+        constructor(_key, path3) {
+          _SubprocessPath_path.set(this, void 0);
+          __classPrivateFieldSet(this, _SubprocessPath_path, path3, "f");
+        }
+        get value() {
+          return __classPrivateFieldGet(this, _SubprocessPath_path, "f");
+        }
+      }
+      _SubprocessPath_path = /* @__PURE__ */ new WeakMap();
+      return SubprocessPath2;
+    })();
+    fold = (names) => names.map((name) => foldName(name, WINDOWS));
+    tempName = () => ".secure-fs-tmp-" + crypto.randomBytes(8).toString("hex");
+    startsWith = (names, prefix) => prefix.every((name, i) => names[i] === name);
+    splitPath = (path3) => path3.split(SEPARATORS).filter((part) => part !== "" && part !== ".");
+    states = /* @__PURE__ */ new WeakMap();
+    stateOf = (root) => states.get(root);
+    construct = /* @__PURE__ */ Symbol("construct");
+    OLD_DENO = /^(1\.|2\.[0-7]\.|2\.8\.[0-2]$)/.test(process.versions["deno"] ?? "");
+    NAMES = OLD_DENO ? {} : { encoding: "buffer" };
+    join = (dir, name) => typeof dir === "string" && typeof name === "string" ? dir + path2.sep + name : Buffer.concat([Buffer.from(dir), Buffer.from(path2.sep), Buffer.from(name)]);
+    AnchoredDir = /* @__PURE__ */ (() => {
+      class AnchoredDir2 {
+        constructor(handle) {
+          _AnchoredDir_handle.set(this, void 0);
+          __classPrivateFieldSet(this, _AnchoredDir_handle, handle, "f");
+        }
+        self() {
+          return "/proc/self/fd/" + __classPrivateFieldGet(this, _AnchoredDir_handle, "f").fd;
+        }
+        at(name) {
+          return join(this.self(), name);
+        }
+        async open(name) {
+          try {
+            return new AnchoredDir2(await fsp.open(this.at(name), flags("dir")));
+          } catch (e) {
+            if (errnoOf(e) !== "ELOOP" && errnoOf(e) !== "ENOTDIR")
+              throw e;
+            const link = await readLink(this.at(name));
+            if (link === void 0)
+              throw e;
+            return { link };
+          }
+        }
+        close() {
+          return __classPrivateFieldGet(this, _AnchoredDir_handle, "f").close();
+        }
+      }
+      _AnchoredDir_handle = /* @__PURE__ */ new WeakMap();
+      return AnchoredDir2;
+    })();
+    PlainDir = /* @__PURE__ */ (() => {
+      class PlainDir2 {
+        constructor(path3) {
+          _PlainDir_path.set(this, void 0);
+          __classPrivateFieldSet(this, _PlainDir_path, path3, "f");
+        }
+        self() {
+          return __classPrivateFieldGet(this, _PlainDir_path, "f");
+        }
+        at(name) {
+          return join(__classPrivateFieldGet(this, _PlainDir_path, "f"), name);
+        }
+        async open(name) {
+          const st = await fsp.lstat(this.at(name));
+          const link = st.isSymbolicLink() ? await readLink(this.at(name)) : void 0;
+          if (link !== void 0)
+            return { link };
+          if (!st.isDirectory())
+            throw osError("ENOTDIR");
+          return new PlainDir2(this.at(name));
+        }
+        async close() {
+        }
+      }
+      _PlainDir_path = /* @__PURE__ */ new WeakMap();
+      return PlainDir2;
+    })();
+    longPath = async (path3) => WINDOWS && await fsp.realpath(path3).catch(ignore("ENOENT", "ENOTDIR")) || path3;
+    octal = (mode) => "0" + (mode & 511).toString(8).padStart(3, "0");
+    kindOf = (st) => st.isFile() ? "file" : st.isDirectory() ? "dir" : st.isSymbolicLink() ? "link" : "other";
+    infoOf = (st) => ({
+      size: Number(st.size),
+      mtimeNs: st.mtimeNs,
+      ctimeNs: st.ctimeNs,
+      executable: (st.mode & 64n) !== 0n
+    });
+    ERRNO_CODES = {
+      ENOENT: "not-found",
+      EEXIST: "exists",
+      EISDIR: "not-a-file",
+      ENOTDIR: "not-a-directory",
+      ENAMETOOLONG: "invalid-path"
+    };
+    absent = (e) => {
+      const code = e?.code;
+      if (code !== "not-found" && (code !== "not-a-directory" || e.path === ""))
+        throw e;
+      return void 0;
+    };
+    osError = (code) => Object.assign(new Error(), { code, syscall: "none" });
+    errnoOf = (e) => e?.code ?? e?.name;
+    ignore = (...errnos) => (e) => {
+      if (!errnos.includes(errnoOf(e)))
+        throw e;
+    };
+    NOT_ON_THIS_DISK = ["EINVAL", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"];
+    FILE_MODE = 384;
+    EXECUTABLE_MODE = 448;
+    DIR_MODE = 448;
+    MAX_LINKS = 8;
+    MAX_STEPS = 8192;
+    MAX_PATH_BYTES = 4096;
+    MAX_LEVELS = 128;
+    MAX_TRUSTED_LINKS = 40;
+    MAX_CHECKED_BYTES = 1024 * 1024;
+    TEMP_NAME = /^\.secure-fs-tmp-[0-9a-f]{16}$/;
+    WINDOWS = os.platform() === "win32";
+    SEPARATORS = WINDOWS ? /[\\/]/ : /\//;
+    WINDOWS_ALIAS = /[. ]$|:|~[0-9]|^(con|prn|aux|nul|(com|lpt)[1-9¹²³]|con(in|out)\$) *(\.|$)/i;
+    UNPRINTABLE = new RegExp("[\\x00-\\x1f\\x7f-\\x9f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069]|\\p{Cs}", "gu");
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/internal/secure-process/node.mjs
+function args(strings, ...values) {
+  const list = [];
+  strings.forEach((literal, i) => {
+    const words = literal.split(/[ \t\n\v\f\r]+/);
+    if (i > 0 && (words.shift() !== "" || words.length === 0 && i < values.length)) {
+      throw invalid("value " + i + " must be followed by whitespace");
+    }
+    const prefix = i < values.length ? words.pop() : "";
+    list.push(...words.filter((word) => word !== ""));
+    if (i === values.length)
+      return;
+    const value = values[i];
+    const position = "value " + (i + 1);
+    const text = value instanceof TrustedPath || value instanceof SubprocessPath ? value.value : value;
+    if (typeof text !== "string")
+      throw invalid(position + " is not a string, a TrustedPath or a SubprocessPath");
+    if (text.includes("\0"))
+      throw invalid(position + " contains a NUL");
+    if (new RegExp("\\p{Cs}", "u").test(text))
+      throw invalid(position + " is not Unicode text");
+    if (/^-+$/.test(prefix))
+      throw invalid(position + " would name the option itself");
+    if (prefix === "" && text.startsWith("-")) {
+      throw invalid(position + " starts with '-'. Attach it to literal text, as in --option=${value} or ./${value}");
+    }
+    list.push(prefix + text);
+  });
+  return new Args(list);
+}
+async function run(program, args2, options) {
+  const name = program.parts.name;
+  checkTimeout(options.timeoutMs, name);
+  checkMaxBytes(options.maxBytes, name);
+  if (options.signal?.aborted)
+    throw new SecureProcessError("aborted", name, { cause: options.signal.reason });
+  const child = new Child(program.parts, args2, { env: minimalEnv(), cwd: options.cwd, isSession: false });
+  const stdout = new Head(options.maxBytes);
+  const stderr = new Head(STDERR_MAX_BYTES);
+  let stopped;
+  const stop2 = (why) => {
+    stopped ?? (stopped = why);
+    child.stop();
+  };
+  const unlimit = limits(options, stop2);
+  child.proc?.stdout?.on("data", (chunk) => {
+    stdout.add(chunk);
+    if (stdout.overflowed)
+      stop2("full");
+  });
+  child.proc?.stderr?.on("data", (chunk) => stderr.add(chunk));
+  const ending = await child.ended;
+  unlimit();
+  const facts = { stderr: stderr.text() };
+  if ("errno" in ending)
+    throw cannotStart(name, ending);
+  if (stopped === "aborted")
+    throw new SecureProcessError("aborted", name, { ...facts, cause: options.signal?.reason });
+  if (stopped === "timed-out")
+    throw new SecureProcessError("timed-out", name, { ...facts, output: stdout.text() });
+  if (stopped === "full")
+    return { exit: "truncated", head: stdout.text() };
+  if (ending.code === null)
+    throw new SecureProcessError("killed", name, { ...facts, fact: ending.signal ?? "unknown" });
+  if (!Object.hasOwn(options.exits, ending.code))
+    throw new SecureProcessError("unexpected-exit", name, { ...facts, fact: ending.code });
+  return { exit: options.exits[ending.code], stdout: stdout.text() };
+}
+function sweep(children, list) {
+  const end = performance.now() + REAP_MS;
+  let more = true;
+  while (more) {
+    const table = list();
+    more = children.map((child) => child.sweep(table)).includes(true) && LINUX && performance.now() < end;
+  }
+}
+function readProc(pid) {
+  try {
+    const stat = fs.readFileSync("/proc/" + pid + "/stat", "latin1");
+    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    return {
+      pid: Number(pid),
+      ppid: Number(fields[1]),
+      session: Number(fields[3]),
+      start: fields[19],
+      over: fields[0] === "Z" || fields[0] === "X"
+    };
+  } catch {
+    return void 0;
+  }
+}
+function procTable() {
+  try {
+    if (fs.readlinkSync("/proc/self") !== String(process.pid))
+      return [];
+    return fs.readdirSync("/proc").flatMap((name) => /^\d+$/.test(name) ? readProc(name) ?? [] : []);
+  } catch {
+    return [];
+  }
+}
+function psTable() {
+  return new Promise((resolve) => {
+    const options = {
+      cwd: "/",
+      env: { LC_ALL: "C", TZ: "UTC" },
+      timeout: PS_MS,
+      killSignal: "SIGKILL"
+    };
+    child_process.execFile("/bin/ps", ["-A", "-o", "pid=", "-o", "ppid=", "-o", "lstart="], options, (_error, stdout) => resolve([...stdout.matchAll(/^\s*(\d+)\s+(\d+)\s+(.+)$/gm)].map(([, pid, ppid, start]) => ({
+      pid: Number(pid),
+      ppid: Number(ppid),
+      session: -1,
+      start,
+      over: false
+    }))));
+  }).catch(() => []);
+}
+function send(pid, signal) {
+  if (!(Math.abs(pid) > 1))
+    return false;
+  try {
+    return process.kill(pid, signal);
+  } catch (e) {
+    return signal === 0 && errnoOf2(e) === "EPERM";
+  }
+}
+function minimalEnv() {
+  const vars = firstVars();
+  for (const name of ["LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR"])
+    vars[name] = process.env[name];
+  return vars;
+}
+function sessionEnv(env) {
+  for (const [name, value] of Object.entries(env.kind === "exactly" ? env.vars : env.add ?? {})) {
+    if (/^$|[=\0]/.test(name) || value.includes("\0"))
+      throw invalid("a variable has an empty name, '=' or a NUL in its name, or a NUL in its value");
+  }
+  const given = env.kind === "exactly" ? env.vars : {
+    ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !env.names.some((entry) => entry.endsWith("*") ? name.startsWith(entry.slice(0, -1)) : name === entry))),
+    ...env.add
+  };
+  const vars = firstVars();
+  for (const [name, value] of Object.entries(given)) {
+    vars[name] = name === "PATH" || LOADER_PATH.test(name) || LOADER_FILES.test(name) ? keptEntries(name, value).join(":") || (name === "PATH" ? FALLBACK_PATH : void 0) : value;
+  }
+  return vars;
+}
+function checkTimeout(timeoutMs, program) {
+  if (typeof timeoutMs !== "number" || !(timeoutMs >= 1 && timeoutMs <= MAX_TIMEOUT_MS)) {
+    throw invalid("timeoutMs must be a number from 1 to " + MAX_TIMEOUT_MS, program);
+  }
+}
+function checkMaxBytes(maxBytes, program) {
+  if (!(Number.isSafeInteger(maxBytes) && maxBytes >= 0))
+    throw invalid("maxBytes must be a whole number that is not negative", program);
+}
+function limits(options, stop2) {
+  let late;
+  const timer = setTimeout(() => late = setImmediate(() => stop2("timed-out")), options.timeoutMs);
+  const onAbort = () => stop2("aborted");
+  options.signal?.addEventListener("abort", onAbort, { once: true });
+  return () => {
+    clearTimeout(timer);
+    clearImmediate(late);
+    options.signal?.removeEventListener("abort", onAbort);
+  };
+}
+async function isExecutableFile(path3) {
+  const st = await fs.promises.stat(path3).catch(() => void 0);
+  if (!st?.isFile())
+    return false;
+  return fs.promises.access(path3, fs.constants.X_OK).then(() => true, () => false);
+}
+async function placesOf(path3) {
+  await fs.promises.stat(path3);
+  return resolveTrusted(path3);
+}
+var _Program_parts, _Programs_instances, _Programs_notInside, _Programs_untrusted, _Args_list, _Session_instances, _Session_name, _Session_child, _Session_closed, _Session_waiting, _Session_turn, _Session_exchange, _Session_stop, _Child_instances, _Child_end, _Child_stopping, _Child_isSession, _Child_watchdog, _Child_found, _Child_fail, _Child_finish, _Child_destroyPipes, _Child_stopTree, _Child_left, _Head_chunks, _Head_room, _Answer_marker, _Answer_held, MESSAGES2, SecureProcessError, Program, Programs, Args, Session, live, stopAll, Child, firstVars, LOADER_PATH, LOADER_FILES, keptEntries, UNPRINTABLE2, toText, Head, Answer, invalid, cannotStart, errnoOf2, LINUX, STDERR_MAX_BYTES, REST_MAX_BYTES, MAX_TIMEOUT_MS, DRAIN_MS, REAP_MS, POLL_MS, PS_MS, FALLBACK_PATH;
+var init_node4 = __esm({
+  "node_modules/@anthropic-ai/sdk/internal/secure-process/node.mjs"() {
+    init_tslib();
+    init_node2();
+    init_node3();
+    MESSAGES2 = {
+      "invalid-argument": "not an argument this module accepts",
+      "cannot-start": "could not be started",
+      "timed-out": "ran longer than its time limit",
+      aborted: "was aborted",
+      "unexpected-exit": "ended with an exit code that is not expected",
+      killed: "was ended by a signal",
+      closed: "is not running any more"
+    };
+    SecureProcessError = /* @__PURE__ */ (() => {
+      class SecureProcessError2 extends Error {
+        /** program: the file name only. Empty in args. */
+        constructor(code, program, facts = {}) {
+          super((program === "" ? "" : program + " ") + MESSAGES2[code] + (facts.fact === void 0 ? "" : " (" + facts.fact + ")") + (facts.detail ? ": " + facts.detail : ""), facts.cause === void 0 ? void 0 : { cause: facts.cause });
+          this.name = "SecureProcessError";
+          this.code = code;
+          this.exitCode = typeof facts.fact === "number" ? facts.fact : void 0;
+          this.stderr = facts.stderr ?? "";
+          this.output = facts.output ?? "";
+        }
+      }
+      return SecureProcessError2;
+    })();
+    Program = /* @__PURE__ */ (() => {
+      class Program2 {
+        constructor(parts) {
+          _Program_parts.set(this, void 0);
+          __classPrivateFieldSet(this, _Program_parts, parts, "f");
+        }
+        get parts() {
+          return __classPrivateFieldGet(this, _Program_parts, "f");
+        }
+      }
+      _Program_parts = /* @__PURE__ */ new WeakMap();
+      return Program2;
+    })();
+    Programs = /* @__PURE__ */ (() => {
+      class Programs2 {
+        constructor(dirs) {
+          _Programs_instances.add(this);
+          _Programs_notInside.set(this, void 0);
+          __classPrivateFieldSet(this, _Programs_notInside, dirs, "f");
+        }
+        /** dirs: what untrusted parties can write, such as the workdir. */
+        static notInside(dirs) {
+          return new Programs2(dirs);
+        }
+        /** A fixed absolute path, such as /bin/bash. It must not lead into a notInside directory or through a link in one. */
+        async at(path3) {
+          const name = path2.basename(path3);
+          if (!path3.startsWith("/"))
+            throw invalid("the program is not an absolute path", name);
+          const untrusted = await __classPrivateFieldGet(this, _Programs_instances, "m", _Programs_untrusted).call(this, name);
+          const places = await placesOf(path3).catch((e) => {
+            throw cannotStart(name, { errno: errnoOf2(e) });
+          });
+          if (untrusted(places))
+            throw invalid("the program is inside a notInside directory, or a link on the way to it is", name);
+          return new Program({ file: places[0], argv0: path3, name });
+        }
+        /** The first program of that name on the host PATH, or undefined. What at would refuse is passed over. */
+        async find(name) {
+          const untrusted = await __classPrivateFieldGet(this, _Programs_instances, "m", _Programs_untrusted).call(this, name);
+          for (const dir of keptEntries("PATH", process.env["PATH"] ?? "")) {
+            const places = await placesOf(dir + "/" + name).catch(() => void 0);
+            if (places !== void 0 && !untrusted(places) && await isExecutableFile(places[0]))
+              return new Program({ file: places[0], argv0: name, name });
+          }
+          return void 0;
+        }
+      }
+      _Programs_notInside = /* @__PURE__ */ new WeakMap(), _Programs_instances = /* @__PURE__ */ new WeakSet(), _Programs_untrusted = /** Whether one of these places is inside one of the directories. */
+      async function _Programs_untrusted2(name) {
+        const inside = await insideAny(__classPrivateFieldGet(this, _Programs_notInside, "f")).catch(() => {
+          throw invalid("a notInside directory could not be resolved", name);
+        });
+        return (places) => places.some(inside);
+      };
+      return Programs2;
+    })();
+    Args = /* @__PURE__ */ (() => {
+      class Args2 {
+        constructor(list) {
+          _Args_list.set(this, void 0);
+          __classPrivateFieldSet(this, _Args_list, list, "f");
+        }
+        get list() {
+          return __classPrivateFieldGet(this, _Args_list, "f");
+        }
+      }
+      _Args_list = /* @__PURE__ */ new WeakMap();
+      return Args2;
+    })();
+    Session = /* @__PURE__ */ (() => {
+      class Session2 {
+        constructor(program, args2, options) {
+          _Session_instances.add(this);
+          _Session_name.set(this, void 0);
+          _Session_child.set(this, void 0);
+          _Session_closed.set(this, false);
+          _Session_waiting.set(this, void 0);
+          _Session_turn.set(this, Promise.resolve());
+          __classPrivateFieldSet(this, _Session_name, program.parts.name, "f");
+          const child = new Child(program.parts, args2, {
+            env: sessionEnv(options.env),
+            cwd: options.cwd,
+            isSession: true
+          });
+          __classPrivateFieldSet(this, _Session_child, child, "f");
+          for (const name of ["stdout", "stderr"])
+            child.proc?.[name]?.on("data", (chunk) => {
+              const waiting = __classPrivateFieldGet(this, _Session_waiting, "f");
+              waiting?.[name].add(chunk);
+              if (waiting?.stdout.rest !== void 0 && waiting.stderr.rest !== void 0)
+                waiting.resolve();
+            });
+          void child.ended.then((ending) => {
+            const fact = "errno" in ending ? ending.errno : ending.code ?? ending.signal ?? "unknown";
+            return __classPrivateFieldGet(this, _Session_instances, "m", _Session_stop).call(this, typeof fact === "number" ? "unexpected-exit" : "killed", { fact });
+          });
+        }
+        /** Rejects if the child cannot be started. */
+        static async start(program, args2, options) {
+          const session = new Session2(program, args2, options);
+          if (__classPrivateFieldGet(session, _Session_child, "f").proc?.pid === void 0) {
+            const ending = await __classPrivateFieldGet(session, _Session_child, "f").ended;
+            if ("errno" in ending)
+              throw cannotStart(__classPrivateFieldGet(session, _Session_name, "f"), ending);
+          }
+          return session;
+        }
+        /** True from a time limit, an abort, close() or the exit of the child on. */
+        get closed() {
+          return __classPrivateFieldGet(this, _Session_closed, "f") || __classPrivateFieldGet(this, _Session_child, "f").exited;
+        }
+        /**
+         * Writes what input returns, then reads stdout and stderr, each up to the marker and the end of its line.
+         * Calls run one at a time. A time limit, an abort or the end of the child closes the session.
+         */
+        exchange(input, options) {
+          const answer = __classPrivateFieldGet(this, _Session_turn, "f").then(() => __classPrivateFieldGet(this, _Session_instances, "m", _Session_exchange).call(this, input, options));
+          __classPrivateFieldSet(this, _Session_turn, answer.then(() => {
+          }).catch(() => {
+          }), "f");
+          return answer;
+        }
+        /** Stops the child and what it started, any number of times. Settles once they are gone, and never rejects. */
+        close() {
+          return __classPrivateFieldGet(this, _Session_instances, "m", _Session_stop).call(this, "closed");
+        }
+      }
+      _Session_name = /* @__PURE__ */ new WeakMap(), _Session_child = /* @__PURE__ */ new WeakMap(), _Session_closed = /* @__PURE__ */ new WeakMap(), _Session_waiting = /* @__PURE__ */ new WeakMap(), _Session_turn = /* @__PURE__ */ new WeakMap(), _Session_instances = /* @__PURE__ */ new WeakSet(), _Session_exchange = async function _Session_exchange2(input, options) {
+        checkTimeout(options.timeoutMs, __classPrivateFieldGet(this, _Session_name, "f"));
+        checkMaxBytes(options.maxBytes, __classPrivateFieldGet(this, _Session_name, "f"));
+        if (options.signal?.aborted)
+          throw new SecureProcessError("aborted", __classPrivateFieldGet(this, _Session_name, "f"), { cause: options.signal.reason });
+        const marker = "end-" + crypto.randomBytes(16).toString("hex");
+        const text = input(marker);
+        if (new RegExp("\\p{Cs}", "u").test(text))
+          throw invalid("input is not Unicode text", __classPrivateFieldGet(this, _Session_name, "f"));
+        if (this.closed) {
+          await __classPrivateFieldGet(this, _Session_instances, "m", _Session_stop).call(this, "closed");
+          throw new SecureProcessError("closed", __classPrivateFieldGet(this, _Session_name, "f"));
+        }
+        const stdout = new Answer(marker, options.maxBytes);
+        const stderr = new Answer(marker, options.maxBytes);
+        let unlimit = () => {
+        };
+        try {
+          await new Promise((resolve, reject) => {
+            __classPrivateFieldSet(this, _Session_waiting, { stdout, stderr, resolve, reject }, "f");
+            unlimit = limits(options, (why) => void __classPrivateFieldGet(this, _Session_instances, "m", _Session_stop).call(this, why, { cause: options.signal?.reason }));
+            __classPrivateFieldGet(this, _Session_child, "f").proc.stdin.write(text);
+          });
+        } finally {
+          unlimit();
+          __classPrivateFieldSet(this, _Session_waiting, void 0, "f");
+        }
+        const rest = stdout.rest;
+        return stdout.output.overflowed || stderr.output.overflowed ? { stdoutHead: stdout.text(), stderrHead: stderr.text(), rest, truncated: true } : { stdout: stdout.text(), stderr: stderr.text(), rest, truncated: false };
+      }, _Session_stop = function _Session_stop2(why, facts = {}) {
+        const gone = __classPrivateFieldGet(this, _Session_child, "f").ended.then(() => {
+        });
+        if (__classPrivateFieldGet(this, _Session_closed, "f"))
+          return gone;
+        __classPrivateFieldSet(this, _Session_closed, true, "f");
+        __classPrivateFieldGet(this, _Session_child, "f").stop();
+        const waiting = __classPrivateFieldGet(this, _Session_waiting, "f");
+        __classPrivateFieldSet(this, _Session_waiting, void 0, "f");
+        if (waiting) {
+          const texts = { output: waiting.stdout.text(), stderr: waiting.stderr.text() };
+          const failure = new SecureProcessError(why, __classPrivateFieldGet(this, _Session_name, "f"), { ...facts, ...texts });
+          void gone.then(() => waiting.reject(failure));
+        }
+        return gone;
+      };
+      return Session2;
+    })();
+    live = /* @__PURE__ */ new Set();
+    stopAll = () => {
+      sweep([...live], LINUX ? procTable : () => []);
+    };
+    Child = /* @__PURE__ */ (() => {
+      class Child2 {
+        constructor(program, args2, options) {
+          _Child_instances.add(this);
+          this.exited = false;
+          _Child_end.set(this, void 0);
+          _Child_stopping.set(this, void 0);
+          _Child_isSession.set(this, void 0);
+          _Child_watchdog.set(this, void 0);
+          _Child_found.set(this, /* @__PURE__ */ new Map());
+          this.ended = new Promise((resolve) => __classPrivateFieldSet(this, _Child_end, resolve, "f"));
+          __classPrivateFieldSet(this, _Child_isSession, options.isSession, "f");
+          if (process.platform === "win32") {
+            this.exited = true;
+            __classPrivateFieldGet(this, _Child_end, "f").call(this, { errno: void 0, detail: "Windows is not supported" });
+            return;
+          }
+          const cwd = options.cwd.value;
+          try {
+            this.proc = child_process.spawn(program.file, [...args2.list], {
+              argv0: program.argv0,
+              cwd,
+              env: options.env,
+              // A new session: the child leads a group that can be signaled as one, and has no terminal to prompt on.
+              detached: true,
+              stdio: [options.isSession ? "pipe" : "ignore", "pipe", "pipe"],
+              shell: false
+            });
+          } catch (e) {
+            __classPrivateFieldGet(this, _Child_instances, "m", _Child_fail).call(this, errnoOf2(e), cwd);
+            return;
+          }
+          const proc = this.proc;
+          proc.once("error", (e) => __classPrivateFieldGet(this, _Child_instances, "m", _Child_fail).call(this, errnoOf2(e), cwd));
+          if (proc.pid === void 0)
+            return;
+          for (const pipe of proc.stdio)
+            pipe?.on("error", () => {
+            });
+          if (live.size === 0)
+            process.on("exit", stopAll);
+          live.add(this);
+          proc.once("exit", (code, signal) => {
+            this.exited = true;
+            const drain = setTimeout(() => __classPrivateFieldGet(this, _Child_instances, "m", _Child_destroyPipes).call(this), DRAIN_MS);
+            const read = new Promise((resolve) => proc.once("close", resolve));
+            void Promise.all([read, __classPrivateFieldGet(this, _Child_instances, "m", _Child_stopTree).call(this)]).then(() => {
+              clearTimeout(drain);
+              __classPrivateFieldGet(this, _Child_instances, "m", _Child_finish).call(this, { code, signal });
+            });
+          });
+          try {
+            __classPrivateFieldSet(this, _Child_watchdog, child_process.spawn("/bin/sh", ["-c", "read _; kill -KILL -$0", String(proc.pid)], {
+              cwd: "/",
+              env: {},
+              detached: true,
+              stdio: ["pipe", "ignore", "ignore"]
+            }), "f");
+            __classPrivateFieldGet(this, _Child_watchdog, "f").on("error", () => {
+            });
+          } catch {
+          }
+        }
+        /** Stops the child and what it started, any number of times. */
+        stop() {
+          if (this.proc?.pid !== void 0)
+            void __classPrivateFieldGet(this, _Child_instances, "m", _Child_stopTree).call(this).then(() => __classPrivateFieldGet(this, _Child_instances, "m", _Child_destroyPipes).call(this));
+        }
+        /**
+         * Sends SIGKILL to the group and to every process in the table that descends from the leader or (Linux) is in its
+         * session. For a Session, returns whether one of them is new.
+         */
+        sweep(table) {
+          const leader = this.proc.pid;
+          const ours = !this.exited || !send(leader, 0);
+          const found = /* @__PURE__ */ new Map();
+          for (let before2 = -1; before2 !== found.size; ) {
+            before2 = found.size;
+            for (const proc of table) {
+              if (found.has(proc.ppid) || ours && (proc.ppid === leader || proc.session === leader))
+                found.set(proc.pid, proc);
+            }
+          }
+          const before = __classPrivateFieldGet(this, _Child_found, "f");
+          __classPrivateFieldSet(this, _Child_found, new Map([...before, ...found]), "f");
+          const sent = (ours ? [-leader, ...found.keys()] : []).filter((pid) => send(pid, "SIGKILL") || !send(pid, 0));
+          return __classPrivateFieldGet(this, _Child_isSession, "f") && sent.some((pid) => found.has(pid) && !before.has(pid));
+        }
+      }
+      _Child_end = /* @__PURE__ */ new WeakMap(), _Child_stopping = /* @__PURE__ */ new WeakMap(), _Child_isSession = /* @__PURE__ */ new WeakMap(), _Child_watchdog = /* @__PURE__ */ new WeakMap(), _Child_found = /* @__PURE__ */ new WeakMap(), _Child_instances = /* @__PURE__ */ new WeakSet(), _Child_fail = function _Child_fail2(errno, cwd) {
+        this.exited = true;
+        let isDir = false;
+        try {
+          isDir = fs.statSync(cwd).isDirectory();
+        } catch {
+        }
+        __classPrivateFieldGet(this, _Child_end, "f").call(this, isDir ? { errno } : { errno, detail: "the working directory is missing" });
+      }, _Child_finish = function _Child_finish2(ending) {
+        live.delete(this);
+        if (live.size === 0)
+          process.off("exit", stopAll);
+        __classPrivateFieldGet(this, _Child_watchdog, "f")?.kill("SIGKILL");
+        __classPrivateFieldGet(this, _Child_end, "f").call(this, ending);
+      }, _Child_destroyPipes = function _Child_destroyPipes2() {
+        for (const pipe of this.proc?.stdio ?? [])
+          pipe?.destroy();
+      }, _Child_stopTree = function _Child_stopTree2() {
+        return __classPrivateFieldSet(this, _Child_stopping, __classPrivateFieldGet(this, _Child_stopping, "f") ?? (async () => {
+          const listed = __classPrivateFieldGet(this, _Child_isSession, "f") && (LINUX || !this.exited);
+          const table = listed && !LINUX ? await psTable() : [];
+          sweep([this], listed && LINUX ? procTable : () => table);
+          const end = performance.now() + REAP_MS;
+          while (__classPrivateFieldGet(this, _Child_instances, "m", _Child_left).call(this) && performance.now() < end)
+            await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+          if (!this.exited)
+            __classPrivateFieldGet(this, _Child_instances, "m", _Child_finish).call(this, { code: null, signal: null });
+        })(), "f");
+      }, _Child_left = function _Child_left2() {
+        const runs = ({ pid, start }) => {
+          const proc = LINUX ? readProc(pid) : void 0;
+          return LINUX ? proc?.start === start && !proc.over : send(pid, 0);
+        };
+        return !this.exited || [...__classPrivateFieldGet(this, _Child_found, "f").values()].some(runs) || !LINUX && send(-this.proc.pid, 0);
+      };
+      return Child2;
+    })();
+    firstVars = () => ({ PATH: FALLBACK_PATH, NODE_V8_COVERAGE: void 0 });
+    LOADER_PATH = /^(LD_LIBRARY|DYLD_([A-Z]+_)?(LIBRARY|FRAMEWORK))_PATH$/;
+    LOADER_FILES = /^(LD_PRELOAD|LD_AUDIT|DYLD_INSERT_LIBRARIES)$/;
+    keptEntries = (name, value) => value.split(LOADER_PATH.test(name) ? /[:;]/ : name === "LD_PRELOAD" ? /[: ]/ : ":").filter((entry) => entry.startsWith("/") || /^LD_(PRELOAD|AUDIT)$/.test(name) && /^[^/]+$/.test(entry));
+    UNPRINTABLE2 = new RegExp([
+      "\\x1b[PX\\]^_][^\\x07\\x1b\\x9c\\n]*(?:\\x07|\\x1b\\\\|\\x9c)?",
+      "\\x1b\\[[0-?]*[ -/]*[@-~]",
+      // CSI
+      "\\x1b[ -/]*[0-~]",
+      // every other escape
+      "[\\x00-\\x08\\x0b-\\x1f\\x7f-\\x9f]"
+      // control characters, except tab and newline
+    ].join("|"), "g");
+    toText = (bytes) => new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes).replace(UNPRINTABLE2, "");
+    Head = /* @__PURE__ */ (() => {
+      class Head2 {
+        constructor(maxBytes) {
+          _Head_chunks.set(this, []);
+          _Head_room.set(this, void 0);
+          this.overflowed = false;
+          __classPrivateFieldSet(this, _Head_room, maxBytes, "f");
+        }
+        add(chunk) {
+          if (chunk.length > __classPrivateFieldGet(this, _Head_room, "f"))
+            this.overflowed = true;
+          if (__classPrivateFieldGet(this, _Head_room, "f") === 0)
+            return;
+          __classPrivateFieldGet(this, _Head_chunks, "f").push(chunk.subarray(0, __classPrivateFieldGet(this, _Head_room, "f")));
+          __classPrivateFieldSet(this, _Head_room, __classPrivateFieldGet(this, _Head_room, "f") - Math.min(chunk.length, __classPrivateFieldGet(this, _Head_room, "f")), "f");
+        }
+        text() {
+          return toText(Buffer.concat(__classPrivateFieldGet(this, _Head_chunks, "f")));
+        }
+      }
+      _Head_chunks = /* @__PURE__ */ new WeakMap(), _Head_room = /* @__PURE__ */ new WeakMap();
+      return Head2;
+    })();
+    Answer = /* @__PURE__ */ (() => {
+      class Answer2 {
+        constructor(marker, maxBytes) {
+          _Answer_marker.set(this, void 0);
+          _Answer_held.set(this, Buffer.alloc(0));
+          this.output = new Head(maxBytes);
+          __classPrivateFieldSet(this, _Answer_marker, marker, "f");
+        }
+        add(chunk) {
+          if (this.rest !== void 0)
+            return;
+          const bytes = Buffer.concat([__classPrivateFieldGet(this, _Answer_held, "f"), chunk]);
+          const at = bytes.indexOf(__classPrivateFieldGet(this, _Answer_marker, "f"));
+          const before = at < 0 ? Math.max(0, bytes.length - __classPrivateFieldGet(this, _Answer_marker, "f").length + 1) : at;
+          this.output.add(bytes.subarray(0, before));
+          __classPrivateFieldSet(this, _Answer_held, bytes.subarray(before), "f");
+          if (at < 0)
+            return;
+          const line = __classPrivateFieldGet(this, _Answer_held, "f").subarray(__classPrivateFieldGet(this, _Answer_marker, "f").length, __classPrivateFieldGet(this, _Answer_marker, "f").length + REST_MAX_BYTES);
+          const end = line.indexOf("\n");
+          if (end >= 0 || line.length === REST_MAX_BYTES)
+            this.rest = toText(line.subarray(0, end < 0 ? line.length : end));
+        }
+        /** The output. If the marker never came, all that did. */
+        text() {
+          if (!__classPrivateFieldGet(this, _Answer_held, "f").includes(__classPrivateFieldGet(this, _Answer_marker, "f")))
+            this.output.add(__classPrivateFieldGet(this, _Answer_held, "f"));
+          return this.output.text();
+        }
+      }
+      _Answer_marker = /* @__PURE__ */ new WeakMap(), _Answer_held = /* @__PURE__ */ new WeakMap();
+      return Answer2;
+    })();
+    invalid = (detail, program = "") => new SecureProcessError("invalid-argument", program, { detail });
+    cannotStart = (name, ending) => new SecureProcessError("cannot-start", name, { fact: ending.errno, detail: ending.detail });
+    errnoOf2 = (e) => e instanceof SecureFSError ? e.errno : e?.code;
+    LINUX = globalThis.process?.platform === "linux";
+    STDERR_MAX_BYTES = 8 * 1024;
+    REST_MAX_BYTES = 1024;
+    MAX_TIMEOUT_MS = 2 ** 31 - 1;
+    DRAIN_MS = 2e3;
+    REAP_MS = 2e3;
+    POLL_MS = 20;
+    PS_MS = 500;
+    FALLBACK_PATH = "/usr/bin:/bin";
   }
 });
 
@@ -9307,38 +10540,29 @@ async function setupSkills(ctx, signal) {
     log.warn("AgentToolContext.sessionId is deprecated and costs an extra session fetch; fetch the session once and set `session` instead", { component: "agent-tool-context" });
     session = await client.beta.sessions.retrieve(sessionId);
   }
-  const skillsRoot = path2.resolve(ctx.workdir, "skills");
-  const created = [];
+  const workdir = TrustedPath.trust(ctx.workdir);
+  const created = /* @__PURE__ */ new Map();
   for (const skill of skillsWithSubagents(session.agent)) {
     try {
       const params = { skill_id: skill.skill_id };
       const version = await client.beta.skills.versions.retrieve(skill.version, params, { signal });
-      let dirname = path2.basename(version.name.trim());
-      if (dirname === "" || dirname === "." || dirname === "..")
-        dirname = skill.skill_id;
-      const dest = path2.resolve(skillsRoot, dirname);
-      if (dest !== skillsRoot && !dest.startsWith(skillsRoot + path2.sep)) {
-        log.warn("skill name escapes the skills dir; skipping", {
-          component: "agent-tool-context",
-          name: version.name
-        });
-        continue;
-      }
-      if (await isAmong(dest, created)) {
+      if (created.has(version.name)) {
         log.warn(`an earlier skill has the name ${JSON.stringify(version.name)}; skipping`, {
           component: "agent-tool-context",
           skill_id: skill.skill_id
         });
         continue;
       }
+      const dest = workdir.child("skills").child(version.name);
       const resp = await client.beta.skills.versions.download(version.id, params, { signal });
-      await extractAndReplace(resp, dest, [ctx.workdir, ...ctx.allowedRoots ?? []]);
-      created.push(dest);
+      const skills = await (await Root.ensure(workdir, ROOT_OPTIONS)).ensureRoot("skills");
+      await install(resp, skills, `${version.name}/`);
+      created.set(version.name, skills);
       log.info("downloaded skill", {
         component: "agent-tool-context",
         skill_id: skill.skill_id,
         version: version.id,
-        dest
+        dest: dest.value
       });
     } catch (e) {
       if (signal?.aborted)
@@ -9351,9 +10575,9 @@ async function setupSkills(ctx, signal) {
     }
   }
   return async () => {
-    for (const dest of created) {
-      await fs2.rm(dest, { recursive: true, force: true }).catch((e) => {
-        log.warn("failed to clean up skill", { component: "agent-tool-context", dest, error: String(e) });
+    for (const [name, skills] of created) {
+      await skills.removeTree(name).catch((e) => {
+        log.warn("failed to clean up skill", { component: "agent-tool-context", name, error: String(e) });
       });
     }
   };
@@ -9363,700 +10587,103 @@ function skillsWithSubagents({ skills, multiagent }) {
   const all = [...skills, ...subagents.flatMap((agent) => agent.type === "agent" ? agent.skills : [])];
   return all.filter((skill, i) => all.findIndex(({ skill_id }) => skill_id === skill.skill_id) === i);
 }
-async function isAmong(file, others) {
-  for (const other of others) {
-    try {
-      const [a, b] = [await fs2.lstat(file, { bigint: true }), await fs2.lstat(other, { bigint: true })];
-      if (a.dev === b.dev && a.ino === b.ino)
-        return true;
-    } catch (e) {
-      if (errnoCode(e) !== "ENOENT")
-        throw e;
-    }
-  }
-  return false;
-}
-async function extractAndReplace(resp, dest, toolsNotInside) {
-  await fs2.mkdir(path2.dirname(dest), { recursive: true, mode: DIR_CREATE_MODE });
-  const work = await fs2.mkdtemp(path2.join(path2.dirname(dest), ".skill-"));
-  try {
-    const stage = path2.join(work, "stage");
-    await fs2.mkdir(stage, { mode: DIR_CREATE_MODE });
-    await extractArchive(resp, stage, toolsNotInside);
-    await fs2.rename(dest, path2.join(work, "replaced")).catch(async (e) => {
-      if (errnoCode(e) === "EXDEV")
-        await fs2.rm(dest, { recursive: true, force: true });
-      else if (errnoCode(e) !== "ENOENT")
-        throw e;
-    });
-    await fs2.rename(stage, dest);
-  } finally {
-    await fs2.rm(work, { recursive: true, force: true });
-  }
-}
-function assertSafeMemberNames(names) {
-  for (const raw of names) {
-    const entry = raw.trim();
-    if (!entry)
-      continue;
-    if (path2.isAbsolute(entry) || entry.split(/[\\/]/).includes("..")) {
-      throw new AnthropicError(`refusing to extract unsafe archive member: ${entry}`);
-    }
-  }
-}
-function listingLines(listing) {
-  const lines = listing.split("\n");
-  if (lines[lines.length - 1] === "")
-    lines.pop();
-  return lines;
-}
-function canExcludeVerbatim(cmd, name) {
-  return /^[\x20-\x7E]+$/.test(name) && !/[\\^#]/.test(name) && !(cmd === "unzip" && name.startsWith("-"));
-}
-function classifyArchiveListing(cmd, names, typed) {
-  const nameLines = listingLines(names);
-  const typedLines = listingLines(typed);
-  if (nameLines.length !== typedLines.length)
-    throw new AnthropicError(INCONSISTENT_LISTING);
-  const plain = [];
-  const special = [];
-  nameLines.forEach((name, i) => {
-    if (PLAIN_TYPE_CHARS[cmd].has(typedLines[i].charAt(0))) {
-      plain.push(name);
-      return;
-    }
-    if (!canExcludeVerbatim(cmd, name)) {
-      throw new AnthropicError(`refusing to extract archive: cannot safely exclude member ${JSON.stringify(name)}`);
-    }
-    special.push(name);
-  });
-  return { plain, special };
-}
-async function assertOnlyPlainEntries(dir) {
-  for (const entry of await fs2.readdir(dir, { withFileTypes: true })) {
-    if (entry.isDirectory())
-      await assertOnlyPlainEntries(path2.join(dir, entry.name));
-    else if (!entry.isFile())
-      throw new AnthropicError(INCONSISTENT_LISTING);
-  }
-}
-async function normalizeEntryModes(dir) {
-  await fs2.chmod(dir, DIR_CREATE_MODE);
-  for (const entry of await fs2.readdir(dir, { withFileTypes: true })) {
-    const entryPath = path2.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      await normalizeEntryModes(entryPath);
-    } else if (entry.isFile()) {
-      const { mode, nlink } = await fs2.lstat(entryPath);
-      if (nlink > 1)
-        throw new AnthropicError(INCONSISTENT_LISTING);
-      await fs2.chmod(entryPath, mode & 73 ? 493 : 420);
-    }
-  }
-}
-async function runArchiveTool(cmd, args, notInside) {
-  const onWindows = process.platform === "win32";
-  const name = onWindows ? `${cmd}.exe` : cmd;
-  const helpers = ARCHIVE_TOOL_HELPERS.flatMap((helper) => onWindows ? [helper, `${helper}.exe`] : [helper]);
-  const searchPath = notInside.length > 0 ? await searchPathOutside(notInside, helpers) : null;
-  const file = searchPath === null ? await findExecutable(name) : await findExecutable(name, notInside, searchPath);
-  if (!file) {
-    throw new AnthropicError(`skill extraction requires the \`${cmd}\` command, but it was not found on PATH` + (searchPath === null ? "" : " outside `workdir` and `allowedRoots`"));
-  }
-  const env = scrubbedShellEnv();
-  if (searchPath !== null)
-    env["PATH"] = searchPath;
-  return new Promise((resolve, reject) => {
-    const proc = child_process.spawn(file, args, {
-      // A link called `tar` may lead to a program that goes by the name it was started under.
-      argv0: cmd,
-      // Windows looks in the current directory first, for a program and for a helper it starts.
-      cwd: path2.dirname(file),
-      env
-    });
-    proc.on("error", reject);
-    if (proc.pid === void 0)
-      return;
-    const output = { stdout: "", stderr: "" };
-    let overLimit = false;
-    for (const pipe of ["stdout", "stderr"]) {
-      proc[pipe].setEncoding("utf8").on("data", (chunk) => {
-        output[pipe] += chunk;
-        if (output[pipe].length <= ARCHIVE_TOOL_OUTPUT_LIMIT)
-          return;
-        overLimit = true;
-        proc.kill();
-      });
-    }
-    proc.on("close", (code, signal) => {
-      if (overLimit) {
-        reject(new AnthropicError(`skill archive lists too many members: \`${cmd}\` printed more than ${ARCHIVE_TOOL_OUTPUT_LIMIT} characters`));
-      } else if (code !== 0) {
-        reject(new AnthropicError(`\`${cmd}\` failed (${signal ?? `exit ${code}`}): ${output.stderr.trim()}`));
-      } else {
-        resolve(output.stdout);
-      }
-    });
-  });
-}
-function archiveTopDir(names) {
-  let top;
-  let nested = false;
-  for (const raw of names) {
-    const parts = raw.trim().split("/").filter((p) => p !== "" && p !== ".");
-    if (parts.length === 0)
-      continue;
-    const first = parts[0];
-    if (top === void 0)
-      top = first;
-    else if (first !== top)
-      return "";
-    if (parts.length > 1)
-      nested = true;
-  }
-  return top !== void 0 && nested ? top : "";
-}
 async function extractSkillArchive(resp, dest) {
-  await extractArchive(resp, dest, []);
+  try {
+    await install(resp, Root.at(TrustedPath.trust(dest), ROOT_OPTIONS), "");
+  } catch (e) {
+    if (e instanceof AnthropicError || isAbortError(e))
+      throw e;
+    throw new AnthropicError(`cannot extract the skill archive: ${castToError(e).message}`, { cause: e });
+  }
 }
-async function extractArchive(resp, dest, toolsNotInside) {
-  dest = path2.resolve(dest);
+async function install(resp, into, prefix) {
   if (!resp.body) {
     throw new AnthropicError("skill download response had no body");
   }
-  const work = await fs2.mkdtemp(path2.join(path2.dirname(dest), ".skill-stage-"));
-  try {
-    const tmp = path2.join(work, "archive");
-    const stage = path2.join(work, "stage");
-    await stream.promises.pipeline(iterBody(resp.body), fs.createWriteStream(tmp, { flags: "wx", mode: FILE_CREATE_MODE }));
-    const head = await readHead(tmp, 4);
-    const isZip = head.length >= 4 && head[0] === 80 && head[1] === 75 && head[2] === 3 && head[3] === 4;
-    const archiveCmd = isZip ? "unzip" : "tar";
-    const names = await runArchiveTool(archiveCmd, isZip ? ["-Z1", tmp] : ["-tf", tmp], toolsNotInside);
-    const typed = await runArchiveTool(archiveCmd, isZip ? ["-Z", "--h", "--t", tmp] : ["-tvf", tmp], toolsNotInside);
-    const { plain, special } = classifyArchiveListing(archiveCmd, names, typed);
-    assertSafeMemberNames([...plain, ...special]);
-    const top = archiveTopDir(plain);
-    await fs2.mkdir(stage, { mode: DIR_CREATE_MODE });
-    if (plain.length > 0) {
-      await runArchiveTool(archiveCmd, await extractArgs(archiveCmd, tmp, stage, special, path2.join(work, "exclude")), toolsNotInside);
+  const chunks = [];
+  for await (const chunk of iterBody(resp.body))
+    chunks.push(chunk);
+  const files = readZip(Buffer.concat(chunks)).filter(({ name }) => !name.endsWith("/"));
+  const wrapper = files[0]?.name.split("/")[0] + "/";
+  const skipped = files.every(({ name }) => name.startsWith(wrapper)) ? wrapper.length : 0;
+  async function* entries() {
+    for (const { name, executable, read } of files) {
+      yield {
+        path: `new/${prefix}${name.slice(skipped)}`,
+        kind: "file",
+        executable,
+        content: await read()
+      };
     }
-    await assertOnlyPlainEntries(stage);
-    await normalizeEntryModes(stage);
-    const srcRoot = top ? path2.join(stage, top) : stage;
-    const entries = await fs2.readdir(srcRoot).catch((e) => {
-      throw errnoCode(e) === "ENOENT" ? new AnthropicError(INCONSISTENT_LISTING) : e;
+  }
+  const work = `.skill-${uuid4()}`;
+  const staged = await into.writeTree(work, entries(), SKILL_LIMITS);
+  try {
+    const topLevel = { ifUnlistable: "refuse", maxEntries: null, maxDepth: 1 };
+    await staged.walk("new", topLevel, async (entry) => {
+      const name = entry.path.slice("new/".length);
+      await into.rename(name, `${work}/old/${name}`).catch(async (e) => {
+        if (e.errno === "EXDEV")
+          await into.removeTree(name);
+        else if (e.code !== "not-found")
+          throw e;
+      });
+      await into.rename(`${work}/${entry.path}`, name);
     });
-    for (const entry of entries) {
-      await fs2.rename(path2.join(srcRoot, entry), path2.join(dest, entry));
+  } finally {
+    await staged.destroy().catch(() => {
+    });
+  }
+}
+function readZip(zip) {
+  const end = zip.lastIndexOf("PK");
+  if (end < 0)
+    throw new AnthropicError("the skill archive is not a zip archive");
+  let at = zip.readUInt32LE(end + 16);
+  return Array.from({ length: zip.readUInt16LE(end + 10) }, () => {
+    const stored = zip.readUInt16LE(at + 10) === 0;
+    const size = zip.readUInt32LE(at + 20);
+    const inflatedSize = zip.readUInt32LE(at + 24);
+    const nameEnd = at + 46 + zip.readUInt16LE(at + 28);
+    const local = zip.readUInt32LE(at + 42);
+    if ([size, inflatedSize].includes(4294967295))
+      throw new AnthropicError("the skill archive is zip64");
+    const name = zip.toString("utf8", at + 46, nameEnd).replace(/^\.\/(?=.)/, "");
+    if (name.split(/[\\/]/).includes("..")) {
+      throw new AnthropicError(`the skill archive has an unsafe path: ${JSON.stringify(name)}`);
     }
-  } finally {
-    await fs2.rm(work, { recursive: true, force: true });
-  }
+    const member = {
+      name,
+      executable: (zip.readUInt16LE(at + 40) & 73) !== 0,
+      async read() {
+        const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+        const data = zip.subarray(start, start + size);
+        const maxOutputLength = Math.min(inflatedSize || 1, SKILL_LIMITS.maxTotalBytes);
+        return stored ? data : util.promisify(zlib.inflateRaw)(data, { maxOutputLength });
+      }
+    };
+    at = nameEnd + zip.readUInt16LE(at + 30) + zip.readUInt16LE(at + 32);
+    return member;
+  });
 }
-async function extractArgs(cmd, archive, stage, special, excludeFile) {
-  const patterns = special.map((name) => name.replace(/[*?[\\]/g, "\\$&"));
-  if (cmd === "unzip") {
-    return ["-oq", archive, "-d", stage, ...patterns.length > 0 ? ["-x", ...patterns] : []];
-  }
-  const args = ["-xf", archive, "-C", stage, "--no-same-owner", "--no-same-permissions"];
-  if (patterns.length === 0)
-    return args;
-  await fs2.writeFile(excludeFile, patterns.join("\n") + "\n", { flag: "wx", mode: 384 });
-  return [...args, "-X", excludeFile];
-}
-async function readHead(file, n) {
-  const handle = await fs2.open(file, "r");
-  try {
-    const buf = Buffer.alloc(n);
-    const { bytesRead } = await handle.read(buf, 0, n, 0);
-    return buf.subarray(0, bytesRead);
-  } finally {
-    await handle.close();
-  }
-}
-var fs2, INCONSISTENT_LISTING, PLAIN_TYPE_CHARS, ARCHIVE_TOOL_OUTPUT_LIMIT, ARCHIVE_TOOL_HELPERS;
+var ROOT_OPTIONS, SKILL_LIMITS;
 var init_skills = __esm({
   "node_modules/@anthropic-ai/sdk/tools/agent-toolset/skills.mjs"() {
     init_node2();
     init_error();
+    init_errors();
+    init_node3();
     init_shims();
     init_log();
-    init_fs_util();
-    fs2 = fs.promises;
-    INCONSISTENT_LISTING = "skill archive listing is inconsistent; refusing to extract";
-    PLAIN_TYPE_CHARS = { unzip: /* @__PURE__ */ new Set(["-", "d", "?"]), tar: /* @__PURE__ */ new Set(["-", "d", "C"]) };
-    ARCHIVE_TOOL_OUTPUT_LIMIT = 1024 * 1024;
-    ARCHIVE_TOOL_HELPERS = [
-      "bzip2",
-      "compress",
-      "grzip",
-      "gzip",
-      "lrzip",
-      "lz4",
-      "lzip",
-      "lzma",
-      "lzop",
-      "xz",
-      "zstd"
-    ];
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/internal/file-store.mjs
-function isPathLegal(p) {
-  return p.startsWith("/") && !p.split("/").includes("..");
-}
-function partsOf(relPath) {
-  return relPath.replace(/\\/g, "/").split("/").filter((p) => p !== "" && p !== ".");
-}
-function platformSupported() {
-  return O_NOFOLLOW !== 0;
-}
-async function makeDirAndAncestors(dir) {
-  const missing = [];
-  let current = dir;
-  for (; ; ) {
-    try {
-      await fsp.stat(current);
-      break;
-    } catch (e) {
-      const code = e.code;
-      if (code !== "ENOENT" && code !== "ENOTDIR" && code !== "ELOOP")
-        throw e;
-    }
-    missing.push(current);
-    const parent = path2.dirname(current);
-    if (parent === current)
-      break;
-    current = parent;
-  }
-  for (const directory of missing.reverse()) {
-    try {
-      await fsp.mkdir(directory, { mode: OWNER_ONLY_DIR_MODE });
-    } catch (e) {
-      if (e.code !== "EEXIST")
-        throw e;
-    }
-  }
-}
-async function makeDirsBelowRoot(root, dir) {
-  const below = path2.relative(root, dir);
-  if (below === "")
-    return;
-  let current = root;
-  for (const part of below.split(path2.sep)) {
-    current = path2.join(current, part);
-    try {
-      await fsp.mkdir(current, { mode: OWNER_ONLY_DIR_MODE });
-    } catch (e) {
-      if (e.code !== "EEXIST")
-        throw e;
-    }
-  }
-}
-async function replaceViaTemp(dest, data, isExecutable) {
-  const mode = isExecutable ? OWNER_ONLY_EXEC_MODE : OWNER_ONLY_FILE_MODE;
-  const tmp = path2.join(path2.dirname(dest), `.fs-${crypto.randomBytes(8).toString("hex")}.tmp`);
-  let handle;
-  try {
-    handle = await fsp.open(tmp, C.O_WRONLY | C.O_CREAT | C.O_EXCL | O_NOFOLLOW, mode);
-    await handle.writeFile(data);
-    await handle.close();
-    handle = void 0;
-    await fsp.rename(tmp, dest);
-  } catch (err) {
-    if (handle)
-      await handle.close().catch(() => {
-      });
-    await fsp.unlink(tmp).catch(() => {
-    });
-    throw err;
-  }
-}
-async function openRegularFile(relPath, dest) {
-  let handle;
-  try {
-    handle = await fsp.open(dest, C.O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
-  } catch (e) {
-    const code = e.code;
-    if (code === "ELOOP" || code === "EMLINK") {
-      throw new FileStoreError(FileStoreError.IS_A_SYMLINK, relPath);
-    }
-    throw e;
-  }
-  try {
-    const st = await handle.stat();
-    if (!st.isFile())
-      throw new FileStoreError(FileStoreError.NOT_A_FILE, relPath);
-  } catch (e) {
-    await handle.close().catch(() => {
-    });
-    throw e;
-  }
-  return handle;
-}
-async function hashFile(full) {
-  const digest = crypto.createHash("sha256");
-  const handle = await openRegularFile(path2.basename(full), full);
-  const buf = new Uint8Array(1024 * 1024);
-  try {
-    for (; ; ) {
-      const { bytesRead } = await handle.read(buf, 0, buf.length);
-      if (bytesRead === 0)
-        break;
-      digest.update(buf.subarray(0, bytesRead));
-    }
-  } finally {
-    await handle.close();
-  }
-  return digest.digest("hex");
-}
-async function filenamesInDir(root, under, base) {
-  if (!await requireDir(under, base))
-    return [];
-  const out = [];
-  await walk(base, (full, entry) => {
-    if (entry.isFile())
-      out.push([path2.relative(root, full).split(path2.sep).join("/"), full]);
-  });
-  out.sort();
-  return out;
-}
-async function symlinksInDir(root, under, base) {
-  const relOf = (full) => path2.relative(root, full).split(path2.sep).join("/");
-  let st;
-  try {
-    st = await fsp.lstat(base, { bigint: true });
-  } catch (e) {
-    const code = e.code;
-    if (code === "ENOENT" || code === "ENOTDIR")
-      return /* @__PURE__ */ new Set();
-    throw e;
-  }
-  if (st.isSymbolicLink())
-    return /* @__PURE__ */ new Set([relOf(base)]);
-  if (!st.isDirectory())
-    throw new FileStoreError(FileStoreError.NOT_A_DIRECTORY, under);
-  const out = /* @__PURE__ */ new Set();
-  await walk(base, (full, entry) => {
-    if (entry.isSymbolicLink())
-      out.add(relOf(full));
-  });
-  return out;
-}
-async function requireDir(under, base) {
-  let st;
-  try {
-    st = await fsp.lstat(base, { bigint: true });
-  } catch (e) {
-    const code = e.code;
-    if (code === "ENOENT" || code === "ENOTDIR")
-      return false;
-    throw e;
-  }
-  if (!st.isDirectory())
-    throw new FileStoreError(FileStoreError.NOT_A_DIRECTORY, under);
-  return true;
-}
-async function walk(base, visit) {
-  const stack = [base];
-  while (stack.length) {
-    const dir = stack.pop();
-    let entries;
-    try {
-      entries = await fsp.readdir(dir, { withFileTypes: true });
-    } catch (e) {
-      if (e.code === "ENOENT")
-        continue;
-      throw e;
-    }
-    for (const entry of entries) {
-      const full = path2.join(dir, entry.name);
-      visit(full, entry);
-      if (entry.isDirectory() && !entry.isSymbolicLink())
-        stack.push(full);
-    }
-  }
-}
-function unchangedSinceHashed(cached, st) {
-  return st.mtimeNs === cached.mtimeNs && st.ctimeNs === cached.ctimeNs && st.size === cached.size;
-}
-function oldEnoughToCache(st, walkStartNs) {
-  const newestNs = st.mtimeNs > st.ctimeNs ? st.mtimeNs : st.ctimeNs;
-  return newestNs < walkStartNs - _internals.timestampTrustMarginNs;
-}
-var fsp, C, OWNER_ONLY_DIR_MODE, OWNER_ONLY_FILE_MODE, OWNER_ONLY_EXEC_MODE, O_NOFOLLOW, O_NONBLOCK, FileStoreError, FileStore, TIMESTAMP_TRUST_MARGIN_NS, _internals, LocalFileStore, asyncDispose;
-var init_file_store = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/file-store.mjs"() {
-    init_node2();
-    init_bytes();
-    fsp = fs.promises;
-    C = fs.constants;
-    OWNER_ONLY_DIR_MODE = 448;
-    OWNER_ONLY_FILE_MODE = 384;
-    OWNER_ONLY_EXEC_MODE = 448;
-    O_NOFOLLOW = C.O_NOFOLLOW ?? 0;
-    O_NONBLOCK = C.O_NONBLOCK ?? 0;
-    FileStoreError = /* @__PURE__ */ (() => {
-      class FileStoreError2 extends Error {
-        constructor(reason, relPath) {
-          super(`path ${JSON.stringify(relPath)} ${reason}`);
-          this.name = "FileStoreError";
-          this.reason = reason;
-          this.relPath = relPath;
-        }
-      }
-      FileStoreError2.ESCAPES_ROOT = "escapes the store root";
-      FileStoreError2.IS_A_SYMLINK = "is a symlink";
-      FileStoreError2.NOT_A_FILE = "is not a regular file";
-      FileStoreError2.NOT_A_DIRECTORY = "is not a directory";
-      FileStoreError2.NOT_UTF8 = "is not valid utf-8";
-      FileStoreError2.MOVE_DESTINATION_EXISTS = "already exists";
-      return FileStoreError2;
-    })();
-    FileStore = /* @__PURE__ */ (() => {
-      class FileStore2 {
-        /** @internal — use {@link FileStore.open} / {@link openFileStore}. */
-        constructor(root, removedOnDispose, utf8Only = false) {
-          this.hashes = /* @__PURE__ */ new Map();
-          this.rootPath = root;
-          this.removedOnDispose = removedOnDispose;
-          this.decoder = utf8Only ? new TextDecoder("utf-8", { fatal: true }) : void 0;
-        }
-        /** Resolve `root`; creates nothing — only {@link createRoot} makes the folder. */
-        static async open(root, opts) {
-          if (!platformSupported()) {
-            throw new Error("FileStore requires O_NOFOLLOW support on this platform");
-          }
-          let removedOnDispose = false;
-          try {
-            await fsp.lstat(root);
-          } catch (e) {
-            if (e.code !== "ENOENT")
-              throw e;
-            removedOnDispose = true;
-          }
-          return new FileStore2(path2.resolve(root), removedOnDispose, opts?.utf8 ?? false);
-        }
-        /** Create the root directory and any missing ancestors; already existing is fine. */
-        async createRoot() {
-          await makeDirAndAncestors(this.rootPath);
-        }
-        /** The resolved root, and what {@link dispose} will do to it. */
-        root() {
-          return { path: this.rootPath, removedOnDispose: this.removedOnDispose };
-        }
-        /**
-         * Remove the root iff `open` created it; pre-existing roots are kept.
-         *
-         * Wired to `Symbol.asyncDispose` at runtime when the host provides it, so
-         * `await using` works on engines with explicit resource management.
-         */
-        async dispose() {
-          if (!this.removedOnDispose)
-            return;
-          await fsp.rm(this.rootPath, { recursive: true, force: true });
-        }
-        /**
-         * Write `data` (`string` UTF-8 or bytes) atomically to the file at `relPath`.
-         *
-         * Missing directories below the root are created; a missing root is not —
-         * the write fails with `ENOENT`.
-         */
-        async put(relPath, data, opts) {
-          const tail = relPath.replace(/\\/g, "/");
-          if (tail.endsWith("/") || tail.endsWith("/.") || tail === "" || tail === ".") {
-            throw new FileStoreError(FileStoreError.NOT_A_FILE, relPath);
-          }
-          const dest = this.resolveUnderRoot(relPath);
-          const payload = typeof data === "string" ? encodeUTF8(data) : data;
-          this.requireUtf8(relPath, payload);
-          await makeDirsBelowRoot(this.rootPath, path2.dirname(dest));
-          await replaceViaTemp(dest, payload, opts?.executable ?? false);
-        }
-        /** The file's bytes; `null` when absent. */
-        async get(relPath) {
-          const dest = this.resolveUnderRoot(relPath);
-          let handle;
-          try {
-            handle = await openRegularFile(relPath, dest);
-          } catch (e) {
-            if (e.code === "ENOENT")
-              return null;
-            throw e;
-          }
-          let data;
-          try {
-            const buf = await handle.readFile();
-            data = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
-          } finally {
-            await handle.close();
-          }
-          this.requireUtf8(relPath, data);
-          return data;
-        }
-        /** The relative path of every file under the directory `under`. */
-        async ls(under = "/") {
-          const base = this.resolveUnderRoot(under);
-          return new Set((await filenamesInDir(this.rootPath, under, base)).map(([rel]) => rel));
-        }
-        /**
-         * Every symlink under `under` — listings skip them and reads refuse them,
-         * so a caller that must know they exist asks here.
-         */
-        async findSymlinks(under = "/") {
-          const base = this.resolveUnderRoot(under);
-          return symlinksInDir(this.rootPath, under, base);
-        }
-        /**
-         * `{relPath: sha256Hex}` of every file under the directory `under`.
-         *
-         * Unchanged files — same size, mtime, and ctime since the last call —
-         * reuse their recorded hash instead of being re-read.
-         */
-        async hashtree(under = "/") {
-          const base = this.resolveUnderRoot(under);
-          const walkStartNs = _internals.nowNs();
-          const out = /* @__PURE__ */ Object.create(null);
-          for (const [rel, full] of await filenamesInDir(this.rootPath, under, base)) {
-            const sha = await this.hashViaCache(rel, full, walkStartNs);
-            if (sha !== null)
-              out[rel] = sha;
-          }
-          return out;
-        }
-        /** One file's sha256; `null` when absent. Shares {@link hashtree}'s cache. */
-        async hashFile(relPath) {
-          const dest = this.resolveUnderRoot(relPath);
-          let st;
-          try {
-            st = await fsp.lstat(dest, { bigint: true });
-          } catch (e) {
-            if (e.code === "ENOENT")
-              return null;
-            throw e;
-          }
-          if (st.isSymbolicLink())
-            throw new FileStoreError(FileStoreError.IS_A_SYMLINK, relPath);
-          if (!st.isFile())
-            throw new FileStoreError(FileStoreError.NOT_A_FILE, relPath);
-          const rel = path2.relative(this.rootPath, dest).split(path2.sep).join("/");
-          return this.hashViaCache(rel, dest, _internals.nowNs());
-        }
-        /**
-         * Rename `src` to `dst`; an existing `dst` is refused. The banned store
-         * root as either end does nothing.
-         */
-        async move(src, dst) {
-          const s = this.resolveUnderRoot(src);
-          const d = this.resolveUnderRoot(dst);
-          if (s === this.rootPath || d === this.rootPath)
-            return;
-          const dstExists = await fsp.stat(d).then(() => true, () => false);
-          if (dstExists)
-            throw new FileStoreError(FileStoreError.MOVE_DESTINATION_EXISTS, dst);
-          await makeDirsBelowRoot(this.rootPath, path2.dirname(d));
-          await fsp.rename(s, d);
-        }
-        /** Delete a file or subtree; absent — and the banned store root — do nothing. */
-        async remove(relPath) {
-          const dest = this.resolveUnderRoot(relPath);
-          if (dest === this.rootPath)
-            return;
-          let st;
-          try {
-            st = await fsp.lstat(dest, { bigint: true });
-          } catch (e) {
-            if (e.code === "ENOENT")
-              return;
-            throw e;
-          }
-          if (st.isDirectory()) {
-            await fsp.rm(dest, { recursive: true, force: true });
-          } else {
-            try {
-              await fsp.unlink(dest);
-            } catch (e) {
-              if (e.code !== "ENOENT")
-                throw e;
-            }
-          }
-        }
-        /** Where `relPath` is on disk. Refused with {@link FileStoreError} when it escapes the root. */
-        resolveUnderRoot(relPath) {
-          const parts = partsOf(relPath);
-          if (parts.includes("..")) {
-            throw new FileStoreError(FileStoreError.ESCAPES_ROOT, relPath);
-          }
-          return parts.length === 0 ? this.rootPath : path2.join(this.rootPath, ...parts);
-        }
-        requireUtf8(relPath, data) {
-          if (!this.decoder)
-            return;
-          try {
-            this.decoder.decode(data);
-          } catch {
-            throw new FileStoreError(FileStoreError.NOT_UTF8, relPath);
-          }
-        }
-        async hashViaCache(rel, full, walkStartNs) {
-          let st;
-          try {
-            st = await fsp.lstat(full, { bigint: true });
-          } catch (e) {
-            if (e.code === "ENOENT")
-              return null;
-            throw e;
-          }
-          if (!st.isFile())
-            return null;
-          const cached = this.hashes.get(rel);
-          let sha;
-          if (cached !== void 0 && unchangedSinceHashed(cached, st)) {
-            sha = cached.sha;
-          } else {
-            try {
-              sha = await _internals.hashFile(full);
-            } catch (e) {
-              const code = e.code;
-              if (code === "ENOENT" || e instanceof FileStoreError)
-                return null;
-              if (code === "ELOOP" || code === "EMLINK")
-                return null;
-              throw e;
-            }
-          }
-          if (oldEnoughToCache(st, walkStartNs)) {
-            this.hashes.set(rel, { mtimeNs: st.mtimeNs, ctimeNs: st.ctimeNs, size: st.size, sha });
-          }
-          return sha;
-        }
-      }
-      FileStore2.isPathLegal = isPathLegal;
-      return FileStore2;
-    })();
-    TIMESTAMP_TRUST_MARGIN_NS = 2000000000n;
-    _internals = {
-      hashFile,
-      timestampTrustMarginNs: TIMESTAMP_TRUST_MARGIN_NS,
-      nowNs: () => BigInt(Date.now()) * 1000000n
-    };
-    LocalFileStore = FileStore;
-    asyncDispose = Symbol.asyncDispose;
-    if (asyncDispose) {
-      Object.defineProperty(FileStore.prototype, asyncDispose, {
-        value: FileStore.prototype.dispose,
-        configurable: true,
-        writable: true
-      });
-    }
+    init_uuid();
+    ROOT_OPTIONS = { replacedFiles: "owner-only" };
+    SKILL_LIMITS = { maxEntries: 1e4, maxTotalBytes: 2 ** 30 };
   }
 });
 
 // node_modules/@anthropic-ai/sdk/tools/agent-toolset/memories.mjs
 function isMarker(rel) {
-  return fold(partsOf(rel).join("/")) === fold(MARKER_PATH);
+  return fold2(rel) === MARKER_PATH;
 }
 function markerSha(memoryStoreId) {
   return sha256(`version ${MARKER_VERSION}
@@ -10065,28 +10692,55 @@ ${memoryStoreId}`);
 function sha256(text) {
   return crypto.createHash("sha256").update(text, "utf-8").digest("hex");
 }
-async function pathOnDisk(root, rel) {
-  const names = rel.split("/");
-  for (const [depth, name] of names.entries()) {
-    const dir = path2.join(root, ...names.slice(0, depth));
-    if (name === "" || await fileID(path2.join(dir, name)) === "missing")
-      break;
-    const listed = await fs.promises.readdir(dir);
-    if (listed.includes(name))
-      continue;
-    const candidates = [...listed.filter((other) => fold(other) === fold(name)), ...listed];
-    let same;
-    for (const other of candidates) {
-      if (await isSameFile(path2.join(dir, other), path2.join(dir, name))) {
-        same = other;
-        break;
-      }
+function fold2(p) {
+  return foldName(p, false);
+}
+function isInside(dir, p) {
+  return (p + path2.sep).startsWith(dir + path2.sep);
+}
+async function hashFiles({ files, hashes }) {
+  const shas = /* @__PURE__ */ Object.create(null);
+  const visit = async ({ path: rel, kind, size, mtimeNs, ctimeNs }) => {
+    if (kind !== "file")
+      return;
+    const version = [size, mtimeNs, ctimeNs].join();
+    const cached = hashes.get(rel);
+    const sha = cached?.version === version ? cached.sha : await hashFile(files, rel);
+    if (sha === null)
+      return;
+    shas[rel] = sha;
+    if (Number(ctimeNs) / 1e6 < Date.now() - 2e3)
+      hashes.set(rel, { version, sha });
+  };
+  await files.walk("", { ifUnlistable: "skip-names", maxEntries: null, maxDepth: null }, visit).catch((e) => {
+    if (!(e instanceof SecureFSError) || e.code !== "not-found")
+      throw e;
+  });
+  return shas;
+}
+async function hashFile(files, rel) {
+  const sha = await files.readStream(rel, async ({ chunks }) => {
+    const digest = crypto.createHash("sha256");
+    for await (const chunk of chunks)
+      digest.update(chunk);
+    return digest.digest("hex");
+  });
+  return sha ?? null;
+}
+async function pathOnDisk(files, rel) {
+  let onDisk = "";
+  for (const name of rel.split("/")) {
+    const wanted = path2.posix.join(onDisk, name);
+    const spellings = [];
+    if (await files.stat(wanted)) {
+      await files.walk(onDisk, { ifUnlistable: "skip-names", maxEntries: null, maxDepth: 1 }, (entry) => {
+        if (fold2(entry.path) === fold2(wanted))
+          spellings.push(entry.path);
+      });
     }
-    if (same === void 0)
-      throw new ToolError(`${NOT_SAVED}: the folder does not list this file.`);
-    names[depth] = same;
+    onDisk = spellings.includes(wanted) ? wanted : spellings[0] ?? wanted;
   }
-  return names.join("/");
+  return onDisk;
 }
 function lastSynced(store, rel) {
   const id = store.ids.get(rel);
@@ -10096,10 +10750,7 @@ function lastSynced(store, rel) {
 function reasonOf(e) {
   return e instanceof APIError && e.apiMessage || castToError(e).message;
 }
-function isErrno(e) {
-  return typeof e === "object" && e !== null && typeof e.code === "string";
-}
-var _SessionMemoryStores_instances, _SessionMemoryStores_client, _SessionMemoryStores_workdir, _SessionMemoryStores_syncIntervalMs, _SessionMemoryStores_syncDeletions, _SessionMemoryStores_log, _SessionMemoryStores_lastSyncAt, _SessionMemoryStores_finished, _SessionMemoryStores_stores, _SessionMemoryStores_unsaved, _SessionMemoryStores_storeRoot, _SessionMemoryStores_scanMarker, _SessionMemoryStores_syncStore, _SessionMemoryStores_save, _SessionMemoryStores_findUnsaved, _SessionMemoryStores_flushStore, _SessionMemoryStores_recover, _SessionMemoryStores_listAndSettle, _SessionMemoryStores_stampAndPull, _SessionMemoryStores_syncPath, _SessionMemoryStores_removeLocal, _SessionMemoryStores_write, _SessionMemoryStores_pullAll, _SessionMemoryStores_uploadAll, _SessionMemoryStores_listMemories, _SessionMemoryStores_upload, _SessionMemoryStores_send, _SessionMemoryStores_corroboratedDelete, _SessionMemoryStores_deleteRemote, MEMORY_FLUSH_TIMEOUT_MS, MARKER_PATH, MARKER_VERSION, DELETE_CORROBORATION_MS, LIST_PAGE_SIZE, FULL_LIST_PAGE_SIZE, FETCH_CONCURRENCY, UPLOAD_CONCURRENCY, DELETE_CAP_FLOOR, DELETE_CAP_CEILING, REQUEST_TIMEOUT_MS2, UPLOAD_AFTER_COMMAND_TIMEOUT_MS, MAX_FILES_IN_NOTE, NOT_SAVED, NOT_CONFIRMED, CHANGED_BY_ANOTHER_SESSION, SessionMemoryError, DeletePass, SessionMemoryStores;
+var _SessionMemoryStores_instances, _SessionMemoryStores_client, _SessionMemoryStores_workdir, _SessionMemoryStores_syncIntervalMs, _SessionMemoryStores_syncDeletions, _SessionMemoryStores_log, _SessionMemoryStores_lastSyncAt, _SessionMemoryStores_finished, _SessionMemoryStores_stores, _SessionMemoryStores_unsaved, _SessionMemoryStores_storeRoot, _SessionMemoryStores_parentOf, _SessionMemoryStores_scanMarker, _SessionMemoryStores_syncStore, _SessionMemoryStores_save, _SessionMemoryStores_findUnsaved, _SessionMemoryStores_flushStore, _SessionMemoryStores_recover, _SessionMemoryStores_listAndSettle, _SessionMemoryStores_stampAndPull, _SessionMemoryStores_syncPath, _SessionMemoryStores_removeLocal, _SessionMemoryStores_write, _SessionMemoryStores_pullAll, _SessionMemoryStores_uploadAll, _SessionMemoryStores_listMemories, _SessionMemoryStores_upload, _SessionMemoryStores_send, _SessionMemoryStores_corroboratedDelete, _SessionMemoryStores_deleteRemote, MEMORY_FLUSH_TIMEOUT_MS, MARKER_PATH, MARKER_VERSION, DELETE_CORROBORATION_MS, LIST_PAGE_SIZE, FULL_LIST_PAGE_SIZE, FETCH_CONCURRENCY, UPLOAD_CONCURRENCY, DELETE_CAP_FLOOR, DELETE_CAP_CEILING, REQUEST_TIMEOUT_MS2, UPLOAD_AFTER_COMMAND_TIMEOUT_MS, MAX_FILES_IN_NOTE, NOT_SAVED, NOT_CONFIRMED, CHANGED_BY_ANOTHER_SESSION, SessionMemoryError, DeletePass, SessionMemoryStores;
 var init_memories = __esm({
   "node_modules/@anthropic-ai/sdk/tools/agent-toolset/memories.mjs"() {
     init_tslib();
@@ -10109,10 +10760,10 @@ var init_memories = __esm({
     init_log();
     init_abort();
     init_backoff();
-    init_file_store();
+    init_fold_name();
+    init_node3();
     init_check_json();
     init_ToolError();
-    init_fs_util();
     init_sync_interval();
     init_sync_interval();
     MEMORY_FLUSH_TIMEOUT_MS = 3e4;
@@ -10184,11 +10835,11 @@ var init_memories = __esm({
         /**
          * Every attached store's root directory.
          *
-         * The worker lists these as the file tools' allowed roots so a store
-         * mounted outside the workdir stays reachable.
+         * The worker lists the ones outside the workdir as the file tools' allowed
+         * roots, so that they stay reachable.
          */
         get roots() {
-          return __classPrivateFieldGet(this, _SessionMemoryStores_stores, "f").map((s) => s.files.root().path);
+          return __classPrivateFieldGet(this, _SessionMemoryStores_stores, "f").map((s) => s.root);
         }
         /**
          * Root directories of stores attached read-only.
@@ -10196,21 +10847,34 @@ var init_memories = __esm({
          * The file tools consult this to refuse writes into read-only stores.
          */
         get readOnlyRoots() {
-          return __classPrivateFieldGet(this, _SessionMemoryStores_stores, "f").filter((s) => s.readOnly).map((s) => s.files.root().path);
+          return __classPrivateFieldGet(this, _SessionMemoryStores_stores, "f").filter((s) => s.readOnly).map((s) => s.root);
         }
         async download(session, signal) {
           for (const resource of session.resources) {
             if (resource.type !== "memory_store")
               continue;
-            const root = __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_storeRoot).call(this, resource);
-            let store;
+            const root = path2.resolve(__classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_storeRoot).call(this, resource));
+            let created;
             try {
-              store = {
+              let files;
+              try {
+                const parent = await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_parentOf).call(this, root);
+                created = await parent.createRoot(path2.basename(root));
+                files = await parent.ensureRoot(path2.basename(root));
+              } catch (e) {
+                if (e instanceof SecureFSError && e.code === "exists") {
+                  throw new SessionMemoryError(`something already exists at the memory store's path: ${root} (memory_store_id=${resource.memory_store_id}); it must not exist when the session starts`);
+                }
+                throw new SessionMemoryError(`cannot create the memory store's folder: ${root} (memory_store_id=${resource.memory_store_id}): ${e}; the worker host must make this mount path writable`, e);
+              }
+              const store = {
                 memoryStoreId: resource.memory_store_id,
-                // utf8: a binary file is refused at put/get, not mid-sync.
-                files: await LocalFileStore.open(root, { utf8: true }),
-                folder: await canonicalize(root),
+                root,
+                created,
+                files,
+                folder: (await resolveTrusted(root))[0],
                 readOnly: resource.access === "read_only",
+                hashes: /* @__PURE__ */ new Map(),
                 baseline: /* @__PURE__ */ new Map(),
                 ids: /* @__PURE__ */ new Map(),
                 refusedShas: /* @__PURE__ */ new Map(),
@@ -10220,27 +10884,16 @@ var init_memories = __esm({
                 sentShas: /* @__PURE__ */ new Map(),
                 shasBeforeWrite: /* @__PURE__ */ new Map()
               };
-              if (!store.files.root().removedOnDispose) {
-                throw new SessionMemoryError(`something already exists at the memory store's path: ${root} (memory_store_id=${resource.memory_store_id}); it must not exist when the session starts`);
-              }
-              try {
-                await store.files.createRoot();
-              } catch (e) {
-                if (!isErrno(e))
-                  throw e;
-                throw new SessionMemoryError(`cannot create the memory store's folder: ${root} (memory_store_id=${resource.memory_store_id}): ${e}; the worker host must make this mount path writable`, e);
-              }
               await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_stampAndPull).call(this, store, { signal });
               __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").info("downloaded memories", {
                 count: store.baseline.size,
                 memory_store_id: store.memoryStoreId,
-                dest: store.files.root().path
+                dest: store.root
               });
               __classPrivateFieldGet(this, _SessionMemoryStores_stores, "f").push(store);
             } catch (e) {
-              if (store)
-                await store.files.dispose().catch(() => {
-                });
+              await created?.destroy().catch(() => {
+              });
               if (e instanceof SessionMemoryError)
                 throw e;
               throw new SessionMemoryError(`failed to download memory store memory_store_id=${resource.memory_store_id}: ${e}`, e);
@@ -10263,9 +10916,9 @@ var init_memories = __esm({
         /** @internal — the files that are missing now get pulled again instead of deleted; never throws */
         async restoreMissing() {
           for (const store of __classPrivateFieldGet(this, _SessionMemoryStores_stores, "f")) {
-            const local = await store.files.ls().catch(() => /* @__PURE__ */ new Set());
+            const local = await hashFiles(store).catch(() => void 0);
             for (const rel of [...store.baseline.keys(), ...store.sentShas.keys()]) {
-              if (!local.has(rel))
+              if (!local?.[rel])
                 store.toRestore.set(rel, performance.now());
             }
           }
@@ -10281,15 +10934,12 @@ var init_memories = __esm({
          * @internal
          */
         async writeFile(file, content, opts) {
-          const store = __classPrivateFieldGet(this, _SessionMemoryStores_stores, "f").find(({ folder }) => isWithin(folder, file));
+          const store = __classPrivateFieldGet(this, _SessionMemoryStores_stores, "f").find(({ folder }) => isInside(folder, file));
           if (!store) {
-            for (const { folder, files } of __classPrivateFieldGet(this, _SessionMemoryStores_stores, "f")) {
-              const root = files.root().path;
-              if (!await isInside(folder, file, root))
-                continue;
-              throw new ToolError(`${NOT_SAVED}: the path of this memory folder is ${root}.`);
-            }
-            return false;
+            const similar = __classPrivateFieldGet(this, _SessionMemoryStores_stores, "f").find(({ folder }) => isInside(fold2(folder), fold2(file)));
+            if (!similar)
+              return false;
+            throw new ToolError(`${NOT_SAVED}: the path of this memory folder is ${similar.root}.`);
           }
           if (store.readOnly)
             throw new ToolError(`${NOT_SAVED}: this memory store is read-only.`);
@@ -10309,14 +10959,14 @@ var init_memories = __esm({
             try {
               await opts.inTurn(() => save(stop2.signal, deadline), stop2.signal);
             } catch (e) {
-              if (e instanceof ToolError || isErrno(e))
+              if (e instanceof ToolError)
                 throw e;
               __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").warn("a write to a memory file failed", {
                 path: rel,
                 memory_store_id: store.memoryStoreId,
                 error: String(e)
               });
-              throw new ToolError(e instanceof FileStoreError ? `${NOT_SAVED}: the path ${e.reason}` : e instanceof ConflictError ? `${NOT_SAVED}: ${reasonOf(e)}. Read the file again before you retry.` : is4xx(e) ? `${NOT_SAVED}: ${reasonOf(e)}` : deadline.aborted ? `${NOT_CONFIRMED}: no answer within ${MEMORY_FLUSH_TIMEOUT_MS / 1e3} seconds` : `${NOT_CONFIRMED}: ${reasonOf(e)}`);
+              throw new ToolError(e instanceof SecureFSError ? `${NOT_SAVED}: ${e.message}` : e instanceof ConflictError ? `${NOT_SAVED}: ${reasonOf(e)}. Read the file again before you retry.` : is4xx(e) ? `${NOT_SAVED}: ${reasonOf(e)}` : deadline.aborted ? `${NOT_CONFIRMED}: no answer within ${MEMORY_FLUSH_TIMEOUT_MS / 1e3} seconds` : `${NOT_CONFIRMED}: ${reasonOf(e)}`);
             } finally {
               for (const cleanup of unlink)
                 cleanup();
@@ -10365,53 +11015,61 @@ var init_memories = __esm({
         }
         /**
          * Remove every store directory that {@link SessionMemoryStores.download}
-         * created. Pre-existing directories are left alone — that is
-         * {@link FileStore.dispose}'s own rule. A folder that fails the marker
-         * check is kept too — sync left it as found, so must dispose.
+         * created. A folder that fails the marker check is kept — sync left it as
+         * found, so must dispose.
          */
         async dispose() {
           for (const store of __classPrivateFieldGet(this, _SessionMemoryStores_stores, "f")) {
-            const root = store.files.root();
             try {
               const scan = await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_scanMarker).call(this, store);
               if (!scan.markerOk && Object.keys(scan.files).length > 0) {
                 __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").warn(`${scan.distrustReason}; leaving the memory store folder on disk`, {
-                  root: root.path,
+                  root: store.root,
                   memory_store_id: store.memoryStoreId
                 });
                 continue;
               }
-              await store.files.dispose();
+              await store.created.destroy();
             } catch (e) {
-              if (!(e instanceof FileStoreError) && !isErrno(e))
+              if (!(e instanceof SecureFSError))
                 throw e;
               __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").warn("failed to remove the memory store folder", {
-                root: store.files.root().path,
+                root: store.root,
                 memory_store_id: store.memoryStoreId,
                 error: String(e)
               });
               continue;
             }
-            if (root.removedOnDispose) {
-              __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").info("removed memory store dir", {
-                dest: root.path,
-                memory_store_id: store.memoryStoreId
-              });
-            }
+            __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").info("removed memory store dir", {
+              dest: store.root,
+              memory_store_id: store.memoryStoreId
+            });
           }
         }
       }
       _SessionMemoryStores_client = /* @__PURE__ */ new WeakMap(), _SessionMemoryStores_workdir = /* @__PURE__ */ new WeakMap(), _SessionMemoryStores_syncIntervalMs = /* @__PURE__ */ new WeakMap(), _SessionMemoryStores_syncDeletions = /* @__PURE__ */ new WeakMap(), _SessionMemoryStores_log = /* @__PURE__ */ new WeakMap(), _SessionMemoryStores_lastSyncAt = /* @__PURE__ */ new WeakMap(), _SessionMemoryStores_finished = /* @__PURE__ */ new WeakMap(), _SessionMemoryStores_stores = /* @__PURE__ */ new WeakMap(), _SessionMemoryStores_unsaved = /* @__PURE__ */ new WeakMap(), _SessionMemoryStores_instances = /* @__PURE__ */ new WeakSet(), _SessionMemoryStores_storeRoot = function _SessionMemoryStores_storeRoot2(resource) {
         if (resource.mount_path) {
-          if (!isPathLegal(resource.mount_path)) {
+          if (!resource.mount_path.startsWith("/") || resource.mount_path.split("/").includes("..")) {
             throw new SessionMemoryError(`memory store mount_path is not a clean absolute path: ${JSON.stringify(resource.mount_path)} (memory_store_id=${resource.memory_store_id})`);
           }
           return resource.mount_path;
         }
         return path2.join(__classPrivateFieldGet(this, _SessionMemoryStores_workdir, "f"), "memory", resource.name || resource.memory_store_id);
+      }, _SessionMemoryStores_parentOf = /** The directory that holds the folder `root`, created if it is missing. */
+      async function _SessionMemoryStores_parentOf2(root) {
+        const dir = path2.dirname(root);
+        const names = path2.relative(__classPrivateFieldGet(this, _SessionMemoryStores_workdir, "f"), dir).split(path2.sep);
+        const inWorkdir = names[0] !== "..";
+        let parent = await Root.ensure(TrustedPath.trust(inWorkdir ? __classPrivateFieldGet(this, _SessionMemoryStores_workdir, "f") : dir), {
+          replacedFiles: "keep-permissions"
+        });
+        if (inWorkdir)
+          for (const name of names.filter(Boolean))
+            parent = await parent.ensureRoot(name);
+        return parent;
       }, _SessionMemoryStores_scanMarker = async function _SessionMemoryStores_scanMarker2(store) {
         const startedAt = performance.now();
-        const local = await store.files.hashtree();
+        const local = await hashFiles(store);
         for (const [rel, missingAt] of store.toRestore) {
           if (missingAt < startedAt && rel in local)
             store.toRestore.delete(rel);
@@ -10434,7 +11092,7 @@ var init_memories = __esm({
           if (!scan.markerOk) {
             if (Object.keys(local).length > 0) {
               __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").warn(`${scan.distrustReason}; leaving the memory store folder as found and not syncing`, {
-                root: store.files.root().path,
+                root: store.root,
                 memory_store_id: store.memoryStoreId
               });
               return;
@@ -10479,16 +11137,18 @@ var init_memories = __esm({
         }
       }, _SessionMemoryStores_save = async function _SessionMemoryStores_save2(store, rel, content, replacing, signal, deadline) {
         if (!store.baseline.has(rel))
-          rel = await pathOnDisk(store.folder, rel);
+          rel = await pathOnDisk(store.files, rel);
         if (isMarker(rel)) {
           throw new ToolError(`${NOT_SAVED}: this file marks the folder as a memory store.`);
         }
-        if (rel.includes("\\"))
-          throw new ToolError(`${NOT_SAVED}: a path with a backslash cannot sync.`);
-        if (await store.files.hashFile(MARKER_PATH) !== markerSha(store.memoryStoreId)) {
+        if (await hashFile(store.files, MARKER_PATH) !== markerSha(store.memoryStoreId)) {
           throw new ToolError(`${NOT_SAVED}: the folder cannot sync without its original ${MARKER_PATH} file.`);
         }
-        const shaOnDisk = await store.files.hashFile(rel);
+        const shaOnDisk = await hashFile(store.files, rel);
+        await store.files.pathForSubprocess(rel).catch((e) => {
+          if (e.code !== "not-found")
+            throw e;
+        });
         if (replacing !== void 0 && shaOnDisk !== sha256(replacing)) {
           throw new ToolError(`${NOT_SAVED}: the file changed in the meantime. Read it again before you retry.`);
         }
@@ -10511,8 +11171,7 @@ var init_memories = __esm({
             throw e;
         }
         store.sentShas.set(rel, /* @__PURE__ */ new Set([sha]));
-        const executable = await fs.promises.lstat(path2.join(store.files.root().path, rel)).then(({ mode }) => (mode & fs.constants.S_IXUSR) !== 0, () => false);
-        if (!await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_write).call(this, store, rel, content, { executable })) {
+        if (!await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_write).call(this, store, rel, content)) {
           throw new ToolError("the memory store saved this, but the file could not be written.");
         }
         store.baseline.set(rel, sha);
@@ -10520,8 +11179,8 @@ var init_memories = __esm({
       }, _SessionMemoryStores_findUnsaved = async function _SessionMemoryStores_findUnsaved2() {
         const unsaved = [];
         for (const store of __classPrivateFieldGet(this, _SessionMemoryStores_stores, "f")) {
-          const root = store.files.root().path;
-          const files = await store.files.hashtree().catch(() => void 0);
+          const { root } = store;
+          const files = await hashFiles(store).catch(() => void 0);
           if (!files) {
             unsaved.push({ file: root, why: "the folder or a file in it cannot be read, so it cannot sync" });
             continue;
@@ -10530,7 +11189,7 @@ var init_memories = __esm({
             if (sha === store.baseline.get(rel) || isMarker(rel))
               continue;
             const error = store.uploadErrors.get(rel);
-            const why = store.readOnly ? "the memory store is read-only" : files[MARKER_PATH] !== markerSha(store.memoryStoreId) ? `the folder cannot sync without its original ${MARKER_PATH} file` : rel.includes("\\") ? "a path with a backslash cannot sync" : error?.sha === sha ? error.why : void 0;
+            const why = store.readOnly ? "the memory store is read-only" : files[MARKER_PATH] !== markerSha(store.memoryStoreId) ? `the folder cannot sync without its original ${MARKER_PATH} file` : error?.sha === sha ? error.why : void 0;
             unsaved.push({ file: path2.join(root, rel), sha, why });
           }
         }
@@ -10544,7 +11203,7 @@ var init_memories = __esm({
           const scan = await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_scanMarker).call(this, store);
           if (!scan.markerOk) {
             __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").warn(`${scan.distrustReason}; not uploading anything from the memory store folder`, {
-              root: store.files.root().path,
+              root: store.root,
               memory_store_id: store.memoryStoreId
             });
             return;
@@ -10602,10 +11261,10 @@ var init_memories = __esm({
       }, _SessionMemoryStores_recover = /** Rebuild a destroyed folder from the server; sends no deletes, no uploads. */
       async function _SessionMemoryStores_recover2(store, reason, signal) {
         __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").warn(`${reason}; re-downloading the memory store folder instead of syncing`, {
-          root: store.files.root().path,
+          root: store.root,
           memory_store_id: store.memoryStoreId
         });
-        await store.files.createRoot();
+        await (await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_parentOf).call(this, store.root)).ensureRoot(path2.basename(store.root));
         await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_stampAndPull).call(this, store, { signal, timeout: REQUEST_TIMEOUT_MS2 });
       }, _SessionMemoryStores_listAndSettle = /**
        * List the store by path, and add the uploads that it saved without a response to the baseline.
@@ -10625,7 +11284,7 @@ var init_memories = __esm({
           if (sha !== void 0 && shas.has(sha)) {
             const shaBefore = store.shasBeforeWrite.get(rel);
             if (shaBefore !== void 0) {
-              const shaNow = await store.files.hashFile(rel).catch(() => null);
+              const shaNow = await hashFile(store.files, rel).catch(() => null);
               if (shaNow === null || shaNow === shaBefore) {
                 store.sentShas.set(rel, /* @__PURE__ */ new Set([sha]));
                 continue;
@@ -10647,8 +11306,9 @@ var init_memories = __esm({
         store.sentShas.clear();
         store.pendingDeletes.clear();
         store.toRestore.clear();
-        await store.files.put(MARKER_PATH, `version ${MARKER_VERSION}
-${store.memoryStoreId}`);
+        const marker = `version ${MARKER_VERSION}
+${store.memoryStoreId}`;
+        await store.files.write(MARKER_PATH, marker, { ifExists: "replace" });
         for await (const [rel, item] of __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_listMemories).call(this, store.memoryStoreId, "full", options)) {
           store.ids.set(rel, item.id);
           if (await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_write).call(this, store, rel, item.content ?? "")) {
@@ -10743,9 +11403,9 @@ ${store.memoryStoreId}`);
       async function _SessionMemoryStores_removeLocal2(store, rel, expectSha) {
         let freshSha;
         try {
-          freshSha = await store.files.hashFile(rel);
+          freshSha = await hashFile(store.files, rel);
         } catch (e) {
-          if (!(e instanceof FileStoreError) && !isErrno(e))
+          if (!(e instanceof SecureFSError))
             throw e;
           return expectSha;
         }
@@ -10756,7 +11416,7 @@ ${store.memoryStoreId}`);
         try {
           await store.files.remove(rel);
         } catch (e) {
-          if (!(e instanceof FileStoreError) && !isErrno(e))
+          if (!(e instanceof SecureFSError))
             throw e;
           __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").warn("failed to remove memory deleted remotely", {
             path: rel,
@@ -10766,21 +11426,22 @@ ${store.memoryStoreId}`);
           return expectSha;
         }
         return void 0;
-      }, _SessionMemoryStores_write = /**
-       * Write a memory's content to disk; `false` (and a warning) on failure.
-       *
-       * A `..` component in the wire path reaches here as {@link FileStoreError} —
-       * that is the escape guard.
-       */
-      async function _SessionMemoryStores_write2(store, rel, content, opts) {
+      }, _SessionMemoryStores_write = /** Write a memory's content to disk; `false` (and a warning) on failure. */
+      async function _SessionMemoryStores_write2(store, rel, content) {
         try {
-          const { files } = store;
-          if (await isSameFile(files.resolveUnderRoot(rel), files.resolveUnderRoot(MARKER_PATH))) {
-            throw new FileStoreError("is the file that marks the folder as a memory store", rel);
+          const names = rel.split("/");
+          const { value: folder } = await store.files.pathForSubprocess("");
+          let found;
+          for (const i of names.keys()) {
+            const upTo = names.slice(0, i + 1);
+            found = await store.files.pathForSubprocess(upTo.join("/")).catch(() => void 0);
+            if (found && found.value !== [folder, ...upTo].join(path2.sep)) {
+              throw new SecureFSError("invalid-path", rel, { detail: "it leads to another file" });
+            }
           }
-          await files.put(rel, content, opts);
+          await store.files.write(rel, content, { ifExists: found ? "replace" : "refuse" });
         } catch (e) {
-          if (!(e instanceof FileStoreError) && !isErrno(e))
+          if (!(e instanceof SecureFSError))
             throw e;
           __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").warn("failed to write memory", {
             path: rel,
@@ -10879,19 +11540,21 @@ ${store.memoryStoreId}`);
        */
       async function _SessionMemoryStores_upload2(store, rel, localSha, existing, deadline) {
         try {
-          const data = await store.files.get(rel);
-          if (data === null)
+          const data = await store.files.read(rel, { maxBytes: null });
+          if (data === void 0)
             return void 0;
           store.shasBeforeWrite.delete(rel);
           const content = new TextDecoder("utf-8", { ignoreBOM: true }).decode(data);
+          if (!Buffer.from(content).equals(data))
+            throw new ToolError("the file is not valid utf-8");
           return await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_send).call(this, store, rel, content, existing, deadline);
         } catch (e) {
           if (existing && isStatus(e, 404)) {
             return await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_upload2).call(this, store, rel, localSha, void 0, deadline);
           }
-          const permanent = e instanceof FileStoreError || isStatus(e, 400) || isStatus(e, 413);
-          if (e instanceof FileStoreError) {
-            store.uploadErrors.set(rel, { sha: localSha, why: `the file ${e.reason}` });
+          const permanent = e instanceof ToolError || isStatus(e, 400) || isStatus(e, 413);
+          if (e instanceof ToolError) {
+            store.uploadErrors.set(rel, { sha: localSha, why: e.message });
           } else if (e instanceof APIError && is4xx(e) && !isStatus(e, 408) && !isStatus(e, 429)) {
             store.uploadErrors.set(rel, { sha: localSha, why: e.apiMessage || `status ${e.status}` });
           }
@@ -10921,14 +11584,14 @@ ${store.memoryStoreId}`);
         const unsettled = store.sentShas.get(rel) ?? /* @__PURE__ */ new Set();
         store.sentShas.set(rel, unsettled.add(sha));
         const { memories } = __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores;
-        const send = (signal) => existing ? memories.update(existing.id, {
+        const send2 = (signal) => existing ? memories.update(existing.id, {
           memory_store_id: store.memoryStoreId,
           content,
           precondition: { type: "content_sha256", content_sha256: existing.content_sha256 }
         }, { signal }) : memories.create(store.memoryStoreId, { path: "/" + rel, content }, { signal });
         let item;
         try {
-          item = checkJSON(await withDeadline(MEMORY_FLUSH_TIMEOUT_MS, send, deadline));
+          item = checkJSON(await withDeadline(MEMORY_FLUSH_TIMEOUT_MS, send2, deadline));
         } catch (e) {
           if (isStatus(e, 400) || isStatus(e, 413))
             unsettled.delete(sha);
@@ -10957,10 +11620,10 @@ ${store.memoryStoreId}`);
         let markerOk;
         let stillAbsent;
         try {
-          markerOk = await store.files.hashFile(MARKER_PATH) === markerSha(store.memoryStoreId);
-          stillAbsent = await store.files.hashFile(rel) === null;
+          markerOk = await hashFile(store.files, MARKER_PATH) === markerSha(store.memoryStoreId);
+          stillAbsent = await hashFile(store.files, rel) === null;
         } catch (e) {
-          if (!(e instanceof FileStoreError) && !isErrno(e))
+          if (!(e instanceof SecureFSError))
             throw e;
           markerOk = stillAbsent = false;
         }
@@ -11013,8 +11676,8 @@ ${store.memoryStoreId}`);
 });
 
 // node_modules/@anthropic-ai/sdk/tools/agent-toolset/node.mjs
-var node_exports2 = {};
-__export(node_exports2, {
+var node_exports3 = {};
+__export(node_exports3, {
   BashSession: () => BashSession,
   BashTimeoutError: () => BashTimeoutError,
   DEFAULT_MEMORY_SYNC_INTERVAL_MS: () => DEFAULT_MEMORY_SYNC_INTERVAL_MS,
@@ -11049,26 +11712,35 @@ function betaAgentToolset20260401(ctx) {
     betaGrepTool(ctx)
   ];
 }
-async function resolvePath(ctx, p) {
+async function realPath(ctx, p) {
+  const [real] = await resolveTrusted(path2.resolve(ctx.workdir, p));
+  return real;
+}
+function locate(ctx, p) {
   rejectUnrestrictedPaths(ctx.unrestrictedPaths);
-  return confineToRoot(ctx.workdir, p, { allowedRoots: ctx.allowedRoots ?? [] });
+  return Root.locate(trusted([ctx.workdir, ...ctx.allowedRoots ?? []]), p, ROOT_OPTIONS2);
 }
-async function readOnlyRootFor(ctx, target) {
-  for (const dir of savedOutputDirs(ctx))
-    if (await isInside(dir, target))
-      return dir;
-  return containingRoot(ctx.readOnlyRoots ?? [], target, isInside);
+async function locateReadable(ctx, p) {
+  for (const dir of savedOutputDirs(ctx)) {
+    const real = await realPath(ctx, p);
+    if (`${real}${path2.sep}`.startsWith(dir + path2.sep))
+      return locate({ workdir: dir }, real);
+  }
+  return locate(ctx, p);
 }
-async function resolveReadablePath(ctx, p) {
-  const real = await canonicalize(path2.resolve(ctx.workdir, p)).catch(() => void 0);
-  if (real !== void 0 && [...savedOutputDirs(ctx)].some((dir) => isWithin(dir, real)))
-    return real;
-  return resolvePath(ctx, p);
+function trusted(dirs) {
+  return dirs.map((dir) => TrustedPath.trust(dir));
 }
-function refusedBy(tool, resolved) {
-  return resolved.catch((e) => {
-    throw e instanceof ToolError ? new ToolError(`${tool}: ${e.message}`) : e;
-  });
+function refusedBy(tool, run2) {
+  return async (...args2) => {
+    try {
+      return await run2(...args2);
+    } catch (e) {
+      if (!(e instanceof SecureFSError))
+        throw e;
+      throw Object.assign(new ToolError(`${tool}: ${e.message}`), { cause: e });
+    }
+  };
 }
 function savedOutputDirs(ctx) {
   let dirs = savedOutputDirsByContext.get(ctx);
@@ -11076,21 +11748,58 @@ function savedOutputDirs(ctx) {
     savedOutputDirsByContext.set(ctx, dirs = /* @__PURE__ */ new Set());
   return dirs;
 }
-async function openNamelessFile() {
-  const name = path2.join(os.tmpdir(), `bash-output-${crypto.randomUUID()}`);
-  const file = await fs3.open(name, "wx+", FILE_CREATE_MODE);
-  await fs3.rm(name, { force: true }).catch(() => {
-  });
-  return file;
+async function startBash(dir, env) {
+  try {
+    const bash = await Programs.notInside([]).at("/bin/bash");
+    const add = { PS1: "", PS2: "", TERM: "dumb", HISTFILE: "", PWD: path2.resolve(dir) };
+    const given = Object.entries(env ?? {}).filter((entry) => entry[1] !== void 0);
+    const credentials = Object.keys(process.env).filter((name) => /^ANTHROPIC_/i.test(name));
+    const session = await Session.start(bash, args`--noprofile --norc`, {
+      cwd: TrustedPath.trust(dir),
+      env: env ? { kind: "exactly", vars: { PATH: BASH_DEFAULT_PATH, ...Object.fromEntries(given), ...add } } : { kind: "host-without", names: credentials, add }
+    });
+    await session.exchange((marker) => `${BASH_SETUP}; ${bashReport(marker, "0")}
+`, {
+      maxBytes: 0,
+      timeoutMs: BASH_START_TIMEOUT_MS
+    });
+    return session;
+  } catch (e) {
+    throw new AnthropicError(`could not start /bin/bash in ${dir}`, { cause: e });
+  }
 }
-function countLineBreaks(text) {
-  let count2 = 0;
-  for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n", at + 1))
-    count2++;
-  return count2;
+function bashScript(command, marker) {
+  const quoted = command.replace(/'/g, `'\\''`);
+  const evaluate = `\\builtin unset __ant_status; { \\builtin eval '{ :
+${quoted}
+
 }
-function startOf(text, length) {
-  return text.slice(0, Math.max(0, length)).replace(/[\ud800-\udbff]$/, "");
+__ant_status=$?'; }`;
+  const run2 = `${evaluate} </dev/null >&30 2>&31; ! \\builtin : "\${__ant_status=$?}"`;
+  const status = "__ant_status=${__ant_status-$?}";
+  return `${run2}
+${status} && ${bashReport(marker, '"$__ant_status"')} || \\builtin exit
+`;
+}
+function bashReport(marker, status) {
+  const report = `\\builtin printf '%s%s%d\\n' ${marker.slice(0, 8)} ${marker.slice(8)} ${status}`;
+  return `${report} >&31 && ${report} >&30`;
+}
+async function bashOutput(opts) {
+  const { stdout, stderr, exitCode, savedOutput } = opts;
+  const [first, second] = exitCode === 0 ? [stdout, stderr] : [stderr, stdout];
+  const whole = first + (stderr && "\n") + second;
+  const cut = opts.cut || Buffer.byteLength(whole) >= BASH_SAVED_OUTPUT_BYTES;
+  if (!cut && whole.length <= BASH_OUTPUT_LIMIT)
+    return whole.replace(/\n+$/, "");
+  const kept = whole.slice(0, BASH_OUTPUT_LIMIT).replace(/[\ud800-\udbff]$/, "");
+  let cutLines = 1;
+  for (let at = whole.indexOf("\n", kept.length); at >= 0; at = whole.indexOf("\n", at + 1))
+    cutLines++;
+  const saved = await savedOutput.replace(whole, cut);
+  return `${kept}
+
+... [${cut ? "at least " : ""}${cutLines} lines truncated] ${saved}...`;
 }
 function betaBashTool(ctx) {
   rejectUnrestrictedPaths(ctx.unrestrictedPaths);
@@ -11165,40 +11874,30 @@ function betaReadTool(ctx) {
       },
       required: ["file_path"]
     },
-    run: async ({ file_path, view_range }) => {
+    run: refusedBy("read", async ({ file_path, view_range }) => {
       if (!file_path)
         throw new ToolError("read: file_path is required");
-      const abs = await refusedBy("read", resolveReadablePath(ctx, file_path));
+      const { root, path: rel } = await locateReadable(ctx, file_path);
       if (view_range?.length && view_range.length !== 2) {
         throw new ToolError("read: view_range must be [start_line, end_line]");
       }
-      let data;
-      try {
-        const st = await fs3.stat(abs);
-        if (!st.isFile()) {
-          throw new ToolError(`read: ${file_path} is not a regular file`);
+      const mediaType = await sniffMediaType(root, rel, file_path);
+      const size = (await root.stat(rel))?.size ?? 0;
+      if (mediaType) {
+        if (view_range?.length) {
+          throw new ToolError("read: view_range is not supported for image/PDF files");
         }
-        const mediaType = await sniffMediaType(abs, file_path);
-        if (mediaType) {
-          if (view_range?.length) {
-            throw new ToolError("read: view_range is not supported for image/PDF files");
-          }
-          return await readMedia(abs, file_path, st.size, mediaType, ctx);
-        }
-        const { maxFileBytes: limit2 = DEFAULT_MAX_READ_BYTES } = ctx;
-        if (limit2 !== null && st.size > limit2) {
-          if (!view_range?.length) {
-            throw new ToolError(`read: ${file_path} is ${st.size} bytes, exceeds ${limit2}-byte limit. Use the view_range parameter to read specific line ranges, e.g. view_range: [1, 500].`);
-          }
-          const [startLine2, endLine2] = view_range;
-          return await readRangeStreaming(abs, file_path, startLine2, endLine2, limit2);
-        }
-        data = decodeUtf8(await fs3.readFile(abs), file_path);
-      } catch (e) {
-        if (e instanceof ToolError)
-          throw e;
-        throw new ToolError(`read: ${fsErrorMessage(e, file_path)}`);
+        return await readMedia(root, rel, file_path, size, mediaType, ctx);
       }
+      const { maxFileBytes: limit2 = DEFAULT_MAX_READ_BYTES } = ctx;
+      if (limit2 !== null && size > limit2) {
+        if (!view_range?.length) {
+          throw new ToolError(`read: ${file_path} is ${size} bytes, exceeds ${limit2}-byte limit. Use the view_range parameter to read specific line ranges, e.g. view_range: [1, 500].`);
+        }
+        const [startLine2, endLine2] = view_range;
+        return await readRangeStreaming(root, rel, file_path, startLine2, endLine2, limit2);
+      }
+      const data = decodeUtf8(await readBytes(root, rel, limit2), file_path);
       if (!view_range?.length)
         return data;
       const [startLine, endLine] = view_range;
@@ -11206,41 +11905,47 @@ function betaReadTool(ctx) {
       const start = Math.max(0, startLine - 1);
       const end = endLine > 0 ? endLine : lines.length;
       return lines.slice(start, end).join("\n");
-    }
+    })
   });
 }
-async function readMedia(abs, filePath, size, mediaType, ctx) {
+async function readBytes(root, rel, maxBytes) {
+  const bytes = await root.read(rel, { maxBytes });
+  if (!bytes)
+    throw new SecureFSError("not-found", rel);
+  return Buffer.from(bytes);
+}
+async function readMedia(root, rel, filePath, size, mediaType, ctx) {
   const { maxImageBase64Bytes = DEFAULT_MAX_IMAGE_BASE64_BYTES, maxPdfBytes = DEFAULT_MAX_PDF_BYTES, maxFileBytes } = ctx;
   const maxImageBytes = Math.floor((maxImageBase64Bytes ?? Infinity) / 4) * 3;
   const limit2 = Math.min(mediaType === "application/pdf" ? maxPdfBytes ?? Infinity : maxImageBytes, maxFileBytes ?? Infinity);
   if (size > limit2) {
     throw new ToolError(`read: ${filePath} is ${size} bytes, exceeds ${limit2}-byte limit for image/PDF files.`);
   }
-  const data = await fs3.readFile(abs, "base64");
+  const data = (await readBytes(root, rel, limit2)).toString("base64");
   return mediaType === "application/pdf" ? [{ type: "document", source: { type: "base64", media_type: mediaType, data } }] : [{ type: "image", source: { type: "base64", media_type: mediaType, data } }];
 }
-async function sniffMediaType(abs, filePath) {
-  const extensions = [filePath, abs].map((name) => path2.extname(name).toLowerCase());
+async function sniffMediaType(root, rel, filePath) {
+  const { value: real } = await root.pathForSubprocess(rel);
+  const extensions = [filePath, real].map((name) => path2.extname(name).toLowerCase());
   if (!extensions.some((extension) => MEDIA_EXTENSIONS.includes(extension)))
     return void 0;
-  const file = await fs3.open(abs);
-  try {
-    const { buffer: buffer2, bytesRead } = await file.read(Buffer.alloc(12), 0, 12, 0);
-    const head = buffer2.toString("latin1", 0, bytesRead);
-    if (head.startsWith("\x89PNG\r\n\n"))
-      return "image/png";
-    if (head.startsWith("\xFF\xD8\xFF"))
-      return "image/jpeg";
-    if (head.startsWith("GIF87a") || head.startsWith("GIF89a"))
-      return "image/gif";
-    if (head.startsWith("RIFF") && head.startsWith("WEBP", 8))
-      return "image/webp";
-    if (head.startsWith("%PDF-"))
-      return "application/pdf";
-    return void 0;
-  } finally {
-    await file.close();
-  }
+  const start = await root.readStream(rel, async ({ chunks }) => {
+    for await (const chunk of chunks)
+      return Buffer.from(chunk).toString("latin1", 0, 12);
+    return "";
+  });
+  const head = start ?? "";
+  if (head.startsWith("\x89PNG\r\n\n"))
+    return "image/png";
+  if (head.startsWith("\xFF\xD8\xFF"))
+    return "image/jpeg";
+  if (head.startsWith("GIF87a") || head.startsWith("GIF89a"))
+    return "image/gif";
+  if (head.startsWith("RIFF") && head.startsWith("WEBP", 8))
+    return "image/webp";
+  if (head.startsWith("%PDF-"))
+    return "application/pdf";
+  return void 0;
 }
 function decodeUtf8(bytes, filePath) {
   if (!buffer.isUtf8(bytes)) {
@@ -11248,21 +11953,19 @@ function decodeUtf8(bytes, filePath) {
   }
   return bytes.toString("utf8");
 }
-async function readRangeStreaming(abs, filePath, startLine, endLine, limit2) {
+async function readRangeStreaming(root, rel, filePath, startLine, endLine, limit2) {
   const lines = new LineRangeCollector(filePath, startLine, endLine, limit2);
   if (lines.rangeIsEmpty())
     return "";
-  const stream2 = fs.createReadStream(abs, { highWaterMark: READ_STREAM_CHUNK_BYTES });
-  try {
-    for await (const chunk of stream2) {
+  const text = await root.readStream(rel, async ({ chunks }) => {
+    for await (const chunk of chunks) {
       lines.collectFrom(chunk);
       if (lines.rangeIsCollected())
         break;
     }
-  } finally {
-    stream2.destroy();
-  }
-  return lines.text();
+    return lines.text();
+  });
+  return text ?? "";
 }
 function betaWriteTool(ctx) {
   rejectUnrestrictedPaths(ctx.unrestrictedPaths);
@@ -11274,27 +11977,29 @@ function betaWriteTool(ctx) {
       properties: { file_path: { type: "string" }, content: { type: "string" } },
       required: ["file_path", "content"]
     },
-    run: async ({ file_path, content }, context2) => {
+    run: refusedBy("write", async ({ file_path, content }, context2) => {
       if (!file_path)
         throw new ToolError("write: file_path is required");
-      const abs = await refusedBy("write", resolvePath(ctx, file_path));
-      const ro = await refusedBy("write", readOnlyRootFor(ctx, abs));
-      if (ro !== void 0) {
-        throw new ToolError(`write: ${file_path} is inside read-only directory ${ro}`);
-      }
-      try {
-        if (!await ctx._writeMemoryFile?.(abs, content ?? "", { signal: context2?.signal })) {
-          await fs3.mkdir(path2.dirname(abs), { recursive: true, mode: DIR_CREATE_MODE });
-          await atomicWriteFile(abs, content ?? "");
-        }
-      } catch (e) {
-        if (e instanceof ToolError)
-          throw new ToolError(`write: ${file_path}: ${e.message}`);
-        throw new ToolError(`write: ${fsErrorMessage(e, file_path)}`);
-      }
+      await Root.ensure(TrustedPath.trust(ctx.workdir), ROOT_OPTIONS2);
+      await writeText("write", ctx, file_path, content ?? "", { signal: context2?.signal });
       return `wrote ${Buffer.byteLength(content ?? "")} bytes to ${file_path}`;
-    }
+    })
   });
+}
+async function writeText(tool, ctx, filePath, content, opts) {
+  const { root, path: rel } = await locate(ctx, filePath);
+  const readOnly = trusted([...ctx.readOnlyRoots ?? [], ...savedOutputDirs(ctx)]);
+  if (ctx._writeMemoryFile) {
+    const real = await realPath(ctx, filePath);
+    const isReadOnly = await insideAny(readOnly);
+    try {
+      if (!isReadOnly(real) && await ctx._writeMemoryFile(real, content, opts))
+        return;
+    } catch (e) {
+      throw e instanceof ToolError ? new ToolError(`${tool}: ${filePath}: ${e.message}`) : e;
+    }
+  }
+  await root.withReadOnly(readOnly).write(rel, content, { ifExists: "replace" });
 }
 function betaEditTool(ctx) {
   rejectUnrestrictedPaths(ctx.unrestrictedPaths);
@@ -11311,36 +12016,22 @@ function betaEditTool(ctx) {
       },
       required: ["file_path", "old_string", "new_string"]
     },
-    run: async ({ file_path, old_string, new_string, replace_all }, context2) => {
+    run: refusedBy("edit", async ({ file_path, old_string, new_string, replace_all }, context2) => {
       if (!file_path)
         throw new ToolError("edit: file_path is required");
       if (!old_string)
         throw new ToolError("edit: old_string is required");
-      const abs = await refusedBy("edit", resolvePath(ctx, file_path));
-      const ro = await refusedBy("edit", readOnlyRootFor(ctx, abs));
-      if (ro !== void 0) {
-        throw new ToolError(`edit: ${file_path} is inside read-only directory ${ro}`);
-      }
+      const { root, path: rel } = await locate(ctx, file_path);
       const { maxFileBytes: limit2 = DEFAULT_MAX_FILE_BYTES } = ctx;
-      let data;
-      try {
-        const st = await fs3.stat(abs);
-        if (!st.isFile()) {
-          throw new ToolError(`edit: ${file_path} is not a regular file`);
-        }
-        if (limit2 !== null && st.size > limit2) {
-          throw new ToolError(`edit: ${file_path} is ${st.size} bytes, exceeds ${limit2}-byte limit. The edit tool loads the whole file and cannot modify a file this large.`);
-        }
-        const bytes = await fs3.readFile(abs);
-        if (!buffer.isUtf8(bytes)) {
-          throw new ToolError(`edit: ${file_path}: not valid UTF-8 text (cannot edit binary files)`);
-        }
-        data = bytes.toString("utf8");
-      } catch (e) {
-        if (e instanceof ToolError)
+      const bytes = await readBytes(root, rel, limit2).catch((e) => {
+        if (e.code !== "too-large")
           throw e;
-        throw new ToolError(`edit: ${fsErrorMessage(e, file_path)}`);
+        throw new ToolError(`edit: ${file_path} exceeds ${limit2}-byte limit. The edit tool loads the whole file and cannot modify a file this large.`);
+      });
+      if (!buffer.isUtf8(bytes)) {
+        throw new ToolError(`edit: ${file_path}: not valid UTF-8 text (cannot edit binary files)`);
       }
+      const data = bytes.toString("utf8");
       const count2 = data.split(old_string).length - 1;
       if (count2 === 0)
         throw new ToolError(`edit: old_string not found in ${file_path}`);
@@ -11358,21 +12049,10 @@ function betaEditTool(ctx) {
           throw new ToolError(`edit: old_string appears ${count2} times in ${file_path} (must be unique)`);
         updated = data.replace(old_string, () => new_string);
       }
-      try {
-        if (!await ctx._writeMemoryFile?.(abs, updated, { replacing: data, signal: context2?.signal })) {
-          await atomicWriteFile(abs, updated);
-        }
-      } catch (e) {
-        if (e instanceof ToolError)
-          throw new ToolError(`edit: ${file_path}: ${e.message}`);
-        throw new ToolError(`edit: write: ${fsErrorMessage(e, file_path)}`);
-      }
+      await writeText("edit", ctx, file_path, updated, { replacing: data, signal: context2?.signal });
       return `edited ${file_path} (${replace_all ? count2 : 1} replacement(s))`;
-    }
+    })
   });
-}
-function patternCanAscend(pattern) {
-  return pattern.split(/[\\/{},]/).includes("..");
 }
 function betaGlobTool(ctx) {
   rejectUnrestrictedPaths(ctx.unrestrictedPaths);
@@ -11387,54 +12067,91 @@ function betaGlobTool(ctx) {
       },
       required: ["pattern"]
     },
-    run: async ({ pattern, path: searchPath }) => {
+    run: refusedBy("glob", async ({ pattern, path: searchPath }) => {
       if (!pattern)
         throw new ToolError("glob: pattern is required");
       if (path2.isAbsolute(pattern)) {
         throw new ToolError("glob: absolute pattern not permitted; pass a relative pattern (and optionally path)");
       }
-      if (patternCanAscend(pattern)) {
+      if (pattern.split(/[\\/{},]/).includes("..")) {
         throw new ToolError('glob: ".." is not permitted in the pattern');
       }
-      const root = searchPath ? await refusedBy("glob", resolvePath(ctx, searchPath)) : path2.resolve(ctx.workdir);
-      const realRoot = searchPath ? root : await canonicalize(root);
+      const { root, path: rel } = await locate(ctx, searchPath || ".");
+      const { value: real } = await root.pathForSubprocess(rel);
+      const top = searchPath ? real : path2.resolve(ctx.workdir);
+      const normalized = path2.posix.normalize(pattern.replaceAll("\\", "/"));
+      const [named] = normalized.match(/^([^*?[{(/]+\/)*/);
+      const patterns = parseGlob(normalized.slice(named.length));
+      const dir = path2.posix.join(rel, named);
+      if ((await root.stat(dir))?.kind !== "dir")
+        return "no matches";
       const matches = [];
-      let remaining = WALK_MAX_ENTRIES;
-      try {
-        for await (const entry of fsGlob(pattern, {
-          cwd: root,
-          withFileTypes: true,
-          exclude: (d) => d.name === ".git" || d.name === "node_modules"
-        })) {
-          if (remaining-- <= 0)
-            break;
-          if (!entry.isFile())
-            continue;
-          const full = path2.join(entry.parentPath, entry.name);
-          let real;
-          try {
-            real = await fs3.realpath(full);
-          } catch {
-            continue;
-          }
-          if (!isWithin(realRoot, real))
-            continue;
-          let mtime = 0;
-          try {
-            mtime = (await fs3.stat(full)).mtimeMs;
-          } catch {
-          }
-          matches.push({ path: full, mtime });
+      const limits2 = { ifUnlistable: "skip", maxEntries: null, maxDepth: WALK_MAX_DEPTH };
+      await root.walk(dir, limits2, (entry) => {
+        if (SKIPPED_WHEN_SEARCHING.test(entry.path))
+          return "skip";
+        const file = path2.posix.relative(dir, entry.path);
+        const partsLeft = patterns.flatMap((parts) => unmatchedParts(parts, file.split("/")));
+        if (entry.kind === "file" && partsLeft.includes(0)) {
+          matches.push({ path: path2.join(top, named, file), mtimeNs: entry.mtimeNs });
         }
-      } catch (e) {
-        throw new ToolError(`glob: ${e instanceof Error ? e.message : String(e)}`);
-      }
+        if (matches.length === WALK_MAX_ENTRIES)
+          return "stop";
+        return partsLeft.some((count2) => count2 > 0) ? void 0 : "skip";
+      });
       if (matches.length === 0)
         return "no matches";
-      matches.sort((a, b) => b.mtime - a.mtime);
+      matches.sort((a, b) => Number(b.mtimeNs - a.mtimeNs));
       return matches.slice(0, GLOB_RESULT_LIMIT).map((m) => m.path).join("\n");
-    }
+    })
   });
+}
+function parseGlob(pattern) {
+  if (/[@+?!]\(|\{[^{},.]+\.\.[^{},]+\}|\[:\w+:\]/.test(pattern))
+    throw new ToolError(GLOB_UNSUPPORTED);
+  const patterns = /* @__PURE__ */ new Set([pattern]);
+  for (const p of patterns) {
+    if (p.length > GLOB_PATTERN_LIMIT || patterns.size > GLOB_PATTERN_LIMIT) {
+      throw new ToolError(`glob: the pattern has more than ${GLOB_PATTERN_LIMIT} characters or alternatives`);
+    }
+    const [braces] = p.match(/\{[^{},]*,[^{}]*\}/) ?? [];
+    if (!braces)
+      continue;
+    patterns.delete(p);
+    for (const item of braces.slice(1, -1).split(","))
+      patterns.add(p.replace(braces, () => item));
+  }
+  return [...patterns].map((p) => path2.posix.normalize(`./${p}`).replace(/(^|\/)\*\*$/, "$&/*").split("/").map((part) => part === "**" ? part : nameRegExp(part)));
+}
+function nameRegExp(glob) {
+  const escape2 = (text) => text.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+  const [first, ...rest] = glob.split(/\*+/).map((text) => text.replace(/\[([!^]?)([^\]]+)\]|./gsu, (char, not, set) => set ? `[${not && "^"}${escape2(set)}]` : char === "?" ? "." : escape2(char)));
+  const stars = rest.map((text, i) => i < rest.length - 1 ? `(?=(.*?${text}))\\${i + 1}` : `.*${text}`);
+  const start = /^[*?[]/.test(glob) ? "^(?!\\.)" : "^";
+  const flags2 = ["darwin", "win32"].includes(process.platform) ? "isu" : "su";
+  try {
+    return new RegExp(start + first + stars.join("") + "$", flags2);
+  } catch {
+    throw new ToolError(GLOB_UNSUPPORTED);
+  }
+}
+function unmatchedParts(parts, names) {
+  let lengths = /* @__PURE__ */ new Set([0]);
+  for (const name of names) {
+    const next = /* @__PURE__ */ new Set();
+    for (const length of lengths) {
+      const part = parts[length];
+      if (part === "**") {
+        lengths.add(length + 1);
+        if (!name.startsWith("."))
+          next.add(length);
+      } else if (part?.test(name)) {
+        next.add(length + 1);
+      }
+    }
+    lengths = next;
+  }
+  return [...lengths].map((length) => parts.length - length);
 }
 function betaGrepTool(ctx) {
   rejectUnrestrictedPaths(ctx.unrestrictedPaths);
@@ -11446,61 +12163,40 @@ function betaGrepTool(ctx) {
       properties: { pattern: { type: "string" }, path: { type: "string" } },
       required: ["pattern"]
     },
-    run: async ({ pattern, path: p }, context2) => {
+    run: refusedBy("grep", async ({ pattern, path: p }, context2) => {
       if (!pattern)
         throw new ToolError("grep: pattern is required");
-      let searchPath = path2.resolve(ctx.workdir);
-      if (p)
-        searchPath = await refusedBy("grep", resolveReadablePath(ctx, p));
-      const rg = await findExecutable("rg", [ctx.workdir, ...ctx.allowedRoots ?? []]);
-      return rg ? runRipgrep(rg, pattern, searchPath, context2?.signal) : runWalkGrep(pattern, searchPath, context2?.signal);
+      const { root, path: rel } = await locateReadable(ctx, p || ".");
+      const searchPath = p ? (await root.pathForSubprocess(rel)).value : path2.resolve(ctx.workdir);
+      const writable = trusted([ctx.workdir, ...ctx.allowedRoots ?? []]);
+      const rg = await Programs.notInside(writable).find("rg").catch(() => void 0);
+      return (rg && await runRipgrep(rg, pattern, searchPath, context2?.signal)) ?? runWalkGrep(pattern, root, rel, searchPath, context2?.signal);
+    })
+  });
+}
+async function runRipgrep(rg, pattern, searchPath, signal) {
+  pattern = pattern.replace(/^=/, "[=]");
+  try {
+    const result = await run(rg, args`--no-config -n --no-heading --regexp=${pattern} -- ${searchPath}`, {
+      cwd: TrustedPath.trust("/"),
+      timeoutMs: GREP_TIMEOUT_MS,
+      maxBytes: GREP_OUTPUT_LIMIT,
+      exits: { 0: "matches", 1: "no matches", 126: "not found", 127: "not found" },
+      signal: signal ?? void 0
+    });
+    if (result.exit === "not found")
+      return void 0;
+    if (result.exit === "truncated") {
+      return result.head + `
+[output truncated at ${GREP_OUTPUT_LIMIT} bytes]`;
     }
-  });
+    return result.exit === "matches" ? result.stdout : result.exit;
+  } catch (e) {
+    throw e instanceof SecureProcessError ? new ToolError(`grep: ${e.message}
+${e.stderr}${e.output}`.trimEnd()) : e;
+  }
 }
-function runRipgrep(rg, pattern, searchPath, signal) {
-  return new Promise((resolve, reject) => {
-    const proc = child_process.spawn(rg, ["--no-config", "-n", "--no-heading", "-e", pattern, "--", searchPath], {
-      // A link called `rg` may lead to a program that goes by the name it was started under.
-      argv0: "rg",
-      env: scrubbedShellEnv(),
-      ...signal ? { signal } : {}
-    });
-    proc.on("error", (e) => {
-      if (signal?.aborted)
-        return reject(new ToolError("grep: aborted"));
-      reject(new ToolError(`grep: rg failed: ${e.message}`));
-    });
-    if (proc.pid === void 0)
-      return;
-    let out = "";
-    let errOut = "";
-    let truncated = false;
-    proc.stdout.on("data", (d) => {
-      if (truncated)
-        return;
-      out += d;
-      if (out.length > GREP_OUTPUT_LIMIT) {
-        truncated = true;
-        out = out.slice(0, GREP_OUTPUT_LIMIT);
-        proc.kill("SIGKILL");
-      }
-    });
-    proc.stderr.on("data", (d) => errOut += d);
-    proc.on("close", (code) => {
-      if (signal?.aborted)
-        return reject(new ToolError("grep: aborted"));
-      if (truncated)
-        return resolve(out + `
-[output truncated at ${GREP_OUTPUT_LIMIT} bytes]`);
-      if (code === 0)
-        return resolve(out);
-      if (code === 1)
-        return resolve("no matches");
-      reject(new ToolError(`grep: rg failed: ${errOut || `exit ${code}`}`));
-    });
-  });
-}
-async function runWalkGrep(pattern, root, signal) {
+async function runWalkGrep(pattern, root, rel, searchPath, signal) {
   let re2;
   try {
     re2 = new RegExp(pattern);
@@ -11527,10 +12223,26 @@ async function runWalkGrep(pattern, root, signal) {
   const unlink = linkAbort(signal, stop2);
   const timer = setTimeout(() => stop2.abort(), GREP_TIMEOUT_MS);
   const match = lineMatcher(re2, stop2.signal);
-  const grepPath = (rel) => grepFile(path2.join(root, rel), match, push, stop2.signal);
+  const grepPath = async (file) => {
+    const shown = path2.join(searchPath, path2.posix.relative(rel, file));
+    const goOn = await root.readStream(file, ({ chunks }) => grepFile(stream.Readable.from(chunks), shown, match, push, stop2.signal)).catch((e) => {
+      if (!(e instanceof SecureFSError))
+        throw e;
+    });
+    return goOn ?? true;
+  };
   const search = async () => {
-    const stat = await fs3.stat(root).catch(() => null);
-    return stat?.isFile() ? grepPath("") : walk2(root, "", grepPath, stop2.signal);
+    if ((await root.stat(rel))?.kind === "file")
+      return grepPath(rel);
+    let remaining = WALK_MAX_ENTRIES;
+    const limits2 = { ifUnlistable: "skip", maxEntries: null, maxDepth: WALK_MAX_DEPTH };
+    return root.walk(rel, limits2, async (entry) => {
+      if (SKIPPED_WHEN_SEARCHING.test(entry.path))
+        return "skip";
+      if (remaining-- <= 0 || stop2.signal.aborted)
+        return "stop";
+      return entry.kind === "file" && !await grepPath(entry.path) ? "stop" : void 0;
+    });
   };
   try {
     await Promise.race([search(), import_node_events.default.once(stop2.signal, "abort")]);
@@ -11551,8 +12263,7 @@ async function runWalkGrep(pattern, root, signal) {
     return "no matches";
   return hits.join("\n");
 }
-async function grepFile(file, match, push, signal) {
-  const stream2 = fs.createReadStream(file, { encoding: "utf8" });
+async function grepFile(stream2, file, match, push, signal) {
   stream2.on("error", () => {
   });
   const rl = readline.createInterface({ input: stream2, crlfDelay: Infinity, signal });
@@ -11651,65 +12362,31 @@ function lineMatcher(re2, signal) {
     return matched;
   };
 }
-async function walk2(root, rel, fn, signal) {
-  let remaining = WALK_MAX_ENTRIES;
-  async function inner(rel2, depth) {
-    if (depth > WALK_MAX_DEPTH)
-      return true;
-    if (signal?.aborted)
-      return false;
-    let entries;
-    try {
-      entries = await fs3.readdir(path2.join(root, rel2), { withFileTypes: true });
-    } catch {
-      return true;
-    }
-    for (const e of entries) {
-      if (e.name === ".git" || e.name === "node_modules")
-        continue;
-      if (remaining-- <= 0)
-        return false;
-      if (signal?.aborted)
-        return false;
-      const childRel = rel2 ? path2.join(rel2, e.name) : e.name;
-      if (e.isDirectory()) {
-        if (!await inner(childRel, depth + 1))
-          return false;
-      } else if (e.isFile()) {
-        if (await fn(childRel) === false)
-          return false;
-      }
-    }
-    return true;
-  }
-  await inner(rel, 0);
-}
-var _BashSession_process, _BashSession_savedOutput, _BashProcess_instances, _BashProcess_proc, _BashProcess_group, _BashProcess_watchdog, _BashProcess_state, _BashProcess_running, _BashProcess_onExit, _BashProcess_killGroup, _RunningCommand_sentinel, _RunningCommand_streams, _CommandStream_instances, _CommandStream_sentinel, _CommandStream_held, _CommandStream_rest, _CommandStream_keep, _SavedOutput_liveDirs, _SavedOutput_dir, _SavedOutput_pending, _Shell_ctx, _Shell_savedOutput, _Shell_process, _LineRangeCollector_instances, _LineRangeCollector_filePath, _LineRangeCollector_startLine, _LineRangeCollector_endLine, _LineRangeCollector_start, _LineRangeCollector_end, _LineRangeCollector_limit, _LineRangeCollector_line, _LineRangeCollector_collected, _LineRangeCollector_collectedBytes, _LineRangeCollector_collect, _LineRangeCollector_overLimitError, fs3, BASH_OUTPUT_LIMIT, BASH_SAVED_OUTPUT_BYTES, BASH_TIMEOUT_MS, BASH_EXIT_DRAIN_MS, DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_READ_BYTES, DEFAULT_MAX_IMAGE_BASE64_BYTES, DEFAULT_MAX_PDF_BYTES, MEDIA_EXTENSIONS, READ_STREAM_CHUNK_BYTES, NEWLINE, GREP_OUTPUT_LIMIT, GREP_TIMEOUT_MS, GREP_MAX_LINE_LENGTH, GREP_BATCH_LINES, GREP_MAX_SEARCHES, GLOB_RESULT_LIMIT, BashTimeoutError, ANSI_RE, fsGlob, savedOutputDirsByContext, BashSession, BASH_SETUP, BashProcess, RunningCommand, CommandStream, SavedOutput, BASH_HOW_TO_RESTART, BASH_SHELL_GONE, BASH_COMMAND_NOT_RUN, Shell, LineRangeCollector, grepSlots, GREP_WORKER_SOURCE, WALK_MAX_DEPTH, WALK_MAX_ENTRIES;
-var init_node3 = __esm({
+var _BashSession_process, _BashSession_savedOutput, _BashProcess_session, _BashProcess_closed, _SavedOutput_liveDirs, _SavedOutput_root, _SavedOutput_dir, _SavedOutput_pending, _Shell_ctx, _Shell_savedOutput, _Shell_process, _LineRangeCollector_instances, _LineRangeCollector_filePath, _LineRangeCollector_startLine, _LineRangeCollector_endLine, _LineRangeCollector_start, _LineRangeCollector_end, _LineRangeCollector_limit, _LineRangeCollector_line, _LineRangeCollector_collected, _LineRangeCollector_collectedBytes, _LineRangeCollector_collect, _LineRangeCollector_overLimitError, BASH_OUTPUT_LIMIT, BASH_SAVED_OUTPUT_BYTES, BASH_DEFAULT_PATH, BASH_TIMEOUT_MS, BASH_START_TIMEOUT_MS, DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_READ_BYTES, DEFAULT_MAX_IMAGE_BASE64_BYTES, DEFAULT_MAX_PDF_BYTES, MEDIA_EXTENSIONS, NEWLINE, GREP_OUTPUT_LIMIT, GREP_TIMEOUT_MS, GREP_MAX_LINE_LENGTH, GREP_BATCH_LINES, GREP_MAX_SEARCHES, GLOB_RESULT_LIMIT, GLOB_PATTERN_LIMIT, GLOB_UNSUPPORTED, WALK_MAX_DEPTH, WALK_MAX_ENTRIES, SKIPPED_WHEN_SEARCHING, ROOT_OPTIONS2, BashTimeoutError, resolvePath, savedOutputDirsByContext, BashSession, BASH_SETUP, BashProcess, SavedOutput, BASH_HOW_TO_RESTART, BASH_SHELL_GONE, BASH_COMMAND_NOT_RUN, Shell, LineRangeCollector, grepSlots, GREP_WORKER_SOURCE;
+var init_node5 = __esm({
   "node_modules/@anthropic-ai/sdk/tools/agent-toolset/node.mjs"() {
     init_tslib();
     init_error();
     init_ToolError();
     init_json_schema();
     init_node2();
+    init_node3();
+    init_node4();
     init_abort();
     init_async_queue();
     init_promise();
-    init_sleep();
-    init_fs_util();
     init_skills();
     init_memories();
-    fs3 = fs.promises;
     BASH_OUTPUT_LIMIT = 3e4;
-    BASH_SAVED_OUTPUT_BYTES = 32 * 1024 * 1024;
+    BASH_SAVED_OUTPUT_BYTES = 8 * 1024 * 1024;
+    BASH_DEFAULT_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
     BASH_TIMEOUT_MS = 295e3;
-    BASH_EXIT_DRAIN_MS = 200;
+    BASH_START_TIMEOUT_MS = 3e4;
     DEFAULT_MAX_FILE_BYTES = 256 * 1024;
     DEFAULT_MAX_READ_BYTES = 11e4;
     DEFAULT_MAX_IMAGE_BASE64_BYTES = 5 * 1024 * 1024;
     DEFAULT_MAX_PDF_BYTES = 20 * 1024 * 1024;
     MEDIA_EXTENSIONS = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf"];
-    READ_STREAM_CHUNK_BYTES = 64 * 1024;
     NEWLINE = Buffer.from("\n");
     GREP_OUTPUT_LIMIT = 100 * 1024;
     GREP_TIMEOUT_MS = 6e4;
@@ -11717,6 +12394,12 @@ var init_node3 = __esm({
     GREP_BATCH_LINES = 1e3;
     GREP_MAX_SEARCHES = 4;
     GLOB_RESULT_LIMIT = 200;
+    GLOB_PATTERN_LIMIT = 1e3;
+    GLOB_UNSUPPORTED = "glob: patterns with forms such as @(a|b), {1..3}, [[:alpha:]] or [z-a] are not supported";
+    WALK_MAX_DEPTH = 40;
+    WALK_MAX_ENTRIES = 5e4;
+    SKIPPED_WHEN_SEARCHING = /(^|\/)(\.git|node_modules)$/;
+    ROOT_OPTIONS2 = { replacedFiles: "keep-permissions" };
     BashTimeoutError = /* @__PURE__ */ (() => {
       class BashTimeoutError2 extends AnthropicError {
         constructor(timeoutMs) {
@@ -11727,8 +12410,11 @@ var init_node3 = __esm({
       BashTimeoutError2._errorName = "BashTimeoutError";
       return BashTimeoutError2;
     })();
-    ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
-    fsGlob = fs3.glob;
+    resolvePath = refusedBy("resolvePath", async (ctx, p) => {
+      const real = await realPath(ctx, p);
+      await locate(ctx, real);
+      return real;
+    });
     savedOutputDirsByContext = /* @__PURE__ */ new WeakMap();
     BashSession = /* @__PURE__ */ (() => {
       class BashSession2 {
@@ -11742,8 +12428,9 @@ var init_node3 = __esm({
           return __classPrivateFieldGet(this, _BashSession_process, "f").closed;
         }
         /**
-         * Runs `command`, for at most 295 seconds by default. A timeout or an abort kills the shell and its
-         * background jobs. Output over 30,000 characters is cut, and ends with the path of a file that has the rest.
+         * Runs `command`, for at most 295 seconds by default. A timeout or an abort kills the shell and its background jobs.
+         * The output has no escape sequences or control characters. Over 30,000 characters it is cut, and ends with the path
+         * of a file that has the rest. Rejects if the shell could not start.
          */
         async exec(command, opts = {}) {
           const { timeoutMs = BASH_TIMEOUT_MS, signal } = opts;
@@ -11758,271 +12445,88 @@ var init_node3 = __esm({
         }
         /** Kills the shell and its background jobs. */
         close() {
-          __classPrivateFieldGet(this, _BashSession_process, "f").close();
+          void __classPrivateFieldGet(this, _BashSession_process, "f").close();
           void __classPrivateFieldGet(this, _BashSession_savedOutput, "f").remove();
         }
       }
       _BashSession_process = /* @__PURE__ */ new WeakMap(), _BashSession_savedOutput = /* @__PURE__ */ new WeakMap();
       return BashSession2;
     })();
-    BASH_SETUP = "exec 10>&- 11>&-; { exec 30>&10 31>&11; } >/dev/null 2>&1; exec >/dev/null 2>&1; command printf '\\0' >&31\n";
+    BASH_SETUP = "exec 10>&- 11>&-; { exec 30>&10 31>&11; } >/dev/null 2>&1; exec >/dev/null 2>&1";
     BashProcess = /* @__PURE__ */ (() => {
       class BashProcess2 {
-        constructor(dir, env = scrubbedShellEnv()) {
-          _BashProcess_instances.add(this);
-          _BashProcess_proc.set(this, void 0);
-          _BashProcess_group.set(this, void 0);
-          _BashProcess_watchdog.set(this, void 0);
-          _BashProcess_state.set(this, "live");
-          _BashProcess_running.set(this, void 0);
-          __classPrivateFieldSet(this, _BashProcess_proc, child_process.spawn("/bin/bash", ["--noprofile", "--norc"], {
-            cwd: dir,
-            // `env` is the full base environment (the scrubbed process env by
-            // default, or the verbatim replacement from `AgentToolContext.env`).
-            // PS1/PS2/TERM are shell-control settings that are always applied so
-            // the pipe-based sentinel exec parsing works — not part of the
-            // user-facing environment. HISTFILE keeps a nested shell off the user's history.
-            env: { ...env, PS1: "", PS2: "", TERM: "dumb", HISTFILE: "" },
-            stdio: "pipe",
-            detached: true
-          }), "f");
-          __classPrivateFieldGet(this, _BashProcess_proc, "f").on("error", () => {
-          });
-          __classPrivateFieldSet(this, _BashProcess_group, __classPrivateFieldGet(this, _BashProcess_proc, "f").pid, "f");
-          if (__classPrivateFieldGet(this, _BashProcess_group, "f") === void 0)
-            throw new AnthropicError(`could not start /bin/bash in ${dir}`);
-          __classPrivateFieldSet(this, _BashProcess_watchdog, child_process.spawn("/bin/bash", ["--noprofile", "--norc", "-c", `read; kill -KILL -- -${__classPrivateFieldGet(this, _BashProcess_group, "f")}`], {
-            cwd: "/",
-            env: {},
-            stdio: ["pipe", "ignore", "ignore"],
-            detached: true
-          }).on("error", () => {
-          }), "f");
-          __classPrivateFieldGet(this, _BashProcess_proc, "f").stdout.setEncoding("utf8").on("data", (d) => __classPrivateFieldGet(this, _BashProcess_running, "f")?.append("stdout", d));
-          let isSetUp = false;
-          __classPrivateFieldGet(this, _BashProcess_proc, "f").stderr.setEncoding("utf8").on("data", (d) => {
-            const start = isSetUp ? 0 : d.indexOf("\0") + 1;
-            isSetUp || (isSetUp = start > 0);
-            if (isSetUp)
-              __classPrivateFieldGet(this, _BashProcess_running, "f")?.append("stderr", d.slice(start));
-          });
-          __classPrivateFieldGet(this, _BashProcess_proc, "f").stdin.on("error", () => {
-          });
-          __classPrivateFieldGet(this, _BashProcess_proc, "f").stdin.write(BASH_SETUP);
-          __classPrivateFieldGet(this, _BashProcess_proc, "f").once("exit", () => void __classPrivateFieldGet(this, _BashProcess_instances, "m", _BashProcess_onExit).call(this));
+        constructor(dir, env) {
+          _BashProcess_session.set(this, void 0);
+          _BashProcess_closed.set(this, false);
+          this.started = startBash(dir, env);
+          this.started.then((session) => __classPrivateFieldSet(this, _BashProcess_session, session, "f")).catch(() => __classPrivateFieldSet(this, _BashProcess_closed, true, "f"));
         }
         get closed() {
-          return __classPrivateFieldGet(this, _BashProcess_state, "f") !== "live";
+          return __classPrivateFieldGet(this, _BashProcess_closed, "f") || __classPrivateFieldGet(this, _BashProcess_session, "f")?.closed === true;
         }
         async run(command, opts) {
-          const { timeoutMs, signal } = opts;
-          if (this.closed)
-            throw new AnthropicError("bash session terminated");
-          signal?.throwIfAborted();
-          const running = __classPrivateFieldSet(this, _BashProcess_running, new RunningCommand(), "f");
-          __classPrivateFieldGet(this, _BashProcess_proc, "f").stdin.write(running.script(command));
-          const wake = new AbortController();
-          const unlink = [linkAbort(signal, wake), linkAbort(running.done.signal, wake)];
-          await sleep(timeoutMs, wake.signal);
-          for (const cleanup of unlink)
-            cleanup();
-          await new Promise((resolve) => setImmediate(resolve));
-          const interrupted = !running.done.signal.aborted;
-          const aborted = interrupted && wake.signal.aborted;
-          if (interrupted) {
-            __classPrivateFieldGet(this, _BashProcess_instances, "m", _BashProcess_killGroup).call(this);
-            await sleep(BASH_EXIT_DRAIN_MS, running.done.signal);
-          }
-          __classPrivateFieldSet(this, _BashProcess_running, void 0, "f");
+          const { timeoutMs, signal, savedOutput } = opts;
+          const session = await this.started;
           try {
-            if (__classPrivateFieldGet(this, _BashProcess_state, "f") === "closed")
-              throw new AnthropicError("bash session terminated");
-            if (interrupted)
-              this.close();
-            if (aborted)
-              throw signal.reason;
-            const exitCode = interrupted ? -1 : running.exitCode ?? __classPrivateFieldGet(this, _BashProcess_proc, "f").exitCode ?? -1;
-            const stderrEnd = interrupted ? `
+            const answer = await session.exchange((marker) => bashScript(command, marker), {
+              maxBytes: BASH_SAVED_OUTPUT_BYTES,
+              timeoutMs,
+              signal: signal ?? void 0
+            });
+            const { stdout, stderr } = answer.truncated ? { stdout: answer.stdoutHead, stderr: answer.stderrHead } : answer;
+            const exitCode = Number(answer.rest);
+            const output = await bashOutput({ stdout, stderr, exitCode, cut: answer.truncated, savedOutput });
+            return { output, exitCode, timedOut: false };
+          } catch (e) {
+            if (!(e instanceof SecureProcessError))
+              throw e;
+            if (__classPrivateFieldGet(this, _BashProcess_closed, "f") || e.code === "closed")
+              throw new AnthropicError("bash session terminated", { cause: e });
+            if (e.code === "aborted")
+              throw e.cause;
+            if (e.code === "invalid-argument")
+              throw new AnthropicError(e.message, { cause: e });
+            const timedOut = e.code === "timed-out";
+            const exitCode = e.exitCode ?? -1;
+            const stderr = e.stderr + (timedOut ? `
 command timed out after ${timeoutMs / 1e3}s
-` : "";
-            const output = await running.output(exitCode, stderrEnd, opts.savedOutput);
-            return { output, exitCode, timedOut: interrupted };
-          } finally {
-            await running.close();
+` : "");
+            const output = await bashOutput({ stdout: e.output, stderr, exitCode, cut: false, savedOutput });
+            return { output, exitCode, timedOut };
           }
         }
-        close() {
-          if (__classPrivateFieldGet(this, _BashProcess_state, "f") === "closed")
-            return;
-          __classPrivateFieldSet(this, _BashProcess_state, "closed", "f");
-          __classPrivateFieldGet(this, _BashProcess_running, "f")?.done.abort();
-          __classPrivateFieldGet(this, _BashProcess_instances, "m", _BashProcess_killGroup).call(this);
-          for (const output of [__classPrivateFieldGet(this, _BashProcess_proc, "f").stdout, __classPrivateFieldGet(this, _BashProcess_proc, "f").stderr])
-            output.unref();
-          __classPrivateFieldGet(this, _BashProcess_proc, "f").stdin.destroy();
-          __classPrivateFieldGet(this, _BashProcess_proc, "f").unref();
+        /** Never rejects. */
+        async close() {
+          __classPrivateFieldSet(this, _BashProcess_closed, true, "f");
+          const session = __classPrivateFieldGet(this, _BashProcess_session, "f") ?? await this.started.catch(() => void 0);
+          await session?.close();
         }
       }
-      _BashProcess_proc = /* @__PURE__ */ new WeakMap(), _BashProcess_group = /* @__PURE__ */ new WeakMap(), _BashProcess_watchdog = /* @__PURE__ */ new WeakMap(), _BashProcess_state = /* @__PURE__ */ new WeakMap(), _BashProcess_running = /* @__PURE__ */ new WeakMap(), _BashProcess_instances = /* @__PURE__ */ new WeakSet(), _BashProcess_onExit = async function _BashProcess_onExit2() {
-        if (this.closed)
-          return;
-        __classPrivateFieldSet(this, _BashProcess_state, "exited", "f");
-        await Promise.race([import_node_events.default.once(__classPrivateFieldGet(this, _BashProcess_proc, "f"), "close").catch(() => {
-        }), sleep(BASH_EXIT_DRAIN_MS)]);
-        __classPrivateFieldGet(this, _BashProcess_instances, "m", _BashProcess_killGroup).call(this);
-        __classPrivateFieldGet(this, _BashProcess_running, "f")?.done.abort();
-      }, _BashProcess_killGroup = function _BashProcess_killGroup2() {
-        try {
-          if (__classPrivateFieldGet(this, _BashProcess_group, "f") !== void 0)
-            process.kill(-__classPrivateFieldGet(this, _BashProcess_group, "f"), "SIGKILL");
-        } catch {
-        }
-        __classPrivateFieldSet(this, _BashProcess_group, void 0, "f");
-        if (__classPrivateFieldGet(this, _BashProcess_watchdog, "f").pid !== void 0)
-          __classPrivateFieldGet(this, _BashProcess_watchdog, "f").kill("SIGKILL");
-      };
+      _BashProcess_session = /* @__PURE__ */ new WeakMap(), _BashProcess_closed = /* @__PURE__ */ new WeakMap();
       return BashProcess2;
-    })();
-    RunningCommand = /* @__PURE__ */ (() => {
-      class RunningCommand2 {
-        constructor() {
-          this.done = new AbortController();
-          _RunningCommand_sentinel.set(this, `__ANT_CMD_${crypto.randomUUID()}_DONE__`);
-          _RunningCommand_streams.set(this, {
-            stdout: new CommandStream(__classPrivateFieldGet(this, _RunningCommand_sentinel, "f")),
-            stderr: new CommandStream(__classPrivateFieldGet(this, _RunningCommand_sentinel, "f"))
-          });
-        }
-        get exitCode() {
-          return __classPrivateFieldGet(this, _RunningCommand_streams, "f").stdout.status === void 0 ? void 0 : __classPrivateFieldGet(this, _RunningCommand_streams, "f").stderr.status;
-        }
-        script(command) {
-          const quoted = command.replace(/'/g, `'\\''`);
-          const evaluate = `\\builtin unset __ant_status; { \\builtin eval '{ :
-${quoted}
-
-}
-__ant_status=$?'; }`;
-          const run = `${evaluate} </dev/null >&30 2>&31; ! \\builtin : "\${__ant_status=$?}"`;
-          const status = "__ant_status=${__ant_status-$?}";
-          const report = `\\builtin printf '\\n%s%s%d\\n' ${__classPrivateFieldGet(this, _RunningCommand_sentinel, "f").slice(0, 8)} ${__classPrivateFieldGet(this, _RunningCommand_sentinel, "f").slice(8)}`;
-          return `${run}
-${status} && ${report} "$__ant_status" >&31 && ${report} 0 >&30 || \\builtin exit
-`;
-        }
-        append(stream2, chunk) {
-          __classPrivateFieldGet(this, _RunningCommand_streams, "f")[stream2].append(chunk);
-          if (this.exitCode !== void 0)
-            this.done.abort();
-        }
-        async output(exitCode, stderrEnd, savedOutput) {
-          const { stdout, stderr } = __classPrivateFieldGet(this, _RunningCommand_streams, "f");
-          stdout.end();
-          stderr.end(stderrEnd);
-          const [first, second] = exitCode === 0 ? [stdout, stderr] : [stderr, stdout];
-          const separator = stderr.start ? "\n" : "";
-          const start = first.start + separator + second.start;
-          if (start.length <= BASH_OUTPUT_LIMIT)
-            return start.replace(ANSI_RE, "").replace(/\n+$/, "");
-          const kept = startOf(start, BASH_OUTPUT_LIMIT);
-          const cutLines = 1 + first.lineBreaks + separator.length + second.lineBreaks - countLineBreaks(kept);
-          const saved = await savedOutput.replace([first.texts(), [separator], second.texts()]);
-          return `${kept.replace(ANSI_RE, "")}
-
-... [${cutLines} lines truncated] ${saved}...`;
-        }
-        async close() {
-          await Promise.all([__classPrivateFieldGet(this, _RunningCommand_streams, "f").stdout.close(), __classPrivateFieldGet(this, _RunningCommand_streams, "f").stderr.close()]);
-        }
-      }
-      _RunningCommand_sentinel = /* @__PURE__ */ new WeakMap(), _RunningCommand_streams = /* @__PURE__ */ new WeakMap();
-      return RunningCommand2;
-    })();
-    CommandStream = /* @__PURE__ */ (() => {
-      class CommandStream2 {
-        constructor(sentinel2) {
-          _CommandStream_instances.add(this);
-          this.start = "";
-          this.lineBreaks = 0;
-          _CommandStream_sentinel.set(this, void 0);
-          _CommandStream_held.set(this, "");
-          _CommandStream_rest.set(this, void 0);
-          __classPrivateFieldSet(this, _CommandStream_sentinel, sentinel2, "f");
-        }
-        append(chunk) {
-          if (this.status !== void 0)
-            return;
-          const text = __classPrivateFieldGet(this, _CommandStream_held, "f") + chunk;
-          const match = new RegExp(`
-?${__classPrivateFieldGet(this, _CommandStream_sentinel, "f")}(\\d+)
-`).exec(text);
-          const output = startOf(text, match?.index ?? text.length - `
-${__classPrivateFieldGet(this, _CommandStream_sentinel, "f")}255`.length);
-          __classPrivateFieldGet(this, _CommandStream_instances, "m", _CommandStream_keep).call(this, output);
-          __classPrivateFieldSet(this, _CommandStream_held, match ? "" : text.slice(output.length), "f");
-          if (match)
-            this.status = Number(match[1]);
-        }
-        end(last = "") {
-          __classPrivateFieldGet(this, _CommandStream_instances, "m", _CommandStream_keep).call(this, __classPrivateFieldGet(this, _CommandStream_held, "f") + last);
-        }
-        async *texts() {
-          yield this.start;
-          if (!__classPrivateFieldGet(this, _CommandStream_rest, "f"))
-            return;
-          await __classPrivateFieldGet(this, _CommandStream_rest, "f").written;
-          yield* (await __classPrivateFieldGet(this, _CommandStream_rest, "f").file).createReadStream({ start: 0, encoding: "utf8" });
-        }
-        async close() {
-          const rest = __classPrivateFieldGet(this, _CommandStream_rest, "f");
-          await rest?.written.finally(async () => (await rest.file).close()).catch(() => {
-          });
-        }
-      }
-      _CommandStream_sentinel = /* @__PURE__ */ new WeakMap(), _CommandStream_held = /* @__PURE__ */ new WeakMap(), _CommandStream_rest = /* @__PURE__ */ new WeakMap(), _CommandStream_instances = /* @__PURE__ */ new WeakSet(), _CommandStream_keep = function _CommandStream_keep2(text) {
-        this.lineBreaks += countLineBreaks(text);
-        if (this.start.length <= BASH_OUTPUT_LIMIT) {
-          this.start += text;
-          return;
-        }
-        const rest = __classPrivateFieldSet(this, _CommandStream_rest, __classPrivateFieldGet(this, _CommandStream_rest, "f") ?? { file: openNamelessFile(), written: Promise.resolve(), bytes: 0 }, "f");
-        if (rest.bytes >= BASH_SAVED_OUTPUT_BYTES)
-          return;
-        rest.bytes += Buffer.byteLength(text);
-        rest.written = rest.written.then(async () => (await rest.file).appendFile(text));
-        rest.written.catch(() => this.close());
-      };
-      return CommandStream2;
     })();
     SavedOutput = /* @__PURE__ */ (() => {
       class SavedOutput2 {
         constructor(liveDirs) {
           _SavedOutput_liveDirs.set(this, void 0);
-          _SavedOutput_dir.set(this, void 0);
+          _SavedOutput_root.set(this, void 0);
+          _SavedOutput_dir.set(this, "");
           _SavedOutput_pending.set(this, Promise.resolve());
           __classPrivateFieldSet(this, _SavedOutput_liveDirs, liveDirs, "f");
         }
         /** Resolves with the sentence that names the file, which is empty if it could not be written. */
-        replace(parts) {
-          let bytesLeft = BASH_SAVED_OUTPUT_BYTES;
-          async function* bytesThatFit() {
-            for (const part of parts) {
-              for await (const text of part) {
-                const size = Buffer.byteLength(text);
-                const room = Buffer.alloc(Math.min(size, bytesLeft));
-                yield room.subarray(0, room.write(text));
-                if ((bytesLeft -= size) < 0)
-                  return;
-              }
-            }
-          }
+        replace(text, cut) {
           const saved = this.remove().then(async () => {
-            __classPrivateFieldSet(this, _SavedOutput_dir, await fs3.mkdtemp(path2.join(await fs3.realpath(os.tmpdir()), "bash-output-")), "f");
+            const tmp = Root.at(TrustedPath.trust(os.tmpdir()), ROOT_OPTIONS2);
+            __classPrivateFieldSet(this, _SavedOutput_root, await tmp.createRoot(`bash-output-${crypto.randomUUID()}`), "f");
+            __classPrivateFieldSet(this, _SavedOutput_dir, (await __classPrivateFieldGet(this, _SavedOutput_root, "f").pathForSubprocess("")).value, "f");
             __classPrivateFieldGet(this, _SavedOutput_liveDirs, "f").add(__classPrivateFieldGet(this, _SavedOutput_dir, "f"));
-            const file = path2.join(__classPrivateFieldGet(this, _SavedOutput_dir, "f"), `${crypto.randomUUID()}.txt`);
-            await fs3.writeFile(file, bytesThatFit(), { flag: "wx", mode: FILE_CREATE_MODE });
-            const what = bytesLeft < 0 ? `First ${BASH_SAVED_OUTPUT_BYTES >> 20} MiB of output` : "Full output";
-            return `${what} saved to: ${file} \u2014 use read with view_range to read specific portions. `;
+            const file = `${crypto.randomUUID()}.txt`;
+            const bytes = Buffer.alloc(Math.min(Buffer.byteLength(text), BASH_SAVED_OUTPUT_BYTES));
+            await __classPrivateFieldGet(this, _SavedOutput_root, "f").write(file, bytes.subarray(0, bytes.write(text)), { ifExists: "refuse" });
+            const what = cut ? `First ${BASH_SAVED_OUTPUT_BYTES >> 20} MiB of output` : "Full output";
+            const where = path2.join(__classPrivateFieldGet(this, _SavedOutput_dir, "f"), file);
+            return `${what} saved to: ${where} \u2014 use read with view_range to read specific portions. `;
           });
           __classPrivateFieldSet(this, _SavedOutput_pending, saved.catch(() => {
           }), "f");
@@ -12030,17 +12534,15 @@ ${__classPrivateFieldGet(this, _CommandStream_sentinel, "f")}255`.length);
         }
         remove() {
           const removed = __classPrivateFieldGet(this, _SavedOutput_pending, "f").then(async () => {
-            if (__classPrivateFieldGet(this, _SavedOutput_dir, "f") === void 0)
-              return;
             __classPrivateFieldGet(this, _SavedOutput_liveDirs, "f").delete(__classPrivateFieldGet(this, _SavedOutput_dir, "f"));
-            await fs3.rm(__classPrivateFieldGet(this, _SavedOutput_dir, "f"), { recursive: true, force: true }).catch(() => {
+            await __classPrivateFieldGet(this, _SavedOutput_root, "f")?.destroy().catch(() => {
             });
-            __classPrivateFieldSet(this, _SavedOutput_dir, void 0, "f");
+            __classPrivateFieldSet(this, _SavedOutput_root, void 0, "f");
           });
           return __classPrivateFieldSet(this, _SavedOutput_pending, removed, "f");
         }
       }
-      _SavedOutput_liveDirs = /* @__PURE__ */ new WeakMap(), _SavedOutput_dir = /* @__PURE__ */ new WeakMap(), _SavedOutput_pending = /* @__PURE__ */ new WeakMap();
+      _SavedOutput_liveDirs = /* @__PURE__ */ new WeakMap(), _SavedOutput_root = /* @__PURE__ */ new WeakMap(), _SavedOutput_dir = /* @__PURE__ */ new WeakMap(), _SavedOutput_pending = /* @__PURE__ */ new WeakMap();
       return SavedOutput2;
     })();
     BASH_HOW_TO_RESTART = "Call bash with restart set to true to start a new one. It starts in the original working directory, without the old shell's variables, activated environments and background jobs.";
@@ -12053,15 +12555,18 @@ ${__classPrivateFieldGet(this, _CommandStream_sentinel, "f")}255`.length);
           _Shell_ctx.set(this, void 0);
           _Shell_savedOutput.set(this, void 0);
           _Shell_process.set(this, void 0);
-          this.kill = () => {
-            __classPrivateFieldGet(this, _Shell_process, "f")?.close();
-            return __classPrivateFieldGet(this, _Shell_savedOutput, "f").remove();
+          this.kill = async () => {
+            await Promise.all([__classPrivateFieldGet(this, _Shell_process, "f")?.close(), __classPrivateFieldGet(this, _Shell_savedOutput, "f").remove()]);
           };
           __classPrivateFieldSet(this, _Shell_ctx, ctx, "f");
           __classPrivateFieldSet(this, _Shell_savedOutput, new SavedOutput(savedOutputDirs(ctx)), "f");
         }
         async run(command, timeoutMs, signal) {
           const bash = __classPrivateFieldSet(this, _Shell_process, __classPrivateFieldGet(this, _Shell_process, "f") ?? new BashProcess(__classPrivateFieldGet(this, _Shell_ctx, "f").workdir, __classPrivateFieldGet(this, _Shell_ctx, "f").env), "f");
+          await bash.started.catch((e) => {
+            __classPrivateFieldSet(this, _Shell_process, void 0, "f");
+            throw e;
+          });
           if (bash.closed)
             throw new ToolError(BASH_COMMAND_NOT_RUN);
           const savedOutput = __classPrivateFieldGet(this, _Shell_savedOutput, "f");
@@ -12162,8 +12667,6 @@ parentPort.on('message', (lines) => {
 });
 parentPort.postMessage([]);
 `;
-    WALK_MAX_DEPTH = 40;
-    WALK_MAX_ENTRIES = 5e4;
   }
 });
 
@@ -12381,7 +12884,7 @@ var init_worker = __esm({
           __classPrivateFieldGet(this, _WorkItemRun_logger, "f").info("skipping a work item that is not for a session", __classPrivateFieldGet(this, _WorkItemRun_logFields, "f"));
           return;
         }
-        const toolset = await Promise.resolve().then(() => (init_node3(), node_exports2));
+        const toolset = await Promise.resolve().then(() => (init_node5(), node_exports3));
         let cleanupSkills = async () => {
         };
         let memory;
@@ -12401,7 +12904,9 @@ var init_worker = __esm({
           memory = __classPrivateFieldGet(this, _WorkItemRun_instances, "m", _WorkItemRun_memoryStoresFor).call(this, session, toolset);
           if (memory) {
             await memory.download(session, stopSignal);
-            ctx.allowedRoots = memory.roots;
+            const { path: path3 } = await Promise.resolve().then(() => (init_node2(), node_exports));
+            const workdir = path3.resolve(worker.workdir) + path3.sep;
+            ctx.allowedRoots = memory.roots.filter((root) => !root.startsWith(workdir));
             ctx.readOnlyRoots = memory.readOnlyRoots;
           }
           try {
@@ -14592,13 +15097,13 @@ var init_BetaMessageStream = __esm({
           }
           const client = __classPrivateFieldGet(this, _BetaMessageStream_client, "f");
           __classPrivateFieldSet(this, _BetaMessageStream_client, void 0, "f");
-          const send = (body, options2) => create(body, options2)._thenUnwrap((stream2, { options: sent }) => {
+          const send2 = (body, options2) => create(body, options2)._thenUnwrap((stream2, { options: sent }) => {
             __classPrivateFieldSet(this, _BetaMessageStream_client, client, "f");
             __classPrivateFieldSet(this, _BetaMessageStream_span, sent.__span, "f");
             __classPrivateFieldSet(this, _BetaMessageStream_spanBody, sent.body, "f");
             return stream2;
           });
-          this._run(() => this._createMessage(send, { ...params, stream: true }, options).finally(onRequestEnd));
+          this._run(() => this._createMessage(send2, { ...params, stream: true }, options).finally(onRequestEnd));
         }
         _run(executor) {
           executor().then(() => {
@@ -14760,7 +15265,7 @@ var init_BetaMessageStream = __esm({
           await this.done();
           return __classPrivateFieldGet(this, _BetaMessageStream_instances, "m", _BetaMessageStream_getFinalText).call(this);
         }
-        _emit(event, ...args) {
+        _emit(event, ...args2) {
           if (__classPrivateFieldGet(this, _BetaMessageStream_ended, "f"))
             return;
           if (event === "end") {
@@ -14770,10 +15275,10 @@ var init_BetaMessageStream = __esm({
           const listeners = __classPrivateFieldGet(this, _BetaMessageStream_listeners, "f")[event];
           if (listeners) {
             __classPrivateFieldGet(this, _BetaMessageStream_listeners, "f")[event] = listeners.filter((l) => !l.once);
-            listeners.forEach(({ listener }) => listener(...args));
+            listeners.forEach(({ listener }) => listener(...args2));
           }
           if (event === "abort") {
-            const error = args[0];
+            const error = args2[0];
             if (!__classPrivateFieldGet(this, _BetaMessageStream_catchingPromiseCreated, "f") && !listeners?.length) {
               Promise.reject(error);
             }
@@ -14783,7 +15288,7 @@ var init_BetaMessageStream = __esm({
             return;
           }
           if (event === "error") {
-            const error = args[0];
+            const error = args2[0];
             if (!__classPrivateFieldGet(this, _BetaMessageStream_catchingPromiseCreated, "f") && !listeners?.length) {
               Promise.reject(error);
             }
@@ -27493,7 +27998,7 @@ function withoutCacheControl(value) {
   }
   return copy;
 }
-function startsWith(messages, prefix) {
+function startsWith2(messages, prefix) {
   return prefix.length <= messages.length && prefix.every((message, i) => sameMessage(message, messages[i]));
 }
 function sameMessage(a, b) {
@@ -27634,7 +28139,7 @@ var init_ThreadState = __esm({
           const entries = [...__classPrivateFieldGet(this, _ThreadState_stored, "f"), ...__classPrivateFieldGet(this, _ThreadState_staged, "f")];
           if (__classPrivateFieldGet(this, _ThreadState_turn, "f")) {
             const sent = entries.map((entry) => entry.param);
-            if (startsWith(messages, sent)) {
+            if (startsWith2(messages, sent)) {
               __classPrivateFieldGet(this, _ThreadState_turn, "f").replacementHistory = null;
               __classPrivateFieldGet(this, _ThreadState_turn, "f").deferredMessages = messages.slice(sent.length);
             } else {
@@ -27643,7 +28148,7 @@ var init_ThreadState = __esm({
             }
             return;
           }
-          if (!startsWith(messages, __classPrivateFieldGet(this, _ThreadState_stored, "f").map((entry) => entry.param))) {
+          if (!startsWith2(messages, __classPrivateFieldGet(this, _ThreadState_stored, "f").map((entry) => entry.param))) {
             __classPrivateFieldSet(this, _ThreadState_stored, [], "f");
             if (this.threading)
               __classPrivateFieldSet(this, _ThreadState_anchor, { type: "create", replacesLostThread: false }, "f");
@@ -27969,15 +28474,15 @@ async function generateToolResponse(params, runnable, available, lastMessage, re
       const sequence = sequences.get(family) ?? { tail: Promise.resolve(), failed: false };
       sequences.set(family, sequence);
       const registered2 = params.tools.some((t) => isRunnableToolset(t) && toolsetFamily(t) === family);
-      const run = started ?? sequence.tail.then(() => sequence.failed ? toolsetResultBlock(toolUse, notExecutedText(family), true) : runToolsetCall(params, family, toolUse, requestOptions, client, toolOtelContext));
-      sequence.tail = run.then(({ is_error }) => {
+      const run2 = started ?? sequence.tail.then(() => sequence.failed ? toolsetResultBlock(toolUse, notExecutedText(family), true) : runToolsetCall(params, family, toolUse, requestOptions, client, toolOtelContext));
+      sequence.tail = run2.then(({ is_error }) => {
         if (is_error && registered2)
           sequence.failed = true;
       }, () => {
         sequence.failed = true;
       });
-      calls?.set(toolUse.id, { status: "started", result: run });
-      return run;
+      calls?.set(toolUse.id, { status: "started", result: run2 });
+      return run2;
     }
     if (started) {
       return started;
@@ -29076,6 +29581,8 @@ Please migrate to a newer model. Visit https://docs.anthropic.com/en/docs/resour
          * @throws {RequestJSONValuesLimitExceededError}
          * @throws {ToolNameConflictError}
          * @throws {ToolReferenceUnresolvedError}
+         * @throws {BetaOrganizationMCPServersDisabledError}
+         * @throws {OrganizationMediaURLsDisabledError}
          * @throws {RequestBodyTooLargeAfterDecodingError}
          * @throws {EnforcedSpendLimitReachedError}
          * @throws {CompactionUnavailableError}
@@ -29177,7 +29684,7 @@ Please migrate to a newer model. Visit https://docs.anthropic.com/en/docs/resour
 });
 
 // node_modules/@anthropic-ai/sdk/resources/beta/beta.mjs
-var BetaCMEKNotApprovedError, BetaCMEKNotRuledOutError, BetaCMEKOperationUnsupportedError, BetaExternalKeyNotFoundError, BetaExternalKeyProviderMismatchError, BetaGCPProjectNotVerifiedError, BetaMCPServerNameInvalidError, BetaOrganizationNotEnrolledInBetaError, BetaRegionNotSupportedError, BetaRequestBodyTimeoutError, BetaStorageNotApprovedError, BetaIPNotInAllowedRangeError, BetaRemoteSessionsNotEnabledError, BetaGCPProjectControlledByAnotherOrganizationError, BetaStorageInUseError, Beta;
+var BetaCMEKNotApprovedError, BetaCMEKNotRuledOutError, BetaCMEKOperationUnsupportedError, BetaExternalKeyNotFoundError, BetaExternalKeyProviderMismatchError, BetaGCPProjectNotVerifiedError, BetaMCPServerNameInvalidError, BetaOrganizationNotEnrolledInBetaError, BetaRegionNotSupportedError, BetaRequestBodyTimeoutError, BetaStorageNotApprovedError, BetaIPNotInAllowedRangeError, BetaOrganizationMCPServersDisabledError, BetaRemoteSessionsNotEnabledError, BetaGCPProjectControlledByAnotherOrganizationError, BetaStorageInUseError, Beta;
 var init_beta3 = __esm({
   "node_modules/@anthropic-ai/sdk/resources/beta/beta.mjs"() {
     init_resource();
@@ -29288,6 +29795,12 @@ var init_beta3 = __esm({
       BetaIPNotInAllowedRangeError2._errorName = "BetaIPNotInAllowedRangeError";
       return BetaIPNotInAllowedRangeError2;
     })();
+    BetaOrganizationMCPServersDisabledError = /* @__PURE__ */ (() => {
+      class BetaOrganizationMCPServersDisabledError2 extends PermissionDeniedError {
+      }
+      BetaOrganizationMCPServersDisabledError2._errorName = "BetaOrganizationMCPServersDisabledError";
+      return BetaOrganizationMCPServersDisabledError2;
+    })();
     BetaRemoteSessionsNotEnabledError = /* @__PURE__ */ (() => {
       class BetaRemoteSessionsNotEnabledError2 extends PermissionDeniedError {
       }
@@ -29341,6 +29854,7 @@ var init_beta3 = __esm({
       Beta2.BetaRequestBodyTimeoutError = BetaRequestBodyTimeoutError;
       Beta2.BetaStorageNotApprovedError = BetaStorageNotApprovedError;
       Beta2.BetaIPNotInAllowedRangeError = BetaIPNotInAllowedRangeError;
+      Beta2.BetaOrganizationMCPServersDisabledError = BetaOrganizationMCPServersDisabledError;
       Beta2.BetaRemoteSessionsNotEnabledError = BetaRemoteSessionsNotEnabledError;
       Beta2.BetaGCPProjectControlledByAnotherOrganizationError = BetaGCPProjectControlledByAnotherOrganizationError;
       Beta2.BetaStorageInUseError = BetaStorageInUseError;
@@ -29771,7 +30285,7 @@ var init_MessageStream = __esm({
           await this.done();
           return __classPrivateFieldGet(this, _MessageStream_instances, "m", _MessageStream_getFinalText).call(this);
         }
-        _emit(event, ...args) {
+        _emit(event, ...args2) {
           if (__classPrivateFieldGet(this, _MessageStream_ended, "f"))
             return;
           if (event === "end") {
@@ -29781,10 +30295,10 @@ var init_MessageStream = __esm({
           const listeners = __classPrivateFieldGet(this, _MessageStream_listeners, "f")[event];
           if (listeners) {
             __classPrivateFieldGet(this, _MessageStream_listeners, "f")[event] = listeners.filter((l) => !l.once);
-            listeners.forEach(({ listener }) => listener(...args));
+            listeners.forEach(({ listener }) => listener(...args2));
           }
           if (event === "abort") {
-            const error = args[0];
+            const error = args2[0];
             if (!__classPrivateFieldGet(this, _MessageStream_catchingPromiseCreated, "f") && !listeners?.length) {
               Promise.reject(error);
             }
@@ -29794,7 +30308,7 @@ var init_MessageStream = __esm({
             return;
           }
           if (event === "error") {
-            const error = args[0];
+            const error = args2[0];
             if (!__classPrivateFieldGet(this, _MessageStream_catchingPromiseCreated, "f") && !listeners?.length) {
               Promise.reject(error);
             }
@@ -30362,7 +30876,7 @@ var init_batches2 = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/messages/messages.mjs
-var AvailableToolsLimitExceededError, CompactionBlockAmbiguousError, CompactionBlockMisplacedError, CompactionContentMismatchError, CompactionIncompleteTurnError, CompactionNothingToSummarizeError, CompactionSignatureInvalidError, CompactionTooManyToolReferencesError, CompactionToolChangesMismatchError, DocumentTextLimitExceededError, ImageDimensionsTooLargeError, MediaDownloadFailedError, MediaProcessingFailedError, ThreadAlreadyContinuedError, ThreadContinueInFlightError, ThreadFingerprintMismatchError, ThreadUnsupportedRequestError, ToolNameConflictError, ToolReferenceUnresolvedError, ThreadNotFoundError, CompactionUnavailableError, Messages2;
+var AvailableToolsLimitExceededError, CompactionBlockAmbiguousError, CompactionBlockMisplacedError, CompactionContentMismatchError, CompactionIncompleteTurnError, CompactionNothingToSummarizeError, CompactionSignatureInvalidError, CompactionTooManyToolReferencesError, CompactionToolChangesMismatchError, DocumentTextLimitExceededError, ImageDimensionsTooLargeError, MediaDownloadFailedError, MediaProcessingFailedError, ThreadAlreadyContinuedError, ThreadContinueInFlightError, ThreadFingerprintMismatchError, ThreadUnsupportedRequestError, ToolNameConflictError, ToolReferenceUnresolvedError, ThreadNotFoundError, SchemaCompilationRateLimitExceededError, CompactionUnavailableError, Messages2;
 var init_messages3 = __esm({
   "node_modules/@anthropic-ai/sdk/resources/messages/messages.mjs"() {
     init_resource();
@@ -30497,6 +31011,12 @@ var init_messages3 = __esm({
       ThreadNotFoundError2._errorName = "ThreadNotFoundError";
       return ThreadNotFoundError2;
     })();
+    SchemaCompilationRateLimitExceededError = /* @__PURE__ */ (() => {
+      class SchemaCompilationRateLimitExceededError2 extends RateLimitError {
+      }
+      SchemaCompilationRateLimitExceededError2._errorName = "SchemaCompilationRateLimitExceededError";
+      return SchemaCompilationRateLimitExceededError2;
+    })();
     CompactionUnavailableError = /* @__PURE__ */ (() => {
       class CompactionUnavailableError2 extends OverloadedError {
       }
@@ -30616,6 +31136,7 @@ Please migrate to a newer model. Visit https://docs.anthropic.com/en/docs/resour
          * @throws {RequestJSONValuesLimitExceededError}
          * @throws {ToolNameConflictError}
          * @throws {ToolReferenceUnresolvedError}
+         * @throws {OrganizationMediaURLsDisabledError}
          * @throws {RequestBodyTooLargeAfterDecodingError}
          * @throws {EnforcedSpendLimitReachedError}
          * @throws {CompactionUnavailableError}
@@ -30671,6 +31192,7 @@ Please migrate to a newer model. Visit https://docs.anthropic.com/en/docs/resour
       Messages3.ToolNameConflictError = ToolNameConflictError;
       Messages3.ToolReferenceUnresolvedError = ToolReferenceUnresolvedError;
       Messages3.ThreadNotFoundError = ThreadNotFoundError;
+      Messages3.SchemaCompilationRateLimitExceededError = SchemaCompilationRateLimitExceededError;
       Messages3.CompactionUnavailableError = CompactionUnavailableError;
       Messages3.Batches = Batches2;
       return Messages3;
@@ -36088,6 +36610,8 @@ var init_error_classes = __esm({
       ["403 ip_not_in_allowed_range", BetaIPNotInAllowedRangeError],
       ["403 linked_billing_required", LinkedBillingRequiredError],
       ["403 organization_level_scoped_api_key_required", BetaOrganizationLevelScopedAPIKeyRequiredError],
+      ["403 organization_mcp_servers_disabled", BetaOrganizationMCPServersDisabledError],
+      ["403 organization_media_urls_disabled", OrganizationMediaURLsDisabledError],
       ["403 remote_sessions_not_enabled", BetaRemoteSessionsNotEnabledError],
       ["403 sandbox_egress_restricted", SandboxEgressRestrictedError],
       ["403 spend_limits_admin_api_writes_not_enabled", BetaSpendLimitsAdminAPIWritesNotEnabledError],
@@ -36122,6 +36646,7 @@ var init_error_classes = __esm({
       ["429 contract_spend_limit_reached", ContractSpendLimitReachedError],
       ["429 enforced_spend_limit_reached", EnforcedSpendLimitReachedError],
       ["429 ramp_limit_exceeded", RampLimitExceededError],
+      ["429 schema_compilation_rate_limit_exceeded", SchemaCompilationRateLimitExceededError],
       ["503 authorization_check_unavailable", BetaAuthorizationCheckUnavailableError],
       ["503 block_not_recorded", BetaBlockNotRecordedError],
       ["503 block_not_removed", BetaBlockNotRemovedError],
@@ -36200,57 +36725,9 @@ function redactSensitive(body) {
   }
   return null;
 }
-async function checkCredentialsFileSafety(path3, onWarn = (m) => console.warn(`anthropic-sdk: ${m}`)) {
-  if (typeof process === "undefined" || process.platform === "win32")
-    return;
-  const { fs: fs4 } = await Promise.resolve().then(() => (init_node2(), node_exports));
-  let resolved = path3;
-  let st;
-  try {
-    resolved = await fs4.promises.realpath(path3);
-    st = await fs4.promises.stat(resolved);
-  } catch {
-    return;
-  }
-  const mode = st.mode & 511;
-  if (mode & 18) {
-    throw new WorkloadIdentityError(`Credentials file at ${resolved} is group/world-writable (mode 0o${mode.toString(8)}); this allows other local users to plant tokens. Run \`chmod 600 ${resolved}\`.`);
-  }
-  if (mode & 36) {
-    throw new WorkloadIdentityError(`Credentials file at ${resolved} is group/world-readable (mode 0o${mode.toString(8)}); run \`chmod 600 ${resolved}\` before retrying.`);
-  }
-  if (typeof process.getuid === "function" && st.uid !== process.getuid()) {
-    onWarn(`credentials file at ${resolved} is owned by uid ${st.uid} (current process uid ${process.getuid()}); verify this is intentional.`);
-  }
-}
 async function writeCredentialsFileAtomic(targetPath, data) {
-  const { fs: fs4, path: path3 } = await Promise.resolve().then(() => (init_node2(), node_exports));
-  const dir = path3.dirname(targetPath);
-  await fs4.promises.mkdir(dir, { recursive: true, mode: 448 });
-  const tmpPath = `${targetPath}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-  try {
-    const fh = await fs4.promises.open(tmpPath, "w", 384);
-    try {
-      await fh.writeFile(JSON.stringify(data, null, 2));
-      await fh.sync();
-    } finally {
-      await fh.close();
-    }
-    await fs4.promises.rename(tmpPath, targetPath);
-  } catch (err) {
-    await fs4.promises.unlink(tmpPath).catch(() => {
-    });
-    throw err;
-  }
-  try {
-    const dirFh = await fs4.promises.open(dir, "r");
-    try {
-      await dirFh.sync();
-    } finally {
-      await dirFh.close();
-    }
-  } catch {
-  }
+  const { TrustedPath: TrustedPath2, writeSecretFile: writeSecretFile2 } = await Promise.resolve().then(() => (init_node3(), node_exports2));
+  await writeSecretFile2(TrustedPath2.trust(targetPath), JSON.stringify(data, null, 2));
 }
 async function readLimitedText(resp) {
   if (!resp.body) {
@@ -36418,28 +36895,15 @@ var init_token_cache = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/core/credentials.mjs
-function validateProfileName(name) {
-  if (!name) {
-    throw new Error("profile name is empty");
-  }
-  if (name === "." || name === "..") {
-    throw new Error(`profile name "${name}" is not allowed`);
-  }
-  if (name.includes("/") || name.includes("\\")) {
-    throw new Error(`profile name "${name}" must not contain path separators`);
-  }
-  if (!PROFILE_NAME_PATTERN.test(name)) {
-    throw new Error(`profile name "${name}" contains disallowed characters (allowed: letters, digits, '_', '.', '-')`);
-  }
-}
-var CREDENTIALS_FILE_VERSION, PROFILE_NAME_PATTERN, loadConfigWithSource, getCredentialsPath, getRootConfigPath, supportsLocalConfigFiles, getActiveProfileName;
+var CREDENTIALS_FILE_VERSION, loadConfigWithSource, getCredentialsPath, getRootConfigPath, supportsLocalConfigFiles, getActiveProfileName, readConfig;
 var init_credentials2 = __esm({
   "node_modules/@anthropic-ai/sdk/core/credentials.mjs"() {
     init_error();
     init_detect_platform();
+    init_errors();
     init_utils3();
+    init_bytes();
     CREDENTIALS_FILE_VERSION = "1.0";
-    PROFILE_NAME_PATTERN = /^[A-Za-z0-9_.-]+$/;
     loadConfigWithSource = async (profile) => {
       var _a2, _b;
       const rootConfigPath = await getRootConfigPath();
@@ -36481,18 +36945,12 @@ var init_credentials2 = __esm({
       if (profileName === null) {
         return null;
       }
-      validateProfileName(profileName);
-      const { fs: fs4, path: path3 } = await Promise.resolve().then(() => (init_node2(), node_exports));
-      const configPath = path3.join(rootConfigPath, "configs", `${profileName}.json`);
-      let configRaw;
-      try {
-        configRaw = await fs4.promises.readFile(configPath, "utf-8");
-      } catch (err) {
-        if (err?.code !== "ENOENT") {
-          throw new Error(`failed to read config file ${configPath}: ${err}`);
-        }
+      const configFile = rootConfigPath.child("configs").child(`${profileName}.json`);
+      const configPath = configFile.value;
+      const configRaw = await readConfig(configFile);
+      if (configRaw === void 0) {
         if (namedInEnv) {
-          throw new AnthropicError(`ANTHROPIC_PROFILE names the profile "${profileName}", but ${configPath} does not exist. Set ANTHROPIC_PROFILE to a profile that exists, or unset it.`, { cause: err });
+          throw new AnthropicError(`ANTHROPIC_PROFILE names the profile "${profileName}", but ${configPath} does not exist. Set ANTHROPIC_PROFILE to a profile that exists, or unset it.`);
         }
         return fromEnv;
       }
@@ -36542,38 +37000,36 @@ var init_credentials2 = __esm({
       if (!profileName) {
         return null;
       }
-      validateProfileName(profileName);
-      const { path: path3 } = await Promise.resolve().then(() => (init_node2(), node_exports));
-      return path3.join(rootConfigPath, "credentials", `${profileName}.json`);
+      return rootConfigPath.child("credentials").child(`${profileName}.json`).value;
     };
     getRootConfigPath = async () => {
       if (!supportsLocalConfigFiles()) {
         return null;
       }
-      const { path: path3 } = await Promise.resolve().then(() => (init_node2(), node_exports));
+      const { TrustedPath: TrustedPath2 } = await Promise.resolve().then(() => (init_node3(), node_exports2));
       const configDir = readEnv("ANTHROPIC_CONFIG_DIR");
       if (configDir) {
-        return configDir;
+        return TrustedPath2.trust(configDir);
       }
       const os2 = getPlatformHeaders()["X-Stainless-OS"];
       if (os2 === "Windows") {
         const appData = readEnv("APPDATA");
         if (appData) {
-          return path3.join(appData, "Anthropic");
+          return TrustedPath2.trust(appData).child("Anthropic");
         }
         const userProfile = readEnv("USERPROFILE");
         if (userProfile) {
-          return path3.join(userProfile, "AppData", "Roaming", "Anthropic");
+          return TrustedPath2.trust(userProfile).child("AppData").child("Roaming").child("Anthropic");
         }
         return null;
       }
       const xdgConfigHome = readEnv("XDG_CONFIG_HOME");
       if (xdgConfigHome) {
-        return path3.join(xdgConfigHome, "anthropic");
+        return TrustedPath2.trust(xdgConfigHome).child("anthropic");
       }
       const home = readEnv("HOME");
       if (home) {
-        return path3.join(home, ".config", "anthropic");
+        return TrustedPath2.trust(home).child(".config").child("anthropic");
       }
       return null;
     };
@@ -36590,15 +37046,15 @@ var init_credentials2 = __esm({
       if (profileName) {
         return profileName;
       }
-      const { fs: fs4, path: path3 } = await Promise.resolve().then(() => (init_node2(), node_exports));
-      const filePath = path3.join(rootConfigPath, "active_config");
+      return (await readConfig(rootConfigPath.child("active_config")))?.trim() || "default";
+    };
+    readConfig = async (path3) => {
+      const { readConfigFile: readConfigFile2 } = await Promise.resolve().then(() => (init_node3(), node_exports2));
       try {
-        return (await fs4.promises.readFile(filePath, "utf-8")).trim() || "default";
+        const raw = await readConfigFile2(path3);
+        return raw && decodeUTF8(raw);
       } catch (err) {
-        if (err?.code !== "ENOENT") {
-          throw new Error(`failed to read ${filePath}: ${err}`);
-        }
-        return "default";
+        throw new CredentialsError(`failed to read config file: ${castToError(err).message}`, { cause: err });
       }
     };
   }
@@ -36610,14 +37066,17 @@ function identityTokenFromFile(path3) {
     throw new AnthropicError("Identity token file path is empty");
   }
   return async () => {
-    const { fs: fs4 } = await Promise.resolve().then(() => (init_node2(), node_exports));
+    const { readUncheckedFile: readUncheckedFile2, TrustedPath: TrustedPath2 } = await Promise.resolve().then(() => (init_node3(), node_exports2));
     let content;
     try {
-      content = await fs4.promises.readFile(path3, "utf-8");
+      content = await readUncheckedFile2(TrustedPath2.trust(path3));
     } catch (err) {
       throw new AnthropicError(`Failed to read identity token file at ${path3}: ${err}`);
     }
-    const token = content.trim();
+    if (!content) {
+      throw new AnthropicError(`Failed to read identity token file at ${path3}: it does not exist`);
+    }
+    const token = decodeUTF8(content).trim();
     if (!token) {
       throw new AnthropicError(`Identity token file at ${path3} is empty`);
     }
@@ -36633,6 +37092,7 @@ function identityTokenFromValue(token) {
 var init_identity_token = __esm({
   "node_modules/@anthropic-ai/sdk/lib/credentials/identity-token.mjs"() {
     init_error();
+    init_bytes();
   }
 });
 
@@ -36711,19 +37171,21 @@ var init_oidc_federation = __esm({
 // node_modules/@anthropic-ai/sdk/lib/credentials/user-oauth.mjs
 function userOAuthProvider(config2) {
   return async (opts) => {
-    const { fs: fs4 } = await Promise.resolve().then(() => (init_node2(), node_exports));
-    await checkCredentialsFileSafety(config2.credentialsPath, config2.onSafetyWarning);
+    const { readSecretFile: readSecretFile2, TrustedPath: TrustedPath2 } = await Promise.resolve().then(() => (init_node3(), node_exports2));
     let raw;
     try {
-      raw = await fs4.promises.readFile(config2.credentialsPath, "utf-8");
+      raw = await readSecretFile2(TrustedPath2.trust(config2.credentialsPath));
     } catch (err) {
-      throw new WorkloadIdentityError(`Credentials file not found at ${config2.credentialsPath}: ${err}`);
+      throw new WorkloadIdentityError(`Failed to read credentials file: ${castToError(err).message}`);
+    }
+    if (!raw) {
+      throw new WorkloadIdentityError(`Credentials file not found at ${config2.credentialsPath}`);
     }
     let creds;
     try {
-      creds = JSON.parse(raw);
-    } catch (err) {
-      throw new WorkloadIdentityError(`Credentials file at ${config2.credentialsPath} is not valid JSON: ${err}`);
+      creds = JSON.parse(decodeUTF8(raw));
+    } catch {
+      throw new WorkloadIdentityError(`Credentials file at ${config2.credentialsPath} is not valid JSON`);
     }
     const accessToken = creds.access_token;
     if (!accessToken) {
@@ -36792,6 +37254,8 @@ var init_user_oauth = __esm({
     init_credentials2();
     init_types();
     init_error();
+    init_errors();
+    init_bytes();
     init_time();
     init_version();
   }
@@ -36848,7 +37312,7 @@ function buildProvider(config2, credentialsPath, baseURL, options) {
         userAgent: options.userAgent
       });
       if (credentialsPath) {
-        return cachedExchangeProvider(exchange, credentialsPath, options.onCacheWriteError, options.onSafetyWarning);
+        return cachedExchangeProvider(exchange, credentialsPath, options.onCacheWriteError);
       }
       return exchange;
     }
@@ -36861,8 +37325,7 @@ function buildProvider(config2, credentialsPath, baseURL, options) {
         clientId: config2.authentication.client_id,
         baseURL,
         fetch: options.fetch,
-        userAgent: options.userAgent,
-        onSafetyWarning: options.onSafetyWarning
+        userAgent: options.userAgent
       });
     }
     default: {
@@ -36892,14 +37355,13 @@ function resolveIdentityTokenProvider(auth) {
   }
   return null;
 }
-function cachedExchangeProvider(exchange, credentialsPath, onCacheWriteError, onSafetyWarning) {
+function cachedExchangeProvider(exchange, credentialsPath, onCacheWriteError) {
   return async (opts) => {
-    const { fs: fs4 } = await Promise.resolve().then(() => (init_node2(), node_exports));
-    await checkCredentialsFileSafety(credentialsPath, onSafetyWarning);
+    const { readSecretFile: readSecretFile2, TrustedPath: TrustedPath2 } = await Promise.resolve().then(() => (init_node3(), node_exports2));
     let existing;
     try {
-      const raw = await fs4.promises.readFile(credentialsPath, "utf-8");
-      existing = JSON.parse(raw);
+      const raw = await readSecretFile2(TrustedPath2.trust(credentialsPath));
+      existing = raw && JSON.parse(decodeUTF8(raw));
       const token = existing?.["access_token"];
       if (token && !opts?.forceRefresh) {
         const expiresAt = existing?.["expires_at"];
@@ -36908,8 +37370,10 @@ function cachedExchangeProvider(exchange, credentialsPath, onCacheWriteError, on
         }
       }
     } catch (err) {
-      const code = err?.code;
-      if (code !== "ENOENT" && !(err instanceof SyntaxError)) {
+      if (err.code === "insecure-permissions") {
+        throw new WorkloadIdentityError(`Failed to read credentials file: ${castToError(err).message}`);
+      }
+      if (!(err instanceof SyntaxError)) {
         onCacheWriteError?.(err);
       }
     }
@@ -36930,9 +37394,11 @@ function cachedExchangeProvider(exchange, credentialsPath, onCacheWriteError, on
 }
 var init_credential_chain = __esm({
   "node_modules/@anthropic-ai/sdk/lib/credentials/credential-chain.mjs"() {
+    init_errors();
     init_env();
     init_credentials2();
     init_types();
+    init_bytes();
     init_time();
     init_identity_token();
     init_oidc_federation();
@@ -37346,9 +37812,6 @@ var init_client = __esm({
             userAgent: this.getUserAgent(),
             onCacheWriteError: (err) => {
               loggerFor(this).debug("credential cache write failed (best-effort)", err);
-            },
-            onSafetyWarning: (msg) => {
-              loggerFor(this).warn(msg);
             }
           };
         }
@@ -37485,12 +37948,12 @@ var init_client = __esm({
           throw new CredentialsError('Could not resolve authentication method. Expected one of apiKey, authToken, credentials, config, or profile to be set. Or for the "Authorization" header to be explicitly omitted');
         }
         _authFlags(opts) {
-          let flags = this._requestAuthFlags.get(opts);
-          if (!flags) {
-            flags = { usedTokenCache: false, didRefreshFor401: false };
-            this._requestAuthFlags.set(opts, flags);
+          let flags2 = this._requestAuthFlags.get(opts);
+          if (!flags2) {
+            flags2 = { usedTokenCache: false, didRefreshFor401: false };
+            this._requestAuthFlags.set(opts, flags2);
           }
-          return flags;
+          return flags2;
         }
         async authHeaders(opts) {
           if (this._authState.resolution) {
@@ -37908,17 +38371,17 @@ var init_client = __esm({
           const requestMiddleware = requestOptions?.middleware;
           const backendMiddleware = requestOptions?.__span ? this.backendMiddleware().map(withoutTraceHeaders) : this.backendMiddleware();
           const allMiddleware = requestMiddleware?.length || backendMiddleware.length ? [...this.middleware, ...requestMiddleware ?? [], ...backendMiddleware] : this.middleware;
-          const send = wrapFetchWithMiddleware(innerFetch, requestOptions?.__middleware ?? allMiddleware, requestOptions, this);
-          return await send(url, fetchOptions).catch((err) => {
+          const send2 = wrapFetchWithMiddleware(innerFetch, requestOptions?.__middleware ?? allMiddleware, requestOptions, this);
+          return await send2(url, fetchOptions).catch((err) => {
             if (attempt.signal.aborted)
               abort();
             throw err;
           });
         }
         async shouldRetry(response, options) {
-          const flags = this._authFlags(options);
-          if (response.status === 401 && this._authState.tokenCache && flags.usedTokenCache && !flags.didRefreshFor401) {
-            flags.didRefreshFor401 = true;
+          const flags2 = this._authFlags(options);
+          if (response.status === 401 && this._authState.tokenCache && flags2.usedTokenCache && !flags2.didRefreshFor401) {
+            flags2.didRefreshFor401 = true;
             this._authState.tokenCache.invalidate();
             return true;
           }
@@ -38137,6 +38600,7 @@ var init_client = __esm({
       Anthropic2.ToolNameConflictError = ToolNameConflictError;
       Anthropic2.ToolReferenceUnresolvedError = ToolReferenceUnresolvedError;
       Anthropic2.ThreadNotFoundError = ThreadNotFoundError;
+      Anthropic2.SchemaCompilationRateLimitExceededError = SchemaCompilationRateLimitExceededError;
       Anthropic2.CompactionUnavailableError = CompactionUnavailableError;
       Anthropic2.Models = Models2;
       Anthropic2.Files = Files;
@@ -38169,6 +38633,7 @@ var init_client = __esm({
       Anthropic2.BetaRequestBodyTimeoutError = BetaRequestBodyTimeoutError;
       Anthropic2.BetaStorageNotApprovedError = BetaStorageNotApprovedError;
       Anthropic2.BetaIPNotInAllowedRangeError = BetaIPNotInAllowedRangeError;
+      Anthropic2.BetaOrganizationMCPServersDisabledError = BetaOrganizationMCPServersDisabledError;
       Anthropic2.BetaRemoteSessionsNotEnabledError = BetaRemoteSessionsNotEnabledError;
       Anthropic2.BetaGCPProjectControlledByAnotherOrganizationError = BetaGCPProjectControlledByAnotherOrganizationError;
       Anthropic2.BetaStorageInUseError = BetaStorageInUseError;
@@ -38189,6 +38654,7 @@ var init_client = __esm({
       Anthropic2.LinkedOrganizationBillingUnavailableError = LinkedOrganizationBillingUnavailableError;
       Anthropic2.LinkedOrganizationSpendLimitReachedError = LinkedOrganizationSpendLimitReachedError;
       Anthropic2.LinkedBillingRequiredError = LinkedBillingRequiredError;
+      Anthropic2.OrganizationMediaURLsDisabledError = OrganizationMediaURLsDisabledError;
       Anthropic2.SandboxEgressRestrictedError = SandboxEgressRestrictedError;
       Anthropic2.SkillNameTakenError = SkillNameTakenError;
       Anthropic2.RequestBodyTooLargeAfterDecodingError = RequestBodyTooLargeAfterDecodingError;
@@ -38299,7 +38765,7 @@ var AnthropicProvider = class _AnthropicProvider {
     const cache = _AnthropicProvider.thinkingTypesCache;
     const cached = cache.get(model);
     if (cached) return cached;
-    const lookup = client.models.retrieve(model).then((info) => info.capabilities?.thinking?.types ?? null).catch((error) => {
+    const lookup2 = client.models.retrieve(model).then((info) => info.capabilities?.thinking?.types ?? null).catch((error) => {
       cache.delete(model);
       logger.warn("Could not read thinking capabilities for model", {
         context: "AnthropicProvider.thinkingTypesFor",
@@ -38308,8 +38774,8 @@ var AnthropicProvider = class _AnthropicProvider {
       });
       return null;
     });
-    cache.set(model, lookup);
-    return lookup;
+    cache.set(model, lookup2);
+    return lookup2;
   }
   /**
    * The `thinking` field for a request that wants thinking. Budget thinking

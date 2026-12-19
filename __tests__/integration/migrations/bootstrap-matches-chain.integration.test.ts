@@ -16,6 +16,11 @@
  * `migrations/bootstrap/current-schema.generated.json` instead of comparing.
  * A schema change (a migration, an index a repository adds on first use)
  * fails here until that has been run.
+ *
+ * A third instance starts from what an interrupted bootstrap leaves: the
+ * mount-index and LLM-logs databases created at the current schema, the main
+ * database still empty. The bootstrap declines it, and the chain must build
+ * the same instance.
  */
 
 // --- Mocks (hoisted). The block a real-instance suite copies; see
@@ -64,14 +69,20 @@ import path from 'path';
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { startRealInstance } from '../../helpers/real-instance';
 import { getLLMLogsDatabasePath, getMountIndexDatabasePath, getSQLiteDatabasePath } from '@/lib/paths';
-import { CURRENT_SCHEMA, MAIN_SNAPSHOT_EXCLUDED_TABLES } from '@/migrations/bootstrap';
 import {
+  CURRENT_SCHEMA,
+  MAIN_SNAPSHOT_EXCLUDED_TABLES,
+  createInstanceAtCurrentSchema,
+  type BootstrapOutcome,
+} from '@/migrations/bootstrap';
+import {
+  applySchema,
   describeSchema,
   readSchema,
   type InstanceDatabase,
   type SchemaSnapshot,
 } from '@/migrations/bootstrap/schema-snapshot';
-import { openEncryptedSqlite } from '@/migrations/lib/database-utils';
+import { ensureSQLiteDataDir, openEncryptedSqlite } from '@/migrations/lib/database-utils';
 import { migrations } from '@/migrations/scripts';
 import { CREATED_AT_CURRENT_SCHEMA_MESSAGE } from '@/migrations/state';
 import type { MigrationRunResult } from '@/migrations/types';
@@ -162,6 +173,28 @@ function takePicture(): Picture {
 
 const PROVISIONERS = migrations.filter((migration) => migration.provisionsNewInstance).map((m) => m.id);
 
+/**
+ * What a bootstrap stopped before the main database leaves: the mount index
+ * and the LLM logs at the current schema, each committed, and no main tables.
+ */
+function leaveInterruptedBootstrap(): void {
+  ensureSQLiteDataDir();
+  for (const [file, schema] of [
+    [getMountIndexDatabasePath(), CURRENT_SCHEMA.databases.mountIndex],
+    [getLLMLogsDatabasePath(), CURRENT_SCHEMA.databases.llmLogs],
+  ] as const) {
+    const db = openEncryptedSqlite(file);
+    try {
+      db.transaction(() => applySchema(db, schema))();
+    } finally {
+      db.close();
+    }
+  }
+}
+
+/** A repository's `idx_<table>_createdAt`, which it creates on first use, not in a migration. */
+const CREATED_AT_INDEX = /^\S+ index idx_\w+_createdAt on /;
+
 describe('a new instance created at the current schema', () => {
   /** Built by every migration from the 2.8 schema, then every repository touched. */
   let chain: Picture;
@@ -170,6 +203,11 @@ describe('a new instance created at the current schema', () => {
   /** The same instance once every repository has been touched. */
   let createdAndUsed: Picture;
   let createdRun: MigrationRunResult;
+  /** Built by the chain over the siblings an interrupted bootstrap left. */
+  let resumed: Picture;
+  let resumedAndUsed: Picture;
+  let resumedRun: MigrationRunResult;
+  let resumedDecline: BootstrapOutcome;
 
   beforeAll(async () => {
     const chainInstance = await startRealInstance('bootstrap-drift-chain', { replayChain: true });
@@ -191,7 +229,27 @@ describe('a new instance created at the current schema', () => {
     } finally {
       await createdInstance.stop();
     }
-  }, 480_000);
+
+    const resumedInstance = await startRealInstance('bootstrap-drift-resumed', {
+      beforeMigrations: () => {
+        leaveInterruptedBootstrap();
+        // What the bootstrap answers in that state; declining changes nothing.
+        resumedDecline = createInstanceAtCurrentSchema(
+          { completedMigrations: [], lastChecked: new Date().toISOString(), quilltapVersion: 'test' },
+          migrations,
+        );
+      },
+      afterMigrations: (_baseDir, result) => {
+        resumedRun = result;
+        resumed = takePicture();
+      },
+    });
+    try {
+      resumedAndUsed = takePicture();
+    } finally {
+      await resumedInstance.stop();
+    }
+  }, 720_000);
 
   if (UPDATE) {
     it('writes the snapshot of the schema the migration chain leaves', () => {
@@ -235,5 +293,35 @@ describe('a new instance created at the current schema', () => {
     expect(settledUnrun).toHaveLength(migrations.length - PROVISIONERS.length);
     // One release created the database: the birth release the baseline reads.
     expect(new Set(created.ledger.map((row) => row.quilltapVersion)).size).toBe(1);
+  });
+
+  describe('after a bootstrap interrupted before the main database', () => {
+    it('is not bootstrapped again: the mount index already has tables', () => {
+      expect(resumedDecline).toEqual({ created: false, reason: 'the mount-index database already has tables' });
+      expect(resumedRun.createdAtCurrentSchema ?? []).toHaveLength(0);
+    });
+
+    it('is built by the chain, with nothing failed, deferred or unanswered', () => {
+      expect(resumedRun.success).toBe(true);
+      expect(resumedRun.results.filter((result) => !result.success)).toEqual([]);
+      expect(resumedRun.deferred).toBeUndefined();
+      expect(resumedRun.unanswered).toBeUndefined();
+    });
+
+    it('lacks only the createdAt indexes the repositories add on first use, right after the migrations', () => {
+      const missing = chain.schema.filter((line) => !resumed.schema.includes(line));
+      const extra = resumed.schema.filter((line) => !chain.schema.includes(line));
+      expect(extra).toEqual([]);
+      expect(missing.filter((line) => !CREATED_AT_INDEX.test(line))).toEqual([]);
+    });
+
+    it('has the schema and rows the chain leaves once used', () => {
+      expect(resumedAndUsed.schema).toEqual(chain.schema);
+      expect(resumedAndUsed.rows).toEqual(chain.rows);
+    });
+
+    it('records every migration', () => {
+      expect(resumed.ledger.map((row) => row.id)).toEqual(chain.ledger.map((row) => row.id));
+    });
   });
 });

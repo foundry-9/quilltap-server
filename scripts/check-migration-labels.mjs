@@ -63,7 +63,9 @@ function git(args) {
  * Every migration in the source tree: id, label and file. A file may define
  * more than one (a `-v1` and its `-v2`), so each `id:` line is paired with
  * the `introducedInVersion` that follows it inside the same object header,
- * before any function body.
+ * before any function body. An `id:` in some other object (a file's local
+ * `result()` helper) is closed by a `}` before any label, so it is skipped
+ * rather than paired with the next definition's label.
  */
 function readMigrations() {
   const found = [];
@@ -78,6 +80,7 @@ function readMigrations() {
       const id = idLine[1] ?? constantId;
       for (let j = i + 1; j < Math.min(i + 12, lines.length); j++) {
         if (/^\s*(async\s+)?(shouldRun|run)\b\s*[(:]/.test(lines[j])) break;
+        if (/^\s*\}/.test(lines[j])) break;
         const label = /^\s*introducedInVersion:\s*['"]([^'"]+)['"]/.exec(lines[j])?.[1];
         if (label) {
           if (id) found.push({ id, label, file: `migrations/scripts/${file}` });

@@ -17,8 +17,9 @@
  * is carried in that bundle's sidecar; a disk-keyed row with no link once its
  * bytes are gone or the start-up filing (`settleLegacyFileReferences`) has
  * finished, which leaves only loose files nothing references, for the Files
- * page's stray-file tool (a row whose bytes a 4.4 sweep archived waits for a
- * link either way, #721); `BACKUP` rows, other rows whose bytes are in no
+ * page's stray-file tool (a row whose bytes a 4.4 sweep archived waits, #721,
+ * until it has a link or the start-up filing has recorded its archive pass,
+ * `fileReferenceSweepArchive: "done"`); `BACKUP` rows, other rows whose bytes are in no
  * store they name, and rows with no key, always. A `mount-blob:` row is never
  * accounted for while the mount-index database is missing.
  * Until then `shouldRun` answers "not yet" (`skipMeansNotYet`) and the

@@ -17,6 +17,20 @@ import {
   getSQLiteTableColumns,
 } from '../lib/database-utils';
 
+const LOG_CONTEXT = 'migration.add-character-avatars-fields';
+
+/** Every column this migration adds, with its definition. */
+const COLUMNS: ReadonlyArray<readonly [name: string, definition: string]> = [
+  ['characterAvatars', 'TEXT DEFAULT NULL'],
+  ['avatarGenerationEnabled', 'INTEGER DEFAULT NULL'],
+];
+
+/** The columns of {@link COLUMNS} the chats table lacks. */
+function missingColumns(): Array<readonly [string, string]> {
+  const present = new Set(getSQLiteTableColumns('chats').map((col) => col.name));
+  return COLUMNS.filter(([name]) => !present.has(name));
+}
+
 export const addCharacterAvatarsFieldsMigration: Migration = {
   id: 'add-character-avatars-fields-v1',
   description: 'Add characterAvatars and avatarGenerationEnabled fields to chats table',
@@ -32,10 +46,16 @@ export const addCharacterAvatarsFieldsMigration: Migration = {
       return false;
     }
 
-    const columns = getSQLiteTableColumns('chats');
-    const columnNames = columns.map((col) => col.name);
-
-    return !columnNames.includes('characterAvatars');
+    // Any column, not only the first: a run cut off between two ALTERs left
+    // the rest missing, and a check on the first alone never finished them.
+    const missing = missingColumns();
+    if (missing.length > 0) {
+      logger.debug('chats table lacks character avatars columns', {
+        context: LOG_CONTEXT,
+        missing: missing.map(([name]) => name),
+      });
+    }
+    return missing.length > 0;
   },
 
   async run(): Promise<MigrationResult> {
@@ -46,24 +66,15 @@ export const addCharacterAvatarsFieldsMigration: Migration = {
       const db = getSQLiteDatabase();
 
       if (sqliteTableExists('chats')) {
-        const columns = getSQLiteTableColumns('chats');
-        const columnNames = columns.map((col) => col.name);
-
-        if (!columnNames.includes('characterAvatars')) {
-          db.exec(`ALTER TABLE "chats" ADD COLUMN "characterAvatars" TEXT DEFAULT NULL`);
-          columnsAdded++;
-          logger.info('Added characterAvatars column to chats table', {
-            context: 'migration.add-character-avatars-fields',
-          });
-        }
-
-        if (!columnNames.includes('avatarGenerationEnabled')) {
-          db.exec(`ALTER TABLE "chats" ADD COLUMN "avatarGenerationEnabled" INTEGER DEFAULT NULL`);
-          columnsAdded++;
-          logger.info('Added avatarGenerationEnabled column to chats table', {
-            context: 'migration.add-character-avatars-fields',
-          });
-        }
+        const missing = missingColumns();
+        // One transaction: every column lands, or none does.
+        db.transaction(() => {
+          for (const [name, definition] of missing) {
+            db.exec(`ALTER TABLE "chats" ADD COLUMN "${name}" ${definition}`);
+            logger.info(`Added ${name} column to chats table`, { context: LOG_CONTEXT });
+          }
+        })();
+        columnsAdded = missing.length;
       }
 
       const durationMs = Date.now() - startTime;

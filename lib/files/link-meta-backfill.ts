@@ -148,11 +148,17 @@ function normaliseTimestamp(value: unknown): string | null {
   return Number.isNaN(time) ? null : new Date(time).toISOString();
 }
 
-/**
- * A row's values as the meta schema wants them, with how many had to be
- * repaired (see the module note).
- */
-function coerceLegacyRow(row: FileRowForLinkMeta): {
+/** The fields of a `files` row whose legacy values {@link coerceLegacyFileRowValues} repairs. */
+type LegacyRowValueField =
+  | 'category' | 'source' | 'width' | 'height'
+  | 'generationPrompt' | 'generationModel' | 'generationRevisedPrompt' | 'generationKey' | 'generationModeration'
+  | 'createdAt' | 'updatedAt';
+
+/** A `files` row's repairable values, as an older writer may have stored them. */
+export type LegacyRowValues = { [K in LegacyRowValueField]?: unknown };
+
+/** The values of a `files` row after {@link coerceLegacyFileRowValues}. */
+export interface CoercedLegacyRowValues {
   category: FileCategory;
   source: FileSource;
   width: number | null;
@@ -164,8 +170,22 @@ function coerceLegacyRow(row: FileRowForLinkMeta): {
   generationModeration: string | null;
   createdAt: string;
   updatedAt: string;
+  /** How many values had to be repaired. */
   coerced: number;
-} {
+}
+
+/** The entries of a tag or `linkedTo` list that are ids; anything else is left out. */
+export function idsOnly(values: readonly unknown[]): string[] {
+  return values.filter((v): v is string => typeof v === 'string' && UUIDSchema.safeParse(v).success);
+}
+
+/**
+ * A row's values as the meta schema wants them, with how many had to be
+ * repaired (see the module note). The one rule for a legacy row's odd values
+ * (#740): the start-up filing's row reader (`readLegacyFileRows`) repairs a
+ * row the strict row schema refuses with it too.
+ */
+export function coerceLegacyFileRowValues(row: LegacyRowValues): CoercedLegacyRowValues {
   let coerced = 0;
   const repaired = <T>(original: unknown, value: T): T => {
     if (original !== value && !(original == null && value == null)) coerced++;
@@ -182,7 +202,7 @@ function coerceLegacyRow(row: FileRowForLinkMeta): {
   const generationKey = repaired(row.generationKey, stringOrNull(row.generationKey));
   const generationModeration = repaired(
     row.generationModeration,
-    GenerationModerationEnum.safeParse(row.generationModeration).success ? row.generationModeration : null,
+    GenerationModerationEnum.safeParse(row.generationModeration).success ? row.generationModeration as string : null,
   );
 
   const category = repaired(
@@ -261,16 +281,15 @@ export function planLinkMetaForFileRows(
     (target.recorded ? recordedFirst : thenAliased).push({ row, target });
   });
 
-  const isId = (v: string): boolean => UUIDSchema.safeParse(v).success;
   const meta: DocMountLinkMeta[] = [];
   const subjects: DocMountLinkSubject[] = [];
   for (const { row, target } of [...recordedFirst, ...thenAliased]) {
     const rowTags = Array.isArray(row.tags) ? row.tags : [];
     const rowLinkedTo = Array.isArray(row.linkedTo) ? row.linkedTo : [];
-    const tags = rowTags.filter(isId);
-    const linkedTo = rowLinkedTo.filter(isId);
+    const tags = idsOnly(rowTags);
+    const linkedTo = idsOnly(rowLinkedTo);
     result.valuesDropped += (rowTags.length - tags.length) + (rowLinkedTo.length - linkedTo.length);
-    const { coerced, ...values } = coerceLegacyRow(row);
+    const { coerced, ...values } = coerceLegacyFileRowValues(row);
     if (coerced > 0) {
       result.valuesCoerced += coerced;
       logger.debug('Repaired legacy values on a files row for its link meta', {

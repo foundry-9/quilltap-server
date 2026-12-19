@@ -15,7 +15,10 @@
  *     fail the migration, which stopped every later start on the same file.
  *   - The target name is one nothing else holds: `cover.png` and `cover.jpg`
  *     in one folder become `cover.webp` and `cover (2).webp`, and an existing
- *     `cover.webp` is never written over.
+ *     `cover.webp` is never written over. The one exception is a `.webp` no
+ *     row holds whose bytes are the ones about to be written: what a run cut
+ *     off before its row update left, which the retry takes back. A failure
+ *     after the write and before the row update removes the new file.
  *   - Every frame of an animated image is kept, and a still image is turned
  *     upright by its EXIF orientation before the tag is dropped with the
  *     rest of the metadata.
@@ -106,6 +109,11 @@ export async function convertBufferToWebP(buffer: Buffer): Promise<Buffer> {
     .toBuffer();
 }
 
+/** The sha256 of a file's bytes, hex. */
+function sha256OfFile(fullPath: string): string {
+  return createHash('sha256').update(new Uint8Array(fs.readFileSync(fullPath))).digest('hex');
+}
+
 /**
  * A storage key for the converted file that nothing else holds: not a file
  * on disk and not another row's key. `desired` itself when it is the row's
@@ -185,6 +193,9 @@ export const convertImagesToWebPMigration: Migration = {
     for (const file of imageFiles) {
       processed++;
       reportProgress(processed, imageFiles.length, 'images');
+      // The .webp this iteration wrote, until the row points at it: a failure
+      // in between removes it rather than leave it with no row.
+      let writtenPath: string | null = null;
       try {
         // 1. Resolve the full path on disk
         if (!file.storageKey) {
@@ -228,17 +239,31 @@ export const convertImagesToWebPMigration: Migration = {
           continue;
         }
 
-        // 5. Compute new storage key, filename, and hash. The key is one no
-        // file on disk and no other row holds.
+        // 5. Compute new hash, filename and storage key. The key is one no
+        // other row holds, and no file on disk holds unless it is these very
+        // bytes: a run cut off between writing the .webp and updating the row
+        // left that file with no row, and the retry takes it back rather than
+        // write `name (2).webp` beside it.
+        const newSha256 = createHash('sha256').update(new Uint8Array(webpBuffer)).digest('hex');
         const newStorageKey = pickFreeStorageKey(
           replaceExtension(file.storageKey),
           file.storageKey,
-          (key) =>
-            fs.existsSync(path.join(filesDir, key)) ||
-            keyHeldByAnotherRow.get(key, file.id) !== undefined,
+          (key) => {
+            if (keyHeldByAnotherRow.get(key, file.id) !== undefined) return true;
+            const fullPath = path.join(filesDir, key);
+            if (!fs.existsSync(fullPath)) return false;
+            if (sha256OfFile(fullPath) === newSha256) {
+              logger.debug('[WebP Migration] Reusing a .webp an earlier cut-off run left with no row', {
+                context: 'migrations.convert-images-to-webp',
+                fileId: file.id,
+                storageKey: key,
+              });
+              return false;
+            }
+            return true;
+          },
         );
         const newFilename = replaceExtension(file.originalFilename);
-        const newSha256 = createHash('sha256').update(new Uint8Array(webpBuffer)).digest('hex');
         const newFullPath = path.join(filesDir, newStorageKey);
 
         // 6. Ensure the target directory exists
@@ -249,6 +274,7 @@ export const convertImagesToWebPMigration: Migration = {
 
         // 7. Write the WebP file
         fs.writeFileSync(newFullPath, webpBuffer);
+        if (newStorageKey !== file.storageKey) writtenPath = newFullPath;
 
         // 8. Verify the new file exists and has correct size
         if (!fs.existsSync(newFullPath)) {
@@ -270,6 +296,7 @@ export const convertImagesToWebPMigration: Migration = {
           WHERE id = ?`,
           [newStorageKey, newFilename, webpBuffer.length, newSha256, file.id]
         );
+        writtenPath = null;
 
         // 10. Delete the old file (only if the storage key changed)
         if (newStorageKey !== file.storageKey && fs.existsSync(oldFullPath)) {
@@ -300,6 +327,23 @@ export const convertImagesToWebPMigration: Migration = {
         });
         errors.push(`${file.id}: ${errorMessage}`);
         failed++;
+        if (writtenPath) {
+          try {
+            fs.unlinkSync(writtenPath);
+            logger.debug('[WebP Migration] Removed the .webp written before the row update failed', {
+              context: 'migrations.convert-images-to-webp',
+              fileId: file.id,
+              path: writtenPath,
+            });
+          } catch (unlinkError) {
+            logger.warn('[WebP Migration] Could not remove the .webp written before the failure', {
+              context: 'migrations.convert-images-to-webp',
+              fileId: file.id,
+              path: writtenPath,
+              error: unlinkError instanceof Error ? unlinkError.message : String(unlinkError),
+            });
+          }
+        }
       }
     }
 

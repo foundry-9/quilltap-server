@@ -26,7 +26,7 @@ import { getRawDatabase } from '../../lib/database/backends/sqlite/client';
 import { sqlInList } from '../../lib/database/backends/sqlite/in-list';
 import { parseJsonOr } from '../../lib/utils/safe-json';
 import { LegacyFileRowSchema, type LegacyFileRow } from '../../lib/files/legacy-file-row';
-import type { FileRowForLinkMeta } from '../../lib/files/link-meta-backfill';
+import { coerceLegacyFileRowValues, idsOnly, type FileRowForLinkMeta } from '../../lib/files/link-meta-backfill';
 import type { MountBlobFileRow } from '../../lib/files/legacy-row-aliases';
 import { collectReferencedIds } from '../../lib/files/retarget-references';
 import { logger } from './logger';
@@ -63,22 +63,45 @@ export function legacyFilesTableExists(db: DatabaseType): boolean {
 /** What a whole-row read found. */
 export interface LegacyFileRowsRead {
   rows: LegacyFileRow[];
-  /** Rows that do not parse as a retired row (left out, counted). */
+  /** Rows that parsed only once their legacy values were repaired (included in `rows`). */
+  repaired: number;
+  /** Rows that do not parse as a retired row even repaired (left out, counted). */
   malformed: number;
+}
+
+/**
+ * A candidate row with an older writer's values repaired by the link-meta
+ * backfill's rule (#740, `coerceLegacyFileRowValues`): a category or source in
+ * the wrong case or an older word, a timestamp the schema refuses, a
+ * dimension, generation field or moderation verdict of the wrong type, a tag
+ * or `linkedTo` entry that is not an id.
+ */
+function repairedCandidate(candidate: Record<string, unknown>): Record<string, unknown> {
+  const { coerced: _coerced, ...values } = coerceLegacyFileRowValues(candidate);
+  const out: Record<string, unknown> = { ...candidate, ...values };
+  for (const [key, value] of Object.entries(values)) {
+    if (value === null) delete out[key];
+  }
+  out.tags = idsOnly(candidate.tags as unknown[]);
+  out.linkedTo = idsOnly(candidate.linkedTo as unknown[]);
+  return out;
 }
 
 /**
  * Every retired row, oldest first, parsed as a {@link LegacyFileRow}: JSON
  * columns decoded, an integer flag read as a boolean, a column an older
- * database lacks read as absent. A row that still does not parse is left out
- * and counted. No table: nothing.
+ * database lacks read as absent. A row the strict schema refuses is parsed
+ * again with its legacy values repaired (see {@link repairedCandidate}), so
+ * the start-up filing files it as `accountFileRows` counts it; a row that
+ * still does not parse is left out and counted. No table: nothing.
  */
 export function readLegacyFileRows(db: DatabaseType): LegacyFileRowsRead {
-  if (!legacyFilesTableExists(db)) return { rows: [], malformed: 0 };
+  if (!legacyFilesTableExists(db)) return { rows: [], repaired: 0, malformed: 0 };
   const present = columnsOf(db, LEGACY_FILES_TABLE);
   const order = present.has('createdAt') ? 'ORDER BY "createdAt", "id"' : 'ORDER BY "id"';
   const raw = db.prepare(`SELECT * FROM "files" ${order}`).all() as Array<Record<string, unknown>>;
   const rows: LegacyFileRow[] = [];
+  let repaired = 0;
   let malformed = 0;
   for (const row of raw) {
     const candidate: Record<string, unknown> = {};
@@ -91,14 +114,29 @@ export function readLegacyFileRows(db: DatabaseType): LegacyFileRowsRead {
     if (typeof row.isPlainText === 'number') candidate.isPlainText = row.isPlainText !== 0;
     if (!candidate.updatedAt && candidate.createdAt) candidate.updatedAt = candidate.createdAt;
     const parsed = LegacyFileRowSchema.safeParse(candidate);
-    if (parsed.success) rows.push(parsed.data);
-    else malformed++;
+    if (parsed.success) {
+      rows.push(parsed.data);
+      continue;
+    }
+    const reparsed = LegacyFileRowSchema.safeParse(repairedCandidate(candidate));
+    if (reparsed.success) {
+      rows.push(reparsed.data);
+      repaired++;
+      logger.debug('Repaired legacy values on a retired files row so it parses', { context: LOG_CONTEXT, fileId: String(row.id) });
+    } else {
+      malformed++;
+      logger.debug('A retired files row does not parse even repaired', {
+        context: LOG_CONTEXT,
+        fileId: String(row.id),
+        error: reparsed.error.message,
+      });
+    }
   }
   if (malformed > 0) {
     logger.warn('Some retired files rows do not parse; left out', { context: LOG_CONTEXT, rows: raw.length, malformed });
   }
-  logger.debug('Read retired files rows', { context: LOG_CONTEXT, rows: rows.length, malformed });
-  return { rows, malformed };
+  logger.debug('Read retired files rows', { context: LOG_CONTEXT, rows: rows.length, repaired, malformed });
+  return { rows, repaired, malformed };
 }
 
 /**
@@ -108,7 +146,7 @@ export function readLegacyFileRows(db: DatabaseType): LegacyFileRowsRead {
  */
 export function readLiveLegacyFileRows(): LegacyFileRowsRead {
   const db = getRawDatabase() as DatabaseType | null;
-  if (!db) return { rows: [], malformed: 0 };
+  if (!db) return { rows: [], repaired: 0, malformed: 0 };
   return readLegacyFileRows(db);
 }
 
@@ -222,11 +260,41 @@ export function archivedAvatarFileIds(db: DatabaseType): Set<string> {
 
 /**
  * The archived-avatar ids some other holder names (a portrait, a chat's
- * avatar, an attachment). Call it BEFORE the holders are rewritten, and hand
- * the answer to {@link retireArchivedAvatarFiles}.
+ * avatar, an attachment), directly or through the id's alias. Call it BEFORE
+ * the holders are rewritten, and hand the answer to
+ * {@link retireArchivedAvatarFiles}.
+ *
+ * `aliases` is the `files.id` → link id map the retarget wrote before any
+ * holder was rewritten. A pass cut off after the `characters` holder
+ * committed leaves a portrait holding X's link id while X is still the
+ * archived thumbnail; the resumed pass asks here before its own rewrite, but
+ * the holder already names alias(X), not X. Counting X as named when alias(X)
+ * is named keeps its row. When several rows share one link this can keep a
+ * row that could have gone, which is the safe direction.
  */
-export function archivedAvatarIdsNamedByHolders(db: DatabaseType): Set<string> {
-  return collectReferencedIds(db, archivedAvatarFileIds(db));
+export function archivedAvatarIdsNamedByHolders(
+  db: DatabaseType,
+  aliases: ReadonlyMap<string, string> = new Map(),
+): Set<string> {
+  const ids = archivedAvatarFileIds(db);
+  const asked = new Set(ids);
+  for (const id of ids) {
+    const linkId = aliases.get(id);
+    if (linkId) asked.add(linkId);
+  }
+  const namedIds = collectReferencedIds(db, asked);
+  const named = new Set<string>();
+  for (const id of ids) {
+    const linkId = aliases.get(id);
+    if (namedIds.has(id) || (linkId !== undefined && namedIds.has(linkId))) named.add(id);
+  }
+  logger.debug('Found the archived-avatar ids a holder names, aliases followed', {
+    context: LOG_CONTEXT,
+    archived: ids.size,
+    aliased: asked.size - ids.size,
+    named: named.size,
+  });
+  return named;
 }
 
 /** What {@link retireArchivedAvatarFiles} did. */

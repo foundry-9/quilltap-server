@@ -20,7 +20,9 @@
  *     keys it lacks; `Prompts/` and `Scenarios/` are left as they are, since
  *     under the overlay an empty folder meant an empty list. A JSON file the
  *     overlay could not read fell back to the row then, and is written from
- *     the row now.
+ *     the row now. The wardrobe is projected from the vault's `Wardrobe/`
+ *     items, which win by id, plus the legacy rows the vault lacks, so a
+ *     garment that exists only in the vault is not swept.
  *   - flag == 0 / NULL, or no vault yet (DB authoritative): call
  *     writeCharacterVaultManagedFields to push the DB row into the vault
  *     wholesale.
@@ -68,7 +70,8 @@ import {
 } from '../../lib/database/backends/sqlite/physical-backup';
 import { ensureCharacterVault } from '../../lib/mount-index/character-vault';
 import { writeCharacterVaultManagedFields } from '../../lib/characters/vault/write';
-import { projectVaultWardrobe } from '../../lib/wardrobe/vault-sync';
+import { projectVaultWardrobe, type ProjectVaultWardrobeOptions } from '../../lib/wardrobe/vault-sync';
+import { readCharacterVaultWardrobe } from '../../lib/wardrobe/vault-readers';
 import { openMountIndexForRepositories } from '../lib/mount-index-repositories';
 import { getRepositories } from '../../lib/repositories/factory';
 import { readLegacyWardrobeRows } from '../lib/legacy-wardrobe-rows';
@@ -754,6 +757,8 @@ export async function processOneCharacter(character: Character): Promise<Charact
   outcome.flag = vaultAuthoritative ? 1 : 0;
   try {
     const wardrobeItems = readLegacyWardrobeRows(character.id);
+    let wardrobeToProject = wardrobeItems;
+    let wardrobeOptions: ProjectVaultWardrobeOptions = {};
     if (vaultAuthoritative) {
       const ctx: VaultContext = { characterId: character.id, mountPointId };
       const writes = await planVaultGapFill(character, ctx, (path) =>
@@ -770,14 +775,39 @@ export async function processOneCharacter(character: Character): Promise<Charact
         characterName: character.name,
         writes: writes.map((w) => `${w.path} (${w.reason})`),
       });
+      // The wardrobe follows the same rule. Under the overlay this character's
+      // garments were read from its vault's Wardrobe/ folder, where a file
+      // could be made or edited by hand without a row ever changing. The
+      // projection sweeps every item file it is not given, so it is given the
+      // vault's items, which win by id, plus the rows the vault lacks.
+      const vault = await readCharacterVaultWardrobe(mountPointId, character.id);
+      const vaultItems = vault?.items ?? [];
+      const vaultIds = new Set(vaultItems.map((item) => item.id));
+      const rowOnly = wardrobeItems.filter((row) => !vaultIds.has(row.id));
+      wardrobeToProject = [...vaultItems, ...rowOnly];
+      wardrobeOptions = {
+        duplicatePaths: vault?.duplicatePaths ?? new Set<string>(),
+        pathById: vault?.pathById ?? new Map<string, string>(),
+      };
+      logger.debug('Character reads from its vault; its wardrobe keeps the vault items and adds the rows it lacks', {
+        context: `migration.${MIGRATION_ID}`,
+        characterId: character.id,
+        characterName: character.name,
+        vaultItems: vaultItems.length,
+        legacyRows: wardrobeItems.length,
+        rowsAdded: rowOnly.length,
+        rowsSuperseded: wardrobeItems.length - rowOnly.length,
+        duplicateFiles: vault?.duplicatePaths?.size ?? 0,
+      });
     } else {
       await writeCharacterVaultManagedFields(mountPointId, { character });
       if (outcome.action !== 'vault-created' && outcome.action !== 'vault-recreated') outcome.action = 'populated';
     }
     // Wardrobe is projected separately now that the full-character writer no
-    // longer handles it. The raw DB rows are still the source here (the table
-    // exists when this cutover runs) and project into the vault's Wardrobe/ folder.
-    await projectVaultWardrobe(mountPointId, character.id, wardrobeItems);
+    // longer handles it. The raw DB rows are the source here (the table exists
+    // when this cutover runs), merged under the vault's own items for a
+    // vault-authoritative character, and project into the vault's Wardrobe/ folder.
+    await projectVaultWardrobe(mountPointId, character.id, wardrobeToProject, wardrobeOptions);
   } catch (err) {
     outcome.action = 'blocked';
     outcome.blockedReason = `populate failed: ${err instanceof Error ? err.message : String(err)}`;

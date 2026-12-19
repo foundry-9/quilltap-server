@@ -157,6 +157,13 @@ Quilltap does not make a backup at the moment you upgrade. Physical backups are 
 
 The desktop app keeps its own note of the newest version that has finished starting on an instance, and will not launch an older one. A new version that fails partway through its startup changes does not update that note, so once you have restored the backup the desktop app will launch the previous version again.
 
+### The first start after an upgrade
+
+A new version of Quilltap brings your databases up to date the first time it starts. Usually this takes a moment. If your instance was created with a much older version, Quilltap 4.20 and later may also rebuild some tables (among them memories, the LLM logs, chat search data and the document stores' records) so they match what a new instance has. Every row is copied unchanged. On a large instance this can add several seconds or more to that one start, and the loading screen says what it is doing.
+
+- A rebuilt table leaves its old space inside the database file, so the files can be larger than before until the next daily tidying reclaims it (see "Daily tidying at startup" below).
+- A table is rebuilt only when the free disk space beside the database is at least twice the size of the table and its indexes. If there is not, Quilltap leaves that table as it is, notes it in the log, starts normally, and tries again at the next start.
+
 ### When startup stops
 
 When startup stops for good (the version floor above, another copy holding the lock, or an error during startup), Quilltap keeps running so it can show you why, but it answers no requests for your data. The startup screen stays up with the reason. Anything else that asks Quilltap for data, such as a script or the `quilltap` command, gets an immediate "Start-up stopped" answer that names the reason. Fix the cause and restart Quilltap.

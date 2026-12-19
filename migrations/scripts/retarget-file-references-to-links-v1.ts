@@ -178,7 +178,9 @@ export const retargetFileReferencesToLinksMigration: Migration = {
       const aliasStep = mountDb ? writeAliases(db, mountDb, index) : null;
       // Asked before the holders are rewritten: afterwards a store-held
       // thumbnail's id is a link id in every holder, and it would look unnamed.
-      const archivedNamedElsewhere = archivedAvatarIdsNamedByHolders(db);
+      // Through the aliases too: a pass cut off after the `characters` holder
+      // committed has already turned a portrait's X into alias(X).
+      const archivedNamedElsewhere = archivedAvatarIdsNamedByHolders(db, readAliases(mountDb));
       const holders = rewriteReferences(db, mountDb, index);
       const archived = retireArchivedAvatarFiles(db, archivedNamedElsewhere);
       const archivedAvatarsCleared = archived.cleared;

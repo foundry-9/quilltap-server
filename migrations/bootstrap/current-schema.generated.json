@@ -294,7 +294,8 @@
     "remove-wardrobe-items-snapshot-v1",
     "drop-resurrected-wardrobe-items-table-v1",
     "drop-resurrected-columns-v1",
-    "rebuild-group-join-tables-not-null-id-v1"
+    "rebuild-group-join-tables-not-null-id-v1",
+    "normalize-upgraded-schema-v1"
   ],
   "databases": {
     "main": {

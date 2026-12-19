@@ -115,6 +115,7 @@ export const STATE_KEYS = [
   'shared_wardrobe_moved_to_general_v1',
   'wardrobe_folder_migrated_v1',
   'fileReferenceRetarget',
+  'fileReferenceSweepArchive',
   'workspaceScopeId',
 ] as const;
 
@@ -329,6 +330,10 @@ export const INSTANCE_SETTING_KEYS: Readonly<Record<InstanceSettingKey, Instance
   // Refactor 4.17 Phase 4: 'done' once `settleLegacyFileReferences` has made
   // a full pass with nothing left to file or rewrite (lib/startup/).
   fileReferenceRetarget: state('json', z.literal('done')),
+  // 4.20 (#721): 'done' once `settleLegacyFileReferences` has filed the rows
+  // whose bytes a 4.4 sweep archived (or found none). From then on a finished
+  // step is not reopened for them, and `drop-files-table-v1` no longer waits.
+  fileReferenceSweepArchive: state('json', z.literal('done')),
   // A random id minted at first read (#663). The browser scopes its saved
   // workspace layout by it, so instances sharing an origin keep their own tabs.
   workspaceScopeId: state('text', z.string()),

@@ -55,6 +55,11 @@ export interface RealInstanceOptions {
    */
   replayChain?: boolean;
   /**
+   * Called with the instance's directory set and empty, before the migration
+   * runner starts: to lay down files a start-up would find there.
+   */
+  beforeMigrations?: (baseDir: string) => void;
+  /**
    * Called when the migration runner has finished and closed its connection,
    * before the backend connects and the repositories create anything.
    */
@@ -79,6 +84,7 @@ export async function startRealInstance(
   // Loaded here rather than at the top so a suite that never starts an
   // instance does not pull in every migration.
   const { migrationRunner } = await import('@/migrations');
+  options.beforeMigrations?.(baseDir);
   const result = await migrationRunner.runMigrations({ replayChain: options.replayChain });
   await migrationRunner.cleanup();
   // A resumable migration's failure is deferred to the next boot, which

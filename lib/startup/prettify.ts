@@ -126,6 +126,7 @@ const PRETTY_LABELS: Record<string, string> = {
   'add-chat-cross-character-vault-reads-field-v1': 'Adding cross-character vault permission to chats',
   'add-whisper-target-field-v1': 'Adding whisper targets to chat messages',
   'add-turn-queue-field-v1': 'Adding the turn queue to chats',
+  'migrate-participant-status-field-v1': 'Noting which guests are present, which stepped out, and which were shown the door',
   'add-scene-state-field-v1': 'Adding scene state tracking to chats',
   'add-silent-message-field-v1': 'Adding silent-message marker to messages',
   'add-established-fact-field-v1': 'Fitting the Salon with a seal for things that are simply so',
@@ -310,6 +311,7 @@ const PRETTY_LABELS: Record<string, string> = {
   'drop-resurrected-wardrobe-items-table-v1': 'Showing the door to a wardrobe ledger that crept back in after hours',
   'drop-resurrected-columns-v1': 'Evicting a few empty pigeonholes that crept back into the character and chat ledgers',
   'rebuild-group-join-tables-not-null-id-v1': 'Rebinding the group rosters so that every entry must sign its name',
+  'normalize-upgraded-schema-v1': 'Refitting the older ledgers to the pattern of the newest, page by careful page',
   'remove-wardrobe-items-snapshot-v1': 'Seeing whether the spare wardrobe ledger may safely go on the fire…',
 
   // Files + storage
@@ -382,6 +384,11 @@ const PRETTY_LABELS: Record<string, string> = {
   'drop-file-permissions-v1': 'Retiring the file-permissions table',
   'convert-scenario-to-scenarios-v1': "Converting character's scenario into scenarios",
 };
+
+/** Whether the pretty-label table holds a curated entry for this raw label. */
+export function hasPrettyLabel(rawLabel: string): boolean {
+  return Object.prototype.hasOwnProperty.call(PRETTY_LABELS, rawLabel);
+}
 
 /**
  * Look up a raw label in the pretty-label table; fall back to humanize() for

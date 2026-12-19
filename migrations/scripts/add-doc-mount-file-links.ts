@@ -37,6 +37,10 @@
  * mount index as it was and the next start runs the whole split again (#718).
  * A blob or document is paired with its file row by exact path, and the
  * split refuses to drop a table when a row of it would not be carried over.
+ * A blob or document with no file row at its path in any case (4.3.x's
+ * `doc_write_blob` and `.qtap` import wrote blobs that way) first gets the
+ * file row 4.3's upload route would have made, so it is carried over with
+ * a link like any other. Only a row whose pairing is ambiguous is refused.
  *
  * Migration ID: add-doc-mount-file-links-v1
  */
@@ -128,11 +132,21 @@ interface ContentKey {
   relativePath: string;
 }
 
+/** A content row no file row was paired with. */
+interface UnmatchedContentRow extends ContentKey {
+  /**
+   * Unclaimed file rows whose path differs from this row's only by case: 0
+   * when no file row is there at all (an orphan, which the split gives a
+   * file row of its own), two or more when the pairing is ambiguous.
+   */
+  freeCandidates: number;
+}
+
 interface ContentOwners {
   /** content row id → the `doc_mount_files` row that mirrors it. */
   owners: Map<string, string>;
   /** Content rows no file row mirrors. */
-  unmatched: ContentKey[];
+  unmatched: UnmatchedContentRow[];
 }
 
 function readContentKeys(db: DatabaseType, table: 'doc_mount_blobs' | 'doc_mount_documents'): ContentKey[] {
@@ -179,7 +193,7 @@ export function assignContentRowsToFiles(
     }
   }
 
-  const unmatched: ContentKey[] = [];
+  const unmatched: UnmatchedContentRow[] = [];
   for (const row of pending) {
     const free = (filesByLoose.get(looseKey(row.mountPointId, row.relativePath)) ?? []).filter(
       (id) => !taken.has(id),
@@ -188,16 +202,190 @@ export function assignContentRowsToFiles(
       owners.set(row.id, free[0]);
       taken.add(free[0]);
     } else {
-      unmatched.push(row);
+      unmatched.push({ ...row, freeCandidates: free.length });
     }
   }
   return { owners, unmatched };
 }
 
+const INSERT_PRE_SPLIT_FILE_SQL =
+  `INSERT INTO "doc_mount_files" (
+     id, mountPointId, relativePath, fileName, fileType, sha256, fileSizeBytes,
+     lastModified, source, folderId, conversionStatus, conversionError,
+     plainTextLength, chunkCount, createdAt, updatedAt
+   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'database', ?, ?, ?, ?, 0, ?, ?)`;
+
+/** The file type 4.3's upload route gave a blob's mirror row (`detectBlobFileType`). */
+function blobMirrorFileType(relativePath: string): 'pdf' | 'docx' | 'blob' {
+  const ext = path.posix.extname(relativePath).toLowerCase();
+  if (ext === '.pdf') return 'pdf';
+  if (ext === '.docx') return 'docx';
+  return 'blob';
+}
+
+/**
+ * Give each orphaned content row (no file row at its path in any case) a
+ * pre-split `doc_mount_files` row and pair it with that row. 4.3.x wrote
+ * such rows as a normal state: `doc_write_blob` and the `.qtap` import
+ * stored a blob without the mirror file row the upload route made, and the
+ * split used to drop them. The new row is pushed onto `allFiles`, so step 2
+ * gives it a link like any other. A row with an ambiguous pairing is left
+ * unmatched for `refuseOnUnmatched`.
+ *
+ * The insert cannot hit the pre-split unique `(mountPointId, relativePath)`
+ * index: an orphan has no file row at its exact path. A file row that is
+ * there anyway was made a moment ago for the other content table's orphan
+ * at the same path, and is shared, unless this table already claims it.
+ *
+ * Returns the number of file rows created.
+ */
+function adoptOrphanedContentRows(
+  db: DatabaseType,
+  table: 'doc_mount_blobs' | 'doc_mount_documents',
+  contentOwners: ContentOwners,
+  allFiles: OldFileRow[],
+): number {
+  const orphans = contentOwners.unmatched.filter((row) => row.freeCandidates === 0);
+  if (orphans.length === 0) return 0;
+
+  const findFileAtPath = db.prepare(
+    `SELECT id FROM "doc_mount_files" WHERE mountPointId = ? AND relativePath = ?`
+  );
+  const insertFile = db.prepare(INSERT_PRE_SPLIT_FILE_SQL);
+  const claimed = new Set(contentOwners.owners.values());
+
+  let readMirror: (id: string) => OldFileRow | undefined;
+  if (table === 'doc_mount_blobs') {
+    const hasExtractedText = hasColumn(db, table, 'extractedText');
+    const hasExtractionError = hasColumn(db, table, 'extractionError');
+    const blobStmt = db.prepare(
+      `SELECT mountPointId, relativePath, sha256, sizeBytes, createdAt, updatedAt,
+              ${hasExtractedText ? 'extractedText' : 'NULL'} AS extractedText,
+              ${hasExtractionError ? 'extractionError' : 'NULL'} AS extractionError
+         FROM "doc_mount_blobs" WHERE id = ?`
+    );
+    readMirror = (id) => {
+      const blob = blobStmt.get(id) as {
+        mountPointId: string; relativePath: string; sha256: string; sizeBytes: number;
+        createdAt: string; updatedAt: string; extractedText: string | null; extractionError: string | null;
+      } | undefined;
+      if (!blob) return undefined;
+      const hasText = !!blob.extractedText;
+      return {
+        id: randomUUID(),
+        mountPointId: blob.mountPointId,
+        relativePath: blob.relativePath,
+        fileName: path.posix.basename(blob.relativePath),
+        fileType: blobMirrorFileType(blob.relativePath),
+        sha256: blob.sha256,
+        fileSizeBytes: blob.sizeBytes,
+        lastModified: blob.updatedAt,
+        source: 'database',
+        folderId: null,
+        conversionStatus: hasText ? 'converted' : 'skipped',
+        conversionError: blob.extractionError ?? null,
+        plainTextLength: hasText ? blob.extractedText!.length : null,
+        chunkCount: 0,
+        createdAt: blob.createdAt,
+        updatedAt: blob.updatedAt,
+      };
+    };
+  } else {
+    const hasFolderId = hasColumn(db, table, 'folderId');
+    const hasLastModified = hasColumn(db, table, 'lastModified');
+    const documentStmt = db.prepare(
+      `SELECT mountPointId, relativePath, fileName, fileType, contentSha256, plainTextLength,
+              LENGTH(CAST(content AS BLOB)) AS byteLength,
+              ${hasFolderId ? 'folderId' : 'NULL'} AS folderId,
+              ${hasLastModified ? 'lastModified' : 'updatedAt'} AS lastModified,
+              createdAt, updatedAt
+         FROM "doc_mount_documents" WHERE id = ?`
+    );
+    readMirror = (id) => {
+      const doc = documentStmt.get(id) as {
+        mountPointId: string; relativePath: string; fileName: string; fileType: string;
+        contentSha256: string; plainTextLength: number; byteLength: number; folderId: string | null;
+        lastModified: string; createdAt: string; updatedAt: string;
+      } | undefined;
+      if (!doc) return undefined;
+      // The mirror the 4.3.x `.qtap` import made for an imported document.
+      return {
+        id: randomUUID(),
+        mountPointId: doc.mountPointId,
+        relativePath: doc.relativePath,
+        fileName: doc.fileName,
+        fileType: doc.fileType,
+        sha256: doc.contentSha256,
+        fileSizeBytes: doc.byteLength,
+        lastModified: doc.lastModified,
+        source: 'database',
+        folderId: doc.folderId,
+        conversionStatus: 'converted',
+        conversionError: null,
+        plainTextLength: doc.plainTextLength,
+        chunkCount: 0,
+        createdAt: doc.createdAt,
+        updatedAt: doc.updatedAt,
+      };
+    };
+  }
+
+  let created = 0;
+  const adopted = new Set<string>();
+  for (const orphan of orphans) {
+    const existing = findFileAtPath.get(orphan.mountPointId, orphan.relativePath) as { id: string } | undefined;
+    if (existing) {
+      if (claimed.has(existing.id)) continue;
+      logger.debug('Pairing an orphaned content row with the file row made for its path', {
+        context: `migration.${MIGRATION_ID}`,
+        table,
+        contentId: orphan.id,
+        fileId: existing.id,
+        mountPointId: orphan.mountPointId,
+        relativePath: orphan.relativePath,
+      });
+      contentOwners.owners.set(orphan.id, existing.id);
+      claimed.add(existing.id);
+      adopted.add(orphan.id);
+      continue;
+    }
+
+    const mirror = readMirror(orphan.id);
+    if (!mirror) continue;
+    insertFile.run(
+      mirror.id, mirror.mountPointId, mirror.relativePath, mirror.fileName, mirror.fileType,
+      mirror.sha256, mirror.fileSizeBytes, mirror.lastModified, mirror.folderId,
+      mirror.conversionStatus, mirror.conversionError, mirror.plainTextLength,
+      mirror.createdAt, mirror.updatedAt,
+    );
+    allFiles.push(mirror);
+    contentOwners.owners.set(orphan.id, mirror.id);
+    claimed.add(mirror.id);
+    adopted.add(orphan.id);
+    created += 1;
+    logger.debug('Created a file row for a content row that had none', {
+      context: `migration.${MIGRATION_ID}`,
+      table,
+      contentId: orphan.id,
+      fileId: mirror.id,
+      mountPointId: mirror.mountPointId,
+      relativePath: mirror.relativePath,
+      fileType: mirror.fileType,
+      conversionStatus: mirror.conversionStatus,
+    });
+  }
+
+  contentOwners.unmatched = contentOwners.unmatched.filter((row) => !adopted.has(row.id));
+  return created;
+}
+
 /**
  * A content row with no file row would be left out of the rebuilt table and
- * destroyed by the drop. Stop before anything is dropped; the transaction
- * rolls back and the mount index is left as it was.
+ * destroyed by the drop. Orphans have been given file rows by now
+ * (`adoptOrphanedContentRows`), so what reaches this is a row whose pairing
+ * is ambiguous: more than one file row whose path differs from its only by
+ * case. Stop before anything is dropped; the transaction rolls back and the
+ * mount index is left as it was.
  */
 function refuseOnUnmatched(table: string, owners: ContentOwners | null): void {
   if (!owners || owners.unmatched.length === 0) return;
@@ -313,6 +501,7 @@ export const addDocMountFileLinksMigration: Migration = {
     let chunksRekeyed = 0;
     let documentsRekeyed = 0;
     let blobsRekeyed = 0;
+    let filesCreated = 0;
 
     try {
       // ============================================================================
@@ -369,9 +558,6 @@ export const addDocMountFileLinksMigration: Migration = {
 
       if (filesHasMountPointId) {
         const splitTx = db.transaction(() => {
-        const totalRow = db.prepare('SELECT COUNT(*) AS n FROM "doc_mount_files"').get() as { n: number };
-        const totalFiles = totalRow?.n ?? 0;
-
         const allFiles = db.prepare(
           `SELECT id, mountPointId, relativePath, fileName, fileType, sha256,
                   fileSizeBytes, lastModified, source, folderId,
@@ -392,8 +578,18 @@ export const addDocMountFileLinksMigration: Migration = {
         const documentOwners = documentsPreSplit
           ? assignContentRowsToFiles(allFiles, readContentKeys(db, 'doc_mount_documents'))
           : null;
+        // A blob or document with no file row at all gets the one 4.3.x
+        // would have made; documents first, so a blob at the same path
+        // shares the document's row.
+        if (documentOwners) {
+          filesCreated += adoptOrphanedContentRows(db, 'doc_mount_documents', documentOwners, allFiles);
+        }
+        if (blobOwners) {
+          filesCreated += adoptOrphanedContentRows(db, 'doc_mount_blobs', blobOwners, allFiles);
+        }
         refuseOnUnmatched('doc_mount_blobs', blobOwners);
         refuseOnUnmatched('doc_mount_documents', documentOwners);
+        const totalFiles = allFiles.length;
 
         const blobIdByFileId = new Map<string, string>();
         if (blobOwners) {
@@ -639,9 +835,11 @@ export const addDocMountFileLinksMigration: Migration = {
 
       const message =
         `Created ${linksCreated} link row(s)${linksReused > 0 ? `, kept ${linksReused} from an earlier run` : ''}; ` +
-        `rekeyed ${chunksRekeyed} chunk(s), ${documentsRekeyed} document(s), ${blobsRekeyed} blob(s)`;
+        `rekeyed ${chunksRekeyed} chunk(s), ${documentsRekeyed} document(s), ${blobsRekeyed} blob(s)` +
+        (filesCreated > 0 ? `; made ${filesCreated} file row(s) for content that had none` : '');
       logger.info(message, {
         context: `migration.${MIGRATION_ID}`,
+        filesCreated,
         linksCreated,
         linksReused,
         chunksRekeyed,

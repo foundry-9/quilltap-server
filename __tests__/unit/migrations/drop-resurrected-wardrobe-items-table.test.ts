@@ -87,6 +87,21 @@ describe('drop-resurrected-wardrobe-items-table-v1', () => {
     expect(wardrobeObjects()).toEqual([]);
   });
 
+  it('changes nothing when run a second time', async () => {
+    createResurrectedTable();
+    recordOriginalDrop();
+    await migration.run();
+    const schema = () => db.prepare(`SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name`).all();
+    const before = schema();
+
+    const second = await migration.run();
+
+    expect(second.success).toBe(true);
+    expect(second.itemsAffected).toBe(0);
+    expect(schema()).toEqual(before);
+    expect(wardrobeObjects()).toEqual([]);
+  });
+
   it('lets the snapshot removal stop waiting once the table is gone', async () => {
     createResurrectedTable();
     recordOriginalDrop();

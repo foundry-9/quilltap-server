@@ -42,7 +42,7 @@ jest.mock('@/lib/database/backends/sqlite/mount-index-client', () => ({
   getRawMountIndexDatabase: jest.fn(() => null),
 }))
 jest.mock('@/lib/instance-settings/restore-rows', () => ({
-  restoreInstanceSettingRows: jest.fn(async () => ({ written: 0, kept: 0, failed: [] })),
+  restoreInstanceSettingRows: jest.fn(async () => ({ written: 0, kept: 0, skippedState: 0, failed: [] })),
 }))
 jest.mock('@/lib/llm/connection-profile-legacy-fields', () => {
   const actual = jest.requireActual('@/lib/llm/connection-profile-legacy-fields')

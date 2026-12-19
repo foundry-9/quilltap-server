@@ -55,10 +55,15 @@
  * not be read. A row whose bytes are gone, a malformed alias, a refused
  * project store or folder are settled as they are. When a full pass ends with
  * no such failure it records `fileReferenceRetarget: "done"` in
- * `instance_settings`, and later boots return at once, unless a retired row
- * with no link still has bytes in a sweep archive: an instance that finished
- * this step before the archives were read (4.17 to 4.19) runs one more pass
- * for them, and the `files` table's drop waits for it. Everything it does is
+ * `instance_settings`, and with it `fileReferenceSweepArchive: "done"`, the
+ * archive pass's own one-time marker; later boots return at once. An
+ * instance that finished this step before the archives were read (4.17 to
+ * 4.19) has the first and not the second: while a retired row with no link
+ * still has bytes in a sweep archive it runs one more pass that files only
+ * those rows (never a row whose file the user has deleted since), and the
+ * `files` table's drop waits for the marker; with no such row the marker is
+ * recorded at once. Once it is set the step is never reopened, so a
+ * recovered file the user deletes stays deleted. Everything it does is
  * idempotent: a row with a live alias is not filed again (its link is given
  * any meta or fact a cut-off pass left out), bytes already in the target
  * store are aliased rather than written again, and a value that is already a
@@ -71,7 +76,12 @@ import { createHash } from 'crypto';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import { getErrorMessage } from '@/lib/error-utils';
-import { isFileReferenceRetargetDone, markFileReferenceRetargetDone } from '@/lib/instance-settings';
+import {
+  isFileReferenceRetargetDone,
+  isFileReferenceSweepArchiveDone,
+  markFileReferenceRetargetDone,
+  markFileReferenceSweepArchiveDone,
+} from '@/lib/instance-settings';
 import { requireMainDb } from '@/lib/database/repositories/main-db';
 import { likelyLinkOf } from '@/lib/file-storage/legacy-row-link';
 import { addLinkMetaForFileRow } from '@/lib/files/row-link-meta';
@@ -181,8 +191,9 @@ function sweepArchivedKeysOf(rows: readonly LegacyFileRow[]): Map<string, string
 
 /**
  * Whether a retired row with no live link still has bytes in a sweep
- * archive: work for one more pass on an instance that already finished the
- * step. Reads the links only when some row has archived bytes.
+ * archive: work for one more pass on an instance that finished the step
+ * before its archive pass was recorded. Reads the links only when some row
+ * has archived bytes.
  */
 async function hasUnfiledSweepArchivedRows(): Promise<boolean> {
   const archived = sweepArchivedKeysOf(readLiveLegacyFileRows().rows.filter(isDiskKeyedRow));
@@ -607,11 +618,16 @@ async function storedReferencesAmong(
  * when a stored reference names it, so the reference can be rewritten; a
  * stray nothing references is the Files page's stray tool's to decide,
  * unless its bytes are in a sweep archive, which that tool never reads.
+ * `archivesOnly` (a finished step reopened for its archive pass): only the
+ * rows with no live link whose bytes are in a sweep archive; any other row
+ * with no link was filed by the finished step and since deleted by the user,
+ * or left by it, and is not filed again.
  */
 async function fileDiskKeyedRows(
   repos: RepositoryContainer,
   mounts: readonly VaultFolderMount[],
   result: SettleLegacyFileReferencesResult,
+  archivesOnly: boolean,
 ): Promise<void> {
   const diskKeyed = readLiveLegacyFileRows().rows.filter(isDiskKeyedRow);
   if (diskKeyed.length === 0) return;
@@ -621,16 +637,21 @@ async function fileDiskKeyedRows(
   const claimed = new Set(aliases.map(a => a.linkId));
   const projectIds = new Set((await repos.projects.findAllRawOrThrow()).map(p => p.id));
   const archivedKeys = sweepArchivedKeysOf(diskKeyed.filter(row => !aliasOf.has(row.id)));
-  const strays = diskKeyed.filter(row => isLoose(row) && !aliasOf.has(row.id) && !archivedKeys.has(row.id));
-  const referencedStrays = strays.length > 0
-    ? await storedReferencesAmong(repos, new Set(strays.map(row => row.id)), mounts)
-    : new Set<string>();
-  const rows = diskKeyed.filter(row => !isLoose(row) || aliasOf.has(row.id) || referencedStrays.has(row.id) || archivedKeys.has(row.id));
-  result.straysLeft = diskKeyed.length - rows.length;
+  let rows: LegacyFileRow[];
+  if (archivesOnly) {
+    rows = diskKeyed.filter(row => archivedKeys.has(row.id));
+  } else {
+    const strays = diskKeyed.filter(row => isLoose(row) && !aliasOf.has(row.id) && !archivedKeys.has(row.id));
+    const referencedStrays = strays.length > 0
+      ? await storedReferencesAmong(repos, new Set(strays.map(row => row.id)), mounts)
+      : new Set<string>();
+    rows = diskKeyed.filter(row => !isLoose(row) || aliasOf.has(row.id) || referencedStrays.has(row.id) || archivedKeys.has(row.id));
+    result.straysLeft = diskKeyed.length - rows.length;
+  }
   logger.debug('Disk-keyed file rows to file', {
+    archivesOnly,
     diskKeyed: diskKeyed.length,
     alreadyAliased: rows.filter(r => aliasOf.has(r.id)).length,
-    straysReferenced: referencedStrays.size,
     straysLeft: result.straysLeft,
     inSweepArchives: archivedKeys.size,
   });
@@ -1029,12 +1050,23 @@ async function stage(
 
 export async function settleLegacyFileReferences(): Promise<SettleLegacyFileReferencesResult> {
   const result = emptyResult();
+  // A finished step reopened for the rows a 4.4 sweep archived (#721) files
+  // only those rows.
+  let archivesOnly = false;
   if (await isFileReferenceRetargetDone()) {
-    if (!(await hasUnfiledSweepArchivedRows())) {
+    if (await isFileReferenceSweepArchiveDone()) {
       logger.debug('Stored-file references already settled; nothing to do');
       return { ...result, alreadyDone: true };
     }
-    logger.info('Stored-file references were settled, but some retired rows\' bytes are in a sweep archive; settling again to file them');
+    if (!(await hasUnfiledSweepArchivedRows())) {
+      // Nothing in a sweep archive is waiting: record the archive pass, so a
+      // file the user deletes from now on is never filed again.
+      await markFileReferenceSweepArchiveDone();
+      logger.debug('Stored-file references already settled, and no retired row waits in a sweep archive; recorded the archive pass');
+      return { ...result, alreadyDone: true };
+    }
+    archivesOnly = true;
+    logger.info('Stored-file references were settled, but some retired rows\' bytes are in a sweep archive; settling again to file only those');
   }
   if (!isMigrationRecordedIn(requireMainDb('Settling legacy file references'), RETARGET_MIGRATION_ID)) {
     logger.info('Waiting for the reference migration to finish before settling legacy file references', {
@@ -1051,7 +1083,7 @@ export async function settleLegacyFileReferences(): Promise<SettleLegacyFileRefe
     logger.warn('Could not list the item folder stores; item pictures wait for the next boot', { error: getErrorMessage(error) });
     return [] as VaultFolderMount[];
   });
-  await stage('file disk-keyed rows', result, () => fileDiskKeyedRows(repos, itemMounts, result));
+  await stage('file disk-keyed rows', result, () => fileDiskKeyedRows(repos, itemMounts, result, archivesOnly));
 
   const r = await liveAliasRetargeter(repos).catch((error: unknown) => {
     result.errors++;
@@ -1068,6 +1100,7 @@ export async function settleLegacyFileReferences(): Promise<SettleLegacyFileRefe
 
   if (result.errors === 0) {
     await markFileReferenceRetargetDone();
+    await markFileReferenceSweepArchiveDone();
     result.done = true;
   }
   if (result.archivedNotFiled > 0) {
@@ -1092,6 +1125,7 @@ export async function settleLegacyFileReferences(): Promise<SettleLegacyFileRefe
     archivedVaultsSkipped: result.archivedVaultsSkipped,
     folderStoresSkipped: result.folderStoresSkipped,
     errors: result.errors,
+    archivesOnly,
     done: result.done,
   });
   return result;

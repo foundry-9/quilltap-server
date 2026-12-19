@@ -23,6 +23,23 @@ import {
   getSQLiteTableColumns,
 } from '../lib/database-utils';
 
+const LOG_CONTEXT = 'migration.add-chat-danger-classification-fields';
+
+/** Every column this migration adds, with its definition. */
+const COLUMNS: ReadonlyArray<readonly [name: string, definition: string]> = [
+  ['isDangerousChat', 'INTEGER DEFAULT NULL'],
+  ['dangerScore', 'REAL DEFAULT NULL'],
+  ['dangerCategories', "TEXT DEFAULT '[]'"],
+  ['dangerClassifiedAt', 'TEXT DEFAULT NULL'],
+  ['dangerClassifiedAtMessageCount', 'INTEGER DEFAULT NULL'],
+];
+
+/** The columns of {@link COLUMNS} the chats table lacks. */
+function missingColumns(): Array<readonly [string, string]> {
+  const present = new Set(getSQLiteTableColumns('chats').map((col) => col.name));
+  return COLUMNS.filter(([name]) => !present.has(name));
+}
+
 /**
  * Add Chat Danger Classification Fields Migration
  */
@@ -43,10 +60,16 @@ export const addChatDangerClassificationFieldsMigration: Migration = {
       return false;
     }
 
-    const columns = getSQLiteTableColumns('chats');
-    const columnNames = columns.map((col) => col.name);
-
-    return !columnNames.includes('isDangerousChat');
+    // Any column, not only the first: a run cut off between two ALTERs left
+    // the rest missing, and a check on the first alone never finished them.
+    const missing = missingColumns();
+    if (missing.length > 0) {
+      logger.debug('chats table lacks danger classification columns', {
+        context: LOG_CONTEXT,
+        missing: missing.map(([name]) => name),
+      });
+    }
+    return missing.length > 0;
   },
 
   async run(): Promise<MigrationResult> {
@@ -57,48 +80,15 @@ export const addChatDangerClassificationFieldsMigration: Migration = {
       const db = getSQLiteDatabase();
 
       if (sqliteTableExists('chats')) {
-        const chatColumns = getSQLiteTableColumns('chats');
-        const chatColumnNames = chatColumns.map((col) => col.name);
-
-        if (!chatColumnNames.includes('isDangerousChat')) {
-          db.exec(`ALTER TABLE "chats" ADD COLUMN "isDangerousChat" INTEGER DEFAULT NULL`);
-          columnsAdded++;
-          logger.info('Added isDangerousChat column to chats table', {
-            context: 'migration.add-chat-danger-classification-fields',
-          });
-        }
-
-        if (!chatColumnNames.includes('dangerScore')) {
-          db.exec(`ALTER TABLE "chats" ADD COLUMN "dangerScore" REAL DEFAULT NULL`);
-          columnsAdded++;
-          logger.info('Added dangerScore column to chats table', {
-            context: 'migration.add-chat-danger-classification-fields',
-          });
-        }
-
-        if (!chatColumnNames.includes('dangerCategories')) {
-          db.exec(`ALTER TABLE "chats" ADD COLUMN "dangerCategories" TEXT DEFAULT '[]'`);
-          columnsAdded++;
-          logger.info('Added dangerCategories column to chats table', {
-            context: 'migration.add-chat-danger-classification-fields',
-          });
-        }
-
-        if (!chatColumnNames.includes('dangerClassifiedAt')) {
-          db.exec(`ALTER TABLE "chats" ADD COLUMN "dangerClassifiedAt" TEXT DEFAULT NULL`);
-          columnsAdded++;
-          logger.info('Added dangerClassifiedAt column to chats table', {
-            context: 'migration.add-chat-danger-classification-fields',
-          });
-        }
-
-        if (!chatColumnNames.includes('dangerClassifiedAtMessageCount')) {
-          db.exec(`ALTER TABLE "chats" ADD COLUMN "dangerClassifiedAtMessageCount" INTEGER DEFAULT NULL`);
-          columnsAdded++;
-          logger.info('Added dangerClassifiedAtMessageCount column to chats table', {
-            context: 'migration.add-chat-danger-classification-fields',
-          });
-        }
+        const missing = missingColumns();
+        // One transaction: every column lands, or none does.
+        db.transaction(() => {
+          for (const [name, definition] of missing) {
+            db.exec(`ALTER TABLE "chats" ADD COLUMN "${name}" ${definition}`);
+            logger.info(`Added ${name} column to chats table`, { context: LOG_CONTEXT });
+          }
+        })();
+        columnsAdded = missing.length;
       }
 
       const durationMs = Date.now() - startTime;

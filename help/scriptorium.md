@@ -142,6 +142,7 @@ To see a Markdown document as a reader would, click **Read** (the eye) at the ri
 - If a character edits the document while you are reading, the change appears in place.
 - If a character points to a passage with `doc_focus` while you are reading, the editor shows it when you go back. Source view works the same way.
 - Links to other files (`[[wikilinks]]` and relative links) are shown, but do not open anything from the reading view. Open the file from the store browser instead.
+- Links to web pages and email addresses open in a new tab, so the document stays open.
 - Quilltap does not remember the choice. A document always opens in the editor.
 
 ### Rename and delete

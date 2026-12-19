@@ -49,6 +49,8 @@ Click a file's name, or choose **Open** from its **⋮** menu. The file opens in
 
 You cannot change a file in the viewer. To edit a text document, open it in Document Mode (the side-by-side editor in the Salon, also available from **Library** then **Open Document…**), or ask a character to edit it with the [document tools](document-editing-tools.md).
 
+In a Markdown file, a link to a web page or an email address opens in a new tab, so the viewer stays open.
+
 Mathematical notation in Markdown files is displayed as formulas. See [Mathematical Notation](math-notation.md).
 
 Diagram blocks (`mermaid`, `dot`, `graphviz` and `svg`) in Markdown files are drawn as pictures, in the **Clean** style, with the same buttons and full-window viewer as in the Salon. See [Diagrams](diagrams.md).

@@ -1183,5 +1183,9 @@ module.exports = [
   {
     "id": "rebuild-group-join-tables-not-null-id-v1",
     "description": "Rebuild the group join tables with the NOT NULL id a new instance has (#767)"
+  },
+  {
+    "id": "normalize-upgraded-schema-v1",
+    "description": "Rebuild tables whose columns differ from a new instance's, respell indexes, drop quilltap_meta and idx_doc_mount_folders_mp"
   }
 ];

@@ -11,8 +11,8 @@
  *
  * SQLite cannot add NOT NULL to a column in place, so each table is rebuilt
  * in one transaction: renamed aside, created again under the generated
- * statement, its rows copied, the old one dropped, and its four indexes made
- * again. A table holding a row with a NULL id is left alone and logged (no
+ * statement, its rows copied, the old one dropped, and its three explicit
+ * indexes made again (the primary key's autoindex comes with the new table). A table holding a row with a NULL id is left alone and logged (no
  * row is thrown away to tidy up); so is one whose columns are not the five
  * expected. The statements are frozen here as the generated DDL wrote them
  * in 4.20, so the rebuilt table matches a new instance's.
@@ -107,7 +107,8 @@ export const rebuildGroupJoinTablesNotNullIdMigration: Migration = {
   description: 'Rebuild group_doc_mount_links and group_character_members with the NOT NULL id a new instance has',
   introducedInVersion: '4.20.0',
   dependsOn: ['create-group-join-tables-v1'],
-  // A failed rebuild waits for the next start rather than stopping this one.
+  // Safe as resumable: each table's rebuild is one transaction, so a failure
+  // rolls back to the old, working table and `shouldRun` stays true for the next start.
   resumable: true,
 
   async shouldRun(): Promise<boolean> {

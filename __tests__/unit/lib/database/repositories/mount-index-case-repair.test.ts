@@ -197,6 +197,30 @@ describe('ensureFolderNocaseUniqueIndex', () => {
     expect(indexExists(db, 'idx_doc_mount_folders_mp_parent_name')).toBe(false);
   });
 
+  it('renames a colliding child under its parent\'s new name when the parent also collided', () => {
+    db = freshDb();
+    insertFolder(db, 'keep', null, 'Lore', 'Lore', '2024-01-01T00:00:00.000Z');
+    insertFolder(db, 'lose', null, 'lore', 'lore', '2024-02-01T00:00:00.000Z');
+    insertFolder(db, 'child-keep', 'lose', 'a', 'lore/a', '2024-03-01T00:00:00.000Z');
+    insertFolder(db, 'child-lose', 'lose', 'A', 'lore/A', '2024-04-01T00:00:00.000Z');
+    insertLink(db, 'l1', 'lore/A/x.md', 'child-lose', '2024-05-01T00:00:00.000Z');
+
+    ensureFolderNocaseUniqueIndex(db);
+
+    const paths = Object.fromEntries(
+      (db.prepare(`SELECT id, path FROM doc_mount_folders`).all() as Array<{ id: string; path: string }>)
+        .map(r => [r.id, r.path])
+    );
+    expect(paths).toEqual({
+      keep: 'Lore',
+      lose: 'lore (2)',
+      'child-keep': 'lore (2)/a',
+      'child-lose': 'lore (2)/A (2)',
+    });
+    expect(db.prepare(`SELECT relativePath FROM doc_mount_file_links WHERE id = 'l1'`).get())
+      .toEqual({ relativePath: 'lore (2)/A (2)/x.md' });
+  });
+
   it('enforces case-insensitive sibling uniqueness afterwards, scoped to the parent', () => {
     db = freshDb();
     insertFolder(db, 'a', null, 'Lore', 'Lore', '2024-01-01T00:00:00.000Z');

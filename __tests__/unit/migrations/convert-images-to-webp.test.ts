@@ -141,6 +141,55 @@ describe('convert-images-to-webp-v1', () => {
     expect(row('webp')).toMatchObject({ storageKey: 'proj/cover.webp', sha256: 'sha-webp' });
   });
 
+  describe('a run cut off between writing the .webp and updating the row', () => {
+    const webpFiles = () => fs.readdirSync(path.join(filesDir, 'proj')).filter(name => name.endsWith('.webp')).sort();
+
+    it('takes back the .webp a killed run left with no row, rather than write cover (2).webp', async () => {
+      const png = await solid('png', [255, 0, 0]);
+      addFile('png', 'proj/cover.png', 'image/png', png);
+      // The killed run's step 7: the .webp is on disk, the row still names the PNG.
+      fs.writeFileSync(path.join(filesDir, 'proj/cover.webp'), await convertBufferToWebP(png));
+
+      const result = await migration.run();
+
+      expect(result.success).toBe(true);
+      expect(row('png')).toMatchObject({ storageKey: 'proj/cover.webp', mimeType: 'image/webp' });
+      expect(webpFiles()).toEqual(['cover.webp']);
+      expect(fs.existsSync(path.join(filesDir, 'proj/cover.png'))).toBe(false);
+    });
+
+    it('removes the .webp when the row update throws, and the retry writes the plain name', async () => {
+      addFile('png', 'proj/cover.png', 'image/png', await solid('png', [255, 0, 0]));
+      const { executeSQLite } = jest.requireMock('../../../migrations/lib/database-utils') as { executeSQLite: jest.Mock };
+      executeSQLite.mockImplementationOnce(() => {
+        throw new Error('SQLITE_FULL: database or disk is full');
+      });
+
+      const first = await migration.run();
+
+      expect(first.success).toBe(false);
+      expect(row('png')).toMatchObject({ storageKey: 'proj/cover.png', mimeType: 'image/png' });
+      expect(webpFiles()).toEqual([]);
+
+      const retry = await migration.run();
+
+      expect(retry.success).toBe(true);
+      expect(row('png').storageKey).toBe('proj/cover.webp');
+      expect(webpFiles()).toEqual(['cover.webp']);
+    });
+
+    it('still never takes a .webp no row holds whose bytes differ', async () => {
+      addFile('png', 'proj/cover.png', 'image/png', await solid('png', [255, 0, 0]));
+      const stray = await solid('webp', [0, 255, 0]);
+      fs.writeFileSync(path.join(filesDir, 'proj/cover.webp'), stray);
+
+      await migration.run();
+
+      expect(row('png').storageKey).toBe('proj/cover (2).webp');
+      expect(fs.readFileSync(path.join(filesDir, 'proj/cover.webp')).equals(stray)).toBe(true);
+    });
+  });
+
   it('keeps every frame of an animated GIF', async () => {
     // Three opaque frames of different colours.
     const frame = (r: number, g: number, b: number) =>

@@ -42,8 +42,12 @@
  *   bytes are a stray for the stray-file tool. Until then it may still be
  *   filed and aliased (an instance upgraded straight from before 4.17).
  *   One whose bytes a 4.4 sweep archived (`sweep-archives.ts`, #721) is not
- *   accounted for until it has a link, whether or not the filing has
- *   finished: the start-up filing runs again for it;
+ *   accounted for until it has a link or the start-up filing has recorded
+ *   its archive pass (`fileReferenceSweepArchive: "done"`), whether or not
+ *   the filing itself has finished: the start-up filing runs again for it.
+ *   After that marker a row left without a link (one the filing could not
+ *   parse even repaired, or one whose recovered file the user deleted) is
+ *   accounted for; its archived bytes stay on disk;
  * - **no key** — always.
  *
  * @module migrations/lib/file-row-facts-sql
@@ -92,15 +96,17 @@ const LOG_CONTEXT = 'migrations.file-row-facts-sql';
 
 /** The instance setting the start-up filing records when it has finished. */
 const RETARGET_DONE_KEY = 'fileReferenceRetarget';
+/** The instance setting the start-up filing records when it has filed the rows a 4.4 sweep archived (#721). */
+const SWEEP_ARCHIVE_DONE_KEY = 'fileReferenceSweepArchive';
 
 function tableExists(db: DatabaseType, table: string): boolean {
   return !!db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(table);
 }
 
-/** Whether the start-up filing of loose pre-4.17 files has finished (`fileReferenceRetarget: "done"`). */
-export function isRetargetDone(mainDb: DatabaseType): boolean {
+/** Whether a one-time marker of the start-up filing holds `"done"`. */
+function isFilingMarkerDone(mainDb: DatabaseType, key: string): boolean {
   if (!tableExists(mainDb, 'instance_settings')) return false;
-  const row = mainDb.prepare('SELECT value FROM instance_settings WHERE key = ?').get(RETARGET_DONE_KEY) as
+  const row = mainDb.prepare('SELECT value FROM instance_settings WHERE key = ?').get(key) as
     | { value: string }
     | undefined;
   if (!row) return false;
@@ -109,6 +115,19 @@ export function isRetargetDone(mainDb: DatabaseType): boolean {
   } catch {
     return row.value === 'done';
   }
+}
+
+/** Whether the start-up filing of loose pre-4.17 files has finished (`fileReferenceRetarget: "done"`). */
+export function isRetargetDone(mainDb: DatabaseType): boolean {
+  return isFilingMarkerDone(mainDb, RETARGET_DONE_KEY);
+}
+
+/**
+ * Whether the start-up filing has filed the rows whose bytes a 4.4 sweep
+ * archived, or found none (`fileReferenceSweepArchive: "done"`, #721).
+ */
+export function isSweepArchiveFilingDone(mainDb: DatabaseType): boolean {
+  return isFilingMarkerDone(mainDb, SWEEP_ARCHIVE_DONE_KEY);
 }
 
 /** Each link's facts state, for the links the rows map to. */
@@ -468,7 +487,7 @@ export interface FileRowAccounting {
     archiveWithoutSidecar: number;
     /** A disk-keyed row with bytes, no live link, while the start-up filing has not finished. */
     looseNotYetFiled: number;
-    /** A disk-keyed row with no live link whose bytes a 4.4 sweep archived (#721): the start-up filing files it. */
+    /** A disk-keyed row with no live link whose bytes a 4.4 sweep archived (#721), until the start-up filing records its archive pass. */
     sweepArchivedNotYetFiled: number;
     /** A `mount-blob:` row while the mount-index database is missing: no link can be read. */
     noMountIndex: number;
@@ -487,6 +506,7 @@ export function accountFileRows(
   const live = readLiveLinkIds(mountDb);
   const aliases = readAliases(mountDb);
   const retargetDone = isRetargetDone(mainDb);
+  const sweepArchiveDone = isSweepArchiveFilingDone(mainDb);
   const archivedVaults = readArchivedVaults(mainDb);
   const carriedByBundle = new Map<string, Set<string> | null>();
   const carriedIn = (bundleId: string): Set<string> | null => {
@@ -528,11 +548,11 @@ export function accountFileRows(
     if (!storageKey) continue;
     if (mountDb && linkIdOfRow(row, live, aliases)) continue;
     if (!retargetDone && diskBytesExist(filesDir, storageKey)) out.reasons.looseNotYetFiled++;
-    else if (findSweepArchivedKey(filesDir, storageKey)) out.reasons.sweepArchivedNotYetFiled++;
+    else if (!sweepArchiveDone && findSweepArchivedKey(filesDir, storageKey)) out.reasons.sweepArchivedNotYetFiled++;
   }
   const r = out.reasons;
   out.unaccounted = r.looseNotYetFiled + r.sweepArchivedNotYetFiled + r.noMountIndex;
   out.awaitingLastPass = r.archiveWithoutSidecar + r.archivedVaultRowNotCarried;
-  logger.debug('Accounted for retired file rows', { context: LOG_CONTEXT, ...out, retargetDone });
+  logger.debug('Accounted for retired file rows', { context: LOG_CONTEXT, ...out, retargetDone, sweepArchiveDone });
   return out;
 }

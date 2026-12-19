@@ -391,6 +391,27 @@ describe('retarget-file-references-to-links-v1', () => {
     expect(one('SELECT id FROM files WHERE id = ?', 'file-held-thumb')).toEqual({ id: 'file-held-thumb' });
   });
 
+  it('keeps that thumbnail when a pass cut off after the characters holder is resumed', async () => {
+    seedContent('c-held-thumb', [{ id: 'link-held-thumb', path: 'images/held-thumb.webp', createdAt: at(70) }]);
+    seedRow('file-held-thumb', { content: 'c-held-thumb', name: 'held-thumb.webp', createdAt: at(70), mountLinkId: 'link-held-thumb' });
+    mainDb.prepare('INSERT INTO characters VALUES (?, ?, ?, ?, ?)').run('char-archived', null, '[]', null, 'file-held-thumb');
+    mainDb.prepare('INSERT INTO characters VALUES (?, ?, ?, ?, ?)').run('char-portrait', 'file-held-thumb', '[]', null, null);
+    // Cut the first pass off in a later holder's transaction (a full disk, a quit).
+    mainDb.exec(`CREATE TRIGGER cut_off BEFORE UPDATE ON chat_messages BEGIN SELECT RAISE(ABORT, 'cut off'); END;`);
+
+    expect((await migration.run()).success).toBe(false);
+    // The characters holder had committed; the thumbnail column had not been retired.
+    expect(one('SELECT defaultImageId FROM characters WHERE id = ?', 'char-portrait')).toEqual({ defaultImageId: 'link-held-thumb' });
+    expect(one('SELECT archivedAvatarFileId FROM characters WHERE id = ?', 'char-archived')).toEqual({ archivedAvatarFileId: 'file-held-thumb' });
+    expect(await migration.shouldRun()).toBe(true);
+
+    mainDb.exec('DROP TRIGGER cut_off');
+    expect((await migration.run()).success).toBe(true);
+
+    expect(one('SELECT archivedAvatarFileId FROM characters WHERE id = ?', 'char-archived')).toEqual({ archivedAvatarFileId: null });
+    expect(one('SELECT id FROM files WHERE id = ?', 'file-held-thumb')).toEqual({ id: 'file-held-thumb' });
+  });
+
   describe('more matching cases', () => {
     beforeEach(() => {
       // A recorded link that now holds other bytes: the row falls to inference.

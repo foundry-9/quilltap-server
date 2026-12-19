@@ -1,6 +1,6 @@
 {
   "name": "@foundry-9/quilltap",
-  "version": "4.20.0-dev.117",
+  "version": "4.20.0-dev.118",
   "private": true,
   "author": {
     "name": "Charles Sebold",
@@ -70,8 +70,8 @@
     "@lexical/selection": "^0.54.0",
     "@lexical/table": "^0.54.0",
     "@mermaid-js/plugin-hand-drawn": "^13.0.0",
-    "@tanstack/react-query": "^5.108.8",
-    "@tanstack/react-query-devtools": "^5.108.8",
+    "@tanstack/react-query": "^5.108.9",
+    "@tanstack/react-query-devtools": "^5.108.9",
     "@tanstack/react-virtual": "^3.15.4",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-serialize": "^0.14.0",
@@ -120,11 +120,11 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@anthropic-ai/sdk": "^1.22.0",
+    "@anthropic-ai/sdk": "^1.23.0",
     "@jest/globals": "^30.3.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@tailwindcss/postcss": "^4.3.5",
-    "@tanstack/eslint-plugin-query": "^5.108.8",
+    "@tanstack/eslint-plugin-query": "^5.108.9",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.15",

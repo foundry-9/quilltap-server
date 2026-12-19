@@ -8,7 +8,8 @@
 #   all            keep nothing; if the `dev` dist-tag points at a doomed version, remove it first
 #   --keep V       keep this version too (the tag /remove-old-dev-tags kept); repeatable
 #
-# In the default mode, whatever the `dev` dist-tag points at is always kept.
+# In the default mode, whatever the `dev` dist-tag points at is always kept. It stops
+# if npm cannot be read, or reports no dev tag for the dev label and no --keep is given.
 # Bare X.Y.Z versions, the `latest` dist-tag and the other label are never touched.
 #
 # Run it yourself, in a real terminal, signed in with `npm login`. npm asks for a
@@ -29,7 +30,7 @@ while [ $# -gt 0 ]; do
     dev|bugfix) LABEL="$1" ;;
     all) MODE=all ;;
     --keep) shift; KEEP_VERSIONS="$KEEP_VERSIONS ${1:?--keep needs a version}" ;;
-    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Unknown argument: $1 (try --help)" >&2; exit 2 ;;
   esac
   shift
@@ -40,7 +41,17 @@ if ! npm whoami >/dev/null 2>&1; then
   echo "Not signed in to npm. Run 'npm login' first." >&2; exit 1
 fi
 
-DEV_TAG=$(npm view "$PKG" dist-tags.dev 2>/dev/null)
+# The dev dist-tag decides what the default mode keeps, and an unpublish cannot be
+# undone, so a failed lookup stops the run rather than reading as "no dev tag".
+if ! DEV_TAG=$(npm view "$PKG" dist-tags.dev); then
+  echo "Could not read the dev dist-tag from npm (see the error above); stopping before anything is unpublished." >&2
+  exit 1
+fi
+if [ "$MODE" = default ] && [ "$LABEL" = dev ] && [ -z "$DEV_TAG" ] && [ -z "${KEEP_VERSIONS// /}" ]; then
+  echo "npm reports no dev dist-tag, so the default mode has nothing it knows to keep; stopping." >&2
+  echo "Name the version to keep with --keep X.Y.Z-dev.N, or use 'all' to keep nothing." >&2
+  exit 1
+fi
 if [ "$MODE" = all ]; then
   KEEP_VERSIONS=""
 else

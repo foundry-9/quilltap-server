@@ -77,8 +77,12 @@ interface Sibling {
  * The mount index and the LLM logs are created first, each in its own
  * transaction; the main database's tables and its ledger rows are written
  * last and together. A run that stops before then leaves a main database
- * that is still empty, and the next boot repeats the bootstrap over whatever
- * is already there. Throws when a database cannot be opened or written.
+ * that is still empty. If neither sibling was committed, the next boot runs
+ * the bootstrap again. If one was, the next boot finds it with tables and
+ * declines, and the runner builds the instance with the migration chain,
+ * which ends at the same schema and rows (the drift test checks this with
+ * both siblings committed).
+ * Throws when a database cannot be opened or written.
  */
 export function createInstanceAtCurrentSchema(
   state: MigrationState,

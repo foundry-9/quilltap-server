@@ -8,6 +8,7 @@ import type { DiagramStyle } from '@/lib/markdown/diagrams'
 import { lazyAsync } from '@/lib/utils/lazy-async'
 import { enqueueRender, nextRenderId, seedFromSource } from './render-queue'
 import { readDiagramPalette, type DiagramPalette } from './diagram-theme'
+import { confineMermaidSvg } from './sanitize-svg'
 import type { RenderedDiagram } from './types'
 
 /**
@@ -109,6 +110,7 @@ export function renderMermaid(
     // Mermaid 13 renders without touching the page, so there is no scratch
     // element to clean up; the id only prefixes the ids inside the drawing.
     const { svg } = await mermaid.render(nextRenderId('qt-mermaid'), source)
-    return { svg }
+    // Links open in a new tab; images load only from inline data.
+    return { svg: confineMermaidSvg(svg) }
   })
 }

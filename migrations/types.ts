@@ -40,8 +40,10 @@ export interface Migration {
   dependsOn?: string[];
   /**
    * A failure of this migration does not stop the boot. Set it only on a
-   * data pass over rows that are already valid, which writes no state the
-   * rest of startup depends on and which a later boot can finish: its
+   * data pass over rows that are already valid, or on a schema rebuild done
+   * one table per transaction, where a failure rolls back to the old table
+   * and the old table keeps working. Either way it writes no state the rest
+   * of startup depends on and a later boot can finish it: its
    * `shouldRun` must still answer true after a failed pass, because the
    * runner records no ledger row for it. The runner logs the failure, defers
    * the migration to the next boot, and carries on. Anything that

@@ -125,6 +125,25 @@ describe('rebuild-group-join-tables-not-null-id-v1', () => {
       expect.objectContaining({ id: 'p1', groupId: 'g1', characterId: 'c1' }),
     ]);
     await expect(migration.shouldRun()).resolves.toBe(false);
+    expect(
+      read((db) => db.prepare(`SELECT type, name FROM sqlite_master WHERE name LIKE '%\\_\\_rebuild\\_%' ESCAPE '\\'`).all()),
+    ).toEqual([]);
+  });
+
+  it('changes nothing when run a second time', async () => {
+    createOldTables();
+    await migration.run();
+    const allObjects = () =>
+      read((db) => db.prepare(`SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name`).all());
+    const before = allObjects();
+
+    const second = await migration.run();
+
+    expect(second.success).toBe(true);
+    expect(second.itemsAffected).toBe(0);
+    expect(allObjects()).toEqual(before);
+    expect(read((db) => db.prepare(`SELECT COUNT(*) AS n FROM "group_doc_mount_links"`).get().n)).toBe(2);
+    expect(read((db) => db.prepare(`SELECT COUNT(*) AS n FROM "group_character_members"`).get().n)).toBe(1);
   });
 
   it('leaves a table holding a NULL id alone and rebuilds the other', async () => {
