@@ -49,7 +49,7 @@ Check where you are first: `git branch --show-current` (empty means a detached H
 - **Plugin changes:** change the source, run `npm run build:plugins` and commit the rebuilt bundle with it. No version bump: the build stamps every bundled plugin with the host's version, and `npm run lint` fails on a stale bundle. [Details](docs/developer/rules/workflow.md#plugin-changes).
 - **Release (`tag-for-release`):** only after the human confirms they've walked the [release checklist](./docs/developer/DEVELOPMENT.md#checklist-before-release) (`/release-checklist`). Don't initiate it yourself.
 - **No stubs or `TODO` code** unless agreed in advance.
-- **Database writes via the CLI** use `--write` (lock-gated). Never use `--lock-override`.
+- **Database writes via the CLI** use `--write` (lock-gated). Never use `lock override`.
 
 ### Filing bugs
 

@@ -22,7 +22,7 @@ import {
 export const addEquippedOutfitFieldMigration: Migration = {
   id: 'add-equipped-outfit-field-v1',
   description: 'Add equippedOutfit field to chats table for per-character outfit tracking',
-  introducedInVersion: '4.3.0',
+  introducedInVersion: '4.2.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

@@ -77,7 +77,11 @@ import {
   rewriteMainDbReferences,
   type HolderRewriteResult,
 } from '../../lib/files/retarget-references';
-import { readMountBlobFileRows, retireArchivedAvatarFiles } from '../lib/legacy-file-rows';
+import {
+  archivedAvatarIdsNamedByHolders,
+  readMountBlobFileRows,
+  retireArchivedAvatarFiles,
+} from '../lib/legacy-file-rows';
 
 const MIGRATION_ID = 'retarget-file-references-to-links-v1';
 const LOG_CONTEXT = `migration.${MIGRATION_ID}`;
@@ -172,8 +176,13 @@ export const retargetFileReferencesToLinksMigration: Migration = {
       const index = readLinkIndex(mountDb);
 
       const aliasStep = mountDb ? writeAliases(db, mountDb, index) : null;
+      // Asked before the holders are rewritten: afterwards a store-held
+      // thumbnail's id is a link id in every holder, and it would look unnamed.
+      // Through the aliases too: a pass cut off after the `characters` holder
+      // committed has already turned a portrait's X into alias(X).
+      const archivedNamedElsewhere = archivedAvatarIdsNamedByHolders(db, readAliases(mountDb));
       const holders = rewriteReferences(db, mountDb, index);
-      const archived = retireArchivedAvatarFiles(db);
+      const archived = retireArchivedAvatarFiles(db, archivedNamedElsewhere);
       const archivedAvatarsCleared = archived.cleared;
       db.exec(`CREATE INDEX IF NOT EXISTS "${MOUNT_LINK_ID_INDEX}" ON "files" ("mountLinkId")`);
 

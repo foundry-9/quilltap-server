@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * `quilltap stores sync <store> <path>` (old spelling `sync`) — keep a database-backed document store and a
+ * `quilltap stores sync <store> <path>` — keep a database-backed document store and a
  * directory on disk in step with each other.
  *
  * This file is a thin client. Every decision the sync makes — which side wins,

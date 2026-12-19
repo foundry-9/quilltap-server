@@ -23,6 +23,7 @@ import {
   type ChatMessage,
 } from '@/lib/memory/cheap-llm-tasks'
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution'
+import { answerAsStream } from '../../../helpers/cheap-llm-stream'
 import { buildOtherTurnMessages, type OtherSubjectInput } from '@/lib/memory/extraction/prompts/other'
 import { parseOtherDraftsBySubject, passCap, HARD_CANDIDATE_CAP } from '@/lib/memory/extraction/parse'
 import { otherTurnPass } from '@/lib/memory/extraction/passes/other-turn'
@@ -120,7 +121,8 @@ function makeTurnTranscript(opts: {
 const mockSendMessage = jest.fn()
 const mockProvider = {
   sendMessage: mockSendMessage,
-  streamMessage: jest.fn(),
+  // A background attempt is read as a stream: the same stubbed answer, as one chunk.
+  streamMessage: (...args: unknown[]) => answerAsStream(mockSendMessage(...args)),
   validateApiKey: jest.fn(),
   getAvailableModels: jest.fn(),
   generateImage: jest.fn(),

@@ -23,7 +23,7 @@ import {
 export const addFileStatusFieldMigration: Migration = {
   id: 'add-file-status-field-v1',
   description: 'Add fileStatus field to files table for filesystem sync tracking',
-  introducedInVersion: '3.2.0',
+  introducedInVersion: '3.1.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

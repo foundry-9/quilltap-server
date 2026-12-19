@@ -5,9 +5,16 @@
  * the next boot, and the run carries on; anything that depends on it waits
  * with it.
  *
+ * A migration whose `shouldRun` throws is skipped for the boot and reported
+ * to the user as a start-up warning; anything that depends on it waits with
+ * it (#744).
+ *
  * Guards:
- *   - migrations/index.ts (`deferResumable`, the deferred-dependency skip)
- *   - migrations/types.ts (`Migration.resumable`, `MigrationRunResult.deferred`)
+ *   - migrations/index.ts (`deferResumable`, the deferred-dependency skip,
+ *     the `shouldRun` catch)
+ *   - migrations/lib/warnings.ts (`addMigrationWarning`)
+ *   - migrations/types.ts (`Migration.resumable`, `MigrationRunResult.deferred`,
+ *     `MigrationRunResult.unanswered`)
  */
 
 import type { Migration, MigrationResult } from '../../../migrations/types';
@@ -43,6 +50,10 @@ jest.mock('../../../migrations/state', () => ({
   isMigrationCompleted: jest.fn(() => false),
   recordCompletedMigration: jest.fn(async (state: unknown) => state),
   recordBaselinedMigrations: jest.fn(async (state: unknown) => state),
+  getQuilltapVersion: jest.fn(() => '9.9.9'),
+  readFreshRunVersion: jest.fn(() => null),
+  writeFreshRunVersion: jest.fn(),
+  clearFreshRunVersion: jest.fn(),
 }));
 
 jest.mock('../../../migrations/scripts', () => ({
@@ -52,6 +63,9 @@ jest.mock('../../../migrations/scripts', () => ({
 import { MigrationRunner } from '../../../migrations';
 import { recordCompletedMigration } from '../../../migrations/state';
 import { migrations as registry } from '../../../migrations/scripts';
+// The real start-up state (jest.setup.ts mocks the module): the warnings a
+// migration leaves on `globalThis` must come out of it.
+const { startupState } = jest.requireActual('../../../lib/startup/startup-state') as typeof import('../../../lib/startup/startup-state');
 
 function result(id: string, success: boolean): MigrationResult {
   return {
@@ -151,6 +165,130 @@ describe('MigrationRunner failure rules', () => {
     expect(outcome.deferred).toEqual(['collapse', 'dependant']);
     expect(dependant.run).not.toHaveBeenCalled();
     expect(unrelated.run).toHaveBeenCalledTimes(1);
+  });
+
+  describe('a migration whose shouldRun throws (#744)', () => {
+    const throwing = () =>
+      migration('unreadable', {
+        shouldRun: async () => {
+          throw new Error('no such column: consolidatedFrom');
+        },
+      });
+
+    beforeEach(() => {
+      global.__quilltapMigrationWarnings = [];
+      startupState.reset();
+    });
+
+    it('is skipped, written to no ledger and listed as unanswered', async () => {
+      const unreadable = throwing();
+      setRegistry([unreadable]);
+
+      const outcome = await new MigrationRunner().runMigrations();
+
+      expect(outcome.success).toBe(true);
+      expect(outcome.unanswered).toEqual(['unreadable']);
+      expect(outcome.deferred).toBeUndefined();
+      expect(unreadable.run).not.toHaveBeenCalled();
+      expect(recordCompletedMigration).not.toHaveBeenCalled();
+    });
+
+    it('reaches the user through the migration-warnings channel', async () => {
+      setRegistry([throwing(), migration('fine')]);
+
+      await new MigrationRunner().runMigrations();
+
+      const warnings = startupState.getMigrationWarnings();
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain('"unreadable"');
+      expect(warnings[0]).toContain('no such column: consolidatedFrom');
+      expect(startupState.hasUnnotifiedMigrationWarnings()).toBe(true);
+    });
+
+    it('raises no warning when every shouldRun answers', async () => {
+      setRegistry([migration('fine'), migration('idle', { shouldRun: async () => false })]);
+
+      const outcome = await new MigrationRunner().runMigrations();
+
+      expect(outcome.unanswered).toBeUndefined();
+      expect(startupState.getMigrationWarnings()).toEqual([]);
+    });
+
+    it('holds back a migration that depends on it, and one that depends on that', async () => {
+      const dependant = migration('dependant', { dependsOn: ['unreadable'] });
+      const grandDependant = migration('grand-dependant', { dependsOn: ['dependant'] });
+      const unrelated = migration('unrelated');
+      setRegistry([throwing(), dependant, grandDependant, unrelated]);
+
+      const outcome = await new MigrationRunner().runMigrations();
+
+      expect(dependant.run).not.toHaveBeenCalled();
+      expect(grandDependant.run).not.toHaveBeenCalled();
+      expect(unrelated.run).toHaveBeenCalledTimes(1);
+      expect(outcome.success).toBe(true);
+      expect(outcome.unanswered).toEqual(['unreadable']);
+      expect(outcome.deferred).toEqual(['dependant', 'grand-dependant']);
+    });
+
+    it('getPendingMigrations lists it and everything waiting on it, as the run decides', async () => {
+      setRegistry([
+        throwing(),
+        migration('dependant', { dependsOn: ['unreadable'] }),
+        migration('idle', { shouldRun: async () => false }),
+        migration('fine'),
+      ]);
+
+      const pending = await new MigrationRunner().getPendingMigrations();
+
+      expect(pending).toEqual(['unreadable', 'dependant', 'fine']);
+    });
+  });
+
+  describe('onFirstMigrationRecorded (#724)', () => {
+    it('is called once, after the first migration is recorded and before the next runs', async () => {
+      const order: string[] = [];
+      (recordCompletedMigration as jest.Mock).mockImplementation(async (state: unknown, r: { id: string }) => {
+        order.push(`recorded ${r.id}`);
+        return state;
+      });
+      const onFirstMigrationRecorded = jest.fn(async () => {
+        order.push('callback');
+      });
+      setRegistry([
+        migration('first', { run: jest.fn(async () => (order.push('run first'), result('first', true))) }),
+        migration('second', { run: jest.fn(async () => (order.push('run second'), result('second', true))) }),
+      ]);
+
+      await new MigrationRunner().runMigrations({ onFirstMigrationRecorded });
+
+      expect(onFirstMigrationRecorded).toHaveBeenCalledTimes(1);
+      expect(order).toEqual(['run first', 'recorded first', 'callback', 'run second', 'recorded second']);
+    });
+
+    it('is not called when nothing runs or the only migration fails', async () => {
+      const onFirstMigrationRecorded = jest.fn();
+      setRegistry([migration('idle', { shouldRun: async () => false })]);
+      await new MigrationRunner().runMigrations({ onFirstMigrationRecorded });
+
+      setRegistry([migration('fails', { run: jest.fn(async () => result('fails', false)) })]);
+      await new MigrationRunner().runMigrations({ onFirstMigrationRecorded });
+
+      expect(onFirstMigrationRecorded).not.toHaveBeenCalled();
+    });
+
+    it('does not fail the run when it throws', async () => {
+      const second = migration('second');
+      setRegistry([migration('first'), second]);
+
+      const outcome = await new MigrationRunner().runMigrations({
+        onFirstMigrationRecorded: () => {
+          throw new Error('planted callback failure');
+        },
+      });
+
+      expect(outcome.success).toBe(true);
+      expect(second.run).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('marks the avatar-roll collapse resumable', async () => {

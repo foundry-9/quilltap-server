@@ -26,10 +26,7 @@
  *                An enum flag offers its `values` without one. Only a hint:
  *                the parser does not check it (lib/cli/completion.js)
  *   aliases      other words for the last word of the path ('dir' for ls),
- *                permanent and never announced; or an old spelling kept for
- *                a while, `{ spelling, inject, until }`: a hidden command at
- *                `spelling` that runs this one (with the flags in `inject`
- *                set) after a one-line notice (lib/cli/aliases.js)
+ *                permanent and never announced
  *   effect       read | write | destructive (spec §5.5): read changes
  *                nothing and writes no file; write changes data through a
  *                server route or writes a file; destructive removes or
@@ -44,9 +41,6 @@
  *                (`db sql`: a statement that reads, or one that writes)
  *   needsInput   true for a command that cannot run without a person at the
  *                keyboard (`db repl`); refused under --no-input
- *   legacy       true for a namespace that still takes the hidden spellings
- *                of 4.16 (`db "<SQL>"`, `db --tables`); aliases.js turns them
- *                into the new commands, and the rest shows its help
  *   needsServer  never | optional | always
  *   instance     how the instance is resolved: 'all' (default),
  *                'no-registered-default', 'explicit-only' or 'none'
@@ -81,9 +75,6 @@ const ENTRIES = [
   ...require('./themes'),
   ...require('./plugins'),
 ];
-
-/** When the hidden spellings stop working (spec §8 item 15). */
-const ALIAS_UNTIL = '4.20.0';
 
 const GROUPS = Object.freeze([
   { id: 'everyday', title: 'Everyday' },
@@ -168,25 +159,13 @@ function withDefaults(raw) {
   });
 }
 
-/** The word aliases of an entry (permanent), without its old spellings. */
-function wordAliases(raw) {
-  return (raw.aliases || []).filter((a) => typeof a === 'string');
-}
-
-/** The old spellings of an entry: `[{ spelling, inject, until }]`. */
-function oldSpellings(raw) {
-  return (raw.aliases || []).filter((a) => typeof a === 'object' && a);
-}
-
 function buildTree(entries) {
   const root = { path: [], entry: null, children: new Map() };
   const byName = new Map();
-  const spellings = [];
   for (const raw of entries) {
-    const entry = withDefaults({ ...raw, aliases: wordAliases(raw) });
+    const entry = withDefaults(raw);
     if (byName.has(entry.name)) throw new Error(`catalogue: "${entry.name}" is listed twice`);
     byName.set(entry.name, entry);
-    for (const old of oldSpellings(raw)) spellings.push({ ...old, target: entry });
   }
   // Parents before children, whatever the order of the files.
   const names = [...byName.keys()].sort((a, b) => a.split(' ').length - b.split(' ').length);
@@ -203,46 +182,23 @@ function buildTree(entries) {
   };
   for (const name of names) place(name, byName.get(name));
 
-  // The old spellings: hidden commands that run their target. Each takes its
-  // target's arguments and flags, so the parser checks them the same way.
-  const aliases = new Map();
-  spellings.sort((a, b) => a.spelling.split(' ').length - b.spelling.split(' ').length);
-  for (const { spelling, inject = {}, until = ALIAS_UNTIL, target } of spellings) {
-    if (byName.has(spelling) || aliases.has(spelling)) throw new Error(`catalogue: "${spelling}" is spelled twice`);
-    const words = spelling.split(' ');
-    const alias = Object.freeze({
-      ...target,
-      name: spelling,
-      group: words.length === 1 ? target.group || 'developer' : undefined,
-      hidden: true,
-      aliases: [],
-      examples: [],
-      aliasOf: target.name,
-      inject: Object.freeze({ ...inject }),
-      until,
-    });
-    aliases.set(spelling, alias);
-    place(spelling, alias);
-  }
   // Bare `quilltap` is `quilltap start`: the top takes start's flags and runs it.
   root.entry = byName.get('start');
-  return { root, byName, aliases, nodes };
+  return { root, byName, nodes };
 }
 
 let cached = null;
 
 /**
- * The catalogue: `{ root, entries, byName, aliases, nodes, groups }`.
- * `entries` and `byName` hold the commands; `aliases` the hidden old
- * spellings (by spelling), which sit in the tree beside them; `nodes` every
- * tree node by its full name.
+ * The catalogue: `{ root, entries, byName, nodes, groups }`. `entries` and
+ * `byName` hold the commands; `nodes` every tree node by its full name.
  */
 function loadCatalogue() {
   if (!cached) {
-    const { root, byName, aliases, nodes } = buildTree(ENTRIES);
-    cached = Object.freeze({ root, entries: [...byName.values()], byName, aliases, nodes, groups: GROUPS });
+    const { root, byName, nodes } = buildTree(ENTRIES);
+    cached = Object.freeze({ root, entries: [...byName.values()], byName, nodes, groups: GROUPS });
   }
   return cached;
 }
 
-module.exports = { loadCatalogue, GROUPS, CLASS_RANK, ALIAS_UNTIL };
+module.exports = { loadCatalogue, GROUPS, CLASS_RANK };

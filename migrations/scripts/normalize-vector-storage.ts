@@ -14,6 +14,8 @@
 
 import type { Migration, MigrationResult } from '../types';
 import { logger } from '../lib/logger';
+import { reportProgress } from '../lib/progress';
+import { forEachPageByRowid } from '../lib/paged-rows';
 import {
   isSQLiteBackend,
   getSQLiteDatabase,
@@ -29,10 +31,13 @@ function embeddingToBlob(embedding: number[]): Buffer {
   return Buffer.from(float32.buffer, float32.byteOffset, float32.byteLength);
 }
 
+/** Rows read, and written in one transaction, at a time. */
+const PAGE_SIZE = 500;
+
 export const normalizeVectorStorageMigration: Migration = {
   id: 'normalize-vector-storage-v1',
   description: 'Normalize vector embeddings from JSON text to Float32 BLOBs',
-  introducedInVersion: '2.11.0',
+  introducedInVersion: '3.0.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {
@@ -99,20 +104,27 @@ export const normalizeVectorStorageMigration: Migration = {
         const hasEntriesColumn = columns.some(col => col.name === 'entries');
 
         if (hasEntriesColumn) {
-          const rows = db.prepare(
-            `SELECT id, "characterId", entries FROM vector_indices WHERE entries IS NOT NULL AND entries != '[]'`
-          ).all() as { id: string; characterId: string; entries: string }[];
+          const INDEX_ROWS_WHERE = `entries IS NOT NULL AND entries != '[]'`;
+          const indexCount = (db.prepare(`SELECT COUNT(*) AS count FROM vector_indices WHERE ${INDEX_ROWS_WHERE}`)
+            .get() as { count: number }).count;
 
           logger.info('Migrating vector index entries to normalized table', {
             context: 'migrations.normalize-vector-storage',
-            indexCount: rows.length,
+            indexCount,
           });
 
           const insertStmt = db.prepare(
             `INSERT OR IGNORE INTO "vector_entries" ("id", "characterId", "embedding", "createdAt") VALUES (?, ?, ?, ?)`
           );
 
-          for (const row of rows) {
+          // One index row at a time: each holds a character's every
+          // embedding as JSON, and they used to be read all together (#747).
+          let indexesDone = 0;
+          forEachPageByRowid<{ id: string; characterId: string; entries: string }>(
+            db,
+            { table: 'vector_indices', columns: 'id, "characterId", entries', where: INDEX_ROWS_WHERE, pageSize: 1 },
+            ([row]) => {
+            reportProgress(++indexesDone, indexCount, 'vector indexes');
             try {
               const entries = JSON.parse(row.entries) as Array<{
                 id: string;
@@ -149,7 +161,8 @@ export const normalizeVectorStorageMigration: Migration = {
                 error: parseError instanceof Error ? parseError.message : String(parseError),
               });
             }
-          }
+            },
+          );
 
           // Step 3: Drop entries column from vector_indices
           // SQLite 3.35+ supports ALTER TABLE DROP COLUMN; better-sqlite3 bundles 3.44+
@@ -170,14 +183,14 @@ export const normalizeVectorStorageMigration: Migration = {
 
       // Step 4: Convert memories.embedding from JSON TEXT to Float32 BLOB
       if (sqliteTableExists('memories')) {
-        const textRows = db.prepare(
-          `SELECT id, embedding FROM memories WHERE embedding IS NOT NULL AND typeof(embedding) = 'text'`
-        ).all() as { id: string; embedding: string }[];
+        const TEXT_EMBEDDING_WHERE = `embedding IS NOT NULL AND typeof(embedding) = 'text'`;
+        const textTotal = (db.prepare(`SELECT COUNT(*) AS count FROM memories WHERE ${TEXT_EMBEDDING_WHERE}`)
+          .get() as { count: number }).count;
 
-        if (textRows.length > 0) {
+        if (textTotal > 0) {
           logger.info('Converting memory embeddings from TEXT to BLOB', {
             context: 'migrations.normalize-vector-storage',
-            count: textRows.length,
+            count: textTotal,
           });
 
           const updateStmt = db.prepare(
@@ -185,7 +198,7 @@ export const normalizeVectorStorageMigration: Migration = {
           );
 
           // Process in batches of 500
-          const batchUpdate = db.transaction((batch: typeof textRows) => {
+          const batchUpdate = db.transaction((batch: Array<{ id: string; embedding: string }>) => {
             for (const row of batch) {
               try {
                 const embedding = JSON.parse(row.embedding) as number[];
@@ -210,10 +223,17 @@ export const normalizeVectorStorageMigration: Migration = {
             }
           });
 
-          for (let i = 0; i < textRows.length; i += 500) {
-            const batch = textRows.slice(i, i + 500);
-            batchUpdate(batch);
-          }
+          // Read a page at a time, not the whole table before the first write.
+          let examined = 0;
+          forEachPageByRowid<{ id: string; embedding: string }>(
+            db,
+            { table: 'memories', columns: 'id, embedding', where: TEXT_EMBEDDING_WHERE, pageSize: PAGE_SIZE },
+            (batch) => {
+              batchUpdate(batch);
+              examined += batch.length;
+              reportProgress(examined, textTotal, 'memories');
+            },
+          );
         }
       }
 
@@ -223,24 +243,23 @@ export const normalizeVectorStorageMigration: Migration = {
       // was corrupted or truncated.
       let vectorEntriesRebuilt = 0;
       if (sqliteTableExists('memories') && sqliteTableExists('vector_entries')) {
-        const memoriesWithEmbeddings = db.prepare(
-          `SELECT m.id, m."characterId", m.embedding, m."createdAt"
-           FROM memories m
-           WHERE m.embedding IS NOT NULL
-             AND NOT EXISTS (SELECT 1 FROM vector_entries ve WHERE ve.id = m.id)`
-        ).all() as { id: string; characterId: string; embedding: Buffer | string; createdAt: string }[];
+        type MemoryWithEmbedding = { id: string; characterId: string; embedding: Buffer | string; createdAt: string };
+        const MISSING_ENTRY_WHERE =
+          `"memories".embedding IS NOT NULL AND NOT EXISTS (SELECT 1 FROM vector_entries ve WHERE ve.id = "memories".id)`;
+        const missingTotal = (db.prepare(`SELECT COUNT(*) AS count FROM "memories" WHERE ${MISSING_ENTRY_WHERE}`)
+          .get() as { count: number }).count;
 
-        if (memoriesWithEmbeddings.length > 0) {
+        if (missingTotal > 0) {
           logger.info('Rebuilding missing vector entries from memories', {
             context: 'migrations.normalize-vector-storage',
-            count: memoriesWithEmbeddings.length,
+            count: missingTotal,
           });
 
           const insertEntryStmt = db.prepare(
             `INSERT OR IGNORE INTO "vector_entries" ("id", "characterId", "embedding", "createdAt") VALUES (?, ?, ?, ?)`
           );
 
-          const batchRebuild = db.transaction((batch: typeof memoriesWithEmbeddings) => {
+          const batchRebuild = db.transaction((batch: MemoryWithEmbedding[]) => {
             for (const row of batch) {
               let blob: Buffer;
               if (Buffer.isBuffer(row.embedding)) {
@@ -260,13 +279,22 @@ export const normalizeVectorStorageMigration: Migration = {
             }
           });
 
-          for (let i = 0; i < memoriesWithEmbeddings.length; i += 500) {
-            const batch = memoriesWithEmbeddings.slice(i, i + 500);
-            batchRebuild(batch);
-          }
+          // Read a page at a time, not every embedding before the first write.
+          const rebuiltFor = new Set<string>();
+          let examined = 0;
+          forEachPageByRowid<MemoryWithEmbedding>(
+            db,
+            { table: 'memories', columns: 'id, "characterId", embedding, "createdAt"', where: MISSING_ENTRY_WHERE, pageSize: PAGE_SIZE },
+            (batch) => {
+              batchRebuild(batch);
+              for (const row of batch) rebuiltFor.add(row.characterId);
+              examined += batch.length;
+              reportProgress(examined, missingTotal, 'memories');
+            },
+          );
 
           // Update vector_indices metadata for each character that got entries rebuilt
-          const characterIds = [...new Set(memoriesWithEmbeddings.map(m => m.characterId))];
+          const characterIds = [...rebuiltFor];
           const upsertMetaStmt = db.prepare(
             `INSERT INTO "vector_indices" ("id", "characterId", "version", "dimensions", "createdAt", "updatedAt")
              VALUES (?, ?, 1, ?, ?, ?)

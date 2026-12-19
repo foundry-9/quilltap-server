@@ -23,7 +23,7 @@ import {
 export const addTerminalModeFieldsMigration: Migration = {
   id: 'add-terminal-mode-fields-v1',
   description: 'Add terminal mode fields to chats table',
-  introducedInVersion: '4.5.0',
+  introducedInVersion: '4.4.0',
   dependsOn: ['add-document-mode-fields-v1'],
 
   async shouldRun(): Promise<boolean> {

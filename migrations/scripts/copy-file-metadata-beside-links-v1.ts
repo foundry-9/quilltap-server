@@ -136,6 +136,7 @@ export const copyFileMetadataBesideLinksMigration: Migration = {
         `(${result.viaRecorded} recorded, ${result.viaAlias} through an alias): ` +
         `${written.meta} new meta row(s), ${written.subjects} new subject row(s); ` +
         `skipped ${result.skippedCategory} archive or backup row(s) and ${result.noLink} row(s) no link holds` +
+        (result.valuesCoerced > 0 ? `; repaired ${result.valuesCoerced} legacy value(s)` : '') +
         (result.malformed > 0 ? `; ${result.malformed} malformed row(s) left out` : '') +
         (result.valuesDropped > 0 ? `; ${result.valuesDropped} tag or link value(s) that are not ids left out` : '');
       logger.info('File metadata copied beside links', { context: LOG_CONTEXT, ...result, written, durationMs });

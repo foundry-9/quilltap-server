@@ -39,12 +39,8 @@ jest.mock('../../../lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
 }));
 
-jest.mock('../../../lib/database/backends/sqlite/mount-index-client', () => ({
-  getMountIndexSQLiteClient: jest.fn(() => ({})),
-}));
-
-jest.mock('../../../lib/database/config', () => ({
-  loadMountIndexConfig: jest.fn(() => ({})),
+jest.mock('../../../migrations/lib/mount-index-repositories', () => ({
+  openMountIndexForRepositories: jest.fn(async () => ({ ok: true })),
 }));
 
 jest.mock('../../../lib/instance-settings', () => ({

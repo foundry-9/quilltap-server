@@ -143,6 +143,7 @@ export const provisionGeneralMountMigration: Migration = {
   description:
     'Provision the global "Quilltap General" database-backed mount point and persist its id in instance_settings',
   introducedInVersion: '4.4.0',
+  provisionsNewInstance: true,
   dependsOn: [
     'create-instance-settings-table-v1',
     'convert-project-files-to-document-stores-v1',

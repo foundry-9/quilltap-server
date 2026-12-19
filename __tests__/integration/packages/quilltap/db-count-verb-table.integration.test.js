@@ -1,5 +1,5 @@
 /**
- * `quilltap db count <table>` (4.16: `db --count <table>`, now a hidden alias)
+ * `quilltap db count <table>` (4.16: `db --count <table>`, gone since 4.20.0)
  * counts a table whose name is also a `db` verb (#492). Drives the binary
  * against a plain SQLite fixture (no `.dbkey`, so the CLI opens it without a
  * key).
@@ -25,7 +25,7 @@ function loadDriver() {
   }
 }
 
-describe('quilltap db --count <table that is also a verb>', () => {
+describe('quilltap db count <table that is also a verb>', () => {
   let root;
 
   beforeEach(() => {
@@ -52,11 +52,11 @@ describe('quilltap db --count <table that is also a verb>', () => {
     expect(r.stdout.trim()).toBe(expected);
   });
 
-  it('the old spelling db --count still counts, after its notice on stderr', () => {
+  it('the old spelling db --count is a usage error (exit 2) and counts nothing', () => {
     const r = spawnSync(process.execPath, [BIN, 'db', '--count', 'memories', '--data-dir', root], { encoding: 'utf8' });
-    expect(r.status).toBe(0);
-    expect(r.stdout.trim()).toBe('3');
-    expect(r.stderr).toContain('"quilltap db --count <table>" is now "quilltap db count <table>"');
+    expect(r.status).toBe(2);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toContain('Unknown flag --count');
   });
 
   it('db count memories --json prints the count, and the database it found it in, as the envelope\'s data', () => {

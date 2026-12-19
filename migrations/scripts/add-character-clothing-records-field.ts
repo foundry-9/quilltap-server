@@ -16,6 +16,7 @@ import {
   sqliteTableExists,
   getSQLiteTableColumns,
 } from '../lib/database-utils';
+import { columnRetiredBy } from '../lib/retired-columns';
 
 /**
  * Add Character Clothing Records Field Migration
@@ -32,6 +33,12 @@ export const addCharacterClothingRecordsFieldMigration: Migration = {
     }
 
     if (!sqliteTableExists('characters')) {
+      return false;
+    }
+
+    // `characters.clothingRecords` was dropped by cutover-characters-to-vault-v1. Once that is recorded the
+    // column is gone on purpose, and "missing" no longer means "add it" (#746).
+    if (columnRetiredBy('cutover-characters-to-vault-v1', 'add-character-clothing-records-field-v1', 'characters.clothingRecords')) {
       return false;
     }
 

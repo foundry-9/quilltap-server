@@ -15,12 +15,18 @@
 
 import type { Migration, MigrationResult } from '../types';
 import { logger } from '../lib/logger';
+import { columnRetiredBy } from '../lib/retired-columns';
 import {
   isSQLiteBackend,
   getSQLiteDatabase,
   sqliteTableExists,
   getSQLiteTableColumns,
 } from '../lib/database-utils';
+
+/** Whether the cutover that dropped the `projects` settings columns is recorded (#762). */
+function projectsColumnsRetired(): boolean {
+  return columnRetiredBy('cutover-projects-to-store-v1', 'add-agent-mode-fields-v1', 'projects.defaultAgentModeEnabled');
+}
 
 /**
  * Add Agent Mode Fields Migration
@@ -48,6 +54,10 @@ export const addAgentModeFieldsMigration: Migration = {
 
     for (const { table, column } of tablesToCheck) {
       if (!sqliteTableExists(table)) {
+        continue;
+      }
+      // The cutover moved the project's setting into its store and dropped the column.
+      if (table === 'projects' && projectsColumnsRetired()) {
         continue;
       }
 
@@ -106,8 +116,8 @@ export const addAgentModeFieldsMigration: Migration = {
         }
       }
 
-      // Add defaultAgentModeEnabled to projects
-      if (sqliteTableExists('projects')) {
+      // Add defaultAgentModeEnabled to projects, unless the cutover has dropped it
+      if (sqliteTableExists('projects') && !projectsColumnsRetired()) {
         const projectColumns = getSQLiteTableColumns('projects');
         const projectColumnNames = projectColumns.map((col) => col.name);
 

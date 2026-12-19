@@ -11,30 +11,55 @@
  * tolerance; the migration skips vectors already within 1e-4 of unit
  * length.
  *
+ * Only raw Float32 BLOBs are read. Since 4.8 embeddings are stored in the
+ * quantized format (`lib/embedding/float32-conversion.ts`), which has a
+ * header and one byte per dimension and is already unit length; decoding one
+ * as raw Float32 and writing it back destroyed it (#714). A quantized blob is
+ * skipped row by row, and once `quantize-embeddings-v1` is recorded this
+ * migration has nothing left to do and stands down.
+ *
+ * Each table is read a page at a time by rowid (#747), so a large table is
+ * never held in memory at once, and `shouldRun` walks the same pages rather
+ * than judging a table by its first 100 rows.
+ *
  * Migration ID: normalize-embeddings-unit-vectors-v1
  */
 
 import type { Migration, MigrationResult } from '../types';
 import { logger } from '../lib/logger';
+import { reportProgress } from '../lib/progress';
 import {
   isSQLiteBackend,
   getSQLiteDatabase,
   sqliteTableExists,
 } from '../lib/database-utils';
+import { isMigrationRecordedIn } from '../lib/ledger-read';
 import Database, { Database as DatabaseType } from 'better-sqlite3';
 import fs from 'fs';
 import { getMountIndexDatabasePath } from '../../lib/paths';
 import { applyJournalMode } from '@/lib/database/backends/sqlite/journal-mode';
+import { isQuantizedEmbeddingBlob } from '@/lib/embedding/float32-conversion';
 
+const MIGRATION_ID = 'normalize-embeddings-unit-vectors-v1';
+const QUANTIZE_MIGRATION_ID = 'quantize-embeddings-v1';
 const UNIT_TOLERANCE = 1e-4;
-const SAMPLE_SIZE = 100;
+/** Rows read per page (keyset-paginated by rowid) and written per transaction. */
+const PAGE_SIZE = 500;
 const MAIN_DB_TABLES = ['memories', 'vector_entries', 'conversation_chunks', 'help_docs'];
 
-function blobToFloat32(blob: Buffer): Float32Array {
+/**
+ * The stored value as a raw Float32 vector, or null when it is not one: a
+ * legacy JSON-text embedding, an empty blob, a quantized blob, or a blob
+ * whose length is not a whole number of floats.
+ */
+export function decodeRawFloat32(value: Buffer | string | null): Float32Array | null {
+  if (!value || typeof value === 'string') return null;
+  if (value.byteLength === 0 || value.byteLength % Float32Array.BYTES_PER_ELEMENT !== 0) return null;
+  if (isQuantizedEmbeddingBlob(value)) return null;
   const view = new Float32Array(
-    blob.buffer,
-    blob.byteOffset,
-    blob.byteLength / Float32Array.BYTES_PER_ELEMENT
+    value.buffer,
+    value.byteOffset,
+    value.byteLength / Float32Array.BYTES_PER_ELEMENT
   );
   return new Float32Array(view);
 }
@@ -84,57 +109,85 @@ function openMountIndexDb(): DatabaseType | null {
   }
 }
 
-function tableHasUnnormalisedEmbeddings(db: DatabaseType, table: string): boolean {
-  try {
-    const rows = db.prepare(
-      `SELECT embedding FROM "${table}" WHERE embedding IS NOT NULL LIMIT ${SAMPLE_SIZE}`
-    ).all() as { embedding: Buffer | string | null }[];
-    for (const row of rows) {
-      if (!row.embedding || typeof row.embedding === 'string') continue;
-      const v = blobToFloat32(row.embedding);
-      if (v.length === 0) continue;
-      if (!isNearUnit(v)) return true;
-    }
-    return false;
-  } catch {
-    return false;
+interface EmbeddingRow {
+  rid: number;
+  id: string;
+  embedding: Buffer | string | null;
+}
+
+/** Calls `visit` with each page of a table's embeddings, in rowid order, until it answers false. */
+function forEachEmbeddingPage(
+  db: DatabaseType,
+  table: string,
+  visit: (rows: EmbeddingRow[]) => boolean,
+): void {
+  const page = db.prepare(
+    `SELECT rowid AS rid, id, embedding FROM "${table}"
+      WHERE rowid > ? AND embedding IS NOT NULL
+      ORDER BY rowid LIMIT ${PAGE_SIZE}`
+  );
+  let cursor = -Number.MAX_SAFE_INTEGER;
+  for (;;) {
+    const rows = page.all(cursor) as EmbeddingRow[];
+    if (rows.length === 0) return;
+    cursor = rows[rows.length - 1].rid;
+    if (!visit(rows)) return;
   }
 }
 
-function normaliseTable(db: DatabaseType, table: string): number {
-  const rows = db.prepare(
-    `SELECT id, embedding FROM "${table}" WHERE embedding IS NOT NULL`
-  ).all() as { id: string; embedding: Buffer | string | null }[];
+function tableHasUnnormalisedEmbeddings(db: DatabaseType, table: string): boolean {
+  let found = false;
+  try {
+    forEachEmbeddingPage(db, table, (rows) => {
+      for (const row of rows) {
+        const v = decodeRawFloat32(row.embedding);
+        if (v && !isNearUnit(v)) {
+          found = true;
+          return false;
+        }
+      }
+      return true;
+    });
+  } catch (error) {
+    logger.warn('Could not read embeddings to check their length; treating the table as normalised', {
+      context: MIGRATION_ID,
+      table,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return false;
+  }
+  return found;
+}
 
+function normaliseTable(db: DatabaseType, table: string): number {
+  const total = (db.prepare(
+    `SELECT COUNT(*) AS n FROM "${table}" WHERE embedding IS NOT NULL`
+  ).get() as { n: number }).n;
   const update = db.prepare(
     `UPDATE "${table}" SET embedding = ? WHERE id = ?`
   );
-
-  let affected = 0;
   const writeMany = db.transaction((items: { id: string; blob: Buffer }[]) => {
     for (const item of items) update.run(item.blob, item.id);
   });
 
-  const batch: { id: string; blob: Buffer }[] = [];
-  const FLUSH = 500;
-
-  for (const row of rows) {
-    if (!row.embedding || typeof row.embedding === 'string') continue;
-    const v = blobToFloat32(row.embedding);
-    if (v.length === 0) continue;
-    if (isNearUnit(v)) continue;
-    normInPlace(v);
-    batch.push({ id: row.id, blob: float32ToBlob(v) });
-    if (batch.length >= FLUSH) {
+  let affected = 0;
+  let scanned = 0;
+  forEachEmbeddingPage(db, table, (rows) => {
+    const batch: { id: string; blob: Buffer }[] = [];
+    for (const row of rows) {
+      const v = decodeRawFloat32(row.embedding);
+      if (!v || isNearUnit(v)) continue;
+      normInPlace(v);
+      batch.push({ id: row.id, blob: float32ToBlob(v) });
+    }
+    if (batch.length > 0) {
       writeMany(batch);
       affected += batch.length;
-      batch.length = 0;
     }
-  }
-  if (batch.length > 0) {
-    writeMany(batch);
-    affected += batch.length;
-  }
+    scanned += rows.length;
+    reportProgress(scanned, total, table);
+    return true;
+  });
 
   return affected;
 }
@@ -142,13 +195,23 @@ function normaliseTable(db: DatabaseType, table: string): number {
 export const normalizeEmbeddingsUnitVectorsMigration: Migration = {
   id: 'normalize-embeddings-unit-vectors-v1',
   description: 'Normalise all stored embeddings to unit length for fast cosine similarity',
-  introducedInVersion: '3.3.0',
+  // First shipped in 4.3.0. The label used to say 3.3.0, which let the
+  // baseline settle this pass on databases that predate it.
+  introducedInVersion: '4.3.0',
   dependsOn: ['fix-text-embeddings-after-update-v1'],
 
   async shouldRun(): Promise<boolean> {
     if (!isSQLiteBackend()) return false;
 
     const main = getSQLiteDatabase();
+    // Quantized vectors are stored unit length, and quantization replaced
+    // every raw one it covers, so there is nothing left for this pass.
+    if (isMigrationRecordedIn(main, QUANTIZE_MIGRATION_ID)) {
+      logger.debug('Embeddings are already quantized; nothing to normalise', {
+        context: MIGRATION_ID,
+      });
+      return false;
+    }
     for (const table of MAIN_DB_TABLES) {
       if (sqliteTableExists(table) && tableHasUnnormalisedEmbeddings(main, table)) {
         return true;

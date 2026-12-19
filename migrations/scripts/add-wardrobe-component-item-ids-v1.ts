@@ -21,7 +21,7 @@ import {
 export const addWardrobeComponentItemIdsMigration: Migration = {
   id: 'add-wardrobe-component-item-ids-v1',
   description: 'Add componentItemIds column to wardrobe_items for composite items',
-  introducedInVersion: '4.5.0',
+  introducedInVersion: '4.4.0',
   dependsOn: ['create-wardrobe-items-table-v1'],
 
   async shouldRun(): Promise<boolean> {

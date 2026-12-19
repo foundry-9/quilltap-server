@@ -6,6 +6,7 @@ import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { showAlert } from '@/lib/alert'
 import { errorSentence } from '@/lib/api/contract/errors'
 import { getErrorMessage } from '@/lib/error-utils'
+import { clientUuid } from '@/lib/utils/client-uuid'
 
 interface ReplacementPair {
   id: string
@@ -78,7 +79,7 @@ export function RenameReplaceTab({ characterId, characterName, onRenameComplete 
   const addAdditionalReplacement = useCallback(() => {
     setAdditionalReplacements(prev => [
       ...prev,
-      { id: crypto.randomUUID(), oldValue: '', newValue: '', caseSensitive: false }
+      { id: clientUuid(), oldValue: '', newValue: '', caseSensitive: false }
     ])
   }, [])
 

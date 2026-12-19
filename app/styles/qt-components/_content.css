@@ -1038,11 +1038,13 @@
     outline-offset: 1px;
   }
 
-  /* The drawing itself. A wide diagram scrolls here; it never widens the bubble. */
+  /* The drawing itself. A wide diagram scrolls here; it never widens the bubble.
+     Contained, so nothing in a drawing is laid out or painted outside its box. */
   .qt-diagram-canvas {
     max-width: 100%;
     overflow-x: auto;
     overflow-y: hidden;
+    contain: layout paint;
   }
 
   .qt-diagram-canvas > svg {
@@ -1218,9 +1220,11 @@
   }
 
   /* The drawing on its own card. Sized (not transformed) by the zoom, so the
-     vector is redrawn sharp at every scale. */
+     vector is redrawn sharp at every scale. Contained like the canvas: the
+     drawing fills the card, so nothing it should show is clipped. */
   .qt-diagram-lightbox-sheet {
     position: absolute;
+    contain: layout paint;
     border-radius: var(--qt-diagram-radius);
     background: var(--qt-diagram-bg);
     color: var(--qt-diagram-fg);

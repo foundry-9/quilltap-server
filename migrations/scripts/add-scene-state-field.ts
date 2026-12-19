@@ -24,7 +24,7 @@ import {
 export const addSceneStateFieldMigration: Migration = {
   id: 'add-scene-state-field-v1',
   description: 'Add scene state tracking field to chats table',
-  introducedInVersion: '3.4.0',
+  introducedInVersion: '3.3.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

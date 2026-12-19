@@ -18,6 +18,7 @@ import {
   sqliteTableExists,
   getSQLiteTableColumns,
 } from '../lib/database-utils';
+import { columnRetiredBy } from '../lib/retired-columns';
 
 export const addAutoHousekeepingSettingsFieldMigration: Migration = {
   id: 'add-auto-housekeeping-settings-field-v1',
@@ -31,6 +32,12 @@ export const addAutoHousekeepingSettingsFieldMigration: Migration = {
     }
 
     if (!sqliteTableExists('chat_settings')) {
+      return false;
+    }
+
+    // `chat_settings.autoHousekeepingSettings` was dropped by move-memory-maintenance-settings-v1. Once that is recorded the
+    // column is gone on purpose, and "missing" no longer means "add it" (#746).
+    if (columnRetiredBy('move-memory-maintenance-settings-v1', 'add-auto-housekeeping-settings-field-v1', 'chat_settings.autoHousekeepingSettings')) {
       return false;
     }
 

@@ -3,30 +3,55 @@
  * library is large and most chats never need it.
  */
 
-import type { Mermaid, MermaidConfig } from 'mermaid'
+import type { InitializeConfig, Mermaid } from 'mermaid'
 import type { DiagramStyle } from '@/lib/markdown/diagrams'
 import { lazyAsync } from '@/lib/utils/lazy-async'
 import { enqueueRender, nextRenderId, seedFromSource } from './render-queue'
 import { readDiagramPalette, type DiagramPalette } from './diagram-theme'
+import { confineMermaidSvg } from './sanitize-svg'
 import type { RenderedDiagram } from './types'
 
-/** Loaded once per page; a failed load is retried by the next diagram. */
-const loadMermaid: () => Promise<Mermaid> = lazyAsync(() => import('mermaid').then((m) => m.default))
+/**
+ * Loaded once per page; a failed load is retried by the next diagram.
+ *
+ * Mermaid 13 draws the hand-drawn look only when its plugin is registered
+ * (without it `handDrawn` is an unknown key and the diagram is drawn plain), so
+ * the two load and register together. Registering changes no default: a
+ * diagram is sketched only when the config below asks for it.
+ */
+const loadMermaid: () => Promise<Mermaid> = lazyAsync(async () => {
+  const [{ default: mermaid }, { handDrawn }] = await Promise.all([
+    import('mermaid'),
+    import('@mermaid-js/plugin-hand-drawn'),
+  ])
+  await mermaid.registerPlugins([handDrawn])
+  return mermaid
+})
 
-function configFor(palette: DiagramPalette, style: DiagramStyle, seed: number): MermaidConfig {
+/**
+ * `initialize`'s config plus the hand-drawn plugin's two keys, which the
+ * plugin adds to Mermaid's schema at run time but not to its types.
+ */
+type MermaidInit = InitializeConfig & { handDrawn?: boolean; handDrawnSeed?: number }
+
+function configFor(palette: DiagramPalette, style: DiagramStyle, seed: number): MermaidInit {
   const handDrawn = style === 'handDrawn'
   const fontFamily = handDrawn ? palette.handFontFamily : palette.fontFamily
   return {
     startOnLoad: false,
-    // No click handlers, no HTML labels, labels sanitized; diagram-side
-    // `%%{init}%%` directives cannot loosen it (securityLevel is a secure key).
+    // No click handlers; diagram-side `%%{init}%%` directives cannot loosen it
+    // (securityLevel is a secure key). Labels are always SVG text in Mermaid
+    // 13 — HTML labels need a plugin this never registers — so there is no
+    // `<foreignObject>` and no `<style>` in what it draws.
     securityLevel: 'strict',
-    // Plain SVG text rather than <foreignObject> HTML labels: safer, and the
-    // copied / downloaded SVG then reads correctly outside a browser.
-    htmlLabels: false,
-    flowchart: { htmlLabels: false },
+    // Literal colours rather than `var(--mermaid-*)` with relative-colour
+    // fallbacks: the palette below is already the theme's, and the copied /
+    // downloaded SVG then reads correctly outside a browser.
+    output: { cssVariables: false },
     theme: 'base',
-    look: handDrawn ? 'handDrawn' : 'classic',
+    // The plugin's own keys. `handDrawn: false` is the only value that draws
+    // plain; the v12 `look` key is ignored with a warning.
+    handDrawn,
     // Stable wobble: the same source always sketches the same way.
     handDrawnSeed: seed,
     fontFamily,
@@ -82,15 +107,10 @@ export function renderMermaid(
 
     await mermaid.parse(source)
 
-    const id = nextRenderId('qt-mermaid')
-    try {
-      const { svg } = await mermaid.render(id, source)
-      return { svg }
-    } finally {
-      // Mermaid leaves its scratch element (and, on failure, an error SVG)
-      // in <body>; never let one linger.
-      document.getElementById(id)?.remove()
-      document.getElementById(`d${id}`)?.remove()
-    }
+    // Mermaid 13 renders without touching the page, so there is no scratch
+    // element to clean up; the id only prefixes the ids inside the drawing.
+    const { svg } = await mermaid.render(nextRenderId('qt-mermaid'), source)
+    // Links open in a new tab; images load only from inline data.
+    return { svg: confineMermaidSvg(svg) }
   })
 }

@@ -10,6 +10,7 @@
 
 import type { Migration, MigrationResult } from '../types';
 import { logger } from '../lib/logger';
+import { tableRetiredBy } from '../lib/retired-columns';
 import {
   isSQLiteBackend,
   getSQLiteDatabase,
@@ -22,7 +23,7 @@ import {
 export const createWardrobeItemsTableMigration: Migration = {
   id: 'create-wardrobe-items-table-v1',
   description: 'Create wardrobe_items table for modular wardrobe system',
-  introducedInVersion: '4.3.0',
+  introducedInVersion: '4.2.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {
@@ -44,7 +45,11 @@ export const createWardrobeItemsTableMigration: Migration = {
     try {
       const db = getSQLiteDatabase();
 
-      if (!sqliteTableExists('wardrobe_items')) {
+      // Still answers yes when unrecorded, so that it is recorded and what
+      // depends on it can proceed; but once the drop is recorded the table
+      // stays gone (#762).
+      const retired = tableRetiredBy('drop-wardrobe-items-table-v1', 'create-wardrobe-items-table-v1', 'wardrobe_items');
+      if (!retired && !sqliteTableExists('wardrobe_items')) {
         db.exec(`
           CREATE TABLE IF NOT EXISTS "wardrobe_items" (
             "id" TEXT PRIMARY KEY,

@@ -6,8 +6,12 @@
  *    ({@link deleteInstancePreferences}, from the delete service) and then
  *    writes every archived key.
  *  - A **new-account** restore writes a preference key only where the
- *    instance has none, so the instance keeps its own preferences, and
- *    upserts every other key.
+ *    instance has none, so the instance keeps its own preferences; upserts
+ *    every `setting` key; and writes no `state` key but the three store
+ *    pointers ({@link STORE_POINTER_KEYS}). A state key describes the
+ *    database it sits in (maintenance stamps, one-time markers), so another
+ *    instance's value would describe the wrong database: an archived "done"
+ *    marker would mark the instance's own pending work as done.
  *
  * The values are written as archived (after the restore's id remap, when it
  * passes one); the reader validates each one when it is read.
@@ -42,9 +46,23 @@ export interface RestoreInstanceSettingRowsResult {
   written: number;
   /** Preference keys a new-account restore left as the instance had them. */
   kept: number;
+  /** State keys a new-account restore did not write (the instance keeps its own, or none). */
+  skippedState: number;
   /** Keys that could not be written, each with its error. */
   failed: Array<{ key: string; error: string }>;
 }
+
+/**
+ * State keys a new-account restore still writes: the pointers to the General,
+ * Uploads and Lantern stores. They follow the restored stores (the restore's
+ * remapper rewrites the id), as they did before 4.20, so the files the backup
+ * kept in those stores stay where the app looks for them.
+ */
+const STORE_POINTER_KEYS: ReadonlySet<string> = new Set([
+  'lanternBackgroundsMountPointId',
+  'userUploadsMountPointId',
+  'generalMountPointId',
+]);
 
 const UPSERT =
   'INSERT INTO "instance_settings" ("key", "value") VALUES (?, ?) ' +
@@ -60,7 +78,7 @@ export async function restoreInstanceSettingRows(
   rows: readonly StoredSettingRow[],
   options: RestoreInstanceSettingRowsOptions,
 ): Promise<RestoreInstanceSettingRowsResult> {
-  const result: RestoreInstanceSettingRowsResult = { written: 0, kept: 0, failed: [] };
+  const result: RestoreInstanceSettingRowsResult = { written: 0, kept: 0, skippedState: 0, failed: [] };
   if (rows.length === 0) {
     logger.debug('[InstanceSettings] Restore carried no instance settings');
     return result;
@@ -70,8 +88,14 @@ export async function restoreInstanceSettingRows(
     const insertIfAbsent = db.prepare(INSERT_IF_ABSENT);
     for (const row of rows) {
       try {
+        const keyClass = classOfInstanceSettingKey(row.key);
+        if (options.mode === 'new-account' && keyClass === 'state' && !STORE_POINTER_KEYS.has(row.key)) {
+          result.skippedState++;
+          logger.debug('[InstanceSettings] Restore left the instance’s own state key alone', { key: row.key });
+          continue;
+        }
         const value = options.remapper ? options.remapper(row.key, row.value) : row.value;
-        const keepExisting = options.mode === 'new-account' && classOfInstanceSettingKey(row.key) === 'preference';
+        const keepExisting = options.mode === 'new-account' && keyClass === 'preference';
         const changes = (keepExisting ? insertIfAbsent : upsert).run(row.key, value).changes;
         if (changes > 0) {
           result.written++;
@@ -90,6 +114,7 @@ export async function restoreInstanceSettingRows(
     rows: rows.length,
     written: result.written,
     kept: result.kept,
+    skippedState: result.skippedState,
     failed: result.failed.length,
   });
   return result;

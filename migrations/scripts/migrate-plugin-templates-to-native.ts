@@ -85,15 +85,29 @@ export const migratePluginTemplatesToNativeMigration: Migration = {
   async run(): Promise<MigrationResult> {
     const startTime = Date.now();
     let itemsAffected = 0;
+    let db: ReturnType<typeof getSQLiteDatabase> | null = null;
 
     try {
-      const db = getSQLiteDatabase();
+      db = getSQLiteDatabase();
 
-      // Step 1: Add `delimiters` column
-      db.exec(`ALTER TABLE "roleplay_templates" ADD COLUMN "delimiters" TEXT DEFAULT '[]'`);
+      // Every step below is one transaction. They used to commit one by one,
+      // with "annotationButtons still exists" as the only test of done, so a
+      // failure anywhere before the final drop left `delimiters` added and
+      // every later start failing on "duplicate column name: delimiters"
+      // (#749).
+      db.exec('BEGIN IMMEDIATE');
 
-      // Step 2: Convert annotationButtons data to delimiters format
-      const rows = db.prepare('SELECT id, "annotationButtons" FROM "roleplay_templates" WHERE "annotationButtons" IS NOT NULL').all() as Array<{ id: string; annotationButtons: string }>;
+      // Step 1: Add `delimiters` column. Guarded, so a database an earlier
+      // release left half-migrated is finished rather than refused.
+      const delimitersAlreadyThere = getSQLiteTableColumns('roleplay_templates').some((c) => c.name === 'delimiters');
+      if (!delimitersAlreadyThere) {
+        db.exec(`ALTER TABLE "roleplay_templates" ADD COLUMN "delimiters" TEXT DEFAULT '[]'`);
+      }
+
+      // Step 2: Convert annotationButtons data to delimiters format. Only
+      // rows still at the empty default, so a half-migrated database's
+      // already converted rows are left as they are.
+      const rows = db.prepare(`SELECT id, "annotationButtons" FROM "roleplay_templates" WHERE "annotationButtons" IS NOT NULL AND ("delimiters" IS NULL OR "delimiters" = '[]')`).all() as Array<{ id: string; annotationButtons: string }>;
 
       const updateStmt = db.prepare('UPDATE "roleplay_templates" SET "delimiters" = ? WHERE id = ?');
       for (const row of rows) {
@@ -267,6 +281,8 @@ You must adhere to the following custom syntax for all outputs. Do NOT use stand
         });
       }
 
+      db.exec('COMMIT');
+
       const durationMs = Date.now() - startTime;
 
       return {
@@ -278,6 +294,9 @@ You must adhere to the following custom syntax for all outputs. Do NOT use stand
         timestamp: new Date().toISOString(),
       };
     } catch (error) {
+      if (db?.inTransaction) {
+        try { db.exec('ROLLBACK'); } catch { /* the failure below is the one to report */ }
+      }
       const durationMs = Date.now() - startTime;
       const errorMessage = error instanceof Error ? error.message : String(error);
 

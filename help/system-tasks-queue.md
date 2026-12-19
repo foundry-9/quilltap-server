@@ -113,10 +113,20 @@ The row of buttons under the slider has **Refresh**, **Start Queue** and **Stop 
 
 Several small background jobs work by sending a short question to your cheap LLM (the inexpensive model you chose for housekeeping work) and waiting for the answer. These include memory extraction, scene tracking, chat titles, summaries and story backgrounds.
 
-If no answer arrives within the time limit:
+Quilltap reads the answer as it arrives and watches for silence, not for total time. A long answer is not cut off while the model is still sending it, and that includes a model that reasons before it answers. A task times out when:
+
+- no part of the answer arrives within about 90 seconds (longer for a model running on your own computer), or
+- the answer starts and then stops arriving for 60 seconds.
+
+When that happens:
 
 1. Quilltap opens a fresh connection and asks again right away. Usually this works and you never notice.
-2. If the second try also times out, the task is marked **Failed** with an error such as `Cheap LLM task "scene-state-tracking" timed out`. It is then retried after a delay. If it uses up all its attempts, it becomes dead.
+2. If the second try also times out, Quilltap tries the profile's fallback, if it has one. See [Connection Profiles](connection-profiles.md).
+3. If nothing answers, the task is marked **Failed** with an error such as `Cheap LLM task "scene-state-tracking" timed out`. It is then retried after a delay. If it uses up all its attempts, it becomes dead.
+
+An answer that is still arriving after 10 minutes is abandoned. Quilltap does not ask the same model again in that case, because the same request would take just as long. It goes straight to the fallback.
+
+A few of these jobs run while you wait for a reply, such as the memory recap. Those keep a fixed limit of 45 to 75 seconds and are not asked twice, so a slow model cannot hold up your chat.
 
 A model that answers with a refusal, an unreadable reply, or an authentication error is not treated this way. Those would fail the same way on every retry, so the task finishes quietly instead of retrying.
 

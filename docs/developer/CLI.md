@@ -76,7 +76,7 @@ reason as sync: the work runs through chokepoints that live in TypeScript (`admi
   `consolidatedFrom` members, dangling `supersededById`, rows with `embedding IS NULL`; the columns
   are probed with `PRAGMA table_info` so a pre-tier instance still validates). `--repair` posts
   `?action=repair` (`lib/memory/repair.ts`) with `dryRun: true` unless `--write` is given — the
-  CLI's `--write` opt-in, as for `db characters archive`, with the lock held by the server.
+  CLI's `--write` opt-in, as for `characters archive`, with the lock held by the server.
 - The server is reached through the CLI's one server client (`ctx.server()`, below in
   [The server client](#the-server-client-libcliserver-clientjs)): `?action=maintain` and
   `?action=repair` POSTs and the keystone PUT (the `updateMemory` chokepoint) are
@@ -129,10 +129,9 @@ handler only groups others; naming it alone prints its help.
   A value is checked against its flag's type and reaches the command as typed (the global `--port` as
   a number). More words than an entry's `args` is `UNEXPECTED_ARGUMENT`, unless one is variadic.
   `-h`/`--help` anywhere returns the help of the deepest command named, before anything else is
-  checked (an old spelling's help is its new command's). Bare `quilltap` is `start`: the top of the
+  checked. Bare `quilltap` is `start`: the top of the
   tree takes `start`'s flags. Every mistake throws `CliUsageError` (`lib/cli/errors.js`), which exits
-  2. Last, `resolveAliases` (`lib/cli/aliases.js`) turns an old spelling into its new command and
-  lists `notices`; see [Old spellings](#old-spellings-libclialiasesjs).
+  2. The parser knows only the catalogue's commands; see [Old spellings](#old-spellings).
 - **`lib/cli/dispatch.js`** (`run(argv)`) parses, prints help (`lib/cli/help.js`) or the version,
   checks the SQLite driver for entries that open a database, installs the run's output sink
   (`lib/cli/output.js`), builds the context and calls the handler as
@@ -148,7 +147,7 @@ handler only groups others; naming it alone prints its help.
   error envelope; in text mode the handler has printed its text and an error prints as `Error:` and
   `Hint:` on stderr. It returns the exit status from the error's code (`lib/cli/errors.js`);
   `bin/quilltap.js` is `run`, then `process.exitCode`, and is the only file that may say
-  `process.exit`. Before the handler it prints each alias notice (`DEPRECATED_ALIAS`) and applies the
+  `process.exit`. Before the handler it applies the
   guards (`checkGuards`; below); a `json: false` entry (`start`, `db repl`, `mcp`) then refuses `--json` with
   `FLAG_CONFLICT`. `--no-input` is set on the sink when given or when stdin is not a terminal.
 - **`lib/cli/help.js`** renders the top-level help, each command's help and `quilltap commands`
@@ -176,8 +175,9 @@ no command switch; nothing in `lib/` reads `process.argv`; only `dispatch.js` ca
 `catalogue-examples-parse.test.js`. The last parses every example and compares what reaches the module
 with `fixtures/pre-catalogue-parse.json`, recorded from the parsers the catalogue replaced; a new
 command's examples are covered by its first check only (that they reach the command), so a new
-example needs no fixture. The recorded lines are 4.16 spellings, so since Phase 4 the same test also
-pins that each old spelling hands its new command what the old one received.
+example needs no fixture. The recorded lines are 4.16 spellings, which no longer parse; the test
+respells each (`currentArgv`) before parsing, so it still pins that a renamed command receives what
+the old one did, and it checks that each recorded old spelling is now a usage error.
 
 ## Effect classes and guards
 
@@ -214,20 +214,21 @@ entry that can write, `--dry-run` on every entry that can need `--write` (an ent
   `guards.integration.test.js` drives the real guarded commands on a fixture instance and a stub
   server and checks that nothing changed without `--write`.
 
-## Old spellings (`lib/cli/aliases.js`)
+## Old spellings
 
-Spec §5.7. A word spelling (`sync`, `memory-diff`, `db characters archive`) is declared on its target
-entry as `aliases: [{ spelling, inject, until }]`; the catalogue places a hidden clone of the target
-at that path (in `catalogue.aliases`, not in `entries`), so the parser checks its flags as the
-target's. A flag spelling (`db "<SQL>"`, `db --tables`, `db --count T`, `db --repl`, `db --lock-*`,
-`--llm-logs`/`--mount-points`, `migrations run --dry-run`, `stores docker-mounts --format json`) is
-read by the entry that still carries it (the `db` entry is `legacy: true`, with hidden flags and a
-hidden `sql` argument) and turned into its command by one function in `LEGACY`. `resolveAliases`
-returns the new command's parse with `notices: [{ from, to }]`; the dispatcher prints each as
-`"quilltap <old>" is now "quilltap <new>"; the old spelling stops working in 4.20.0.` (a
-`DEPRECATED_ALIAS` warning; envelope only under `--json`, nothing under `--quiet`). String aliases
-(`docs` for `stores`, `dir`, the `instances` synonyms) are permanent and say nothing. `aliases.test.js`
-covers every spelling.
+Spec §5.7. 4.17 renamed some commands (`sync`, `memory-diff`, `db characters archive`, `db chats`) and
+turned raw `db`'s flags into commands (`db "<SQL>"`, `db --tables`, `db --count T`, `db --repl`,
+`db --lock-*`, `--llm-logs`/`--mount-points`, `migrations run --dry-run`, `stores docker-mounts
+--format json`). The old spellings ran as hidden aliases, each after a `DEPRECATED_ALIAS` notice,
+from 4.17 through 4.19. **4.20.0 removed them**, with `lib/cli/aliases.js`, the catalogue's
+`{ spelling, inject, until }` alias objects, `catalogue.aliases`, the `legacy` entry flag and the
+`notices` on a parse. An old spelling is now an ordinary usage error (`UNKNOWN_COMMAND`,
+`UNKNOWN_FLAG`, `BAD_VALUE`), and the `db` entry only groups its verbs. One refusal is kept on
+purpose: `migrations run` is a hidden entry whose handler exits 2 and points at `migrations pending`,
+with or without `--dry-run`. An entry's `aliases` are now strings only: the permanent second names
+(`docs` for `stores`, `dir`, the `instances` synonyms), which say nothing. `chats show --last` (a
+hidden spelling of `--limit`) and `instances restore-key --force` were never dated and stay. `args.test.js`
+pins that each removed spelling is a usage error.
 
 ## Output and exit codes: `lib/cli/output.js`, `lib/cli/errors.js`
 
@@ -391,7 +392,7 @@ default-instance hint, the key, an opener per database), closing them with `clos
 - **The follow-ups** `settings set`, `jobs retry` and `profiles test` are hidden entries whose
   handler is `notAvailable(command, hint)` (`settings-commands.js`): a `NOT_AVAILABLE` usage error
   (exit 2) that changes nothing, until the server route or probe each needs exists.
-- **`db chats`** is a hidden old spelling of `chats ls` (an `aliases` entry on `chats ls`), and
+- **`db chats`** was the 4.16 name of `chats ls` (removed in 4.20.0), and
   `db memories` prints a one-line note pointing at `memories ls`.
 - **`logs --level/--since/--until`** (`logs-commands.js` `linePredicate`, `streamFiles`) read a
   rolled stream's `<stem>.N.log` files oldest first by modification time, skipping one last written
@@ -606,6 +607,14 @@ Never edit the generated file. After adding, removing or renaming a migration, r
 `npm run build:cli-migrations`; `npm run lint` runs it with `--check` and fails while the file is
 stale. CLI tests: `packages/quilltap/lib/__tests__/migrations-source-ids.test.js`.
 
+The parser reads `migrations/scripts/index.ts` as text. A migration's description is the `//`
+comment directly above its import; in an import that names several migrations, each name takes
+the comment directly above it inside the braces, or else the one above the import. Its id is read
+from its own `export const` in the imported file, so a file may define more than one migration
+(#760). `--check` only compares the generated file with the parser's own output, so
+`__tests__/unit/migrations/cli-list-matches-registry.test.ts` compares the parser's ids with the
+runner's registry: a migration the parser cannot read fails there.
+
 ## The server cache (`lib/download-manager.js`)
 
 Bare `quilltap` runs the server from the release tarball, cached per version under the CLI's own
@@ -693,8 +702,7 @@ conformance test. User-facing reference: the README's "MCP" section and `help/cl
   words, each flag as `--name=value` or `--name`, `--`, the positionals in order; a key the tool does
   not take is `UNKNOWN_FLAG`, a JSON type that does not match is `BAD_VALUE`) and `parseLine` checks
   it as it checks a typed line. The parsed globals must be empty (the line holds only the tool's own
-  keys) and are replaced by the pinned ones. The line must hold no old spelling (an alias rewrite is
-  `UNKNOWN_FLAG`), `effectOf` on it must not exceed the served class (`READ_ONLY` otherwise), and
+  keys) and are replaced by the pinned ones. `effectOf` on it must not exceed the served class (`READ_ONLY` otherwise), and
   every flag and positional on it must be one the listed input schema offers (`UNKNOWN_FLAG`
   otherwise): the second lock behind `argvFor`'s key check, so an input
   a tool leaves out is refused, never run. Then `dispatch.execute(parsed, sink, { emit, instance })` runs it as `run` would: the driver
@@ -716,7 +724,7 @@ conformance test. User-facing reference: the README's "MCP" section and `help/cl
 - **Tests.** `lib/__tests__/mcp-server.test.js` (framing through `serve`, every method and error
   code, the tool list with and without `--allow-writes` checked by class over the whole catalogue,
   input and output schemas, a call's result and an error result, a handler that throws, the pinned
-  globals, serial calls, arguments as untrusted input, the guard, old spellings, the line and queue
+  globals, serial calls, arguments as untrusted input, the guard, the flag spellings of 4.16, the line and queue
   limits, a probe value in every positional of every served tool with the `fs` doors watched (no
   caller-named host path is opened), `expandAddresses` over every served `stores` tool, and the binary:
   only protocol lines
@@ -731,11 +739,11 @@ User-facing install instructions are in the package README. What follows is for 
 
 - **Nothing is written by hand per command.** `quilltap completion <shell>` runs `renderCompletion(shell)` (`lib/cli/completion.js`), which builds a model from the catalogue and `GLOBAL_FLAGS` and writes it into the shell's template at its marker lines (`#@QUILLTAP:data@`; zsh has `global-options`, `subcommands` and `nodes`). No generated script is committed, so there is no `--check` to run: a new command, flag or alias in the catalogue is in the next printed script. bash and zsh share two generated `case` functions, `_quilltap_child <node> <word>` (the child a word names, hidden ones too) and `_quilltap_children <node>` (the words offered); bash adds `_quilltap_opts`, `_quilltap_flag` and `_quilltap_arg`, zsh one `_quilltap_n_<path>` function per command, fish `__quilltap_child`, `__quilltap_children`, `__quilltap_valued` and its `complete` lines.
 - **The templates keep only the plumbing:** reading the line, filling a value by its kind, and the live lookups that need the addressed instance at completion time (`quilltap instances list --names-only` and `quilltap docs list --names-only`; `docs`, the permanent alias, so an older installed CLI answers the store lookup too). bash 3.2 (macOS's `/bin/bash`, which `completion-behavior.test.js` drives on a Mac) must keep working: no associative arrays, no `mapfile`.
-- **What is offered.** The words of every command that is not hidden, with its permanent aliases (`docs`, `dir`, the `instances` synonyms); hidden commands and old spellings are not offered, but a line already typed with one completes as its target does. At a command: its own flags that are not hidden (class flags included, as the catalogue adds them) plus the global flags; a command's flags are never offered before its command words, since the parser refuses them there. `start`'s flags are offered only under `start`, though bare `quilltap` takes them.
+- **What is offered.** The words of every command that is not hidden, with its permanent aliases (`docs`, `dir`, the `instances` synonyms); hidden commands are not offered. At a command: its own flags that are not hidden (class flags included, as the catalogue adds them) plus the global flags; a command's flags are never offered before its command words, since the parser refuses them there. `start`'s flags are offered only under `start`, though bare `quilltap` takes them.
 - **Values.** A flag's value or an argument completes by its `complete` hint in the catalogue: `'file'`, `'dir'`, `'store'`, `'instance'`, `'command'` (`help`'s words), a list of words, or `{ values, comma: true }` for a comma-separated list; an enum flag offers its `values` without one; anything else completes to nothing. The hint is not checked by the parser, and `commands --json` leaves it out.
 - **Completions parse the line, they never count words.** A global flag may sit anywhere, so `quilltap stores --instance Sandbox <TAB>` still offers the `stores` verbs. zsh gets this from `_arguments` positional specs — `(-)` on the top-level `'(-): :->subcommand'` / `'(-)*::arg:->args'` pair, and on `'(-)1: :->cmd'` / `'(-)*::arg:->rest'` in every generated function with commands below it, stops an outer `_arguments` swallowing a flag typed after the command word. bash and fish use a scanner that asks, at the command reached so far, whether a token takes a value: global flags first (as the parser reads them), then the command's own flags and, before the command words are complete, the flags of every command below it, so `quilltap stores --limit 5 <TAB>` still offers the verbs. That per-command answer is what keeps `-o` right: `start`'s valueless `--open`, `themes export`'s valued `--output`. (`-i` is `--instance` everywhere, `memories` included; its ignore-case is `-I`.)
 - **Store names complete from the addressed instance.** Wherever an argument or flag is a store (`stores ls`, `read`, both ends of `move`/`copy`/`link`, `sync`, `--mount`), bash and zsh re-use the `-i`/`-d`/`--passphrase-file`/`--passphrase` already on the line, so the lookup reads the instance being addressed rather than the default one. fish completes the same places but always reads the default instance.
-- **Tests.** `lib/__tests__/completion-coverage.test.js`: every catalogue entry, alias and flag that is not hidden, and every global flag, appears in each generated script at its own command; hidden commands, old spellings and hidden flags do not; bash's `_quilltap_flag` is run for every command and flag token and must agree with the catalogue on which take a value and what they complete to; the scripts parse (`bash -n`, `zsh -n`, `fish --no-execute` where installed); and a few value lists match the code that checks them. `completion-behavior.test.js` sources the generated bash script and drives whole lines (reading `COMPREPLY` back), and checks the zsh script structurally. fish is not driven by any test.
+- **Tests.** `lib/__tests__/completion-coverage.test.js`: every catalogue entry, alias and flag that is not hidden, and every global flag, appears in each generated script at its own command; hidden commands and hidden flags do not; bash's `_quilltap_flag` is run for every command and flag token and must agree with the catalogue on which take a value and what they complete to; the scripts parse (`bash -n`, `zsh -n`, `fish --no-execute` where installed); and a few value lists match the code that checks them. `completion-behavior.test.js` sources the generated bash script and drives whole lines (reading `COMPREPLY` back), and checks the zsh script structurally. fish is not driven by any test.
 
 ## See also
 

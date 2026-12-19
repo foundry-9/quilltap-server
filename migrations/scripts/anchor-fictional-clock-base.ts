@@ -8,9 +8,15 @@
  * moment forever and the story clock never moved.
  *
  * The write path now stamps the anchor at chat creation. This backfills chats created before
- * that, using each chat's own `createdAt` — the instant its base timestamp was chosen, and so
- * the anchor it would have carried had the field ever been written. Story time therefore resumes
- * exactly where 1:1 tracking from chat creation would have put it, rather than lurching.
+ * that with the instant the migration runs. Until then such a chat showed its base instant on
+ * every turn, so anchoring at "now" resumes the story from the moment it had been showing, and
+ * the clock runs 1:1 from there.
+ *
+ * It used to anchor at the chat's `createdAt` (#754). That is the anchor the chat would have
+ * carried had the field been written, but for a clock that had stood still it made the story
+ * jump by the chat's whole age between two consecutive turns: months, for an old chat. A chat
+ * anchored that way by an earlier release is left as it is; its anchor cannot be told apart
+ * from one written at chat creation.
  *
  * Only touches rows that need it: fictional time on, a base set, and no anchor recorded. Chats
  * on real time, or already anchored, are left alone.
@@ -33,7 +39,6 @@ const LOG_CONTEXT = `migration.${MIGRATION_ID}`;
 
 interface ChatRow {
   id: string;
-  createdAt: string | null;
   timestampConfig: string | null;
 }
 
@@ -84,7 +89,7 @@ function findCandidates(): ChatRow[] {
   const db = getSQLiteDatabase();
   return db
     .prepare(
-      `SELECT "id", "createdAt", "timestampConfig"
+      `SELECT "id", "timestampConfig"
          FROM "chats"
         WHERE "timestampConfig" IS NOT NULL
           AND "timestampConfig" LIKE '%"useFictionalTime":true%'`
@@ -95,7 +100,7 @@ function findCandidates(): ChatRow[] {
 export const anchorFictionalClockBaseMigration: Migration = {
   id: MIGRATION_ID,
   description:
-    'Backfill timestampConfig.fictionalBaseRealTime from chat createdAt so fictional story clocks advance',
+    'Backfill timestampConfig.fictionalBaseRealTime with the time of the migration so fictional story clocks advance',
   introducedInVersion: '4.8.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
@@ -104,7 +109,7 @@ export const anchorFictionalClockBaseMigration: Migration = {
     if (!sqliteTableExists('chats')) return false;
 
     const columnNames = getSQLiteTableColumns('chats').map((col) => col.name);
-    if (!columnNames.includes('timestampConfig') || !columnNames.includes('createdAt')) {
+    if (!columnNames.includes('timestampConfig')) {
       return false;
     }
 
@@ -127,6 +132,9 @@ export const anchorFictionalClockBaseMigration: Migration = {
       });
 
       const updates: Array<{ id: string; config: string }> = [];
+      // One instant for the whole run: every frozen clock resumes from the
+      // base it had been showing, measured from now.
+      const anchor = new Date().toISOString();
 
       for (let i = 0; i < candidates.length; i++) {
         const row = candidates[i];
@@ -135,16 +143,11 @@ export const anchorFictionalClockBaseMigration: Migration = {
         const config = parseConfig(row.timestampConfig);
         if (!config || !needsAnchor(config)) continue;
 
-        // createdAt is the instant the base was chosen. Fall back to now if a row somehow
-        // lacks one — an anchor of now still beats a clock frozen forever.
-        const anchor = row.createdAt ? new Date(row.createdAt) : new Date();
-        const resolved = Number.isNaN(anchor.getTime()) ? new Date() : anchor;
-
         updates.push({
           id: row.id,
           config: JSON.stringify({
             ...config,
-            fictionalBaseRealTime: resolved.toISOString(),
+            fictionalBaseRealTime: anchor,
           }),
         });
       }

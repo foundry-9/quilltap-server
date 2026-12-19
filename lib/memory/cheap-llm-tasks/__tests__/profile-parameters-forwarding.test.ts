@@ -8,6 +8,7 @@
 
 import { executeCheapLLMTask } from '../core-execution'
 import { createLLMProvider } from '@/lib/llm'
+import { answerAsStream } from '@/__tests__/helpers/cheap-llm-stream'
 import { getApiKeyForCheapLLMSelection } from '@/lib/services/api-key.service'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import type { LLMMessage } from '@/lib/llm/base'
@@ -25,7 +26,11 @@ beforeEach(() => {
   jest.clearAllMocks()
   mockGetApiKey.mockResolvedValue('key-123')
   sendMessage.mockResolvedValue({ content: '{"ok":true}', usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 } })
-  mockCreateProvider.mockResolvedValue({ sendMessage } as never)
+  mockCreateProvider.mockResolvedValue({
+    sendMessage,
+    // A background attempt is read as a stream: the same stubbed answer, as one chunk.
+    streamMessage: (...args: unknown[]) => answerAsStream(sendMessage(...args)),
+  } as never)
 })
 
 const MESSAGES: LLMMessage[] = [{ role: 'user', content: 'hi' }]

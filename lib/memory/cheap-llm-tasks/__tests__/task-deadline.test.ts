@@ -14,7 +14,9 @@ import {
   CHEAP_LLM_TASK_TIMEOUT_MS,
   CHEAP_LLM_TASK_TIMEOUT_INTERACTIVE_MS,
   CHEAP_LLM_TASK_TIMEOUT_LOCAL_MS,
+  CHEAP_LLM_STREAM_CEILING_MS,
 } from '../core-execution'
+import { answerAsStream } from '@/__tests__/helpers/cheap-llm-stream'
 import { extractMemorySearchKeywords } from '../../recall/query'
 import { createLLMProvider } from '@/lib/llm'
 import { getApiKeyForCheapLLMSelection } from '@/lib/services/api-key.service'
@@ -29,12 +31,16 @@ const mockCreateProvider = jest.mocked(createLLMProvider)
 const mockGetApiKey = jest.mocked(getApiKeyForCheapLLMSelection)
 
 const sendMessage = jest.fn()
+// A background attempt is read as a stream, an interactive one as a plain
+// request: the stream is the same stubbed answer as one chunk, so a
+// `sendMessage` that never settles is a stream that never sends a first chunk.
+const streamMessage = (...args: unknown[]) => answerAsStream(sendMessage(...args))
 
 beforeEach(() => {
   jest.clearAllMocks()
   jest.useFakeTimers()
   mockGetApiKey.mockResolvedValue('key-123')
-  mockCreateProvider.mockResolvedValue({ sendMessage } as never)
+  mockCreateProvider.mockResolvedValue({ sendMessage, streamMessage } as never)
 })
 
 afterEach(() => {
@@ -70,7 +76,7 @@ it('abandons a remote provider that never answers, instead of waiting on the SDK
 
   expect(sendMessage).toHaveBeenCalledTimes(2)
   expect(result.success).toBe(false)
-  expect(result.error).toContain('budget')
+  expect(result.error).toContain('never sent a first chunk')
   // Named as a pass that never happened, so the job that asked for it can fail
   // rather than report a clean finish over the hole.
   expect(result.timedOut).toBe(true)
@@ -121,26 +127,36 @@ it('gives local providers the longer budget — slow is not the same as stalled'
   expect(result.result).toBe('slow but fine')
 })
 
-it('hands the provider a hard budget just inside our own deadline', async () => {
+it('hands the provider the stream ceiling on a background attempt, remote or local', async () => {
   sendMessage.mockResolvedValue({ content: 'ok', usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 } })
 
   await executeCheapLLMTask(REMOTE, MESSAGES, 'user-1', (c) => c, 'title-chat')
-
-  const [params] = sendMessage.mock.calls[0]
-  // Strictly inside, so the provider aborts its own socket before we give up
-  // waiting and leave the request orphaned.
-  expect(params.requestTimeoutMs).toBeLessThan(CHEAP_LLM_TASK_TIMEOUT_MS)
-  expect(params.requestTimeoutMs).toBeGreaterThan(0)
-})
-
-it('scales the provider budget to the local deadline for local providers', async () => {
-  sendMessage.mockResolvedValue({ content: 'ok', usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 } })
-
   await executeCheapLLMTask(LOCAL, MESSAGES, 'user-1', (c) => c, 'title-chat')
 
-  const [params] = sendMessage.mock.calls[0]
-  expect(params.requestTimeoutMs).toBeLessThan(CHEAP_LLM_TASK_TIMEOUT_LOCAL_MS)
-  expect(params.requestTimeoutMs).toBeGreaterThan(CHEAP_LLM_TASK_TIMEOUT_MS)
+  // Not the first-chunk wait: some providers hold a stream's whole body to
+  // `requestTimeoutMs`, and a long answer still arriving must not be cut there.
+  expect(sendMessage.mock.calls[0][0].requestTimeoutMs).toBe(CHEAP_LLM_STREAM_CEILING_MS)
+  expect(sendMessage.mock.calls[1][0].requestTimeoutMs).toBe(CHEAP_LLM_STREAM_CEILING_MS)
+})
+
+it('does not abandon a background answer that keeps arriving past the first-chunk wait', async () => {
+  // The defect this budget replaced: a long answer from a model that reasons
+  // first was cut off at a wall-clock limit while it was still being sent.
+  const slow = async function* () {
+    for (let i = 0; i < 6; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 30_000))
+      yield { content: `${i}`, done: false }
+    }
+    yield { content: '', done: true, usage: { promptTokens: 1, completionTokens: 6, totalTokens: 7 } }
+  }
+  mockCreateProvider.mockResolvedValue({ sendMessage, streamMessage: slow } as never)
+
+  const task = executeCheapLLMTask(REMOTE, MESSAGES, 'user-1', (c) => c, 'memory-extraction-other')
+  await jest.advanceTimersByTimeAsync(2 * CHEAP_LLM_TASK_TIMEOUT_MS + 1)
+  const result = await task
+
+  expect(result.success).toBe(true)
+  expect(result.result).toBe('012345')
 })
 
 it('eventually abandons a local provider too', async () => {
@@ -153,7 +169,7 @@ it('eventually abandons a local provider too', async () => {
   const result = await task
 
   expect(result.success).toBe(false)
-  expect(result.error).toContain('budget')
+  expect(result.error).toContain('never sent a first chunk')
 })
 
 /**

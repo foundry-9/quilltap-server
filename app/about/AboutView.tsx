@@ -187,6 +187,10 @@ export function AboutView() {
           </li>
           <li className="flex items-start gap-2">
             <span className="qt-text-brand mt-1">&#8226;</span>
+            <span><strong>Diagrams</strong> &ndash; a character handed the pen may sketch Mermaid flowcharts, Graphviz webs of connection or freeform SVG into the conversation, hand-drawn or clean, and the same drawings are shown in a document&apos;s Read view, in file previews and in the help pages</span>
+          </li>
+          <li className="flex items-start gap-2">
+            <span className="qt-text-brand mt-1">&#8226;</span>
             <span><strong>The Host &ndash; Salon Etiquette</strong> &ndash; synthetic chat announcements when characters join, leave, or change participation status, so everyone in the room knows who is actually present</span>
           </li>
           <li className="flex items-start gap-2">
@@ -376,7 +380,7 @@ export function AboutView() {
           <p><span className="font-medium">Editor:</span> Lexical (and the @lexical family &mdash; rich-text, markdown, list, code, table, link, history, selection, clipboard, react), Prism</p>
           <p><span className="font-medium">AI &amp; LLM:</span> OpenAI SDK, Anthropic SDK, Model Context Protocol SDK</p>
           <p><span className="font-medium">Markdown &amp; Documents:</span> unified, remark-parse, remark-gfm, remark-math, remark-rehype, rehype-stringify, rehype-highlight, rehype-katex, remark-breaks, remark-smartypants, KaTeX, react-markdown, react-syntax-highlighter, mammoth, PDF.js, yaml, jsonrepair</p>
-          <p><span className="font-medium">Diagrams:</span> Mermaid, Graphviz (@hpcc-js/wasm-graphviz), svg2roughjs, DOMPurify</p>
+          <p><span className="font-medium">Diagrams:</span> Mermaid (with its hand-drawn plugin, @mermaid-js/plugin-hand-drawn), Graphviz (@hpcc-js/wasm-graphviz), svg2roughjs, DOMPurify</p>
           <p><span className="font-medium">UI &amp; Interaction:</span> Tailwind CSS, dnd-kit, @tanstack/react-virtual, sharp</p>
           <p><span className="font-medium">Terminals &amp; Realtime:</span> xterm.js, node-pty, ws, croner</p>
           <p><span className="font-medium">Filesystem &amp; Archives:</span> tar, yauzl, semver</p>

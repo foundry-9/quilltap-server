@@ -13,7 +13,7 @@ The `quilltap` command-line tool can answer in JSON instead of text, and it ends
 Add `--json` anywhere on the line. Every command takes it except `quilltap start`, which runs the server, `quilltap db repl`, which is an interactive prompt, and `quilltap mcp`, which speaks its own protocol (see "Connecting an AI assistant with quilltap mcp" below); with those three it stops with exit status 2.
 
 ```text
-quilltap db chats --instance Sandbox --json
+quilltap chats ls --instance Sandbox --json
 quilltap memories ls --character Lorian --instance Sandbox --json
 ```
 
@@ -24,10 +24,10 @@ A successful answer looks like this:
 ```json
 {
   "ok": true,
-  "command": "db chats",
+  "command": "chats ls",
   "instance": { "name": "Sandbox", "source": "instance-flag" },
   "data": [
-    { "id": "cf51…", "title": "Sunday Coffee", "chatType": "salon", "messageCount": 12, "lastMessageAt": "2026-12-06T05:09:12.000Z", "projectId": null }
+    { "id": "cf51…", "title": "Sunday Coffee", "chatType": "salon", "messageCount": 12, "lastMessageAt": "2026-12-06T05:09:12.000Z", "project": null, "participants": [{ "name": "Lorian", "controlledBy": "llm" }] }
   ],
   "page": { "limit": 50, "offset": 0, "returned": 1, "total": 1, "more": false, "next": null },
   "warnings": []
@@ -65,7 +65,7 @@ A failure looks like this:
 For example, to print the titles of an instance's chats with the `jq` tool:
 
 ```text
-quilltap db chats --instance Sandbox --json | jq -r '.data[].title'
+quilltap chats ls --instance Sandbox --json | jq -r '.data[].title'
 ```
 
 ## Exit statuses
@@ -88,7 +88,7 @@ When you run `quilltap start` (or plain `quilltap`) and the server stops with an
 
 ## Long lists
 
-These commands are lists: `db find`, `db chats`, `db logs`, `db memories`, `characters status`, `stores find`, `memories ls`, `memories find` and `memories grep`. Each shows at most 50 rows unless you say otherwise:
+These commands are lists: `chats ls`, `db find`, `db logs`, `db memories`, `characters status`, `stores find`, `memories ls`, `memories find` and `memories grep`. Each shows at most 50 rows unless you say otherwise:
 
 | Option | What it does |
 |---|---|
@@ -143,7 +143,7 @@ If you give neither, the tool uses the passphrase saved for a registered instanc
 
 ## Old command names
 
-Version 4.17 renamed some commands. The old names still work through version 4.19 and stop working in 4.20.0. Each prints one line on standard error naming the new command (with `--json`, a `DEPRECATED_ALIAS` warning instead; with `--quiet`, nothing). Change your scripts to the new names:
+Version 4.17 renamed some commands. The old names kept working through version 4.19, each with a one-line note naming the new command. Since version 4.20.0 they no longer work: an old name stops with exit status 2 and an "Unknown command", "Unknown flag" or "Invalid value" message, and nothing is run. Change your scripts to the new names:
 
 | Old | New |
 |---|---|
@@ -157,7 +157,7 @@ Version 4.17 renamed some commands. The old names still work through version 4.1
 | `migrations run --dry-run` | `migrations pending` |
 | `docs docker-mounts --format json` | `stores docker-mounts --json` |
 
-`docs` is another name for `stores` and keeps working without a note. A word after `db` that is neither a command nor a SQL statement stops with exit status 2 and suggests the nearest command.
+`docs` is another name for `stores` and keeps working. A word after `db` that is not one of its commands stops with exit status 2 and, when one is close, suggests the nearest command. A SQL statement always goes after `db sql`. `quilltap migrations run`, with or without `--dry-run`, stops with exit status 2 and points you at `migrations pending`.
 
 ## Colour
 
@@ -169,7 +169,7 @@ The tool uses colour only when it writes to a terminal. Output that is piped, re
 
 **A script stopped at status 2.** Nothing was changed. Look at `error.code`: `WRITE_REQUIRED` means the command needs `--write` (its preview is in `error.details`); `READ_ONLY` means `--read-only` or `QUILLTAP_READONLY` is on; `INPUT_REQUIRED` means it needed an answer it could not ask for. Otherwise the command line has a mistake. Run the same command without `--json` to read the message, or look at `error.message` and `error.hint`.
 
-**A note says a command "is now" another.** You used a name from before version 4.17. It still works, but change the script to the new name before version 4.20.0.
+**A script that worked before 4.20.0 now stops with "Unknown command" or "Unknown flag".** It uses a command name from before version 4.17. See the table in the **Old command names** section above and change the script to the new name.
 
 **`DEFAULT_INSTANCE` appears in the warnings.** You did not name an instance, so the tool used the default. Add `--instance <name>` to be sure which one it reads.
 

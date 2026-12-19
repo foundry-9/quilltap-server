@@ -19,7 +19,7 @@ import {
 export const addTerminalSessionsTableMigration: Migration = {
   id: 'add-terminal-sessions-table-v1',
   description: 'Create terminal_sessions table for in-chat terminal session management',
-  introducedInVersion: '4.5.0',
+  introducedInVersion: '4.4.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

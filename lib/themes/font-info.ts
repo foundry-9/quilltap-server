@@ -83,7 +83,7 @@ function weightRange(min: number, max: number): string {
   return hi > lo ? `${lo} ${hi}` : `${lo}`;
 }
 
-function embeddingOf(fsType: NonNullable<fontkit.FontkitFont['OS/2']>['fsType']): FontEmbedding {
+function embeddingOf(fsType: fontkit.Os2Table['fsType'] | undefined): FontEmbedding {
   if (!fsType) return 'installable';
   if (fsType.noEmbedding) return 'restricted';
   if (fsType.viewOnly) return 'preview-print';

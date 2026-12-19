@@ -36,7 +36,7 @@ export const addProfileFallbackFieldsMigration: Migration = {
   id: 'add-profile-fallback-fields-v1',
   description:
     'Add fallbackProfileId and allowTierFallback columns to connection profiles, so every profile can name an understudy for when its provider fails',
-  introducedInVersion: '4.10.0',
+  introducedInVersion: '4.9.0',
   dependsOn: ['add-profile-multi-character-prefill-field-v1'],
 
   async shouldRun(): Promise<boolean> {

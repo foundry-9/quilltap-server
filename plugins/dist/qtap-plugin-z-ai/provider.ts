@@ -75,6 +75,46 @@ export function supportsReasoningEffort(model: string): boolean {
 }
 
 /**
+ * Models that always think and refuse to be told otherwise. Z.AI answers 400
+ * "This model always engages in thinking and cannot be disabled; please use
+ * low, high, or max" to `thinking: { type: 'disabled' }` or
+ * `reasoning_effort: 'minimal'` on these. Since 2026-12-18 that includes
+ * glm-5.3-flash (dated revisions too), which a profile set to Disabled or
+ * Minimal had been calling without trouble. Every cheap-LLM task through such
+ * a profile failed, so the plugin sends what the model accepts instead of
+ * failing the call: no `thinking` override, and `low` for `minimal`.
+ */
+const ALWAYS_THINKING_MODEL_PATTERN = /^glm-5\.3-flash(?:-|$)/i;
+
+export function alwaysThinks(model: string): boolean {
+  return ALWAYS_THINKING_MODEL_PATTERN.test(model.trim());
+}
+
+/**
+ * Remove the requests an always-thinking model refuses (see `alwaysThinks`):
+ * a disabled `thinking` is dropped and a `minimal` effort becomes `low`, the
+ * lowest it accepts. Runs on the normalized body, after the profile params.
+ */
+export function coerceAlwaysThinking(body: Record<string, unknown>, model: string): void {
+  if (!alwaysThinks(model)) return;
+  const thinking = body.thinking as { type?: string } | undefined;
+  if (thinking?.type === 'disabled') {
+    delete body.thinking;
+    logger.debug('Dropped thinking: disabled for a model that always thinks', {
+      context: 'ZAIProvider.coerceAlwaysThinking',
+      model,
+    });
+  }
+  if (body.reasoning_effort === 'minimal') {
+    body.reasoning_effort = 'low';
+    logger.debug('Raised reasoning_effort minimal to low for a model that always thinks', {
+      context: 'ZAIProvider.coerceAlwaysThinking',
+      model,
+    });
+  }
+}
+
+/**
  * Z.AI's end-user identifier is `user_id` (6–128 characters), not OpenAI's
  * `user` — until 1.1.35 the plugin sent `user`, which Z.AI's schema does not
  * list, so the per-character cache key never reached the provider. A key
@@ -225,6 +265,7 @@ export class ZAIProvider extends OpenAICompatibleProvider {
     if (userId) body.user_id = userId;
 
     this.applyProfileParams(body, params);
+    coerceAlwaysThinking(body, params.model);
 
     // Default to `high` reasoning effort on glm-5.2-and-newer unless thinking
     // is explicitly disabled and no explicit effort was set. GLM-5.2 thinks

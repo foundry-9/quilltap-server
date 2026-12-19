@@ -109,7 +109,7 @@ Document Mode puts a document beside the conversation so you and a character can
 
 Details of the tools characters use here are in [Document Editing Tools](document-editing-tools.md). The two ways in are:
 
-- In a chat, use the **Open document** button in the composer's toolbar, or press Cmd+Shift+D (Mac) or Ctrl+Shift+D (Windows and Linux) when no document is open.
+- In a chat, use the **Open document** button in the composer's toolbar (behind the **Tools** button when the chat is narrow, as on a phone), or press Cmd+Shift+D (Mac) or Ctrl+Shift+D (Windows and Linux) when no document is open.
 - With no chat at all, open **Library** and choose **Open Document…**. The same dialog and editor open, with no chat attached and no announcements. See [The Tabbed Workspace](tabbed-workspace.md).
 
 ### The Open Document picker
@@ -131,7 +131,19 @@ Markdown files open in a rich-text editor, and you can switch to the raw source.
 
 In rich mode, press Tab inside a list to nest an item under the one above, and Shift+Tab to lift it back out. The formatting bar has buttons for the same. Elsewhere in the editor, Tab moves focus as usual. The document keeps whatever indentation it already used.
 
-Your changes are saved automatically. If a save is refused (for example, because a character changed the file in the meantime), a notice explains why and your text stays in the pane until a save succeeds.
+Your changes are saved automatically, 30 seconds after you stop typing, and right away when you click outside the editor, close the tab or window, or switch to another app on a phone or tablet. If a save is refused (for example, because a character changed the file in the meantime), a notice explains why and your text stays in the pane until a save succeeds.
+
+### Reading a Markdown document
+
+To see a Markdown document as a reader would, click **Read** (the eye) at the right end of the formatting bar, beside the source button. The document appears formatted and read-only, the way the file preview in the Scriptorium shows it. Diagram blocks are drawn as pictures (see [Diagrams](diagrams.md)), and math is shown as formulas. Click **Read** again to go back to the editor, or click the source button to go straight to the raw Markdown. **Read** and source view cannot both be on.
+
+- Quilltap saves your pending edits before it switches to the reading view.
+- The formatting buttons are greyed out while you read.
+- If a character edits the document while you are reading, the change appears in place.
+- If a character points to a passage with `doc_focus` while you are reading, the editor shows it when you go back. Source view works the same way.
+- Links to other files (`[[wikilinks]]` and relative links) are shown, but do not open anything from the reading view. Open the file from the store browser instead.
+- Links to web pages and email addresses open in a new tab, so the document stays open.
+- Quilltap does not remember the choice. A document always opens in the editor.
 
 ### Rename and delete
 

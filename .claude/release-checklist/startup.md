@@ -37,6 +37,13 @@ This is a **browser-driven, human-in-the-loop** check. You drive the app; the hu
 
 3. **Start it** with `preview_start` `{ name: "quilltap-dogfood-<port>" }` (never Bash). Watch the boot in `preview_logs` and in `<DOGFOOD_DIR>/logs/combined.log` (UTC timestamps). A fresh instance should boot with **no errors** — record every `error` and every `warn` that isn't plainly expected; each one is a finding.
 
+   **A new instance runs no migration** (#712; the [migrations](migrations.md) step proves it in the suites, this is the live check). The migrations run once the encryption key is set up (step 1 below). In the server log (`preview_logs`, or `<DOGFOOD_DIR>/logs/combined.log`) that start must show `Created the instance at the current schema` (context `migrations.bootstrap`), and the only migrations that then run are the document-store provisioners (`provision-general-mount-v1`, `provision-user-uploads-mount-v1`, `provision-lantern-backgrounds-mount-v1`). `Not creating the instance at the current schema` or `Could not create the instance at the current schema`, or any other migration running, is a **blocker**. Then confirm from the ledger and the schema (if the human set a passphrase, the CLI asks for it: have them run these two in the Terminal panel and tell you the result):
+
+   ```bash
+   npx quilltap migrations pending --data-dir "$DOGFOOD_DIR"               # nothing listed
+   node scripts/compare-instance-schema.mjs --data-dir "$DOGFOOD_DIR"      # once the app has been used: no difference at all, column order included (--order)
+   ```
+
 ## Pausing for the human
 
 Whenever the next step needs a secret or a choice that is the human's to make, stop and say exactly what to do, in which pane, and what to tell you when it's done — e.g.:

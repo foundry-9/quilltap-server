@@ -45,7 +45,9 @@ jest.mock('../../../migrations/lib/database-utils', () => ({
   },
   querySQLite: (sql: string, params: unknown[] = []) => {
     if (sql.includes('FROM "chats"')) {
-      return [{ n: chatRows.filter((c) => c.userId === params[0] && c.conciergeMode === 'unmoderated').length }]
+      // Honour the statement as written: a userId predicate narrows the count.
+      const mine = (c: { userId: string }) => !sql.includes('"userId"') || c.userId === params[0]
+      return [{ n: chatRows.filter((c) => mine(c) && c.conciergeMode === 'unmoderated').length }]
     }
     if (sql.includes('COUNT(*)')) return [{ n: pending().length }]
     return pending().map((r) => ({
@@ -184,6 +186,13 @@ describe('add-concierge-settings-v1', () => {
     chatRows = [{ userId: 'u1', conciergeMode: 'unmoderated' }]
     await addConciergeSettingsMigration.run()
     expect(stored('s')).toMatchObject({ enabled: true, preScreen: { enabled: false } })
+  })
+
+  it('keeps the Concierge on duty when the Unmoderated chat sits under another user id (#758)', async () => {
+    settingsRows = [{ id: 's', userId: 'settings-owner', dangerousContentSettings: legacy({ mode: 'OFF' }) }]
+    chatRows = [{ userId: 'chat-owner', conciergeMode: 'unmoderated' }]
+    await addConciergeSettingsMigration.run()
+    expect(JSON.parse(settingsRows[0].conciergeSettings as string).enabled).toBe(true)
   })
 
   it('tolerates a database with none of the legacy columns', async () => {

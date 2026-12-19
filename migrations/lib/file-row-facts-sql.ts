@@ -40,7 +40,14 @@
  *   when its bytes are gone, or once the start-up filing has finished
  *   (`fileReferenceRetarget: "done"`): then nothing references it and its
  *   bytes are a stray for the stray-file tool. Until then it may still be
- *   filed and aliased (an instance upgraded straight from before 4.17);
+ *   filed and aliased (an instance upgraded straight from before 4.17).
+ *   One whose bytes a 4.4 sweep archived (`sweep-archives.ts`, #721) is not
+ *   accounted for until it has a link or the start-up filing has recorded
+ *   its archive pass (`fileReferenceSweepArchive: "done"`), whether or not
+ *   the filing itself has finished: the start-up filing runs again for it.
+ *   After that marker a row left without a link (one the filing could not
+ *   parse even repaired, or one whose recovered file the user deleted) is
+ *   accounted for; its archived bytes stay on disk;
  * - **no key** — always.
  *
  * @module migrations/lib/file-row-facts-sql
@@ -83,20 +90,23 @@ import {
   readRawLegacyFileRows,
 } from './legacy-file-rows';
 import { logger } from './logger';
+import { findSweepArchivedKey } from './sweep-archives';
 
 const LOG_CONTEXT = 'migrations.file-row-facts-sql';
 
 /** The instance setting the start-up filing records when it has finished. */
 const RETARGET_DONE_KEY = 'fileReferenceRetarget';
+/** The instance setting the start-up filing records when it has filed the rows a 4.4 sweep archived (#721). */
+const SWEEP_ARCHIVE_DONE_KEY = 'fileReferenceSweepArchive';
 
 function tableExists(db: DatabaseType, table: string): boolean {
   return !!db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(table);
 }
 
-/** Whether the start-up filing of loose pre-4.17 files has finished (`fileReferenceRetarget: "done"`). */
-export function isRetargetDone(mainDb: DatabaseType): boolean {
+/** Whether a one-time marker of the start-up filing holds `"done"`. */
+function isFilingMarkerDone(mainDb: DatabaseType, key: string): boolean {
   if (!tableExists(mainDb, 'instance_settings')) return false;
-  const row = mainDb.prepare('SELECT value FROM instance_settings WHERE key = ?').get(RETARGET_DONE_KEY) as
+  const row = mainDb.prepare('SELECT value FROM instance_settings WHERE key = ?').get(key) as
     | { value: string }
     | undefined;
   if (!row) return false;
@@ -105,6 +115,19 @@ export function isRetargetDone(mainDb: DatabaseType): boolean {
   } catch {
     return row.value === 'done';
   }
+}
+
+/** Whether the start-up filing of loose pre-4.17 files has finished (`fileReferenceRetarget: "done"`). */
+export function isRetargetDone(mainDb: DatabaseType): boolean {
+  return isFilingMarkerDone(mainDb, RETARGET_DONE_KEY);
+}
+
+/**
+ * Whether the start-up filing has filed the rows whose bytes a 4.4 sweep
+ * archived, or found none (`fileReferenceSweepArchive: "done"`, #721).
+ */
+export function isSweepArchiveFilingDone(mainDb: DatabaseType): boolean {
+  return isFilingMarkerDone(mainDb, SWEEP_ARCHIVE_DONE_KEY);
 }
 
 /** Each link's facts state, for the links the rows map to. */
@@ -358,24 +381,34 @@ export function moveFileRowFacts(
   result.facts = { ...plan.result, rows: rows.length };
 
   const now = new Date().toISOString();
-  const setCaption = mountDb.prepare(
-    `UPDATE doc_mount_file_links SET description = ?, descriptionUpdatedAt = ?
-      WHERE id = ? AND (description IS NULL OR trim(description) = '')`,
-  );
-  const insertSubject = mountDb.prepare(DOC_MOUNT_LINK_SUBJECT_INSERT_SQL);
-  const setFolder = mountDb.prepare(
-    `UPDATE doc_mount_link_meta SET refiledFromFolder = ?, updatedAt = ? WHERE linkId = ? AND refiledFromFolder IS NULL`,
-  );
-  const work: Array<() => void> = [
-    ...Array.from(plan.captions).map(([linkId, caption]) => () => { result.captionsWritten += setCaption.run(caption, now, linkId).changes; }),
-    ...plan.projectSubjects.map(s => () => { result.subjectsWritten += insertSubject.run(s.linkId, s.subjectId, now, s.linkId).changes; }),
-    ...Array.from(plan.refiledFolders).map(([linkId, folder]) => () => { result.foldersWritten += setFolder.run(folder, now, linkId).changes; }),
-  ];
-  const BATCH = 500;
-  for (let i = 0; i < work.length; i += BATCH) {
-    const batch = work.slice(i, i + BATCH);
-    mountDb.transaction(() => batch.forEach(step => step()))();
-    options.onProgress?.(Math.min(i + BATCH, work.length), work.length, 'facts moved');
+  // The statements are compiled only when there is something to write.
+  // SQLite resolves table names when a statement is prepared, and a mount
+  // index created this boot has no `doc_mount_file_links` yet (its
+  // repository creates it on first access, after the migrations); with no
+  // links table no row has a link, so the plan is empty.
+  const factCount = plan.captions.size + plan.projectSubjects.length + plan.refiledFolders.size;
+  if (factCount === 0) {
+    logger.debug('No facts to move onto links', { context: LOG_CONTEXT, rows: rows.length, unmarked: unmarked.length });
+  } else {
+    const setCaption = mountDb.prepare(
+      `UPDATE doc_mount_file_links SET description = ?, descriptionUpdatedAt = ?
+        WHERE id = ? AND (description IS NULL OR trim(description) = '')`,
+    );
+    const insertSubject = mountDb.prepare(DOC_MOUNT_LINK_SUBJECT_INSERT_SQL);
+    const setFolder = mountDb.prepare(
+      `UPDATE doc_mount_link_meta SET refiledFromFolder = ?, updatedAt = ? WHERE linkId = ? AND refiledFromFolder IS NULL`,
+    );
+    const work: Array<() => void> = [
+      ...Array.from(plan.captions).map(([linkId, caption]) => () => { result.captionsWritten += setCaption.run(caption, now, linkId).changes; }),
+      ...plan.projectSubjects.map(s => () => { result.subjectsWritten += insertSubject.run(s.linkId, s.subjectId, now, s.linkId).changes; }),
+      ...Array.from(plan.refiledFolders).map(([linkId, folder]) => () => { result.foldersWritten += setFolder.run(folder, now, linkId).changes; }),
+    ];
+    const BATCH = 500;
+    for (let i = 0; i < work.length; i += BATCH) {
+      const batch = work.slice(i, i + BATCH);
+      mountDb.transaction(() => batch.forEach(step => step()))();
+      options.onProgress?.(Math.min(i + BATCH, work.length), work.length, 'facts moved');
+    }
   }
   // Marked after the writes: a pass cut off before this repeats only these.
   result.rowsMarked = markLegacyFileRowsFactsMoved(mainDb, unmarked.map(row => row.id), now);
@@ -438,7 +471,7 @@ export function moveFileRowFacts(
 
 export interface FileRowAccounting {
   rows: number;
-  /** Rows that hold the drop: `looseNotYetFiled` + `noMountIndex`. */
+  /** Rows that hold the drop: `looseNotYetFiled` + `sweepArchivedNotYetFiled` + `noMountIndex`. */
   unaccounted: number;
   /**
    * Rows the drop's own last pass settles before it drops (`moveFileRowFacts`
@@ -454,6 +487,8 @@ export interface FileRowAccounting {
     archiveWithoutSidecar: number;
     /** A disk-keyed row with bytes, no live link, while the start-up filing has not finished. */
     looseNotYetFiled: number;
+    /** A disk-keyed row with no live link whose bytes a 4.4 sweep archived (#721), until the start-up filing records its archive pass. */
+    sweepArchivedNotYetFiled: number;
     /** A `mount-blob:` row while the mount-index database is missing: no link can be read. */
     noMountIndex: number;
     /** A row of an archived character's vault no live link holds, not yet carried in its bundle's sidecar (awaiting the last pass). */
@@ -471,6 +506,7 @@ export function accountFileRows(
   const live = readLiveLinkIds(mountDb);
   const aliases = readAliases(mountDb);
   const retargetDone = isRetargetDone(mainDb);
+  const sweepArchiveDone = isSweepArchiveFilingDone(mainDb);
   const archivedVaults = readArchivedVaults(mainDb);
   const carriedByBundle = new Map<string, Set<string> | null>();
   const carriedIn = (bundleId: string): Set<string> | null => {
@@ -484,7 +520,7 @@ export function accountFileRows(
     rows: rows.length,
     unaccounted: 0,
     awaitingLastPass: 0,
-    reasons: { archiveWithoutSidecar: 0, looseNotYetFiled: 0, noMountIndex: 0, archivedVaultRowNotCarried: 0 },
+    reasons: { archiveWithoutSidecar: 0, looseNotYetFiled: 0, sweepArchivedNotYetFiled: 0, noMountIndex: 0, archivedVaultRowNotCarried: 0 },
   };
 
   for (const row of rows) {
@@ -512,10 +548,11 @@ export function accountFileRows(
     if (!storageKey) continue;
     if (mountDb && linkIdOfRow(row, live, aliases)) continue;
     if (!retargetDone && diskBytesExist(filesDir, storageKey)) out.reasons.looseNotYetFiled++;
+    else if (!sweepArchiveDone && findSweepArchivedKey(filesDir, storageKey)) out.reasons.sweepArchivedNotYetFiled++;
   }
   const r = out.reasons;
-  out.unaccounted = r.looseNotYetFiled + r.noMountIndex;
+  out.unaccounted = r.looseNotYetFiled + r.sweepArchivedNotYetFiled + r.noMountIndex;
   out.awaitingLastPass = r.archiveWithoutSidecar + r.archivedVaultRowNotCarried;
-  logger.debug('Accounted for retired file rows', { context: LOG_CONTEXT, ...out, retargetDone });
+  logger.debug('Accounted for retired file rows', { context: LOG_CONTEXT, ...out, retargetDone, sweepArchiveDone });
   return out;
 }

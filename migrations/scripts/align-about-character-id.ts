@@ -31,6 +31,7 @@
 import type { Migration, MigrationResult } from '../types';
 import { logger } from '../lib/logger';
 import { reportProgress } from '../lib/progress';
+import { aboutCharacterRepairCanRun } from '../lib/about-character-gate';
 import {
   isSQLiteBackend,
   getSQLiteDatabase,
@@ -203,6 +204,7 @@ function needsWork(): boolean {
   if (!isSQLiteBackend()) return false;
   if (!sqliteTableExists('memories')) return false;
   if (!sqliteTableExists('characters')) return false;
+  if (!aboutCharacterRepairCanRun(LOG_CONTEXT)) return false;
   const db = getSQLiteDatabase();
   const row = db.prepare('SELECT COUNT(*) AS c FROM memories LIMIT 1').get() as { c: number } | undefined;
   return Boolean(row && row.c > 0);

@@ -82,17 +82,14 @@ export const reembedWhisperConversationChunksMigration: Migration = {
     if (!isSQLiteBackend()) return false;
     if (!sqliteTableExists('conversation_chunks') || !sqliteTableExists('chat_messages')) return false;
     if (!sqliteColumnExists('chat_messages', 'targetParticipantIds')) return false;
-    const db = getSQLiteDatabase();
-    // A cheap gate: any row with a non-empty target list at all. `run` decides
-    // each row with `hasWhisperTargets`.
-    const row = db
-      .prepare(
-        `SELECT 1 AS found FROM "chat_messages"
-          WHERE "targetParticipantIds" IS NOT NULL AND "targetParticipantIds" <> '[]'
-          LIMIT 1`,
-      )
-      .get() as { found: number } | undefined;
-    return !!row;
+    // True whenever the tables are there, whisper or no whisper, so that the
+    // pass runs once at the first start on this release and is recorded. It
+    // used to wait for a whisper to exist: on an instance with none at the
+    // upgrade it stayed unrecorded, and weeks later, at the start after the
+    // first whisper was sent, it cleared the vectors of chunks that current
+    // code had embedded correctly (#755). With no whisper `run` clears
+    // nothing.
+    return true;
   },
 
   async run(): Promise<MigrationResult> {

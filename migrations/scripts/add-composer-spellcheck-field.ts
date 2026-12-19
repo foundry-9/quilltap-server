@@ -20,7 +20,7 @@ import {
 export const addComposerSpellcheckFieldMigration: Migration = {
   id: 'add-composer-spellcheck-field-v1',
   description: 'Add composerSpellcheck field to chat_settings table for the composer spellcheck toggle',
-  introducedInVersion: '4.4.0',
+  introducedInVersion: '4.6.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

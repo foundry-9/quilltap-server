@@ -1,5 +1,5 @@
 /**
- * What `quilltap db --lock-status`, `--lock-clean` and `--lock-override` print,
+ * What `quilltap lock status`, `lock clean` and `lock override` print,
  * case by case.
  *
  * These three commands read the lock through the same predicate that gates the
@@ -7,7 +7,7 @@
  * were written against a private copy of it in bin/quilltap.js; this file pins
  * their output so that moving them onto the shared one changed nothing an
  * operator sees. It drives the real binary and reads what comes back, like
- * lock-clean-refusal.test.ts beside it (which owns the `--lock-clean` refusal
+ * lock-clean-refusal.test.ts beside it (which owns the `lock clean` refusal
  * wording).
  *
  * Guards:
@@ -70,8 +70,10 @@ function writeLock({
  * Run the real CLI and return what the operator would see (stdout, then
  * stderr, where errors and warnings go), exit code included.
  */
-function run(flag: '--lock-status' | '--lock-clean' | '--lock-override'): { output: string; status: number } {
-  const r = spawnSync(process.execPath, [CLI, '--data-dir', dataDir, 'db', flag], {
+function run(verb: 'status' | 'clean' | 'override'): { output: string; status: number } {
+  // `lock override` is destructive: --write applies it.
+  const line = verb === 'override' ? ['lock', verb, '--write'] : ['lock', verb];
+  const r = spawnSync(process.execPath, [CLI, '--data-dir', dataDir, ...line], {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -90,9 +92,9 @@ afterEach(() => {
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 
-describe('quilltap db --lock-status', () => {
+describe('quilltap lock status', () => {
   it('says so when there is no lock', () => {
-    const { output, status } = run('--lock-status');
+    const { output, status } = run('status');
 
     expect(status).toBe(0);
     expect(output).toContain('No instance lock found. Database is not currently claimed.');
@@ -103,7 +105,7 @@ describe('quilltap db --lock-status', () => {
     // Our own process: alive, and a real node binary.
     writeLock({ pid: process.pid, heartbeatAgoMs: 20_000, port: 3005 });
 
-    const { output, status } = run('--lock-status');
+    const { output, status } = run('status');
 
     expect(status).toBe(0);
     expect(output).toContain('Instance Lock Status: ACTIVE (process confirmed running)');
@@ -118,7 +120,7 @@ describe('quilltap db --lock-status', () => {
   it('reports a live Node process as ACTIVE when only the recorded hostname differs (bug 126)', () => {
     writeLock({ pid: process.pid, hostname: OTHER_NAME, heartbeatAgoMs: 20_000 });
 
-    const { output } = run('--lock-status');
+    const { output } = run('status');
 
     expect(output).toContain('Instance Lock Status: ACTIVE (process confirmed running)');
     expect(output).toContain(
@@ -129,7 +131,7 @@ describe('quilltap db --lock-status', () => {
   it('flags an old heartbeat on a live process as a possible hang', () => {
     writeLock({ pid: process.pid, heartbeatAgoMs: 10 * 60_000 });
 
-    const { output } = run('--lock-status');
+    const { output } = run('status');
 
     expect(output).toContain('ACTIVE (process confirmed running)');
     expect(output).toContain('  Heartbeat:    10m ago (stale — process may be hung)');
@@ -138,7 +140,7 @@ describe('quilltap db --lock-status', () => {
   it('reports a fresh heartbeat over a dead PID as ACTIVE by heartbeat', () => {
     writeLock({ heartbeatAgoMs: 82_000 });
 
-    const { output } = run('--lock-status');
+    const { output } = run('status');
 
     expect(output).toMatch(/Instance Lock Status: ACTIVE \(local, heartbeat 8[2-5]s ago\)/);
     expect(output).toMatch(/ {2}Heartbeat: {4}8[2-5]s ago/);
@@ -147,7 +149,7 @@ describe('quilltap db --lock-status', () => {
   it('reports a dead PID with an old heartbeat on this host as STALE (process dead)', () => {
     writeLock();
 
-    const { output } = run('--lock-status');
+    const { output } = run('status');
 
     expect(output).toContain(
       'Instance Lock Status: STALE (process dead) — will be auto-claimed on next startup'
@@ -157,7 +159,7 @@ describe('quilltap db --lock-status', () => {
   it('reports an old heartbeat under another hostname as STALE, naming the holder', () => {
     writeLock({ hostname: '2656f2de3f8a', environment: 'docker' });
 
-    const { output } = run('--lock-status');
+    const { output } = run('status');
 
     expect(output).toContain(
       'Instance Lock Status: STALE (docker on 2656f2de3f8a, no recent heartbeat) — will be auto-claimed on next startup'
@@ -172,7 +174,7 @@ describe('quilltap db --lock-status', () => {
       ],
     });
 
-    const { output } = run('--lock-status');
+    const { output } = run('status');
 
     expect(output).toContain('  Recent history (2 entries):');
     expect(output).toContain('    [2026-06-01 09:00:00Z] acquired (PID 4242) — Clean acquisition — no prior lock');
@@ -182,7 +184,7 @@ describe('quilltap db --lock-status', () => {
   it('says a lock file it cannot parse is corrupt, and leaves it alone', () => {
     fs.writeFileSync(lockPath, '{ "pid": 12');
 
-    const { output, status } = run('--lock-status');
+    const { output, status } = run('status');
 
     expect(status).toBe(0);
     expect(output).toContain('Lock file exists but is corrupt or unreadable.');
@@ -191,15 +193,15 @@ describe('quilltap db --lock-status', () => {
   });
 });
 
-describe('quilltap db --lock-clean', () => {
+describe('quilltap lock clean', () => {
   it('removes a corrupt lock file on its own, as `db --write` tells the operator to', () => {
-    // It used to do this only alongside --lock-status, and silently did
+    // It used to do this only alongside lock status, and silently did
     // nothing otherwise.
     fs.writeFileSync(lockPath, '{ "pid": 12');
     const aMinuteAgo = new Date(Date.now() - 60_000);
     fs.utimesSync(lockPath, aMinuteAgo, aMinuteAgo);
 
-    const { output, status } = run('--lock-clean');
+    const { output, status } = run('clean');
 
     expect(status).toBe(0);
     expect(output).toContain(`Removed corrupt lock file: ${lockPath}`);
@@ -211,7 +213,7 @@ describe('quilltap db --lock-clean', () => {
     // stands in for any read error, permissions included.
     fs.mkdirSync(lockPath);
 
-    const { output, status } = run('--lock-clean');
+    const { output, status } = run('clean');
 
     expect(status).toBe(1);
     expect(output).toContain('could not be read (EISDIR), so it will not be removed');
@@ -221,7 +223,7 @@ describe('quilltap db --lock-clean', () => {
   it('leaves a corrupt lock file written a moment ago: a process may still be creating it', () => {
     fs.writeFileSync(lockPath, '');
 
-    const { output, status } = run('--lock-clean');
+    const { output, status } = run('clean');
 
     expect(status).toBe(5); // LOCKED: the lock is held or changing hands
     expect(output).toContain('another process may still be creating it');
@@ -231,7 +233,7 @@ describe('quilltap db --lock-clean', () => {
   it('removes an old-heartbeat lock recorded under another hostname, naming the holder', () => {
     writeLock({ hostname: '2656f2de3f8a', environment: 'docker' });
 
-    const { output, status } = run('--lock-clean');
+    const { output, status } = run('clean');
 
     expect(status).toBe(0);
     expect(output).toContain(
@@ -244,7 +246,7 @@ describe('quilltap db --lock-clean', () => {
   it('refuses a live Node process whose recorded hostname differs (bug 126)', () => {
     writeLock({ pid: process.pid, hostname: OTHER_NAME, heartbeatAgoMs: 10 * 60_000 });
 
-    const { output, status } = run('--lock-clean');
+    const { output, status } = run('clean');
 
     expect(status).toBe(5); // LOCKED: the lock is held or changing hands
     expect(output).toContain(`Lock is held by a live Quilltap process (PID ${process.pid}). Cannot clean.`);
@@ -254,7 +256,7 @@ describe('quilltap db --lock-clean', () => {
   it('refuses a fresh heartbeat recorded under another hostname', () => {
     writeLock({ hostname: OTHER_NAME, heartbeatAgoMs: 82_000 });
 
-    const { output, status } = run('--lock-clean');
+    const { output, status } = run('clean');
 
     expect(status).toBe(5); // LOCKED: the lock is held or changing hands
     expect(output).toMatch(/Lock heartbeat is still fresh \(8[2-5]s ago\)\. Cannot clean\./);
@@ -262,9 +264,9 @@ describe('quilltap db --lock-clean', () => {
   });
 });
 
-describe('quilltap db --lock-override', () => {
+describe('quilltap lock override', () => {
   it('says so when there is no lock', () => {
-    const { output, status } = run('--lock-override');
+    const { output, status } = run('override');
 
     expect(status).toBe(0);
     expect(output).toContain('No lock file found. Nothing to override.');
@@ -273,7 +275,7 @@ describe('quilltap db --lock-override', () => {
   it('removes a dead holder\'s lock', () => {
     writeLock();
 
-    const { output, status } = run('--lock-override');
+    const { output, status } = run('override');
 
     expect(status).toBe(0);
     expect(output).toContain(`Overriding stale lock (PID ${DEAD_PID} is no longer running).`);
@@ -284,7 +286,7 @@ describe('quilltap db --lock-override', () => {
   it('warns, then removes, when a live Quilltap process on this host holds it', () => {
     writeLock({ pid: process.pid, heartbeatAgoMs: 20_000 });
 
-    const { output, status } = run('--lock-override');
+    const { output, status } = run('override');
 
     expect(status).toBe(0);
     expect(output).toContain(`WARNING: Overriding lock held by live process (PID ${process.pid}, local).`);
@@ -293,11 +295,11 @@ describe('quilltap db --lock-override', () => {
   });
 
   // #410: every lock recorded under another hostname used to read as a dead
-  // holder's, whatever --lock-status said about it.
+  // holder's, whatever lock status said about it.
   it('warns of a live holder when the lock under another hostname has a fresh heartbeat', () => {
     writeLock({ hostname: OTHER_NAME, heartbeatAgoMs: 20_000 });
 
-    const { output, status } = run('--lock-override');
+    const { output, status } = run('override');
 
     expect(status).toBe(0);
     expect(output).toMatch(
@@ -311,7 +313,7 @@ describe('quilltap db --lock-override', () => {
   it('warns of a live holder when a live Quilltap process wrote the lock under another hostname', () => {
     writeLock({ pid: process.pid, hostname: OTHER_NAME, heartbeatAgoMs: 10 * 60_000 });
 
-    const { output } = run('--lock-override');
+    const { output } = run('override');
 
     expect(output).toContain(`WARNING: Overriding lock held by live process (PID ${process.pid}, local).`);
     expect(output).not.toContain('is no longer running');
@@ -320,7 +322,7 @@ describe('quilltap db --lock-override', () => {
   it('calls a lock under another hostname with an old heartbeat and a dead PID stale', () => {
     writeLock({ hostname: '2656f2de3f8a', environment: 'docker' });
 
-    const { output } = run('--lock-override');
+    const { output } = run('override');
 
     expect(output).toContain('Overriding stale lock (held by 2656f2de3f8a but no recent heartbeat).');
     expect(output).not.toContain('WARNING');
@@ -339,20 +341,20 @@ describeOnPosix('a lock whose PID now belongs to something that is not Quilltap'
     stranger.kill('SIGKILL');
   });
 
-  it('--lock-status calls it SUSPECT while the heartbeat is fresh', () => {
+  it('lock status calls it SUSPECT while the heartbeat is fresh', () => {
     writeLock({ pid: stranger.pid, heartbeatAgoMs: 20_000 });
 
-    const { output } = run('--lock-status');
+    const { output } = run('status');
 
     expect(output).toMatch(
       /Instance Lock Status: SUSPECT \(PID alive but does not look like Quilltap — possible PID reuse; heartbeat 2[0-3]s ago\) — will be auto-claimed once the heartbeat is 5 minutes stale/
     );
   });
 
-  it('--lock-status calls it STALE once the heartbeat is old: the server claims it (#407)', () => {
+  it('lock status calls it STALE once the heartbeat is old: the server claims it (#407)', () => {
     writeLock({ pid: stranger.pid });
 
-    const { output } = run('--lock-status');
+    const { output } = run('status');
 
     expect(output).toContain(
       'Instance Lock Status: STALE (PID alive but does not look like Quilltap, and no recent heartbeat — PID reused) — will be auto-claimed on next startup'
@@ -361,10 +363,10 @@ describeOnPosix('a lock whose PID now belongs to something that is not Quilltap'
     expect(output).not.toContain('process may be hung');
   });
 
-  it('--lock-clean removes it, saying why', () => {
+  it('lock clean removes it, saying why', () => {
     writeLock({ pid: stranger.pid });
 
-    const { output, status } = run('--lock-clean');
+    const { output, status } = run('clean');
 
     expect(status).toBe(0);
     expect(output).toContain(
@@ -374,10 +376,10 @@ describeOnPosix('a lock whose PID now belongs to something that is not Quilltap'
     expect(lockExists()).toBe(false);
   });
 
-  it('--lock-override calls it stale once the heartbeat is old, and removes it', () => {
+  it('lock override calls it stale once the heartbeat is old, and removes it', () => {
     writeLock({ pid: stranger.pid });
 
-    const { output, status } = run('--lock-override');
+    const { output, status } = run('override');
 
     expect(status).toBe(0);
     expect(output).toContain(
@@ -386,12 +388,12 @@ describeOnPosix('a lock whose PID now belongs to something that is not Quilltap'
     expect(lockExists()).toBe(false);
   });
 
-  it('--lock-override warns, then removes it, while the heartbeat is fresh', () => {
+  it('lock override warns, then removes it, while the heartbeat is fresh', () => {
     // It used to refuse here and tell the operator to "verify manually",
     // leaving no command that would clear the lock (#407, #410).
     writeLock({ pid: stranger.pid, heartbeatAgoMs: 20_000 });
 
-    const { output, status } = run('--lock-override');
+    const { output, status } = run('override');
 
     expect(status).toBe(0);
     expect(output).toMatch(
@@ -402,7 +404,7 @@ describeOnPosix('a lock whose PID now belongs to something that is not Quilltap'
   });
 });
 
-// P4: --lock-clean and --lock-override remove the lock under the claim mutex
+// P4: lock clean and lock override remove the lock under the claim mutex
 // the server takes, so a server claiming the lock at that moment cannot have
 // its fresh lock deleted from under it.
 describe('removing the lock respects the claim mutex', () => {
@@ -414,22 +416,22 @@ describe('removing the lock respects the claim mutex', () => {
     );
   }
 
-  it('--lock-clean leaves the lock while another process is mid-claim', () => {
+  it('lock clean leaves the lock while another process is mid-claim', () => {
     writeLock();
     holdClaimMutex();
 
-    const { output, status } = run('--lock-clean');
+    const { output, status } = run('clean');
 
     expect(status).toBe(5); // LOCKED: the lock is held or changing hands
     expect(output).toContain('Another process is claiming the lock right now');
     expect(lockExists()).toBe(true);
   });
 
-  it('--lock-override leaves the lock while another process is mid-claim', () => {
+  it('lock override leaves the lock while another process is mid-claim', () => {
     writeLock();
     holdClaimMutex();
 
-    const { output, status } = run('--lock-override');
+    const { output, status } = run('override');
 
     expect(status).toBe(5); // LOCKED: the lock is held or changing hands
     expect(output).toContain('Another process is claiming the lock right now');
@@ -439,7 +441,7 @@ describe('removing the lock respects the claim mutex', () => {
   it('lets the claim mutex go after removing a stale lock', () => {
     writeLock();
 
-    const { status } = run('--lock-clean');
+    const { status } = run('clean');
 
     expect(status).toBe(0);
     expect(lockExists()).toBe(false);

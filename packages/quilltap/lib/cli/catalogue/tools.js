@@ -71,16 +71,17 @@ module.exports = [
     handler: ['migrations-commands', 'pending'],
   },
   {
-    // Gone: the CLI never runs migrations. "migrations run --dry-run" is the
-    // old spelling of "migrations pending" (lib/cli/aliases.js); without
-    // --dry-run the command refuses and points there.
+    // Gone: the CLI never runs migrations. Kept hidden so the line refuses
+    // with a pointer to "migrations pending" (--dry-run, its 4.16 flag, is
+    // still read so that it gets the same answer).
     name: 'migrations run',
     hidden: true,
-    summary: 'Old spelling of "migrations pending" (with --dry-run); the CLI never runs migrations',
-    grammar: '--dry-run',
-    flags: [{ name: 'dry-run', type: 'boolean', summary: 'Show what would run' }],
+    summary: 'Refuses: the CLI never runs migrations (see "migrations pending")',
+    flags: [{ name: 'dry-run', type: 'boolean', hidden: true, summary: 'Ignored; the command refuses either way' }],
     effect: 'read',
     needsServer: 'never',
+    instance: 'none',
+    nativeDriver: false,
     output: 'MigrationsPending',
     examples: ['quilltap migrations run --instance Sandbox'],
     handler: ['migrations-commands', 'run'],
@@ -205,7 +206,6 @@ module.exports = [
     effect: 'write',
     needsServer: 'always',
     output: 'MemoryDiff',
-    aliases: [{ spelling: 'memory-diff' }],
     examples: ['quilltap dev memory-diff <chatId> --instance Sandbox', 'quilltap dev memory-diff <chatId> --out /tmp/extract-diff --concurrency 8 --instance Sandbox'],
     handler: ['memory-diff-command', 'memoryDiff'],
   },
@@ -237,7 +237,6 @@ module.exports = [
     effect: 'read',
     needsServer: 'always',
     output: 'RecallReplay',
-    aliases: [{ spelling: 'recall-replay' }],
     examples: ['quilltap dev recall-replay <chatId> --turn 42 --instance Sandbox', 'quilltap dev recall-replay <chatId> --turn 42 --json --instance Sandbox'],
     handler: ['recall-replay-command', 'recallReplay'],
   },
@@ -252,7 +251,6 @@ module.exports = [
     effect: 'read',
     needsServer: 'always',
     output: 'AnchorProbe',
-    aliases: [{ spelling: 'anchor-probe' }],
     examples: ['quilltap dev anchor-probe <characterId> --instance Sandbox', 'quilltap dev anchor-probe <characterId> --limit 20 --instance Sandbox'],
     handler: ['anchor-probe-command', 'anchorProbe'],
   },

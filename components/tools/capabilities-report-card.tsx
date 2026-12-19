@@ -32,6 +32,7 @@ import { CapabilitiesReportDialog } from './capabilities-report-dialog'
 import { Icon } from '@/components/ui/icon'
 import { ProgressBar, type ProgressSegment } from '@/components/ui/ProgressBar'
 import { ALMANACK_PHASES, ALMANACK_TITLE } from '@/lib/tools/almanack/phases'
+import { clientUuid } from '@/lib/utils/client-uuid'
 
 interface ReportInfo {
   id: string
@@ -164,7 +165,7 @@ async function readProgress(progressId: string, signal: AbortSignal) {
 async function startAlmanackRun(queryClient: QueryClient): Promise<void> {
   if (runState.running) return
 
-  const progressId = crypto.randomUUID()
+  const progressId = clientUuid()
   const controller = new AbortController()
   updateRun({ ...IDLE_RUN, running: true, startedAt: Date.now() })
 

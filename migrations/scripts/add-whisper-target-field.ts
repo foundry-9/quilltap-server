@@ -20,7 +20,7 @@ import {
 export const addWhisperTargetFieldMigration: Migration = {
   id: 'add-whisper-target-field-v1',
   description: 'Add targetParticipantIds column to chat_messages for whisper support',
-  introducedInVersion: '2.15.0',
+  introducedInVersion: '3.3.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

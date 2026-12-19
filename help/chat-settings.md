@@ -97,7 +97,7 @@ Quilltap can tell the model the current date and time, so a character knows when
 
 **Injection Method** is **Auto-prepend to system prompt** by default. If you untick it, you place the time yourself by writing `{{timestamp}}` in the system prompt.
 
-**Fictional time.** Tick **Use fictional time** to give characters a made-up date and time, set in **Fictional Base Timestamp**. The fictional clock starts when the chat is created and then runs at the same speed as real time. The base time is read as a clock reading in the chat's time zone. You cannot reset the clock afterward. To start a story at a different hour, create a new chat.
+**Fictional time.** Tick **Use fictional time** to give characters a made-up date and time, set in **Fictional Base Timestamp**. The fictional clock starts when the chat is created and then runs at the same speed as real time. The base time is read as a clock reading in the chat's time zone. You cannot reset the clock afterward. To start a story at a different hour, create a new chat. In a chat made before Quilltap 4.8, the fictional clock did not advance: it showed the base time on every turn. When you update from a version that old, the clock in such a chat starts running from its base time at the moment of the update.
 
 ## Choosing the Time Zone
 

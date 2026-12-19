@@ -42,11 +42,8 @@ import type { Migration, MigrationResult } from '../types';
 import { logger } from '../lib/logger';
 import { reportProgress } from '../lib/progress';
 import { isSQLiteBackend, getSQLiteDatabase, sqliteTableExists } from '../lib/database-utils';
-import {
-  textToBlob,
-  isCompressedTextBlob,
-  TEXT_COMPRESSION_MIN_BYTES,
-} from '@/lib/database/text-compression';
+import { textToBlob, isCompressedTextBlob } from '@/lib/database/text-compression';
+import { hasUncompressedText } from '../lib/compressed-text-gate';
 
 const MIGRATION_ID = 'compress-chat-message-text-v1';
 
@@ -56,9 +53,6 @@ const MIGRATION_ID = 'compress-chat-message-text-v1';
  * four columns apiece; 250 keeps a batch's working set comparable.
  */
 const BATCH_SIZE = 250;
-
-/** shouldRun() samples at most this many rows. */
-const SAMPLE_LIMIT = 50;
 
 /** The columns registered as compressed in `lib/database/manager.ts`. */
 const COLUMNS = ['content', 'opaqueContent', 'description', 'context'] as const;
@@ -74,15 +68,10 @@ export const compressChatMessageTextMigration: Migration = {
   async shouldRun(): Promise<boolean> {
     if (!isSQLiteBackend()) return false;
     if (!sqliteTableExists('chat_messages')) return false;
-    const db = getSQLiteDatabase();
-    const rows = db
-      .prepare(
-        `SELECT "content" FROM "chat_messages"
-          WHERE "content" IS NOT NULL AND length("content") >= ${TEXT_COMPRESSION_MIN_BYTES}
-          LIMIT ${SAMPLE_LIMIT}`,
-      )
-      .all() as { content: unknown }[];
-    return rows.some((r) => !(Buffer.isBuffer(r.content) && isCompressedTextBlob(r.content)));
+    // Any row, anywhere in the table, in any of the four columns: a sample of
+    // the first rows read the ones an interrupted pass converted first and
+    // answered false for good (#734).
+    return hasUncompressedText(getSQLiteDatabase(), 'chat_messages', COLUMNS);
   },
 
   async run(): Promise<MigrationResult> {

@@ -63,6 +63,15 @@ function tableExists(db: DatabaseType, name: string): boolean {
   return row !== undefined;
 }
 
+/** A folder by its path in a store, whatever its case. */
+export const FOLDER_FIND_SQL =
+  'SELECT id, path FROM doc_mount_folders WHERE mountPointId = ? AND path = ? COLLATE NOCASE';
+
+/** The insert `ensureFolderPathSync` uses for a folder that is not there. */
+export const FOLDER_INSERT_SQL =
+  `INSERT INTO doc_mount_folders (id, mountPointId, parentId, name, path, createdAt, updatedAt)
+   VALUES (?, ?, ?, ?, ?, ?, ?)`;
+
 interface LinkRow {
   id: string;
   mountPointId: string;
@@ -77,8 +86,15 @@ interface LinkRow {
  *
  * Mirrors `ensureLinkFolderId` in the repository file. Kept inline here so
  * the migration has no runtime dependency on @/lib code.
+ *
+ * A folder is found whatever its case (`findStmt` compares `path` NOCASE):
+ * the store's rule is one folder per name, case-insensitively, under a
+ * parent, held by a unique index. A link at `notes/a.md` beside an existing
+ * folder `Notes` used to miss the lookup, fail the insert on that index, miss
+ * again, and throw, which stopped start-up (#753). The folder found is the
+ * one used, and its own spelling of the path is what child paths are built on.
  */
-function ensureFolderPathSync(
+export function ensureFolderPathSync(
   db: DatabaseType,
   findStmt: Statement<unknown[]>,
   insertStmt: Statement<unknown[]>,
@@ -97,7 +113,7 @@ function ensureFolderPathSync(
 
   for (const segment of segments) {
     currentPath = currentPath ? `${currentPath}/${segment}` : segment;
-    let row = findStmt.get(mountPointId, currentPath) as { id: string } | undefined;
+    let row = findStmt.get(mountPointId, currentPath) as { id: string; path: string } | undefined;
     if (!row) {
       const id = randomUUID();
       try {
@@ -105,11 +121,12 @@ function ensureFolderPathSync(
         currentParentId = id;
         continue;
       } catch (err) {
-        row = findStmt.get(mountPointId, currentPath) as { id: string } | undefined;
+        row = findStmt.get(mountPointId, currentPath) as { id: string; path: string } | undefined;
         if (!row) throw err;
       }
     }
     currentParentId = row.id;
+    currentPath = row.path;
   }
 
   return currentParentId;
@@ -189,12 +206,9 @@ export const repairDocMountFileLinkFolderIdsMigration: Migration = {
       ).all() as LinkRow[];
 
       const folderFindStmt = db.prepare(
-        'SELECT id FROM doc_mount_folders WHERE mountPointId = ? AND path = ?'
+        FOLDER_FIND_SQL
       );
-      const folderInsertStmt = db.prepare(
-        `INSERT INTO doc_mount_folders (id, mountPointId, parentId, name, path, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
-      );
+      const folderInsertStmt = db.prepare(FOLDER_INSERT_SQL);
       const updateLinkStmt = db.prepare(
         `UPDATE doc_mount_file_links SET folderId = ?, updatedAt = ? WHERE id = ?`
       );

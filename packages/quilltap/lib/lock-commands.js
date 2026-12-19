@@ -1,9 +1,7 @@
 'use strict';
 
 /**
- * The instance lock commands: `lock status`, `lock clean` and `lock override`
- * (in 4.16, `db --lock-status`, `db --lock-clean` and `db --lock-override`,
- * now hidden aliases: lib/cli/aliases.js).
+ * The instance lock commands: `lock status`, `lock clean` and `lock override`.
  */
 
 const fs = require('fs');

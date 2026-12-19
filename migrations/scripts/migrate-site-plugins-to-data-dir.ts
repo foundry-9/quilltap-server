@@ -84,6 +84,41 @@ function copyDirectoryRecursive(source: string, target: string): { success: bool
 }
 
 /**
+ * Copy a plugin directory so that the target either appears whole or not at
+ * all: into a hidden sibling first, renamed into place once every file is
+ * there. "The target directory exists" is this migration's only test of a
+ * plugin being done, so a copy that failed part-way used to be skipped as
+ * done at the next start, leaving the plugin partial and its registry entry
+ * never merged (#748).
+ */
+function copyPluginDirectory(source: string, target: string): { success: boolean; filesCopied: number; error?: string } {
+  // The leading dot keeps a staging directory a dead process left behind from
+  // being taken for a plugin.
+  const staging = path.join(path.dirname(target), `.incoming-${path.basename(target)}`);
+  try {
+    fs.rmSync(staging, { recursive: true, force: true });
+  } catch (error) {
+    return { success: false, filesCopied: 0, error: error instanceof Error ? error.message : String(error) };
+  }
+  const result = copyDirectoryRecursive(source, staging);
+  if (result.success) {
+    try {
+      fs.renameSync(staging, target);
+      return result;
+    } catch (error) {
+      result.success = false;
+      result.error = error instanceof Error ? error.message : String(error);
+    }
+  }
+  try {
+    fs.rmSync(staging, { recursive: true, force: true });
+  } catch {
+    // The next run clears it before copying.
+  }
+  return result;
+}
+
+/**
  * Check if a directory name is a valid plugin directory
  */
 function isPluginDirectoryName(dirName: string): boolean {
@@ -125,7 +160,10 @@ function saveRegistry(dir: string, registry: PluginRegistry): void {
 export const migrateSitePluginsToDataDirMigration: Migration = {
   id: 'migrate-site-plugins-to-data-dir-v1',
   description: 'Migrate site plugins from app directory to data directory',
-  introducedInVersion: '2.9.0',
+  introducedInVersion: '2.8.1',
+  // A plugin that cannot be copied fails the run and is tried again at the
+  // next start; nothing depends on this, so start-up carries on meanwhile.
+  resumable: true,
   // Depends on previous migration that moved user plugins to site
   dependsOn: ['migrate-user-plugins-to-site-v1'],
 
@@ -179,17 +217,17 @@ export const migrateSitePluginsToDataDirMigration: Migration = {
       newDir: newPluginsDir,
     });
 
-    // Ensure new plugins directory exists
-    if (!fs.existsSync(newPluginsDir)) {
-      fs.mkdirSync(newPluginsDir, { recursive: true });
-    }
-
-    // Load existing registry from new location to merge into
-    const newRegistry = loadRegistry(newPluginsDir);
-    // Load old registry for metadata
-    const oldRegistry = loadRegistry(OLD_PLUGINS_SITE_DIR);
-
     try {
+      // Ensure new plugins directory exists
+      if (!fs.existsSync(newPluginsDir)) {
+        fs.mkdirSync(newPluginsDir, { recursive: true });
+      }
+
+      // Load existing registry from new location to merge into
+      const newRegistry = loadRegistry(newPluginsDir);
+      // Load old registry for metadata
+      const oldRegistry = loadRegistry(OLD_PLUGINS_SITE_DIR);
+
       const entries = fs.readdirSync(OLD_PLUGINS_SITE_DIR, { withFileTypes: true });
 
       for (const entry of entries) {
@@ -216,7 +254,7 @@ export const migrateSitePluginsToDataDirMigration: Migration = {
         });
 
         // Copy the plugin directory
-        const copyResult = copyDirectoryRecursive(sourcePluginDir, targetPluginDir);
+        const copyResult = copyPluginDirectory(sourcePluginDir, targetPluginDir);
         if (copyResult.success) {
           pluginsMigrated++;
 

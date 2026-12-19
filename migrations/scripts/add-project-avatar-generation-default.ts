@@ -8,6 +8,7 @@
 
 import type { Migration, MigrationResult } from '../types';
 import { logger } from '../lib/logger';
+import { columnRetiredBy } from '../lib/retired-columns';
 import {
   isSQLiteBackend,
   getSQLiteDatabase,
@@ -15,15 +16,21 @@ import {
   getSQLiteTableColumns,
 } from '../lib/database-utils';
 
+/** Whether the cutover that dropped the `projects` settings columns is recorded (#762). */
+function projectsColumnsRetired(): boolean {
+  return columnRetiredBy('cutover-projects-to-store-v1', 'add-project-avatar-generation-default-v1', 'projects.defaultAvatarGenerationEnabled');
+}
+
 export const addProjectAvatarGenerationDefaultMigration: Migration = {
   id: 'add-project-avatar-generation-default-v1',
   description: 'Add defaultAvatarGenerationEnabled field to projects table',
-  introducedInVersion: '4.3.0',
+  introducedInVersion: '4.2.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {
     if (!isSQLiteBackend()) return false;
     if (!sqliteTableExists('projects')) return false;
+    if (projectsColumnsRetired()) return false;
     const columns = getSQLiteTableColumns('projects');
     return !columns.some(col => col.name === 'defaultAvatarGenerationEnabled');
   },
@@ -36,7 +43,7 @@ export const addProjectAvatarGenerationDefaultMigration: Migration = {
       const db = getSQLiteDatabase();
       const columns = getSQLiteTableColumns('projects');
 
-      if (!columns.some(col => col.name === 'defaultAvatarGenerationEnabled')) {
+      if (!projectsColumnsRetired() && !columns.some(col => col.name === 'defaultAvatarGenerationEnabled')) {
         db.exec(`ALTER TABLE "projects" ADD COLUMN "defaultAvatarGenerationEnabled" INTEGER DEFAULT NULL`);
         columnsAdded++;
         logger.info('Added defaultAvatarGenerationEnabled column to projects table', {

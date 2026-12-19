@@ -32,6 +32,14 @@
  * Rows under any other `userId` (left by retired user ids) are dropped unread,
  * as the fold left them unread; their count is logged.
  *
+ * One exception: a database coming straight from before 2.8, whose user is
+ * still under its old id when the migrations run (it is moved to the fixed
+ * id afterwards, and since 4.18 that move no longer carries `chat_settings`).
+ * There the table has no single-user row, the fold found nothing, and the
+ * drop used to discard the instance's own preferences as a retired row
+ * (#741). When `users` has no single-user row, the row of the user about to
+ * be adopted (`legacyUserAwaitingAdoption`) is folded before the drop.
+ *
  * An instance that skipped 4.17 runs the fold and then this pass in the same
  * start: the fold is a dependency, as are the two other passes that read the
  * table (`migrate-extraction-knobs-to-instance-settings-v1`,
@@ -51,7 +59,11 @@ import type { Migration, MigrationResult } from '../types';
 import { logger } from '../lib/logger';
 import { isSQLiteBackend, getSQLiteDatabase, sqliteTableExists } from '../lib/database-utils';
 import { isMigrationRecordedIn } from '../lib/ledger-read';
-import { foldSingleUserChatSettingsRow, type ChatSettingsFoldOutcome } from '../lib/fold-chat-settings-row';
+import {
+  foldSingleUserChatSettingsRow,
+  legacyUserAwaitingAdoption,
+  type ChatSettingsFoldOutcome,
+} from '../lib/fold-chat-settings-row';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 const MIGRATION_ID = 'drop-chat-settings-table-v1';
@@ -120,9 +132,30 @@ export const dropChatSettingsTableMigration: Migration = {
           }
         }
 
+        // No single-user row: the instance's user may still be under its
+        // pre-2.8 id, with its preferences under that id.
+        let legacyOwnerRows = 0;
+        if (singleUserRows === 0) {
+          const legacyOwnerId = legacyUserAwaitingAdoption(db);
+          if (legacyOwnerId) {
+            legacyOwnerRows = (db
+              .prepare(`SELECT COUNT(*) AS n FROM "${TABLE}" WHERE "userId" = ?`)
+              .get(legacyOwnerId) as { n: number }).n;
+            if (legacyOwnerRows > 0) {
+              fold = foldSingleUserChatSettingsRow(db, LOG_CONTEXT, legacyOwnerId);
+              logger.warn('The instance\'s user is still under a legacy id; folded its chat settings row before dropping the table', {
+                context: LOG_CONTEXT,
+                legacyOwnerId,
+                written: fold.written,
+                kept: fold.kept,
+              });
+            }
+          }
+        }
+
         for (const index of INDEXES) db.exec(`DROP INDEX IF EXISTS "${index}"`);
         db.exec(`DROP TABLE IF EXISTS "${TABLE}"`);
-        return { rows, otherOwnerRows: rows - singleUserRows, fold };
+        return { rows, otherOwnerRows: rows - singleUserRows - legacyOwnerRows, fold };
       })();
 
       if (outcome.otherOwnerRows > 0) {

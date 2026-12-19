@@ -67,7 +67,7 @@ Two runtime checks stay literal on purpose: `process.env.NEXT_RUNTIME === 'nodej
 | 6 | `refuse-retired-db-paths` | 5 | fail-startup | — |
 | 7 | `ensure-data-directories` | 6 | fail-startup | — |
 | 8 | `claim-instance-lock` | 7 | fail-startup; halts on a conflict | — |
-| 9 | `copy-legacy-data` | 8 | fail-startup (two inner catches, error) | — |
+| 9 | `notice-legacy-data` | 8 | warn | a start-up warning when a pre-2.8 instance is still in `~/.quilltap` (nothing is copied, #736) |
 | 10 | `encrypt-databases` | 8, 9 | fail-startup; a failed main conversion exits | — |
 | 11 | `version-guard` | 10 | fail-startup; halts when blocked | — |
 | 12 | `daily-db-optimize` | 11 | error | — |
@@ -101,6 +101,8 @@ Two runtime checks stay literal on purpose: `process.env.NEXT_RUNTIME === 'nodej
 | 40 | `mark-ready` | 37 | fail-startup | in `run`: `complete`, `markReady()`, `subsystem:ready` |
 | 41 | `track-background-settling` | 22, 23, 32 | fail-startup; fire-and-forget, 5-minute cap | — |
 
+**The version guard's marker is stored inside `run-migrations`, by `storeCurrentVersion` and nothing else:** once as soon as the first migration of the run is recorded (the runner's `onFirstMigrationRecorded`), and once after a run that succeeds. Never move it to after the run only: a run that fails partway has already changed the schema, and the previous version must be refused (#724). The first call passes `keyFile: false`: it stores `highest_app_version` in the database and leaves `minServerVersion` in the `.dbkey` alone, because the key file is not part of a database backup and the desktop shell reads it before launching a server. Raised mid-run, it would still refuse the previous version after the database had been restored. Only the call after a successful run raises it.
+
 The job child has two, `connect-databases` then `load-plugins` (`lib/startup/phases/child.ts`, each with an error-level catch), run by `initializeChildRuntime` ([BACKGROUND_JOBS_CHILD.md](../BACKGROUND_JOBS_CHILD.md#start-up)).
 
 **A phase** (`StartupPhase`, `lib/startup/phases/types.ts`) is `{ id, roles, needs?, onError, progress?, run(ctx) }`:
@@ -112,7 +114,7 @@ The job child has two, `connect-databases` then `load-plugins` (`lib/startup/pha
 - `progress`: `{ rawLabel, prettyLabel?, statePhase? }`, which the runner sets before `run`, state phase first, then label. A throw there fails the start-up whatever the phase's `onError`, because a block set them before its own `try`. Declare it only when the step opens with exactly those two calls; a step that loads a module first, does something between them, or sets them conditionally keeps the calls in `run`.
 - `run(ctx)`: returns `'halt'` to stop the start-up and leave the server up (the locked gate, the lock conflict, the version guard). A fire-and-forget phase starts its work and returns without awaiting it; a promise something later waits for goes on the context (`vaultBackfillSettled`, `mountScanSettled`, `fileReferencesSettled`, which `track-background-settling` races against its cap).
 
-`StartupContext` carries `logger`, `startupState` and `startupProgress` (set by `boot-progress`), `dataDirectories` (set by `ensure-data-directories` for `copy-legacy-data`), the three settle promises, and `errorLogContext` (`'instrumentation.register'` on the server, none in the child).
+`StartupContext` carries `logger`, `startupState` and `startupProgress` (set by `boot-progress`), the three settle promises, and `errorLogContext` (`'instrumentation.register'` on the server, none in the child).
 
 **The runner**, `runStartupPhases(phases, role, ctx)` (`lib/startup/phases/runner.ts`, re-exported by `lib/startup/run-phases.ts`), logs `Startup phase started` (`id`) and `Startup phase finished` (`id`, `durationMs`) at debug: through `ctx.logger` with `{ context: 'startup.trace', id }` once there is one, and before that to the console as `[startup] Startup phase started: <id>` under the logger's level rule (`LOG_LEVEL`, else info). With `LOG_LEVEL=debug` the started lines are the ordered list of what ran. The job child imports the runner, never `run-phases.ts`: its bundle takes in every module the server's table can load.
 

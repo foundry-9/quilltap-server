@@ -25,6 +25,7 @@
 import type { Migration, MigrationResult } from '../types';
 import { logger } from '../lib/logger';
 import { reportProgress } from '../lib/progress';
+import { aboutCharacterRepairCanRun } from '../lib/about-character-gate';
 import {
   isSQLiteBackend,
   getSQLiteDatabase,
@@ -127,6 +128,7 @@ function needsWork(): boolean {
   if (!isSQLiteBackend()) return false;
   if (!sqliteTableExists('memories')) return false;
   if (!sqliteTableExists('characters')) return false;
+  if (!aboutCharacterRepairCanRun(LOG_CONTEXT)) return false;
   const db = getSQLiteDatabase();
   // Only candidates: rows where aboutCharacterId is set and differs from the
   // holder. v1 already cleared the obvious mis-attributions; v2's tiebreaker

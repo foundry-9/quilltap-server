@@ -314,7 +314,7 @@ export function useDocumentMode({ chatId, chat, onLibrarianMessage }: UseDocumen
   const saverOptionsRef = useRef((docId: string): DocumentSaverOptions<ActiveDocument, DocumentWriteResponse> => ({
     logPrefix: '[DocumentMode]',
     current: () => openDocsRef.current.find(e => e.document.id === docId)?.document ?? null,
-    write: async (doc, { content, saved, mtime }) => {
+    write: async (doc, { content, saved, mtime, keepalive }) => {
       // Generate the diff client-side so the server can post a single Librarian
       // save announcement with the human-readable diff in the same round-trip.
       const diffContent = formatAutosaveNotification(saved, content, doc.displayTitle || doc.filePath) || undefined
@@ -325,7 +325,7 @@ export function useDocumentMode({ chatId, chat, onLibrarianMessage }: UseDocumen
         content,
         mtime,
         diffContent,
-      })
+      }, keepalive)
       return documentWriteOutcome<DocumentWriteResponse>(res)
     },
     read: (doc) => readDocumentContentForChat(chatIdRef.current, {

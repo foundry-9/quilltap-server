@@ -27,7 +27,7 @@ import {
 export const createEmbeddingTablesMigration: Migration = {
   id: 'create-embedding-tables-v1',
   description: 'Create tfidf_vocabularies and embedding_status tables for built-in embedding provider',
-  introducedInVersion: '2.9.0',
+  introducedInVersion: '2.8.1',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

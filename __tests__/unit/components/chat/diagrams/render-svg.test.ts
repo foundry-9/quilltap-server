@@ -22,6 +22,14 @@ describe('renderSvg', () => {
     expect(svg).toContain('width:100%;max-width:100%;height:auto;')
   })
 
+  it('leaves the size to the renderer: a root style keeps only its drawing properties', async () => {
+    const { svg } = await renderSvg(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 1000" ' +
+      'style="position:fixed;inset:0;z-index:9;width:100vw !important;height:100vh !important;fill:#123"><rect/></svg>',
+    )
+    expect(svg).toContain('style="fill:#123;width:100%;max-width:100%;height:auto;"')
+  })
+
   it('refuses a block whose root is not <svg>', async () => {
     await expect(renderSvg('<div><svg></svg></div>')).rejects.toThrow(/must start with an <svg>/)
   })

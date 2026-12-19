@@ -136,8 +136,8 @@ async function handlePending(flags) {
 
 /**
  * `migrations run`: the CLI never runs migrations (they run at server start,
- * where the loading screen reports them). With --dry-run it is the old
- * spelling of `migrations pending` (lib/cli/aliases.js); without, it refuses.
+ * where the loading screen reports them). It refuses, with or without the
+ * --dry-run of 4.16, and points at `migrations pending`.
  */
 async function handleRun() {
   throw new CliUsageError('UNKNOWN_COMMAND', 'The CLI does not run migrations; they run when the server starts.', {

@@ -30,18 +30,26 @@
  *      the pre-existing `images/avatar.webp` link from the earlier avatar
  *      migration). Same translation runs over every entry of
  *      `characters.avatarOverrides[].imageId`. Broken pointers are nulled
- *      / dropped and logged.
+ *      / dropped and logged. An id that already names a
+ *      `doc_mount_file_links` row is left as it is (#717): on a late run
+ *      (the 4.17 retarget has rewritten the pointers) or a re-run after an
+ *      interruption, the value is a link id, not a broken `files.id`.
  *
  *   C. Translate `chats.characterAvatars` — a JSON map of
  *      `{ [characterId]: { imageId, generatedAt, afterMessageCount } }`
  *      written by the wardrobe auto-avatar job — using the same lookup.
  *
- *   D. Strip every character-id entry out of `files.tags[]`. CHARACTER
- *      tagging is no longer a thing: the gallery IS the vault folder.
+ *   D. Strip a character's id out of `files.tags[]` for each image that is
+ *      now in that character's vault `photos/` folder (mirrored by Phase A,
+ *      now or on an earlier run). CHARACTER tagging is no longer a thing:
+ *      the gallery IS the vault folder. A tag whose image was not mirrored
+ *      (bytes missing, a vault that no longer exists, a failed write) stays,
+ *      because the tag is then the only record of the association (#716).
  *      Non-character tag ids (THEME / CHAT / etc.) are left alone.
  *
- *   E. GC any leftover `files` row in category IMAGE / AVATAR that ends up
- *      with `tags[] = []` AND is not referenced by any chat message's
+ *   E. GC a `files` row in category IMAGE / AVATAR that Phase D stripped in
+ *      this run, ends up with `tags[] = []`, is not a chat's or a project's
+ *      story or static background, AND is not referenced by any chat message's
  *      `attachments[]` AND is not the new value of any
  *      `defaultImageId` / `avatarOverrides` / `characterAvatars` field
  *      (post-translation those are all vault link ids — files refs are
@@ -52,10 +60,14 @@
  *      content alone too (the disk-file GC is a separate sweep —
  *      hard-deletes here would silently strand other consumers).
  *
+ *      A row that never carried a mirrored character tag is never
+ *      collected: an untagged row is a story background or a library
+ *      upload, which this migration has no business with (#716).
+ *
  * Idempotent across all phases: re-running this migration sees nothing to
- * do because Phase A's unique-relativePath collision check, Phase B's
- * lookup-by-sha256, Phase D's stripped tags, and Phase E's empty-tags
- * predicate all already hold.
+ * do because Phase A's unique-relativePath collision check, Phase B's and
+ * C's link-id check, Phase D's stripped tags, and Phase E's restriction to
+ * the rows this run stripped all already hold.
  *
  * Migration ID: migrate-character-photos-to-vault-v1
  */
@@ -399,11 +411,44 @@ function collectMessageAttachmentIds(): Set<string> {
   return ids;
 }
 
+/** The key of one (image, character) pair that is in the character's vault. */
+function pairKey(fileId: string, characterId: string): string {
+  return `${fileId}|${characterId}`;
+}
+
+/**
+ * Every id a chat or a project names as its story or static background.
+ * A project's columns are read only where they still exist (the projects
+ * cutover moves them into the project's store).
+ */
+function collectBackgroundImageIds(): Set<string> {
+  const ids = new Set<string>();
+  const db = getSQLiteDatabase();
+  const sources: Array<{ table: string; columns: string[] }> = [
+    { table: 'chats', columns: ['storyBackgroundImageId'] },
+    { table: 'projects', columns: ['storyBackgroundImageId', 'staticBackgroundImageId'] },
+  ];
+  for (const { table, columns } of sources) {
+    if (!sqliteTableExists(table)) continue;
+    const present = new Set(getSQLiteTableColumns(table).map((c) => c.name));
+    for (const column of columns) {
+      if (!present.has(column)) continue;
+      const rows = db
+        .prepare(`SELECT "${column}" AS id FROM "${table}" WHERE "${column}" IS NOT NULL`)
+        .all() as Array<{ id: unknown }>;
+      for (const row of rows) {
+        if (typeof row.id === 'string' && row.id) ids.add(row.id);
+      }
+    }
+  }
+  return ids;
+}
+
 export const migrateCharacterPhotosToVaultMigration: Migration = {
   id: MIGRATION_ID,
   description:
     "Mirror every CHARACTER-tagged image into the matching character's vault `photos/` folder, translate defaultImageId / avatarOverrides / characterAvatars to vault link ids, strip CHARACTER tags from files.tags, and GC unreferenced images-v2 rows.",
-  introducedInVersion: '4.5.0',
+  introducedInVersion: '4.4.0',
   dependsOn: [
     'add-doc-mount-file-links-v1',
     'migrate-character-avatars-to-vaults-v1',
@@ -499,6 +544,20 @@ export const migrateCharacterPhotosToVaultMigration: Migration = {
         if (hit) validVaultIds.add(c.vaultId);
       }
 
+      // An id that already names a store link is not a broken `files.id`
+      // (#717). Compiled only when the table is there.
+      const linksTablePresent = mountConn
+        .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'doc_mount_file_links'`)
+        .get() !== undefined;
+      const findLinkById = linksTablePresent
+        ? mountConn.prepare(`SELECT 1 FROM "doc_mount_file_links" WHERE id = ?`)
+        : null;
+      const isLinkId = (id: string): boolean => !!findLinkById && findLinkById.get(id) !== undefined;
+
+      // The (image, character) pairs that are in the character's vault after
+      // Phase A. Phase D strips a tag only for these (#716).
+      const mirroredPairs = new Set<string>();
+
       const skippedStaleVaultCharacters = new Set<string>();
       // Build an iteration list of (character, file) pairs so the progress
       // tier reads naturally as "k/n photos".
@@ -537,6 +596,7 @@ export const migrateCharacterPhotosToVaultMigration: Migration = {
           );
           if (existing) {
             mirrorSkippedCollision++;
+            mirroredPairs.add(pairKey(file.id, character.id));
             continue;
           }
 
@@ -664,6 +724,7 @@ export const migrateCharacterPhotosToVaultMigration: Migration = {
           }
 
           mirrored++;
+          mirroredPairs.add(pairKey(file.id, character.id));
         } catch (err) {
           errors++;
           logger.error('Failed to mirror image into vault photos/', {
@@ -679,18 +740,32 @@ export const migrateCharacterPhotosToVaultMigration: Migration = {
       const touchedVaultIds = new Set(
         work.map((w) => w.character.vaultId)
       );
-      const updateTotals = mountConn.prepare(
-        `UPDATE "doc_mount_points"
-           SET fileCount = (SELECT COUNT(*) FROM "doc_mount_file_links" WHERE mountPointId = ?),
-               totalSizeBytes = (SELECT COALESCE(SUM(f.fileSizeBytes), 0)
-                                 FROM "doc_mount_file_links" l
-                                 JOIN "doc_mount_files" f ON f.id = l.fileId
-                                 WHERE l.mountPointId = ?),
-               updatedAt = ?
-           WHERE id = ?`
+      // Compiled only when a vault was touched and the tables it reads are
+      // there: SQLite resolves table names at prepare, and the mount index's
+      // tables are created on first access, after the migrations.
+      const totalsTablesPresent = ['doc_mount_points', 'doc_mount_file_links', 'doc_mount_files'].every(
+        (name) => mountConn.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(name) !== undefined,
       );
-      for (const vid of touchedVaultIds) {
-        try { updateTotals.run(vid, vid, nowIso(), vid); } catch { /* ignore */ }
+      if (touchedVaultIds.size > 0 && totalsTablesPresent) {
+        const updateTotals = mountConn.prepare(
+          `UPDATE "doc_mount_points"
+             SET fileCount = (SELECT COUNT(*) FROM "doc_mount_file_links" WHERE mountPointId = ?),
+                 totalSizeBytes = (SELECT COALESCE(SUM(f.fileSizeBytes), 0)
+                                   FROM "doc_mount_file_links" l
+                                   JOIN "doc_mount_files" f ON f.id = l.fileId
+                                   WHERE l.mountPointId = ?),
+                 updatedAt = ?
+             WHERE id = ?`
+        );
+        for (const vid of touchedVaultIds) {
+          try { updateTotals.run(vid, vid, nowIso(), vid); } catch { /* ignore */ }
+        }
+      } else {
+        logger.debug('Vault totals not refreshed', {
+          context: `migration.${MIGRATION_ID}`,
+          touchedVaults: touchedVaultIds.size,
+          totalsTablesPresent,
+        });
       }
 
       // ============================================================================
@@ -721,7 +796,11 @@ export const migrateCharacterPhotosToVaultMigration: Migration = {
         }
 
         let newDefault: string | null = null;
-        if (character.defaultImageId) {
+        let pointersAlreadyLinks = 0;
+        if (character.defaultImageId && !fileById.has(character.defaultImageId) && isLinkId(character.defaultImageId)) {
+          newDefault = character.defaultImageId;
+          pointersAlreadyLinks++;
+        } else if (character.defaultImageId) {
           const legacy = fileById.get(character.defaultImageId);
           if (legacy) {
             const link = findVaultLinkBySha(
@@ -770,6 +849,11 @@ export const migrateCharacterPhotosToVaultMigration: Migration = {
         const newOverrides: Array<{ chatId: string; imageId: string }> = [];
         for (const ovr of oldOverrides) {
           const legacy = fileById.get(ovr.imageId);
+          if (!legacy && isLinkId(ovr.imageId)) {
+            newOverrides.push(ovr);
+            pointersAlreadyLinks++;
+            continue;
+          }
           if (!legacy) {
             overridesDropped++;
             continue;
@@ -781,6 +865,14 @@ export const migrateCharacterPhotosToVaultMigration: Migration = {
           } else {
             overridesDropped++;
           }
+        }
+
+        if (pointersAlreadyLinks > 0) {
+          logger.debug('Avatar pointers already name store links; left as they are', {
+            context: `migration.${MIGRATION_ID}`,
+            characterId: character.id,
+            count: pointersAlreadyLinks,
+          });
         }
 
         // Only write when something actually changes (idempotency).
@@ -834,6 +926,11 @@ export const migrateCharacterPhotosToVaultMigration: Migration = {
               }
               const legacy = fileById.get(imageId);
               const character = characterById.get(characterId);
+              // Already a link id: nothing to translate (#717).
+              if (!legacy && isLinkId(imageId)) {
+                out[characterId] = entry;
+                continue;
+              }
               if (!legacy || !character) {
                 changed = true;
                 characterAvatarsDropped++;
@@ -870,14 +967,20 @@ export const migrateCharacterPhotosToVaultMigration: Migration = {
         `UPDATE "files" SET tags = ?, updatedAt = ? WHERE id = ?`
       );
 
+      const strippedFileIds = new Set<string>();
+      let tagsKept = 0;
       let dIdx = 0;
       for (const file of allImageFiles) {
         dIdx++;
         reportProgress(dIdx, allImageFiles.length, 'files (tag strip)');
         const tags = safeParseJsonArray(file.tagsJson);
         if (tags.length === 0) continue;
-        const stripped = tags.filter((t) => !characterIds.has(t));
+        const stripped = tags.filter(
+          (t) => !(characterIds.has(t) && mirroredPairs.has(pairKey(file.id, t)))
+        );
+        tagsKept += stripped.filter((t) => characterIds.has(t)).length;
         if (stripped.length === tags.length) continue;
+        strippedFileIds.add(file.id);
         updateFileTagsStmt.run(
           JSON.stringify(stripped),
           nowIso(),
@@ -890,6 +993,8 @@ export const migrateCharacterPhotosToVaultMigration: Migration = {
       // Phase E: GC unreferenced images-v2 rows
       // ============================================================================
       // A `files` row is GC-eligible when, after Phases A-D:
+      //   - Phase D stripped a mirrored character tag from it in this run
+      //   - it is no chat's or project's story or static background
       //   - category in (IMAGE, AVATAR)
       //   - tags[] is empty (no THEME / CHAT / future-tag refs)
       //   - id is not in any chat_message.attachments[]
@@ -928,15 +1033,18 @@ export const migrateCharacterPhotosToVaultMigration: Migration = {
         }
       }
 
+      const backgroundImageIds = collectBackgroundImageIds();
       const deleteFileStmt = mainDb.prepare(`DELETE FROM "files" WHERE id = ?`);
       let eIdx = 0;
       for (const file of refreshedFiles) {
         eIdx++;
         reportProgress(eIdx, refreshedFiles.length, 'files (GC scan)');
+        if (!strippedFileIds.has(file.id)) continue;
         const tags = safeParseJsonArray(file.tagsJson);
         if (tags.length > 0) continue;
         if (messageAttachmentIds.has(file.id)) continue;
         if (referencedLegacyFileIds.has(file.id)) continue;
+        if (backgroundImageIds.has(file.id)) continue;
         // Eligible. Delete the row. Storage cleanup is deliberately out of
         // scope — see Phase E commentary above.
         deleteFileStmt.run(file.id);
@@ -946,7 +1054,7 @@ export const migrateCharacterPhotosToVaultMigration: Migration = {
       const message =
         `Mirrored ${mirrored} photo(s) into ${touchedVaultIds.size} vault(s); ` +
         `translated ${defaultImageTranslated} defaultImageId / ${overridesTranslated} avatarOverrides / ${characterAvatarsTranslated} chat characterAvatars; ` +
-        `stripped CHARACTER tags from ${tagsStripped} file(s); ` +
+        `stripped CHARACTER tags from ${tagsStripped} file(s), kept ${tagsKept} tag(s) whose image was not mirrored; ` +
         `garbage-collected ${filesGced} unreferenced files row(s); ` +
         `skipped (collision) ${mirrorSkippedCollision}, (missing bytes) ${mirrorSkippedMissingBytes}, (stale vault) ${skippedStaleVaultCharacters.size}; ` +
         `nulled ${defaultImageNulled} defaultImageId, dropped ${overridesDropped} overrides, ${characterAvatarsDropped} chat-avatar entries; ` +

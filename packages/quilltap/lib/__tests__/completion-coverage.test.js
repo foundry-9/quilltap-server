@@ -5,7 +5,7 @@
  * this checks the generator rather than hand-kept lists: every command that is
  * not hidden, every word that names it, every flag it shows and every global
  * flag appears in each generated script, at the command it belongs to; hidden
- * commands, old spellings and hidden flags are not offered; and the bash
+ * commands and hidden flags are not offered; and the bash
  * scanner knows, at every command, which flag tokens take a value (the bug 101
  * failure mode: a flag's value read as the verb). The scanner is checked by
  * running the generated bash functions, not by reading them.
@@ -25,7 +25,7 @@ const { GLOBAL_FLAGS } = require('../cli/args');
 const { renderHelp } = require('../cli/help');
 const { SHELLS, buildModel, renderCompletion, scanFlags } = require('../cli/completion');
 
-const { root, entries, aliases } = loadCatalogue();
+const { root, entries } = loadCatalogue();
 const model = buildModel();
 const SCRIPTS = Object.fromEntries(SHELLS.map((s) => [s, renderCompletion(s)]));
 
@@ -130,9 +130,9 @@ describe('every command is offered where it is named', () => {
     expect(missing).toEqual([]);
   });
 
-  it('never offers a hidden command or an old spelling', () => {
-    const hidden = [...entries.filter((e) => e.hidden), ...aliases.values()];
-    expect(hidden.length).toBeGreaterThan(5);
+  it('never offers a hidden command', () => {
+    const hidden = entries.filter((e) => e.hidden);
+    expect(hidden.length).toBeGreaterThan(0);
     for (const e of hidden) {
       const words = e.name.split(' ');
       const parent = words.slice(0, -1).join(' ');
@@ -169,7 +169,7 @@ describe('every flag is offered at its command, and only there', () => {
 
   it('offers no hidden flag', () => {
     const hidden = entries.flatMap((e) => e.flags.filter((f) => f.hidden).map((f) => [e.name, f.name]));
-    expect(hidden.length).toBeGreaterThan(5);
+    expect(hidden.length).toBeGreaterThan(0);
     for (const [name, flag] of hidden) {
       const shown = (entries.find((e) => e.name === name).flags).some((f) => !f.hidden && f.name === flag);
       if (shown) continue;

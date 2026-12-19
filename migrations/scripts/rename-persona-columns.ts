@@ -61,9 +61,15 @@ function needsWork(): boolean {
 function runMigration(): MigrationResult {
   const startTime = Date.now();
   let itemsAffected = 0;
+  let db: ReturnType<typeof getSQLiteDatabase> | null = null;
 
   try {
-    const db = getSQLiteDatabase();
+    db = getSQLiteDatabase();
+
+    // The JSON rewrite and the column rename are one transaction. The rewrite
+    // used to commit row by row before the rename, so a run cut off between
+    // them was re-run over links already rewritten (#749).
+    db.exec('BEGIN IMMEDIATE');
 
     // ========================================================================
     // 1. Characters: personaLinks → partnerLinks
@@ -81,8 +87,11 @@ function runMigration(): MigrationResult {
           try {
             const links = JSON.parse(char.personaLinks);
             if (Array.isArray(links) && links.length > 0) {
-              const updated = links.map((link: { personaId: string; isDefault: boolean }) => ({
-                partnerId: link.personaId,
+              // A link an earlier, cut-off run already rewrote has partnerId
+              // and no personaId. Reading only personaId gave undefined, and
+              // JSON.stringify dropped the key: the link lost its id.
+              const updated = links.map((link: { personaId?: string; partnerId?: string; isDefault: boolean }) => ({
+                partnerId: link.partnerId ?? link.personaId,
                 isDefault: link.isDefault,
               }));
               db.prepare('UPDATE characters SET personaLinks = ? WHERE id = ?')
@@ -137,6 +146,8 @@ function runMigration(): MigrationResult {
       }
     }
 
+    db.exec('COMMIT');
+
     const durationMs = Date.now() - startTime;
 
     return {
@@ -148,6 +159,9 @@ function runMigration(): MigrationResult {
       timestamp: new Date().toISOString(),
     };
   } catch (error) {
+    if (db?.inTransaction) {
+      try { db.exec('ROLLBACK'); } catch { /* the failure below is the one to report */ }
+    }
     const errorMessage = error instanceof Error ? error.message : String(error);
     logger.error('Rename persona columns migration failed', {
       context: LOG_CONTEXT,

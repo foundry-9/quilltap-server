@@ -50,6 +50,8 @@ The avatar is shown on the Profile page and on the profile button at the bottom 
 
 **I picked a picture but my avatar did not change.** If the old picture still shows, reload the page.
 
+**The profile button shows the default user icon, but you chose an avatar.** Quilltap could not load the picture, usually because the image file is no longer stored in this instance. The button shows the default icon instead of a broken image. Open the **Select Avatar** window and choose the picture again, or upload it again if it is gone.
+
 **The avatar looks cropped.** The circle crops the picture. Choose a square picture, or crop it before uploading.
 
 **Generate with AI fails.** Check that you have an image generation profile and a working API key for it. See [Image Generation Profiles](image-generation-profiles.md).

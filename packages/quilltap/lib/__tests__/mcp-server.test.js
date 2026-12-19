@@ -265,7 +265,7 @@ function neverServed(entry) {
 const READ_TOOLS = [
   'status', 'doctor',
   'migrations_status', 'migrations_pending', 'maintenance_status', 'file_verify',
-  'db_tables', 'db_count', 'db_schema', 'db_find', 'db_messages', 'db_logs', 'db_message', 'db_log', 'db_memories', 'db_integrity',
+  'db_tables', 'db_count', 'db_schema', 'db_find', 'db_messages', 'db_logs', 'db_message', 'db_log', 'db_memories', 'db_backups', 'db_integrity',
   'chats_ls', 'chats_show', 'chats_grep', 'chats_export',
   'characters_ls', 'characters_show', 'characters_status', 'characters_archives',
   'stores_list', 'stores_show', 'stores_files', 'stores_ls', 'stores_tree', 'stores_read', 'stores_find', 'stores_grep',
@@ -610,27 +610,13 @@ describe('arguments are untrusted input to the CLI\'s own parser', () => {
 });
 
 describe('old spellings', () => {
-  it('a hidden old-spelling flag of a served entry is not an input', async () => {
+  it('a flag spelling of 4.16 is not an input of the tool', async () => {
     const h = harness();
     await h.init();
     for (const args of [{ 'llm-logs': true }, { 'mount-points': true }]) {
       const r = await h.call('db_tables', args, JSON.stringify(args));
       expect(r.result.structuredContent.error.code).toBe('UNKNOWN_FLAG');
     }
-  });
-
-  it('even sent past the schema, an old spelling\'s rewrite is refused, not run', async () => {
-    const record = mcpServer.buildTools().find((r) => r.tool.name === 'db_tables');
-    const flag = record.entry.flags.find((f) => f.name === 'llm-logs');
-    const forged = {
-      ...record,
-      tool: { ...record.tool, inputSchema: { ...record.tool.inputSchema, properties: { ...record.tool.inputSchema.properties, 'llm-logs': {} } } },
-      flags: [...record.flags, flag],
-      keys: new Set([...record.keys, 'llm-logs']),
-    };
-    const env = await mcpServer.runCall(forged, { 'llm-logs': true }, { resolved: resolved(), allowWrites: false, globals: { dataDir: root, json: true, quiet: true, noInput: true, readOnly: true }, catalogue: loadCatalogue() });
-    expect(env.error.code).toBe('UNKNOWN_FLAG');
-    expect(env.error.message).toMatch(/old spelling/);
   });
 });
 

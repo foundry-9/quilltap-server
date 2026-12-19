@@ -122,3 +122,131 @@ describe('mapLegacyCharacterRow', () => {
     expect(str.pronouns).toBe('she/her');
   });
 });
+
+/**
+ * #715: a character that was reading its properties from its vault
+ * (`readPropertiesFromDocumentStore = 1`) has a row frozen at the moment the
+ * flag went on. The cutover keeps what the vault holds and fills only the
+ * gaps from the row.
+ */
+describe('vault-authoritative characters (#715)', () => {
+  let mod: typeof import('@/migrations/scripts/cutover-characters-to-vault');
+  const VAULT_CTX = { characterId: 'c1', mountPointId: 'mp1' };
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    mod = await import('@/migrations/scripts/cutover-characters-to-vault');
+  });
+
+  function legacy(row: Record<string, unknown>) {
+    return mod.mapLegacyCharacterRow(
+      { id: 'c1', name: 'Marisol', physicalDescriptions: '[]', ...row },
+      CTX,
+    ).character;
+  }
+
+  function vault(files: Record<string, string>) {
+    return async (path: string) => (path in files ? files[path] : null);
+  }
+
+  it('is vault-authoritative only with the flag on and a vault linked', () => {
+    expect(mod.isVaultAuthoritative(legacy({ readPropertiesFromDocumentStore: 1, characterDocumentMountPointId: 'mp1' }))).toBe(true);
+    expect(mod.isVaultAuthoritative(legacy({ readPropertiesFromDocumentStore: 0, characterDocumentMountPointId: 'mp1' }))).toBe(false);
+    expect(mod.isVaultAuthoritative(legacy({ readPropertiesFromDocumentStore: null, characterDocumentMountPointId: 'mp1' }))).toBe(false);
+    expect(mod.isVaultAuthoritative(legacy({ readPropertiesFromDocumentStore: 1, characterDocumentMountPointId: null }))).toBe(false);
+  });
+
+  it('leaves a present markdown file alone, even when it differs from the row or is empty', async () => {
+    const character = legacy({
+      readPropertiesFromDocumentStore: 1,
+      characterDocumentMountPointId: 'mp1',
+      description: 'The text from creation day.',
+      personality: 'Stale personality.',
+    });
+    const writes = await mod.planVaultGapFill(
+      character,
+      VAULT_CTX,
+      vault({
+        'description.md': 'Rewritten by the user last week.',
+        'personality.md': '',
+        'identity.md': 'An identity.',
+        'manifesto.md': '',
+        'example-dialogues.md': '',
+        'properties.json': JSON.stringify({
+          pronouns: null, birthday: null, aliases: [], title: null, firstMessage: null,
+          talkativeness: 0.5, canChooseOutfit: true, canDrawDiagrams: false,
+          diagramStyle: 'clean', kind: 'character',
+        }),
+      }),
+    );
+    const paths = writes.map((w) => w.path);
+    expect(paths).not.toContain('description.md');
+    expect(paths).not.toContain('personality.md');
+  });
+
+  it('writes a managed file the vault lacks from the row', async () => {
+    const character = legacy({
+      readPropertiesFromDocumentStore: 1,
+      characterDocumentMountPointId: 'mp1',
+      description: 'Only in the row.',
+    });
+    const writes = await mod.planVaultGapFill(character, VAULT_CTX, vault({ 'identity.md': 'kept' }));
+    const description = writes.find((w) => w.path === 'description.md');
+    expect(description).toEqual({ path: 'description.md', content: 'Only in the row.', reason: 'missing' });
+    expect(writes.find((w) => w.path === 'identity.md')).toBeUndefined();
+    expect(writes.find((w) => w.path === 'properties.json')?.reason).toBe('missing');
+  });
+
+  it('keeps every key a present properties.json has and adds only the keys it lacks', async () => {
+    const character = legacy({
+      readPropertiesFromDocumentStore: 1,
+      characterDocumentMountPointId: 'mp1',
+      title: 'Stale title',
+      firstMessage: 'Stale greeting',
+      talkativeness: 0.2,
+    });
+    const existing = JSON.stringify({
+      pronouns: null,
+      aliases: ['Mari'],
+      title: 'Harbourmaster',
+      firstMessage: 'The tide is in.',
+      talkativeness: 0.8,
+    });
+    const writes = await mod.planVaultGapFill(character, VAULT_CTX, vault({ 'properties.json': existing }));
+    const props = writes.find((w) => w.path === 'properties.json');
+    expect(props?.reason).toBe('merged');
+    const merged = JSON.parse(props!.content);
+    expect(merged.title).toBe('Harbourmaster');
+    expect(merged.firstMessage).toBe('The tide is in.');
+    expect(merged.talkativeness).toBe(0.8);
+    expect(merged.aliases).toEqual(['Mari']);
+    // The keys the 4.5 file never held come from the row.
+    expect(merged).toHaveProperty('canChooseOutfit');
+    expect(merged).toHaveProperty('kind');
+  });
+
+  it('writes the row over a properties.json the overlay could not have read', async () => {
+    const character = legacy({
+      readPropertiesFromDocumentStore: 1,
+      characterDocumentMountPointId: 'mp1',
+      title: 'From the row',
+    });
+    const writes = await mod.planVaultGapFill(character, VAULT_CTX, vault({ 'properties.json': '{not json' }));
+    const props = writes.find((w) => w.path === 'properties.json');
+    expect(props?.reason).toBe('unreadable');
+    expect(JSON.parse(props!.content).title).toBe('From the row');
+  });
+
+  it('never plans a write under Prompts/ or Scenarios/', async () => {
+    const character = legacy({
+      readPropertiesFromDocumentStore: 1,
+      characterDocumentMountPointId: 'mp1',
+      systemPrompts: JSON.stringify([{ id: 'sp1', name: 'Base', content: 'x', isDefault: true }]),
+      scenarios: JSON.stringify([{ id: 's1', title: 'Default', content: 'y' }]),
+    });
+    const writes = await mod.planVaultGapFill(character, VAULT_CTX, vault({}));
+    for (const write of writes) {
+      expect(write.path).not.toMatch(/^(Prompts|Scenarios)\//);
+    }
+  });
+});

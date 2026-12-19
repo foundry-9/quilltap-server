@@ -255,7 +255,7 @@ function emptyAliasPlanResult(): AliasPlanResult {
 }
 
 function emptyLinkMetaPlanResult(): LinkMetaPlanResult {
-  return { rowsConsidered: 0, planned: 0, viaRecorded: 0, viaAlias: 0, skippedCategory: 0, noLink: 0, malformed: 0, valuesDropped: 0 };
+  return { rowsConsidered: 0, planned: 0, viaRecorded: 0, viaAlias: 0, skippedCategory: 0, noLink: 0, malformed: 0, valuesDropped: 0, valuesCoerced: 0 };
 }
 
 function rowForLinkMeta(row: LegacyFileRowInput['row']): FileRowForLinkMeta {

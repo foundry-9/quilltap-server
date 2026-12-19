@@ -1524,7 +1524,9 @@ export async function restore(
     // preferences come as keys, or from a format-1–4 archive's settings row;
     // under the key classes, a replace restore writes them all (the delete
     // service cleared the preferences), and a new-account restore keeps the
-    // instance's own preferences and upserts the rest.
+    // instance's own preferences, upserts the settings, and of the state
+    // keys writes only the store pointers (stamps and one-time markers stay
+    // the instance's).
     let instanceSettingsRestored = 0;
     const instanceSettingRows = instanceSettingRowsOfArchive(data);
     try {
@@ -1540,6 +1542,7 @@ export async function restore(
         rows: instanceSettingRows.length,
         written: restored.written,
         keptExisting: restored.kept,
+        skippedState: restored.skippedState,
         failed: restored.failed.length,
       });
     } catch (error) {

@@ -17,6 +17,19 @@ import {
   getSQLiteTableColumns,
 } from '../lib/database-utils';
 
+const CHAT_TYPE_INDEX = 'idx_chats_chatType';
+
+/** Which of the two columns and the index the chats table still lacks. */
+function missingPieces(): string[] {
+  const columnNames = getSQLiteTableColumns('chats').map((col) => col.name);
+  const missing = ['chatType', 'helpPageUrl'].filter((name) => !columnNames.includes(name));
+  const index = getSQLiteDatabase()
+    .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?`)
+    .get(CHAT_TYPE_INDEX);
+  if (!index) missing.push(CHAT_TYPE_INDEX);
+  return missing;
+}
+
 export const addChatTypeFieldMigration: Migration = {
   id: 'add-chat-type-field-v1',
   description: 'Add chatType and helpPageUrl fields to chats table',
@@ -32,20 +45,31 @@ export const addChatTypeFieldMigration: Migration = {
       return false;
     }
 
-    const columns = getSQLiteTableColumns('chats');
-    const columnNames = columns.map((col) => col.name);
-    return !columnNames.includes('chatType');
+    // All three pieces, not just the first: a run cut off after chatType was
+    // added used to read as done, leaving helpPageUrl and the index out (#738).
+    return missingPieces().length > 0;
   },
 
   async run(): Promise<MigrationResult> {
     const startTime = Date.now();
+    let piecesAdded = 0;
 
     try {
       const db = getSQLiteDatabase();
 
-      db.exec(`ALTER TABLE "chats" ADD COLUMN "chatType" TEXT DEFAULT 'salon'`);
-      db.exec(`ALTER TABLE "chats" ADD COLUMN "helpPageUrl" TEXT DEFAULT NULL`);
-      db.exec(`CREATE INDEX IF NOT EXISTS "idx_chats_chatType" ON "chats"("chatType")`);
+      const missing = missingPieces();
+
+      const addAll = db.transaction(() => {
+        if (missing.includes('chatType')) {
+          db.exec(`ALTER TABLE "chats" ADD COLUMN "chatType" TEXT DEFAULT 'salon'`);
+        }
+        if (missing.includes('helpPageUrl')) {
+          db.exec(`ALTER TABLE "chats" ADD COLUMN "helpPageUrl" TEXT DEFAULT NULL`);
+        }
+        db.exec(`CREATE INDEX IF NOT EXISTS "idx_chats_chatType" ON "chats"("chatType")`);
+      });
+      addAll();
+      piecesAdded = missing.length;
 
       const durationMs = Date.now() - startTime;
 
@@ -57,7 +81,7 @@ export const addChatTypeFieldMigration: Migration = {
       return {
         id: 'add-chat-type-field-v1',
         success: true,
-        itemsAffected: 2,
+        itemsAffected: piecesAdded,
         message: 'Added chatType and helpPageUrl columns to chats table',
         durationMs,
         timestamp: new Date().toISOString(),

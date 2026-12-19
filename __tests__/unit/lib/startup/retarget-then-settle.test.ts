@@ -47,6 +47,7 @@ jest.mock('../../../../migrations/lib/database-utils', () => {
 });
 jest.mock('../../../../lib/paths', () => ({
   getMountIndexDatabasePath: jest.fn(() => (global as Record<string, unknown>).__testMountIndexPath as string),
+  getFilesDir: jest.fn(() => require('path').join(require('os').tmpdir(), 'retarget-then-settle-no-files')),
 }));
 jest.mock('better-sqlite3', () => require(require('path').join(process.cwd(), 'node_modules', 'better-sqlite3')));
 
@@ -54,6 +55,8 @@ let flagDone = false;
 jest.mock('@/lib/instance-settings', () => ({
   isFileReferenceRetargetDone: jest.fn(async () => flagDone),
   markFileReferenceRetargetDone: jest.fn(async () => { flagDone = true; }),
+  isFileReferenceSweepArchiveDone: jest.fn(async () => false),
+  markFileReferenceSweepArchiveDone: jest.fn(async () => undefined),
   getGeneralMountPointId: jest.fn(async () => null),
 }));
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }));

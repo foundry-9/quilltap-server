@@ -170,6 +170,15 @@ function getRepositoriesUndry(): RepositoryContainer {
 }
 
 /**
+ * Drop the cached container. For tests that start a second instance in one
+ * process (see `_resetRepositoriesForTesting` in `./factory`); nothing in the
+ * server calls this.
+ */
+export function _resetCachedRepositoriesForTesting(): void {
+  cachedRepositories = null;
+}
+
+/**
  * Get the repository container with migration safety check
  *
  * With the new migration system, migrations run before the server accepts

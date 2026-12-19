@@ -22,7 +22,7 @@ import {
 export const addSystemSenderFieldMigration: Migration = {
   id: 'add-system-sender-field-v1',
   description: 'Add systemSender column to chat_messages for personified-feature announcements',
-  introducedInVersion: '2.19.0',
+  introducedInVersion: '4.3.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

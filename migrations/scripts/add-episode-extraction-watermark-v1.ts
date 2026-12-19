@@ -18,6 +18,7 @@
 
 import type { Migration, MigrationResult } from '../types';
 import { logger } from '../lib/logger';
+import { columnRetiredBy } from '../lib/retired-columns';
 import { reportProgress } from '../lib/progress';
 import {
   isSQLiteBackend,
@@ -54,6 +55,8 @@ export const addEpisodeExtractionWatermarkMigration: Migration = {
   async shouldRun(): Promise<boolean> {
     if (!isSQLiteBackend()) return false;
     if (!sqliteTableExists('chats')) return false;
+    // add-memory-extraction-cursors-v1 replaced the watermark and dropped the column (#762).
+    if (columnRetiredBy('add-memory-extraction-cursors-v1', MIGRATION_ID, `chats.${COLUMN}`)) return false;
     return !sqliteColumnExists('chats', COLUMN);
   },
 
@@ -64,36 +67,44 @@ export const addEpisodeExtractionWatermarkMigration: Migration = {
     try {
       const db = getSQLiteDatabase();
 
-      if (addColumnIfMissing('chats', COLUMN, 'TEXT DEFAULT NULL')) {
-        itemsAffected++;
-        logger.info(`Added chats.${COLUMN} column`, { context: LOG_CONTEXT });
-      }
-
+      // The column and its backfill land together or not at all. They used
+      // to be separate steps with "the column exists" as the only test of
+      // done, so an interruption between them skipped the backfill for good:
+      // the next fold of each unstamped chat re-extracted its whole history (#738).
       let backfilled = 0;
-      if (sqliteColumnExists('chats', 'summaryAnchorMessageIds')) {
-        const rows = db
-          .prepare(
-            `SELECT id, summaryAnchorMessageIds FROM chats
-              WHERE ${COLUMN} IS NULL
-                AND summaryAnchorMessageIds IS NOT NULL
-                AND summaryAnchorMessageIds NOT IN ('', '[]')`,
-          )
-          .all() as Array<{ id: string; summaryAnchorMessageIds: unknown }>;
-        const update = db.prepare(`UPDATE chats SET ${COLUMN} = ? WHERE id = ?`);
-        for (let i = 0; i < rows.length; i++) {
-          const watermark = lastSummaryAnchor(rows[i].summaryAnchorMessageIds);
-          if (watermark) {
-            update.run(watermark, rows[i].id);
-            backfilled++;
-          }
-          reportProgress(i + 1, rows.length, 'chats');
+      const addAndBackfill = db.transaction(() => {
+        if (addColumnIfMissing('chats', COLUMN, 'TEXT DEFAULT NULL')) {
+          itemsAffected++;
+          logger.info(`Added chats.${COLUMN} column`, { context: LOG_CONTEXT });
         }
-        logger.info('Backfilled episode watermarks from summary anchors', {
-          context: LOG_CONTEXT,
-          candidates: rows.length,
-          backfilled,
-        });
-      }
+
+        if (sqliteColumnExists('chats', 'summaryAnchorMessageIds')) {
+          const rows = db
+            .prepare(
+              `SELECT id, summaryAnchorMessageIds FROM chats
+                WHERE ${COLUMN} IS NULL
+                  AND summaryAnchorMessageIds IS NOT NULL
+                  AND summaryAnchorMessageIds NOT IN ('', '[]')`,
+            )
+            .all() as Array<{ id: string; summaryAnchorMessageIds: unknown }>;
+          const update = db.prepare(`UPDATE chats SET ${COLUMN} = ? WHERE id = ?`);
+          for (let i = 0; i < rows.length; i++) {
+            const watermark = lastSummaryAnchor(rows[i].summaryAnchorMessageIds);
+            if (watermark) {
+              update.run(watermark, rows[i].id);
+              backfilled++;
+            }
+            reportProgress(i + 1, rows.length, 'chats');
+          }
+          logger.info('Backfilled episode watermarks from summary anchors', {
+            context: LOG_CONTEXT,
+            candidates: rows.length,
+            backfilled,
+          });
+        }
+      });
+      addAndBackfill();
+
       itemsAffected += backfilled;
 
       return {

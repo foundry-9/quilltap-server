@@ -37,6 +37,7 @@ import fs from 'fs';
 import path from 'path';
 import type { Migration, MigrationResult } from '../types';
 import { logger } from '../lib/logger';
+import { reportProgress } from '../lib/progress';
 import {
   isSQLiteBackend,
   getSQLiteDatabase,
@@ -44,6 +45,7 @@ import {
   getSQLiteTableColumns,
 } from '../lib/database-utils';
 import { getMountIndexDatabasePath } from '../../lib/paths';
+import { hasPreSplitContentTables } from '../lib/mount-index-schema';
 import { applyJournalMode } from '@/lib/database/backends/sqlite/journal-mode';
 
 const MIGRATION_ID = 'relink-files-to-mount-blobs-v1';
@@ -66,6 +68,17 @@ function openMountIndexDb(): DatabaseType | null {
   } catch (error) {
     try { db.close(); } catch { /* ignore */ }
     throw error;
+  }
+}
+
+/** Whether the mount index still holds blobs keyed by store and path. */
+function mountIndexIsPreSplit(): boolean {
+  const db = openMountIndexDb();
+  if (!db) return false;
+  try {
+    return hasPreSplitContentTables(db);
+  } finally {
+    try { db.close(); } catch { /* ignore */ }
   }
 }
 
@@ -98,6 +111,13 @@ function buildProjectMountMap(
 
   // Fill in remaining projects from the link table — pick the oldest
   // database-backed `documents` store, mirroring `pickPrimaryProjectStore`.
+  // Compiled only when the link table is there (#713): the mount index's
+  // tables are created on first access, after the migrations.
+  const hasLinkTable = mountDb
+    .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'project_doc_mount_links'`)
+    .get() !== undefined;
+  if (!hasLinkTable) return map;
+
   const allProjects = mainDb.prepare(`SELECT id FROM "projects"`).all() as Array<{ id: string }>;
   const linkStmt = mountDb.prepare(
     `SELECT link.mountPointId AS mountPointId
@@ -109,7 +129,10 @@ function buildProjectMountMap(
      ORDER BY link.createdAt ASC
      LIMIT 1`
   );
+  let examined = 0;
   for (const p of allProjects) {
+    examined++;
+    reportProgress(examined, allProjects.length, 'projects');
     if (map.has(p.id)) continue;
     const link = linkStmt.get(p.id) as { mountPointId: string } | undefined;
     if (link) map.set(p.id, link.mountPointId);
@@ -144,6 +167,18 @@ export const relinkFilesToMountBlobsMigration: Migration = {
     if (!sqliteTableExists('projects')) return false;
     if (!fs.existsSync(getMountIndexDatabasePath())) return false;
 
+    // The blob lookup below reads `doc_mount_blobs` by `mountPointId` and
+    // `relativePath`, the columns the table had before the 4.5 content / link
+    // split. On a split mount index it would fail on a missing column and
+    // stop start-up at every boot (#751), and there is no pre-split blob left
+    // for a `files` row to be pointed at.
+    if (!mountIndexIsPreSplit()) {
+      logger.debug('Mount index is not in its pre-split shape; standing down', {
+        context: `migration.${MIGRATION_ID}`,
+      });
+      return false;
+    }
+
     const db = getSQLiteDatabase();
     const row = db.prepare(
       `SELECT COUNT(*) AS n
@@ -174,6 +209,17 @@ export const relinkFilesToMountBlobsMigration: Migration = {
           success: true,
           itemsAffected: 0,
           message: 'No mount-index database present; nothing to relink',
+          durationMs: Date.now() - startTime,
+          timestamp: new Date().toISOString(),
+        };
+      }
+
+      if (!hasPreSplitContentTables(mountDb)) {
+        return {
+          id: MIGRATION_ID,
+          success: true,
+          itemsAffected: 0,
+          message: 'Mount index is not in its pre-split shape; nothing to relink',
           durationMs: Date.now() - startTime,
           timestamp: new Date().toISOString(),
         };

@@ -23,7 +23,7 @@ import {
 export const addAutoDetectRngFieldMigration: Migration = {
   id: 'add-auto-detect-rng-field-v1',
   description: 'Add autoDetectRng field to chat_settings table for automatic RNG pattern detection',
-  introducedInVersion: '2.8.0',
+  introducedInVersion: '2.9.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

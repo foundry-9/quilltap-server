@@ -27,7 +27,7 @@ const MIGRATION_ID = 'create-group-join-tables-v1';
 
 const TABLE_DDL: string[] = [
   `CREATE TABLE IF NOT EXISTS "group_doc_mount_links" (
-    "id" TEXT PRIMARY KEY,
+    "id" TEXT PRIMARY KEY NOT NULL,
     "groupId" TEXT NOT NULL,
     "mountPointId" TEXT NOT NULL,
     "createdAt" TEXT NOT NULL,
@@ -39,7 +39,7 @@ const TABLE_DDL: string[] = [
   `CREATE UNIQUE INDEX IF NOT EXISTS "idx_group_doc_mount_links_group_mount" ON "group_doc_mount_links" ("groupId", "mountPointId")`,
   `CREATE INDEX IF NOT EXISTS "idx_group_doc_mount_links_mountPointId" ON "group_doc_mount_links" ("mountPointId")`,
   `CREATE TABLE IF NOT EXISTS "group_character_members" (
-    "id" TEXT PRIMARY KEY,
+    "id" TEXT PRIMARY KEY NOT NULL,
     "groupId" TEXT NOT NULL,
     "characterId" TEXT NOT NULL,
     "createdAt" TEXT NOT NULL,

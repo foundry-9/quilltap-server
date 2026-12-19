@@ -28,8 +28,12 @@ import { rawQuery } from '@/lib/database/manager'
 import {
   getInstanceSettings,
   getMemoryMaintenanceSettings,
+  isFileReferenceRetargetDone,
+  isFileReferenceSweepArchiveDone,
   updateInstanceSettings,
 } from '@/lib/instance-settings'
+import { dumpInstanceSettingRowsSync } from '@/lib/instance-settings/raw-sync'
+import { classOfInstanceSettingKey } from '@/lib/instance-settings/keys'
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 import { UuidRemapper } from '@/lib/backup/uuid-remapper'
 import { deleteInstancePreferences } from '@/lib/instance-settings/restore-rows'
@@ -274,6 +278,112 @@ describe('an archive with both shapes', () => {
 
     // The key wins where both speak; the row still supplies what only it holds.
     expect(await getInstanceSettings()).toMatchObject({ timezone: 'Asia/Tokyo', customTools: false })
+  })
+})
+
+/**
+ * The `state` keys (store pointers, timing, one-time upgrade markers) travel
+ * in a backup like every other key: the backup dumps the whole table. A
+ * replace restore writes them over the instance's own; a new-account restore
+ * writes none of them, since each describes the database it came from.
+ */
+describe('state keys of instance_settings through a backup and a restore', () => {
+  const ARCHIVED_SWEEP_AT = '2026-11-01T08:00:00.000Z'
+  const INSTANCE_SWEEP_AT = '2026-12-15T21:30:00.000Z'
+
+  /** Dump a source instance's table the way the backup does, and archive it. */
+  function backUpSourceInstance() {
+    const source = new Database(':memory:')
+    source.exec('CREATE TABLE "instance_settings" ("key" TEXT PRIMARY KEY, "value" TEXT NOT NULL)')
+    const put = source.prepare('INSERT INTO "instance_settings" ("key", "value") VALUES (?, ?)')
+    put.run('fileReferenceSweepArchive', JSON.stringify('done'))
+    put.run('fileReferenceRetarget', JSON.stringify('done'))
+    put.run('lastMaintenanceSweepAt', ARCHIVED_SWEEP_AT)
+    put.run('timezone', JSON.stringify('Asia/Tokyo'))
+
+    const target = (global as Record<string, unknown>).__foldedSettingsDb
+    ;(global as Record<string, unknown>).__foldedSettingsDb = source
+    let dumped: Array<{ key: string; value: string }>
+    try {
+      dumped = dumpInstanceSettingRowsSync() ?? []
+    } finally {
+      ;(global as Record<string, unknown>).__foldedSettingsDb = target
+      source.close()
+    }
+    archive(5, { instanceSettings: dumped })
+    return dumped
+  }
+
+  /** The restoring instance: its own preference and its own sweep time, no markers. */
+  async function seedRestoringInstance() {
+    await updateInstanceSettings({ timezone: 'Europe/Paris' })
+    db.prepare('INSERT INTO "instance_settings" ("key", "value") VALUES (?, ?)').run('lastMaintenanceSweepAt', INSTANCE_SWEEP_AT)
+  }
+
+  const stored = (key: string) =>
+    (db.prepare('SELECT "value" FROM "instance_settings" WHERE "key" = ?').get(key) as { value: string } | undefined)?.value
+
+  it('the backup carries the state keys', () => {
+    expect(classOfInstanceSettingKey('fileReferenceSweepArchive')).toBe('state')
+    expect(classOfInstanceSettingKey('fileReferenceRetarget')).toBe('state')
+    expect(classOfInstanceSettingKey('lastMaintenanceSweepAt')).toBe('state')
+
+    const dumped = backUpSourceInstance()
+
+    expect(dumped).toEqual(expect.arrayContaining([
+      { key: 'fileReferenceSweepArchive', value: JSON.stringify('done') },
+      { key: 'fileReferenceRetarget', value: JSON.stringify('done') },
+      { key: 'lastMaintenanceSweepAt', value: ARCHIVED_SWEEP_AT },
+    ]))
+  })
+
+  it('replace mode writes the archived state keys over the instance\'s own', async () => {
+    await seedRestoringInstance()
+    backUpSourceInstance()
+
+    const summary = await restore('/tmp/backup.zip', { mode: 'replace' })
+
+    expect(settingsFailures(summary.warnings)).toEqual([])
+    expect(await isFileReferenceSweepArchiveDone()).toBe(true)
+    expect(await isFileReferenceRetargetDone()).toBe(true)
+    expect(stored('lastMaintenanceSweepAt')).toBe(ARCHIVED_SWEEP_AT)
+    expect((await getInstanceSettings()).timezone).toBe('Asia/Tokyo')
+  })
+
+  it('new-account mode still writes the store pointers', async () => {
+    await seedRestoringInstance()
+    db.prepare('INSERT INTO "instance_settings" ("key", "value") VALUES (?, ?)').run('generalMountPointId', 'own-store')
+    archive(5, { instanceSettings: [
+      { key: 'generalMountPointId', value: 'backup-store' },
+      { key: 'fileReferenceRetarget', value: JSON.stringify('done') },
+    ] })
+
+    const summary = await restore('/tmp/backup.zip', { mode: 'new-account' })
+
+    expect(settingsFailures(summary.warnings)).toEqual([])
+    // The pointer follows the restored store (no store with that id is in this
+    // archive, so the remap leaves the id as it is); the marker is not written.
+    expect(stored('generalMountPointId')).toBe('backup-store')
+    expect(stored('fileReferenceRetarget')).toBeUndefined()
+  })
+
+  it('new-account mode writes no archived state key and keeps the instance\'s own', async () => {
+    await seedRestoringInstance()
+    expect(await isFileReferenceSweepArchiveDone()).toBe(false)
+    backUpSourceInstance()
+
+    const summary = await restore('/tmp/backup.zip', { mode: 'new-account' })
+
+    expect(settingsFailures(summary.warnings)).toEqual([])
+    // Absent on the instance: stays absent, so the instance's own work still runs.
+    expect(await isFileReferenceSweepArchiveDone()).toBe(false)
+    expect(await isFileReferenceRetargetDone()).toBe(false)
+    expect(stored('fileReferenceSweepArchive')).toBeUndefined()
+    expect(stored('fileReferenceRetarget')).toBeUndefined()
+    // Present on the instance: its own value is kept.
+    expect(stored('lastMaintenanceSweepAt')).toBe(INSTANCE_SWEEP_AT)
+    // A preference the instance already has is kept.
+    expect((await getInstanceSettings()).timezone).toBe('Europe/Paris')
   })
 })
 

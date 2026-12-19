@@ -28,7 +28,7 @@ import {
 export const addOpaqueContentFieldMigration: Migration = {
   id: 'add-opaque-content-field-v1',
   description: 'Add opaqueContent column to chat_messages for per-chat opaque-anywhere Staff voicing',
-  introducedInVersion: '4.5.0',
+  introducedInVersion: '4.4.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

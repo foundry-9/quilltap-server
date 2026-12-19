@@ -49,7 +49,7 @@ describe('§5.2: flags whose meaning or position changes', () => {
   });
 
   it.each(['abc', '0', '70000'])('a bad --port (%s) is a usage error, not 3000', (bad) => {
-    expect(() => parse(['sync', 'Lore', '/tmp/lore', '--port', bad])).toThrow(usage('BAD_VALUE'));
+    expect(() => parse(['stores', 'sync', 'Lore', '/tmp/lore', '--port', bad])).toThrow(usage('BAD_VALUE'));
   });
 
   it('a global flag works before the memories verb; a verb flag there is a usage error', () => {
@@ -58,7 +58,7 @@ describe('§5.2: flags whose meaning or position changes', () => {
   });
 
   it.each([
-    [['db', 'chats', '--limt', '3']],
+    [['chats', 'ls', '--limt', '3']],
     [['db', 'optimize', '--wirte']],
     [['logs', '--grpe', 'x']],
     [['logs', '--after', 'today']], // (--since is a logs flag since Phase 6)
@@ -82,14 +82,12 @@ describe('§5.2: flags whose meaning or position changes', () => {
     expect(parse(argv).globals.json).toBe(true);
   });
 
-  // Phase 4 (S4.P4) moved these to the table's "After" column; the old
-  // spellings are hidden aliases (aliases.test.js has every one).
-  it('docs docker-mounts --format json is the old spelling of --json', () => {
-    const parsed = parse(['docs', 'docker-mounts', '--format', 'json']);
-    expect(parsed.entry.name).toBe('stores docker-mounts');
-    expect(parsed.flags).toEqual({});
-    expect(parsed.globals.json).toBe(true);
+  // Phase 4 (S4.P4) moved these to the table's "After" column. The old
+  // spellings ran as hidden aliases through 4.19 and stopped in 4.20.0.
+  it('docs docker-mounts takes --format args; --format json (once --json) is a bad value', () => {
     expect(parse(['docs', 'docker-mounts', '--format', 'args']).flags).toEqual({ format: 'args' });
+    expect(parse(['docs', 'docker-mounts', '--json']).globals.json).toBe(true);
+    expect(() => parse(['docs', 'docker-mounts', '--format', 'json'])).toThrow(usage('BAD_VALUE'));
   });
 
   it('-y and --yes are --write, on every command that writes', () => {
@@ -100,25 +98,58 @@ describe('§5.2: flags whose meaning or position changes', () => {
   });
 
   it.each([
-    [['db', '--llm-logs', '--tables'], 'db tables', { database: 'logs' }],
-    [['db', '--mount-points', '--tables'], 'db tables', { database: 'mounts' }],
-    [['db', 'sql', 'SELECT 1', '--llm-logs'], 'db sql', { database: 'logs' }],
-    [['db', '--tables'], 'db tables', {}],
-    [['db', '--repl'], 'db repl', {}],
-    [['db', '--lock-status'], 'lock status', {}],
-    [['db', '--lock-clean'], 'lock clean', {}],
-    [['db', '--lock-override'], 'lock override', { write: true }],
-  ])('raw db\'s old flag spelling %j runs %s', (argv, name, flags) => {
+    [['db', 'tables', '--database', 'logs'], 'db tables', { database: 'logs' }],
+    [['db', 'tables', '--database', 'mounts'], 'db tables', { database: 'mounts' }],
+    [['db', 'sql', 'SELECT 1', '--database', 'logs'], 'db sql', { database: 'logs' }],
+    [['db', 'tables'], 'db tables', {}],
+    [['db', 'repl'], 'db repl', {}],
+    [['lock', 'status'], 'lock status', {}],
+    [['lock', 'clean'], 'lock clean', {}],
+    [['lock', 'override', '--write'], 'lock override', { write: true }],
+  ])('raw db\'s flags are commands: %j runs %s', (argv, name, flags) => {
     const parsed = parse(argv);
     expect(parsed.entry.name).toBe(name);
     expect(parsed.flags).toEqual(flags);
-    expect(parsed.notices).toHaveLength(1);
   });
 
-  it('raw db --count takes its table, even one named like a verb (#492)', () => {
-    const parsed = parse(['db', '--count', 'memories']);
+  it('db count takes its table, even one named like a verb (#492)', () => {
+    const parsed = parse(['db', 'count', 'memories']);
     expect(parsed.entry.name).toBe('db count');
     expect(parsed.args).toEqual(['memories']);
+  });
+
+  // The spellings of 4.16, hidden aliases from 4.17 through 4.19, are gone.
+  it.each([
+    [['db', 'SELECT 1'], 'UNKNOWN_COMMAND'],
+    // --write is still a flag of the commands under db, so it is misplaced, not unknown.
+    [['db', '--write', 'UPDATE t SET a = 1'], 'FLAG_POSITION'],
+    [['db', '--tables'], 'UNKNOWN_FLAG'],
+    [['db', '--count', 'memories'], 'UNKNOWN_FLAG'],
+    [['db', '--repl'], 'UNKNOWN_FLAG'],
+    [['db', '--lock-status'], 'UNKNOWN_FLAG'],
+    [['db', '--lock-clean'], 'UNKNOWN_FLAG'],
+    [['db', '--lock-override'], 'UNKNOWN_FLAG'],
+    [['db', 'tables', '--llm-logs'], 'UNKNOWN_FLAG'],
+    [['db', 'sql', 'SELECT 1', '--mount-points'], 'UNKNOWN_FLAG'],
+    [['db', 'chats'], 'UNKNOWN_COMMAND'],
+    [['db', 'characters'], 'UNKNOWN_COMMAND'],
+    [['db', 'characters', 'archive', 'Lorian', '--write'], 'UNKNOWN_COMMAND'],
+    [['sync', 'Lore', '/tmp/lore'], 'UNKNOWN_COMMAND'],
+    [['memory-diff', 'c1'], 'UNKNOWN_COMMAND'],
+    [['recall-replay', 'c1'], 'UNKNOWN_COMMAND'],
+    [['anchor-probe', 'k1'], 'UNKNOWN_COMMAND'],
+  ])('the old spelling %j is a usage error (%s)', (argv, code) => {
+    expect(() => parse(argv)).toThrow(usage(code));
+  });
+
+  it('a mistyped db verb still gets the nearest one', () => {
+    expect(() => parse(['db', 'shcema'])).toThrow(/Did you mean "schema"\?/);
+  });
+
+  it('bare db is its help', () => {
+    const parsed = parse(['db']);
+    expect(parsed.help).toBe(true);
+    expect(parsed.helpPath).toEqual(['db']);
   });
 
   it.each(['--since', '--until'])('memories %s goes through the time parser; an unreadable value exits 2 (#497)', (flag) => {
@@ -136,17 +167,17 @@ describe('§5.2: flags whose meaning or position changes', () => {
 
 describe('the rules', () => {
   it('--flag=value and --flag value are the same', () => {
-    expect(parse(['db', 'chats', '--limit=4']).flags).toEqual(parse(['db', 'chats', '--limit', '4']).flags);
+    expect(parse(['chats', 'ls', '--limit=4']).flags).toEqual(parse(['chats', 'ls', '--limit', '4']).flags);
     expect(parse(['db', 'schema', '--instance=Sandbox']).globals).toEqual({ instance: 'Sandbox' });
   });
 
   it('a boolean given a value is a usage error', () => {
-    expect(() => parse(['db', 'chats', '--json=yes'])).toThrow(usage('BAD_VALUE'));
+    expect(() => parse(['chats', 'ls', '--json=yes'])).toThrow(usage('BAD_VALUE'));
   });
 
   it('a value flag at the end of the line is a usage error', () => {
-    expect(() => parse(['db', 'chats', '--limit'])).toThrow(usage('MISSING_VALUE'));
-    expect(() => parse(['db', 'chats', '--character', '--json'])).toThrow(usage('MISSING_VALUE'));
+    expect(() => parse(['chats', 'ls', '--limit'])).toThrow(usage('MISSING_VALUE'));
+    expect(() => parse(['chats', 'ls', '--character', '--json'])).toThrow(usage('MISSING_VALUE'));
   });
 
   it('short flags do not cluster', () => {
@@ -163,7 +194,7 @@ describe('the rules', () => {
   it('a command flag before its command words names the command it belongs to', () => {
     // --json is global since Phase 3, so these use command flags.
     expect(() => parse(['docs', '--names-only', 'list'])).toThrow(/--names-only belongs to "quilltap stores list"/);
-    expect(() => parse(['db', '--tables', 'schema'])).toThrow(usage('FLAG_POSITION'));
+    expect(() => parse(['db', '--database', 'logs', 'tables'])).toThrow(usage('FLAG_POSITION'));
     expect(() => parse(['instances', '--names-only'])).toThrow(/belongs to "quilltap instances list"/);
   });
 
@@ -181,7 +212,7 @@ describe('the rules', () => {
 
   it('a word a command does not take is a usage error', () => {
     expect(() => parse(['memories', 'ls', 'Sandbox'])).toThrow(usage('UNEXPECTED_ARGUMENT'));
-    expect(() => parse(['sync', 'Lore', '/a', '/b'])).toThrow(usage('UNEXPECTED_ARGUMENT'));
+    expect(() => parse(['stores', 'sync', 'Lore', '/a', '/b'])).toThrow(usage('UNEXPECTED_ARGUMENT'));
   });
 
   it('a command\'s aliases reach it', () => {
@@ -192,9 +223,9 @@ describe('the rules', () => {
 
   it('a value is checked against its type', () => {
     expect(() => parse(['docs', 'grep', 'x', '--semantic', '--threshold', '2'])).toThrow(usage('BAD_VALUE'));
-    expect(() => parse(['recall-replay', 'C', '--limit', '101'])).toThrow(usage('BAD_VALUE'));
-    expect(() => parse(['memory-diff', 'C', '--concurrency', 'many'])).toThrow(usage('BAD_VALUE'));
-    expect(parse(['recall-replay', 'C', '--turn', '3']).flags).toEqual({ turn: '3' });
+    expect(() => parse(['dev', 'recall-replay', 'C', '--limit', '101'])).toThrow(usage('BAD_VALUE'));
+    expect(() => parse(['dev', 'memory-diff', 'C', '--concurrency', 'many'])).toThrow(usage('BAD_VALUE'));
+    expect(parse(['dev', 'recall-replay', 'C', '--turn', '3']).flags).toEqual({ turn: '3' });
   });
 });
 
@@ -202,7 +233,7 @@ describe('the nearest match', () => {
   it.each([
     [['docs', 'lss'], /Did you mean "ls"\?/],
     [['memoreis', 'ls'], /Did you mean "memories"\?/],
-    [['db', 'chats', '--limt', '3'], /Did you mean --limit\?/],
+    [['chats', 'ls', '--limt', '3'], /Did you mean --limit\?/],
     [['themes', 'registr', 'list'], /Did you mean "registry"\?/],
   ])('%j', (argv, message) => {
     expect(() => parse(argv)).toThrow(message);

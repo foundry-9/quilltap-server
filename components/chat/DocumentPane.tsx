@@ -51,6 +51,15 @@ import type { ActiveDocument, DocumentMode, FocusRequest } from './hooks/useDocu
 import type { DocumentChangeOrigin } from './hooks/document-saver'
 import { documentEditorKind, documentTypeLabel, focusLineInText } from './document-editor-kind'
 import { DOCUMENT_EDITOR_NODES, frontmatterLineCount } from './markdown-source-lines'
+import dynamic from 'next/dynamic'
+
+/**
+ * The reading view's renderer (react-markdown, math, the diagram door), loaded
+ * only when Read is turned on, so the editor's chunk carries none of it.
+ */
+const MarkdownDocumentView = dynamic(() => import('@/components/files/FilePreview/MarkdownDocumentView'), {
+  ssr: false,
+})
 
 interface DocumentPaneProps {
   document: ActiveDocument
@@ -311,15 +320,19 @@ function DocumentEditorPlugins({
 function DocumentToolbarWrapper({
   roleplayTemplateId,
   showSource,
+  showRead,
   sourceTextareaRef,
   onContentChange,
   onToggleSource,
+  onToggleRead,
 }: {
   roleplayTemplateId?: string | null
   showSource: boolean
+  showRead: boolean
   sourceTextareaRef: React.RefObject<HTMLTextAreaElement | null>
   onContentChange: (content: string) => void
   onToggleSource: () => void
+  onToggleRead: () => void
 }) {
   const [editor] = useLexicalComposerContext()
 
@@ -332,6 +345,8 @@ function DocumentToolbarWrapper({
         sourceTextareaRef={sourceTextareaRef}
         setInput={onContentChange}
         onToggleSource={onToggleSource}
+        showRead={showRead}
+        onToggleRead={onToggleRead}
       />
     </div>
   )
@@ -401,7 +416,10 @@ export default function DocumentPane({
   const inWorkspace = useWorkspaceTabId() != null
 
   const [isEditingTitle, setIsEditingTitle] = useState(false)
+  // A Markdown file shows one of three surfaces: the rich editor (both false),
+  // Source, or Read. Source and Read are exclusive. Per open document, not saved.
   const [showSource, setShowSource] = useState(false)
+  const [showRead, setShowRead] = useState(false)
   const [editTitle, setEditTitle] = useState(document.displayTitle)
   const { copied: uriCopied, copy: copyUri } = useCopyToClipboard(1200)
   // Share hands over the text on screen, saved or not, under the file's own
@@ -523,8 +541,19 @@ export default function DocumentPane({
     // The flush must run outside the state updater — updaters are pure and
     // may execute during render, which would setState on the parent mid-render.
     if (showSource) onFlushSave()
+    setShowRead(false)
     setShowSource((prev) => !prev)
   }, [showSource, onFlushSave])
+
+  // Entering Read flushes pending edits first, as leaving Source does. The
+  // reading view renders `document.content`, so a character's doc_* write
+  // shows up in place. A doc_focus request waits for the editor, as it does
+  // in Source: the focus plugin is mounted only with the rich editor.
+  const toggleReadMode = useCallback(() => {
+    if (!showRead) onFlushSave()
+    setShowSource(false)
+    setShowRead((prev) => !prev)
+  }, [showRead, onFlushSave])
 
   const handleMarkdownBodyChange = useCallback((updatedBody: string) => {
     if (!currentFrontmatterRawBlock) {
@@ -771,12 +800,28 @@ export default function DocumentPane({
           <DocumentToolbarWrapper
             roleplayTemplateId={roleplayTemplateId}
             showSource={showSource}
+            showRead={showRead}
             sourceTextareaRef={sourceTextareaRef}
             onContentChange={handleSourceChange}
             onToggleSource={toggleSourceMode}
+            onToggleRead={toggleReadMode}
           />
 
-          {showSource ? (
+          {showRead ? (
+            /* Reading view: the document rendered read-only, as the
+             * Scriptorium preview shows it, diagrams included. No gutter and
+             * no attention marker; they belong to the editor. Wikilinks have
+             * no file list here, so they render unresolved. */
+            <div
+              ref={scrollContainerRef}
+              className="qt-doc-reading-view"
+              onScroll={handleScroll}
+              aria-label="Document reading view"
+              role="region"
+            >
+              <MarkdownDocumentView content={document.content} />
+            </div>
+          ) : showSource ? (
             <DocumentTextarea
               ariaLabel="Document source"
               textareaRef={sourceTextareaRef}

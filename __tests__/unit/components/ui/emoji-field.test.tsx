@@ -18,7 +18,7 @@ import { BaseModal } from '@/components/ui/BaseModal'
 import { EMOJI_PROFILE } from '@/lib/char-insert/profiles/emoji'
 import { GLYPH_EMOJI_MAX } from '@/lib/schemas/glyph.types'
 
-import datasetPayload from '../../../../public/emoji/emoji-index.v1.json'
+import datasetPayload from '../../../../public/emoji/emoji-index.v2.json'
 
 /** The dataset's own characters, spelled by lookup so no invisible code point is transcribed. */
 const charOf = (alias: string) =>
@@ -41,7 +41,7 @@ function jsonResponse(body: unknown, status = 200) {
 function stubFetch({ datasetFails = false } = {}) {
   global.fetch = jest.fn(async (input: RequestInfo | URL) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url
-    if (url.includes('emoji-index.v1.json')) {
+    if (url.includes('emoji-index.v2.json')) {
       return datasetFails ? jsonResponse({ error: 'nope' }, 500) : jsonResponse(datasetPayload)
     }
     // A chat-settings read, should anything ask: the composer's emoji is off.

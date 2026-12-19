@@ -275,6 +275,45 @@ module.exports = {
     },
   },
 
+  /** `db backups`: every backup in <data>/backups, oldest first, and the version that opened it. */
+  DbBackups: {
+    type: 'object',
+    required: ['backupsDir', 'cliVersion', 'backups'],
+    properties: {
+      backupsDir: str,
+      cliVersion: str,
+      backups: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['file', 'database', 'kind', 'takenAt', 'clock', 'bytes', 'inCloud', 'set', 'readable', 'openedBy', 'atLeast', 'basis', 'newerThanCli'],
+          properties: {
+            file: str,
+            database: { enum: ['main', 'llm-logs', 'mount-index'] },
+            kind: { enum: ['startup', 'snapshot'] },
+            takenAt: str,
+            clock: { enum: ['local', 'utc'] },
+            bytes: int,
+            inCloud: bool,
+            set: strOrNull,
+            encrypted: { type: ['boolean', 'null'] },
+            readable: bool,
+            reason: strOrNull,
+            stamp: strOrNull,
+            latestMigration: { type: ['object', 'null'], properties: { version: str, at: str } },
+            createdBy: strOrNull,
+            migrationsRecorded: intOrNull,
+            pending: intOrNull,
+            openedBy: strOrNull,
+            atLeast: strOrNull,
+            basis: { enum: ['stamp', 'migrations', 'none'] },
+            newerThanCli: bool,
+          },
+        },
+      },
+    },
+  },
+
   /** `db integrity`: the report (on failure it is error.details instead). */
   DbIntegrity: { type: 'object', required: ['results'], properties: { results: { type: 'array', items: integrityResult } } },
 };

@@ -13,11 +13,21 @@
  * the gallery's `files` rows, and the about-character backfill re-attributed
  * the seeded memories).
  *
+ * Since #712 a new instance is created at the current schema and its
+ * migrations settled by the bootstrap (`migrations/bootstrap`), so on one the
+ * baseline is left with the migrations the bootstrap does not cover (one
+ * newer than its snapshot). It still settles everything on a database the
+ * chain builds: one the bootstrap declined, or one an older release created.
+ *
  * The rule: a migration whose `shouldRun` answered false is written to the
  * ledger as settled when the database cannot hold the data it converts —
  *
  *   - **a fresh database** (no ledger rows and no tables when the run began):
- *     everything after this boot is written by current code;
+ *     everything after this boot is written by current code. The runner
+ *     writes that down when the run starts (`freshRunVersion` in
+ *     `migrations_metadata`) and removes it when a run finishes with nothing
+ *     failed, deferred or unanswered, so a first boot that stops partway is
+ *     still a fresh database at the next boot of the same version (#745);
  *   - **a migration introduced before the database was born** (strictly older
  *     than the release that ran `sqlite-initial-schema-v1`, pre-release tags
  *     ignored, so a migration from the birth release itself stays armed).
@@ -36,7 +46,10 @@ import type { Migration, MigrationState } from '../types';
 export const INITIAL_SCHEMA_MIGRATION_ID = 'sqlite-initial-schema-v1';
 
 export interface BaselineContext {
-  /** The run began with an empty ledger and no tables. */
+  /**
+   * The run began with an empty ledger and no tables, or continues the first
+   * run of a database this same version created.
+   */
   freshDatabase: boolean;
   /** The release that created this database's tables, or null when unknown. */
   bornVersion: string | null;
@@ -59,7 +72,7 @@ export function baselineReason(migration: Migration, context: BaselineContext): 
   if (migration.dependsOn?.some((dep) => !context.isSettled(dep))) return null;
 
   if (context.freshDatabase) {
-    return 'the database was created this boot, so it holds no data from before this release';
+    return 'the database was created by this release, so it holds no data from before it';
   }
 
   const born = context.bornVersion;

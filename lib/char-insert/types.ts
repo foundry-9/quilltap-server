@@ -57,7 +57,7 @@ export interface NormalizedCharEntry {
 }
 
 export interface CharIndex {
-  /** Dataset version. Mirrors the `v1` in the asset's filename. */
+  /** Dataset version. Mirrors the `vN` in the asset's filename. */
   version: number;
   /**
    * Every entry, pre-sorted by `(groupOrder, order)` — i.e. the dataset's own

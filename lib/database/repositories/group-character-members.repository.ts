@@ -16,6 +16,7 @@
  * empty arrays, null, etc. The rest of the app continues normally.
  */
 
+import type { Database as DatabaseType } from 'better-sqlite3';
 import { GroupCharacterMember, GroupCharacterMemberSchema } from '@/lib/schemas/mount-index.types';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { TypedQueryFilter } from '../interfaces';
@@ -30,6 +31,53 @@ import { logger } from '@/lib/logger';
 export class GroupCharacterMembersRepository extends AbstractDedicatedDbRepository<GroupCharacterMember> {
   constructor() {
     super('group_character_members', GroupCharacterMemberSchema, { dbTarget: 'mountIndex', acquireDb: requireMountIndexDb });
+  }
+
+  /**
+   * The table's two indexes: `characterId` (the hot path) and UNIQUE
+   * `(groupId, characterId)`, the hard guarantee against a duplicate
+   * membership. `create-group-join-tables-v1` creates them too, but it stands
+   * down when both group tables already exist, and this repository can be the
+   * one that made the table (a migration that ensures every mount-index table
+   * before that one runs, or any first access on a mount index without it).
+   * The generated DDL carries neither, so they are guaranteed here.
+   *
+   * A table that somehow holds duplicate memberships loses the later copy of
+   * each before the unique index is built, as the owner-link tables do.
+   */
+  protected override onTableEnsured(db: DatabaseType): void {
+    const table = this.collectionName;
+    const uniqueIndex = `idx_${table}_group_char`;
+    const hasUniqueIndex = db.prepare(
+      `SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?`
+    ).get(uniqueIndex) !== undefined;
+
+    if (!hasUniqueIndex) {
+      const removed = db.transaction(() => {
+        const duplicates = db.prepare(
+          `DELETE FROM "${table}"
+            WHERE EXISTS (
+              SELECT 1 FROM "${table}" AS older
+               WHERE older."groupId" = "${table}"."groupId"
+                 AND older."characterId" = "${table}"."characterId"
+                 AND (older."createdAt" < "${table}"."createdAt"
+                      OR (older."createdAt" = "${table}"."createdAt" AND older."id" < "${table}"."id"))
+            )`
+        ).run().changes;
+        db.exec(
+          `CREATE UNIQUE INDEX IF NOT EXISTS "${uniqueIndex}" ON "${table}" ("groupId", "characterId")`
+        );
+        return duplicates;
+      })();
+      if (removed > 0) {
+        logger.warn('Removed duplicate group memberships before indexing the pair', { table, removed });
+      }
+      logger.debug('Created the unique group membership index', { table, index: uniqueIndex, removed });
+    }
+
+    db.exec(
+      `CREATE INDEX IF NOT EXISTS "idx_${table}_characterId" ON "${table}" ("characterId")`
+    );
   }
 
   // ============================================================================

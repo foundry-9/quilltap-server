@@ -128,12 +128,12 @@ describe('docs find (a list)', () => {
 });
 
 describe('docs docker-mounts', () => {
-  it('--format json (the old spelling of --json) is the envelope with the plan as data', async () => {
-    const r = await runLine(['docs', 'docker-mounts', '--format', 'json']);
+  it('--json is the envelope with the plan as data', async () => {
+    const r = await runLine(['docs', 'docker-mounts', '--json']);
     expect(r.code).toBe(0);
     expect(r.json.ok).toBe(true);
     expect(r.json.command).toBe('stores docker-mounts');
-    expect(r.json.warnings).toEqual([expect.objectContaining({ code: 'DEPRECATED_ALIAS' })]);
+    expect(r.json.warnings.map((w) => w.code)).not.toContain('DEPRECATED_ALIAS');
     expect(r.json.data).toEqual({
       binds: [{ hostPath: storeDir, containerPath: storeDir, stores: ['Atlas'] }],
       skipped: [],
@@ -142,10 +142,10 @@ describe('docs docker-mounts', () => {
     });
   });
 
-  it('--json returns the same data', async () => {
-    const a = await runLine(['docs', 'docker-mounts', '--format', 'json']);
-    const b = await runLine(['docs', 'docker-mounts', '--json']);
-    expect(b.json.data).toEqual(a.json.data);
+  it('--format json, the old spelling of --json, is a bad value (exit 2)', async () => {
+    const r = await runLine(['docs', 'docker-mounts', '--format', 'json', '--json']);
+    expect(r.code).toBe(2);
+    expect(r.json.error.code).toBe('BAD_VALUE');
   });
 
   it('--format args prints only the flags on stdout', async () => {

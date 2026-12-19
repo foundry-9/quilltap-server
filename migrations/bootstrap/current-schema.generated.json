@@ -1,0 +1,1589 @@
+{
+  "migrationIds": [
+    "add-use-native-web-search-field-v1",
+    "create-mount-points-v1",
+    "fix-missing-storage-keys-v1",
+    "fix-orphan-persona-participants-v1",
+    "cleanup-orphan-file-records-v1",
+    "add-llm-logs-collection-v1",
+    "sqlite-initial-schema-v1",
+    "migrate-to-centralized-data-dir-v1",
+    "per-project-mount-points-v1",
+    "create-folder-entities-v1",
+    "remove-auth-tables-v1",
+    "reencrypt-api-keys-v1",
+    "add-default-image-profile-field-v1",
+    "migrate-user-plugins-to-site-v1",
+    "migrate-site-plugins-to-data-dir-v1",
+    "drop-sync-tables-v1",
+    "add-chat-tool-settings-fields-v1",
+    "add-project-tool-settings-fields-v1",
+    "create-embedding-tables-v1",
+    "add-state-fields-v1",
+    "add-auto-detect-rng-field-v1",
+    "add-compression-cache-field-v1",
+    "add-agent-mode-fields-v1",
+    "add-story-backgrounds-fields-v1",
+    "add-chat-image-profile-field-v1",
+    "add-dangerous-content-fields-v1",
+    "add-chat-danger-classification-fields-v1",
+    "fix-chat-updated-at-timestamps-v2",
+    "add-character-aliases-field-v1",
+    "add-character-pronouns-field-v1",
+    "add-character-clothing-records-field-v1",
+    "fix-chat-message-counts",
+    "add-memory-gate-fields-v1",
+    "migrate-legacy-jsonl-files-v1",
+    "add-chat-message-missing-columns-v1",
+    "normalize-vector-storage-v1",
+    "add-profile-allow-tool-use-field-v1",
+    "drop-mount-points-v1",
+    "move-llm-logs-to-separate-db-v1",
+    "add-file-status-field-v1",
+    "restructure-file-storage-v1",
+    "restructure-file-storage-cleanup-v1",
+    "fix-text-embeddings-after-update-v1",
+    "add-connection-profile-sort-index-v1",
+    "drop-api-key-encryption-columns-v1",
+    "decrypt-api-key-values-v1",
+    "drop-pepper-vault-v1",
+    "add-whisper-target-field-v1",
+    "add-turn-queue-field-v1",
+    "add-scene-state-field-v1",
+    "add-help-tools-field-v1",
+    "add-auto-lock-settings-field-v1",
+    "add-chat-type-field-v1",
+    "create-instance-settings-table-v1",
+    "migrate-participant-status-field-v1",
+    "add-silent-message-field-v1",
+    "convert-scenario-to-scenarios-v1",
+    "add-character-timestamp-config-field-v1",
+    "add-character-default-ids-fields-v1",
+    "add-chat-scenario-text-field-v1",
+    "add-connection-profile-model-class-field-v1",
+    "add-connection-profile-max-tokens-field-v1",
+    "fix-memory-timestamps-from-source-v1",
+    "create-wardrobe-items-table-v1",
+    "add-equipped-outfit-field-v1",
+    "add-character-wardrobe-flags-v1",
+    "migrate-clothing-records-to-wardrobe-v1",
+    "add-pending-outfit-notifications-field-v1",
+    "add-character-avatars-fields-v1",
+    "add-project-avatar-generation-default-v1",
+    "create-outfit-presets-and-archive-v1",
+    "convert-images-to-webp-v1",
+    "rename-persona-columns-v1",
+    "add-narration-delimiters-field-v1",
+    "migrate-plugin-templates-to-native-v1",
+    "add-project-default-image-profile-v1",
+    "create-character-plugin-data-table-v1",
+    "add-rendered-markdown-field-v1",
+    "create-conversation-tables-v1",
+    "create-help-docs-table-v1",
+    "add-document-mode-fields-v1",
+    "add-character-document-mount-point-field-v1",
+    "add-read-properties-from-document-store-field-v1",
+    "normalize-embeddings-unit-vectors-v1",
+    "add-auto-housekeeping-settings-field-v1",
+    "add-memory-extraction-limits-field-v1",
+    "add-memory-extraction-concurrency-field-v1",
+    "migrate-extraction-knobs-to-instance-settings-v1",
+    "add-profile-supports-image-upload-field-v1",
+    "add-lantern-image-alert-fields-v1",
+    "convert-project-files-to-document-stores-v1",
+    "add-system-sender-field-v1",
+    "add-chat-cross-character-vault-reads-field-v1",
+    "drop-file-permissions-v1",
+    "add-character-system-transparency-field-v1",
+    "add-project-official-mount-point-v1",
+    "add-composition-mode-default-field-v1",
+    "add-compiled-identity-stacks-field-v1",
+    "add-host-event-field-v1",
+    "add-system-kind-field-v1",
+    "align-about-character-id-v1",
+    "align-about-character-id-v2",
+    "add-character-identity-field-v1",
+    "add-character-manifesto-field-v1",
+    "add-character-archive-fields-v1",
+    "reabsorb-leftover-project-files-v1",
+    "relink-files-to-mount-blobs-v1",
+    "add-llm-logs-request-hashes-column-v1",
+    "add-llm-logs-raw-provider-usage-column-v1",
+    "add-llm-logs-autonomous-run-id-column-v1",
+    "add-summarization-gate-fields-v1",
+    "add-summary-anchor-field-v1",
+    "add-summary-anchor-message-ids-field-v1",
+    "add-embedding-profile-truncation-fields-v1",
+    "apply-embedding-profile-truncation-v1",
+    "add-terminal-sessions-table-v1",
+    "add-terminal-mode-fields-v1",
+    "add-wardrobe-component-item-ids-v1",
+    "migrate-outfit-presets-to-composites-v1",
+    "convert-equipped-outfit-to-arrays-v1",
+    "drop-outfit-presets-table-v1",
+    "drop-wardrobe-items-table-v1",
+    "provision-lantern-backgrounds-mount-v1",
+    "migrate-general-story-backgrounds-to-mount-v1",
+    "migrate-character-avatars-to-vaults-v1",
+    "provision-user-uploads-mount-v1",
+    "migrate-remaining-general-to-uploads-v1",
+    "provision-general-mount-v1",
+    "add-custom-announcer-field-v1",
+    "add-courier-transport-fields-v1",
+    "add-courier-delta-fields-v1",
+    "add-commonplace-scene-cache-v1",
+    "add-doc-mount-file-links-v1",
+    "add-uncensored-image-description-profile-field-v1",
+    "migrate-character-photos-to-vault-v1",
+    "add-opaque-content-field-v1",
+    "repair-doc-mount-file-link-folderids-v1",
+    "add-memories-reinforced-importance-index-v1",
+    "repair-dangling-related-memory-edges-v1",
+    "add-pseudo-tool-mode-field-v1",
+    "repair-files-mime-and-size-from-mount-blob-v1",
+    "repair-mount-blob-sha256-from-bytes-v1",
+    "add-chat-concierge-override-v1",
+    "widen-concierge-override-domain-v1",
+    "add-composer-spellcheck-field-v1",
+    "add-text-replacement-rules-table-v1",
+    "add-text-replacements-enabled-field-v1",
+    "cutover-characters-to-vault-v1",
+    "add-autonomous-rooms-fields-v1",
+    "add-spoken-this-cycle-field-v1",
+    "add-core-whisper-fields-v1",
+    "add-core-whisper-settings-field-v1",
+    "add-autonomous-run-paused-at-v1",
+    "add-autonomous-run-paused-accum-v1",
+    "drop-character-scenario-column-v1",
+    "add-chat-message-reasoning-columns-v1",
+    "add-thinking-display-fields-v1",
+    "add-auto-scroll-on-response-complete-field-v1",
+    "add-autonomous-budget-cache-mode-v1",
+    "add-autonomous-run-milestones-v1",
+    "add-answer-confirmation-columns-v2",
+    "add-carina-flag-v1",
+    "add-carina-message-meta-v1",
+    "cutover-projects-to-store-v1",
+    "create-groups-table-v1",
+    "create-group-join-tables-v1",
+    "rp-delimiter-kinds-v1",
+    "add-console-connection-profile-field-v1",
+    "add-connection-profile-unique-name-index-v1",
+    "add-doc-mount-file-policy-flags-v1",
+    "add-commonplace-recall-history-v1",
+    "add-turn-skipping-field-v1",
+    "quantize-embeddings-v1",
+    "add-pascal-message-meta-v1",
+    "add-custom-tools-field-v1",
+    "add-episodic-memory-fields-v1",
+    "anchor-fictional-clock-base-v1",
+    "add-doc-mount-link-groups-v1",
+    "add-llm-logs-profile-columns-v1",
+    "add-composer-emoji-field-v1",
+    "add-composer-unicode-field-v1",
+    "add-smart-typography-settings-field-v1",
+    "create-help-doc-chunks-table-v1",
+    "add-profile-multi-character-prefill-field-v1",
+    "retire-prefill-on-thinking-profiles-v1",
+    "add-profile-fallback-fields-v1",
+    "recompute-chat-last-message-at-v1",
+    "collapse-duplicate-folders-v1",
+    "realign-file-entry-sha256-v1",
+    "add-route-trail-message-column-v1",
+    "add-cycle-order-column-v1",
+    "clear-generated-image-placeholder-descriptions-v1",
+    "add-impersonation-voice-rewrite-field-v1",
+    "add-transcript-version-column-v1",
+    "add-file-generation-key-column-v1",
+    "collapse-duplicate-avatar-rolls-v1",
+    "add-chat-informs-table-v1",
+    "clear-scenario-seeded-chat-summaries-v1",
+    "recompress-oversized-mount-blobs-v1",
+    "compress-llm-log-payloads-v1",
+    "compress-conversation-chunk-content-v1",
+    "create-chat-message-fts-v1",
+    "compress-chat-message-text-v1",
+    "add-chat-refusal-ledger-v1",
+    "add-chat-concierge-mode-v1",
+    "add-concierge-settings-v1",
+    "drop-chat-concierge-override-v1",
+    "drop-chat-rendered-markdown-v1",
+    "add-chat-informs-permanent-v1",
+    "impersonation-voice-mode-v1",
+    "add-wardrobe-wear-stats-table-v1",
+    "seed-wardrobe-wear-stats-v1",
+    "add-wardrobe-image-settings-field-v1",
+    "add-memory-tiers-v1",
+    "add-memory-superseded-at-v1",
+    "add-chat-scenario-source-v1",
+    "add-episode-extraction-watermark-v1",
+    "recompute-reinforced-importance-v1",
+    "rezone-legacy-memory-occurred-at-v1",
+    "repair-memory-occurred-at-from-source-v1",
+    "add-memories-superseded-by-index-v1",
+    "move-memory-maintenance-settings-v1",
+    "retire-memory-vector-entries-v1",
+    "add-memory-extraction-cursors-v1",
+    "drop-inter-character-memory-jobs-v1",
+    "add-tfidf-text-shape-version-v1",
+    "drop-housekeeping-consolidation-jobs-v1",
+    "add-custom-tool-triggers-field-v1",
+    "add-custom-tool-intervention-field-v1",
+    "add-composer-slash-commands-field-v1",
+    "add-composer-doc-references-field-v1",
+    "add-chat-wardrobe-history-table-v1",
+    "add-chat-wardrobe-history-tool-name-v1",
+    "seed-chat-wardrobe-history-v1",
+    "add-chat-equipped-inventory-v1",
+    "add-character-inventory-flag-v1",
+    "add-terminal-session-geometry-v1",
+    "add-memory-keystone-v1",
+    "add-storyteller-mode-v1",
+    "add-llm-logs-storyteller-round-id-column-v1",
+    "add-roleplay-template-unmarked-fields-v1",
+    "strip-anthropic-sampling-parameters-v1",
+    "reindex-chat-message-fts-character-only-v1",
+    "add-established-fact-field-v1",
+    "add-profile-max-images-per-request-v1",
+    "add-profile-tool-result-verbatim-turns-v1",
+    "add-chat-avatar-timeline-table-v1",
+    "add-chat-opening-state-v1",
+    "rekey-built-in-roleplay-templates-v1",
+    "backfill-dead-job-completed-at-v1",
+    "symmetrize-memory-links-v1",
+    "add-console-writing-assistant-fields-v1",
+    "repair-files-mime-and-size-from-mount-blob-v2",
+    "add-calliope-theme-draft-field-v1",
+    "add-file-generation-moderation-column-v1",
+    "add-dynamic-backgrounds-settings-field-v1",
+    "realign-file-entry-sha256-v2",
+    "retire-prefill-on-gateway-claude-profiles-v1",
+    "add-character-memory-edit-flag-v1",
+    "split-profile-usage-counters-v1",
+    "drop-chat-settings-sidebar-width-v1",
+    "add-autonomous-run-spend-v1",
+    "add-chat-settings-timezone-v1",
+    "collapse-duplicate-provider-models-v1",
+    "collapse-duplicate-chat-documents-v1",
+    "add-files-mount-link-id-v1",
+    "move-general-doc-files-to-store-v1",
+    "add-chat-disguise-timeline-table-v1",
+    "add-held-mail-table-v1",
+    "add-chat-disguise-timeline-character-index-v1",
+    "rekey-avatar-rolls-prompt-only-v1",
+    "add-chat-web-search-provider-v1",
+    "reset-default-multi-character-prefill-v1",
+    "repair-duplicate-default-profiles-v1",
+    "delete-context-summary-rows-v1",
+    "drop-character-default-roleplay-template-v1",
+    "drop-chat-show-system-events-override-v1",
+    "drop-users-auth-columns-v1",
+    "fold-chat-settings-into-instance-settings-v1",
+    "rehome-retired-user-rows-v1",
+    "add-profile-unique-name-indexes-v1",
+    "drop-legacy-folders-table-v1",
+    "retarget-file-references-to-links-v1",
+    "convert-held-avatar-jobs-to-held-status-v1",
+    "drop-chat-settings-table-v1",
+    "copy-file-metadata-beside-links-v1",
+    "move-file-row-facts-onto-links-v1",
+    "drop-files-table-v1",
+    "add-history-and-scene-close-tables-v1",
+    "reembed-whisper-conversation-chunks-v1",
+    "remove-outfit-presets-snapshot-v1",
+    "remove-wardrobe-items-snapshot-v1",
+    "drop-resurrected-wardrobe-items-table-v1",
+    "drop-resurrected-columns-v1",
+    "rebuild-group-join-tables-not-null-id-v1",
+    "normalize-upgraded-schema-v1"
+  ],
+  "databases": {
+    "main": {
+      "userVersion": 0,
+      "objects": [
+        {
+          "type": "table",
+          "name": "users",
+          "table": "users",
+          "sql": "CREATE TABLE \"users\" (\n      \"id\" TEXT PRIMARY KEY,\n      \"username\" TEXT NOT NULL,\n      \"email\" TEXT UNIQUE,\n      \"name\" TEXT,\n      \"image\" TEXT,\n      \"createdAt\" TEXT NOT NULL,\n      \"updatedAt\" TEXT NOT NULL\n    )"
+        },
+        {
+          "type": "index",
+          "name": "idx_users_email",
+          "table": "users",
+          "sql": "CREATE INDEX \"idx_users_email\" ON \"users\" (\"email\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_users_username",
+          "table": "users",
+          "sql": "CREATE INDEX \"idx_users_username\" ON \"users\" (\"username\")"
+        },
+        {
+          "type": "table",
+          "name": "characters",
+          "table": "characters",
+          "sql": "CREATE TABLE \"characters\" (\n      \"id\" TEXT PRIMARY KEY,\n      \"userId\" TEXT NOT NULL,\n      \"name\" TEXT NOT NULL,\n      \"defaultImageId\" TEXT,\n      \"defaultConnectionProfileId\" TEXT,\n      \"defaultPartnerId\" TEXT,\n      \"defaultImageProfileId\" TEXT,\n      \"sillyTavernData\" TEXT,\n      \"isFavorite\" INTEGER DEFAULT 0,\n      \"npc\" INTEGER DEFAULT 0,\n      \"controlledBy\" TEXT DEFAULT 'llm',\n      \"partnerLinks\" TEXT DEFAULT '[]',\n      \"tags\" TEXT DEFAULT '[]',\n      \"avatarOverrides\" TEXT DEFAULT '[]',\n      \"systemTransparency\" INTEGER DEFAULT NULL,\n      \"createdAt\" TEXT NOT NULL,\n      \"updatedAt\" TEXT NOT NULL\n    , \"defaultAgentModeEnabled\" INTEGER DEFAULT NULL, \"defaultHelpToolsEnabled\" INTEGER DEFAULT NULL, \"defaultTimestampConfig\" TEXT DEFAULT NULL, \"defaultScenarioId\" TEXT DEFAULT NULL, \"defaultSystemPromptId\" TEXT DEFAULT NULL, \"canDressThemselves\" INTEGER DEFAULT NULL, \"canCreateOutfits\" INTEGER DEFAULT NULL, \"characterDocumentMountPointId\" TEXT DEFAULT NULL, \"archivedAt\" TEXT, \"archiveFileId\" TEXT, \"archivedAvatarFileId\" TEXT, \"coreWhisperEnabled\" INTEGER DEFAULT NULL, \"canBeCarina\" INTEGER DEFAULT NULL, \"canManageInventory\" INTEGER DEFAULT NULL, \"canEditMemories\" INTEGER DEFAULT NULL)"
+        },
+        {
+          "type": "index",
+          "name": "idx_characters_userId",
+          "table": "characters",
+          "sql": "CREATE INDEX \"idx_characters_userId\" ON \"characters\" (\"userId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_characters_createdAt",
+          "table": "characters",
+          "sql": "CREATE INDEX \"idx_characters_createdAt\" ON \"characters\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "table",
+          "name": "chats",
+          "table": "chats",
+          "sql": "CREATE TABLE \"chats\" (\n      \"id\" TEXT PRIMARY KEY,\n      \"userId\" TEXT NOT NULL,\n      \"participants\" TEXT DEFAULT '[]',\n      \"title\" TEXT NOT NULL,\n      \"contextSummary\" TEXT,\n      \"sillyTavernMetadata\" TEXT,\n      \"tags\" TEXT DEFAULT '[]',\n      \"roleplayTemplateId\" TEXT,\n      \"timestampConfig\" TEXT,\n      \"lastTurnParticipantId\" TEXT,\n      \"messageCount\" INTEGER DEFAULT 0,\n      \"lastMessageAt\" TEXT,\n      \"lastRenameCheckInterchange\" INTEGER DEFAULT 0,\n      \"compactionGeneration\" INTEGER DEFAULT 0,\n      \"lastSummaryTurn\" INTEGER DEFAULT 0,\n      \"lastSummaryTokens\" INTEGER DEFAULT 0,\n      \"lastFullRebuildTurn\" INTEGER DEFAULT 0,\n      \"summaryAnchorMessageIds\" TEXT DEFAULT '[]',\n      \"isPaused\" INTEGER DEFAULT 0,\n      \"isManuallyRenamed\" INTEGER DEFAULT 0,\n      \"impersonatingParticipantIds\" TEXT DEFAULT '[]',\n      \"activeTypingParticipantId\" TEXT,\n      \"allLLMPauseTurnCount\" INTEGER DEFAULT 0,\n      \"documentEditingMode\" INTEGER DEFAULT 0,\n      \"projectId\" TEXT,\n      \"totalPromptTokens\" INTEGER DEFAULT 0,\n      \"totalCompletionTokens\" INTEGER DEFAULT 0,\n      \"estimatedCostUSD\" REAL,\n      \"priceSource\" TEXT,\n      \"requestFullContextOnNextMessage\" INTEGER DEFAULT 0,\n      \"createdAt\" TEXT NOT NULL,\n      \"updatedAt\" TEXT NOT NULL,\n      \"documentMode\" TEXT DEFAULT 'normal',\n      \"dividerPosition\" INTEGER DEFAULT 45\n    , \"disabledTools\" TEXT DEFAULT '[]', \"disabledToolGroups\" TEXT DEFAULT '[]', \"forceToolsOnNextMessage\" INTEGER DEFAULT 0, \"state\" TEXT DEFAULT '{}', \"compressionCache\" TEXT DEFAULT NULL, \"agentModeEnabled\" INTEGER DEFAULT NULL, \"agentTurnCount\" INTEGER DEFAULT 0, \"storyBackgroundImageId\" TEXT DEFAULT NULL, \"lastBackgroundGeneratedAt\" TEXT DEFAULT NULL, \"imageProfileId\" TEXT DEFAULT NULL, \"isDangerousChat\" INTEGER DEFAULT NULL, \"dangerScore\" REAL DEFAULT NULL, \"dangerCategories\" TEXT DEFAULT '[]', \"dangerClassifiedAt\" TEXT DEFAULT NULL, \"dangerClassifiedAtMessageCount\" INTEGER DEFAULT NULL, \"turnQueue\" TEXT DEFAULT '[]', \"sceneState\" TEXT DEFAULT NULL, \"chatType\" TEXT DEFAULT 'salon', \"helpPageUrl\" TEXT DEFAULT NULL, \"scenarioText\" TEXT DEFAULT NULL, \"equippedOutfit\" TEXT DEFAULT NULL, \"pendingOutfitNotifications\" TEXT DEFAULT NULL, \"characterAvatars\" TEXT DEFAULT NULL, \"avatarGenerationEnabled\" INTEGER DEFAULT NULL, \"alertCharactersOfLanternImages\" INTEGER DEFAULT NULL, \"allowCrossCharacterVaultReads\" INTEGER DEFAULT 0, \"compiledIdentityStacks\" TEXT DEFAULT NULL, \"terminalMode\" TEXT DEFAULT 'normal', \"activeTerminalSessionId\" TEXT, \"rightPaneVerticalSplit\" INTEGER DEFAULT 50, \"courierCheckpoints\" TEXT DEFAULT NULL, \"commonplaceSceneCache\" TEXT DEFAULT NULL, \"budgetMaxTurns\" INTEGER, \"budgetMaxTokens\" INTEGER, \"budgetMaxWallClockMs\" INTEGER, \"budgetEstimatedSpendCapUSD\" REAL, \"scheduleCron\" TEXT, \"scheduleFreshnessWindowMs\" INTEGER, \"scheduleNextRunAt\" TEXT, \"scheduleLastRunAt\" TEXT, \"runState\" TEXT, \"currentRunId\" TEXT, \"runStateMessage\" TEXT, \"runStartedAt\" TEXT, \"runEndedAt\" TEXT, \"runTurnsConsumed\" INTEGER, \"runTokensConsumed\" INTEGER, \"runDestructiveToolsAllowed\" INTEGER DEFAULT 0, \"runVisibility\" TEXT, \"spokenThisCycleParticipantIds\" TEXT DEFAULT '[]', \"coreWhisperEnabled\" INTEGER DEFAULT NULL, \"coreWhisperInterval\" INTEGER DEFAULT NULL, \"runPausedAt\" TEXT, \"runPausedAccumMs\" INTEGER DEFAULT 0, \"showThinking\" INTEGER DEFAULT NULL, \"budgetExcludeCacheHits\" INTEGER DEFAULT 1, \"runMilestonesAnnounced\" INTEGER DEFAULT 0, \"answerConfirmationOverride\" TEXT DEFAULT NULL, \"consoleConnectionProfileId\" TEXT DEFAULT NULL, \"commonplaceRecallHistory\" TEXT DEFAULT NULL, \"turnSkippingEnabled\" INTEGER DEFAULT NULL, \"timelineMode\" TEXT DEFAULT NULL, \"cycleOrderParticipantIds\" TEXT DEFAULT '[]', \"transcriptVersion\" INTEGER DEFAULT 0, \"moderationRefusalCount\" INTEGER NOT NULL DEFAULT 0, \"lastModerationRefusalAt\" TEXT DEFAULT NULL, \"conciergeMode\" TEXT DEFAULT 'moderated', \"conciergeModeSetBy\" TEXT DEFAULT NULL, \"conciergeModeReason\" TEXT DEFAULT NULL, \"scenarioSource\" TEXT DEFAULT NULL, \"scenarioNotes\" TEXT DEFAULT NULL, \"equippedInventory\" TEXT DEFAULT NULL, \"turnMode\" TEXT DEFAULT NULL, \"storytellerInviteFilter\" INTEGER DEFAULT 0, \"openingState\" TEXT NOT NULL DEFAULT 'done', \"openingPhase\" TEXT DEFAULT NULL, \"openingPlan\" TEXT DEFAULT NULL, \"consoleMode\" TEXT DEFAULT NULL, \"consoleContext\" TEXT DEFAULT NULL, \"themeDraftId\" TEXT DEFAULT NULL, \"totalCacheReadTokens\" INTEGER DEFAULT 0, \"totalCacheWriteTokens\" INTEGER DEFAULT 0, \"runSpendUSD\" REAL DEFAULT NULL, \"webSearchProviderName\" TEXT DEFAULT NULL)"
+        },
+        {
+          "type": "index",
+          "name": "idx_chats_userId",
+          "table": "chats",
+          "sql": "CREATE INDEX \"idx_chats_userId\" ON \"chats\" (\"userId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_chats_createdAt",
+          "table": "chats",
+          "sql": "CREATE INDEX \"idx_chats_createdAt\" ON \"chats\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_chats_projectId",
+          "table": "chats",
+          "sql": "CREATE INDEX \"idx_chats_projectId\" ON \"chats\" (\"projectId\")"
+        },
+        {
+          "type": "table",
+          "name": "chat_documents",
+          "table": "chat_documents",
+          "sql": "CREATE TABLE \"chat_documents\" (\n      \"id\" TEXT PRIMARY KEY,\n      \"chatId\" TEXT NOT NULL,\n      \"filePath\" TEXT NOT NULL,\n      \"scope\" TEXT NOT NULL DEFAULT 'project',\n      \"mountPoint\" TEXT,\n      \"displayTitle\" TEXT,\n      \"isActive\" INTEGER DEFAULT 1,\n      \"createdAt\" TEXT NOT NULL,\n      \"updatedAt\" TEXT NOT NULL\n    )"
+        },
+        {
+          "type": "index",
+          "name": "idx_chat_documents_chatId",
+          "table": "chat_documents",
+          "sql": "CREATE INDEX \"idx_chat_documents_chatId\" ON \"chat_documents\" (\"chatId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_chat_documents_identity",
+          "table": "chat_documents",
+          "sql": "CREATE UNIQUE INDEX \"idx_chat_documents_identity\" ON \"chat_documents\" (\"chatId\", \"filePath\", \"scope\", COALESCE(\"mountPoint\", ''))"
+        },
+        {
+          "type": "table",
+          "name": "terminal_sessions",
+          "table": "terminal_sessions",
+          "sql": "CREATE TABLE \"terminal_sessions\" (\n      \"id\" TEXT PRIMARY KEY,\n      \"chatId\" TEXT NOT NULL,\n      \"label\" TEXT,\n      \"shell\" TEXT NOT NULL,\n      \"cwd\" TEXT NOT NULL,\n      \"startedAt\" TEXT NOT NULL,\n      \"exitedAt\" TEXT,\n      \"exitCode\" INTEGER,\n      \"transcriptPath\" TEXT,\n      \"createdAt\" TEXT NOT NULL,\n      \"updatedAt\" TEXT NOT NULL, \"cols\" INTEGER DEFAULT NULL, \"rows\" INTEGER DEFAULT NULL,\n      FOREIGN KEY (\"chatId\") REFERENCES \"chats\" (\"id\") ON DELETE CASCADE\n    )"
+        },
+        {
+          "type": "index",
+          "name": "idx_terminal_sessions_chatId",
+          "table": "terminal_sessions",
+          "sql": "CREATE INDEX \"idx_terminal_sessions_chatId\" ON \"terminal_sessions\" (\"chatId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_terminal_sessions_startedAt",
+          "table": "terminal_sessions",
+          "sql": "CREATE INDEX \"idx_terminal_sessions_startedAt\" ON \"terminal_sessions\" (\"startedAt\" DESC)"
+        },
+        {
+          "type": "table",
+          "name": "conversation_annotations",
+          "table": "conversation_annotations",
+          "sql": "CREATE TABLE \"conversation_annotations\" (\n      \"id\" TEXT PRIMARY KEY,\n      \"chatId\" TEXT NOT NULL,\n      \"messageIndex\" INTEGER NOT NULL,\n      \"sourceMessageId\" TEXT,\n      \"characterName\" TEXT NOT NULL,\n      \"content\" TEXT NOT NULL,\n      \"createdAt\" TEXT NOT NULL,\n      \"updatedAt\" TEXT NOT NULL,\n      UNIQUE(\"chatId\", \"messageIndex\", \"characterName\"),\n      FOREIGN KEY (\"chatId\") REFERENCES \"chats\"(\"id\") ON DELETE CASCADE\n    )"
+        },
+        {
+          "type": "index",
+          "name": "idx_conversation_annotations_chatId",
+          "table": "conversation_annotations",
+          "sql": "CREATE INDEX \"idx_conversation_annotations_chatId\" ON \"conversation_annotations\"(\"chatId\")"
+        },
+        {
+          "type": "table",
+          "name": "conversation_chunks",
+          "table": "conversation_chunks",
+          "sql": "CREATE TABLE \"conversation_chunks\" (\n      \"id\" TEXT PRIMARY KEY,\n      \"chatId\" TEXT NOT NULL,\n      \"interchangeIndex\" INTEGER NOT NULL,\n      \"content\" TEXT NOT NULL,\n      \"participantNames\" TEXT DEFAULT '[]',\n      \"messageIds\" TEXT DEFAULT '[]',\n      \"embedding\" BLOB,\n      \"createdAt\" TEXT NOT NULL,\n      \"updatedAt\" TEXT NOT NULL,\n      UNIQUE(\"chatId\", \"interchangeIndex\"),\n      FOREIGN KEY (\"chatId\") REFERENCES \"chats\"(\"id\") ON DELETE CASCADE\n    )"
+        },
+        {
+          "type": "index",
+          "name": "idx_conversation_chunks_chatId",
+          "table": "conversation_chunks",
+          "sql": "CREATE INDEX \"idx_conversation_chunks_chatId\" ON \"conversation_chunks\"(\"chatId\")"
+        },
+        {
+          "type": "table",
+          "name": "help_docs",
+          "table": "help_docs",
+          "sql": "CREATE TABLE \"help_docs\" (\n      \"id\" TEXT PRIMARY KEY,\n      \"title\" TEXT NOT NULL,\n      \"path\" TEXT NOT NULL UNIQUE,\n      \"url\" TEXT NOT NULL DEFAULT '',\n      \"content\" TEXT NOT NULL,\n      \"contentHash\" TEXT NOT NULL,\n      \"embedding\" BLOB,\n      \"createdAt\" TEXT NOT NULL,\n      \"updatedAt\" TEXT NOT NULL\n    )"
+        },
+        {
+          "type": "index",
+          "name": "idx_help_docs_path",
+          "table": "help_docs",
+          "sql": "CREATE INDEX \"idx_help_docs_path\" ON \"help_docs\"(\"path\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_help_docs_url",
+          "table": "help_docs",
+          "sql": "CREATE INDEX \"idx_help_docs_url\" ON \"help_docs\"(\"url\")"
+        },
+        {
+          "type": "table",
+          "name": "chat_messages",
+          "table": "chat_messages",
+          "sql": "CREATE TABLE \"chat_messages\" (\n      \"id\" TEXT PRIMARY KEY,\n      \"chatId\" TEXT NOT NULL,\n      \"type\" TEXT DEFAULT 'message',\n      \"role\" TEXT,\n      \"content\" TEXT,\n      \"rawResponse\" TEXT,\n      \"tokenCount\" INTEGER,\n      \"promptTokens\" INTEGER,\n      \"completionTokens\" INTEGER,\n      \"swipeGroupId\" TEXT,\n      \"swipeIndex\" INTEGER,\n      \"attachments\" TEXT DEFAULT '[]',\n      \"debugMemoryLogs\" TEXT,\n      \"thoughtSignature\" TEXT,\n      \"participantId\" TEXT,\n      \"recoveryType\" TEXT,\n      \"context\" TEXT,\n      \"systemEventType\" TEXT,\n      \"description\" TEXT,\n      \"totalTokens\" INTEGER,\n      \"provider\" TEXT,\n      \"modelName\" TEXT,\n      \"estimatedCostUSD\" REAL,\n      \"summaryAnchor\" TEXT DEFAULT NULL,\n      \"createdAt\" TEXT NOT NULL\n    , \"renderedHtml\" TEXT DEFAULT NULL, \"dangerFlags\" TEXT DEFAULT NULL, \"targetParticipantIds\" TEXT DEFAULT NULL, \"isSilentMessage\" INTEGER DEFAULT NULL, \"systemSender\" TEXT DEFAULT NULL, \"hostEvent\" TEXT DEFAULT NULL, \"systemKind\" TEXT DEFAULT NULL, \"customAnnouncer\" TEXT DEFAULT NULL, \"pendingExternalPrompt\" TEXT DEFAULT NULL, \"pendingExternalAttachments\" TEXT DEFAULT NULL, \"pendingExternalPromptFull\" TEXT DEFAULT NULL, \"opaqueContent\" TEXT DEFAULT NULL, \"reasoningContent\" TEXT DEFAULT NULL, \"reasoningSegments\" TEXT DEFAULT NULL, \"confirmed\" INTEGER DEFAULT NULL, \"confirmationChecked\" INTEGER DEFAULT NULL, \"confirmationRevised\" INTEGER DEFAULT NULL, \"confirmationNotes\" TEXT DEFAULT NULL, \"confirmationOriginalContent\" TEXT DEFAULT NULL, \"carinaMeta\" TEXT DEFAULT NULL, \"pascalMeta\" TEXT DEFAULT NULL, \"routeTrail\" TEXT DEFAULT NULL, \"storytellerBid\" TEXT DEFAULT NULL, \"isEstablishedFact\" INTEGER DEFAULT NULL)"
+        },
+        {
+          "type": "index",
+          "name": "idx_chat_messages_chatId",
+          "table": "chat_messages",
+          "sql": "CREATE INDEX \"idx_chat_messages_chatId\" ON \"chat_messages\" (\"chatId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_chat_messages_createdAt",
+          "table": "chat_messages",
+          "sql": "CREATE INDEX \"idx_chat_messages_createdAt\" ON \"chat_messages\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_chat_messages_swipeGroupId",
+          "table": "chat_messages",
+          "sql": "CREATE INDEX \"idx_chat_messages_swipeGroupId\" ON \"chat_messages\" (\"swipeGroupId\")"
+        },
+        {
+          "type": "table",
+          "name": "memories",
+          "table": "memories",
+          "sql": "CREATE TABLE \"memories\" (\n      \"id\" TEXT PRIMARY KEY,\n      \"characterId\" TEXT NOT NULL,\n      \"aboutCharacterId\" TEXT,\n      \"chatId\" TEXT,\n      \"projectId\" TEXT,\n      \"content\" TEXT NOT NULL,\n      \"summary\" TEXT NOT NULL,\n      \"keywords\" TEXT DEFAULT '[]',\n      \"tags\" TEXT DEFAULT '[]',\n      \"importance\" REAL DEFAULT 0.5,\n      \"embedding\" BLOB,\n      \"source\" TEXT DEFAULT 'MANUAL',\n      \"sourceMessageId\" TEXT,\n      \"lastAccessedAt\" TEXT,\n      \"createdAt\" TEXT NOT NULL,\n      \"updatedAt\" TEXT NOT NULL\n    , \"reinforcementCount\" INTEGER DEFAULT 1, \"lastReinforcedAt\" TEXT DEFAULT NULL, \"relatedMemoryIds\" TEXT DEFAULT '[]', \"reinforcedImportance\" REAL DEFAULT 0.5, \"witnessedContext\" TEXT, \"occurredAt\" TEXT DEFAULT NULL, \"narrativeTime\" TEXT DEFAULT NULL, \"entities\" TEXT DEFAULT '[]', \"kind\" TEXT DEFAULT 'semantic', \"tier\" TEXT DEFAULT 'hot', \"supersededById\" TEXT DEFAULT NULL, \"consolidatedFrom\" TEXT DEFAULT '[]', \"consolidatedAt\" TEXT DEFAULT NULL, \"supersededAt\" TEXT DEFAULT NULL, \"keystone\" INTEGER NOT NULL DEFAULT 0, \"sceneCloseId\" TEXT)"
+        },
+        {
+          "type": "index",
+          "name": "idx_memories_characterId",
+          "table": "memories",
+          "sql": "CREATE INDEX \"idx_memories_characterId\" ON \"memories\" (\"characterId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_memories_chatId",
+          "table": "memories",
+          "sql": "CREATE INDEX \"idx_memories_chatId\" ON \"memories\" (\"chatId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_memories_projectId",
+          "table": "memories",
+          "sql": "CREATE INDEX \"idx_memories_projectId\" ON \"memories\" (\"projectId\")"
+        },
+        {
+          "type": "table",
+          "name": "tags",
+          "table": "tags",
+          "sql": "CREATE TABLE \"tags\" (\n      \"id\" TEXT PRIMARY KEY,\n      \"userId\" TEXT NOT NULL,\n      \"name\" TEXT NOT NULL,\n      \"nameLower\" TEXT NOT NULL,\n      \"quickHide\" INTEGER DEFAULT 0,\n      \"visualStyle\" TEXT,\n      \"createdAt\" TEXT NOT NULL,\n      \"updatedAt\" TEXT NOT NULL,\n      UNIQUE(\"userId\", \"nameLower\")\n    )"
+        },
+        {
+          "type": "index",
+          "name": "idx_tags_userId",
+          "table": "tags",
+          "sql": "CREATE INDEX \"idx_tags_userId\" ON \"tags\" (\"userId\")"
+        },
+        {
+          "type": "table",
+          "name": "api_keys",
+          "table": "api_keys",
+          "sql": "CREATE TABLE \"api_keys\" (\n      \"id\" TEXT PRIMARY KEY,\n      \"userId\" TEXT NOT NULL,\n      \"label\" TEXT NOT NULL,\n      \"provider\" TEXT NOT NULL,\n      \"key_value\" TEXT NOT NULL,\n      \"isActive\" INTEGER DEFAULT 1,\n      \"lastUsed\" TEXT,\n      \"createdAt\" TEXT NOT NULL,\n      \"updatedAt\" TEXT NOT NULL\n    )"
+        },
+        {
+          "type": "index",
+          "name": "idx_api_keys_userId",
+          "table": "api_keys",
+          "sql": "CREATE INDEX \"idx_api_keys_userId\" ON \"api_keys\" (\"userId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_api_keys_provider",
+          "table": "api_keys",
+          "sql": "CREATE INDEX \"idx_api_keys_provider\" ON \"api_keys\" (\"provider\")"
+        },
+        {
+          "type": "table",
+          "name": "connection_profiles",
+          "table": "connection_profiles",
+          "sql": "CREATE TABLE \"connection_profiles\" (\n      \"id\" TEXT PRIMARY KEY,\n      \"userId\" TEXT NOT NULL,\n      \"name\" TEXT NOT NULL,\n      \"provider\" TEXT NOT NULL,\n      \"apiKeyId\" TEXT,\n      \"baseUrl\" TEXT,\n      \"modelName\" TEXT NOT NULL,\n      \"parameters\" TEXT DEFAULT '{}',\n      \"isDefault\" INTEGER DEFAULT 0,\n      \"isCheap\" INTEGER DEFAULT 0,\n      \"allowWebSearch\" INTEGER DEFAULT 0,\n      \"useNativeWebSearch\" INTEGER DEFAULT 0,\n      \"allowToolUse\" INTEGER DEFAULT 1,\n      \"pseudoToolMode\" TEXT DEFAULT 'auto',\n      \"multiCharacterPrefill\" INTEGER DEFAULT 1,\n      \"fallbackProfileId\" TEXT,\n      \"allowTierFallback\" INTEGER DEFAULT 0,\n      \"supportsImageUpload\" INTEGER DEFAULT 0,\n      \"tags\" TEXT DEFAULT '[]',\n      \"createdAt\" TEXT NOT NULL,\n      \"updatedAt\" TEXT NOT NULL\n    , \"isDangerousCompatible\" INTEGER DEFAULT 0, \"sortIndex\" INTEGER DEFAULT 0, \"modelClass\" TEXT DEFAULT NULL, \"maxContext\" INTEGER DEFAULT NULL, \"maxTokens\" INTEGER DEFAULT NULL, \"transport\" TEXT NOT NULL DEFAULT 'api', \"courierDeltaMode\" INTEGER DEFAULT 1, \"maxImagesPerRequest\" INTEGER DEFAULT 4, \"toolResultVerbatimTurns\" INTEGER DEFAULT 3, \"chatCallCount\" INTEGER DEFAULT 0, \"chatPromptTokens\" INTEGER DEFAULT 0, \"chatCompletionTokens\" INTEGER DEFAULT 0, \"chatCacheReadTokens\" INTEGER DEFAULT 0, \"chatCacheWriteTokens\" INTEGER DEFAULT 0, \"automaticCallCount\" INTEGER DEFAULT 0, \"automaticPromptTokens\" INTEGER DEFAULT 0, \"automaticCompletionTokens\" INTEGER DEFAULT 0, \"automaticCacheReadTokens\" INTEGER DEFAULT 0, \"automaticCacheWriteTokens\" INTEGER DEFAULT 0)"
+        },
+        {
+          "type": "index",
+          "name": "idx_connection_profiles_userId",
+          "table": "connection_profiles",
+          "sql": "CREATE INDEX \"idx_connection_profiles_userId\" ON \"connection_profiles\" (\"userId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_connection_profiles_provider",
+          "table": "connection_profiles",
+          "sql": "CREATE INDEX \"idx_connection_profiles_provider\" ON \"connection_profiles\" (\"provider\")"
+        },
+        {
+          "type": "table",
+          "name": "image_profiles",
+          "table": "image_profiles",
+          "sql": "CREATE TABLE \"image_profiles\" (\n      \"id\" TEXT PRIMARY KEY,\n      \"userId\" TEXT NOT NULL,\n      \"name\" TEXT NOT NULL,\n      \"provider\" TEXT NOT NULL,\n      \"apiKeyId\" TEXT,\n      \"baseUrl\" TEXT,\n      \"modelName\" TEXT NOT NULL,\n      \"parameters\" TEXT DEFAULT '{}',\n      \"isDefault\" INTEGER DEFAULT 0,\n      \"tags\" TEXT DEFAULT '[]',\n      \"createdAt\" TEXT NOT NULL,\n      \"updatedAt\" TEXT NOT NULL\n    , \"isDangerousCompatible\" INTEGER DEFAULT 0)"
+        },
+        {
+          "type": "index",
+          "name": "idx_image_profiles_userId",
+          "table": "image_profiles",
+          "sql": "CREATE INDEX \"idx_image_profiles_userId\" ON \"image_profiles\" (\"userId\")"
+        },
+        {
+          "type": "table",
+          "name": "embedding_profiles",
+          "table": "embedding_profiles",
+          "sql": "CREATE TABLE \"embedding_profiles\" (\n      \"id\" TEXT PRIMARY KEY,\n      \"userId\" TEXT NOT NULL,\n      \"name\" TEXT NOT NULL,\n      \"provider\" TEXT NOT NULL,\n      \"apiKeyId\" TEXT,\n      \"baseUrl\" TEXT,\n      \"modelName\" TEXT NOT NULL,\n      \"dimensions\" INTEGER,\n      \"isDefault\" INTEGER DEFAULT 0,\n      \"tags\" TEXT DEFAULT '[]',\n      \"createdAt\" TEXT NOT NULL,\n      \"updatedAt\" TEXT NOT NULL\n    , \"truncateToDimensions\" INTEGER DEFAULT NULL, \"normalizeL2\" INTEGER DEFAULT 1)"
+        },
+        {
+          "type": "index",
+          "name": "idx_embedding_profiles_userId",
+          "table": "embedding_profiles",
+          "sql": "CREATE INDEX \"idx_embedding_profiles_userId\" ON \"embedding_profiles\" (\"userId\")"
+        },
+        {
+          "type": "table",
+          "name": "roleplay_templates",
+          "table": "roleplay_templates",
+          "sql": "CREATE TABLE \"roleplay_templates\" (\n      \"id\" TEXT PRIMARY KEY,\n      \"userId\" TEXT,\n      \"name\" TEXT NOT NULL,\n      \"description\" TEXT,\n      \"systemPrompt\" TEXT NOT NULL,\n      \"isBuiltIn\" INTEGER DEFAULT 0,\n      \"tags\" TEXT DEFAULT '[]',\n      \"delimiters\" TEXT DEFAULT '[]',\n      \"renderingPatterns\" TEXT DEFAULT '[]',\n      \"dialogueDetection\" TEXT,\n      \"narrationDelimiters\" TEXT DEFAULT '\"*\"',\n      \"createdAt\" TEXT NOT NULL,\n      \"updatedAt\" TEXT NOT NULL\n    , \"unmarkedStyle\" TEXT, \"markdownAsterisks\" INTEGER DEFAULT 1)"
+        },
+        {
+          "type": "index",
+          "name": "idx_roleplay_templates_userId",
+          "table": "roleplay_templates",
+          "sql": "CREATE INDEX \"idx_roleplay_templates_userId\" ON \"roleplay_templates\" (\"userId\")"
+        },
+        {
+          "type": "table",
+          "name": "prompt_templates",
+          "table": "prompt_templates",
+          "sql": "CREATE TABLE \"prompt_templates\" (\n      \"id\" TEXT PRIMARY KEY,\n      \"userId\" TEXT,\n      \"name\" TEXT NOT NULL,\n      \"content\" TEXT NOT NULL,\n      \"description\" TEXT,\n      \"isBuiltIn\" INTEGER DEFAULT 0,\n      \"category\" TEXT,\n      \"modelHint\" TEXT,\n      \"tags\" TEXT DEFAULT '[]',\n      \"createdAt\" TEXT NOT NULL,\n      \"updatedAt\" TEXT NOT NULL\n    )"
+        },
+        {
+          "type": "index",
+          "name": "idx_prompt_templates_userId",
+          "table": "prompt_templates",
+          "sql": "CREATE INDEX \"idx_prompt_templates_userId\" ON \"prompt_templates\" (\"userId\")"
+        },
+        {
+          "type": "table",
+          "name": "background_jobs",
+          "table": "background_jobs",
+          "sql": "CREATE TABLE \"background_jobs\" (\n      \"id\" TEXT PRIMARY KEY,\n      \"userId\" TEXT NOT NULL,\n      \"type\" TEXT NOT NULL,\n      \"status\" TEXT DEFAULT 'PENDING',\n      \"payload\" TEXT DEFAULT '{}',\n      \"priority\" INTEGER DEFAULT 0,\n      \"attempts\" INTEGER DEFAULT 0,\n      \"maxAttempts\" INTEGER DEFAULT 3,\n      \"lastError\" TEXT,\n      \"scheduledAt\" TEXT NOT NULL,\n      \"startedAt\" TEXT,\n      \"completedAt\" TEXT,\n      \"createdAt\" TEXT NOT NULL,\n      \"updatedAt\" TEXT NOT NULL\n    )"
+        },
+        {
+          "type": "index",
+          "name": "idx_background_jobs_userId",
+          "table": "background_jobs",
+          "sql": "CREATE INDEX \"idx_background_jobs_userId\" ON \"background_jobs\" (\"userId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_background_jobs_status",
+          "table": "background_jobs",
+          "sql": "CREATE INDEX \"idx_background_jobs_status\" ON \"background_jobs\" (\"status\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_background_jobs_scheduledAt",
+          "table": "background_jobs",
+          "sql": "CREATE INDEX \"idx_background_jobs_scheduledAt\" ON \"background_jobs\" (\"scheduledAt\")"
+        },
+        {
+          "type": "table",
+          "name": "plugin_configs",
+          "table": "plugin_configs",
+          "sql": "CREATE TABLE \"plugin_configs\" (\n      \"id\" TEXT PRIMARY KEY,\n      \"userId\" TEXT NOT NULL,\n      \"pluginName\" TEXT NOT NULL,\n      \"config\" TEXT NOT NULL,\n      \"enabled\" INTEGER,\n      \"createdAt\" TEXT NOT NULL,\n      \"updatedAt\" TEXT NOT NULL,\n      UNIQUE(\"userId\", \"pluginName\")\n    )"
+        },
+        {
+          "type": "index",
+          "name": "idx_plugin_configs_pluginName",
+          "table": "plugin_configs",
+          "sql": "CREATE INDEX \"idx_plugin_configs_pluginName\" ON \"plugin_configs\" (\"pluginName\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_plugin_configs_userId",
+          "table": "plugin_configs",
+          "sql": "CREATE INDEX \"idx_plugin_configs_userId\" ON \"plugin_configs\" (\"userId\")"
+        },
+        {
+          "type": "table",
+          "name": "provider_models",
+          "table": "provider_models",
+          "sql": "CREATE TABLE \"provider_models\" (\n      \"id\" TEXT PRIMARY KEY,\n      \"provider\" TEXT NOT NULL,\n      \"modelId\" TEXT NOT NULL,\n      \"modelType\" TEXT DEFAULT 'chat',\n      \"displayName\" TEXT NOT NULL,\n      \"baseUrl\" TEXT,\n      \"contextWindow\" INTEGER,\n      \"maxOutputTokens\" INTEGER,\n      \"deprecated\" INTEGER DEFAULT 0,\n      \"experimental\" INTEGER DEFAULT 0,\n      \"createdAt\" TEXT NOT NULL,\n      \"updatedAt\" TEXT NOT NULL\n    )"
+        },
+        {
+          "type": "index",
+          "name": "idx_provider_models_provider",
+          "table": "provider_models",
+          "sql": "CREATE INDEX \"idx_provider_models_provider\" ON \"provider_models\" (\"provider\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_provider_models_modelType",
+          "table": "provider_models",
+          "sql": "CREATE INDEX \"idx_provider_models_modelType\" ON \"provider_models\" (\"modelType\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_provider_models_identity",
+          "table": "provider_models",
+          "sql": "CREATE UNIQUE INDEX \"idx_provider_models_identity\" ON \"provider_models\" (\"provider\", \"modelType\", \"modelId\", COALESCE(\"baseUrl\", ''))"
+        },
+        {
+          "type": "table",
+          "name": "projects",
+          "table": "projects",
+          "sql": "CREATE TABLE \"projects\" (\n      \"id\" TEXT PRIMARY KEY,\n      \"name\" TEXT NOT NULL,\n      \"createdAt\" TEXT NOT NULL,\n      \"updatedAt\" TEXT NOT NULL\n    , \"officialMountPointId\" TEXT DEFAULT NULL)"
+        },
+        {
+          "type": "table",
+          "name": "tfidf_vocabularies",
+          "table": "tfidf_vocabularies",
+          "sql": "CREATE TABLE \"tfidf_vocabularies\" (\n      \"id\" TEXT PRIMARY KEY,\n      \"profileId\" TEXT NOT NULL UNIQUE,\n      \"userId\" TEXT NOT NULL,\n      \"vocabulary\" TEXT NOT NULL,\n      \"idf\" TEXT NOT NULL,\n      \"avgDocLength\" REAL NOT NULL,\n      \"vocabularySize\" INTEGER NOT NULL,\n      \"includeBigrams\" INTEGER DEFAULT 1,\n      \"fittedAt\" TEXT NOT NULL,\n      \"createdAt\" TEXT NOT NULL,\n      \"updatedAt\" TEXT NOT NULL, \"textShapeVersion\" INTEGER DEFAULT 0,\n      FOREIGN KEY (\"profileId\") REFERENCES \"embedding_profiles\"(\"id\") ON DELETE CASCADE\n    )"
+        },
+        {
+          "type": "index",
+          "name": "idx_tfidf_vocabularies_userId",
+          "table": "tfidf_vocabularies",
+          "sql": "CREATE INDEX \"idx_tfidf_vocabularies_userId\" ON \"tfidf_vocabularies\" (\"userId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_tfidf_vocabularies_profileId",
+          "table": "tfidf_vocabularies",
+          "sql": "CREATE INDEX \"idx_tfidf_vocabularies_profileId\" ON \"tfidf_vocabularies\" (\"profileId\")"
+        },
+        {
+          "type": "table",
+          "name": "instance_settings",
+          "table": "instance_settings",
+          "sql": "CREATE TABLE \"instance_settings\" (\n      \"key\" TEXT PRIMARY KEY,\n      \"value\" TEXT NOT NULL\n    )"
+        },
+        {
+          "type": "table",
+          "name": "embedding_status",
+          "table": "embedding_status",
+          "sql": "CREATE TABLE \"embedding_status\" (\n      \"id\" TEXT PRIMARY KEY,\n      \"userId\" TEXT NOT NULL,\n      \"entityType\" TEXT NOT NULL,\n      \"entityId\" TEXT NOT NULL,\n      \"profileId\" TEXT NOT NULL,\n      \"status\" TEXT DEFAULT 'PENDING',\n      \"embeddedAt\" TEXT,\n      \"error\" TEXT,\n      \"createdAt\" TEXT NOT NULL,\n      \"updatedAt\" TEXT NOT NULL,\n      UNIQUE(\"entityType\", \"entityId\", \"profileId\")\n    )"
+        },
+        {
+          "type": "index",
+          "name": "idx_embedding_status_userId",
+          "table": "embedding_status",
+          "sql": "CREATE INDEX \"idx_embedding_status_userId\" ON \"embedding_status\" (\"userId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_embedding_status_status",
+          "table": "embedding_status",
+          "sql": "CREATE INDEX \"idx_embedding_status_status\" ON \"embedding_status\" (\"status\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_embedding_status_entityType_entityId",
+          "table": "embedding_status",
+          "sql": "CREATE INDEX \"idx_embedding_status_entityType_entityId\" ON \"embedding_status\" (\"entityType\", \"entityId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_chats_chatType",
+          "table": "chats",
+          "sql": "CREATE INDEX \"idx_chats_chatType\" ON \"chats\"(\"chatType\")"
+        },
+        {
+          "type": "table",
+          "name": "character_plugin_data",
+          "table": "character_plugin_data",
+          "sql": "CREATE TABLE \"character_plugin_data\" (\n            \"id\" TEXT PRIMARY KEY,\n            \"characterId\" TEXT NOT NULL,\n            \"pluginName\" TEXT NOT NULL,\n            \"data\" TEXT NOT NULL DEFAULT '{}',\n            \"createdAt\" TEXT NOT NULL,\n            \"updatedAt\" TEXT NOT NULL,\n            UNIQUE(\"characterId\", \"pluginName\"),\n            FOREIGN KEY (\"characterId\") REFERENCES \"characters\"(\"id\") ON DELETE CASCADE\n          )"
+        },
+        {
+          "type": "index",
+          "name": "idx_cpd_character",
+          "table": "character_plugin_data",
+          "sql": "CREATE INDEX \"idx_cpd_character\" ON \"character_plugin_data\"(\"characterId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_cpd_plugin",
+          "table": "character_plugin_data",
+          "sql": "CREATE INDEX \"idx_cpd_plugin\" ON \"character_plugin_data\"(\"pluginName\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_memories_reinforcedImportance",
+          "table": "memories",
+          "sql": "CREATE INDEX \"idx_memories_reinforcedImportance\" ON \"memories\" (\"reinforcedImportance\" DESC)"
+        },
+        {
+          "type": "table",
+          "name": "text_replacement_rules",
+          "table": "text_replacement_rules",
+          "sql": "CREATE TABLE \"text_replacement_rules\" (\n          \"id\" TEXT PRIMARY KEY,\n          \"fromText\" TEXT NOT NULL,\n          \"toText\" TEXT NOT NULL,\n          \"caseSensitive\" INTEGER NOT NULL DEFAULT 0,\n          \"enabled\" INTEGER NOT NULL DEFAULT 1,\n          \"sortOrder\" INTEGER NOT NULL DEFAULT 0,\n          \"createdAt\" TEXT NOT NULL,\n          \"updatedAt\" TEXT NOT NULL\n        )"
+        },
+        {
+          "type": "index",
+          "name": "idx_text_replacement_rules_enabled",
+          "table": "text_replacement_rules",
+          "sql": "CREATE INDEX \"idx_text_replacement_rules_enabled\" ON \"text_replacement_rules\" (\"enabled\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_text_replacement_rules_sortOrder",
+          "table": "text_replacement_rules",
+          "sql": "CREATE INDEX \"idx_text_replacement_rules_sortOrder\" ON \"text_replacement_rules\" (\"sortOrder\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_chats_autonomous_nextRunAt",
+          "table": "chats",
+          "sql": "CREATE INDEX idx_chats_autonomous_nextRunAt ON chats(scheduleNextRunAt) WHERE chatType = 'autonomous'"
+        },
+        {
+          "type": "index",
+          "name": "idx_chats_autonomous_runState",
+          "table": "chats",
+          "sql": "CREATE INDEX idx_chats_autonomous_runState ON chats(runState) WHERE chatType = 'autonomous'"
+        },
+        {
+          "type": "table",
+          "name": "groups",
+          "table": "groups",
+          "sql": "CREATE TABLE \"groups\" (\n          \"id\" TEXT PRIMARY KEY,\n          \"name\" TEXT NOT NULL,\n          \"officialMountPointId\" TEXT DEFAULT NULL,\n          \"createdAt\" TEXT NOT NULL,\n          \"updatedAt\" TEXT NOT NULL\n        )"
+        },
+        {
+          "type": "index",
+          "name": "idx_groups_name",
+          "table": "groups",
+          "sql": "CREATE INDEX \"idx_groups_name\" ON \"groups\" (\"name\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_connection_profiles_userId_name",
+          "table": "connection_profiles",
+          "sql": "CREATE UNIQUE INDEX \"idx_connection_profiles_userId_name\" ON \"connection_profiles\" (\"userId\", lower(trim(\"name\")))"
+        },
+        {
+          "type": "index",
+          "name": "idx_memories_occurredAt",
+          "table": "memories",
+          "sql": "CREATE INDEX \"idx_memories_occurredAt\" ON \"memories\" (\"occurredAt\" DESC)"
+        },
+        {
+          "type": "table",
+          "name": "help_doc_chunks",
+          "table": "help_doc_chunks",
+          "sql": "CREATE TABLE \"help_doc_chunks\" (\n            \"id\" TEXT PRIMARY KEY,\n            \"docId\" TEXT NOT NULL,\n            \"chunkIndex\" INTEGER NOT NULL,\n            \"heading\" TEXT,\n            \"content\" TEXT NOT NULL,\n            \"embedding\" BLOB,\n            \"createdAt\" TEXT NOT NULL,\n            \"updatedAt\" TEXT NOT NULL,\n            UNIQUE(\"docId\", \"chunkIndex\"),\n            FOREIGN KEY (\"docId\") REFERENCES \"help_docs\"(\"id\") ON DELETE CASCADE\n          )"
+        },
+        {
+          "type": "index",
+          "name": "idx_help_doc_chunks_docId",
+          "table": "help_doc_chunks",
+          "sql": "CREATE INDEX \"idx_help_doc_chunks_docId\" ON \"help_doc_chunks\" (\"docId\")"
+        },
+        {
+          "type": "table",
+          "name": "chat_informs",
+          "table": "chat_informs",
+          "sql": "CREATE TABLE \"chat_informs\" (\n          \"id\" TEXT PRIMARY KEY,\n          \"chatId\" TEXT NOT NULL,\n          \"batchId\" TEXT NOT NULL,\n          \"participantId\" TEXT NOT NULL,\n          \"contentMarkdown\" TEXT NOT NULL,\n          \"recordMessageId\" TEXT,\n          \"createdAt\" TEXT NOT NULL,\n          \"updatedAt\" TEXT NOT NULL,\n          \"consumedAt\" TEXT,\n          \"consumedByMessageId\" TEXT, \"permanent\" INTEGER NOT NULL DEFAULT 0,\n          FOREIGN KEY (\"chatId\") REFERENCES \"chats\"(\"id\") ON DELETE CASCADE\n        )"
+        },
+        {
+          "type": "index",
+          "name": "idx_chat_informs_pending",
+          "table": "chat_informs",
+          "sql": "CREATE INDEX \"idx_chat_informs_pending\" ON \"chat_informs\" (\"chatId\", \"participantId\", \"consumedAt\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_chat_informs_batch",
+          "table": "chat_informs",
+          "sql": "CREATE INDEX \"idx_chat_informs_batch\" ON \"chat_informs\" (\"batchId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_chat_informs_consumedBy",
+          "table": "chat_informs",
+          "sql": "CREATE INDEX \"idx_chat_informs_consumedBy\" ON \"chat_informs\" (\"consumedByMessageId\")"
+        },
+        {
+          "type": "table",
+          "name": "chat_messages_fts_map",
+          "table": "chat_messages_fts_map",
+          "sql": "CREATE TABLE \"chat_messages_fts_map\" (\n  \"ftsId\"     INTEGER PRIMARY KEY,\n  \"messageId\" TEXT NOT NULL UNIQUE\n)"
+        },
+        {
+          "type": "table",
+          "name": "chat_messages_fts",
+          "table": "chat_messages_fts",
+          "sql": "CREATE VIRTUAL TABLE \"chat_messages_fts\" USING fts5(\n  content,\n  content='',\n  contentless_delete=1,\n  tokenize='unicode61 remove_diacritics 2'\n)"
+        },
+        {
+          "type": "trigger",
+          "name": "chat_messages_fts_ai",
+          "table": "chat_messages",
+          "sql": "CREATE TRIGGER \"chat_messages_fts_ai\" AFTER INSERT ON \"chat_messages\"\n  WHEN new.\"type\" = 'message' AND new.\"role\" IN ('USER','ASSISTANT') AND new.\"content\" IS NOT NULL AND new.\"systemSender\" IS NULL AND new.\"customAnnouncer\" IS NULL\nBEGIN\n  INSERT INTO \"chat_messages_fts_map\"(\"messageId\") VALUES (new.\"id\");\n  INSERT INTO \"chat_messages_fts\"(rowid, content)\n    VALUES ((SELECT \"ftsId\" FROM \"chat_messages_fts_map\" WHERE \"messageId\" = new.\"id\"),\n            qt_text(new.\"content\"));\nEND"
+        },
+        {
+          "type": "trigger",
+          "name": "chat_messages_fts_ad",
+          "table": "chat_messages",
+          "sql": "CREATE TRIGGER \"chat_messages_fts_ad\" AFTER DELETE ON \"chat_messages\"\n  WHEN EXISTS (SELECT 1 FROM \"chat_messages_fts_map\" WHERE \"messageId\" = old.\"id\")\nBEGIN\n  DELETE FROM \"chat_messages_fts\"\n    WHERE rowid = (SELECT \"ftsId\" FROM \"chat_messages_fts_map\" WHERE \"messageId\" = old.\"id\");\n  DELETE FROM \"chat_messages_fts_map\" WHERE \"messageId\" = old.\"id\";\nEND"
+        },
+        {
+          "type": "trigger",
+          "name": "chat_messages_fts_au",
+          "table": "chat_messages",
+          "sql": "CREATE TRIGGER \"chat_messages_fts_au\" AFTER UPDATE OF \"content\" ON \"chat_messages\"\n  WHEN qt_text(new.\"content\") IS NOT qt_text(old.\"content\")\n   AND EXISTS (SELECT 1 FROM \"chat_messages_fts_map\" WHERE \"messageId\" = old.\"id\")\nBEGIN\n  DELETE FROM \"chat_messages_fts\"\n    WHERE rowid = (SELECT \"ftsId\" FROM \"chat_messages_fts_map\" WHERE \"messageId\" = old.\"id\");\n  INSERT INTO \"chat_messages_fts\"(rowid, content)\n    VALUES ((SELECT \"ftsId\" FROM \"chat_messages_fts_map\" WHERE \"messageId\" = old.\"id\"),\n            qt_text(new.\"content\"));\nEND"
+        },
+        {
+          "type": "table",
+          "name": "wardrobe_wear_stats",
+          "table": "wardrobe_wear_stats",
+          "sql": "CREATE TABLE \"wardrobe_wear_stats\" (\n    \"id\" TEXT PRIMARY KEY,\n    \"itemId\" TEXT NOT NULL,\n    \"wearerCharacterId\" TEXT,\n    \"wearCount\" INTEGER NOT NULL DEFAULT 0,\n    \"firstWornAt\" TEXT NOT NULL,\n    \"lastWornAt\" TEXT NOT NULL,\n    \"lastWornChatId\" TEXT,\n    \"createdAt\" TEXT NOT NULL,\n    \"updatedAt\" TEXT NOT NULL\n  )"
+        },
+        {
+          "type": "index",
+          "name": "idx_wardrobe_wear_stats_item_wearer",
+          "table": "wardrobe_wear_stats",
+          "sql": "CREATE UNIQUE INDEX \"idx_wardrobe_wear_stats_item_wearer\"\n    ON \"wardrobe_wear_stats\" (\"itemId\", COALESCE(\"wearerCharacterId\", ''))"
+        },
+        {
+          "type": "index",
+          "name": "idx_wardrobe_wear_stats_wearer",
+          "table": "wardrobe_wear_stats",
+          "sql": "CREATE INDEX \"idx_wardrobe_wear_stats_wearer\"\n    ON \"wardrobe_wear_stats\" (\"wearerCharacterId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_memories_character_tier",
+          "table": "memories",
+          "sql": "CREATE INDEX \"idx_memories_character_tier\" ON \"memories\" (\"characterId\", \"tier\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_memories_supersededById",
+          "table": "memories",
+          "sql": "CREATE INDEX \"idx_memories_supersededById\" ON \"memories\" (\"supersededById\") WHERE \"supersededById\" IS NOT NULL"
+        },
+        {
+          "type": "table",
+          "name": "memory_extraction_cursors",
+          "table": "memory_extraction_cursors",
+          "sql": "CREATE TABLE \"memory_extraction_cursors\" (\n          \"id\" TEXT PRIMARY KEY,\n          \"chatId\" TEXT NOT NULL,\n          \"pass\" TEXT NOT NULL,\n          \"messageId\" TEXT NOT NULL,\n          \"createdAt\" TEXT NOT NULL,\n          \"updatedAt\" TEXT NOT NULL,\n          UNIQUE (\"chatId\", \"pass\"),\n          FOREIGN KEY (\"chatId\") REFERENCES \"chats\"(\"id\") ON DELETE CASCADE\n        )"
+        },
+        {
+          "type": "table",
+          "name": "chat_wardrobe_history",
+          "table": "chat_wardrobe_history",
+          "sql": "CREATE TABLE \"chat_wardrobe_history\" (\n    \"id\" TEXT PRIMARY KEY,\n    \"chatId\" TEXT NOT NULL REFERENCES \"chats\"(\"id\") ON DELETE CASCADE,\n    \"characterId\" TEXT NOT NULL,\n    \"entryIndex\" INTEGER NOT NULL,\n    \"slots\" TEXT NOT NULL,\n    \"slotsHash\" TEXT NOT NULL,\n    \"source\" TEXT NOT NULL,\n    \"actorCharacterId\" TEXT,\n    \"isCurrent\" INTEGER NOT NULL DEFAULT 0,\n    \"createdAt\" TEXT NOT NULL,\n    \"actorToolName\" TEXT\n  )"
+        },
+        {
+          "type": "index",
+          "name": "idx_chat_wardrobe_history_entry",
+          "table": "chat_wardrobe_history",
+          "sql": "CREATE UNIQUE INDEX \"idx_chat_wardrobe_history_entry\"\n    ON \"chat_wardrobe_history\" (\"chatId\", \"characterId\", \"entryIndex\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_chat_wardrobe_history_current",
+          "table": "chat_wardrobe_history",
+          "sql": "CREATE UNIQUE INDEX \"idx_chat_wardrobe_history_current\"\n    ON \"chat_wardrobe_history\" (\"chatId\", \"characterId\") WHERE \"isCurrent\" = 1"
+        },
+        {
+          "type": "index",
+          "name": "idx_memories_keystone",
+          "table": "memories",
+          "sql": "CREATE INDEX \"idx_memories_keystone\" ON \"memories\" (\"characterId\", \"aboutCharacterId\") WHERE \"keystone\" = 1"
+        },
+        {
+          "type": "table",
+          "name": "storyteller_rounds",
+          "table": "storyteller_rounds",
+          "sql": "CREATE TABLE \"storyteller_rounds\" (\n            \"id\" TEXT PRIMARY KEY,\n            \"chatId\" TEXT NOT NULL,\n            \"triggerMessageId\" TEXT,\n            \"status\" TEXT NOT NULL,\n            \"bids\" TEXT DEFAULT '[]',\n            \"selection\" TEXT DEFAULT NULL,\n            \"closedReason\" TEXT DEFAULT NULL,\n            \"createdAt\" TEXT NOT NULL,\n            \"updatedAt\" TEXT NOT NULL,\n            \"closedAt\" TEXT DEFAULT NULL,\n            FOREIGN KEY (\"chatId\") REFERENCES \"chats\"(\"id\") ON DELETE CASCADE\n          )"
+        },
+        {
+          "type": "index",
+          "name": "idx_storyteller_rounds_chat",
+          "table": "storyteller_rounds",
+          "sql": "CREATE INDEX \"idx_storyteller_rounds_chat\" ON \"storyteller_rounds\" (\"chatId\", \"status\")"
+        },
+        {
+          "type": "table",
+          "name": "chat_avatar_timeline",
+          "table": "chat_avatar_timeline",
+          "sql": "CREATE TABLE \"chat_avatar_timeline\" (\n    \"id\" TEXT PRIMARY KEY,\n    \"chatId\" TEXT NOT NULL REFERENCES \"chats\"(\"id\") ON DELETE CASCADE,\n    \"characterId\" TEXT NOT NULL,\n    \"imageId\" TEXT,\n    \"effectiveAt\" TEXT NOT NULL,\n    \"source\" TEXT NOT NULL,\n    \"createdAt\" TEXT NOT NULL\n  )"
+        },
+        {
+          "type": "index",
+          "name": "idx_chat_avatar_timeline_chat",
+          "table": "chat_avatar_timeline",
+          "sql": "CREATE INDEX \"idx_chat_avatar_timeline_chat\"\n    ON \"chat_avatar_timeline\" (\"chatId\", \"characterId\", \"effectiveAt\")"
+        },
+        {
+          "type": "table",
+          "name": "chat_disguise_timeline",
+          "table": "chat_disguise_timeline",
+          "sql": "CREATE TABLE \"chat_disguise_timeline\" (\n    \"id\" TEXT PRIMARY KEY,\n    \"chatId\" TEXT NOT NULL REFERENCES \"chats\"(\"id\") ON DELETE CASCADE,\n    \"participantId\" TEXT NOT NULL,\n    \"characterId\" TEXT NOT NULL,\n    \"entryIndex\" INTEGER NOT NULL,\n    \"effectiveAt\" TEXT NOT NULL,\n    \"kind\" TEXT NOT NULL,\n    \"disguiseId\" TEXT,\n    \"disguiseName\" TEXT,\n    \"snapshot\" TEXT,\n    \"announcement\" TEXT NOT NULL,\n    \"knownTo\" TEXT NOT NULL,\n    \"outfitEntryBefore\" INTEGER,\n    \"sourceMountPointId\" TEXT,\n    \"sourcePath\" TEXT,\n    \"hostMessageId\" TEXT,\n    \"source\" TEXT NOT NULL,\n    \"createdAt\" TEXT NOT NULL\n  )"
+        },
+        {
+          "type": "index",
+          "name": "idx_chat_disguise_timeline_entry",
+          "table": "chat_disguise_timeline",
+          "sql": "CREATE UNIQUE INDEX \"idx_chat_disguise_timeline_entry\"\n    ON \"chat_disguise_timeline\" (\"chatId\", \"participantId\", \"entryIndex\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_chat_disguise_timeline_at",
+          "table": "chat_disguise_timeline",
+          "sql": "CREATE INDEX \"idx_chat_disguise_timeline_at\"\n    ON \"chat_disguise_timeline\" (\"chatId\", \"participantId\", \"effectiveAt\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_chat_disguise_timeline_disguise",
+          "table": "chat_disguise_timeline",
+          "sql": "CREATE INDEX \"idx_chat_disguise_timeline_disguise\"\n    ON \"chat_disguise_timeline\" (\"disguiseId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_chat_disguise_timeline_character",
+          "table": "chat_disguise_timeline",
+          "sql": "CREATE INDEX \"idx_chat_disguise_timeline_character\"\n    ON \"chat_disguise_timeline\" (\"characterId\")"
+        },
+        {
+          "type": "table",
+          "name": "held_mail",
+          "table": "held_mail",
+          "sql": "CREATE TABLE \"held_mail\" (\n    \"id\" TEXT PRIMARY KEY,\n    \"disguiseId\" TEXT NOT NULL,\n    \"disguiseName\" TEXT NOT NULL,\n    \"fromName\" TEXT NOT NULL,\n    \"fromPostalId\" TEXT NOT NULL,\n    \"sentAt\" TEXT NOT NULL,\n    \"body\" TEXT NOT NULL,\n    \"inReplyTo\" TEXT,\n    \"createdAt\" TEXT NOT NULL\n  )"
+        },
+        {
+          "type": "index",
+          "name": "idx_held_mail_disguise",
+          "table": "held_mail",
+          "sql": "CREATE INDEX \"idx_held_mail_disguise\"\n    ON \"held_mail\" (\"disguiseId\", \"sentAt\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_image_profiles_userId_name",
+          "table": "image_profiles",
+          "sql": "CREATE UNIQUE INDEX \"idx_image_profiles_userId_name\" ON \"image_profiles\" (\"userId\", lower(trim(\"name\")))"
+        },
+        {
+          "type": "index",
+          "name": "idx_embedding_profiles_userId_name",
+          "table": "embedding_profiles",
+          "sql": "CREATE UNIQUE INDEX \"idx_embedding_profiles_userId_name\" ON \"embedding_profiles\" (\"userId\", lower(trim(\"name\")))"
+        },
+        {
+          "type": "table",
+          "name": "histories",
+          "table": "histories",
+          "sql": "CREATE TABLE \"histories\" (\n          \"id\" TEXT PRIMARY KEY,\n          \"ownerKind\" TEXT NOT NULL,\n          \"ownerId\" TEXT,\n          \"sweepEnabled\" INTEGER NOT NULL DEFAULT 0,\n          \"sourceProjectIds\" TEXT NOT NULL DEFAULT '[]',\n          \"sweepFrom\" TEXT NOT NULL,\n          \"lastSweptAt\" TEXT,\n          \"createdAt\" TEXT NOT NULL,\n          \"updatedAt\" TEXT NOT NULL\n        )"
+        },
+        {
+          "type": "index",
+          "name": "idx_histories_owner",
+          "table": "histories",
+          "sql": "CREATE UNIQUE INDEX \"idx_histories_owner\" ON \"histories\" (\"ownerKind\", COALESCE(\"ownerId\", ''))"
+        },
+        {
+          "type": "table",
+          "name": "history_sweep_cursors",
+          "table": "history_sweep_cursors",
+          "sql": "CREATE TABLE \"history_sweep_cursors\" (\n          \"id\" TEXT PRIMARY KEY,\n          \"historyId\" TEXT NOT NULL,\n          \"chatId\" TEXT NOT NULL,\n          \"lastMessageId\" TEXT NOT NULL,\n          \"lastMessageAt\" TEXT NOT NULL,\n          \"createdAt\" TEXT NOT NULL,\n          \"updatedAt\" TEXT NOT NULL,\n          UNIQUE (\"historyId\", \"chatId\"),\n          FOREIGN KEY (\"chatId\") REFERENCES \"chats\"(\"id\") ON DELETE CASCADE\n        )"
+        },
+        {
+          "type": "index",
+          "name": "idx_history_sweep_cursors_chat",
+          "table": "history_sweep_cursors",
+          "sql": "CREATE INDEX \"idx_history_sweep_cursors_chat\" ON \"history_sweep_cursors\" (\"chatId\")"
+        },
+        {
+          "type": "table",
+          "name": "history_filings",
+          "table": "history_filings",
+          "sql": "CREATE TABLE \"history_filings\" (\n          \"id\" TEXT PRIMARY KEY,\n          \"historyId\" TEXT NOT NULL,\n          \"kind\" TEXT NOT NULL,\n          \"origin\" TEXT NOT NULL,\n          \"sceneCloseId\" TEXT,\n          \"mountPointId\" TEXT,\n          \"path\" TEXT,\n          \"runId\" TEXT,\n          \"leads\" TEXT NOT NULL DEFAULT '[]',\n          \"sources\" TEXT NOT NULL DEFAULT '[]',\n          \"itemCount\" INTEGER NOT NULL DEFAULT 0,\n          \"facts\" TEXT NOT NULL DEFAULT '[]',\n          \"proposedText\" TEXT,\n          \"baseMtime\" REAL,\n          \"status\" TEXT NOT NULL,\n          \"filedAt\" TEXT NOT NULL,\n          \"settledAt\" TEXT,\n          \"createdAt\" TEXT NOT NULL,\n          \"updatedAt\" TEXT NOT NULL\n        )"
+        },
+        {
+          "type": "index",
+          "name": "idx_history_filings_history",
+          "table": "history_filings",
+          "sql": "CREATE INDEX \"idx_history_filings_history\" ON \"history_filings\" (\"historyId\", \"filedAt\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_history_filings_close",
+          "table": "history_filings",
+          "sql": "CREATE INDEX \"idx_history_filings_close\" ON \"history_filings\" (\"sceneCloseId\")"
+        },
+        {
+          "type": "table",
+          "name": "chat_scene_closes",
+          "table": "chat_scene_closes",
+          "sql": "CREATE TABLE \"chat_scene_closes\" (\n          \"id\" TEXT PRIMARY KEY,\n          \"chatId\" TEXT NOT NULL,\n          \"seq\" INTEGER NOT NULL,\n          \"kind\" TEXT NOT NULL,\n          \"throughMessageId\" TEXT NOT NULL,\n          \"throughAt\" TEXT NOT NULL,\n          \"title\" TEXT NOT NULL DEFAULT '',\n          \"record\" TEXT NOT NULL DEFAULT '[]',\n          \"createdAt\" TEXT NOT NULL,\n          \"updatedAt\" TEXT NOT NULL,\n          UNIQUE (\"chatId\", \"seq\"),\n          FOREIGN KEY (\"chatId\") REFERENCES \"chats\"(\"id\") ON DELETE CASCADE\n        )"
+        },
+        {
+          "type": "index",
+          "name": "idx_memories_sceneCloseId",
+          "table": "memories",
+          "sql": "CREATE INDEX \"idx_memories_sceneCloseId\" ON \"memories\" (\"sceneCloseId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_background_jobs_createdAt",
+          "table": "background_jobs",
+          "sql": "CREATE INDEX \"idx_background_jobs_createdAt\" ON \"background_jobs\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_connection_profiles_createdAt",
+          "table": "connection_profiles",
+          "sql": "CREATE INDEX \"idx_connection_profiles_createdAt\" ON \"connection_profiles\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_embedding_profiles_createdAt",
+          "table": "embedding_profiles",
+          "sql": "CREATE INDEX \"idx_embedding_profiles_createdAt\" ON \"embedding_profiles\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_image_profiles_createdAt",
+          "table": "image_profiles",
+          "sql": "CREATE INDEX \"idx_image_profiles_createdAt\" ON \"image_profiles\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_memories_createdAt",
+          "table": "memories",
+          "sql": "CREATE INDEX \"idx_memories_createdAt\" ON \"memories\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_plugin_configs_createdAt",
+          "table": "plugin_configs",
+          "sql": "CREATE INDEX \"idx_plugin_configs_createdAt\" ON \"plugin_configs\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_projects_createdAt",
+          "table": "projects",
+          "sql": "CREATE INDEX \"idx_projects_createdAt\" ON \"projects\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_groups_createdAt",
+          "table": "groups",
+          "sql": "CREATE INDEX \"idx_groups_createdAt\" ON \"groups\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_prompt_templates_createdAt",
+          "table": "prompt_templates",
+          "sql": "CREATE INDEX \"idx_prompt_templates_createdAt\" ON \"prompt_templates\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_provider_models_createdAt",
+          "table": "provider_models",
+          "sql": "CREATE INDEX \"idx_provider_models_createdAt\" ON \"provider_models\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_roleplay_templates_createdAt",
+          "table": "roleplay_templates",
+          "sql": "CREATE INDEX \"idx_roleplay_templates_createdAt\" ON \"roleplay_templates\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_tags_createdAt",
+          "table": "tags",
+          "sql": "CREATE INDEX \"idx_tags_createdAt\" ON \"tags\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_users_createdAt",
+          "table": "users",
+          "sql": "CREATE INDEX \"idx_users_createdAt\" ON \"users\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_tfidf_vocabularies_createdAt",
+          "table": "tfidf_vocabularies",
+          "sql": "CREATE INDEX \"idx_tfidf_vocabularies_createdAt\" ON \"tfidf_vocabularies\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_embedding_status_createdAt",
+          "table": "embedding_status",
+          "sql": "CREATE INDEX \"idx_embedding_status_createdAt\" ON \"embedding_status\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_character_plugin_data_createdAt",
+          "table": "character_plugin_data",
+          "sql": "CREATE INDEX \"idx_character_plugin_data_createdAt\" ON \"character_plugin_data\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_conversation_annotations_createdAt",
+          "table": "conversation_annotations",
+          "sql": "CREATE INDEX \"idx_conversation_annotations_createdAt\" ON \"conversation_annotations\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_conversation_chunks_createdAt",
+          "table": "conversation_chunks",
+          "sql": "CREATE INDEX \"idx_conversation_chunks_createdAt\" ON \"conversation_chunks\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_help_docs_createdAt",
+          "table": "help_docs",
+          "sql": "CREATE INDEX \"idx_help_docs_createdAt\" ON \"help_docs\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_help_doc_chunks_createdAt",
+          "table": "help_doc_chunks",
+          "sql": "CREATE INDEX \"idx_help_doc_chunks_createdAt\" ON \"help_doc_chunks\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_chat_documents_createdAt",
+          "table": "chat_documents",
+          "sql": "CREATE INDEX \"idx_chat_documents_createdAt\" ON \"chat_documents\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_chat_informs_createdAt",
+          "table": "chat_informs",
+          "sql": "CREATE INDEX \"idx_chat_informs_createdAt\" ON \"chat_informs\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_histories_createdAt",
+          "table": "histories",
+          "sql": "CREATE INDEX \"idx_histories_createdAt\" ON \"histories\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_history_sweep_cursors_createdAt",
+          "table": "history_sweep_cursors",
+          "sql": "CREATE INDEX \"idx_history_sweep_cursors_createdAt\" ON \"history_sweep_cursors\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_history_filings_createdAt",
+          "table": "history_filings",
+          "sql": "CREATE INDEX \"idx_history_filings_createdAt\" ON \"history_filings\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_chat_scene_closes_createdAt",
+          "table": "chat_scene_closes",
+          "sql": "CREATE INDEX \"idx_chat_scene_closes_createdAt\" ON \"chat_scene_closes\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_storyteller_rounds_createdAt",
+          "table": "storyteller_rounds",
+          "sql": "CREATE INDEX \"idx_storyteller_rounds_createdAt\" ON \"storyteller_rounds\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_memory_extraction_cursors_createdAt",
+          "table": "memory_extraction_cursors",
+          "sql": "CREATE INDEX \"idx_memory_extraction_cursors_createdAt\" ON \"memory_extraction_cursors\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_wardrobe_wear_stats_createdAt",
+          "table": "wardrobe_wear_stats",
+          "sql": "CREATE INDEX \"idx_wardrobe_wear_stats_createdAt\" ON \"wardrobe_wear_stats\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_terminal_sessions_createdAt",
+          "table": "terminal_sessions",
+          "sql": "CREATE INDEX \"idx_terminal_sessions_createdAt\" ON \"terminal_sessions\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_text_replacement_rules_createdAt",
+          "table": "text_replacement_rules",
+          "sql": "CREATE INDEX \"idx_text_replacement_rules_createdAt\" ON \"text_replacement_rules\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_api_keys_createdAt",
+          "table": "api_keys",
+          "sql": "CREATE INDEX \"idx_api_keys_createdAt\" ON \"api_keys\" (\"createdAt\" DESC)"
+        }
+      ]
+    },
+    "mountIndex": {
+      "userVersion": 1,
+      "objects": [
+        {
+          "type": "table",
+          "name": "doc_mount_points",
+          "table": "doc_mount_points",
+          "sql": "CREATE TABLE \"doc_mount_points\" (\n    \"id\" TEXT PRIMARY KEY,\n    \"name\" TEXT NOT NULL,\n    \"basePath\" TEXT NOT NULL DEFAULT '',\n    \"mountType\" TEXT NOT NULL DEFAULT 'filesystem',\n    \"storeType\" TEXT NOT NULL DEFAULT 'documents',\n    \"includePatterns\" TEXT NOT NULL DEFAULT '[]',\n    \"excludePatterns\" TEXT NOT NULL DEFAULT '[]',\n    \"enabled\" INTEGER NOT NULL DEFAULT 1,\n    \"lastScannedAt\" TEXT,\n    \"scanStatus\" TEXT NOT NULL DEFAULT 'idle',\n    \"lastScanError\" TEXT,\n    \"conversionStatus\" TEXT NOT NULL DEFAULT 'idle',\n    \"conversionError\" TEXT,\n    \"fileCount\" INTEGER NOT NULL DEFAULT 0,\n    \"chunkCount\" INTEGER NOT NULL DEFAULT 0,\n    \"totalSizeBytes\" INTEGER NOT NULL DEFAULT 0,\n    \"createdAt\" TEXT NOT NULL,\n    \"updatedAt\" TEXT NOT NULL\n  , \"formerNames\" TEXT NOT NULL DEFAULT '[]')"
+        },
+        {
+          "type": "table",
+          "name": "doc_mount_folders",
+          "table": "doc_mount_folders",
+          "sql": "CREATE TABLE \"doc_mount_folders\" (\n    \"id\" TEXT PRIMARY KEY,\n    \"mountPointId\" TEXT NOT NULL,\n    \"parentId\" TEXT,\n    \"name\" TEXT NOT NULL,\n    \"path\" TEXT NOT NULL,\n    \"createdAt\" TEXT NOT NULL,\n    \"updatedAt\" TEXT NOT NULL\n  )"
+        },
+        {
+          "type": "index",
+          "name": "idx_doc_mount_folders_mp_path",
+          "table": "doc_mount_folders",
+          "sql": "CREATE UNIQUE INDEX \"idx_doc_mount_folders_mp_path\" ON \"doc_mount_folders\" (\"mountPointId\", \"path\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_doc_mount_points_createdAt",
+          "table": "doc_mount_points",
+          "sql": "CREATE INDEX \"idx_doc_mount_points_createdAt\" ON \"doc_mount_points\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_doc_mount_points_name_nocase",
+          "table": "doc_mount_points",
+          "sql": "CREATE UNIQUE INDEX \"idx_doc_mount_points_name_nocase\" ON \"doc_mount_points\" (\"name\" COLLATE NOCASE)"
+        },
+        {
+          "type": "table",
+          "name": "doc_mount_files",
+          "table": "doc_mount_files",
+          "sql": "CREATE TABLE \"doc_mount_files\" (\n  \"id\" TEXT PRIMARY KEY NOT NULL,\n  \"sha256\" TEXT NOT NULL,\n  \"fileSizeBytes\" REAL NOT NULL,\n  \"fileType\" TEXT NOT NULL,\n  \"source\" TEXT DEFAULT 'filesystem',\n  \"createdAt\" TEXT NOT NULL,\n  \"updatedAt\" TEXT NOT NULL\n)"
+        },
+        {
+          "type": "index",
+          "name": "idx_doc_mount_files_createdAt",
+          "table": "doc_mount_files",
+          "sql": "CREATE INDEX \"idx_doc_mount_files_createdAt\" ON \"doc_mount_files\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_doc_mount_files_sha256",
+          "table": "doc_mount_files",
+          "sql": "CREATE INDEX idx_doc_mount_files_sha256 ON doc_mount_files (sha256)"
+        },
+        {
+          "type": "table",
+          "name": "doc_mount_file_links",
+          "table": "doc_mount_file_links",
+          "sql": "CREATE TABLE \"doc_mount_file_links\" (\n  \"id\" TEXT PRIMARY KEY NOT NULL,\n  \"fileId\" TEXT NOT NULL,\n  \"linkGroupId\" TEXT,\n  \"mountPointId\" TEXT NOT NULL,\n  \"relativePath\" TEXT NOT NULL,\n  \"fileName\" TEXT NOT NULL,\n  \"folderId\" TEXT,\n  \"originalFileName\" TEXT,\n  \"originalMimeType\" TEXT,\n  \"description\" TEXT DEFAULT '',\n  \"descriptionUpdatedAt\" TEXT,\n  \"conversionStatus\" TEXT DEFAULT 'pending',\n  \"conversionError\" TEXT,\n  \"plainTextLength\" REAL,\n  \"extractedText\" TEXT,\n  \"extractedTextSha256\" TEXT,\n  \"extractionStatus\" TEXT DEFAULT 'none',\n  \"extractionError\" TEXT,\n  \"chunkCount\" REAL DEFAULT 0,\n  \"allowEmbed\" INTEGER DEFAULT 1,\n  \"allowCharacterRead\" INTEGER DEFAULT 1,\n  \"allowCharacterWrite\" INTEGER DEFAULT 1,\n  \"lastModified\" TEXT NOT NULL,\n  \"createdAt\" TEXT NOT NULL,\n  \"updatedAt\" TEXT NOT NULL\n)"
+        },
+        {
+          "type": "index",
+          "name": "idx_doc_mount_file_links_createdAt",
+          "table": "doc_mount_file_links",
+          "sql": "CREATE INDEX \"idx_doc_mount_file_links_createdAt\" ON \"doc_mount_file_links\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_doc_mount_file_links_linkGroupId",
+          "table": "doc_mount_file_links",
+          "sql": "CREATE INDEX \"idx_doc_mount_file_links_linkGroupId\" ON \"doc_mount_file_links\" (\"linkGroupId\") WHERE \"linkGroupId\" IS NOT NULL"
+        },
+        {
+          "type": "index",
+          "name": "idx_doc_mount_file_links_mp_path_nocase",
+          "table": "doc_mount_file_links",
+          "sql": "CREATE UNIQUE INDEX \"idx_doc_mount_file_links_mp_path_nocase\" ON \"doc_mount_file_links\" (\"mountPointId\", \"relativePath\" COLLATE NOCASE)"
+        },
+        {
+          "type": "index",
+          "name": "idx_doc_mount_file_links_fileId",
+          "table": "doc_mount_file_links",
+          "sql": "CREATE INDEX \"idx_doc_mount_file_links_fileId\" ON \"doc_mount_file_links\" (\"fileId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_doc_mount_file_links_mountPointId",
+          "table": "doc_mount_file_links",
+          "sql": "CREATE INDEX \"idx_doc_mount_file_links_mountPointId\" ON \"doc_mount_file_links\" (\"mountPointId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_doc_mount_folders_createdAt",
+          "table": "doc_mount_folders",
+          "sql": "CREATE INDEX \"idx_doc_mount_folders_createdAt\" ON \"doc_mount_folders\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_doc_mount_folders_mp_parent_name_nocase",
+          "table": "doc_mount_folders",
+          "sql": "CREATE UNIQUE INDEX \"idx_doc_mount_folders_mp_parent_name_nocase\" ON \"doc_mount_folders\" (\"mountPointId\", COALESCE(\"parentId\", ''), \"name\" COLLATE NOCASE)"
+        },
+        {
+          "type": "table",
+          "name": "doc_mount_chunks",
+          "table": "doc_mount_chunks",
+          "sql": "CREATE TABLE \"doc_mount_chunks\" (\n  \"id\" TEXT PRIMARY KEY NOT NULL,\n  \"linkId\" TEXT NOT NULL,\n  \"mountPointId\" TEXT NOT NULL,\n  \"chunkIndex\" REAL NOT NULL,\n  \"content\" TEXT NOT NULL,\n  \"tokenCount\" REAL NOT NULL,\n  \"headingContext\" TEXT,\n  \"embedding\" TEXT,\n  \"createdAt\" TEXT NOT NULL,\n  \"updatedAt\" TEXT NOT NULL\n)"
+        },
+        {
+          "type": "index",
+          "name": "idx_doc_mount_chunks_createdAt",
+          "table": "doc_mount_chunks",
+          "sql": "CREATE INDEX \"idx_doc_mount_chunks_createdAt\" ON \"doc_mount_chunks\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_doc_mount_chunks_linkId",
+          "table": "doc_mount_chunks",
+          "sql": "CREATE INDEX \"idx_doc_mount_chunks_linkId\" ON \"doc_mount_chunks\" (\"linkId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_doc_mount_chunks_mp",
+          "table": "doc_mount_chunks",
+          "sql": "CREATE INDEX \"idx_doc_mount_chunks_mp\" ON \"doc_mount_chunks\" (\"mountPointId\")"
+        },
+        {
+          "type": "table",
+          "name": "doc_mount_documents",
+          "table": "doc_mount_documents",
+          "sql": "CREATE TABLE \"doc_mount_documents\" (\n  \"id\" TEXT PRIMARY KEY NOT NULL,\n  \"fileId\" TEXT NOT NULL,\n  \"content\" TEXT NOT NULL,\n  \"contentSha256\" TEXT NOT NULL,\n  \"plainTextLength\" REAL NOT NULL,\n  \"createdAt\" TEXT NOT NULL,\n  \"updatedAt\" TEXT NOT NULL\n)"
+        },
+        {
+          "type": "index",
+          "name": "idx_doc_mount_documents_createdAt",
+          "table": "doc_mount_documents",
+          "sql": "CREATE INDEX \"idx_doc_mount_documents_createdAt\" ON \"doc_mount_documents\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_doc_mount_documents_fileId",
+          "table": "doc_mount_documents",
+          "sql": "CREATE UNIQUE INDEX \"idx_doc_mount_documents_fileId\" ON \"doc_mount_documents\" (\"fileId\")"
+        },
+        {
+          "type": "table",
+          "name": "doc_mount_blobs",
+          "table": "doc_mount_blobs",
+          "sql": "CREATE TABLE \"doc_mount_blobs\" (\n          \"id\" TEXT PRIMARY KEY,\n          \"fileId\" TEXT NOT NULL,\n          \"sha256\" TEXT NOT NULL,\n          \"sizeBytes\" INTEGER NOT NULL,\n          \"storedMimeType\" TEXT NOT NULL,\n          \"data\" BLOB NOT NULL,\n          \"createdAt\" TEXT NOT NULL,\n          \"updatedAt\" TEXT NOT NULL,\n          FOREIGN KEY (\"fileId\") REFERENCES \"doc_mount_files\" (\"id\") ON DELETE CASCADE\n        )"
+        },
+        {
+          "type": "index",
+          "name": "idx_doc_mount_blobs_fileId",
+          "table": "doc_mount_blobs",
+          "sql": "CREATE UNIQUE INDEX \"idx_doc_mount_blobs_fileId\" ON \"doc_mount_blobs\" (\"fileId\")"
+        },
+        {
+          "type": "table",
+          "name": "doc_mount_link_aliases",
+          "table": "doc_mount_link_aliases",
+          "sql": "CREATE TABLE \"doc_mount_link_aliases\" (\n    \"legacyFileId\" TEXT PRIMARY KEY,\n    \"linkId\" TEXT NOT NULL,\n    \"matchedBy\" TEXT NOT NULL,\n    \"createdAt\" TEXT NOT NULL\n  )"
+        },
+        {
+          "type": "index",
+          "name": "idx_doc_mount_link_aliases_link",
+          "table": "doc_mount_link_aliases",
+          "sql": "CREATE INDEX \"idx_doc_mount_link_aliases_link\"\n    ON \"doc_mount_link_aliases\" (\"linkId\")"
+        },
+        {
+          "type": "table",
+          "name": "doc_mount_link_meta",
+          "table": "doc_mount_link_meta",
+          "sql": "CREATE TABLE \"doc_mount_link_meta\" (\n    \"linkId\" TEXT PRIMARY KEY,\n    \"category\" TEXT NOT NULL,\n    \"source\" TEXT NOT NULL,\n    \"width\" INTEGER,\n    \"height\" INTEGER,\n    \"generationPrompt\" TEXT,\n    \"generationModel\" TEXT,\n    \"generationRevisedPrompt\" TEXT,\n    \"generationKey\" TEXT,\n    \"generationModeration\" TEXT,\n    \"tags\" TEXT NOT NULL DEFAULT '[]',\n    \"refiledFromFolder\" TEXT,\n    \"createdAt\" TEXT NOT NULL,\n    \"updatedAt\" TEXT NOT NULL\n  )"
+        },
+        {
+          "type": "index",
+          "name": "idx_doc_mount_link_meta_generationKey",
+          "table": "doc_mount_link_meta",
+          "sql": "CREATE INDEX \"idx_doc_mount_link_meta_generationKey\"\n    ON \"doc_mount_link_meta\" (\"generationKey\") WHERE \"generationKey\" IS NOT NULL"
+        },
+        {
+          "type": "table",
+          "name": "doc_mount_link_subjects",
+          "table": "doc_mount_link_subjects",
+          "sql": "CREATE TABLE \"doc_mount_link_subjects\" (\n    \"linkId\" TEXT NOT NULL,\n    \"subjectId\" TEXT NOT NULL,\n    \"createdAt\" TEXT NOT NULL,\n    PRIMARY KEY (\"linkId\", \"subjectId\")\n  )"
+        },
+        {
+          "type": "index",
+          "name": "idx_doc_mount_link_subjects_subject",
+          "table": "doc_mount_link_subjects",
+          "sql": "CREATE INDEX \"idx_doc_mount_link_subjects_subject\"\n    ON \"doc_mount_link_subjects\" (\"subjectId\")"
+        },
+        {
+          "type": "table",
+          "name": "project_doc_mount_links",
+          "table": "project_doc_mount_links",
+          "sql": "CREATE TABLE \"project_doc_mount_links\" (\n  \"id\" TEXT PRIMARY KEY NOT NULL,\n  \"projectId\" TEXT NOT NULL,\n  \"mountPointId\" TEXT NOT NULL,\n  \"createdAt\" TEXT NOT NULL,\n  \"updatedAt\" TEXT NOT NULL\n)"
+        },
+        {
+          "type": "index",
+          "name": "idx_project_doc_mount_links_createdAt",
+          "table": "project_doc_mount_links",
+          "sql": "CREATE INDEX \"idx_project_doc_mount_links_createdAt\" ON \"project_doc_mount_links\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_project_doc_mount_links_proj_mp",
+          "table": "project_doc_mount_links",
+          "sql": "CREATE UNIQUE INDEX \"idx_project_doc_mount_links_proj_mp\" ON \"project_doc_mount_links\" (\"projectId\", \"mountPointId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_project_doc_mount_links_mountPointId",
+          "table": "project_doc_mount_links",
+          "sql": "CREATE INDEX \"idx_project_doc_mount_links_mountPointId\" ON \"project_doc_mount_links\" (\"mountPointId\")"
+        },
+        {
+          "type": "table",
+          "name": "group_doc_mount_links",
+          "table": "group_doc_mount_links",
+          "sql": "CREATE TABLE \"group_doc_mount_links\" (\n  \"id\" TEXT PRIMARY KEY NOT NULL,\n  \"groupId\" TEXT NOT NULL,\n  \"mountPointId\" TEXT NOT NULL,\n  \"createdAt\" TEXT NOT NULL,\n  \"updatedAt\" TEXT NOT NULL\n)"
+        },
+        {
+          "type": "index",
+          "name": "idx_group_doc_mount_links_createdAt",
+          "table": "group_doc_mount_links",
+          "sql": "CREATE INDEX \"idx_group_doc_mount_links_createdAt\" ON \"group_doc_mount_links\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_group_doc_mount_links_group_mount",
+          "table": "group_doc_mount_links",
+          "sql": "CREATE UNIQUE INDEX \"idx_group_doc_mount_links_group_mount\" ON \"group_doc_mount_links\" (\"groupId\", \"mountPointId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_group_doc_mount_links_mountPointId",
+          "table": "group_doc_mount_links",
+          "sql": "CREATE INDEX \"idx_group_doc_mount_links_mountPointId\" ON \"group_doc_mount_links\" (\"mountPointId\")"
+        },
+        {
+          "type": "table",
+          "name": "group_character_members",
+          "table": "group_character_members",
+          "sql": "CREATE TABLE \"group_character_members\" (\n  \"id\" TEXT PRIMARY KEY NOT NULL,\n  \"groupId\" TEXT NOT NULL,\n  \"characterId\" TEXT NOT NULL,\n  \"createdAt\" TEXT NOT NULL,\n  \"updatedAt\" TEXT NOT NULL\n)"
+        },
+        {
+          "type": "index",
+          "name": "idx_group_character_members_createdAt",
+          "table": "group_character_members",
+          "sql": "CREATE INDEX \"idx_group_character_members_createdAt\" ON \"group_character_members\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_group_character_members_group_char",
+          "table": "group_character_members",
+          "sql": "CREATE UNIQUE INDEX \"idx_group_character_members_group_char\" ON \"group_character_members\" (\"groupId\", \"characterId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_group_character_members_characterId",
+          "table": "group_character_members",
+          "sql": "CREATE INDEX \"idx_group_character_members_characterId\" ON \"group_character_members\" (\"characterId\")"
+        }
+      ]
+    },
+    "llmLogs": {
+      "userVersion": 0,
+      "objects": [
+        {
+          "type": "table",
+          "name": "llm_logs",
+          "table": "llm_logs",
+          "sql": "CREATE TABLE \"llm_logs\" (\n  \"id\" TEXT PRIMARY KEY,\n  \"userId\" TEXT NOT NULL,\n  \"type\" TEXT NOT NULL,\n  \"messageId\" TEXT,\n  \"chatId\" TEXT,\n  \"characterId\" TEXT,\n  \"provider\" TEXT NOT NULL,\n  \"modelName\" TEXT NOT NULL,\n  \"request\" TEXT NOT NULL,\n  \"response\" TEXT NOT NULL,\n  \"usage\" TEXT,\n  \"cacheUsage\" TEXT,\n  \"requestHashes\" TEXT,\n  \"durationMs\" INTEGER,\n  \"createdAt\" TEXT NOT NULL,\n  \"updatedAt\" TEXT NOT NULL\n, \"rawProviderUsage\" TEXT DEFAULT NULL, \"autonomousRunId\" TEXT DEFAULT NULL, \"connectionProfileId\" TEXT DEFAULT NULL, \"imageProfileId\" TEXT DEFAULT NULL, \"storytellerRoundId\" TEXT DEFAULT NULL)"
+        },
+        {
+          "type": "index",
+          "name": "idx_llm_logs_userId",
+          "table": "llm_logs",
+          "sql": "CREATE INDEX \"idx_llm_logs_userId\" ON \"llm_logs\" (\"userId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_llm_logs_chatId",
+          "table": "llm_logs",
+          "sql": "CREATE INDEX \"idx_llm_logs_chatId\" ON \"llm_logs\" (\"chatId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_llm_logs_createdAt",
+          "table": "llm_logs",
+          "sql": "CREATE INDEX \"idx_llm_logs_createdAt\" ON \"llm_logs\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_llm_logs_type",
+          "table": "llm_logs",
+          "sql": "CREATE INDEX \"idx_llm_logs_type\" ON \"llm_logs\" (\"type\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_llm_logs_autonomousRunId",
+          "table": "llm_logs",
+          "sql": "CREATE INDEX \"idx_llm_logs_autonomousRunId\" ON \"llm_logs\" (\"autonomousRunId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_llm_logs_connectionProfileId",
+          "table": "llm_logs",
+          "sql": "CREATE INDEX \"idx_llm_logs_connectionProfileId\" ON \"llm_logs\" (\"connectionProfileId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_llm_logs_imageProfileId",
+          "table": "llm_logs",
+          "sql": "CREATE INDEX \"idx_llm_logs_imageProfileId\" ON \"llm_logs\" (\"imageProfileId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_llm_logs_storytellerRoundId",
+          "table": "llm_logs",
+          "sql": "CREATE INDEX \"idx_llm_logs_storytellerRoundId\" ON \"llm_logs\" (\"storytellerRoundId\")"
+        },
+        {
+          "type": "table",
+          "name": "log_entries",
+          "table": "log_entries",
+          "sql": "CREATE TABLE \"log_entries\" (\n  \"id\" TEXT PRIMARY KEY NOT NULL,\n  \"message\" TEXT NOT NULL,\n  \"chatId\" TEXT NOT NULL,\n  \"characterId\" TEXT,\n  \"createdAt\" TEXT NOT NULL,\n  \"updatedAt\" TEXT NOT NULL\n)"
+        },
+        {
+          "type": "index",
+          "name": "idx_log_entries_createdAt",
+          "table": "log_entries",
+          "sql": "CREATE INDEX \"idx_log_entries_createdAt\" ON \"log_entries\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_log_entries_chatId",
+          "table": "log_entries",
+          "sql": "CREATE INDEX idx_log_entries_chatId ON log_entries (\"chatId\", \"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_log_entries_characterId",
+          "table": "log_entries",
+          "sql": "CREATE INDEX idx_log_entries_characterId ON log_entries (\"characterId\", \"createdAt\" DESC)"
+        }
+      ]
+    }
+  }
+}

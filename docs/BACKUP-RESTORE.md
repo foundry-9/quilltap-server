@@ -6,11 +6,11 @@ Quilltap stores application data in **SQLite** and files on the **local filesyst
 
 ## Built-in Backup & Restore (Recommended)
 
-Quilltap includes a built-in backup and restore system accessible from the **System** tab in **Settings** (`/settings?tab=system`).
+Quilltap includes a built-in backup and restore system on the **Backup & Restore** card of **Settings** → **Data & Maintenance** (`/settings?section=backup-restore`).
 
 ### Using the UI
 
-1. Navigate to **Tools** from the dashboard or sidebar
+1. Open **Settings**, then the **Data & Maintenance** group, and find the **Backup & Restore** card
 2. Click **Create Backup** to export your data as a downloadable ZIP file
 3. Click **Restore from Backup** to import data from a previously downloaded ZIP file
 
@@ -35,9 +35,15 @@ The backup creates a ZIP file containing:
 - LLM request/response logs
 - Plugin configurations (per-plugin settings)
 - Provider model cache
-- Chat settings (the per-user display/behaviour settings record)
-- Instance settings (every `instance_settings` key/value row, including the
-  mount-point ids that runtime routing depends on)
+- Instance settings (every `instance_settings` key/value row: the display and
+  chat preferences, which until 4.17 were a separate chat-settings record, and
+  the mount-point ids that runtime routing depends on). A replace restore
+  writes them all. An **Import as New Data** restore writes the preferences
+  and settings by its own rules, and of the instance's internal state keys
+  (one-time markers, maintenance stamps, the workspace id) writes only the
+  three store pointers, remapped to the restored stores (4.20); the receiving
+  instance keeps its own state. An older backup's chat-settings record is
+  folded into these keys on restore.
 - Text replacement rules (the global find→replace list)
 - Folder structure
 

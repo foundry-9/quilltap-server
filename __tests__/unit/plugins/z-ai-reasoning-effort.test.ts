@@ -8,7 +8,7 @@
  * body we capture from the mocked OpenAI client).
  */
 
-import { ZAIProvider, supportsReasoningEffort } from '@/plugins/dist/qtap-plugin-z-ai/provider';
+import { ZAIProvider, supportsReasoningEffort, alwaysThinks } from '@/plugins/dist/qtap-plugin-z-ai/provider';
 
 // Mock the OpenAI SDK so sendMessage hits a stub we can inspect.
 jest.mock('openai', () => {
@@ -120,5 +120,63 @@ describe('applyProfileParameters reasoning_effort behavior', () => {
       profileParameters: { reasoning_effort: 'minimal' },
     });
     expect(body.reasoning_effort).toBe('minimal');
+  });
+});
+
+describe('always-thinking models (glm-5.3-flash)', () => {
+  it.each([
+    ['glm-5.3-flash', true],
+    ['GLM-5.3-Flash', true],
+    ['glm-5.3-flash-0918', true],
+    ['glm-5.3', false],
+    ['glm-5.3-flashx', false],
+    ['glm-5.2', false],
+    ['glm-4.6v-flashx', false],
+  ])('alwaysThinks(%s) -> %s', (model, expected) => {
+    expect(alwaysThinks(model)).toBe(expected);
+  });
+
+  it('drops thinking: disabled and applies the high default', async () => {
+    const body = await captureBody({
+      model: 'glm-5.3-flash',
+      profileParameters: { thinking: 'disabled' },
+    });
+    expect(body.thinking).toBeUndefined();
+    expect(body.reasoning_effort).toBe('high');
+  });
+
+  it('raises a minimal effort to low', async () => {
+    const body = await captureBody({
+      model: 'glm-5.3-flash',
+      profileParameters: { thinking: '', reasoning_effort: 'minimal' },
+    });
+    expect(body.reasoning_effort).toBe('low');
+  });
+
+  it('raises minimal to low even with thinking disabled', async () => {
+    const body = await captureBody({
+      model: 'glm-5.3-flash',
+      profileParameters: { thinking: 'disabled', reasoning_effort: 'minimal' },
+    });
+    expect(body.thinking).toBeUndefined();
+    expect(body.reasoning_effort).toBe('low');
+  });
+
+  it('leaves enabled thinking and explicit effort alone', async () => {
+    const body = await captureBody({
+      model: 'glm-5.3-flash',
+      profileParameters: { thinking: 'enabled', reasoning_effort: 'max' },
+    });
+    expect(body.thinking).toEqual({ type: 'enabled' });
+    expect(body.reasoning_effort).toBe('max');
+  });
+
+  it('still lets other models disable thinking', async () => {
+    const body = await captureBody({
+      model: 'glm-5.3',
+      profileParameters: { thinking: 'disabled' },
+    });
+    expect(body.thinking).toEqual({ type: 'disabled' });
+    expect(body.reasoning_effort).toBeUndefined();
   });
 });

@@ -16,16 +16,23 @@ import {
   sqliteTableExists,
   getSQLiteTableColumns,
 } from '../lib/database-utils';
+import { columnRetiredBy } from '../lib/retired-columns';
 
 export const addProjectDefaultImageProfileMigration: Migration = {
   id: 'add-project-default-image-profile-v1',
   description: 'Add defaultImageProfileId field to projects table',
-  introducedInVersion: '4.3.0',
+  introducedInVersion: '4.2.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {
     if (!isSQLiteBackend()) return false;
     if (!sqliteTableExists('projects')) return false;
+
+    // `projects.defaultImageProfileId` was dropped by cutover-projects-to-store-v1. Once that is recorded the
+    // column is gone on purpose, and "missing" no longer means "add it" (#746).
+    if (columnRetiredBy('cutover-projects-to-store-v1', 'add-project-default-image-profile-v1', 'projects.defaultImageProfileId')) {
+      return false;
+    }
     const columns = getSQLiteTableColumns('projects');
     return !columns.some(col => col.name === 'defaultImageProfileId');
   },

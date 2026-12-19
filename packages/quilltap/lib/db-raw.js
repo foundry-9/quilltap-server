@@ -1,9 +1,7 @@
 'use strict';
 
 /**
- * Raw database access: `db sql`, `db tables`, `db count` and `db repl`. (Their
- * 4.16 spellings, `db "<SQL>"`, `db --tables`, `db --count`, `db --repl`, are
- * hidden aliases: lib/cli/aliases.js.)
+ * Raw database access: `db sql`, `db tables`, `db count` and `db repl`.
  *
  * A statement that reads runs on a read-only connection. One that changes
  * anything is destructive (spec 4.17 CLI surface, §5.5): it holds the

@@ -13,6 +13,8 @@
 
 import type { Migration, MigrationResult } from '../types';
 import { logger } from '../lib/logger';
+import { reportProgress } from '../lib/progress';
+import { forEachPageByRowid } from '../lib/paged-rows';
 import {
   isSQLiteBackend,
   getSQLiteDatabase,
@@ -26,6 +28,9 @@ function embeddingToBlob(embedding: number[]): Buffer {
   const float32 = new Float32Array(embedding);
   return Buffer.from(float32.buffer, float32.byteOffset, float32.byteLength);
 }
+
+/** Rows read, and written in one transaction, at a time. */
+const PAGE_SIZE = 500;
 
 export const fixTextEmbeddingsAfterUpdateMigration: Migration = {
   id: 'fix-text-embeddings-after-update-v1',
@@ -71,23 +76,26 @@ export const fixTextEmbeddingsAfterUpdateMigration: Migration = {
     try {
       const db = getSQLiteDatabase();
 
+      // Both tables are read a page at a time. Each used to be read whole,
+      // every text embedding in memory at once, before the first write (#747).
+      const textCount = (table: string): number =>
+        (db.prepare(`SELECT COUNT(*) AS count FROM "${table}" WHERE embedding IS NOT NULL AND typeof(embedding) = 'text'`)
+          .get() as { count: number }).count;
+
       // Convert memories.embedding TEXT → BLOB
       if (sqliteTableExists('memories')) {
-        const textRows = db.prepare(
-          `SELECT id, embedding FROM memories WHERE embedding IS NOT NULL AND typeof(embedding) = 'text'`
-        ).all() as { id: string; embedding: string }[];
-
-        if (textRows.length > 0) {
+        const total = textCount('memories');
+        if (total > 0) {
           logger.info('Converting memory embeddings from TEXT back to BLOB', {
             context: 'migrations.fix-text-embeddings-after-update',
-            count: textRows.length,
+            count: total,
           });
 
           const updateStmt = db.prepare(
             `UPDATE memories SET embedding = ? WHERE id = ?`
           );
 
-          const batchUpdate = db.transaction((batch: typeof textRows) => {
+          const batchUpdate = db.transaction((batch: Array<{ id: string; embedding: string }>) => {
             for (const row of batch) {
               try {
                 const embedding = JSON.parse(row.embedding) as number[];
@@ -110,30 +118,33 @@ export const fixTextEmbeddingsAfterUpdateMigration: Migration = {
             }
           });
 
-          for (let i = 0; i < textRows.length; i += 500) {
-            const batch = textRows.slice(i, i + 500);
-            batchUpdate(batch);
-          }
+          let examined = 0;
+          forEachPageByRowid<{ id: string; embedding: string }>(
+            db,
+            { table: 'memories', columns: 'id, embedding', where: `embedding IS NOT NULL AND typeof(embedding) = 'text'`, pageSize: PAGE_SIZE },
+            (batch) => {
+              batchUpdate(batch);
+              examined += batch.length;
+              reportProgress(examined, total, 'memories');
+            },
+          );
         }
       }
 
       // Convert vector_entries.embedding TEXT → BLOB
       if (sqliteTableExists('vector_entries')) {
-        const textRows = db.prepare(
-          `SELECT id, embedding FROM vector_entries WHERE typeof(embedding) = 'text'`
-        ).all() as { id: string; embedding: string }[];
-
-        if (textRows.length > 0) {
+        const total = textCount('vector_entries');
+        if (total > 0) {
           logger.info('Converting vector_entries embeddings from TEXT back to BLOB', {
             context: 'migrations.fix-text-embeddings-after-update',
-            count: textRows.length,
+            count: total,
           });
 
           const updateStmt = db.prepare(
             `UPDATE vector_entries SET embedding = ? WHERE id = ?`
           );
 
-          const batchUpdate = db.transaction((batch: typeof textRows) => {
+          const batchUpdate = db.transaction((batch: Array<{ id: string; embedding: string }>) => {
             for (const row of batch) {
               try {
                 const embedding = JSON.parse(row.embedding) as number[];
@@ -151,10 +162,16 @@ export const fixTextEmbeddingsAfterUpdateMigration: Migration = {
             }
           });
 
-          for (let i = 0; i < textRows.length; i += 500) {
-            const batch = textRows.slice(i, i + 500);
-            batchUpdate(batch);
-          }
+          let examined = 0;
+          forEachPageByRowid<{ id: string; embedding: string }>(
+            db,
+            { table: 'vector_entries', columns: 'id, embedding', where: `typeof(embedding) = 'text'`, pageSize: PAGE_SIZE },
+            (batch) => {
+              batchUpdate(batch);
+              examined += batch.length;
+              reportProgress(examined, total, 'vector entries');
+            },
+          );
         }
       }
 

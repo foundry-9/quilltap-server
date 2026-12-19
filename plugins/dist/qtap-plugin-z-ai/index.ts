@@ -122,7 +122,7 @@ const optionsSchema: ProviderOptionsSchema = {
           type: 'enum',
           default: '',
           helpText:
-            "A dial for how hard glm-5.2 cogitates before it speaks (thinking must be lit; lesser models pay it no heed). Minimal all but silences the rumination; High and Max open the throttle — and mind that low and medium quietly fold up to High, xhigh up to Max. Leave it at (model default) and glm-5.2 still sets to High of its own accord, sparing you the API's spendthrift Max.",
+            "A dial for how hard glm-5.2 cogitates before it speaks (thinking must be lit; lesser models pay it no heed). Minimal all but silences the rumination; High and Max open the throttle — and mind that low and medium quietly fold up to High, xhigh up to Max. Leave it at (model default) and glm-5.2 still sets to High of its own accord, sparing you the API's spendthrift Max. glm-5.3-flash will not be talked out of thinking at all: Disabled thinking is quietly ignored for it, and Minimal is raised to Low.",
           enumValues: [
             { value: '', label: '(model default)' },
             { value: 'minimal', label: 'Minimal' },

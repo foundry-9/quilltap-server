@@ -21,7 +21,7 @@ import {
 export const addUncensoredImageDescriptionProfileFieldMigration: Migration = {
   id: 'add-uncensored-image-description-profile-field-v1',
   description: 'Add uncensoredImageDescriptionProfileId field to chat_settings table',
-  introducedInVersion: '2.9.0',
+  introducedInVersion: '4.4.0',
   dependsOn: ['sqlite-initial-schema-v1'],
 
   async shouldRun(): Promise<boolean> {

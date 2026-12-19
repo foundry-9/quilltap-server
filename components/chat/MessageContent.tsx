@@ -9,8 +9,8 @@ import { normalizeMathDelimiters } from '@/lib/markdown/math'
 import { shouldCurlQuotes } from '@/lib/markdown/typography'
 import { remarkPluginsFor } from '@/lib/markdown/remark-plugins'
 import { CodeBlockWithCopy } from '@/components/chat/CodeBlockWithCopy'
-import { DiagramBlock } from '@/components/chat/diagrams/DiagramBlock'
-import { diagramEngineFor, type DiagramStyle } from '@/lib/markdown/diagrams'
+import { readCodeFence, renderDiagramFence } from '@/components/chat/diagrams/DiagramFence'
+import type { DiagramStyle } from '@/lib/markdown/diagrams'
 import type { Components } from 'react-markdown'
 import type { RenderingPattern, DialogueDetection } from '@/lib/schemas/template.types'
 import {
@@ -329,30 +329,12 @@ export default function MessageContent({
     // Fenced code blocks - handled by pre component since they're <pre><code>
     // This ensures ALL fenced code blocks get block styling, regardless of language
     pre({ children }) {
-      // Extract the code element's props from children
-      const codeElement = children as any
-      const className = codeElement?.props?.className || ''
-      const codeChildren = codeElement?.props?.children
-
-      const match = /language-(\w+)/.exec(className)
-      const language = match ? match[1] : 'text'
-      const codeString = typeof codeChildren === 'string' || typeof codeChildren === 'number'
-        ? String(codeChildren)
-        : ''
-
-      const diagramEngine = diagramStyle ? diagramEngineFor(language) : null
-      if (diagramStyle && diagramEngine) {
-        return (
-          <DiagramBlock
-            engine={diagramEngine}
-            language={language}
-            source={codeString.replace(/\n$/, '')}
-            style={diagramStyle}
-            streaming={diagramsStreaming}
-          />
-        )
+      if (diagramStyle) {
+        const diagram = renderDiagramFence(children, { style: diagramStyle, streaming: diagramsStreaming })
+        if (diagram) return diagram
       }
 
+      const { language, code: codeString } = readCodeFence(children)
       return <CodeBlockWithCopy code={codeString} language={language} />
     },
     // Inline code only (not wrapped in pre)
