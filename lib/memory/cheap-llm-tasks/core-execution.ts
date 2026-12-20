@@ -4,7 +4,8 @@
 
 import { createLLMProvider } from '@/lib/llm'
 import { computeHardInputLimit } from '@/lib/llm/model-context-data'
-import { estimateInputTokens } from '@/lib/llm/output-ceiling'
+import { estimateInputTokens, resolveLearnedContextWindow } from '@/lib/llm/output-ceiling'
+import { recordWindowSkip } from '@/lib/llm/window-skips'
 import { withReasoningHeadroom } from '@/lib/llm/reasoning-headroom'
 import type { LLMMessage, LLMParams, LLMResponse, StreamChunk } from '@/lib/llm/base'
 import { buildCharacterCacheKey } from '@/lib/llm/cache-key'
@@ -467,12 +468,30 @@ async function sendToProvider(
     selection.baseUrl
   )
 
-  // A prompt larger than the model's stated window is not sent (#770): a
-  // lenient local server would cut the front off it, instructions first, and
-  // answer from what was left.
-  if (selection.contextWindow) {
+  // A prompt larger than the model's window is not sent (#770): a lenient
+  // local server would cut the front off it, instructions first, and answer
+  // from what was left. The window is the one the selection states (Max
+  // Context, or for Ollama the window it is loaded with); failing that, the
+  // one the provider's live catalog gives for the model (#772). A table's
+  // guess is never grounds to refuse background work.
+  let contextWindow = selection.contextWindow
+  let windowSource: 'profile' | 'live-catalog' = 'profile'
+  if (!contextWindow) {
+    const learned = await resolveLearnedContextWindow(selection.provider, selection.modelName, apiKey, selection.baseUrl)
+    if (learned) {
+      contextWindow = learned
+      windowSource = 'live-catalog'
+    }
+    logger.debug('[CheapLLM] Selection states no context window; asked the live catalog', {
+      taskType,
+      provider: selection.provider,
+      model: selection.modelName,
+      learned,
+    })
+  }
+  if (contextWindow) {
     const estimatedInputTokens = estimateInputTokens({ messages, model: selection.modelName })
-    const hardInputLimit = computeHardInputLimit(selection.contextWindow)
+    const hardInputLimit = computeHardInputLimit(contextWindow)
     if (estimatedInputTokens > hardInputLimit) {
       logger.warn('[CheapLLM] Task prompt does not fit the model context window; not sent', {
         taskType,
@@ -483,10 +502,21 @@ async function sendToProvider(
         connectionProfileId: selection.connectionProfileId ?? null,
         estimatedInputTokens,
         hardInputLimit,
-        contextWindow: selection.contextWindow,
+        contextWindow,
+        windowSource,
+      })
+      // Collected by whoever ran the work, and told to the operator once.
+      recordWindowSkip({
+        chatId,
+        taskType: taskType ?? null,
+        provider: selection.provider,
+        modelName: selection.modelName,
+        connectionProfileId: selection.connectionProfileId ?? null,
+        estimatedInputTokens,
+        contextWindow,
       })
       const error = new Error(
-        `The ${taskType ?? 'background'} prompt (about ${estimatedInputTokens} tokens) does not fit ${selection.modelName}'s context window (${selection.contextWindow} tokens), so it was not sent.`
+        `The ${taskType ?? 'background'} prompt (about ${estimatedInputTokens} tokens) does not fit ${selection.modelName}'s context window (${contextWindow} tokens), so it was not sent.`
       )
       error.name = 'ContextWindowExceededError'
       throw error

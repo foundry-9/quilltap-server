@@ -53,6 +53,34 @@ export interface ConnectionProfileCreatedResponse {
 export interface ConnectionProfileDeletedResponse {
   success: true;
 }
+/** Where a profile's context window in force came from. */
+export type ContextWindowInForceSource =
+  /** An explicit `num_ctx` in an Ollama profile's parameters. */
+  | 'num-ctx'
+  /** The profile's Max Context. */
+  | 'max-context'
+  /** Learned from the Ollama server: a Modelfile `num_ctx`, the window it loads the model with, or the 8,192 floor. */
+  | 'server-modelfile' | 'server-loaded' | 'server-floor'
+  /** An Ollama profile whose server has not been asked yet. */
+  | 'server-unasked'
+  /** A model table (the plugin's or the host's). */
+  | 'model-table'
+  /** A default for the provider: the model is in no table. */
+  | 'provider-default';
+
+/** The window a profile's requests are budgeted against, and where it came from. */
+export interface ContextWindowInForce {
+  contextWindow: number;
+  source: ContextWindowInForceSource;
+  /** One sentence for the profile form. */
+  description: string;
+}
+
+/**
+ * `GET /api/v1/connection-profiles/[id]?action=context-window`
+ * (`describeContextWindow`, `lib/llm/model-context-data.ts`).
+ */
+export type ConnectionProfileContextWindowResponse = ContextWindowInForce;
 
 // Image profiles: one profile flat.
 export type ImageProfileListRow = ProfileRow<ImageProfile> & { matchingTags?: Tag[]; matchingTagCount?: number };

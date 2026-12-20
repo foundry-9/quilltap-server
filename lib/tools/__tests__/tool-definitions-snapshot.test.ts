@@ -105,6 +105,9 @@ import { webSearchToolDefinition } from '../web-search-tool'
 import { whisperToolDefinition } from '../whisper-tool'
 import { BUILT_IN_TOOL_EFFECTS, effectOfToolCall, isComputedToolEffect, TOOL_EFFECTS } from '../effects'
 import { BUILT_IN_TOOL_PICKER } from '../tool-picker'
+import { countToolSchemaTokens } from '@/lib/tokens/token-counter'
+import { fitToolsToBudget } from '../tool-budget'
+import { getRecommendedContextAllocation } from '@/lib/llm/model-context-data'
 
 const ALL_TOOLS = {
   askCarina: askCarinaToolDefinition,
@@ -333,4 +336,55 @@ describe('tool definitions: declared effects', () => {
       }
     })
   }
+})
+
+describe('tool definitions: schema size', () => {
+  // Every schema is sent on every request and counts against the model's
+  // window, so a description that grows costs every turn. These are ceilings,
+  // not targets: lower one when a schema is trimmed, and raise one only with a
+  // reason worth its tokens on an 8K model.
+  const DEFAULT_CEILING = 800
+  const NAMED_CEILINGS: Record<string, number> = {
+    self_inventory: 2050,
+    wardrobe_create: 1600,
+    theme_propose: 1400,
+    generate_image: 1100,
+    wardrobe_update: 1100,
+  }
+  /** All the definitions together (the three `search` variants included). */
+  const TOTAL_CEILING = 40_500
+
+  const sizes = Object.entries(ALL_TOOLS).map(([key, tool]) => ({
+    key,
+    name: tool.function.name,
+    tokens: countToolSchemaTokens([tool]),
+  }))
+
+  it('no tool costs more than its ceiling', () => {
+    const over = sizes
+      .filter(({ name, tokens }) => tokens > (NAMED_CEILINGS[name] ?? DEFAULT_CEILING))
+      .map(({ key, name, tokens }) => `${key} (${name}): ${tokens} > ${NAMED_CEILINGS[name] ?? DEFAULT_CEILING}`)
+    expect(over).toEqual([])
+  })
+
+  it('a named ceiling names a declared tool that needs it', () => {
+    for (const [name, ceiling] of Object.entries(NAMED_CEILINGS)) {
+      const largest = Math.max(0, ...sizes.filter((size) => size.name === name).map((size) => size.tokens))
+      expect({ name, needed: largest > DEFAULT_CEILING, ceiling: ceiling > DEFAULT_CEILING }).toEqual({ name, needed: true, ceiling: true })
+    }
+  })
+
+  it('the definitions together stay under their ceiling', () => {
+    expect(countToolSchemaTokens(Object.values(ALL_TOOLS))).toBeLessThanOrEqual(TOTAL_CEILING)
+  })
+
+  it('an 8K model holds search, whisper and dice together', () => {
+    const budget = getRecommendedContextAllocation('OLLAMA', 'an-unlisted-model', { maxContext: 8192 }).toolSchemas
+    const fitted = fitToolsToBudget(
+      [searchScriptoriumToolDefinition, whisperToolDefinition, rngToolDefinition, stateToolDefinition, imageGenerationToolDefinition],
+      budget,
+    )
+    const kept = fitted.kept.map((tool) => tool.function.name)
+    expect(kept).toEqual(expect.arrayContaining(['search', 'whisper', 'rng']))
+  })
 })

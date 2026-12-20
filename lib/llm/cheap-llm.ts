@@ -123,29 +123,23 @@ export interface CheapLLMSelection {
  * utility calls (auto-configure, wizards, optimizer, greeting, …) — so a
  * profile's "reasoning off" setting takes effect uniformly.
  *
- * For Ollama profiles this also sets `num_ctx`, on every request. Ollama
+ * For an Ollama profile that states a window this also sets `num_ctx`. Ollama
  * loads a model with the window the request names, and with its own default
- * (typically far below the model's capability) when it names none, so without
- * this the budgeter sizes prompts against one window while the server
- * silently truncates at another. The figure is `resolveContextWindow`'s, the
- * same one every budget reads: an explicit `num_ctx` already in the parameters
- * blob, else the profile's Max Context, else a modest default
- * (`OLLAMA_UNSTATED_CONTEXT_WINDOW`).
+ * when it names none, so without it the budgeter sizes prompts against one
+ * window while the server truncates at another. An explicit `num_ctx` already
+ * in the parameters blob stands; else the profile's Max Context is sent. A
+ * profile that states neither sends none from here: the provider door
+ * (`fillOllamaNumCtx`, `lib/llm/ollama-window.ts`) asks the server what it
+ * would load and puts that on the request, and `resolveContextWindow` budgets
+ * with the same figure (#778).
  */
 export function profileParams(
   profile: Pick<ConnectionProfile, 'provider' | 'parameters'> & { maxContext?: number | null; modelName?: string }
 ): Record<string, unknown> | undefined {
   const params = profile.parameters
   const base = params && typeof params === 'object' ? (params as Record<string, unknown>) : undefined
-  if (profile.provider === 'OLLAMA' && base?.num_ctx == null) {
-    const numCtx = resolveContextWindow(profile.provider, profile.modelName ?? '', profile)
-    if (profile.maxContext == null || profile.maxContext <= 0) {
-      logger.debug('[CheapLLM] Ollama profile states no Max Context; asking for the default window', {
-        modelName: profile.modelName,
-        numCtx,
-      })
-    }
-    return { ...(base ?? {}), num_ctx: numCtx }
+  if (profile.provider === 'OLLAMA' && base?.num_ctx == null && profile.maxContext != null && profile.maxContext > 0) {
+    return { ...(base ?? {}), num_ctx: profile.maxContext }
   }
   return base
 }

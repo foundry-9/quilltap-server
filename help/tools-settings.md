@@ -38,6 +38,7 @@ Each group shows how many of its tools are on, for example (3/5). Each row has a
 - An **unticked** box means it is off.
 - A **partly filled** group box means some of its tools are on.
 - A tool that cannot work in this chat is greyed out, marked "(unavailable)", and shows the reason underneath. You cannot switch it on until the reason is fixed.
+- A tool marked "(no room)" is switched on, but was left out of a character's last turn because the model's context window (the amount of text it can read at once) was too small for the whole list. The line underneath names the character, the model and the window. The mark reflects turns taken since Quilltap last started. See "Small models get a shorter tool list" in [Tools](tools.md).
 
 Every tool a character can be offered is on this list, with a few exceptions: tools that belong only to the Brahma Console, Calliope or the Scenario Builder, a context-expansion safety valve, agent mode's final-response tool, and a few document tools Quilltap keeps in reserve.
 
@@ -94,6 +95,8 @@ The MCP connector (a plugin that connects to outside tool servers) cannot tell w
 **My tools are not working.** First check **Allow tool use** on the connection profile. Then check the tool is ticked and not marked "(unavailable)". Remember that the model decides when to use a tool. Ask more directly.
 
 **A tool is greyed out.** Read the reason beneath it. See the table above.
+
+**A tool says "(no room)".** The model's context window is too small to hold every tool that is switched on. Untick tools you do not need so the ones you want fit, raise **Max Context** on the connection profile if the model can hold more, or use a model with a larger window.
 
 **A checkbox will not respond.** Its group is switched off. Turn the group on first.
 

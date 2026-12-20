@@ -42,16 +42,16 @@ export const rngToolInputSchema = z.object({
           .int()
           .min(MIN_DIE_SIDES)
           .max(MAX_DIE_SIDES)
-          .describe('Number of sides on the die (e.g., 6 for d6, 20 for d20)')
+          .describe('Sides on the die')
       ),
       z
         .enum(['flip_coin', 'spin_the_bottle'])
         .describe(
-          'Special random type: flip_coin for heads/tails, spin_the_bottle to select a random participant'
+          'A coin flip, or a random participant'
         ),
     ])
     .describe(
-      'Type of random generation. Use a number for dice (e.g., 6 for d6, 20 for d20), "flip_coin" for heads/tails, or "spin_the_bottle" to randomly select a chat participant.'
+      'A number for dice (6 for d6, 20 for d20), "flip_coin" for heads/tails, or "spin_the_bottle" to pick a random chat participant.'
     ),
   rolls: llmNumber(
     z
@@ -60,7 +60,7 @@ export const rngToolInputSchema = z.object({
       .min(MIN_DICE_COUNT)
       .max(MAX_DICE_COUNT)
       .describe(
-        'Number of times to roll/flip (default: 1). For dice, this is like rolling multiple dice (e.g., 3 rolls of d6 = 3d6).'
+        'How many times to roll or flip (default 1); 3 rolls of a 6 is 3d6.'
       )
   )
     .default(1)
@@ -72,7 +72,7 @@ export const rngToolInputSchema = z.object({
       .min(-MAX_DICE_MODIFIER)
       .max(MAX_DICE_MODIFIER)
       .describe(
-        'Flat amount added to the dice total after rolling (default: 0). Use for notation like 3d6+2 (modifier 2) or 2d10-1 (modifier -1). Ignored for flip_coin and spin_the_bottle.'
+        'Flat amount added to the dice total (default 0): 3d6+2 is modifier 2, 2d10-1 is modifier -1. Dice only.'
       )
   )
     .default(0)
@@ -117,7 +117,7 @@ export const rngToolDefinition = {
   function: {
     name: 'rng',
     description:
-      'Generate random results for games and roleplay. Use for dice rolls, coin flips, or randomly selecting a participant. Results become permanent messages in the chat visible to all characters. Examples: roll a d20, flip a coin, spin the bottle to pick who goes next.',
+      'Roll dice, flip a coin, or pick a random participant, for games and roleplay. The result becomes a permanent chat message every character can see.',
     parameters: zodToOpenAISchema(rngToolInputSchema),
   },
 };

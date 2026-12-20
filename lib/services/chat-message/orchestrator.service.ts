@@ -75,7 +75,9 @@ import { finalizeMessageResponse, runStorytellerRoundHousekeeping } from './mess
 import { dispatchCourierTransport } from './courier-transport.service'
 import { getConciergeState } from '@/lib/concierge/chat-override'
 import { triggerAfterTurnsHousekeeping } from './memory-trigger.service'
-import { ContextWindowExceededError, describeWindowOverflow, measureTurnFit, type TurnFit } from './turn-fit'
+import { recordToolRoom } from '@/lib/tools/tool-room-record'
+import { postProsperoToolRoomNotice, postWindowSkipNotices } from '@/lib/services/prospero-notifications/writer'
+import { ContextWindowExceededError, describeWindowOverflow, measureTurnFit, settleTurnFit, type TurnFit } from './turn-fit'
 import { profileParams } from '@/lib/llm/cheap-llm'
 import { runPreContextPreCompute } from './pre-compute.service'
 import { makePreservePartialOnError, runPrimaryStream } from './primary-stream.service'
@@ -276,6 +278,10 @@ export async function handleSendMessage(
       // operator (bug 258).
       singleTurn: options.singleTurn === true || isWhisper || storytellerSingleTurn,
     })
+
+    // Background tasks this stream ran in this process (compression, the
+    // turn's own cheap calls) and could not send for size: told once (#772).
+    await postWindowSkipNotices()
 
     // Once after the first turn and any chain: scene tracking and the
     // Scriptorium render, when a character actually spoke.
@@ -1099,25 +1105,16 @@ async function processMessage(
       fit,
     )
   }
-  let turnFit = fitFor(slate, turnExtras)
-  if (turnFit.verdict === 'over' && isBid) {
-    return {
-      isMultiCharacter,
-      hasContent: false,
-      messageId: null,
-      userParticipantId,
-      isPaused: chat.isPaused,
-      bid: { ok: false, reason: `The request does not fit ${streamingState.effectiveProfile.modelName}'s context window.` },
-    }
-  }
-  if (turnFit.verdict === 'over' && slate.actualTools.length > 0) {
+  // The gate itself is `settleTurnFit`; what it is given here is how this
+  // turn is measured and how it is rebuilt with no tools.
+  const rebuildWithoutTools = async (fit: TurnFit) => {
     logger.warn('Request does not fit the model window with tools; rebuilding the turn with none', {
       chatId,
       characterId: character.id,
       model: streamingState.effectiveProfile.modelName,
-      estimatedInputTokens: turnFit.estimatedInputTokens,
-      toolSchemaTokens: turnFit.toolSchemaTokens,
-      hardInputLimit: turnFit.hardInputLimit,
+      estimatedInputTokens: fit.estimatedInputTokens,
+      toolSchemaTokens: fit.toolSchemaTokens,
+      hardInputLimit: fit.hardInputLimit,
     })
     status('warning', `No room for tools in ${streamingState.effectiveProfile.modelName}'s context window; ${shownName} answers without them this turn.`)
     slateParams.noRoomForTools = true
@@ -1128,9 +1125,41 @@ async function processMessage(
       messageContextFor(slate, turnExtras, { repos: dryRepositories(repos), transcript: firstTranscript })))
     toolContext = toolContextFor(slate, builtContext)
     spliceTurnExtras(formattedMessages, turnExtras)
-    turnFit = fitFor(slate, turnExtras)
   }
-  if (turnFit.verdict === 'over') refuseOversized(turnFit)
+  // A bid over the limit is declined, never rebuilt: one call, nothing saved.
+  let { fit: turnFit } = await settleTurnFit({
+    measure: () => fitFor(slate, turnExtras),
+    hasTools: () => slate.actualTools.length > 0,
+    rebuildWithoutTools,
+    ...(isBid ? { mayRebuild: false } : { refuse: refuseOversized }),
+  })
+  if (turnFit.verdict === 'over') {
+    return {
+      isMultiCharacter,
+      hasContent: false,
+      messageId: null,
+      userParticipantId,
+      isPaused: chat.isPaused,
+      bid: { ok: false, reason: `The request does not fit ${streamingState.effectiveProfile.modelName}'s context window.` },
+    }
+  }
+  // A slate cut for room (or dropped whole, above) is told to the room, where
+  // it stays: once when it starts, and again only when it changes (#777). The
+  // Tools dialog reads the record to mark each tool this turn had no room for.
+  if (!isBid) {
+    recordToolRoom(chatId, {
+      characterId: character.id,
+      characterName: character.name,
+      modelName: streamingState.effectiveProfile.modelName,
+      withheld: slate.withheldForBudget,
+    })
+    await postProsperoToolRoomNotice(chatId, {
+      characterName: character.name,
+      modelName: streamingState.effectiveProfile.modelName,
+      kept: extractToolNames(slate.tools),
+      withheld: slate.withheldForBudget,
+    }, existingMessages)
+  }
   if (turnFit.verdict === 'tight') {
     status(
       'warning',
@@ -1242,9 +1271,15 @@ async function processMessage(
       messageContextFor(slate, turnExtras, { repos: dryRepositories(repos), transcript: firstTranscript })))
     toolContext = toolContextFor(slate, builtContext)
     spliceTurnExtras(formattedMessages, turnExtras)
-    // The text-tool instructions now ride in the prompt: measure again.
-    turnFit = fitFor(slate, turnExtras)
-    if (turnFit.verdict === 'over') refuseOversized(turnFit)
+    // The text-tool instructions now ride in the prompt: measure again. This
+    // rebuild is the only one the retry gets, so an oversized one is refused.
+    ;({ fit: turnFit } = await settleTurnFit({
+      measure: () => fitFor(slate, turnExtras),
+      hasTools: () => slate.actualTools.length > 0,
+      rebuildWithoutTools,
+      refuse: refuseOversized,
+      mayRebuild: false,
+    }))
     logger.info('Retrying the turn with text tools after a native-tool refusal', {
       chatId,
       characterId: character.id,

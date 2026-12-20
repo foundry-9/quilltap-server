@@ -51,6 +51,9 @@ import { zeroProfileUsageCounters } from '@/lib/llm/profile-usage';
 import { DEFAULT_MULTI_CHARACTER_PREFILL } from '@/lib/llm/multi-character-prefill';
 import { createImageProvider } from '@/lib/llm/plugin-factory';
 import { autoConfigureProfile, profileUpdateFromAutoConfigure } from '@/lib/services/auto-configure.service';
+import { describeContextWindow } from '@/lib/llm/model-context-data';
+import { ensureOllamaWindow } from '@/lib/llm/ollama-window';
+import type { ConnectionProfileContextWindowResponse } from '@/lib/api/contract/responses/profiles';
 import { ImageProfileCreateSchema, ImageProfileUpdateSchema, type ImageProfileCreateInput, type ImageProfileUpdateInput } from '@/lib/image-gen/image-profile-input';
 import { resolveLoraSupport } from '@/lib/image-gen/lora-support';
 import { lookupHuggingFaceLora } from '@/lib/image-gen/huggingface-lookup';
@@ -322,6 +325,26 @@ async function handleAutoConfigureProfile(_req: NextRequest, { user, repos }: Re
 type ConnectionCollection = Api['/api/v1/connection-profiles'];
 type ConnectionItem = Api['/api/v1/connection-profiles/[id]'];
 
+/**
+ * The window in force for a profile, for the form (#778). An Ollama profile
+ * that states none is looked up on its server first, without loading the
+ * model: a Modelfile figure or an already loaded model is enough to say.
+ */
+const handleContextWindow: ProfileLoadedItemAction<ConnectionProfile> = async (_req, _ctx, profile) => {
+  const statesWindow = (profile.maxContext != null && profile.maxContext > 0)
+    || typeof (profile.parameters as Record<string, unknown> | null | undefined)?.num_ctx === 'number'
+  if (profile.provider === 'OLLAMA' && !statesWindow) {
+    await ensureOllamaWindow(profile.baseUrl, profile.modelName, { load: false })
+  }
+  const inForce = describeContextWindow(profile.provider, profile.modelName, profile)
+  logger.debug(`${CONNECTION_LOG} Context window in force`, {
+    profileId: profile.id,
+    contextWindow: inForce.contextWindow,
+    source: inForce.source,
+  })
+  return successResponse<ConnectionProfileContextWindowResponse>(inForce)
+}
+
 export const connectionProfileKind: ProfileKindDescriptor<ConnectionProfile, ConnectionProfileCreateInput, ConnectionProfileUpdateInput> = {
   kind: 'connection',
   contract: { collection: API['/api/v1/connection-profiles'], item: API['/api/v1/connection-profiles/[id]'] },
@@ -418,6 +441,7 @@ export const connectionProfileKind: ProfileKindDescriptor<ConnectionProfile, Con
       GET: {
         'get-tags': async (_req, { repos }, profile) =>
           successResponse({ tags: await resolveEditorTags(profile.tags, repos) }),
+        'context-window': handleContextWindow,
       } satisfies ProfileActionTable<ConnectionItem['GET'], ProfileLoadedItemAction<ConnectionProfile>>,
       POST: {
         loadFirst: true,

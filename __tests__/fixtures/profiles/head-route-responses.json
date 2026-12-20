@@ -302,7 +302,7 @@
   {
     "name": "connection item GET an unknown action",
     "status": 400,
-    "body": "{\"error\":\"Unknown action: zzz\",\"availableActions\":[\"get-tags\"]}",
+    "body": "{\"error\":\"Unknown action: zzz\",\"availableActions\":[\"get-tags\",\"context-window\"]}",
     "effects": []
   },
   {

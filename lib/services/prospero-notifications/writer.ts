@@ -18,7 +18,9 @@ import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { resolveGroupMountPointIdsForCharacter } from '@/lib/mount-index/tiered-mount-pool';
 import { formatDocStoreUri, formatScopedUri, formatSelfUri } from '@/lib/doc-edit/qtap-uri';
-import type { MessageEvent } from '@/lib/schemas/types';
+import type { ChatEvent, MessageEvent } from '@/lib/schemas/types';
+import { drainWindowSkips, type WindowSkip } from '@/lib/llm/window-skips';
+import { processSingleton } from '@/lib/utils/process-singleton';
 
 export interface ProsperoConnectionProfileChangeAnnouncement {
   chatId: string;
@@ -814,4 +816,173 @@ export async function postProsperoCustomToolError(
   const targets = params.whisper && params.callerParticipantId ? [params.callerParticipantId] : null;
 
   return postProsperoMessage(params.chatId, content, opaqueContent, 'custom-tool-error', targets);
+}
+
+// ---------------------------------------------------------------------------
+// Context-window notices (#772, #777). A small model changes what a chat can
+// do, and the only signs used to be a status line that vanished and a line in
+// the server log. Prospero now says so in the chat, where it stays: once when
+// the situation starts, and again only when it changes.
+//
+// Both notices are told apart from their predecessors by `opaqueContent`,
+// which is built from the facts alone, so the same situation is never
+// announced twice in a row.
+// ---------------------------------------------------------------------------
+
+/** `systemKind` of the notice that a character's tools were cut for room. */
+export const TOOL_ROOM_KIND = 'tool-room';
+/** `systemKind` of the notice that background tasks are being skipped for size. */
+export const BACKGROUND_SKIP_KIND = 'background-skip';
+
+const count = (n: number) => n.toLocaleString('en-US');
+const codeList = (names: readonly string[]) => names.map((name) => `\`${name}\``).join(', ');
+
+export interface ToolRoomNotice {
+  characterName: string;
+  modelName: string;
+  /** Names of the tools the model was offered this turn. */
+  kept: readonly string[];
+  /** Names of the tools left out for room. Empty when the slate fit whole. */
+  withheld: readonly string[];
+}
+
+/** The start every tool-room notice about one character shares. */
+function toolRoomSubject(characterName: string): string {
+  return `System: ${characterName}'s tools: `;
+}
+
+export function buildToolRoomOpaqueContent(notice: ToolRoomNotice): string {
+  const subject = toolRoomSubject(notice.characterName);
+  if (notice.withheld.length === 0) return `${subject}all offered again.`;
+  const total = notice.kept.length + notice.withheld.length;
+  if (notice.kept.length === 0) {
+    return `${subject}none of ${count(total)} offered on ${notice.modelName}; the request has no room for them in the model's context window.`;
+  }
+  return `${subject}${count(notice.kept.length)} of ${count(total)} offered on ${notice.modelName}; the rest do not fit the model's context window.`;
+}
+
+export function buildToolRoomContent(notice: ToolRoomNotice): string {
+  const { characterName, modelName, kept, withheld } = notice;
+  if (withheld.length === 0) {
+    return `Prospero is pleased to report that ${characterName} has the full kit of tools in hand once more.`;
+  }
+  const total = kept.length + withheld.length;
+  const remedy = 'The Tools dialog marks the ones left on the shelf; a model with a larger context window, or a higher Max Context on the connection profile, would restore them.';
+  if (kept.length === 0) {
+    return `Prospero regrets that ${characterName} must answer with no tools at all: ${modelName} had not an inch of context window to spare for any of the ${count(total)}. ${remedy}`;
+  }
+  return `Prospero notes that ${characterName} carries only ${count(kept.length)} of ${count(total)} tools while ${modelName} is at the helm, its context window having room for no more. In hand: ${codeList(kept)}. ${remedy}`;
+}
+
+/**
+ * Tell the room that a character's tools were cut for room, or restored.
+ *
+ * Posts only when this differs from the last such notice about the same
+ * character in `existingMessages`: a first cut, a different cut, or tools
+ * restored after a cut. A character that has always had its whole slate is
+ * never mentioned. The posted row is pushed onto `existingMessages`, as the
+ * turn's other Prospero rows are.
+ */
+export async function postProsperoToolRoomNotice(
+  chatId: string,
+  notice: ToolRoomNotice,
+  existingMessages: ChatEvent[],
+): Promise<MessageEvent | null> {
+  const subject = toolRoomSubject(notice.characterName);
+  const opaqueContent = buildToolRoomOpaqueContent(notice);
+  let last: string | null = null;
+  for (let i = existingMessages.length - 1; i >= 0; i--) {
+    const event = existingMessages[i];
+    if (
+      event.type === 'message'
+      && event.systemSender === 'prospero'
+      && event.systemKind === TOOL_ROOM_KIND
+      && event.opaqueContent?.startsWith(subject)
+    ) {
+      last = event.opaqueContent;
+      break;
+    }
+  }
+  if (last === opaqueContent || (last === null && notice.withheld.length === 0)) {
+    logger.debug('[ProsperoNotification] Tool-room notice unchanged; not posted', {
+      context: 'prospero-notifications',
+      chatId,
+      characterName: notice.characterName,
+      kept: notice.kept.length,
+      withheld: notice.withheld.length,
+    });
+    return null;
+  }
+  const posted = await postProsperoMessage(chatId, buildToolRoomContent(notice), opaqueContent, TOOL_ROOM_KIND);
+  if (posted) existingMessages.push(posted);
+  return posted;
+}
+
+export function buildBackgroundSkipOpaqueContent(skip: Pick<WindowSkip, 'modelName' | 'contextWindow'>): string {
+  return `System: Background tasks for this chat are being skipped: their prompts do not fit ${skip.modelName}'s context window of ${count(skip.contextWindow)} tokens.`;
+}
+
+export function buildBackgroundSkipContent(skip: Pick<WindowSkip, 'modelName' | 'contextWindow' | 'estimatedInputTokens'>): string {
+  return `Prospero regrets that the work done behind the scenes for this chat (the keeping of memories, summaries and the like) is being passed over: a prompt of some ${count(skip.estimatedInputTokens)} tokens will not go into ${skip.modelName}, which holds ${count(skip.contextWindow)}. Pray give the background model more room: raise Max Context on its connection profile if the model can truly hold more, or name a roomier model for background tasks in Settings.`;
+}
+
+/** The last background-skip notice posted per chat by this process (the job child cannot read its own buffered writes). */
+const lastBackgroundSkipNotice = processSingleton(
+  'prospero.backgroundSkip.lastNotice',
+  () => new Map<string, string>(),
+);
+
+/**
+ * Collect the background tasks skipped for size since the last call
+ * (`lib/llm/window-skips.ts`) and tell each chat once, until the model or its
+ * window changes. Called by whoever ran the work: the job child after each
+ * job, the Salon after each stream of turns. Never throws.
+ */
+export async function postWindowSkipNotices(): Promise<number> {
+  const skips = drainWindowSkips();
+  if (skips.length === 0) return 0;
+
+  // The largest prompt per chat and model speaks for the rest.
+  const worst = new Map<string, WindowSkip>();
+  for (const skip of skips) {
+    const key = `${skip.chatId}|${skip.modelName}|${skip.contextWindow}`;
+    const held = worst.get(key);
+    if (!held || skip.estimatedInputTokens > held.estimatedInputTokens) worst.set(key, skip);
+  }
+
+  let posted = 0;
+  for (const skip of worst.values()) {
+    try {
+      const opaqueContent = buildBackgroundSkipOpaqueContent(skip);
+      if (lastBackgroundSkipNotice.get(skip.chatId) === opaqueContent) continue;
+      const messages = await getRepositories().chats.getMessages(skip.chatId);
+      let last: string | null = null;
+      for (let i = messages.length - 1; i >= 0; i--) {
+        const event = messages[i];
+        if (event.type === 'message' && event.systemSender === 'prospero' && event.systemKind === BACKGROUND_SKIP_KIND) {
+          last = event.opaqueContent ?? null;
+          break;
+        }
+      }
+      lastBackgroundSkipNotice.set(skip.chatId, opaqueContent);
+      if (last === opaqueContent) {
+        logger.debug('[ProsperoNotification] Background-skip notice already stands; not posted', {
+          context: 'prospero-notifications',
+          chatId: skip.chatId,
+          modelName: skip.modelName,
+        });
+        continue;
+      }
+      if (await postProsperoMessage(skip.chatId, buildBackgroundSkipContent(skip), opaqueContent, BACKGROUND_SKIP_KIND)) {
+        posted++;
+      }
+    } catch (error) {
+      logger.warn('[ProsperoNotification] Could not post a background-skip notice', {
+        context: 'prospero-notifications',
+        chatId: skip.chatId,
+        error: getErrorMessage(error),
+      });
+    }
+  }
+  return posted;
 }

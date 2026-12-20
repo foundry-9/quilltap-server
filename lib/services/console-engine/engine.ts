@@ -48,6 +48,8 @@ import {
 import { triggerContextSummaryCheck } from '@/lib/services/chat-message/memory-trigger.service'
 import { resolveToolResultVerbatimTurns } from '@/lib/llm/connection-profile-utils'
 import { applyImageTransportBudget } from '@/lib/chat/image-transport-budget'
+import { fitHistoryToWindow } from '@/lib/services/chat-message/turn-fit'
+import { countToolSchemaTokens } from '@/lib/tokens/token-counter'
 import type { FallbackResult, ImageDescriptionOptions } from '@/lib/chat/file-attachment-fallback'
 import { loadConsoleTurnAttachments, composeAttachmentContent } from './turn-attachments'
 import { researchGuardFor } from './loop-guard'
@@ -370,6 +372,36 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
       logContext: { chatId, surface: persona.surface },
       describeOptions,
     })).messages
+  }
+
+  // The console sends its whole transcript, uncompressed. When that has
+  // outgrown the model's window the oldest turns are left out of the request
+  // (#771); the stored conversation is untouched.
+  const fittedHistory = fitHistoryToWindow({
+    messages: conversationMessages,
+    toolSchemaTokens: !useTextBlockTools && modelSupportsNativeTools && tools.length > 0
+      ? countToolSchemaTokens(tools, connectionProfile.provider)
+      : 0,
+    profile: connectionProfile,
+  })
+  if (fittedHistory.droppedMessages > 0) {
+    logger.info('Console turn left its oldest messages out to fit the model context window', {
+      persona: persona.label,
+      chatId,
+      model: connectionProfile.modelName,
+      droppedMessages: fittedHistory.droppedMessages,
+      sentMessages: fittedHistory.messages.length,
+      estimatedInputTokens: fittedHistory.fit.estimatedInputTokens,
+      safeInputLimit: fittedHistory.fit.safeInputLimit,
+    })
+    conversationMessages = fittedHistory.messages
+  } else {
+    logger.debug('Console transcript fits the model context window whole', {
+      persona: persona.label,
+      chatId,
+      estimatedInputTokens: fittedHistory.fit.estimatedInputTokens,
+      safeInputLimit: fittedHistory.fit.safeInputLimit,
+    })
   }
 
   // Reasoning ("thinking") accumulators — DISPLAY ONLY. Each agent turn is its

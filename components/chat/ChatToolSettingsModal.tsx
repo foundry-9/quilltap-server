@@ -47,6 +47,8 @@ export default function ChatToolSettingsModal({
       apiFetch<ToolListResponse>(`/api/v1/tools?chatId=${encodeURIComponent(chatId)}`, { signal }),
     select: (data) => data.tools ?? EMPTY_TOOLS,
     enabled: isOpen,
+    // The "no room" marks describe the last turn, which may have just ended.
+    staleTime: 0,
   })
   useEffect(() => {
     if (toolsError) showErrorToast('Failed to load available tools')

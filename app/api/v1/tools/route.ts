@@ -10,7 +10,9 @@
  * definitions; this route maps over it and adds the plugin tools.
  *
  * When chatId is provided, each tool carries `available` (and
- * `unavailableReason`) from the picker entry's `requires` list.
+ * `unavailableReason`) from the picker entry's `requires` list, and
+ * `withheldForRoom` when a character's last turn left it out for room
+ * (`lib/tools/tool-room-record.ts`).
  */
 
 import { NextRequest } from 'next/server';
@@ -30,6 +32,7 @@ import {
 } from '@/lib/tools/tool-picker';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 import { isWhisperableChat } from '@/lib/chat/turn-manager';
+import { toolRoomRecordsFor } from '@/lib/tools/tool-room-record';
 
 /**
  * GET /api/v1/tools
@@ -267,6 +270,25 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
       logger.debug('[Tools v1] Availability resolved', {
         chatId,
         unavailable: tools.filter((t) => t.available === false).length,
+      });
+    }
+
+    // Tools the last turn had no room for (#777): switched on, but left out
+    // of what the model was offered because its context window is small.
+    if (chatId) {
+      const cuts = toolRoomRecordsFor(chatId);
+      if (cuts.length > 0) {
+        for (const tool of tools) {
+          const lostBy = cuts
+            .filter((cut) => cut.withheld.includes(tool.id))
+            .map((cut) => ({ characterName: cut.characterName, modelName: cut.modelName }));
+          if (lostBy.length > 0) tool.withheldForRoom = lostBy;
+        }
+      }
+      logger.debug('[Tools v1] Tool-room marks resolved', {
+        chatId,
+        charactersWithCuts: cuts.length,
+        marked: tools.filter((t) => t.withheldForRoom).length,
       });
     }
 

@@ -163,7 +163,7 @@ Max Tokens and Top P are sent on every kind of reply, including the first reply 
   | Deep | E | 1,000,000 | 128,000 |
 
   Expansive was added in version 4.21. A profile that was classed before then keeps the class it had, so a model with a window between 200,000 and 400,000 tokens may still say Deep. Run **Auto-Configure** on the profile, or choose the class yourself, to move it.
-- **Max Context (tokens)** overrides the model's context window, which is the amount of text (the conversation, memories and instructions together) the model can read at once. Leave it blank to use the provider's figure.
+- **Max Context (tokens)** overrides the model's context window, which is the amount of text (the conversation, memories and instructions together) the model can read at once. Leave it blank to use the provider's figure. On a saved profile, a line under the field gives the window Quilltap is using now and where the figure came from.
 
 Quilltap never sends a request that is larger than this window. It fits a request in these steps:
 
@@ -172,7 +172,13 @@ Quilltap never sends a request that is larger than this window. It fits a reques
 3. If the request is still too large, Quilltap builds it again with no tools.
 4. If it is too large even then, the turn is not sent. The chat shows an error that gives the size of the request, the size of the window, and whether the character or your message is the larger part.
 
-When you see that error, raise **Max Context** if the model can hold more, choose a model with a larger window, or shorten the character or the message. Background work such as memory extraction follows the same rule on a profile that has Max Context filled in: a prompt that does not fit is skipped and recorded in the log.
+When you see that error, raise **Max Context** if the model can hold more, choose a model with a larger window, or shorten the character or the message.
+
+The same limit applies outside a Salon turn:
+
+- **While a character uses tools.** A tool's result can be large, such as a long document. If it would push the next request over the window, Quilltap shortens the result and tells the model it was shortened. If the request still does not fit, the tool work stops with the same error.
+- **In the Brahma Console, Calliope and the help chat.** When a long conversation no longer fits, the oldest turns are left out of what the model reads. Your saved conversation keeps every turn. If the model seems to have forgotten the start of a long conversation, this is why. Start a new conversation or raise Max Context.
+- **In background work** such as memory extraction and titles. A prompt that does not fit is skipped. When the profile has no Max Context, Quilltap uses the window the provider reports for the model. A system message from Prospero (the tools and projects side of Quilltap) appears in the chat, once per model, saying that background work was skipped and giving the sizes. To get the work running again, raise Max Context or choose a larger model for background tasks.
 
 When Max Context is blank, Quilltap looks the window up in this order and uses the first figure it finds: the provider plugin's figure for that exact model, then Quilltap's own table of older models, then the plugin's figure for the provider as a whole, then Quilltap's figure for the provider, and finally 8,192 tokens. The model name must match an entry exactly, apart from capital letters, a `:latest` tag on an Ollama model (`mistral:latest` is the same model as `mistral`), and a vendor prefix such as `openai/`. A longer or dated name, such as `gpt-4o-2024-08-06`, is not taken to be the shorter entry, so it gets the provider's figure. If the window Quilltap uses is wrong for your model, fill in Max Context.
 
@@ -425,7 +431,7 @@ Ollama runs models on your own computer: no API costs, and your text stays on yo
 
 Also on an Ollama profile:
 
-- **Max Context (tokens)** is sent to the server as the context window to load, and Quilltap plans every request around the same figure. If you leave it blank, Quilltap asks the server for 8,192 tokens (or the model's own figure, where Quilltap knows one that is smaller) and plans around that. It does not ask for a model's full window unless you say so, because a large window needs a lot of memory. This applies even if your Ollama server or the model's Modelfile sets a larger default, so fill in Max Context to use more. Choose a figure your computer's memory can handle. Changing it makes the server reload the model on the next call, a pause of about half a minute. Quilltap uses the same figure to decide how much conversation to include, so an unrecognized model tag is no longer limited to 8,192 tokens.
+- **Max Context (tokens)** is sent to the server as the context window to load, and Quilltap plans every request around the same figure. If you leave it blank, Quilltap asks the server which window the model uses and plans around that. It takes the `num_ctx` in the model's Modelfile if there is one, and otherwise the window the server loads the model with (for example from `OLLAMA_CONTEXT_LENGTH`). To find that out it may load the model once, which can take a minute on the first request. Quilltap checks again every two minutes, so a change on the server is picked up without a restart. The figure is never less than 8,192 tokens and never more than the model's maximum. If the server cannot be asked, Quilltap uses 8,192. It does not ask for a model's full window unless you say so, because a large window needs a lot of memory. The line under **Max Context** on a saved profile shows the figure in use. Choose a figure your computer's memory can handle. Changing it makes the server reload the model on the next call, a pause of about half a minute. Quilltap uses the same figure to decide how much conversation to include, so an unrecognized model tag is no longer limited to 8,192 tokens.
 - Everything added to a turn beyond the conversation itself (memories, store knowledge, character details, mail, items carried) is counted against the context window before the conversation is added. A character with a lot to carry will remember slightly fewer lines of the chat rather than overflow the model's limit. A request that cannot fit at all is not sent; see **Max Context (tokens)** under "The profile checkboxes" above.
 - Some chat templates (Qwen, and several Llama- and Gemma-based ones) accept only one system message. Quilltap merges its system blocks into one for Ollama, llama.cpp and OpenAI Compatible endpoints, in order and complete.
 

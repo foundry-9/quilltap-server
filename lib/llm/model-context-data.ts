@@ -19,6 +19,8 @@
  * `findModelEntry` (`model-entry.ts`): no substring matching.
  */
 
+import type { ContextWindowInForce, ContextWindowInForceSource } from '@/lib/api/contract/responses/profiles'
+import { OLLAMA_UNSTATED_CONTEXT_WINDOW, ollamaUnstatedWindow, peekLearnedOllamaWindow } from './ollama-window'
 import { Provider } from '@/lib/schemas/types'
 import { FALLBACK_PRICING } from './pricing'
 import { getDeclaredContextWindow, getStaticModelInfo } from '@/lib/plugins/provider-registry'
@@ -172,18 +174,11 @@ export interface ContextWindowSource {
   maxContext?: number | null
   /** The profile's provider parameters; for Ollama an explicit `num_ctx` here is the window. */
   parameters?: unknown
+  /** The profile's server; for an Ollama profile that states no window, the one whose own figure is used. */
+  baseUrl?: string | null
 }
 
-/**
- * The window an Ollama profile gets when it states none. Ollama loads a model
- * with whatever `num_ctx` a request carries, and with its own default (often
- * 4,096) when the request carries none. So that the window budgeted is the
- * window loaded, Quilltap always sends one (`profileParams`,
- * `lib/llm/cheap-llm.ts`), and this is the most it will ask for unasked: a
- * table figure such as 131,072 would have the server set aside memory the
- * machine may not have. A model whose own figure is smaller keeps that.
- */
-export const OLLAMA_UNSTATED_CONTEXT_WINDOW = 8192
+export { OLLAMA_UNSTATED_CONTEXT_WINDOW }
 
 /** An explicit positive `num_ctx` in a profile's provider parameters, if any. */
 function explicitNumCtx(parameters: unknown): number | undefined {
@@ -208,10 +203,13 @@ function explicitNumCtx(parameters: unknown): number | undefined {
  * `getModelContextLimit` directly, or the budget and the compression trigger
  * end up working from two different windows.
  *
- * **For Ollama this is also the `num_ctx` every request carries**
- * (`profileParams`), so the window budgeted is the window the server loads
- * (#770): an explicit `num_ctx` in the profile's parameters, else Max Context,
- * else the looked-up figure capped at {@link OLLAMA_UNSTATED_CONTEXT_WINDOW}.
+ * **For Ollama this is also the `num_ctx` every request carries**, so the
+ * window budgeted is the window the server loads (#770): an explicit `num_ctx`
+ * in the profile's parameters, else Max Context (`profileParams` sends either),
+ * else the window learned from the profile's server (#778,
+ * `lib/llm/ollama-window.ts`, which puts it on the request at the provider
+ * door), and until that is known the looked-up figure capped at
+ * {@link OLLAMA_UNSTATED_CONTEXT_WINDOW}.
  *
  * @param provider The LLM provider
  * @param modelName The model name/identifier
@@ -235,9 +233,49 @@ export function resolveContextWindow(
   }
 
   const looked = getModelContextLimit(provider, modelName)
-  // With nothing stated, Ollama is asked for a modest window, and that is the
-  // window budgeted (see OLLAMA_UNSTATED_CONTEXT_WINDOW).
-  return provider === 'OLLAMA' ? Math.min(looked, OLLAMA_UNSTATED_CONTEXT_WINDOW) : looked
+  // With nothing stated, Ollama is given the window its server would load
+  // (learned at the provider door), and a modest one until that is known.
+  return provider === 'OLLAMA' ? ollamaUnstatedWindow(profile?.baseUrl, modelName, looked) : looked
+}
+
+/**
+ * The window in force for a profile, with its source, for the profile form
+ * (#778). Reads what {@link resolveContextWindow} reads and never asks a
+ * server; `contextWindow` is always that function's answer.
+ */
+export function describeContextWindow(
+  provider: Provider,
+  modelName: string,
+  profile?: ContextWindowSource | null,
+): ContextWindowInForce {
+  const contextWindow = resolveContextWindow(provider, modelName, profile)
+  const size = `${contextWindow.toLocaleString('en-US')} tokens`
+  const answer = (source: ContextWindowInForceSource, description: string) => ({ contextWindow, source, description })
+
+  if (provider === 'OLLAMA' && explicitNumCtx(profile?.parameters) !== undefined) {
+    return answer('num-ctx', `Window in force: ${size}, from num_ctx in this profile's parameters.`)
+  }
+  if (profile?.maxContext != null && profile.maxContext > 0) {
+    return answer('max-context', `Window in force: ${size}, from Max Context.`)
+  }
+  if (provider === 'OLLAMA') {
+    const learned = peekLearnedOllamaWindow(profile?.baseUrl, modelName)
+    if (!learned) {
+      return answer('server-unasked', `Window in force: ${size} until the Ollama server has been asked what it loads this model with, which happens on the first request.`)
+    }
+    if (learned.source === 'modelfile') {
+      return answer('server-modelfile', `Window in force: ${size}, from num_ctx in the model's Modelfile on the Ollama server.`)
+    }
+    if (learned.source === 'loaded') {
+      return answer('server-loaded', `Window in force: ${size}, the window the Ollama server loads this model with.`)
+    }
+    const said = learned.serverFigure ? ` The server's own figure was ${learned.serverFigure.toLocaleString('en-US')}.` : ''
+    return answer('server-floor', `Window in force: ${size}, the least Quilltap asks Ollama for.${said}`)
+  }
+  const looked = lookupModelContextLimit(provider, modelName)
+  return looked.source === 'plugin-table' || looked.source === 'host-table'
+    ? answer('model-table', `Window in force: ${size}, from Quilltap's model tables.`)
+    : answer('provider-default', `Window in force: ${size}, a default: this model is not in Quilltap's tables. Set Max Context, or run Auto-Configure, if it can hold more.`)
 }
 
 /**
