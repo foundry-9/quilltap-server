@@ -35,3 +35,4 @@
 #### Docs
 
 - Moved the 4.20.0 changelog section to `docs/changes/CHANGELOG_V4.20.md`.
+- Added the spec for the Call Board (#780): in a wide Salon, collapsed Staff announcements move from chip rows in the chat to a column beside the messages (`docs/developer/features/salon-call-board.md`). Not built.
