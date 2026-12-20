@@ -1,5 +1,9 @@
 import {
+  buildBoardRenderItems,
   buildRenderItems,
+  isNotice,
+  NOTICE_TAIL_ID,
+  renderItemNotices,
   isAlwaysExpandedAnnouncement,
   isCollapsedAnnouncement,
   insertGreenRoomItems,
@@ -239,5 +243,85 @@ describe('insertGreenRoomItems', () => {
       [room('r1', []), room('r2', [a.id]), room('r3', [a.id])],
     )
     expect(kinds(out)).toEqual(['green-room:r1', a.id, 'green-room:r2', 'green-room:r3', b.id])
+  })
+})
+
+describe('buildBoardRenderItems (the Call Board)', () => {
+  it('attaches notices to the next message, in chat order, keeping flat indexes', () => {
+    const a = ann('host', 'add')
+    const b = ann('lantern', 'background')
+    const user = msg({ role: 'USER', content: 'hello' })
+    const c = ann('aurora', 'avatar')
+    const reply = msg({ role: 'ASSISTANT', content: 'hey', participantId: 'p1' })
+
+    const items = buildBoardRenderItems([a, b, user, c, reply])
+
+    expect(items.map(i => i.kind)).toEqual(['message', 'message'])
+    expect(items[0].id).toBe(user.id)
+    expect(renderItemNotices(items[0]).map(n => [n.message.id, n.messageIndex])).toEqual([[a.id, 0], [b.id, 1]])
+    expect(items[0]).toMatchObject({ messageIndex: 2 })
+    expect(renderItemNotices(items[1]).map(n => n.messageIndex)).toEqual([3])
+    expect(items[1]).toMatchObject({ messageIndex: 4 })
+  })
+
+  it('treats always-expanded Staff rows and TOOL rows as anchors', () => {
+    const a = ann('host', 'add')
+    const carina = ann('carina', 'answer')
+    const b = ann('lantern', 'background')
+    const tool = msg({ role: 'TOOL', content: '{}' })
+    const roll = msg({ role: 'ASSISTANT', systemSender: 'pascal', systemKind: 'custom-tool-result' })
+
+    const items = buildBoardRenderItems([a, carina, b, tool, roll])
+
+    expect(items.map(i => i.kind === 'message' && i.message.id)).toEqual([carina.id, tool.id, roll.id])
+    expect(ids(items[0])).toEqual([a.id, carina.id])
+    expect(ids(items[1])).toEqual([b.id, tool.id])
+    expect(ids(items[2])).toEqual([roll.id])
+    expect(isNotice(carina)).toBe(false)
+    expect(isNotice(roll)).toBe(false)
+    expect(isNotice(a)).toBe(true)
+  })
+
+  it('puts notices that nothing follows into the tail', () => {
+    const user = msg({ role: 'USER', content: 'hi' })
+    const a = ann('host', 'add')
+    const b = ann('lantern', 'background')
+
+    const items = buildBoardRenderItems([user, a, b])
+
+    expect(items.map(i => i.kind)).toEqual(['message', 'notice-tail'])
+    expect(items[1].id).toBe(NOTICE_TAIL_ID)
+    expect(ids(items[1])).toEqual([a.id, b.id])
+  })
+
+  it('makes a chat of nothing but notices one tail', () => {
+    const a = ann('host', 'add')
+    const b = ann('prospero', 'project-context')
+    const items = buildBoardRenderItems([a, b])
+    expect(items).toHaveLength(1)
+    expect(items[0].kind).toBe('notice-tail')
+    expect(buildBoardRenderItems([])).toEqual([])
+  })
+
+  it('narrows a message item to its own id with ownOnly', () => {
+    const a = ann('host', 'add')
+    const user = msg({ role: 'USER', content: 'hi' })
+    const [item] = buildBoardRenderItems([a, user])
+    expect(renderItemMessageIds(item)).toEqual([a.id, user.id])
+    expect(renderItemMessageIds(item, { ownOnly: true })).toEqual([user.id])
+    const tail = buildBoardRenderItems([user, a])[1]
+    expect(renderItemMessageIds(tail, { ownOnly: true })).toEqual([a.id])
+  })
+
+  it('docks a Green Room by its own messages, not by notices beside a later one', () => {
+    const user = msg({ role: 'USER', content: 'hi' })
+    const a = ann('host', 'add') // on the page when the room began
+    const reply = msg({ role: 'ASSISTANT', content: 'later', participantId: 'p1' }) // arrived after
+    const room = { id: 'r1', priorMessageIds: [user.id, a.id] } as unknown as GreenRoomState
+
+    const items = insertGreenRoomItems(buildBoardRenderItems([user, a, reply]), [room])
+
+    expect(items.map(i => i.kind)).toEqual(['message', 'green-room', 'message'])
+    expect(items[2].id).toBe(reply.id)
   })
 })

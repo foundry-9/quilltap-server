@@ -11,6 +11,7 @@ import { TerminalEmbed } from '@/components/terminal/TerminalEmbed'
 import { getAnnouncementAccentClasses } from './system-message-labels'
 import { AnnouncementChip, AnnouncementBarContents } from './AnnouncementChip'
 import { CourierBubble } from './CourierBubble'
+import { TerminalDialogLauncher } from './TerminalDialogLauncher'
 import { buildInterleavedLayout, resolveReasoningSegments } from '../intersperse-reasoning'
 import { resolveWhisperTargetLabel } from '../whisper-visibility'
 import { ThinkingBlock } from '@/components/chat/ThinkingBlock'
@@ -162,6 +163,14 @@ interface MessageRowProps {
    * dimmed under a "Regenerating..." plate, then the new one as it streams.
    */
   regeneration?: RegenerationState | null
+  /**
+   * Where the row is drawn. `chat` (the default) is a row of the chat column.
+   * `board` is the body of an open Call Board entry: no avatar, no Staff bar
+   * header (the entry's own header is above it), no `id` (the header carries
+   * `message-<id>`), and an Ariel terminal opens in a dialog rather than
+   * mounting in the narrow column.
+   */
+  presentation?: 'chat' | 'board'
 }
 
 function MessageRowInner({
@@ -214,7 +223,9 @@ function MessageRowInner({
   showThinking = false,
   thinkingCollapsedByDefault = true,
   regeneration = null,
+  presentation = 'chat',
 }: MessageRowProps) {
+  const onBoard = presentation === 'board'
   const imagesHidden = useImagesHidden()
   // Name chips: absent characters whose first mention in the chat is here,
   // then Atlas things. People come first, so a person's chip wins a run the
@@ -344,14 +355,14 @@ function MessageRowInner({
 
   return (
     <div
-      id={`message-${message.id}`}
-      data-message-id={message.id}
+      id={onBoard ? undefined : `message-${message.id}`}
+      data-message-id={onBoard ? undefined : message.id}
       className={messageRowClasses.join(' ')}
       {...rowHookAttributes}
     >
       {/* Desktop avatar - assistant (left side). An established-fact band has
-          no speaker, so no avatar. */}
-      {message.role === 'ASSISTANT' && shouldShowAvatars && messageAvatar && !isFactBand && (
+          no speaker, so no avatar; nor has a Call Board entry. */}
+      {message.role === 'ASSISTANT' && shouldShowAvatars && messageAvatar && !isFactBand && !onBoard && (
         <MessageDesktopAvatar
           messageAvatar={messageAvatar}
           dangerous={isDangerousChat}
@@ -361,7 +372,7 @@ function MessageRowInner({
         />
       )}
       <div className="qt-chat-message-body group">
-        {message.systemSender && !isEditing && onToggleSystemMessageExpanded && (() => {
+        {message.systemSender && !isEditing && onToggleSystemMessageExpanded && !onBoard && (() => {
           // A Pascal roll wears its outcome state on the bar's leading edge.
           const accent = getAnnouncementAccentClasses(message)
           return (
@@ -528,7 +539,14 @@ function MessageRowInner({
               {/* Terminal embed for ariel session-opened messages */}
               {message.systemSender === 'ariel' && message.systemKind === 'session-opened' && chatId && (() => {
                 const terminalSessionId = extractTerminalSessionId(message.content)
-                return terminalSessionId ? <div className="mt-2"><TerminalEmbed sessionId={terminalSessionId} chatId={chatId} /></div> : null
+                if (!terminalSessionId) return null
+                return (
+                  <div className="mt-2">
+                    {onBoard
+                      ? <TerminalDialogLauncher sessionId={terminalSessionId} chatId={chatId} />
+                      : <TerminalEmbed sessionId={terminalSessionId} chatId={chatId} />}
+                  </div>
+                )
               })()}
               {/* The Lantern's painter refused the backdrop: offer the
                   uncensored desk (hidden on a Locked chat). */}
@@ -640,7 +658,7 @@ function MessageRowInner({
         </div>
       </div>
       {/* Desktop avatar - user (right side) */}
-      {message.role === 'USER' && shouldShowAvatars && messageAvatar && (
+      {message.role === 'USER' && shouldShowAvatars && messageAvatar && !onBoard && (
         <MessageDesktopAvatar messageAvatar={messageAvatar} chatId={chatId} onImageClick={onImageClick} />
       )}
     </div>
@@ -763,6 +781,7 @@ export const MessageRow = memo(MessageRowInner, (prev, next) => {
 
   // System-message collapse state
   if (prev.isSystemMessageCollapsed !== next.isSystemMessageCollapsed) return false
+  if (prev.presentation !== next.presentation) return false
 
   // Attached (nested) tool messages — compare by length and id sequence
   const prevTools = prev.attachedToolMessages || []

@@ -2,7 +2,7 @@
 
 <!-- GENERATED FILE — DO NOT EDIT BY HAND. Source: lib/themes/registry/. Regenerate with `npm run generate:theme-tokens-doc`. -->
 
-Every token a theme's `tokens.json` may set — 717 tokens in 50 groups. A theme stores only what it changes: a value for both modes, or `{ "value": …, "dark": … }`. Defaults may reference other tokens with `var()`. The registry lives in `lib/themes/registry/`; the authoring guide is [THEME_DEVELOPMENT.md](THEME_DEVELOPMENT.md) and the structural hooks are in [THEME_HOOKS.md](THEME_HOOKS.md).
+Every token a theme's `tokens.json` may set — 722 tokens in 50 groups. A theme stores only what it changes: a value for both modes, or `{ "value": …, "dark": … }`. Defaults may reference other tokens with `var()`. The registry lives in `lib/themes/registry/`; the authoring guide is [THEME_DEVELOPMENT.md](THEME_DEVELOPMENT.md) and the structural hooks are in [THEME_HOOKS.md](THEME_HOOKS.md).
 
 **Visibility:** `standard` tokens are the ones themes set often; `advanced` ones rarely; `internal` ones are app plumbing a theme should leave alone.
 
@@ -615,7 +615,7 @@ Group id `panel-dialog-popover`, 25 tokens.
 
 ## Chat
 
-Group id `chat`, 75 tokens.
+Group id `chat`, 80 tokens.
 
 Sans-serif throughout — no serif in assistant messages. The user bubble matches the primary hue for brand cohesion.
 
@@ -696,6 +696,11 @@ Sans-serif throughout — no serif in assistant messages. The user bubble matche
 | `--qt-participant-card-active-shadow` | shadow | `0 0 8px rgb(var(--color-primary) / 0.2)` |  |  | standard | Participant card active shadow |
 | `--qt-thinking-duration` | duration | `1.2s` |  |  | advanced | Thinking duration. Hook: _chat.css reads it as var(--qt-thinking-duration, 1.2s); the default is that fallback. |
 | `--qt-thinking-origin` | raw | `12.5% 87.5%` |  |  | advanced | Thinking origin. Hook: _chat.css reads it as var(--qt-thinking-origin, 12.5% 87.5%); the default is that fallback. |
+| `--qt-call-board-width` | length | `18rem` |  |  | standard | Call Board width. The Call Board: the column of Staff announcements beside a wide chat. Its fixed width; a wider board narrows the message track. |
+| `--qt-call-board-collapsed-width` | length | `2.25rem` |  |  | advanced | Call Board folded width. The Call Board folded to a strip of counts. |
+| `--qt-call-board-bg` | color | `color-mix(in srgb, var(--qt-chat-sidebar-bg) 70%, transparent)` |  |  | advanced | Call Board background. The Call Board's stripe. Part-transparent by default, so a story background still shows through. |
+| `--qt-call-board-border` | color | `var(--qt-chat-sidebar-border)` |  |  | advanced | Call Board border. The rule between the chat and the Call Board, and above each stack. |
+| `--qt-call-board-heading-fg` | color | `var(--color-muted-foreground)` |  |  | advanced | Call Board heading text colour |
 
 ## Roleplay annotation
 

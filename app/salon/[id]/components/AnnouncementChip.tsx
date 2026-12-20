@@ -115,7 +115,7 @@ export const AnnouncementBarContents = memo(function AnnouncementBarContents({
  * name on its card. They are siblings of the bar's button, never inside it (a
  * chip is a control of its own).
  */
-function CollapsedMentionChips({
+export function CollapsedMentionChips({
   people,
   things,
 }: {

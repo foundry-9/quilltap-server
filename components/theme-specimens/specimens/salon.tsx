@@ -87,6 +87,89 @@ function Chip({ el, staff = 'lantern' }: { el?: El; staff?: string }) {
   )
 }
 
+/** A Call Board entry header (the chip's furniture as a bar). */
+function BoardEntryHeader({ el, staff = 'lantern', open = false, label = 'Backdrop' }: { el?: El; staff?: string; open?: boolean; label?: string }) {
+  return (
+    <button type="button" aria-expanded={open} data-staff={staff} {...(el ?? { className: 'qt-call-board-entry-header' })}>
+      <span className="qt-chat-announcement-dot qt-chat-announcement-dot-medium" aria-hidden="true" />
+      <span className="qt-chat-system-bar-sender">The Lantern</span>
+      <span className="qt-chat-system-bar-kind">{label}</span>
+      <span className="qt-chat-system-bar-time">9:41 pm</span>
+      <Icon name={open ? 'chevron-down' : 'chevron-right'} className="qt-chat-system-bar-chevron" aria-hidden="true" />
+    </button>
+  )
+}
+
+/**
+ * A wide chat with the Call Board, following `VirtualizedMessageList` and
+ * `CallBoard`: displayed with a capped stack and one open entry, or folded
+ * with a count. Each prop puts a hook's `el` on its part.
+ */
+function CallBoardSpecimen({
+  collapsed = false,
+  header,
+  stack,
+  entry,
+  entryHeader,
+  more,
+  pip,
+}: {
+  collapsed?: boolean
+  header?: El
+  stack?: El
+  entry?: El
+  entryHeader?: El
+  more?: El
+  pip?: El
+}) {
+  const scroller = `qt-chat-messages qt-chat-messages-with-board${collapsed ? ' qt-chat-messages-board-collapsed' : ''}`
+  return (
+    <div className={scroller} style={{ overflow: 'visible' }}>
+      <div {...(header ?? { className: 'qt-call-board-header' })}>
+        {!collapsed && <h2 className="qt-call-board-title">The Call Board</h2>}
+        <button type="button" className="qt-call-board-toggle" aria-label={collapsed ? 'Show the Call Board (a specimen)' : 'Fold the Call Board away (a specimen)'}>
+          <Icon name={collapsed ? 'chevron-left' : 'chevron-right'} className="w-4 h-4" />
+        </button>
+      </div>
+      <div className="qt-chat-messages-list">
+        <div className="qt-call-board-row">
+          <div className="qt-call-board-cell">
+            {collapsed ? (
+              <button type="button" aria-label="6 announcements before Miss Specimen’s message (a specimen)" {...(pip ?? { className: 'qt-call-board-pip qt-call-board-pip-medium' })}>6</button>
+            ) : (
+              <div role="group" aria-label="Announcements before Miss Specimen’s message (a specimen)" {...(stack ?? { className: 'qt-call-board-stack' })}>
+                <div {...(entry ?? { className: 'qt-call-board-entry qt-call-board-entry-open' })}>
+                  <BoardEntryHeader el={entryHeader} open />
+                  <div className="qt-call-board-entry-body" role="region" aria-label="The open specimen announcement">
+                    <div className="qt-chat-message-row qt-chat-message-row-assistant" data-role="staff" data-staff="lantern">
+                      <div className="qt-chat-message-body">
+                        <div className="chat-message qt-chat-message-assistant"><p>The Lantern hung a specimen backdrop.</p></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div className="qt-call-board-entry">
+                  <BoardEntryHeader staff="aurora" label="Outfit" />
+                </div>
+                <div className="qt-call-board-entry qt-call-board-entry-whisper">
+                  <BoardEntryHeader staff="host" label="Scenario" />
+                </div>
+                <div className="qt-call-board-entry">
+                  <BoardEntryHeader staff="prospero" label="Project context" />
+                </div>
+                <button type="button" aria-expanded="false" {...(more ?? { className: 'qt-call-board-more' })}>and 2 more</button>
+              </div>
+            )}
+          </div>
+          <div className="qt-call-board-row-main">
+            <Row />
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function ToolCall({ el, tool = 'generate_image' }: { el?: El; tool?: string }) {
   return (
     <div data-tool={tool} {...(el ?? { className: 'qt-chat-tool-call' })} style={{ padding: '0.75rem 1rem', borderRadius: '0.5rem' }}>
@@ -316,6 +399,25 @@ export const SALON_SPECIMENS: SpecimenTable = {
         <span className="qt-chat-announcement-chip-wrap"><Chip el={el} staff={el['data-staff'] ?? 'lantern'} /></span>
       </div>
     ),
+  },
+  'qt-call-board-header': {
+    render: ({ el }) => <CallBoardSpecimen header={el} />,
+  },
+  'qt-call-board-stack': {
+    render: ({ el }) => <CallBoardSpecimen stack={el} />,
+  },
+  'qt-call-board-entry': {
+    render: ({ el }) => <CallBoardSpecimen entry={el} />,
+  },
+  'qt-call-board-entry-header': {
+    render: ({ el }) => <CallBoardSpecimen entryHeader={el} />,
+  },
+  'qt-call-board-more': {
+    render: ({ el }) => <CallBoardSpecimen more={el} />,
+  },
+  'qt-call-board-pip': {
+    render: ({ el }) => <CallBoardSpecimen collapsed pip={el} />,
+    note: 'The Call Board folded: a count beside each message that has announcements.',
   },
   'qt-chat-message-action-bar': {
     render: ({ el }) => (

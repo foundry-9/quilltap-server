@@ -88,6 +88,8 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   pair('--qt-chat-wardrobe-fg', '--qt-chat-wardrobe-bg'),
   pair('--qt-chat-wardrobe-label-fg', '--qt-chat-wardrobe-bg'),
   pair('--qt-chat-system-bar-fg', '--qt-chat-system-bar-bg'),
+  // the Call Board's title, on its header (the sidebar's surface)
+  pair('--qt-call-board-heading-fg', '--qt-chat-sidebar-bg'),
   // ---- roleplay chips
   ...([1, 2, 3, 4] as const).map((n) => pair(`--theme-roleplay-chip-${n}-foreground`, `--theme-roleplay-chip-${n}`)),
   // ---- highlighted source (the code editor) on the code surface

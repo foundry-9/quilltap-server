@@ -87,7 +87,8 @@ import { useSalonAvatars } from './hooks/useSalonAvatars'
 import { useMessageReveal } from './hooks/useMessageReveal'
 import { useRoomRunControls } from './hooks/useRoomRunControls'
 import { continueAllLLMRoom } from './hooks/all-llm-pause-actions'
-import { buildRenderItems, insertGreenRoomItems } from './announcement-render-items'
+import { buildBoardRenderItems, buildRenderItems, insertGreenRoomItems } from './announcement-render-items'
+import { useCallBoard } from './hooks/useCallBoard'
 import { isOffSceneMentionIntroduction } from '@/lib/services/host-notifications/off-scene-kinds'
 import { isMessageVisibleToOperator } from './whisper-visibility'
 import { resolveComposerSubmitText, resolveComposerHasContent } from './composer-source-mode'
@@ -389,10 +390,19 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
   // A closed (docked) Green Room is laid into the same list as a card at the
   // head of its part of the conversation, so it scrolls with the transcript.
   // It is a UI record only; nothing here reaches a model.
+  //
+  // When the chat is wide enough the Call Board takes the announcements out of
+  // the chat column instead (board mode): each one rides on the message it
+  // precedes and is drawn in that row's board cell.
   const greenRoom = useGreenRoom()
+  const callBoard = useCallBoard({ scrollerRef: messagesContainerRef, messages: renderMessages })
+  const boardMode = callBoard.boardMode
   const renderItems = useMemo(
-    () => insertGreenRoomItems(buildRenderItems(renderMessages, expandedSystemMessageIds), greenRoom.docked),
-    [renderMessages, expandedSystemMessageIds, greenRoom.docked],
+    () => insertGreenRoomItems(
+      boardMode ? buildBoardRenderItems(renderMessages) : buildRenderItems(renderMessages, expandedSystemMessageIds),
+      greenRoom.docked,
+    ),
+    [boardMode, renderMessages, expandedSystemMessageIds, greenRoom.docked],
   )
   // The ids on the page when a Green Room begins mark where its card docks.
   const greenRoomMessagesRef = useRef(messages)
@@ -1336,6 +1346,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
     virtualizer,
     setExpandedSystemMessageIds,
     setConversationSearch,
+    onRevealNotice: callBoard.revealNotice,
   })
 
   // --- Scene closing ---
@@ -1604,6 +1615,8 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
           streamingReasoning={sseStreaming.streamingReasoning}
           showScrollToBottom={isSettled && !isAtBottom}
           onScrollToBottom={scrollToBottom}
+          viewportRef={callBoard.viewportRef}
+          board={boardMode ? callBoard : null}
         />
         </SceneCloseProvider>
 

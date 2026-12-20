@@ -438,6 +438,19 @@
   /* Hook: _chat.css reads it as var(--qt-thinking-origin, 12.5% 87.5%); the default is that fallback. */
   --qt-thinking-origin: 12.5% 87.5%;
 
+  /* The Call Board: the column of Staff announcements beside a wide chat. Its fixed width; a wider board narrows the message track. */
+  --qt-call-board-width: 18rem;
+
+  /* The Call Board folded to a strip of counts. */
+  --qt-call-board-collapsed-width: 2.25rem;
+
+  /* The Call Board's stripe. Part-transparent by default, so a story background still shows through. */
+  --qt-call-board-bg: color-mix(in srgb, var(--qt-chat-sidebar-bg) 70%, transparent);
+
+  /* The rule between the chat and the Call Board, and above each stack. */
+  --qt-call-board-border: var(--qt-chat-sidebar-border);
+  --qt-call-board-heading-fg: var(--color-muted-foreground);
+
   /* ==========================================================================
      ROLEPLAY ANNOTATION
      Subdued — this theme is for power users, not immersive RP. Annotations

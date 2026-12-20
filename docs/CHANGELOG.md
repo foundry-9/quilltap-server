@@ -6,6 +6,9 @@
 
 #### Features
 
+- The Call Board (#780). When the Salon's messages viewport is at least 960 pixels wide (`CALL_BOARD_MIN_WIDTH`, measured by `useCallBoardRoom`), Staff announcements that were chips (`isNotice`) move out of the chat column into a column on the right. `buildBoardRenderItems` attaches each notice to the next message's render-item (a trailing run becomes one `notice-tail` item), and every virtual row is a two-cell grid, so a stack stays level with its message and scrolls with it. Stacks of more than five show four and "and N more". One entry is open at a time; its body is `MessageRow` with `presentation="board"`. Opening, closing, folding and the mode switch hold the pressed control or the row under the eye in place (`keepInPlace`). The board folds to a strip of count pips; the choice is stored in `localStorage` (`quilltap.salon-call-board.collapsed`). A reveal or `?msg=` link to a notice unfolds the board and opens it. Narrower chats keep the chip rows.
+- On the Call Board an Ariel terminal opens in a wide dialog (`TerminalDialogLauncher`, `CallBoardDialog`) and mounts only while it is open; `TerminalEmbed`'s shared parts moved to `components/terminal/useTerminalEmbedControls.tsx`. A Librarian document change or any announcement with a diff has an **Open larger** button that shows the same body in that dialog.
+- New theme tokens `--qt-call-board-width`, `--qt-call-board-collapsed-width`, `--qt-call-board-bg`, `--qt-call-board-border`, `--qt-call-board-heading-fg`, new `qt-call-board-*` classes, and six hooks with specimens (catalogue version unchanged). Art Deco and Great Estate style the entry header as they do the chip.
 - Diagram files are documents (#768). A `.svg`, `.mmd`/`.mermaid` or `.dot`/`.gv` file in a document store is a text document: the `doc_*` text tools create, read, edit, grep, copy, move and delete it in both kinds of store, and `doc_open_document` opens and creates it. Diagram files are never chunked or embedded; `doc_grep` reads them. The heading and front matter tools refuse them.
 - Document Mode edits a diagram file with its drawing above a source textarea; the Scriptorium's viewer draws it. Both go through the existing diagram renderers, and SVG through `sanitize-svg.ts`.
 - A Markdown image whose target is a diagram file at a `qtap://` address or an `http(s)` URL renders as the diagram, in the Salon and in Markdown previews. The source comes from the new `POST /api/v1/documents?action=read-diagram-source`, which reads a `qtap://` target as the operator and fetches a URL through `safeFetch` (1 MB cap).
@@ -35,4 +38,4 @@
 #### Docs
 
 - Moved the 4.20.0 changelog section to `docs/changes/CHANGELOG_V4.20.md`.
-- Added the spec for the Call Board (#780): in a wide Salon, collapsed Staff announcements move from chip rows in the chat to a column beside the messages (`docs/developer/features/salon-call-board.md`). Not built.
+- Added the spec for the Call Board (#780), now built and moved to `docs/developer/features/complete/salon-call-board.md`.

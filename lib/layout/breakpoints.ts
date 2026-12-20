@@ -16,3 +16,14 @@ export const NARROW_MAX_WIDTH = 639
 
 /** The media query for a narrow viewport. */
 export const NARROW_MEDIA_QUERY = `(max-width: ${NARROW_MAX_WIDTH}px)`
+
+/**
+ * The narrowest messages viewport (CSS pixels) that has room for the Call
+ * Board, the column of Staff announcements beside the chat. Asked of the
+ * Salon's `.qt-chat-messages-viewport`, never the window, by
+ * `useCallBoardRoom` (`app/salon/[id]/hooks/useCallBoardRoom.ts`). It assumes
+ * the default `--qt-call-board-width` (18rem), which leaves the message track
+ * about 630 pixels. A narrow chat (639 or less) can never reach it, so the
+ * Call Board and the narrow layout never meet.
+ */
+export const CALL_BOARD_MIN_WIDTH = 960

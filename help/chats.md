@@ -153,6 +153,21 @@ Then the opening line streams in like any other reply, written with the characte
 - Messages from the system, such as memory notices, image announcements and dice rolls, appear in the transcript too. They are posted by named helpers such as the Host, the Librarian and Pascal.
 - Timestamps show when messages were sent.
 
+## The Call Board: announcements beside a wide chat
+
+Most system messages (scene and cast changes, outfits, avatars, backgrounds, project notes, document changes and terminal notices) are short notices you rarely need to read in full. When the chat is at least 960 pixels wide, Quilltap moves them out of the conversation into a column on the right called the **Call Board**. The conversation column then holds only the messages themselves.
+
+- **Where each notice sits.** Each notice is shown beside the message that came right after it, level with that message, and scrolls with the chat. Notices posted after the last message wait at the bottom of the column until the next message arrives.
+- **Open a notice.** Each notice is a one-line bar with the poster's name, what kind of notice it is, and the time. Click it to open it in place, where it has the same buttons as any message (copy, view source, edit, delete and the rest). Only one notice is open at a time, so opening one closes the other. The chat does not jump when you open or close one.
+- **Long runs of notices.** When more than five notices come before one message, the first four are shown, followed by an **and N more** line. Click it to see them all, and click **Show fewer** to shorten the list again.
+- **Open larger.** An open notice from the Librarian about a document change, or any notice that shows a diff (the lines that were removed and added), has an **Open larger** button. It opens the same notice in a wide window over the chat, so long lines and diffs are easier to read.
+- **Terminals.** A terminal that Ariel opened is too wide for the column. Its notice shows whether the session is running and an **Open the terminal** button, which opens the terminal in a wide window over the chat. Closing that window leaves the session running. If the terminal is already showing in the chat's terminal pane, the button reads **Go to the terminal pane** instead.
+- **Fold it away.** Click the arrow button at the top of the column (**Fold the Call Board away**) to shrink it to a thin strip. The strip shows a small count beside each message that has notices. Its border is colored by the most important notice in the group. Click a count, or the arrow button (**Show the Call Board**), to bring the column back. Quilltap remembers your choice for every chat in this browser.
+
+Some system messages always stay in the conversation at full width, because you need to read them: Carina's answers to side questions, delivered letters, Pascal's roll results and established facts.
+
+When the chat is narrower than 960 pixels (a smaller window, an open document or terminal beside the chat, a wide sidebar, or a split workspace), the Call Board is not shown. The notices appear in the conversation as small bars, packed into rows, and you click one to expand it there.
+
 ## The composer
 
 The composer is where you type.

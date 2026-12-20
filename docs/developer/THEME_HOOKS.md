@@ -2,7 +2,7 @@
 
 <!-- GENERATED FILE — DO NOT EDIT BY HAND. Source: lib/themes/hooks/. Regenerate with `npm run generate:theme-hooks-doc`. -->
 
-The structural hooks a theme's custom CSS may rely on — catalogue version **3**, 245 hooks. Anything not listed here is an implementation detail and may change without notice. The catalogue lives in `lib/themes/hooks/`; `npm run lint` fails when the markup and the catalogue drift apart.
+The structural hooks a theme's custom CSS may rely on — catalogue version **3**, 251 hooks. Anything not listed here is an implementation detail and may change without notice. The catalogue lives in `lib/themes/hooks/`; `npm run lint` fails when the markup and the catalogue drift apart.
 
 ## Conventions
 
@@ -125,6 +125,12 @@ The catalogue version rises by one in any change that removes a hook, removes a 
 | `.qt-chat-system-bar` | Staff announcement bar. The header of an expanded Staff announcement; its row carries `data-staff`. | `.qt-chat-message-body` |  | `.qt-chat-system-bar-expanded` — Expanded<br>`aria-expanded="true"` — Expanded |
 | `.qt-chat-announcement-group` | Collapsed announcements. A run of collapsed Staff announcements packed into one row of chips. |  |  |  |
 | `.qt-chat-announcement-chip` | Staff announcement chip. One collapsed Staff announcement. |  | `data-staff`: `lantern`, `aurora`, `librarian`, `concierge`, `prospero`, `host`, `commonplaceBook`, `ariel`, `carina`, `suparna`, `pascal` | `.qt-chat-announcement-chip-whisper` — A whisper<br>`aria-expanded="false"` — Collapsed (always, for a chip) |
+| `.qt-call-board-header` | Call Board header. The Call Board is the column of Staff announcements beside a chat at least 960 pixels wide. Its header stays at the top of the column: the title (`qt-call-board-title`) and the fold button (`qt-call-board-toggle`), or only the button when the board is folded (the scroller then carries `qt-chat-messages-board-collapsed`). |  |  |  |
+| `.qt-call-board-stack` | Call Board stack. The announcements that came before one message, level with it in the Call Board. |  |  |  |
+| `.qt-call-board-entry` | Call Board entry. One announcement on the Call Board: its header, and its body (`qt-call-board-entry-body`) while open. | `.qt-call-board-stack` |  | `.qt-call-board-entry-open` — Open<br>`.qt-call-board-entry-whisper` — A whisper |
+| `.qt-call-board-entry-header` | Call Board entry header. An announcement's one-line header on the Call Board, the chip's contents as a full-width bar. | `.qt-call-board-entry` | `data-staff`: `lantern`, `aurora`, `librarian`, `concierge`, `prospero`, `host`, `commonplaceBook`, `ariel`, `carina`, `suparna`, `pascal` | `aria-expanded="true"` / `aria-expanded="false"` — Open |
+| `.qt-call-board-more` | Call Board "and N more". The line under a long stack that shows the rest of it, then reads "Show fewer". | `.qt-call-board-stack` |  | `aria-expanded="true"` — Showing every announcement |
+| `.qt-call-board-pip` | Call Board count (folded). With the Call Board folded, the count of a message's announcements beside it, edged in the highest importance among them. |  |  | `.qt-call-board-pip-high` — Holds an important announcement<br>`.qt-call-board-pip-medium` — Holds a notable announcement<br>`.qt-call-board-pip-low` — Only routine announcements |
 | `.qt-chat-message-action-bar` | Message action bar | `.qt-chat-message-body` |  | `.qt-chat-message-action-bar-disabled` — Actions unavailable |
 | `.qt-chat-message-tools` | Folded tool calls. Tool calls shown inside a character's bubble, where they fired. |  |  |  |
 | `.qt-chat-pending-tools` | Pending tool calls. The disclosure listing tool calls in flight while a reply streams. |  |  |  |

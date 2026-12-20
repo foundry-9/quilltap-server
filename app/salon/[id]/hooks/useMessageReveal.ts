@@ -6,7 +6,7 @@ import { showInfoToast } from '@/lib/toast'
 import { MESSAGE_REVEAL_EVENT, takePendingMessageReveal, type MessageRevealRequest } from '@/lib/chat/message-navigation'
 import { findConversationMatches, type ConversationSearchSource } from '@/lib/chat/conversation-search'
 import type { Message } from '@/components/chat/types'
-import { renderItemMessageIds, type RenderItem } from '../announcement-render-items'
+import { renderItemMessageIds, renderItemNotices, type RenderItem } from '../announcement-render-items'
 import { getAnnouncementSenderName } from '../components/system-message-labels'
 import { useSearchHighlight } from './useSearchHighlight'
 
@@ -30,6 +30,7 @@ export function useMessageReveal({
   virtualizer,
   setExpandedSystemMessageIds,
   setConversationSearch,
+  onRevealNotice,
 }: {
   chatId: string
   revealMessageId?: string
@@ -44,6 +45,11 @@ export function useMessageReveal({
   virtualizer: Virtualizer<HTMLDivElement, Element>
   setExpandedSystemMessageIds: React.Dispatch<React.SetStateAction<Set<string>>>
   setConversationSearch: (source: ConversationSearchSource | null) => void
+  /**
+   * Board mode: a notice on the Call Board is being revealed. Display the
+   * board, uncap the stack of the item it rides on (`anchorId`) and open it.
+   */
+  onRevealNotice?: (noticeId: string, anchorId: string) => void
 }) {
   // --- In-conversation search (header search bar) ---
   // The header search bar looks inside this chat before searching everywhere.
@@ -52,6 +58,10 @@ export function useMessageReveal({
   const [searchHighlightQuery, setSearchHighlightQuery] = useState<string | null>(null)
   useSearchHighlight(messagesContainerRef, searchHighlightQuery)
   const [pendingReveal, setPendingReveal] = useState<{ messageId: string; nonce: number } | null>(null)
+  const onRevealNoticeRef = useRef(onRevealNotice)
+  useEffect(() => {
+    onRevealNoticeRef.current = onRevealNotice
+  }, [onRevealNotice])
   const searchStateRef = useRef({ messages, renderMessages, renderItems, getMessageAvatar, announcerNames })
   useEffect(() => {
     searchStateRef.current = { messages, renderMessages, renderItems, getMessageAvatar, announcerNames }
@@ -81,6 +91,12 @@ export function useMessageReveal({
     if (inChipGroup) {
       setExpandedSystemMessageIds(prev => (prev.has(messageId) ? prev : new Set(prev).add(messageId)))
     }
+    // On the Call Board the notice's header carries its id; open the entry so
+    // its text is on screen, after displaying the board and uncapping its stack.
+    const anchor = searchStateRef.current.renderItems.find(
+      item => renderItemNotices(item).some(n => n.message.id === messageId),
+    )
+    if (anchor) onRevealNoticeRef.current?.(messageId, anchor.id)
     setPendingReveal({ messageId, nonce: Date.now() })
   }, [setExpandedSystemMessageIds])
   const revealMessageRef = useRef(revealMessage)
@@ -153,7 +169,11 @@ export function useMessageReveal({
         frame = requestAnimationFrame(settle)
         return
       }
-      const offset = row.getBoundingClientRect().top - container.getBoundingClientRect().top - 12
+      // A Call Board entry sits under the board's sticky header: clear it too.
+      const stickyHeader = row.closest('.qt-call-board-cell')
+        ? container.querySelector<HTMLElement>('.qt-call-board-header')?.offsetHeight ?? 0
+        : 0
+      const offset = row.getBoundingClientRect().top - container.getBoundingClientRect().top - 12 - stickyHeader
       // Keep nudging while rows above are still being measured, until the row
       // is at the top or the container can scroll no further.
       if (Math.abs(offset) > 2 && container.scrollTop !== lastScrollTop) {

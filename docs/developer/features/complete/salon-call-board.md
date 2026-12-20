@@ -1,8 +1,8 @@
 # The Call Board — Staff announcements in a column of their own
 
-**Status:** Designed 2026-12-19. Not built. Tracked by #780.
+**Status:** Built 2026-12-19 (4.21-dev). Tracked by #780. One addition made while building, at the owner's request: an entry for a Librarian document change, or any announcement that shows a diff, has an **Open larger** button that shows the same body in a wide dialog (`offersWideView`, `CallBoardDialog`, shared with the Ariel terminal's dialog).
 
-Read first: [frontend.md](../rules/frontend.md) (the narrow layout, accessibility), [themes.md](../rules/themes.md) (every lint gate named below), [salon-turn.md](../rules/salon-turn.md).
+Read first: [frontend.md](../../rules/frontend.md) (the narrow layout, accessibility), [themes.md](../../rules/themes.md) (every lint gate named below), [salon-turn.md](../../rules/salon-turn.md).
 
 In a wide Salon, collapsed Staff announcements leave the chat column and move to a second column on its right, between the messages and the chat sidebar. Each announcement sits beside the message it precedes. The column is called **the Call Board**.
 

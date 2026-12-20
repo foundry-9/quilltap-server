@@ -17,18 +17,63 @@ import { isEstablishedFactAnnouncement } from '@/lib/chat/established-fact'
  * render-item index.
  */
 export type RenderItem =
-  | { kind: 'message'; id: string; message: Message; messageIndex: number }
+  | {
+      kind: 'message'
+      id: string
+      message: Message
+      messageIndex: number
+      /**
+       * Board mode only: the notices (Staff announcements the Call Board
+       * shows) that came just before this message, in chat order. They are
+       * drawn beside it, in the Call Board column, never as rows of their own.
+       */
+      notices?: NoticeEntry[]
+    }
   | {
       kind: 'announcement-group'
       id: string
       members: { message: Message; messageIndex: number }[]
     }
+  /**
+   * Board mode only: notices at the end of the chat that no message follows
+   * yet. Its row has an empty chat cell; when the next message lands, the
+   * notices move to that message's item.
+   */
+  | { kind: 'notice-tail'; id: typeof NOTICE_TAIL_ID; notices: NoticeEntry[] }
   | { kind: 'green-room'; id: string; room: GreenRoomState }
 
-/** The message ids a render-item stands for (none for a Green Room card). */
-export function renderItemMessageIds(item: RenderItem): string[] {
-  if (item.kind === 'message') return [item.message.id]
+/** One notice on the Call Board, with its index in the flat message list. */
+export interface NoticeEntry {
+  message: Message
+  messageIndex: number
+}
+
+/** The id of the one `notice-tail` render-item. */
+export const NOTICE_TAIL_ID = 'notice-tail'
+
+/**
+ * The message ids a render-item stands for (none for a Green Room card), in
+ * chat order: a message item's notices come before its own message.
+ *
+ * `ownOnly` narrows a message item to its own message, leaving out the notices
+ * drawn beside it (a `notice-tail`'s notices are its own). Green Room placement
+ * and the scene-close dividers ask that narrower question; reveal and
+ * delete-next-focus need every id.
+ */
+export function renderItemMessageIds(item: RenderItem, options: { ownOnly?: boolean } = {}): string[] {
+  if (item.kind === 'message') {
+    if (options.ownOnly || !item.notices?.length) return [item.message.id]
+    return [...item.notices.map(n => n.message.id), item.message.id]
+  }
   if (item.kind === 'announcement-group') return item.members.map(m => m.message.id)
+  if (item.kind === 'notice-tail') return item.notices.map(n => n.message.id)
+  return []
+}
+
+/** The notices a render-item carries on the Call Board (none outside board mode). */
+export function renderItemNotices(item: RenderItem): NoticeEntry[] {
+  if (item.kind === 'message') return item.notices ?? []
+  if (item.kind === 'notice-tail') return item.notices
   return []
 }
 
@@ -76,6 +121,49 @@ export function isAlwaysExpandedAnnouncement(message: Message): boolean {
 export function isCollapsedAnnouncement(message: Message, expandedSystemMessageIds: Set<string>): boolean {
   if (isAlwaysExpandedAnnouncement(message)) return false
   return !!message.systemSender && !expandedSystemMessageIds.has(message.id)
+}
+
+/**
+ * Whether a message is a *notice*: a Staff announcement that the Call Board
+ * shows in its column when the chat is wide enough. It is exactly what is a
+ * chip in a narrow chat — every Staff announcement except the ones
+ * `isAlwaysExpandedAnnouncement` keeps in full in the chat column. Unlike
+ * `isCollapsedAnnouncement`, it takes no expanded set: on the Call Board an
+ * open notice is still a notice.
+ */
+export function isNotice(message: Message): boolean {
+  return !!message.systemSender && !isAlwaysExpandedAnnouncement(message)
+}
+
+/**
+ * Render-items for board mode, when the Call Board is beside the chat.
+ *
+ * Every notice is attached to the next item that is not one (its *anchor*: a
+ * user or character message, a standalone TOOL row, an always-expanded Staff
+ * row), so the two share one virtual row and stay level whatever is measured.
+ * Notices that nothing follows yet become the one `notice-tail` item. A
+ * notice's `messageIndex` is still its index in the flat list.
+ *
+ * Pure transform: no React, no side effects.
+ */
+export function buildBoardRenderItems(messages: Message[]): RenderItem[] {
+  const items: RenderItem[] = []
+  let pending: NoticeEntry[] = []
+  for (let i = 0; i < messages.length; i++) {
+    const message = messages[i]
+    if (isNotice(message)) {
+      pending.push({ message, messageIndex: i })
+      continue
+    }
+    items.push(
+      pending.length > 0
+        ? { kind: 'message', id: message.id, message, messageIndex: i, notices: pending }
+        : { kind: 'message', id: message.id, message, messageIndex: i },
+    )
+    pending = []
+  }
+  if (pending.length > 0) items.push({ kind: 'notice-tail', id: NOTICE_TAIL_ID, notices: pending })
+  return items
 }
 
 /**
@@ -128,9 +216,11 @@ export function buildRenderItems(
 
 /**
  * Place docked Green Room cards into the render-items, each at the head of its
- * own part of the conversation: just after the last item that holds a message
- * already on the page when that room began (the very top when none does).
- * Rooms keep their session order, so two docked at one point stay in order.
+ * own part of the conversation: just after the last item whose *own* message
+ * was already on the page when that room began (the very top when none does).
+ * Notices drawn beside a later message do not count, or a card would dock
+ * after a message that arrived after the room. Rooms keep their session order,
+ * so two docked at one point stay in order.
  *
  * Pure transform: no React, no side effects.
  */
@@ -140,7 +230,7 @@ export function insertGreenRoomItems(items: RenderItem[], rooms: GreenRoomState[
     const prior = new Set(room.priorMessageIds)
     let at = 0
     for (let i = items.length - 1; i >= 0; i--) {
-      if (renderItemMessageIds(items[i]).some(id => prior.has(id))) {
+      if (renderItemMessageIds(items[i], { ownOnly: true }).some(id => prior.has(id))) {
         at = i + 1
         break
       }

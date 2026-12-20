@@ -190,7 +190,7 @@ In the **Organize** drawer, **Export** downloads the chat as a SillyTavern-forma
 
 ## If something goes wrong
 
-**I cannot edit a message.** Its icons are greyed out while it is being regenerated, so wait for that to finish. A collapsed staff announcement must be expanded first by clicking it. A pending Courier hand-off is answered by pasting, not editing (see [The Courier](the-courier.md)).
+**I cannot edit a message.** Its icons are greyed out while it is being regenerated, so wait for that to finish. A collapsed staff announcement must be expanded first by clicking it. On the Call Board, click the notice to open it (see [Chats](chats.md)). A pending Courier hand-off is answered by pasting, not editing (see [The Courier](the-courier.md)).
 
 **Regenerating gives almost the same reply.** The model's temperature may be low (temperature controls how varied a model's wording is). Raise it in the connection profile (see [Connection Profiles](connection-profiles.md)), or edit your previous message to give the character more direction.
 

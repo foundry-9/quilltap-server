@@ -579,7 +579,8 @@
    * itself at .qt-pascal-result.
    */
   .qt-chat-system-bar.qt-pascal-result,
-  .qt-chat-announcement-chip.qt-pascal-result {
+  .qt-chat-announcement-chip.qt-pascal-result,
+  .qt-call-board-entry-header.qt-pascal-result {
     border-left-width: 3px;
     border-left-color: var(--qt-alert-info-border);
     /* Matches .qt-pascal-result's own padding-left, which the wrappers' `padding`
@@ -588,22 +589,26 @@
   }
 
   .qt-chat-system-bar.qt-pascal-result--success,
-  .qt-chat-announcement-chip.qt-pascal-result--success {
+  .qt-chat-announcement-chip.qt-pascal-result--success,
+  .qt-call-board-entry-header.qt-pascal-result--success {
     border-left-color: var(--qt-alert-success-border);
   }
 
   .qt-chat-system-bar.qt-pascal-result--partial,
-  .qt-chat-announcement-chip.qt-pascal-result--partial {
+  .qt-chat-announcement-chip.qt-pascal-result--partial,
+  .qt-call-board-entry-header.qt-pascal-result--partial {
     border-left-color: var(--qt-alert-warning-border);
   }
 
   .qt-chat-system-bar.qt-pascal-result--failure,
-  .qt-chat-announcement-chip.qt-pascal-result--failure {
+  .qt-chat-announcement-chip.qt-pascal-result--failure,
+  .qt-call-board-entry-header.qt-pascal-result--failure {
     border-left-color: var(--qt-alert-error-border);
   }
 
   .qt-chat-system-bar.qt-pascal-result--info,
-  .qt-chat-announcement-chip.qt-pascal-result--info {
+  .qt-chat-announcement-chip.qt-pascal-result--info,
+  .qt-call-board-entry-header.qt-pascal-result--info {
     border-left-color: var(--qt-alert-info-border);
   }
 
@@ -2930,6 +2935,351 @@
   .qt-chat-scroll-to-bottom:hover {
     transform: translateY(-1px);
     opacity: 0.95;
+  }
+
+  /* ==========================================================================
+     THE CALL BOARD - Staff announcements in a column beside a wide chat
+     ==========================================================================
+     Board mode (app/salon/[id]/hooks/useCallBoard.ts) is decided in code from
+     the messages viewport's width (CALL_BOARD_MIN_WIDTH). There is one
+     scroller: every virtual row is a two-cell grid, the chat cell and the
+     board cell, so an announcement stays level with the message it precedes.
+     The board cell comes first in the DOM and is placed in column 2. */
+
+  /**
+   * The scroller in board mode. Its background paints the board's stripe and
+   * the rule beside it; a scroller's background does not scroll, so the stripe
+   * reads as one column whatever rows are mounted. The sticky header supplies
+   * the top spacing the padding gave.
+   */
+  .qt-chat-messages-with-board {
+    --qt-call-board-track: var(--qt-call-board-width);
+    padding-top: 0;
+    padding-right: 0;
+    background-image:
+      linear-gradient(var(--qt-call-board-border), var(--qt-call-board-border)),
+      linear-gradient(var(--qt-call-board-bg), var(--qt-call-board-bg));
+    background-size: 1px 100%, var(--qt-call-board-track) 100%;
+    background-position: right var(--qt-call-board-track) top, right top;
+    background-repeat: no-repeat;
+  }
+
+  .qt-chat-messages-board-collapsed {
+    --qt-call-board-track: var(--qt-call-board-collapsed-width);
+  }
+
+  .qt-chat-messages-with-board .qt-chat-messages-list {
+    max-width: none;
+  }
+
+  /** One virtual row in board mode: the chat cell, then the board track. */
+  .qt-call-board-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--qt-call-board-track);
+    align-items: start;
+  }
+
+  /** The chat cell: the message where it sits without the board, centred. */
+  .qt-call-board-row-main {
+    grid-column: 1;
+    grid-row: 1;
+    min-width: 0;
+    width: 100%;
+    max-width: var(--qt-chat-message-row-max-width);
+    margin: 0 auto;
+    padding-right: var(--qt-card-padding);
+  }
+
+  /** The board cell. Its top padding matches a message row's top margin. */
+  .qt-call-board-cell {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+    padding: 1.5rem 0.5rem 0;
+  }
+
+  .qt-call-board-cell:empty {
+    padding: 0;
+  }
+
+  .qt-chat-messages-board-collapsed .qt-call-board-cell {
+    display: flex;
+    justify-content: center;
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  /** Sticky at the top of the board track: the title and the fold button. */
+  .qt-call-board-header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    width: var(--qt-call-board-track);
+    min-height: 2.25rem;
+    margin-left: auto;
+    padding: 0.25rem 0.5rem;
+    background: var(--qt-chat-sidebar-bg);
+    border-left: 1px solid var(--qt-call-board-border);
+    border-bottom: 1px solid var(--qt-call-board-border);
+  }
+
+  .qt-chat-messages-board-collapsed .qt-call-board-header {
+    justify-content: center;
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .qt-call-board-title {
+    margin: 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--qt-heading-font);
+    font-weight: var(--qt-heading-font-weight, 600);
+    letter-spacing: var(--qt-heading-letter-spacing, normal);
+    text-transform: var(--qt-heading-text-transform, none);
+    font-size: 0.75rem;
+    color: var(--qt-call-board-heading-fg);
+  }
+
+  .qt-call-board-toggle {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    border: 0;
+    border-radius: var(--radius-sm, 0.25rem);
+    background: transparent;
+    color: var(--qt-call-board-heading-fg);
+    cursor: pointer;
+  }
+
+  .qt-call-board-toggle:hover {
+    background: var(--qt-chat-system-bar-hover-bg);
+  }
+
+  .qt-call-board-toggle:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
+  /** The notices before one message, under a rule level with its top edge. */
+  .qt-call-board-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding-top: 0.25rem;
+    border-top: 1px solid var(--qt-call-board-border);
+  }
+
+  /** One notice: its header, and its body while open. */
+  .qt-call-board-entry {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+
+  .qt-call-board-entry-open {
+    padding-left: 0.25rem;
+    border-left: 2px solid var(--theme-chat-system);
+  }
+
+  /** The chip's furniture laid out as a full-width one-line bar. */
+  .qt-call-board-entry-header {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    min-width: 0;
+    min-height: 1.75rem;
+    padding: 0.25rem 0.5rem;
+    background: var(--qt-chat-system-bar-bg);
+    color: var(--qt-chat-system-bar-fg);
+    border: 1px solid var(--qt-chat-system-bar-border);
+    border-radius: var(--radius-sm, 0.25rem);
+    font-size: 0.75rem;
+    line-height: 1.2;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 120ms ease;
+  }
+
+  .qt-call-board-entry-header:hover,
+  .qt-call-board-entry-header:focus-visible {
+    background: var(--qt-chat-system-bar-hover-bg);
+  }
+
+  .qt-call-board-entry-header:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
+  .qt-call-board-entry-header .qt-chat-system-bar-whisper {
+    max-width: 10ch;
+  }
+
+  .qt-call-board-entry-whisper > .qt-call-board-entry-header {
+    border-color: var(--qt-chat-whisper-label-fg);
+  }
+
+  /** Name chips first mentioned in a closed notice, under its header. */
+  .qt-call-board-entry-mentions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    padding: 0 0.25rem;
+  }
+
+  .qt-call-board-entry-mentions .qt-mention-chip {
+    font-size: 0.75rem;
+  }
+
+  /** The open notice: the expanded announcement, held to the column's width. */
+  .qt-call-board-entry-body {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    font-size: 0.8125rem;
+  }
+
+  .qt-call-board-entry-body .qt-chat-message-row,
+  .qt-call-board-dialog-message .qt-chat-message-row {
+    width: 100%;
+    max-width: none;
+    margin-top: 0;
+    gap: 0;
+  }
+
+  .qt-call-board-entry-body .chat-message {
+    font-size: 0.8125rem;
+    padding: 0.5rem 0.625rem;
+  }
+
+  .qt-call-board-entry-body img,
+  .qt-call-board-entry-body pre {
+    max-width: 100%;
+  }
+
+  .qt-call-board-entry-body pre {
+    overflow-x: auto;
+  }
+
+  /** "Open larger": a Librarian change or a diff, in a wide dialog. */
+  .qt-call-board-entry-wide {
+    display: inline-flex;
+    align-self: flex-end;
+    align-items: center;
+    gap: 0.25rem;
+    min-height: 1.5rem;
+    margin-bottom: 0.25rem;
+    padding: 0.125rem 0.5rem;
+    background: var(--qt-chat-system-bar-bg);
+    color: var(--qt-chat-system-bar-fg);
+    border: 1px solid var(--qt-chat-system-bar-border);
+    border-radius: var(--radius-sm, 0.25rem);
+    font-size: 0.75rem;
+    cursor: pointer;
+  }
+
+  .qt-call-board-entry-wide:hover {
+    background: var(--qt-chat-system-bar-hover-bg);
+  }
+
+  .qt-call-board-entry-wide:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
+  /** "and N more" / "Show fewer" at the foot of a capped stack. */
+  .qt-call-board-more {
+    align-self: flex-start;
+    min-height: 1.5rem;
+    padding: 0.125rem 0.5rem;
+    border: 0;
+    background: transparent;
+    color: var(--color-foreground);
+    font-size: 0.75rem;
+    font-style: italic;
+    text-decoration: underline dotted;
+    cursor: pointer;
+  }
+
+  .qt-call-board-more:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
+  /** Folded: the count of a row's notices, edged in its highest importance. */
+  .qt-call-board-pip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.5rem;
+    height: 1.5rem;
+    padding: 0 0.25rem;
+    border: 2px solid var(--qt-chat-system-bar-border);
+    border-radius: 9999px;
+    background: var(--qt-chat-system-bar-bg);
+    color: var(--qt-chat-system-bar-fg);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .qt-call-board-pip:hover {
+    background: var(--qt-chat-system-bar-hover-bg);
+  }
+
+  .qt-call-board-pip:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
+  .qt-call-board-pip-high {
+    border-color: var(--qt-chat-announcement-dot-high);
+  }
+
+  .qt-call-board-pip-medium {
+    border-color: var(--qt-chat-announcement-dot-medium);
+  }
+
+  .qt-call-board-pip-low {
+    border-color: var(--qt-chat-announcement-dot-low);
+  }
+
+  /** An Ariel terminal on the board: its state and the button to its dialog. */
+  .qt-call-board-terminal {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .qt-call-board-terminal-state {
+    font-style: italic;
+  }
+
+  /** The wide dialog a Call Board entry opens (a terminal, or a change with its diff). */
+  .qt-call-board-dialog {
+    width: 100%;
+  }
+
+  .qt-call-board-dialog-body {
+    min-width: 0;
+  }
+
+  .qt-call-board-dialog-terminal {
+    height: min(70cqh, 48rem);
+    min-height: 20rem;
   }
 
   /**
