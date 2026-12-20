@@ -179,9 +179,16 @@ export function Terminal({
   }, [initialized]);
 
   // Refocus xterm once we know it's live so the user can type without an
-  // extra click after the prompt streams in.
+  // extra click after the prompt streams in. Send the size again too: the
+  // fit on mount runs before the socket opens, and a resize sent then is
+  // dropped, so the shell would keep whatever size it last had (a terminal
+  // freshly mounted in a dialog, beside a session another view had sized).
   useEffect(() => {
     if (initialized && session.state === 'live' && termRef.current) {
+      try {
+        fitAddonRef.current?.fit();
+        sessionRef.current?.resize(termRef.current.cols, termRef.current.rows);
+      } catch { /* noop */ }
       try { termRef.current.focus(); } catch { /* noop */ }
     }
   }, [initialized, session.state]);

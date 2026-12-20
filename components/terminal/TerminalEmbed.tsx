@@ -18,7 +18,7 @@ interface TerminalEmbedProps {
  * Collapse state persists in localStorage.
  */
 export function TerminalEmbed({ sessionId, label, chatId }: TerminalEmbedProps) {
-  const { session, isInTerminalPane, handleKill, handlePopOut, handleFocusPane, title } =
+  const { exited, isInTerminalPane, handleKill, handlePopOut, handleFocusPane, title } =
     useTerminalEmbedControls(sessionId, chatId, label);
   const [collapsed, setCollapsed] = useState(() => {
     if (typeof window === 'undefined') return false;
@@ -53,7 +53,7 @@ export function TerminalEmbed({ sessionId, label, chatId }: TerminalEmbedProps) 
           <h3 className="text-sm font-medium">{title}</h3>
         </div>
 
-        <TerminalEmbedActions exited={session.state === 'exited'} onPopOut={handlePopOut} onKill={handleKill} />
+        <TerminalEmbedActions exited={exited} onPopOut={handlePopOut} onKill={handleKill} />
       </div>
 
       {/* Terminal Body */}

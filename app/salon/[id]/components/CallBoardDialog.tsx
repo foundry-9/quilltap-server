@@ -32,7 +32,10 @@ export function CallBoardDialog({
       headerActions={headerActions}
       maxWidth="wide"
       className="qt-call-board-dialog"
-      bodyClassName="qt-call-board-dialog-body"
+      // The default body classes keep a long diff scrolling inside the dialog.
+      bodyClassName="qt-dialog-body-default flex-1 overflow-y-auto qt-call-board-dialog-body"
+      // A terminal keeps Escape for the shell, so the dialog needs a visible way out.
+      showCloseButton
       dirty={false}
     >
       {children}

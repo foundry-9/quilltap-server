@@ -31,10 +31,13 @@ export function useTerminalEmbedControls(sessionId: string, chatId: string, labe
     terminalModeCtx.activeTerminalSessionId === sessionId;
 
   // When the WS reports the PTY has exited, tell the salon page to refresh
-  // its message list so the new Ariel close announcement appears.
+  // its message list so the new Ariel close announcement appears. The server
+  // closes the socket right after the exit, and the hook reports that close as
+  // `error`; the two can land in one render, so the exit record decides.
+  const exited = session.state === 'exited' || !!session.exitInfo;
   const exitDispatchedRef = useRef(false);
   useEffect(() => {
-    if (session.state !== 'exited' || exitDispatchedRef.current) return;
+    if (!exited || exitDispatchedRef.current) return;
     exitDispatchedRef.current = true;
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
@@ -43,7 +46,7 @@ export function useTerminalEmbedControls(sessionId: string, chatId: string, labe
         }),
       );
     }
-  }, [session.state, chatId, sessionId]);
+  }, [exited, chatId, sessionId]);
 
   const handleKill = useCallback(async () => {
     try {
@@ -91,7 +94,7 @@ export function useTerminalEmbedControls(sessionId: string, chatId: string, labe
 
   const title = label || (session.meta ? `Terminal — ${session.meta.shell}` : 'Terminal');
 
-  return { session, isInTerminalPane, handleKill, handlePopOut, handleFocusPane, title };
+  return { session, exited, isInTerminalPane, handleKill, handlePopOut, handleFocusPane, title };
 }
 
 /** The pop-out and kill buttons shown beside a terminal's title. */

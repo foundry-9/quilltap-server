@@ -22,12 +22,9 @@ export function terminalStateText(exited: boolean, state: string): string {
  * session, the button goes to that pane instead.
  */
 export function TerminalDialogLauncher({ sessionId, chatId }: { sessionId: string; chatId: string }) {
-  const { session, isInTerminalPane, handleKill, handlePopOut, handleFocusPane, title } =
+  const { session, exited, isInTerminalPane, handleKill, handlePopOut, handleFocusPane, title } =
     useTerminalEmbedControls(sessionId, chatId)
   const [open, setOpen] = useState(false)
-  // The server closes the socket after an exit, which the session hook reports
-  // as an error; the exit record says it ended.
-  const exited = session.state === 'exited' || !!session.exitInfo
 
   return (
     <div className="qt-call-board-terminal">

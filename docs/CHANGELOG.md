@@ -23,6 +23,9 @@
 
 #### Fixes
 
+- A terminal mounted after its session was already sized elsewhere kept the old size: `Terminal`'s fit on mount runs before the socket opens, and `useTerminalSession.resize` drops a resize sent then. Found in the Call Board's terminal dialog, where the shell reported 10 columns in a 1,200-pixel dialog. `Terminal` now sends its size again when the session goes live.
+- `quilltap:terminal-exited` (the transcript refresh after a PTY exits) could fail to fire: the server sends `exit` and then closes the socket, the session hook reports the close as `error`, and when both land in one render the state never reads `exited`. `useTerminalEmbedControls` now keys the event, the kill button and the Call Board's session state on the exit record (`exited`).
+- The Call Board's wide dialog (`CallBoardDialog`) had no close button, and a terminal keeps Escape for the shell, so a keyboard user could not leave it. It now draws the dialog's close button, and keeps the default body classes so a long diff scrolls.
 - A turn on a small-context model no longer goes over the safe input limit on every turn (#773). Seen on an 8,192-token Ollama model in a chat with one played character and one model character, where every turn logged `Request exceeds the model safe input limit`. Three causes, three fixes:
   - The multi-character turn anchor (the prose "respond as this character only" instruction and the group-scene discipline, about 680 tokens) was appended to the system message after history was packed, so the budget never saw it. `buildContext` now takes `systemPromptAdditionTokens` (`multiCharacterAnchorTokens`, the larger of the anchor's two routes): it comes out of the system prompt's share and is held back from history.
   - The group-scene discipline (the anti-chorus rules) now goes only to a chat with two or more model characters (`isGroupChat`). A chat with one model character has no other model speaker to echo; it keeps the turn anchor.

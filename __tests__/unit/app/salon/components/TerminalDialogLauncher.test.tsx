@@ -11,6 +11,7 @@ import { TerminalDialogLauncher, terminalStateText } from '@/app/salon/[id]/comp
 
 const mockControls = {
   session: { state: 'live', exitInfo: null as null | { code: number } },
+  exited: false,
   isInTerminalPane: false,
   handleKill: jest.fn(),
   handlePopOut: jest.fn(),
