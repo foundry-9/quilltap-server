@@ -1,7 +1,8 @@
 /**
  * The window of an Ollama profile that states none is learned from its server
- * (#778): a Modelfile `num_ctx`, else the window the model is loaded with
- * (loading it with the server's defaults first when it is not loaded), never
+ * (#778): a Modelfile `num_ctx`, else the server's own default, read by
+ * loading the model with no options (even when it is already loaded, whose
+ * window may be another request's: #783), never
  * less than 8,192 and never more than the model's maximum. The budget
  * (`resolveContextWindow`) and the request (`fillOllamaNumCtx`, at the
  * provider door) read the same figure.
@@ -96,19 +97,60 @@ describe('the Ollama window learned from the server (#778)', () => {
     expect(resolveContextWindow('OLLAMA' as never, MODEL, { maxContext: null, baseUrl: BASE })).toBe(8192)
   })
 
-  it('takes the window a loaded model has, without loading anything', async () => {
-    const fake = server({ loaded: 32768 })
+  it('reads the server default, not the window an already-loaded model was given (#783)', async () => {
+    // An earlier request under Max Context 8,192 loaded the model at 8,192;
+    // the server's own default is 32,768.
+    const fake = server({ loaded: 8192, serverDefault: 32768 })
     serve(fake)
     const learned = await ensureOllamaWindow(BASE, MODEL)
+    expect(fake.calls).toEqual(['/api/show', '/api/generate', '/api/ps'])
     expect(learned).toMatchObject({ window: 32768, source: 'loaded', serverFigure: 32768 })
+  })
+
+  it('does not settle on the floor because another client loaded the model small (#783)', async () => {
+    const fake = server({ loaded: 2048, serverDefault: 16384 })
+    serve(fake)
+    expect(await ensureOllamaWindow(BASE, MODEL)).toMatchObject({ window: 16384, source: 'loaded' })
+  })
+
+  it('keeps what it learned while the model stays loaded, whatever window it is loaded with', async () => {
+    const fake = server({ serverDefault: 32768 })
+    serve(fake)
+    const now = Date.now()
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now)
+    await ensureOllamaWindow(BASE, MODEL)
+    // Another client reloads it at 4,096; that says nothing about the default.
+    fake.loaded = 4096
+    fake.calls.length = 0
+    clock.mockReturnValue(now + OLLAMA_WINDOW_TTL_MS + 1)
+    expect(await ensureOllamaWindow(BASE, MODEL)).toMatchObject({ window: 32768, source: 'loaded' })
     expect(fake.calls).toEqual(['/api/show', '/api/ps'])
+    clock.mockRestore()
+  })
+
+  it('a look loads nothing and, with nothing learned, reports nothing even for a loaded model', async () => {
+    const fake = server({ loaded: 8192, serverDefault: 32768 })
+    serve(fake)
+    expect(await ensureOllamaWindow(BASE, MODEL, { load: false })).toBeNull()
+    expect(fake.calls).toEqual(['/api/show'])
+    expect(peekLearnedOllamaWindow(BASE, MODEL)).toBeNull()
+    // Once a request has learned it, a look reports it without loading.
+    const now = Date.now()
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now)
+    await ensureOllamaWindow(BASE, MODEL)
+    fake.loaded = null
+    fake.calls.length = 0
+    clock.mockReturnValue(now + OLLAMA_WINDOW_TTL_MS + 1)
+    expect(await ensureOllamaWindow(BASE, MODEL, { load: false })).toMatchObject({ window: 32768 })
+    expect(fake.calls).toEqual(['/api/show', '/api/ps'])
+    clock.mockRestore()
   })
 
   it('loads an unloaded model with the server defaults and reads what it got (the V4test case: 32,768)', async () => {
     const fake = server({ serverDefault: 32768 })
     serve(fake)
     const learned = await ensureOllamaWindow(BASE, MODEL)
-    expect(fake.calls).toEqual(['/api/show', '/api/ps', '/api/generate', '/api/ps'])
+    expect(fake.calls).toEqual(['/api/show', '/api/generate', '/api/ps'])
     expect(learned).toMatchObject({ window: 32768, source: 'loaded' })
     // The budget and the request now agree on it.
     expect(resolveContextWindow('OLLAMA' as never, MODEL, { maxContext: null, baseUrl: BASE })).toBe(32768)
@@ -141,11 +183,11 @@ describe('the Ollama window learned from the server (#778)', () => {
   })
 
   it('asks the server once for concurrent requests, and not again within the TTL', async () => {
-    const fake = server({ loaded: 32768 })
+    const fake = server({ loaded: 32768, serverDefault: 32768 })
     serve(fake)
     await Promise.all([fillOllamaNumCtx(BASE, { model: MODEL }), fillOllamaNumCtx(BASE, { model: MODEL }), ensureOllamaWindow(BASE, MODEL)])
     await ensureOllamaWindow(BASE, MODEL)
-    expect(fake.calls).toEqual(['/api/show', '/api/ps'])
+    expect(fake.calls).toEqual(['/api/show', '/api/generate', '/api/ps'])
   })
 
   it('reads a restarted server\'s new default once the model is found unloaded', async () => {
@@ -198,21 +240,21 @@ describe('the Ollama window learned from the server (#778)', () => {
   })
 
   it('a stated window still wins over the learned one', async () => {
-    serve(server({ loaded: 32768 }))
+    serve(server({ loaded: 32768, serverDefault: 32768 }))
     await ensureOllamaWindow(BASE, MODEL)
     expect(resolveContextWindow('OLLAMA' as never, MODEL, { maxContext: 16384, baseUrl: BASE })).toBe(16384)
     expect(resolveContextWindow('OLLAMA' as never, MODEL, { maxContext: 16384, parameters: { num_ctx: 4096 }, baseUrl: BASE })).toBe(4096)
   })
 
   it('treats a blank base URL, the default address and a trailing slash as one server', async () => {
-    serve(server({ loaded: 32768 }))
+    serve(server({ loaded: 32768, serverDefault: 32768 }))
     await ensureOllamaWindow(`${BASE}/`, MODEL)
     expect(peekLearnedOllamaWindow(null, MODEL)?.window).toBe(32768)
     expect(peekLearnedOllamaWindow(BASE, MODEL.toUpperCase())?.window).toBe(32768)
   })
 
   it('is put on the request at the provider door, for Ollama only', async () => {
-    serve(server({ loaded: 32768 }))
+    serve(server({ loaded: 32768, serverDefault: 32768 }))
     const sent: Array<{ profileParameters?: Record<string, unknown> }> = []
     const target = { sendMessage: jest.fn(async (params: never) => { sent.push(params); return { content: 'ok' } }) }
     const messages = [{ role: 'user', content: 'Good evening.' }]

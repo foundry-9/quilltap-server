@@ -267,7 +267,7 @@ export function describeContextWindow(
       return answer('server-modelfile', `Window in force: ${size}, from num_ctx in the model's Modelfile on the Ollama server.`)
     }
     if (learned.source === 'loaded') {
-      return answer('server-loaded', `Window in force: ${size}, the window the Ollama server loads this model with.`)
+      return answer('server-loaded', `Window in force: ${size}, the Ollama server's own default for this model.`)
     }
     const said = learned.serverFigure ? ` The server's own figure was ${learned.serverFigure.toLocaleString('en-US')}.` : ''
     return answer('server-floor', `Window in force: ${size}, the least Quilltap asks Ollama for.${said}`)

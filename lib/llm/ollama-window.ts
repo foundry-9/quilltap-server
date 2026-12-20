@@ -12,10 +12,14 @@
  * `num_ctx` without a word. Now it asks the server:
  *
  *   1. a `num_ctx` in the model's Modelfile (`POST /api/show`);
- *   2. else the window the model is loaded with (`GET /api/ps`). A model that
- *      is not loaded is loaded first with no options, as any other client's
- *      first request would load it, so that what is read is the server's own
- *      default; the request that follows needed the model loaded anyway;
+ *   2. else the server's own default: the model is loaded with no options and
+ *      the window it got is read (`GET /api/ps`). A model already loaded is
+ *      loaded this way too, because its window is whatever the request that
+ *      loaded it asked for (an earlier Quilltap request under another Max
+ *      Context, another profile, another client), not the default (#783).
+ *      Ollama reloads a model whose window differs from the one a request
+ *      asks for, and leaves one that already matches alone; the request that
+ *      follows needed the model loaded anyway;
  *   3. never less than 8,192, the window Quilltap asked for before (a server
  *      default of 4,096 holds little more than a character), and never more
  *      than the model's own maximum.
@@ -28,10 +32,14 @@
  * a request is never budgeted for more than is loaded.
  *
  * What was learned is kept for the life of the process and looked at again
- * after {@link OLLAMA_WINDOW_TTL_MS}. A window read from a loaded model is
- * forgotten when the model is found unloaded, so a server restarted with
- * another default is read afresh on the next load. A window resting on the
- * 8,192 floor is kept, since reading it again would load the model twice.
+ * after {@link OLLAMA_WINDOW_TTL_MS}. While the model is loaded, what was
+ * learned stands: Quilltap's own requests keep it loaded at the learned
+ * figure, and a window another client loaded it with says nothing about the
+ * default. When the model is found unloaded, the default is read afresh on
+ * the next load, so a server restarted with another default is noticed. A
+ * window resting on the 8,192 floor is kept, since reading it again would
+ * load the model twice. A look (`load: false`, the profile form) loads
+ * nothing, so with nothing learned it reports nothing.
  * When the server cannot be asked, the request goes out as it did before,
  * asking for 8,192.
  *
@@ -66,7 +74,7 @@ export const OLLAMA_LOAD_TIMEOUT_MS = 3 * 60 * 1000
 export type OllamaWindowSource =
   /** A `num_ctx` in the model's Modelfile. */
   | 'modelfile'
-  /** The window the server has the model loaded with. */
+  /** The server's default: the window the model got when Quilltap loaded it with no options. */
   | 'loaded'
   /** The server's figure was below 8,192 (or it gave none), so 8,192 is asked for. */
   | 'floor'
@@ -216,17 +224,37 @@ async function learn(
   const { modelfile, maximum } = await readModelFacts(baseUrl, modelName)
   if (modelfile !== null) return settle(modelfile, 'modelfile', maximum)
 
-  let running = await readLoadedWindow(baseUrl, modelName)
-  if (!running.loaded) {
-    // A window resting on the floor is kept: reading the server's default
-    // again would load the model once for the reading and once for the floor.
-    if (standing?.source === 'floor') return { ...standing, modelMaximum: maximum ?? standing.modelMaximum, checkedAt: Date.now() }
-    // A caller that only looks (the profile form) loads nothing.
-    if (!mayLoad) return standing
-    logger.info('[OllamaWindow] Loading the model with the server defaults to read its window', { baseUrl, modelName })
-    await loadWithServerDefaults(baseUrl, modelName)
-    running = await readLoadedWindow(baseUrl, modelName)
+  // A standing figure read from the server's default (not a Modelfile that
+  // has since lost its num_ctx) is kept while it cannot be read again
+  // honestly.
+  const fromDefault = standing && standing.source !== 'modelfile' ? standing : null
+  if (fromDefault) {
+    const running = await readLoadedWindow(baseUrl, modelName)
+    // Loaded: its window is what the loading request asked for (Quilltap's
+    // own carry the learned figure), so it says nothing new about the
+    // default (#783). Resting on the floor: reading the default again would
+    // load the model once for the reading and once for the floor. A look
+    // loads nothing.
+    if (running.loaded || fromDefault.source === 'floor' || !mayLoad) {
+      logger.debug('[OllamaWindow] Keeping the learned window', {
+        baseUrl,
+        modelName,
+        window: fromDefault.window,
+        source: fromDefault.source,
+        loaded: running.loaded,
+        loadedWindow: running.window,
+      })
+      return { ...fromDefault, modelMaximum: maximum ?? fromDefault.modelMaximum, checkedAt: Date.now() }
+    }
+  } else if (!mayLoad) {
+    // A look with nothing learned: a loaded model's window may be another
+    // request's, and finding the default would mean loading it.
+    return null
   }
+
+  logger.info('[OllamaWindow] Loading the model with the server defaults to read its window', { baseUrl, modelName })
+  await loadWithServerDefaults(baseUrl, modelName)
+  const running = await readLoadedWindow(baseUrl, modelName)
   // A server too old to report the loaded window gives nothing to go on.
   return settle(running.window, 'loaded', maximum)
 }
@@ -262,7 +290,7 @@ export async function ensureOllamaWindow(
       } else if (mayLoad) {
         standingWindows.delete(key)
       }
-      if (!standing || standing.window !== learned?.window || standing.source !== learned?.source) {
+      if ((learned || standing) && (!standing || standing.window !== learned?.window || standing.source !== learned?.source)) {
         logger.info('[OllamaWindow] Learned the context window from the server', {
           baseUrl: url,
           modelName,
