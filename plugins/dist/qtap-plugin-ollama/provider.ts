@@ -36,6 +36,40 @@ function isThinkRejection(errorText: string): boolean {
 }
 
 /**
+ * A tool call's arguments in the shape Ollama's `/api/chat` accepts: an
+ * object. Quilltap carries tool calls in the OpenAI shape, where `arguments`
+ * is a JSON string, and Ollama refuses a string there with a 400 ("Value
+ * looks like object, but can't find closing '}' symbol"), so every request
+ * that replays an earlier tool call failed. Arguments that do not parse to an
+ * object are sent as `{}` with a warning, since anything else breaks the
+ * whole request.
+ */
+export function toOllamaToolArguments(args: unknown, toolName?: string): Record<string, unknown> {
+  if (args && typeof args === 'object' && !Array.isArray(args)) {
+    return args as Record<string, unknown>;
+  }
+  if (typeof args === 'string') {
+    const trimmed = args.trim();
+    if (trimmed === '') return {};
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      // fall through to the warning below
+    }
+  }
+  if (args !== undefined && args !== null) {
+    logger.warn('Tool call arguments are not an object; sending {} to Ollama', {
+      toolName,
+      argumentsType: typeof args,
+    });
+  }
+  return {};
+}
+
+/**
  * Issue the request via `send`, and when the server rejects the `think`
  * parameter (see {@link isThinkRejection}), strip it from `requestBody` and
  * retry once. Shared by sendMessage and streamMessage so the retry semantics
@@ -132,7 +166,10 @@ export class OllamaProvider implements TextProvider {
             tool_calls: m.toolCalls.map((tc) => ({
               id: tc.id,
               type: tc.type,
-              function: tc.function,
+              function: {
+                name: tc.function.name,
+                arguments: toOllamaToolArguments(tc.function.arguments, tc.function.name),
+              },
             })),
           };
         }

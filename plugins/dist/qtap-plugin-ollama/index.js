@@ -210,6 +210,29 @@ var logger = (0, import_runtime2.createPluginLogger)("qtap-plugin-ollama");
 function isThinkRejection(errorText) {
   return /think/i.test(errorText);
 }
+function toOllamaToolArguments(args, toolName) {
+  if (args && typeof args === "object" && !Array.isArray(args)) {
+    return args;
+  }
+  if (typeof args === "string") {
+    const trimmed = args.trim();
+    if (trimmed === "") return {};
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed;
+      }
+    } catch {
+    }
+  }
+  if (args !== void 0 && args !== null) {
+    logger.warn("Tool call arguments are not an object; sending {} to Ollama", {
+      toolName,
+      argumentsType: typeof args
+    });
+  }
+  return {};
+}
 async function fetchWithThinkRetry(send, requestBody, ctx) {
   let response = await send();
   let errorText = "";
@@ -276,7 +299,10 @@ var OllamaProvider = class {
           tool_calls: m.toolCalls.map((tc) => ({
             id: tc.id,
             type: tc.type,
-            function: tc.function
+            function: {
+              name: tc.function.name,
+              arguments: toOllamaToolArguments(tc.function.arguments, tc.function.name)
+            }
           }))
         };
       }
