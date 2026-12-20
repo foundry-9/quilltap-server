@@ -8,6 +8,8 @@ const KIND_DISPLAY_OVERRIDES: Record<string, string> = {
   'project-and-general-context': 'project information and context',
   'general-context': 'general context',
   'connection-profile-change': 'connection change',
+  'tool-room': 'tools left out for room',
+  'background-skip': 'background work skipped',
   'tool-run': 'tool run',
   'carina-response': 'reference answer',
   'carina-error': 'reference desk',
@@ -381,6 +383,10 @@ const IMPORTANCE_TABLE: Record<NonNullable<Message['systemSender']>, Record<stri
   ariel: { 'session-opened': 'medium', 'session-closed': 'medium', terminal: 'medium', '*': 'medium' },
   prospero: {
     'connection-profile-change': 'medium',
+    // A model too small for the chat's tools or its background work: the
+    // operator has something to change.
+    'tool-room': 'medium',
+    'background-skip': 'high',
     'project-context': 'low',
     'general-context': 'low',
     'project-and-general-context': 'low',

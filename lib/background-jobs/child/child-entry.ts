@@ -33,6 +33,7 @@ import { runAttributedToJob } from '../activity-registry';
 import { activityKindForJobType } from '../activity-kinds';
 import type { BackgroundJob } from '@/lib/schemas/types';
 import { hasParentChannel, isJobChild } from '@/lib/process/runtime';
+import { hasPendingWindowSkips } from '@/lib/llm/window-skips';
 
 // Bootstrap: replace the singleton logger's transports so every record
 // produced inside this process — including from `logger.child(...)` loggers
@@ -199,6 +200,13 @@ async function runJob(job: BackgroundJob): Promise<void> {
       // (a Concierge classification during scene tracking, say) still counts
       // and mirrors up to the parent.
       await runAttributedToJob(activityKindForJobType(job.type), () => handler(job));
+      // Cheap-LLM tasks this process could not send for size are told to
+      // their chats once (#772); the notice's write rides this job's flush.
+      // Loaded only when there is something to say.
+      if (hasPendingWindowSkips()) {
+        const { postWindowSkipNotices } = await import('@/lib/services/prospero-notifications/writer');
+        await postWindowSkipNotices();
+      }
       const writes = flushPendingWrites();
       sendJobResult(job, true, writes, undefined, undefined, takeJobResult());
     }, job.type);

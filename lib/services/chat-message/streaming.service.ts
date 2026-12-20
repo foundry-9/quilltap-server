@@ -53,6 +53,8 @@ import {
   type ToolOffer,
 } from '@/lib/tools/effects'
 import { getErrorMessage } from '@/lib/error-utils'
+import { countToolSchemaTokens } from '@/lib/tokens/token-counter'
+import { ContextWindowExceededError, fitRequestToWindow } from './turn-fit'
 
 const logger = createServiceLogger('StreamingService')
 
@@ -654,7 +656,7 @@ export async function* streamMessage(
   )
 
   // Cast messages to LLMMessage[] - the role type is constrained to valid values
-  const llmMessages = messages.map(m => ({
+  const builtMessages = messages.map(m => ({
     role: m.role as 'system' | 'user' | 'assistant' | 'tool',
     content: m.content,
     // Provenance is for the transport budget alone; a plugin never sees it.
@@ -667,6 +669,55 @@ export async function* streamMessage(
     toolCalls: m.toolCalls,
     cacheControl: m.cacheControl,
   })) as LLMMessage[]
+
+  // The door (#771): every request of every surface is measured here against
+  // the window of the profile it is sent on. Tool results are shortened until
+  // it fits; one that still does not fit is refused, and nothing is sent.
+  let llmMessages: LLMMessage[]
+  try {
+    const fitted = fitRequestToWindow({
+      messages: builtMessages,
+      toolSchemaTokens: tools.length > 0 ? countToolSchemaTokens(tools, connectionProfile.provider) : 0,
+      profile: connectionProfile,
+    })
+    llmMessages = fitted.messages
+    if (fitted.shortenedResults > 0) {
+      logger.warn('Shortened tool results so the request fits the model context window', {
+        chatId,
+        characterId,
+        logType,
+        provider: connectionProfile.provider,
+        model: connectionProfile.modelName,
+        shortenedResults: fitted.shortenedResults,
+        estimatedInputTokens: fitted.fit.estimatedInputTokens,
+        hardInputLimit: fitted.fit.hardInputLimit,
+      })
+    } else {
+      logger.debug('Request measured at the door', {
+        chatId,
+        logType,
+        model: connectionProfile.modelName,
+        verdict: fitted.fit.verdict,
+        estimatedInputTokens: fitted.fit.estimatedInputTokens,
+        hardInputLimit: fitted.fit.hardInputLimit,
+      })
+    }
+  } catch (error) {
+    if (error instanceof ContextWindowExceededError) {
+      logger.warn('Request does not fit the model context window; not sent', {
+        chatId,
+        characterId,
+        logType,
+        provider: connectionProfile.provider,
+        model: connectionProfile.modelName,
+        estimatedInputTokens: error.fit.estimatedInputTokens,
+        toolSchemaTokens: error.fit.toolSchemaTokens,
+        hardInputLimit: error.fit.hardInputLimit,
+        modelContextLimit: error.fit.totalLimit,
+      })
+    }
+    throw error
+  }
 
   const turnsWithThinkingBlocks = llmMessages.filter(m => m.thinkingBlocks && m.thinkingBlocks.length > 0).length
   if (turnsWithThinkingBlocks > 0) {

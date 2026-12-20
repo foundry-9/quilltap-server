@@ -45,6 +45,7 @@ import { createSingleFlight } from '@/lib/utils/single-flight'
 import { getPluginsByCapability } from '@/lib/plugins/registry'
 import { countToolSchemaTokens, estimateTokens } from '@/lib/tokens/token-counter'
 import { isLocalProvider } from './local-providers'
+import { fillOllamaNumCtx } from './ollama-window'
 import { getErrorMessage } from '@/lib/error-utils'
 
 /** How long a failed catalog read is remembered before trying again. */
@@ -226,6 +227,21 @@ export async function resolveOutputCeiling(
 }
 
 /**
+ * The model's context window on this route as the provider's live catalog
+ * states it, or null when it states none (or could not be read). The same
+ * learned entry {@link clampToOutputCeiling} reads, so asking costs a lookup
+ * only when the request about to be sent would have made it anyway.
+ */
+export async function resolveLearnedContextWindow(
+  provider: string,
+  model: string,
+  apiKey: string,
+  baseUrl?: string,
+): Promise<number | null> {
+  return (await resolveLimits(provider, model, apiKey, baseUrl)).contextWindow
+}
+
+/**
  * `params` with `maxTokens` lowered to the ceiling, and to the room the
  * context window has left, when it is above either.
  */
@@ -265,22 +281,32 @@ export async function clampToOutputCeiling(
 
 /**
  * Wrap a text provider so every request it sends is clamped to the learned
- * ceiling. Every other member passes through untouched.
+ * ceiling, and an Ollama request that names no window is given one. Every
+ * other member passes through untouched.
  */
 export function withOutputCeiling(
   provider: string,
   baseUrl: string | undefined,
   target: TextProvider,
 ): TextProvider {
+  // An Ollama request that names no window is given the one its server
+  // would load (`lib/llm/ollama-window.ts`, #778), then clamped as any other.
+  const prepare = async (params: LLMParams, apiKey: string): Promise<LLMParams> =>
+    clampToOutputCeiling(
+      provider,
+      baseUrl,
+      provider === 'OLLAMA' ? await fillOllamaNumCtx(baseUrl, params) : params,
+      apiKey,
+    )
   return new Proxy(target, {
     get(obj, prop, receiver) {
       if (prop === 'sendMessage') {
         return async (params: LLMParams, apiKey: string) =>
-          obj.sendMessage(await clampToOutputCeiling(provider, baseUrl, params, apiKey), apiKey)
+          obj.sendMessage(await prepare(params, apiKey), apiKey)
       }
       if (prop === 'streamMessage') {
         return async function* (params: LLMParams, apiKey: string) {
-          yield* obj.streamMessage(await clampToOutputCeiling(provider, baseUrl, params, apiKey), apiKey)
+          yield* obj.streamMessage(await prepare(params, apiKey), apiKey)
         }
       }
       const value = Reflect.get(obj, prop, receiver)

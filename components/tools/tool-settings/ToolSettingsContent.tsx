@@ -538,6 +538,17 @@ function TriStateCheckbox({ state, onChange, label, disabledReason }: Readonly<T
   )
 }
 
+/**
+ * Why a tool that is switched on was not offered on the last turn: the
+ * answering model's context window had no room for it. Null when it was.
+ */
+export function describeNoRoom(tool: Pick<AvailableTool, 'withheldForRoom'>): string | null {
+  const lostBy = tool.withheldForRoom
+  if (!lostBy || lostBy.length === 0) return null
+  const who = lostBy.map(({ characterName, modelName }) => `${characterName} (${modelName})`).join(', ')
+  return `Left out of the last turn for ${who}: the model's context window had no room for it.`
+}
+
 interface ToolToggleProps {
   tool: AvailableTool
   isEnabled: boolean
@@ -585,6 +596,9 @@ function ToolToggle({ tool, isEnabled, blockReason, onToggle, indentLevel, showA
 
   const blocked = !!blockReason
   const hintId = `${checkboxId}-blocked`
+  // Switched on, but the last turn's model had no room for it (#777).
+  const noRoomNote = showAvailability && isEnabled && !blocked ? describeNoRoom(tool) : null
+  const noRoomId = `${checkboxId}-no-room`
 
   return (
     <label
@@ -600,14 +614,18 @@ function ToolToggle({ tool, isEnabled, blockReason, onToggle, indentLevel, showA
         checked={isEnabled}
         onChange={onToggle}
         disabled={blocked}
-        aria-describedby={blocked ? hintId : undefined}
+        aria-describedby={blocked ? hintId : noRoomNote ? noRoomId : undefined}
         className={`qt-checkbox mt-0.5 ${blocked ? 'cursor-not-allowed' : ''}`}
       />
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
           <span className="font-medium text-sm qt-text">{tool.name}</span>
+          {noRoomNote && <span className="text-xs qt-text-warning">(no room)</span>}
         </div>
         <p className="text-xs qt-text-secondary mt-0.5 line-clamp-2">{tool.description}</p>
+        {noRoomNote && (
+          <p id={noRoomId} className="text-xs qt-text-warning mt-1 italic">{noRoomNote}</p>
+        )}
         {blocked && (
           <p id={hintId} className="sr-only">{blockReason}</p>
         )}

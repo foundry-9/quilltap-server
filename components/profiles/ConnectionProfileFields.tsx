@@ -16,6 +16,10 @@
  * @module components/profiles/ConnectionProfileFields
  */
 
+import { useQuery } from '@tanstack/react-query'
+import { apiFetch } from '@/lib/query/fetcher'
+import { queryKeys } from '@/lib/query/keys'
+import type { ConnectionProfileContextWindowResponse } from '@/lib/api/contract/responses/profiles'
 import { MODEL_CLASSES, getModelClass } from '@/lib/llm/model-classes'
 import { MAX_IMAGES_PER_REQUEST_CEILING, TOOL_RESULT_VERBATIM_TURNS_CEILING } from '@/lib/schemas/profile.types'
 import type { AutoConfigureResult } from '@/lib/services/auto-configure.service'
@@ -210,7 +214,27 @@ export function ConnectionTestingPanel({
   )
 }
 
+/**
+ * Which context window the saved profile is budgeted against, and where the
+ * figure came from (#778). It describes the profile as saved, so it changes
+ * when the form is saved, not as it is typed in.
+ */
+function ContextWindowInForceNote({ profileId }: Readonly<{ profileId: string }>) {
+  const { data } = useQuery({
+    queryKey: queryKeys.connectionProfiles.contextWindow(profileId),
+    queryFn: ({ signal }) =>
+      apiFetch<ConnectionProfileContextWindowResponse>(
+        `/api/v1/connection-profiles/${encodeURIComponent(profileId)}?action=context-window`,
+        { signal },
+      ),
+  })
+  if (!data) return null
+  return <p className="qt-text-xs mt-1">{data.description}</p>
+}
+
 export interface ConnectionProfileFieldsProps {
+  /** The saved profile being edited; absent while a new one is being made. */
+  profileId?: string
   formData: ProfileFormData
   setField: SetField
   reqs: ProviderRequirements
@@ -293,6 +317,7 @@ function CourierFields({ formData, setField }: ConnectionProfileFieldsProps) {
 }
 
 function ApiFields({
+  profileId,
   formData,
   setField,
   reqs,
@@ -640,6 +665,7 @@ function ApiFields({
           <p className="qt-text-xs mt-1">
             Override context window size. Leave blank to use provider default.
           </p>
+          {profileId && <ContextWindowInForceNote profileId={profileId} />}
         </div>
       </div>
 

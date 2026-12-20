@@ -247,6 +247,8 @@ export const queryKeys = {
   },
   connectionProfiles: {
     all: ['connection-profiles'] as const,
+    /** The window in force and its source (`?action=context-window`). Nested under `all`, so a profile write refreshes it. */
+    contextWindow: (id: string) => ['connection-profiles', id, 'context-window'] as const,
   },
   embeddingProfiles: {
     all: ['embedding-profiles'] as const,

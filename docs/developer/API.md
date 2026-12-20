@@ -1519,7 +1519,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `d5247889ca0966f3ba3a99f86fd920575e03f2f6a4f4e4b8d5ee8f377862521e`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `2cdb4478c5c0072b2a82aa6d896903b54c2e598974d6ac11d2a1ce69e851b1ed`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -2346,6 +2346,7 @@ Connection profiles: an LLM provider, model, key and settings that chats and cha
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | Get one connection profile with its key information and tags |  | json |
+| GET | `context-window` | read | The context window the profile's requests are budgeted against, and where it came from; for an Ollama profile that states none, looks at the server (never loads a model) |  | json |
 | GET | `get-tags` | read | Get the profile's tags for the editor |  | json |
 | POST | `add-tag` | write | Tag the profile |  | json |
 | POST | `auto-configure` | write | Fill in the profile's settings from catalogs, web search and the default LLM and save them; calls the LLM provider |  | json |

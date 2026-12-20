@@ -170,6 +170,9 @@ export function classifyFallbackTrigger(error: unknown): FallbackTrigger | null 
 
   const name = error instanceof Error ? error.name : ''
   if (name === 'ZodError') return null
+  // Quilltap's own refusal to send a request larger than the model's window
+  // (`fitRequestToWindow`). Checked by name: the class lives a layer above.
+  if (name === 'ContextWindowExceededError') return null
 
   const message = getErrorMessage(error, '')
 

@@ -396,6 +396,7 @@ export function ConnectionProfileEditor({
       }
     >
       <ConnectionProfileFields
+        profileId={profile?.id}
         formData={formData}
         setField={setField}
         reqs={reqs}

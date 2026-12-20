@@ -8,6 +8,8 @@
  * RNG, or compression.
  */
 
+import { fitHistoryToWindow } from '@/lib/services/chat-message/turn-fit'
+import { countToolSchemaTokens } from '@/lib/tokens/token-counter'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { describeProfileApiKeyFailure, resolveConnectionProfileApiKey } from '@/lib/services/api-key.service'
 import { stripCharacterNamePrefix } from '@/lib/llm/message-formatter'
@@ -299,7 +301,7 @@ async function processHelpResponse(
   // Get messages for context — simplified history, no compression
   const messages = await repos.chats.getMessages(chatId)
 
-  const conversationMessages: ThreadedMessage[] = [
+  let conversationMessages: ThreadedMessage[] = [
     { role: 'system', content: systemPrompt },
   ]
 
@@ -328,6 +330,32 @@ async function processHelpResponse(
 
   // Effective tools: native tools only when supported and not in text-block mode
   const effectiveTools = (!useTextBlockTools && modelSupportsNativeTools) ? tools : []
+
+  // The help chat sends its whole transcript, uncompressed. When that has
+  // outgrown the model's window the oldest turns are left out of the request
+  // (#771); the stored conversation is untouched.
+  const fittedHistory = fitHistoryToWindow({
+    messages: conversationMessages,
+    toolSchemaTokens: effectiveTools.length > 0 ? countToolSchemaTokens(effectiveTools, connectionProfile.provider) : 0,
+    profile: connectionProfile,
+  })
+  if (fittedHistory.droppedMessages > 0) {
+    logger.info('Help chat left its oldest messages out to fit the model context window', {
+      chatId,
+      model: connectionProfile.modelName,
+      droppedMessages: fittedHistory.droppedMessages,
+      sentMessages: fittedHistory.messages.length,
+      estimatedInputTokens: fittedHistory.fit.estimatedInputTokens,
+      safeInputLimit: fittedHistory.fit.safeInputLimit,
+    })
+    conversationMessages = fittedHistory.messages
+  } else {
+    logger.debug('Help chat transcript fits the model context window whole', {
+      chatId,
+      estimatedInputTokens: fittedHistory.fit.estimatedInputTokens,
+      safeInputLimit: fittedHistory.fit.safeInputLimit,
+    })
+  }
 
   // Agent mode loop
   let agentTurnCount = 0

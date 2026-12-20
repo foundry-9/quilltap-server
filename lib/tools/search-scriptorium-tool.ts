@@ -20,19 +20,19 @@ export const searchScriptoriumToolInputSchema = z.object({
     .min(1)
     .max(500)
     .describe(
-      'What to search for across memories, conversations, documents, and your own knowledge base. Be specific about the topic, event, or detail you want to find. Put dates and phrases like \'yesterday\' in `since`/`until`, not here; with a date range set, a broad query such as \'what happened\' is fine.'
+      'The topic, event or detail to find; be specific. Dates go in `since`/`until`, not here; with a date range set, a broad query such as \'what happened\' is fine.'
     ),
   sources: z
     .array(z.enum(['memories', 'conversations', 'documents', 'knowledge']))
     .describe(
-      'Which layers to search. Defaults to all sources if not specified. "memories" recalls your personal commonplace-book memories; "conversations" searches rendered transcripts of past chats; "documents" searches every file in every document store within the current `scope`; "knowledge" searches only files under a `Knowledge/` folder inside those same stores. Each knowledge result is tagged with its tier (character, project, or global) so you can tell whose voice it speaks in. When `since` or `until` is given and `sources` is omitted, only memories and conversations are searched (documents have no dates).'
+      'Layers to search; default all. "memories": your own. "conversations": transcripts of past chats. "documents": every file in the stores within `scope`. "knowledge": only files under a `Knowledge/` folder there, each tagged with its tier (character, group, project, global). With `since` or `until` and no `sources`, only memories and conversations are searched (documents have no dates).'
     )
     .optional(),
   scope: z
     .enum(['all', 'project', 'character', 'group'])
     .default('all')
     .describe(
-      "Which document stores the `documents` and `knowledge` sources reach into. \"all\" (the default) searches every store you can see — your own character vault, the stores of every group you belong to, every document store linked to this chat's project, and the instance-wide Quilltap General store. \"project\" narrows to just the document stores linked to this chat's project (returns nothing if no project is attached). \"character\" narrows to just your own character vault. \"group\" narrows to just the document stores of the groups you are a member of (returns nothing if you belong to no groups). `scope` has no effect on `memories` or `conversations`."
+      "Which document stores `documents` and `knowledge` reach. \"all\" (default): your vault, your groups' stores, this chat's project stores and the Quilltap General store. \"project\", \"character\" (your own vault) and \"group\" narrow to that one kind, and return nothing when there is none. No effect on `memories` or `conversations`."
     )
     .optional(),
   limit: llmNumber(
@@ -41,7 +41,7 @@ export const searchScriptoriumToolInputSchema = z.object({
       .int()
       .min(1)
       .max(20)
-      .describe('Maximum number of results to return across all sources. Default is 10.')
+      .describe('Maximum results across all sources. Default 10.')
   )
     .default(10)
     .optional(),
@@ -51,7 +51,7 @@ export const searchScriptoriumToolInputSchema = z.object({
       .min(0)
       .max(1)
       .describe(
-        'Minimum importance score (0-1) for memory results. Only affects memory search, not conversations. Default is 0.'
+        'Minimum importance (0-1) of memory results. Memories only. Default 0.'
       )
   )
     .default(0)
@@ -60,14 +60,14 @@ export const searchScriptoriumToolInputSchema = z.object({
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}/, 'ISO date (YYYY-MM-DD) required')
     .describe(
-      'Only return memories/conversations from this ISO date (YYYY-MM-DD) onward. Use when a time period is mentioned ("last week", "back in March") — memories filter on when the event HAPPENED, conversations on when they took place. Affects only the memories and conversations sources. With a range of two weeks or less, everything dated in it is eligible however loosely it matches the query.'
+      'Only memories and conversations from this date (YYYY-MM-DD) onward. Use when a time period is mentioned ("last week", "back in March"). Memories filter on when the event HAPPENED, conversations on when they took place. In a range of two weeks or less, everything dated in it is eligible however loosely it matches.'
     )
     .optional(),
   until: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}/, 'ISO date (YYYY-MM-DD) required')
     .describe(
-      'Only return memories/conversations up to this ISO date (YYYY-MM-DD), inclusive. Pair with `since` to bracket a period.'
+      'Only memories and conversations up to this date (YYYY-MM-DD), inclusive.'
     )
     .optional(),
   aboutCharacter: z
@@ -75,7 +75,7 @@ export const searchScriptoriumToolInputSchema = z.object({
     .min(1)
     .max(100)
     .describe(
-      'Only return memories you hold ABOUT this character (by name). Affects only the memories source.'
+      'Only memories you hold ABOUT this character (by name). Memories only.'
     )
     .optional(),
 })
@@ -175,7 +175,7 @@ export const searchScriptoriumToolDefinition = {
   function: {
     name: 'search',
     description:
-      "Search across your memories, past conversation history, and every document store you can reach. Returns results from your personal memories, rendered conversations, files in your character vault, files in every document store linked to this chat's project, files in the instance-wide Quilltap General store, and — when narrowed to the `knowledge` source — the `Knowledge/` folders inside those same stores. Use `scope` to confine the search to your own vault or to the project pool. Use this to find information from past interactions, recall conversation details, locate specific discussions by topic, search through reference documents, or look up what's been written down — by you, by the project, or by the operator at large.",
+      "Search your memories, past conversations and every document store you can reach. Use it to recall past interactions, find a discussion by topic, or look up what has been written down by you, the project or the operator.",
     parameters: zodToOpenAISchema(searchScriptoriumToolInputSchema),
   },
 }

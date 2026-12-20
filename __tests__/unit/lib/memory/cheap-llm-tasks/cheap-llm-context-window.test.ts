@@ -45,7 +45,14 @@ jest.mock('@/lib/memory/cheap-llm-tasks/fallback', () => ({
   buildCheapFallbackSelections: jest.fn(async () => []),
 }));
 
+const mockLearnedWindow = jest.fn(async (..._args: unknown[]): Promise<number | null> => null);
+jest.mock('@/lib/llm/output-ceiling', () => ({
+  ...jest.requireActual('@/lib/llm/output-ceiling'),
+  resolveLearnedContextWindow: (...args: unknown[]) => mockLearnedWindow(...args),
+}));
+
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution';
+import { drainWindowSkips } from '@/lib/llm/window-skips';
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm';
 
 const answered = { content: '{"ok":true}', usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 } };
@@ -71,6 +78,8 @@ describe('cheap-LLM tasks and the context window', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockSendMessage.mockResolvedValue(answered);
+    mockLearnedWindow.mockResolvedValue(null);
+    drainWindowSkips();
   });
 
   it('does not send a prompt larger than the stated window', async () => {
@@ -86,9 +95,42 @@ describe('cheap-LLM tasks and the context window', () => {
     expect(result.success).toBe(true);
   });
 
-  it('sends as before when the profile states no window', async () => {
+  it('sends as before when no window is stated and the server gives none', async () => {
     const result = await run(selection(undefined), HUGE);
+    expect(mockLearnedWindow).toHaveBeenCalledWith('OLLAMA', 'some-unknown-9b', 'sk-test', undefined);
     expect(mockSendMessage).toHaveBeenCalledTimes(1);
     expect(result.success).toBe(true);
+  });
+
+  it('refuses on the window the live catalog gives when the selection states none (#772)', async () => {
+    mockLearnedWindow.mockResolvedValue(8192);
+    const result = await run(selection(undefined), HUGE);
+    expect(mockSendMessage).not.toHaveBeenCalled();
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('8192');
+  });
+
+  it('does not ask the live catalog when the selection states a window', async () => {
+    await run(selection(8192), 'a short prompt');
+    expect(mockLearnedWindow).not.toHaveBeenCalled();
+  });
+
+  it('notes a skipped task for its chat, and nothing for a task that was sent (#772)', async () => {
+    await run(selection(8192), 'a short prompt');
+    expect(drainWindowSkips()).toEqual([]);
+
+    await run(selection(8192), HUGE);
+    const skips = drainWindowSkips();
+    expect(skips).toHaveLength(1);
+    expect(skips[0]).toMatchObject({
+      chatId: 'chat-1',
+      taskType: 'memory-extraction-self',
+      modelName: 'some-unknown-9b',
+      connectionProfileId: 'profile-1',
+      contextWindow: 8192,
+    });
+    expect(skips[0].estimatedInputTokens).toBeGreaterThan(8192);
+    // Collected once.
+    expect(drainWindowSkips()).toEqual([]);
   });
 });
