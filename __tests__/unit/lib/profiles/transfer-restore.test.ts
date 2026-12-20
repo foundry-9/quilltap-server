@@ -130,6 +130,8 @@ const SEEDED_CONNECTION_COLUMNS = {
   allowTierFallback: false,
   maxImagesPerRequest: 4,
   toolResultVerbatimTurns: 3,
+  capability: null,
+  modelClassSource: null,
 }
 
 const KINDS = [

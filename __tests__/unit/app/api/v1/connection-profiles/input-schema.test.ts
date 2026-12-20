@@ -88,6 +88,8 @@ describe('POST /api/v1/connection-profiles', () => {
     ['a string courierDeltaMode', { courierDeltaMode: 'yes' }],
     ['a non-boolean isDefault', { isDefault: 'true' }],
     ['an unknown model class', { modelClass: 'Gargantuan' }],
+    ['an unknown capability', { capability: 'colossal' }],
+    ['an unknown model class source', { modelClassSource: 'guessed' }],
     ['a negative maxContext', { maxContext: -4 }],
     ['an unknown key', { colour: 'teal' }],
     ['a blank name', { name: '   ' }],
@@ -122,6 +124,47 @@ describe('POST /api/v1/connection-profiles', () => {
     const res = await POST(createReq({ ...minimal, fallbackProfileId: '', baseUrl: '', modelClass: '' }))
     expect(res.status).toBe(201)
     expect(mockRepos.connections.create.mock.calls[0][0]).toMatchObject({ fallbackProfileId: null, baseUrl: null, modelClass: null })
+  })
+})
+
+describe('capability and the class source (#776)', () => {
+  const minimal = { name: '  Fresh  ', provider: 'OPENAI', modelName: 'gpt-x' }
+
+  it('records a class sent on create as chosen, and takes a stated capability', async () => {
+    const res = await POST(createReq({ ...minimal, modelClass: 'Deep', capability: 'flagship' }))
+    expect(res.status).toBe(201)
+    expect(mockRepos.connections.create.mock.calls[0][0]).toMatchObject({
+      modelClass: 'Deep',
+      modelClassSource: 'chosen',
+      capability: 'flagship',
+    })
+  })
+
+  it('takes derived when the form says Auto-Configure set the class', async () => {
+    await POST(createReq({ ...minimal, modelClass: 'Deep', modelClassSource: 'derived' }))
+    expect(mockRepos.connections.create.mock.calls[0][0]).toMatchObject({ modelClass: 'Deep', modelClassSource: 'derived' })
+  })
+
+  it('stores no source and no capability when none is sent, and reads an empty capability as cleared', async () => {
+    await POST(createReq({ ...minimal, capability: '', modelClassSource: 'derived' }))
+    expect(mockRepos.connections.create.mock.calls[0][0]).toMatchObject({
+      modelClass: null,
+      modelClassSource: null,
+      capability: null,
+    })
+  })
+
+  it('records a class changed on update as chosen, and clears the source with the class', async () => {
+    await PUT(updateReq({ modelClass: 'Deep' }), params)
+    expect(mockRepos.connections.update).toHaveBeenLastCalledWith(PROFILE_ID, { modelClass: 'Deep', modelClassSource: 'chosen' })
+
+    await PUT(updateReq({ modelClass: null, modelClassSource: 'derived' }), params)
+    expect(mockRepos.connections.update).toHaveBeenLastCalledWith(PROFILE_ID, { modelClass: null, modelClassSource: null })
+  })
+
+  it('writes a capability alone without touching the class source', async () => {
+    await PUT(updateReq({ capability: 'light' }), params)
+    expect(mockRepos.connections.update).toHaveBeenLastCalledWith(PROFILE_ID, { capability: 'light' })
   })
 })
 

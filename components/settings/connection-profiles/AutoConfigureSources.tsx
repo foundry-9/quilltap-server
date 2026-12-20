@@ -6,6 +6,7 @@
  */
 
 import type { AutoConfigureField, AutoConfigureResult } from '@/lib/services/auto-configure.service'
+import { getModelCapability } from '@/lib/llm/model-capability'
 
 const FIELD_LABELS: Record<AutoConfigureField, string> = {
   maxContext: 'Context window',
@@ -14,6 +15,7 @@ const FIELD_LABELS: Record<AutoConfigureField, string> = {
   topP: 'Top P',
   isDangerousCompatible: 'Uncensored',
   modelClass: 'Model class',
+  capability: 'Capability',
   supportsTools: 'Native tool calling',
   supportsImages: 'Image input',
 }
@@ -24,6 +26,7 @@ const FIELD_ORDER: AutoConfigureField[] = [
   'supportsTools',
   'supportsImages',
   'modelClass',
+  'capability',
   'temperature',
   'topP',
   'isDangerousCompatible',
@@ -32,6 +35,7 @@ const FIELD_ORDER: AutoConfigureField[] = [
 function formatValue(field: AutoConfigureField, result: AutoConfigureResult): string {
   const value = result[field]
   if (value === null) return 'unknown'
+  if (field === 'capability') return getModelCapability(String(value))?.label ?? String(value)
   if (typeof value === 'boolean') return value ? 'yes' : 'no'
   if (typeof value === 'number') return value.toLocaleString()
   return String(value)

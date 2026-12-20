@@ -5,6 +5,7 @@ import { SettingsCard, type SettingsCardBadge } from '@/components/ui/SettingsCa
 import { TagBadge } from '@/components/tags/tag-badge'
 import { MissingApiKeyBadge } from '@/components/ui/MissingApiKeyBadge'
 import { describeProfileAttachmentSupport } from '@/lib/llm/attachment-support'
+import { getModelCapability } from '@/lib/llm/model-capability'
 import { getModelClass } from '@/lib/llm/model-classes'
 import { formatTokenCount } from '@/lib/utils/format-tokens'
 import { readProfileUsage, tallyTokens, type UsageTally } from '@/lib/llm/profile-usage'
@@ -134,6 +135,10 @@ function ProfileCardContent({
     if (mc) {
       badges.push({ text: `${mc.name} (Tier ${mc.tier})`, variant: 'default' })
     }
+  }
+  const capability = getModelCapability(profile.capability)
+  if (capability) {
+    badges.push({ text: capability.label, variant: 'default' })
   }
 
   return (

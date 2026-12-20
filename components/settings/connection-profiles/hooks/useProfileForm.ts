@@ -114,6 +114,8 @@ export function profileToFormData(profile: ConnectionProfile): ProfileFormData {
     allowWebSearch: profile.allowWebSearch ?? false,
     useNativeWebSearch: profile.useNativeWebSearch ?? false,
     modelClass: profile.modelClass ?? '',
+    modelClassSource: profile.modelClassSource ?? '',
+    capability: profile.capability ?? '',
     fallbackProfileId: profile.fallbackProfileId ?? '',
     allowTierFallback: profile.allowTierFallback ?? false,
     maxContext: profile.maxContext ? String(profile.maxContext) : '',
@@ -267,6 +269,8 @@ export function useProfileForm(
         allowWebSearch: false,
         useNativeWebSearch: false,
         modelClass: null,
+        modelClassSource: null,
+        capability: null,
         // A Courier request is carried by hand. Nothing about that route can
         // fail over automatically, so it neither names an understudy nor
         // accepts a drafted one.
@@ -304,6 +308,10 @@ export function useProfileForm(
       allowWebSearch: form.formData.allowWebSearch,
       useNativeWebSearch: form.formData.useNativeWebSearch,
       modelClass: form.formData.modelClass || null,
+      // Empty is "unknown": the server keeps the stored source for a class
+      // that has not changed, and records a changed one as chosen.
+      modelClassSource: (form.formData.modelClass && form.formData.modelClassSource) || null,
+      capability: form.formData.capability || null,
       fallbackProfileId: form.formData.fallbackProfileId || null,
       allowTierFallback: form.formData.allowTierFallback,
       maxContext: form.formData.maxContext ? parseInt(form.formData.maxContext, 10) : null,

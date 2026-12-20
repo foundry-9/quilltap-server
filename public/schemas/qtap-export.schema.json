@@ -1391,7 +1391,7 @@
         },
         "allowTierFallback": {
           "type": "boolean",
-          "description": "Whether, once this profile and its named understudy have both failed, one further candidate of the same or better modelClass quality may be drafted automatically. Defaults to false."
+          "description": "Whether, once this profile and its named understudy have both failed, one further candidate at least as capable (by capability; by modelClass when either profile states none) may be drafted automatically. A profile marked isCheap is never drafted for one that is not. Defaults to false."
         },
         "sortIndex": { "type": "integer", "minimum": 0 },
         "tags": { "type": "array", "items": { "$ref": "#/$defs/UUID" } },
@@ -1411,8 +1411,18 @@
         "messageCount": { "type": "integer", "minimum": 0, "description": "Legacy (before 4.14.2); imported as chatCallCount." },
         "modelClass": {
           "type": ["string", "null"],
-          "enum": ["Compact", "Standard", "Extended", "Deep", null],
-          "description": "Model capability tier classification"
+          "enum": ["Compact", "Standard", "Extended", "Expansive", "Deep", null],
+          "description": "Model size class: the smallest class whose context window and output limit hold the model's. Not a measure of capability. Expansive was added in 4.21."
+        },
+        "modelClassSource": {
+          "type": ["string", "null"],
+          "enum": ["derived", "chosen", null],
+          "description": "Where modelClass came from (4.21+): derived from the model's limits, or chosen by the operator. null means unknown, or no class. A bundle that omits the key has its class judged on import from maxContext and maxTokens: a class those limits derive is re-derived and marked derived; any other is kept and marked chosen."
+        },
+        "capability": {
+          "type": ["string", "null"],
+          "enum": ["light", "workhorse", "flagship", null],
+          "description": "How capable the model is (4.21+): light (small, fast, inexpensive), workhorse (capable general-purpose) or flagship (a maker's strongest line). null means not stated. Compared when a stand-in is drafted for a failed profile."
         },
         "maxContext": {
           "type": ["integer", "null"],

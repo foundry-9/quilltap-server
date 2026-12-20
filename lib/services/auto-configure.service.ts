@@ -28,10 +28,12 @@ import { isWebSearchConfigured } from '@/lib/tools/handlers/web-search-handler'
 import { createLLMProvider } from '@/lib/llm'
 import { parseLLMJson } from '@/lib/llm/llm-json'
 import { getCheapLLMProvider, profileParams } from '@/lib/llm/cheap-llm'
-import { MODEL_CLASSES } from '@/lib/llm/model-classes'
+import { deriveModelClass } from '@/lib/llm/model-classes'
+import { MODEL_CAPABILITIES, compareProfileStrength, parseModelCapability } from '@/lib/llm/model-capability'
 import { lookupModelFacts, type ModelFacts, type ModelFactSource } from '@/lib/llm/model-catalog'
 import { sameRouteProfileIds } from '@/lib/llm/tool-reliability'
 import { getProviderMetadata } from '@/lib/plugins/provider-registry'
+import { findOpenRouterPublicModel, findOpenRouterPublicSiblings } from '@/lib/llm/pricing-fetcher'
 import { requiresApiKey } from '@/lib/plugins/provider-validation'
 import { resolveProviderTarget } from '@/lib/plugins/provider-target'
 import { getRepositories } from '@/lib/repositories/factory'
@@ -39,6 +41,7 @@ import { logLLMCall } from '@/lib/services/llm-logging.service'
 import { logger } from '@/lib/logger'
 import type { LLMMessage } from '@/lib/llm/base'
 import type { ConnectionProfile } from '@/lib/schemas/types'
+import type { ModelCapability } from '@/lib/schemas/profile.types'
 import { getErrorMessage } from '@/lib/error-utils'
 
 /** The fields Auto-Configure sets, each reported with its source. */
@@ -49,6 +52,7 @@ export type AutoConfigureField =
   | 'topP'
   | 'isDangerousCompatible'
   | 'modelClass'
+  | 'capability'
   | 'supportsTools'
   | 'supportsImages'
 
@@ -79,6 +83,8 @@ export interface AutoConfigureResult {
   isDangerousCompatible: boolean
   /** Recommended model class tier name, derived from the limits */
   modelClass: string
+  /** How capable the model is, as the analysis LLM judges it; null when no LLM answered or it could not say */
+  capability: ModelCapability | null
   /** Native tool calling on this route: true / false when a catalog says, null when unknown */
   supportsTools: boolean | null
   /** Image input on this route: true / false when a catalog says, null when unknown */
@@ -104,11 +110,16 @@ interface EstimatedSettings {
   temperature: number
   topP: number
   isDangerousCompatible: boolean
+  /** null when the answer named none of the levels */
+  capability: ModelCapability | null
 }
 
 const ESTIMATED: ModelFactSource = { kind: 'estimated', label: 'estimated from web search and model knowledge' }
 const DEFAULTED: ModelFactSource = { kind: 'default', label: 'default (nothing better was available)' }
 const DERIVED: ModelFactSource = { kind: 'derived', label: 'derived from the context and output limits' }
+const CAPABILITY_JUDGED: ModelFactSource = { kind: 'estimated', label: "the analysis model's judgment of where this model sits in its maker's range" }
+const CAPABILITY_UNDECIDED: ModelFactSource = { kind: 'default', label: 'not stated; the analysis model could not tell, so the profile keeps what it has' }
+const CAPABILITY_UNASKED: ModelFactSource = { kind: 'default', label: 'not stated; no model answered, so the profile keeps what it has' }
 
 /** An output limit above this share of the context window leaves no room for a prompt. */
 export const NEAR_WINDOW_OUTPUT_SHARE = 0.9
@@ -125,17 +136,6 @@ export const LOWERED_OUTPUT_SHARE = 0.5
 export function practicalMaxTokens(maxContext: number, maxTokens: number): number {
   if (maxTokens <= maxContext * NEAR_WINDOW_OUTPUT_SHARE) return maxTokens
   return Math.max(1, Math.floor(maxContext * LOWERED_OUTPUT_SHARE))
-}
-
-/**
- * The model class whose limits fit: the smallest tier holding both the
- * context window and the output limit, rounding up; the largest tier when
- * nothing holds them.
- */
-export function deriveModelClass(maxContext: number, maxTokens: number): string {
-  const ordered = [...MODEL_CLASSES].sort((a, b) => a.quality - b.quality)
-  const fit = ordered.find(mc => maxContext <= mc.maxContext && maxTokens <= mc.maxOutput)
-  return (fit ?? ordered[ordered.length - 1]).name
 }
 
 /**
@@ -158,6 +158,61 @@ function describeKnownFacts(facts: ModelFacts): string {
   return lines.length > 0 ? lines.join('\n') : '(none — estimate every field)'
 }
 
+/** How many sibling prices the analysis is shown: the dearest half and the cheapest half. */
+const PRICE_SIBLING_LIMIT = 12
+
+/**
+ * What this model costs next to the provider's other models, for judging its
+ * capability: no catalog states how capable a model is, but a maker prices
+ * its strongest line highest. Read from OpenRouter's public catalog, the same
+ * door the model's limits come by, so the range is the maker's own whichever
+ * provider the profile uses. Null when the model is not listed there (a local
+ * model, an unlisted one) or the catalog cannot be read; the judgment then
+ * rests on the model's name and the analyst's knowledge.
+ */
+async function describePricing(provider: string, modelName: string): Promise<string | null> {
+  try {
+    const own = await findOpenRouterPublicModel(provider, modelName)
+    if (!own) return null
+    const dollars = (n: number) => '$' + n.toFixed(2)
+    const line = (m: { modelId: string; promptCostPer1M: number; completionCostPer1M: number }) =>
+      `- ${m.modelId}: ${dollars(m.promptCostPer1M)} input, ${dollars(m.completionCostPer1M)} output`
+    // A listing with a `:suffix` (`:batch`, `:free`, `:extended`) is the same
+    // model sold another way; it would crowd the list and skew the count.
+    const siblings = (await findOpenRouterPublicSiblings(own))
+      .filter(m => m.completionCostPer1M > 0 && !m.modelId.includes(':'))
+      .sort((a, b) => b.completionCostPer1M - a.completionCostPer1M)
+    const lines = ['This model, per million tokens:', line(own)]
+    if (siblings.length === 0) return lines.join('\n')
+
+    // Where the model stands in the range says more than any one neighbour.
+    const dearer = siblings.filter(m => m.completionCostPer1M > own.completionCostPer1M).length
+    const cheaper = siblings.filter(m => m.completionCostPer1M < own.completionCostPer1M).length
+    lines.push(
+      `By output price, ${dearer} of the same maker's ${siblings.length} other listed models cost more than this one and ${cheaper} cost less.`
+    )
+    // The dearest and the cheapest are what mark out the range.
+    const half = PRICE_SIBLING_LIMIT / 2
+    const shown = siblings.length <= PRICE_SIBLING_LIMIT
+      ? siblings
+      : [...siblings.slice(0, half), ...siblings.slice(-half)]
+    lines.push(
+      siblings.length <= PRICE_SIBLING_LIMIT
+        ? 'Those models, dearest first:'
+        : `The ${half} dearest and the ${half} cheapest of them, dearest first:`,
+      ...shown.map(line)
+    )
+    return lines.join('\n')
+  } catch (error) {
+    logger.debug('[Auto-Configure] No price list for judging capability', {
+      provider,
+      modelName,
+      error: getErrorMessage(error),
+    })
+    return null
+  }
+}
+
 /**
  * Build the system prompt for the analysis LLM
  */
@@ -172,8 +227,13 @@ The JSON object must have exactly these fields:
   "maxTokens": <number - maximum output/completion tokens>,
   "temperature": <number - recommended temperature between 0 and 2, optimized for creative writing and roleplay>,
   "topP": <number - recommended top_p between 0 and 1, optimized for creative writing and roleplay>,
-  "isDangerousCompatible": <boolean - true if the model is known to be uncensored, unmoderated, or explicitly designed without content filters>
+  "isDangerousCompatible": <boolean - true if the model is known to be uncensored, unmoderated, or explicitly designed without content filters>,
+  "capability": <string - exactly one of ${MODEL_CAPABILITIES.map(level => `"${level.name}"`).join(', ')}, or null if you cannot tell>
 }
+
+"capability" is how capable the model is, not how large its context window is:
+${MODEL_CAPABILITIES.map(level => `- "${level.name}": ${level.description}`).join('\n')}
+Judge it by where the model sits in its maker's own current range, and by its price next to its siblings when prices are given: a model priced near the bottom of its maker's range is "light" and one near the top is "flagship", whatever generation it belongs to. A large context window does not make a model a flagship, and neither does being new.
 
 Some fields may be given to you as known facts, read from the provider's own catalog. Repeat those values exactly; do not second-guess them.
 
@@ -192,11 +252,15 @@ function buildUserPrompt(
   modelName: string,
   facts: ModelFacts,
   specsSearchResults: string | null,
-  settingsSearchResults: string
+  settingsSearchResults: string,
+  pricing: string | null
 ): string {
   const specsSection = specsSearchResults === null
     ? ''
     : `\n## Search Results: Model Specifications\n${specsSearchResults}\n`
+  const pricingSection = pricing === null
+    ? ''
+    : `\n## Prices (for judging capability)\n${pricing}\n`
   return `Analyze the following model and determine its optimal configuration:
 
 Provider: ${provider}
@@ -204,7 +268,7 @@ Model: ${modelName}
 
 ## Known facts (authoritative)
 ${describeKnownFacts(facts)}
-${specsSection}
+${specsSection}${pricingSection}
 ## Search Results: Recommended Settings
 ${settingsSearchResults}
 
@@ -220,8 +284,9 @@ function validateResult(raw: Record<string, unknown>): EstimatedSettings {
   const temperature = Math.min(2, Math.max(0, Number(raw.temperature) || 0.7))
   const topP = Math.min(1, Math.max(0, Number(raw.topP) || 1))
   const isDangerousCompatible = Boolean(raw.isDangerousCompatible)
+  const capability = parseModelCapability(raw.capability)
 
-  return { maxContext, maxTokens, temperature, topP, isDangerousCompatible }
+  return { maxContext, maxTokens, temperature, topP, isDangerousCompatible, capability }
 }
 
 /**
@@ -247,7 +312,7 @@ async function getApiKey(profile: ConnectionProfile): Promise<string> {
  *
  * Order:
  * 1. The default profile (respects the user's choice).
- * 2. For each other provider, its highest-`modelClass` profile.
+ * 2. For each other provider, its strongest profile (`compareProfileStrength`).
  *
  * Profiles without an API key are skipped unless their provider requires none.
  */
@@ -255,27 +320,19 @@ function pickAutoConfigureCandidates(
   allProfiles: ConnectionProfile[],
   defaultProfile: ConnectionProfile
 ): ConnectionProfile[] {
-  const tierRank = (name: string | null | undefined): number => {
-    if (!name) return -1
-    const mc = MODEL_CLASSES.find(c => c.name === name)
-    return mc ? mc.quality : -1
-  }
-
   const eligible = allProfiles.filter(p => !!p.apiKeyId || !requiresApiKey(p.provider))
 
-  // Highest-tier profile per provider (excluding the default's provider, which the default already represents).
+  // Strongest profile per provider (excluding the default's provider, which the default already represents).
   const bestByProvider = new Map<string, ConnectionProfile>()
   for (const p of eligible) {
     if (p.provider === defaultProfile.provider) continue
     const current = bestByProvider.get(p.provider)
-    if (!current || tierRank(p.modelClass) > tierRank(current.modelClass)) {
+    if (!current || compareProfileStrength(p, current) < 0) {
       bestByProvider.set(p.provider, p)
     }
   }
 
-  const others = Array.from(bestByProvider.values()).sort(
-    (a, b) => tierRank(b.modelClass) - tierRank(a.modelClass)
-  )
+  const others = Array.from(bestByProvider.values()).sort(compareProfileStrength)
 
   return [defaultProfile, ...others]
 }
@@ -309,7 +366,7 @@ async function cleanupWithCheapLLM(
   const cleanupMessages: LLMMessage[] = [
     {
       role: 'system',
-      content: 'You are a JSON repair assistant. Extract and return ONLY a valid JSON object from the following text. The JSON must have these fields: maxContext (number), maxTokens (number), temperature (number), topP (number), isDangerousCompatible (boolean). Return the JSON object only, no markdown or explanation.',
+      content: 'You are a JSON repair assistant. Extract and return ONLY a valid JSON object from the following text. The JSON must have these fields: maxContext (number), maxTokens (number), temperature (number), topP (number), isDangerousCompatible (boolean), capability (one of "light", "workhorse", "flagship", or null). Return the JSON object only, no markdown or explanation.',
     },
     {
       role: 'user',
@@ -590,9 +647,10 @@ export async function autoConfigureProfile(
   }
 
   // 3. The LLM's estimate.
+  const pricing = await describePricing(provider, modelName)
   const messages: LLMMessage[] = [
     { role: 'system', content: buildSystemPrompt() },
-    { role: 'user', content: buildUserPrompt(provider, modelName, facts, specsFormatted, settingsFormatted) },
+    { role: 'user', content: buildUserPrompt(provider, modelName, facts, specsFormatted, settingsFormatted, pricing) },
   ]
   const { estimate, failures } = await estimateWithLLM(messages, userId)
 
@@ -643,6 +701,10 @@ export async function autoConfigureProfile(
   const modelClass = deriveModelClass(maxContext, statedMaxTokens)
   fieldSources.modelClass = DERIVED
 
+  // No catalog states how capable a model is; only the estimate can.
+  const capability = estimate?.capability ?? null
+  fieldSources.capability = capability ? CAPABILITY_JUDGED : estimate ? CAPABILITY_UNDECIDED : CAPABILITY_UNASKED
+
   const supportsTools = facts.supportsTools ?? null
   fieldSources.supportsTools = facts.sources.supportsTools ?? { kind: 'default', label: 'unknown — no catalog states it' }
   const supportsImages = facts.supportsImages ?? null
@@ -655,6 +717,7 @@ export async function autoConfigureProfile(
     topP,
     isDangerousCompatible,
     modelClass,
+    capability,
     supportsTools,
     supportsImages,
     pseudoToolMode: supportsTools === false ? 'simple-json' : null,
@@ -673,6 +736,7 @@ export async function autoConfigureProfile(
       temperature,
       topP,
       modelClass,
+      capability,
       isDangerousCompatible,
       supportsTools,
       supportsImages,
@@ -688,7 +752,8 @@ export async function autoConfigureProfile(
  * The profile changes an Auto-Configure result implies, for a stored
  * profile. Tool mode moves only toward simple-json, and only from 'auto' or
  * 'native' — a mode the operator picked by hand for a flaky route is kept.
- * Image support is written only when a catalog states it.
+ * Image support is written only when a catalog states it, and capability
+ * only when the analysis judged one. The class is recorded as derived.
  */
 export function profileUpdateFromAutoConfigure(
   profile: Pick<ConnectionProfile, 'parameters' | 'pseudoToolMode'>,
@@ -701,6 +766,7 @@ export function profileUpdateFromAutoConfigure(
     maxContext: result.maxContext,
     maxTokens: result.maxTokens,
     modelClass: result.modelClass,
+    modelClassSource: result.modelClass ? 'derived' : null,
     isDangerousCompatible: result.isDangerousCompatible,
     parameters: {
       ...existingParams,
@@ -711,6 +777,9 @@ export function profileUpdateFromAutoConfigure(
   }
   if (result.supportsImages !== null) {
     update.supportsImageUpload = result.supportsImages
+  }
+  if (result.capability !== null) {
+    update.capability = result.capability
   }
   const currentMode = profile.pseudoToolMode ?? 'auto'
   if (result.pseudoToolMode === 'simple-json' && (currentMode === 'auto' || currentMode === 'native')) {

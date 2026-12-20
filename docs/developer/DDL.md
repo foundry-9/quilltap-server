@@ -1520,6 +1520,8 @@ CREATE TABLE "connection_profiles" (
   "isDangerousCompatible" INTEGER DEFAULT 0,
   "allowToolUse" INTEGER DEFAULT 1,
   "sortIndex" INTEGER DEFAULT 0,
+  -- The model's SIZE class (context window and output limit), by name. Not a
+  -- measure of how capable the model is: that is "capability", below.
   "modelClass" TEXT DEFAULT NULL,
   "maxContext" INTEGER DEFAULT NULL,
   "maxTokens" INTEGER DEFAULT NULL,
@@ -1544,9 +1546,11 @@ CREATE TABLE "connection_profiles" (
   -- not followed, which is what makes an A->B, B->A cycle harmless.
   "fallbackProfileId" TEXT,
   -- Whether, once both this profile and its named understudy have failed,
-  -- Quilltap may draft ONE further candidate of the same or better modelClass
-  -- quality. Off by default (an auto-pick spends money at a provider the user
-  -- did not choose for this call). See lib/llm/fallback/tier-picker.ts.
+  -- Quilltap may draft ONE further candidate at least as capable (by
+  -- "capability"; by modelClass when either side states none), never one
+  -- marked isCheap for a profile that is not. Off by default (an auto-pick
+  -- spends money at a provider the user did not choose for this call). See
+  -- lib/llm/fallback/tier-picker.ts and lib/llm/model-capability.ts.
   "allowTierFallback" INTEGER DEFAULT 0,
   -- The most images sent to this profile in one request (vision input). Some
   -- models refuse a request carrying more than four. A Salon turn keeps the
@@ -1578,7 +1582,19 @@ CREATE TABLE "connection_profiles" (
   "automaticPromptTokens" INTEGER DEFAULT 0,
   "automaticCompletionTokens" INTEGER DEFAULT 0,
   "automaticCacheReadTokens" INTEGER DEFAULT 0,
-  "automaticCacheWriteTokens" INTEGER DEFAULT 0
+  "automaticCacheWriteTokens" INTEGER DEFAULT 0,
+  -- How capable the model is: 'light', 'workhorse' or 'flagship'. NULL = not
+  -- stated. Set by the operator or suggested by Auto-Configure; nothing
+  -- derives it. Fallback's stand-in pick compares it (#776). Compared only
+  -- through lib/llm/model-capability.ts.
+  "capability" TEXT DEFAULT NULL,
+  -- Where modelClass came from: 'derived' from the model's limits
+  -- (Auto-Configure, or add-profile-capability-fields-v1 for a class that
+  -- matched its own limits) or 'chosen' by the operator. NULL = unknown, or
+  -- no class. Only a derived class may be re-derived when the class table
+  -- changes. Written through settleModelClassSource()
+  -- (lib/llm/model-classes.ts).
+  "modelClassSource" TEXT DEFAULT NULL
 );
 
 CREATE INDEX "idx_connection_profiles_createdAt" ON "connection_profiles" ("createdAt" DESC);

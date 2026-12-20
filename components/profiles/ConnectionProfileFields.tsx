@@ -21,6 +21,8 @@ import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import type { ConnectionProfileContextWindowResponse } from '@/lib/api/contract/responses/profiles'
 import { MODEL_CLASSES, getModelClass } from '@/lib/llm/model-classes'
+import { MODEL_CAPABILITIES, getModelCapability } from '@/lib/llm/model-capability'
+import type { ModelCapability } from '@/lib/schemas/profile.types'
 import { MAX_IMAGES_PER_REQUEST_CEILING, TOOL_RESULT_VERBATIM_TURNS_CEILING } from '@/lib/schemas/profile.types'
 import type { AutoConfigureResult } from '@/lib/services/auto-configure.service'
 import { AutoConfigureSources } from '@/components/settings/connection-profiles/AutoConfigureSources'
@@ -628,7 +630,11 @@ function ApiFields({
             id="modelClass"
             name="modelClass"
             value={formData.modelClass}
-            onChange={(e) => setField('modelClass', e.target.value)}
+            onChange={(e) => {
+              // A class picked here is the operator's own, whatever set the last one.
+              setField('modelClass', e.target.value)
+              setField('modelClassSource', e.target.value ? 'chosen' : '')
+            }}
             className="qt-select"
           >
             <option value="">(None)</option>
@@ -643,10 +649,18 @@ function ApiFields({
             if (!mc) return null
             return (
               <p className="qt-text-xs mt-1">
-                Context: {mc.maxContext.toLocaleString()} | Output: {mc.maxOutput.toLocaleString()} | Quality: {mc.quality} | Tags: {mc.tags.join(', ')}
+                Context: {mc.maxContext.toLocaleString()} | Output: {mc.maxOutput.toLocaleString()} | Tags: {mc.tags.join(', ')}
+                {formData.modelClassSource === 'derived' && (
+                  <> | Measured from the limits by Auto-Configure</>
+                )}
+                {formData.modelClassSource === 'chosen' && <> | Chosen by hand</>}
               </p>
             )
           })()}
+          <p className="qt-text-xs mt-1">
+            A class is the measure of a model&apos;s hat — how much it can hold at
+            once — and says nothing of the head beneath it.
+          </p>
         </div>
         <div>
           <label htmlFor="maxContext" className="block qt-text-label mb-2">
@@ -669,10 +683,36 @@ function ApiFields({
         </div>
       </div>
 
+      {/* Capability — how strong the model is, as distinct from how large. */}
+      <div>
+        <label htmlFor="capability" className="block qt-text-label mb-2">
+          Capability
+        </label>
+        <select
+          id="capability"
+          name="capability"
+          value={formData.capability}
+          onChange={(e) => setField('capability', e.target.value as '' | ModelCapability)}
+          className="qt-select"
+        >
+          <option value="">(Not stated)</option>
+          {MODEL_CAPABILITIES.map((level) => (
+            <option key={level.name} value={level.name}>
+              {level.label}
+            </option>
+          ))}
+        </select>
+        <p className="qt-text-xs mt-1">
+          {getModelCapability(formData.capability)
+            ? `${getModelCapability(formData.capability)?.label}: ${getModelCapability(formData.capability)?.description}.`
+            : 'How formidable a mind this connection engages: a light and nimble errand-runner, a dependable workhorse, or the maker\u2019s flagship. Auto-Configure will venture an opinion; yours outranks it.'}
+        </p>
+      </div>
+
       {/* Fallback — the understudies. API transport only: a Courier request is
           carried by hand, so nothing about it can stand in automatically. Sits
-          next to Model Class because the tier toggle below is only as good as
-          that field. */}
+          next to Capability and Model Class because the stand-in toggle below
+          is only as good as those fields. */}
       <div className="qt-card p-4 space-y-3">
         <div>
           <h4 className="qt-text-label">Fallback</h4>
@@ -723,14 +763,17 @@ function ApiFields({
           </label>
         </div>
         <p className="qt-text-xs">
-          One further attempt, and one only: a connection of the same standing or
-          better, preferring a different provider than the one that just failed.
-          {!formData.modelClass && (
+          One further attempt, and one only: a connection at least as capable,
+          preferring a different provider than the one that just failed. A
+          connection marked cheap is never sent on for one that is not.
+          {!formData.capability && (
             <>
               {' '}
-              Set a Model Class above and the choice will be a great deal better
-              informed — without one, only your other unclassified connections are
-              eligible.
+              State a Capability above and the choice will be a great deal better
+              informed — without one, the understudy is judged by the size of its
+              Model Class alone{!formData.modelClass && (
+                <>, and with neither, only your other unclassified connections are eligible</>
+              )}.
             </>
           )}
         </p>

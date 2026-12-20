@@ -52,6 +52,7 @@ import { DEFAULT_MULTI_CHARACTER_PREFILL } from '@/lib/llm/multi-character-prefi
 import { createImageProvider } from '@/lib/llm/plugin-factory';
 import { autoConfigureProfile, profileUpdateFromAutoConfigure } from '@/lib/services/auto-configure.service';
 import { describeContextWindow } from '@/lib/llm/model-context-data';
+import { settleModelClassSource } from '@/lib/llm/model-classes';
 import { ensureOllamaWindow } from '@/lib/llm/ollama-window';
 import type { ConnectionProfileContextWindowResponse } from '@/lib/api/contract/responses/profiles';
 import { ImageProfileCreateSchema, ImageProfileUpdateSchema, type ImageProfileCreateInput, type ImageProfileUpdateInput } from '@/lib/image-gen/image-profile-input';
@@ -308,6 +309,7 @@ async function handleAutoConfigureProfile(_req: NextRequest, { user, repos }: Re
         temperature: result.temperature,
         topP: result.topP,
         modelClass: result.modelClass,
+        capability: result.capability,
         isDangerousCompatible: result.isDangerousCompatible,
         supportsTools: result.supportsTools,
         supportsImages: result.supportsImages,
@@ -398,6 +400,8 @@ export const connectionProfileKind: ProfileKindDescriptor<ConnectionProfile, Con
           baseUrl: fields.baseUrl ?? null,
           fallbackProfileId: fields.fallbackProfileId ?? null,
           modelClass: fields.modelClass ?? null,
+          modelClassSource: settleModelClassSource(fields, null) ?? null,
+          capability: fields.capability ?? null,
           maxContext: fields.maxContext ?? null,
           multiCharacterPrefill,
           supportsImageUpload,
@@ -414,8 +418,17 @@ export const connectionProfileKind: ProfileKindDescriptor<ConnectionProfile, Con
 
   // Courier-mode gates (no key, no tools, …) hinge on the transport after
   // this write: the newly-set value, else the stored one.
-  prepareUpdate: (patch, existing) =>
-    applyCourierForcing(patch, isCourierProfile({ transport: patch.transport ?? existing.transport })) as Partial<ConnectionProfile>,
+  prepareUpdate: (patch, existing) => {
+    const forced = applyCourierForcing(patch, isCourierProfile({ transport: patch.transport ?? existing.transport })) as Partial<ConnectionProfile>;
+    // Where the class came from is settled here, after Courier forcing may
+    // have cleared it, so no client decides it alone.
+    const modelClassSource = settleModelClassSource(forced, existing);
+    if (modelClassSource === undefined) {
+      const { modelClassSource: _unsettled, ...rest } = forced;
+      return rest;
+    }
+    return { ...forced, modelClassSource };
+  },
 
   // By sort index, then by name for ties: the one Settings order.
   listOrder: compareProfilesInSettingsOrder,

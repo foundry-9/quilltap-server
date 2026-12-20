@@ -53,6 +53,24 @@ export const TOOL_RESULT_VERBATIM_TURNS_CEILING = 1000;
 /** The stored `toolResultVerbatimTurns` value meaning "never elide". */
 export const TOOL_RESULT_VERBATIM_TURNS_NEVER_ELIDE = 0;
 
+/**
+ * How capable a model is, as the operator (or Auto-Configure) states it:
+ * `light` (small, fast, inexpensive), `workhorse` (the dependable middle) or
+ * `flagship` (the maker's strongest line). It says nothing about the window:
+ * that is `modelClass`. Ranks and labels are in `lib/llm/model-capability.ts`,
+ * the only reader of this field for a comparison.
+ */
+export const ModelCapabilityEnum = z.enum(['light', 'workhorse', 'flagship']);
+export type ModelCapability = z.infer<typeof ModelCapabilityEnum>;
+
+/**
+ * Where a profile's `modelClass` came from: `derived` from the model's limits
+ * (Auto-Configure, or a migration's re-derivation) or `chosen` by the operator.
+ * Only a derived class may be re-derived when the class table changes.
+ */
+export const ModelClassSourceEnum = z.enum(['derived', 'chosen']);
+export type ModelClassSource = z.infer<typeof ModelClassSourceEnum>;
+
 export const ConnectionProfileSchema = z.object({
   id: UUIDSchema,
   name: z.string(),
@@ -129,8 +147,25 @@ export const ConnectionProfileSchema = z.object({
    * falls back to `DEFAULT_MULTI_CHARACTER_PREFILL` (off).
    */
   multiCharacterPrefill: z.boolean().nullable().optional(),
-  /** Optional model class name for capability tier classification (e.g., 'Compact', 'Standard', 'Extended', 'Expansive', 'Deep') */
+  /**
+   * Optional model class name (e.g., 'Compact', 'Standard', 'Extended',
+   * 'Expansive', 'Deep'). A class measures the model's SIZE: its context
+   * window and output limit. It is not a measure of how capable the model is;
+   * that is `capability`.
+   */
   modelClass: z.string().nullable().optional(),
+  /**
+   * Where `modelClass` came from. `null`/absent means unknown: a class with no
+   * record of its origin (set before 4.21 on a profile whose limits are not
+   * stored), or no class at all. Written through `settleModelClassSource()`
+   * (`lib/llm/model-classes.ts`); a profile with no class never has a source.
+   */
+  modelClassSource: ModelClassSourceEnum.nullable().optional(),
+  /**
+   * How capable the model is. `null`/absent means not stated. Fallback's
+   * stand-in pick compares this, not the class (`lib/llm/model-capability.ts`).
+   */
+  capability: ModelCapabilityEnum.nullable().optional(),
   /**
    * The understudy: another connection profile to try when a call through this
    * one fails outright (auth, rate limit, network, missing model, 5xx, empty
@@ -150,8 +185,10 @@ export const ConnectionProfileSchema = z.object({
   /**
    * Whether, after both this profile and its named understudy have failed,
    * Quilltap may draft ONE more candidate from the rest of the company —
-   * a profile of the same or better `modelClass` quality, preferring a
-   * different provider than the one that just failed.
+   * a profile at least as capable (`capability`; the `modelClass` only when a
+   * capability is missing on either side), never one marked cheap for a
+   * profile that is not, preferring a different provider than the one that
+   * just failed.
    *
    * Off by default: an auto-picked replacement spends money at a provider the
    * user did not choose for this call.

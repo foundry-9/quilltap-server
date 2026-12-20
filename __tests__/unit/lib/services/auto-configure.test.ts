@@ -11,9 +11,9 @@
  * - Model class assignment validation
  */
 
+import { deriveModelClass } from '@/lib/llm/model-classes'
 import {
   autoConfigureProfile,
-  deriveModelClass,
   practicalMaxTokens,
   profileUpdateFromAutoConfigure,
   type AutoConfigureResult,
@@ -28,6 +28,7 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks'
 import { logLLMCall } from '@/lib/services/llm-logging.service'
 import { resolveProviderTarget } from '@/lib/plugins/provider-target'
+import { findOpenRouterPublicModel, findOpenRouterPublicSiblings } from '@/lib/llm/pricing-fetcher'
 import type { TextProvider } from '@/lib/llm'
 import type { WebSearchToolOutput } from '@/lib/tools/web-search-tool'
 
@@ -90,6 +91,12 @@ jest.mock('@/lib/plugins/provider-registry', () => ({
   getProviderMetadata: jest.fn((name: string) => ({ displayName: name === 'ANTHROPIC' ? 'Anthropic' : name })),
 }))
 
+// The price list is a network read; here it is whatever a test says it is.
+jest.mock('@/lib/llm/pricing-fetcher', () => ({
+  findOpenRouterPublicModel: jest.fn(),
+  findOpenRouterPublicSiblings: jest.fn(),
+}))
+
 const mockExecuteWebSearchTool = jest.mocked(executeWebSearchTool)
 const mockFormatWebSearchResults = jest.mocked(formatWebSearchResults)
 const mockIsWebSearchConfigured = jest.mocked(isWebSearchConfigured)
@@ -98,6 +105,8 @@ const mockParseLLMJson = jest.mocked(parseLLMJson)
 const mockGetCheapLLMProvider = jest.mocked(getCheapLLMProvider)
 const mockGetRepositories = jest.mocked(getRepositories)
 const mockLogLLMCall = jest.mocked(logLLMCall)
+const mockFindPublicModel = jest.mocked(findOpenRouterPublicModel)
+const mockFindPublicSiblings = jest.mocked(findOpenRouterPublicSiblings)
 const mockLookupModelFacts = jest.mocked(lookupModelFacts)
 const mockResolveProviderTarget = jest.mocked(resolveProviderTarget)
 
@@ -553,6 +562,93 @@ describe('autoConfigureProfile', () => {
   })
 
   // --------------------------------------------------------------------------
+  // Capability (#776)
+  // --------------------------------------------------------------------------
+
+  describe('capability', () => {
+    it("should take the analysis model's judgment, whatever the window", async () => {
+      mockParseLLMJson.mockReturnValue({ ...VALID_LLM_RESPONSE, maxContext: 1_000_000, capability: 'Light' })
+
+      const result = await autoConfigureProfile(TARGET, TEST_USER_ID)
+      expect(result.modelClass).toBe('Deep')
+      expect(result.capability).toBe('light')
+      expect(result.fieldSources.capability.kind).toBe('estimated')
+    })
+
+    it.each([[undefined], [null], ['enormous'], [3]])('should leave capability unknown for %p', async (value) => {
+      mockParseLLMJson.mockReturnValue({ ...VALID_LLM_RESPONSE, capability: value })
+
+      const result = await autoConfigureProfile(TARGET, TEST_USER_ID)
+      expect(result.capability).toBeNull()
+      expect(result.fieldSources.capability.kind).toBe('default')
+    })
+
+    it('should say the analysis model could not tell, apart from no model answering', async () => {
+      mockParseLLMJson.mockReturnValue({ ...VALID_LLM_RESPONSE, capability: null })
+      const result = await autoConfigureProfile(TARGET, TEST_USER_ID)
+      expect(result.fieldSources.capability.label).toContain('could not tell')
+    })
+
+    it("should show the model's price beside its siblings, dearest first", async () => {
+      mockParseLLMJson.mockReturnValue(VALID_LLM_RESPONSE)
+      const price = (modelId: string, promptCostPer1M: number, completionCostPer1M: number) => ({
+        modelId,
+        provider: TARGET.provider,
+        name: modelId,
+        promptCostPer1M,
+        completionCostPer1M,
+      })
+      mockFindPublicModel.mockResolvedValue(price('maker/' + TARGET.modelName, 1, 5) as never)
+      mockFindPublicSiblings.mockResolvedValue([
+        price('maker/small', 0.1, 0.4),
+        price('maker/large', 5, 25),
+        price('maker/larger', 6, 30),
+        price('maker/free', 0, 0),
+        price('maker/large:batch', 2.5, 12.5),
+      ] as never)
+      const send = jest.fn().mockResolvedValue({ content: '{}', usage: {} })
+      mockCreateLLMProvider.mockResolvedValue({ sendMessage: send } as never)
+
+      await autoConfigureProfile(TARGET, TEST_USER_ID)
+      const user = (send.mock.calls[0] as any[])[0].messages[1].content as string
+      expect(user).toContain('## Prices (for judging capability)')
+      expect(user).toContain('- maker/' + TARGET.modelName + ': $1.00 input, $5.00 output')
+      expect(user.indexOf('- maker/large:')).toBeLessThan(user.indexOf('- maker/small:'))
+      // A free listing has no price to rank by, and a `:batch` one is the same model again.
+      expect(user).not.toContain('maker/free')
+      expect(user).not.toContain(':batch')
+      expect(user).toContain("2 of the same maker's 3 other listed models cost more than this one and 1 cost less")
+    })
+
+    it('should leave the prices out when the model has none, or the list cannot be read', async () => {
+      mockParseLLMJson.mockReturnValue(VALID_LLM_RESPONSE)
+      const send = jest.fn().mockResolvedValue({ content: '{}', usage: {} })
+      mockCreateLLMProvider.mockResolvedValue({ sendMessage: send } as never)
+
+      mockFindPublicModel.mockResolvedValue(null)
+      await autoConfigureProfile(TARGET, TEST_USER_ID)
+      mockFindPublicModel.mockRejectedValue(new Error('offline'))
+      await autoConfigureProfile(TARGET, TEST_USER_ID)
+
+      expect(send).toHaveBeenCalledTimes(2)
+      for (const call of send.mock.calls as any[][]) {
+        expect(call[0].messages[1].content).not.toContain('## Prices')
+      }
+    })
+
+    it('should ask the analysis model for it by name', async () => {
+      mockParseLLMJson.mockReturnValue(VALID_LLM_RESPONSE)
+      const send = jest.fn().mockResolvedValue({ content: '{}', usage: {} })
+      mockCreateLLMProvider.mockResolvedValue({ sendMessage: send } as never)
+
+      await autoConfigureProfile(TARGET, TEST_USER_ID)
+      const system = (send.mock.calls[0] as any[])[0].messages[0].content as string
+      expect(system).toContain('"capability"')
+      expect(system).toContain('"light", "workhorse", "flagship"')
+    })
+  })
+
+  // --------------------------------------------------------------------------
   // Catalog facts
   // --------------------------------------------------------------------------
 
@@ -767,6 +863,7 @@ describe('profileUpdateFromAutoConfigure', () => {
     topP: 0.9,
     isDangerousCompatible: false,
     modelClass: 'Extended',
+    capability: null,
     supportsTools: null,
     supportsImages: null,
     pseudoToolMode: null,
@@ -779,6 +876,18 @@ describe('profileUpdateFromAutoConfigure', () => {
     expect(update.parameters).toEqual({ seed: 7, temperature: 0.8, max_tokens: 8192, top_p: 0.9 })
     expect(update).not.toHaveProperty('supportsImageUpload')
     expect(update).not.toHaveProperty('pseudoToolMode')
+  })
+
+  it('should record the class as derived', () => {
+    const update = profileUpdateFromAutoConfigure({ parameters: {}, pseudoToolMode: 'auto' }, base)
+    expect(update.modelClass).toBe('Extended')
+    expect(update.modelClassSource).toBe('derived')
+  })
+
+  it('should write capability only when the analysis judged one', () => {
+    expect(profileUpdateFromAutoConfigure({ parameters: {}, pseudoToolMode: 'auto' }, base)).not.toHaveProperty('capability')
+    const judged = profileUpdateFromAutoConfigure({ parameters: {}, pseudoToolMode: 'auto' }, { ...base, capability: 'flagship' })
+    expect(judged.capability).toBe('flagship')
   })
 
   it('should write image support only when a catalog states it', () => {

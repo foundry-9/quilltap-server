@@ -199,6 +199,9 @@ export function ConnectionProfileEditor({
         topP: suggestions.topP,
         maxContext: String(suggestions.maxContext),
         modelClass: suggestions.modelClass,
+        modelClassSource: 'derived' as const,
+        // Only what the analysis judged: an unknown leaves the operator's choice.
+        ...(suggestions.capability !== null ? { capability: suggestions.capability } : {}),
         isDangerousCompatible: suggestions.isDangerousCompatible,
         // Only what a catalog states: an unknown leaves the operator's choice.
         ...(suggestions.supportsImages !== null ? { supportsImageUpload: suggestions.supportsImages } : {}),

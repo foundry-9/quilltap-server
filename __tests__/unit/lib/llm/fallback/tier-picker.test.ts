@@ -99,6 +99,24 @@ describe('tierMatches', () => {
   })
 })
 
+describe('tierMatches with capability (#776)', () => {
+  it('refuses a light model with a large window for a flagship', () => {
+    const flagship = makeProfile({ capability: 'flagship', modelClass: 'Extended' })
+    expect(tierMatches(makeProfile({ capability: 'light', modelClass: 'Deep' }), flagship)).toBe(false)
+  })
+
+  it('accepts a model at least as capable, whatever its window', () => {
+    const workhorse = makeProfile({ capability: 'workhorse', modelClass: 'Deep' })
+    expect(tierMatches(makeProfile({ capability: 'flagship', modelClass: 'Standard' }), workhorse)).toBe(true)
+  })
+
+  it('refuses a profile marked cheap for one that is not', () => {
+    const failed = makeProfile({ modelClass: 'Deep' })
+    expect(tierMatches(makeProfile({ modelClass: 'Deep', isCheap: true }), failed)).toBe(false)
+    expect(tierMatches(makeProfile({ modelClass: 'Deep', isCheap: true }), makeProfile({ modelClass: 'Deep', isCheap: true }))).toBe(true)
+  })
+})
+
 describe('pickTierCandidate', () => {
   beforeEach(() => {
     jest.clearAllMocks()
@@ -205,6 +223,26 @@ describe('pickTierCandidate', () => {
     const first = makeProfile({ id: 'first', provider: 'OPENAI', modelClass: 'Deep', sortIndex: 1 })
     const second = makeProfile({ id: 'second', provider: 'GOOGLE', modelClass: 'Deep', sortIndex: 9 })
     expect(pickTierCandidate(failed, [second, first], makeContext())?.id).toBe('first')
+  })
+
+  it('drafts the most capable candidate, not the one with the largest window (#776)', () => {
+    const failedFlagship = makeProfile({ id: 'failed', provider: 'OPENAI', capability: 'flagship', modelClass: 'Deep' })
+    const lightDeep = makeProfile({ id: 'light', provider: 'GOOGLE', capability: 'light', modelClass: 'Deep', sortIndex: 0 })
+    const workhorseDeep = makeProfile({ id: 'workhorse', provider: 'GOOGLE', capability: 'workhorse', modelClass: 'Deep', sortIndex: 1 })
+    const flagshipExtended = makeProfile({ id: 'flagship', provider: 'ANTHROPIC', capability: 'flagship', modelClass: 'Extended', sortIndex: 2 })
+
+    expect(pickTierCandidate(failedFlagship, [lightDeep, workhorseDeep, flagshipExtended], makeContext())?.id).toBe('flagship')
+    expect(pickTierCandidate(failedFlagship, [lightDeep, workhorseDeep], makeContext())).toBeNull()
+  })
+
+  it('never drafts a cheap profile for one that is not, and ranks the stronger first', () => {
+    const failedProfile = makeProfile({ id: 'failed', provider: 'OPENAI', modelClass: 'Deep' })
+    const cheap = makeProfile({ id: 'cheap', provider: 'GOOGLE', modelClass: 'Deep', isCheap: true })
+    const plain = makeProfile({ id: 'plain', provider: 'ANTHROPIC', modelClass: 'Deep', sortIndex: 5 })
+    const stated = makeProfile({ id: 'stated', provider: 'ANTHROPIC', modelClass: 'Deep', capability: 'workhorse', sortIndex: 9 })
+
+    expect(pickTierCandidate(failedProfile, [cheap], makeContext())).toBeNull()
+    expect(pickTierCandidate(failedProfile, [cheap, plain, stated], makeContext())?.id).toBe('stated')
   })
 
   it('returns exactly one candidate, never a list', () => {

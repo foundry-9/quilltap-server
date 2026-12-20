@@ -260,6 +260,7 @@ const PRETTY_LABELS: Record<string, string> = {
   'drop-chat-settings-sidebar-width-v1': 'Retiring a measuring tape that never measured anything',
   'split-profile-usage-counters-v1': 'Opening two ledgers for every connection — one for conversation, one for the errands run behind the curtain…',
   'add-profile-fallback-fields-v1': 'Teaching each connection the name of its understudy',
+  'add-profile-capability-fields-v1': 'Asking each connection how strong an arm it has, and re-measuring those fitted for a hat by the tailor…',
   'recompute-chat-last-message-at-v1': 'Re-reading each conversation to find when a soul last actually spoke in it…',
   'collapse-duplicate-folders-v1': 'Sweeping up the duplicate folders that crept into the filing cabinet…',
   'collapse-duplicate-provider-models-v1': 'Striking the twice-printed names from the catalogue of models, each to its proper address…',

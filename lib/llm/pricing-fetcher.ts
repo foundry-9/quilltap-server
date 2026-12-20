@@ -272,6 +272,22 @@ export async function findOpenRouterPublicModel(
 }
 
 /**
+ * The other models of the same maker in OpenRouter's public catalog: every
+ * entry sharing the `vendor/` prefix of `model` (an entry
+ * `findOpenRouterPublicModel` returned), without `model` itself. This is the
+ * maker's own range, whichever provider a profile reaches the model by, which
+ * is what places one model's price beside its siblings'. Empty when the id
+ * has no vendor prefix or the catalog is unreachable.
+ */
+export async function findOpenRouterPublicSiblings(model: ModelPricing): Promise<ModelPricing[]> {
+  const slash = model.modelId.indexOf('/')
+  if (slash <= 0) return []
+  const prefix = model.modelId.slice(0, slash + 1).toLowerCase()
+  const models = await getOpenRouterPublicPricing()
+  return models.filter(m => m.modelId !== model.modelId && m.modelId.toLowerCase().startsWith(prefix))
+}
+
+/**
  * A model id reduced for loose comparison: the part after any `vendor/`,
  * lower-cased, with `.`, `_` and `:` read as `-` and a trailing date stamp
  * (`-20250929`, `-2024-11-20`) dropped.

@@ -611,13 +611,14 @@ Whether a profile runs a thinking turn is decided per profile by `evaluateThinki
 #### Failover
 
 - `fallbackProfileId` names another profile to try when a call fails outright (auth, rate limit, network, missing model, 5xx, empty response, moderation refusal). It must exist and must not be a `transport: 'courier'` profile; on `PUT` it may not be the profile itself. Cycles are legal: chains never recurse, so A→B, B→A stops after two attempts. Deleting a profile nulls this field on every profile that named it.
-- `allowTierFallback` (default `false`) allows one further attempt, after the profile and its fallback both fail, with an automatically chosen profile of the same or better `modelClass`, preferring a different provider. In a dangerous-routed context the candidate must also be `isDangerousCompatible`.
+- `allowTierFallback` (default `false`) allows one further attempt, after the profile and its fallback both fail, with an automatically chosen profile at least as capable, preferring a different provider. The rule is `standInRefusal` (`lib/llm/model-capability.ts`): never a profile marked `isCheap` for one that is not; `capability` compared when both state one; otherwise `modelClass`, where a missing class matches only a missing class. In a dangerous-routed context the candidate must also be `isDangerousCompatible`.
 - Any single call is capped at three attempts. Each attempt appears on the chat SSE stream as `stage: 'failing-over'`, and the final error names every profile tried and how it failed.
 
 #### Validation
 
-- The `POST` body is `ConnectionProfileCreateSchema` (`lib/llm/connection-profile-input.ts`), strict. `name`, `provider` and `modelName` are trimmed and required. `''` clears `apiKeyId`, `baseUrl`, `fallbackProfileId` and `modelClass`; `maxContext` of `0` or `''` means none; numeric strings are accepted for number fields. A sent `sortIndex` is ignored on create (the profile is appended).
+- The `POST` body is `ConnectionProfileCreateSchema` (`lib/llm/connection-profile-input.ts`), strict. `name`, `provider` and `modelName` are trimmed and required. `''` clears `apiKeyId`, `baseUrl`, `fallbackProfileId`, `modelClass`, `modelClassSource` and `capability`; `maxContext` of `0` or `''` means none; numeric strings are accepted for number fields. A sent `sortIndex` is ignored on create (the profile is appended).
 - A name already in use is a `409`.
+- `capability` is `light`, `workhorse`, `flagship` or `null` (not stated). `modelClassSource` is `derived`, `chosen` or `null` (unknown), and what is stored is settled by `settleModelClassSource` (`lib/llm/model-classes.ts`): no class means no source; a source sent with the write is kept; a class that changes with no source is `chosen`; a class written unchanged keeps the stored source.
 - `PUT` takes any subset plus `sortIndex`. An absent key is left alone and `null` clears a nullable column; `null` for `maxImagesPerRequest` or `toolResultVerbatimTurns` means "not sent".
 - A `courier` profile, whenever the transport after the write is `courier`, has `apiKeyId`, `baseUrl`, tools, web search, image upload and `isDangerousCompatible` forced off and `pseudoToolMode` forced to `auto`.
 - A bad `fallbackProfileId` is a `400` (`checkConnectionFallback`, checked first). An `apiKeyId` that names no key is a `404`, and a key saved for another provider is a `400` `API key provider does not match profile provider`: the key rule every profile kind shares (`lib/profiles/key-reference.ts`). A `courier` profile's key is not checked, since it is forced off.
@@ -625,7 +626,7 @@ Whether a profile runs a thinking turn is decided per profile by `evaluateThinki
 #### Tags and auto-configure
 
 - `GET /api/v1/connection-profiles/[id]` returns tags in the `{ tagId, tag }` envelope from `enrichWithTags`. `GET /api/v1/connection-profiles/[id]?action=get-tags` returns flat `{ tags: [{ id, name, visualStyle }] }` in the profile's tag order, via `resolveEditorTags` (shared by every entity's `get-tags`).
-- `POST /api/v1/connection-profiles/[id]?action=auto-configure` takes no body and saves `maxContext`, `maxTokens`, `modelClass`, `isDangerousCompatible`, and `temperature` / `max_tokens` / `top_p` merged into `parameters`. Answers `{ profile, autoConfigureResult }`, where the result also lists `searchSources`.
+- `POST /api/v1/connection-profiles/[id]?action=auto-configure` takes no body and saves `maxContext`, `maxTokens`, `modelClass` (with `modelClassSource: 'derived'`), `capability` when the analysis judged one, `isDangerousCompatible`, and `temperature` / `max_tokens` / `top_p` merged into `parameters`. Answers `{ profile, autoConfigureResult }`, where the result also lists `searchSources`.
 
 ### Notes: custom-tools
 

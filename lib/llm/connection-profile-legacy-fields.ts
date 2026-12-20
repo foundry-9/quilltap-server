@@ -33,6 +33,9 @@
  * holding a *reference*: a hand-edited bundle can name the profile itself,
  * and a self-referential chain is the one shape config validation forbids.
  *
+ * The 4.21 **`modelClassSource`** is judged from the archive's own limits (see
+ * below), and **`capability`** is seeded as an explicit `null`, not stated.
+ *
  * The 4.14.2 usage ledgers replace an older combined usage total; an archive
  * carrying the old keys has them mapped to the chat ledger (see below).
  *
@@ -44,6 +47,7 @@
 
 import type { ConnectionProfile } from '@/lib/schemas/types';
 import { DEFAULT_MAX_IMAGES_PER_REQUEST, DEFAULT_TOOL_RESULT_VERBATIM_TURNS } from '@/lib/schemas/profile.types';
+import { judgeUnsourcedModelClass } from '@/lib/llm/model-classes';
 
 /**
  * The providers whose models could accept an image before the flag became
@@ -105,6 +109,35 @@ export function seedLegacyConnectionProfileFields<T extends Partial<ConnectionPr
   // always did.
   if (seeded.toolResultVerbatimTurns === undefined) {
     seeded.toolResultVerbatimTurns = DEFAULT_TOOL_RESULT_VERBATIM_TURNS;
+  }
+
+  // Capability and the class's source (4.21). An older archive states no
+  // capability, which is the neutral answer (fallback then compares classes,
+  // as it did). Its class has no record of where it came from, so it is
+  // judged from the limits beside it exactly as
+  // `add-profile-capability-fields-v1` judged the same rows in place: a class
+  // the limits derive is re-derived under the current table; any other was
+  // picked by hand and is kept.
+  if (seeded.capability === undefined) {
+    seeded.capability = null;
+  }
+  if (seeded.modelClassSource === undefined) {
+    const parameters = seeded.parameters as Record<string, unknown> | null | undefined;
+    const parameterLimit = parameters && typeof parameters === 'object' ? parameters.max_tokens : undefined;
+    const verdict = judgeUnsourcedModelClass({
+      modelClass: typeof seeded.modelClass === 'string' ? seeded.modelClass : null,
+      maxContext: typeof seeded.maxContext === 'number' ? seeded.maxContext : null,
+      maxTokens:
+        typeof seeded.maxTokens === 'number'
+          ? seeded.maxTokens
+          : typeof parameterLimit === 'number'
+            ? parameterLimit
+            : null,
+    });
+    seeded.modelClassSource = verdict.modelClassSource;
+    if (verdict.modelClassSource === 'derived') {
+      seeded.modelClass = verdict.modelClass;
+    }
   }
 
   // Usage ledgers (4.14.2). An older archive carries one combined total —

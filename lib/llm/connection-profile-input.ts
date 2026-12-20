@@ -61,6 +61,10 @@ const ConnectionProfileInputObject = ConnectionProfileSchema.pick({
       .nullable()
       .optional(),
   ),
+  // Where the class came from. The route settles what is stored
+  // (`settleModelClassSource`): a class that changes with no source is `chosen`.
+  modelClassSource: z.preprocess(emptyToNull, entity.modelClassSource),
+  capability: z.preprocess(emptyToNull, entity.capability),
   maxContext: z.preprocess(
     (value) => (value === 0 || value === '' ? null : numericString(value)),
     z.number().int('maxContext must be a positive integer').positive('maxContext must be a positive integer').nullable().optional(),
@@ -84,6 +88,8 @@ export const ConnectionProfileCreateSchema = ConnectionProfileInputObject.partia
   baseUrl: true,
   fallbackProfileId: true,
   modelClass: true,
+  modelClassSource: true,
+  capability: true,
   maxContext: true,
   multiCharacterPrefill: true,
   supportsImageUpload: true,

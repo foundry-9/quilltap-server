@@ -149,6 +149,47 @@ describe('seedLegacyConnectionProfileFields', () => {
     })
   })
 
+  describe('capability and the class source (4.21)', () => {
+    it('seeds an unstated capability and judges a class from the limits beside it', () => {
+      // Derived under the table before Expansive: re-derived.
+      expect(seed({ provider: 'OPENAI', modelClass: 'Deep', maxContext: 262_144, maxTokens: 32_768 })).toMatchObject({
+        capability: null,
+        modelClass: 'Expansive',
+        modelClassSource: 'derived',
+      })
+      // The editor saved the output limit in `parameters`.
+      expect(
+        seed({ provider: 'OPENAI', modelClass: 'Deep', maxContext: 262_144, parameters: { max_tokens: 16_000 } })
+      ).toMatchObject({ modelClass: 'Expansive', modelClassSource: 'derived' })
+    })
+
+    it('keeps a class the limits do not derive as chosen, and one it cannot judge as unknown', () => {
+      expect(seed({ provider: 'OPENAI', modelClass: 'Compact', maxContext: 262_144, maxTokens: 32_768 })).toMatchObject({
+        modelClass: 'Compact',
+        modelClassSource: 'chosen',
+      })
+      expect(seed({ provider: 'OPENAI', modelClass: 'Extended' })).toMatchObject({
+        modelClass: 'Extended',
+        modelClassSource: null,
+      })
+      expect(seed({ provider: 'OPENAI' }).modelClassSource).toBeNull()
+    })
+
+    it('never overrides what a 4.21 archive carries', () => {
+      const seeded = seed({
+        provider: 'OPENAI',
+        modelClass: 'Deep',
+        modelClassSource: 'chosen',
+        capability: 'light',
+        maxContext: 262_144,
+        maxTokens: 32_768,
+      })
+      expect(seeded).toMatchObject({ modelClass: 'Deep', modelClassSource: 'chosen', capability: 'light' })
+      expect(seed({ provider: 'OPENAI', modelClass: 'Deep', modelClassSource: null, maxContext: 262_144, maxTokens: 32_768 }))
+        .toMatchObject({ modelClass: 'Deep', modelClassSource: null })
+    })
+  })
+
   it('returns a copy and leaves the archive record untouched', () => {
     const archived = { provider: 'OPENAI', name: 'A Profile' }
     const seeded = seed(archived)

@@ -1191,5 +1191,9 @@ module.exports = [
   {
     "id": "convert-svg-blobs-to-documents-v1",
     "description": "Scriptorium: standalone .svg blobs in database stores become text documents (#768)"
+  },
+  {
+    "id": "add-profile-capability-fields-v1",
+    "description": "Connection profiles: capability and modelClassSource, and derived classes re-derived (#776)"
   }
 ];

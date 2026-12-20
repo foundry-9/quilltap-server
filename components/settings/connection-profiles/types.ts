@@ -4,6 +4,7 @@
 
 import type { AttachmentSupport, ProviderOptionsSchema, ThinkingTurnRule } from '@quilltap/plugin-sdk'
 import { DEFAULT_MAX_IMAGES_PER_REQUEST, DEFAULT_TOOL_RESULT_VERBATIM_TURNS } from '@/lib/schemas/profile.types'
+import type { ModelCapability } from '@/lib/schemas/profile.types'
 import type { ProfileUsageCounters } from '@/lib/llm/profile-usage'
 import type { ApiKeyRow } from '@/lib/hooks/use-profiles'
 
@@ -117,9 +118,13 @@ export interface ConnectionProfile extends ProfileUsageCounters {
   /** Turns a tool result stays in full (0 = never elided); resolve through `resolveToolResultVerbatimTurns`. */
   toolResultVerbatimTurns?: number | null
   modelClass?: string | null
+  /** Where the class came from: derived from the limits, or chosen by hand. Null is unknown. */
+  modelClassSource?: 'derived' | 'chosen' | null
+  /** How capable the model is; null is not stated. */
+  capability?: ModelCapability | null
   /** The understudy: another profile to try when this one's provider fails. */
   fallbackProfileId?: string | null
-  /** Whether a same-or-better-tier stand-in may be drafted automatically. */
+  /** Whether a stand-in at least as capable may be drafted automatically. */
   allowTierFallback?: boolean
   maxContext?: number | null
   sortIndex?: number
@@ -178,13 +183,20 @@ export interface ProfileFormData {
   useNativeWebSearch: boolean
   modelClass: string
   /**
+   * Where the class came from. `derived` after Auto-Configure sets it,
+   * `chosen` once the operator picks one, empty when unknown or no class.
+   */
+  modelClassSource: '' | 'derived' | 'chosen'
+  /** How capable the model is. Empty string means not stated. */
+  capability: '' | ModelCapability
+  /**
    * The understudy: the id of another profile to try when a call through this
    * one fails outright. Empty string means none named.
    */
   fallbackProfileId: string
   /**
    * Whether, once this profile and its understudy have both failed, Quilltap
-   * may draft one further stand-in of the same or better model class.
+   * may draft one further stand-in that is at least as capable.
    */
   allowTierFallback: boolean
   maxContext: string
@@ -219,6 +231,8 @@ export const initialFormState: ProfileFormData = {
   allowWebSearch: false,
   useNativeWebSearch: false,
   modelClass: '',
+  modelClassSource: '',
+  capability: '',
   fallbackProfileId: '',
   allowTierFallback: false,
   maxContext: '',

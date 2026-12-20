@@ -10,16 +10,17 @@
  * auto-picked replacement spends money at a provider the user did not choose
  * for this call.
  *
- * The ranking mirrors `pickAutoConfigureCandidates`
- * (`lib/services/auto-configure.service.ts`) — the one place in the codebase
- * that already ranks profiles by `modelClass` for failover — rather than
- * inventing a second notion of "similar tier".
+ * Who may stand in, and which of two candidates is the stronger, are decided
+ * in `lib/llm/model-capability.ts` (`standInRefusal`,
+ * `compareProfileStrength`), which `pickAutoConfigureCandidates`
+ * (`lib/services/auto-configure.service.ts`) ranks by too — one notion of
+ * strength, by the profile's stated capability and not its window (#776).
  *
  * @module llm/fallback/tier-picker
  */
 
 import { createServiceLogger } from '@/lib/logging/create-logger'
-import { getModelClass } from '@/lib/llm/model-classes'
+import { compareProfileStrength, standInRefusal } from '@/lib/llm/model-capability'
 import { providerCanTransportImages } from '@/lib/llm/image-transport'
 import { profileAllowsTools } from '@/lib/llm/profile-tools'
 import { acceptsApiKey, requiresApiKey } from '@/lib/plugins/provider-validation'
@@ -29,35 +30,13 @@ import type { FallbackContext } from './types'
 const logger = createServiceLogger('FallbackTierPicker')
 
 /**
- * Quality rank of a profile's model class. `-1` means the user never set one,
- * which is a distinct state from "set to the lowest tier" — see
- * {@link tierMatches}.
- */
-function qualityOf(profile: ConnectionProfile): number {
-  if (!profile.modelClass) return -1
-  return getModelClass(profile.modelClass)?.quality ?? -1
-}
-
-/**
- * Whether `candidate` is of the same or better tier than the profile that
- * just failed.
- *
- * An unset `modelClass` is quality-*unknown*, not quality-zero. Unknown
- * against unknown is a match — neither profile has been classified, so the
- * comparison has nothing to say and blocking on it would make tier fallback
- * useless for the many users who never fill the field in. Unknown against a
- * known tier is a non-match in both directions: promoting an unclassified
- * profile over a Deep one could quietly downgrade the call, and demanding a
- * classification the failed profile itself lacks is arbitrary.
+ * Whether `candidate` may stand in for the profile that just failed: at least
+ * as capable, and never a profile marked cheap for one that is not. The rule,
+ * with what happens when a capability or a class is missing, is
+ * {@link standInRefusal} (`lib/llm/model-capability.ts`).
  */
 export function tierMatches(candidate: ConnectionProfile, failed: ConnectionProfile): boolean {
-  const candidateQuality = qualityOf(candidate)
-  const failedQuality = qualityOf(failed)
-
-  if (candidateQuality === -1 && failedQuality === -1) return true
-  if (candidateQuality === -1 || failedQuality === -1) return false
-
-  return candidateQuality >= failedQuality
+  return standInRefusal(candidate, failed) === null
 }
 
 /**
@@ -128,7 +107,8 @@ export function pickTierCandidate(
       return note('tool use disabled on the profile')
     }
 
-    if (!tierMatches(candidate, failed)) return note('model class below the failed profile')
+    const refusal = standInRefusal(candidate, failed)
+    if (refusal) return note(refusal)
 
     return true
   })
@@ -163,9 +143,9 @@ export function pickTierCandidate(
     const bDifferent = b.provider.toUpperCase() !== failedProvider ? 1 : 0
     if (aDifferent !== bDifferent) return bDifferent - aDifferent
 
-    // 2. Then the best model available.
-    const qualityDelta = qualityOf(b) - qualityOf(a)
-    if (qualityDelta !== 0) return qualityDelta
+    // 2. Then the strongest model available.
+    const strengthDelta = compareProfileStrength(a, b)
+    if (strengthDelta !== 0) return strengthDelta
 
     // 3. Then the user's own ordering, so the choice is at least predictable.
     return (a.sortIndex ?? 0) - (b.sortIndex ?? 0)
@@ -179,6 +159,8 @@ export function pickTierCandidate(
     pickedProfileId: pick.id,
     pickedProvider: pick.provider,
     pickedModel: pick.modelName,
+    failedCapability: failed.capability ?? null,
+    pickedCapability: pick.capability ?? null,
     differentProvider: pick.provider.toUpperCase() !== failedProvider,
     purpose: context.purpose,
     eligibleCount: eligible.length,

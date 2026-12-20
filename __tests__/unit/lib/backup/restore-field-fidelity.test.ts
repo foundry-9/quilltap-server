@@ -185,6 +185,9 @@ const NEW_CONNECTION_PROFILE_FIELDS = {
   multiCharacterPrefill: false,
   fallbackProfileId: 'profile-2',
   allowTierFallback: true,
+  // 4.21: capability and where the class came from.
+  capability: 'flagship',
+  modelClassSource: 'chosen',
 }
 
 /** The 4.9 `chats.equippedOutfit` slot bag, with the hair slot added this cycle. */

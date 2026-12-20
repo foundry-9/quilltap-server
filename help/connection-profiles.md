@@ -25,7 +25,7 @@ Profiles that use the Courier (see "The Courier transport" below) are not filed 
 In the **By kind** list, each profile is a card with:
 
 - The profile's name, and its provider and model underneath.
-- Badges: **Default**, **Default Cheap**, **Cheap**, **Uncensored**, **No Tools**, and the model class with its tier (for example "Extended (Tier C)").
+- Badges: **Default**, **Default Cheap**, **Cheap**, **Uncensored**, **No Tools**, the model class with its tier (for example "Extended (Tier C)"), and the capability if one is set (**Light**, **Workhorse** or **Flagship**).
 - A warning badge if the provider needs an API key and the profile has none.
 - The API key's label and the base URL, if any.
 - The profile's temperature, max tokens and top P. A value you have not set shows "provider default".
@@ -101,7 +101,7 @@ None of these buttons saves the profile. Click **Create Profile** (or **Update P
 
 ## Auto-Configure
 
-**Auto-Configure** looks up facts about the model and fills in the profile: context window, maximum output, temperature, Top P, model class, the uncensored flag, and, where it can find out, whether the model accepts tools and images through this particular provider. You can also run it from a profile's card in the **By kind** list.
+**Auto-Configure** looks up facts about the model and fills in the profile: context window, maximum output, temperature, Top P, model class, capability, the uncensored flag, and, where it can find out, whether the model accepts tools and images through this particular provider. You can also run it from a profile's card in the **By kind** list.
 
 It checks sources in order of reliability and uses the first one that knows:
 
@@ -115,9 +115,10 @@ When it finishes, the form lists each figure with where it came from, such as "N
 
 Some catalogs list a maximum output that is nearly the whole context window, which would leave no room for your prompt. When the listed figure is above 90% of the window, Auto-Configure sets **Max Tokens** to half the window and shows the listed figure beside it. You can change it afterward.
 
-Two settings change only on good evidence:
+Three settings change only on good evidence:
 
 - **Supports image attachments (vision input)** is ticked only when a catalog says the model accepts images. Otherwise your choice stands.
+- **Capability** is set only when your default model gives an opinion on how strong the model is. No catalog publishes this, so Quilltap shows your default model what the model costs next to the same maker's other models (from OpenRouter's public catalog, when the model is listed there) and asks it to judge. It is a judgment, not a looked-up fact, so check it. When no model answers, or the model cannot tell, your choice stands.
 - **Tool format** moves to **Simple JSON** only when a catalog says this route has no native tool calling, or your logs show its native tool calls failing, and only if it was set to **Auto** or **Native**. A format you chose yourself is left alone.
 
 The log check needs logs to read. A brand-new profile has none, and logs older than your retention setting are gone. If Auto-Configure needs a default connection profile to estimate missing figures and you have none, it finishes anyway if the catalogs supplied both limits, using ordinary defaults for temperature and Top P.
@@ -150,9 +151,9 @@ Max Tokens and Top P are sent on every kind of reply, including the first reply 
 - **Supports image attachments (vision input)** is described in its own section below.
 - **Allow web search tool** lets a character use Quilltap's web search tool when this profile is in use. If the provider has its own built-in web search, a second box, **Use provider native web search**, appears. Native search is used in chats, in the Brahma Console, by the Scenario Builder for a real place, and by the wardrobe's **Import from instructions** when **Consult the wider web** is ticked. It needs no search plugin.
 
-**Model Class** and **Max Context (tokens)** sit below the checkboxes.
+**Model Class** and **Max Context (tokens)** sit below the checkboxes, with **Capability** under them.
 
-- **Model Class** groups models by size and shows a tier. It is used when Quilltap picks a stand-in from your other profiles (see "Fallback" below). Auto-Configure sets it for you: it picks the smallest class that holds both the model's context window and its maximum output. The classes are:
+- **Model Class** groups models by size and shows a tier. It measures how much text a model can read and write at once. It does not measure how capable the model is; that is **Capability**, below. Auto-Configure sets the class for you: it picks the smallest class that holds both the model's context window and its maximum output. A line under the field says whether the class was "Measured from the limits by Auto-Configure" or "Chosen by hand". The classes are:
 
   | Class | Tier | Context up to | Output up to |
   |---|---|---|---|
@@ -162,7 +163,16 @@ Max Tokens and Top P are sent on every kind of reply, including the first reply 
   | Expansive | D | 400,000 | 128,000 |
   | Deep | E | 1,000,000 | 128,000 |
 
-  Expansive was added in version 4.21. A profile that was classed before then keeps the class it had, so a model with a window between 200,000 and 400,000 tokens may still say Deep. Run **Auto-Configure** on the profile, or choose the class yourself, to move it.
+  Expansive was added in version 4.21. When you upgrade, Quilltap checks each profile's class against the profile's own context and output limits. A class that matches those limits was measured by Auto-Configure, so it is measured again with the new table: a model with a window between 200,000 and 400,000 tokens moves from Deep to Expansive. A class that does not match the limits was chosen by hand and is left alone. A profile with no context or output limit saved keeps its class; run **Auto-Configure** on it, or choose the class yourself, to change it.
+- **Capability** says how strong the model is. The default is "(Not stated)". Quilltap uses it when it picks a stand-in from your other profiles (see "Fallback" below). The choices are:
+
+  | Capability | What it means |
+  |---|---|
+  | Light | A small, fast, inexpensive model: a maker's mini, nano, lite, flash or haiku line, or a small local model. |
+  | Workhorse | A capable general-purpose model: a maker's middle line, or a large local model. |
+  | Flagship | A maker's strongest current line, built for the hardest reasoning and writing. |
+
+  Size and strength are separate. Nearly every current model has a large context window, so a small, cheap model and a maker's strongest one can share a model class. Set **Capability** on any profile you allow a stand-in for, and on the profiles that might stand in. Auto-Configure suggests one, and you can change it.
 - **Max Context (tokens)** overrides the model's context window, which is the amount of text (the conversation, memories and instructions together) the model can read at once. Leave it blank to use the provider's figure. On a saved profile, a line under the field gives the window Quilltap is using now and where the figure came from.
 
 Quilltap never sends a request that is larger than this window. It fits a request in these steps:
@@ -296,10 +306,17 @@ A profile whose connector cannot send images is also not offered as an **Image D
 
 ## Fallback: naming an understudy
 
-Providers fail sometimes: a key is rejected, a rate limit applies, a service is down. Each profile can name a fallback so a reply still arrives. In the form, the **Fallback** section sits below **Model Class**.
+Providers fail sometimes: a key is rejected, a rate limit applies, a service is down. Each profile can name a fallback so a reply still arrives. In the form, the **Fallback** section sits below **Capability**.
 
 - **Understudy** is any of your other API profiles. Courier profiles are not offered. The default is "(None — the call simply fails)".
-- **Draft a stand-in from the company when both named players are indisposed** lets Quilltap make one more attempt with a profile of the same model class or better, preferring a different provider. It is off by default, because it spends money at a provider you did not choose for that call. Set **Model Class** on your profiles so this choice is well informed. Without a class, only your other unclassified profiles qualify.
+- **Draft a stand-in from the company when both named players are indisposed** lets Quilltap make one more attempt with another of your profiles, preferring a different provider. It is off by default, because it spends money at a provider you did not choose for that call. Quilltap picks the stand-in by these rules:
+
+  1. A profile marked **Cheap** never stands in for a profile that is not marked Cheap.
+  2. When both profiles have a **Capability**, the stand-in must be at least as capable. A Light model does not stand in for a Flagship, however large its context window is.
+  3. When either profile has no Capability, Quilltap compares **Model Class** instead: the stand-in's class must be the same or larger. A profile with no class qualifies only for another profile with no class.
+  4. Among the profiles that qualify, Quilltap takes one from a different provider first, then the most capable, then the first in your own order.
+
+  Set **Capability** on your profiles so this choice is well informed.
 
 If the understudy has no API key, the form shows a warning, and the understudy is skipped until a key is added.
 
