@@ -54,6 +54,7 @@ The largest goal on this page: Quilltap as a rule-based engine for tabletop role
 
 - **A setup wizard that works on small models.** The wizard should work well enough with simple, low-cost or local models such as Mistral or Qwen.
 - **A website with help and videos.** The application's web page as the home for hosted help and video walkthroughs.
+- **A bridge between two instances** ([#781](https://github.com/foundry-9/quilltap-server/issues/781)). Characters from one running instance visit a chat in another: the host owns the chat and the Salon, the visitors keep their identity, memories and model at home and leave no footprint in the host, and the two instances authenticate to each other. On the scale of a release of its own. An opening spec with the open questions: [instance-bridge.md](instance-bridge.md).
 
 ## Finished specs
 

@@ -43,3 +43,4 @@
 
 - Moved the 4.20.0 changelog section to `docs/changes/CHANGELOG_V4.20.md`.
 - Added the spec for the Call Board (#780), now built and moved to `docs/developer/features/complete/salon-call-board.md`.
+- Added an opening spec for a bridge between two running instances (#781), `docs/developer/features/instance-bridge.md`: characters from one instance visit a chat in another and leave no footprint there. Idea stage; it records a proposed shape and 26 open questions. Listed on the roadmap under Later.
