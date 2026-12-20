@@ -2948,9 +2948,12 @@
 
   /**
    * The scroller in board mode. Its background paints the board's stripe and
-   * the rule beside it; a scroller's background does not scroll, so the stripe
-   * reads as one column whatever rows are mounted. The sticky header supplies
-   * the top spacing the padding gave.
+   * the rule beside it, so the stripe reads as one column whatever rows are
+   * mounted. `local` places it against the scrolled content, which ends where
+   * the grid's track ends; the default places it against the scroller's own
+   * box, and a classic (always-shown) scrollbar then pushed the rule inside
+   * the column by the scrollbar's width. The sticky header supplies the top
+   * spacing the padding gave.
    */
   .qt-chat-messages-with-board {
     --qt-call-board-track: var(--qt-call-board-width);
@@ -2962,6 +2965,7 @@
     background-size: 1px 100%, var(--qt-call-board-track) 100%;
     background-position: right var(--qt-call-board-track) top, right top;
     background-repeat: no-repeat;
+    background-attachment: local;
   }
 
   .qt-chat-messages-board-collapsed {
