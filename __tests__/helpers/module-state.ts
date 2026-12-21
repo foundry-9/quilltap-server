@@ -1,12 +1,14 @@
 /**
- * Module-level mutable state in server code, as the process-wide state rule
- * counts it (docs/developer/features/complete/refactor-4-17-layering.md §5.4;
+ * Module-level mutable state and top-level side effects in server code, as
+ * the process-wide state rule counts them
+ * (docs/developer/features/complete/refactor-4-17-layering.md §5.4;
  * "Process-wide state" in docs/developer/rules/platform.md). Read by
  * `__tests__/unit/architecture/module-state.test.ts`.
  *
  * Server code is every `lib/` file outside the ui layer of
- * `architecture/layers.json` and without a `'use client'` directive. In it, an
- * item is a top-level declarator that holds state of its own:
+ * `architecture/layers.json` and without a `'use client'` directive, and
+ * every file under `server/`. In it, an item is a top-level declarator that
+ * holds state of its own:
  *
  *  - every `let` or `var`;
  *  - a `const` holding a `Map`, `Set`, `WeakMap`, `WeakSet`, `EventEmitter`,
@@ -18,6 +20,17 @@
  * A `const` whose value comes from `processSingleton(…)` or a shared helper
  * (`createKeyedLock`, `createSingleFlight`, `createCache`) is a call, not an
  * item: its state already lives on `globalThis`.
+ *
+ * A top-level side effect is an item too (`effect`), because the development
+ * server runs a module again when it or something it imports changes, and the
+ * effect then happens again: a top-level statement other than a declaration,
+ * an import or export, or `void <name>` (a call, an `if`, a loop, a `try`), and
+ * a declarator whose value is a timer (`setInterval`, `setTimeout`,
+ * `setImmediate`) or a listener or watcher (`….on(`, `….once(`,
+ * `….addListener(`, `watch(`). A top-level `processSingleton(…)` call is
+ * not one: it makes its value once per process. An effect is named by what it
+ * calls (`process.on`, or `if` for a statement that is not a call), with
+ * `#2`, `#3` … for repeats in one file.
  */
 
 import ts from 'typescript'
@@ -25,7 +38,7 @@ import ts from 'typescript'
 import { layerResolver, readLayerMap } from './layer-map'
 import { readSourceFiles, type SourceFile } from './source-tree'
 
-export type ModuleStateKind = 'let' | 'collection' | 'array' | 'object' | 'instance'
+export type ModuleStateKind = 'let' | 'collection' | 'array' | 'object' | 'instance' | 'effect'
 
 export interface ModuleStateItem {
   file: string
@@ -48,12 +61,73 @@ const MUTATORS = new Set([
 
 const USE_CLIENT = /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*['"]use client['"]/
 
-/** The `lib/` files the rule covers. */
+/** The `lib/` and `server/` files the rule covers. */
 export function serverSourceFiles(): SourceFile[] {
   const layers = layerResolver(readLayerMap())
-  return readSourceFiles({ roots: ['lib'] }).filter(
+  const lib = readSourceFiles({ roots: ['lib'] }).filter(
     (f) => layers.layerOf(f.rel) !== 'ui' && !USE_CLIENT.test(f.text),
   )
+  return [...lib, ...readSourceFiles({ roots: ['server'] })]
+}
+
+/**
+ * Calls whose value, held at the top level, is a timer, a listener, a watcher
+ * or a registration: a callee whose last name is a timer, or begins with `on`
+ * (`on`, `once`, `onWritten`), `register`, `subscribe`, `listen` or `watch`,
+ * or is `addListener` / `prependListener`. Held in a declaration or as the
+ * default export.
+ */
+const EFFECT_CALL =
+  /(?:^|\.)(?:setInterval|setTimeout|setImmediate|on|once|on[A-Z]\w*|register\w*|subscribe\w*|listen\w*|watch\w*|addListener|prependListener)$/
+
+/** The callee of a call, as text without type arguments, or null. */
+function calleeText(e: ts.Expression, sf: ts.SourceFile): string | null {
+  const x = unwrap(e)
+  if (!x) return null
+  if (ts.isAwaitExpression(x) || ts.isVoidExpression(x)) return calleeText(x.expression, sf)
+  if (ts.isCallExpression(x)) return unwrap(x.expression)!.getText(sf).replace(/\s+/g, '')
+  return null
+}
+
+/** Top-level side effects (see the module comment). */
+export function findTopLevelEffects(file: SourceFile): ModuleStateItem[] {
+  const sf = ts.createSourceFile(file.rel, file.text, ts.ScriptTarget.Latest, true, file.rel.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+  const items: ModuleStateItem[] = []
+  const seen = new Map<string, number>()
+  const add = (name: string, node: ts.Node) => {
+    const n = (seen.get(name) ?? 0) + 1
+    seen.set(name, n)
+    items.push({
+      file: file.rel,
+      name: n === 1 ? name : `${name}#${n}`,
+      line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1,
+      kind: 'effect',
+    })
+  }
+  for (const st of sf.statements) {
+    if (ts.isExpressionStatement(st)) {
+      const x = unwrap(st.expression)!
+      if (ts.isStringLiteral(x)) continue // a directive
+      if (ts.isVoidExpression(x) && ts.isIdentifier(unwrap(x.expression)!)) continue // a type assertion
+      const callee = calleeText(x, sf)
+      if (callee === 'processSingleton') continue
+      add(callee ?? ts.SyntaxKind[x.kind], st)
+    } else if (
+      ts.isIfStatement(st) || ts.isTryStatement(st) || ts.isForStatement(st) || ts.isForOfStatement(st) ||
+      ts.isForInStatement(st) || ts.isWhileStatement(st) || ts.isDoStatement(st) || ts.isSwitchStatement(st) || ts.isBlock(st)
+    ) {
+      add(ts.isIfStatement(st) ? 'if' : ts.isTryStatement(st) ? 'try' : ts.isBlock(st) ? 'block' : 'loop', st)
+    } else if (ts.isVariableStatement(st) && !st.modifiers?.some((m) => m.kind === ts.SyntaxKind.DeclareKeyword)) {
+      for (const d of st.declarationList.declarations) {
+        const callee = d.initializer ? calleeText(d.initializer, sf) : null
+        if (callee && EFFECT_CALL.test(callee)) add(callee, d)
+      }
+    } else if (ts.isExportAssignment(st)) {
+      const callee = calleeText(st.expression, sf)
+      if (callee && EFFECT_CALL.test(callee)) add(callee, st)
+    }
+  }
+  return items
 }
 
 function unwrap(e: ts.Expression | undefined): ts.Expression | undefined {
@@ -167,7 +241,7 @@ export function findModuleState(file: SourceFile): ModuleStateItem[] {
   return items
 }
 
-/** Every item in server code, sorted by file and line. */
+/** Every item in server code: its state, then its top-level effects, by file. */
 export function findAllModuleState(): ModuleStateItem[] {
-  return serverSourceFiles().flatMap(findModuleState)
+  return serverSourceFiles().flatMap((f) => [...findModuleState(f), ...findTopLevelEffects(f)])
 }

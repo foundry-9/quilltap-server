@@ -170,8 +170,6 @@
     {"from": "lib/background-jobs/host/job-dispatcher.ts", "to": "lib/background-jobs/queue-service.ts", "reason": "Load-on-demand switch: the job dispatcher loads each handler's module only when that message arrives."},
     {"from": "lib/background-jobs/host/job-dispatcher.ts", "to": "lib/memory/commonplace-mirror.ts", "reason": "Load-on-demand switch: the job dispatcher loads each handler's module only when that message arrives."},
     {"from": "lib/background-jobs/host/job-dispatcher.ts", "to": "lib/mount-index/embedding-scheduler.ts", "reason": "Load-on-demand switch: the job dispatcher loads each handler's module only when that message arrives."},
-    {"from": "lib/background-jobs/host/job-dispatcher.ts", "to": "lib/services/chat-message/autonomous-room.service.ts", "reason": "Load-on-demand switch: the job dispatcher loads each handler's module only when that message arrives."},
-    {"from": "lib/database/backends/sqlite/client.ts", "to": "lib/database/backends/sqlite/child-client.ts", "reason": "Only the job child loads its read-only client; the parent's start-up graph never does."},
-    {"from": "lib/repositories/locator.ts", "to": "lib/background-jobs/child/child-repositories-proxy.ts", "reason": "Only the job child loads the repositories proxy; the parent's module graph never does."}
+    {"from": "lib/background-jobs/host/job-dispatcher.ts", "to": "lib/services/chat-message/autonomous-room.service.ts", "reason": "Load-on-demand switch: the job dispatcher loads each handler's module only when that message arrives."}
   ]
 }

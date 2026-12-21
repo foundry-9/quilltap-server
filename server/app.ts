@@ -27,12 +27,15 @@ import { logger } from '@/lib/logger';
 
 import { compressResponse } from './http/compression';
 import { createNodeRequestListener } from './http/node-bridge';
-import type { NodePagesHandler } from './http/pages';
+import { createPagesHandlerFor, type NodePagesHandler, type PagesSource } from './http/pages';
 import { ROUTE_TABLE } from './http/route-table.generated';
 import { createRouter, type Router } from './http/router';
 import { withSecurityHeaders } from './http/security-headers';
 
 const log = logger.child({ module: 'server-app' });
+
+/** An `http.Server` request listener over `handleRequest`. */
+export type NodeRequestListener = ReturnType<typeof createNodeRequestListener>;
 
 /** What answers a request that is not under `/api/`. */
 export type PagesHandler = (request: Request) => Promise<Response>;
@@ -95,15 +98,38 @@ export async function handleRequest(request: Request, options: HandleRequestOpti
 export function createAppRequestListener(
   pages: () => NodePagesHandler | null,
   router?: Router,
-): ReturnType<typeof createNodeRequestListener> {
+): NodeRequestListener {
   return createNodeRequestListener((request, node) =>
     handleRequest(request, {
       router,
       pages: (pageRequest) => {
         const handler = pages();
-        if (!handler) throw new Error('A page request arrived before Next was prepared');
+        if (!handler) throw new Error('A page request arrived before the pages were prepared');
         return handler(pageRequest, node);
       },
     }),
   );
+}
+
+/**
+ * The listener `server/main.ts` serves with: {@link createAppRequestListener}
+ * with the pages handler made here over what `source()` gives once the UI
+ * exists: Next's own request handler for `react`, the Angular dev server's
+ * address or the Angular build's file list for `angular`
+ * (`server/http/pages.ts`). Made here and not in `server/main.ts` so that each
+ * copy of this module, and so each development reload of it, uses the pages
+ * handler and security headers it was loaded with.
+ */
+export function createServerRequestListener(source: () => PagesSource | null): NodeRequestListener {
+  let wrapped: PagesSource | null = null;
+  let pages: NodePagesHandler | null = null;
+  return createAppRequestListener(() => {
+    const current = source();
+    if (!current) return null;
+    if (current !== wrapped) {
+      wrapped = current;
+      pages = createPagesHandlerFor(current);
+    }
+    return pages;
+  });
 }

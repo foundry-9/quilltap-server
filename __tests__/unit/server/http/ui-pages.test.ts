@@ -1,34 +1,44 @@
 /**
- * Choosing the UI (server/http/pages.ts `createUiPages`; 5.0 port, spec 2
+ * Choosing the UI (server/http/pages.ts and server/main.ts; 5.0 port, spec 2
  * §5.2): `QUILLTAP_UI` is `react` unless it says `angular`, Next is loaded
  * only for `react`, and `angular` serves the build in production and the dev
- * server in development.
+ * server in development. `server/main.ts` holds what the pages are served from
+ * (a `PagesSource`); each copy of `server/app.ts` builds its handler over it.
  */
 
 import fs from 'node:fs'
-import type { Server } from 'node:http'
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 
 import type { NodeBindings } from '@/server/http/node-bridge'
-import { createUiPages, resolveUi } from '@/server/http/pages'
+import { createServerRequestListener } from '@/server/app'
+import {
+  createPagesHandlerFor,
+  handleAngularUpgrade,
+  prepareAngularPages,
+  resolveUi,
+  type PagesSource,
+} from '@/server/http/pages'
 import { ANGULAR_PAGE_CONTENT_SECURITY_POLICY } from '@/server/http/security-headers'
 
-const nextCalls: unknown[] = []
-const prepare = jest.fn(async () => undefined)
-const nextHandle = jest.fn(async () => undefined)
-
-jest.mock('next', () => ({
-  __esModule: true,
-  default: (options: unknown) => {
-    nextCalls.push(options)
-    return { prepare, getRequestHandler: () => nextHandle }
-  },
-}))
-
-const server = {} as Server
 const node = {} as NodeBindings
-const base = { dev: false, hostname: '127.0.0.1', port: 3000, server }
+const MAIN = fs.readFileSync(path.join(process.cwd(), 'server', 'main.ts'), 'utf8')
+
+/** One GET over node:http (Jest replaces the global fetch). */
+function get(port: number, urlPath: string): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }> {
+  return new Promise((resolve, reject) => {
+    http
+      .get({ host: '127.0.0.1', port, path: urlPath, headers: { host: `127.0.0.1:${port}` } }, (res) => {
+        let body = ''
+        res.setEncoding('utf8')
+        res.on('data', (chunk: string) => (body += chunk))
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body }))
+      })
+      .on('error', reject)
+  })
+}
 
 let tmp: string
 
@@ -44,8 +54,6 @@ afterAll(() => {
 })
 
 beforeEach(() => {
-  nextCalls.length = 0
-  prepare.mockClear()
   jest.spyOn(console, 'info').mockImplementation(() => undefined)
   jest.spyOn(console, 'log').mockImplementation(() => undefined)
 })
@@ -68,69 +76,101 @@ describe('resolveUi', () => {
   })
 })
 
-describe('createUiPages', () => {
-  it('serves React through Next when QUILLTAP_UI is unset, with no upgrade handler of its own', async () => {
-    const ui = await createUiPages({ ...base, dev: true, env: {} })
-    expect(ui.ui).toBe('react')
-    expect(nextCalls).toEqual([{ dev: true, hostname: '127.0.0.1', port: 3000, httpServer: server }])
-    expect(ui.upgrade).toBeUndefined()
-    await ui.prepare()
-    expect(prepare).toHaveBeenCalledTimes(1)
-  })
-
-  it('serves React through Next when QUILLTAP_UI is react', async () => {
-    const ui = await createUiPages({ ...base, env: { QUILLTAP_UI: 'react' } })
-    expect(ui.ui).toBe('react')
-    expect(nextCalls).toHaveLength(1)
-  })
-
-  it('stops on any other value, before Next is made', async () => {
-    await expect(createUiPages({ ...base, env: { QUILLTAP_UI: 'svelte' } })).rejects.toThrow('QUILLTAP_UI must be')
-    expect(nextCalls).toHaveLength(0)
-  })
-
-  it('serves the Angular build in production, and never makes Next', async () => {
-    const ui = await createUiPages({ ...base, env: { QUILLTAP_UI: 'angular' }, cwd: path.join(tmp, 'built') })
-    expect(ui.ui).toBe('angular')
-    await expect(async () => ui.handler(new Request('http://localhost:3000/'), node)).rejects.toThrow(
-      'before the Angular build was read',
-    )
-    await ui.prepare()
-    const res = await ui.handler(new Request('http://localhost:3000/workspace'), node)
+describe('prepareAngularPages and createPagesHandlerFor', () => {
+  it('serves the Angular build in production', async () => {
+    const source = await prepareAngularPages({ dev: false, env: {}, cwd: path.join(tmp, 'built') })
+    expect(source.ui).toBe('angular')
+    const res = await createPagesHandlerFor(source)(new Request('http://localhost:3000/workspace'), node)
     expect(res.status).toBe(200)
     expect(res.headers.get('content-security-policy')).toBe(ANGULAR_PAGE_CONTENT_SECURITY_POLICY)
     expect(await res.text()).toBe('<qt-root></qt-root>')
-    expect(nextCalls).toHaveLength(0)
-    expect(prepare).not.toHaveBeenCalled()
-  })
-
-  it('ends an upgrade no API path claimed, in production', async () => {
-    const ui = await createUiPages({ ...base, env: { QUILLTAP_UI: 'angular' }, cwd: path.join(tmp, 'built') })
-    const socket = { destroy: jest.fn() }
-    ui.upgrade?.({ url: '/whatever' } as never, socket as never, Buffer.alloc(0))
-    expect(socket.destroy).toHaveBeenCalledTimes(1)
   })
 
   it('will not start in production without an Angular build', async () => {
-    const ui = await createUiPages({ ...base, env: { QUILLTAP_UI: 'angular' }, cwd: path.join(tmp, 'unbuilt') })
-    await expect(ui.prepare()).rejects.toThrow('npm run build:web')
+    await expect(prepareAngularPages({ dev: false, env: {}, cwd: path.join(tmp, 'unbuilt') })).rejects.toThrow(
+      'npm run build:web',
+    )
   })
 
-  it('serves the Angular dev server in development, with its reload socket, and never makes Next', async () => {
-    const ui = await createUiPages({
-      ...base,
-      dev: true,
-      env: { QUILLTAP_UI: 'angular', QUILLTAP_NG_DEV_URL: 'http://127.0.0.1:1' },
-    })
-    expect(ui.ui).toBe('angular')
-    expect(typeof ui.upgrade).toBe('function')
-    await ui.prepare()
-    expect(nextCalls).toHaveLength(0)
+  it('names the Angular dev server in development', async () => {
+    const source = await prepareAngularPages({ dev: true, env: { QUILLTAP_NG_DEV_URL: 'http://127.0.0.1:1' } })
+    expect(source).toEqual({ ui: 'angular', devTarget: new URL('http://127.0.0.1:1') })
+    expect(typeof createPagesHandlerFor(source)).toBe('function')
   })
 
   it('stops in development on a dev server address that is not a URL', async () => {
-    await expect(
-      createUiPages({ ...base, dev: true, env: { QUILLTAP_UI: 'angular', QUILLTAP_NG_DEV_URL: 'nonsense' } }),
-    ).rejects.toThrow('QUILLTAP_NG_DEV_URL is not a URL')
+    await expect(prepareAngularPages({ dev: true, env: { QUILLTAP_NG_DEV_URL: 'nonsense' } })).rejects.toThrow(
+      'QUILLTAP_NG_DEV_URL is not a URL',
+    )
+  })
+
+  it("hands a React page request to Next's handler", async () => {
+    const nextHandle = jest.fn(async () => undefined)
+    const outgoing = { hasHeader: () => false, setHeader: jest.fn() }
+    const incoming = { url: '/salon' }
+    const handler = createPagesHandlerFor({ ui: 'react', nextHandle })
+    await handler(new Request('http://localhost:3000/salon'), { incoming, outgoing } as never)
+    expect(nextHandle).toHaveBeenCalledWith(incoming, outgoing)
+  })
+})
+
+describe('handleAngularUpgrade', () => {
+  it('ends an upgrade no API path claimed, in production', async () => {
+    const source = await prepareAngularPages({ dev: false, env: {}, cwd: path.join(tmp, 'built') })
+    const socket = { destroy: jest.fn() }
+    handleAngularUpgrade(source, { url: '/whatever' } as never, socket as never, Buffer.alloc(0))
+    expect(socket.destroy).toHaveBeenCalledTimes(1)
+  })
+
+  it('ends an upgrade that arrives before the pages are prepared', () => {
+    const socket = { destroy: jest.fn() }
+    handleAngularUpgrade(null, { url: '/whatever' } as never, socket as never, Buffer.alloc(0))
+    expect(socket.destroy).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('createServerRequestListener', () => {
+  it('answers 500 until there is a source, then serves the pages from it', async () => {
+    let current: PagesSource | null = null
+    const server = http.createServer(createServerRequestListener(() => current))
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const { port } = server.address() as AddressInfo
+    try {
+      jest.spyOn(console, 'error').mockImplementation(() => undefined)
+      const early = await get(port, '/workspace')
+      expect(early.status).toBe(500)
+
+      current = await prepareAngularPages({ dev: false, env: {}, cwd: path.join(tmp, 'built') })
+      const page = await get(port, '/workspace')
+      expect(page.status).toBe(200)
+      expect(page.headers['content-security-policy']).toBe(ANGULAR_PAGE_CONTENT_SECURITY_POLICY)
+      expect(page.body).toBe('<qt-root></qt-root>')
+    } finally {
+      server.closeAllConnections()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  })
+})
+
+describe('server/main.ts', () => {
+  it('loads Next only inside the react branch, and never statically', () => {
+    expect(MAIN).not.toMatch(/^import .* from 'next';?$/m)
+    const loads = [...MAIN.matchAll(/import\('next'\)/g)]
+    expect(loads).toHaveLength(1)
+    const reactBranch = MAIN.slice(MAIN.indexOf("if (ui === 'react') {"), MAIN.indexOf('} else {', MAIN.indexOf("if (ui === 'react') {")))
+    expect(reactBranch).toContain("import('next')")
+    expect(reactBranch).toContain('prepareStandaloneNextConfig(process.cwd())')
+    expect(reactBranch.indexOf('prepareStandaloneNextConfig')).toBeLessThan(reactBranch.indexOf('next({'))
+  })
+
+  it('reads QUILLTAP_UI once, through resolveUi', () => {
+    expect([...MAIN.matchAll(/QUILLTAP_UI/g)].filter((m) => MAIN.slice(m.index - 12, m.index) === 'process.env.')).toHaveLength(1)
+    expect(MAIN).toContain('resolveUi(process.env.QUILLTAP_UI)')
+  })
+
+  it('reaches server/http/pages.ts only dynamically or for types, so it holds no copy of it', () => {
+    const statics = MAIN.split('\n').filter((line) => /^import /.test(line) && line.includes("'./http/pages'"))
+    expect(statics).toHaveLength(1)
+    expect(statics[0].startsWith('import type ')).toBe(true)
   })
 })

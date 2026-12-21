@@ -18,6 +18,11 @@ import { stopPeriodicCheckpoints, runShutdownCheckpoint } from './protection';
 import { closeReadonlyQueryClients } from './readonly-query-client';
 import { isJobChild } from '@/lib/process/runtime';
 import { getErrorMessage } from '@/lib/error-utils';
+import { nodeRequire } from '@/lib/utils/node-require';
+import { getReadonlyChildSQLiteClient } from './child-client';
+import { applyMainForeignKeySetting } from './main-foreign-keys';
+
+export { applyMainForeignKeySetting } from './main-foreign-keys';
 
 // ============================================================================
 // Singleton State
@@ -70,9 +75,6 @@ export function getSQLiteClient(config: SQLiteConfig): DatabaseType {
   }
 
   if (isJobChild()) {
-    // Lazy require to keep this import out of the parent's startup graph.
-    const { getReadonlyChildSQLiteClient } = require('./child-client') as
-      typeof import('./child-client');
     const child = getReadonlyChildSQLiteClient(config);
     setDb(child);
     setInitFlag(true);
@@ -143,7 +145,8 @@ function closeAfterFailedSetup(db: DatabaseType, dbPath: string): void {
  */
 function logDriverVersions(db: DatabaseType): void {
   try {
-    const driverVersion = (require('better-sqlite3/package.json') as { version?: string }).version;
+    // Read from disk, not bundled: the shell may have injected another build.
+    const driverVersion = (nodeRequire('better-sqlite3/package.json') as { version?: string }).version;
     const row = db.prepare('select sqlite_version() as v').get() as { v?: string } | undefined;
     logger.info('SQLCipher driver loaded', {
       driverVersion: driverVersion ?? 'unknown',
@@ -154,22 +157,6 @@ function logDriverVersions(db: DatabaseType): void {
       error: getErrorMessage(error),
     });
   }
-}
-
-/**
- * Apply the main database's foreign-key setting to a connection: `ON`, or an
- * explicit `OFF` when `SQLITE_FOREIGN_KEYS=false`. Issuing nothing is not
- * "off": the driver is built with `SQLITE_DEFAULT_FOREIGN_KEYS=1`, so a
- * connection that is never told enforces foreign keys all the same (#406).
- *
- * The main database's rule only, shared by this client and the job child's
- * read-only one (`child-client.ts`). The sibling databases keep their own in
- * `sibling-client.ts`.
- */
-export function applyMainForeignKeySetting(db: DatabaseType, config: SQLiteConfig): void {
-  const value = config.foreignKeys ? 'ON' : 'OFF';
-  db.pragma(`foreign_keys = ${value}`);
-  logger.debug('Main database foreign_keys pragma issued', { path: config.path, value });
 }
 
 /**

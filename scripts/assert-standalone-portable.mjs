@@ -16,8 +16,9 @@
  * `better_sqlite3.node` rode into the arm64 Docker image and into every macOS
  * tarball, shadowing the correct binary. CI went green; the app could not start.
  *
- * So: no native binary may live anywhere under `<standalone>/.next/`. That
- * subtree is bundler-internal. `<standalone>/node_modules/` is exempt — both
+ * So: no native binary may live anywhere under `<standalone>/.next/` or
+ * `<standalone>/dist/` (the server's Vite bundle). Both subtrees are
+ * bundler output. `<standalone>/node_modules/` is exempt — both
  * consumers deliberately handle it (Docker replaces it wholesale, the tarball
  * strips it by name).
  *
@@ -90,8 +91,8 @@ function walk(dir, out) {
   return out;
 }
 
-const bundlerDir = join(STANDALONE_DIR, '.next');
-const offenders = walk(bundlerDir, []).map((file) => ({
+const bundlerDirs = [join(STANDALONE_DIR, '.next'), join(STANDALONE_DIR, 'dist')];
+const offenders = bundlerDirs.flatMap((dir) => walk(dir, [])).map((file) => ({
   path: relative(STANDALONE_DIR, file),
   kind: nativeKind(file) || 'unrecognized binary',
   size: statSync(file).size,
@@ -99,7 +100,7 @@ const offenders = walk(bundlerDir, []).map((file) => ({
 
 if (offenders.length > 0) {
   console.error('');
-  console.error('❌ Standalone tree is NOT portable — native binaries found under .next/');
+  console.error('❌ Standalone tree is NOT portable — native binaries found under .next/ or dist/');
   console.error('');
   for (const o of offenders) {
     console.error(`   ${o.path}`);
@@ -110,7 +111,7 @@ if (offenders.length > 0) {
   console.error('   platform: Dockerfile.ci copies it into both the amd64 and arm64 images,');
   console.error('   and the standalone tarball goes to macOS, Windows and Linux.');
   console.error('');
-  console.error('   Nothing strips or replaces <standalone>/.next/, so each file above would');
+  console.error('   Nothing strips or replaces <standalone>/.next/ or dist/, so each file above would');
   console.error('   ride to every target and shadow the correct per-platform binary.');
   console.error('');
   console.error('   Most likely cause: the Next build used Turbopack instead of --webpack.');
@@ -119,4 +120,4 @@ if (offenders.length > 0) {
   process.exit(1);
 }
 
-console.log(`✅ Standalone tree is portable — no native binaries under .next/ (${STANDALONE_DIR})`);
+console.log(`✅ Standalone tree is portable — no native binaries under .next/ or dist/ (${STANDALONE_DIR})`);

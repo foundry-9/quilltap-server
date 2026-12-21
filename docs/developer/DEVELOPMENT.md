@@ -147,7 +147,7 @@ quilltap/
 ├── logs/                     # Application log files (created when LOG_OUTPUT includes file; git-ignored)
 ├── Dockerfile                # Production Docker build
 ├── Dockerfile.ci             # CI Docker build
-├── server/                   # The server (`npm run dev` runs server/main.ts)
+├── server/                   # The server (`npm run dev` loads server/main.ts through Vite)
 │   ├── main.ts               # Listener, lifecycle, start-up, WebSocket upgrades; hands pages to Next.js
 │   ├── start.ts              # The start order: Next prepares, start-up runs, upgrades, listen
 │   ├── load-env.ts           # First import of main.ts: loads .env* before any lib/ module
@@ -189,7 +189,14 @@ npm run dev
 
 The application will be available at [http://localhost:3000](http://localhost:3000)
 
-`npm run dev` runs `server/main.ts` through `tsx`. Next.js serves the pages and reloads them as you edit, but the API routes under `server/routes/` and the `lib/` code they load run in the server process itself, so a change there takes effect when you restart `npm run dev` (until the 5.0 port's V5 brings in-place reload through Vite).
+`npm run dev` runs `server/dev-supervisor.ts`, which starts the development server, `node server/dev.mts` (plain Node, not tsx). That process creates a Vite dev server (`vite.config.mts`) and loads `server/main.ts` through Vite's module runner once: one process serves the API, the pages and both WebSockets on one port.
+
+- **A saved change to a route or a `lib/` module is served by the next request**, with no restart: `server/main.ts` imports `server/app.ts` again for every request, and Vite re-runs the changed module and what imports it. The process keeps its databases, the instance lock, the job child and open terminals. State that must outlive a re-run module goes through `processSingleton` ([platform.md](rules/platform.md#process-wide-state)).
+- **A change to a file `server/dev-restart.ts` lists** (`server/main.ts`, `server/dev.mts`, `vite.config.mts`, `server/externals.json`, and the `server/` files `main.ts` imports) restarts the process: the supervisor stops it with SIGTERM (an ordinary graceful shutdown) and starts it again. If the restarted server fails within ten seconds, the supervisor waits for the next change to a listed file; a fix in any other file does not wake it, so save a listed file (or stop and start `npm run dev`).
+- **Some running things keep the code of the copy that created them until a restart**, because they are made once per process and a re-run module does not replace them: start-up code under `lib/startup/` (held by `main.ts`, takes effect at the next start); the run function of each interval scheduler (`createIntervalScheduler`, until the scheduler is stopped and started again); the job dispatcher's claim-loop and stuck-sweep timers (until the dispatcher is restarted, which a job-child restart for a code change does); the PTY manager instance (`lib/terminal/pty-manager.ts`) and the terminals it holds; the document-event bridge the Scriptorium watcher subscribes once (`lib/mount-index/watcher.ts`), and each store's filesystem watcher.
+- **The job child** runs its own copy of the code from TypeScript (`node --import tsx`). A change under `lib/` or `migrations/` that the child can load (everything outside the layer map's `ui` layer, `server/dev-job-child-source.ts`) restarts it: the claim loop stops, the restart waits for the jobs it is running to finish, however long they take, and then forks a new child. A restart for a code change never fails a job or spends one of its attempts.
+- Next.js still serves the pages and reloads them as you edit, as before.
+- Ctrl-C, SIGTERM to the supervisor, or closing the terminal (SIGHUP) stops both processes, even in the middle of a restart. With a page open in a browser, Next's reload socket holds the HTTP drain open, so a stop or a restart waits about five seconds.
 
 The server binds `127.0.0.1` unless `QUILLTAP_HOST` / `--host` says otherwise (the Docker image sets `QUILLTAP_HOST=0.0.0.0`, and `HOSTNAME` beside it). `HOSTNAME` alone counts only when it holds an IP address or `localhost`, so a shell that exports the machine's name does not move the bind (`lib/net/bind-address.ts`). Every API request and WebSocket upgrade passes one origin gate (`checkRequestOrigin`, `lib/api/request-origin.ts`): an unknown `Host` is refused, so testing from another device or a custom host name means adding it to `QUILLTAP_ALLOWED_HOSTS` (or `BASE_URL`). There are no CORS headers. See [help/network-access.md](../../help/network-access.md).
 
@@ -234,8 +241,11 @@ npm run dev:web
 # ...and Quilltap, which proxies every non-API request and the reload socket to it
 QUILLTAP_UI=angular npm run dev
 
-# Production: build the app to dist/web, then serve the build as static files
+# Production: build the app to dist/web and the server to dist/server (either
+# order; neither build removes the other's output), then serve the build as
+# static files. `npm run build` does not run build:web yet.
 npm run build:web
+npm run build
 QUILLTAP_UI=angular npm start
 
 # The app's unit specs (Vitest through ng test); web/**/*.spec.ts beside each file
@@ -244,7 +254,7 @@ npm run test:web
 
 | Variable | Meaning |
 |---|---|
-| `QUILLTAP_UI` | `react` (the default; Next renders the pages) or `angular`. Any other value stops the server at start. Read once, at start (`createUiPages`, `server/http/pages.ts`). |
+| `QUILLTAP_UI` | `react` (the default; Next renders the pages) or `angular`. Any other value stops the server at start. Read once, at start (`resolveUi` in `server/http/pages.ts`, called by `server/main.ts`). |
 | `QUILLTAP_NG_DEV_URL` | Where `ng serve` listens, for `QUILLTAP_UI=angular` in development. Default `http://127.0.0.1:4200`. |
 
 - With `QUILLTAP_UI=angular` and `NODE_ENV=production`, the server looks for the build's `index.html` in `web/` (the release package's layout) and then `dist/web/` (a checkout, where `ng build` writes it), and will not start without one. The files are listed once at start, so run `npm run build:web` before starting, and restart after a rebuild.
@@ -305,9 +315,15 @@ npm run typecheck:tests
 # After fixing test type errors, lower the baseline and commit it
 npm run typecheck:tests -- --update
 
-# Full build including plugins
+# Full build including plugins: the pages (next build), then the server
+# (npm run build:server, which is vite build --app, into dist/server/)
 npm run build
+
+# Run the built server (node dist/server/main.mjs with NODE_ENV=production)
+npm start
 ```
+
+`npm run build:server` writes `dist/server/main.mjs` (the server) and `dist/server/child-entry.mjs` (the background-job child): ES modules with source maps, everything pure JavaScript bundled, and only the packages in `server/externals.json` left to load from `node_modules`, each with its reason. `npm start` runs the build and needs `npm run build` first. The standalone tarball and the Docker image lay `dist/server/` beside Next's standalone output with `scripts/stage-server-bundle.mjs`, and their `server.js` (`scripts/standalone-server-bootstrap.js`) imports `dist/server/main.mjs`.
 
 ### Linting
 

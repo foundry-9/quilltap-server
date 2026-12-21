@@ -21,10 +21,21 @@
  * @module terminal/screen
  */
 
-import { Terminal } from '@xterm/headless';
-import type { IBuffer, IMarker } from '@xterm/headless';
+import type { IBuffer, IMarker, Terminal as XtermTerminal } from '@xterm/headless';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { nodeRequire } from '@/lib/utils/node-require';
+
+/**
+ * `@xterm/headless`, through Node's own `require`. It is a CommonJS bundle
+ * that marks itself `__esModule` and has no default export, and Node cannot
+ * see its named exports: an ES-module import of it finds no `Terminal` (Vite's
+ * module runner loads it from node_modules that way), and a default import
+ * finds nothing under the CommonJS loaders (tsx, Jest). A `require` reads it
+ * the same way in all of them. External to the server's build for the same
+ * reason (`server/externals.json`).
+ */
+const { Terminal } = nodeRequire('@xterm/headless') as typeof import('@xterm/headless');
 
 const screenLogger = logger.child({ module: 'terminal-screen' });
 
@@ -85,7 +96,7 @@ function readLines(buffer: IBuffer, from: number, to: number, joinWrapped: boole
 }
 
 export class TerminalScreen {
-  private readonly term: Terminal;
+  private readonly term: XtermTerminal;
   /** Normal-buffer line where the next plain-shell summary starts. */
   private summaryMarker: IMarker | undefined;
   /** Last line of the previous plain-shell summary, to avoid repeating it. */

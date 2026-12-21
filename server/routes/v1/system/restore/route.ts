@@ -12,6 +12,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { processSingleton } from '@/lib/utils/process-singleton';
 import { randomUUID } from 'crypto';
 import { createContextHandler } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
@@ -33,7 +34,12 @@ interface PendingUpload {
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const UPLOAD_TTL_MS = 60 * 60 * 1000; // 1 hour
 
-const pendingUploads = new Map<string, PendingUpload>();
+/**
+ * Uploads waiting for their restore, by id. Process-wide, so the restore
+ * request finds an upload made through another copy of this route (a
+ * development reload makes another).
+ */
+const pendingUploads = processSingleton('system.restore.pending-uploads', () => new Map<string, PendingUpload>());
 
 /**
  * Clean up uploads older than UPLOAD_TTL_MS. Called lazily on each request.

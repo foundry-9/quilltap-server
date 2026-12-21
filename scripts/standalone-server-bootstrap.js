@@ -1,15 +1,18 @@
-// Standalone-server bootstrap shim. Shared by the standalone tarball, the
-// local Dockerfile, and the CI release workflow as `.next/standalone/server.js`.
+// The standalone tree's `server.js`: what the tarball, the Docker images and
+// the Electron shell run (`node server.js`, with the tree's root as the working
+// directory). A small CommonJS bootstrap, so the entry's name and format stay
+// what the shell expects (docs/developer/features/v5-0-server.md §5.8):
 //
-// Why a shim: our server entry (server/main.ts, compiled to server/main.js) calls into
-// `next` to handle requests. Without `__NEXT_PRIVATE_STANDALONE_CONFIG` set,
-// Next's loadWebpackHook throws because next/dist/compiled/webpack isn't traced
-// into the standalone output. We populate it from the same
-// .next/required-server-files.json that Next's own auto-generated server.js
-// would have used, then hand off to server/main.js.
+//   1. force NODE_ENV=production, so the server and Next stay out of dev mode;
+//   2. repair node-pty's spawn-helper (below);
+//   3. import the server, the ES-module bundle `vite build --app` wrote to
+//      dist/server/main.mjs.
 //
-// NODE_ENV=production keeps next() out of dev mode (which would try to load
-// router-utils/setup-dev-bundler — also not traced into standalone).
+// It no longer hands Next its build's configuration
+// (__NEXT_PRIVATE_STANDALONE_CONFIG): the server does that itself before it
+// creates Next (server/http/next-standalone.ts).
+//
+// scripts/stage-server-bundle.mjs copies this file into the tree.
 'use strict';
 process.env.NODE_ENV = 'production';
 const fs = require('fs');
@@ -64,12 +67,7 @@ function ensureSpawnHelper() {
 }
 ensureSpawnHelper();
 
-try {
-  const cfgPath = path.join(__dirname, '.next', 'required-server-files.json');
-  const requiredFiles = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'));
-  process.env.__NEXT_PRIVATE_STANDALONE_CONFIG = JSON.stringify(requiredFiles.config);
-} catch (err) {
-  console.error('[quilltap] Failed to load .next/required-server-files.json:', (err && err.message) || err);
+import('./dist/server/main.mjs').catch((err) => {
+  console.error('[quilltap] Failed to load the server (dist/server/main.mjs):', (err && err.stack) || err);
   process.exit(1);
-}
-require('./server/main.js');
+});

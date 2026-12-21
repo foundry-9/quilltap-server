@@ -17,17 +17,17 @@
  *   - drain it the same way for a deliberate stop (the Tasks Queue's Stop
  *     Queue), which is neither a crash nor a reason to respawn
  *
- * This module is HMR-safe: the live `ChildProcess` and the dispatcher state
- * are stashed on `globalThis`, mirroring the dev-only repository singleton
- * trick used elsewhere in the codebase. Without that, every file save in
- * `next dev` would spawn a new child while leaving the previous one
- * orphaned.
+ * The live `ChildProcess` and the dispatcher state are on `globalThis`, so
+ * one child serves the process however many copies of this module there are:
+ * the development server re-evaluates a changed module (server/dev.mts), and
+ * without that every save would spawn a new child while leaving the previous
+ * one orphaned. In development the child itself is restarted when a source
+ * file changes ({@link restartJobChildForCodeChange}), since it loads its
+ * own copy of the code.
  */
 
-import type { ChildProcess } from 'child_process';
-import fs from 'fs';
+import { fork, type ChildProcess } from 'child_process';
 import path from 'path';
-import * as nodeModule from 'node:module';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import {
@@ -42,6 +42,7 @@ import {
   getDispatcherSnapshot,
   handleChildJobResult,
   abandonInFlightJobs,
+  returnInFlightJobsToQueue,
   getInFlightJobIds,
   settlePostCommitWork,
 } from './job-dispatcher';
@@ -53,14 +54,6 @@ import { startupState } from '@/lib/startup/startup-state';
 import { isJobChild, jobChildEnvironment } from '@/lib/process/runtime';
 
 const log = logger.child({ module: 'jobs:processor-host' });
-
-// Load `child_process.fork` via createRequire so Turbopack's static analyzer
-// can't see the call site. With a direct `import { fork }`, Turbopack treats
-// `fork(entry, ...)` as a module-resolving call and tries to bundle the
-// `entry` string as an import (failing with `Can't resolve './ROOT/...'`).
-// Routing through createRequire keeps the lookup runtime-only.
-const dynamicRequire = nodeModule.createRequire(/*turbopackIgnore: true*/ process.cwd() + '/');
-const { fork } = dynamicRequire('child_process') as typeof import('child_process');
 
 // ============================================================================
 // HMR-safe global state
@@ -93,6 +86,10 @@ interface HostState {
    * plain stop, no start reaches it until `resumeProcessor`.
    */
   suspended?: boolean;
+  /** A development restart for a code change in progress, if any. */
+  codeRestart?: Promise<void> | null;
+  /** Another code change arrived while {@link HostState.codeRestart} ran. */
+  codeRestartAgain?: boolean;
 }
 
 declare global {
@@ -166,29 +163,37 @@ function pepperAvailable(): boolean {
 // Spawning the child
 // ============================================================================
 
-function getChildEntryPath(): string {
-  // Next.js webpack-bundles server modules, so `__dirname` here resolves
-  // to a synthetic path like `/ROOT/...` instead of the real source
-  // location. Resolve against `process.cwd()` instead — both `npm run dev`
-  // (tsx server/main.ts) and `next start` run from the project root, so
-  // `lib/background-jobs/child/child-entry.{js,ts}` is always there.
-  //
-  // Prefer the precompiled `.js` when present: the standalone tarball
-  // build (`scripts/build-standalone-tarball.mjs`) bundles the child entry
-  // with esbuild so the forked process — which has no tsx loader and no
-  // tsconfig-paths resolver — can `require` it directly. The `.ts`
-  // fallback covers `npm run dev`, where tsx is on `process.execArgv`.
-  const baseDir = path.resolve(/*turbopackIgnore: true*/ process.cwd(), 'lib', 'background-jobs', 'child');
-  const compiled = path.join(baseDir, 'child-entry.js');
-  const source = path.join(baseDir, 'child-entry.ts');
-  const candidate = fs.existsSync(/*turbopackIgnore: true*/ compiled) ? compiled : source;
-  if (!fs.existsSync(/*turbopackIgnore: true*/ candidate)) {
-    throw new Error(
-      `Background-job child entry not found at ${baseDir} (looked for child-entry.js and child-entry.ts). ` +
-      `Ensure the working directory is the Quilltap project root (process.cwd() = "${process.cwd()}").`
-    );
+/** Where the job child's code is, and the Node flags it needs to run. */
+export interface JobChildEntry {
+  /** The file `fork` runs. */
+  entry: string;
+  /** The child's `execArgv`. */
+  execArgv: string[];
+}
+
+/**
+ * The job child's entry, the one place that decides it
+ * (docs/developer/features/v5-0-server.md §5.7). Paths are from the working
+ * directory, the app root wherever Quilltap runs.
+ *
+ * - **Production** (`NODE_ENV=production`, which the tarball's `server.js`
+ *   and `npm start` set): the bundle `vite build --app` writes beside the
+ *   server, `dist/server/child-entry.mjs`, run by plain Node.
+ * - **Development and everything else**: the TypeScript source, run through
+ *   tsx (`--import tsx`), stated here rather than inherited from the parent's
+ *   flags.
+ *
+ * No existence check: a missing file fails the fork, which the exit handler
+ * reports and counts as a crash.
+ */
+export function jobChildEntry(env: { NODE_ENV?: string } = process.env, cwd: string = process.cwd()): JobChildEntry {
+  if (env.NODE_ENV === 'production') {
+    return { entry: path.join(cwd, 'dist', 'server', 'child-entry.mjs'), execArgv: [] };
   }
-  return candidate;
+  return {
+    entry: path.join(cwd, 'lib', 'background-jobs', 'child', 'child-entry.ts'),
+    execArgv: ['--import', 'tsx'],
+  };
 }
 
 function spawnChild(): ChildProcess {
@@ -198,16 +203,15 @@ function spawnChild(): ChildProcess {
   }
   state.spawning = true;
 
-  const entry = getChildEntryPath();
-  log.info('Spawning background-job child', { entry, pid: process.pid });
+  const { entry, execArgv } = jobChildEntry();
+  log.info('Spawning background-job child', { entry, execArgv, pid: process.pid });
 
   const child = fork(entry, [], {
     env: {
       ...process.env,
       ...jobChildEnvironment(),
     },
-    // Inherit tsx's loader flags so the child can execute the .ts entry file.
-    execArgv: process.execArgv,
+    execArgv,
     stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
     // Advanced serialization (V8 structured-clone) preserves typed arrays
     // (Float32Array embeddings), Buffers, and Maps over IPC. The default
@@ -535,7 +539,17 @@ export function ensureProcessorRunning(): void {
  * (`ensureProcessorRunning`); its exit neither respawns the child nor counts
  * against the crash budget. Resolves once the child is gone.
  */
-export function stopProcessor(): Promise<void> {
+export function stopProcessor(
+  abandonReason = 'The Tasks Queue was stopped before the job finished',
+): Promise<void> {
+  return stopChild(() => abandonInFlightJobs(abandonReason), 'Processor stopped on request');
+}
+
+/**
+ * Stop the claim loop and the child the way {@link stopProcessor} describes,
+ * then hand back what the child did not finish with `handBack`.
+ */
+function stopChild(handBack: () => Promise<unknown>, doneMessage: string): Promise<void> {
   if (isJobChild()) return Promise.resolve();
 
   const state = getState();
@@ -565,14 +579,113 @@ export function stopProcessor(): Promise<void> {
     if (!gone) {
       log.error('Background-job child is still running after SIGKILL', { pid: child.pid });
     }
-    await abandonInFlightJobs('The Tasks Queue was stopped before the job finished');
-    log.info('Processor stopped on request', { childGone: gone });
+    await handBack();
+    log.info(doneMessage, { childGone: gone });
   })().finally(() => {
     state.stopping = null;
   });
   state.stopping = stopping;
   trackParentWork(stopping);
   return stopping;
+}
+
+/** How often a code-change restart looks again for the child to be idle. */
+export const CODE_RESTART_IDLE_POLL_MS = 250;
+
+/** True while nothing but a code-change restart has a claim on the processor. */
+function runningForCodeRestart(child: ChildProcess): boolean {
+  const state = getState();
+  return state.child === child && !child.killed &&
+    !state.shuttingDown && !state.suspended && !state.stopped && !state.stopping;
+}
+
+/**
+ * Restart the job child so it runs the code now on disk. Development only:
+ * `server/dev.mts` calls it when the dev server's watcher sees a change to
+ * source the child may have loaded, because the child loaded its own copy of
+ * that code when it was forked and the dev server's reload does not reach it.
+ *
+ * **A code change costs no job anything.** The claim loop stops, and the
+ * restart waits, with no time limit, for the jobs the child is running to
+ * finish and their writes to be applied; only then is the idle child stopped
+ * and a new one forked from the new code. Anything still in flight at that
+ * point (a race the stopped claim loop should rule out) goes back to the queue
+ * as it was, through `returnInFlightJobsToQueue`: no attempt spent, nothing
+ * failed or dead, no autonomous-turn failure reconciliation. Until the
+ * restart, the old child finishes its work on the old code and no new job is
+ * claimed.
+ *
+ * Changes that arrive during a restart are gathered into one more restart
+ * after it. Does nothing when no child is running, or when the processor is
+ * stopped, suspended, stopping or shutting down, and gives way to any of those
+ * that begins while it waits: a later start forks a child from the new code
+ * anyway.
+ */
+export function restartJobChildForCodeChange(changedFiles: string): Promise<void> {
+  if (isJobChild()) return Promise.resolve();
+  const state = getState();
+  if (state.codeRestart) {
+    log.debug('Code change during a background-job child restart; restarting once more after it', { changedFiles });
+    state.codeRestartAgain = true;
+    return state.codeRestart;
+  }
+  const restart = (async () => {
+    let files = changedFiles;
+    do {
+      state.codeRestartAgain = false;
+      await restartIdleChildForCodeChange(files);
+      files = 'further changes made during the restart';
+    } while (state.codeRestartAgain);
+  })().finally(() => {
+    state.codeRestart = null;
+  });
+  state.codeRestart = restart;
+  return restart;
+}
+
+async function restartIdleChildForCodeChange(changedFiles: string): Promise<void> {
+  const state = getState();
+  const child = state.child;
+  if (!child || !runningForCodeRestart(child)) {
+    log.debug('Not restarting the background-job child for a code change: no child is running for it', {
+      changedFiles,
+    });
+    return;
+  }
+
+  stopDispatcher();
+  if (getInFlightJobIds().length > 0) {
+    log.info('Code change: waiting for the background-job child to finish its jobs before restarting it', {
+      changedFiles,
+      inFlight: getInFlightJobIds(),
+    });
+  }
+  while (getInFlightJobIds().length > 0) {
+    if (!runningForCodeRestart(child)) {
+      // A stop, a lock, shutdown or a crash took over; each owns the claim
+      // loop from here, and whatever forks next runs the new code.
+      log.debug('Background-job child restart for a code change given up: the processor changed state', {
+        changedFiles,
+      });
+      return;
+    }
+    await new Promise<void>(resolve => setTimeout(resolve, CODE_RESTART_IDLE_POLL_MS));
+  }
+  if (!runningForCodeRestart(child)) {
+    log.debug('Background-job child restart for a code change given up: the processor changed state', {
+      changedFiles,
+    });
+    return;
+  }
+  // Results the child sent are applied before it goes.
+  await settleParentWork();
+
+  log.info('Restarting the background-job child for a code change', { changedFiles });
+  await stopChild(
+    () => returnInFlightJobsToQueue('The background-job child was restarted for a code change'),
+    'Background-job child stopped for a code change',
+  );
+  ensureProcessorRunning();
 }
 
 /**

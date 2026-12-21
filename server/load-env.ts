@@ -20,7 +20,20 @@
  * `server/main.ts` logs `loadedEnvFiles` once the logger is up.
  */
 
-import { loadEnvConfig } from '@next/env';
+import * as nextEnvModule from '@next/env';
+
+/**
+ * `@next/env` is a CommonJS bundle that marks itself `__esModule` and whose
+ * named exports Node cannot detect. Under Vite's module runner, which loads it
+ * from node_modules as an ES module, its namespace holds only `default` (the
+ * CommonJS exports); under tsx, Jest and the bundle the namespace holds
+ * `loadEnvConfig` itself, and a default import would find nothing.
+ */
+const nextEnv: typeof nextEnvModule =
+  'loadEnvConfig' in nextEnvModule && typeof nextEnvModule.loadEnvConfig === 'function'
+    ? nextEnvModule
+    : (nextEnvModule as unknown as { default: typeof nextEnvModule }).default;
+const { loadEnvConfig } = nextEnv;
 
 /** The env files this process loaded, relative to its working directory. */
 export const loadedEnvFiles: readonly string[] = loadEnvConfig(

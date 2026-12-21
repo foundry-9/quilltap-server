@@ -104,9 +104,9 @@ jobs:
       # at `node_modules/<pkg>`, which the strip does catch.
       #
       # The loadWebpackHook failure that motivated the Turbopack move in
-      # 7cba1eb4 is handled by scripts/standalone-server-bootstrap.js (8183d6ec,
-      # four days later), which sets __NEXT_PRIVATE_STANDALONE_CONFIG so the
-      # hook is never reached. That is why webpack has shipped fine since.
+      # 7cba1eb4 is handled by setting __NEXT_PRIVATE_STANDALONE_CONFIG so the
+      # hook is never reached (8183d6ec, four days later; since the 5.0 port's
+      # V5 the server does it, server/http/next-standalone.ts). That is why webpack has shipped fine since.
       # Keep this in step with ci.yml :: build and with
       # scripts/build-standalone-tarball.mjs.
       - name: Build Next.js standalone
@@ -121,17 +121,19 @@ jobs:
       - name: Assert the standalone tree is platform-portable
         run: node scripts/assert-standalone-portable.mjs .next/standalone
 
-      # Compile our server entry (server/main.ts, which answers the API) and the
-      # out-of-band entry points into the standalone tree, then drop the
-      # bootstrap shim over Next's auto-generated server.js. Without this,
-      # published Docker images run Next's default standalone server (no API,
-      # no WebSocket upgrade handler) and the forked background-job child loads
-      # raw .ts and crashes on @/.
-      # Single source of truth for esbuild flags + child externals lives in
-      # scripts/build-standalone-overlay.mjs (also invoked by the local
-      # Dockerfile and scripts/build-standalone-tarball.mjs).
-      - name: Compile custom server, terminal handler, and child entry
-        run: node scripts/build-standalone-overlay.mjs .next/standalone
+      # Build our server (server/main.ts, which answers the API) and the
+      # background-job child with Vite (dist/server/), then lay them and the
+      # bootstrap over Next's auto-generated server.js. Without this, published
+      # Docker images run Next's default standalone server (no API, no
+      # WebSocket upgrade handler) and have no job child to fork.
+      # scripts/stage-server-bundle.mjs is the one place that lays the bundle
+      # into a tree (also run by the local Dockerfile and
+      # scripts/build-standalone-tarball.mjs).
+      - name: Build the server and the job child
+        run: SKIP_ENV_VALIDATION=true npx vite build --app
+
+      - name: Lay the server bundle into the standalone tree
+        run: node scripts/stage-server-bundle.mjs .next/standalone
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v7

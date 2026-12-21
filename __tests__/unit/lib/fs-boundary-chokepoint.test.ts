@@ -88,11 +88,12 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
 
   // ── Background-job host (child process, staging dirs) ────────────────────
   'lib/background-jobs/host/job-dispatcher.ts',
-  'lib/background-jobs/host/processor-host.ts',
 
   // ── Startup, versioning, logging, bundled content ────────────────────────
   'lib/startup/materialize-cloud-files.ts',
   'lib/startup/version-guard.ts',
+  'server/http/next-standalone.ts', // reads the configuration `next build` recorded, for Next in the standalone tree
+  'server/dev-supervisor.ts', // npm run dev: watches the files whose change restarts the development server
   'lib/startup/phases/server.ts', // the provision-db-key and encrypt-databases phases (moved from instrumentation.ts in S10.P11)
   'lib/logging/transports/file.ts',
   'lib/help/help-doc-sync.ts',

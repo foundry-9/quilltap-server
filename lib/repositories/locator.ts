@@ -18,7 +18,9 @@
  * Everything else imports the factory, as before; that is what guarantees the
  * builder is registered before a store module asks for the container. With no
  * builder, the server path throws {@link RepositoriesNotComposedError}. The job
- * child never needs one: it gets the repositories proxy.
+ * child never needs one: it gets the repositories proxy, which its entry
+ * (`lib/background-jobs/child/child-entry.ts`) registers with
+ * {@link provideChildRepositories} before anything asks.
  *
  * Migrations run in start-up BEFORE the server's listener opens
  * (`server/start.ts`), so data is always in the correct format; the wait
@@ -61,6 +63,12 @@ export class RepositoriesNotComposedError extends Error {
 let repositoryBuilder: RepositoryBuilder | null = null;
 
 /**
+ * The job child's container: the repositories proxy, registered by the
+ * child's entry. Never set in the server.
+ */
+let childRepositories: (() => RepositoryContainer) | null = null;
+
+/**
  * Lazy-loaded repository cache
  */
 let cachedRepositories: RepositoryContainer | null = null;
@@ -79,6 +87,34 @@ export function provideRepositoryBuilder(builder: RepositoryBuilder): void {
   logger.debug('Repository builder registered', {
     context: 'repository-locator.provideRepositoryBuilder',
   });
+}
+
+/**
+ * Register the job child's container (the repositories proxy, which buffers
+ * writes for the parent and reads through the child's read-only connection).
+ * Called once by `lib/background-jobs/child/child-entry.ts`, before anything
+ * in the child asks for the container; nothing else calls it. Registering
+ * keeps the proxy out of the server's module graph.
+ */
+export function provideChildRepositories(provide: () => RepositoryContainer): void {
+  childRepositories = provide;
+  logger.debug('Job child repositories registered', {
+    context: 'repository-locator.provideChildRepositories',
+  });
+}
+
+/**
+ * Thrown when the job child asks for the container before its entry has
+ * registered the repositories proxy.
+ */
+export class ChildRepositoriesNotProvidedError extends Error {
+  constructor() {
+    super(
+      'The job child asked for the repository container before lib/background-jobs/child/child-entry.ts ' +
+        'registered the repositories proxy (provideChildRepositories).',
+    );
+    this.name = 'ChildRepositoriesNotProvidedError';
+  }
 }
 
 /**
@@ -150,10 +186,13 @@ function getRepositoriesUndry(): RepositoryContainer {
   // writes (buffering them for the parent to apply) and passes reads
   // through to the readonly SQLCipher connection.
   if (isJobChild()) {
-    // Lazy require keeps proxy code out of the parent's module graph.
-    const { getChildRepositoriesProxy } = require('@/lib/background-jobs/child/child-repositories-proxy') as
-      typeof import('@/lib/background-jobs/child/child-repositories-proxy');
-    cachedRepositories = getChildRepositoriesProxy();
+    if (!childRepositories) {
+      logger.error('Repository container requested in the job child before its entry registered the proxy', {
+        context: 'repository-locator.getRepositories',
+      });
+      throw new ChildRepositoriesNotProvidedError();
+    }
+    cachedRepositories = childRepositories();
     return cachedRepositories;
   }
 

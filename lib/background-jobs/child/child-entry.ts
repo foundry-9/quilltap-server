@@ -34,6 +34,7 @@ import { activityKindForJobType } from '../activity-kinds';
 import type { BackgroundJob } from '@/lib/schemas/types';
 import { hasParentChannel, isJobChild } from '@/lib/process/runtime';
 import { hasPendingWindowSkips } from '@/lib/llm/window-skips';
+import { provideChildRepositories } from '@/lib/repositories/factory';
 
 // Bootstrap: replace the singleton logger's transports so every record
 // produced inside this process — including from `logger.child(...)` loggers
@@ -57,8 +58,12 @@ if (!hasParentChannel()) {
   process.exit(1);
 }
 
-// Warm the proxy so the first job dispatch doesn't pay the construction
-// cost on a hot path.
+// The child's repository container is the proxy (writes buffered for the
+// parent, reads through the read-only connection). Registered here, not
+// required by the locator, so the proxy stays out of the server's module
+// graph. Then warm it so the first job dispatch doesn't pay the
+// construction cost on a hot path.
+provideChildRepositories(getChildRepositoriesProxy);
 getChildRepositoriesProxy();
 
 // Initialize the plugin/provider registry in the child. Handlers like

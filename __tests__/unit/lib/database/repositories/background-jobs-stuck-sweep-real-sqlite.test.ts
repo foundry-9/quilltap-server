@@ -6,7 +6,10 @@
  *     it is never claimed a second time;
  *   - a job that is not in flight is swept as before;
  *   - the completion or failure of a stale attempt (the row was swept and
- *     re-claimed meanwhile) changes nothing.
+ *     re-claimed meanwhile) changes nothing;
+ *   - a job returned to the queue for a development restart of the job child
+ *     (`returnToQueue`) is PENDING again on the attempt count it had before
+ *     the claim, never FAILED or DEAD.
  */
 
 import path from 'path';
@@ -181,5 +184,42 @@ describe('completion compares and sets on the claimed attempt', () => {
 
     expect(failed?.status).toBe('FAILED');
     expect(failed?.lastError).toBe('boom');
+  });
+});
+
+describe('returnToQueue (a development restart of the job child)', () => {
+  it('puts a job in flight back in the queue with its attempt count unchanged and nothing failed', async () => {
+    const before = await enqueueTitleUpdate({ chatId: 'chat-return', connectionProfileId: PROFILE, currentInterchange: 2 });
+    const queued = await row(before);
+    const claimed = await repo.claimNextJob();
+    expect(claimed?.attempts).toBe(queued!.attempts + 1);
+
+    const returned = await repo.returnToQueue(claimed!.id, claimed!.attempts);
+
+    expect(returned?.status).toBe('PENDING');
+    expect(returned?.attempts).toBe(queued!.attempts);
+    expect(returned?.lastError ?? null).toBe(queued!.lastError ?? null);
+    const again = await repo.claimNextJob();
+    expect(again?.id).toBe(before);
+    expect(again?.attempts).toBe(claimed!.attempts);
+  });
+
+  it('never marks a job on its last attempt DEAD', async () => {
+    const { id, attempts } = await claimedJob();
+    mockDb.prepare('UPDATE background_jobs SET maxAttempts = ? WHERE id = ?').run(attempts, id);
+
+    const returned = await repo.returnToQueue(id, attempts);
+
+    expect(returned?.status).toBe('PENDING');
+    expect(returned?.attempts).toBe(attempts - 1);
+    expect((await repo.claimNextJob())?.id).toBe(id);
+  });
+
+  it('refuses a stale attempt or a row that is no longer PROCESSING', async () => {
+    const { id, attempts } = await claimedJob();
+    expect(await repo.returnToQueue(id, attempts + 1)).toBeNull();
+    expect((await repo.markCompleted(id, attempts))?.status).toBe('COMPLETED');
+    expect(await repo.returnToQueue(id, attempts)).toBeNull();
+    expect((await row(id))?.status).toBe('COMPLETED');
   });
 });

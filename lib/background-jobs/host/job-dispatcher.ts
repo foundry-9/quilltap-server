@@ -1241,6 +1241,42 @@ export async function abandonInFlightJobs(reason: string, onlyIds?: Iterable<str
   return jobs.length;
 }
 
+/**
+ * Put the jobs the dispatcher has in flight back in the queue as they were
+ * before they were claimed: PENDING, the claim's attempt taken back, no
+ * failure, no backoff, and no failure reconciliation for an autonomous turn
+ * (`backgroundJobs.returnToQueue`). Only for a child the processor takes away
+ * for its own reasons (a development restart for a code change); a stop, a
+ * crash and shutdown use {@link abandonInFlightJobs}.
+ */
+export async function returnInFlightJobsToQueue(reason: string): Promise<number> {
+  const state = getState();
+  const jobs = [...state.inFlight.values()];
+  for (const job of jobs) state.inFlight.delete(job.id);
+  if (jobs.length === 0) {
+    log.debug('No in-flight jobs to return to the queue', { reason });
+    return 0;
+  }
+
+  log.info('Returning jobs the background-job child did not finish to the queue', {
+    reason,
+    jobs: jobs.map(job => ({ jobId: job.id, type: job.type, attempts: job.attempts })),
+  });
+  const repos = getRepositories();
+  for (const job of jobs) {
+    try {
+      await repos.backgroundJobs.returnToQueue(job.id, job.attempts);
+    } catch (err) {
+      log.error('Could not return a job to the queue', {
+        jobId: job.id,
+        error: getErrorMessage(err),
+      });
+    }
+  }
+  publishRealtime('jobs');
+  return jobs.length;
+}
+
 async function resetOrphanedJobs(): Promise<void> {
   const repos = getRepositories();
   const count = await repos.backgroundJobs.resetAllProcessingJobs();

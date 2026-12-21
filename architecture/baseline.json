@@ -176,7 +176,6 @@
     {"from":"lib/progressions/prompt-section.ts","to":"lib/chat/context/core-whisper-trigger.ts","fromLayer":"domain","toLayer":"orchestration"},
     {"from":"lib/realtime/upgrade-auth.ts","to":"lib/api/request-origin.ts","fromLayer":"data","toLayer":"api"},
     {"from":"lib/realtime/upgrade-auth.ts","to":"lib/startup/startup-state.ts","fromLayer":"data","toLayer":"orchestration"},
-    {"from":"lib/repositories/locator.ts","to":"lib/background-jobs/child/child-repositories-proxy.ts","fromLayer":"data","toLayer":"orchestration"},
     {"from":"lib/repositories/locator.ts","to":"lib/startup/startup-state.ts","fromLayer":"data","toLayer":"orchestration"},
     {"from":"lib/research/brief.ts","to":"lib/tools/handlers/brahma-lookup-handler.ts","fromLayer":"domain","toLayer":"orchestration"},
     {"from":"lib/research/chat-state.ts","to":"lib/chat/speaker-names.ts","fromLayer":"domain","toLayer":"orchestration"},

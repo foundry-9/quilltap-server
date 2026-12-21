@@ -36,9 +36,8 @@ class FakeChild extends EventEmitter {
   kill = jest.fn(() => true)
 }
 
-// The host takes `fork` from the real `child_process` when it is first loaded
-// (through Node's own `require`, past Jest's module registry), so the stand-in
-// goes on the real module before the host is required.
+// The host calls `fork` on `child_process`, which Jest hands out as Node's own
+// module, so the stand-in goes on that module before the host is required.
 const childProcess = require('child_process') as typeof import('child_process')
 const forkSpy = jest.spyOn(childProcess, 'fork').mockImplementation((() => new FakeChild()) as never)
 const host = require('@/lib/background-jobs/host/processor-host') as typeof import('@/lib/background-jobs/host/processor-host')

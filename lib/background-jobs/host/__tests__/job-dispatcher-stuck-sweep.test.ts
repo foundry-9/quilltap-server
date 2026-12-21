@@ -15,6 +15,7 @@ import {
   getInFlightJobIds,
   handleChildJobResult,
   resetStuckJobs,
+  returnInFlightJobsToQueue,
 } from '../job-dispatcher';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -29,6 +30,9 @@ jest.mock('@/lib/database/backends/sqlite/mount-index-client', () => ({ getRawMo
 jest.mock('@/lib/database/backends/sqlite/llm-logs-client', () => ({ getRawLLMLogsDatabase: jest.fn() }));
 jest.mock('../processor-host', () => ({ sendToChild: jest.fn(() => true), notifyChild: jest.fn() }));
 jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }));
+jest.mock('@/lib/services/chat-message/autonomous-room.service', () => ({
+  reconcileFailedAutonomousTurn: jest.fn(async () => undefined),
+}));
 
 const fakeDb = () => ({ exec: jest.fn() });
 
@@ -68,6 +72,7 @@ beforeEach(() => {
     backgroundJobs: {
       markCompleted: jest.fn(async () => null),
       markFailed: jest.fn(async () => null),
+      returnToQueue: jest.fn(async () => null),
       claimNextJob: jest.fn(async () => null),
       findNextScheduledAt: jest.fn(async () => null),
       resetStuckJobs: jest.fn(async () => 0),
@@ -174,5 +179,30 @@ describe('abandonInFlightJobs', () => {
     await expect(abandonInFlightJobs('child died')).resolves.toBe(0);
     expect(repos.backgroundJobs.markFailed).not.toHaveBeenCalled();
     expect(publishRealtime).not.toHaveBeenCalled();
+  });
+});
+
+describe('returnInFlightJobsToQueue (a development restart for a code change)', () => {
+  it('returns every in-flight job to the queue on its claimed attempt and frees its slot; nothing is failed', async () => {
+    const turn = { ...job('turn', 3), type: 'AUTONOMOUS_ROOM_TURN', payload: { chatId: 'c', runId: 'r' } } as unknown as BackgroundJob;
+    track(job('a', 1), turn);
+
+    expect(await returnInFlightJobsToQueue('code change')).toBe(2);
+
+    expect(repos.backgroundJobs.returnToQueue).toHaveBeenCalledWith('a', 1);
+    expect(repos.backgroundJobs.returnToQueue).toHaveBeenCalledWith('turn', 3);
+    expect(repos.backgroundJobs.markFailed).not.toHaveBeenCalled();
+    const { reconcileFailedAutonomousTurn } = jest.requireMock('@/lib/services/chat-message/autonomous-room.service') as {
+      reconcileFailedAutonomousTurn: jest.Mock
+    };
+    expect(reconcileFailedAutonomousTurn).not.toHaveBeenCalled();
+    expect(getInFlightJobIds()).toEqual([]);
+    expect(publishRealtime).toHaveBeenCalledWith('jobs');
+  });
+
+  it('does nothing with nothing in flight', async () => {
+    track();
+    expect(await returnInFlightJobsToQueue('code change')).toBe(0);
+    expect(repos.backgroundJobs.returnToQueue).not.toHaveBeenCalled();
   });
 });

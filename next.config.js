@@ -1,3 +1,12 @@
+// The server bundle's external packages and their run-time closure
+// (server/externals.json, read by vite.config.ts too). Each must ship in the
+// standalone tree, since nothing in the bundle carries them.
+const serverExternals = require('./server/externals.json');
+const SERVER_EXTERNAL_INCLUDES = serverExternals.closure.flatMap((name) => {
+  const entry = serverExternals.external.find((external) => external.name === name);
+  return (entry?.files ?? ['**/*']).map((glob) => `./node_modules/${name}/${glob}`);
+});
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // Standalone output for Docker deployments
@@ -36,17 +45,16 @@ const nextConfig = {
   // Include dependencies in standalone output for Docker deployments
   // NOTE: A plugin bundles its own third-party code; what the host lends a
   // plugin at load (zod, and openai for the lent SDK) must be listed here.
+  // The server bundle's externals and their whole closure come first, from
+  // server/externals.json (server-externals.test.ts holds the closure); the
+  // hand-written entries after them are what the pages and the plugins need.
   outputFileTracingIncludes: {
     '/*': [
-      './node_modules/zod/**/*',
+      ...SERVER_EXTERNAL_INCLUDES,
       './node_modules/yaml/**/*',
-      './node_modules/better-sqlite3/**/*',
-      './node_modules/node-pty/**/*',
-      './node_modules/sharp/**/*',
       './node_modules/ws/**/*',
       './node_modules/@img/**/*',
       './node_modules/@napi-rs/**/*',
-      './node_modules/pdfjs-dist/**/*',
       './node_modules/@xterm/**/*',
       // PostCSS scopes version 2 theme CSS at load (lib/themes/engine/scope.ts),
       // which the pages reach too; it and its dependencies ship in the
@@ -55,26 +63,11 @@ const nextConfig = {
       './node_modules/nanoid/**/*',
       './node_modules/picocolors/**/*',
       './node_modules/source-map-js/**/*',
-      // Theme fonts (Calliope Live, Spec F): fontkit reads them, wawoff2
-      // converts them at install. Both are external, so they and fontkit's
-      // dependencies ship in the standalone tree. The list is fontkit 3's
-      // whole dependency closure; next-config-font-externals.test.ts fails
-      // when a fontkit update adds a package that is not here.
-      './node_modules/fontkit/**/*',
-      './node_modules/wawoff2/**/*',
-      './node_modules/restructure/**/*',
-      './node_modules/brotli/**/*',
-      './node_modules/dfa/**/*',
-      './node_modules/fflate/**/*',
-      './node_modules/unicode-trie/**/*',
-      './node_modules/unicode-properties/**/*',
-      // The host's copy of the plugin SDK (plugins/dist/_sdk/, lent to every
-      // plugin) requires `openai` from the app in its `/openai-compatible`
-      // entry, and no host code imports `openai`, so tracing never finds it.
-      // Only its CommonJS files and package.json files (3.6 MB of 35 MB; it
-      // has no dependencies of its own). refactor-4-17-first-party-plugins.md §5.4.
-      './node_modules/openai/**/*.js',
-      './node_modules/openai/**/package.json',
+      // Theme fonts (Calliope Live, Spec F): fontkit, wawoff2 and fontkit's
+      // dependencies ship through server/externals.json's closure above.
+      // `openai` (required by the lent plugin SDK's `/openai-compatible`
+      // entry, never by host code) comes from server/externals.json above,
+      // with only its CommonJS files and package.json files.
       './first-startup/**/*',
       './themes/bundled/**/*',
     ],
@@ -203,9 +196,10 @@ const nextConfig = {
       module: /lib\/themes\/theme-registry\.ts/,
       message: /Critical dependency/,
     });
-    // createRequire with dynamic argument (process.cwd()) — webpack can't parse it but it works at runtime
+    // createRequire with dynamic argument (process.cwd()) — webpack can't parse it but it works at runtime.
+    // lib/utils/node-require.ts is the one place it is called (Node's own require, rooted at the app).
     config.ignoreWarnings.push({
-      module: /lib\/cli-core\/plugins\/load-module\.ts/,
+      module: /lib\/utils\/node-require\.ts/,
       message: /module\.createRequire failed parsing argument/,
     });
     config.ignoreWarnings.push({

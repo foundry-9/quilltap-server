@@ -13,17 +13,19 @@
  * @module cli-core/plugins/load-module
  */
 
-import { join, resolve } from 'node:path';
+import NodeModuleObject from 'node:module';
+import { dirname, join, resolve } from 'node:path';
+
+import { nodeRequire } from '../../utils/node-require';
 
 // ============================================================================
 // THE NATIVE REQUIRE
 // ============================================================================
 
-// A plugin is loaded with Node's own require, never the bundler's.
-// - Webpack (dev) provides __non_webpack_require__ for native require access.
-// - Turbopack (Next.js 16+ production), esbuild (the CLI) and plain Node: use
-//   createRequire from node:module, reached through require('node:module') so
-//   webpack sees it as dead code.
+// A plugin is loaded with Node's own require (`nodeRequire`), never a
+// bundler's: a plugin is a CommonJS file on disk, outside every bundle.
+// `Module._resolveFilename` is reached through `node:module`'s default export,
+// the CommonJS `Module` itself; an ES module namespace could not be patched.
 interface NodeModuleParent {
   filename?: string;
   paths?: string[];
@@ -33,17 +35,8 @@ interface NodeModuleInternal {
   _nodeModulePaths: (from: string) => string[];
 }
 
-let nativeRequire: NodeRequire;
-let NodeModule: NodeModuleInternal;
-
-if (typeof __non_webpack_require__ !== 'undefined') {
-  nativeRequire = __non_webpack_require__;
-  NodeModule = __non_webpack_require__('module') as unknown as NodeModuleInternal;
-} else {
-  const nodeModule = require('node:module');
-  nativeRequire = nodeModule.createRequire(/*turbopackIgnore: true*/ process.cwd() + '/') as NodeRequire;
-  NodeModule = nodeModule as unknown as NodeModuleInternal;
-}
+const nativeRequire: NodeRequire = nodeRequire;
+const NodeModule = NodeModuleObject as unknown as NodeModuleInternal;
 
 // ============================================================================
 // LENT MODULES
@@ -56,12 +49,12 @@ if (typeof __non_webpack_require__ !== 'undefined') {
  * sits beside them, so both are found wherever the app is laid out.
  */
 export function bundledPluginsDir(appRoot: string = process.cwd()): string {
-  return join(/*turbopackIgnore: true*/ appRoot, 'plugins', 'dist');
+  return join(appRoot, 'plugins', 'dist');
 }
 
 /** The host's copy of the plugin SDK, built by `scripts/build-plugin-sdk-host-copy.mjs`. */
 export function hostSdkDir(appRoot: string = process.cwd()): string {
-  return join(/*turbopackIgnore: true*/ bundledPluginsDir(appRoot), '_sdk');
+  return join(bundledPluginsDir(appRoot), '_sdk');
 }
 
 /**
@@ -108,6 +101,22 @@ export function isHostLentModule(request: string): boolean {
 /** A line the loader may log: a message and its details. */
 export type LoadModuleLog = (message: string, meta: Record<string, unknown>) => void;
 
+/**
+ * How the host itself loaded the packages it lends, and so which of a dual
+ * package's two builds a plugin must be given to share the host's copy. `zod`
+ * ships an ES module build (`import`) and a CommonJS build (`require`), and
+ * Node keeps one instance of each: the server under Vite's runner and in its
+ * ES-module bundle imports the first, tsx, Jest and the CLI require the
+ * second. A plugin is CommonJS, so lent by ordinary resolution it would get
+ * the CommonJS build whatever the host uses; `'esm'` resolves the lent
+ * package with the `import` condition instead, and Node's `require` of that
+ * ES module returns the instance the host imported.
+ */
+export type LentModuleFormat = 'esm' | 'commonjs';
+
+/** The conditions a lent package resolves with when the host loaded it as an ES module. */
+const ESM_CONDITIONS: ReadonlySet<string> = new Set(['node', 'import']);
+
 export interface LoadModuleOptions {
   /**
    * Drop the main file from Node's require cache first, so the file on disk
@@ -128,6 +137,11 @@ export interface LoadModuleOptions {
    * (refactor-4-17-plugin-contract.md §8).
    */
   sdkFrom?: 'host-copy' | 'node-modules';
+  /**
+   * How the host loaded its own lent packages ({@link LentModuleFormat}).
+   * Default `'commonjs'`, the CLI's way.
+   */
+  hostFormat?: LentModuleFormat;
   /** Receives a line for each lent module. */
   log?: LoadModuleLog;
 }
@@ -139,7 +153,7 @@ export interface LoadModuleOptions {
  */
 export function resolveModuleFrom(request: string, fromDir: string): string | null {
   try {
-    return nativeRequire.resolve(/*turbopackIgnore: true*/ request, { paths: [fromDir] });
+    return nativeRequire.resolve(request, { paths: [fromDir] });
   } catch {
     return null;
   }
@@ -147,7 +161,7 @@ export function resolveModuleFrom(request: string, fromDir: string): string | nu
 
 /** The absolute path of a plugin's main file. */
 export function resolvePluginMain(pluginPath: string, main?: string): string {
-  return resolve(/*turbopackIgnore: true*/ pluginPath, main || 'index.js');
+  return resolve(pluginPath, main || 'index.js');
 }
 
 function clearRequireCache(modulePath: string): void {
@@ -155,11 +169,112 @@ function clearRequireCache(modulePath: string): void {
   // below), which `require.resolve` would not give back.
   delete nativeRequire.cache[modulePath];
   try {
-    const resolvedPath = nativeRequire.resolve(/*turbopackIgnore: true*/ modulePath);
+    const resolvedPath = nativeRequire.resolve(modulePath);
     delete nativeRequire.cache[resolvedPath];
   } catch {
     // Not loaded yet, or not resolvable: the require below reports it.
   }
+}
+
+type ResolveFilename = NodeModuleInternal['_resolveFilename'];
+
+/**
+ * The app's copy of a lent module: the SDK from its host copy (unless it is
+ * lent from `node_modules`), a package from the app's node_modules, in the
+ * build `hostFormat` names.
+ */
+function lentResolver(
+  options: Pick<LoadModuleOptions, 'appRoot' | 'sdkFrom' | 'hostFormat'>,
+  resolveFilename: ResolveFilename,
+): (self: unknown, request: string, isMain: boolean, resolveOptions?: object) => string {
+  const appRoot = options.appRoot ?? process.cwd();
+  const appNodeModules = join(appRoot, 'node_modules');
+  const appModulePaths = NodeModule._nodeModulePaths(appNodeModules);
+  const sdkDir = options.sdkFrom === 'node-modules' ? null : hostSdkDir(appRoot);
+  return (self, request, isMain, resolveOptions) => {
+    const sdkFile = HOST_SDK_FILES[request];
+    if (sdkFile && sdkDir !== null) return join(sdkDir, sdkFile);
+    // `conditions` is an internal option of `Module._resolveFilename` (Node
+    // 24 honours it). A Node that ignores it hands back the `require` build:
+    // a second copy of the package, with no error. The host checks for that
+    // (`checkLentModuleIdentity` in lib/plugins/loader.ts).
+    return resolveFilename.call(
+      self,
+      request,
+      { filename: join(appNodeModules, 'index.js'), paths: appModulePaths },
+      isMain,
+      options.hostFormat === 'esm' ? { ...resolveOptions, conditions: ESM_CONDITIONS } : resolveOptions,
+    );
+  };
+}
+
+/**
+ * The file a lent module request resolves to for a plugin, as
+ * {@link loadPluginModuleFile} would lend it, without loading anything.
+ *
+ * @throws When the app has no copy of the module
+ */
+export function resolveLentModule(
+  request: string,
+  options: Pick<LoadModuleOptions, 'appRoot' | 'sdkFrom' | 'hostFormat'> = {},
+): string {
+  return lentResolver(options, NodeModule._resolveFilename)(NodeModule, request, false);
+}
+
+/** What {@link checkLentModuleIdentity} found for one lent package. */
+export interface LentModuleIdentity {
+  request: string;
+  /** The file a plugin is lent. */
+  lentPath: string;
+  /**
+   * The file the host's own copy is: the package's `import` entry for an
+   * ES-module host, its ordinary resolution for a CommonJS one.
+   */
+  hostPath: string;
+  /** A plugin gets the very exports the host holds. */
+  identical: boolean;
+}
+
+/** The `import` entry a package's `exports` map gives its root, as an absolute path, or null. */
+function packageImportEntry(request: string, appRoot: string): string | null {
+  try {
+    const manifestPath = nativeRequire.resolve(`${request}/package.json`, { paths: [appRoot] });
+    const manifest = nativeRequire(manifestPath) as { exports?: unknown };
+    let entry: unknown = manifest.exports;
+    if (entry && typeof entry === 'object' && '.' in entry) entry = (entry as Record<string, unknown>)['.'];
+    if (entry && typeof entry === 'object' && 'import' in entry) entry = (entry as Record<string, unknown>).import;
+    if (entry && typeof entry === 'object' && 'default' in entry) entry = (entry as Record<string, unknown>).default;
+    return typeof entry === 'string' ? join(dirname(manifestPath), entry) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether a plugin would be lent the very copy of `request` the host holds
+ * (`hostModule`). Resolves the lend as {@link loadPluginModuleFile} would,
+ * loads that file with Node's require and compares every export of the
+ * host's copy. For an ES-module host the lend relies on the internal
+ * `conditions` option of Node's resolver; a Node that ignored it would lend
+ * the CommonJS build, a second copy, with no error, and this says so.
+ *
+ * @throws When the app has no copy of the module
+ */
+export function checkLentModuleIdentity(
+  request: string,
+  hostModule: object,
+  options: Pick<LoadModuleOptions, 'appRoot' | 'hostFormat'> = {},
+): LentModuleIdentity {
+  const appRoot = options.appRoot ?? process.cwd();
+  const lentPath = resolveLentModule(request, { appRoot, hostFormat: options.hostFormat });
+  const hostPath = options.hostFormat === 'esm'
+    ? (packageImportEntry(request, appRoot) ?? lentPath)
+    : nativeRequire.resolve(request, { paths: [appRoot] });
+  const lent = nativeRequire(lentPath) as Record<string, unknown>;
+  const host = hostModule as Record<string, unknown>;
+  const keys = Object.keys(host);
+  const identical = lent === host || (keys.length > 0 && keys.every((key) => lent[key] === host[key]));
+  return { request, lentPath, hostPath, identical };
 }
 
 /** A TypeScript source file, which a resolver hook may offer for a `.js` request. */
@@ -171,7 +286,8 @@ const TYPESCRIPT_SOURCE = /\.[cm]?tsx?$/;
  * While the file and what it requires load, `Module._resolveFilename` is
  * patched. A request for the plugin SDK or `zod` resolves to the host's copy
  * first, whatever the plugin ships: the SDK to `plugins/dist/_sdk/`, `zod` to
- * the app's own. Every other request resolves as Node would resolve it for
+ * the app's own, in the build the host loaded (`hostFormat`). Every other
+ * request resolves as Node would resolve it for
  * the plugin. The resolver is restored when the require returns or throws.
  *
  * @param modulePath - Absolute path to the plugin's main file
@@ -180,32 +296,8 @@ const TYPESCRIPT_SOURCE = /\.[cm]?tsx?$/;
  *   module that throws while loading)
  */
 export function loadPluginModuleFile(modulePath: string, options: LoadModuleOptions): unknown {
-  const appRoot = options.appRoot ?? process.cwd();
-  const appNodeModules = join(/*turbopackIgnore: true*/ appRoot, 'node_modules');
-  const appModulePaths = NodeModule._nodeModulePaths(appNodeModules);
-  const sdkDir = options.sdkFrom === 'node-modules' ? null : hostSdkDir(appRoot);
   const originalResolveFilename = NodeModule._resolveFilename;
-
-  /**
-   * The app's copy of a lent module: the SDK from its host copy (unless it is
-   * lent from `node_modules`), a package from the app's node_modules.
-   */
-  const resolveLent = (
-    self: unknown,
-    request: string,
-    isMain: boolean,
-    resolveOptions?: object,
-  ): string => {
-    const sdkFile = HOST_SDK_FILES[request];
-    if (sdkFile && sdkDir !== null) return join(/*turbopackIgnore: true*/ sdkDir, sdkFile);
-    return originalResolveFilename.call(
-      self,
-      request,
-      { filename: join(appNodeModules, 'index.js'), paths: appModulePaths },
-      isMain,
-      resolveOptions,
-    );
-  };
+  const resolveLent = lentResolver(options, originalResolveFilename);
 
   NodeModule._resolveFilename = function lendingResolveFilename(
     this: unknown,
@@ -239,7 +331,7 @@ export function loadPluginModuleFile(modulePath: string, options: LoadModuleOpti
   if (options.fresh) clearRequireCache(modulePath);
 
   try {
-    return nativeRequire(/*turbopackIgnore: true*/ modulePath);
+    return nativeRequire(modulePath);
   } finally {
     NodeModule._resolveFilename = originalResolveFilename;
   }

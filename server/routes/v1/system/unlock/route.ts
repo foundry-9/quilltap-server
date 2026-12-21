@@ -14,6 +14,7 @@
  * Replaces the pepper-vault endpoint with .dbkey file-based key management.
  */
 
+import { processSingleton } from '@/lib/utils/process-singleton';
 import { logger } from '@/lib/logger';
 import { badRequest, errorResponse, serverError, successResponse, unauthorized, type ApiResponse } from '@/lib/api/responses';
 import {
@@ -305,9 +306,9 @@ async function handleUnlock(passphrase: string): Promise<ApiResponse> {
   // A lock still draining the job child has not cleared the key yet. Unlocking
   // inside that window would restart the child just before the key goes; wait
   // for the lock to finish, then unlock what it locked.
-  if (lockInFlight) {
+  if (lockState.lockInFlight) {
     unlockLogger.debug('Unlock waiting for a lock in progress to finish');
-    await lockInFlight;
+    await lockState.lockInFlight;
   }
 
   const { unlockDbKey, getDbKeyState, storeEnvPepperInDbKey, overrideDbKeyState, lockDbKey } = await import('@/lib/startup/dbkey');
@@ -553,20 +554,27 @@ async function handleChangePassphrase(body: Record<string, unknown>): Promise<Ap
  * still running, and `suspendDatabase()` keeps the lock and its heartbeat so
  * no other Quilltap can claim the data directory while this one is locked.
  */
-/** Settles when the lock now running has finished, whatever it answered. */
-let lockInFlight: Promise<void> | null = null;
+/**
+ * The lock now running, if any: settles when it has finished, whatever it
+ * answered. Process-wide, so an unlock through one copy of this route (a
+ * development reload makes another) still waits for a lock run through the
+ * other.
+ */
+const lockState = processSingleton('system.unlock.lock-in-flight', () => ({
+  lockInFlight: null as Promise<void> | null,
+}));
 
 async function handleLock(): Promise<ApiResponse> {
   // A second lock waits for the first, then finds nothing left to lock.
-  while (lockInFlight) await lockInFlight;
+  while (lockState.lockInFlight) await lockState.lockInFlight;
   const run = performLock();
   const settled = run.then(
     () => undefined,
     () => undefined,
   );
-  lockInFlight = settled;
+  lockState.lockInFlight = settled;
   void settled.then(() => {
-    if (lockInFlight === settled) lockInFlight = null;
+    if (lockState.lockInFlight === settled) lockState.lockInFlight = null;
   });
   return run;
 }

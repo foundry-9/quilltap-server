@@ -84,12 +84,12 @@ RUN SKIP_ENV_VALIDATION=true npm run build:plugins
 # NODE_OPTIONS caps V8 heap to prevent OOM-kills in memory-constrained containers
 RUN SKIP_ENV_VALIDATION=true NODE_OPTIONS="--max-old-space-size=3072" npx next build --webpack
 
-# Overlay our custom server entry, terminal WS handler, child entry, and bootstrap
-# shim onto the Next.js standalone tree. Single source of truth lives in
-# scripts/build-standalone-overlay.mjs — the same script is invoked from
-# .github/workflows/release.yml and scripts/build-standalone-tarball.mjs so the
-# esbuild flags and the child's externals list can't drift between call sites.
-RUN node scripts/build-standalone-overlay.mjs .next/standalone
+# Build the server and the job child (vite build --app -> dist/server/), then
+# lay them and the bootstrap server.js into the Next.js standalone tree.
+# scripts/stage-server-bundle.mjs is the one place that does it; the release
+# workflow and scripts/build-standalone-tarball.mjs run it too.
+RUN SKIP_ENV_VALIDATION=true npx vite build --app
+RUN node scripts/stage-server-bundle.mjs .next/standalone
 
 # Production stage — Wolfi, not Debian. Clean image WITHOUT build tools.
 #

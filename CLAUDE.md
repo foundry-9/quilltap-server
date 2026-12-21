@@ -7,7 +7,7 @@ Guidance for Claude Code in this repository. This file is loaded on every turn, 
 Quilltap is a self-hosted AI workspace for writers, worldbuilders and roleplayers: characters with real personalities and memory, projects with persistent files, any LLM provider. One user per instance; there is no login.
 
 - **What exists:** [README](README.md), [docs/FEATURES.md](docs/FEATURES.md). **Roadmap and specs:** `enhancement` issues and `docs/developer/features/` (finished work in `complete/`).
-- **Stack:** Next.js 16 (App Router) + React + TypeScript, npm, Jest, TanStack Query; encrypted SQLite through `better-sqlite3`; local-filesystem storage; background jobs in a forked child process. Details: [platform.md](docs/developer/rules/platform.md).
+- **Stack:** our own Node server built and served by Vite (`vite.config.mts`) + Next.js 16 (App Router) for the pages + React + TypeScript, npm, Jest, TanStack Query; encrypted SQLite through `better-sqlite3`; local-filesystem storage; background jobs in a forked child process. Details: [platform.md](docs/developer/rules/platform.md).
 
 ## Rules for every task
 
@@ -22,7 +22,7 @@ The project is **"Quilltap"** (quill + tap), **never** "Quilttap" (quilt + tap).
 
 ### The React freeze (5.0 port)
 
-Until cutover, the React UI (`components/`, `hooks/`, `lib/hooks/`, and `app/`; the check still exempts the now-empty `app/api/` so the commit that moved the routes out passes) takes fixes only, never a new UI feature; a server feature ships its UI in Angular only. Every change there adds a row to the [React drift list](docs/developer/features/v5-0-runbook.md#9-the-react-drift-list) in the same commit, and `npm run lint` fails without it. [Details](docs/developer/rules/frontend.md#the-react-freeze-50-port).
+Until cutover, the React UI (`components/`, `hooks/`, `lib/hooks/` and `app/`) takes fixes only, never a new UI feature; a server feature ships its UI in Angular only. Every change there adds a row to the [React drift list](docs/developer/features/v5-0-runbook.md#9-the-react-drift-list) in the same commit, and `npm run lint` fails without it. [Details](docs/developer/rules/frontend.md#the-react-freeze-50-port).
 
 ### The human's instances stay out of the repo
 
@@ -96,7 +96,7 @@ The code is built on chokepoints: for most decisions there is one function allow
 
 ### Working environment
 
-- Dev runs via `npm run dev` (nearly always running, holds the instance lock) at `http://localhost:3000/`. Track it by tailing `logs/combined.log` (UTC timestamps).
+- Dev runs via `npm run dev` (nearly always running, holds the instance lock) at `http://localhost:3000/`; a saved change to a route or `lib/` is served by the next request, and a change to `server/main.ts`, `server/dev.mts`, `vite.config.mts` or `server/externals.json` restarts it. Track it by tailing `logs/combined.log` (UTC timestamps).
 - macOS dev: account for BSD tool variants; GNU coreutils and `gnu-sed` are installed under `g`-prefixed names (`gsed`, etc.).
 - Plan large changes with your most capable model and delegate well-specified subtasks to cheaper agents. Don't use `git stash` or worktrees with agents.
 

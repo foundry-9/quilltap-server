@@ -8,14 +8,8 @@
  * section 9) so the Angular side carries it. This script holds the log: a
  * change to a frozen path must come with a new table row in section 9.
  *
- * FROZEN. `components/**`, `hooks/**`, `lib/hooks/**`, and `app/**` except
- * `app/api/**`. A file added, edited, deleted or renamed (either name) counts.
- *
- * Nothing lives under `app/api/` since the 5.0 port's V3 moved the API routes
- * to `server/routes/`. The exception stays for that move: the commit that
- * lands V3 shows every `app/api/**` file as renamed away, and without it the
- * last-commit half would fail on V3's own commit. It goes with the row after
- * V3 (docs/developer/features/v5-0-server.md §9, V3).
+ * FROZEN. `components/**`, `hooks/**`, `lib/hooks/**` and `app/**`. A file
+ * added, edited, deleted or renamed (either name) counts.
  *
  * TWO HALVES.
  *   - The working tree (staged, unstaged and untracked files not ignored,
@@ -53,9 +47,7 @@ const DRIFT_LIST_LINK = `${RUNBOOK}#9-the-react-drift-list`
 export function isFrozenPath(file) {
   const p = file.replace(/\\/g, '/').replace(/^\.\//, '')
   if (p.startsWith('components/') || p.startsWith('hooks/') || p.startsWith('lib/hooks/')) return true
-  // `app/api/` is empty since V3; kept so V3's own commit passes (see FROZEN above).
-  if (p.startsWith('app/')) return !p.startsWith('app/api/')
-  return false
+  return p.startsWith('app/')
 }
 
 const TABLE_LINE = /^\s*\|/

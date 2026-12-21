@@ -1,6 +1,6 @@
 {
   "name": "@foundry-9/quilltap",
-  "version": "5.0.0-dev.5",
+  "version": "5.0.0-dev.6",
   "private": true,
   "author": {
     "name": "Charles Sebold",
@@ -17,13 +17,14 @@
     "url": "https://github.com/foundry-9/quilltap-server.git"
   },
   "scripts": {
-    "build": "npm run build:next",
+    "build": "npm run build:next && npm run build:server",
     "build:docker": "tsx scripts/build-push-docker.ts",
     "build:next": "npm run build:plugins && next build",
     "build:standalone": "node scripts/build-standalone-tarball.mjs",
     "build:plugins": "tsx scripts/build-plugins.ts",
+    "build:server": "vite build --app",
     "build:web": "ng build",
-    "dev": "tsx server/main.ts",
+    "dev": "tsx server/dev-supervisor.ts",
     "dev:next": "next dev --turbopack",
     "dev:web": "ng serve",
     "generate:schemas": "tsx scripts/generate-plugin-manifest-schema.ts",
@@ -46,7 +47,7 @@
     "lint": "eslint . && node scripts/check-quilltap-spelling.mjs && tsx scripts/check-qt-classes.mjs && node scripts/check-css-vars.mjs && node scripts/check-modal-shell.mjs && tsx scripts/check-theme-hooks.ts && tsx scripts/check-theme-variables.ts && tsx scripts/check-theme-references.ts && tsx scripts/check-theme-contrast.ts --check && node scripts/build-cli-theme-engine.mjs --check && node scripts/build-cli-migrations.mjs --check && node scripts/check-schema-bootstrap.mjs && node scripts/check-migration-labels.mjs && node scripts/build-cli-core.mjs --check && tsx scripts/generate-icon-css.ts --check && tsx scripts/generate-plugin-manifest-schema.ts --check && node packages/plugin-sdk/scripts/check-no-local-deps.mjs && node scripts/build-plugin-sdk-host-copy.mjs --check && tsx scripts/build-plugins.ts --check && tsx scripts/generate-api-reference.ts --check && tsx scripts/generate-route-table.ts --check && tsx scripts/generate-shortcuts-help.ts --check && node scripts/check-react-freeze.mjs",
     "lint:fix": "eslint . --fix && node scripts/check-quilltap-spelling.mjs",
     "postinstall": "node scripts/fix-node-pty-permissions.js && node scripts/sync-pdf-worker.js",
-    "start": "NODE_ENV=production tsx server/main.ts",
+    "start": "NODE_ENV=production node dist/server/main.mjs",
     "start:docker": "tsx scripts/start-quilltap-docker.ts",
     "stop:docker": "docker stop quilltap && docker rm quilltap",
     "test": "cross-env LOG_LEVEL=error npm run test:all && npm run test:web",
@@ -171,6 +172,7 @@
     "tsup": "^9.0.0",
     "tsx": "^4.23.16",
     "typescript": "^6.0.3",
+    "vite": "^8.4.5",
     "vitest": "^5.1.2"
   },
   "overrides": {

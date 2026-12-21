@@ -82,7 +82,7 @@ describe('check-react-freeze (R0.2)', () => {
       ['components/a.tsx', true],
       ['hooks/b.ts', true],
       ['./components/ui/BaseModal.tsx', true],
-      ['app/api/v1/x/route.ts', false],
+      ['app/api/v1/x/route.ts', true],
       ['lib/query/keys.ts', false],
       ['lib/hooksmith.ts', false],
       ['docs/developer/features/v5-0-runbook.md', false],
@@ -117,7 +117,7 @@ describe('check-react-freeze (R0.2)', () => {
   describe('judgeChange', () => {
     it('passes a change that touches no frozen path', () => {
       const verdict = call<Verdict>('judgeChange', {
-        changedFiles: ['app/api/v1/x/route.ts', 'lib/query/keys.ts'],
+        changedFiles: ['server/routes/v1/x/route.ts', 'lib/query/keys.ts'],
         oldRunbook: runbook([]),
         newRunbook: runbook([]),
       })
