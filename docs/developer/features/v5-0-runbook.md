@@ -64,8 +64,8 @@ Stage 3 needs only V4. It may start as soon as stage 1 is done and run beside st
 
 | Row | What | Needs | Flags | Done |
 |---|---|---|---|---|
-| V1 | Web-standard handlers | R0.2 | `n` | 2026-12-21, the commit ending `(V1)` |
-| V2 | The router and the bridge, not yet wired | V1 | `n` | |
+| V1 | Web-standard handlers | R0.2 | `n` | 2026-12-21, 02a85345e |
+| V2 | The router and the bridge, not yet wired | V1 | `n` | 2026-12-21, the commit ending `(V2)` |
 | V3 | The flip: `app/api` moves to `server/routes`; the server answers `/api` itself; `proxy.ts` goes | V2 | `B` `!` | |
 | V4 | Start-up moves out of `instrumentation.ts` | V3 | `!` | |
 

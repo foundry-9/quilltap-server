@@ -73,8 +73,9 @@ export function errorResponse(
 
 /**
  * A category answer: `{ error: <category label>, message: <the sentence>, … }`.
- * Only `validationError`, the plugin route dispatcher and the retired
- * pepper-vault route answer this way; a reader shows `message`
+ * Only `validationError`, the plugin route dispatcher, the retired
+ * pepper-vault route and the origin gate's 403 (`server/app.ts`) answer this
+ * way; a reader shows `message`
  * (`errorSentence`, `lib/api/contract/errors.ts`).
  */
 export function categoryErrorResponse(

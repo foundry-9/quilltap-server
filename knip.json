@@ -9,6 +9,8 @@
     "jest.setup.dom.ts",
     "lib/database/index.ts",
     "lib/cli-core/index.ts",
+    "server/app.ts",
+    "server/http/node-bridge.ts",
     "lib/cli-core/plugins/index.ts",
     "lib/themes/cli/index.ts",
     "lib/themes/cli/logger.ts",

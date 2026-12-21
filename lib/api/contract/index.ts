@@ -22,6 +22,7 @@ import { createHash } from 'node:crypto';
 import { z, type ZodType } from 'zod';
 import type { ErrorResponse } from './errors';
 import { VERBS, type Effect, type OperationSpec, type ResourceSpec, type Returns, type RouteSpec, type Verb, type VerbSpec } from './define';
+import { bestMatch, compileRoutePattern, pathSegments, type RouteSegment } from './route-pattern';
 import { apiKeys } from './resources/api-keys';
 import { atlas } from './resources/atlas';
 import { brahmaConsole } from './resources/brahma-console';
@@ -172,62 +173,18 @@ export const API = {
 /** A path in the registry. */
 export type ApiPath = keyof typeof API;
 
-type Segment = { kind: 'static'; value: string } | { kind: 'param' } | { kind: 'rest' } | { kind: 'optional-rest' };
-
-/** How specific a segment is: Next.js tries a static segment first, then `[param]`, then a catch-all. */
-const SEGMENT_RANK: Record<Segment['kind'], number> = { static: 0, param: 1, rest: 2, 'optional-rest': 3 };
-
-function compile(routePath: string): Segment[] {
-  return routePath
-    .split('/')
-    .filter(Boolean)
-    .map((part): Segment => {
-      if (part.startsWith('[[...') && part.endsWith(']]')) return { kind: 'optional-rest' };
-      if (part.startsWith('[...') && part.endsWith(']')) return { kind: 'rest' };
-      if (part.startsWith('[') && part.endsWith(']')) return { kind: 'param' };
-      return { kind: 'static', value: part };
-    });
-}
-
-const COMPILED: ReadonlyArray<{ path: ApiPath; segments: Segment[] }> = (Object.keys(API) as ApiPath[]).map((path) => ({
+const COMPILED: ReadonlyArray<{ path: ApiPath; segments: RouteSegment[] }> = (Object.keys(API) as ApiPath[]).map((path) => ({
   path,
-  segments: compile(path),
+  segments: compileRoutePattern(path),
 }));
-
-function matches(segments: Segment[], parts: string[]): boolean {
-  for (let i = 0; i < segments.length; i++) {
-    const segment = segments[i];
-    if (segment.kind === 'optional-rest') return true;
-    if (segment.kind === 'rest') return parts.length > i;
-    if (i >= parts.length) return false;
-    if (segment.kind === 'static' && segment.value !== parts[i]) return false;
-  }
-  return parts.length === segments.length;
-}
-
-/** Negative when `a` is the more specific route, segment by segment. */
-function compareSpecificity(a: Segment[], b: Segment[]): number {
-  const length = Math.max(a.length, b.length);
-  for (let i = 0; i < length; i++) {
-    const rankA = a[i] ? SEGMENT_RANK[a[i].kind] : -1;
-    const rankB = b[i] ? SEGMENT_RANK[b[i].kind] : -1;
-    if (rankA !== rankB) return rankA - rankB;
-  }
-  return 0;
-}
 
 /**
  * The registry route a request path belongs to, or null when none matches.
- * `pathname` is the URL's path, without the query.
+ * `pathname` is the URL's path, without the query. The comparison is
+ * `./route-pattern.ts`, which the server's router shares.
  */
 export function matchRoute(pathname: string): ApiPath | null {
-  const parts = pathname.split('/').filter(Boolean);
-  let best: { path: ApiPath; segments: Segment[] } | null = null;
-  for (const candidate of COMPILED) {
-    if (!matches(candidate.segments, parts)) continue;
-    if (!best || compareSpecificity(candidate.segments, best.segments) < 0) best = candidate;
-  }
-  return best ? best.path : null;
+  return bestMatch(COMPILED, pathSegments(pathname))?.path ?? null;
 }
 
 /** A route's entry for one verb, or undefined when its `route.ts` does not export that verb. */
