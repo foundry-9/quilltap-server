@@ -172,3 +172,6 @@ help/help-index.json
 
 # Theme probe results (scripts/theme-probe), never tracked
 /.theme-probe/
+
+# The 5.0 port's donor checkout (scripts/fetch-donor.sh)
+.donor/

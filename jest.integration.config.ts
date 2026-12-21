@@ -63,11 +63,15 @@ const config: Config = {
     // Claude Code agent worktrees are full repo checkouts; their copies of the
     // suites must not run here. Skipped when jest itself runs inside a worktree.
     ...(isAgentWorktree ? [] : ['/\\.claude/']),
+    // The 5.0 port's donor checkout (scripts/fetch-donor.sh); deleted at cutover (C3).
+    '/\\.donor/',
   ],
   modulePathIgnorePatterns: [
     '/.next/',
     // Keeps worktree copies of packages/* and plugins/* out of the Haste map.
     ...(isAgentWorktree ? [] : ['/\\.claude/']),
+    // The 5.0 port's donor checkout (scripts/fetch-donor.sh); deleted at cutover (C3).
+    '/\\.donor/',
   ],
   // Integration tests may take longer
   testTimeout: 30000,

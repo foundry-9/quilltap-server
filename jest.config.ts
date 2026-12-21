@@ -79,6 +79,8 @@ const shared: Config = {
     // collide in the Haste map — see modulePathIgnorePatterns below).
     // Skipped when jest itself runs inside a worktree (see isAgentWorktree).
     ...(isAgentWorktree ? [] : ['/\\.claude/']),
+    // The 5.0 port's donor checkout (scripts/fetch-donor.sh); deleted at cutover (C3).
+    '/\\.donor/',
     '/__tests__/integration/',
   ],
   modulePathIgnorePatterns: [
@@ -90,6 +92,8 @@ const shared: Config = {
     // nested worktrees, so there is nothing to exclude — and the pattern would
     // otherwise ignore the whole rootDir).
     ...(isAgentWorktree ? [] : ['/\\.claude/']),
+    // The 5.0 port's donor checkout (scripts/fetch-donor.sh); deleted at cutover (C3).
+    '/\\.donor/',
   ],
 }
 
