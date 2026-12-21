@@ -8,10 +8,8 @@
  * variable per case. The module imports nothing, so the browser, the job
  * child and the core layer can all load it.
  *
- * Two runtime checks stay literal elsewhere on purpose:
- * `process.env.NEXT_RUNTIME === 'nodejs'` in `instrumentation.ts` (the bundler
- * drops Edge code only behind that literal), and `typeof window` (an SSR
- * guard, not a process role).
+ * One runtime check stays literal elsewhere on purpose: `typeof window` (an
+ * SSR guard, not a process role).
  *
  * A grep-test (`__tests__/unit/lib/process/runtime-chokepoint.test.ts`) fails
  * when the variable or `typeof process.send` is read anywhere else.

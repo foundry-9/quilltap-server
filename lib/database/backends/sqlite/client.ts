@@ -25,8 +25,8 @@ import { getErrorMessage } from '@/lib/error-utils';
 
 // HMR- and dual-bundle-safe singleton state. Module-local `let`s lose their
 // values when Turbopack/HMR reloads this file — and worse, when the same
-// source compiles into more than one server bundle (e.g. instrumentation
-// vs. API routes vs. the background-job dispatcher chunk), each bundle
+// source compiles into more than one server bundle (e.g. the server's own
+// copy vs. Next's page bundles vs. the background-job dispatcher), each bundle
 // gets its own module-locals. The dispatcher's `getRawDatabase()` call site
 // would then see `null` even though another bundle's instance had opened
 // the connection. Stashing on `globalThis` keeps a single shared handle

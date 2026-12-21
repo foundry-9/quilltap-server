@@ -2,10 +2,10 @@
 // Build-time overlay for the Next.js standalone tree.
 //
 // Compiles our server entry (server/main.ts, with the API routes under
-// server/routes), each dynamically-loaded WebSocket handler (terminal PTY
-// stream, realtime invalidation stream), and the forked background-job child
-// entry into a target standalone directory, then drops the shared bootstrap
-// shim over Next's auto-generated server.js.
+// server/routes, start-up and both WebSocket handlers in its one module
+// graph) and the forked background-job child entry into a target standalone
+// directory, then drops the shared bootstrap shim over Next's auto-generated
+// server.js.
 //
 // Single source of truth for esbuild flags + the child's externals list.
 // Used by:
@@ -33,8 +33,10 @@ if (!existsSync(TARGET_DIR)) {
   process.exit(1);
 }
 
-// Server-side entries (server/main.ts and the two WebSocket handlers) bundle
-// their whole JavaScript dependency graph, as the child does, and keep external
+// The server entry (server/main.ts) bundles its whole JavaScript dependency
+// graph, as the child does, the WebSocket handlers it loads on the first
+// upgrade included (one copy of lib/realtime/bus.ts and
+// lib/terminal/pty-manager.ts for them and the routes), and keeps external
 // only what must load from <standalone>/node_modules/: the child's natives and
 // file-locating packages below, `next` (it renders the pages), `ws`, `zod` and
 // `openai` (the plugin loader lends them to plugins from disk, so the host must
@@ -94,31 +96,14 @@ function run(cmd, label) {
   execSync(cmd, { stdio: 'inherit', cwd: PROJECT_ROOT });
 }
 
-// server/main.js, so the WebSocket handlers it imports as ../lib/…/ws.js sit
-// where the import finds them.
 const serverMain = join(TARGET_DIR, 'server', 'main.js');
-const wsOut = join(TARGET_DIR, 'lib', 'terminal', 'ws.js');
-// Every WebSocket handler server/main.ts lazy-imports needs its own bundle here.
-// Miss one and it works in dev and vanishes from the tarball — the failure
-// mode is silent, since the upgrade simply falls through to Next.
-const realtimeWsOut = join(TARGET_DIR, 'lib', 'realtime', 'ws.js');
 const childOut = join(TARGET_DIR, 'lib', 'background-jobs', 'child', 'child-entry.js');
 ensureParent(serverMain);
-ensureParent(wsOut);
-ensureParent(realtimeWsOut);
 ensureParent(childOut);
 
 run(
-  `npx esbuild server/main.ts ${ESBUILD_SERVER} ${SERVER_EXTERNALS} --external:../lib/terminal/ws.js --external:../lib/realtime/ws.js --outfile="${serverMain}"`,
+  `npx esbuild server/main.ts ${ESBUILD_SERVER} ${SERVER_EXTERNALS} --outfile="${serverMain}"`,
   'esbuild server/main.ts -> server/main.js (bundled, natives and lent packages external)',
-);
-run(
-  `npx esbuild lib/terminal/ws.ts ${ESBUILD_SERVER} ${SERVER_EXTERNALS} --outfile="${wsOut}"`,
-  'esbuild lib/terminal/ws.ts -> lib/terminal/ws.js',
-);
-run(
-  `npx esbuild lib/realtime/ws.ts ${ESBUILD_SERVER} ${SERVER_EXTERNALS} --outfile="${realtimeWsOut}"`,
-  'esbuild lib/realtime/ws.ts -> lib/realtime/ws.js',
 );
 run(
   `npx esbuild lib/background-jobs/child/child-entry.ts ${ESBUILD_CHILD} ${CHILD_NATIVE_EXTERNALS} --outfile="${childOut}"`,

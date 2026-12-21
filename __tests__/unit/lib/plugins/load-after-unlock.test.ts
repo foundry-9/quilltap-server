@@ -9,7 +9,7 @@
  * evaluated, and a plugin saved as on, or with no saved choice and a default
  * of on, is.
  *
- * A process that runs start-up (`register()` in `instrumentation.ts`) also
+ * A process that runs start-up (`runServerStartup()`, from `server/main.ts`) also
  * holds back the full load until its database migrations have run: after an
  * unlock, start-up runs again while the server answers requests, and the
  * saved choices are read only from a migrated database. A full load whose
@@ -260,7 +260,7 @@ describe('the first load after the unlock', () => {
     setLocked(true);
     await requestThemeAsset();
     setLocked(false);
-    // The instrumentation's own load once the passphrase is given.
+    // Start-up's own load once the passphrase is given.
     await initializePlugins();
   }
 

@@ -473,10 +473,10 @@ export class VectorStoreManager {
 /**
  * The process's one vector store manager (bug 235).
  *
- * Next.js can evaluate this module more than once in one process — the
- * instrumentation bundle (where the job dispatcher's post-commit
- * `memoryIndex.reload` runs) and each route bundle (chat recall, the memories
- * API) get their own copy. A module-level singleton gave each copy its own
+ * This module can be evaluated more than once in one process — before the
+ * 5.0 port, the instrumentation bundle (where the job dispatcher's post-commit
+ * `memoryIndex.reload` ran) and each route bundle (chat recall, the memories
+ * API) got their own copy, and Next's page bundles still load one of their own. A module-level singleton gave each copy its own
  * cache, so a reload reached only the dispatcher's while recall kept serving
  * vectors from before a reindex. One process, one cache.
  */

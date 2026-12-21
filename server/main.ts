@@ -1,13 +1,15 @@
 /**
  * The server's composition root: the lifecycle handlers, the bind address,
- * the listener, the shutdown drain and the two WebSocket upgrade paths.
+ * the listener, the shutdown drain, start-up and the two WebSocket upgrade
+ * paths.
  *
  * Every HTTP request goes through the Node bridge (`server/http/node-bridge.ts`)
  * to `handleRequest` (`server/app.ts`): the origin gate, then our router for
  * `/api/**` and Next's page renderer (`server/http/pages.ts`) for everything
- * else, then the security headers and compression. Start-up still runs from
- * `instrumentation.ts`, which Next calls in `app.prepare()`; the 5.0 port's V4
- * moves it here (docs/developer/features/v5-0-server.md §5.6).
+ * else, then the security headers and compression. Start-up
+ * (`runServerStartup()`, `lib/startup/run-phases.ts`) runs after Next has
+ * prepared and before the listener opens, in the order `server/start.ts`
+ * holds; the unlock route runs it again after a locked start.
  *
  * Run by `npm run dev` and `npm start` through tsx, and bundled by
  * `scripts/build-standalone-overlay.mjs` for the standalone tree, where the
@@ -28,8 +30,10 @@ import {
 } from '../lib/process-lifecycle';
 
 import { resolveBindAddress } from '../lib/net/bind-address';
+import { runServerStartup } from '../lib/startup/run-phases';
 import { createAppRequestListener } from './app';
 import { createPagesHandler, type NextRequestHandler, type NodePagesHandler } from './http/pages';
+import { startServer } from './start';
 
 const dev = process.env.NODE_ENV !== 'production';
 // Loopback by default: Quilltap has no login, so listening on every interface
@@ -80,7 +84,7 @@ async function main(): Promise<void> {
   // Every request: the bridge turns it into a `Request` for handleRequest,
   // whose pages handler hands non-API paths to Next on the Node response.
   // Next's handler exists only after `next()` below; no request arrives
-  // before `listen`, which comes after it.
+  // before `listen`, which comes after it and after start-up.
   let pages: NodePagesHandler | null = null;
   const listener = createAppRequestListener(() => pages);
 
@@ -127,16 +131,13 @@ async function main(): Promise<void> {
   const app = next({ dev, hostname, port, httpServer: server });
   pages = createPagesHandler(app.getRequestHandler() as NextRequestHandler);
 
-  await app.prepare();
-
   // Dispatch one upgrade to a lazily-loaded handler module.
   //
-  // Lazy so config-only environments (build, lint) don't drag in node-pty and
-  // friends. The `.js` extension is required at runtime: the standalone
-  // overlay keeps these imports external and bundles each handler on its own
-  // (scripts/build-standalone-overlay.mjs writes `lib/terminal/ws.js` and
-  // `lib/realtime/ws.js` beside `server/main.js`), so they stay real imports
-  // that need the explicit suffix even though the source is .ts.
+  // The handlers are part of this module graph, so `lib/realtime/bus.ts` and
+  // `lib/terminal/pty-manager.ts` are the same copies the routes publish to;
+  // the standalone overlay bundles them into `server/main.js`. Loaded on the
+  // first upgrade, not at start: the terminal handler reaches the PTY
+  // manager and the repositories, which nothing before start-up may load.
   const dispatchUpgrade = (
     label: string,
     req: IncomingMessage,
@@ -182,31 +183,44 @@ async function main(): Promise<void> {
       });
   };
 
-  server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
-    const url = req.url ?? '';
-    // Terminal WebSocket: /api/v1/terminals/[id]/stream
-    if (/^\/api\/v1\/terminals\/[^/]+\/stream(\?|$)/.test(url)) {
-      dispatchUpgrade('Terminal', req, socket, head, () =>
-        import('../lib/terminal/ws.js').then((m) => m.handleTerminalUpgrade),
-      );
-      return;
-    }
-    // Realtime invalidation WebSocket: /api/v1/system/realtime/stream
-    if (/^\/api\/v1\/system\/realtime\/stream(\?|$)/.test(url)) {
-      dispatchUpgrade('Realtime', req, socket, head, () =>
-        import('../lib/realtime/ws.js').then((m) => m.handleRealtimeUpgrade),
-      );
-      return;
-    }
-    // Other upgrades (Next HMR, dev RSC, devtools) are handled by Next's own
-    // upgrade listener, which it attaches to this same server on first request.
-    // Returning without destroying lets that listener take over. Both branches
-    // above are anchored regexes for exactly that reason — a loose match would
-    // swallow Next's HMR socket.
-  });
+  // Claim the two WebSocket paths; every other upgrade is left to Next.
+  const attachUpgrades = (): void => {
+    server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+      const url = req.url ?? '';
+      // Terminal WebSocket: /api/v1/terminals/[id]/stream
+      if (/^\/api\/v1\/terminals\/[^/]+\/stream(\?|$)/.test(url)) {
+        dispatchUpgrade('Terminal', req, socket, head, () =>
+          import('../lib/terminal/ws').then((m) => m.handleTerminalUpgrade),
+        );
+        return;
+      }
+      // Realtime invalidation WebSocket: /api/v1/system/realtime/stream
+      if (/^\/api\/v1\/system\/realtime\/stream(\?|$)/.test(url)) {
+        dispatchUpgrade('Realtime', req, socket, head, () =>
+          import('../lib/realtime/ws').then((m) => m.handleRealtimeUpgrade),
+        );
+        return;
+      }
+      // Other upgrades (Next HMR, dev RSC, devtools) are handled by Next's own
+      // upgrade listener, which it attaches to this same server on first request.
+      // Returning without destroying lets that listener take over. Both branches
+      // above are anchored regexes for exactly that reason — a loose match would
+      // swallow Next's HMR socket.
+    });
+  };
 
-  server.listen(port, hostname, () => {
-    moduleLogger.info('Quilltap server listening', { port, hostname, dev });
+  // Prepare Next, run start-up, claim the upgrades, listen: server/start.ts.
+  // A start-up that must not serve exits from inside its phase or rejects
+  // here, and the listener never opens.
+  await startServer({
+    prepareNext: () => app.prepare(),
+    runStartup: runServerStartup,
+    attachUpgrades,
+    listen: () => {
+      server.listen(port, hostname, () => {
+        moduleLogger.info('Quilltap server listening', { port, hostname, dev });
+      });
+    },
   });
 }
 

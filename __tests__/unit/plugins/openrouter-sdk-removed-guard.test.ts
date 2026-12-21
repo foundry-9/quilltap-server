@@ -26,7 +26,6 @@ describe('the OpenRouter SDK is not in the tree', () => {
       'types',
       '__mocks__',
       '__tests__',
-      'instrumentation.ts',
       'jest.config.ts',
       'jest.integration.config.ts',
       'jest.setup.ts',

@@ -136,7 +136,7 @@ Defined in `lib/startup/dbkey.ts`:
 
 ### Startup Phase Sequence
 
-The startup sequence is the start-up phase table, `lib/startup/phases/server.ts`, run from `register()` in `instrumentation.ts` ([platform.md, "Start-up phases"](rules/platform.md#start-up-phases)):
+The startup sequence is the start-up phase table, `lib/startup/phases/server.ts`, run by `runServerStartup()` from `server/main.ts` before the listener opens ([platform.md, "Start-up phases"](rules/platform.md#start-up-phases)):
 
 #### `provision-db-key`: Database Key Provisioning
 
@@ -233,8 +233,8 @@ After `?action=unlock` successfully decrypts the pepper:
 
 1. `startupState.setPepperState('resolved')` exits locked mode
 2. `resumeDatabase()` reopens the databases if a lock had suspended them, and the job processor is started again
-3. If the server phase was `locked` and there was no suspended database to reopen (the start stopped at the passphrase prompt), `register()` from `instrumentation.ts` is re-invoked via `setImmediate()` to run the start-up phases again from the top (migrations, seeding, plugins)
-4. If the phase was `locked` and a suspended database was reopened (an auto-lock), start-up has already run: the phase goes back to `complete` and `register()` is not called again
+3. If the server phase was `locked` and there was no suspended database to reopen (the start stopped at the passphrase prompt), `runServerStartup()` is called again via `setImmediate()` to run the start-up phases again from the top (migrations, seeding, plugins)
+4. If the phase was `locked` and a suspended database was reopened (an auto-lock), start-up has already run: the phase goes back to `complete` and start-up is not run again
 
 A locked instance keeps its instance lock (`data/quilltap.lock`) and the lock's heartbeat. The process is still running, so no other Quilltap may claim the data directory while it waits for the passphrase.
 

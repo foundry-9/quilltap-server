@@ -42,7 +42,7 @@ export const GET = createContextFreeHandler(async () => {
     const { startupState } = await import('@/lib/startup/startup-state');
     const { getDbKeyState, getHasUserPassphrase } = await import('@/lib/startup/dbkey');
 
-    // startupState is the authoritative source (set during instrumentation.ts)
+    // startupState is the authoritative source (set during start-up)
     const state = startupState.getPepperState?.() ?? getDbKeyState();
     const hasUserPassphrase = getHasUserPassphrase();
 
@@ -352,7 +352,7 @@ async function handleUnlock(passphrase: string): Promise<ApiResponse> {
 
   // Reopen the handles that `handleLock` suspended. Returns null when nothing
   // was cached — that is the boot-locked case (`needs-passphrase` at startup),
-  // where the database was never opened and the deferred `register()` below
+  // where the database was never opened and the deferred start-up below
   // owns initialization; forcing a connect here would race it.
   // A backend to resume also tells the two kinds of lock apart: this process
   // had already opened its databases, so start-up ran here and the lock was
@@ -405,7 +405,7 @@ async function handleUnlock(passphrase: string): Promise<ApiResponse> {
   if (startupState.getPhase() === 'locked' && resumedSuspendedDatabase) {
     // Unlocked after an auto-lock. Start-up has already run in this process:
     // plugins, migrations, seeding, the schedulers and the watchers are all
-    // still in place, and `register()` has no "already started" guard, so
+    // still in place, and start-up has no "already started" guard, so
     // running it again would do every one of them a second time (#422). Put
     // the phase back to what the lock replaced and leave start-up alone.
     if (startupState.isReady()) {
@@ -429,13 +429,10 @@ async function handleUnlock(passphrase: string): Promise<ApiResponse> {
     startupProgress.setCurrent('subsystem:unlocking');
 
     // Run start-up again, asynchronously: the boot run halted at the
-    // passphrase. Called directly, never through `register()` in
-    // instrumentation.ts, whose `NEXT_RUNTIME === 'nodejs'` test is true only
-    // inside Next's bundles; this route runs in the server's own copy of
-    // `lib/` (tsx, or the standalone bundle), where it is undefined and
-    // `register()` would return without running anything. Start-up's state
-    // (startupState, startupProgress, the plugin registries) is process-wide,
-    // so the run is seen from every copy.
+    // passphrase. This route runs in the same copy of `lib/` as the boot run
+    // (`server/main.ts`); start-up's state (startupState, startupProgress,
+    // the plugin registries) is process-wide besides, so the pages' copy in
+    // Next's bundles sees the run too.
     setImmediate(async () => {
       try {
         const { runServerStartup } = await import('@/lib/startup/run-phases');

@@ -2,8 +2,8 @@
  * Every module-level `AsyncLocalStorage` is held through `processSingleton`
  * (#643; "Process-wide state" in docs/developer/rules/platform.md).
  *
- * Next may evaluate one server module several times in a single process (the
- * instrumentation bundle and each route bundle). A bare top-level
+ * One server module may be evaluated several times in a single process (the
+ * server's own copy and Next's page bundles). A bare top-level
  * `new AsyncLocalStorage()` is then one store per copy, and a scope entered
  * with `run()` through one copy is invisible to `getStore()` in another: the
  * reader sees no dry-run scope, no round, no job. The module-state gate does
@@ -17,7 +17,7 @@ import ts from 'typescript'
 import { readSourceFiles } from '../../helpers/source-tree'
 
 const SCAN = {
-  roots: ['lib', 'app', 'server', 'components', 'hooks', 'instrumentation.ts', 'first-startup'],
+  roots: ['lib', 'app', 'server', 'components', 'hooks', 'first-startup'],
 }
 const RULES = 'docs/developer/rules/platform.md, "Process-wide state"'
 

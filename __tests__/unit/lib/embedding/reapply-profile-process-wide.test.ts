@@ -2,8 +2,9 @@
  * Two embedding re-apply passes never overlap, whichever bundle copy starts
  * them (docs/developer/features/complete/refactor-4-17-layering.md §5.4, §7).
  *
- * Next evaluates `reapply-profile.ts` once per bundle: the host-RPC dispatcher
- * lives in the instrumentation copy, and a route may hold another. With the
+ * `reapply-profile.ts` can be evaluated once per bundle: before the 5.0 port
+ * the host-RPC dispatcher lived in the instrumentation copy, and a route held
+ * another. With the
  * queue in a module-level `let`, a pass started through a second copy did not
  * wait for one running through the first, and both rewrote the same tables.
  * These tests load the module twice, as two bundles would.

@@ -17,9 +17,10 @@
  * 7. 'complete' - All initialization complete
  * 8. 'failed' - Initialization failed (server still runs but may have issues)
  *
- * NOTE: State is stored in `global` to persist across Next.js module reloads.
- * This is critical because instrumentation.ts runs in a separate context from
- * API routes, and module-local state would not be shared between them.
+ * NOTE: State is stored in `global` so every copy of this module in the
+ * process shares it: start-up and the API routes run in the server's copy
+ * (`server/main.ts`), and Next's page bundles load a copy of their own, where
+ * module-local state would not be shared.
  */
 
 import { logger } from '@/lib/logger';
@@ -88,8 +89,8 @@ interface StartupStateData {
   phase: StartupPhase;
   migrationsComplete: boolean;
   /**
-   * True from the start of this process's start-up (`register()` in
-   * `instrumentation.ts`, run again after an unlock) until its database
+   * True from the start of this process's start-up (`runServerStartup()`
+   * from `server/main.ts`, run again after an unlock) until its database
    * migrations and the embedding repair have run. A start-up that stops
    * before then (the version guard, an instance lock conflict, an error
    * thrown before the migrations finish) leaves it set. A process that never runs start-up (the job
@@ -604,9 +605,9 @@ export const startupState = {
    * If startup hasn't completed migrations yet, this will wait
    * Returns true if migrations are complete, false if timed out
    *
-   * Note: With the new migration system, migrations run in instrumentation.ts
-   * before the server starts accepting requests. This wait is now primarily
-   * a safety check for edge cases.
+   * Note: migrations run in start-up (`run-migrations`), before the server's
+   * listener opens. This wait is now primarily a safety check for edge cases
+   * (the start-up that runs again after an unlock, with the listener open).
    */
   async waitForMigrations(maxWaitMs: number = 30000): Promise<boolean> {
     const state = getGlobalState();

@@ -1,6 +1,6 @@
 /**
  * The migration runner's failure rules (bug 175). An ordinary migration that
- * fails stops the run, and `instrumentation.ts` exits on a failed run. A
+ * fails stops the run, and start-up (`run-migrations`) exits on a failed run. A
  * migration marked `resumable` is logged, written to no ledger, deferred to
  * the next boot, and the run carries on; anything that depends on it waits
  * with it.

@@ -2,8 +2,8 @@
  * Process-wide state (docs/developer/features/complete/refactor-4-17-layering.md §5.4;
  * "Process-wide state" in docs/developer/rules/platform.md).
  *
- * Next may evaluate one server module several times in a single process (the
- * instrumentation bundle and each route bundle), so a module-level `let`, map
+ * One server module may be evaluated several times in a single process (the
+ * server's own copy and Next's page bundles), so a module-level `let`, map
  * or set is one per copy, and a lock, debounce or registry kept there is not
  * shared. In server code (every `lib/` file outside the ui layer and without
  * `'use client'`), module-level mutable state goes through

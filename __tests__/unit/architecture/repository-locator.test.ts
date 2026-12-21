@@ -31,7 +31,6 @@ const ROOTS = [
   'app',
   'components',
   'hooks',
-  'instrumentation.ts',
   'server',
   'migrations',
   'scripts',
@@ -73,14 +72,13 @@ const LOCATOR_IMPORTERS = new Set([
  */
 const COVERED_WITHOUT_FACTORY: Record<string, string> = {
   'lib/startup/move-shared-wardrobe-to-general.ts':
-    "Loaded only by the start-up phase table (lib/startup/phases/server.ts, in the lib/startup/run-phases.ts unit instrumentation.ts loads), after the run-migrations phase's '@/migrations' import has loaded the factory in the same module registry.",
+    "Loaded only by the start-up phase table (lib/startup/phases/server.ts, which server/main.ts and the unlock route reach through lib/startup/run-phases.ts), after the run-migrations phase's '@/migrations' import has loaded the factory in the same module registry.",
   'lib/background-jobs/child/child-repositories-proxy.ts':
     'Required by the locator only in the job child, which gets the proxy and needs no builder.',
 }
 
 /** Fixed entry points; app entries, route files, `'use server'` files, scripts and migrations are found below. */
 const FIXED_ENTRIES = [
-  'instrumentation.ts',
   'server/main.ts',
   'lib/background-jobs/child/child-entry.ts',
   'lib/terminal/ws.ts',

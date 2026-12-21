@@ -1,9 +1,9 @@
 /**
  * A store's watcher is process-wide (#474).
  *
- * Next evaluates `watcher.ts` once per bundle. Start-up starts the watchers
- * in the instrumentation copy, and the Scriptorium's routes stop and restart
- * them through the route copy. With a plain module-level map the route copy
+ * `watcher.ts` can be evaluated once per bundle. Before the 5.0 port's V4,
+ * start-up started the watchers in the instrumentation copy, and the
+ * Scriptorium's routes stopped and restarted them through the route copy. With a plain module-level map the route copy
  * saw no watcher, so disabling or deleting a store left the first copy's
  * watcher running. These tests load the module twice, as two bundles would.
  */

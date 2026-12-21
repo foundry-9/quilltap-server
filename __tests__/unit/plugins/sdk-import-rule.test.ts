@@ -3,8 +3,8 @@
  * (refactor-4-17-plugin-contract.md §5.1, §7 Phase 5).
  *
  * ESLint's `no-restricted-imports` forbids `@quilltap/plugin-sdk/*` (any
- * subpath) in `lib/`, `app/`, `components/`, `server/` and
- * `instrumentation.ts`, and lets the contract itself through. One file gets one setting for the rule, so the patterns
+ * subpath) in `lib/`, `app/`, `components/` and `server/`, and lets the
+ * contract itself through. One file gets one setting for the rule, so the patterns
  * ride in every block of `eslint.config.mjs` that sets it; this lints the
  * same snippet as a file in each kind of place.
  *
@@ -34,7 +34,6 @@ const FILES = [
   'app/sdk-door-probe/page.tsx',
   'components/sdk-door-probe.tsx',
   'server/main.ts',
-  'instrumentation.ts',
 ]
 
 /** Lines of the snippet `no-restricted-imports` reports, per file. */

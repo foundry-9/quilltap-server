@@ -251,8 +251,8 @@ export async function shutDownGracefully(reason: string): Promise<void> {
 /**
  * The way out with no drain: tear down at once and exit 1. A fatal error, a
  * second stop signal, a shutdown that failed, the instance lock lost, a
- * start-up that must not serve (`instrumentation.ts`), and `server/main.ts` failing
- * to start. Nothing else calls `process.exit` on the server's way out.
+ * start-up that must not serve (`lib/startup/exit-after-failed-startup.ts`),
+ * and `server/main.ts` failing to start (a start-up that rejects included). Nothing else calls `process.exit` on the server's way out.
  */
 export function tearDownAndExit(reason: string): void {
   log.debug('Tearing down and exiting at once', { reason, exitCode: 1 });

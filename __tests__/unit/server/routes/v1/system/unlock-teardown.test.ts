@@ -89,9 +89,9 @@ jest.mock('@/lib/startup/startup-state', () => ({
 }));
 // Start-up itself: the unlock route runs it for a start that stopped at the
 // passphrase prompt, and must not run it again after an auto-lock (#422).
-// Mocked at runServerStartup, the call itself, and not at instrumentation's
-// register(), whose NEXT_RUNTIME guard made a call through it a silent no-op
-// once the route left Next's bundles (5.0 port, V3).
+// Mocked at runServerStartup, the call itself: the route calls it directly
+// (the former instrumentation.ts `register()`, whose NEXT_RUNTIME guard made a
+// call through it a silent no-op once the route left Next's bundles, is gone).
 jest.mock('@/lib/startup/run-phases', () => ({
   runServerStartup: jest.fn(async () => undefined),
 }));
@@ -426,7 +426,7 @@ describe('bug 64 — unlock route teardown wiring', () => {
         jest.mocked(resumeDatabase).mockResolvedValue(null as never);
         jest.mocked(startupState.isReady).mockReturnValue(false);
         // As in the server's process: only Next's bundles define NEXT_RUNTIME,
-        // so a call through instrumentation's register() would do nothing here.
+        // so nothing on this path may depend on it.
         expect(process.env.NEXT_RUNTIME).toBeUndefined();
 
         const res = await POST(postRequest('unlock', { passphrase: 'hunter2hunter2' }));

@@ -142,7 +142,7 @@ describe('GET /api/v1/system/status', () => {
   })
 
   it('answers while the database waits for its passphrase, touching no repository', async () => {
-    // What instrumentation.ts does on a locked boot: the key state, then the
+    // What start-up does on a locked boot: the key state, then the
     // locked phase, and nothing else (no lock, no database, never ready).
     startupState.setPepperState('needs-passphrase')
     startupState.setPhase('locked')

@@ -27,8 +27,8 @@ const contextLogger = logger.child({ module: 'api-context-middleware' });
  * This ensures plugins and providers are fully loaded.
  */
 async function ensureServerReady(): Promise<void> {
-  // Without a resolved key, startup stops before readiness (instrumentation
-  // returns early) and only the operator can move it on — through /setup or
+  // Without a resolved key, startup stops before readiness (start-up halts
+  // at the passphrase gate) and only the operator can move it on — through /setup or
   // /unlock. Waiting out the 30s below would hold the browser's connections
   // open for nothing and starve the very navigation to those pages, so refuse
   // at once.

@@ -3,7 +3,7 @@
  * `childProcessEnv` (`lib/process/child-env.ts`), never by inheriting
  * `process.env` whole.
  *
- * - Every module in `lib/`, `app/` and the root entry files that imports
+ * - Every module in `lib/`, `app/` and `server/` that imports
  *   `child_process` or `node-pty` must call `childProcessEnv(` at least as
  *   often as it starts a process, and must not spread `process.env`.
  * - The background-job child (`processor-host.ts`) is the one exception: it
@@ -25,7 +25,6 @@ import { childProcessEnv, CHILD_ENV_WITHHELD_KEYS } from '@/lib/process/child-en
 import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
 
 const SCAN_ROOTS = ['lib', 'app', 'server']
-const ROOT_FILES = ['instrumentation.ts', 'instrumentation-node.ts']
 
 /** Full environment on purpose: the job child opens the databases. */
 const EXEMPT = new Set(['lib/background-jobs/host/processor-host.ts'])
@@ -49,7 +48,7 @@ const ENV_SPREAD = /\.\.\.\s*process\.env\b/
 /** Comments are stripped, so a mention in prose is not a call. */
 function sourceFiles() {
   return readSourceFiles({
-    roots: [...SCAN_ROOTS, ...ROOT_FILES],
+    roots: SCAN_ROOTS,
     extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'],
     includeTests: true,
     exclude: [/(^|\/)(dist|build|__tests__)\//, /\.test\.tsx?$/],

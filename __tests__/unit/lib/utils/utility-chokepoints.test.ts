@@ -13,7 +13,7 @@
  *    grown count fails (use the door), and a lower or gone count fails until
  *    the baseline is lowered in the same commit, so it only shrinks.
  *
- * Scanned: `lib app components hooks instrumentation.ts first-startup`, tests
+ * Scanned: `lib app server components hooks first-startup`, tests
  * left out, comments stripped. `lib/char-insert/`, `lib/slash-commands/`,
  * `lib/smart-typography/` and `lib/punctuation-lint/` may not import `@/lib/*`
  * (eslint.config.mjs), so they cannot use a door and are not scanned (§3).
@@ -24,7 +24,7 @@ import { compareWithBaseline, readSourceFiles, stripComments } from '../../../he
 const RULES = 'docs/developer/rules/platform.md, "Shared helpers (`lib/utils/`)"'
 
 const SCAN = {
-  roots: ['lib', 'app', 'server', 'components', 'hooks', 'instrumentation.ts', 'first-startup'],
+  roots: ['lib', 'app', 'server', 'components', 'hooks', 'first-startup'],
   exclude: ['lib/char-insert/', 'lib/slash-commands/', 'lib/smart-typography/', 'lib/punctuation-lint/'],
 }
 
@@ -586,7 +586,7 @@ describe('shared-helper gates', () => {
   it('scans the tree', () => {
     expect(FILES.length).toBeGreaterThan(2000)
     const rels = new Set(FILES.map((f) => f.rel))
-    for (const rel of ['lib/error-utils.ts', 'instrumentation.ts', 'components/chat/ToolMessage.tsx']) {
+    for (const rel of ['lib/error-utils.ts', 'server/main.ts', 'components/chat/ToolMessage.tsx']) {
       expect(rels.has(rel)).toBe(true)
     }
   })

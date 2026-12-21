@@ -20,9 +20,9 @@
  * builder, the server path throws {@link RepositoriesNotComposedError}. The job
  * child never needs one: it gets the repositories proxy.
  *
- * Migrations run in instrumentation.ts BEFORE the server starts accepting
- * requests, so data is always in the correct format; the wait below is a
- * safety check.
+ * Migrations run in start-up BEFORE the server's listener opens
+ * (`server/start.ts`), so data is always in the correct format; the wait
+ * below is a safety check.
  */
 
 import { logger } from '@/lib/logger';
@@ -84,9 +84,8 @@ export function provideRepositoryBuilder(builder: RepositoryBuilder): void {
 /**
  * Ensure migrations have completed before serving data
  *
- * With the new migration system, migrations run in instrumentation.ts
- * BEFORE the server starts accepting any requests. If migrations fail,
- * the process exits immediately.
+ * Migrations run in start-up BEFORE the server's listener opens. If
+ * migrations fail, the process exits immediately.
  */
 async function ensureMigrationsComplete(): Promise<void> {
   // Only check once per process
@@ -117,7 +116,7 @@ async function ensureMigrationsComplete(): Promise<void> {
       });
     } else {
       // Final fallback - proceed anyway since migrations likely completed in another process
-      logger.warn('In-memory migration wait timed out, proceeding (migrations likely completed in instrumentation)', {
+      logger.warn('In-memory migration wait timed out, proceeding (migrations likely completed in start-up)', {
         context: 'repository-factory.ensureMigrationsComplete',
         currentPhase: startupState.getPhase(),
       });

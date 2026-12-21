@@ -49,7 +49,6 @@ const SDK_DOOR_PATTERNS = [
 ]
 const SDK_DOOR_FILES = [
   ...['lib', 'app', 'components', 'server'].map((root) => `${root}/**/*.${LINTED}`),
-  'instrumentation.ts',
 ]
 
 
@@ -230,7 +229,6 @@ const eslintConfig = defineConfig([
       'hooks/**/*.ts',
       'hooks/**/*.tsx',
       'server/**/*.ts',
-      'instrumentation.ts',
       'first-startup/**/*.ts',
     ],
     rules: {

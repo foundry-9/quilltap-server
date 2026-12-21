@@ -21,7 +21,7 @@
  */
 const PRETTY_LABELS: Record<string, string> = {
   // ------------------------------------------------------------------------
-  // Subsystem milestones (emitted by instrumentation.ts and friends)
+  // Subsystem milestones (emitted by the start-up phases and friends)
   // ------------------------------------------------------------------------
   'subsystem:booting': 'Stoking the boilers',
   'subsystem:locked': 'Awaiting your passphrase',

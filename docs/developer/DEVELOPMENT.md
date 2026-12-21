@@ -148,12 +148,12 @@ quilltap/
 ├── Dockerfile                # Production Docker build
 ├── Dockerfile.ci             # CI Docker build
 ├── server/                   # The server (`npm run dev` runs server/main.ts)
-│   ├── main.ts               # Listener, lifecycle, WebSocket upgrades; hands pages to Next.js
+│   ├── main.ts               # Listener, lifecycle, start-up, WebSocket upgrades; hands pages to Next.js
+│   ├── start.ts              # The start order: Next prepares, start-up runs, upgrades, listen
 │   ├── load-env.ts           # First import of main.ts: loads .env* before any lib/ module
 │   ├── app.ts                # handleRequest: origin gate → router or pages → security headers → compression
 │   ├── http/                 # Router, generated route table, Node bridge, pages handler, headers, compression
 │   └── routes/               # The API: one route.ts per URL under /api (mostly v1/)
-├── instrumentation.ts        # Next.js instrumentation hook
 ├── jest.config.ts            # Jest unit test configuration
 ├── jest.integration.config.ts # Jest integration test configuration
 ├── tailwind.config.ts        # Tailwind CSS configuration
