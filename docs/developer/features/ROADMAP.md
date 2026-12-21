@@ -12,11 +12,11 @@ New planned work is filed as a GitHub issue with the Enhancement form. A design 
 
 ## Now
 
-Nothing is under way at present.
+- **Quilltap 5.0: a Vite-built Node server and an Angular front end.** The API, start-up and WebSockets move from Next.js to a plain Node server built by Vite, and the React front end is replaced by an Angular app with the same screens, wording and theme hooks. Nothing a user sees is meant to change. Designed in six files, starting at [v5-0.md](v5-0.md); 54 phases and lanes, none started. Until it ships, no new interface feature is added to the React app.
 
 ## Next
 
-- **Quilltap on phones and tablets** ([#710](https://github.com/foundry-9/quilltap-server/issues/710)). A phone shell for chatting and reading (one bar, a drawer, a tab switcher), every surface usable by touch on a tablet, and installing to the home screen. Designed in five files, starting at [mobile-web-ui.md](mobile-web-ui.md); twenty-seven phases, none started.
+- **Quilltap on phones and tablets** ([#710](https://github.com/foundry-9/quilltap-server/issues/710)). Follows 5.0, and is built in the Angular app; the specs were written against the React app and are re-read first. A phone shell for chatting and reading (one bar, a drawer, a tab switcher), every surface usable by touch on a tablet, and installing to the home screen. Designed in five files, starting at [mobile-web-ui.md](mobile-web-ui.md); twenty-seven phases, none started.
 
 ## Later
 

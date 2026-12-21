@@ -1,0 +1,203 @@
+# Quilltap 5.0: the runbook
+
+**Status:** Proposed 2026-12-21, written against `HEAD` = 1d9cf53c1 (4.21.0-dev.15). No row has landed.
+
+This is the order in which the [5.0 set](v5-0.md) is carried out. The four specs hold 54 phases and lanes; here they are one queue with three opening rows, each row with what it needs and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, starting a lane, checking work, when it stops and asks) is in the [`/port-5-0`](../../../.claude/commands/port-5-0.md) command.
+
+## 1. Starting the job
+
+In a session opened on this repository, run `/port-5-0`. It reads this file, finds the first open row, and posts the checkpoint for that row's stage: the rows it is about to run, the choices that come due in them, and the stops inside. Nothing changes until the owner answers. `/port-5-0 status` reports where the queue stands and changes nothing.
+
+Stages 0 to 3 are one coordinator working one row at a time on `main`, handing each row to a subagent and checking what comes back. Stage 4 is different: the coordinator starts cloud sessions, one per lane, each of which opens a pull request; the coordinator checks each pull request and the owner merges it. A session can end at any point; the next `/port-5-0` resumes from this ledger.
+
+## 2. Reading the queue
+
+**A row is one phase of one spec, or one lane.**
+
+| Prefix | Spec |
+|---|---|
+| R | this runbook (the opening rows) |
+| V | [The server leaves Next.js](v5-0-server.md) |
+| A | [The Angular app](v5-0-angular.md) |
+| L | [The surfaces](v5-0-surfaces.md) |
+| C | [Cutover](v5-0-cutover.md) |
+
+**The order rule.** The next row is the first row, reading down the queue, that is not done and whose Needs are all done. A row that is waiting on the owner is passed over and picked up when its wait ends. In stage 4, every lane whose Needs are done may run, up to the limit in [§5](#5-the-lanes-in-groups).
+
+**Flags.**
+
+| Flag | Meaning |
+|---|---|
+| `B` | Changes what a user, an API caller, a plugin author or someone running the server sees. It needs its changelog entry and, where a user sees it, help pages. |
+| `n` | Behaviour-neutral. The proof is the existing tests passing unedited, except where the phase names the tests it re-points. |
+| `H` | Has a step only the owner can take ([§6](#6-steps-only-the-owner-can-take)). |
+| `R` | Tied to a release. |
+| `!` | High risk, by the spec's own account. It gets a second review and the owner's look at the diff before it lands. |
+| `PR` | Lands as a pull request from a cloud session, merged by the owner. |
+
+**Done** is blank, or the date and the commit or pull request.
+
+## 3. The stages
+
+| # | Stage | Rows | Where it runs | Stops inside, besides the checkpoint and the commits |
+|---|---|---|---|---|
+| 0 | Opening | R0.1–R0.3 | `main` | the version change is the owner's commit |
+| 1 | The server leaves Next | V1–V4 | `main` | two high-risk rows (V3, V4) |
+| 2 | Vite, the package, Jest | V5–V8 | `main` | a spike that picks the dev mechanism (V5); a desktop-shell run (V6) |
+| 3 | The Angular foundation | A1–A8 | `main`, or pull requests beside stage 2 | one high-risk row (A7) |
+| 4 | The surfaces | L1–L32 | cloud sessions, one pull request each | the owner merges every pull request; a real conversation in the Angular Salon before L3 merges |
+| 5 | Cutover | C1–C6 | `main` | the audit's three owner steps; the owner's word before the deletion; the release |
+
+Stage 3 needs only V4. It may start as soon as stage 1 is done and run beside stage 2, as pull requests from cloud sessions, if the owner wants the time. Two jobs must not write the same files: stage 2 owns `server/`, `scripts/`, the build and Jest configuration; stage 3 owns `web/`, `angular.json` and the gates. `package.json` and `package-lock.json` are touched by both; the second to land rebases.
+
+## 4. The queue
+
+### Stage 0 — Opening
+
+| Row | What | Needs | Flags | Done |
+|---|---|---|---|---|
+| R0.1 | **The version.** `scripts/update_version.sh --set 5.0.0-dev.0`; the changelog's section heading becomes `5.0-dev` with the 4.21-dev entries kept under it. The first commit of the port. | — | `H` | |
+| R0.2 | **The freeze.** D16 becomes a rule in CLAUDE.md ("Rules for every task") and `docs/developer/rules/frontend.md`. [§9](#9-the-react-drift-list) opens. A check in `npm run lint` (`scripts/check-react-freeze.mjs`) fails when the working tree or the last commit touches `components/`, `hooks/`, `lib/hooks/` or non-API `app/` without a new line in §9. (The roadmap and #710's spec were updated when this set was written.) | R0.1 | `B` | |
+| R0.3 | **The donor.** `scripts/fetch-donor.sh` clones `foundry-9/quilltap-v5` at `c456013d8` into `.donor/`, which is added to `.gitignore`. Proof: it runs in a cloud session. If the session cannot reach the repository, stop: the owner decides between allowing it and committing the donor's `apps/web/src` under a folder that lint and the builds ignore. | R0.1 | `H` | |
+
+### Stage 1 — The server leaves Next
+
+| Row | What | Needs | Flags | Done |
+|---|---|---|---|---|
+| V1 | Web-standard handlers | R0.2 | `n` | |
+| V2 | The router and the bridge, not yet wired | V1 | `n` | |
+| V3 | The flip: `app/api` moves to `server/routes`; the server answers `/api` itself; `proxy.ts` goes | V2 | `B` `!` | |
+| V4 | Start-up moves out of `instrumentation.ts` | V3 | `!` | |
+
+### Stage 2 — Vite, the package, Jest
+
+| Row | What | Needs | Flags | Done |
+|---|---|---|---|---|
+| V5 | Vite: the spike, the dev runner, the production build | V4 | `!` | |
+| V6 | The package: tarball, Docker, CI, the start check | V5 | `H` `!` | |
+| V7 | Jest off `next/jest` | V1 | `n` | |
+| V8 | Rules and leftovers | V6, V7 | `n` | |
+
+### Stage 3 — The Angular foundation
+
+| Row | What | Needs | Flags | Done |
+|---|---|---|---|---|
+| A1 | The project, serving, `QUILLTAP_UI` | V4, R0.3 | `n` | |
+| A2 | Gates, `lanes.json`, the census | A1 | `n` | |
+| A3 | Data | A1 | `n` | |
+| A4 | Primitives, dialogs and feedback | A2, A3 | `n` | |
+| A5 | Start-up, unlock and first run | A4 | `n` | |
+| A6 | The workspace shell | A4 | `n` | |
+| A7 | The editor and Markdown | A4 | `!` | |
+| A8 | The end-to-end harness | A5, A6 | `n` | |
+
+A5 and A6 are flagged `n` because nothing a user sees changes while `QUILLTAP_UI` defaults to `react`.
+
+### Stage 4 — The surfaces
+
+Every lane needs A1 to A8. The Needs column lists lanes only. Every row is flagged `PR`.
+
+| Row | Surface | Size | Needs | Extra flags | Done |
+|---|---|---|---|---|---|
+| L1 | Home | S | — | | |
+| L2 | The chat list and New Chat | M | — | | |
+| L3 | The Salon: transcript, stream and composer | XL | — | `!` `H` | |
+| L4 | The Salon: participants and the room | L | L3 | | |
+| L5 | The Salon: announcements and the Staff | L | L3 | | |
+| L6 | The Salon: tools and agent runs | M | L3 | | |
+| L7 | The Salon: settings, history and housekeeping | L | L3 | | |
+| L8 | Document Mode | L | L18 | `!` | |
+| L9 | Terminals | S | — | | |
+| L10 | Aurora: the list and groups | M | — | | |
+| L11 | The character page | L | L18 | | |
+| L12 | New character and the generators | M | L18 | | |
+| L13 | The Wardrobe | L | L14 | | |
+| L14 | The item browser and the Inventory | M | — | | |
+| L15 | The Atlas | M | L14 | | |
+| L16 | Disguises | M | L14 | | |
+| L17 | Prospero | M | L18 | | |
+| L18 | The Library browser, Files and Photos | L | — | | |
+| L19 | The Scriptorium | M | L18 | | |
+| L20 | Scenarios and the Scenario Builder | M | L14 | | |
+| L21 | Settings: the page, the registry and appearance | M | — | | |
+| L22 | Settings: providers, profiles and plugins | L | L21 | | |
+| L23 | Settings: chat, memory, the Concierge and the system | XL | L21 | | |
+| L24 | Backup, restore, import and export | M | L21 | `!` | |
+| L25 | The setup wizard in Settings | M | L22 | | |
+| L26 | The Brahma Console | M | L6 | | |
+| L27 | Pascal's Workbench | L | L6 | | |
+| L28 | Calliope: specimens and the inspector | M | — | | |
+| L29 | Calliope's Atelier | L | L28 | | |
+| L30 | The Generate Image studio | S | — | | |
+| L31 | Help | M | L3 | | |
+| L32 | Search & Replace, Profile and About | S | — | | |
+
+L8 and L24 are flagged `!` because they write the user's files and restore the user's data.
+
+### Stage 5 — Cutover
+
+| Row | What | Needs | Flags | Done |
+|---|---|---|---|---|
+| C1 | The audit | every L row, V8 | `H` | |
+| C2 | The switch of default | C1 | `B` `H` | |
+| C3 | The deletion of React and Next | C2 and the owner's word | `B` `!` | |
+| C4 | The final package | C3 | `H` `!` | |
+| C5 | Documents | C3 | `n` | |
+| C6 | The release | C4, C5 | `H` `R` | |
+
+## 5. The lanes in groups
+
+At most **six** lanes run at once, unless the owner raises it at the stage 4 checkpoint. A slot that empties is filled by the next lane whose Needs are done, in this order:
+
+1. **First:** L3, L14, L18, L21 (seventeen other lanes need one of them), then L28 and L10.
+2. **Then, as their Needs land:** L4, L5, L6, L7 (after L3); L13, L15, L16, L20 (after L14); L8, L11, L12, L17, L19 (after L18); L22, L23, L24 (after L21).
+3. **Then:** L25 (after L22), L26, L27 (after L6), L29 (after L28), L31 (after L3).
+4. **Any free slot, any time:** L1, L2, L9, L30, L32.
+
+A lane that needs a shared piece spec 2 did not build opens a "foundation fix" pull request for it first ([spec 3](v5-0-surfaces.md#41-ownership)); the coordinator checks and the owner merges those ahead of lane pull requests.
+
+## 6. Steps only the owner can take
+
+| Row | Step |
+|---|---|
+| R0.1 | The commit that sets the version, on `main`. |
+| R0.3 | If a cloud session cannot fetch the donor: allow it, or choose to commit the donor. |
+| V6 | Run a locally built tarball in the desktop shell. |
+| L3 | Hold a real conversation in the Angular Salon on V4test before the merge. |
+| every L row | Merge the pull request. |
+| C1 | Restore the upgrade test instance to 4.20 and open it with 5.0; run the built tarball in the desktop shell; read the combined divergence list. |
+| C2 | Say when the Angular app has been the default for long enough. |
+| C4 | Run the final tarball in the desktop shell. |
+| C6 | The release checklist and the tag. |
+| any | Every commit on `main`, unless a standing instruction for the stage covers it; every push; every issue filed. |
+
+## 7. Releases
+
+- **No release is cut from `main` between 4.20 and 5.0.0.** Fixes to the released line go to `bugfix` as 4.20.x. A fix made on `bugfix` that touches the React UI is added to the drift list when it is merged forward.
+- Dev tags from `main` during the port build the tree as it is: React by default until C2. Whether to push one is the owner's call, as always.
+- 5.0.0 is released only after C5.
+
+## 8. Choices that come due, by stage
+
+The checkpoint of each stage asks these. The spec's choice is the recommendation; the owner can change any of them then.
+
+| Stage | Choice (spec section) |
+|---|---|
+| 1 | `app/api` moves to `server/routes` (spec 1 §8); the route table is generated; a response's own header wins; no body size limit; `CONTRACT_VERSION` stays 1 |
+| 2 | ES module output; one external list; the dev fallback, once V5's spike reports |
+| 3 | `web/` with one `package.json`; `QUILLTAP_UI`; shared CSS until C3; the editor's recorder; specs must pass on React to count |
+| 4 | Six lanes at once; the lane model; the group order |
+| 5 | How long C2 lasts; the mobile specs re-pointed and not rewritten |
+
+## 9. The React drift list
+
+Opened by R0.2. One line for every change to `components/`, `hooks/`, `lib/hooks/` or non-API `app/` after R0.2 lands: the date, the commit, the files, what it fixed, the lane that owns those files, and **carried** with the Angular commit or pull request once the Angular side has it. C1 requires every line to be carried. This section is deleted in C3.
+
+| Date | Commit | Files | What | Lane | Carried |
+|---|---|---|---|---|---|
+
+## 10. Log
+
+*Checkpoint answers, changed decisions, rows struck and why, and anything waiting on the owner, by date.*
+
+- 2026-12-21: the set was written. Seventeen decisions from the owner are in [the index](v5-0.md#decisions).

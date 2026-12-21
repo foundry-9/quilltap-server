@@ -1,6 +1,6 @@
 # Feature: Quilltap on phones and tablets — the mobile web interface
 
-**Status:** Designed 2026-12-16 for 4.20-dev or later. Not built. Tracked by [#710](https://github.com/foundry-9/quilltap-server/issues/710). The owner answered the four questions that shape it the same day; they are the first [decisions of record](#decisions-of-record). The choices made in writing it are listed after them, each with the phase it must be overruled before.
+**Status:** Designed 2026-12-16 for 4.20-dev or later. Not built. Tracked by [#710](https://github.com/foundry-9/quilltap-server/issues/710). The owner answered the four questions that shape it the same day; they are the first [decisions of record](#decisions-of-record). The choices made in writing it are listed after them, each with the phase it must be overruled before. **On 2026-12-21 the owner put this set behind [Quilltap 5.0](v5-0.md) (decision D9):** it is built in the Angular app after 5.0.0 ships. Everything below names React components, hooks and files; re-read it against the Angular app before starting, and treat the design as standing and the file names as stale.
 
 A phone or a tablet reaches Quilltap only as a web page in a browser. There is no native app and none is planned. This set of specs designs that web page for touch screens of every size:
 
