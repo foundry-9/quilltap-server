@@ -2,6 +2,12 @@
 
 Read before writing client code that fetches or mutates server state, adds a modal or a settings card, or builds a shared UI piece. Styling and themes are in [themes.md](themes.md). Part of the [rules index](README.md); the rules that apply to every task are in [CLAUDE.md](../../../CLAUDE.md).
 
+## The React freeze (5.0 port)
+
+**While the 5.0 port runs, the React UI takes fixes only, and every change to it is logged** (decision D16 in [v5-0.md](../features/v5-0.md#decisions)). The frozen paths are `components/`, `hooks/`, `lib/hooks/` and everything under `app/` except `app/api/`. No new UI feature lands there; a server feature ships its UI in the Angular app only. A fix may land, and the same change adds one row to the runbook's [React drift list](../features/v5-0-runbook.md#9-the-react-drift-list) (§9) so the Angular side carries it: the date, the commit (the short hash, or the commit's subject while it has none yet), the files, what it fixed, the lane that owns those files ([§4](../features/v5-0-runbook.md#4-the-queue), stage 4), and an empty **Carried** cell, filled with the Angular commit or pull request once that side has the fix. C1 requires every row to be carried. A fix made on `bugfix` that touches these paths gets its row when it is merged forward.
+
+`scripts/check-react-freeze.mjs`, at the end of the `npm run lint` chain (or run alone with `node scripts/check-react-freeze.mjs`), holds the log. It fails, naming the files, when the working tree (staged, unstaged and untracked files, against `HEAD`) changes a frozen path and the working-tree runbook has no more §9 rows than `HEAD`'s, or when the last commit (`HEAD` against its first parent) changed one and added no §9 row. A renamed or deleted file counts; editing a row (marking it carried) is not a new one. Where `HEAD` has no parent in the clone, the last-commit half is skipped with a note; CI's Lint job checks out two commits deep so it runs there, and on a pull request it judges the whole pull request (the merge commit against the base). Its pure parts are tested in `__tests__/unit/scripts/check-react-freeze.test.ts`. This section, the check and §9 are deleted at cutover (C3); a runbook without §9 makes the check fail until it is removed.
+
 ## Client data fetching (TanStack Query)
 
 Client server-state runs on **TanStack Query v5** (`@tanstack/react-query`); SWR is fully removed. `<QueryProvider>` (`components/providers/query-provider.tsx`) is the top-level provider.

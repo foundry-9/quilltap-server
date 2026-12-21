@@ -56,8 +56,8 @@ Stage 3 needs only V4. It may start as soon as stage 1 is done and run beside st
 
 | Row | What | Needs | Flags | Done |
 |---|---|---|---|---|
-| R0.1 | **The version.** `scripts/update_version.sh --set 5.0.0-dev.0`; the changelog's section heading becomes `5.0-dev` with the 4.21-dev entries kept under it. The first commit of the port. | — | `H` | 2026-12-21, the commit ending `(R0.1)` |
-| R0.2 | **The freeze.** D16 becomes a rule in CLAUDE.md ("Rules for every task") and `docs/developer/rules/frontend.md`. [§9](#9-the-react-drift-list) opens. A check in `npm run lint` (`scripts/check-react-freeze.mjs`) fails when the working tree or the last commit touches `components/`, `hooks/`, `lib/hooks/` or non-API `app/` without a new line in §9. (The roadmap and #710's spec were updated when this set was written.) | R0.1 | `B` | |
+| R0.1 | **The version.** `scripts/update_version.sh --set 5.0.0-dev.0`; the changelog's section heading becomes `5.0-dev` with the 4.21-dev entries kept under it. The first commit of the port. | — | `H` | 2026-12-21, d53551c42 |
+| R0.2 | **The freeze.** D16 becomes a rule in CLAUDE.md ("Rules for every task") and `docs/developer/rules/frontend.md`. [§9](#9-the-react-drift-list) opens. A check in `npm run lint` (`scripts/check-react-freeze.mjs`) fails when the working tree or the last commit touches `components/`, `hooks/`, `lib/hooks/` or non-API `app/` without a new line in §9. (The roadmap and #710's spec were updated when this set was written.) | R0.1 | `B` | 2026-12-21, the commit ending `(R0.2)` |
 | R0.3 | **The donor.** `scripts/fetch-donor.sh` clones `foundry-9/quilltap-v5` at `c456013d8` into `.donor/`, which is added to `.gitignore`. Proof: it runs in a cloud session. If the session cannot reach the repository, stop: the owner decides between allowing it and committing the donor's `apps/web/src` under a folder that lint and the builds ignore. | R0.1 | `H` | |
 
 ### Stage 1 — The server leaves Next

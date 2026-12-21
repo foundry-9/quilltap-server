@@ -32,8 +32,12 @@ jobs:
     name: Lint
     runs-on: ubuntu-latest
     steps:
+      # Depth 2 so check-react-freeze can diff HEAD against its first parent
+      # (on a pull request, the merge commit against the base: the whole PR).
       - name: Checkout code
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
 
       - uses: ./.github/actions/setup
       - name: Run the lint chain
