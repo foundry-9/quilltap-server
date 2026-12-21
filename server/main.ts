@@ -11,9 +11,22 @@
  * prepared and before the listener opens, in the order `server/start.ts`
  * holds; the unlock route runs it again after a locked start.
  *
- * Run by `npm run dev` and `npm start` through tsx, and bundled by
- * `scripts/build-standalone-overlay.mjs` for the standalone tree, where the
- * bootstrap `server.js` requires it.
+ * **Evaluated once per process.** In development `server/dev.mts` imports this
+ * file through Vite's module runner, once; in production it is the bundle's
+ * entry (`dist/server/main.mjs`, which the tarball's `server.js` imports). It
+ * claims itself with `claimOncePerProcess`, so a second evaluation throws
+ * rather than opening a second listener. What it imports statically (start-up,
+ * the lifecycle, Next) is the copy it started with for the life of the
+ * process; a change to one of the files `server/dev-restart.ts` lists restarts
+ * the development process instead.
+ *
+ * **The request path is reached through {@link loadApp} only**, a dynamic
+ * import of `server/app.ts` made for every request. Under the runner that
+ * import asks Vite each time whether `app.ts` or anything it imports changed
+ * on disk, and re-runs what did, so the next request is served by the new
+ * code; in the bundle it is an ordinary import that Node answers from its
+ * cache. The two WebSocket handlers are reached the same way, on each
+ * upgrade.
  */
 
 // First, before anything imports lib/: the .env files (server/load-env.ts).
@@ -31,9 +44,13 @@ import {
 
 import { resolveBindAddress } from '../lib/net/bind-address';
 import { runServerStartup } from '../lib/startup/run-phases';
-import { createAppRequestListener } from './app';
-import { createPagesHandler, type NextRequestHandler, type NodePagesHandler } from './http/pages';
+import type { NodeRequestListener } from './app';
+import { prepareStandaloneNextConfig } from './http/next-standalone';
+import type { NextRequestHandler } from './http/pages';
+import { claimOncePerProcess } from './once';
 import { startServer } from './start';
+
+claimOncePerProcess('server/main.ts');
 
 const dev = process.env.NODE_ENV !== 'production';
 // Loopback by default: Quilltap has no login, so listening on every interface
@@ -72,6 +89,21 @@ function logBindAddress(): void {
 
 const wss = new WebSocketServer({ noServer: true });
 
+/**
+ * `server/app.ts`, imported again for every request: the one way this file
+ * reaches the request path (see the file comment).
+ */
+function loadApp(): Promise<typeof import('./app')> {
+  return import('./app');
+}
+
+/**
+ * The bridge listener each copy of `server/app.ts` makes, kept per copy: one
+ * for the life of the process in production, a new one after `app.ts` or
+ * something it imports changes in development.
+ */
+const listeners = new WeakMap<object, NodeRequestListener>();
+
 async function main(): Promise<void> {
   // Stop signals and fatal errors go through one ordered shutdown: drain (this
   // server's in-flight requests, the job child's in-flight jobs), then close
@@ -85,8 +117,16 @@ async function main(): Promise<void> {
   // whose pages handler hands non-API paths to Next on the Node response.
   // Next's handler exists only after `next()` below; no request arrives
   // before `listen`, which comes after it and after start-up.
-  let pages: NodePagesHandler | null = null;
-  const listener = createAppRequestListener(() => pages);
+  let nextHandle: NextRequestHandler | null = null;
+  const listener: NodeRequestListener = async (req, res) => {
+    const appModule = await loadApp();
+    let appListener = listeners.get(appModule);
+    if (!appListener) {
+      appListener = appModule.createServerRequestListener(() => nextHandle);
+      listeners.set(appModule, appListener);
+    }
+    await appListener(req, res);
+  };
 
   // Create the HTTP server first so we can hand it to Next; this lets Next
   // attach its own upgrade listener (HMR, dev RSC) at prepare time rather
@@ -128,16 +168,20 @@ async function main(): Promise<void> {
     });
   }));
 
+  // In the standalone tree Next needs the configuration its build recorded.
+  if (!dev) prepareStandaloneNextConfig(process.cwd());
   const app = next({ dev, hostname, port, httpServer: server });
-  pages = createPagesHandler(app.getRequestHandler() as NextRequestHandler);
+  nextHandle = app.getRequestHandler() as NextRequestHandler;
 
   // Dispatch one upgrade to a lazily-loaded handler module.
   //
-  // The handlers are part of this module graph, so `lib/realtime/bus.ts` and
-  // `lib/terminal/pty-manager.ts` are the same copies the routes publish to;
-  // the standalone overlay bundles them into `server/main.js`. Loaded on the
-  // first upgrade, not at start: the terminal handler reaches the PTY
-  // manager and the repositories, which nothing before start-up may load.
+  // The handlers are imported on each upgrade, as `server/app.ts` is on each
+  // request, so a development save reaches them too. The bus and the PTY
+  // manager keep their state process-wide (`processSingleton` and
+  // `globalThis`), so a socket opened through one copy of a handler still
+  // hears what a route publishes through another. Never imported at start:
+  // the terminal handler reaches the PTY manager and the repositories, which
+  // nothing before start-up may load.
   const dispatchUpgrade = (
     label: string,
     req: IncomingMessage,

@@ -46,6 +46,7 @@ const PARENT_ONLY_METHODS: Record<string, string> = {
   'backgroundJobs.claimNextJob': "the parent's claim loop; the child proxy forbids it by name",
   'backgroundJobs.pause': 'the jobs route only; returns the row it changed',
   'backgroundJobs.resume': 'the jobs route only; returns the row it changed',
+  'backgroundJobs.returnToQueue': "the parent's processor, for a development restart of the job child; the child proxy forbids it by name",
   'characters.patchMetadata': 'the character PUT route only; returns the patched character',
   'characters.provisionOfficialStore': "restore and the repository's own create, both in the parent",
   'projects.provisionOfficialStore': "restore and the repository's own create, both in the parent",

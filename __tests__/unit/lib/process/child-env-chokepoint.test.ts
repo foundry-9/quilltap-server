@@ -6,8 +6,10 @@
  * - Every module in `lib/`, `app/` and `server/` that imports
  *   `child_process` or `node-pty` must call `childProcessEnv(` at least as
  *   often as it starts a process, and must not spread `process.env`.
- * - The background-job child (`processor-host.ts`) is the one exception: it
- *   opens the databases and is forked with the full environment on purpose.
+ * - Two exceptions start a process that is the server's own: the background-job
+ *   child (`processor-host.ts`), which opens the databases, and the development
+ *   server that `npm run dev`'s supervisor (`server/dev-supervisor.ts`) starts,
+ *   which is the server. Each gets the full environment on purpose.
  * - A module the npm CLI also runs (through the generated core bundle) cannot
  *   import this door, so it takes the environment as an argument. Each such
  *   module names its server caller, which must call `childProcessEnv(`.
@@ -26,8 +28,8 @@ import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
 
 const SCAN_ROOTS = ['lib', 'app', 'server']
 
-/** Full environment on purpose: the job child opens the databases. */
-const EXEMPT = new Set(['lib/background-jobs/host/processor-host.ts'])
+/** Full environment on purpose: the job child opens the databases; the supervisor starts the server itself. */
+const EXEMPT = new Set(['lib/background-jobs/host/processor-host.ts', 'server/dev-supervisor.ts'])
 
 /**
  * Takes the environment as an argument (it is in the CLI's core bundle, which

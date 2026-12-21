@@ -14,7 +14,7 @@
  * Plain .mjs on purpose: the release workflow runs this in a job that never
  * `npm ci`s (it only consumes pre-built artifacts), so anything needing tsx
  * would have to be fetched from the registry mid-release at an unpinned
- * version. Same reasoning as scripts/build-standalone-overlay.mjs.
+ * version. Same reasoning as scripts/stage-server-bundle.mjs.
  *
  * Usage:
  *   node scripts/build-standalone-tarball.mjs
@@ -81,7 +81,7 @@ if (!skipBuild) {
   console.log('==> Step 2/8: Building plugins');
   run('npm run build:plugins', 'Building plugins');
 
-  // Step 3: Build Next.js standalone
+  // Step 3: Build Next.js standalone (the pages; the server is step 5)
   //
   // --webpack is load-bearing, not a leftover. Turbopack copies externalized
   // natives into `.next/node_modules/<pkg>-<contenthash>/` and points requires
@@ -111,27 +111,25 @@ if (!existsSync(NEXT_STANDALONE)) {
 console.log('==> Step 4/8: Copying .next/standalone/ to staging');
 copyDir(`${NEXT_STANDALONE}/.`, STAGING_DIR);
 
-// Step 4.5: Overlay our custom server entry, terminal WS handler, and child
-// entry onto the staged standalone tree, then drop the bootstrap shim over
-// Next's auto-generated server.js. Single source of truth for esbuild flags
-// and the child's externals list lives in scripts/build-standalone-overlay.mjs
-// — the same script is invoked from the local Dockerfile and the CI release
-// workflow's build-app step, so the three call sites can't drift.
+// Step 5: Lay the server into the staged tree: `dist/server/` (the server and
+// the job child, built by `vite build --app`) and the bootstrap as
+// `server.js`, over Next's generated one. scripts/stage-server-bundle.mjs is
+// the one place that does it; the local Dockerfile and the CI release
+// workflow's build-app step run it too.
 //
-// Skip when the staged tree already carries overlay outputs. The CI release
-// workflow's build-app step runs the overlay against .next/standalone/ before
-// uploading the artifact; the build-standalone job that consumes it never runs
-// `npm ci`, so re-running esbuild here would fail to resolve project deps
-// (zod, yauzl, @quilltap/*). Local `next build` flows still hit the overlay
-// because Next doesn't produce server/main.js itself.
-const overlaySentinel = join(STAGING_DIR, 'server', 'main.js');
-if (existsSync(overlaySentinel)) {
-  console.log('==> Step 5/8: Overlay outputs already present in staged tree (skipping)');
+// Skip when the staged tree already carries the bundle. The CI release
+// workflow's build-app step builds and stages it into .next/standalone/
+// before uploading the artifact; the build-standalone job that consumes it
+// never runs `npm ci`, so it could not build the bundle here.
+const bundleSentinel = join(STAGING_DIR, 'dist', 'server', 'main.mjs');
+if (existsSync(bundleSentinel)) {
+  console.log('==> Step 5/8: Server bundle already present in staged tree (skipping)');
 } else {
-  console.log('==> Step 5/8: Overlaying custom server entries onto staged standalone tree');
+  console.log('==> Step 5/8: Building the server bundle and laying it into the staged tree');
+  if (!skipBuild) run('npx vite build --app', 'Building the server (vite build --app)');
   run(
-    `node "${join(PROJECT_ROOT, 'scripts', 'build-standalone-overlay.mjs')}" "${STAGING_DIR}"`,
-    'Running build-standalone-overlay.mjs against staging',
+    `node "${join(PROJECT_ROOT, 'scripts', 'stage-server-bundle.mjs')}" "${STAGING_DIR}"`,
+    'Running stage-server-bundle.mjs against staging',
   );
 }
 

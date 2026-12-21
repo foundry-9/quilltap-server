@@ -1,0 +1,88 @@
+{
+  "$comment": "What the server's production build (vite.config.mts) keeps external, and why: everything else is bundled. Read by vite.config.mts, next.config.js (outputFileTracingIncludes, so the standalone tree ships each package below with its whole closure) and __tests__/unit/config/server-externals.test.ts. An entry's `files` narrows what of it ships (default: every file). `closure` is every package the externals with `\"ship\": \"closure\"` need at run time (their `dependencies`, transitively); the test fails when an update changes it. docs/developer/features/v5-0-server.md §5.8.",
+  "external": [
+    {
+      "name": "better-sqlite3",
+      "ship": "closure",
+      "reason": "Native addon (the SQLCipher driver). The tarball strips it and the CLI or the Electron shell supplies the platform's build."
+    },
+    {
+      "name": "sharp",
+      "ship": "closure",
+      "reason": "Native addon; its binaries are the platform packages under @img/."
+    },
+    {
+      "name": "node-pty",
+      "ship": "closure",
+      "reason": "Native addon for terminals; ships its prebuilds and needs its spawn-helper beside them (server.js repairs it)."
+    },
+    {
+      "name": "@napi-rs/canvas",
+      "ship": "closure",
+      "reason": "Native canvas backend that pdfjs-dist loads for itself as its DOMMatrix polyfill (bug 178)."
+    },
+    {
+      "name": "pdfjs-dist",
+      "ship": "closure",
+      "reason": "Finds @napi-rs/canvas through createRequire(import.meta.url) and its worker beside its own files, so it must load from node_modules."
+    },
+    {
+      "name": "fontkit",
+      "ship": "closure",
+      "reason": "Its dependency unicode-properties reads data.trie through new URL('./data.trie', import.meta.url), which only works from its own folder."
+    },
+    {
+      "name": "wawoff2",
+      "ship": "closure",
+      "reason": "Loads its WebAssembly from its own folder."
+    },
+    {
+      "name": "@xterm/headless",
+      "ship": "closure",
+      "reason": "The server-side terminal emulator (lib/terminal/screen.ts). A CommonJS bundle whose named exports Node cannot detect and which has no default export, so no ES-module import of it works everywhere; it is loaded with nodeRequire from node_modules."
+    },
+    {
+      "name": "zod",
+      "ship": "closure",
+      "reason": "The plugin loader lends the host's copy to plugins from disk (lib/cli-core/plugins/load-module.ts), so the host must load the same file."
+    },
+    {
+      "name": "openai",
+      "ship": "closure",
+      "reason": "The host's copy of the plugin SDK (plugins/dist/_sdk/openai-compatible.js) requires it from the app's node_modules. No host code imports it. Only its CommonJS files and package.json files ship (3.6 MB of 35 MB; refactor-4-17-first-party-plugins.md §5.4).",
+      "files": [
+        "**/*.js",
+        "**/package.json"
+      ]
+    },
+    {
+      "name": "next",
+      "ship": "next-standalone",
+      "reason": "Renders the pages until the cutover (spec 4 C3); Next's own standalone output ships it."
+    }
+  ],
+  "closure": [
+    "@img/colour",
+    "@napi-rs/canvas",
+    "@xterm/headless",
+    "argparse",
+    "better-sqlite3",
+    "brotli",
+    "detect-libc",
+    "dfa",
+    "fflate",
+    "fontkit",
+    "node-addon-api",
+    "node-pty",
+    "openai",
+    "pdfjs-dist",
+    "restructure",
+    "semver",
+    "sharp",
+    "sprintf-js",
+    "unicode-properties",
+    "unicode-trie",
+    "wawoff2",
+    "zod"
+  ]
+}

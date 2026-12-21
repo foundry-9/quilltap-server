@@ -9,6 +9,7 @@
     "__tests__",
     "scripts",
     "out",
+    "dist",
     "**/__tests__/**",
     "**/__mocks__/**",
     "**/*.test.ts",

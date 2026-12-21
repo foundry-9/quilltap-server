@@ -43,6 +43,8 @@ interface Block {
   find?: (code: string) => Hit[]
   /** The door's own files: never counted. */
   homes?: readonly string[]
+  /** Roots scanned for this block beyond the shared ones (`SCAN`). */
+  extraRoots?: readonly string[]
   /** Files allowed to match, each with its reason. Each must still match. */
   allowed?: Readonly<Record<string, string>>
   /** A tolerant block's per-file counts. Absent: the block is strict. */
@@ -509,6 +511,21 @@ const BLOCKS: Block[] = [
     catches: ['function parseIPv4(host: string) {', 'const isNonPublicAddress = (a: string) => false'],
     passes: ["import { isNonPublicAddress } from '@/lib/net/ip-classifier'"],
   },
+  {
+    name: 'node-require',
+    door: "nodeRequire (lib/utils/node-require.ts) for a file on disk or an external package's own file; an import for anything else",
+    // v5-0-server.md §5.8: the server's source is ES modules (Vite's runner,
+    // the Rolldown bundle), where a bare `require` and `module` do not exist.
+    patterns: [/(?<![.\w$])require\s*(?:\(|\.(?:main|resolve|cache)\b)/, /\bcreateRequire\s*\(/],
+    homes: ['lib/utils/node-require.ts'],
+    // The migrations run in the server's process, from its bundle.
+    extraRoots: ['migrations'],
+    allowed: {
+      'lib/cli-core/plugins/templates/index.ts': "the source of a new plugin's test, inside a template string; it runs in the plugin's project",
+    },
+    catches: ["const { x } = require('./child-client')", 'if (require.main === module) {', "createRequire(import.meta.url)('../x.js')"],
+    passes: ["const v = nodeRequire('better-sqlite3/package.json')", 'nativeRequire(modulePath)', "const r = await import('./x')"],
+  },
 ]
 
 // ─── The scan ────────────────────────────────────────────────────────────────
@@ -518,7 +535,10 @@ const FILES = readSourceFiles(SCAN).map((f) => ({ rel: f.rel, code: stripComment
 function scan(block: Block): Map<string, Hit[]> {
   const homes = new Set(block.homes ?? [])
   const found = new Map<string, Hit[]>()
-  for (const { rel, code } of FILES) {
+  const extra = block.extraRoots
+    ? readSourceFiles({ roots: block.extraRoots }).map((f) => ({ rel: f.rel, code: stripComments(f.text) }))
+    : []
+  for (const { rel, code } of [...FILES, ...extra]) {
     if (homes.has(rel)) continue
     const hits = hitsOf(block, code)
     if (hits.length > 0) found.set(rel, hits)

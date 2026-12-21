@@ -60,6 +60,8 @@ const config: Config = {
   testPathIgnorePatterns: [
     '/node_modules/',
     '/.next/',
+    // The server's build output (vite build --app).
+    '<rootDir>/dist/',
     // Claude Code agent worktrees are full repo checkouts; their copies of the
     // suites must not run here. Skipped when jest itself runs inside a worktree.
     ...(isAgentWorktree ? [] : ['/\\.claude/']),
@@ -68,6 +70,7 @@ const config: Config = {
   ],
   modulePathIgnorePatterns: [
     '/.next/',
+    '<rootDir>/dist/',
     // Keeps worktree copies of packages/* and plugins/* out of the Haste map.
     ...(isAgentWorktree ? [] : ['/\\.claude/']),
     // The 5.0 port's donor checkout (scripts/fetch-donor.sh); deleted at cutover (C3).

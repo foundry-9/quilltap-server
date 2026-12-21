@@ -1,8 +1,7 @@
 {
-  "$comment": "Module-level mutable state in server code that stays out of processSingleton, each with its reason (docs/developer/features/complete/refactor-4-17-layering.md §5.4; \"Process-wide state\" in docs/developer/rules/platform.md). Reasons: constant-after-init (set once on first use, never changed after), memo-cache (a cache each copy may hold on its own and still answer correctly), job-child-only (loaded only in the forked job child, which has one copy of each module), already-process-wide (the object's state lives on globalThis already), per-copy-by-design (one per bundle copy is what the code means), owned-by:<spec file> (another spec decides it). Read by __tests__/unit/architecture/module-state.test.ts: an unlisted item fails, and so does an entry whose item is gone.",
+  "$comment": "Module-level mutable state and top-level side effects in server code (lib/ outside the ui layer, and server/) that stay out of processSingleton, each with its reason (docs/developer/features/complete/refactor-4-17-layering.md §5.4; \"Process-wide state\" in docs/developer/rules/platform.md). The development server runs a module again when it or something it imports changes, and the job child and tests load their own copies, so state kept at the top level of a module is one per copy and an effect there happens once per evaluation. Reasons: constant-after-init (set once on first use, never changed after), memo-cache (a cache each copy may hold on its own and still answer correctly), job-child-only (loaded only in the forked job child, which has one copy of each module), already-process-wide (the object's state lives on globalThis already, or an effect only replaces a process-wide entry under its own key), per-copy-by-design (one per copy is what the code means), owned-by:<spec file> (another spec decides it). entryFiles: whole files left out, each a process's entry point evaluated once in it: server/main.ts and server/dev.mts claim themselves (server/once.ts), the job child's entry and the dev supervisor are their processes' own entry. Read by __tests__/unit/architecture/module-state.test.ts: an unlisted item fails, and so does an entry whose item is gone.",
   "items": [
     { "file": "lib/api/request-url.ts", "name": "parsed", "reason": "memo-cache", "note": "A WeakMap from a request to its parsed URL; it lives as long as the request, and a miss re-parses." },
-    { "file": "lib/background-jobs/child/child-entry.ts", "name": "state", "reason": "job-child-only", "note": "The child's in-flight count and shutdown flags; the child's entry module." },
     { "file": "lib/background-jobs/child/child-repositories-proxy.ts", "name": "cachedProxyContainer", "reason": "job-child-only", "note": "The child's buffered repository proxy, built once." },
     { "file": "lib/background-jobs/child/host-rpc-client.ts", "name": "pending", "reason": "job-child-only", "note": "Host-RPC requests waiting for the parent's reply." },
     { "file": "lib/background-jobs/child/plugin-readiness.ts", "name": "done", "reason": "job-child-only", "note": "The child's plugin-readiness gate." },
@@ -11,8 +10,6 @@
     { "file": "lib/background-jobs/child/plugin-readiness.ts", "name": "settled", "reason": "job-child-only", "note": "The child's plugin-readiness gate." },
     { "file": "lib/chat/stream-frames.ts", "name": "ENCODER_PROFILES", "reason": "per-copy-by-design", "note": "Tags on TextEncoder objects; the call chain that makes an encoder is the one that encodes with it." },
     { "file": "lib/chat/stream-frames.ts", "name": "reportedKinds", "reason": "per-copy-by-design", "note": "Warn-once set for unknown frame kinds; a second copy warns once more." },
-    { "file": "lib/cli-core/plugins/load-module.ts", "name": "NodeModule", "reason": "constant-after-init", "note": "Node's module handle, set when the module is evaluated." },
-    { "file": "lib/cli-core/plugins/load-module.ts", "name": "nativeRequire", "reason": "constant-after-init", "note": "The bundler-proof require, set when the module is evaluated." },
     { "file": "lib/database/backends/sqlite/backend.ts", "name": "tableColumnCache", "reason": "memo-cache", "note": "Column names per connection; a miss re-reads." },
     { "file": "lib/database/backends/sqlite/child-client.ts", "name": "readonlyDatabase", "reason": "job-child-only", "note": "The child's read-only connection." },
     { "file": "lib/database/config.ts", "name": "cachedConfig", "reason": "memo-cache", "note": "The database config read from the environment; only tests reset or replace it." },
@@ -47,15 +44,25 @@
     { "file": "lib/plugins/system-prompt-registry.ts", "name": "systemPromptRegistry", "reason": "already-process-wide", "note": "Registry state on globalThis (globalStateKey)." },
     { "file": "lib/plugins/tool-registry.ts", "name": "toolRegistry", "reason": "already-process-wide", "note": "Registry state on globalThis (globalStateKey)." },
     { "file": "lib/repositories/dry-scope.ts", "name": "wrappedContainers", "reason": "memo-cache", "note": "The dry wrapper per repository container." },
+    { "file": "lib/repositories/factory.ts", "name": "provideRepositoryBuilder", "reason": "per-copy-by-design", "note": "Registers this copy's builder in the locator copy it imports; a reloaded factory registers again in the reloaded locator." },
     { "file": "lib/repositories/locator.ts", "name": "cachedRepositories", "reason": "per-copy-by-design", "note": "The repository container per copy; its locks are keyed locks, shared." },
+    { "file": "lib/repositories/locator.ts", "name": "childRepositories", "reason": "job-child-only", "note": "Set only by the job child's entry (provideChildRepositories); never set in the server." },
     { "file": "lib/repositories/locator.ts", "name": "migrationWaitComplete", "reason": "per-copy-by-design", "note": "A per-copy safety check that migrations finished; a copy checks once." },
     { "file": "lib/repositories/locator.ts", "name": "repositoryBuilder", "reason": "per-copy-by-design", "note": "Registered by the same copy's factory, so a copy builds its own container; a copy with no factory throws RepositoriesNotComposedError." },
     { "file": "lib/services/markdown-renderer.service.ts", "name": "cachedProcessors", "reason": "memo-cache", "note": "Two markdown processors, built on first use." },
+    { "file": "lib/startup/plugin-initialization.ts", "name": "setPluginReloadListener", "reason": "already-process-wide", "note": "Sets the 'job-child' listener in the plugin loader's processSingleton state; a second evaluation replaces it under the same key." },
     { "file": "lib/themes/convert-fonts.ts", "name": "encoder", "reason": "constant-after-init", "note": "The WOFF2 encoder, imported once." },
     { "file": "lib/themes/drafts/service.ts", "name": "servedCache", "reason": "memo-cache", "note": "A draft's served set, checked against the folder's file signature on every read." },
     { "file": "lib/themes/theme-registry.ts", "name": "themeRegistry", "reason": "already-process-wide", "note": "Registry state on globalThis (globalStateKey); its defaultPreview field is a memo." },
     { "file": "lib/tools/registry.ts", "name": "toolRegistry", "reason": "constant-after-init", "note": "Made on first use; nothing registers into it (getToolRegistry has no caller)." },
     { "file": "lib/validation/qtap-schema-validator.ts", "name": "cachedSchema", "reason": "constant-after-init", "note": "The custom-tool JSON schema, read once." },
-    { "file": "lib/validation/qtap-schema-validator.ts", "name": "cachedValidator", "reason": "constant-after-init", "note": "The compiled validator, built once." }
+    { "file": "lib/validation/qtap-schema-validator.ts", "name": "cachedValidator", "reason": "constant-after-init", "note": "The compiled validator, built once." },
+    { "file": "server/routes/v1/system/api-schema/route.ts", "name": "built", "reason": "memo-cache", "note": "The API schema built from the contract registry; a copy that has none builds it again." }
+  ],
+  "entryFiles": [
+    { "file": "lib/background-jobs/child/child-entry.ts", "reason": "job-child-only", "note": "The job child's entry: its in-flight state, its message listeners and its start-up run once in the child's own process." },
+    { "file": "server/dev-supervisor.ts", "reason": "process-entry", "note": "npm run dev's supervisor, a process of its own that serves nothing: its restart state and signal handlers." },
+    { "file": "server/dev.mts", "reason": "once-per-process", "note": "The development server's entry; claims itself with claimOncePerProcess." },
+    { "file": "server/main.ts", "reason": "once-per-process", "note": "The composition root (the listener, the WebSocket server, the lifecycle handlers, start-up); claims itself with claimOncePerProcess." }
   ]
 }

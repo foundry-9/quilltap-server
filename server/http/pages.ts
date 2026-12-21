@@ -13,7 +13,11 @@
  * runs, so a header Next sets itself replaces ours: a response's own header
  * wins, as it does on the API. This replaces `next.config.js` `headers()`.
  *
- * Design: docs/developer/features/v5-0-server.md §5.5 (last paragraph).
+ * **The standalone tree.** In production `server/main.ts` calls
+ * `prepareStandaloneNextConfig` (`server/http/next-standalone.ts`) before it
+ * creates Next.
+ *
+ * Design: docs/developer/features/v5-0-server.md §5.5 (last paragraph), §5.8.
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http';

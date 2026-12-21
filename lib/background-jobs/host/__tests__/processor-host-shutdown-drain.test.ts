@@ -19,8 +19,8 @@ import {
 import { abandonInFlightJobs, stopDispatcher, handleChildJobResult, settlePostCommitWork } from '../job-dispatcher';
 
 const mockFork = jest.fn();
-jest.mock('node:module', () => ({
-  createRequire: () => () => ({ fork: (...args: unknown[]) => mockFork(...args) }),
+jest.mock('child_process', () => ({
+  fork: (...args: unknown[]) => mockFork(...args),
 }));
 jest.mock('../job-dispatcher', () => ({
   startDispatcher: jest.fn(),
@@ -41,12 +41,6 @@ jest.mock('@/lib/agent-runs/registry', () => ({
   applyChildAgentRun: jest.fn(),
   resetChildAgentRuns: jest.fn(),
 }));
-jest.mock('fs', () => ({
-  __esModule: true,
-  default: { existsSync: () => true },
-  existsSync: () => true,
-}));
-
 type FakeChild = EventEmitter & { killed: boolean; send: jest.Mock; kill: jest.Mock };
 
 function fakeChild(): FakeChild {

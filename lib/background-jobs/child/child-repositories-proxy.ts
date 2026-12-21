@@ -1372,6 +1372,7 @@ const FORBIDDEN_METHODS: Set<string> = new Set([
   'backgroundJobs.markFailed',
   'backgroundJobs.resetAllProcessingJobs',
   'backgroundJobs.resetStuckJobs',
+  'backgroundJobs.returnToQueue',
   'backgroundJobs.setPriorityForIds',
 ]);
 

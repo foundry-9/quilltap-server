@@ -24,10 +24,6 @@ jest.mock('@/lib/database/repositories', () => ({
   getRepositories: jest.fn(),
 }))
 
-jest.mock('@/lib/background-jobs/child/child-repositories-proxy', () => ({
-  getChildRepositoriesProxy: jest.fn(),
-}))
-
 jest.mock('@/lib/startup/startup-state', () => ({
   startupState: {
     areMigrationsComplete: jest.fn(),
@@ -64,12 +60,9 @@ function load(withFactory: boolean): Loaded {
   return loaded as Loaded
 }
 
-/**
- * The locator requires the child proxy when it is first asked, after
- * `isolateModules` has returned, so the call reaches the main registry's mock.
- */
+/** What the job child's entry registers: the repositories proxy, here a stand-in. */
 function childProxyMock(): jest.Mock {
-  return jest.requireMock('@/lib/background-jobs/child/child-repositories-proxy').getChildRepositoriesProxy
+  return jest.fn()
 }
 
 class FakeRepo {
@@ -91,7 +84,6 @@ const savedChildFlag = process.env.QUILLTAP_JOB_CHILD
 
 beforeEach(() => {
   delete process.env.QUILLTAP_JOB_CHILD
-  childProxyMock().mockReset()
 })
 
 afterAll(() => {
@@ -167,12 +159,13 @@ describe('the dry scope', () => {
 })
 
 describe('in the job child', () => {
-  it('hands back the repositories proxy, with no builder needed', () => {
+  it('hands back the registered repositories proxy, with no builder needed', () => {
     process.env.QUILLTAP_JOB_CHILD = '1'
     const { locator, buildDatabaseRepos } = load(false)
     const childProxy = childProxyMock()
     const proxy = fakeContainer()
     childProxy.mockReturnValue(proxy)
+    locator.provideChildRepositories(childProxy)
 
     expect(locator.getRepositories()).toBe(proxy)
     expect(locator.getRepositories()).toBe(proxy)
@@ -182,13 +175,23 @@ describe('in the job child', () => {
 
   it('prefers the proxy over a registered builder', () => {
     process.env.QUILLTAP_JOB_CHILD = '1'
-    const { locator, buildDatabaseRepos } = load(true)
+    const { locator, factory, buildDatabaseRepos } = load(true)
     const childProxy = childProxyMock()
     const proxy = fakeContainer()
     childProxy.mockReturnValue(proxy)
+    // The child's entry registers it through the factory, which re-exports it.
+    factory!.provideChildRepositories(childProxy)
 
     expect(locator.getRepositories()).toBe(proxy)
     expect(childProxy).toHaveBeenCalledTimes(1)
+    expect(buildDatabaseRepos).not.toHaveBeenCalled()
+  })
+
+  it('throws when the child asks before its entry registered the proxy', () => {
+    process.env.QUILLTAP_JOB_CHILD = '1'
+    const { locator, buildDatabaseRepos } = load(true)
+
+    expect(() => locator.getRepositories()).toThrow(locator.ChildRepositoriesNotProvidedError)
     expect(buildDatabaseRepos).not.toHaveBeenCalled()
   })
 })

@@ -439,7 +439,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
   private async logIgnoredOutcome(
     id: string,
     attempts: number | undefined,
-    outcome: 'completion' | 'failure',
+    outcome: 'completion' | 'failure' | 'return to the queue',
   ): Promise<void> {
     const collection = await this.getCollection();
     const current = await collection.findOne({ id } as TypedQueryFilter<BackgroundJob>);
@@ -559,6 +559,47 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
         return validated;
       },
       'Error marking job as failed',
+      { jobId: id }
+    );
+  }
+
+  /**
+   * Put a claimed job back in the queue as if it had never been claimed:
+   * PENDING, with the attempt its claim counted taken back, and no error,
+   * backoff or failure recorded. Only for a job the processor took away from
+   * a child for its own reasons (a development restart for a code change),
+   * never for one that failed or was cut off by a stop, a crash or shutdown,
+   * which go through {@link markFailed}.
+   *
+   * Compare-and-set like {@link markCompleted}: only a row still PROCESSING
+   * on the claimed `attempts` is changed.
+   */
+  async returnToQueue(id: string, attempts: number): Promise<BackgroundJob | null> {
+    return this.safeQuery(
+      async () => {
+        const collection = await this.getCollection();
+        const now = this.getCurrentTimestamp();
+
+        const updated = await collection.findOneAndUpdate(
+          claimedFilter(id, attempts),
+          { $set: { status: 'PENDING', attempts: Math.max(0, attempts - 1), updatedAt: now } },
+          { returnDocument: 'after' }
+        );
+
+        if (!updated) {
+          await this.logIgnoredOutcome(id, attempts, 'return to the queue');
+          return null;
+        }
+
+        const validated = this.validate(updated);
+        logger.info('Background job returned to the queue', {
+          jobId: id,
+          type: validated.type,
+          attempts: validated.attempts,
+        });
+        return validated;
+      },
+      'Error returning job to the queue',
       { jobId: id }
     );
   }

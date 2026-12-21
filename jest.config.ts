@@ -73,6 +73,8 @@ const shared: Config = {
   testPathIgnorePatterns: [
     '/node_modules/',
     '/.next/',
+    // The server's build output (vite build --app).
+    '<rootDir>/dist/',
     String.raw`\.integration\.test\.[jt]sx?$`,
     // Claude Code agent worktrees are full repo checkouts; their duplicated
     // test files must not be picked up (and their packages/plugins would
@@ -85,6 +87,7 @@ const shared: Config = {
   ],
   modulePathIgnorePatterns: [
     '/.next/',
+    '<rootDir>/dist/',
     // Exclude Claude Code agent worktrees so their copies of packages/* and
     // plugins/* don't register as duplicate Haste modules ("looked up in the
     // Haste module map ... several different files") and break unrelated suites.

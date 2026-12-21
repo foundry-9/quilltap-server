@@ -81,6 +81,7 @@ out
 
 # Nuxt.js build / generate output
 .nuxt
+# Build output, the server's included (vite build --app -> dist/server/)
 dist
 
 # Gatsby files

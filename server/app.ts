@@ -27,12 +27,15 @@ import { logger } from '@/lib/logger';
 
 import { compressResponse } from './http/compression';
 import { createNodeRequestListener } from './http/node-bridge';
-import type { NodePagesHandler } from './http/pages';
+import { createPagesHandler, type NextRequestHandler, type NodePagesHandler } from './http/pages';
 import { ROUTE_TABLE } from './http/route-table.generated';
 import { createRouter, type Router } from './http/router';
 import { withSecurityHeaders } from './http/security-headers';
 
 const log = logger.child({ module: 'server-app' });
+
+/** An `http.Server` request listener over `handleRequest`. */
+export type NodeRequestListener = ReturnType<typeof createNodeRequestListener>;
 
 /** What answers a request that is not under `/api/`. */
 export type PagesHandler = (request: Request) => Promise<Response>;
@@ -95,7 +98,7 @@ export async function handleRequest(request: Request, options: HandleRequestOpti
 export function createAppRequestListener(
   pages: () => NodePagesHandler | null,
   router?: Router,
-): ReturnType<typeof createNodeRequestListener> {
+): NodeRequestListener {
   return createNodeRequestListener((request, node) =>
     handleRequest(request, {
       router,
@@ -106,4 +109,26 @@ export function createAppRequestListener(
       },
     }),
   );
+}
+
+/**
+ * The listener `server/main.ts` serves with: {@link createAppRequestListener}
+ * with the pages handler made here, over Next's own request handler, which
+ * `nextHandle()` gives once `next()` exists. Made here and not in
+ * `server/main.ts` so that each copy of this module, and so each development
+ * reload of it, uses the pages handler and security headers it was loaded
+ * with.
+ */
+export function createServerRequestListener(nextHandle: () => NextRequestHandler | null): NodeRequestListener {
+  let wrapped: NextRequestHandler | null = null;
+  let pages: NodePagesHandler | null = null;
+  return createAppRequestListener(() => {
+    const handle = nextHandle();
+    if (!handle) return null;
+    if (handle !== wrapped) {
+      wrapped = handle;
+      pages = createPagesHandler(handle);
+    }
+    return pages;
+  });
 }

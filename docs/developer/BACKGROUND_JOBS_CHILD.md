@@ -25,7 +25,7 @@ The parent owns the only read-write SQLite connections (main, mount index, LLM l
 
 ### Am I the job child?
 
-Code asks through `lib/process/runtime.ts`, never by reading the variable itself. The parent forks the child with `{ ...process.env, ...jobChildEnvironment() }` (`host/processor-host.ts`), which sets `QUILLTAP_JOB_CHILD=1`; after that:
+Code asks through `lib/process/runtime.ts`, never by reading the variable itself. The parent forks the child with `{ ...process.env, ...jobChildEnvironment() }` (`host/processor-host.ts`), which sets `QUILLTAP_JOB_CHILD=1`. What it forks is `jobChildEntry()`'s answer, the one place that decides it: in production (`NODE_ENV=production`) the bundle `vite build --app` writes, `dist/server/child-entry.mjs`, under plain Node; otherwise the TypeScript source, `lib/background-jobs/child/child-entry.ts`, with `execArgv: ['--import', 'tsx']`. The child's entry registers the repositories proxy with the locator (`provideChildRepositories`) before anything asks for a repository, so the proxy never enters the server's module graph. After that:
 
 | Question | Function |
 |---|---|
@@ -298,7 +298,11 @@ The child itself exits only on an error the server would not survive either: its
 
 ## Dev hot-reload
 
-The Next.js dev server reloads the module graph; if the host module re-evaluates, it could try to spawn a second child. The host caches its `ChildProcess` reference on `globalThis` (the same trick used by the dev-only repository singleton) so a single child survives module reloads.
+The development server (`server/dev.mts`) re-evaluates a changed module in place; if the host module re-evaluates, it could try to spawn a second child. The host keeps its `ChildProcess` reference and the dispatcher state on `globalThis`, so a single child survives module reloads.
+
+The child itself loaded its own copy of the code when it was forked, which the server's reload does not reach. So in development a saved change to source the child can load restarts it. `server/dev.mts` watches through Vite's watcher, gathers saves under `lib/` and `migrations/` for half a second, keeps those `jobChildMayLoad` accepts (`server/dev-job-child-source.ts`: everything but the layer map's `ui` layer, which nothing the child imports can reach; `__tests__/unit/server/dev-job-child-source.test.ts` walks the child's import graph to hold that), and calls `restartJobChildForCodeChange()`.
+
+**A restart for a code change costs no job anything.** It stops the claim loop and waits, with no time limit, until the child has no job in flight and the parent has applied their results; only then does it stop the idle child (the Stop Queue drain, with nothing to drain) and fork a new one, which restarts the dispatcher. Anything still tracked when the child goes is handed back by `returnInFlightJobsToQueue` (`host/job-dispatcher.ts`): `backgroundJobs.returnToQueue` puts the row back to `PENDING` with the claim's attempt taken back, records no error and no backoff, and no autonomous-turn failure reconciliation runs. That path is for this restart only; Stop Queue, a crash, a lock and shutdown keep `abandonInFlightJobs` and its failure path. Saves made during a restart are gathered into one more restart after it. A stop, lock, shutdown or crash that begins while it waits takes over, and the restart forks nothing. Nothing restarts the child when none is running or the processor is stopped, suspended or shutting down. A job that never finishes holds the old child, and the old code, until the server restarts.
 
 ## Cache invalidation flow
 
