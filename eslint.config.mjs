@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { defineConfig } from 'eslint/config'
 import nextVitals from 'eslint-config-next/core-web-vitals'
 import pluginQuery from '@tanstack/eslint-plugin-query'
+import angular from 'angular-eslint'
 import quilltapPlugin from './eslint-quilltap-plugin.js'
 
 // ── The layer map ──────────────────────────────────────────────────────────
@@ -148,6 +149,36 @@ function generatedLayerBlocks() {
   return blocks
 }
 
+// ── The Angular app (web/; 5.0 port, spec 2 §5.1) ──────────────────────────
+// angular-eslint for the app's TypeScript, and its template rules (the
+// accessibility set included) for the inline templates, which the processor
+// hands to ESLint as `*.html` files of their own. Selectors are prefixed `qt`.
+// A web/ file runs in the browser: the Node globals are type-visible there
+// only because shared `lib/` types name them (web/tsconfig.app.json), so
+// using one is refused here.
+const NODE_GLOBALS = ['process', 'Buffer', 'require', 'module', '__dirname', '__filename', 'global', 'setImmediate']
+const angularBlocks = [
+  {
+    name: 'quilltap/web: angular-eslint',
+    files: ['web/**/*.ts'],
+    extends: [...angular.configs.tsRecommended],
+    processor: angular.processInlineTemplates,
+    rules: {
+      '@angular-eslint/component-selector': ['error', { type: 'element', prefix: 'qt', style: 'kebab-case' }],
+      '@angular-eslint/directive-selector': ['error', { type: 'attribute', prefix: 'qt', style: 'camelCase' }],
+      'no-restricted-globals': [
+        'error',
+        ...NODE_GLOBALS.map((name) => ({ name, message: 'web/ runs in the browser: no Node globals.' })),
+      ],
+    },
+  },
+  {
+    name: 'quilltap/web: angular-eslint templates',
+    files: ['web/**/*.html'],
+    extends: [...angular.configs.templateRecommended, ...angular.configs.templateAccessibility],
+  },
+]
+
 const eslintConfig = defineConfig([
   ...nextVitals,
   // TanStack Query lint guardrails (exhaustive-deps, no-rest-destructuring, …)
@@ -169,6 +200,8 @@ const eslintConfig = defineConfig([
       '.claude/**',
       // The 5.0 port's donor checkout (scripts/fetch-donor.sh): another repository, read only.
       '.donor/**',
+      // The Angular CLI's build cache (ng build, ng serve, ng test).
+      '.angular/**',
       // Bundled plugin JavaScript files (source is in TypeScript)
       'plugins/dist/**/*.js',
       // PDF.js worker file (third-party, copied from node_modules)
@@ -258,6 +291,7 @@ const eslintConfig = defineConfig([
   // The layer map, before the stricter lib/char-insert and lib/smart-typography
   // blocks below so their rules keep winning for their files.
   ...generatedLayerBlocks(),
+  ...angularBlocks,
   {
     // Tier B of the composer character-insertion engine — emoji (Layer 2.0e)
     // and Unicode (Layer 2.0u) as two dataset profiles over one implementation.

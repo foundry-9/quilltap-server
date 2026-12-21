@@ -43,6 +43,7 @@
     ".next",
     "packages",
     "plugins",
+    "web",
     "__tests__",
     "scripts",
     "out"

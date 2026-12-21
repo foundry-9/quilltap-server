@@ -19,7 +19,6 @@
 // First, before anything imports lib/: the .env files (server/load-env.ts).
 import { loadedEnvFiles } from './load-env';
 import { createServer, type IncomingMessage } from 'node:http';
-import next from 'next';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { Duplex } from 'node:stream';
 import { logger } from '../lib/logger';
@@ -32,7 +31,7 @@ import {
 import { resolveBindAddress } from '../lib/net/bind-address';
 import { runServerStartup } from '../lib/startup/run-phases';
 import { createAppRequestListener } from './app';
-import { createPagesHandler, type NextRequestHandler, type NodePagesHandler } from './http/pages';
+import { createUiPages, type NodePagesHandler } from './http/pages';
 import { startServer } from './start';
 
 const dev = process.env.NODE_ENV !== 'production';
@@ -128,8 +127,10 @@ async function main(): Promise<void> {
     });
   }));
 
-  const app = next({ dev, hostname, port, httpServer: server });
-  pages = createPagesHandler(app.getRequestHandler() as NextRequestHandler);
+  // QUILLTAP_UI chooses what answers the pages: Next (React), or the Angular
+  // app's build or dev server (server/http/pages.ts).
+  const ui = await createUiPages({ dev, hostname, port, server });
+  pages = ui.handler;
 
   // Dispatch one upgrade to a lazily-loaded handler module.
   //
@@ -205,7 +206,9 @@ async function main(): Promise<void> {
       // upgrade listener, which it attaches to this same server on first request.
       // Returning without destroying lets that listener take over. Both branches
       // above are anchored regexes for exactly that reason — a loose match would
-      // swallow Next's HMR socket.
+      // swallow Next's HMR socket. With QUILLTAP_UI=angular there is no Next:
+      // the UI takes what is left (the dev server's reload socket) or ends it.
+      ui.upgrade?.(req, socket, head);
     });
   };
 
@@ -213,7 +216,7 @@ async function main(): Promise<void> {
   // A start-up that must not serve exits from inside its phase or rejects
   // here, and the listener never opens.
   await startServer({
-    prepareNext: () => app.prepare(),
+    prepareNext: ui.prepare,
     runStartup: runServerStartup,
     attachUpgrades,
     listen: () => {

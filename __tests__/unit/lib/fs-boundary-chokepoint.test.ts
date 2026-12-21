@@ -140,6 +140,9 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/tools/almanack/phase1-premises.ts',
   'lib/tools/almanack/phase2-machinery.ts',
   'lib/tools/handlers/self-inventory/builders.ts',
+
+  // ── The Angular app's build, served as static files (5.0 port) ───────────
+  'server/http/static.ts', // lists the build once at start and streams a listed file; no request path is joined to a directory
 ])
 
 function findFsImporters(): string[] {

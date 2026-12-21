@@ -22,8 +22,10 @@
     "build:next": "npm run build:plugins && next build",
     "build:standalone": "node scripts/build-standalone-tarball.mjs",
     "build:plugins": "tsx scripts/build-plugins.ts",
+    "build:web": "ng build",
     "dev": "tsx server/main.ts",
     "dev:next": "next dev --turbopack",
+    "dev:web": "ng serve",
     "generate:schemas": "tsx scripts/generate-plugin-manifest-schema.ts",
     "generate:icon-css": "tsx scripts/generate-icon-css.ts",
     "generate:api-reference": "tsx scripts/generate-api-reference.ts",
@@ -47,16 +49,21 @@
     "start": "NODE_ENV=production tsx server/main.ts",
     "start:docker": "tsx scripts/start-quilltap-docker.ts",
     "stop:docker": "docker stop quilltap && docker rm quilltap",
-    "test": "cross-env LOG_LEVEL=error npm run test:all",
+    "test": "cross-env LOG_LEVEL=error npm run test:all && npm run test:web",
     "test:all": "cross-env LOG_LEVEL=error node --no-sparkplug node_modules/jest/bin/jest.js && cross-env LOG_LEVEL=error node --no-sparkplug node_modules/jest/bin/jest.js --config jest.integration.config.ts",
     "test:coverage": "node scripts/test-coverage-sharded.mjs",
     "test:integration": "cross-env LOG_LEVEL=error node --no-sparkplug node_modules/jest/bin/jest.js --config jest.integration.config.ts",
     "test:unit": "cross-env NODE_ENV=test LOG_LEVEL=error node --no-sparkplug node_modules/jest/bin/jest.js",
     "test:watch": "node --no-sparkplug node_modules/jest/bin/jest.js --watch",
+    "test:web": "ng test --watch=false",
     "typecheck:tests": "node scripts/typecheck-tests.mjs",
     "update:version": "./scripts/update_version.sh"
   },
   "dependencies": {
+    "@angular/common": "^22.3.4",
+    "@angular/compiler": "^22.3.4",
+    "@angular/core": "^22.3.4",
+    "@angular/platform-browser": "^22.3.4",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
@@ -73,6 +80,7 @@
     "@lexical/table": "^0.54.0",
     "@mermaid-js/plugin-hand-drawn": "^13.0.0",
     "@next/env": "^16.5.3",
+    "@tanstack/angular-query": "^5.108.9",
     "@tanstack/react-query": "^5.108.9",
     "@tanstack/react-query-devtools": "^5.108.9",
     "@tanstack/react-virtual": "^3.15.4",
@@ -111,10 +119,12 @@
     "remark-parse": "^11.0.0",
     "remark-rehype": "^11.1.2",
     "remark-smartypants": "^3.1.0",
+    "rxjs": "^7.8.2",
     "semver": "^7.8.6",
     "sharp": "^0.35.6",
     "svg2roughjs": "^3.2.3",
     "tar": "^8.1.10",
+    "tslib": "^2.9.1",
     "unified": "^11.0.5",
     "wawoff2": "2.0.1",
     "ws": "^8.23.4",
@@ -123,6 +133,9 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@angular/build": "^22.3.2",
+    "@angular/cli": "^22.3.2",
+    "@angular/compiler-cli": "^22.3.4",
     "@anthropic-ai/sdk": "^1.23.0",
     "@jest/globals": "^30.3.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
@@ -141,6 +154,7 @@
     "@types/semver": "^7.8.0",
     "@types/ws": "^8.18.2",
     "@types/yauzl": "^3.4.0",
+    "angular-eslint": "^22.8.0",
     "autoprefixer": "^10.7.1",
     "cross-env": "^10.1.0",
     "emojibase-data": "^18.0.0",
@@ -152,10 +166,12 @@
     "jest-environment-jsdom": "^30.5.2",
     "jest-fetch-mock": "^4.2.0",
     "js-tiktoken": "^1.0.21",
+    "jsdom": "^31.3.0",
     "tailwindcss": "^4.2.2",
     "tsup": "^9.0.0",
     "tsx": "^4.23.16",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
   },
   "overrides": {
     "glob": "^14.0.6",
@@ -182,6 +198,8 @@
     "fsevents": true,
     "node-pty": true,
     "@parcel/watcher": true,
-    "better-sqlite3-multiple-ciphers": false
+    "better-sqlite3-multiple-ciphers": false,
+    "lmdb": false,
+    "msgpackr-extract": false
   }
 }

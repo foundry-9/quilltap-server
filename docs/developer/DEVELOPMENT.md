@@ -223,12 +223,57 @@ nested-path drops, skipped non-existent paths, and the Windows refusal).
 
 ### Running with the Desktop App (Electron)
 
+#### The Angular app (5.0 port)
+
+The Angular app that replaces the React UI at 5.0 lives in `web/` (`angular.json` is at the repository root; there is one `package.json`). Until the cutover the React app is the default, and `QUILLTAP_UI` chooses which one the server answers pages with. The browser always talks to the Node server, never to the Angular dev server, so there is one origin and nothing to configure on the Angular side.
+
+```bash
+# Development: two processes. The Angular dev server (ng serve, 127.0.0.1:4200)...
+npm run dev:web
+
+# ...and Quilltap, which proxies every non-API request and the reload socket to it
+QUILLTAP_UI=angular npm run dev
+
+# Production: build the app to dist/web, then serve the build as static files
+npm run build:web
+QUILLTAP_UI=angular npm start
+
+# The app's unit specs (Vitest through ng test); web/**/*.spec.ts beside each file
+npm run test:web
+```
+
+| Variable | Meaning |
+|---|---|
+| `QUILLTAP_UI` | `react` (the default; Next renders the pages) or `angular`. Any other value stops the server at start. Read once, at start (`createUiPages`, `server/http/pages.ts`). |
+| `QUILLTAP_NG_DEV_URL` | Where `ng serve` listens, for `QUILLTAP_UI=angular` in development. Default `http://127.0.0.1:4200`. |
+
+- With `QUILLTAP_UI=angular` and `NODE_ENV=production`, the server looks for the build's `index.html` in `web/` (the release package's layout) and then `dist/web/` (a checkout, where `ng build` writes it), and will not start without one. The files are listed once at start, so run `npm run build:web` before starting, and restart after a rebuild.
+- If the dev server is not running, a page request answers 502 and says how to start it.
+- The two UIs cannot run against one instance from two servers at once: the instance lock refuses the second. Stop one server before starting the other, or give each its own `QUILLTAP_DATA_DIR`.
+- `ng build` type-checks the app and its templates (`strictTemplates`); `npx tsc` and Jest leave `web/` alone, and `npm run lint` lints it with `angular-eslint`. The rules are in [rules/frontend.md](rules/frontend.md#the-angular-app-50-port).
+
+The local preview entry for the Angular app on the V4test scratch instance goes in `.claude/launch.json` (untracked, so each machine adds it). Copy the existing `quilltap-v4test` entry (port 3005), which already points at V4test, and change the name, the port and the UI; the instance, and however that entry names it, stay as they are. Start `npm run dev:web` first, and stop `quilltap-v4test` before starting this one (one server per instance).
+
+```json
+{
+  "name": "quilltap-v4test-angular",
+  "runtimeExecutable": "npm",
+  "runtimeArgs": ["run", "dev"],
+  "port": 3006,
+  "env": {
+    "QUILLTAP_UI": "angular",
+    "PORT": "3006",
+    "QUILLTAP_DATA_DIR": "<V4test's directory, as the quilltap-v4test entry gives it>"
+  }
+}
+```
+
 The Quilltap desktop app (Electron shell) lives in a separate repository. This repo produces a standalone tarball that the Electron shell consumes. See `npm run build:standalone` for details.
 
 ### Testing
 
 ```bash
-# Run all tests (unit + integration)
+# Run all tests (unit + integration, then the Angular app's specs)
 npm test
 
 # Run unit tests only
@@ -242,6 +287,9 @@ npm run test:watch
 
 # Run tests with coverage
 npm run test:coverage
+
+# Run the Angular app's unit specs (web/, Vitest through ng test)
+npm run test:web
 ```
 
 ### Type Checking

@@ -65,6 +65,8 @@ const config: Config = {
     ...(isAgentWorktree ? [] : ['/\\.claude/']),
     // The 5.0 port's donor checkout (scripts/fetch-donor.sh); deleted at cutover (C3).
     '/\\.donor/',
+    // The Angular app (5.0 port): its specs run under Vitest through `ng test` (npm run test:web).
+    '<rootDir>/web/',
   ],
   modulePathIgnorePatterns: [
     '/.next/',

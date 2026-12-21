@@ -140,6 +140,7 @@ Read before changing a schema, writing a migration, adding or changing a backgro
 Read before writing client code that fetches or mutates server state, adds a modal or a settings card, changes first-run setup, or builds a shared UI piece. Styling and themes are in [themes.md](themes.md).
 
 - The React freeze (5.0 port)
+- The Angular app (5.0 port): `web/`, `angular.json`, `npm run build:web`, `npm run test:web`
 - Client data fetching (TanStack Query)
 - Workspace tab views
 - Workspace tab titles
@@ -185,7 +186,7 @@ Read before adding a dependency or native module, changing the build, the standa
 - Start-up phases: `SERVER_STARTUP_PHASES` (`lib/startup/phases/`), `runStartupPhases`, `runServerStartup`
 - Shared helpers (`lib/utils/`): `createKeyedLock`, `createSingleFlight`, `createCache`, `writeFileAtomic` (`lib/files/`), `getErrorMessage` and `toError` (`lib/error-utils.ts`), `sleepSync`
 - The CLI's generated bundles
-- Next.js 16 and the server: `server/main.ts`, `handleRequest` (`server/app.ts`), `server/http/pages.ts`
+- Next.js 16 and the server: `server/main.ts`, `handleRequest` (`server/app.ts`), `server/http/pages.ts`; choosing the UI: `QUILLTAP_UI`, `createUiPages`
 - Plugin on/off state
 - Plugin loading
 
