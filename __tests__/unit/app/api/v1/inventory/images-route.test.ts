@@ -42,11 +42,10 @@ jest.mock('@/lib/photos/save-image-response', () => ({ savedImageResponse: jest.
 jest.mock('@/lib/photos/photo-album-options', () => ({ listAllPhotoAlbumOptions: jest.fn() }))
 jest.mock('@/lib/mount-index/character-vault', () => ({ getArchivedCharacterVaultMountPointIds: jest.fn(async () => new Set()) }))
 
-import { NextRequest } from 'next/server'
 import { POST } from '@/app/api/v1/inventory/[itemId]/images/route'
 import { generateInventoryItemImage } from '@/lib/inventory/item-image-generation'
 
-type Handler = (req: NextRequest, ctx: unknown, params: unknown) => Promise<Response>
+type Handler = (req: Request, ctx: unknown, params: unknown) => Promise<Response>
 // The new picture is read from its link and meta (refactor 4.17 Phase 8).
 const ctx = {
   user: { id: 'user-1' },
@@ -57,7 +56,7 @@ const ctx = {
 }
 const generate = (body: string) =>
   (POST as unknown as Handler)(
-    new NextRequest('http://localhost/x?action=generate&scope=general', { method: 'POST', body, headers: { 'content-type': 'application/json' } }),
+    new Request('http://localhost/x?action=generate&scope=general', { method: 'POST', body, headers: { 'content-type': 'application/json' } }),
     ctx,
     { itemId: 'item-1' },
   )

@@ -23,7 +23,6 @@ jest.mock('@/lib/startup/startup-state', () => ({
   },
 }))
 
-import { NextRequest } from 'next/server'
 import { API, type ApiPath } from '@/lib/api/contract'
 import { checkDeclaredAction } from '@/lib/api/contract/check'
 import type { RouteSpec, VerbSpec } from '@/lib/api/contract/define'
@@ -97,7 +96,7 @@ describe('the routes that used to run their default for any action', () => {
   it('POST /api/v1/tags?action=zzz is a 400 and creates no tag', async () => {
     const { POST } = await import('@/app/api/v1/tags/route')
     const response = await POST(
-      new NextRequest('http://localhost/api/v1/tags?action=zzz', { method: 'POST', body: JSON.stringify({ name: 'Merge' }) })
+      new Request('http://localhost/api/v1/tags?action=zzz', { method: 'POST', body: JSON.stringify({ name: 'Merge' }) })
     )
     expect(response.status).toBe(400)
     await expect(response.json()).resolves.toEqual({ error: 'Unknown action: zzz', availableActions: [] })
@@ -108,7 +107,7 @@ describe('the routes that used to run their default for any action', () => {
   it('PUT /api/v1/memories/m1?action=zzz is a 400 and updates nothing', async () => {
     const { PUT } = await import('@/app/api/v1/memories/[id]/route')
     const response = await PUT(
-      new NextRequest('http://localhost/api/v1/memories/m1?action=zzz', { method: 'PUT', body: JSON.stringify({ content: 'x' }) }),
+      new Request('http://localhost/api/v1/memories/m1?action=zzz', { method: 'PUT', body: JSON.stringify({ content: 'x' }) }),
       { params: Promise.resolve({ id: 'm1' }) }
     )
     expect(response.status).toBe(400)
@@ -119,7 +118,7 @@ describe('the routes that used to run their default for any action', () => {
 
   it('POST /api/v1/system/backup?action=zzz is a 400 and writes no backup', async () => {
     const { POST } = await import('@/app/api/v1/system/backup/route')
-    const response = await POST(new NextRequest('http://localhost/api/v1/system/backup?action=zzz', { method: 'POST' }))
+    const response = await POST(new Request('http://localhost/api/v1/system/backup?action=zzz', { method: 'POST' }))
     expect(response.status).toBe(400)
     await expect(response.json()).resolves.toEqual({ error: 'Unknown action: zzz', availableActions: [] })
     expect(getRepositoriesSafe).not.toHaveBeenCalled()

@@ -4,7 +4,7 @@
  * GET /api/v1/help-docs/[id] - Get a single help document with content
  */
 
-import { NextRequest } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { successResponse, notFound, serverError } from '@/lib/api/responses';
@@ -24,9 +24,9 @@ function extractDocumentId(pathname: string): string {
 /**
  * GET /api/v1/help-docs/[id] - Get a single help document with content
  */
-export const GET = createContextHandler(async (request: NextRequest, _context: RequestContext) => {
+export const GET = createContextHandler(async (request: Request, _context: RequestContext) => {
   try {
-    const docId = extractDocumentId(request.nextUrl.pathname);
+    const docId = extractDocumentId(requestUrl(request).pathname);
 
     const helpSearch = getHelpSearch();
     if (!helpSearch.isLoaded()) {

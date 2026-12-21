@@ -5,7 +5,6 @@
  * that with 409 and the refusal's own message, not a generic 500.
  */
 
-import { NextRequest } from 'next/server'
 import { handlePost } from '@/app/api/v1/characters/[id]/handlers/post'
 import { runCharacterRename } from '@/lib/services/character-rename.service'
 import { ReplaceInProgressError } from '@/lib/search-replace/run-lock'
@@ -21,7 +20,7 @@ jest.mock('@/lib/services/character-rename.service', () => ({
 const CHAR_ID = '00000000-0000-4000-8000-000000000001'
 
 function renameReq(body: Record<string, unknown>) {
-  return new NextRequest(`http://localhost/api/v1/characters/${CHAR_ID}?action=rename`, {
+  return new Request(`http://localhost/api/v1/characters/${CHAR_ID}?action=rename`, {
     method: 'POST',
     body: JSON.stringify(body),
     headers: { 'content-type': 'application/json' },

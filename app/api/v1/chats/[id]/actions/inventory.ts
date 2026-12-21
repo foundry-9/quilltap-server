@@ -15,9 +15,8 @@
  * `inventoryErrorResponse`.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { notFound, successResponse } from '@/lib/api/responses';
+import { notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
 import {
   chatInventoryEquipSchema,
@@ -39,7 +38,7 @@ import { inventoryErrorResponse, withInventoryErrors } from '@/lib/inventory/rou
 const OPERATOR = (userId: string) => inventoryChangeContext(userId, 'operator');
 
 /** GET ?action=inventory */
-export async function handleGetInventory(chatId: string, { repos }: RequestContext): Promise<NextResponse> {
+export async function handleGetInventory(chatId: string, { repos }: RequestContext): Promise<ApiResponse> {
   const chat = await loadEquipChat(repos, chatId);
   if (!chat) return notFound('Chat');
   const cast = seatedCharacterIds(chat);
@@ -66,11 +65,11 @@ export async function handleGetInventory(chatId: string, { repos }: RequestConte
 
 /** POST ?action=inventory-equip / inventory-unequip */
 export const handleInventoryEquip = withInventoryErrors(async (
-  req: NextRequest,
+  req: Request,
   chatId: string,
   { repos, user }: RequestContext,
   mode: 'equip' | 'unequip',
-): Promise<NextResponse> => {
+): Promise<ApiResponse> => {
   const body = chatInventoryEquipSchema.parse(await req.json());
   const chat = await loadEquipChat(repos, chatId);
   if (!chat) return notFound('Chat');
@@ -83,10 +82,10 @@ export const handleInventoryEquip = withInventoryErrors(async (
 
 /** POST ?action=inventory-reset-defaults */
 export async function handleInventoryResetDefaults(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   { repos, user }: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = chatInventoryResetSchema.parse(await req.json());
   const chat = await loadEquipChat(repos, chatId);
   if (!chat) return notFound('Chat');
@@ -100,10 +99,10 @@ export async function handleInventoryResetDefaults(
 
 /** POST ?action=inventory-give */
 export const handleInventoryGive = withInventoryErrors(async (
-  req: NextRequest,
+  req: Request,
   chatId: string,
   { repos, user }: RequestContext,
-): Promise<NextResponse> => {
+): Promise<ApiResponse> => {
   const body = chatInventoryGiveSchema.parse(await req.json());
   const chat = await loadEquipChat(repos, chatId);
   if (!chat) return notFound('Chat');

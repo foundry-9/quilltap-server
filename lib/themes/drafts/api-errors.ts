@@ -5,8 +5,7 @@
  * @module lib/themes/drafts/api-errors
  */
 
-import type { NextResponse } from 'next/server';
-import { badRequest, conflict, errorResponse, notFound, type ErrorResponse } from '@/lib/api/responses';
+import { badRequest, conflict, errorResponse, notFound, type ErrorResponse, type ApiResponse } from '@/lib/api/responses';
 import {
   DraftFileInUseError,
   DraftManifestInvalidError,
@@ -24,7 +23,7 @@ import { ThemeDraftStoreUnavailableError } from './store';
 import { DraftUploadRefusedError } from './uploads';
 
 /** The response for a known drafts error, or null to let it fall through to a 500. */
-export function draftErrorResponse(error: unknown): NextResponse<ErrorResponse> | null {
+export function draftErrorResponse(error: unknown): ApiResponse<ErrorResponse> | null {
   if (error instanceof ThemeDraftNotFoundError) return notFound('Theme draft');
   if (error instanceof DraftRevisionConflictError) {
     return errorResponse(error.message, 409, { details: { currentRevision: error.currentRevision } });

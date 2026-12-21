@@ -5,11 +5,10 @@
  * POST /api/v1/chats/[id]?action=rng
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { rngRequestSchema } from '@/lib/api/contract/schemas/chats';
 import { randomUUID } from 'node:crypto';
 import { logger } from '@/lib/logger';
-import { badRequest } from '@/lib/api/responses';
+import { badRequest, type ApiResponse } from '@/lib/api/responses';
 import { executeRngTool, formatRngResults, type RngToolContext } from '@/lib/tools/handlers/rng-handler';
 import type { RequestContext } from '@/lib/api/middleware';
 
@@ -17,10 +16,10 @@ import type { RequestContext } from '@/lib/api/middleware';
  * Execute RNG and add result as a message to the chat
  */
 export async function handleRng(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   { user, repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const validated = rngRequestSchema.parse(body);
 
@@ -78,7 +77,7 @@ export async function handleRng(
 
   // Preview mode: return result without creating message
   if (validated.preview) {
-    return NextResponse.json({
+    return Response.json({
       success: true,
       preview: true,
       result: {
@@ -128,7 +127,7 @@ export async function handleRng(
     results: result.results,
   });
 
-  return NextResponse.json({
+  return Response.json({
     success: true,
     message: toolResultMessage,
     result: {

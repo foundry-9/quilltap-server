@@ -3,7 +3,6 @@
  * hash is already stored, through the one content lookup. Reads only.
  */
 import { describe, expect, it, jest, beforeEach } from '@jest/globals';
-import type { NextRequest } from 'next/server';
 
 jest.mock('@/lib/logger', () => ({
   logger: { error: jest.fn(), info: jest.fn(), warn: jest.fn(), debug: jest.fn() },
@@ -13,8 +12,8 @@ import { handleFindBySha256 } from '@/app/api/v1/files/actions/find-by-sha256';
 
 const SHA = 'ab'.repeat(32);
 
-function request(query: string): NextRequest {
-  return { nextUrl: new URL(`http://localhost/api/v1/files?action=find-by-sha256${query}`) } as unknown as NextRequest;
+function request(query: string): Request {
+  return { url: `http://localhost/api/v1/files?action=find-by-sha256${query}` } as unknown as Request;
 }
 
 describe('files find-by-sha256 action', () => {

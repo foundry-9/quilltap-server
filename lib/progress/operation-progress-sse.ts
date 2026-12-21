@@ -12,7 +12,6 @@
  * @module lib/progress/operation-progress-sse
  */
 
-import type { NextRequest, NextResponse } from 'next/server';
 import { sseStreamResponse } from '@/lib/services/chat-message/request-helpers';
 import { safeEnqueue, safeClose } from '@/lib/services/chat-message/streaming.service';
 import { subscribeOperationProgress, type BaseProgressEvent } from './operation-progress';
@@ -34,8 +33,8 @@ function isTerminal(event: BaseProgressEvent): boolean {
  */
 export function operationProgressSseResponse<E extends BaseProgressEvent>(
   id: string,
-  req: NextRequest,
-): NextResponse {
+  req: Request,
+): Response {
   const encoder = new TextEncoder();
   let unsubscribe: (() => void) | null = null;
   let keepAlive: ReturnType<typeof setInterval> | null = null;

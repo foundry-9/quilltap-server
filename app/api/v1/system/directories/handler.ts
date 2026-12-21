@@ -9,7 +9,6 @@
  *   Lists subdirectories of the user's home directory (the instance root under Docker).
  */
 
-import { NextRequest } from 'next/server';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import * as os from 'os';
@@ -19,7 +18,7 @@ import { getBaseDataDir, isDockerEnvironment } from '@/lib/paths';
 import { toError } from '@/lib/error-utils';
 
 /** List the subdirectories of `?path=` (default: the home directory, or the instance root in Docker). */
-export async function handleListDirectory(req: NextRequest) {
+export async function handleListDirectory(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
     // In the Docker image the user has no home directory, and the only paths

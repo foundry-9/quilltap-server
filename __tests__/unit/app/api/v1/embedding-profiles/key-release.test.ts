@@ -28,7 +28,7 @@ const mockRepos = createMockRepositoryContainer() as any
 
 function itemReq(body: unknown) {
   const url = `http://localhost/api/v1/embedding-profiles/${PROFILE_ID}`
-  return { url, nextUrl: new URL(url), method: 'PUT', headers: new Headers(), json: async () => body } as any
+  return { url, method: 'PUT', headers: new Headers(), json: async () => body } as any
 }
 
 const itemCtx = { params: Promise.resolve({ id: PROFILE_ID }) }

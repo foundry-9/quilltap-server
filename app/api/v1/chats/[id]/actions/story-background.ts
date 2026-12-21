@@ -5,9 +5,8 @@
  * POST /api/v1/chats/[id]?action=regenerate-background - Queue regeneration of story background
  */
 
-import { NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
+import { badRequest, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { resolveStoredFile, storedFileUrl } from '@/lib/files/stored-file-ref';
 import { storedFileNameOf } from '@/lib/files/stored-file-records';
 import { enqueueStoryBackgroundGeneration } from '@/lib/background-jobs/queue-service';
@@ -26,7 +25,7 @@ import { getErrorMessage, toError } from '@/lib/error-utils';
 export async function handleGetStoryBackground(
   chatId: string,
   ctx: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { repos } = ctx;
 
   try {
@@ -89,7 +88,7 @@ export async function handleRegenerateBackground(
      */
     excludeImageProfileIds?: string[];
   } = {}
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { repos } = ctx;
   const forceUncensored = options.forceUncensored === true;
   const excludeImageProfileIds = forceUncensored ? options.excludeImageProfileIds ?? [] : [];

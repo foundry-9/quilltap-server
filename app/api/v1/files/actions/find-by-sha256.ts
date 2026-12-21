@@ -7,17 +7,17 @@
  * learns whether, and where, it is already here. Reads only.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import type { RequestContext } from '@/lib/api/middleware';
-import { serverError, successResponse, validationError } from '@/lib/api/responses';
+import { serverError, successResponse, validationError, type ApiResponse } from '@/lib/api/responses';
 import { findBySha256Query } from '@/lib/api/contract/schemas/files';
 import type { StoredContentMatch, StoredContentMatchesResponse } from '@/lib/api/contract/responses/files';
 import { findStoredFilesBySha256 } from '@/lib/files/stored-file-records';
 import { logger } from '@/lib/logger';
 import { toError } from '@/lib/error-utils';
 
-export async function handleFindBySha256(request: NextRequest, ctx: RequestContext): Promise<NextResponse> {
-  const parsed = findBySha256Query.safeParse({ sha256: request.nextUrl.searchParams.get('sha256') ?? '' });
+export async function handleFindBySha256(request: Request, ctx: RequestContext): Promise<ApiResponse> {
+  const parsed = findBySha256Query.safeParse({ sha256: requestUrl(request).searchParams.get('sha256') ?? '' });
   if (!parsed.success) {
     return validationError(parsed.error);
   }

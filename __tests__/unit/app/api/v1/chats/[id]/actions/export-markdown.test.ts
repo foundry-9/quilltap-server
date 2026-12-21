@@ -106,8 +106,8 @@ describe('handleExportMarkdown', () => {
       'attachment; filename="A Night Out_transcript.md"'
     );
     expect(res.headers.get('Cache-Control')).toBe('no-store');
-    // Non-JSON NextResponse bodies are readable directly under the test runtime.
-    expect(res.body).toBe('# Transcript\n');
+    // The body is a real stream; read it as text.
+    expect(await res.text()).toBe('# Transcript\n');
   });
 
   it('RFC 5987-encodes a non-ASCII transcript filename', async () => {

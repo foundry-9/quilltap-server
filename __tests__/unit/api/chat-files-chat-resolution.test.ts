@@ -50,7 +50,7 @@ const RETIRED_ROW_ID = '66666666-6666-4666-8666-666666666666'
 
 function request(method: 'DELETE' | 'POST', id = LINK_ID, action?: string, body?: unknown): any {
   const url = `http://localhost/api/v1/chat-files/${id}${action ? `?action=${action}` : ''}`
-  return { url, nextUrl: new URL(url), method, json: async () => body }
+  return { url, method, json: async () => body }
 }
 
 const routeCtx = (id = LINK_ID) => ({ params: Promise.resolve({ id }) }) as any
@@ -119,7 +119,7 @@ describe('chat-files: which subject is the chat (#524)', () => {
     expect((await refused.json()).details).toEqual({ code: 'FILE_HAS_ASSOCIATIONS', associations })
 
     const url = `http://localhost/api/v1/chat-files/${LINK_ID}?dissociate=true`
-    const res: any = await DELETE({ url, nextUrl: new URL(url), method: 'DELETE' } as any, routeCtx())
+    const res: any = await DELETE({ url, method: 'DELETE' } as any, routeCtx())
     expect(res.status).toBe(200)
     expect(mockDeleteStoredFile).toHaveBeenLastCalledWith(LINK_ID, { dissociate: true }, mockCtx.repos)
   })

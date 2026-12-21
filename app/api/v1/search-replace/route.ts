@@ -13,7 +13,7 @@
  * POST /api/v1/search-replace?action=global-stop     - Ask the running replace to stop before its next record
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { withCollectionActionDispatch } from '@/lib/api/middleware/actions';
 import { executeSearchReplace, getSearchReplacePreview } from '@/lib/search-replace/search-replace-service';
@@ -26,7 +26,7 @@ import { getGlobalReplaceStatus, requestGlobalReplaceStop } from '@/lib/search-r
 import { REPLACE_TARGET_IDS } from '@/lib/search-replace/targets';
 import { GLOBAL_REPLACE_MAX_TEXT_LENGTH, type GlobalReplaceProgressEvent } from '@/lib/search-replace/types';
 import { operationProgressSseResponse } from '@/lib/progress/operation-progress-sse';
-import { badRequest, conflict } from '@/lib/api/responses';
+import { badRequest, conflict, type ApiResponse } from '@/lib/api/responses';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { API } from '@/lib/api/contract';
@@ -50,9 +50,9 @@ const searchReplaceSchema = z.object({
  * Execute a search/replace operation
  */
 async function handleExecute(
-  request: NextRequest,
+  request: Request,
   ctx: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   logger.info('POST /api/v1/search-replace?action=execute - Executing search/replace');
 
   // Parse and validate request body
@@ -82,7 +82,7 @@ async function handleExecute(
 
   logger.info('Search-replace execution complete', result);
 
-  return NextResponse.json(result);
+  return Response.json(result);
 }
 
 /**
@@ -90,9 +90,9 @@ async function handleExecute(
  * Get preview counts for a search/replace operation
  */
 async function handlePreview(
-  request: NextRequest,
+  request: Request,
   ctx: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   // Parse and validate request body
   const body = await request.json();
   const parseResult = searchReplaceSchema.safeParse(body);
@@ -111,7 +111,7 @@ async function handlePreview(
     validatedRequest
   );
 
-  return NextResponse.json(preview);
+  return Response.json(preview);
 }
 
 // The Library's global tool. Strict: an unknown field, an unknown class or a
@@ -140,15 +140,15 @@ const globalReplaceSchema = z
  * Count what a replace would change in each class. Writes nothing.
  */
 async function handleGlobalPreview(
-  request: NextRequest,
+  request: Request,
   ctx: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = globalReplaceSchema.parse(await request.json());
   logger.debug('POST /api/v1/search-replace?action=global-preview', {
     searchTextLength: body.searchText.length,
     classes: body.targets.length,
   });
-  return NextResponse.json(await previewGlobalReplace(body, ctx.user.id));
+  return Response.json(await previewGlobalReplace(body, ctx.user.id));
 }
 
 /**
@@ -157,9 +157,9 @@ async function handleGlobalPreview(
  * progress travels on the side channel below, under the body's `progressId`.
  */
 async function handleGlobalExecute(
-  request: NextRequest,
+  request: Request,
   ctx: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = globalReplaceSchema.parse(await request.json());
   logger.info('POST /api/v1/search-replace?action=global-execute', {
     searchTextLength: body.searchText.length,
@@ -168,7 +168,7 @@ async function handleGlobalExecute(
     tracked: !!body.progressId,
   });
   try {
-    return NextResponse.json(await executeGlobalReplace(body, ctx.user.id));
+    return Response.json(await executeGlobalReplace(body, ctx.user.id));
   } catch (error) {
     if (error instanceof ReplaceInProgressError) {
       logger.info('Refused a search and replace: one is already running');
@@ -183,8 +183,8 @@ async function handleGlobalExecute(
  * The progress side channel of a running replace. The bus buffers per id, so
  * a reader that attaches late replays what it missed.
  */
-async function handleGlobalProgress(request: NextRequest): Promise<NextResponse> {
-  const id = request.nextUrl.searchParams.get('id');
+async function handleGlobalProgress(request: Request): Promise<ApiResponse> {
+  const id = requestUrl(request).searchParams.get('id');
   if (!id || !z.uuid().safeParse(id).success) {
     return badRequest('Missing progress id');
   }
@@ -199,7 +199,7 @@ async function handleGlobalProgress(request: NextRequest): Promise<NextResponse>
  * What replace is running (so a reloaded page can re-attach to its progress
  * by `progressId`), and how the last one ended (#441).
  */
-async function handleGlobalStatus(): Promise<NextResponse> {
+async function handleGlobalStatus(): Promise<ApiResponse> {
   const status = getGlobalReplaceStatus();
   logger.debug('GET /api/v1/search-replace?action=global-status', {
     running: status.running !== null,
@@ -207,7 +207,7 @@ async function handleGlobalStatus(): Promise<NextResponse> {
     last: status.last?.outcome ?? null,
     scopedRuns: status.scopedRuns,
   });
-  return NextResponse.json(status);
+  return Response.json(status);
 }
 
 /**
@@ -215,12 +215,12 @@ async function handleGlobalStatus(): Promise<NextResponse> {
  * Ask the running replace to stop before its next record. What it has
  * already rewritten stays rewritten. 409 when nothing is running.
  */
-async function handleGlobalStop(): Promise<NextResponse> {
+async function handleGlobalStop(): Promise<ApiResponse> {
   if (!requestGlobalReplaceStop()) {
     logger.info('Asked to stop a search and replace, but none is running');
     return conflict('No search and replace is running.');
   }
-  return NextResponse.json({ stopRequested: true });
+  return Response.json({ stopRequested: true });
 }
 
 /**

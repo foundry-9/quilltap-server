@@ -13,12 +13,11 @@
  */
 
 import path from 'path';
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import type { ChatMetadata } from '@/lib/schemas/types';
-import { badRequest, conflict, errorResponse, notFound, serverError, successResponse } from '@/lib/api/responses';
+import { badRequest, conflict, errorResponse, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { resolveConsoleContext, dedupeContextRefs } from '@/lib/brahma-console/writing-context';
 import { WRITING_OUTPUT_KIND } from '@/lib/brahma-console/writing-output';
@@ -42,14 +41,14 @@ const logger = createServiceLogger('BrahmaConsoleItemRoute');
 // ============================================================================
 
 async function handleGet(
-  _req: NextRequest,
+  _req: Request,
   context: RequestContext,
   id: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { repos } = context;
 
   const result = await verifyBrahmaChat(id, context);
-  if (result instanceof NextResponse) return result;
+  if (result instanceof Response) return result;
   const { chat } = result;
 
   const messages = await repos.chats.getMessages(id);
@@ -75,14 +74,14 @@ async function handleGet(
 }
 
 async function handleRename(
-  req: NextRequest,
+  req: Request,
   context: RequestContext,
   id: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { repos } = context;
 
   const result = await verifyBrahmaChat(id, context);
-  if (result instanceof NextResponse) return result;
+  if (result instanceof Response) return result;
 
   const body = await req.json();
   const validatedData = renameSchema.parse(body);
@@ -106,14 +105,14 @@ async function handleRename(
  * new model applies from the next turn forward.
  */
 async function handleSetModel(
-  req: NextRequest,
+  req: Request,
   context: RequestContext,
   id: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { repos } = context;
 
   const result = await verifyBrahmaChat(id, context);
-  if (result instanceof NextResponse) return result;
+  if (result instanceof Response) return result;
 
   const body = await req.json();
   const { connectionProfileId } = setModelSchema.parse(body);
@@ -143,14 +142,14 @@ async function handleSetModel(
  * from the next turn. Refused on an ordinary Console chat.
  */
 async function handleSetContext(
-  req: NextRequest,
+  req: Request,
   context: RequestContext,
   id: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { repos } = context;
 
   const result = await verifyBrahmaChat(id, context);
-  if (result instanceof NextResponse) return result;
+  if (result instanceof Response) return result;
   const { chat } = result;
 
   if (chat.consoleMode !== 'writing') {
@@ -181,14 +180,14 @@ async function handleSetContext(
  * operator action, not a tool call, so the read ceiling does not apply.
  */
 async function handleSaveOutput(
-  req: NextRequest,
+  req: Request,
   context: RequestContext,
   id: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { repos } = context;
 
   const result = await verifyBrahmaChat(id, context);
-  if (result instanceof NextResponse) return result;
+  if (result instanceof Response) return result;
 
   const body = saveOutputSchema.parse(await req.json());
 
@@ -290,14 +289,14 @@ async function handleSaveOutput(
 }
 
 async function handleDelete(
-  _req: NextRequest,
+  _req: Request,
   context: RequestContext,
   id: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { repos } = context;
 
   const result = await verifyBrahmaChat(id, context);
-  if (result instanceof NextResponse) return result;
+  if (result instanceof Response) return result;
 
   // Attachments still under Brahma/ in General go with the conversation;
   // moved ones are kept. (`chats.delete` sweeps too, for every other path

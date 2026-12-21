@@ -6,7 +6,6 @@
  * Bug 55 — bytes that are gone answer 404, not 500: a dangling avatar is
  * permanent, and a 500 invites a retry that can never succeed.
  */
-import { NextRequest } from 'next/server';
 import { FileContentMissingError } from '@/lib/file-storage/errors';
 
 jest.mock('@/lib/logger', () => ({

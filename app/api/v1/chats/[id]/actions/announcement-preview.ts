@@ -10,19 +10,18 @@
  * POST /api/v1/chats/[id]?action=announcement-preview
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { badRequest, notFound } from '@/lib/api/responses';
+import { badRequest, notFound, type ApiResponse } from '@/lib/api/responses';
 import { generateCharacterVoicedAnnouncement } from '@/lib/services/announcer/character-voiced';
 import { resolveAnnouncementAudience } from '@/lib/services/announcer/audience';
 import { insertAnnouncementPreviewSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
 
 export async function handleAnnouncementPreview(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   { user, repos }: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const validated = insertAnnouncementPreviewSchema.parse(body);
 
@@ -63,7 +62,7 @@ export async function handleAnnouncementPreview(
     proposedLength: result.proposedMarkdown.length,
   });
 
-  return NextResponse.json({
+  return Response.json({
     success: true,
     proposedMarkdown: result.proposedMarkdown,
   });

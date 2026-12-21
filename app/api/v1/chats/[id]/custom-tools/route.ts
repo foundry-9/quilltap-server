@@ -55,10 +55,9 @@
  * `lib/pascal/tool-vocabulary.ts` for where that line is drawn.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { withActionDispatch } from '@/lib/api/middleware/actions';
-import { badRequest, notFound, successResponse } from '@/lib/api/responses';
+import { badRequest, notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { isParticipantPresent, type ParticipantStatus } from '@/lib/schemas/types';
@@ -255,10 +254,10 @@ function preferOperator<T>(
 // ---------------------------------------------------------------------------
 
 async function handleList(
-  _req: NextRequest,
+  _req: Request,
   ctx: RequestContext,
   { id }: { id: string },
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const chat = await ctx.repos.chats.findById(id);
   if (!chat) return notFound('Chat');
 
@@ -380,10 +379,10 @@ function buildListing(
 // ---------------------------------------------------------------------------
 
 async function handlePresets(
-  req: NextRequest,
+  req: Request,
   ctx: RequestContext,
   { id }: { id: string },
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const url = new URL(req.url);
   const toolName = url.searchParams.get('tool') ?? '';
   const asCharacterId = url.searchParams.get('asCharacterId');
@@ -439,10 +438,10 @@ async function handlePresets(
 // ---------------------------------------------------------------------------
 
 async function handleRun(
-  req: NextRequest,
+  req: Request,
   ctx: RequestContext,
   { id }: { id: string },
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = customToolRunSchema.parse(await req.json());
 
   const chat = await ctx.repos.chats.findById(id);

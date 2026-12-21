@@ -1,5 +1,4 @@
 import { describe, expect, it, jest, beforeEach } from '@jest/globals'
-import { NextResponse } from 'next/server'
 
 jest.mock('@/lib/logger', () => {
   const base = { error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() }
@@ -21,7 +20,7 @@ function makeRequest(action?: string): any {
   const url = action
     ? `http://localhost:3000/api/v1/chats/${chatId}?action=${action}`
     : `http://localhost:3000/api/v1/chats/${chatId}`
-  return { nextUrl: new URL(url) }
+  return { url: url }
 }
 
 describe('chats [id] DELETE handler — stop-impersonate routing (Bug 25)', () => {
@@ -41,7 +40,7 @@ describe('chats [id] DELETE handler — stop-impersonate routing (Bug 25)', () =
   })
 
   it('routes DELETE ?action=stop-impersonate to handleStopImpersonate', async () => {
-    handleStopImpersonate.mockResolvedValue(NextResponse.json({ success: true }))
+    handleStopImpersonate.mockResolvedValue(Response.json({ success: true }))
 
     const res = await handleDelete(makeRequest('stop-impersonate'), ctx, chatId)
 

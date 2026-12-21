@@ -45,7 +45,6 @@
  * @module lib/profiles/routes/profile-route-factory
  */
 
-import type { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import {
   createContextHandler,
@@ -57,7 +56,7 @@ import {
 } from '@/lib/api/middleware';
 import type { VerbSpec } from '@/lib/api/contract/define';
 import type { ActionsOf } from '@/lib/api/contract/define';
-import { conflict, created, errorResponse, notFound, serverError, successResponse, badRequest } from '@/lib/api/responses';
+import { conflict, created, errorResponse, notFound, serverError, successResponse, badRequest, type ApiResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 import { requiresBaseUrl } from '@/lib/plugins/provider-validation';
@@ -89,13 +88,13 @@ export interface ProfileInputBase {
 export type EnrichedProfileRow<P> = Omit<P, 'tags'> & Awaited<ReturnType<typeof enrichProfile>>;
 
 /** A collection action: the request and its context. */
-export type ProfileCollectionAction = (req: NextRequest, ctx: RequestContext) => Promise<NextResponse>;
+export type ProfileCollectionAction = (req: Request, ctx: RequestContext) => Promise<ApiResponse>;
 
 /** An item action on a profile the factory has already loaded (404 before the action runs). */
-export type ProfileLoadedItemAction<P> = (req: NextRequest, ctx: RequestContext, profile: P) => Promise<NextResponse>;
+export type ProfileLoadedItemAction<P> = (req: Request, ctx: RequestContext, profile: P) => Promise<ApiResponse>;
 
 /** An item action given the id alone, which loads the profile itself. */
-export type ProfileIdItemAction = (req: NextRequest, ctx: RequestContext, id: string) => Promise<NextResponse>;
+export type ProfileIdItemAction = (req: Request, ctx: RequestContext, id: string) => Promise<ApiResponse>;
 
 /** A handler for every action a verb's registry entry declares, and no other. */
 export type ProfileActionTable<S, H> = { readonly [K in ActionsOf<S>]: H };
@@ -153,7 +152,7 @@ export interface ProfileKindDescriptor<P extends DefaultableProfile, C extends P
   /** The list's order. */
   listOrder: (a: EnrichedProfileRow<P>, b: EnrichedProfileRow<P>) => number;
   /** After the sort: query-string filters and per-row extras (image `sortByCharacter`; embedding stats). */
-  listView?: (rows: EnrichedProfileRow<P>[], req: NextRequest, ctx: RequestContext) => Promise<unknown[]>;
+  listView?: (rows: EnrichedProfileRow<P>[], req: Request, ctx: RequestContext) => Promise<unknown[]>;
   /** The answers' shapes (§5.4): a profile alone or under `profile`, and what a delete answers. */
   shapes: { single: 'wrapped' | 'flat'; deleted: Record<string, unknown> };
   /** The 500 sentences. `updateFailed`: the update catches its own errors (a validation failure still a 400); absent, they reach the request wrapper. */
@@ -184,11 +183,11 @@ export async function enrichProfileRow<P extends { apiKeyId?: string | null; tag
  * it goes straight to its default.
  */
 function dispatchVerb(
-  req: NextRequest,
+  req: Request,
   spec: VerbSpec,
-  handlers: Record<string, () => Promise<NextResponse>>,
-  fallback?: () => Promise<NextResponse>,
-): Promise<NextResponse> {
+  handlers: Record<string, () => Promise<ApiResponse>>,
+  fallback?: () => Promise<ApiResponse>,
+): Promise<ApiResponse> {
   if (!spec.actions) {
     if (!fallback) throw new Error('A profile verb with no actions must have a default');
     return fallback();
@@ -203,8 +202,8 @@ function dispatchVerb(
 }
 
 /** Bind each action of a table to this request. */
-function thunks<H>(table: Readonly<Record<string, H>> | undefined, bind: (handler: H) => Promise<NextResponse>) {
-  const out: Record<string, () => Promise<NextResponse>> = {};
+function thunks<H>(table: Readonly<Record<string, H>> | undefined, bind: (handler: H) => Promise<ApiResponse>) {
+  const out: Record<string, () => Promise<ApiResponse>> = {};
   for (const [name, handler] of Object.entries(table ?? {})) out[name] = () => bind(handler);
   return out;
 }
@@ -226,7 +225,7 @@ async function runChecks<P extends DefaultableProfile, C extends ProfileInputBas
   effective: P,
   ctx: RequestContext,
   existing?: P,
-): Promise<NextResponse | null> {
+): Promise<ApiResponse | null> {
   const noun = PROFILE_KIND_INFO[d.kind].noun;
   for (const step of steps) {
     switch (step) {
@@ -277,7 +276,7 @@ async function runChecks<P extends DefaultableProfile, C extends ProfileInputBas
 export function createProfileCollectionRoutes<P extends DefaultableProfile, C extends ProfileInputBase, U extends ProfileInputBase>(
   d: ProfileKindDescriptor<P, C, U>,
 ) {
-  async function list(req: NextRequest, ctx: RequestContext): Promise<NextResponse> {
+  async function list(req: Request, ctx: RequestContext): Promise<ApiResponse> {
     try {
       const rows = await d.repo(ctx.repos).findAll();
       const enriched = await Promise.all(rows.map((row) => enrichProfileRow(row, ctx.repos)));
@@ -291,7 +290,7 @@ export function createProfileCollectionRoutes<P extends DefaultableProfile, C ex
     }
   }
 
-  async function create(req: NextRequest, ctx: RequestContext): Promise<NextResponse> {
+  async function create(req: Request, ctx: RequestContext): Promise<ApiResponse> {
     const repo = d.repo(ctx.repos);
     // A malformed body is the request wrapper's 400.
     const input = d.createSchema.parse(await req.json());
@@ -354,7 +353,7 @@ export function createProfileItemRoutes<P extends DefaultableProfile, C extends 
     }
   });
 
-  async function update(req: NextRequest, ctx: RequestContext, id: string): Promise<NextResponse> {
+  async function update(req: Request, ctx: RequestContext, id: string): Promise<ApiResponse> {
     const repo = d.repo(ctx.repos);
     const existing = await repo.findById(id);
     if (!existing) {

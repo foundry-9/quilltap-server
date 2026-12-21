@@ -1,8 +1,7 @@
-import { NextRequest, NextResponse } from 'next/server';
 import type { RequestContext } from '@/lib/api/middleware';
 import { FileContentMissingError } from '@/lib/file-storage/errors';
 import { logger } from '@/lib/logger';
-import { notFound, serverError } from '@/lib/api/responses';
+import { notFound, serverError, type ApiResponse } from '@/lib/api/responses';
 import { dispositionFor } from '@/lib/api/content-disposition';
 import { readStoredFileBytes, resolveStoredFile } from '@/lib/files/stored-file-ref';
 import {
@@ -46,8 +45,8 @@ import {
 export async function handleDownloadFile(
   ctx: RequestContext,
   fileId: string,
-  request?: NextRequest
-): Promise<NextResponse> {
+  request?: Request
+): Promise<ApiResponse> {
   const disposition = dispositionFor(request);
   try {
     const resolved = await resolveStoredFile(fileId, ctx.repos, { fromText: true });

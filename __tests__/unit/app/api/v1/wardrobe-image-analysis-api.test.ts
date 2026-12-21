@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals'
 import { getServerSession } from '@/lib/auth/session'
 import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory'
 import { createMockRepositoryContainer, setupAuthMocks } from '@/__tests__/unit/lib/fixtures/mock-repositories'
-import type { NextRequest } from 'next/server'
 
 const mockRepos = createMockRepositoryContainer()
 const mockAnalyzeImageForWardrobeItems = jest.fn()
@@ -20,14 +19,13 @@ const mockGetServerSession = jest.mocked(getServerSession)
 const mockGetRepositories = jest.mocked(getRepositories)
 const mockGetRepositoriesSafe = jest.mocked(getRepositoriesSafe)
 
-function createMockRequest(body: unknown): NextRequest {
+function createMockRequest(body: unknown): Request {
   return {
     method: 'POST',
     url: 'http://localhost/api/v1/wardrobe?action=analyze-image',
-    nextUrl: new URL('http://localhost/api/v1/wardrobe?action=analyze-image'),
     headers: new Headers({ 'Content-Type': 'application/json' }),
     json: jest.fn().mockResolvedValue(body),
-  } as unknown as NextRequest
+  } as unknown as Request
 }
 
 describe('POST /api/v1/wardrobe?action=analyze-image', () => {

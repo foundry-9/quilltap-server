@@ -35,7 +35,6 @@ jest.mock('@/lib/startup/plugin-initialization', () => ({ initializePlugins: jes
 jest.mock('@/lib/plugins/installer', () => ({ installPlugin: jest.fn(), uninstallPlugin: jest.fn() }));
 jest.mock('@/lib/plugins/version-checker', () => ({ checkForUpdatesWithMetadata: jest.fn() }));
 
-import { NextRequest } from 'next/server';
 import { POST } from '@/app/api/v1/plugins/route';
 import { getPluginCapabilityErrors, reloadPlugins } from '@/lib/plugins/loader';
 import { pluginRegistry } from '@/lib/plugins/registry';
@@ -45,7 +44,7 @@ const capabilityErrors = getPluginCapabilityErrors as jest.MockedFunction<typeof
 const exportState = pluginRegistry.exportState as jest.MockedFunction<typeof pluginRegistry.exportState>;
 
 function post(action: string) {
-  return new NextRequest(`http://localhost/api/v1/plugins?action=${action}`, { method: 'POST', body: '{}' });
+  return new Request(`http://localhost/api/v1/plugins?action=${action}`, { method: 'POST', body: '{}' });
 }
 
 beforeEach(() => {

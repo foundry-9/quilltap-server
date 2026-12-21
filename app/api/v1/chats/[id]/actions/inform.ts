@@ -17,9 +17,8 @@
  * GET  /api/v1/chats/[id]?action=informs
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { badRequest, created, notFound, successResponse } from '@/lib/api/responses';
+import { badRequest, created, notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { refuseSeatlessOperatorPost } from '@/lib/api/operator-seat';
 import { postInformRecord } from '@/lib/services/announcer/writer';
 import { resolveAnnouncementAudience } from '@/lib/services/announcer/audience';
@@ -53,10 +52,10 @@ function isEligibleSeat(participant: {
  * POST ?action=inform — post one passage to one, several, or every eligible seat.
  */
 export async function handleInform(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   { repos }: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const validated = informSchema.parse(body);
 
@@ -162,7 +161,7 @@ export async function handleInform(
 export async function handleGetInforms(
   chatId: string,
   { repos }: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const chat = await repos.chats.findById(chatId);
   if (!chat) {
     return notFound('Chat');
@@ -202,10 +201,10 @@ export async function handleGetInforms(
  * never happened.
  */
 export async function handleCancelInform(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   { repos }: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const { batchId } = cancelInformSchema.parse(body);
 

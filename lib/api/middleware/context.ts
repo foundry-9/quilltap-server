@@ -5,13 +5,12 @@
  * Ensures server readiness before processing requests.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getServerSession, type ExtendedSession } from '@/lib/auth/session';
 import { getRepositoriesSafe, type RepositoryContainer } from '@/lib/repositories/factory';
 import { startupState, type StartupStop } from '@/lib/startup/startup-state';
 import { logger } from '@/lib/logger';
-import { validationError, serverError, badRequest, errorResponse, glyphSvgErrorResponse } from '@/lib/api/responses';
+import { validationError, serverError, badRequest, errorResponse, glyphSvgErrorResponse, type ApiResponse } from '@/lib/api/responses';
 import { guardRequestBodyParsers, RequestBodyParseError } from '@/lib/api/request-body';
 import type { User } from '@/lib/schemas/types';
 import { ProjectStoreUnavailableError } from '@/lib/projects/project-store/schema';
@@ -141,16 +140,16 @@ export interface RequestContext {
 /**
  * Type for route handlers with context
  */
-export type ContextHandler<T = NextResponse> = (
-  request: NextRequest,
+export type ContextHandler<T = ApiResponse> = (
+  request: Request,
   context: RequestContext
 ) => Promise<T>;
 
 /**
  * Type for route handlers with context and route params
  */
-export type ContextParamsHandler<P = Record<string, string | string[]>, T = NextResponse> = (
-  request: NextRequest,
+export type ContextParamsHandler<P = Record<string, string | string[]>, T = ApiResponse> = (
+  request: Request,
   context: RequestContext,
   params: P
 ) => Promise<T>;
@@ -159,7 +158,7 @@ export type ContextParamsHandler<P = Record<string, string | string[]>, T = Next
 // Internal helpers
 // ============================================================================
 
-type ContextBuildResult = { context: RequestContext } | { response: NextResponse };
+type ContextBuildResult = { context: RequestContext } | { response: ApiResponse };
 
 /**
  * The readiness gate every request that runs app or plugin code passes first:
@@ -178,7 +177,7 @@ type ContextBuildResult = { context: RequestContext } | { response: NextResponse
  * context) and `/api/plugin-routes/[...path]` both call it; it is the one
  * copy of the gate.
  */
-export async function checkServerReadiness(): Promise<NextResponse | null> {
+export async function checkServerReadiness(): Promise<ApiResponse | null> {
   try {
     await ensureServerReady();
   } catch (error) {
@@ -226,7 +225,7 @@ export async function checkServerReadiness(): Promise<NextResponse | null> {
 export async function whenServerReady<T extends Response>(
   what: string,
   run: () => Promise<T>,
-): Promise<T | NextResponse> {
+): Promise<T | ApiResponse> {
   const notReady = await checkServerReadiness();
   if (notReady) {
     contextLogger.debug('Refusing a context-free request until the instance is ready', {
@@ -274,20 +273,20 @@ async function buildRequestContext(): Promise<ContextBuildResult> {
  */
 export async function withContext<T>(
   handler: ContextHandler<T>
-): Promise<T | NextResponse> {
+): Promise<T | ApiResponse> {
   const result = await buildRequestContext();
   if ('response' in result) return result.response;
-  return handler({} as NextRequest, result.context);
+  return handler({} as Request, result.context);
 }
 
 /**
  * Wrap an API route handler with context and params
  */
 export async function withContextParams<P extends Record<string, string | string[]>, T>(
-  request: NextRequest,
+  request: Request,
   params: P,
   handler: ContextParamsHandler<P, T>
-): Promise<T | NextResponse> {
+): Promise<T | ApiResponse> {
   const result = await buildRequestContext();
   if ('response' in result) return result.response;
   return handler(request, result.context, params);
@@ -298,9 +297,9 @@ export async function withContextParams<P extends Record<string, string | string
  * ZodErrors and unparseable request bodies become 400s; everything else becomes 500.
  */
 async function handleRouteError(
-  request: NextRequest,
-  handlerFn: () => Promise<NextResponse>
-): Promise<NextResponse> {
+  request: Request,
+  handlerFn: () => Promise<ApiResponse>
+): Promise<ApiResponse> {
   // Tag the request's own body parsers so a malformed body is told apart
   // from any other SyntaxError the handler might raise (#221).
   guardRequestBodyParsers(request);
@@ -368,11 +367,11 @@ async function handleRouteError(
  */
 export function createContextHandler(
   handler: (
-    request: NextRequest,
+    request: Request,
     context: RequestContext
-  ) => Promise<NextResponse>
-): (request: NextRequest) => Promise<NextResponse> {
-  return async (request: NextRequest) => {
+  ) => Promise<ApiResponse>
+): (request: Request) => Promise<ApiResponse> {
+  return async (request: Request) => {
     const refused = refuseUndeclaredAction(request);
     if (refused) return refused;
     const result = await buildRequestContext();
@@ -390,15 +389,15 @@ export function createContextHandler(
  */
 export function createContextParamsHandler<P extends Record<string, string | string[]>>(
   handler: (
-    request: NextRequest,
+    request: Request,
     context: RequestContext,
     params: P
-  ) => Promise<NextResponse>
+  ) => Promise<ApiResponse>
 ): (
-  request: NextRequest,
+  request: Request,
   context: { params: Promise<P> }
-) => Promise<NextResponse> {
-  return async (request: NextRequest, context: { params: Promise<P> }) => {
+) => Promise<ApiResponse> {
+  return async (request: Request, context: { params: Promise<P> }) => {
     const refused = refuseUndeclaredAction(request);
     if (refused) return refused;
     const result = await buildRequestContext();
@@ -417,13 +416,13 @@ export function createContextParamsHandler<P extends Record<string, string | str
  * The handler's parameters after the request are kept, so Next.js sees the
  * same route context; a handler that took no request is given one.
  */
-export function createContextFreeHandler<F extends (request: NextRequest, ...rest: never[]) => Promise<Response>>(
+export function createContextFreeHandler<F extends (request: Request, ...rest: never[]) => Promise<Response>>(
   handler: F
-): (request: NextRequest, ...rest: RestAfterRequest<Parameters<F>>) => ReturnType<F> {
-  return (request: NextRequest, ...rest: RestAfterRequest<Parameters<F>>) => {
+): (request: Request, ...rest: RestAfterRequest<Parameters<F>>) => ReturnType<F> {
+  return (request: Request, ...rest: RestAfterRequest<Parameters<F>>) => {
     const refused = refuseUndeclaredAction(request);
     if (refused) return Promise.resolve(refused) as ReturnType<F>;
-    return (handler as unknown as (request: NextRequest, ...rest: unknown[]) => ReturnType<F>)(request, ...rest);
+    return (handler as unknown as (request: Request, ...rest: unknown[]) => ReturnType<F>)(request, ...rest);
   };
 }
 

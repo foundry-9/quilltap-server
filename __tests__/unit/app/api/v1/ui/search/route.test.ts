@@ -73,7 +73,7 @@ function makeCtx(overrides: Record<string, unknown> = {}) {
 function req(params: Record<string, string>) {
   const url = new URL('http://localhost/api/v1/ui/search');
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-  return { nextUrl: url };
+  return { url: url.href };
 }
 
 async function body(res: { json: () => Promise<unknown> }): Promise<SearchResponse> {

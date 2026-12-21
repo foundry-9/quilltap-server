@@ -4,10 +4,9 @@
  * POST /api/v1/chats/[id]?action=regenerate-avatar - Queue regeneration of character avatar
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { badRequest, serverError, successResponse } from '@/lib/api/responses';
+import { badRequest, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { triggerAvatarGeneration } from '@/lib/wardrobe/avatar-generation';
 import type { RequestContext } from '@/lib/api/middleware';
 import { regenerateAvatarSchema } from '@/lib/api/contract/schemas/chats';
@@ -18,10 +17,10 @@ import { getErrorMessage, toError } from '@/lib/error-utils';
  * Queues a background job to regenerate the avatar for a specific character in the chat
  */
 export async function handleRegenerateAvatar(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   ctx: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { user, repos } = ctx;
 
   try {

@@ -5,7 +5,6 @@
  * POST /api/v1/projects - Create a new project
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { created, notFound, serverError, badRequest } from '@/lib/api/responses';
@@ -17,7 +16,7 @@ import { findProjectFileStats } from '@/lib/projects/project-file-stats';
 // GET Handler
 // ============================================================================
 
-export const GET = createContextHandler(async (req: NextRequest, { repos }) => {
+export const GET = createContextHandler(async (req: Request, { repos }) => {
   try {
 
     let projects = await repos.projects.findAll();
@@ -50,7 +49,7 @@ export const GET = createContextHandler(async (req: NextRequest, { repos }) => {
     );
 
 
-    return NextResponse.json({ projects: enrichedProjects });
+    return Response.json({ projects: enrichedProjects });
   } catch (error) {
     logger.error('[Projects v1] Error fetching projects', {}, toError(error));
     return serverError('Failed to fetch projects');
@@ -61,7 +60,7 @@ export const GET = createContextHandler(async (req: NextRequest, { repos }) => {
 // POST Handler
 // ============================================================================
 
-export const POST = createContextHandler(async (req: NextRequest, { repos }) => {
+export const POST = createContextHandler(async (req: Request, { repos }) => {
   const body = await req.json();
   const validatedData = createProjectSchema.parse(body);
 

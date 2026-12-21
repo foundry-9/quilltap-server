@@ -15,9 +15,8 @@
  * @module lib/wardrobe/routes/design-from-instructions
  */
 
-import type { NextRequest, NextResponse } from 'next/server'
 import type { RequestContext } from '@/lib/api/middleware'
-import { badRequest, notFound, successResponse, validationError } from '@/lib/api/responses'
+import { badRequest, notFound, successResponse, validationError, type ApiResponse } from '@/lib/api/responses'
 import { readJsonBody } from '@/lib/api/request-body'
 import { logger as rootLogger } from '@/lib/logger'
 import {
@@ -41,7 +40,7 @@ import {
 const logger = rootLogger.child({ context: 'WardrobeDesign' })
 
 /** GET `?action=design-defaults` — the usual model, and what of the web is reachable. */
-export async function handleWardrobeDesignDefaults(_req: NextRequest, { user, repos }: RequestContext): Promise<NextResponse> {
+export async function handleWardrobeDesignDefaults(_req: Request, { user, repos }: RequestContext): Promise<ApiResponse> {
   const [defaultProfile, capabilities] = await Promise.all([
     repos.connections.findDefault(),
     resolveWebCapabilities(repos, user.id),
@@ -56,7 +55,7 @@ export async function handleWardrobeDesignDefaults(_req: NextRequest, { user, re
 }
 
 /** POST `?action=design-from-instructions` — run the design and stream it. */
-export async function handleWardrobeDesign(req: NextRequest, { user, repos }: RequestContext): Promise<NextResponse> {
+export async function handleWardrobeDesign(req: Request, { user, repos }: RequestContext): Promise<ApiResponse> {
   const raw = await readJsonBody(req, {})
   const parsed = wardrobeDesignRequestSchema.safeParse(raw)
   if (!parsed.success) {

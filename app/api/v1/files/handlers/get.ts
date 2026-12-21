@@ -1,9 +1,9 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import type { RequestContext } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { normalizeFolderPath } from '@/lib/files/folder-utils';
 import { folderPathOfLink } from '@/lib/files/refiled-folder';
-import { successResponse, serverError } from '@/lib/api/responses';
+import { successResponse, serverError, type ApiResponse } from '@/lib/api/responses';
 import { ARCHIVE_BUNDLE_FOLDER, serializeArchiveBundle, serializeStoredFile } from '../shared';
 import { listExportableLibraryFiles, loadLibraryFileContext } from '@/lib/export/library-files';
 import type { StoredFileEntry } from '@/lib/api/contract/responses/files';
@@ -29,11 +29,11 @@ const NON_LINK_CATEGORIES = ['ARCHIVE', 'BACKUP'] as const;
  * `folderPath` (the file's folder in its store; a bundle's is `/archives/`).
  */
 export async function handleGet(
-  request: NextRequest,
+  request: Request,
   ctx: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
-    const searchParams = request.nextUrl.searchParams;
+    const searchParams = requestUrl(request).searchParams;
     const projectId = searchParams.get('projectId');
     const folderPath = searchParams.get('folderPath');
     const filter = searchParams.get('filter');

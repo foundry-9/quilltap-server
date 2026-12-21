@@ -21,10 +21,9 @@
  * @module lib/documents/operator-doc-http
  */
 
-import type { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { successResponse, badRequest, conflict, notFound, serverError, errorResponse } from '@/lib/api/responses';
+import { successResponse, badRequest, conflict, notFound, serverError, errorResponse, type ApiResponse } from '@/lib/api/responses';
 import type { DocEditScope, ResolvedPath } from '@/lib/doc-edit';
 import { DatabaseStoreError } from '@/lib/mount-index/database-store';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
@@ -115,7 +114,7 @@ export interface DocumentTarget {
 /** The route should send this response and stop. */
 export interface DocumentHttpFailure {
   ok: false;
-  response: NextResponse;
+  response: ApiResponse;
 }
 
 /**
@@ -252,7 +251,7 @@ export async function readDocumentResponse(
   ctx: DocumentAccessContext,
   target: DocumentTarget,
   log: DocumentHttpLog,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const resolution = await resolveDocumentForRoute(ctx, target, log, 'read');
   if (!resolution.ok) return resolution.response;
 
@@ -306,7 +305,7 @@ export async function readDocumentResponse(
  * has that name". A store that cannot take the write is neither; a 423 reaches
  * the pane as a refusal, and it shows the store's own sentence.
  */
-function storeRefusalResponse(error: unknown, action: string, log: DocumentHttpLog): NextResponse | null {
+function storeRefusalResponse(error: unknown, action: string, log: DocumentHttpLog): ApiResponse | null {
   if (!(error instanceof FileOpError) || error.code !== 'CONFLICT') return null;
   logger.debug(`Store refused to ${action} ${log.subject}`, { ...log.fields, error: error.message });
   return errorResponse(error.message, 423);
@@ -508,7 +507,7 @@ export function recentDocumentsResponse(
   docs: ChatDocument[],
   currentChatId: string | null,
   nameOf: StoreNameLookup,
-): NextResponse {
+): ApiResponse {
   return successResponse({
     documents: docs.map(doc => {
       const fromCurrentChat = currentChatId !== null && doc.chatId === currentChatId;

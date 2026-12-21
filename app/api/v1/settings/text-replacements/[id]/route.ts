@@ -5,7 +5,6 @@
  * DELETE /api/v1/settings/text-replacements/[id] - Delete a rule
  */
 
-import { NextRequest } from 'next/server';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import {
   successResponse,
@@ -22,7 +21,7 @@ import { TextReplacementRuleConflictError } from '@/lib/database/repositories/te
 import { toError } from '@/lib/error-utils';
 
 export const PATCH = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, _ctx, { id }) => {
+  async (req: Request, _ctx, { id }) => {
     try {
       const body = await req.json();
       const parsed = TextReplacementRulePatchSchema.safeParse(body);
@@ -60,7 +59,7 @@ export const PATCH = createContextParamsHandler<{ id: string }>(
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  async (_req: NextRequest, _ctx, { id }) => {
+  async (_req: Request, _ctx, { id }) => {
     try {
       const repos = getRepositories();
       const deleted = await repos.textReplacementRules.delete(id);

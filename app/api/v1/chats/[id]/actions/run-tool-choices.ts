@@ -5,9 +5,9 @@
  * GET /api/v1/chats/[id]?action=run-tool-choices&tool=…&characterId=…&args=…
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { runToolChoicesQuerySchema } from '@/lib/api/contract/schemas/chats';
-import { badRequest, notFound, successResponse } from '@/lib/api/responses';
+import { badRequest, notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
 import { resolveToolFormChoices } from '@/lib/tools/operator-form/resolve';
 import { resolveRunCharacter } from './run-tool';
@@ -19,11 +19,11 @@ import { resolveRunCharacter } from './run-tool';
  * fields (a plugin's, say) answers an empty set.
  */
 export async function handleRunToolChoices(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   { user, repos }: RequestContext
-): Promise<NextResponse> {
-  const query = runToolChoicesQuerySchema.safeParse(Object.fromEntries(req.nextUrl.searchParams.entries()));
+): Promise<ApiResponse> {
+  const query = runToolChoicesQuerySchema.safeParse(Object.fromEntries(requestUrl(req).searchParams.entries()));
   if (!query.success) return badRequest('tool is required');
 
   let args: Record<string, unknown> = {};

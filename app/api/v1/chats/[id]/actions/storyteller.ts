@@ -12,10 +12,9 @@
  * docs/developer/features/complete/storyteller-mode.md.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { badRequest, errorResponse, successResponse } from '@/lib/api/responses';
+import { badRequest, errorResponse, successResponse, type ApiResponse } from '@/lib/api/responses';
 import {
   askStorytellerAnyway,
   letStorytellerRoundLie,
@@ -26,7 +25,7 @@ import { StorytellerAskRequestSchema, StorytellerRunRequestSchema } from '@/lib/
 import { StorytellerLieRequestSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
 
-function roundError(error: unknown, action: string, chatId: string): NextResponse {
+function roundError(error: unknown, action: string, chatId: string): ApiResponse {
   if (error instanceof StorytellerRoundError) {
     logger.info('[Storyteller] Request refused', { chatId, action, reason: error.message });
     return errorResponse(error.message, error.status);
@@ -35,7 +34,7 @@ function roundError(error: unknown, action: string, chatId: string): NextRespons
   throw error;
 }
 
-export async function handleGetStorytellerRound(chatId: string, { repos }: RequestContext): Promise<NextResponse> {
+export async function handleGetStorytellerRound(chatId: string, { repos }: RequestContext): Promise<ApiResponse> {
   const round =
     (await repos.storytellerRounds.findActiveForChat(chatId)) ??
     (await repos.storytellerRounds.findLatestForChat(chatId));
@@ -43,10 +42,10 @@ export async function handleGetStorytellerRound(chatId: string, { repos }: Reque
 }
 
 export async function handleStorytellerRunAction(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   { repos, user }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
     const body = StorytellerRunRequestSchema.parse(await req.json());
     logger.info('[Storyteller] Running a selection', {
@@ -69,10 +68,10 @@ export async function handleStorytellerRunAction(
 }
 
 export async function handleStorytellerAsk(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   { user }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
     const body = StorytellerAskRequestSchema.parse(await req.json());
     const bid = await askStorytellerAnyway({ chatId, userId: user.id, ...body });
@@ -82,7 +81,7 @@ export async function handleStorytellerAsk(
   }
 }
 
-export async function handleStorytellerLie(req: NextRequest, chatId: string): Promise<NextResponse> {
+export async function handleStorytellerLie(req: Request, chatId: string): Promise<ApiResponse> {
   try {
     const body = StorytellerLieRequestSchema.parse(await req.json());
     await letStorytellerRoundLie({ chatId, roundId: body.roundId });

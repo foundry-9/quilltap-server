@@ -13,7 +13,6 @@ import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import path from 'path';
 import type { Database as DatabaseType } from 'better-sqlite3';
 import type { z } from 'zod';
-import type { NextRequest } from 'next/server';
 
 jest.mock('@/lib/logger', () => {
   const mock = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), child: jest.fn() };
@@ -162,7 +161,7 @@ describe('the capped user read and the counts that replace it', () => {
       user: { id: USER },
       repos: { backgroundJobs: repo, characters: { findById: jest.fn() } },
     } as unknown as RequestContext;
-    const body = await (await handleTasksQueue({} as NextRequest, context)).json();
+    const body = await (await handleTasksQueue({} as Request, context)).json();
 
     expect(body.jobs[0].id).toBe(oldest.id);
     // 151 pending + one failure that will be retried.

@@ -24,7 +24,6 @@ const mockRepos = createMockRepositoryContainer() as any
 function jsonRequest(url: string, method: string, body: unknown) {
   return {
     url,
-    nextUrl: new URL(url),
     method,
     headers: new Headers({ 'content-type': 'application/json' }),
     json: async () => body,

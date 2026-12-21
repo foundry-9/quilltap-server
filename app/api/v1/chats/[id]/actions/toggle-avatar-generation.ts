@@ -6,9 +6,8 @@
  * enqueues avatar generation for all LLM-controlled character participants.
  */
 
-import { NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { serverError, successResponse } from '@/lib/api/responses';
+import { serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { enqueueCharacterAvatarGeneration } from '@/lib/background-jobs/queue-service';
 import { resolveAvatarImageProfile } from '@/lib/image-gen/profile-resolution';
 import type { RequestContext } from '@/lib/api/middleware';
@@ -24,7 +23,7 @@ import { getErrorMessage, toError } from '@/lib/error-utils';
 export async function handleToggleAvatarGeneration(
   chatId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
     const chat = await repos.chats.findById(chatId);
     if (!chat) {

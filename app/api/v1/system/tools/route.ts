@@ -35,7 +35,6 @@
  *   POST ?action=ai-import-stream             - AI character import from source material (SSE)
  */
 
-import { NextRequest } from 'next/server';
 import { createContextHandler } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { handleDeleteData, handleDeleteDataPreview } from '@/lib/system-tools/delete-data';
@@ -57,7 +56,7 @@ import {
 import { handleAIImportStream } from '@/lib/system-tools/ai-import';
 import { API } from '@/lib/api/contract';
 
-export const GET = createContextHandler(async (req: NextRequest, context) =>
+export const GET = createContextHandler(async (req: Request, context) =>
   dispatchAction(req, API['/api/v1/system/tools'].GET, {
     'tasks-queue': () => handleTasksQueue(req, context),
     'job-concurrency': () => handleJobConcurrency(req, context),
@@ -70,7 +69,7 @@ export const GET = createContextHandler(async (req: NextRequest, context) =>
   })
 );
 
-export const POST = createContextHandler(async (req: NextRequest, context) =>
+export const POST = createContextHandler(async (req: Request, context) =>
   dispatchAction(req, API['/api/v1/system/tools'].POST, {
     'delete-data': () => handleDeleteData(req, context),
     'tasks-queue-start': () => handleTasksQueueControl('start')(req, context),

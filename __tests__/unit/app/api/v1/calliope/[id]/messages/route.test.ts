@@ -4,12 +4,11 @@
  */
 
 jest.mock('@/lib/api/middleware', () => {
-  const { NextResponse } = jest.requireActual('next/server')
   const wrap = (fn: (...a: any[]) => Promise<any>) => async (...a: any[]) => {
     try {
       return await fn(...a)
     } catch (error: any) {
-      if (error?.name === 'ZodError') return NextResponse.json({ error: 'Validation error' }, { status: 400 })
+      if (error?.name === 'ZodError') return Response.json({ error: 'Validation error' }, { status: 400 })
       throw error
     }
   }
@@ -45,7 +44,6 @@ jest.mock('@/lib/themes/drafts', () => {
   return { readDraft: jest.fn(), ThemeDraftNotFoundError }
 })
 
-import { NextRequest } from 'next/server'
 import { GET, POST } from '@/app/api/v1/calliope/[id]/messages/route'
 import { findConsoleAttachmentLink, describeConsoleAttachments } from '@/lib/console-engine/attachments'
 import { handleCalliopeMessage } from '@/lib/services/calliope/persona'
@@ -62,8 +60,8 @@ let chat: any
 let msgs: any[]
 
 const post = (body: unknown) =>
-  new NextRequest(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-const get = () => new NextRequest(url, { method: 'GET' })
+  new Request(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+const get = () => new Request(url, { method: 'GET' })
 
 beforeEach(() => {
   jest.clearAllMocks()

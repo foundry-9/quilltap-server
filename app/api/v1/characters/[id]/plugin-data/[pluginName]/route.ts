@@ -6,7 +6,6 @@
  * DELETE /api/v1/characters/[id]/plugin-data/[pluginName] - Delete plugin data
  */
 
-import { NextResponse } from 'next/server';
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { notFound, serverError, badRequest } from '@/lib/api/responses';
@@ -28,7 +27,7 @@ export const GET = createContextParamsHandler<{ id: string; pluginName: string }
         return notFound('Plugin data');
       }
 
-      return NextResponse.json({ pluginData: entry });
+      return Response.json({ pluginData: entry });
     } catch (error) {
       logger.error('[PluginData v1] Error fetching plugin data', { characterId: id, pluginName }, toError(error));
       return serverError('Failed to fetch plugin data');
@@ -69,7 +68,7 @@ export const PUT = createContextParamsHandler<{ id: string; pluginName: string }
         entryId: entry.id,
       });
 
-      return NextResponse.json({ pluginData: entry });
+      return Response.json({ pluginData: entry });
     } catch (error) {
       logger.error('[PluginData v1] Error replacing plugin data', {
         characterId: id,
@@ -102,7 +101,7 @@ export const DELETE = createContextParamsHandler<{ id: string; pluginName: strin
         pluginName,
       });
 
-      return NextResponse.json({ success: true });
+      return Response.json({ success: true });
     } catch (error) {
       logger.error('[PluginData v1] Error deleting plugin data', {
         characterId: id,

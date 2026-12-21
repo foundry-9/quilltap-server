@@ -113,7 +113,7 @@ beforeEach(async () => {
 afterEach(() => mockDb.close());
 
 function req(query: string): never {
-  return { nextUrl: { searchParams: new URLSearchParams(query) } } as never;
+  return { url: `http://localhost/api/test?${new URLSearchParams(query)}` } as never;
 }
 
 async function ids(query: string): Promise<{ ids: string[]; body: { count: number; totalCount: number } }> {

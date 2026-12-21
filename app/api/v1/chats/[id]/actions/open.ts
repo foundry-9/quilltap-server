@@ -7,7 +7,7 @@
  * answers once the opening is complete. A chat already opened answers at once.
  */
 
-import { NextResponse } from 'next/server';
+import type { ApiResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import type { RequestContext } from '@/lib/api/middleware';
 import { handleSendMessage } from '@/lib/services/chat-message';
@@ -15,7 +15,7 @@ import { handleSendMessage } from '@/lib/services/chat-message';
 export async function handleOpenChat(
   chatId: string,
   { user, repos }: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const before = await repos.chats.getOpeningState(chatId);
   if (before.state !== 'done') {
     logger.info('[Chats v1] Opening chat on request', { chatId, state: before.state, phase: before.phase });
@@ -24,5 +24,5 @@ export async function handleOpenChat(
     while (!(await reader.read()).done) { /* drain: nobody is listening */ }
   }
   const after = await repos.chats.getOpeningState(chatId);
-  return NextResponse.json({ openingState: after.state });
+  return Response.json({ openingState: after.state });
 }

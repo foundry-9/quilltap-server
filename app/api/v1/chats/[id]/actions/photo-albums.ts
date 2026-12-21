@@ -16,9 +16,8 @@
  *   2. The first user-controlled participant with a vault
  *   3. The Quilltap General album (fallback for all-LLM chats)
  */
-import { NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { notFound, serverError } from '@/lib/api/responses';
+import { notFound, serverError, type ApiResponse } from '@/lib/api/responses';
 import { getCharacterVaultStore } from '@/lib/file-storage/character-vault-bridge';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import type { RequestContext } from '@/lib/api/middleware';
@@ -30,7 +29,7 @@ export type { PhotoAlbumKind, PhotoAlbumOption } from '@/lib/photos/photo-album-
 export async function handleGetPhotoAlbums(
   chatId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
     const chat = await repos.chats.findById(chatId);
     if (!chat) {
@@ -120,7 +119,7 @@ export async function handleGetPhotoAlbums(
       defaultOption.isDefault = true;
     }
 
-    return NextResponse.json({ albums: options });
+    return Response.json({ albums: options });
   } catch (error) {
     logger.error('[Chats v1] Failed to resolve photo albums', { chatId }, toError(error));
     return serverError('Failed to resolve photo albums');

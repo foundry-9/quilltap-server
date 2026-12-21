@@ -10,9 +10,8 @@
 
 import { loadSeatNameTerms } from '@/lib/characters/outward/seat-names';
 import { loadSpeakerNames, nameInForce } from '@/lib/chat/speaker-names';
-import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { notFound, badRequest } from '@/lib/api/responses';
+import { notFound, badRequest, type ApiResponse } from '@/lib/api/responses';
 import {
   selectNextSpeaker,
   calculateTurnStateFromHistory,
@@ -54,12 +53,12 @@ export type TurnActionKind = (typeof TURN_ACTION_KINDS)[keyof typeof TURN_ACTION
  * Process a turn action. `kind` comes from the `?action=` name.
  */
 export async function handleTurnAction(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   chat: ChatMetadata,
   { repos }: RequestContext,
   kind: TurnActionKind,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const parsed = turnActionSchema.parse({ ...body, action: kind });
   const turnAction = parsed.action;
@@ -282,5 +281,5 @@ export async function handleTurnAction(
     };
   }
 
-  return NextResponse.json(response);
+  return Response.json(response);
 }

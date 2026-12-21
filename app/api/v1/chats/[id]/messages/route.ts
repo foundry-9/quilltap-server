@@ -9,7 +9,6 @@
  */
 
 import { requireLinkIdsField } from '@/lib/api/stored-file-field';
-import { NextRequest } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import {
@@ -28,7 +27,7 @@ import { refuseSeatlessOperatorPost } from '@/lib/api/operator-seat';
  * POST - Send a message to a chat and receive a streaming response
  */
 export const POST = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { user, repos }: RequestContext, { id }) => {
+  async (req: Request, { user, repos }: RequestContext, { id }) => {
     // Verify chat ownership
     const chat = await repos.chats.findById(id);
     if (!chat) {

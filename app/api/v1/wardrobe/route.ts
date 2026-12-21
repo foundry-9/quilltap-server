@@ -15,7 +15,6 @@
  * Handler bodies: `lib/wardrobe/routes/wardrobe-route-factory.ts`.
  */
 
-import type { NextRequest } from 'next/server';
 import { createWardrobeCollectionHandlers } from '@/lib/wardrobe/routes/wardrobe-route-factory';
 import { handleAnalyzeImage, handleAnalyzeImageProfiles } from '@/lib/wardrobe/routes/analyze-image';
 import { handleWardrobeDesign, handleWardrobeDesignDefaults } from '@/lib/wardrobe/routes/design-from-instructions';
@@ -45,5 +44,5 @@ const handlers = createWardrobeCollectionHandlers({
 
 const noParams = { params: Promise.resolve({} as Record<string, never>) };
 
-export const GET = (req: NextRequest) => handlers.GET(req, noParams);
-export const POST = (req: NextRequest) => handlers.POST(req, noParams);
+export const GET = (req: Request) => handlers.GET(req, noParams);
+export const POST = (req: Request) => handlers.POST(req, noParams);

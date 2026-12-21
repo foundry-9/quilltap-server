@@ -10,7 +10,6 @@
  * album. Backed by `lib/photos/avatar-rolls-service.ts`.
  */
 
-import { NextRequest } from 'next/server';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import { avatarRollsListQuerySchema } from '@/lib/api/contract/schemas/characters';
 import { logger } from '@/lib/logger';
@@ -19,7 +18,7 @@ import { listAvatarRolls } from '@/lib/photos/avatar-rolls-service';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { repos }, { id }) => {
+  async (req: Request, { repos }, { id }) => {
     try {
       if (!id) return badRequest('Missing character id');
 

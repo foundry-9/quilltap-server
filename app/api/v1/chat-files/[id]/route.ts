@@ -8,11 +8,10 @@
  * stores. A delete goes through `deleteStoredFile`, the one delete door.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { withActionDispatch } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
-import { notFound, badRequest, serverError, validationError, successResponse } from '@/lib/api/responses';
+import { notFound, badRequest, serverError, validationError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import type { ChatFileDeletedResponse } from '@/lib/api/contract/responses/chat-files';
 import { API } from '@/lib/api/contract';
 import { tagSchema } from '@/lib/api/contract/schemas/chat-files';
@@ -58,10 +57,10 @@ async function findLinkedChat(
  * Tag a chat file with a CHARACTER
  */
 async function handleTag(
-  request: NextRequest,
+  request: Request,
   ctx: RequestContext,
   params: { id: string }
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { id } = params;
   const { repos } = ctx;
 
@@ -100,7 +99,7 @@ async function handleTag(
   // Check if tag already exists on this file
   const alreadyTagged = meta.tags.includes(tagId);
   if (alreadyTagged) {
-    return NextResponse.json({
+    return Response.json({
       data: {
         fileId: id,
         tagType,
@@ -114,7 +113,7 @@ async function handleTag(
   await repos.docMountLinkMeta.addTag(linkId, tagId);
   logger.debug('POST /api/v1/chat-files/[id]?action=tag - tagged', { id, linkId, tagId });
 
-  return NextResponse.json({
+  return Response.json({
     data: {
       fileId: id,
       tagType,
@@ -150,7 +149,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
  */
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  async (request: NextRequest, ctx, params) => {
+  async (request: Request, ctx, params) => {
     const { id } = params;
     const { repos } = ctx;
 

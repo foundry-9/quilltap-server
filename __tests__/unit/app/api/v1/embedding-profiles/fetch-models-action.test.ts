@@ -29,7 +29,7 @@ const getAvailableModels = jest.fn()
 
 function fetchReq(query: string) {
   const url = `http://localhost/api/v1/embedding-profiles?action=fetch-models&${query}`
-  return { url, nextUrl: new URL(url), method: 'GET', headers: new Headers() } as any
+  return { url, method: 'GET', headers: new Headers() } as any
 }
 
 beforeEach(() => {

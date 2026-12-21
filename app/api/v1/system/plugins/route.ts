@@ -12,7 +12,6 @@
  * from the database. Handlers: `./handlers.ts`.
  */
 
-import type { NextRequest } from 'next/server';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import {
   handleInitializePlugins,
@@ -23,16 +22,14 @@ import {
 import { API } from '@/lib/api/contract';
 import { createContextFreeHandler } from '@/lib/api/middleware';
 
-export const dynamic = 'force-dynamic';
-
-export const GET = createContextFreeHandler(async (req: NextRequest) => {
+export const GET = createContextFreeHandler(async (req: Request) => {
   return dispatchAction(req, API['/api/v1/system/plugins'].GET, {
     state: () => handlePluginSystemState(),
     upgrades: () => handlePluginUpgrades(),
   });
 });
 
-export const POST = createContextFreeHandler(async (req: NextRequest) => {
+export const POST = createContextFreeHandler(async (req: Request) => {
   return dispatchAction(req, API['/api/v1/system/plugins'].POST, {
     initialize: () => handleInitializePlugins(),
     'mark-upgrades-notified': () => handleMarkUpgradesNotified(),

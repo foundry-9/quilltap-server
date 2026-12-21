@@ -27,10 +27,8 @@ const mockGetRepositories = jest.mocked(getRepositories)
 const mockGetRepositoriesSafe = jest.mocked(getRepositoriesSafe)
 
 function createMockRequest(url: string) {
-  const nextUrl = new URL(url)
   return {
-    url: nextUrl.toString(),
-    nextUrl,
+    url: new URL(url).toString(),
     method: 'GET',
     headers: new Headers(),
   } as any
@@ -57,7 +55,7 @@ describe('GET /api/v1/tools', () => {
     const data = await res.json()
 
     expect(res.status).toBe(200)
-    expect(data.tools).toBeInstanceOf(Array)
+    expect(Array.isArray(data.tools)).toBe(true)
     expect(data.tools.length).toBeGreaterThan(0)
     expect(data.count).toBe(data.tools.length)
 

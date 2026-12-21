@@ -9,12 +9,12 @@
  * POST /api/v1/mount-points?action=settle-stray-files - File the loose files into the Uploads store, or discard them
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { created, serverError, badRequest, conflict, errorResponse, successResponse } from '@/lib/api/responses';
+import { created, serverError, badRequest, conflict, errorResponse, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { storeAdminFailure } from '@/lib/api/store-admin-failure';
 import { createStore } from '@/lib/mount-index/store-admin';
 import { searchDocumentChunks } from '@/lib/mount-index/document-search';
@@ -42,7 +42,7 @@ import { toError } from '@/lib/error-utils';
 // GET Handler
 // ============================================================================
 
-export const GET = createContextHandler(async (req: NextRequest, ctx) =>
+export const GET = createContextHandler(async (req: Request, ctx) =>
   dispatchAction(
     req,
     API['/api/v1/mount-points'].GET,
@@ -54,7 +54,7 @@ export const GET = createContextHandler(async (req: NextRequest, ctx) =>
   )
 );
 
-async function handleListMountPoints({ repos }: RequestContext): Promise<NextResponse> {
+async function handleListMountPoints({ repos }: RequestContext): Promise<ApiResponse> {
   try {
 
     const mountPoints = await repos.docMountPoints.findAll();
@@ -112,8 +112,8 @@ const searchFilesQuerySchema = z.object({
     .transform((value) => (value ? value.split(',').map((id) => id.trim()).filter(Boolean) : undefined)),
 });
 
-async function handleSearchFiles(req: NextRequest): Promise<NextResponse> {
-  const params = req.nextUrl.searchParams;
+async function handleSearchFiles(req: Request): Promise<ApiResponse> {
+  const params = requestUrl(req).searchParams;
   const parsed = searchFilesQuerySchema.safeParse({
     q: params.get('q') ?? '',
     limit: params.get('limit') ?? undefined,
@@ -143,7 +143,7 @@ async function handleSearchFiles(req: NextRequest): Promise<NextResponse> {
 // Stray files (loose in the files directory, in no store)
 // ============================================================================
 
-async function handleStrayFilesSurvey({ repos }: RequestContext): Promise<NextResponse> {
+async function handleStrayFilesSurvey({ repos }: RequestContext): Promise<ApiResponse> {
   try {
     return successResponse(await surveyStrayFiles(repos));
   } catch (error) {
@@ -152,7 +152,7 @@ async function handleStrayFilesSurvey({ repos }: RequestContext): Promise<NextRe
   }
 }
 
-async function handleSettleStrayFiles(req: NextRequest, { repos }: RequestContext): Promise<NextResponse> {
+async function handleSettleStrayFiles(req: Request, { repos }: RequestContext): Promise<ApiResponse> {
   const { mode } = settleStrayFilesSchema.parse(await req.json());
   try {
     return successResponse(await settleStrayFiles(repos, mode));
@@ -170,7 +170,7 @@ async function handleSettleStrayFiles(req: NextRequest, { repos }: RequestContex
 // POST Handler
 // ============================================================================
 
-async function handleSemanticSearch(req: NextRequest) {
+async function handleSemanticSearch(req: Request) {
   let body: unknown;
   try {
     body = await req.json();
@@ -225,7 +225,7 @@ async function handleSemanticSearch(req: NextRequest) {
   }
 }
 
-export const POST = createContextHandler(async (req: NextRequest, ctx) =>
+export const POST = createContextHandler(async (req: Request, ctx) =>
   dispatchAction(
     req,
     API['/api/v1/mount-points'].POST,
@@ -237,7 +237,7 @@ export const POST = createContextHandler(async (req: NextRequest, ctx) =>
   )
 );
 
-async function handleCreateMountPoint(req: NextRequest): Promise<NextResponse> {
+async function handleCreateMountPoint(req: Request): Promise<ApiResponse> {
   const input = createMountPointSchema.parse(await req.json());
   try {
     return created(await createStore(input));

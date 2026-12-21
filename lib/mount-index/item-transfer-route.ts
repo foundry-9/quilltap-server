@@ -15,9 +15,8 @@
  * @module lib/mount-index/item-transfer-route
  */
 
-import type { NextRequest, NextResponse } from 'next/server';
 import type { RequestContext } from '@/lib/api/middleware';
-import { badRequest, notFound, successResponse } from '@/lib/api/responses';
+import { badRequest, notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { withItemErrors, type ItemErrorKind } from '@/lib/mount-index/item-folder-routes';
@@ -57,10 +56,10 @@ export interface ItemTransferRouteConfig<S extends string, K extends string, R, 
 /** Bind the transfer route for one family; call the result with the action's mode. */
 export function createItemTransferRoute<S extends string, K extends string, R, L, Out>(
   config: ItemTransferRouteConfig<S, K, R, L, Out>,
-): (mode: ItemTransferAction) => (req: NextRequest, ctx: RequestContext) => Promise<NextResponse> {
+): (mode: ItemTransferAction) => (req: Request, ctx: RequestContext) => Promise<ApiResponse> {
   const withErrors = withItemErrors(config.errors);
   return (mode) =>
-    withErrors(async (req: NextRequest, { user, repos }: RequestContext) => {
+    withErrors(async (req: Request, { user, repos }: RequestContext) => {
       const raw = (await req.json()) as Record<string, unknown>;
       const body = config.schema.parse({ ...raw, action: mode });
       const itemId = body[config.idKey];

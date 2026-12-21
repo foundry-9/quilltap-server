@@ -33,7 +33,7 @@
  * - GET ?action=regenerate-all - Report whether a regenerate sweep is in flight
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { createContextHandler, dispatchAction, type RequestContext } from '@/lib/api/middleware';
 import { searchMemories } from '@/lib/memory/recall/search';
 import { generateMissingEmbeddings, rebuildVectorIndex, enqueueMissingEmbeddings } from '@/lib/memory/index-store/backfill';
@@ -71,7 +71,7 @@ import { KEYSTONES_PER_SUBJECT_MAX, MemoryKindEnum } from '@/lib/schemas/memory.
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { MemoryListSortSchema, MemoryListSortOrderSchema } from '@/lib/memory/list-sort';
-import { notFound, badRequest, conflict, serverError, validationError, successResponse, errorResponse } from '@/lib/api/responses';
+import { notFound, badRequest, conflict, serverError, validationError, successResponse, errorResponse, type ApiResponse } from '@/lib/api/responses';
 import type { ChatEvent, MessageEvent, ChatMetadata } from '@/lib/schemas/types';
 import { readConciergeSettings } from '@/lib/concierge/resolver';
 import { API } from '@/lib/api/contract';
@@ -147,7 +147,7 @@ const maintainSchema = z.object({
 // =============================================================================
 
 export const GET = createContextHandler(async (req, { user, repos }) => {
-  const { searchParams } = req.nextUrl;
+  const { searchParams } = requestUrl(req);
   const characterId = searchParams.get('characterId');
   const chatId = searchParams.get('chatId');
   const messageId = searchParams.get('messageId');
@@ -172,10 +172,10 @@ export const GET = createContextHandler(async (req, { user, repos }) => {
 });
 
 async function handleListMemories(
-  req: NextRequest,
+  req: Request,
   { user, repos }: Pick<RequestContext, 'user' | 'repos'>,
   { characterId, chatId, messageId }: { characterId: string | null; chatId: string | null; messageId: string | null }
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   // Standard list operations - require a filter
   if (!characterId && !chatId && !messageId) {
     return badRequest('Query parameter required: characterId, chatId, or messageId');
@@ -244,7 +244,7 @@ export const PUT = createContextHandler(async (req, { user, repos }) =>
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextHandler(async (req, { user, repos }) => {
-  const chatId = req.nextUrl.searchParams.get('chatId');
+  const chatId = requestUrl(req).searchParams.get('chatId');
 
   if (!chatId) {
     return badRequest('Query parameter required: chatId');
@@ -258,7 +258,7 @@ export const DELETE = createContextHandler(async (req, { user, repos }) => {
 // =============================================================================
 
 async function listMemoriesByCharacter(
-  req: NextRequest,
+  req: Request,
   { repos }: { user: { id: string }; repos: any },
   characterId: string
 ) {
@@ -269,7 +269,7 @@ async function listMemoriesByCharacter(
   }
 
   // Get query params for filtering and pagination
-  const { searchParams } = req.nextUrl;
+  const { searchParams } = requestUrl(req);
   const search = searchParams.get('search') || undefined;
   const minImportanceParam = searchParams.get('minImportance');
   const source = searchParams.get('source') as 'AUTO' | 'MANUAL' | 'CONSOLIDATED' | null;
@@ -326,7 +326,7 @@ async function listMemoriesByCharacter(
 }
 
 async function countMemoriesByChat(
-  req: NextRequest,
+  req: Request,
   { repos }: { user: { id: string }; repos: any },
   chatId: string
 ) {
@@ -345,7 +345,7 @@ async function countMemoriesByChat(
 }
 
 async function getMemoriesByMessage(
-  req: NextRequest,
+  req: Request,
   { repos }: { user: { id: string }; repos: any },
   messageId: string
 ) {
@@ -413,7 +413,7 @@ async function getMemoriesByMessage(
 }
 
 async function handleCreateMemory(
-  req: NextRequest,
+  req: Request,
   { user, repos }: { user: { id: string }; repos: any }
 ) {
   const body = await req.json();
@@ -590,7 +590,7 @@ async function handleCreateMemory(
 }
 
 async function handleSearch(
-  req: NextRequest,
+  req: Request,
   { user, repos }: { user: { id: string }; repos: any }
 ) {
   const body = await req.json();
@@ -641,7 +641,7 @@ async function handleSearch(
  * up to ~(limit × 7) embedding calls. Wrapped by `quilltap dev anchor-probe`.
  */
 async function handleAnchorGateProbe(
-  req: NextRequest,
+  req: Request,
   { user, repos }: { user: { id: string }; repos: any }
 ) {
   const body = await req.json().catch(() => ({}));
@@ -681,7 +681,7 @@ const MAINTAIN_DRY_RUN_MAX_CLUSTERS = 40;
 const MAINTAIN_DRY_RUN_TIME_BUDGET_MS = 120_000;
 
 async function handleMaintain(
-  req: NextRequest,
+  req: Request,
   { user, repos }: { user: { id: string }; repos: any }
 ) {
   const body = await req.json().catch(() => ({}));
@@ -764,10 +764,10 @@ async function handleMaintain(
 }
 
 async function handleMaintenanceStatus(
-  req: NextRequest,
+  req: Request,
   { repos }: { user: { id: string }; repos: any }
 ) {
-  const characterId = req.nextUrl.searchParams.get('characterId');
+  const characterId = requestUrl(req).searchParams.get('characterId');
   if (characterId) {
     const character = await repos.characters.findById(characterId);
     if (!character) {
@@ -780,7 +780,7 @@ async function handleMaintenanceStatus(
 }
 
 async function handleRepair(
-  req: NextRequest,
+  req: Request,
   { user, repos }: { user: { id: string }; repos: any }
 ) {
   const body = await req.json().catch(() => ({}));
@@ -809,14 +809,14 @@ async function handleRepair(
 
 
 async function handleReadMaintenanceConfig(
-  _req: NextRequest,
+  _req: Request,
   _ctx: { user: { id: string }; repos: any }
 ) {
   const settings = await getMemoryMaintenanceSettings();
   return successResponse({ success: true, settings });
 }
 
-async function handleWriteMaintenanceConfig(req: NextRequest) {
+async function handleWriteMaintenanceConfig(req: Request) {
   const body = await req.json();
   const parsed = maintenanceConfigSchema.safeParse(body);
   if (!parsed.success) {
@@ -842,15 +842,15 @@ async function handleWriteMaintenanceConfig(req: NextRequest) {
 }
 
 async function handleReadExtractionLimitsConfig(
-  _req: NextRequest,
+  _req: Request,
   _ctx: { user: { id: string }; repos: any }
 ) {
   const memoryExtractionLimits = await getMemoryExtractionLimits();
-  return NextResponse.json({ success: true, settings: memoryExtractionLimits });
+  return Response.json({ success: true, settings: memoryExtractionLimits });
 }
 
 async function handleWriteExtractionLimitsConfig(
-  req: NextRequest,
+  req: Request,
   _ctx: { user: { id: string }; repos: any }
 ) {
   const body = await req.json();
@@ -874,19 +874,19 @@ async function handleWriteExtractionLimitsConfig(
     maxPerHour: merged.maxPerHour,
   });
 
-  return NextResponse.json({ success: true, settings: merged });
+  return Response.json({ success: true, settings: merged });
 }
 
 async function handleReadRecallConfig(
-  _req: NextRequest,
+  _req: Request,
   _ctx: { user: { id: string }; repos: any }
 ) {
   const memoryRecall = await getMemoryRecallSettings();
-  return NextResponse.json({ success: true, settings: memoryRecall });
+  return Response.json({ success: true, settings: memoryRecall });
 }
 
 async function handleWriteRecallConfig(
-  req: NextRequest,
+  req: Request,
   _ctx: { user: { id: string }; repos: any }
 ) {
   const body = await req.json();
@@ -911,7 +911,7 @@ async function handleWriteRecallConfig(
     perTurnConversationSummaries: merged.perTurnConversationSummaries,
   });
 
-  return NextResponse.json({ success: true, settings: merged });
+  return Response.json({ success: true, settings: merged });
 }
 
 async function handleReadConsolidationConfig() {
@@ -919,7 +919,7 @@ async function handleReadConsolidationConfig() {
   return successResponse({ success: true, settings });
 }
 
-async function handleWriteConsolidationConfig(req: NextRequest) {
+async function handleWriteConsolidationConfig(req: Request) {
   const body = await req.json();
   const parsed = consolidationConfigSchema.safeParse(body);
   if (!parsed.success) {
@@ -943,7 +943,7 @@ async function handleReadExtractionModeConfig() {
   return successResponse({ success: true, settings });
 }
 
-async function handleWriteExtractionModeConfig(req: NextRequest) {
+async function handleWriteExtractionModeConfig(req: Request) {
   const body = await req.json();
   const parsed = extractionModeConfigSchema.safeParse(body);
   if (!parsed.success) {
@@ -963,7 +963,7 @@ async function handleWriteExtractionModeConfig(req: NextRequest) {
 
 
 async function handleCharacterMemoryCounts(
-  _req: NextRequest,
+  _req: Request,
   { repos }: { user: { id: string }; repos: any }
 ) {
   const characters = await repos.characters.findAll();
@@ -990,11 +990,11 @@ async function handleCharacterMemoryCounts(
   logger.debug('[Memories API] Character memory counts computed', {
     characters: results.length,
   });
-  return NextResponse.json({ success: true, characters: results });
+  return Response.json({ success: true, characters: results });
 }
 
 async function handleBackfillProgress(
-  _req: NextRequest,
+  _req: Request,
   { repos }: { user: { id: string }; repos: any }
 ) {
   // Count memories still missing embeddings (across this user's characters)
@@ -1006,7 +1006,7 @@ async function handleBackfillProgress(
   const inFlight = counts.EMBEDDING_GENERATE ?? 0;
   logger.debug('[Memories API] Backfill progress', { remaining, inFlight });
 
-  return NextResponse.json({
+  return Response.json({
     success: true,
     progress: {
       remaining,
@@ -1016,7 +1016,7 @@ async function handleBackfillProgress(
 }
 
 async function handleBackfillStart(
-  req: NextRequest,
+  req: Request,
   { user, repos }: { user: { id: string }; repos: any }
 ) {
   const body = await req.json().catch(() => ({}));
@@ -1042,7 +1042,7 @@ async function handleBackfillStart(
   }
   const { enqueued, remaining } = queued;
   if (enqueued === 0 && remaining === 0) {
-    return NextResponse.json({
+    return Response.json({
       success: true,
       enqueued: 0,
       remaining: 0,
@@ -1057,7 +1057,7 @@ async function handleBackfillStart(
     remaining,
   });
 
-  return NextResponse.json({
+  return Response.json({
     success: true,
     enqueued,
     remaining,
@@ -1069,7 +1069,7 @@ async function handleBackfillStart(
 }
 
 async function handleGenerateEmbeddings(
-  req: NextRequest,
+  req: Request,
   { user, repos }: { user: { id: string }; repos: any }
 ) {
   const body = await req.json().catch(() => ({}));
@@ -1094,7 +1094,7 @@ async function handleGenerateEmbeddings(
   );
 
   if (memoriesWithoutEmbeddings.length === 0) {
-    return NextResponse.json({
+    return Response.json({
       message: 'All memories already have embeddings',
       processed: 0,
       failed: 0,
@@ -1108,7 +1108,7 @@ async function handleGenerateEmbeddings(
     userId: user.id,
   });
 
-  return NextResponse.json({
+  return Response.json({
     message: 'Embedding generation complete',
     ...result,
     total: memories.length,
@@ -1117,7 +1117,7 @@ async function handleGenerateEmbeddings(
 }
 
 async function handleEmbeddingStatus(
-  req: NextRequest,
+  req: Request,
   { repos }: { user: { id: string }; repos: any },
   characterId: string | null
 ) {
@@ -1139,7 +1139,7 @@ async function handleEmbeddingStatus(
   // Check if embedding profile is configured
   const defaultProfile = await repos.embeddingProfiles.findDefault();
 
-  return NextResponse.json({
+  return Response.json({
     total: memories.length,
     withEmbeddings: withEmbeddings.length,
     withoutEmbeddings: withoutEmbeddings.length,
@@ -1152,7 +1152,7 @@ async function handleEmbeddingStatus(
 }
 
 async function handleRebuildIndex(
-  req: NextRequest,
+  req: Request,
   { repos }: { user: { id: string }; repos: any }
 ) {
   const body = await req.json();
@@ -1167,14 +1167,14 @@ async function handleRebuildIndex(
   // Rebuild the vector index
   const result = await rebuildVectorIndex(characterId);
 
-  return NextResponse.json({
+  return Response.json({
     message: 'Vector index rebuilt successfully',
     ...result,
   });
 }
 
 async function handleDeleteByChatId(
-  req: NextRequest,
+  req: Request,
   { repos }: { user: { id: string }; repos: any },
   chatId: string
 ) {
@@ -1196,7 +1196,7 @@ async function handleDeleteByChatId(
   // where nothing was deleted and nothing changed.
   logger.debug('[Memories API] Wiped a chat\'s extracted memories', { chatId, deleted, spared });
 
-  return NextResponse.json({
+  return Response.json({
     success: true,
     chatId,
     deletedCount: deleted,
@@ -1205,7 +1205,7 @@ async function handleDeleteByChatId(
 }
 
 async function handleRegenerateAll(
-  _req: NextRequest,
+  _req: Request,
   { repos }: { user: { id: string }; repos: any },
 ) {
   // Pressing the button again is an explicit "kill the previous sweep and
@@ -1283,7 +1283,7 @@ async function handleRegenerateAll(
     ? ` Cleared ${cleared} in-flight job${cleared === 1 ? '' : 's'} from the previous sweep.`
     : '';
 
-  return NextResponse.json({
+  return Response.json({
     success: true,
     jobId,
     isNew,
@@ -1295,7 +1295,7 @@ async function handleRegenerateAll(
 }
 
 async function handleRegenerateAllStatus(
-  _req: NextRequest,
+  _req: Request,
   { repos }: { user: { id: string }; repos: any },
 ) {
   const counts = await repos.backgroundJobs.countByTypes(['MEMORY_REGENERATE_ALL', 'MEMORY_REGENERATE_CHAT', 'MEMORY_EXTRACTION'], ['PENDING', 'PROCESSING']);
@@ -1307,7 +1307,7 @@ async function handleRegenerateAllStatus(
     inFlightWipes,
     inFlightExtractions,
   });
-  return NextResponse.json({
+  return Response.json({
     success: true,
     inFlightFanOut,
     inFlightWipes,

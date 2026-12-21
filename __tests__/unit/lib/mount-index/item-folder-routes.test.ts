@@ -12,7 +12,6 @@
  */
 
 import { z } from 'zod';
-import { NextResponse } from 'next/server';
 
 jest.mock('@/lib/logger', () => ({
   logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
@@ -59,7 +58,7 @@ function build(overrides: Partial<Record<'resolveLocation' | 'errorResponse', je
     overrides.resolveLocation ?? jest.fn(async () => ({ ok: true as const, location }));
   const errorResponse =
     overrides.errorResponse ??
-    jest.fn((_error: unknown) => NextResponse.json({ error: 'refused' }, { status: 409 }));
+    jest.fn((_error: unknown) => Response.json({ error: 'refused' }, { status: 409 }));
   const handlers = itemFolderActionHandlers({
     kind,
     logTag: '[Test]',
@@ -114,7 +113,7 @@ describe('itemFolderActionHandlers', () => {
   });
 
   it('answers with the resolver response when the location does not resolve', async () => {
-    const missing = NextResponse.json({ error: 'not found' }, { status: 404 });
+    const missing = Response.json({ error: 'not found' }, { status: 404 });
     const { handlers } = build({
       resolveLocation: jest.fn(async () => ({ ok: false as const, response: missing })),
     });
@@ -156,7 +155,7 @@ function errorKind(noun: string): ItemErrorKind {
   return {
     noun,
     refusals: (error) =>
-      error instanceof KindRefusal ? NextResponse.json({ error: error.message, code: 'OWN' }, { status: 418 }) : null,
+      error instanceof KindRefusal ? Response.json({ error: error.message, code: 'OWN' }, { status: 418 }) : null,
   };
 }
 

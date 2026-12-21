@@ -6,7 +6,6 @@
  */
 
 import { isValidTimeZone } from '@/lib/memory/time/calendar'
-import { NextRequest } from 'next/server'
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware'
 import { z } from 'zod'
 import { successResponse, serverError, badRequest } from '@/lib/api/responses'
@@ -97,7 +96,7 @@ async function updateChatSettings(repos: RequestContext['repos'], patch: ChatSet
  * has been saved yet (answered, not written; a read never writes). The row's
  * identity fields (`id`, `userId`, timestamps) are not part of the answer.
  */
-export const GET = createContextHandler(async (req: NextRequest) => {
+export const GET = createContextHandler(async (req: Request) => {
   try {
     const chatSettings = await getInstanceSettings()
     logger.debug('[Settings v1] Answering chat settings')
@@ -112,7 +111,7 @@ export const GET = createContextHandler(async (req: NextRequest) => {
  * PUT /api/v1/settings/chat
  * Update chat settings for the authenticated user
  */
-export const PUT = createContextHandler(async (req: NextRequest, { repos }: RequestContext) => {
+export const PUT = createContextHandler(async (req: Request, { repos }: RequestContext) => {
   const body = await req.json()
 
   // Settings the Concierge's own object replaced (phase 4). A stale client

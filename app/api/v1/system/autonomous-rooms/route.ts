@@ -8,7 +8,6 @@
  *     into the transcript on demand.
  */
 
-import { NextRequest } from 'next/server';
 import {
   createContextHandler,
   type RequestContext,
@@ -21,7 +20,7 @@ import { getErrorMessage, toError } from '@/lib/error-utils';
 const HANDLER = 'api.v1.system.autonomous-rooms';
 
 export const GET = createContextHandler(
-  async (_req: NextRequest, ctx: RequestContext) => {
+  async (_req: Request, ctx: RequestContext) => {
     try {
       const userChats = await ctx.repos.chats.findAll();
       const autonomousChats = userChats.filter((c) => c.chatType === 'autonomous');

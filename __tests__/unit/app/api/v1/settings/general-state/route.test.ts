@@ -30,7 +30,7 @@ const writeGeneralStateMock = writeGeneralState as jest.MockedFunction<typeof wr
 const readUnreadableMock = readGeneralStateUnreadable as jest.MockedFunction<typeof readGeneralStateUnreadable>;
 
 function req(body?: unknown, url = 'http://localhost/api/v1/settings/general-state') {
-  return { json: async () => body, nextUrl: new URL(url) } as never;
+  return { json: async () => body, url: url } as never;
 }
 
 beforeEach(() => {

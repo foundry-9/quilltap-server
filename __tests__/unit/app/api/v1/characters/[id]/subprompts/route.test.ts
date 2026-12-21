@@ -35,18 +35,17 @@ import { GET, POST } from '@/app/api/v1/characters/[id]/subprompts/route'
 import { listCharacterSubprompts, createCharacterSubprompt, SubpromptValidationError } from '@/lib/subprompts/subprompts'
 import { CharacterArchivedError } from '@/lib/database/repositories/characters.repository'
 import { publishRealtime } from '@/lib/realtime/bus'
-import { NextRequest } from 'next/server'
 
 const list = listCharacterSubprompts as jest.Mock
 const create = createCharacterSubprompt as jest.Mock
 
 const ctx = { params: Promise.resolve({ id: 'c1' }) }
 function get() {
-  return GET(new NextRequest('http://localhost/api/v1/characters/c1/subprompts'), ctx)
+  return GET(new Request('http://localhost/api/v1/characters/c1/subprompts'), ctx)
 }
 function post(body: unknown) {
   return POST(
-    new NextRequest('http://localhost/api/v1/characters/c1/subprompts', {
+    new Request('http://localhost/api/v1/characters/c1/subprompts', {
       method: 'POST',
       body: JSON.stringify(body),
     }),

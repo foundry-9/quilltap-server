@@ -11,9 +11,8 @@
  * the project's OFFICIAL document store — not project properties.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { exists } from '@/lib/api/middleware';
-import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
+import { badRequest, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import type { RequestContext } from '@/lib/api/middleware';
 import {
@@ -24,10 +23,10 @@ import {
 } from '@/lib/image-gen/aesthetic';
 
 export async function handleGetAesthetic(
-  req: NextRequest,
+  req: Request,
   projectId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const project = await repos.projects.findById(projectId);
   if (!exists(project)) {
     return notFound('Project');
@@ -44,10 +43,10 @@ export async function handleGetAesthetic(
 }
 
 export async function handlePutAesthetic(
-  req: NextRequest,
+  req: Request,
   projectId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const project = await repos.projects.findById(projectId);
   if (!exists(project)) {
     return notFound('Project');

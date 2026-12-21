@@ -15,7 +15,7 @@
  * start, or `POST /api/v1/chats/[id]?action=open`.
  */
 
-import { NextRequest } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { readPagination } from '@/lib/api/query-params';
@@ -51,11 +51,11 @@ import { API } from '@/lib/api/contract';
 /**
  * List chats
  */
-async function handleList(req: NextRequest, context: RequestContext) {
+async function handleList(req: Request, context: RequestContext) {
   const { repos } = context;
 
   try {
-    const { searchParams } = req.nextUrl;
+    const { searchParams } = requestUrl(req);
     const excludeTagIdsParam = searchParams.get('excludeTagIds');
     const limitParam = searchParams.get('limit');
     const includeAutonomous = searchParams.get('includeAutonomous') === 'true';
@@ -104,7 +104,7 @@ async function handleList(req: NextRequest, context: RequestContext) {
 /**
  * Cast a chat. Returns as soon as the row exists, `openingState: 'pending'`.
  */
-async function handleCreate(req: NextRequest, context: RequestContext) {
+async function handleCreate(req: Request, context: RequestContext) {
   const { user, repos } = context;
   const input = createChatSchema.parse(await req.json());
 
@@ -125,9 +125,9 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
  * The defaults a prospective cast would get — what the New Chat dialog shows
  * before the operator changes anything. Casting resolves the same way.
  */
-async function handleCastingDefaults(req: NextRequest, context: RequestContext) {
+async function handleCastingDefaults(req: Request, context: RequestContext) {
   const { user, repos } = context;
-  const parsed = castingDefaultsQuerySchema.safeParse(Object.fromEntries(req.nextUrl.searchParams));
+  const parsed = castingDefaultsQuerySchema.safeParse(Object.fromEntries(requestUrl(req).searchParams));
   if (!parsed.success) {
     return badRequest('characterIds is required (comma-separated character ids)');
   }
@@ -162,7 +162,7 @@ async function handleCastingDefaults(req: NextRequest, context: RequestContext) 
 /**
  * Import chat (SillyTavern format)
  */
-async function handleImport(req: NextRequest, context: RequestContext) {
+async function handleImport(req: Request, context: RequestContext) {
   const { user, repos } = context;
 
   try {
@@ -253,8 +253,8 @@ const MAX_EXISTING_IDS = 200;
  * Which of `?ids=` (comma-separated) are chats that exist. The workspace asks
  * after restoring its saved tabs, and drops a tab whose chat is gone (#663).
  */
-async function handleExisting(req: NextRequest, context: RequestContext) {
-  const ids = [...new Set((req.nextUrl.searchParams.get('ids') ?? '').split(',').map((s) => s.trim()).filter(Boolean))]
+async function handleExisting(req: Request, context: RequestContext) {
+  const ids = [...new Set((requestUrl(req).searchParams.get('ids') ?? '').split(',').map((s) => s.trim()).filter(Boolean))]
   if (ids.length > MAX_EXISTING_IDS) {
     return badRequest(`At most ${MAX_EXISTING_IDS} chat ids at a time`);
   }

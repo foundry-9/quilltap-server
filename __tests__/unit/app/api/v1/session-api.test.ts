@@ -3,7 +3,6 @@
  */
 
 import { describe, it, expect, beforeEach, jest } from '@jest/globals'
-import { NextRequest } from 'next/server'
 import { GET } from '@/app/api/v1/session/route'
 import { getServerSession } from '@/lib/auth/session'
 import { getRepositoriesSafe } from '@/lib/repositories/factory'
@@ -36,7 +35,7 @@ describe('GET /api/v1/session', () => {
   })
 
   it('returns session user data when available', async () => {
-    const request = new NextRequest('http://localhost:3000/api/v1/session')
+    const request = new Request('http://localhost:3000/api/v1/session')
     const res = await GET(request)
     const data = await res.json()
 
@@ -48,7 +47,7 @@ describe('GET /api/v1/session', () => {
   it('returns 500 when session is missing', async () => {
     mockGetServerSession.mockResolvedValue(null as any)
 
-    const request = new NextRequest('http://localhost:3000/api/v1/session')
+    const request = new Request('http://localhost:3000/api/v1/session')
     const res = await GET(request)
     const data = await res.json()
 

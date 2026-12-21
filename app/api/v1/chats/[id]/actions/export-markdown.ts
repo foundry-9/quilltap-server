@@ -8,9 +8,8 @@
  * is and isn't included) — and serves it as a download.
  */
 
-import { NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { notFound, serverError } from '@/lib/api/responses';
+import { notFound, serverError, type ApiResponse } from '@/lib/api/responses';
 import { buildContentDisposition } from '@/lib/api/content-disposition';
 import { buildMarkdownTranscript, transcriptFilename } from '@/lib/export/markdown-transcript';
 import { BRAHMA_CARINA_ANSWERER_ID } from '@/lib/services/carina/brahma-answerer';
@@ -21,7 +20,7 @@ import { toError } from '@/lib/error-utils';
 export async function handleExportMarkdown(
   chatId: string,
   ctx: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { user, repos } = ctx;
 
   try {
@@ -75,7 +74,7 @@ export async function handleExportMarkdown(
       bytes: markdown.length,
     });
 
-    return new NextResponse(markdown, {
+    return new Response(markdown, {
       headers: {
         'Content-Type': 'text/markdown; charset=utf-8',
         'Content-Disposition': buildContentDisposition(filename, 'attachment'),

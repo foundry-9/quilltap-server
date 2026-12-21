@@ -20,7 +20,6 @@ jest.mock('@/lib/startup/plugin-initialization', () => ({
   initializePlugins: jest.fn(),
 }));
 
-import { NextRequest } from 'next/server';
 import { GET } from '@/app/api/themes/assets/[...path]/route';
 import { loadInstalledBundles } from '@/lib/themes/bundle-loader';
 import { themeRegistry } from '@/lib/themes/theme-registry';
@@ -28,7 +27,7 @@ import { themeRegistry } from '@/lib/themes/theme-registry';
 const FIXTURE = path.resolve(__dirname, '../../../../fixtures/themes/v2-sample');
 
 async function get(...segments: string[]) {
-  const req = new NextRequest(`http://localhost:3000/api/themes/assets/${segments.join('/')}`);
+  const req = new Request(`http://localhost:3000/api/themes/assets/${segments.join('/')}`);
   return GET(req, { params: Promise.resolve({ path: segments }) });
 }
 

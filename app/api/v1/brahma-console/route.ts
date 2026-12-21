@@ -16,7 +16,6 @@
  * `Brahma/`, an ordinary General document the operator can remove.
  */
 
-import { NextRequest } from 'next/server';
 import { createContextHandler, withCollectionActionDispatch, type RequestContext } from '@/lib/api/middleware';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { badRequest, created, serverError, successResponse } from '@/lib/api/responses';
@@ -45,7 +44,7 @@ const logger = createServiceLogger('BrahmaConsoleRoute');
 /**
  * List the user's Brahma Console chats (most-recent first).
  */
-async function handleList(_req: NextRequest, context: RequestContext) {
+async function handleList(_req: Request, context: RequestContext) {
   const { repos } = context;
 
   const allChats = await repos.chats.findAll();
@@ -76,7 +75,7 @@ async function handleList(_req: NextRequest, context: RequestContext) {
 /**
  * Create a new Brahma Console chat.
  */
-async function handleCreate(req: NextRequest, context: RequestContext) {
+async function handleCreate(req: Request, context: RequestContext) {
   const { user, repos } = context;
 
   const body = await req.json().catch(() => ({}));
@@ -127,7 +126,7 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
 /**
  * Store one attachment (FormData `file`) under `Brahma/` in Quilltap General.
  */
-async function handleUpload(req: NextRequest, context: RequestContext) {
+async function handleUpload(req: Request, context: RequestContext) {
   const { user, repos } = context;
 
   const formData = await req.formData();
@@ -163,7 +162,7 @@ async function handleUpload(req: NextRequest, context: RequestContext) {
  * Remove an upload the operator dropped from the composer before sending.
  * Only a file still directly under `Brahma/` in General is removed.
  */
-async function handleDiscardUpload(req: NextRequest, context: RequestContext) {
+async function handleDiscardUpload(req: Request, context: RequestContext) {
   const { repos } = context;
   const { fileId } = discardUploadSchema.parse(await req.json());
 

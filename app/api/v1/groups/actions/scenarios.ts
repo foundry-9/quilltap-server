@@ -17,7 +17,7 @@
  * `scenarios` segment ahead of the dynamic `[id]`.
  */
 
-import { NextRequest } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import type { RequestContext } from '@/lib/api/middleware/context';
 import { logger } from '@/lib/logger';
 import { successResponse } from '@/lib/api/responses';
@@ -28,9 +28,9 @@ import { compareTitles } from '@/lib/utils/title-sort';
 import { getErrorMessage } from '@/lib/error-utils';
 
 /** GET /api/v1/groups?action=scenarios&characterIds=… */
-export async function handleGroupScenarios(req: NextRequest, { repos }: RequestContext) {
+export async function handleGroupScenarios(req: Request, { repos }: RequestContext) {
     const includeArchived = readIncludeArchived(req);
-    const raw = req.nextUrl.searchParams.get('characterIds') ?? '';
+    const raw = requestUrl(req).searchParams.get('characterIds') ?? '';
     const requestedIds = raw
       .split(',')
       .map((s) => s.trim())

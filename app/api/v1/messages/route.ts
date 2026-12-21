@@ -9,7 +9,7 @@
  */
 
 import { requireLinkIdsField } from '@/lib/api/stored-file-field';
-import type { NextRequest, NextResponse } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { withCollectionActionDispatch } from '@/lib/api/middleware/actions';
 import { projectChatTranscript } from '@/lib/chat/transcript-projection';
@@ -22,7 +22,7 @@ import {
   sseStreamResponse,
 } from '@/lib/services/chat-message';
 import { logger } from '@/lib/logger';
-import { notFound, badRequest, serverError, successResponse } from '@/lib/api/responses';
+import { notFound, badRequest, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { scrubUserAgent } from '@/lib/utils/user-agent';
 import { refuseSeatlessOperatorPost } from '@/lib/api/operator-seat';
 import { API } from '@/lib/api/contract';
@@ -34,8 +34,8 @@ import { toError } from '@/lib/error-utils';
  * The lightweight listing: stored `type === 'message'` events, unprojected.
  * The Salon's own read is `?action=transcript` below.
  */
-async function handleListMessages(req: NextRequest, { repos }: RequestContext): Promise<NextResponse> {
-  const { searchParams } = req.nextUrl;
+async function handleListMessages(req: Request, { repos }: RequestContext): Promise<ApiResponse> {
+  const { searchParams } = requestUrl(req);
   const chatId = searchParams.get('chatId');
 
   if (!chatId) {
@@ -85,8 +85,8 @@ async function handleListMessages(req: NextRequest, { repos }: RequestContext): 
  * projection back, identical to the transcript embedded in
  * `GET /api/v1/chats/[id]` because both come from `projectChatTranscript`.
  */
-async function handleTranscript(req: NextRequest, { repos }: RequestContext): Promise<NextResponse> {
-  const { searchParams } = req.nextUrl;
+async function handleTranscript(req: Request, { repos }: RequestContext): Promise<ApiResponse> {
+  const { searchParams } = requestUrl(req);
   const chatId = searchParams.get('chatId');
 
   if (!chatId) {
@@ -150,7 +150,7 @@ export const GET = createContextHandler(
  */
 export const POST = createContextHandler(async (req, { user, repos }) => {
   // Get chatId from query string
-  const { searchParams } = req.nextUrl;
+  const { searchParams } = requestUrl(req);
   const chatId = searchParams.get('chatId');
 
   if (!chatId) {

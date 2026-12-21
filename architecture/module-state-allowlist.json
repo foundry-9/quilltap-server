@@ -1,6 +1,7 @@
 {
   "$comment": "Module-level mutable state in server code that stays out of processSingleton, each with its reason (docs/developer/features/complete/refactor-4-17-layering.md §5.4; \"Process-wide state\" in docs/developer/rules/platform.md). Reasons: constant-after-init (set once on first use, never changed after), memo-cache (a cache each copy may hold on its own and still answer correctly), job-child-only (loaded only in the forked job child, which has one copy of each module), already-process-wide (the object's state lives on globalThis already), per-copy-by-design (one per bundle copy is what the code means), owned-by:<spec file> (another spec decides it). Read by __tests__/unit/architecture/module-state.test.ts: an unlisted item fails, and so does an entry whose item is gone.",
   "items": [
+    { "file": "lib/api/request-url.ts", "name": "parsed", "reason": "memo-cache", "note": "A WeakMap from a request to its parsed URL; it lives as long as the request, and a miss re-parses." },
     { "file": "lib/background-jobs/child/child-entry.ts", "name": "state", "reason": "job-child-only", "note": "The child's in-flight count and shutdown flags; the child's entry module." },
     { "file": "lib/background-jobs/child/child-repositories-proxy.ts", "name": "cachedProxyContainer", "reason": "job-child-only", "note": "The child's buffered repository proxy, built once." },
     { "file": "lib/background-jobs/child/host-rpc-client.ts", "name": "pending", "reason": "job-child-only", "note": "Host-RPC requests waiting for the parent's reply." },

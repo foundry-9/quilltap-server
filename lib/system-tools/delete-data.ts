@@ -6,7 +6,6 @@
  *   POST ?action=delete-data
  */
 
-import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import type { RequestContext } from '@/lib/api/middleware';
 import { serverError, successResponse } from '@/lib/api/responses';
@@ -26,7 +25,7 @@ export const deleteDataBodySchema = z.object({
   keepArchivedCharacterBundles: z.boolean().optional(),
 });
 
-export async function handleDeleteData(req: NextRequest, context: RequestContext) {
+export async function handleDeleteData(req: Request, context: RequestContext) {
   const { user } = context;
 
   try {
@@ -61,7 +60,7 @@ export async function handleDeleteData(req: NextRequest, context: RequestContext
   }
 }
 
-export async function handleDeleteDataPreview(_req: NextRequest, context: RequestContext) {
+export async function handleDeleteDataPreview(_req: Request, context: RequestContext) {
   const { user } = context;
 
   try {

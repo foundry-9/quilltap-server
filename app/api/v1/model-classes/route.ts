@@ -10,10 +10,6 @@ import { logger } from '@/lib/logger';
 import { serverError, successResponse } from '@/lib/api/responses';
 import { toError } from '@/lib/error-utils';
 
-// Disable caching
-export const dynamic = 'force-dynamic';
-export const revalidate = 0;
-
 /**
  * GET /api/v1/model-classes
  * Returns the list of available model class definitions

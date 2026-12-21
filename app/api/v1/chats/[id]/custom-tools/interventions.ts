@@ -17,10 +17,9 @@
  * docs/developer/features/complete/pascal-operator-intervention.md.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import type { RequestContext } from '@/lib/api/middleware';
-import { badRequest, conflict, notFound, successResponse } from '@/lib/api/responses';
+import { badRequest, conflict, notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import {
@@ -195,7 +194,7 @@ function recompute(pending: PendingIntervention, overrides: InterventionOverride
 const previewSchema = z.object({ id: z.string().min(1), overrides: InterventionOverridesSchema });
 const resolveSchema = z.object({ id: z.string().min(1), decision: InterventionDecisionSchema });
 
-async function readBody<T>(req: NextRequest, schema: z.ZodType<T>): Promise<{ ok: true; data: T } | { ok: false; response: NextResponse }> {
+async function readBody<T>(req: Request, schema: z.ZodType<T>): Promise<{ ok: true; data: T } | { ok: false; response: ApiResponse }> {
   let raw: unknown;
   try {
     raw = await req.json();
@@ -214,20 +213,20 @@ async function readBody<T>(req: NextRequest, schema: z.ZodType<T>): Promise<{ ok
 // ---------------------------------------------------------------------------
 
 export async function handleListInterventions(
-  _req: NextRequest,
+  _req: Request,
   _ctx: RequestContext,
   { id }: { id: string },
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const holds = listInterventions(id).map(holdView);
   logger.debug('Custom tool holds listed', { context: HANDLER, chatId: id, holds: holds.length });
   return successResponse({ holds });
 }
 
 export async function handleInterventionPreview(
-  req: NextRequest,
+  req: Request,
   _ctx: RequestContext,
   { id }: { id: string },
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await readBody(req, previewSchema);
   if (!body.ok) return body.response;
   const pending = findHold(id, body.data.id);
@@ -253,10 +252,10 @@ export async function handleInterventionPreview(
 }
 
 export async function handleInterventionReask(
-  req: NextRequest,
+  req: Request,
   ctx: RequestContext,
   { id }: { id: string },
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await readBody(req, previewSchema);
   if (!body.ok) return body.response;
   const pending = findHold(id, body.data.id);
@@ -313,10 +312,10 @@ export async function handleInterventionReask(
 }
 
 export async function handleInterventionResolve(
-  req: NextRequest,
+  req: Request,
   _ctx: RequestContext,
   { id }: { id: string },
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await readBody(req, resolveSchema);
   if (!body.ok) return body.response;
   const { decision } = body.data;

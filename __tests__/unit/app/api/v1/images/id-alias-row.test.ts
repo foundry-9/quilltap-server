@@ -12,7 +12,6 @@ import { DELETE, GET } from '@/app/api/v1/images/[id]/route'
 import { getServerSession } from '@/lib/auth/session'
 import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory'
 import { createMockRepositoryContainer, setupAuthMocks } from '@/__tests__/unit/lib/fixtures/mock-repositories'
-import { NextRequest } from 'next/server'
 
 jest.mock('@/lib/files/delete-stored-file', () => ({
   deleteStoredFile: jest.fn(),
@@ -60,7 +59,7 @@ beforeEach(() => {
 
 it("GET answers the picture behind an alias link from the link and its meta, by its link id", async () => {
   install([{ id: 'char-1', defaultImageId: 'link-chart', avatarOverrides: [] }])
-  const res = await GET(new NextRequest('http://localhost:3000/api/v1/images/link-chart'), ctx('link-chart'))
+  const res = await GET(new Request('http://localhost:3000/api/v1/images/link-chart'), ctx('link-chart'))
   expect(res.status).toBe(200)
   const { data } = await res.json()
   expect(data).toMatchObject({
@@ -76,14 +75,14 @@ it("GET answers the picture behind an alias link from the link and its meta, by 
 
 it('GET of a retired row id reaches its alias link', async () => {
   install()
-  const res = await GET(new NextRequest('http://localhost:3000/api/v1/images/row-chart'), ctx('row-chart'))
+  const res = await GET(new Request('http://localhost:3000/api/v1/images/row-chart'), ctx('row-chart'))
   expect(res.status).toBe(200)
   expect((await res.json()).data).toMatchObject({ id: 'link-chart', linkId: 'link-chart' })
 })
 
 it('GET of a retired row id whose link is gone names nothing', async () => {
   install()
-  const res = await GET(new NextRequest('http://localhost:3000/api/v1/images/row-other'), ctx('row-other'))
+  const res = await GET(new Request('http://localhost:3000/api/v1/images/row-other'), ctx('row-other'))
   expect(res.status).toBe(404)
 })
 
@@ -92,7 +91,7 @@ it('DELETE of an unused picture deletes its link through deleteStoredFile', asyn
   mockDeleteStoredFile.mockResolvedValue({
     status: 'deleted', linkId: 'link-chart', mountPointId: 'mp-1', relativePath: 'chat/chart.webp', dissociated: false,
   })
-  const res = await DELETE(new NextRequest('http://localhost:3000/api/v1/images/link-chart', { method: 'DELETE' }), ctx('link-chart'))
+  const res = await DELETE(new Request('http://localhost:3000/api/v1/images/link-chart', { method: 'DELETE' }), ctx('link-chart'))
 
   expect(res.status).toBe(200)
   expect(mockDeleteStoredFile).toHaveBeenCalledWith('link-chart', { dissociate: false }, mockRepos)
@@ -101,7 +100,7 @@ it('DELETE of an unused picture deletes its link through deleteStoredFile', asyn
 
 it('DELETE of a retired row id whose link is gone is a 404 and deletes nothing (Phase 11)', async () => {
   install()
-  const res = await DELETE(new NextRequest('http://localhost:3000/api/v1/images/row-other', { method: 'DELETE' }), ctx('row-other'))
+  const res = await DELETE(new Request('http://localhost:3000/api/v1/images/row-other', { method: 'DELETE' }), ctx('row-other'))
 
   expect(res.status).toBe(404)
   expect(mockDeleteStoredFile).not.toHaveBeenCalled()
@@ -112,7 +111,7 @@ it('DELETE of a picture a character holds is refused with its uses, and nothing 
   install([{ id: 'char-1', defaultImageId: 'link-chart', avatarOverrides: [] }])
   const associations = { characters: [{ id: 'char-1', name: 'Ada', usage: 'default' as const }], messages: [] }
   mockDeleteStoredFile.mockResolvedValue({ status: 'in-use', linkId: 'link-chart', associations })
-  const res = await DELETE(new NextRequest('http://localhost:3000/api/v1/images/link-chart', { method: 'DELETE' }), ctx('link-chart'))
+  const res = await DELETE(new Request('http://localhost:3000/api/v1/images/link-chart', { method: 'DELETE' }), ctx('link-chart'))
 
   expect(res.status).toBe(400)
   expect((await res.json()).details.code).toBe('FILE_HAS_ASSOCIATIONS')

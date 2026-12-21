@@ -9,7 +9,7 @@
  * GET /api/v1/projects/[id]?action=get-background - Get project story background URL
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import type { ApiResponse } from '@/lib/api/responses';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import {
   handleGetDefault,
@@ -29,10 +29,10 @@ import { handleGetHistory, handleHistoryFiling, handleHistorySweepNow, handlePut
  * GET handler for individual project
  */
 export async function handleGet(
-  req: NextRequest,
+  req: Request,
   ctx: RequestContext,
   projectId: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   return dispatchAction(
     req,
     API['/api/v1/projects/[id]'].GET,

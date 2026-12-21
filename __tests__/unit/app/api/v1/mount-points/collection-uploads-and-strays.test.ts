@@ -57,7 +57,6 @@ jest.mock('@/lib/files/stray-files', () => ({
   StrayFilesNotReadyError: class StrayFilesNotReadyError extends Error {},
 }));
 
-import { NextRequest } from 'next/server';
 import { GET, POST } from '@/app/api/v1/mount-points/route';
 import { getUserUploadsMountPointId } from '@/lib/instance-settings';
 import { settleStrayFiles, StrayFilesNotReadyError, surveyStrayFiles } from '@/lib/files/stray-files';
@@ -72,9 +71,9 @@ const settleMock = settleStrayFiles as jest.Mock;
 
 const SURVEY = { strayCount: 2, duplicateCount: 1, uniqueCount: 1, totalSize: 40, uniqueSize: 30, waitingForStartupFiling: false };
 
-const get = (query = '') => (GET as any)(new NextRequest(`http://localhost/api/v1/mount-points${query}`));
+const get = (query = '') => (GET as any)(new Request(`http://localhost/api/v1/mount-points${query}`));
 const post = (query: string, body: unknown) =>
-  (POST as any)(new NextRequest(`http://localhost/api/v1/mount-points${query}`, {
+  (POST as any)(new Request(`http://localhost/api/v1/mount-points${query}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),

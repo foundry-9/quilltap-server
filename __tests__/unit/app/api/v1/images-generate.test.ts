@@ -11,7 +11,6 @@ import { writeLanternBackgroundToMountStore } from '@/lib/file-storage/lantern-s
 import { getInheritedTags } from '@/lib/files/tag-inheritance'
 import { logLLMCall } from '@/lib/services/llm-logging.service'
 import { createMockRepositoryContainer, setupAuthMocks, type MockRepositoryContainer } from '@/__tests__/unit/lib/fixtures/mock-repositories'
-import { NextRequest } from 'next/server'
 
 // Create mock repos before jest.mock
 const mockRepos = createMockRepositoryContainer()
@@ -32,10 +31,9 @@ function createMockRequest(body: any) {
   return {
     method: 'POST',
     json: jest.fn().mockResolvedValue(body),
-    nextUrl: url,
     url: url.toString(),
     headers: new Headers({ 'Content-Type': 'application/json' }),
-  } as unknown as NextRequest
+  } as unknown as Request
 }
 
 const VALID_UUID = '550e8400-e29b-41d4-a716-446655440000'

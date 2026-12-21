@@ -13,12 +13,11 @@ jest.mock('@/lib/photos/avatar-rolls-service', () => ({
 
 import { GET } from '@/app/api/v1/characters/[id]/avatar-rolls/route'
 import { listAvatarRolls } from '@/lib/photos/avatar-rolls-service'
-import { NextRequest } from 'next/server'
 
 const list = listAvatarRolls as jest.Mock
 
 function call(qs = '', id = 'char-1') {
-  return GET(new NextRequest(`http://localhost/api/v1/characters/${id}/avatar-rolls${qs}`), {
+  return GET(new Request(`http://localhost/api/v1/characters/${id}/avatar-rolls${qs}`), {
     params: Promise.resolve({ id }),
   })
 }

@@ -11,7 +11,6 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
-import { NextRequest, NextResponse } from 'next/server';
 
 // jest.setup.ts mocks the start-up state for every test; this one needs the real one.
 jest.mock('@/lib/startup/startup-state', () => jest.requireActual('@/lib/startup/startup-state'));
@@ -38,8 +37,8 @@ const LOCK_CONFLICT = {
   lockPath: '/tmp/instance/data/quilltap.lock',
 };
 
-function request(): NextRequest {
-  return new NextRequest('http://localhost:3000/api/v1/chats');
+function request(): Request {
+  return new Request('http://localhost:3000/api/v1/chats');
 }
 
 let waitSpy: jest.SpiedFunction<typeof startupState.waitForReady>;
@@ -59,7 +58,7 @@ describe('a start-up that has stopped for good', () => {
   it('answers 503 at once when the version guard stopped start-up, and the handler never runs', async () => {
     startupState.setVersionGuardBlock({ currentVersion: '4.16.0', highestVersion: '4.17.0' });
     expect(startupState.isReady()).toBe(false);
-    const handler = jest.fn(async () => NextResponse.json({ ran: true }));
+    const handler = jest.fn(async () => Response.json({ ran: true }));
 
     const response = await createContextHandler(handler)(request());
 
@@ -77,7 +76,7 @@ describe('a start-up that has stopped for good', () => {
 
   it('answers 503 at once after an instance lock conflict', async () => {
     startupState.setInstanceLockConflict(LOCK_CONFLICT);
-    const handler = jest.fn(async () => NextResponse.json({ ran: true }));
+    const handler = jest.fn(async () => Response.json({ ran: true }));
 
     const response = await createContextHandler(handler)(request());
 
@@ -96,7 +95,7 @@ describe('a start-up that has stopped for good', () => {
   it('answers 503 at once in the failed phase', async () => {
     startupState.setError('Migrations could not be read');
     startupState.setPhase('failed');
-    const handler = jest.fn(async () => NextResponse.json({ ran: true }));
+    const handler = jest.fn(async () => Response.json({ ran: true }));
 
     const response = await createContextHandler(handler)(request());
 
@@ -120,7 +119,7 @@ describe('a start-up that has stopped for good', () => {
 
   it('refuses a request that was waiting when start-up failed', async () => {
     startupState.setPhase('migrations');
-    const handler = jest.fn(async () => NextResponse.json({ ran: true }));
+    const handler = jest.fn(async () => Response.json({ ran: true }));
 
     const pending = createContextHandler(handler)(request());
     // Let the request reach its wait, then fail start-up (which ends the wait).
@@ -148,7 +147,7 @@ describe('a start-up that has stopped for good', () => {
 describe('a start-up that is still running', () => {
   it('waits for it and lets the request through when it becomes ready', async () => {
     startupState.setPhase('plugins');
-    const handler = jest.fn(async () => NextResponse.json({ ran: true }));
+    const handler = jest.fn(async () => Response.json({ ran: true }));
 
     const pending = createContextHandler(handler)(request());
     await new Promise((resolve) => setImmediate(resolve));
@@ -165,7 +164,7 @@ describe('a start-up that is still running', () => {
     startupState.markStartupMigrationsPending();
     startupState.setPhase('migrations');
     waitSpy.mockResolvedValueOnce(false);
-    const handler = jest.fn(async () => NextResponse.json({ ran: true }));
+    const handler = jest.fn(async () => Response.json({ ran: true }));
 
     const response = await createContextHandler(handler)(request());
 
@@ -184,7 +183,7 @@ describe('a start-up that is still running', () => {
     startupState.markStartupMigrationsSettled();
     startupState.setPhase('plugins');
     waitSpy.mockResolvedValueOnce(false);
-    const handler = jest.fn(async () => NextResponse.json({ ran: true }));
+    const handler = jest.fn(async () => Response.json({ ran: true }));
 
     const response = await createContextHandler(handler)(request());
 

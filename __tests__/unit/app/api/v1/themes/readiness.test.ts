@@ -61,7 +61,6 @@ jest.mock('@/lib/themes/registry-client', () => ({
   checkForUpdates: jest.fn(),
 }))
 
-import { NextRequest } from 'next/server'
 import { GET as listGET, POST } from '@/app/api/v1/themes/route'
 import { DELETE, GET as themeGET } from '@/app/api/v1/themes/[themeId]/route'
 import { startupState } from '@/lib/startup/startup-state'
@@ -71,8 +70,8 @@ import { uninstallThemeBundle, exportThemeAsBundle } from '@/lib/themes/bundle-l
 const state = startupState as unknown as Record<string, jest.Mock>
 const params = { params: Promise.resolve({ themeId: 'tidy' }) }
 
-function req(url: string, init?: { method?: string; body?: string }): NextRequest {
-  return new NextRequest(`http://localhost${url}`, {
+function req(url: string, init?: { method?: string; body?: string }): Request {
+  return new Request(`http://localhost${url}`, {
     method: init?.method ?? 'GET',
     headers: { 'content-type': 'application/json' },
     body: init?.body,

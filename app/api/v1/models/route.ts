@@ -14,7 +14,7 @@
  * Lists and probes go through the provider door (`lib/plugins/provider-door.ts`).
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import {
@@ -27,7 +27,7 @@ import { logger } from '@/lib/logger';
 import {
   successResponse,
   badRequest,
-  errorResponse,
+  errorResponse, type ApiResponse,
 } from '@/lib/api/responses';
 import { resolveProviderTarget } from '@/lib/plugins/provider-target';
 import {
@@ -51,7 +51,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 // ============================================================================
 
 export const GET = createContextHandler(async (req, context) => {
-  const { searchParams } = req.nextUrl;
+  const { searchParams } = requestUrl(req);
   const providerFilter = searchParams.get('provider');
   const { repos } = context;
 
@@ -86,7 +86,7 @@ export const GET = createContextHandler(async (req, context) => {
  * POST /api/v1/models
  * List a provider's models, or act on its model server
  */
-export const POST = createContextHandler((req: NextRequest, ctx: RequestContext) =>
+export const POST = createContextHandler((req: Request, ctx: RequestContext) =>
   dispatchAction(
     req,
     API['/api/v1/models'].POST,
@@ -124,7 +124,7 @@ function listBody(capability: ProviderCapability, list: ProviderModelList) {
   };
 }
 
-async function handleListModels(req: NextRequest, { repos }: RequestContext) {
+async function handleListModels(req: Request, { repos }: RequestContext) {
   const { capability = 'chat', ...input } = listProviderModelsSchema.parse(await req.json());
   const result = await listProviderModels(repos, { capability, ...input });
   if (!result.ok) return errorResponse(result.message, result.status);
@@ -142,7 +142,7 @@ async function handleListModels(req: NextRequest, { repos }: RequestContext) {
  * A refused request is a 4xx `{ error }`; a provider that was asked answers
  * 200 with `ok` saying whether it passed.
  */
-async function handleProbe(req: NextRequest, { repos }: RequestContext) {
+async function handleProbe(req: Request, { repos }: RequestContext) {
   const { capability = 'chat', ...input } = probeProviderSchema.parse(await req.json());
   const result = await probeProvider(repos, { capability, ...input });
   if (!result.ok) return errorResponse(result.message, result.status);
@@ -168,7 +168,7 @@ type ModelServerTarget = { provider: string; apiKey: string; baseUrl: string | u
 async function resolveModelServer(
   input: z.infer<typeof providerTargetSchema>,
   { repos }: RequestContext
-): Promise<ModelServerTarget | NextResponse> {
+): Promise<ModelServerTarget | ApiResponse> {
   const provider = input.provider.toUpperCase();
   if (!providerManagesModels(provider)) {
     return badRequest(`${provider} does not manage models`);
@@ -184,9 +184,9 @@ async function resolveModelServer(
  * cannot manage models answers `manageable: false` with the reason; a server
  * that cannot be reached is a 400 carrying the provider's own sentence.
  */
-async function handleServerState(req: NextRequest, ctx: RequestContext) {
+async function handleServerState(req: Request, ctx: RequestContext) {
   const target = await resolveModelServer(providerTargetSchema.parse(await req.json()), ctx);
-  if (target instanceof NextResponse) return target;
+  if (target instanceof Response) return target;
   try {
     const state = await describeModelServer(target.provider, target.apiKey, target.baseUrl);
     return successResponse({ provider: target.provider, ...state });
@@ -202,10 +202,10 @@ async function handleServerState(req: NextRequest, ctx: RequestContext) {
  * Ask the provider's server to act on one model. A download returns as soon
  * as the server accepts it; progress is read with `server-state`.
  */
-async function handleModelAction(action: ModelManagementAction, req: NextRequest, ctx: RequestContext) {
+async function handleModelAction(action: ModelManagementAction, req: Request, ctx: RequestContext) {
   const input = modelActionSchema.parse(await req.json());
   const target = await resolveModelServer(input, ctx);
-  if (target instanceof NextResponse) return target;
+  if (target instanceof Response) return target;
   try {
     await runModelManagementAction(action, target.provider, target.apiKey, target.baseUrl, input.model);
     logger.info('[Models v1] Model action accepted', { provider: target.provider, action, model: input.model });

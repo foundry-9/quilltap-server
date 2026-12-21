@@ -173,7 +173,7 @@ function setMigrationsPending(pending: boolean): void {
 /** Ask for a theme asset the way the unlock page does. */
 function requestThemeAsset() {
   const url = 'http://localhost/api/themes/assets/bundle:fixture-theme/preview.png';
-  const req = { nextUrl: new URL(url), url };
+  const req = { url };
   return getThemeAsset(req as never, { params: Promise.resolve({ path: ['bundle:fixture-theme', 'preview.png'] }) });
 }
 

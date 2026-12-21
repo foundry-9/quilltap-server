@@ -7,9 +7,8 @@
  * POST /api/v1/chats/[id]?action=announcement
  */
 
-import type { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { badRequest, created, notFound } from '@/lib/api/responses';
+import { badRequest, created, notFound, type ApiResponse } from '@/lib/api/responses';
 import { refuseSeatlessOperatorPost } from '@/lib/api/operator-seat';
 import { postAdhocAnnouncement, postEstablishedFact } from '@/lib/services/announcer/writer';
 import { resolveAnnouncementAudience } from '@/lib/services/announcer/audience';
@@ -17,10 +16,10 @@ import { insertAnnouncementSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
 
 export async function handleInsertAnnouncement(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   { repos, user }: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const validated = insertAnnouncementSchema.parse(body);
 

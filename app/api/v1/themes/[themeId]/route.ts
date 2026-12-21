@@ -7,7 +7,6 @@
  * DELETE /api/v1/themes/:themeId              - Uninstall a bundle theme (or a refused one)
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { themeRegistry } from '@/lib/themes/theme-registry';
 import { initializePlugins, isPluginSystemInitialized } from '@/lib/startup/plugin-initialization';
 import { logger } from '@/lib/logger';
@@ -103,7 +102,7 @@ async function handleExport(themeId: string): Promise<Response> {
     await exportThemeAsBundle(themeId, theme.bundlePath, outputPath);
     const fileBuffer = await fs.readFile(outputPath);
     logger.debug('Exported theme bundle', { context: 'theme-item-api', themeId, bytes: fileBuffer.length });
-    return new NextResponse(new Uint8Array(fileBuffer), {
+    return new Response(new Uint8Array(fileBuffer), {
       status: 200,
       headers: {
         'Content-Type': 'application/zip',
@@ -142,7 +141,7 @@ async function handleDefaultGet(themeId: string): Promise<Response> {
 }
 
 export const GET = createContextFreeHandler(async (
-  request: NextRequest,
+  request: Request,
   { params }: { params: Promise<{ themeId: string }> }
 ) => {
   try {
@@ -175,7 +174,7 @@ export const GET = createContextFreeHandler(async (
  * Uninstall a bundle theme (refuses to delete plugin or default themes)
  */
 export const DELETE = createContextFreeHandler(async (
-  request: NextRequest,
+  request: Request,
   { params }: { params: Promise<{ themeId: string }> }
 ) => {
   try {

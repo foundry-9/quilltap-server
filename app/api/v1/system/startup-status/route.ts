@@ -12,21 +12,18 @@
  * doing right now" — no user data leaks.
  */
 
-import { NextResponse } from 'next/server';
 import { startupState } from '@/lib/startup/startup-state';
 import { startupProgress } from '@/lib/startup/progress';
 import { serverError } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { createContextFreeHandler } from '@/lib/api/middleware';
 
-export const dynamic = 'force-dynamic';
-
 export const GET = createContextFreeHandler(async () => {
   try {
     const stats = startupState.getStats();
     const snapshot = startupProgress.snapshot();
 
-    return NextResponse.json(
+    return Response.json(
       {
         phase: stats.phase,
         isReady: stats.isReady,

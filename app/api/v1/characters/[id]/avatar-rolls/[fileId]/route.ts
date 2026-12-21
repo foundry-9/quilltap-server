@@ -19,11 +19,10 @@
  * Backed by `lib/photos/avatar-rolls-service.ts`.
  */
 
-import { NextResponse } from 'next/server';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import { withActionDispatch, type ActionHandler } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
-import { successResponse, badRequest, notFound, serverError } from '@/lib/api/responses';
+import { successResponse, badRequest, notFound, serverError, type ApiResponse } from '@/lib/api/responses';
 import {
   saveAvatarRollToAlbum,
   setAvatarRollAsPortrait,
@@ -46,7 +45,7 @@ function respondToError(
   ctx: RequestContext,
   params: Params,
   fallback: string
-): NextResponse {
+): ApiResponse {
   const message = getErrorMessage(error, fallback);
   if (message.startsWith('Character not found')) {
     return notFound('Character');

@@ -8,7 +8,6 @@
  * message, and refuses anything else.
  */
 
-import { NextRequest } from 'next/server'
 
 jest.mock('@/lib/logger', () => {
   const makeLogger = (): any => ({
@@ -50,8 +49,8 @@ const MESSAGE = {
   attachments: ['link-named'], createdAt: '2026-09-25T00:00:00.000Z',
 }
 
-function request(fileId: string): NextRequest {
-  return new NextRequest('http://localhost/api/v1/chats/chat-1/messages/msg-1?action=save-image', {
+function request(fileId: string): Request {
+  return new Request('http://localhost/api/v1/chats/chat-1/messages/msg-1?action=save-image', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ fileId, mountPointId: 'mount-album' }),

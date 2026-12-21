@@ -6,7 +6,6 @@
  * Streams the backup ZIP from disk rather than holding it in memory.
  */
 
-import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 import { Readable } from 'stream';
@@ -77,7 +76,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
         });
       });
 
-      return new NextResponse(webStream, {
+      return new Response(webStream, {
         status: 200,
         headers: {
           'Content-Type': 'application/zip',

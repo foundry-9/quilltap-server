@@ -24,7 +24,6 @@ import { classifyContent } from '@/lib/services/dangerous-content/gatekeeper.ser
 import { generateImageWithConciergeFailover } from '@/lib/services/dangerous-content/image-failover'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { createMockRepositoryContainer, setupAuthMocks } from '@/__tests__/unit/lib/fixtures/mock-repositories'
-import { NextRequest } from 'next/server'
 
 jest.mock('@/lib/profiles/resolve-api-key', () => ({
   resolveProfileApiKey: jest.fn(),
@@ -119,10 +118,9 @@ function request(body: Record<string, unknown>) {
   return {
     method: 'POST',
     json: jest.fn().mockResolvedValue(body),
-    nextUrl: url,
     url: url.toString(),
     headers: new Headers({ 'Content-Type': 'application/json' }),
-  } as unknown as NextRequest
+  } as unknown as Request
 }
 
 /** What the failover chokepoint was handed, the first time it was called. */

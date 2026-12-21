@@ -18,8 +18,6 @@ import { serverError, successResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { createContextFreeHandler } from '@/lib/api/middleware';
 
-export const dynamic = 'force-dynamic';
-
 export const GET = createContextFreeHandler(async () => {
   try {
     const listing = buildNavigationListing();

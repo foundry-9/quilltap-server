@@ -36,6 +36,7 @@ import { searchDocumentText } from '@/lib/mount-index/document-text-search';
 import { createSnippet } from '@/lib/database/repositories/fts-snippet';
 import { isListedInGlobalSearch } from '@/lib/schemas/chat.types';
 import { toError } from '@/lib/error-utils'
+import { requestUrl } from '@/lib/api/request-url';
 
 /**
  * Accepted `types` values — the same ordered list the dialog renders chips
@@ -102,7 +103,7 @@ function readOffset(raw: string | null): number {
 
 export const GET = createContextHandler(async (req, context) => {
   try {
-    const { searchParams } = req.nextUrl;
+    const { searchParams } = requestUrl(req);
     const query = searchParams.get('q')?.trim();
     const typesParam = searchParams.get('types');
     const perType = readPerType(searchParams.get('perType'));

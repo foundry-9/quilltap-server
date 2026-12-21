@@ -12,11 +12,10 @@
  * same image twice is rejected with a clear error.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createContextHandler, withCollectionActionDispatch, type RequestContext } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
-import { successResponse, created, badRequest, notFound, serverError } from '@/lib/api/responses';
+import { successResponse, created, badRequest, notFound, serverError, type ApiResponse } from '@/lib/api/responses';
 import { listAllPhotoAlbumOptions } from '@/lib/photos/photo-album-options';
 import {
   saveToUserGallery,
@@ -34,7 +33,7 @@ const listQuerySchema = z.object({
   offset: z.number().int().min(0).optional(),
 });
 
-async function handleListGallery(req: NextRequest, { user, repos }: RequestContext): Promise<NextResponse> {
+async function handleListGallery(req: Request, { user, repos }: RequestContext): Promise<ApiResponse> {
   try {
     const url = new URL(req.url);
     const rawTags = url.searchParams.getAll('tag');
@@ -74,7 +73,7 @@ async function handleListGallery(req: NextRequest, { user, repos }: RequestConte
 }
 
 // GET ?action=albums — the albums the /photos selector offers
-async function handleListAlbums(_req: NextRequest, { repos }: RequestContext): Promise<NextResponse> {
+async function handleListAlbums(_req: Request, { repos }: RequestContext): Promise<ApiResponse> {
   const albums = await listAllPhotoAlbumOptions(repos);
   logger.debug('[Photos v1] Listed albums for the gallery selector', { count: albums.length });
   return successResponse({ albums });
@@ -84,7 +83,7 @@ export const GET = createContextHandler(
   withCollectionActionDispatch(API['/api/v1/photos'].GET, { albums: handleListAlbums }, handleListGallery)
 );
 
-export const POST = createContextHandler(async (req: NextRequest, { user, repos }) => {
+export const POST = createContextHandler(async (req: Request, { user, repos }) => {
   try {
     const body = await req.json();
     const parsed = saveSchema.safeParse(body);

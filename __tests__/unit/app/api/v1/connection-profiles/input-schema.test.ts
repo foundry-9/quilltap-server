@@ -33,7 +33,7 @@ const KEY_ID = '44444444-4444-4444-8444-444444444444'
 const mockRepos = createMockRepositoryContainer() as any
 
 function request(url: string, method: string, body: unknown) {
-  return { url, nextUrl: new URL(url), method, headers: new Headers(), json: async () => body } as any
+  return { url, method, headers: new Headers(), json: async () => body } as any
 }
 
 const createReq = (body: unknown) => request('http://localhost/api/v1/connection-profiles', 'POST', body)

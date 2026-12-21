@@ -15,7 +15,7 @@
  * (`lib/tools/tool-room-record.ts`).
  */
 
-import { NextRequest } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { createContextHandler } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { successResponse, serverError } from '@/lib/api/responses';
@@ -39,10 +39,10 @@ import { toolRoomRecordsFor } from '@/lib/tools/tool-room-record';
  * GET /api/v1/tools?chatId=xxx
  * List all available LLM tools that can be enabled/disabled per chat
  */
-export const GET = createContextHandler(async (req: NextRequest, { user, repos }) => {
+export const GET = createContextHandler(async (req: Request, { user, repos }) => {
   try {
-    const chatId = req.nextUrl.searchParams.get('chatId');
-    const includeSchemas = req.nextUrl.searchParams.get('includeSchemas') === 'true';
+    const chatId = requestUrl(req).searchParams.get('chatId');
+    const includeSchemas = requestUrl(req).searchParams.get('includeSchemas') === 'true';
     // Built-in tools come from the picker table beside their definitions
     // (`lib/tools/tool-picker.ts`); this route only maps over it.
     const tools: AvailableTool[] = listedPickerTools().map(([id, entry]) => ({

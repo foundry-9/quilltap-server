@@ -70,7 +70,7 @@ beforeEach(() => {
 const list = async (chatId: string | null) => {
   const url = new URL('http://localhost/api/v1/terminals')
   if (chatId) url.searchParams.set('chatId', chatId)
-  const res = (await GET({ nextUrl: url } as never)) as Response
+  const res = (await GET({ url: url.href } as never)) as Response
   return { status: res.status, body: await res.json() }
 }
 

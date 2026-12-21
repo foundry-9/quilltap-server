@@ -4,9 +4,8 @@
  * Handles add-tag and remove-tag actions
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { notFound } from '@/lib/api/responses';
+import { notFound, type ApiResponse } from '@/lib/api/responses';
 import { addTagSchema, removeTagSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
 
@@ -14,10 +13,10 @@ import type { RequestContext } from '@/lib/api/middleware';
  * Add a tag to a chat
  */
 export async function handleAddTag(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const validatedData = addTagSchema.parse(body);
 
@@ -30,17 +29,17 @@ export async function handleAddTag(
 
   logger.info('[Chats v1] Tag added', { chatId, tagId: validatedData.tagId });
 
-  return NextResponse.json({ success: true, tag }, { status: 201 });
+  return Response.json({ success: true, tag }, { status: 201 });
 }
 
 /**
  * Remove a tag from a chat
  */
 export async function handleRemoveTag(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const validatedData = removeTagSchema.parse(body);
 
@@ -48,5 +47,5 @@ export async function handleRemoveTag(
 
   logger.info('[Chats v1] Tag removed', { chatId, tagId: validatedData.tagId });
 
-  return NextResponse.json({ success: true });
+  return Response.json({ success: true });
 }

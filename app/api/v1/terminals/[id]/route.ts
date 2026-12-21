@@ -8,11 +8,10 @@
  * DELETE /api/v1/terminals/[id] - Delete a session
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import { withActionDispatch } from '@/lib/api/middleware/actions';
-import { successResponse, badRequest, notFound, serverError } from '@/lib/api/responses';
+import { successResponse, badRequest, notFound, serverError, type ApiResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { ptyManager } from '@/lib/terminal/pty-manager';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -35,10 +34,10 @@ interface RouteParams extends Record<string, string> {
  * so callers can distinguish "exited" from "never existed".
  */
 async function handleGetSession(
-  request: NextRequest,
+  request: Request,
   context: RequestContext,
   params: RouteParams,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
     const { id } = params;
 
@@ -77,10 +76,10 @@ async function handleGetSession(
  * `ptyManager.terminate`).
  */
 async function handleKill(
-  request: NextRequest,
+  request: Request,
   context: RequestContext,
   params: RouteParams,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
     const { id } = params;
 
@@ -101,10 +100,10 @@ async function handleKill(
  * Send a custom signal to a session.
  */
 async function handleSignal(
-  request: NextRequest,
+  request: Request,
   context: RequestContext,
   params: RouteParams,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
     const { id } = params;
     const body = await request.json();
@@ -133,10 +132,10 @@ async function handleSignal(
  * Write input to a session (fallback when WebSocket unavailable).
  */
 async function handleWrite(
-  request: NextRequest,
+  request: Request,
   context: RequestContext,
   params: RouteParams,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
     const { id } = params;
     const body = await request.json();
@@ -168,10 +167,10 @@ async function handleWrite(
  * Kill and delete a session.
  */
 async function handleDelete(
-  request: NextRequest,
+  request: Request,
   context: RequestContext,
   params: RouteParams,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
     const { id } = params;
 

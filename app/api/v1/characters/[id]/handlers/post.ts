@@ -19,13 +19,12 @@
  */
 
 import { readdressRehydratedVault } from '@/lib/startup/settle-legacy-file-references';
-import { NextRequest, NextResponse } from 'next/server';
 import { exists, enrichWithDefaultImage } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { requireLinkIdField } from '@/lib/api/stored-file-field';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { notFound, badRequest, serverError, conflict, successResponse } from '@/lib/api/responses';
+import { notFound, badRequest, serverError, conflict, successResponse, type ApiResponse } from '@/lib/api/responses';
 import type { CharacterArchivedResponse, CharacterAvatarResponse, CharacterRehydratedResponse } from '@/lib/api/contract/responses/characters';
 import { runCharacterOptimizer } from '@/lib/services/character-optimizer.service';
 import { OPTIMIZER_INSTRUCTIONS_MAX_LENGTH } from '@/lib/characters/optimizer-limits';
@@ -79,11 +78,11 @@ const optimizeStreamSchema = z.object({
 
 
 async function handleOptimizeStream(
-  req: NextRequest,
+  req: Request,
   user: RequestContext['user'],
   repos: RequestContext['repos'],
   characterId: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const {
     connectionProfileId, maxMemories, searchQuery, useSemanticSearch, sinceDate, beforeDate, outputMode,
@@ -129,7 +128,7 @@ async function handleOptimizeStream(
     },
   });
 
-  return new NextResponse(stream, {
+  return new Response(stream, {
     headers: {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
@@ -157,10 +156,10 @@ const HYDRATED_ACTIONS = [
 type HydratedAction = (typeof HYDRATED_ACTIONS)[number];
 
 export async function handlePost(
-  req: NextRequest,
+  req: Request,
   ctx: RequestContext,
   id: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { repos } = ctx;
 
   // Existence first, from the row: the vault repair must reach a character
@@ -170,14 +169,14 @@ export async function handlePost(
     return notFound('Character');
   }
 
-  const viaHydrated = (action: HydratedAction) => async (): Promise<NextResponse> => {
+  const viaHydrated = (action: HydratedAction) => async (): Promise<ApiResponse> => {
     const character = await repos.characters.findById(id);
     if (!exists(character)) return notFound('Character');
     return hydratedPostHandlers(req, ctx, id, character)[action]();
   };
 
   return dispatchAction(req, API['/api/v1/characters/[id]'].POST, {
-    ...(Object.fromEntries(HYDRATED_ACTIONS.map((a) => [a, viaHydrated(a)])) as Record<HydratedAction, () => Promise<NextResponse>>),
+    ...(Object.fromEntries(HYDRATED_ACTIONS.map((a) => [a, viaHydrated(a)])) as Record<HydratedAction, () => Promise<ApiResponse>>),
     // Seed an absent properties.json / metadata.json (or scaffold a missing
     // vault) and nothing else — never a present file (D1, D10).
     'repair-vault': async () => {
@@ -186,17 +185,17 @@ export async function handlePost(
       }
       const result = await repairCharacterVault(row);
       publishRealtime('characters', id);
-      return NextResponse.json(result);
+      return Response.json(result);
     },
   });
 }
 
 function hydratedPostHandlers(
-  req: NextRequest,
+  req: Request,
   ctx: RequestContext,
   id: string,
   character: Character
-): Record<HydratedAction, () => Promise<NextResponse>> {
+): Record<HydratedAction, () => Promise<ApiResponse>> {
   const { user, repos } = ctx;
 
   return {
@@ -207,7 +206,7 @@ function hydratedPostHandlers(
           characterId: id,
           isFavorite: updatedCharacter?.isFavorite,
         });
-        return NextResponse.json({ character: updatedCharacter });
+        return Response.json({ character: updatedCharacter });
       } catch (error) {
         logger.error('[Characters v1] Error toggling favorite', { characterId: id }, toError(error));
         return serverError('Failed to toggle favorite');
@@ -274,7 +273,7 @@ function hydratedPostHandlers(
         tagId: validatedData.tagId,
       });
 
-      return NextResponse.json({ success: true, tag }, { status: 201 });
+      return Response.json({ success: true, tag }, { status: 201 });
     },
 
     'remove-tag': async () => {
@@ -288,7 +287,7 @@ function hydratedPostHandlers(
         tagId: validatedData.tagId,
       });
 
-      return NextResponse.json({ success: true });
+      return Response.json({ success: true });
     },
 
     'toggle-controlled-by': async () => {
@@ -299,7 +298,7 @@ function hydratedPostHandlers(
 
         logger.info('[Characters v1] ControlledBy toggled', { characterId: id, controlledBy: newControlledBy });
 
-        return NextResponse.json({ character: updatedCharacter });
+        return Response.json({ character: updatedCharacter });
       } catch (error) {
         logger.error('[Characters v1] Error toggling controlledBy', { characterId: id }, toError(error));
         return serverError('Failed to toggle controlled-by');
@@ -313,7 +312,7 @@ function hydratedPostHandlers(
         const newCanBeCarina = !character.canBeCarina;
         const updatedCharacter = await repos.characters.setCanBeCarina(id, newCanBeCarina);
 
-        return NextResponse.json({ character: updatedCharacter });
+        return Response.json({ character: updatedCharacter });
       } catch (error) {
         logger.error('[Characters v1] Error toggling Carina eligibility', { characterId: id }, toError(error));
         return serverError('Failed to toggle Carina eligibility');
@@ -347,7 +346,7 @@ function hydratedPostHandlers(
         partnerId,
       });
 
-      return NextResponse.json({
+      return Response.json({
         partnerId,
         success: true,
       });
@@ -372,7 +371,7 @@ function hydratedPostHandlers(
         return serverError(result.error || 'Generation failed');
       }
 
-      return NextResponse.json({ prompt: result.prompt, tokensUsed: result.tokensUsed });
+      return Response.json({ prompt: result.prompt, tokensUsed: result.tokensUsed });
     },
 
     'refresh-archive': async () => {
@@ -381,7 +380,7 @@ function hydratedPostHandlers(
         const chats = await repos.chats.findByCharacterId(id);
 
         if (chats.length === 0) {
-          return NextResponse.json({ queued: 0 });
+          return Response.json({ queued: 0 });
         }
 
         let queued = 0;
@@ -404,7 +403,7 @@ function hydratedPostHandlers(
           queued,
         });
 
-        return NextResponse.json({ queued, total: chats.length });
+        return Response.json({ queued, total: chats.length });
       } catch (error) {
         logger.error('[Characters v1] Error refreshing conversation archive', { characterId: id }, toError(error));
         return serverError('Failed to refresh conversation archive');
@@ -485,7 +484,7 @@ function hydratedPostHandlers(
           user.id,
           repos
         );
-        return NextResponse.json(result);
+        return Response.json(result);
       } catch (error) {
         if (error instanceof ReplaceInProgressError) {
           logger.info('[Characters v1] Refused a rename: the Library\'s Search & Replace is running', { characterId: id });

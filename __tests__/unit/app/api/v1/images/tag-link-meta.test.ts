@@ -11,7 +11,6 @@ import { POST } from '@/app/api/v1/images/[id]/route'
 import { getServerSession } from '@/lib/auth/session'
 import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory'
 import { createMockRepositoryContainer, setupAuthMocks } from '@/__tests__/unit/lib/fixtures/mock-repositories'
-import { NextRequest } from 'next/server'
 
 const mockRepos = createMockRepositoryContainer()
 
@@ -60,7 +59,7 @@ function install() {
 }
 
 function post(action: string, body: unknown) {
-  return new NextRequest(`http://localhost:3000/api/v1/images/${LINK_ID}?action=${action}`, {
+  return new Request(`http://localhost:3000/api/v1/images/${LINK_ID}?action=${action}`, {
     method: 'POST',
     body: JSON.stringify(body),
     headers: { 'Content-Type': 'application/json' },
@@ -104,7 +103,7 @@ describe('POST /api/v1/images/[id] tag actions — link meta only (refactor 4.17
 
   it('a retired row id names nothing: 404, nothing tagged (Phase 11)', async () => {
     const res = await POST(
-      new NextRequest('http://localhost:3000/api/v1/images/row-lamp?action=add-tag', {
+      new Request('http://localhost:3000/api/v1/images/row-lamp?action=add-tag', {
         method: 'POST',
         body: JSON.stringify({ tagType: 'CHAT', tagId: CHAT_ID }),
         headers: { 'Content-Type': 'application/json' },

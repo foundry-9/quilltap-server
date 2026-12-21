@@ -4,7 +4,7 @@
  * POST /api/v1/groups/[id]?action=addMember - Add character to group
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import type { ApiResponse } from '@/lib/api/responses';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { handleAddMember } from '../actions';
 import type { RequestContext } from '@/lib/api/middleware';
@@ -16,10 +16,10 @@ import { handleGetHistory, handleHistoryFiling, handleHistorySweepNow, handlePut
  * POST handler for individual group
  */
 export async function handlePost(
-  req: NextRequest,
+  req: Request,
   ctx: RequestContext,
   groupId: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   return dispatchAction(req, API['/api/v1/groups/[id]'].POST, {
     addMember: () => handleAddMember(req, groupId, ctx),
     'history-sweep': () => handleHistorySweepNow('group', groupId),

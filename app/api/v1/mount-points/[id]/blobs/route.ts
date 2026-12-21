@@ -16,7 +16,6 @@
  */
 
 import path from 'path';
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import type { RequestContext } from '@/lib/api/middleware/context';
 import { logger } from '@/lib/logger';
@@ -26,7 +25,7 @@ import { fileOpFailure } from '@/lib/api/file-op-failure';
 import { toError } from '@/lib/error-utils';
 
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { repos }: RequestContext, { id }) => {
+  async (req: Request, { repos }: RequestContext, { id }) => {
     try {
       const mountPoint = await repos.docMountPoints.findById(id);
       if (!mountPoint) return notFound('Mount point');
@@ -34,7 +33,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
       const url = new URL(req.url);
       const folder = url.searchParams.get('folder') ?? undefined;
       const blobs = await repos.docMountBlobs.listByMountPoint(id, folder ? { folder } : {});
-      return NextResponse.json({ blobs });
+      return Response.json({ blobs });
     } catch (error) {
       logger.error(
         '[Mount Points v1] Error listing blobs',
@@ -48,7 +47,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
 
 // No actions on POST: an unknown `?action=` is a 400 and uploads nothing.
 export const POST = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { repos }: RequestContext, { id }) => {
+  async (req: Request, { repos }: RequestContext, { id }) => {
     try {
       const mountPoint = await repos.docMountPoints.findById(id);
       if (!mountPoint) return notFound('Mount point');

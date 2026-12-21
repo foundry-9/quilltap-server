@@ -6,7 +6,6 @@
  */
 
 import { requireLinkIdsField } from '@/lib/api/stored-file-field';
-import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import type { RequestContext } from '@/lib/api/middleware';
 import { serverError } from '@/lib/api/responses';
@@ -65,7 +64,7 @@ export const aiImportBodySchema = z
     { error: 'Must provide at least one source file or source text' }
   );
 
-export async function handleAIImportStream(req: NextRequest, context: RequestContext) {
+export async function handleAIImportStream(req: Request, context: RequestContext) {
   const { user, repos } = context;
 
   try {
@@ -115,7 +114,7 @@ export async function handleAIImportStream(req: NextRequest, context: RequestCon
       },
     });
 
-    return new NextResponse(stream, {
+    return new Response(stream, {
       headers: {
         'Content-Type': 'text/event-stream',
         'Cache-Control': 'no-cache',

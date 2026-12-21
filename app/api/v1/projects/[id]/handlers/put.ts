@@ -5,7 +5,7 @@
  * PUT /api/v1/projects/[id]?action=set-state - Set project state
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import type { ApiResponse } from '@/lib/api/responses';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { handlePutDefault, handleSetState, handlePutAesthetic } from '../actions';
 import type { RequestContext } from '@/lib/api/middleware';
@@ -17,10 +17,10 @@ import { handleGetHistory, handleHistoryFiling, handleHistorySweepNow, handlePut
  * PUT handler for individual project
  */
 export async function handlePut(
-  req: NextRequest,
+  req: Request,
   ctx: RequestContext,
   projectId: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   return dispatchAction(
     req,
     API['/api/v1/projects/[id]'].PUT,

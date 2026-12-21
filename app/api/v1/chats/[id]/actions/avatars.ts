@@ -4,9 +4,8 @@
  * Handles get-avatars, avatar-timeline, set-avatar, and remove-avatar actions
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { notFound, serverError } from '@/lib/api/responses';
+import { notFound, serverError, type ApiResponse } from '@/lib/api/responses';
 import { resolveStoredFileImage, storedFileImage } from '@/lib/files/stored-file-ref';
 import { requireLinkIdField } from '@/lib/api/stored-file-field';
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
@@ -22,7 +21,7 @@ import { toError } from '@/lib/error-utils';
 export async function handleGetAvatars(
   chatId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
 
     const chat = await repos.chats.findById(chatId);
@@ -60,7 +59,7 @@ export async function handleGetAvatars(
       )
     );
 
-    return NextResponse.json({ data: enrichedOverrides });
+    return Response.json({ data: enrichedOverrides });
   } catch (error) {
     logger.error('[Chats v1] Error fetching avatar overrides', { chatId }, toError(error));
     return serverError('Failed to fetch avatar overrides');
@@ -71,10 +70,10 @@ export async function handleGetAvatars(
  * Set an avatar override for a character in a chat
  */
 export async function handleSetAvatar(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const { characterId, imageId } = avatarOverrideSchema.parse(body);
 
@@ -114,17 +113,17 @@ export async function handleSetAvatar(
 
   logger.info('[Chats v1] Avatar override set', { chatId, characterId, imageId: boundImageId });
 
-  return NextResponse.json({ data: override });
+  return Response.json({ data: override });
 }
 
 /**
  * Remove an avatar override for a character in a chat
  */
 export async function handleRemoveAvatar(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const { characterId } = removeAvatarSchema.parse(body);
 
@@ -139,7 +138,7 @@ export async function handleRemoveAvatar(
 
   logger.info('[Chats v1] Avatar override removed', { chatId, characterId });
 
-  return NextResponse.json({ data: { success: true } });
+  return Response.json({ data: { success: true } });
 }
 
 /**
@@ -150,14 +149,14 @@ export async function handleRemoveAvatar(
 export async function handleGetAvatarTimeline(
   chatId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
     const chat = await repos.chats.findById(chatId);
     if (!chat) {
       return notFound('Chat');
     }
     const segments = await loadAvatarTimeline(chatId, repos);
-    return NextResponse.json({ data: segments });
+    return Response.json({ data: segments });
   } catch (error) {
     logger.error('[Chats v1] Error loading avatar timeline', { chatId }, toError(error));
     return serverError('Failed to load avatar timeline');

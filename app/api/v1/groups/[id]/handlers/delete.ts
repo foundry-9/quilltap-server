@@ -5,7 +5,7 @@
  * DELETE /api/v1/groups/[id]?action=removeMember - Remove character from group
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import type { ApiResponse } from '@/lib/api/responses';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import {
   handleDeleteGroup,
@@ -20,10 +20,10 @@ import { API } from '@/lib/api/contract';
  * DELETE handler for individual group
  */
 export async function handleDelete(
-  req: NextRequest,
+  req: Request,
   ctx: RequestContext,
   groupId: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   // The fallback deletes the whole group, so an unknown action must be a 400
   // rather than falling through to it — `dispatchAction` guarantees that.
   return dispatchAction(

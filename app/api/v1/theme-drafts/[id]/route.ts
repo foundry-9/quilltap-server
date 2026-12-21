@@ -27,12 +27,12 @@
  * POST ?action=clear-styles-file  - `{ deleteFile? }`: stop using the stylesheet; delete the file too when asked
  */
 
-import { NextResponse, type NextRequest } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { z } from 'zod';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import { withActionDispatch, type ActionHandler } from '@/lib/api/middleware/actions';
 import { buildContentDisposition } from '@/lib/api/content-disposition';
-import { badRequest, messageResponse, successResponse } from '@/lib/api/responses';
+import { badRequest, messageResponse, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { ThemeTokensDocumentSchema } from '@/lib/themes/engine';
 import { API } from '@/lib/api/contract';
@@ -98,7 +98,7 @@ const SetIconFormSchema = z.strictObject({ manifestRevision, name: z.string().tr
  * `schema`. The name the browser sent is kept only as a hint; the drafts
  * module builds the stored name.
  */
-async function readUpload<S extends z.ZodType>(request: NextRequest, schema: S): Promise<{ file: { fileName: string; bytes: Buffer }; fields: z.infer<S> }> {
+async function readUpload<S extends z.ZodType>(request: Request, schema: S): Promise<{ file: { fileName: string; bytes: Buffer }; fields: z.infer<S> }> {
   const contentType = request.headers.get('content-type') ?? '';
   if (!contentType.includes('multipart/form-data')) throw new UploadShapeError('Expected multipart/form-data with the file in "file"');
   const form = await request.formData();
@@ -118,7 +118,7 @@ async function readUpload<S extends z.ZodType>(request: NextRequest, schema: S):
 class UploadShapeError extends Error {}
 
 /** Run a drafts call, answering its known errors; anything else is the middleware's 500. */
-async function answering<T>(run: () => Promise<T>, respond: (value: T) => NextResponse): Promise<NextResponse> {
+async function answering<T>(run: () => Promise<T>, respond: (value: T) => ApiResponse): Promise<ApiResponse> {
   try {
     return respond(await run());
   } catch (error) {
@@ -143,12 +143,12 @@ const ExportQuerySchema = z.strictObject({
 });
 
 const handleExport: Handler = async (request, _ctx, { id }) => {
-  const query = ExportQuerySchema.safeParse(Object.fromEntries(request.nextUrl.searchParams));
+  const query = ExportQuerySchema.safeParse(Object.fromEntries(requestUrl(request).searchParams));
   if (!query.success) return badRequest('form must be "draft" or "theme"');
   const { exportDraft } = await getDrafts();
   logger.debug('Exporting theme draft', { context: 'theme-drafts-api', draftId: id, form: query.data.form });
   return answering(() => exportDraft(id, query.data.form), ({ fileName, bytes }) =>
-    new NextResponse(new Uint8Array(bytes), {
+    new Response(new Uint8Array(bytes), {
       status: 200,
       headers: {
         'Content-Type': 'application/zip',

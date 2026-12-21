@@ -11,7 +11,7 @@
  * @module lib/disguises/routes/responses
  */
 
-import type { NextResponse } from 'next/server';
+import type { ApiResponse } from '@/lib/api/responses';
 import { DisguiseRefusal } from '@/lib/disguises/errors';
 import { ForeignDisguiseImageError } from '@/lib/disguises/item-images';
 import { itemErrorResponse, itemRefusalErrors, type ItemErrorKind } from '@/lib/mount-index/item-folder-routes';
@@ -24,7 +24,7 @@ export const DISGUISE_ITEM_ERRORS: ItemErrorKind = itemRefusalErrors({
 });
 
 /** The response for a Disguise refusal, or rethrow anything else. */
-export function disguiseErrorResponse(error: unknown): NextResponse {
+export function disguiseErrorResponse(error: unknown): ApiResponse {
   return itemErrorResponse(DISGUISE_ITEM_ERRORS, error);
 }
 

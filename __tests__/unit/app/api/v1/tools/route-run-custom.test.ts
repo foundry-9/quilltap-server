@@ -37,7 +37,7 @@ jest.mock('@/lib/tools/handlers/web-search-handler', () => ({
 import { GET } from '@/app/api/v1/tools/route'
 
 function req(search = '') {
-  return { nextUrl: { searchParams: new URLSearchParams(search) } } as never
+  return { url: `http://localhost/api/test?${new URLSearchParams(search)}` } as never
 }
 
 beforeEach(() => {

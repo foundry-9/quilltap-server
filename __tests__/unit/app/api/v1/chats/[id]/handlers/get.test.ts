@@ -144,7 +144,7 @@ describe('chats [id] GET handler', () => {
 
   it('pre-renders assistant markdown with emphasis classes in renderedHtml', async () => {
     const req = {
-      nextUrl: new URL(`http://localhost:3000/api/v1/chats/${chatId}`),
+      url: `http://localhost:3000/api/v1/chats/${chatId}`,
     } as any
 
     const response = await handleGet(req, ctx, chatId)
@@ -167,7 +167,7 @@ describe('chats [id] GET handler', () => {
     })
 
     const req = {
-      nextUrl: new URL(`http://localhost:3000/api/v1/chats/${chatId}`),
+      url: `http://localhost:3000/api/v1/chats/${chatId}`,
     } as any
 
     const response = await handleGet(req, ctx, chatId)
@@ -190,7 +190,7 @@ describe('chats [id] GET handler', () => {
     })
 
     const req = {
-      nextUrl: new URL(`http://localhost:3000/api/v1/chats/${chatId}`),
+      url: `http://localhost:3000/api/v1/chats/${chatId}`,
     } as any
 
     const response = await handleGet(req, ctx, chatId)
@@ -205,7 +205,7 @@ describe('chats [id] GET handler', () => {
 
   it('defaults the four controlled-select fields to null when unset (Bug 22)', async () => {
     const req = {
-      nextUrl: new URL(`http://localhost:3000/api/v1/chats/${chatId}`),
+      url: `http://localhost:3000/api/v1/chats/${chatId}`,
     } as any
 
     const response = await handleGet(req, ctx, chatId)
@@ -228,7 +228,7 @@ describe('chats [id] GET handler', () => {
     })
 
     const req = {
-      nextUrl: new URL(`http://localhost:3000/api/v1/chats/${chatId}`),
+      url: `http://localhost:3000/api/v1/chats/${chatId}`,
     } as any
 
     const response = await handleGet(req, ctx, chatId)
@@ -241,7 +241,7 @@ describe('chats [id] GET handler', () => {
 
   it('defaults allLLMPauseTurnCount to 0 when unset (Bug 37)', async () => {
     const req = {
-      nextUrl: new URL(`http://localhost:3000/api/v1/chats/${chatId}`),
+      url: `http://localhost:3000/api/v1/chats/${chatId}`,
     } as any
 
     const response = await handleGet(req, ctx, chatId)
@@ -265,7 +265,7 @@ describe('chats [id] GET handler', () => {
     })
 
     const req = {
-      nextUrl: new URL(`http://localhost:3000/api/v1/chats/${chatId}`),
+      url: `http://localhost:3000/api/v1/chats/${chatId}`,
     } as any
 
     const response = await handleGet(req, ctx, chatId)
@@ -281,7 +281,7 @@ describe('chats [id] GET handler', () => {
     // never as `undefined` — the client parses these, and the parsers take a
     // string.
     const req = {
-      nextUrl: new URL(`http://localhost:3000/api/v1/chats/${chatId}`),
+      url: `http://localhost:3000/api/v1/chats/${chatId}`,
     } as any
 
     const response = await handleGet(req, ctx, chatId)
@@ -305,7 +305,7 @@ describe('chats [id] GET handler', () => {
     ctx.repos.chats.getModerationRefusalLedger.mockResolvedValueOnce({ count: 2, lastAt: '2026-01-01T00:00:00Z' })
 
     const req = {
-      nextUrl: new URL(`http://localhost:3000/api/v1/chats/${chatId}`),
+      url: `http://localhost:3000/api/v1/chats/${chatId}`,
     } as any
 
     const response = await handleGet(req, ctx, chatId)
@@ -322,7 +322,7 @@ describe('chats [id] GET handler', () => {
 
   it('reads a chat with no Concierge columns as Moderated with no provenance', async () => {
     const req = {
-      nextUrl: new URL(`http://localhost:3000/api/v1/chats/${chatId}`),
+      url: `http://localhost:3000/api/v1/chats/${chatId}`,
     } as any
 
     const response = await handleGet(req, ctx, chatId)
@@ -360,7 +360,7 @@ describe('chats [id] GET handler', () => {
     ctx.repos.imageProfiles = { findDefault: jest.fn().mockResolvedValue(null) }
 
     const req = {
-      nextUrl: new URL(`http://localhost:3000/api/v1/chats/${chatId}`),
+      url: `http://localhost:3000/api/v1/chats/${chatId}`,
     } as any
 
     const response = await handleGet(req, ctx, chatId)
@@ -382,7 +382,7 @@ describe('chats [id] GET handler', () => {
     ctx.repos.chats.findById.mockResolvedValueOnce({ ...chatMetadata, agentModeEnabled: null })
 
     const req = {
-      nextUrl: new URL(`http://localhost:3000/api/v1/chats/${chatId}`),
+      url: `http://localhost:3000/api/v1/chats/${chatId}`,
     } as any
 
     const response = await handleGet(req, ctx, chatId)
@@ -401,7 +401,7 @@ describe('chats [id] GET handler', () => {
     ctx.repos.characters.findByIds = jest.fn().mockResolvedValue([
       { id: 'char-1', name: 'Suparṇā "the Post"', aliases: [] },
     ])
-    const req = { url: 'http://localhost/api/v1/chats/chat-1?action=export', nextUrl: new URL('http://localhost/api/v1/chats/chat-1?action=export') }
+    const req = { url: 'http://localhost/api/v1/chats/chat-1?action=export' }
 
     const res = await handleGet(req, ctx, chatId)
 

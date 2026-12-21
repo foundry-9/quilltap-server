@@ -13,18 +13,18 @@
  * while a run is under way. The registry logs each run's opening and end.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { createContextHandler } from '@/lib/api/middleware';
 import { badRequest } from '@/lib/api/responses';
 import { listAgentRuns } from '@/lib/agent-runs/registry';
 import type { AgentRunsResponse } from '@/lib/agent-runs/types';
 
-export const GET = createContextHandler(async (req: NextRequest) => {
-  const scope = req.nextUrl.searchParams.get('scope')?.trim();
+export const GET = createContextHandler(async (req: Request) => {
+  const scope = requestUrl(req).searchParams.get('scope')?.trim();
   if (!scope) {
     return badRequest('A scope is required: a chat id, or "workbench".');
   }
 
   const body: AgentRunsResponse = { runs: listAgentRuns(scope) };
-  return NextResponse.json(body, { headers: { 'Cache-Control': 'no-store' } });
+  return Response.json(body, { headers: { 'Cache-Control': 'no-store' } });
 });

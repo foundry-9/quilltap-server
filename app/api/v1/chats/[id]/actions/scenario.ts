@@ -19,9 +19,8 @@
  *      rather than silently rewriting the world between turns.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
+import { badRequest, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import {
   hashScenarioBody,
   resolveScenarioSelection,
@@ -100,10 +99,10 @@ export function keepCurrentScene(next: ResolvedScenario, chat: ChatMetadata): Re
  * Change (or clear) the chat's scenario.
  */
 export async function handleSetScenario(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   { user, repos }: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const validatedData = setScenarioSchema.parse(body);
 
@@ -227,7 +226,7 @@ export async function handleSetScenario(
 export async function handleGetScenarioSource(
   chatId: string,
   { repos }: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const chat = await repos.chats.findById(chatId);
   if (!chat) {
     return notFound('Chat');

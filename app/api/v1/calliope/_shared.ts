@@ -5,10 +5,9 @@
  * sub-endpoint).
  */
 
-import { NextResponse } from 'next/server';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
-import { notFound } from '@/lib/api/responses';
+import { notFound, type ApiResponse } from '@/lib/api/responses';
 
 /**
  * Verify the chat exists, belongs to the user, and is a Calliope conversation
@@ -17,7 +16,7 @@ import { notFound } from '@/lib/api/responses';
 export async function verifyCalliopeChat(
   id: string,
   context: RequestContext
-): Promise<{ chat: ChatMetadata & { themeDraftId: string } } | NextResponse> {
+): Promise<{ chat: ChatMetadata & { themeDraftId: string } } | ApiResponse> {
   const { user, repos } = context;
   const chat = await repos.chats.findById(id);
 

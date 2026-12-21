@@ -39,7 +39,6 @@ jest.mock('@/lib/inventory/item-images', () => {
   }
 })
 
-import { NextRequest } from 'next/server'
 import { addCharacter, getFakeRepos, objectsIn, resetStore, state } from '@/__tests__/helpers/inventory-fake-store'
 import {
   createInventoryCollectionHandlers,
@@ -49,7 +48,7 @@ import { handleInventoryTransfer } from '@/lib/inventory/routes/transfer'
 import { handleGetInventory, handleInventoryEquip, handleInventoryResetDefaults } from '@/app/api/v1/chats/[id]/actions/inventory'
 import { inventoryCollectionRoute, inventoryItemRoute } from '@/lib/api/contract/families/inventory'
 
-type Handler = (req: NextRequest, ctx: unknown, params: unknown) => Promise<Response>
+type Handler = (req: Request, ctx: unknown, params: unknown) => Promise<Response>
 /** `?action=move-to-tier` / `copy-to-tier`, chosen here from the test body's `action`. */
 const transfer: Handler = async (r, c) =>
   handleInventoryTransfer(((await r.clone().json()) as { action: 'move' | 'copy' }).action)(r, c as never)
@@ -59,7 +58,7 @@ const character = createInventoryCollectionHandlers<{ id: string }>({ contract: 
 
 const ctx = () => ({ user: { id: 'user-1', name: 'Op' }, repos: getFakeRepos() })
 const req = (url: string, method = 'GET', body?: unknown) =>
-  new NextRequest(`http://localhost${url}`, { method, ...(body !== undefined && { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }) })
+  new Request(`http://localhost${url}`, { method, ...(body !== undefined && { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }) })
 const json = async (res: Response) => ({ status: res.status, body: await res.json() })
 
 async function createIn(handlers: Record<'POST', Handler>, id: string, fields: Record<string, unknown>) {

@@ -68,7 +68,7 @@ function makeCtx(chat: unknown = CHAT) {
 function req(query: Record<string, string>) {
   const url = new URL('http://localhost/api/v1/chats/chat-1/qtap-target');
   for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
-  return { nextUrl: url } as never;
+  return { url: url.href } as never;
 }
 
 const PARAMS = { id: 'chat-1' } as never;
@@ -188,7 +188,7 @@ describe('GET qtap-target', () => {
     expect(res.headers.get('Content-Type')).toBe('image/webp');
     expect(res.headers.get('Content-Length')).toBe('4');
     expect(res.headers.get('Cache-Control')).toBe('private, max-age=3600');
-    expect(Array.from(res.body as unknown as Uint8Array)).toEqual([1, 2, 3, 4]);
+    expect(Array.from(new Uint8Array(await res.arrayBuffer()))).toEqual([1, 2, 3, 4]);
   });
 
   it('streams on-disk bytes with a mime type derived from the extension', async () => {

@@ -12,7 +12,6 @@
  * The doc-store file is the source of truth; the editors are views over it.
  */
 
-import { NextRequest } from 'next/server';
 import { createContextHandler } from '@/lib/api/middleware';
 import { successResponse, badRequest, serverError } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
@@ -24,7 +23,7 @@ import {
   writeAesthetic,
 } from '@/lib/image-gen/aesthetic';
 
-export const GET = createContextHandler(async (req: NextRequest) => {
+export const GET = createContextHandler(async (req: Request) => {
   const kind = parseAestheticKind(req);
   if (!kind) {
     return badRequest('Query param "kind" must be "lantern" or "aurora"');
@@ -38,7 +37,7 @@ export const GET = createContextHandler(async (req: NextRequest) => {
   return successResponse({ content });
 });
 
-export const PUT = createContextHandler(async (req: NextRequest) => {
+export const PUT = createContextHandler(async (req: Request) => {
   const kind = parseAestheticKind(req);
   if (!kind) {
     return badRequest('Query param "kind" must be "lantern" or "aurora"');

@@ -9,7 +9,6 @@
  */
 
 import { describe, it, expect, beforeEach } from '@jest/globals';
-import { NextRequest } from 'next/server';
 
 jest.mock('@/lib/logger', () => ({
   logger: { info: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
@@ -40,9 +39,9 @@ const CHAT = {
   ],
 };
 
-function createRequest(characterId?: string): NextRequest {
+function createRequest(characterId?: string): Request {
   const qs = characterId === undefined ? '' : `&characterId=${encodeURIComponent(characterId)}`;
-  return new NextRequest(`http://localhost:3000/api/v1/chats/chat-1?action=mailbox${qs}`);
+  return new Request(`http://localhost:3000/api/v1/chats/chat-1?action=mailbox${qs}`);
 }
 
 function ctx(): RequestContext {

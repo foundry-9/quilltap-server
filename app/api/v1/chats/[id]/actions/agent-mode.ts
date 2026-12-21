@@ -4,10 +4,9 @@
  * Handles toggle-agent-mode action
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { toggleAgentModeSchema } from '@/lib/api/contract/schemas/chats';
 import { logger } from '@/lib/logger';
-import { notFound, serverError, successResponse } from '@/lib/api/responses';
+import { notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { resolveAgentModeSetting } from '@/lib/services/chat-message/agent-mode-resolver.service';
 import type { RequestContext } from '@/lib/api/middleware';
 import { loadChatLadderContext } from '@/lib/settings/chat-ladder-context';
@@ -20,10 +19,10 @@ import { loadChatLadderContext } from '@/lib/settings/chat-ladder-context';
  * @param context - The authenticated context with user and repos
  */
 export async function handleToggleAgentMode(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const validatedData = toggleAgentModeSchema.parse(body);
 

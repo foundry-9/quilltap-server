@@ -6,7 +6,6 @@
  */
 
 import { describe, it, expect, beforeEach } from '@jest/globals';
-import { NextRequest } from 'next/server';
 
 jest.mock('@/lib/auth/session', () => ({
   getServerSession: jest.fn(async () => ({ user: { id: 'ffffffff-ffff-ffff-ffff-ffffffffffff' } })),
@@ -68,7 +67,7 @@ beforeEach(() => {
 
 function post(body: unknown): Promise<Response> {
   return POST(
-    new NextRequest('http://localhost:3000/api/v1/system/jobs', {
+    new Request('http://localhost:3000/api/v1/system/jobs', {
       method: 'POST',
       body: JSON.stringify(body),
       headers: { 'content-type': 'application/json' },

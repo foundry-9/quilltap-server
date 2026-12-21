@@ -9,7 +9,6 @@
  */
 
 import { ZodError } from 'zod';
-import { NextRequest } from 'next/server';
 import { GET, POST } from '@/app/api/v1/search-replace/route';
 import { executeGlobalReplace, previewGlobalReplace } from '@/lib/search-replace/global/engine';
 
@@ -66,7 +65,7 @@ const valid = {
 
 function post(action: string, body: unknown) {
   return POST(
-    new NextRequest(`http://localhost:3000/api/v1/search-replace?action=${action}`, {
+    new Request(`http://localhost:3000/api/v1/search-replace?action=${action}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -135,7 +134,7 @@ describe('POST ?action=global-execute', () => {
 
 describe('GET ?action=global-progress', () => {
   const get = (query: string) =>
-    GET(new NextRequest(`http://localhost:3000/api/v1/search-replace?${query}`)) as Promise<Response>;
+    GET(new Request(`http://localhost:3000/api/v1/search-replace?${query}`)) as Promise<Response>;
 
   it('attaches a reader for a real id', async () => {
     const res = await get('action=global-progress&id=00000000-0000-4000-8000-00000000abcd');

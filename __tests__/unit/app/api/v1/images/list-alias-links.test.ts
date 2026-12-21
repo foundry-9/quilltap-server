@@ -14,7 +14,6 @@ import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory
 import { listExportableLibraryFiles } from '@/lib/export/library-files'
 import { storedFileCaptions } from '@/lib/files/stored-file-caption'
 import { createMockRepositoryContainer, setupAuthMocks } from '@/__tests__/unit/lib/fixtures/mock-repositories'
-import { NextRequest } from 'next/server'
 
 jest.mock('@/lib/photos/uncensored-images', () => ({ findUncensoredImages: jest.fn(async () => new Map([['sha-link-tool', 'uncensored']])) }))
 jest.mock('@/lib/export/library-files', () => ({ listExportableLibraryFiles: jest.fn() }))
@@ -65,7 +64,7 @@ describe('GET /api/v1/images', () => {
   })
 
   it('answers each picture by its link, newest first, from its meta, with the references to that link counted', async () => {
-    const res = await GET(new NextRequest('http://localhost:3000/api/v1/images'))
+    const res = await GET(new Request('http://localhost:3000/api/v1/images'))
     expect(res.status).toBe(200)
     const { data } = await res.json()
 
@@ -95,7 +94,7 @@ describe('GET /api/v1/images', () => {
   })
 
   it('filters by a tag in the meta', async () => {
-    const res = await GET(new NextRequest(`http://localhost:3000/api/v1/images?tagId=${CHARACTER_ID}`))
+    const res = await GET(new Request(`http://localhost:3000/api/v1/images?tagId=${CHARACTER_ID}`))
     const { data } = await res.json()
     expect(data.map((d: any) => d.id)).toEqual(['link-old'])
   })

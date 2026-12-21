@@ -18,10 +18,9 @@
  * @module lib/atlas/routes/card-lorebook
  */
 
-import type { NextRequest, NextResponse } from 'next/server';
 import type { RequestContext } from '@/lib/api/middleware/context';
 import { logger } from '@/lib/logger';
-import { notFound, successResponse } from '@/lib/api/responses';
+import { notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { importCardLorebookSchema } from '@/lib/api/contract/schemas/item-families';
 import { resolveAtlasLocation } from '@/lib/atlas/location';
 import { cardLorebookOf, importLorebookIntoAtlas } from '@/lib/atlas/lorebook-import';
@@ -31,7 +30,7 @@ import { planLorebookImport } from '@/lib/sillytavern/lorebook';
 type Params = { id: string };
 
 /** GET `?action=card-lorebook`. */
-export async function handleCardLorebookSummary(_req: NextRequest, ctx: RequestContext, params: Params): Promise<NextResponse> {
+export async function handleCardLorebookSummary(_req: Request, ctx: RequestContext, params: Params): Promise<ApiResponse> {
   const character = await ctx.repos.characters.findById(params.id);
   if (!character) return notFound('Character');
   const book = cardLorebookOf(character);
@@ -49,7 +48,7 @@ export async function handleCardLorebookSummary(_req: NextRequest, ctx: RequestC
 
 /** POST `?action=import-card-lorebook`. */
 export const handleImportCardLorebook = withAtlasErrors(
-  async (req: NextRequest, ctx: RequestContext, params: Params): Promise<NextResponse> => {
+  async (req: Request, ctx: RequestContext, params: Params): Promise<ApiResponse> => {
     const body = importCardLorebookSchema.parse(await req.json().catch(() => ({})));
     const character = await ctx.repos.characters.findById(params.id);
     if (!character) return notFound('Character');

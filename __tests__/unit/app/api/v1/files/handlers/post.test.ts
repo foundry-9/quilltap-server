@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { NextRequest } from 'next/server';
 
 jest.mock('@/lib/logger', () => ({
   logger: {
@@ -34,8 +33,7 @@ describe('files collection POST handler', () => {
     const url = 'https://localhost:3000/api/v1/files?action=bogus';
     const request = {
       url,
-      nextUrl: new URL(url),
-    } as unknown as NextRequest;
+    } as unknown as Request;
 
     const response = await handlePost(request, ctx);
     const body = await response.json();

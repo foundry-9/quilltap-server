@@ -5,10 +5,9 @@
  * GET  /api/v1/brahma-console/[id]/messages - Load messages
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { handleBrahmaConsoleMessage } from '@/lib/services/brahma-console/orchestrator.service';
-import { badRequest, successResponse } from '@/lib/api/responses';
+import { badRequest, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { describeConsoleAttachments, findConsoleAttachmentLink, collectAttachmentIds } from '@/lib/brahma-console/attachments';
 import { verifyBrahmaChat } from '../../_shared';
 import { sendMessageSchema } from '@/lib/api/contract/schemas/brahma-console';
@@ -18,14 +17,14 @@ import { sendMessageSchema } from '@/lib/api/contract/schemas/brahma-console';
 // ============================================================================
 
 async function handleSendMessage(
-  req: NextRequest,
+  req: Request,
   context: RequestContext,
   id: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { user, repos } = context;
 
   const result = await verifyBrahmaChat(id, context);
-  if (result instanceof NextResponse) return result;
+  if (result instanceof Response) return result;
 
   const body = await req.json();
   const parsed = sendMessageSchema.parse(body);
@@ -44,7 +43,7 @@ async function handleSendMessage(
     fileIds,
   });
 
-  return new NextResponse(stream, {
+  return new Response(stream, {
     headers: {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
@@ -54,14 +53,14 @@ async function handleSendMessage(
 }
 
 async function handleGetMessages(
-  _req: NextRequest,
+  _req: Request,
   context: RequestContext,
   id: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { repos } = context;
 
   const result = await verifyBrahmaChat(id, context);
-  if (result instanceof NextResponse) return result;
+  if (result instanceof Response) return result;
 
   const messages = await repos.chats.getMessages(id);
 

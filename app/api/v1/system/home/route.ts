@@ -9,7 +9,6 @@
  *     `docs/developer/features/complete/tabbed-workspace.md`.
  */
 
-import { NextRequest } from 'next/server';
 import {
   createContextHandler,
   type RequestContext,
@@ -21,7 +20,7 @@ import { getHomeData } from '@/lib/services/home-data.service';
 const HANDLER = 'api.v1.system.home';
 
 export const GET = createContextHandler(
-  async (_req: NextRequest, ctx: RequestContext) => {
+  async (_req: Request, ctx: RequestContext) => {
     try {
       const data = await getHomeData(ctx.repos, {
         userId: ctx.user.id,

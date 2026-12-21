@@ -144,7 +144,7 @@ async function holdRun(
 
 function req(chatId: string, action: string, body?: unknown) {
   const url = `http://localhost/api/v1/chats/${chatId}/custom-tools${action ? `?action=${action}` : ''}`;
-  return { url, nextUrl: new URL(url), json: async () => body } as never;
+  return { url, json: async () => body } as never;
 }
 
 const ctx = { user: { id: 'user-1' }, repos: {} } as never;

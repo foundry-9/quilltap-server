@@ -177,40 +177,6 @@ if (!(globalThis as any).Cookies) {
   }
 }
 
-// Mock next/server Response
-jest.mock('next/server', () => {
-  const actual = jest.requireActual('next/server')
-  
-  class MockNextResponse {
-    status: number
-    statusText: string
-    body: any
-    headers: Headers
-
-    constructor(body?: any, init?: ResponseInit & { statusText?: string }) {
-      this.body = body
-      this.status = init?.status || 200
-      this.statusText = init?.statusText || ''
-      this.headers = init?.headers ? new Headers(init.headers) : new Headers()
-    }
-
-    async json() {
-      return this.body
-    }
-
-    static json = jest.fn((data: any, init?: ResponseInit) => {
-      const response = new MockNextResponse(data, init)
-      return response
-    })
-  }
-
-  return {
-    ...actual,
-    NextResponse: MockNextResponse,
-  }
-})
-
-
 // Mock encryption library (field-level encryption removed; only passphrase-based functions remain)
 jest.mock('@/lib/encryption', () => ({
   maskApiKey: jest.fn(),

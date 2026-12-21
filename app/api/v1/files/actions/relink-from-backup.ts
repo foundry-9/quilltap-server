@@ -7,8 +7,7 @@
  * Body: `{ backup, dryRun? }`; `dryRun` defaults to true.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
-import { errorResponse, successResponse, validationError } from '@/lib/api/responses';
+import { errorResponse, successResponse, validationError, type ApiResponse } from '@/lib/api/responses';
 import { readJsonBody } from '@/lib/api/request-body';
 import { relinkFromBackupBody } from '@/lib/api/contract/schemas/files';
 import type { RelinkFromBackupResponse } from '@/lib/api/contract/responses/files';
@@ -17,7 +16,7 @@ import { BackupOpenError, listMainDatabaseBackups } from '@/lib/database/backend
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 
-export async function handleRelinkFromBackup(request: NextRequest): Promise<NextResponse> {
+export async function handleRelinkFromBackup(request: Request): Promise<ApiResponse> {
   const parsed = relinkFromBackupBody.safeParse(await readJsonBody(request, {}));
   if (!parsed.success) {
     return validationError(parsed.error);

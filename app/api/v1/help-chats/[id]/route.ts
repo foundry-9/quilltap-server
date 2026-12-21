@@ -7,12 +7,11 @@
  * PATCH /api/v1/help-chats/[id]?action=update-context - Update page context
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import type { ChatEvent } from '@/lib/schemas/types';
-import { notFound, badRequest, serverError, successResponse, messageResponse } from '@/lib/api/responses';
+import { notFound, badRequest, serverError, successResponse, messageResponse, type ApiResponse } from '@/lib/api/responses';
 import { enrichParticipantSummary } from '@/lib/services/chat-enrichment.service';
 import { API } from '@/lib/api/contract';
 import { renameSchema, updateContextSchema } from '@/lib/api/contract/schemas/help-chats';
@@ -26,12 +25,12 @@ const logger = createServiceLogger('HelpChatsItemRoute');
 
 /**
  * Verify chat exists, belongs to user, and is a help chat.
- * Returns the chat or a NextResponse error.
+ * Returns the chat or a Response error.
  */
 async function verifyHelpChat(
   id: string,
   context: RequestContext
-): Promise<{ chat: any } | NextResponse> {
+): Promise<{ chat: any } | ApiResponse> {
   const { user, repos } = context;
   const chat = await repos.chats.findById(id);
 
@@ -54,14 +53,14 @@ async function verifyHelpChat(
  * Get help chat details
  */
 async function handleGet(
-  _req: NextRequest,
+  _req: Request,
   context: RequestContext,
   id: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { repos } = context;
 
   const result = await verifyHelpChat(id, context);
-  if (result instanceof NextResponse) return result;
+  if (result instanceof Response) return result;
   const { chat } = result;
 
   const enrichedParticipants = await Promise.all(
@@ -83,14 +82,14 @@ async function handleGet(
  * Rename a help chat
  */
 async function handleRename(
-  req: NextRequest,
+  req: Request,
   context: RequestContext,
   id: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { repos } = context;
 
   const result = await verifyHelpChat(id, context);
-  if (result instanceof NextResponse) return result;
+  if (result instanceof Response) return result;
 
   const body = await req.json();
   const validatedData = renameSchema.parse(body);
@@ -113,14 +112,14 @@ async function handleRename(
  * Update page context for a help chat
  */
 async function handleUpdateContext(
-  req: NextRequest,
+  req: Request,
   context: RequestContext,
   id: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { repos } = context;
 
   const result = await verifyHelpChat(id, context);
-  if (result instanceof NextResponse) return result;
+  if (result instanceof Response) return result;
 
   const body = await req.json();
   const validatedData = updateContextSchema.parse(body);
@@ -154,14 +153,14 @@ async function handleUpdateContext(
  * Delete a help chat
  */
 async function handleDelete(
-  _req: NextRequest,
+  _req: Request,
   context: RequestContext,
   id: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { repos } = context;
 
   const result = await verifyHelpChat(id, context);
-  if (result instanceof NextResponse) return result;
+  if (result instanceof Response) return result;
 
   const deleted = await repos.chats.delete(id);
   if (!deleted) {

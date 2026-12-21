@@ -20,7 +20,6 @@
  */
 
 import { MockInventorySchema, mockInventoryContext } from '@/lib/pascal/bench-inventory';
-import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 
 import {
@@ -28,7 +27,7 @@ import {
   withCollectionActionDispatch,
   type RequestContext,
 } from '@/lib/api/middleware';
-import { badRequest, errorResponse, notFound, successResponse } from '@/lib/api/responses';
+import { badRequest, errorResponse, notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import {
   MAX_LLM_OUTPUT_CEILING,
@@ -62,12 +61,12 @@ const AUDIT_RUNS = 10_000;
 // GET — library and destinations
 // ---------------------------------------------------------------------------
 
-async function handleLibrary(): Promise<NextResponse> {
+async function handleLibrary(): Promise<ApiResponse> {
   const library = await buildCustomToolLibrary();
   return successResponse(library);
 }
 
-async function handleDestinations(): Promise<NextResponse> {
+async function handleDestinations(): Promise<ApiResponse> {
   const destinations = await listCustomToolDestinations();
   return successResponse(destinations);
 }
@@ -128,9 +127,9 @@ const AuditBodySchema = z.object({
 });
 
 /** A parsed body, or the error response that should be returned instead. */
-type Parsed<T> = { ok: true; value: T } | { ok: false; response: NextResponse };
+type Parsed<T> = { ok: true; value: T } | { ok: false; response: ApiResponse };
 
-async function parseBody<T>(req: NextRequest, schema: z.ZodType<T>): Promise<Parsed<T>> {
+async function parseBody<T>(req: Request, schema: z.ZodType<T>): Promise<Parsed<T>> {
   let raw: unknown;
   try {
     raw = await req.json();
@@ -200,7 +199,7 @@ function benchCharacterId(metadata: z.infer<typeof MetadataInputSchema> | null |
  * return instead.
  */
 async function parseBenchRequest<T extends { definition: unknown; metadata?: unknown }>(
-  req: NextRequest,
+  req: Request,
   ctx: RequestContext,
   schema: z.ZodType<T>
 ): Promise<
@@ -233,7 +232,7 @@ async function parseBenchRequest<T extends { definition: unknown; metadata?: unk
  * A refused run is the author's table working as written, not a server fault:
  * report it as a 422 they can read, and let anything else throw.
  */
-function benchRefusal(error: unknown, action: string, toolName: string): NextResponse {
+function benchRefusal(error: unknown, action: string, toolName: string): ApiResponse {
   if (error instanceof CustomToolRunError) {
     logger.debug(`Workbench ${action} refused`, { context: HANDLER, tool: toolName, reason: error.message });
     return errorResponse(error.message, 422);
@@ -241,7 +240,7 @@ function benchRefusal(error: unknown, action: string, toolName: string): NextRes
   throw error;
 }
 
-async function handlePreview(req: NextRequest, ctx: RequestContext): Promise<NextResponse> {
+async function handlePreview(req: Request, ctx: RequestContext): Promise<ApiResponse> {
   const parsed = await parseBenchRequest(req, ctx, PreviewBodySchema);
   if (!parsed.ok) return parsed.response;
   const { body, definition, metadata, characterName } = parsed.value;
@@ -312,7 +311,7 @@ async function handlePreview(req: NextRequest, ctx: RequestContext): Promise<Nex
   }
 }
 
-async function handleAudit(req: NextRequest, ctx: RequestContext): Promise<NextResponse> {
+async function handleAudit(req: Request, ctx: RequestContext): Promise<ApiResponse> {
   const parsed = await parseBenchRequest(req, ctx, AuditBodySchema);
   if (!parsed.ok) return parsed.response;
   const { body, definition, metadata } = parsed.value;

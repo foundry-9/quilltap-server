@@ -5,21 +5,20 @@
  * messages sub-endpoint).
  */
 
-import { NextResponse } from 'next/server';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
-import { notFound } from '@/lib/api/responses';
+import { notFound, type ApiResponse } from '@/lib/api/responses';
 import type { ConsoleContextRef } from '@/lib/schemas/chat.types';
 import { CONTEXT_CHAT_TYPES } from '@/lib/brahma-console/writing-context';
 
 /**
  * Verify the chat exists, belongs to the user, and is a Brahma Console chat.
- * Returns the typed chat on success, or a 404 NextResponse otherwise.
+ * Returns the typed chat on success, or a 404 Response otherwise.
  */
 export async function verifyBrahmaChat(
   id: string,
   context: RequestContext
-): Promise<{ chat: ChatMetadata } | NextResponse> {
+): Promise<{ chat: ChatMetadata } | ApiResponse> {
   const { user, repos } = context;
   const chat = await repos.chats.findById(id);
 

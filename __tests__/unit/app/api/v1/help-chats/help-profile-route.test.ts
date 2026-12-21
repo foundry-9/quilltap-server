@@ -20,7 +20,6 @@ jest.mock('@/lib/services/chat-enrichment.service', () => ({
 }))
 jest.mock('@/lib/files/stored-file-records', () => ({ findStoredFilesBySubject: jest.fn(async () => []) }))
 
-import { NextRequest } from 'next/server'
 import { GET, POST } from '@/app/api/v1/help-chats/route'
 
 const CHAR_ID = '11111111-1111-4111-8111-111111111111'
@@ -41,11 +40,11 @@ function makeRepos(character: Record<string, unknown>, profiles: Profile[]) {
   }
 }
 
-type Handler = (req: NextRequest, context: unknown) => Promise<Response>
+type Handler = (req: Request, context: unknown) => Promise<Response>
 
 async function eligibility(repos: ReturnType<typeof makeRepos>) {
   const res = await (GET as unknown as Handler)(
-    new NextRequest('http://localhost/api/v1/help-chats?action=eligibility'),
+    new Request('http://localhost/api/v1/help-chats?action=eligibility'),
     { user: { id: 'user-1' }, repos },
   )
   expect(res.status).toBe(200)
@@ -54,7 +53,7 @@ async function eligibility(repos: ReturnType<typeof makeRepos>) {
 
 async function create(repos: ReturnType<typeof makeRepos>) {
   const res = await (POST as unknown as Handler)(
-    new NextRequest('http://localhost/api/v1/help-chats', {
+    new Request('http://localhost/api/v1/help-chats', {
       method: 'POST',
       body: JSON.stringify({ characterIds: [CHAR_ID], pageUrl: '/salon' }),
     }),

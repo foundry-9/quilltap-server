@@ -6,7 +6,6 @@
  * rehydrate's answer, never a failed rehydrate.
  */
 
-import { NextRequest } from 'next/server'
 import { handlePost } from '@/app/api/v1/characters/[id]/handlers/post'
 import { rehydrateCharacter } from '@/lib/characters/archive-service'
 import { readdressRehydratedVault } from '@/lib/startup/settle-legacy-file-references'
@@ -25,7 +24,7 @@ jest.mock('@/lib/startup/settle-legacy-file-references', () => ({
 const CHAR_ID = '00000000-0000-4000-8000-000000000002'
 
 const rehydrateReq = () =>
-  new NextRequest(`http://localhost/api/v1/characters/${CHAR_ID}?action=rehydrate`, { method: 'POST' })
+  new Request(`http://localhost/api/v1/characters/${CHAR_ID}?action=rehydrate`, { method: 'POST' })
 
 describe('POST /api/v1/characters/[id]?action=rehydrate', () => {
   let ctx: any

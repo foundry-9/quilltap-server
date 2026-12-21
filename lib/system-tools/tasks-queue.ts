@@ -8,7 +8,6 @@
  *   POST ?action=job-concurrency  - set the global concurrency cap (1-32)
  */
 
-import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import type { RequestContext } from '@/lib/api/middleware';
 import { serverError, successResponse } from '@/lib/api/responses';
@@ -128,7 +127,7 @@ export function sortInClaimOrder(jobs: BackgroundJob[], now: string): void {
 // Handlers
 // ============================================================================
 
-export async function handleTasksQueue(_req: NextRequest, context: RequestContext) {
+export async function handleTasksQueue(_req: Request, context: RequestContext) {
   const { user, repos } = context;
 
   try {
@@ -261,7 +260,7 @@ export async function handleTasksQueue(_req: NextRequest, context: RequestContex
  * `?action=tasks-queue-stop`; `mode` comes from the action.
  */
 export function handleTasksQueueControl(mode: 'start' | 'stop') {
-  return async (req: NextRequest, context: RequestContext) => {
+  return async (req: Request, context: RequestContext) => {
   const { user } = context;
 
   try {
@@ -298,7 +297,7 @@ export function handleTasksQueueControl(mode: 'start' | 'stop') {
   };
 }
 
-export async function handleJobConcurrency(_req: NextRequest, context: RequestContext) {
+export async function handleJobConcurrency(_req: Request, context: RequestContext) {
   const { user } = context;
   try {
     logger.debug('[System Tools v1] Reading job concurrency cap', { userId: user.id });
@@ -314,7 +313,7 @@ export async function handleJobConcurrency(_req: NextRequest, context: RequestCo
   }
 }
 
-export async function handleJobConcurrencyControl(req: NextRequest, context: RequestContext) {
+export async function handleJobConcurrencyControl(req: Request, context: RequestContext) {
   const { user } = context;
   // A missing or malformed body is an absent cap, which the schema refuses.
   const body: unknown = await req.json().catch(() => ({}));

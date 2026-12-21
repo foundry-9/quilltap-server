@@ -15,7 +15,6 @@ import { getServerSession } from '@/lib/auth/session'
 import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
 import { createMockRepositoryContainer, setupAuthMocks } from '@/__tests__/unit/lib/fixtures/mock-repositories'
-import { NextRequest } from 'next/server'
 
 jest.mock('@/lib/photos/photo-link-summary', () => ({
   getPhotoLinkSummaryBySha256: jest.fn(async () => ({
@@ -79,7 +78,7 @@ it('DELETE of an album link with no meta deletes it by its link through deleteSt
   mockDeleteStoredFile.mockResolvedValue({
     status: 'deleted', linkId: 'link-album', mountPointId: 'mp-vault', relativePath: 'photos/portrait.webp', dissociated: false,
   })
-  const res = await DELETE(new NextRequest('http://localhost:3000/api/v1/images/link-album', { method: 'DELETE' }), ctx('link-album'))
+  const res = await DELETE(new Request('http://localhost:3000/api/v1/images/link-album', { method: 'DELETE' }), ctx('link-album'))
 
   expect(res.status).toBe(200)
   expect(mockDeleteStoredFile).toHaveBeenCalledWith('link-album', { dissociate: false }, mockRepos)
@@ -88,7 +87,7 @@ it('DELETE of an album link with no meta deletes it by its link through deleteSt
 it('DELETE of a picture in use answers FILE_HAS_ASSOCIATIONS; dissociate=true is passed to the door', async () => {
   const associations = { characters: [{ id: 'char-1', name: 'Wilhelmina', usage: 'default' as const }], messages: [] }
   mockDeleteStoredFile.mockResolvedValueOnce({ status: 'in-use', linkId: 'link-album', associations })
-  const refused = await DELETE(new NextRequest('http://localhost:3000/api/v1/images/link-album', { method: 'DELETE' }), ctx('link-album'))
+  const refused = await DELETE(new Request('http://localhost:3000/api/v1/images/link-album', { method: 'DELETE' }), ctx('link-album'))
   expect(refused.status).toBe(400)
   expect((await refused.json()).details).toEqual({ code: 'FILE_HAS_ASSOCIATIONS', associations })
 
@@ -96,7 +95,7 @@ it('DELETE of a picture in use answers FILE_HAS_ASSOCIATIONS; dissociate=true is
     status: 'deleted', linkId: 'link-album', mountPointId: 'mp-vault', relativePath: 'photos/portrait.webp', dissociated: true,
   })
   const res = await DELETE(
-    new NextRequest('http://localhost:3000/api/v1/images/link-album?dissociate=true', { method: 'DELETE' }),
+    new Request('http://localhost:3000/api/v1/images/link-album?dissociate=true', { method: 'DELETE' }),
     ctx('link-album'),
   )
   expect(res.status).toBe(200)
@@ -104,7 +103,7 @@ it('DELETE of a picture in use answers FILE_HAS_ASSOCIATIONS; dissociate=true is
 })
 
 it('GET of the same album link still answers its metadata (#260)', async () => {
-  const res = await GET(new NextRequest('http://localhost:3000/api/v1/images/link-album'), ctx('link-album'))
+  const res = await GET(new Request('http://localhost:3000/api/v1/images/link-album'), ctx('link-album'))
   expect(res.status).toBe(200)
   const { data } = await res.json()
   expect(data).toMatchObject({ id: 'link-album', linkId: 'link-album' })
@@ -119,7 +118,7 @@ it.each([
   })
   const errorSpy = jest.spyOn(logger, 'error').mockImplementation(() => undefined)
   const handler = verb === 'GET' ? GET : DELETE
-  const res = await handler(new NextRequest('http://localhost:3000/api/v1/images/link-boom', { method: verb }), ctx('link-boom'))
+  const res = await handler(new Request('http://localhost:3000/api/v1/images/link-boom', { method: verb }), ctx('link-boom'))
 
   expect(res.status).toBe(500)
   expect(errorSpy).toHaveBeenCalledWith(

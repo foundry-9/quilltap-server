@@ -53,7 +53,7 @@ Tests are configured in [jest.config.ts](../../jest.config.ts):
 - **LLM**: the `openai` and `@anthropic-ai/sdk` packages, `@/lib/llm`, `@/lib/llm/plugin-factory`, `@/lib/plugins/provider-validation`, `@/lib/services/llm-logging.service`
 - **Database**: `@/lib/repositories/factory`, `@/lib/database/manager` (and `better-sqlite3` through `moduleNameMapper`)
 - **Storage**: `@/lib/file-storage/manager`, the three document-store bridges, `@/lib/embedding/embedding-service`, `@/lib/embedding/vector-store`, `@/lib/files/tag-inheritance`
-- **Infrastructure**: `@/lib/auth/session`, `@/lib/startup/startup-state`, `@/lib/encryption`, `next/server`'s `NextResponse`, the session provider, `fetch`
+- **Infrastructure**: `@/lib/auth/session`, `@/lib/startup/startup-state`, `@/lib/encryption`, the session provider, `fetch`
 
 These mocks apply to every test file. A suite whose subject is one of these modules must take the real one back first (`jest.unmock('@/lib/encryption')`, or `jest.requireActual`): without that it asserts on the mock. See [What a test must do](#what-a-test-must-do).
 
@@ -313,7 +313,6 @@ configureFindAll(mockRepos.charactersRepository, [createMockCharacter()])
 ### Testing API Routes
 
 ```typescript
-import { NextRequest } from 'next/server'
 import { GET } from '@/app/api/v1/characters/route'
 import { createMockCharacter } from '../fixtures/test-factories'
 import { createMockUserRepositories } from '../fixtures/mock-repositories'
@@ -337,7 +336,7 @@ describe('GET /api/v1/characters', () => {
     const characters = [createMockCharacter(), createMockCharacter()]
     mockRepos.charactersRepository.findAll = jest.fn().mockResolvedValue(characters)
 
-    const request = new NextRequest('http://localhost:3000/api/v1/characters')
+    const request = new Request('http://localhost:3000/api/v1/characters')
     const response = await GET(request)
 
     expect(response.status).toBe(200)
@@ -748,7 +747,6 @@ describe('formatTime', () => {
 Focus on authentication, authorization, request/response formats:
 
 ```typescript
-import { NextRequest } from 'next/server'
 import { POST } from '@/app/api/v1/characters/route'
 
 jest.mock('@/lib/auth/session')

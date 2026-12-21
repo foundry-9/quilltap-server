@@ -9,7 +9,6 @@
  * is a 400 that names the registered actions.
  */
 
-import { NextRequest } from 'next/server'
 
 jest.mock('@/lib/logger', () => {
   const child: Record<string, jest.Mock> = {
@@ -134,7 +133,7 @@ function buildCtx() {
 }
 
 function reqFor(query: string) {
-  return new NextRequest(`http://localhost:3000/api/v1/chats/${CHAT_ID}${query}`)
+  return new Request(`http://localhost:3000/api/v1/chats/${CHAT_ID}${query}`)
 }
 
 beforeEach(() => {

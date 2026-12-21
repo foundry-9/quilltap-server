@@ -4,7 +4,6 @@
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
-import { NextRequest, NextResponse } from 'next/server';
 import type { RequestContext } from '@/lib/api/middleware/context';
 
 // Mock dependencies before importing
@@ -75,7 +74,7 @@ describe('API Context Middleware', () => {
 
   describe('withContext', () => {
     it('should call handler with request context', async () => {
-      const handler = jest.fn().mockResolvedValue(NextResponse.json({ success: true }));
+      const handler = jest.fn().mockResolvedValue(Response.json({ success: true }));
       const response = await withContext(handler);
 
       expect(mockGetServerSession).toHaveBeenCalled();
@@ -178,9 +177,9 @@ describe('API Context Middleware', () => {
 
   describe('withContextParams', () => {
     it('should call handler with params and request context', async () => {
-      const request = new NextRequest('https://example.com/api/characters/char-1');
+      const request = new Request('https://example.com/api/characters/char-1');
       const params = { id: 'char-1' };
-      const handler = jest.fn().mockResolvedValue(NextResponse.json({ id: 'char-1' }));
+      const handler = jest.fn().mockResolvedValue(Response.json({ id: 'char-1' }));
 
       const response = await withContextParams(request, params, handler);
 
@@ -200,7 +199,7 @@ describe('API Context Middleware', () => {
 
     it('should return 500 when session fails with params', async () => {
       mockGetServerSession.mockResolvedValue(null);
-      const request = new NextRequest('https://example.com/api/test');
+      const request = new Request('https://example.com/api/test');
       const params = { id: 'test-1' };
       const handler = jest.fn();
 
@@ -212,7 +211,7 @@ describe('API Context Middleware', () => {
 
     it('should return 500 when user not found with params', async () => {
       mockRepos.users.findById.mockResolvedValue(null);
-      const request = new NextRequest('https://example.com/api/test');
+      const request = new Request('https://example.com/api/test');
       const params = { id: 'test-1' };
       const handler = jest.fn();
 
@@ -223,9 +222,9 @@ describe('API Context Middleware', () => {
     });
 
     it('should handle multiple params', async () => {
-      const request = new NextRequest('https://example.com/api/test');
+      const request = new Request('https://example.com/api/test');
       const params = { id: 'char-1', action: 'favorite' };
-      const handler = jest.fn().mockResolvedValue(NextResponse.json({ ok: true }));
+      const handler = jest.fn().mockResolvedValue(Response.json({ ok: true }));
 
       await withContextParams(request, params, handler);
 
@@ -240,10 +239,10 @@ describe('API Context Middleware', () => {
   describe('createContextHandler', () => {
     it('should create handler that provides context and calls inner handler', async () => {
       const innerHandler = jest.fn().mockResolvedValue(
-        NextResponse.json({ data: 'test' })
+        Response.json({ data: 'test' })
       );
       const handler = createContextHandler(innerHandler);
-      const request = new NextRequest('https://example.com/api/test');
+      const request = new Request('https://example.com/api/test');
 
       const response = await handler(request);
 
@@ -266,7 +265,7 @@ describe('API Context Middleware', () => {
       mockGetServerSession.mockResolvedValue(null);
       const innerHandler = jest.fn();
       const handler = createContextHandler(innerHandler);
-      const request = new NextRequest('https://example.com/api/test');
+      const request = new Request('https://example.com/api/test');
 
       const response = await handler(request);
 
@@ -276,11 +275,11 @@ describe('API Context Middleware', () => {
 
     it('should be usable as Next.js route handler', async () => {
       // Pattern: export const GET = createContextHandler(async (req: NextRequest, { user, repos }: RequestContext) => {...})
-      const handler = createContextHandler(async (req: NextRequest, { user, repos }: RequestContext) => {
-        return NextResponse.json({ userId: user.id });
+      const handler = createContextHandler(async (req: Request, { user, repos }: RequestContext) => {
+        return Response.json({ userId: user.id });
       });
 
-      const request = new NextRequest('https://example.com/api/test');
+      const request = new Request('https://example.com/api/test');
       const response = await handler(request);
 
       const body = await response.json();
@@ -291,10 +290,10 @@ describe('API Context Middleware', () => {
   describe('createContextParamsHandler', () => {
     it('should create handler that provides context with params', async () => {
       const innerHandler = jest.fn().mockResolvedValue(
-        NextResponse.json({ id: 'char-1' })
+        Response.json({ id: 'char-1' })
       );
       const handler = createContextParamsHandler(innerHandler);
-      const request = new NextRequest('https://example.com/api/characters/char-1');
+      const request = new Request('https://example.com/api/characters/char-1');
       const context = { params: Promise.resolve({ id: 'char-1' }) };
 
       const response = await handler(request, context);
@@ -318,9 +317,9 @@ describe('API Context Middleware', () => {
         resolveParams = resolve;
       });
 
-      const innerHandler = jest.fn().mockResolvedValue(NextResponse.json({ ok: true }));
+      const innerHandler = jest.fn().mockResolvedValue(Response.json({ ok: true }));
       const handler = createContextParamsHandler(innerHandler);
-      const request = new NextRequest('https://example.com/api/test');
+      const request = new Request('https://example.com/api/test');
       const context = { params: paramsPromise };
 
       const responsePromise = handler(request, context);
@@ -345,7 +344,7 @@ describe('API Context Middleware', () => {
 
       const innerHandler = jest.fn();
       const handler = createContextParamsHandler(innerHandler);
-      const request = new NextRequest('https://example.com/api/test');
+      const request = new Request('https://example.com/api/test');
       const context = { params: Promise.resolve({ id: 'test-1' }) };
 
       const response = await handler(request, context);
@@ -357,12 +356,12 @@ describe('API Context Middleware', () => {
     it('should be usable as Next.js route handler with params', async () => {
       // Pattern: export const GET = createContextParamsHandler(...)
       const handler = createContextParamsHandler(
-        async (req: NextRequest, { user }: RequestContext, { id }: { id: string }) => {
-          return NextResponse.json({ userId: user.id, characterId: id });
+        async (req: Request, { user }: RequestContext, { id }: { id: string }) => {
+          return Response.json({ userId: user.id, characterId: id });
         }
       );
 
-      const request = new NextRequest('https://example.com/api/characters/char-1');
+      const request = new Request('https://example.com/api/characters/char-1');
       const context = { params: Promise.resolve({ id: 'char-1' }) };
       const response = await handler(request, context);
 
@@ -375,7 +374,7 @@ describe('API Context Middleware', () => {
     it('createContextHandler refuses an undeclared action before building any context', async () => {
       const handler = jest.fn();
       const routeHandler = createContextHandler(handler);
-      const response = await routeHandler(new NextRequest('https://example.com/api/v1/tags?action=merge', { method: 'POST' }));
+      const response = await routeHandler(new Request('https://example.com/api/v1/tags?action=merge', { method: 'POST' }));
 
       expect(response.status).toBe(400);
       await expect(response.json()).resolves.toEqual({ error: 'Unknown action: merge', availableActions: [] });
@@ -390,7 +389,7 @@ describe('API Context Middleware', () => {
       try {
         const routeHandler = createContextParamsHandler(jest.fn());
         const response = await routeHandler(
-          new NextRequest('https://example.com/api/v1/memories/m1?action=zzz', { method: 'PUT' }),
+          new Request('https://example.com/api/v1/memories/m1?action=zzz', { method: 'PUT' }),
           { params: Promise.resolve({ id: 'm1' }) }
         );
         expect(response.status).toBe(400);
@@ -403,10 +402,10 @@ describe('API Context Middleware', () => {
     });
 
     it('lets a declared action through to the handler', async () => {
-      const handler = jest.fn().mockResolvedValue(NextResponse.json({ ok: true }));
+      const handler = jest.fn().mockResolvedValue(Response.json({ ok: true }));
       const routeHandler = createContextParamsHandler(handler);
       const response = await routeHandler(
-        new NextRequest('https://example.com/api/v1/characters/c1?action=favorite', { method: 'POST' }),
+        new Request('https://example.com/api/v1/characters/c1?action=favorite', { method: 'POST' }),
         { params: Promise.resolve({ id: 'c1' }) }
       );
       expect(response.status).toBe(200);
@@ -414,15 +413,15 @@ describe('API Context Middleware', () => {
     });
 
     it('createContextFreeHandler refuses an undeclared action and otherwise runs the handler as it is', async () => {
-      const handler = jest.fn().mockResolvedValue(NextResponse.json({ ok: true }));
+      const handler = jest.fn().mockResolvedValue(Response.json({ ok: true }));
       const routeHandler = createContextFreeHandler(handler);
 
-      const refused = await routeHandler(new NextRequest('https://example.com/api/v1/system/unlock?action=zzz', { method: 'POST' }));
+      const refused = await routeHandler(new Request('https://example.com/api/v1/system/unlock?action=zzz', { method: 'POST' }));
       expect(refused.status).toBe(400);
       expect(handler).not.toHaveBeenCalled();
 
       const context = { params: Promise.resolve({ themeId: 't1' }) };
-      const request = new NextRequest('https://example.com/api/v1/themes/t1?action=tokens', { method: 'GET' });
+      const request = new Request('https://example.com/api/v1/themes/t1?action=tokens', { method: 'GET' });
       const response = await routeHandler(request, context);
       expect(response.status).toBe(200);
       expect(handler).toHaveBeenCalledWith(request, context);

@@ -28,20 +28,18 @@ jest.mock('@/lib/photos/save-image-to-album', () => {
   }
 })
 jest.mock('@/lib/photos/save-image-response', () => {
-  const { NextResponse } = jest.requireActual('next/server')
-  return { savedImageResponse: jest.fn(() => NextResponse.json({ saved: true })), saveImageErrorResponse: jest.fn() }
+  return { savedImageResponse: jest.fn(() => Response.json({ saved: true })), saveImageErrorResponse: jest.fn() }
 })
 jest.mock('@/lib/photos/photo-album-options', () => ({ listAllPhotoAlbumOptions: jest.fn(async () => [{ mountPointId: 'mp-1' }]) }))
 jest.mock('@/lib/mount-index/character-vault', () => ({ getArchivedCharacterVaultMountPointIds: jest.fn(async () => ['mp-tomb']) }))
 
-import { NextRequest, NextResponse } from 'next/server'
 import { createItemImagesRoute, type ItemImagesKind } from '@/lib/mount-index/item-images-route'
 import { saveImageToAlbum } from '@/lib/photos/save-image-to-album'
 import { itemImagesRoute, type ItemImagesRoute } from '@/lib/api/contract/families/item-images'
 import { pictureIdOf, toWardrobeImageSummary } from '@/lib/wardrobe/item-images'
 
 type Home = { item: { id: string; title: string; imageFileId: string | null } }
-type Handler = (req: NextRequest, ctx: unknown, params: unknown) => Promise<Response>
+type Handler = (req: Request, ctx: unknown, params: unknown) => Promise<Response>
 
 class NoProfile extends Error {}
 class GenFailed extends Error {
@@ -64,7 +62,7 @@ function kindFor(name: 'wardrobe' | 'inventory'): ItemImagesKind<Home, 'link-ima
     setCurrent: jest.fn(async (_r, _h, fileId: string) => fileId),
     deleteImage: jest.fn(async () => null),
     addImage: jest.fn(),
-    link: jest.fn(async () => NextResponse.json({ linked: true }, { status: 201 })),
+    link: jest.fn(async () => Response.json({ linked: true }, { status: 201 })),
   }
   return {
     mocks,
@@ -89,7 +87,7 @@ function kindFor(name: 'wardrobe' | 'inventory'): ItemImagesKind<Home, 'link-ima
     setCurrent: mocks.setCurrent,
     deleteImage: mocks.deleteImage,
     errorResponse: (error) => {
-      if (error instanceof Archived) return NextResponse.json({ error: `archived ${name}` }, { status: 409 })
+      if (error instanceof Archived) return Response.json({ error: `archived ${name}` }, { status: 409 })
       throw error
     },
     ...(name === 'wardrobe' && { extraPostActions: { 'link-image': mocks.link } }),
@@ -123,9 +121,9 @@ const ctx = {
 }
 const params = { itemId: 'item-1' }
 const url = (query: string) => `http://localhost/api/v1/x/item-1/images?${query}`
-const get = (query: string) => new NextRequest(url(query))
+const get = (query: string) => new Request(url(query))
 const post = (query: string, body?: unknown) =>
-  new NextRequest(url(query), { method: 'POST', body: body === undefined ? '' : JSON.stringify(body), headers: { 'content-type': 'application/json' } })
+  new Request(url(query), { method: 'POST', body: body === undefined ? '' : JSON.stringify(body), headers: { 'content-type': 'application/json' } })
 
 beforeEach(() => jest.clearAllMocks())
 
@@ -196,7 +194,7 @@ describe.each(['wardrobe', 'inventory'] as const)('createItemImagesRoute (%s)', 
     kind.mocks.generate.mockRejectedValueOnce(new NoProfile('none'))
     expect((await POST(post('action=generate&scope=general', {}), ctx, params)).status).toBe(400)
 
-    const bad = await POST(new NextRequest(url('action=generate&scope=general'), { method: 'POST', body: '{nope' }), ctx, params)
+    const bad = await POST(new Request(url('action=generate&scope=general'), { method: 'POST', body: '{nope' }), ctx, params)
     expect(bad.status).toBe(400)
     await expect(bad.json()).resolves.toEqual({ error: 'Bad JSON' })
   })

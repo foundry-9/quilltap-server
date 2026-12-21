@@ -3,7 +3,6 @@
  * that are under way in one scope, read from the in-memory registry.
  */
 
-import { NextRequest } from 'next/server'
 import { GET } from '@/app/api/v1/system/agent-runs/route'
 import { openAgentRun, __resetAgentRunsForTests } from '@/lib/agent-runs/registry'
 import { WORKBENCH_AGENT_RUN_SCOPE } from '@/lib/agent-runs/types'
@@ -23,7 +22,7 @@ jest.mock('@/lib/api/middleware', () => ({
 jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }))
 
 const get = (query: string) =>
-  GET(new NextRequest(`http://localhost:3000/api/v1/system/agent-runs${query}`))
+  GET(new Request(`http://localhost:3000/api/v1/system/agent-runs${query}`))
 
 afterEach(() => __resetAgentRunsForTests())
 

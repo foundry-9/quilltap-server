@@ -32,7 +32,6 @@ import {
   generateDisguiseImage,
 } from '@/lib/disguises/item-image-generation';
 import { disguiseErrorResponse } from '@/lib/disguises/routes/responses';
-import type { NextRequest } from 'next/server';
 import { createItemImagesRoute } from '@/lib/mount-index/item-images-route';
 import { API } from '@/lib/api/contract';
 
@@ -69,5 +68,5 @@ const route = createItemImagesRoute<DisguiseHome>({
 type DisguiseParams = { params: Promise<{ disguiseId: string }> };
 const asItem = ({ params }: DisguiseParams) => ({ params: params.then(({ disguiseId }) => ({ itemId: disguiseId })) });
 
-export const GET = (req: NextRequest, ctx: DisguiseParams) => route.GET(req, asItem(ctx));
-export const POST = (req: NextRequest, ctx: DisguiseParams) => route.POST(req, asItem(ctx));
+export const GET = (req: Request, ctx: DisguiseParams) => route.GET(req, asItem(ctx));
+export const POST = (req: Request, ctx: DisguiseParams) => route.POST(req, asItem(ctx));

@@ -80,7 +80,6 @@ jest.mock('@/lib/mount-index/sync', () => ({
   SyncRefusedError: class SyncRefusedError extends Error {},
 }));
 
-import { NextRequest } from 'next/server';
 import { PUT, PATCH as FILES_PATCH } from '@/app/api/v1/mount-points/[id]/files/[...path]/route';
 import { PATCH as BLOBS_PATCH, DELETE as BLOBS_DELETE, GET as BLOBS_GET } from '@/app/api/v1/mount-points/[id]/blobs/[...path]/route';
 import { POST as BLOBS_POST } from '@/app/api/v1/mount-points/[id]/blobs/route';
@@ -103,8 +102,8 @@ const folderMock = createDatabaseFolder as jest.Mock;
 
 const BASE = 'http://localhost/api/v1/mount-points/store-1';
 
-function jsonReq(url: string, method: string, body: unknown): NextRequest {
-  return new NextRequest(url, {
+function jsonReq(url: string, method: string, body: unknown): Request {
+  return new Request(url, {
     method,
     headers: { 'content-type': 'application/json' },
     body: typeof body === 'string' ? body : JSON.stringify(body),
@@ -168,7 +167,7 @@ describe('action dispatch on the other write routes (#397)', () => {
   });
 
   it('POST .../blobs?action=typo is a 400 and uploads nothing', async () => {
-    const res = await BLOBS_POST(new NextRequest(`${BASE}/blobs?action=typo`, { method: 'POST' }), idParams() as any);
+    const res = await BLOBS_POST(new Request(`${BASE}/blobs?action=typo`, { method: 'POST' }), idParams() as any);
     expect(res.status).toBe(400);
     expect(storeMock).not.toHaveBeenCalled();
   });
@@ -222,7 +221,7 @@ describe('PATCH .../blobs/<path> (#397)', () => {
 describe('DELETE .../blobs/<path> (#397)', () => {
   it('deletes through the files route\'s delete, with the path normalised', async () => {
     deleteFileMock.mockResolvedValue({ deleted: true, mountPointId: 'store-1', path: 'a/b.png' });
-    const res = await BLOBS_DELETE(new NextRequest(`${BASE}/blobs/a//b.png`, { method: 'DELETE' }), filesParams('a', '', 'b.png') as any);
+    const res = await BLOBS_DELETE(new Request(`${BASE}/blobs/a//b.png`, { method: 'DELETE' }), filesParams('a', '', 'b.png') as any);
     expect(res.status).toBe(200);
     expect(deleteFileMock).toHaveBeenCalledWith({ mountPointId: 'store-1', relativePath: 'a/b.png' });
     expect(deleteDocMock).not.toHaveBeenCalled();
@@ -230,13 +229,13 @@ describe('DELETE .../blobs/<path> (#397)', () => {
 
   it('answers 404 when nothing is at the path', async () => {
     deleteFileMock.mockResolvedValue({ deleted: false, mountPointId: 'store-1', path: 'b.png' });
-    const res = await BLOBS_DELETE(new NextRequest(`${BASE}/blobs/b.png`, { method: 'DELETE' }), filesParams('b.png') as any);
+    const res = await BLOBS_DELETE(new Request(`${BASE}/blobs/b.png`, { method: 'DELETE' }), filesParams('b.png') as any);
     expect(res.status).toBe(404);
   });
 
   it('answers 404 for an unknown store', async () => {
     deleteFileMock.mockRejectedValue(new FileOpError('Mount point not found: store-1', 'MOUNT_NOT_FOUND'));
-    const res = await BLOBS_DELETE(new NextRequest(`${BASE}/blobs/b.png`, { method: 'DELETE' }), filesParams('b.png') as any);
+    const res = await BLOBS_DELETE(new Request(`${BASE}/blobs/b.png`, { method: 'DELETE' }), filesParams('b.png') as any);
     expect(res.status).toBe(404);
   });
 });
@@ -245,7 +244,7 @@ describe('GET .../blobs/<path>', () => {
   it('looks up the normalised path, as the files route does', async () => {
     repos.docMountBlobs.findByMountPointAndPath.mockResolvedValue(null);
     repos.docMountDocuments.findByMountPointAndPath.mockResolvedValue({ content: '# Hi', contentSha256: 'sha' });
-    const res = await BLOBS_GET(new NextRequest(`${BASE}/blobs/./notes//a.md`), filesParams('.', 'notes', '', 'a.md') as any);
+    const res = await BLOBS_GET(new Request(`${BASE}/blobs/./notes//a.md`), filesParams('.', 'notes', '', 'a.md') as any);
     expect(res.status).toBe(200);
     expect(repos.docMountBlobs.findByMountPointAndPath).toHaveBeenCalledWith('store-1', 'notes/a.md');
     expect(repos.docMountDocuments.findByMountPointAndPath).toHaveBeenCalledWith('store-1', 'notes/a.md');
@@ -283,9 +282,9 @@ describe('PATCH .../files/<path> with rename and description', () => {
 describe('malformed percent-encoding on /blobs (#397)', () => {
   it('GET, PATCH and DELETE answer 400, not 500', async () => {
     const params = filesParams('100%') as any;
-    expect((await BLOBS_GET(new NextRequest(`${BASE}/blobs/100%25`), params)).status).toBe(400);
+    expect((await BLOBS_GET(new Request(`${BASE}/blobs/100%25`), params)).status).toBe(400);
     expect((await BLOBS_PATCH(jsonReq(`${BASE}/blobs/100%25`, 'PATCH', { description: 'd' }), params)).status).toBe(400);
-    expect((await BLOBS_DELETE(new NextRequest(`${BASE}/blobs/100%25`, { method: 'DELETE' }), params)).status).toBe(400);
+    expect((await BLOBS_DELETE(new Request(`${BASE}/blobs/100%25`, { method: 'DELETE' }), params)).status).toBe(400);
   });
 });
 
@@ -412,7 +411,7 @@ describe('a refusal from the writers beneath the routes (#424)', () => {
 
   it('DELETE .../blobs/<path> and ?action=delete-file answer 409', async () => {
     deleteFileMock.mockRejectedValue(refusal());
-    expect((await BLOBS_DELETE(new NextRequest(`${BASE}/blobs/pic.webp`, { method: 'DELETE' }), filesParams('pic.webp') as any)).status).toBe(409);
+    expect((await BLOBS_DELETE(new Request(`${BASE}/blobs/pic.webp`, { method: 'DELETE' }), filesParams('pic.webp') as any)).status).toBe(409);
     expect((await ACTION_POST(jsonReq(`${BASE}?action=delete-file`, 'POST', { path: 'a.md' }), idParams() as any)).status).toBe(409);
   });
 

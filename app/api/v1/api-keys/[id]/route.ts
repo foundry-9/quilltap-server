@@ -7,7 +7,6 @@
  * POST /api/v1/api-keys/[id]?action=test - Test if an API key is valid
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { maskApiKey } from '@/lib/encryption';
@@ -18,7 +17,7 @@ import { resolveSearchBaseUrl } from '@/lib/plugins/search-base-url';
 import { logger } from '@/lib/logger';
 import { z } from 'zod';
 import { ApiKeyTestSchema, ApiKeyUpdateSchema } from '@/lib/api-keys/api-key-input';
-import { notFound, badRequest, serverError } from '@/lib/api/responses';
+import { notFound, badRequest, serverError, type ApiResponse } from '@/lib/api/responses';
 import { API } from '@/lib/api/contract';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 import { releaseEmbeddingJobsAwaitingKey } from '@/lib/background-jobs/embedding-key-hold';
@@ -84,7 +83,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
       }
 
       // Return masked key
-      return NextResponse.json({
+      return Response.json({
         apiKey: {
           id: apiKey.id,
           provider: apiKey.provider,
@@ -139,7 +138,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
         await releaseEmbeddingJobsAwaitingKey();
       }
 
-      return NextResponse.json({
+      return Response.json({
         apiKey: {
           id: updatedKey.id,
           provider: updatedKey.provider,
@@ -182,7 +181,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
 
       logger.info('[API Keys v1] Key deleted', { keyId: id });
 
-      return NextResponse.json({ success: true });
+      return Response.json({ success: true });
     } catch (error) {
       logger.error('[API Keys v1] Error deleting key', { keyId: id }, toError(error));
       return serverError('Failed to delete API key');
@@ -198,10 +197,10 @@ export const POST = createContextParamsHandler<{ id: string }>(
 );
 
 async function handleTestKey(
-  req: NextRequest,
+  req: Request,
   { repos }: RequestContext,
   id: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
     try {
 
       // Get the API key
@@ -229,14 +228,14 @@ async function handleTestKey(
         // Update lastUsed timestamp
         await repos.connections.recordApiKeyUsage(id);
 
-        return NextResponse.json({
+        return Response.json({
           valid: true,
           provider: apiKey.provider,
           message: 'API key is valid',
         });
       }
 
-      return NextResponse.json(
+      return Response.json(
         {
           valid: false,
           provider: apiKey.provider,

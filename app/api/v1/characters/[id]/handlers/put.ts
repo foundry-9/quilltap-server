@@ -10,13 +10,11 @@
  * here — they have their own per-item routes.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
-import { revalidatePath } from 'next/cache';
 import { exists } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import type { CharacterRow, PhysicalDescription } from '@/lib/schemas/types';
 import { logger } from '@/lib/logger';
-import { badRequest, conflict, notFound, successResponse } from '@/lib/api/responses';
+import { badRequest, conflict, notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import type { CharacterUpdatedResponse } from '@/lib/api/contract/responses/characters';
 import type { RequestContext } from '@/lib/api/middleware';
 import { writeStoreFile, DEPICTION_GUIDELINES_FILENAME } from '@/lib/image-gen/aesthetic';
@@ -35,10 +33,10 @@ import { API } from '@/lib/api/contract';
 import { patchMetadataSchema } from '@/lib/api/contract/schemas/characters';
 
 export async function handlePut(
-  req: NextRequest,
+  req: Request,
   ctx: RequestContext,
   id: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { repos } = ctx;
 
   // Existence/ownership check only — the raw row, so a character with a broken
@@ -89,7 +87,7 @@ export async function handlePut(
           });
           if (!character) return notFound('Character');
           publishRealtime('characters', id);
-          return NextResponse.json({ character });
+          return Response.json({ character });
         } catch (error) {
           if (error instanceof CharacterMetadataUnreadableError) {
             return conflict(error.message);
@@ -103,11 +101,11 @@ export async function handlePut(
 }
 
 async function handleUpdateCharacter(
-  req: NextRequest,
+  req: Request,
   ctx: RequestContext,
   id: string,
   existingCharacter: CharacterRow
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { repos } = ctx;
   const body = await req.json();
   const validated = updateCharacterSchema.parse(body);
@@ -170,7 +168,6 @@ async function handleUpdateCharacter(
     });
   }
 
-  revalidatePath('/');
   // A second tab (or the workspace's other pane) refetches on this topic.
   publishRealtime('characters', id);
 

@@ -4,11 +4,10 @@
  * GET /api/v1/projects/[id]?action=get-background - Get project story background URL
  */
 
-import { NextResponse } from 'next/server';
 import { exists } from '@/lib/api/middleware';
 import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
 import { logger } from '@/lib/logger';
-import { notFound, serverError } from '@/lib/api/responses';
+import { notFound, serverError, type ApiResponse } from '@/lib/api/responses';
 import { normalizeBackgroundDisplayMode } from '@/lib/schemas/project.types';
 import type { BackgroundDisplayMode } from '@/lib/schemas/project.types';
 import type { RequestContext } from '@/lib/api/middleware';
@@ -20,7 +19,7 @@ import { toError } from '@/lib/error-utils';
 export async function handleGetBackground(
   projectId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
     const project = await repos.projects.findById(projectId);
     if (!exists(project)) {
@@ -36,7 +35,7 @@ export async function handleGetBackground(
 
     // If mode is 'theme', no background
     if (displayMode === 'theme') {
-      return NextResponse.json({ backgroundUrl: null, displayMode });
+      return Response.json({ backgroundUrl: null, displayMode });
     }
 
     // If mode is 'latest_chat', find the most recently updated chat with a background
@@ -50,7 +49,7 @@ export async function handleGetBackground(
         const bg = await resolveStoredFileImage(projectChats[0].storyBackgroundImageId, repos);
         if (bg) {
           logger.debug('[Projects v1] Latest chat backdrop resolved', { projectId, linkId: bg.linkId, via: bg.via });
-          return NextResponse.json({
+          return Response.json({
             backgroundUrl: bg.fileUrl,
             displayMode,
             sourceChatId: projectChats[0].id,
@@ -60,7 +59,7 @@ export async function handleGetBackground(
     }
 
     // No background available
-    return NextResponse.json({ backgroundUrl: null, displayMode });
+    return Response.json({ backgroundUrl: null, displayMode });
   } catch (error) {
     logger.error('[Projects v1] Error getting background', { projectId }, toError(error));
     return serverError('Failed to get background');

@@ -18,7 +18,7 @@ const { handleGet } = require('@/app/api/v1/characters/[id]/handlers/get')
 
 function statsReq() {
   const url = 'http://localhost/api/v1/characters/char-1?action=stats'
-  return { url, nextUrl: new URL(url) }
+  return { url }
 }
 
 describe('GET /api/v1/characters/[id]?action=stats — groups', () => {

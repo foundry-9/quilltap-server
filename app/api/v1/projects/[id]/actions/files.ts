@@ -8,10 +8,9 @@
 
 import { findStoredFilesBySubject, storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
 import { folderPathOfLink } from '@/lib/files/refiled-folder';
-import { NextRequest, NextResponse } from 'next/server';
 import { exists } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
-import { badRequest, errorResponse, notFound, serverError, successResponse } from '@/lib/api/responses';
+import { badRequest, errorResponse, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { getProjectDocumentStore } from '@/lib/file-storage/project-store-bridge';
 import { classifyMount, projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reach';
 import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
@@ -47,7 +46,7 @@ function mimeForMountFile(file: DocMountFileLinkWithContent): string {
 export async function handleListFiles(
   projectId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
     const project = await repos.projects.findById(projectId);
     if (!exists(project)) {
@@ -207,7 +206,7 @@ async function moveLinkBetweenStores(
   link: { id: string; mountPointId: string; relativePath: string },
   destMountPointId: string,
   label: string,
-): Promise<NextResponse | null> {
+): Promise<ApiResponse | null> {
   const [source, dest] = await Promise.all([
     loadStore(repos, link.mountPointId),
     loadStore(repos, destMountPointId),
@@ -268,10 +267,10 @@ async function moveLinkBetweenStores(
  * left where it is.
  */
 export async function handleAddFile(
-  req: NextRequest,
+  req: Request,
   projectId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const project = await repos.projects.findById(projectId);
   if (!exists(project)) {
     return notFound('Project');
@@ -323,10 +322,10 @@ export async function handleAddFile(
  * project's store is left where it is: only its project subject goes.
  */
 export async function handleRemoveFile(
-  req: NextRequest,
+  req: Request,
   projectId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const project = await repos.projects.findById(projectId);
   if (!exists(project)) {
     return notFound('Project');

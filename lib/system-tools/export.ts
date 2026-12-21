@@ -8,7 +8,7 @@
  *   GET  ?action=export-preview   - preview an export's contents
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { z } from 'zod';
 import type { RequestContext } from '@/lib/api/middleware';
 import { buildContentDisposition } from '@/lib/api/content-disposition';
@@ -81,7 +81,7 @@ export const exportPreviewQuerySchema = z.object({
 // Handlers
 // ============================================================================
 
-export async function handleExport(req: NextRequest, context: RequestContext) {
+export async function handleExport(req: Request, context: RequestContext) {
   const { user } = context;
 
   try {
@@ -106,7 +106,7 @@ export async function handleExport(req: NextRequest, context: RequestContext) {
     const sanitizedType = type.replace(/_/g, '-');
     const filename = `quilltap-${sanitizedType}-${timestamp}.qtap`;
 
-    return new NextResponse(stream, {
+    return new Response(stream, {
       status: 200,
       headers: {
         'Content-Type': QTAP_NDJSON_CONTENT_TYPE,
@@ -125,10 +125,10 @@ export async function handleExport(req: NextRequest, context: RequestContext) {
   }
 }
 
-export async function handleExportEntities(req: NextRequest, context: RequestContext) {
+export async function handleExportEntities(req: Request, context: RequestContext) {
   const { user } = context;
   const { type } = exportEntitiesQuerySchema.parse({
-    type: req.nextUrl.searchParams.get('type') ?? undefined,
+    type: requestUrl(req).searchParams.get('type') ?? undefined,
   });
 
   try {
@@ -293,9 +293,9 @@ export async function handleExportEntities(req: NextRequest, context: RequestCon
   }
 }
 
-export async function handleExportPreview(req: NextRequest, context: RequestContext) {
+export async function handleExportPreview(req: Request, context: RequestContext) {
   const { user } = context;
-  const { searchParams } = req.nextUrl;
+  const { searchParams } = requestUrl(req);
   const selectedIdsParam = searchParams.get('selectedIds');
 
   if (!searchParams.get('type')) {

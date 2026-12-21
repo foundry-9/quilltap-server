@@ -9,11 +9,10 @@
  * their parent project's state.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { exists } from '@/lib/api/middleware';
-import { notFound, serverError, successResponse } from '@/lib/api/responses';
+import { notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
 import { toError } from '@/lib/error-utils';
 
@@ -48,16 +47,16 @@ export const stateBodySchema = z.object({
 function requireEntity(
   entity: StatefulEntity | null,
   entityName: string,
-): NextResponse | null {
+): ApiResponse | null {
   return exists(entity) ? null : notFound(entityName);
 }
 
 export function createSetStateHandler(cfg: StateHandlerConfig) {
   return async function handleSetState(
-    req: NextRequest,
+    req: Request,
     entityId: string,
     { repos }: RequestContext,
-  ): Promise<NextResponse> {
+  ): Promise<ApiResponse> {
     const repo = cfg.selectRepo(repos);
     const entity = await repo.findById(entityId);
     const denied = requireEntity(entity, cfg.entityName);
@@ -84,7 +83,7 @@ export function createResetStateHandler(cfg: StateHandlerConfig) {
   return async function handleResetState(
     entityId: string,
     { repos }: RequestContext,
-  ): Promise<NextResponse> {
+  ): Promise<ApiResponse> {
     try {
       const repo = cfg.selectRepo(repos);
       const entity = await repo.findById(entityId);

@@ -32,7 +32,6 @@ jest.mock('@/lib/startup/plugin-initialization', () => ({ initializePlugins: jes
 jest.mock('@/lib/plugins/installer', () => ({ installPlugin: jest.fn(), uninstallPlugin: jest.fn() }));
 jest.mock('@/lib/plugins/version-checker', () => ({ checkForUpdatesWithMetadata: jest.fn() }));
 
-import { NextRequest } from 'next/server';
 import { GET } from '@/app/api/v1/plugins/route';
 import { checkForUpdatesWithMetadata } from '@/lib/plugins/version-checker';
 
@@ -53,7 +52,7 @@ const FAILED = {
   error: 'Could not read qtap-plugin-lamplighter from the npm registry',
 };
 
-const request = () => new NextRequest('http://localhost/api/v1/plugins?action=check-upgrades');
+const request = () => new Request('http://localhost/api/v1/plugins?action=check-upgrades');
 
 beforeEach(() => {
   jest.clearAllMocks();

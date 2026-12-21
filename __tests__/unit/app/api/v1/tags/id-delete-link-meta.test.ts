@@ -51,7 +51,7 @@ beforeEach(() => {
 });
 
 const call = (handler: typeof DELETE | typeof GET) => handler(
-  { nextUrl: new URL(`http://localhost/api/v1/tags/${TAG_ID}`) } as never,
+  { url: `http://localhost/api/v1/tags/${TAG_ID}` } as never,
   { params: Promise.resolve({ id: TAG_ID }) },
 );
 

@@ -10,10 +10,7 @@
  * returns valid JSON, even during startup or when modules are unavailable.
  */
 
-import { NextResponse } from 'next/server';
 import { getErrorMessage } from '@/lib/error-utils';
-
-export const dynamic = 'force-dynamic';
 
 type HealthStatus = 'healthy' | 'degraded' | 'unhealthy';
 
@@ -165,7 +162,7 @@ export async function GET() {
   try {
     const { startupState } = await import('@/lib/startup/startup-state');
     if (startupState.isLockedMode()) {
-      return NextResponse.json({
+      return Response.json({
         status: 'locked',
         dbKeyState: startupState.getPepperState(),
         timestamp: new Date().toISOString(),
@@ -176,7 +173,7 @@ export async function GET() {
     // Check for instance lock conflict (database held by another process)
     const lockConflict = startupState.getInstanceLockConflict();
     if (lockConflict) {
-      return NextResponse.json({
+      return Response.json({
         status: 'lock-conflict',
         lockConflict,
         timestamp: new Date().toISOString(),
@@ -187,7 +184,7 @@ export async function GET() {
     // Check for version guard block (running older version against newer database)
     const versionBlock = startupState.getVersionGuardBlock();
     if (versionBlock) {
-      return NextResponse.json({
+      return Response.json({
         status: 'version-blocked',
         versionBlock,
         timestamp: new Date().toISOString(),
@@ -200,7 +197,7 @@ export async function GET() {
     const phase = startupState.getPhase();
     if (phase === 'pending' || phase === 'migrations' || phase === 'seeding' ||
         phase === 'plugin-updates' || phase === 'plugins' || phase === 'file-storage') {
-      return NextResponse.json({
+      return Response.json({
         status: 'unhealthy',
         timestamp: new Date().toISOString(),
         uptime: process.uptime(),
@@ -211,7 +208,7 @@ export async function GET() {
     }
   } catch {
     // startupState not yet initialized — return minimal response
-    return NextResponse.json({
+    return Response.json({
       status: 'unhealthy',
       timestamp: new Date().toISOString(),
       uptime: process.uptime(),
@@ -250,7 +247,7 @@ export async function GET() {
       services,
     };
 
-    return NextResponse.json(health, { status: statusCode });
+    return Response.json(health, { status: statusCode });
   } catch (error) {
     const errorMessage = getErrorMessage(error);
     const checkDuration = Date.now() - startTime;
@@ -276,6 +273,6 @@ export async function GET() {
       });
     } catch { /* logger unavailable */ }
 
-    return NextResponse.json(health, { status: 503 });
+    return Response.json(health, { status: 503 });
   }
 }

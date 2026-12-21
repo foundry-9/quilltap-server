@@ -6,7 +6,6 @@
  */
 
 import { describe, it, expect, beforeEach } from '@jest/globals';
-import { NextRequest } from 'next/server';
 
 jest.mock('@/lib/auth/session', () => ({
   getServerSession: jest.fn(async () => ({ user: { id: 'ffffffff-ffff-ffff-ffff-ffffffffffff' } })),
@@ -60,7 +59,7 @@ beforeEach(() => {
 
 describe('DELETE /api/v1/system/jobs/[id]', () => {
   it('publishes the jobs hint when a failed job is deleted', async () => {
-    const res: Response = await DELETE(new NextRequest(url(), { method: 'DELETE' }), ctx);
+    const res: Response = await DELETE(new Request(url(), { method: 'DELETE' }), ctx);
 
     expect(res.status).toBe(200);
     expect(backgroundJobs.delete).toHaveBeenCalledWith(JOB_ID);
@@ -70,7 +69,7 @@ describe('DELETE /api/v1/system/jobs/[id]', () => {
   it('publishes nothing when the job is processing and the delete is refused', async () => {
     job.status = 'PROCESSING';
 
-    const res: Response = await DELETE(new NextRequest(url(), { method: 'DELETE' }), ctx);
+    const res: Response = await DELETE(new Request(url(), { method: 'DELETE' }), ctx);
 
     expect(res.status).toBe(400);
     expect(backgroundJobs.delete).not.toHaveBeenCalled();
@@ -80,7 +79,7 @@ describe('DELETE /api/v1/system/jobs/[id]', () => {
   it('publishes nothing when the job does not exist', async () => {
     backgroundJobs.findById.mockResolvedValue(null);
 
-    const res: Response = await DELETE(new NextRequest(url(), { method: 'DELETE' }), ctx);
+    const res: Response = await DELETE(new Request(url(), { method: 'DELETE' }), ctx);
 
     expect(res.status).toBe(404);
     expect(publishRealtime).not.toHaveBeenCalled();
@@ -89,7 +88,7 @@ describe('DELETE /api/v1/system/jobs/[id]', () => {
 
 describe('POST /api/v1/system/jobs/[id]?action=', () => {
   it('publishes the jobs hint when a failed job is paused', async () => {
-    const res: Response = await POST(new NextRequest(url('?action=pause'), { method: 'POST' }), ctx);
+    const res: Response = await POST(new Request(url('?action=pause'), { method: 'POST' }), ctx);
 
     expect(res.status).toBe(200);
     expect(backgroundJobs.pause).toHaveBeenCalledWith(JOB_ID);
@@ -99,7 +98,7 @@ describe('POST /api/v1/system/jobs/[id]?action=', () => {
   it('publishes the jobs hint when a paused job is resumed', async () => {
     job.status = 'PAUSED';
 
-    const res: Response = await POST(new NextRequest(url('?action=resume'), { method: 'POST' }), ctx);
+    const res: Response = await POST(new Request(url('?action=resume'), { method: 'POST' }), ctx);
 
     expect(res.status).toBe(200);
     expect(backgroundJobs.resume).toHaveBeenCalledWith(JOB_ID);
@@ -110,7 +109,7 @@ describe('POST /api/v1/system/jobs/[id]?action=', () => {
   it('publishes nothing when the pause is refused', async () => {
     job.status = 'COMPLETED';
 
-    const res: Response = await POST(new NextRequest(url('?action=pause'), { method: 'POST' }), ctx);
+    const res: Response = await POST(new Request(url('?action=pause'), { method: 'POST' }), ctx);
 
     expect(res.status).toBe(400);
     expect(backgroundJobs.pause).not.toHaveBeenCalled();

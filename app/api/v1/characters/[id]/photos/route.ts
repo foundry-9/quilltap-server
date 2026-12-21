@@ -12,7 +12,6 @@
  * Backed by `lib/photos/character-gallery-service.ts`.
  */
 
-import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import { photosListQuerySchema } from '@/lib/api/contract/schemas/characters';
@@ -29,7 +28,7 @@ import { linkIdField, refusedFileIdField } from '@/lib/schemas/stored-file-field
 import { getErrorMessage, toError } from '@/lib/error-utils';
 
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { repos }, { id }) => {
+  async (req: Request, { repos }, { id }) => {
     try {
       if (!id) return badRequest('Missing character id');
 
@@ -74,7 +73,7 @@ const saveByIdSchema = z.object({
 });
 
 export const POST = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { repos }, { id }) => {
+  async (req: Request, { repos }, { id }) => {
     try {
       if (!id) return badRequest('Missing character id');
 

@@ -4,7 +4,6 @@
  * POST /api/v1/system/backup - Create a new backup for download
  */
 
-import { NextResponse } from 'next/server';
 import { createContextHandler } from '@/lib/api/middleware';
 import { createBackup } from '@/lib/backup/backup-service';
 import { storeTemporaryBackup } from '@/lib/backup/temporary-storage';
@@ -12,9 +11,6 @@ import { logger } from '@/lib/logger';
 import { randomUUID } from 'crypto';
 import { serverError } from '@/lib/api/responses';
 import { toError } from '@/lib/error-utils';
-
-// Extend timeout for backup operations
-export const maxDuration = 300; // 5 minutes
 
 /**
  * POST /api/v1/system/backup - Create a new backup
@@ -48,7 +44,7 @@ export const POST = createContextHandler(async (req, { user }) => {
       manifest,
     });
 
-    return NextResponse.json(
+    return Response.json(
       {
         success: true,
         backupId,

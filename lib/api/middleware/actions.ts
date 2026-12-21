@@ -22,11 +22,11 @@
  * the handler runs.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { logger } from '@/lib/logger';
 import type { ActionsOf } from '@/lib/api/contract/define';
 import { checkDeclaredAction, unknownActionBody } from '@/lib/api/contract/check';
-import { errorResponse } from '@/lib/api/responses';
+import { errorResponse, type ApiResponse } from '@/lib/api/responses';
 import type { RequestContext } from './context';
 
 const actionLogger = logger.child({ module: 'api-action-middleware' });
@@ -35,10 +35,10 @@ const actionLogger = logger.child({ module: 'api-action-middleware' });
  * Handler function type for action dispatch
  */
 export type ActionHandler<P = Record<string, string>> = (
-  request: NextRequest,
+  request: Request,
   context: RequestContext,
   params: P
-) => Promise<NextResponse>;
+) => Promise<ApiResponse>;
 
 /**
  * A verb entry that declares actions. Only the names matter to a dispatch, so
@@ -65,8 +65,8 @@ export type ActionTable<S extends SpecWithActions, H, F> = { [K in keyof H]: K e
  * @param request - The incoming request
  * @returns The action parameter value or null if not present
  */
-export function getActionParam(request: NextRequest): string | null {
-  return request.nextUrl.searchParams.get('action');
+export function getActionParam(request: Request): string | null {
+  return requestUrl(request).searchParams.get('action');
 }
 
 /**
@@ -74,15 +74,15 @@ export function getActionParam(request: NextRequest): string | null {
  * the contract's (`unknownActionBody`).
  */
 function unknownActionResponse(
-  request: NextRequest,
+  request: Request,
   action: string,
   availableActions: readonly string[]
-): NextResponse {
+): ApiResponse {
   actionLogger.warn('Unknown action requested', {
     action,
     availableActions,
     method: request.method,
-    path: request.nextUrl.pathname,
+    path: requestUrl(request).pathname,
   });
 
   const body = unknownActionBody(action, availableActions);
@@ -97,15 +97,15 @@ function unknownActionResponse(
  * else, so a verb's handler never sees an action its registry entry does not
  * declare. See `lib/api/contract/check.ts` for the rules.
  */
-export function refuseUndeclaredAction(request: NextRequest): NextResponse | null {
-  // `nextUrl`, as `getActionParam` reads it, so the wrapper and the dispatcher see one URL.
-  const check = checkDeclaredAction({ method: request.method, url: request.nextUrl.href });
+export function refuseUndeclaredAction(request: Request): ApiResponse | null {
+  // `requestUrl`, as `getActionParam` reads it, so the wrapper and the dispatcher see one URL.
+  const check = checkDeclaredAction({ method: request.method, url: requestUrl(request).href });
   if (check.ok) {
     if (check.action !== null && check.route === null) {
       actionLogger.debug('Action on a path outside the API registry; not checked', {
         action: check.action,
         method: request.method,
-        path: request.nextUrl.pathname,
+        path: requestUrl(request).pathname,
       });
     }
     return null;
@@ -117,12 +117,12 @@ export function refuseUndeclaredAction(request: NextRequest): NextResponse | nul
  * The 400 body for a route that takes only actions and was called without one.
  */
 function actionRequiredResponse(
-  request: NextRequest,
+  request: Request,
   availableActions: readonly string[]
-): NextResponse {
+): ApiResponse {
   actionLogger.warn('No action param and no default handler', {
     method: request.method,
-    path: request.nextUrl.pathname,
+    path: requestUrl(request).pathname,
     availableActions,
   });
 
@@ -130,10 +130,10 @@ function actionRequiredResponse(
 }
 
 function dispatch<R extends Response>(
-  request: NextRequest,
+  request: Request,
   handlers: Record<string, () => Promise<R>>,
   fallback: (() => Promise<R>) | undefined
-): Promise<R | NextResponse> {
+): Promise<R | ApiResponse> {
   const action = getActionParam(request);
   const availableActions = Object.keys(handlers);
 
@@ -145,7 +145,7 @@ function dispatch<R extends Response>(
   }
 
   if (Object.prototype.hasOwnProperty.call(handlers, action)) {
-    actionLogger.debug('Dispatching action', { action, method: request.method, path: request.nextUrl.pathname });
+    actionLogger.debug('Dispatching action', { action, method: request.method, path: requestUrl(request).pathname });
     return handlers[action]();
   }
 
@@ -183,33 +183,33 @@ function dispatch<R extends Response>(
  * }, () => handleUpdate(chatId, chat, ctx));
  * ```
  *
- * The thunks answer `NextResponse` on ordinary JSON routes and plain `Response` where an
+ * The thunks answer `ApiResponse` on ordinary JSON routes and plain `Response` where an
  * action streams bytes.
  */
 export function dispatchAction<S extends SpecWithDefault, H>(
-  request: NextRequest,
+  request: Request,
   spec: S,
-  handlers: ActionTable<S, H, () => Promise<NextResponse>>,
-  fallback: () => Promise<NextResponse>
-): Promise<NextResponse>;
+  handlers: ActionTable<S, H, () => Promise<ApiResponse>>,
+  fallback: () => Promise<ApiResponse>
+): Promise<ApiResponse>;
 export function dispatchAction<S extends SpecWithoutDefault, H>(
-  request: NextRequest,
+  request: Request,
   spec: S,
-  handlers: ActionTable<S, H, () => Promise<NextResponse>>
-): Promise<NextResponse>;
+  handlers: ActionTable<S, H, () => Promise<ApiResponse>>
+): Promise<ApiResponse>;
 export function dispatchAction<S extends SpecWithDefault, H>(
-  request: NextRequest,
+  request: Request,
   spec: S,
   handlers: ActionTable<S, H, () => Promise<Response>>,
   fallback: () => Promise<Response>
 ): Promise<Response>;
 export function dispatchAction<S extends SpecWithoutDefault, H>(
-  request: NextRequest,
+  request: Request,
   spec: S,
   handlers: ActionTable<S, H, () => Promise<Response>>
 ): Promise<Response>;
 export function dispatchAction(
-  request: NextRequest,
+  request: Request,
   _spec: SpecWithActions,
   handlers: Record<string, () => Promise<Response>>,
   fallback?: () => Promise<Response>
@@ -242,7 +242,7 @@ export function withActionDispatch<P>(
   actions: Record<string, ActionHandler<P>>,
   defaultHandler?: ActionHandler<P>
 ): ActionHandler<P> {
-  return (request: NextRequest, context: RequestContext, params: P) => {
+  return (request: Request, context: RequestContext, params: P) => {
     const thunks = Object.fromEntries(
       Object.entries(actions).map(([name, handler]) => [name, () => handler(request, context, params)])
     );
@@ -262,22 +262,22 @@ export function withCollectionActionDispatch<S extends SpecWithDefault, H>(
   spec: S,
   actions: ActionTable<S, H, ActionHandler<Record<string, never>>>,
   defaultHandler: ActionHandler<Record<string, never>>
-): (request: NextRequest, context: RequestContext) => Promise<NextResponse>;
+): (request: Request, context: RequestContext) => Promise<ApiResponse>;
 export function withCollectionActionDispatch<S extends SpecWithoutDefault, H>(
   spec: S,
   actions: ActionTable<S, H, ActionHandler<Record<string, never>>>
-): (request: NextRequest, context: RequestContext) => Promise<NextResponse>;
+): (request: Request, context: RequestContext) => Promise<ApiResponse>;
 export function withCollectionActionDispatch(
   spec: SpecWithActions,
   actions: Record<string, ActionHandler<Record<string, never>>>,
   defaultHandler?: ActionHandler<Record<string, never>>
-): (request: NextRequest, context: RequestContext) => Promise<NextResponse> {
+): (request: Request, context: RequestContext) => Promise<ApiResponse> {
   const dispatchHandler = (withActionDispatch as (
     s: SpecWithActions,
     a: Record<string, ActionHandler<Record<string, never>>>,
     d?: ActionHandler<Record<string, never>>
   ) => ActionHandler<Record<string, never>>)(spec, actions, defaultHandler);
-  return (request: NextRequest, context: RequestContext) => {
+  return (request: Request, context: RequestContext) => {
     return dispatchHandler(request, context, {} as Record<string, never>);
   };
 }
@@ -305,11 +305,11 @@ export function isValidAction<T extends string>(
  * @returns Object with all query params except action
  */
 export function getQueryParamsWithoutAction(
-  request: NextRequest
+  request: Request
 ): Record<string, string> {
   const params: Record<string, string> = {};
 
-  request.nextUrl.searchParams.forEach((value, key) => {
+  requestUrl(request).searchParams.forEach((value, key) => {
     if (key !== 'action') {
       params[key] = value;
     }

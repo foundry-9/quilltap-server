@@ -7,7 +7,6 @@
  * it; the chat's state is never written.
  */
 
-import { NextRequest } from 'next/server'
 
 jest.mock('@/lib/logger', () => {
   const makeLogger = (): any => ({
@@ -60,8 +59,8 @@ const TARGET = {
   createdAt: '2026-09-25T00:00:00.000Z',
 }
 
-function request(stream = false): NextRequest {
-  return new NextRequest(
+function request(stream = false): Request {
+  return new Request(
     `http://localhost/api/v1/chats/chat-1/messages/msg-1?action=retry-uncensored${stream ? '&stream=1' : ''}`,
     { method: 'POST' },
   )

@@ -5,7 +5,6 @@
  * POST /api/v1/prompt-templates - Create a new user template
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { createTemplateSchema } from '@/lib/api/contract/schemas/prompt-templates';
@@ -14,9 +13,9 @@ import { createTemplateSchema } from '@/lib/api/contract/schemas/prompt-template
 // GET Handler
 // ============================================================================
 
-export const GET = createContextHandler(async (req: NextRequest, { repos }) => {
+export const GET = createContextHandler(async (req: Request, { repos }) => {
   const templates = await repos.promptTemplates.findAll();
-  return NextResponse.json({
+  return Response.json({
     templates,
     count: templates.length,
   });
@@ -26,7 +25,7 @@ export const GET = createContextHandler(async (req: NextRequest, { repos }) => {
 // POST Handler
 // ============================================================================
 
-export const POST = createContextHandler(async (req: NextRequest, { repos }) => {
+export const POST = createContextHandler(async (req: Request, { repos }) => {
   const body = await req.json();
   const validatedData = createTemplateSchema.parse(body);
   const template = await repos.promptTemplates.create({
@@ -44,5 +43,5 @@ export const POST = createContextHandler(async (req: NextRequest, { repos }) => 
     name: validatedData.name,
   });
 
-  return NextResponse.json({ template }, { status: 201 });
+  return Response.json({ template }, { status: 201 });
 });

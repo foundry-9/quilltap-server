@@ -28,7 +28,7 @@
  * @module lib/profiles/routes/descriptors
  */
 
-import type { NextRequest } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { z } from 'zod';
 import { resolveEditorTags, type RequestContext } from '@/lib/api/middleware';
 import { API } from '@/lib/api/contract';
@@ -114,7 +114,7 @@ const CONNECTION_LOG = '[Connection Profiles v1]';
  * Test connection settings — kept for scripts and agents; an adapter over the
  * provider door's chat probe (`probeProvider`), with this action's own bodies.
  */
-async function handleTestConnection(req: NextRequest, { repos }: RequestContext) {
+async function handleTestConnection(req: Request, { repos }: RequestContext) {
   const { provider, apiKeyId, apiKey, baseUrl } = testConnectionSchema.parse(await req.json());
   const result = await probeProvider(repos, { capability: 'chat', provider, apiKeyId, apiKey, baseUrl });
 
@@ -133,7 +133,7 @@ async function handleTestConnection(req: NextRequest, { repos }: RequestContext)
  * Send a test message to verify provider functionality — kept for scripts
  * and agents; an adapter over the provider door's chat probe with a model.
  */
-async function handleTestMessage(req: NextRequest, { repos }: RequestContext) {
+async function handleTestMessage(req: Request, { repos }: RequestContext) {
   const { provider, apiKeyId, baseUrl, modelName, parameters } = testMessageSchema.parse(await req.json());
   const result = await probeProvider(repos, { capability: 'chat', provider, apiKeyId, baseUrl, modelName, parameters });
 
@@ -154,7 +154,7 @@ async function handleTestMessage(req: NextRequest, { repos }: RequestContext) {
 }
 
 /** Reorder profiles: set several sort indices at once. */
-async function handleReorder(req: NextRequest, { repos }: RequestContext) {
+async function handleReorder(req: Request, { repos }: RequestContext) {
   try {
     const body = await req.json();
     const { order } = body;
@@ -193,7 +193,7 @@ async function handleReorder(req: NextRequest, { repos }: RequestContext) {
 }
 
 /** Reset the sort order: the default first, then non-cheap alphabetically, then cheap alphabetically. */
-async function handleResetSort(_req: NextRequest, { repos }: RequestContext) {
+async function handleResetSort(_req: Request, { repos }: RequestContext) {
   try {
     const profiles = await repos.connections.findAll();
 
@@ -233,7 +233,7 @@ async function handleResetSort(_req: NextRequest, { repos }: RequestContext) {
 }
 
 /** Auto-configure suggestions for an unsaved profile, from its provider and model. */
-async function handleAutoConfigureSuggestions(req: NextRequest, { user }: RequestContext) {
+async function handleAutoConfigureSuggestions(req: Request, { user }: RequestContext) {
   // Outside the try: a ZodError becomes a 400 in the request wrapper.
   const target = autoConfigureSchema.parse(await req.json());
 
@@ -254,7 +254,7 @@ async function handleAutoConfigureSuggestions(req: NextRequest, { user }: Reques
 }
 
 /** Tag a stored profile. */
-async function handleAddTag(req: NextRequest, { repos }: RequestContext, profile: ConnectionProfile) {
+async function handleAddTag(req: Request, { repos }: RequestContext, profile: ConnectionProfile) {
   const validatedData = addTagSchema.parse(await req.json());
 
   const tag = await repos.tags.findById(validatedData.tagId);
@@ -269,7 +269,7 @@ async function handleAddTag(req: NextRequest, { repos }: RequestContext, profile
 }
 
 /** Remove a tag from a stored profile. */
-async function handleRemoveTag(req: NextRequest, { repos }: RequestContext, profile: ConnectionProfile) {
+async function handleRemoveTag(req: Request, { repos }: RequestContext, profile: ConnectionProfile) {
   const validatedData = removeTagSchema.parse(await req.json());
 
   await repos.connections.removeTag(profile.id, validatedData.tagId);
@@ -279,7 +279,7 @@ async function handleRemoveTag(req: NextRequest, { repos }: RequestContext, prof
 }
 
 /** Fill in a stored profile's settings from catalogs, web search and the default LLM, and save them. */
-async function handleAutoConfigureProfile(_req: NextRequest, { user, repos }: RequestContext, profile: ConnectionProfile) {
+async function handleAutoConfigureProfile(_req: Request, { user, repos }: RequestContext, profile: ConnectionProfile) {
   try {
     const result = await autoConfigureProfile(
       {
@@ -532,9 +532,9 @@ async function handleListImageProviders() {
  * provider door's image list (`listProviderModels`), with this action's own
  * body.
  */
-async function handleListImageModels(req: NextRequest, { repos }: RequestContext) {
+async function handleListImageModels(req: Request, { repos }: RequestContext) {
   try {
-    const { searchParams } = req.nextUrl;
+    const { searchParams } = requestUrl(req);
     const provider = searchParams.get('provider');
     const apiKeyId = searchParams.get('apiKeyId');
 
@@ -573,8 +573,8 @@ async function handleListImageModels(req: NextRequest, { repos }: RequestContext
  * per-picture choice beyond count and size); a plugin that throws costs a
  * warning line, not a broken form.
  */
-async function handleOptionsSchema(req: NextRequest) {
-  const { searchParams } = req.nextUrl;
+async function handleOptionsSchema(req: Request) {
+  const { searchParams } = requestUrl(req);
   const provider = searchParams.get('provider');
   const model = searchParams.get('model') ?? undefined;
 
@@ -618,7 +618,7 @@ async function handleOptionsSchema(req: NextRequest) {
  * provider door's image probe (a model list with the key), with this
  * action's own bodies.
  */
-async function handleValidateKey(req: NextRequest, { repos }: RequestContext) {
+async function handleValidateKey(req: Request, { repos }: RequestContext) {
   try {
     const body = await req.json();
     const { provider, apiKeyId } = body;
@@ -662,7 +662,7 @@ async function handleValidateKey(req: NextRequest, { repos }: RequestContext) {
  * interprets, not a gate. POST because the optional `hfToken` is a
  * credential, which does not belong in a query string.
  */
-async function handleLoraMetadata(req: NextRequest) {
+async function handleLoraMetadata(req: Request) {
   let body: unknown;
   try {
     body = await req.json();
@@ -722,8 +722,8 @@ async function userSeatOfChat(repos: RequestContext['repos'], chatId: string): P
  * JSON (its pictures, or its failure record); the stages it passes through
  * travel here, buffered per id, so a reader opened a tick late misses none.
  */
-async function handleGenerateProgress(req: NextRequest) {
-  const progressId = req.nextUrl.searchParams.get('id');
+async function handleGenerateProgress(req: Request) {
+  const progressId = requestUrl(req).searchParams.get('id');
   if (!progressId) {
     return badRequest('Missing progress id');
   }
@@ -732,7 +732,7 @@ async function handleGenerateProgress(req: NextRequest) {
 }
 
 /** Generate images with a stored profile, with placeholder expansion. */
-async function handleGenerate(req: NextRequest, { user, repos }: RequestContext, id: string) {
+async function handleGenerate(req: Request, { user, repos }: RequestContext, id: string) {
   const profile = await repos.imageProfiles.findById(id);
   if (!profile) {
     return notFound('Image profile');
@@ -865,7 +865,7 @@ export const imageProfileKind: ProfileKindDescriptor<ImageProfile, ImageProfileC
   listOrder: defaultFirstThenNewest,
   // `sortByCharacter`: profiles sharing the most tags with the character first.
   async listView(rows, req, { repos }): Promise<ImageProfileListRow[]> {
-    const sortByCharacter = req.nextUrl.searchParams.get('sortByCharacter');
+    const sortByCharacter = requestUrl(req).searchParams.get('sortByCharacter');
     if (!sortByCharacter) return rows;
 
     const character = await repos.characters.findById(sortByCharacter);
@@ -950,9 +950,9 @@ async function handleListEmbeddingProviders() {
  * like). A local server may sit behind a key: the caller names the stored key
  * by id, and the key itself never travels in the URL.
  */
-async function handleFetchModels(req: NextRequest, { repos }: RequestContext) {
+async function handleFetchModels(req: Request, { repos }: RequestContext) {
   try {
-    const { searchParams } = req.nextUrl;
+    const { searchParams } = requestUrl(req);
     const provider = searchParams.get('provider')?.toUpperCase();
 
     if (!provider) {
@@ -981,9 +981,9 @@ async function handleFetchModels(req: NextRequest, { repos }: RequestContext) {
  * declared embedding list. Without a provider it lists every embedding
  * provider's models, grouped by provider.
  */
-async function handleListEmbeddingModels(req: NextRequest, { repos }: RequestContext) {
+async function handleListEmbeddingModels(req: Request, { repos }: RequestContext) {
   try {
-    const { searchParams } = req.nextUrl;
+    const { searchParams } = requestUrl(req);
     const provider = searchParams.get('provider')?.toUpperCase();
 
     if (provider) {
@@ -1014,7 +1014,7 @@ async function handleListEmbeddingModels(req: NextRequest, { repos }: RequestCon
  * provider to call and is fitted later from the instance's own text, so it
  * reports success without a call.
  */
-async function handleTestEmbedding(req: NextRequest, { repos }: RequestContext) {
+async function handleTestEmbedding(req: Request, { repos }: RequestContext) {
   const input = EmbeddingProfileTestSchema.parse(await req.json());
   logger.debug(`${EMBEDDING_LOG} Test requested`, { provider: input.provider, modelName: input.modelName });
 
@@ -1026,7 +1026,7 @@ async function handleTestEmbedding(req: NextRequest, { repos }: RequestContext) 
 }
 
 /** Queue a vocabulary refit (and the re-embedding after it) for a Built-in profile. */
-async function handleRefit(_req: NextRequest, { repos }: RequestContext, id: string) {
+async function handleRefit(_req: Request, { repos }: RequestContext, id: string) {
   try {
     const profile = await repos.embeddingProfiles.findById(id);
     if (!profile) {
@@ -1059,7 +1059,7 @@ async function handleRefit(_req: NextRequest, { repos }: RequestContext, id: str
  * (default `'all'`); `'mismatched-dim'` re-embeds only rows whose stored
  * vector size differs from the profile's target.
  */
-async function handleReindex(req: NextRequest, { repos }: RequestContext, id: string) {
+async function handleReindex(req: Request, { repos }: RequestContext, id: string) {
   try {
     const profile = await repos.embeddingProfiles.findById(id);
     if (!profile) {
@@ -1126,7 +1126,7 @@ async function handleReindex(req: NextRequest, { repos }: RequestContext, id: st
 }
 
 /** Queue slicing and renormalising stored vectors to the profile's truncated size (Matryoshka; no provider call). */
-async function handleReapply(_req: NextRequest, { repos }: RequestContext, id: string) {
+async function handleReapply(_req: Request, { repos }: RequestContext, id: string) {
   try {
     const profile = await repos.embeddingProfiles.findById(id);
     if (!profile) {

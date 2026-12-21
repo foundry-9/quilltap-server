@@ -9,7 +9,6 @@
  * eliminate double uploads, and avoid buffering large files in memory.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -18,14 +17,10 @@ import { createContextHandler } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { restore, previewRestore } from '@/lib/backup/restore-service';
 import { logger } from '@/lib/logger';
-import { badRequest, serverError } from '@/lib/api/responses';
+import { badRequest, serverError, type ApiResponse } from '@/lib/api/responses';
 import { RestorePreviewSchema, RestoreSchema } from '@/lib/api/contract/schemas/system';
 import { API } from '@/lib/api/contract';
 import { getErrorMessage, toError } from '@/lib/error-utils';
-
-// Extend timeout for restore operations
-export const maxDuration = 300; // 5 minutes
-export const dynamic = 'force-dynamic';
 
 // --- Pending upload tracking ---
 
@@ -86,7 +81,7 @@ async function removePendingUpload(uploadId: string): Promise<void> {
  * Accepts raw binary body (Content-Type: application/octet-stream).
  * Streams req.body to a temp file on disk. Returns { uploadId, size }.
  */
-async function handleUpload(req: NextRequest, userId: string): Promise<NextResponse> {
+async function handleUpload(req: Request, userId: string): Promise<ApiResponse> {
   cleanupExpiredUploads();
 
   const body = req.body;
@@ -126,7 +121,7 @@ async function handleUpload(req: NextRequest, userId: string): Promise<NextRespo
 
     logger.info('[System Restore v1] Upload complete', { uploadId, userId, size: totalBytes });
 
-    return NextResponse.json({
+    return Response.json({
       success: true,
       uploadId,
       size: totalBytes,
@@ -145,7 +140,7 @@ async function handleUpload(req: NextRequest, userId: string): Promise<NextRespo
  * Accepts JSON body: { uploadId }
  * Looks up the temp file and previews it without deleting.
  */
-async function handlePreview(req: NextRequest): Promise<NextResponse> {
+async function handlePreview(req: Request): Promise<ApiResponse> {
   cleanupExpiredUploads();
 
   // A malformed body is the middleware's 400.
@@ -161,7 +156,7 @@ async function handlePreview(req: NextRequest): Promise<NextResponse> {
 
     logger.info('[System Restore v1] Preview generated', { uploadId, preview });
 
-    return NextResponse.json({
+    return Response.json({
       success: true,
       preview,
     });
@@ -177,7 +172,7 @@ async function handlePreview(req: NextRequest): Promise<NextResponse> {
  * Accepts JSON body: { uploadId, mode, keepArchivedCharacterBundles? }
  * Performs the restore and cleans up the temp file.
  */
-async function handleRestore(req: NextRequest): Promise<NextResponse> {
+async function handleRestore(req: Request): Promise<ApiResponse> {
   cleanupExpiredUploads();
 
   // A malformed body is the middleware's 400. Replace mode spares
@@ -216,7 +211,7 @@ async function handleRestore(req: NextRequest): Promise<NextResponse> {
       warnings: summary.warnings.length,
     });
 
-    return NextResponse.json({
+    return Response.json({
       success: true,
       summary,
     });

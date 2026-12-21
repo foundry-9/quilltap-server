@@ -121,7 +121,7 @@ beforeEach(() => {
 });
 
 async function list(chatId = CHAT_ID) {
-  const req = { url: `http://localhost/api/v1/chats/${chatId}/files`, nextUrl: new URL(`http://localhost/api/v1/chats/${chatId}/files`) };
+  const req = { url: `http://localhost/api/v1/chats/${chatId}/files` };
   return GET(req as never, { params: Promise.resolve({ id: chatId }) } as never);
 }
 

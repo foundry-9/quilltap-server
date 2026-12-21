@@ -40,7 +40,6 @@ jest.mock('@/lib/memory/retire', () => ({
   retireChatMemories: jest.fn(),
 }));
 
-import { NextRequest } from 'next/server';
 import { handleReextractMemories } from '@/app/api/v1/chats/[id]/actions/memories';
 import { enqueueMemoryRegenerateChat, ensureProcessorRunning } from '@/lib/background-jobs';
 import { resolveChatExtractionProfileId } from '@/lib/memory/extraction';
@@ -57,7 +56,7 @@ const PROFILE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
 const chat = { id: CHAT_ID, chatType: 'roleplay', participants: [] } as any;
 const ctx = { user: { id: 'user-1' }, repos: {} } as any;
-const req = new NextRequest(`http://localhost/api/v1/chats/${CHAT_ID}?action=reextract-memories`, { method: 'POST' });
+const req = new Request(`http://localhost/api/v1/chats/${CHAT_ID}?action=reextract-memories`, { method: 'POST' });
 
 const MESSAGES = [
   { id: 'msg-1', type: 'message', role: 'USER', content: 'Where is the map?', createdAt: '2026-10-12T10:00:00.000Z' },

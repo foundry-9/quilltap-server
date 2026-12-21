@@ -27,10 +27,9 @@
  * another stored picture (Import from image's photograph, uploaded once).
  */
 
-import type { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { badRequest, conflict, created } from '@/lib/api/responses';
+import { badRequest, conflict, created, type ApiResponse } from '@/lib/api/responses';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import {
   ForeignWardrobeImageError,
@@ -58,7 +57,7 @@ import { requireLinkIdField } from '@/lib/api/stored-file-field';
 const LOG_TAG = '[Wardrobe Images v1]';
 
 /** The wardrobe's error mapping for every write action. */
-function mapWriteError(error: unknown, meta: Record<string, unknown>): NextResponse {
+function mapWriteError(error: unknown, meta: Record<string, unknown>): ApiResponse {
   if (error instanceof CharacterArchivedError) {
     logger.info(`${LOG_TAG} Refused a picture write on an archived character`, meta);
     return conflict('This character is archived; their wardrobe cannot be changed');

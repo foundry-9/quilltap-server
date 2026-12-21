@@ -54,7 +54,7 @@ const OWNER_ID = 'user-1'
 function transcriptRequest(knownVersion?: number, chatId: string = CHAT_ID) {
   const params = new URLSearchParams({ chatId, action: 'transcript' })
   if (knownVersion !== undefined) params.set('knownVersion', String(knownVersion))
-  return { nextUrl: { searchParams: params } } as any
+  return { url: `http://localhost/api/test?${params}` } as any
 }
 
 function setChat(chat: Record<string, unknown> | null, version = 5) {
@@ -103,7 +103,7 @@ describe('transcript action', () => {
   })
 
   it('ignores a version that is not an integer rather than trusting it', async () => {
-    const req = { nextUrl: { searchParams: new URLSearchParams({ chatId: CHAT_ID, action: 'transcript', knownVersion: 'five' }) } } as any
+    const req = { url: `http://localhost/api/test?${new URLSearchParams({ chatId: CHAT_ID, action: 'transcript', knownVersion: 'five' })}` } as any
     const res: any = await GET(req)
     expect(res.body.unchanged).toBe(false)
   })
@@ -149,7 +149,7 @@ describe('transcript action', () => {
   })
 
   it('requires a chatId', async () => {
-    const req = { nextUrl: { searchParams: new URLSearchParams({ action: 'transcript' }) } } as any
+    const req = { url: `http://localhost/api/test?${new URLSearchParams({ action: 'transcript' })}` } as any
     const res: any = await GET(req)
     expect(res).toMatchObject({ __kind: 'badRequest' })
   })
@@ -161,7 +161,7 @@ describe('the plain listing still answers', () => {
       { type: 'message', id: 'm1', content: 'hi' },
       { type: 'context-summary', id: 's1' },
     ])
-    const req = { nextUrl: { searchParams: new URLSearchParams({ chatId: CHAT_ID }) } } as any
+    const req = { url: `http://localhost/api/test?${new URLSearchParams({ chatId: CHAT_ID })}` } as any
     const res: any = await GET(req)
     expect(res.body.messages).toHaveLength(1)
     expect(res.body.count).toBe(1)

@@ -91,7 +91,7 @@ function makeCtx(rows: any[]) {
 function getReq(characterId?: string): any {
   const params = new URLSearchParams({ action: 'wardrobe-history' })
   if (characterId) params.set('characterId', characterId)
-  return { nextUrl: new URL(`http://localhost/api/v1/chats/chat-1?${params}`) }
+  return { url: `http://localhost/api/v1/chats/chat-1?${params}` }
 }
 
 beforeEach(() => {

@@ -6,7 +6,6 @@
  * GET /api/v1/help-chats?action=eligibility - Get eligible help characters
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { createServiceLogger } from '@/lib/logging/create-logger';
@@ -32,7 +31,7 @@ type Repos = RepositoryContainer;
 /**
  * List help chats for the current user
  */
-async function handleList(_req: NextRequest, context: RequestContext) {
+async function handleList(_req: Request, context: RequestContext) {
   const { user, repos } = context;
 
   const allChats = await repos.chats.findAll();
@@ -67,7 +66,7 @@ async function handleList(_req: NextRequest, context: RequestContext) {
 /**
  * Get eligible help characters
  */
-async function handleEligibility(_req: NextRequest, context: RequestContext) {
+async function handleEligibility(_req: Request, context: RequestContext) {
   const { user, repos } = context;
 
   const characters = await repos.characters.findAll();
@@ -121,7 +120,7 @@ async function handleEligibility(_req: NextRequest, context: RequestContext) {
 /**
  * Create a new help chat
  */
-async function handleCreate(req: NextRequest, context: RequestContext) {
+async function handleCreate(req: Request, context: RequestContext) {
   const { user, repos } = context;
 
   const body = await req.json();

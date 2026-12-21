@@ -10,7 +10,6 @@
  * backed by `lib/wardrobe/gallery-images.ts`.
  */
 
-import { NextRequest } from 'next/server';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { successResponse, badRequest, notFound, serverError } from '@/lib/api/responses';
@@ -18,7 +17,7 @@ import { listWardrobeGalleryImages } from '@/lib/wardrobe/gallery-images';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (_req: NextRequest, { repos }, { id }) => {
+  async (_req: Request, { repos }, { id }) => {
     try {
       if (!id) return badRequest('Missing character id');
 

@@ -27,7 +27,7 @@
  * in `lib/mount-index/scenario-item-route-factory.ts`.
  */
 
-import type { NextRequest } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { createContextHandler, withCollectionActionDispatch } from '@/lib/api/middleware';
 import type { RequestContext } from '@/lib/api/middleware/context';
 import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
@@ -46,7 +46,7 @@ const { list, create } = createScenarioCollectionBodies<Record<string, never>>({
   logIdKey: 'ownerId',
 });
 
-async function handleEverywhere(req: NextRequest, { repos }: RequestContext) {
+async function handleEverywhere(req: Request, { repos }: RequestContext) {
   try {
     const sources = await listScenariosEverywhere(repos, { includeArchived: readIncludeArchived(req) });
     return successResponse({ sources });
@@ -56,9 +56,9 @@ async function handleEverywhere(req: NextRequest, { repos }: RequestContext) {
   }
 }
 
-async function handleRead(req: NextRequest, { repos }: RequestContext) {
-  const mountPointId = req.nextUrl.searchParams.get('mountPointId');
-  const path = req.nextUrl.searchParams.get('path');
+async function handleRead(req: Request, { repos }: RequestContext) {
+  const mountPointId = requestUrl(req).searchParams.get('mountPointId');
+  const path = requestUrl(req).searchParams.get('path');
   if (!mountPointId || !path) return badRequest('mountPointId and path are required');
   const lookup = await lookupScenarioRef({ mountPointId, path }, repos);
   if (lookup.status === 'refused') return badRequest(`Invalid scenario ref: ${lookup.reason}`);

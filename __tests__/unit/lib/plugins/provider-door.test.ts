@@ -66,7 +66,7 @@ function plugin(
 
 function modelsReq(body: unknown, action?: string) {
   const url = `http://localhost/api/v1/models${action ? `?action=${action}` : ''}`
-  return { url, nextUrl: new URL(url), method: 'POST', headers: new Headers(), json: async () => body } as any
+  return { url, method: 'POST', headers: new Headers(), json: async () => body } as any
 }
 
 const logSpies: jest.SpyInstance[] = []

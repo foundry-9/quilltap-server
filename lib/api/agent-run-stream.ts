@@ -10,7 +10,7 @@
  * @module lib/api/agent-run-stream
  */
 
-import { NextResponse } from 'next/server'
+import type { ApiResponse } from '@/lib/api/responses';
 import type { StreamController } from '@/lib/services/chat-message/tool-execution.service'
 import { encodeFrame } from '@/lib/chat/stream-frames'
 import { getErrorMessage } from '@/lib/error-utils'
@@ -29,7 +29,7 @@ export interface AgentRunStreamOptions {
   run: (controller: StreamController, signal: AbortSignal) => Promise<void>
 }
 
-export function streamAgentRun(signal: AbortSignal, { label, failureMessage, logger, run }: AgentRunStreamOptions): NextResponse {
+export function streamAgentRun(signal: AbortSignal, { label, failureMessage, logger, run }: AgentRunStreamOptions): ApiResponse {
   const encoder = new TextEncoder()
 
   const stream = new ReadableStream<Uint8Array>({
@@ -80,7 +80,7 @@ export function streamAgentRun(signal: AbortSignal, { label, failureMessage, log
     },
   })
 
-  return new NextResponse(stream, {
+  return new Response(stream, {
     headers: {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',

@@ -6,7 +6,7 @@
  * POST /api/v1/tags - Create a new tag
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { createContextHandler } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { created, successResponse } from '@/lib/api/responses';
@@ -17,8 +17,8 @@ import { createTagSchema } from '@/lib/api/contract/schemas/tags';
 // GET Handler
 // ============================================================================
 
-export const GET = createContextHandler(async (req: NextRequest, { repos }) => {
-  const searchParams = req.nextUrl.searchParams;
+export const GET = createContextHandler(async (req: Request, { repos }) => {
+  const searchParams = requestUrl(req).searchParams;
   const search = searchParams.get('search');
 
   // Get all tags for the user
@@ -83,7 +83,7 @@ export const GET = createContextHandler(async (req: NextRequest, { repos }) => {
 // POST Handler
 // ============================================================================
 
-export const POST = createContextHandler(async (req: NextRequest, { repos }) => {
+export const POST = createContextHandler(async (req: Request, { repos }) => {
   const body = await req.json();
   const validatedData = createTagSchema.parse(body);
 

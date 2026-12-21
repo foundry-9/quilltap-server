@@ -6,7 +6,6 @@
  * DELETE /api/v1/memories/[id] - Delete a memory
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { badRequest, errorResponse, notFound, serverError, successResponse } from '@/lib/api/responses';
@@ -54,7 +53,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
         characterId: memory.characterId,
       });
 
-      return NextResponse.json({ memory: memoryWithTags });
+      return Response.json({ memory: memoryWithTags });
     } catch (error) {
       logger.error('[Memories API v1] Error fetching memory', {}, toError(error));
       return serverError('Failed to fetch memory');
@@ -179,7 +178,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
         characterId: existingMemory.characterId,
       });
 
-      return NextResponse.json({ success: true });
+      return Response.json({ success: true });
     } catch (error) {
       logger.error('[Memories API v1] Error deleting memory', {}, toError(error));
       return serverError('Failed to delete memory');

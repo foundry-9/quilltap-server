@@ -9,8 +9,8 @@
  * - `DELETE ?action=scene-close` — remove the latest close.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
-import { errorResponse, successResponse } from '@/lib/api/responses';
+import { requestUrl } from '@/lib/api/request-url';
+import { errorResponse, successResponse, type ApiResponse } from '@/lib/api/responses';
 import {
   sceneCloseDismissBeforeSchema,
   sceneCloseDraftSchema,
@@ -29,12 +29,12 @@ import {
 } from '@/lib/scene-close/service';
 import { logger } from '@/lib/logger';
 
-function refusal(error: unknown): NextResponse | null {
+function refusal(error: unknown): ApiResponse | null {
   if (error instanceof SceneCloseError) return errorResponse(error.message, error.status);
   return null;
 }
 
-async function guarded(fn: () => Promise<NextResponse>): Promise<NextResponse> {
+async function guarded(fn: () => Promise<ApiResponse>): Promise<ApiResponse> {
   try {
     return await fn();
   } catch (error) {
@@ -44,7 +44,7 @@ async function guarded(fn: () => Promise<NextResponse>): Promise<NextResponse> {
   }
 }
 
-export function handleSceneCloseDraft(req: NextRequest, chatId: string): Promise<NextResponse> {
+export function handleSceneCloseDraft(req: Request, chatId: string): Promise<ApiResponse> {
   return guarded(async () => {
     const body = sceneCloseDraftSchema.parse(await req.json());
     logger.debug('[SceneClose] Draft requested', { chatId, throughMessageId: body.throughMessageId, after: body.afterMessageId ?? null });
@@ -52,14 +52,14 @@ export function handleSceneCloseDraft(req: NextRequest, chatId: string): Promise
   });
 }
 
-export function handleSceneCloseStanding(req: NextRequest, chatId: string): Promise<NextResponse> {
+export function handleSceneCloseStanding(req: Request, chatId: string): Promise<ApiResponse> {
   return guarded(async () => {
     const body = sceneCloseStandingSchema.parse(await req.json());
     return successResponse({ proposals: await proposeCloseStanding(chatId, body.items) });
   });
 }
 
-export function handleSceneClose(req: NextRequest, chatId: string): Promise<NextResponse> {
+export function handleSceneClose(req: Request, chatId: string): Promise<ApiResponse> {
   return guarded(async () => {
     const body = sceneCloseSchema.parse(await req.json());
     if (body.dismiss) {
@@ -75,20 +75,20 @@ export function handleSceneClose(req: NextRequest, chatId: string): Promise<Next
   });
 }
 
-export function handleSceneCloseDismissBefore(req: NextRequest, chatId: string): Promise<NextResponse> {
+export function handleSceneCloseDismissBefore(req: Request, chatId: string): Promise<ApiResponse> {
   return guarded(async () => {
     const body = sceneCloseDismissBeforeSchema.parse(await req.json());
     return successResponse({ close: await dismissBefore(chatId, body.beforeMessageId) });
   });
 }
 
-export function handleListSceneCloses(chatId: string): Promise<NextResponse> {
+export function handleListSceneCloses(chatId: string): Promise<ApiResponse> {
   return guarded(async () => successResponse({ closes: await listCloses(chatId) }));
 }
 
-export function handleRemoveSceneClose(req: NextRequest, chatId: string): Promise<NextResponse> {
+export function handleRemoveSceneClose(req: Request, chatId: string): Promise<ApiResponse> {
   return guarded(async () => {
-    const sceneCloseId = req.nextUrl.searchParams.get('sceneCloseId');
+    const sceneCloseId = requestUrl(req).searchParams.get('sceneCloseId');
     const removed = await removeLatestClose(chatId, sceneCloseId);
     return successResponse({ removed: removed.id });
   });

@@ -11,7 +11,7 @@
  * @module lib/atlas/routes/responses
  */
 
-import type { NextResponse } from 'next/server';
+import type { ApiResponse } from '@/lib/api/responses';
 import { AtlasRefusal } from '@/lib/atlas/errors';
 import { ForeignAtlasImageError } from '@/lib/atlas/item-images';
 import { itemErrorResponse, itemRefusalErrors, withItemErrors, type ItemErrorKind } from '@/lib/mount-index/item-folder-routes';
@@ -24,7 +24,7 @@ export const ATLAS_ITEM_ERRORS: ItemErrorKind = itemRefusalErrors({
 });
 
 /** The response for an Atlas refusal, or rethrow anything else. */
-export function atlasErrorResponse(error: unknown): NextResponse {
+export function atlasErrorResponse(error: unknown): ApiResponse {
   return itemErrorResponse(ATLAS_ITEM_ERRORS, error);
 }
 

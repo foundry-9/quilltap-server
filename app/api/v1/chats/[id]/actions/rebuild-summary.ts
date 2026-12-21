@@ -15,9 +15,8 @@
  * back within FOLD_TRIGGER_DELTA of the head.
  */
 
-import { NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { badRequest, conflict, serverError, successResponse } from '@/lib/api/responses';
+import { badRequest, conflict, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { enqueueContextSummary } from '@/lib/background-jobs/queue-service';
 import { publishRealtime } from '@/lib/realtime/bus';
 import type { RequestContext } from '@/lib/api/middleware';
@@ -30,7 +29,7 @@ export async function handleRebuildSummary(
   chatId: string,
   chat: ChatMetadata,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
     // An autonomous room in flight owns its own summary cadence; pulling the
     // anchor out from under a running turn loop is the operator's call to make

@@ -4,9 +4,8 @@
  * POST /api/v1/chats/[id]?action=render-conversation - Queue on-demand conversation render with full re-embed
  */
 
-import { NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { successResponse, serverError } from '@/lib/api/responses';
+import { successResponse, serverError, type ApiResponse } from '@/lib/api/responses';
 import { enqueueConversationRender } from '@/lib/background-jobs/queue-service';
 import type { RequestContext } from '@/lib/api/middleware';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -17,7 +16,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 export async function handleRenderConversation(
   chatId: string,
   ctx: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
 
   try {
     const result = await enqueueConversationRender({

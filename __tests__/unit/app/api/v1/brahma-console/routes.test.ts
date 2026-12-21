@@ -9,12 +9,11 @@
 
 jest.mock('@/lib/api/middleware', () => {
   const actions = jest.requireActual('@/lib/api/middleware/actions')
-  const { NextResponse } = jest.requireActual('next/server')
   const wrap = (fn: (...a: any[]) => Promise<any>) => async (...a: any[]) => {
     try {
       return await fn(...a)
     } catch (error: any) {
-      if (error?.name === 'ZodError') return NextResponse.json({ error: 'Validation error' }, { status: 400 })
+      if (error?.name === 'ZodError') return Response.json({ error: 'Validation error' }, { status: 400 })
       throw error
     }
   }
@@ -63,7 +62,6 @@ jest.mock('@/lib/services/brahma-console/orchestrator.service', () => ({
   },
 }))
 
-import { NextRequest } from 'next/server'
 import { POST as collectionPOST } from '@/app/api/v1/brahma-console/route'
 import { PATCH as itemPATCH, POST as itemPOST, DELETE as itemDELETE } from '@/app/api/v1/brahma-console/[id]/route'
 import { POST as messagesPOST } from '@/app/api/v1/brahma-console/[id]/messages/route'
@@ -112,7 +110,7 @@ function makeRepos() {
 let repos: ReturnType<typeof makeRepos>
 
 function jsonReq(url: string, method: string, body?: unknown) {
-  return new NextRequest(`http://localhost${url}`, {
+  return new Request(`http://localhost${url}`, {
     method,
     headers: { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -194,14 +192,14 @@ describe('upload / discard-upload', () => {
     jest.mocked(storeConsoleAttachment).mockResolvedValue({ id: FILE, filename: 'a.txt', mimeType: 'text/plain', size: 5, path: 'Brahma/a.txt', isImage: false })
     const form = new FormData()
     form.append('file', new File(['hello'], 'a.txt', { type: 'text/plain' }))
-    const res = await collectionPOST(new NextRequest('http://localhost/api/v1/brahma-console?action=upload', { method: 'POST', body: form }))
+    const res = await collectionPOST(new Request('http://localhost/api/v1/brahma-console?action=upload', { method: 'POST', body: form }))
     expect(res.status).toBe(201)
     await expect(res.json()).resolves.toMatchObject({ id: FILE, path: 'Brahma/a.txt' })
     expect(jest.mocked(storeConsoleAttachment).mock.calls[0][0]).toMatchObject({ filename: 'a.txt', mimeType: 'text/plain' })
   })
 
   it('refuses an upload with no file', async () => {
-    const res = await collectionPOST(new NextRequest('http://localhost/api/v1/brahma-console?action=upload', { method: 'POST', body: new FormData() }))
+    const res = await collectionPOST(new Request('http://localhost/api/v1/brahma-console?action=upload', { method: 'POST', body: new FormData() }))
     expect(res.status).toBe(400)
   })
 

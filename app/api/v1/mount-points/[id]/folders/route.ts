@@ -4,7 +4,6 @@
  * POST /api/v1/mount-points/[id]/folders - Create a folder inside a mount point
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import type { RequestContext } from '@/lib/api/middleware/context';
 import { logger } from '@/lib/logger';
@@ -22,7 +21,7 @@ import type { MountFolderCreatedResponse } from '@/lib/api/contract/responses/mo
 
 // No actions on POST: an unknown `?action=` is a 400 and creates nothing.
 export const POST = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { repos }: RequestContext, { id }) => {
+  async (req: Request, { repos }: RequestContext, { id }) => {
     try {
       const body = await req.json().catch(() => ({}));
       const parsed = createFolderSchema.safeParse(body);

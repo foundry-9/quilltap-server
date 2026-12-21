@@ -32,7 +32,7 @@ const mockRepos = createMockRepositoryContainer() as any
 
 function testReq(body: unknown) {
   const url = 'http://localhost/api/v1/embedding-profiles?action=test'
-  return { url, nextUrl: new URL(url), method: 'POST', headers: new Headers(), json: async () => body } as any
+  return { url, method: 'POST', headers: new Headers(), json: async () => body } as any
 }
 
 beforeEach(() => {

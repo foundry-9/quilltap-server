@@ -90,9 +90,14 @@ import { GET, POST } from '@/app/api/v1/memories/route'
 
 const CHAR_ID = '11111111-1111-4111-8111-111111111111'
 
+/** The mocked `successResponse` answers `{ status, body }`; a raw `Response.json` is a real Response. */
+async function bodyOf(res: any): Promise<any> {
+  return typeof res.json === 'function' ? res.json() : res.body
+}
+
 function req(body?: unknown, search = ''): any {
   return {
-    nextUrl: { searchParams: new URLSearchParams(search) },
+    url: `http://localhost/api/test?${new URLSearchParams(search)}`,
     json: async () => body,
   }
 }
@@ -264,7 +269,7 @@ describe('GET ?action=character-memory-counts (bug 210)', () => {
         : { hotTotal: 1600, demotable: 1600, protected: 0, cold: 0 },
     )
     const res: any = await GET(req(undefined, 'action=character-memory-counts'))
-    const body = res.body ?? (await res.json())
+    const body = await bodyOf(res)
     expect(body.characters).toEqual([
       { id: 'b', name: 'Bertram', memoryCount: 1600, hotTotal: 1600, demotable: 1600, protected: 0, cold: 0 },
       { id: 'a', name: 'Ariadne', memoryCount: 2350, hotTotal: 2300, demotable: 1400, protected: 900, cold: 50 },
@@ -277,7 +282,7 @@ describe('POST ?action=maintain', () => {
     mockAction = 'maintain'
     mockRunMaintenance.mockResolvedValue({ characterId: CHAR_ID, phases: [] })
     const res: any = await POST(req({ characterId: CHAR_ID, dryRun: true, phases: ['demote'] }))
-    const body = res.body ?? (await res.json())
+    const body = await bodyOf(res)
     expect(body).toEqual({ success: true, dryRun: true, report: { characterId: CHAR_ID, phases: [] } })
     expect(mockRunMaintenance.mock.calls[0][0]).toMatchObject({ characterId: CHAR_ID, dryRun: true, phases: ['demote'], reason: 'manual' })
     expect(mockEnqueue).not.toHaveBeenCalled()
@@ -320,7 +325,7 @@ describe('GET ?action=maintenance-status', () => {
     mockAction = 'maintenance-status'
     mockLedger.mockResolvedValue([{ characterId: CHAR_ID, lastRun: {} }])
     const res: any = await GET(req(undefined, `action=maintenance-status&characterId=${CHAR_ID}`))
-    const body = res.body ?? (await res.json())
+    const body = await bodyOf(res)
     expect(mockLedger).toHaveBeenCalledWith(CHAR_ID)
     expect(body).toEqual({ success: true, ledger: [{ characterId: CHAR_ID, lastRun: {} }] })
   })

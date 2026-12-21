@@ -10,7 +10,6 @@
  *     Report whether a regeneration is in flight.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler, dispatchAction } from '@/lib/api/middleware';
 import { serverError } from '@/lib/api/responses';
 import { enqueueRegenerateConversationSummaries } from '@/lib/background-jobs/queue-service';
@@ -26,14 +25,14 @@ export const POST = createContextHandler(async (req) =>
   dispatchAction(req, API['/api/v1/system/conversation-summaries'].POST, { regenerate: () => handleRegenerate(req) })
 );
 
-async function handleRegenerate(_req: NextRequest) {
+async function handleRegenerate(_req: Request) {
   try {
     const { jobId, isNew } = await enqueueRegenerateConversationSummaries();
     logger.info('[ConversationSummaries API] Enqueued summary regeneration', {
       jobId,
       isNew,
     });
-    return NextResponse.json({
+    return Response.json({
       success: true,
       jobId,
       message: isNew
@@ -49,11 +48,11 @@ async function handleRegenerate(_req: NextRequest) {
 }
 
 async function handleRegenerateStatus(
-  _req: NextRequest,
+  _req: Request,
   { repos }: { user: { id: string }; repos: any },
 ) {
   const counts = await repos.backgroundJobs.countByTypes(['REGENERATE_CONVERSATION_SUMMARIES'], ['PENDING', 'PROCESSING']);
   const inFlight = counts.REGENERATE_CONVERSATION_SUMMARIES ?? 0;
   logger.debug('[ConversationSummaries API] Regeneration status', { inFlight });
-  return NextResponse.json({ success: true, inFlight });
+  return Response.json({ success: true, inFlight });
 }

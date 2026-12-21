@@ -20,13 +20,12 @@
  * @module mount-index/scenario-item-route-factory
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, dispatchAction } from '@/lib/api/middleware';
 import type { ScenarioItemRoute } from '@/lib/api/contract/families/scenarios';
 import type { RequestContext } from '@/lib/api/middleware/context';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { badRequest, created, notFound, serverError, successResponse } from '@/lib/api/responses';
+import { badRequest, created, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import {
   SCENARIOS_FOLDER,
   createScenarioSchema,
@@ -70,7 +69,7 @@ type ItemParams = Record<string, string> & { scenarioPath: string };
 /**
  * Map a location error onto its response, or null when it isn't one of ours.
  */
-export function scenarioErrorResponse(error: unknown): NextResponse | null {
+export function scenarioErrorResponse(error: unknown): ApiResponse | null {
   if (error instanceof ScenarioNotFoundError) return notFound('Scenario');
   if (error instanceof ScenarioConflictError || error instanceof ScenarioFilenameError) {
     return badRequest(error.message);
@@ -100,7 +99,7 @@ export function createScenarioItemHandlers<P extends ItemParams>(config: Scenari
     ownerId: string | undefined,
     { repos }: RequestContext,
     forWrite = false,
-  ): Promise<{ ok: true; location: StoreScenarioLocation } | { ok: false; response: NextResponse }> {
+  ): Promise<{ ok: true; location: StoreScenarioLocation } | { ok: false; response: ApiResponse }> {
     let location = await resolveScenarioLocation(scope, ownerId, repos);
     if (location && forWrite) {
       location = await resolveScenarioLocation(scope, ownerId, repos, { ensure: true });
@@ -128,7 +127,7 @@ export function createScenarioItemHandlers<P extends ItemParams>(config: Scenari
   // ==========================================================================
 
   const GET = createContextParamsHandler<P>(
-    async (_req: NextRequest, ctx: RequestContext, params) => {
+    async (_req: Request, ctx: RequestContext, params) => {
       const { scenarioPath } = params;
       const id: string | undefined = params.id;
       try {
@@ -158,7 +157,7 @@ export function createScenarioItemHandlers<P extends ItemParams>(config: Scenari
   // ==========================================================================
 
   const PUT = createContextParamsHandler<P>(
-    async (req: NextRequest, ctx: RequestContext, params) => {
+    async (req: Request, ctx: RequestContext, params) => {
       const { scenarioPath } = params;
       const id: string | undefined = params.id;
       try {
@@ -204,7 +203,7 @@ export function createScenarioItemHandlers<P extends ItemParams>(config: Scenari
   // ==========================================================================
 
   const POST = createContextParamsHandler<P>(
-    async (req: NextRequest, ctx: RequestContext, params) => {
+    async (req: Request, ctx: RequestContext, params) => {
       const { scenarioPath } = params;
       const id: string | undefined = params.id;
       try {
@@ -253,7 +252,7 @@ export function createScenarioItemHandlers<P extends ItemParams>(config: Scenari
 
   // No actions on DELETE: an `?action=` is the request wrapper's 400, never a deletion.
   const DELETE = createContextParamsHandler<P>(
-    async (req: NextRequest, ctx: RequestContext, params) => {
+    async (req: Request, ctx: RequestContext, params) => {
       const { scenarioPath } = params;
       const id: string | undefined = params.id;
       try {
@@ -320,7 +319,7 @@ export function createScenarioCollectionBodies<P extends Record<string, string>>
     ownerId: string | undefined,
     { repos }: RequestContext,
     forWrite: boolean,
-  ): Promise<{ ok: true; location: StoreScenarioLocation } | { ok: false; response: NextResponse }> {
+  ): Promise<{ ok: true; location: StoreScenarioLocation } | { ok: false; response: ApiResponse }> {
     if (scope !== 'general' && ownerId) {
       const row = scope === 'project'
         ? await repos.projects.findByIdRaw(ownerId)
@@ -346,7 +345,7 @@ export function createScenarioCollectionBodies<P extends Record<string, string>>
     return { ok: true, location };
   }
 
-  const list = async (req: NextRequest, ctx: RequestContext, params: P): Promise<NextResponse> => {
+  const list = async (req: Request, ctx: RequestContext, params: P): Promise<ApiResponse> => {
     const id: string | undefined = params.id;
     try {
       const includeArchived = readIncludeArchived(req);
@@ -364,7 +363,7 @@ export function createScenarioCollectionBodies<P extends Record<string, string>>
     }
   };
 
-  const create = async (req: NextRequest, ctx: RequestContext, params: P): Promise<NextResponse> => {
+  const create = async (req: Request, ctx: RequestContext, params: P): Promise<ApiResponse> => {
     const id: string | undefined = params.id;
     try {
       const validated = createScenarioSchema.parse(await req.json());

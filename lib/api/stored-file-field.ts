@@ -13,9 +13,8 @@
  * @module api/stored-file-field
  */
 
-import type { NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { badRequest } from '@/lib/api/responses';
+import { badRequest, type ApiResponse } from '@/lib/api/responses';
 import { assertLinkId, StoredFileRefError } from '@/lib/files/stored-file-ref';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
@@ -23,7 +22,7 @@ import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.type
 /** The link a field names, or the 400 that refuses it. */
 export type LinkIdFieldCheck =
   | { ok: true; link: DocMountFileLinkWithContent }
-  | { ok: false; response: NextResponse };
+  | { ok: false; response: ApiResponse };
 
 /**
  * Check that `id`, sent in the body field `field`, is a stored file's link
@@ -53,7 +52,7 @@ export async function requireLinkIdsField(
   ids: readonly string[],
   field: string,
   repos: Pick<RepositoryContainer, 'docMountFileLinks'>,
-): Promise<{ ok: true } | { ok: false; response: NextResponse }> {
+): Promise<{ ok: true } | { ok: false; response: ApiResponse }> {
   for (const id of ids) {
     const check = await requireLinkIdField(id, field, repos);
     if (!check.ok) return check;

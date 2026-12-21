@@ -7,7 +7,6 @@
  * Roleplay templates provide formatting instructions that are prepended to character system prompts.
  */
 
-import { NextRequest } from 'next/server';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { successResponse, errorResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
@@ -57,7 +56,7 @@ export const GET = createContextHandler(async (req, { repos }) => {
  *   systemPrompt: string
  * }
  */
-async function handleCreateRoleplayTemplate(req: NextRequest, { repos }: RequestContext) {
+async function handleCreateRoleplayTemplate(req: Request, { repos }: RequestContext) {
   // A malformed body is the middleware's 400 (rethrown below).
   const input = RoleplayTemplateCreateSchema.parse(await req.json());
   try {
@@ -125,6 +124,6 @@ async function handleCreateRoleplayTemplate(req: NextRequest, { repos }: Request
 }
 
 // An undeclared ?action= is the request wrapper's 400, never a create (#219, #521).
-export const POST = createContextHandler((req: NextRequest, ctx: RequestContext) =>
+export const POST = createContextHandler((req: Request, ctx: RequestContext) =>
   handleCreateRoleplayTemplate(req, ctx)
 );

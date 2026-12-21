@@ -13,8 +13,7 @@
  * @module lib/inventory/routes/responses
  */
 
-import type { NextResponse } from 'next/server';
-import { glyphSvgErrorResponse } from '@/lib/api/responses';
+import { glyphSvgErrorResponse, type ApiResponse } from '@/lib/api/responses';
 import { InventoryRefusal } from '@/lib/inventory/errors';
 import { ForeignInventoryImageError } from '@/lib/inventory/item-images';
 import { itemErrorResponse, itemRefusalErrors, withItemErrors, type ItemErrorKind } from '@/lib/mount-index/item-folder-routes';
@@ -28,7 +27,7 @@ export const INVENTORY_ITEM_ERRORS: ItemErrorKind = itemRefusalErrors({
 });
 
 /** The response for an Inventory refusal, or rethrow anything else. */
-export function inventoryErrorResponse(error: unknown): NextResponse {
+export function inventoryErrorResponse(error: unknown): ApiResponse {
   return itemErrorResponse(INVENTORY_ITEM_ERRORS, error);
 }
 

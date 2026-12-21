@@ -9,8 +9,7 @@
  *   gone one, or accept or discard a standing-facts proposal.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
-import { errorResponse, successResponse } from '@/lib/api/responses';
+import { errorResponse, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { historyFilingActionSchema, updateHistorySchema } from '@/lib/api/contract/schemas/history';
 import {
   HistoryActionError,
@@ -29,12 +28,12 @@ import { logger } from '@/lib/logger';
 
 type OwnerKind = 'project' | 'group';
 
-function refusal(error: unknown): NextResponse | null {
+function refusal(error: unknown): ApiResponse | null {
   if (error instanceof HistoryActionError) return errorResponse(error.message, error.status);
   return null;
 }
 
-export async function handleGetHistory(ownerKind: OwnerKind, ownerId: string): Promise<NextResponse> {
+export async function handleGetHistory(ownerKind: OwnerKind, ownerId: string): Promise<ApiResponse> {
   try {
     return successResponse(await readHistoryView(ownerKind, ownerId));
   } catch (error) {
@@ -44,7 +43,7 @@ export async function handleGetHistory(ownerKind: OwnerKind, ownerId: string): P
   }
 }
 
-export async function handlePutHistory(req: NextRequest, ownerKind: OwnerKind, ownerId: string): Promise<NextResponse> {
+export async function handlePutHistory(req: Request, ownerKind: OwnerKind, ownerId: string): Promise<ApiResponse> {
   const body = updateHistorySchema.parse(await req.json());
   try {
     const { start, ...patch } = body;
@@ -59,7 +58,7 @@ export async function handlePutHistory(req: NextRequest, ownerKind: OwnerKind, o
   }
 }
 
-export async function handleHistorySweepNow(ownerKind: OwnerKind, ownerId: string): Promise<NextResponse> {
+export async function handleHistorySweepNow(ownerKind: OwnerKind, ownerId: string): Promise<ApiResponse> {
   try {
     const result = await sweepHistoryNow(ownerKind, ownerId);
     return successResponse(result);
@@ -70,7 +69,7 @@ export async function handleHistorySweepNow(ownerKind: OwnerKind, ownerId: strin
   }
 }
 
-export async function handleHistoryFiling(req: NextRequest, ownerKind: OwnerKind, ownerId: string): Promise<NextResponse> {
+export async function handleHistoryFiling(req: Request, ownerKind: OwnerKind, ownerId: string): Promise<ApiResponse> {
   const body = historyFilingActionSchema.parse(await req.json());
   try {
     switch (body.op) {

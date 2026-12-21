@@ -6,7 +6,6 @@
  * DELETE /api/v1/prompt-templates/[id] - Delete a user template (built-in templates cannot be deleted)
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { updateTemplateSchema } from '@/lib/api/contract/schemas/prompt-templates';
@@ -17,7 +16,7 @@ import { notFound, forbidden, serverError } from '@/lib/api/responses';
 // ============================================================================
 
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { repos }, { id }) => {
+  async (req: Request, { repos }, { id }) => {
     const template = await repos.promptTemplates.findById(id);
 
     if (!template) {
@@ -27,7 +26,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
       return notFound('Template');
     }
 
-    return NextResponse.json({ template });
+    return Response.json({ template });
   }
 );
 
@@ -36,7 +35,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
 // ============================================================================
 
 export const PUT = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { repos }, { id }) => {
+  async (req: Request, { repos }, { id }) => {
     const body = await req.json();
     const validatedData = updateTemplateSchema.parse(body);
 
@@ -81,7 +80,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
       updatedFields: Object.keys(updates),
     });
 
-    return NextResponse.json({ template });
+    return Response.json({ template });
   }
 );
 
@@ -91,7 +90,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { repos }, { id }) => {
+  async (req: Request, { repos }, { id }) => {
     const existingTemplate = await repos.promptTemplates.findById(id);
 
     if (!existingTemplate) {
@@ -120,6 +119,6 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
 
     logger.info('[Prompt Templates v1] Template deleted', { templateId: id });
 
-    return NextResponse.json({ success: true });
+    return Response.json({ success: true });
   }
 );

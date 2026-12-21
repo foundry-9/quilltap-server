@@ -9,7 +9,6 @@
  * POST /api/v1/characters?action=reset-builtins - Reset built-in characters
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import {
   importSTCharacter,
@@ -21,7 +20,7 @@ import {
 } from '@/lib/sillytavern/character';
 import { runCharacterWizard, runCharacterWizardStreaming, type WizardRequest, type WizardProgressEvent } from '@/lib/services/character-wizard.service';
 import { logger } from '@/lib/logger';
-import { badRequest, created, serverError } from '@/lib/api/responses';
+import { badRequest, created, serverError, type ApiResponse } from '@/lib/api/responses';
 import type { CharacterCreatedResponse } from '@/lib/api/contract/responses/characters';
 import { executeCascadeDelete } from '@/lib/cascade-delete';
 import { getSeedImports } from '@/first-startup';
@@ -50,7 +49,7 @@ import { getErrorMessage, toError } from '@/lib/error-utils';
 // Named Handlers
 // ============================================================================
 
-async function handleResetBuiltins(_req: NextRequest, context: RequestContext) {
+async function handleResetBuiltins(_req: Request, context: RequestContext) {
   const { user, repos } = context;
   const actionContext = 'characters-reset-builtins';
 
@@ -153,7 +152,7 @@ async function handleResetBuiltins(_req: NextRequest, context: RequestContext) {
       remappedIdCount: plan.remappedIdCount,
     });
 
-    return NextResponse.json({
+    return Response.json({
       success: true,
       deletedCharacterIds: deletedCharacters,
       preservedIds,
@@ -170,7 +169,7 @@ async function handleResetBuiltins(_req: NextRequest, context: RequestContext) {
   }
 }
 
-async function handleCreate(req: NextRequest, context: RequestContext) {
+async function handleCreate(req: Request, context: RequestContext) {
   const { user, repos } = context;
 
   const body = await req.json();
@@ -226,7 +225,7 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
   return created<CharacterCreatedResponse>({ character });
 }
 
-async function handleQuickCreate(req: NextRequest, context: RequestContext) {
+async function handleQuickCreate(req: Request, context: RequestContext) {
   const { user, repos } = context;
 
   const body = await req.json();
@@ -263,7 +262,7 @@ async function handleQuickCreate(req: NextRequest, context: RequestContext) {
   return created({ character });
 }
 
-async function handleImport(req: NextRequest, context: RequestContext) {
+async function handleImport(req: Request, context: RequestContext) {
   const { user, repos } = context;
 
   try {
@@ -398,7 +397,7 @@ async function handleImport(req: NextRequest, context: RequestContext) {
  * The wizard's source picture or document is a stored file, named by its link
  * id (refactor 4.17 Phase 5): anything else is a 400 naming the field.
  */
-async function refuseWizardSourceIds(request: WizardRequest, repos: RequestContext['repos']): Promise<NextResponse | null> {
+async function refuseWizardSourceIds(request: WizardRequest, repos: RequestContext['repos']): Promise<ApiResponse | null> {
   for (const field of ['imageId', 'documentId'] as const) {
     const id = request[field];
     if (!id) continue;
@@ -408,7 +407,7 @@ async function refuseWizardSourceIds(request: WizardRequest, repos: RequestConte
   return null;
 }
 
-async function handleAiWizard(req: NextRequest, context: RequestContext) {
+async function handleAiWizard(req: Request, context: RequestContext) {
   const { user, repos } = context;
 
   const body = await req.json();
@@ -425,10 +424,10 @@ async function handleAiWizard(req: NextRequest, context: RequestContext) {
 
   const result = await runCharacterWizard(request, user.id, repos);
 
-  return NextResponse.json(result);
+  return Response.json(result);
 }
 
-async function handleAiWizardStream(req: NextRequest, context: RequestContext) {
+async function handleAiWizardStream(req: Request, context: RequestContext) {
   const { user, repos } = context;
 
   const body = await req.json();
@@ -465,7 +464,7 @@ async function handleAiWizardStream(req: NextRequest, context: RequestContext) {
     },
   });
 
-  return new NextResponse(stream, {
+  return new Response(stream, {
     headers: {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
@@ -479,9 +478,9 @@ async function handleAiWizardStream(req: NextRequest, context: RequestContext) {
 // ============================================================================
 
 export async function handlePost(
-  req: NextRequest,
+  req: Request,
   ctx: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   return dispatchAction(
     req,
     API['/api/v1/characters'].POST,

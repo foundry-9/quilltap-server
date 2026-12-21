@@ -24,7 +24,6 @@
  *   - Read run status snapshot for the management UI.
  */
 
-import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import {
   createContextParamsHandler,
@@ -68,7 +67,7 @@ async function ensureAutonomousChat(
 }
 
 async function handleStart(
-  _req: NextRequest,
+  _req: Request,
   ctx: RequestContext,
   { id }: { id: string },
 ) {
@@ -90,7 +89,7 @@ async function handleStart(
 }
 
 async function handlePause(
-  _req: NextRequest,
+  _req: Request,
   ctx: RequestContext,
   { id }: { id: string },
 ) {
@@ -109,7 +108,7 @@ async function handlePause(
 }
 
 async function handleStop(
-  _req: NextRequest,
+  _req: Request,
   ctx: RequestContext,
   { id }: { id: string },
 ) {
@@ -128,7 +127,7 @@ async function handleStop(
 }
 
 async function handleResume(
-  _req: NextRequest,
+  _req: Request,
   ctx: RequestContext,
   { id }: { id: string },
 ) {
@@ -150,7 +149,7 @@ async function handleResume(
 }
 
 async function handleUpdateSettings(
-  req: NextRequest,
+  req: Request,
   ctx: RequestContext,
   { id }: { id: string },
 ) {
@@ -183,7 +182,7 @@ async function handleUpdateSettings(
 }
 
 async function handleStatus(
-  _req: NextRequest,
+  _req: Request,
   ctx: RequestContext,
   { id }: { id: string },
 ) {

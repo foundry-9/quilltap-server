@@ -19,7 +19,6 @@ import {
   setAvatarRollAsPortrait,
   deleteAvatarRoll,
 } from '@/lib/photos/avatar-rolls-service'
-import { NextRequest } from 'next/server'
 
 const save = saveAvatarRollToAlbum as jest.Mock
 const setAv = setAvatarRollAsPortrait as jest.Mock
@@ -29,10 +28,10 @@ function url(qs = '') {
   return `http://localhost/api/v1/characters/c1/avatar-rolls/f1${qs}`
 }
 function post(qs = '', params = { id: 'c1', fileId: 'f1' }) {
-  return POST(new NextRequest(url(qs), { method: 'POST' }), { params: Promise.resolve(params) })
+  return POST(new Request(url(qs), { method: 'POST' }), { params: Promise.resolve(params) })
 }
 function remove(params = { id: 'c1', fileId: 'f1' }, qs = '') {
-  return DELETE(new NextRequest(url(qs), { method: 'DELETE' }), { params: Promise.resolve(params) })
+  return DELETE(new Request(url(qs), { method: 'DELETE' }), { params: Promise.resolve(params) })
 }
 
 beforeEach(() => jest.clearAllMocks())

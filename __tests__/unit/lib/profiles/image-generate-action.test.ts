@@ -35,7 +35,7 @@ function seat(id: string, controlledBy: 'llm' | 'user', extra: Record<string, un
 
 function generate(body: Record<string, unknown>) {
   const url = `http://localhost/api/v1/image-profiles/${PROFILE_ID}?action=generate`
-  const request = { url, nextUrl: new URL(url), method: 'POST', headers: new Headers(), json: async () => body } as any
+  const request = { url, method: 'POST', headers: new Headers(), json: async () => body } as any
   return (POST as any)(request, { params: Promise.resolve({ id: PROFILE_ID }) }) as Promise<Response>
 }
 

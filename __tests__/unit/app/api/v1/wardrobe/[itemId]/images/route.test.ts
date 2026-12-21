@@ -96,7 +96,6 @@ jest.mock('@/lib/mount-index/character-vault', () => ({
   getArchivedCharacterVaultMountPointIds: jest.fn(async () => []),
 }))
 
-import { NextRequest } from 'next/server'
 import { GET, POST } from '@/app/api/v1/wardrobe/[itemId]/images/route'
 import { CharacterArchivedError } from '@/lib/characters/archive-guard'
 import {
@@ -140,8 +139,8 @@ const home = {
   update: jest.fn(),
 }
 
-function jsonPost(query: string, body: unknown): NextRequest {
-  return new NextRequest(`${BASE}?${query}`, {
+function jsonPost(query: string, body: unknown): Request {
+  return new Request(`${BASE}?${query}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
@@ -151,15 +150,14 @@ function jsonPost(query: string, body: unknown): NextRequest {
 // The multipart body is handed over already parsed (a real FormData holding a
 // real File), the way the other upload route tests do: the request plumbing
 // under test is the route's, not the runtime's multipart parser.
-function uploadPost(query: string, file: File): NextRequest {
+function uploadPost(query: string, file: File): Request {
   const form = new FormData()
   form.append('file', file)
   return {
     method: 'POST',
     url: `${BASE}?${query}`,
-    nextUrl: new URL(`${BASE}?${query}`),
     formData: async () => form,
-  } as unknown as NextRequest
+  } as unknown as Request
 }
 
 beforeEach(() => {
@@ -186,7 +184,7 @@ beforeEach(() => {
 
 describe('GET', () => {
   it('lists the pictures and the current one', async () => {
-    const res = await GET(new NextRequest(`${BASE}?scope=character&id=char-1`), routeCtx)
+    const res = await GET(new Request(`${BASE}?scope=character&id=char-1`), routeCtx)
     expect(res.status).toBe(200)
     const body = await res.json()
     expect(body.current).toBe('file-b')
@@ -196,13 +194,13 @@ describe('GET', () => {
 
   it('404s for an item not in the named container', async () => {
     mockResolveHome.mockResolvedValue(null)
-    const res = await GET(new NextRequest(`${BASE}?scope=project&id=proj-1`), routeCtx)
+    const res = await GET(new Request(`${BASE}?scope=project&id=proj-1`), routeCtx)
     expect(res.status).toBe(404)
     expect(mockList).not.toHaveBeenCalled()
   })
 
   it('400s when a non-general scope has no id', async () => {
-    const res = await GET(new NextRequest(`${BASE}?scope=character`), routeCtx)
+    const res = await GET(new Request(`${BASE}?scope=character`), routeCtx)
     expect(res.status).toBe(400)
     expect(mockResolveHome).not.toHaveBeenCalled()
   })
@@ -375,7 +373,7 @@ describe('save-targets', () => {
   it('lists every store as an album option', async () => {
     const albums = [{ mountPointId: 'mp-general', name: 'Quilltap General', kind: 'general', isDefault: true }]
     mockListAlbums.mockResolvedValue(albums)
-    const res = await GET(new NextRequest(`${BASE}?action=save-targets&scope=character&id=char-1`), routeCtx)
+    const res = await GET(new Request(`${BASE}?action=save-targets&scope=character&id=char-1`), routeCtx)
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ albums })
     expect(mockListAlbums).toHaveBeenCalledWith(mockCtx.repos)
@@ -383,7 +381,7 @@ describe('save-targets', () => {
 
   it('404s for an item not in the named container', async () => {
     mockResolveHome.mockResolvedValue(null)
-    const res = await GET(new NextRequest(`${BASE}?action=save-targets&scope=general`), routeCtx)
+    const res = await GET(new Request(`${BASE}?action=save-targets&scope=general`), routeCtx)
     expect(res.status).toBe(404)
     expect(mockListAlbums).not.toHaveBeenCalled()
   })

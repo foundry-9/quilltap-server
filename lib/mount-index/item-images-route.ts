@@ -33,12 +33,12 @@
  * @module lib/mount-index/item-images-route
  */
 
-import type { NextRequest, NextResponse } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { z } from 'zod';
 import { createContextParamsHandler, withActionDispatch } from '@/lib/api/middleware';
 import type { RequestContext } from '@/lib/api/middleware/context';
 import { logger } from '@/lib/logger';
-import { badRequest, conflict, created, errorResponse, notFound, successResponse } from '@/lib/api/responses';
+import { badRequest, conflict, created, errorResponse, notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { trackActivity } from '@/lib/background-jobs/activity-registry';
 import { validateImageFile } from '@/lib/images';
 import { convertToWebP } from '@/lib/files/webp-conversion';
@@ -75,11 +75,11 @@ export interface FoundItemHome<H> {
 
 /** A kind-specific POST action, run after the home is found. */
 export type ItemImagesAction<H> = (
-  req: NextRequest,
+  req: Request,
   ctx: RequestContext,
   found: FoundItemHome<H>,
   itemId: string,
-) => Promise<NextResponse>;
+) => Promise<ApiResponse>;
 
 /** A constructor the route tests with `instanceof`. */
 type ErrorClass<E extends Error = Error> = abstract new (...args: never[]) => E;
@@ -138,7 +138,7 @@ export interface ItemImagesKind<H extends { item: { imageFileId?: string | null 
   setCurrent: (repos: RepositoryContainer, home: H, fileId: string) => Promise<string | null>;
   deleteImage: (repos: RepositoryContainer, home: H, fileId: string) => Promise<string | null>;
   /** Map a write's refusal to its response; rethrow anything the kind does not own. */
-  errorResponse: (error: unknown, meta: Record<string, unknown>) => NextResponse;
+  errorResponse: (error: unknown, meta: Record<string, unknown>) => ApiResponse;
   /** Kind-only POST actions (the wardrobe's `link-image`), as `contract` declares them. */
   extraPostActions?: Record<Po, ItemImagesAction<H>>;
 }
@@ -154,11 +154,11 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
    * 400 / 404 to answer.
    */
   async function findHome(
-    req: NextRequest,
+    req: Request,
     { repos }: RequestContext,
     itemId: string,
-  ): Promise<{ ok: true; found: FoundItemHome<H> } | { ok: false; response: NextResponse }> {
-    const sp = req.nextUrl.searchParams;
+  ): Promise<{ ok: true; found: FoundItemHome<H> } | { ok: false; response: ApiResponse }> {
+    const sp = requestUrl(req).searchParams;
     const parsed = itemImagesContainerQuerySchema.safeParse({ scope: sp.get('scope') ?? undefined, id: sp.get('id') ?? undefined });
     if (!parsed.success) {
       return { ok: false, response: badRequest(parsed.error.issues.map((i) => i.message).join('; ')) };
@@ -173,7 +173,7 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
 
   /** Wrap a handler that needs the home: find it first, answer its 400/404 otherwise. */
   function withHome(action: ItemImagesAction<H>) {
-    return async (req: NextRequest, ctx: RequestContext, { itemId }: Params): Promise<NextResponse> => {
+    return async (req: Request, ctx: RequestContext, { itemId }: Params): Promise<ApiResponse> => {
       const located = await findHome(req, ctx, itemId);
       if (!located.ok) return located.response;
       return action(req, ctx, located.found, itemId);

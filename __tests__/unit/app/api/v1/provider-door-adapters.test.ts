@@ -93,7 +93,6 @@ function plugin(
 function req(url: string, method: 'GET' | 'POST', body?: unknown) {
   return {
     url,
-    nextUrl: new URL(url),
     method,
     headers: new Headers(),
     json: async () => body,

@@ -5,12 +5,18 @@
  * Consolidates error response patterns and ensures uniform API shape.
  */
 
-import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import type { ErrorResponse } from '@/lib/api/contract/errors';
 import { GlyphSvgError } from '@/lib/glyph/svg';
 
 export type { ErrorResponse } from '@/lib/api/contract/errors';
+
+/**
+ * A web-standard `Response` that remembers the type of the body it was built
+ * from. `__body` is a phantom: it is never set at run time, it only lets a
+ * handler's declared return type carry `T` (`successResponse<T>(…)`).
+ */
+export type ApiResponse<T = unknown> = Response & { readonly __body?: T };
 
 /** What an error answer may carry beside its sentence (§5.8). */
 export interface ErrorResponseOptions {
@@ -36,8 +42,8 @@ function errorBody(error: string, message: string | undefined, opts: ErrorRespon
   return opts.extra ? { ...body, ...opts.extra } : body;
 }
 
-function errorJson(body: ErrorResponse, status: number, headers: HeadersInit | undefined): NextResponse<ErrorResponse> {
-  return NextResponse.json(body, headers ? { status, headers } : { status });
+function errorJson(body: ErrorResponse, status: number, headers: HeadersInit | undefined): ApiResponse<ErrorResponse> {
+  return Response.json(body, headers ? { status, headers } : { status });
 }
 
 /**
@@ -61,7 +67,7 @@ export function errorResponse(
   message: string,
   status: number = 500,
   opts: ErrorResponseOptions = {}
-): NextResponse<ErrorResponse> {
+): ApiResponse<ErrorResponse> {
   return errorJson(errorBody(message, undefined, opts), status, opts.headers);
 }
 
@@ -76,7 +82,7 @@ export function categoryErrorResponse(
   message: string,
   status: number,
   opts: ErrorResponseOptions = {}
-): NextResponse<ErrorResponse> {
+): ApiResponse<ErrorResponse> {
   return errorJson(errorBody(category, message, opts), status, opts.headers);
 }
 
@@ -85,7 +91,7 @@ export function categoryErrorResponse(
  *
  * @param data - Response data
  * @param status - HTTP status code (default: 200)
- * @returns NextResponse with data JSON
+ * @returns A Response with data JSON
  *
  * @example
  * ```ts
@@ -96,8 +102,8 @@ export function categoryErrorResponse(
 export function successResponse<T>(
   data: T,
   status: number = 200
-): NextResponse<T> {
-  return NextResponse.json(data, { status });
+): ApiResponse<T> {
+  return Response.json(data, { status });
 }
 
 /**
@@ -105,7 +111,7 @@ export function successResponse<T>(
  *
  * @param message - Success message
  * @param status - HTTP status code (default: 200)
- * @returns NextResponse with message JSON
+ * @returns A Response with message JSON
  *
  * @example
  * ```ts
@@ -116,15 +122,15 @@ export function successResponse<T>(
 export function messageResponse(
   message: string,
   status: number = 200
-): NextResponse<{ message: string }> {
-  return NextResponse.json({ message }, { status });
+): ApiResponse<{ message: string }> {
+  return Response.json({ message }, { status });
 }
 
 /**
  * Create a validation error response from Zod errors
  *
  * @param zodError - The Zod validation error
- * @returns NextResponse with 400 status and error details
+ * @returns A Response with 400 status and error details
  *
  * @example
  * ```ts
@@ -140,7 +146,7 @@ export function messageResponse(
  */
 export function validationError(
   zodError: z.ZodError
-): NextResponse<ErrorResponse> {
+): ApiResponse<ErrorResponse> {
   return categoryErrorResponse('Validation error', summarizeZodIssues(zodError), 400, { details: zodError.issues });
 }
 
@@ -160,11 +166,11 @@ export function summarizeZodIssues(zodError: z.ZodError): string {
  * Create an unauthorized response
  *
  * @param message - Optional custom message (default: 'Unauthorized')
- * @returns NextResponse with 401 status
+ * @returns A Response with 401 status
  */
 export function unauthorized(
   message: string = 'Unauthorized'
-): NextResponse<ErrorResponse> {
+): ApiResponse<ErrorResponse> {
   return errorResponse(message, 401);
 }
 
@@ -172,11 +178,11 @@ export function unauthorized(
  * Create a forbidden response
  *
  * @param message - Optional custom message (default: 'Forbidden')
- * @returns NextResponse with 403 status
+ * @returns A Response with 403 status
  */
 export function forbidden(
   message: string = 'Forbidden'
-): NextResponse<ErrorResponse> {
+): ApiResponse<ErrorResponse> {
   return errorResponse(message, 403);
 }
 
@@ -184,11 +190,11 @@ export function forbidden(
  * Create a not found response
  *
  * @param resource - Optional resource type for message (e.g., 'Character')
- * @returns NextResponse with 404 status
+ * @returns A Response with 404 status
  */
 export function notFound(
   resource?: string
-): NextResponse<ErrorResponse> {
+): ApiResponse<ErrorResponse> {
   const message = resource ? `${resource} not found` : 'Not found';
   return errorResponse(message, 404);
 }
@@ -197,11 +203,11 @@ export function notFound(
  * Create a conflict response
  *
  * @param message - Conflict description
- * @returns NextResponse with 409 status
+ * @returns A Response with 409 status
  */
 export function conflict(
   message: string
-): NextResponse<ErrorResponse> {
+): ApiResponse<ErrorResponse> {
   return errorResponse(message, 409);
 }
 
@@ -210,12 +216,12 @@ export function conflict(
  *
  * @param message - Error description
  * @param details - Optional additional details
- * @returns NextResponse with 400 status
+ * @returns A Response with 400 status
  */
 export function badRequest(
   message: string,
   details?: unknown
-): NextResponse<ErrorResponse> {
+): ApiResponse<ErrorResponse> {
   return errorResponse(message, 400, details === undefined ? {} : { details });
 }
 
@@ -227,7 +233,7 @@ export function badRequest(
  * every handler, and the item routes' own error mapping (the Inventory's,
  * the Atlas's) asks it first.
  */
-export function glyphSvgErrorResponse(error: unknown): NextResponse<ErrorResponse> | null {
+export function glyphSvgErrorResponse(error: unknown): ApiResponse<ErrorResponse> | null {
   return error instanceof GlyphSvgError ? badRequest(error.message, { code: 'INVALID_SVG' }) : null;
 }
 
@@ -235,11 +241,11 @@ export function glyphSvgErrorResponse(error: unknown): NextResponse<ErrorRespons
  * Create an internal server error response
  *
  * @param message - Optional custom message (default: 'Internal server error')
- * @returns NextResponse with 500 status
+ * @returns A Response with 500 status
  */
 export function serverError(
   message: string = 'Internal server error'
-): NextResponse<ErrorResponse> {
+): ApiResponse<ErrorResponse> {
   return errorResponse(message, 500);
 }
 
@@ -247,7 +253,7 @@ export function serverError(
  * Create a created response (201)
  *
  * @param data - The created resource data
- * @returns NextResponse with 201 status
+ * @returns A Response with 201 status
  *
  * @example
  * ```ts
@@ -255,17 +261,17 @@ export function serverError(
  * return created({ character });
  * ```
  */
-export function created<T>(data: T): NextResponse<T> {
-  return NextResponse.json(data, { status: 201 });
+export function created<T>(data: T): ApiResponse<T> {
+  return Response.json(data, { status: 201 });
 }
 
 /**
  * Create a no content response (204)
  *
- * @returns NextResponse with 204 status and no body
+ * @returns A Response with 204 status and no body
  */
-export function noContent(): NextResponse<null> {
-  return new NextResponse(null, { status: 204 });
+export function noContent(): ApiResponse<null> {
+  return new Response(null, { status: 204 });
 }
 
 /**
@@ -280,7 +286,7 @@ export function noContent(): NextResponse<null> {
  *
  * @example
  * ```ts
- * export async function POST(req: NextRequest) {
+ * export async function POST(req: Request) {
  *   return withErrorHandling(async () => {
  *     const body = await req.json();
  *     const data = schema.parse(body);
@@ -291,9 +297,9 @@ export function noContent(): NextResponse<null> {
  * ```
  */
 export async function withErrorHandling(
-  handler: () => Promise<NextResponse>,
+  handler: () => Promise<ApiResponse>,
   errorMessage: string = 'Operation failed'
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
     return await handler();
   } catch (error) {

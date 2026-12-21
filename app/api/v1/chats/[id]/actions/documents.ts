@@ -16,10 +16,9 @@
  * announcements.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { successResponse, badRequest, notFound, serverError, errorResponse } from '@/lib/api/responses';
+import { successResponse, badRequest, notFound, serverError, errorResponse, type ApiResponse } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { DocEditScope } from '@/lib/doc-edit';
 import { resolveCastPool } from '@/lib/mount-index/reach';
@@ -151,7 +150,7 @@ function documentLog(chatId: string): DocumentHttpLog {
 export async function handleRecentDocuments(
   chatId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
     // This chat's own documents (always shown first, in full) plus a window of
     // the most-recently-updated documents from every other chat. Fetching the
@@ -223,7 +222,7 @@ export async function handleAccessibleStores(
   chatId: string,
   { repos, user }: RequestContext,
   opts: { all?: boolean } = {}
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
     const chat = await repos.chats.findById(chatId);
     if (!chat) {
@@ -358,7 +357,7 @@ async function refreshDocumentMode(
 export async function handleOpenDocuments(
   chatId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
     const docs = await repos.chatDocuments.findOpenForChat(chatId);
     const nameOf = await storeNameLookup(repos);
@@ -379,10 +378,10 @@ export async function handleOpenDocuments(
  * Open a document alongside the chat
  */
 export async function handleOpenDocument(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   context: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const data = openDocumentSchema.parse(body);
 
@@ -458,10 +457,10 @@ export async function handleOpenDocument(
  * remaining open set, so it only returns to `normal` once the last one closes.
  */
 export async function handleCloseDocument(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
     const body = await req.json().catch(() => ({}));
     const { chatDocumentId } = closeDocumentSchema.parse(body ?? {});
@@ -489,10 +488,10 @@ export async function handleCloseDocument(
  * Read file content for the document editor
  */
 export async function handleReadDocument(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   context: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const data = readDocumentSchema.parse(body);
 
@@ -519,10 +518,10 @@ export async function handleReadDocument(
  * character participant (its vault); otherwise it is treated as non-existent.
  */
 export async function handleResolveDocument(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   context: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const data = readDocumentSchema.parse(body);
 
@@ -566,10 +565,10 @@ export async function handleResolveDocument(
  * Write file content from the document editor
  */
 export async function handleWriteDocument(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   context: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const data = writeDocumentSchema.parse(body);
 
@@ -620,10 +619,10 @@ export async function handleWriteDocument(
  * within the current directory, not a move.
  */
 export async function handleRenameDocument(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   context: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const data = renameDocumentSchema.parse(body);
 
@@ -722,10 +721,10 @@ export async function handleRenameDocument(
  * Librarian announces the removal so characters present know the file is gone.
  */
 export async function handleDeleteDocument(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   context: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json().catch(() => ({}));
   const { chatDocumentId } = closeDocumentSchema.parse(body ?? {});
 

@@ -45,7 +45,7 @@ let stored: StoredKey[]
 
 function createReq(body: unknown) {
   const url = 'http://localhost/api/v1/api-keys'
-  return { url, nextUrl: new URL(url), method: 'POST', headers: new Headers(), json: async () => body } as any
+  return { url, method: 'POST', headers: new Headers(), json: async () => body } as any
 }
 
 async function store(body: Record<string, unknown>) {

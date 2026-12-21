@@ -24,13 +24,12 @@
  * because they involve a destination mount or are mount-scoped.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import type { RequestContext } from '@/lib/api/middleware/context';
 import { logger } from '@/lib/logger';
-import { badRequest, notFound, successResponse } from '@/lib/api/responses';
+import { badRequest, notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { dispositionFor } from '@/lib/api/content-disposition';
 import { serveStoredBytes } from '@/lib/api/serve-stored-bytes';
 import { storeMountFile } from '@/lib/mount-index/store-file';
@@ -57,7 +56,7 @@ const joinPath = joinMountPath;
 // GET — read file content
 // ============================================================================
 
-async function handleRead(req: NextRequest, id: string, path: string[]): Promise<NextResponse> {
+async function handleRead(req: Request, id: string, path: string[]): Promise<ApiResponse> {
   // Raw (still-encoded) join for error-logging context until we can safely
   // decode; joinPath() may throw FileOpError on malformed encoding.
   let relativePath = path.join('/');
@@ -108,7 +107,7 @@ async function handleRead(req: NextRequest, id: string, path: string[]): Promise
 }
 
 /** `?action=links`: every place this file's content appears, and which are hard-linked to it. */
-async function handleLinks(ctx: RequestContext, id: string, path: string[]): Promise<NextResponse> {
+async function handleLinks(ctx: RequestContext, id: string, path: string[]): Promise<ApiResponse> {
   let relativePath = path.join('/');
   try {
     relativePath = joinPath(path);
@@ -145,7 +144,7 @@ async function handleLinks(ctx: RequestContext, id: string, path: string[]): Pro
 }
 
 /** `?action=render-html`: a `.docx` as HTML for the read-only viewer. */
-async function handleRenderHtml(id: string, path: string[]): Promise<NextResponse> {
+async function handleRenderHtml(id: string, path: string[]): Promise<ApiResponse> {
   let relativePath = path.join('/');
   try {
     relativePath = joinPath(path);
@@ -162,7 +161,7 @@ async function handleRenderHtml(id: string, path: string[]): Promise<NextRespons
 }
 
 export const GET = createContextParamsHandler<Params>(
-  async (req: NextRequest, ctx: RequestContext, { id, path }) =>
+  async (req: Request, ctx: RequestContext, { id, path }) =>
     dispatchAction(
       req,
       API['/api/v1/mount-points/[id]/files/[...path]'].GET,
@@ -187,7 +186,7 @@ const writeBodySchema = z.object({
 
 // No actions on PUT: an unknown `?action=` is a 400 and writes nothing.
 export const PUT = createContextParamsHandler<Params>(
-  async (req: NextRequest, _ctx: RequestContext, { id, path }) => {
+  async (req: Request, _ctx: RequestContext, { id, path }) => {
     // Raw (still-encoded) join for error-logging context until we can safely
     // decode; joinPath() may throw FileOpError on malformed encoding.
     let relativePath = path.join('/');
@@ -277,7 +276,7 @@ export const PUT = createContextParamsHandler<Params>(
 // what uses the file: one in use (a portrait, an override, an attachment) is
 // refused with `FILE_HAS_ASSOCIATIONS` unless `dissociate=true`.
 export const DELETE = createContextParamsHandler<Params>(
-  async (req: NextRequest, { repos }: RequestContext, { id, path }) => {
+  async (req: Request, { repos }: RequestContext, { id, path }) => {
     // Raw (still-encoded) join for error-logging context until we can safely
     // decode; joinPath() may throw FileOpError on malformed encoding.
     let relativePath = path.join('/');
@@ -313,7 +312,7 @@ const patchBodySchema = z
 
 // No actions on PATCH: an unknown `?action=` is a 400 and changes nothing.
 export const PATCH = createContextParamsHandler<Params>(
-  async (req: NextRequest, { repos }: RequestContext, { id, path }) => {
+  async (req: Request, { repos }: RequestContext, { id, path }) => {
     // Raw (still-encoded) join for error-logging context until we can safely
     // decode; joinPath() may throw FileOpError on malformed encoding.
     let relativePath = path.join('/');

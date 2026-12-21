@@ -4,9 +4,8 @@
  * Handles regenerate-title action
  */
 
-import { NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { badRequest, serverError } from '@/lib/api/responses';
+import { badRequest, serverError, type ApiResponse } from '@/lib/api/responses';
 import { getCheapLLMProvider } from '@/lib/llm/cheap-llm';
 import { titleChat, titleHelpChat, extractVisibleConversation } from '@/lib/memory/cheap-llm-tasks';
 import type { RequestContext } from '@/lib/api/middleware';
@@ -23,7 +22,7 @@ export async function handleRegenerateTitle(
   chatId: string,
   chat: ChatMetadata,
   { user, repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
 
     const chatSettings = await getInstanceSettings();
@@ -99,7 +98,7 @@ export async function handleRegenerateTitle(
 
     logger.info('[Chats v1] Title regenerated', { chatId, newTitle, outcome });
 
-    return NextResponse.json({ success: true, title: newTitle });
+    return Response.json({ success: true, title: newTitle });
   } catch (error) {
     logger.error('[Chats v1] Error regenerating title', { chatId }, toError(error));
     return serverError('Failed to regenerate title');

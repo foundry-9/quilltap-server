@@ -8,11 +8,10 @@
  * `run-tool-choices.ts`, which shares `resolveRunCharacter` with this file.)
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { runToolRequestSchema } from '@/lib/api/contract/schemas/chats';
 import { randomUUID } from 'node:crypto';
 import { logger } from '@/lib/logger';
-import { badRequest } from '@/lib/api/responses';
+import { badRequest, type ApiResponse } from '@/lib/api/responses';
 import { executeToolCallWithContext } from '@/lib/chat/tool-executor';
 import type { ToolExecutionContext } from '@/lib/chat/tool-executor';
 import { OPERATOR_TOOL_OFFER } from '@/lib/tools/effects';
@@ -44,10 +43,10 @@ export function resolveRunCharacter<P extends { type?: string | null; isActive?:
  * Execute an arbitrary tool and add result as a message to the chat
  */
 export async function handleRunTool(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   { user, repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const validated = runToolRequestSchema.parse(body);
 
@@ -142,7 +141,7 @@ export async function handleRunTool(
     private: validated.private,
   });
 
-  return NextResponse.json({
+  return Response.json({
     success: true,
     message: toolResultMessage,
     result: {

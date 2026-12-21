@@ -14,14 +14,11 @@
  * usual 400). Built once per process.
  */
 
-import { NextResponse } from 'next/server';
 import packageJson from '@/package.json';
 import { buildApiSchema, type ApiSchema } from '@/lib/api/contract';
 import { serverError } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { createContextFreeHandler } from '@/lib/api/middleware';
-
-export const dynamic = 'force-dynamic';
 
 let built: ApiSchema | null = null;
 
@@ -42,7 +39,7 @@ export const GET = createContextFreeHandler(async () => {
   try {
     const body = apiSchema();
     logger.debug('API schema served', { context: 'api.v1.system.api-schema.GET', hash: body.hash });
-    return NextResponse.json(body);
+    return Response.json(body);
   } catch (error) {
     logger.error(
       'Error building the API schema',

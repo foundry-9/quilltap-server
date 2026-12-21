@@ -11,7 +11,6 @@
  * Handler bodies: `lib/inventory/routes/inventory-route-factory.ts`.
  */
 
-import type { NextRequest } from 'next/server';
 import { createInventoryCollectionHandlers } from '@/lib/inventory/routes/inventory-route-factory';
 import { handleInventoryTransfer } from '@/lib/inventory/routes/transfer';
 import { API } from '@/lib/api/contract';
@@ -31,5 +30,5 @@ const handlers = createInventoryCollectionHandlers({
 
 const noParams = { params: Promise.resolve({} as Record<string, never>) };
 
-export const GET = (req: NextRequest) => handlers.GET(req, noParams);
-export const POST = (req: NextRequest) => handlers.POST(req, noParams);
+export const GET = (req: Request) => handlers.GET(req, noParams);
+export const POST = (req: Request) => handlers.POST(req, noParams);

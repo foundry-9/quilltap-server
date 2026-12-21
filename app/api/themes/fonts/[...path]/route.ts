@@ -11,7 +11,7 @@
  * (`lib/themes/drafts/serve.ts`).
  */
 
-import { NextRequest } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { themeRegistry } from '@/lib/themes/theme-registry';
 import { initializePlugins, isPluginSystemInitialized } from '@/lib/startup/plugin-initialization';
 import { logger } from '@/lib/logger';
@@ -41,7 +41,7 @@ const FONT_MIME_TYPES: Record<string, string> = {
  * @param params - Route parameters containing the font path segments
  */
 export async function GET(
-  request: NextRequest,
+  request: Request,
   { params }: { params: Promise<{ path: string[] }> }
 ) {
   try {
@@ -83,7 +83,7 @@ export async function GET(
     // Find the theme by plugin name
     const allThemes = themeRegistry.getAll();
     const theme = allThemes.find(t => t.pluginName === pluginName);
-    const requestedVersion = request.nextUrl.searchParams.get('v');
+    const requestedVersion = requestUrl(request).searchParams.get('v');
     if (!registryAnswers(theme?.version, requestedVersion)) {
       const draft = await serveDraftThemeFile({
         themeId: pluginName.slice('bundle:'.length),

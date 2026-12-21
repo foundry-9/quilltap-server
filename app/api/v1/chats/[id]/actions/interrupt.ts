@@ -10,9 +10,8 @@
  * stop) wait for the stream to finish putting its partial reply away.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { successResponse } from '@/lib/api/responses';
+import { successResponse, type ApiResponse } from '@/lib/api/responses';
 import { isMultiCharacterChat } from '@/lib/chat/turn-manager';
 import { setHandRaised, stopActiveTurns } from '@/lib/chat/turn-control';
 import { raiseHandSchema } from '@/lib/api/contract/schemas/chats';
@@ -29,7 +28,7 @@ export async function handleStopTurn(
   chatId: string,
   chat: ChatMetadata,
   { repos }: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const pause = chat.chatType !== 'autonomous' && isMultiCharacterChat(chat.participants);
   if (pause && !chat.isPaused) {
     await repos.chats.update(chatId, { isPaused: true });
@@ -52,9 +51,9 @@ export async function handleStopTurn(
  * means nothing was running, so the floor is already the operator's.
  */
 export async function handleRaiseHand(
-  req: NextRequest,
+  req: Request,
   chatId: string,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { raised } = raiseHandSchema.parse(await req.json().catch(() => ({})));
   const streams = setHandRaised(chatId, raised);
   logger.info('[Interrupt] Hand state changed', { chatId, raised, streams });

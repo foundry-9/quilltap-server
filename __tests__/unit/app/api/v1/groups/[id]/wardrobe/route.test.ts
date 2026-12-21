@@ -31,7 +31,7 @@ jest.mock('@/lib/api/middleware', () => ({
   // one, else fall through to the default handler (as the real middleware does).
   withActionDispatch: (_spec: unknown, actions: Record<string, any>, defaultHandler: any) => {
     return async (req: any, ctx: any, params: any) => {
-      const action = req?.nextUrl?.searchParams?.get?.('action') ?? null
+      const action = req?.url ? new URL(req.url).searchParams.get('action') : null
       if (action && actions[action]) return actions[action](req, ctx, params)
       return defaultHandler(req, ctx, params)
     }
@@ -295,7 +295,7 @@ it('DELETE 404s when the writer finds nothing to delete', async () => {
 
 function actionReq(body?: unknown): any {
   return {
-    nextUrl: { searchParams: new URLSearchParams('action=instructions') },
+    url: 'http://localhost/api/test?action=instructions',
     json: async () => body,
   }
 }

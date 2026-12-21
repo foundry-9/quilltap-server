@@ -8,7 +8,6 @@
  *         buildApiSchema in lib/api/contract/index.ts
  */
 
-import { NextRequest } from 'next/server'
 
 import { GET } from '@/app/api/v1/system/api-schema/route'
 import { API, RESOURCES, buildApiSchema, canonicalJson, type ApiSchema, type ApiSchemaOperation } from '@/lib/api/contract'
@@ -63,13 +62,13 @@ function schemaOperations(schema: ApiSchema): Map<string, ApiSchemaOperation> {
 
 describe('GET /api/v1/system/api-schema', () => {
   it('answers buildApiSchema() with the package version', async () => {
-    const res = await GET(new NextRequest(URL_BASE))
+    const res = await GET(new Request(URL_BASE))
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual(JSON.parse(JSON.stringify(buildApiSchema(packageJson.version))))
   })
 
   it('refuses an action, as the registry declares none', async () => {
-    const res = await GET(new NextRequest(`${URL_BASE}?action=zzz`))
+    const res = await GET(new Request(`${URL_BASE}?action=zzz`))
     expect(res.status).toBe(400)
     expect(await res.json()).toEqual({ error: 'Unknown action: zzz', availableActions: [] })
   })

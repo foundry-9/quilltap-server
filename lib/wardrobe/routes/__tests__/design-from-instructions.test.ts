@@ -69,7 +69,7 @@ const ctx = (repos = makeRepos()) => ({ user: { id: USER_ID }, repos }) as never
 
 function req(body: unknown, signal: AbortSignal = new AbortController().signal) {
   const text = JSON.stringify(body)
-  return { nextUrl: new URL('http://localhost/api/v1/wardrobe'), json: async () => body, text: async () => text, signal } as never
+  return { url: 'http://localhost/api/v1/wardrobe', json: async () => body, text: async () => text, signal } as never
 }
 
 const body = (over: Record<string, unknown> = {}) => ({

@@ -6,9 +6,8 @@
  * DELETE /api/v1/projects/[id]?action=reset-state - Reset project state to empty
  */
 
-import { NextResponse } from 'next/server';
 import { exists } from '@/lib/api/middleware';
-import { notFound, successResponse } from '@/lib/api/responses';
+import { notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
 import { createResetStateHandler, createSetStateHandler } from '@/lib/api/state-handlers';
 import { readProjectStoreUnreadableState } from '@/lib/projects/project-store/overlay';
@@ -25,7 +24,7 @@ const STATE_CFG = {
 export async function handleGetState(
   projectId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const project = await repos.projects.findById(projectId);
   if (!exists(project)) {
     return notFound('Project');

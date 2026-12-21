@@ -11,8 +11,6 @@ import { createContextFreeHandler } from '@/lib/api/middleware';
 import { categoryErrorResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 
-export const dynamic = 'force-dynamic';
-
 /** A category answer: `error` is 'Gone', `message` the sentence. */
 function gone() {
   logger.debug('[Pepper Vault v1] Retired endpoint called; answering 410');

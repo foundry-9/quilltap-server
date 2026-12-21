@@ -109,7 +109,7 @@ jest.mock('fs', () => ({
 function postRequest(action: string, body: Record<string, unknown> = {}) {
   return {
     method: 'POST',
-    nextUrl: new URL(`http://localhost/api/v1/system/unlock?action=${action}`),
+    url: `http://localhost/api/v1/system/unlock?action=${action}`,
     json: async () => body,
   } as unknown as Parameters<typeof POST>[0];
 }

@@ -12,6 +12,7 @@ import { badRequest, serverError, successResponse } from '@/lib/api/responses';
 import { listProvidersQuery } from '@/lib/api/contract/schemas/providers';
 import { listProviderFacts } from '@/lib/plugins/provider-catalogue';
 import { toError } from '@/lib/error-utils';
+import { requestUrl } from '@/lib/api/request-url';
 
 // ============================================================================
 // GET Handler
@@ -19,11 +20,11 @@ import { toError } from '@/lib/error-utils';
 
 export const GET = createContextHandler(async (req) => {
   const parsed = listProvidersQuery.safeParse({
-    capability: req.nextUrl.searchParams.get('capability') ?? undefined,
+    capability: requestUrl(req).searchParams.get('capability') ?? undefined,
   });
   if (!parsed.success) {
     logger.debug('[Providers v1] Refused an unknown capability', {
-      capability: req.nextUrl.searchParams.get('capability'),
+      capability: requestUrl(req).searchParams.get('capability'),
     });
     return badRequest('capability must be one of chat, image, embedding or search', parsed.error.issues);
   }

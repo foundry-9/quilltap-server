@@ -13,7 +13,6 @@
  * receive an image) and the one the analysis would use if none is chosen.
  */
 
-import type { NextRequest } from 'next/server'
 import type { RequestContext } from '@/lib/api/middleware'
 import { logger } from '@/lib/logger'
 import { z } from 'zod'
@@ -32,7 +31,7 @@ const analyzeImageSchema = z.object({
 })
 
 /** GET ?action=analyze-image — the vision profiles the dialog may offer. */
-export async function handleAnalyzeImageProfiles(_req: NextRequest, { repos }: RequestContext) {
+export async function handleAnalyzeImageProfiles(_req: Request, { repos }: RequestContext) {
   const [profiles, defaultProfile] = await Promise.all([
     listVisionProfiles(repos),
     // The same resolution the POST uses when no profile is chosen.
@@ -56,7 +55,7 @@ export async function handleAnalyzeImageProfiles(_req: NextRequest, { repos }: R
 }
 
 /** POST ?action=analyze-image — propose wardrobe items from a picture. */
-export async function handleAnalyzeImage(req: NextRequest, { repos, user }: RequestContext) {
+export async function handleAnalyzeImage(req: Request, { repos, user }: RequestContext) {
   const body = await req.json()
   const validated = analyzeImageSchema.parse(body)
 

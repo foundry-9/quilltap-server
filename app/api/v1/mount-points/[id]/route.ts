@@ -21,13 +21,12 @@
  * done to it is `file-ops.ts` / `folder-ops.ts`.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import { withActionDispatch, type ActionHandler } from '@/lib/api/middleware/actions';
 import type { RequestContext } from '@/lib/api/middleware/context';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { badRequest, conflict, notFound, serverError, successResponse } from '@/lib/api/responses';
+import { badRequest, conflict, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { readJsonBody } from '@/lib/api/request-body';
 import { reindexLinks, enqueueEmbeddingJobsScoped } from '@/lib/mount-index/reindex';
 import { copyFile, moveFile, writeFile, deleteFile, linkFile } from '@/lib/mount-index/file-ops';
@@ -74,10 +73,10 @@ type IdParams = { id: string };
  * needs.
  */
 async function parseActionBody<S extends z.ZodType>(
-  req: NextRequest,
+  req: Request,
   schema: S,
   message: string | ((error: z.ZodError) => string),
-): Promise<{ ok: true; data: z.infer<S> } | { ok: false; response: NextResponse }> {
+): Promise<{ ok: true; data: z.infer<S> } | { ok: false; response: ApiResponse }> {
   const parsed = schema.safeParse(await readJsonBody(req, {}));
   if (parsed.success) return { ok: true, data: parsed.data };
   return {
@@ -91,7 +90,7 @@ async function parseActionBody<S extends z.ZodType>(
 // ============================================================================
 
 export const GET = createContextParamsHandler<IdParams>(
-  async (req: NextRequest, { repos }: RequestContext, { id }) => {
+  async (req: Request, { repos }: RequestContext, { id }) => {
     try {
       const mountPoint = await repos.docMountPoints.findById(id);
       if (!mountPoint) {
@@ -122,7 +121,7 @@ export const GET = createContextParamsHandler<IdParams>(
 
 // No actions on PATCH: an unknown `?action=` is a 400, never an update.
 export const PATCH = createContextParamsHandler<IdParams>(
-  async (req: NextRequest, _ctx: RequestContext, { id }) => {
+  async (req: Request, _ctx: RequestContext, { id }) => {
     // A validation failure is the middleware's 400, not a 500 (#166).
     const patch = updateMountPointSchema.parse(await req.json());
     try {
@@ -139,7 +138,7 @@ export const PATCH = createContextParamsHandler<IdParams>(
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<IdParams>(
-  async (_req: NextRequest, _ctx: RequestContext, { id }) => {
+  async (_req: Request, _ctx: RequestContext, { id }) => {
     try {
       await deleteStore(id);
       return successResponse({ message: 'Mount point deleted successfully' });

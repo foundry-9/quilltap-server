@@ -17,10 +17,9 @@
  * there is nobody to send it to. The chat's Concierge state is never changed.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { retryImageSchema } from '@/lib/api/contract/schemas/chats';
 import { logger } from '@/lib/logger';
-import { badRequest, conflict, errorResponse, notFound, successResponse } from '@/lib/api/responses';
+import { badRequest, conflict, errorResponse, notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { executeImageGenerationTool } from '@/lib/tools/handlers/image-generation-handler';
 import { saveToolMessages } from '@/lib/services/chat-message/tool-execution.service';
 import type { GeneratedImage, ToolMessage } from '@/lib/services/chat-message/types';
@@ -60,11 +59,11 @@ function parseToolContent(content: string): StoredToolContent | null {
 }
 
 export async function handleRetryImageUncensored(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   chat: ChatMetadata,
   ctx: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { user, repos } = ctx;
   const parsed = retryImageSchema.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) {

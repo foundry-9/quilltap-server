@@ -26,7 +26,7 @@ const PROFILE = '22222222-2222-4222-8222-222222222222'
 
 function request(body: unknown) {
   const url = 'http://localhost:3000/api/v1/chats'
-  return { url, method: 'POST', nextUrl: new URL(url), headers: new Map(), json: async () => body } as never
+  return { url, method: 'POST', headers: new Map(), json: async () => body } as never
 }
 
 const body = (seat: Record<string, unknown> = {}) => ({

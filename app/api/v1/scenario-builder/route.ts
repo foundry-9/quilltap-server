@@ -11,13 +11,12 @@
  * Design of record: docs/developer/features/complete/scenario-builder.md
  */
 
-import type { NextRequest, NextResponse } from 'next/server'
 import {
   createContextHandler,
   withCollectionActionDispatch,
   type RequestContext,
 } from '@/lib/api/middleware'
-import { badRequest, errorResponse, notFound, successResponse, validationError } from '@/lib/api/responses'
+import { badRequest, errorResponse, notFound, successResponse, validationError, type ApiResponse } from '@/lib/api/responses'
 import { scenarioBuildRequestSchema } from '@/lib/scenario-builder/request-schema'
 import { logger as rootLogger } from '@/lib/logger'
 import {
@@ -33,7 +32,7 @@ import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = rootLogger.child({ context: 'ScenarioBuilder' })
 
-async function handleBuild(req: NextRequest, context: RequestContext): Promise<NextResponse> {
+async function handleBuild(req: Request, context: RequestContext): Promise<ApiResponse> {
   const { user, repos } = context
 
   let raw: unknown
@@ -154,7 +153,7 @@ async function handleBuild(req: NextRequest, context: RequestContext): Promise<N
   })
 }
 
-async function handleCapabilities(_req: NextRequest, context: RequestContext): Promise<NextResponse> {
+async function handleCapabilities(_req: Request, context: RequestContext): Promise<ApiResponse> {
   try {
     const capabilities = await resolveWebCapabilities(context.repos, context.user.id)
     return successResponse(capabilities)

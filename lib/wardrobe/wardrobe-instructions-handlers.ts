@@ -17,9 +17,8 @@
  * @module wardrobe/wardrobe-instructions-handlers
  */
 
-import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { successResponse } from '@/lib/api/responses';
+import { successResponse, type ApiResponse } from '@/lib/api/responses';
 import {
   readWardrobeInstructionsFile,
   writeWardrobeInstructionsFile,
@@ -60,7 +59,7 @@ export async function parseWardrobeInstructionsBody(
 export async function handleReadWardrobeInstructions(
   mountPointId: string | null,
   log?: (info: { present: boolean }) => void,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const instructions = mountPointId ? await readWardrobeInstructionsFile(mountPointId) : null;
   log?.({ present: instructions !== null });
   return successResponse({ instructions });
@@ -76,7 +75,7 @@ export async function handleWriteWardrobeInstructions(
   mountPointId: string,
   body: WardrobeInstructionsWriteBody,
   log?: (info: { cleared: boolean }) => void,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   await writeWardrobeInstructionsFile(mountPointId, body.instructions);
   log?.({ cleared: body.cleared });
   return successResponse({ instructions: body.cleared ? null : body.instructions!.trim() });

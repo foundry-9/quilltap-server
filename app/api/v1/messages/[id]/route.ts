@@ -12,9 +12,9 @@
  * POST /api/v1/messages/[id]?action=reattribute - Re-attribute to different participant
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { createContextParamsHandler, dispatchAction } from '@/lib/api/middleware';
-import { badRequest, notFound, serverError, successResponse, created, validationError } from '@/lib/api/responses';
+import { badRequest, notFound, serverError, successResponse, created, validationError, type ApiResponse } from '@/lib/api/responses';
 import type { MessageDeleteResponse } from '@/lib/api/contract/responses/messages';
 import {
   regenerateMessageAsSwipe,
@@ -114,7 +114,7 @@ function messageEventsOf(result: MessageSearchResult): MessageEvent[] {
  * so it can warn that a model already read the old text and offer to
  * regenerate the memories that text formed.
  */
-async function handleEditImpact(repos: any, messageId: string): Promise<NextResponse> {
+async function handleEditImpact(repos: any, messageId: string): Promise<ApiResponse> {
   const result = await findMessageInUserChats(repos, messageId);
   if (!result) {
     return notFound('Message');
@@ -206,7 +206,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
   async (req, { repos }, { id: messageId }) => {
     try {
       // Parse query params for memory handling
-      const { searchParams } = req.nextUrl;
+      const { searchParams } = requestUrl(req);
       const rawMemoryAction = searchParams.get('memoryAction');
       const parsedMemoryAction = rawMemoryAction === null ? null : MemoryCascadeActionEnum.safeParse(rawMemoryAction);
       if (parsedMemoryAction && !parsedMemoryAction.success) {
@@ -310,10 +310,10 @@ export const POST = createContextParamsHandler<{ id: string }>(
 // =============================================================================
 
 async function handleSwipeAction(
-  req: NextRequest,
+  req: Request,
   { user, repos }: { user: { id: string }; repos: any },
   messageId: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   // An empty body is "no swipeIndex" (regenerate); a body that is present but
   // not JSON is a 400 from the middleware, never a regeneration (#220).
   const body = await readJsonBody(req, {});
@@ -332,7 +332,7 @@ async function handleSwipeAction(
 
   // Otherwise, generate a new swipe. `stream=1` narrates it as it happens —
   // the Salon shows the re-roll arriving in place of the line being replaced.
-  const wantsStream = req.nextUrl.searchParams.get('stream') === '1';
+  const wantsStream = requestUrl(req).searchParams.get('stream') === '1';
   return wantsStream
     ? handleGenerateSwipeStreaming(repos, user.id, messageId)
     : handleGenerateSwipe(repos, user.id, messageId);
@@ -348,7 +348,7 @@ async function resolveSwipeTarget(
   messageId: string
 ): Promise<
   | { ok: true; result: MessageSearchResult }
-  | { ok: false; response: NextResponse }
+  | { ok: false; response: ApiResponse }
 > {
   const result = await findMessageInUserChats(repos, messageId);
   if (!result) {
@@ -384,7 +384,7 @@ async function handleGenerateSwipeStreaming(
   repos: any,
   userId: string,
   messageId: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const target = await resolveSwipeTarget(repos, messageId);
   if (!target.ok) return target.response;
   const { result } = target;
@@ -408,7 +408,7 @@ async function handleGenerateSwipe(
   repos: any,
   userId: string,
   messageId: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const target = await resolveSwipeTarget(repos, messageId);
   if (!target.ok) return target.response;
   const { result } = target;
@@ -445,7 +445,7 @@ async function handleSwitchSwipe(
   repos: any,
   messageId: string,
   swipeIndex: number
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const result = await findMessageInUserChats(repos, messageId);
   if (!result) {
     return notFound('Message');
@@ -471,10 +471,10 @@ async function handleSwitchSwipe(
 }
 
 async function handleReattributeAction(
-  req: NextRequest,
+  req: Request,
   { repos }: { user: { id: string }; repos: any },
   messageId: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const { newParticipantId } = reattributeActionSchema.parse(body);
   const result = await findMessageInUserChats(repos, messageId);

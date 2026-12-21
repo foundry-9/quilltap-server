@@ -32,7 +32,6 @@ import {
   generateAtlasEntryImage,
 } from '@/lib/atlas/item-image-generation';
 import { atlasErrorResponse } from '@/lib/atlas/routes/responses';
-import type { NextRequest } from 'next/server';
 import { createItemImagesRoute } from '@/lib/mount-index/item-images-route';
 import { API } from '@/lib/api/contract';
 
@@ -69,5 +68,5 @@ const route = createItemImagesRoute<AtlasEntryHome>({
 type EntryParams = { params: Promise<{ entryId: string }> };
 const asItem = ({ params }: EntryParams) => ({ params: params.then(({ entryId }) => ({ itemId: entryId })) });
 
-export const GET = (req: NextRequest, ctx: EntryParams) => route.GET(req, asItem(ctx));
-export const POST = (req: NextRequest, ctx: EntryParams) => route.POST(req, asItem(ctx));
+export const GET = (req: Request, ctx: EntryParams) => route.GET(req, asItem(ctx));
+export const POST = (req: Request, ctx: EntryParams) => route.POST(req, asItem(ctx));

@@ -6,11 +6,10 @@
  * DELETE /api/v1/chats/[id]?action=stop-impersonate - Stop impersonating a participant
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { handleRemoveSceneClose } from '@/lib/scene-close/routes/scene-close-actions';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
-import { notFound, serverError, successResponse } from '@/lib/api/responses';
+import { notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { handleResetState, handleStopImpersonate } from '../actions';
 import type { RequestContext } from '@/lib/api/middleware';
 import { cancelHeldAvatarRefreshes } from '@/lib/background-jobs/queue-service';
@@ -21,10 +20,10 @@ import { toError } from '@/lib/error-utils';
  * DELETE handler for removing a chat
  */
 export async function handleDelete(
-  req: NextRequest,
+  req: Request,
   ctx: RequestContext,
   chatId: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { repos } = ctx;
 
   // The fallback deletes the whole chat, so an unknown action must be a 400
@@ -49,7 +48,7 @@ export async function handleDelete(
   );
 }
 
-async function handleDeleteChat(chatId: string, { repos }: RequestContext): Promise<NextResponse> {
+async function handleDeleteChat(chatId: string, { repos }: RequestContext): Promise<ApiResponse> {
   try {
     const existingChat = await repos.chats.findById(chatId);
     if (!existingChat) {

@@ -15,8 +15,6 @@ import { logger } from '@/lib/logger';
 import { successResponse, serverError, messageResponse } from '@/lib/api/responses';
 import { createContextFreeHandler } from '@/lib/api/middleware';
 
-export const dynamic = 'force-dynamic';
-
 /**
  * GET /api/v1/system/migration-warnings
  *

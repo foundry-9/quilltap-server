@@ -6,7 +6,6 @@
  *   POST ?action=import-execute  - run the import (multipart `file` + `options`, or JSON `{ exportData, options }`)
  */
 
-import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import type { RequestContext } from '@/lib/api/middleware';
 import { badRequest, serverError, successResponse } from '@/lib/api/responses';
@@ -73,7 +72,7 @@ const MAX_LEGACY_IMPORT_BYTES = 450 * 1024 * 1024;
 /**
  * Load a `.qtap` upload as a `QuilltapExport`, detecting streaming NDJSON vs
  * legacy monolithic JSON transparently. `input` may be either a `File`
- * (multipart upload) or a `NextRequest` whose body is the raw `.qtap` bytes.
+ * (multipart upload) or a `Request` whose body is the raw `.qtap` bytes.
  */
 async function loadQtapFromUpload(
   input: { stream(): ReadableStream<Uint8Array> } | ReadableStream<Uint8Array>
@@ -120,7 +119,7 @@ function validateExportFile(data: unknown): boolean {
 // Handlers
 // ============================================================================
 
-export async function handleImportPreview(req: NextRequest, context: RequestContext) {
+export async function handleImportPreview(req: Request, context: RequestContext) {
   const { user } = context;
 
   try {
@@ -179,7 +178,7 @@ export async function handleImportPreview(req: NextRequest, context: RequestCont
   }
 }
 
-export async function handleImportExecute(req: NextRequest, context: RequestContext) {
+export async function handleImportExecute(req: Request, context: RequestContext) {
   const { user } = context;
 
   try {

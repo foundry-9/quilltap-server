@@ -19,7 +19,7 @@ import { createMockRepositoryContainer, setupAuthMocks } from '../lib/fixtures/m
 const mockRepos = createMockRepositoryContainer() as any
 
 function req(url: string, method = 'GET') {
-  return { url, nextUrl: new URL(url), method, headers: new Headers(), json: async () => ({}) } as any
+  return { url, method, headers: new Headers(), json: async () => ({}) } as any
 }
 
 beforeEach(() => {

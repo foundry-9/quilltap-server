@@ -127,7 +127,7 @@ function oldPage(chats: FixtureChat[], messagesOf: Map<string, FixtureMessage[]>
 
 function chatsRequest(query: string): any {
   const url = `http://localhost/api/v1/characters/${CHARACTER.id}?action=chats${query}`
-  return { url, nextUrl: new URL(url) }
+  return { url }
 }
 
 describe('GET /api/v1/characters/[id]?action=chats (#523)', () => {

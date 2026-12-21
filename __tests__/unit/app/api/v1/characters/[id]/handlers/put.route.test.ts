@@ -21,10 +21,6 @@ jest.mock('next/cache', () => ({
   revalidatePath: jest.fn(),
 }))
 
-jest.mock('next/server', () => ({
-  NextResponse: { json: (body: any) => ({ __kind: 'json', body }) },
-}))
-
 jest.mock('@/lib/api/middleware', () => ({
   exists: (entity: unknown) => entity != null,
 }))

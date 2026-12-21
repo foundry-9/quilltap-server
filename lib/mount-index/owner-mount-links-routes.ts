@@ -20,7 +20,7 @@
  * @module mount-index/owner-mount-links-routes
  */
 
-import type { NextRequest } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { badRequest, created, notFound, successResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
@@ -47,8 +47,8 @@ export interface MountLinkOwnerConfig {
  * The store to unlink: `?mountPointId=`, or — for one release — the JSON body
  * the route used to take.
  */
-async function readUnlinkTarget(req: NextRequest, label: string, ownerId: string): Promise<string> {
-  const fromQuery = req.nextUrl.searchParams.get('mountPointId');
+async function readUnlinkTarget(req: Request, label: string, ownerId: string): Promise<string> {
+  const fromQuery = requestUrl(req).searchParams.get('mountPointId');
   if (fromQuery !== null) {
     return linkMountPointSchema.parse({ mountPointId: fromQuery }).mountPointId;
   }
@@ -63,7 +63,7 @@ export function createOwnerMountLinkRoutes(config: MountLinkOwnerConfig) {
   const log = logger.child({ module: `${label.toLowerCase()}-mount-points` });
 
   const GET = createContextParamsHandler<{ id: string }>(
-    async (_req: NextRequest, { repos }: RequestContext, { id }) => {
+    async (_req: Request, { repos }: RequestContext, { id }) => {
       const owner = await config.findOwner(repos, id);
       if (!owner) return notFound(label);
 
@@ -82,7 +82,7 @@ export function createOwnerMountLinkRoutes(config: MountLinkOwnerConfig) {
   );
 
   const POST = createContextParamsHandler<{ id: string }>(
-    async (req: NextRequest, { repos }: RequestContext, { id }) => {
+    async (req: Request, { repos }: RequestContext, { id }) => {
       const owner = await config.findOwner(repos, id);
       if (!owner) return notFound(label);
 
@@ -100,7 +100,7 @@ export function createOwnerMountLinkRoutes(config: MountLinkOwnerConfig) {
 
   // No actions on DELETE: an `?action=` is the request wrapper's 400, never a deletion.
   const DELETE = createContextParamsHandler<{ id: string }>(
-    async (req: NextRequest, { repos }: RequestContext, { id }) => {
+    async (req: Request, { repos }: RequestContext, { id }) => {
       const owner = await config.findOwner(repos, id);
       if (!owner) return notFound(label);
 

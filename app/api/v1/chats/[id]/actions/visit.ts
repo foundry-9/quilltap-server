@@ -17,8 +17,7 @@
  * Each step is idempotent and warn-only, so a visit never fails the Salon.
  */
 
-import { NextResponse } from 'next/server';
-import { successResponse } from '@/lib/api/responses';
+import { successResponse, type ApiResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { maybeEnqueueColdChunkReembed } from '@/lib/scriptorium/cold-chunk-reembed';
 import { reconcileTerminalSessionsForChat } from '@/lib/terminal/reconcile';
@@ -29,7 +28,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 export async function handleVisit(
   chatId: string,
   chat: ChatMetadata,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   maybeEnqueueColdChunkReembed(chatId).catch((error) => {
     logger.warn('[Chats v1] Cold-chunk re-embed check failed — continuing', {
       chatId,

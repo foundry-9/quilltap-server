@@ -19,9 +19,9 @@
  *   `quilltap dev memory-diff` developer tool.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { logger } from '@/lib/logger';
-import { badRequest, successResponse } from '@/lib/api/responses';
+import { badRequest, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { enqueueMemoryExtractionBatch, enqueueMemoryRegenerateChat, ensureProcessorRunning } from '@/lib/background-jobs';
 import {
   buildExtractionContext,
@@ -51,7 +51,7 @@ async function prepareExtraction(
   ctx: RequestContext,
 ): Promise<
   | { ok: true; connectionProfileId: string; turns: ReturnType<typeof listExtractionTurns> }
-  | { ok: false; response: NextResponse }
+  | { ok: false; response: ApiResponse }
 > {
   const connectionProfileId = await resolveExtractionProfileId(chat, ctx);
   if (!connectionProfileId) {
@@ -87,11 +87,11 @@ async function prepareExtraction(
  * MEMORY_REGENERATE_CHAT, so a delete can never land without its rebuild.
  */
 export async function handleReextractMemories(
-  _req: NextRequest,
+  _req: Request,
   chatId: string,
   chat: ChatMetadata,
   ctx: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const prepared = await prepareExtraction(chatId, chat, ctx);
   if (!prepared.ok) return prepared.response;
 
@@ -126,11 +126,11 @@ export async function handleReextractMemories(
  * still accepted by the schema but ignored here.
  */
 export async function handleQueueMemories(
-  _req: NextRequest,
+  _req: Request,
   chatId: string,
   chat: ChatMetadata,
   ctx: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const prepared = await prepareExtraction(chatId, chat, ctx);
   if (!prepared.ok) return prepared.response;
   const { connectionProfileId, turns: batchEntries } = prepared;
@@ -179,11 +179,11 @@ export async function handleQueueMemories(
  * Quilltap is single-user per instance and this is a developer tool.
  */
 export async function handleExtractMemoriesDryRun(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   chat: ChatMetadata,
   ctx: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { user } = ctx;
   const connectionProfileId = await resolveExtractionProfileId(chat, ctx);
 
@@ -195,7 +195,7 @@ export async function handleExtractMemoriesDryRun(
   // speedup against cloud providers without crushing a local Ollama. Cap
   // at 32 to keep the cheap-LLM provider from drowning even when the user
   // explicitly asks for more.
-  const concurrencyParam = req.nextUrl.searchParams.get('concurrency');
+  const concurrencyParam = requestUrl(req).searchParams.get('concurrency');
   let concurrency = 4;
   if (concurrencyParam !== null) {
     const parsed = Number.parseInt(concurrencyParam, 10);
@@ -309,7 +309,7 @@ export async function handleExtractMemoriesDryRun(
     },
   });
 
-  return new NextResponse(stream, {
+  return new Response(stream, {
     status: 200,
     headers: {
       'Content-Type': 'application/x-ndjson; charset=utf-8',

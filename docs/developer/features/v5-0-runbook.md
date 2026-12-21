@@ -58,13 +58,13 @@ Stage 3 needs only V4. It may start as soon as stage 1 is done and run beside st
 |---|---|---|---|---|
 | R0.1 | **The version.** `scripts/update_version.sh --set 5.0.0-dev.0`; the changelog's section heading becomes `5.0-dev` with the 4.21-dev entries kept under it. The first commit of the port. | — | `H` | 2026-12-21, d53551c42 |
 | R0.2 | **The freeze.** D16 becomes a rule in CLAUDE.md ("Rules for every task") and `docs/developer/rules/frontend.md`. [§9](#9-the-react-drift-list) opens. A check in `npm run lint` (`scripts/check-react-freeze.mjs`) fails when the working tree or the last commit touches `components/`, `hooks/`, `lib/hooks/` or non-API `app/` without a new line in §9. (The roadmap and #710's spec were updated when this set was written.) | R0.1 | `B` | 2026-12-21, 1b08d2c0b |
-| R0.3 | **The donor.** `scripts/fetch-donor.sh` clones `foundry-9/quilltap-v5` at `c456013d8` into `.donor/`, which is added to `.gitignore`. Proof: it runs in a cloud session. If the session cannot reach the repository, stop: the owner decides between allowing it and committing the donor's `apps/web/src` under a folder that lint and the builds ignore. | R0.1 | `H` | 2026-12-21, the commit ending `(R0.3)`: the script, proved in the owner's checkout. The cloud-session proof is open ([log](#10-log)). |
+| R0.3 | **The donor.** `scripts/fetch-donor.sh` clones `foundry-9/quilltap-v5` at `c456013d8` into `.donor/`, which is added to `.gitignore`. Proof: it runs in a cloud session. If the session cannot reach the repository, stop: the owner decides between allowing it and committing the donor's `apps/web/src` under a folder that lint and the builds ignore. | R0.1 | `H` | 2026-12-21, 4dd59eaa5: the script, proved in the owner's checkout. The cloud-session proof is open ([log](#10-log)). |
 
 ### Stage 1 — The server leaves Next
 
 | Row | What | Needs | Flags | Done |
 |---|---|---|---|---|
-| V1 | Web-standard handlers | R0.2 | `n` | |
+| V1 | Web-standard handlers | R0.2 | `n` | 2026-12-21, the commit ending `(V1)` |
 | V2 | The router and the bridge, not yet wired | V1 | `n` | |
 | V3 | The flip: `app/api` moves to `server/routes`; the server answers `/api` itself; `proxy.ts` goes | V2 | `B` `!` | |
 | V4 | Start-up moves out of `instrumentation.ts` | V3 | `!` | |
@@ -203,3 +203,4 @@ Opened by R0.2. One line for every change to `components/`, `hooks/`, `lib/hooks
 - 2026-12-21: the set was written. Seventeen decisions from the owner are in [the index](v5-0.md#decisions).
 - 2026-12-21: stage 0 checkpoint. As written. Standing instruction from the owner for stage 0: commit each row once its checks pass.
 - 2026-12-21: R0.3 landed with its proof run in the owner's checkout only: `scripts/fetch-donor.sh` fetched the donor over HTTPS, and lint, tsc and both Jest configurations skip `.donor/`. **Waiting on the owner:** the cloud-session proof. The donor repository is private, and a cloud session starts from the pushed `main`, so it cannot run until the owner pushes `main` and a cloud session is given access to `foundry-9/quilltap-v5`. It must pass before A1 starts in a cloud session or any lane starts; if a cloud session cannot be given access, the owner chooses whether to commit the donor's `apps/web/src` (§6). Stages 1 and 2 do not need it.
+- 2026-12-21: stage 1 checkpoint. As written: all five choices of §8 stand. Standing instruction from the owner for stage 1: commit each row once its checks pass. V3 and V4 are flagged `!` and still wait for the owner's look at the diff.

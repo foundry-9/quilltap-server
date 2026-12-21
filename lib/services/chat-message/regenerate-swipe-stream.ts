@@ -13,7 +13,6 @@
  * @module services/chat-message/regenerate-swipe-stream
  */
 
-import type { NextResponse } from 'next/server'
 import { logger } from '@/lib/logger'
 import { regenerateMessageAsSwipe, type RegenerateSwipeOptions } from './regenerate-swipe.service'
 import {
@@ -31,7 +30,7 @@ import { getErrorMessage, toError } from '@/lib/error-utils'
 export function streamSwipeRegeneration(
   options: Omit<RegenerateSwipeOptions, 'onProgress'>,
   logContext: string,
-): NextResponse {
+): Response {
   const encoder = new TextEncoder()
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {

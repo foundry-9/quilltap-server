@@ -7,7 +7,6 @@
  */
 
 import type { ToolPlugin } from '@quilltap/plugin-sdk';
-import { NextRequest } from 'next/server';
 import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory';
 import { getServerSession } from '@/lib/auth/session';
 import { toolRegistry } from '@/lib/plugins/tool-registry';
@@ -90,7 +89,7 @@ describe('GET /api/v1/plugins/[name]?action=get-config answers the same configur
     setupAuthMocks(jest.mocked(getServerSession) as never, repos, { id: 'user-1', email: 'a@example.com', name: 'Ada' });
 
     const res = await pluginGet(
-      new NextRequest('http://localhost:3000/api/v1/plugins/qtap-plugin-almanac?action=get-config'),
+      new Request('http://localhost:3000/api/v1/plugins/qtap-plugin-almanac?action=get-config'),
       { params: Promise.resolve({ name: 'qtap-plugin-almanac' }) } as never,
     );
 

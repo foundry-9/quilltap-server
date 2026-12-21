@@ -43,7 +43,7 @@ const getSettings = getBrahmaConsoleSettings as jest.MockedFunction<typeof getBr
 const setSettings = setBrahmaConsoleSettings as jest.MockedFunction<typeof setBrahmaConsoleSettings>;
 
 function req(body?: unknown) {
-  return { nextUrl: new URL('http://localhost/api/v1/settings/x'), json: async () => body } as never;
+  return { url: 'http://localhost/api/v1/settings/x', json: async () => body } as never;
 }
 
 beforeEach(() => {
@@ -147,14 +147,14 @@ describe('PUT', () => {
   it('leaves a malformed request body to the middleware, which answers 400', async () => {
     // The body is read outside the handler's own catch, so the parse error is
     // not turned into a 500 here.
-    const bad = { nextUrl: new URL('http://localhost/api/v1/settings/x'), json: async () => { throw new SyntaxError('bad json'); } };
+    const bad = { url: 'http://localhost/api/v1/settings/x', json: async () => { throw new SyntaxError('bad json'); } };
     await expect(PUT(bad as never)).rejects.toThrow('bad json');
     expect(setSettings).not.toHaveBeenCalled();
   });
 
   it('refuses an unknown ?action= without writing', async () => {
     const url = 'http://localhost/api/v1/settings/brahma-console?action=typo';
-    const res = await PUT({ url, method: 'PUT', nextUrl: new URL(url), json: async () => ({}) } as never);
+    const res = await PUT({ url, method: 'PUT', json: async () => ({}) } as never);
     expect(res.status).toBe(400);
     expect(setSettings).not.toHaveBeenCalled();
   });

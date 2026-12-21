@@ -4,9 +4,8 @@
  * Handles bulk-reattribute action
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { badRequest } from '@/lib/api/responses';
+import { badRequest, type ApiResponse } from '@/lib/api/responses';
 import { retireMemories } from '@/lib/memory/retire';
 import { bulkReattributeSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
@@ -17,11 +16,11 @@ import { getErrorMessage } from '@/lib/error-utils';
  * Bulk re-attribute messages from one participant to another
  */
 export async function handleBulkReattribute(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   chat: ChatMetadata,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const validatedData = bulkReattributeSchema.parse(body);
   const { sourceParticipantId, targetParticipantId, roleFilter } = validatedData;
@@ -60,7 +59,7 @@ export async function handleBulkReattribute(
   });
 
   if (affectedMessages.length === 0) {
-    return NextResponse.json({
+    return Response.json({
       success: true,
       messagesUpdated: 0,
       memoriesDeleted: 0,
@@ -125,7 +124,7 @@ export async function handleBulkReattribute(
     memoriesDeleted,
   });
 
-  return NextResponse.json({
+  return Response.json({
     success: true,
     messagesUpdated,
     memoriesDeleted,

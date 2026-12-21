@@ -32,7 +32,6 @@ jest.mock('@/lib/mount-index/database-store', () => ({
   },
 }))
 
-import { NextRequest } from 'next/server'
 import { handleAddFile, handleRemoveFile } from '@/app/api/v1/projects/[id]/actions/files'
 import { getProjectDocumentStore } from '@/lib/file-storage/project-store-bridge'
 import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge'
@@ -72,7 +71,7 @@ function makeCtx(linkStore: string) {
 }
 
 const jsonReq = (method: string) =>
-  new NextRequest(`http://localhost/api/v1/projects/${PROJECT_ID}`, {
+  new Request(`http://localhost/api/v1/projects/${PROJECT_ID}`, {
     method,
     body: JSON.stringify({ linkId: 'link-1' }),
     headers: { 'content-type': 'application/json' },

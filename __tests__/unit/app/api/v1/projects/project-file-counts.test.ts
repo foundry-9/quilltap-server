@@ -48,7 +48,7 @@ beforeEach(() => {
 
 describe('project file counts (refactor 4.17 Phase 8 part 2)', () => {
   it('the list counts each project\'s files as its Files card does, in one read', async () => {
-    const res = (await GET({ nextUrl: new URL('http://localhost/api/v1/projects') } as never)) as Response
+    const res = (await GET({ url: 'http://localhost/api/v1/projects' } as never)) as Response
     const body = await res.json()
 
     expect(findProjectFileStats).toHaveBeenCalledTimes(1)

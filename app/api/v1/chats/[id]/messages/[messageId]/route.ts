@@ -16,7 +16,7 @@
  *     `locked` / `no-understudy` when it cannot be done.
  */
 
-import { NextRequest } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { withActionDispatch } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
@@ -50,7 +50,7 @@ import { getErrorMessage, toError } from '@/lib/error-utils';
  * Sets all dangerFlags entries to userOverridden: true
  */
 async function handleOverrideDangerFlag(
-  _req: NextRequest,
+  _req: Request,
   { repos }: RequestContext,
   { id, messageId }: { id: string; messageId: string }
 ) {
@@ -106,7 +106,7 @@ async function handleOverrideDangerFlag(
  * a normal turn would.
  */
 async function handleResolveExternalTurn(
-  req: NextRequest,
+  req: Request,
   { user, repos }: RequestContext,
   { id, messageId }: { id: string; messageId: string }
 ) {
@@ -245,7 +245,7 @@ async function handleResolveExternalTurn(
  * to abort this one.
  */
 async function handleCancelExternalTurn(
-  _req: NextRequest,
+  _req: Request,
   { repos }: RequestContext,
   { id, messageId }: { id: string; messageId: string }
 ) {
@@ -290,7 +290,7 @@ async function handleCancelExternalTurn(
  * album, a linked document store, or Quilltap General).
  */
 async function handleSaveImage(
-  req: NextRequest,
+  req: Request,
   { user, repos }: RequestContext,
   { id, messageId }: { id: string; messageId: string }
 ) {
@@ -376,7 +376,7 @@ async function handleSaveImage(
  * responder's own profile. The chat's Concierge state is not touched.
  */
 async function handleRetryUncensored(
-  req: NextRequest,
+  req: Request,
   { user, repos }: RequestContext,
   { id, messageId }: { id: string; messageId: string }
 ) {
@@ -435,7 +435,7 @@ async function handleRetryUncensored(
     understudyName: understudy.profile.name,
   });
 
-  if (req.nextUrl?.searchParams.get('stream') === '1') {
+  if (requestUrl(req).searchParams.get('stream') === '1') {
     return streamSwipeRegeneration(options, '[DangerousContent] Uncensored retry:');
   }
 

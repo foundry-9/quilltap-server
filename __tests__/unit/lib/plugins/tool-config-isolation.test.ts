@@ -179,8 +179,8 @@ describe('the tool list hands each plugin only its own settings', () => {
     jest.mocked(getRepositoriesSafe).mockResolvedValue(repos as never);
     setupAuthMocks(jest.mocked(getServerSession) as never, repos);
 
-    const nextUrl = new URL('http://localhost/api/v1/tools?includeSchemas=true');
-    const res = await listTools({ url: nextUrl.toString(), nextUrl, method: 'GET', headers: new Headers() } as never);
+    const toolsUrl = new URL('http://localhost/api/v1/tools?includeSchemas=true');
+    const res = await listTools({ url: toolsUrl.toString(), method: 'GET', headers: new Headers() } as never);
     const data = await res.json();
 
     expect(res.status).toBe(200);

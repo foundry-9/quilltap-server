@@ -7,9 +7,8 @@
  * operator-only calls on the operator's own instance).
  */
 
-import type { NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { errorResponse, serverError } from '@/lib/api/responses';
+import { errorResponse, serverError, type ApiResponse } from '@/lib/api/responses';
 import { StoreAdminError, type StoreAdminErrorCode } from '@/lib/mount-index/store-admin';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 
@@ -32,7 +31,7 @@ export function storeAdminFailure(
   err: unknown,
   label: string,
   ctx: Record<string, unknown>
-): NextResponse {
+): ApiResponse {
   if (err instanceof StoreAdminError) {
     logger.debug(`[Mount Points v1] Refused to ${label}`, { ...ctx, code: err.code });
     return errorResponse(err.message, STATUS[err.code], { code: err.code });

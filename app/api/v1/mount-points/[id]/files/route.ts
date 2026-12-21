@@ -8,7 +8,6 @@
  * its content), and every folder path (empty ones included).
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import type { RequestContext } from '@/lib/api/middleware/context';
 import { logger } from '@/lib/logger';
@@ -21,7 +20,7 @@ import { toError } from '@/lib/error-utils';
 // ============================================================================
 
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { repos }: RequestContext, { id }) => {
+  async (req: Request, { repos }: RequestContext, { id }) => {
     try {
 
       const mountPoint = await repos.docMountPoints.findById(id);
@@ -60,7 +59,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
         folders: folders.length,
       });
 
-      return NextResponse.json({ files, folders });
+      return Response.json({ files, folders });
     } catch (error) {
       logger.error('[Mount Points v1] Error listing files for mount point', { mountPointId: id }, toError(error));
       return serverError('Failed to list files for mount point');

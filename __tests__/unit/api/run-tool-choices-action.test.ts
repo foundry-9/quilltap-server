@@ -13,7 +13,6 @@ jest.mock('@/lib/logger', () => {
 jest.mock('@/lib/chat/tool-executor', () => ({ executeToolCallWithContext: jest.fn() }))
 jest.mock('@/lib/tools/operator-form/resolve', () => ({ resolveToolFormChoices: jest.fn() }))
 
-import { NextRequest } from 'next/server'
 import { handleRunToolChoices } from '@/app/api/v1/chats/[id]/actions/run-tool-choices'
 import { resolveRunCharacter } from '@/app/api/v1/chats/[id]/actions/run-tool'
 import { resolveToolFormChoices } from '@/lib/tools/operator-form/resolve'
@@ -37,7 +36,7 @@ function ctxFor(found: unknown = chat): RequestContext {
   } as unknown as RequestContext
 }
 
-const req = (query: string) => new NextRequest(`http://localhost:3000/api/v1/chats/chat-1?action=run-tool-choices${query}`)
+const req = (query: string) => new Request(`http://localhost:3000/api/v1/chats/chat-1?action=run-tool-choices${query}`)
 
 beforeEach(() => {
   resolver.mockReset()

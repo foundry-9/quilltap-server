@@ -7,10 +7,9 @@
 import { handleOpenChat } from '../actions/open';
 import { handleVisit } from '../actions/visit';
 import { TURN_ACTION_KINDS } from '../actions/turn';
-import { NextRequest, NextResponse } from 'next/server';
 import { handleSceneClose, handleSceneCloseDismissBefore, handleSceneCloseDraft, handleSceneCloseStanding } from '@/lib/scene-close/routes/scene-close-actions';
 import { dispatchAction } from '@/lib/api/middleware/actions';
-import { notFound } from '@/lib/api/responses';
+import { notFound, type ApiResponse } from '@/lib/api/responses';
 import { handleDisguise } from '../actions/disguise';
 import {
   handleAddTag,
@@ -79,10 +78,10 @@ import { API } from '@/lib/api/contract';
  * POST handler with action dispatch
  */
 export async function handlePost(
-  req: NextRequest,
+  req: Request,
   ctx: RequestContext,
   chatId: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { repos } = ctx;
 
   // Verify ownership first
@@ -101,7 +100,7 @@ export async function handlePost(
     'set-active-speaker': () => handleSetActiveSpeaker(req, chatId, chat, ctx),
     ...(Object.fromEntries(
       Object.entries(TURN_ACTION_KINDS).map(([action, kind]) => [action, () => handleTurnAction(req, chatId, chat, ctx, kind)]),
-    ) as Record<keyof typeof TURN_ACTION_KINDS, () => Promise<NextResponse>>),
+    ) as Record<keyof typeof TURN_ACTION_KINDS, () => Promise<ApiResponse>>),
     'stop-turn': () => handleStopTurn(chatId, chat, ctx),
     'raise-hand': () => handleRaiseHand(req, chatId),
     'add-participant': () => handleAddParticipantAction(req, chatId, chat, ctx),

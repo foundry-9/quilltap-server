@@ -49,14 +49,13 @@ jest.mock('@/lib/disguises/item-images', () => {
   }
 })
 
-import { NextRequest } from 'next/server'
 import { addCharacter, getFakeRepos, pathsIn, resetStore, state, GENERAL_MP, PROJECT_MP } from '@/__tests__/helpers/inventory-fake-store'
 import { ensureOwnerOfficialStore } from '@/lib/mount-index/ensure-owner-store'
 import { createDisguiseCollectionHandlers, createDisguiseItemHandlers } from '@/lib/disguises/routes/disguise-route-factory'
 import { handleDisguiseTransfer } from '@/lib/disguises/routes/transfer'
 import { disguiseCollectionRoute, disguiseItemRoute } from '@/lib/api/contract/families/disguises'
 
-type Handler = (req: NextRequest, ctx: unknown, params: unknown) => Promise<Response>
+type Handler = (req: Request, ctx: unknown, params: unknown) => Promise<Response>
 const project = createDisguiseCollectionHandlers<{ id: string }>({ contract: disguiseCollectionRoute(), scope: 'project', paramsToId: ({ id }) => id, logTag: '[t]', logIdKey: 'projectId' }) as unknown as Record<'GET' | 'POST', Handler>
 const projectItem = createDisguiseItemHandlers<{ id: string; disguiseId: string }>({ contract: disguiseItemRoute(), scope: 'project', paramsToId: ({ id }) => id, logTag: '[t]', logIdKey: 'projectId' }) as unknown as Record<'GET' | 'PUT' | 'DELETE', Handler>
 const character = createDisguiseCollectionHandlers({ contract: disguiseCollectionRoute({ get: ['reach'] }), scope: 'character', paramsToId: ({ id }: { id: string }) => id, logTag: '[t]', logIdKey: 'characterId' }) as unknown as Record<'GET' | 'POST', Handler>
@@ -70,7 +69,7 @@ const ctx = () => {
   return { user: { id: 'user-1', name: 'Op' }, repos }
 }
 const req = (url: string, method = 'GET', body?: unknown) =>
-  new NextRequest(`http://localhost${url}`, { method, ...(body !== undefined && { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }) })
+  new Request(`http://localhost${url}`, { method, ...(body !== undefined && { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }) })
 const json = async (res: Response) => ({ status: res.status, body: await res.json() })
 
 beforeEach(() => {

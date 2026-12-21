@@ -7,7 +7,7 @@
  *   (`profileId` names an image profile; a connection profile id is refused)
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { createContextHandler } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { uploadImage, importImageFromUrl } from '@/lib/images';
@@ -22,7 +22,7 @@ import { getInheritedTags } from '@/lib/files/tag-inheritance';
 import { linkMetaFromFileRow } from '@/lib/files/link-meta-from-row';
 import { z } from 'zod';
 import { imageQualitySchema } from '@/lib/image-gen/quality';
-import { successResponse, badRequest, errorResponse, serverError } from '@/lib/api/responses';
+import { successResponse, badRequest, errorResponse, serverError, type ApiResponse } from '@/lib/api/responses';
 import type { CreatedImage, ImageCreatedResponse } from '@/lib/api/contract/responses/images';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import type { FileCategory, FileSource } from '@/lib/schemas/types';
@@ -108,7 +108,7 @@ const generateImageSchema = z.object({
 export const GET = createContextHandler(async (request, { user, repos }) => {
   try {
 
-    const searchParams = request.nextUrl.searchParams;
+    const searchParams = requestUrl(request).searchParams;
     const tagId = searchParams.get('tagId');
 
     // Every stored picture: a live link whose meta says IMAGE, in any store
@@ -222,7 +222,7 @@ export const POST = createContextHandler(async (request, { user, repos }) =>
 // Helper: Generate Image
 // ============================================================================
 
-async function handleGenerateImage(request: NextRequest, user: { id: string }, repos: any): Promise<NextResponse> {
+async function handleGenerateImage(request: Request, user: { id: string }, repos: any): Promise<ApiResponse> {
   const body = await request.json();
   const { prompt: typedPrompt, profileId, chatId, tags, options = {} } = generateImageSchema.parse(body);
 
@@ -580,7 +580,7 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
 // Helper: Upload or Import Image
 // ============================================================================
 
-async function handleUploadOrImport(request: NextRequest, user: { id: string }, repos: any): Promise<NextResponse> {
+async function handleUploadOrImport(request: Request, user: { id: string }, repos: any): Promise<ApiResponse> {
   const contentType = request.headers.get('content-type') || '';
 
   // Handle URL import (JSON payload)

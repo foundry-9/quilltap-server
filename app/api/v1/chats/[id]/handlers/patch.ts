@@ -4,9 +4,8 @@
  * PATCH /api/v1/chats/[id]?action=turn - Persist turn state
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { dispatchAction } from '@/lib/api/middleware/actions';
-import { notFound } from '@/lib/api/responses';
+import { notFound, type ApiResponse } from '@/lib/api/responses';
 import { persistTurnSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
 import { API } from '@/lib/api/contract';
@@ -15,19 +14,19 @@ import { API } from '@/lib/api/contract';
  * PATCH handler for persisting turn state
  */
 export async function handlePatch(
-  req: NextRequest,
+  req: Request,
   ctx: RequestContext,
   chatId: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   // `turn` is the only PATCH action: it persists the turn state.
   return dispatchAction(req, API['/api/v1/chats/[id]'].PATCH, { turn: () => handlePersistTurn(req, ctx, chatId) });
 }
 
 async function handlePersistTurn(
-  req: NextRequest,
+  req: Request,
   { repos }: RequestContext,
   chatId: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   // Verify ownership
   const chat = await repos.chats.findById(chatId);
   if (!chat) {
@@ -54,7 +53,7 @@ async function handlePersistTurn(
     lastTurnParticipantId,
   });
 
-  return NextResponse.json({
+  return Response.json({
     success: true,
     lastTurnParticipantId,
   });

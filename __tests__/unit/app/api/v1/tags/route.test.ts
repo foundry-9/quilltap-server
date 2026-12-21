@@ -53,7 +53,7 @@ describe('GET /api/v1/tags', () => {
       tag('t4', 'the cellar'),
     ]);
 
-    const res = await GET({ nextUrl: new URL('http://localhost/api/v1/tags') } as never);
+    const res = await GET({ url: 'http://localhost/api/v1/tags' } as never);
     const body = await res.json();
 
     expect(body.tags.map((t: { name: string }) => t.name)).toEqual([
@@ -68,7 +68,7 @@ describe('GET /api/v1/tags', () => {
     mockRepos.tags.findAll.mockResolvedValue([tag('t1', 'Zeppelins'), tag('t2', 'Atrium')]);
     mockRepos.docMountLinkMeta.findTagUsageCounts.mockResolvedValueOnce(new Map([['t1', 3]]));
 
-    const res = await GET({ nextUrl: new URL('http://localhost/api/v1/tags') } as never);
+    const res = await GET({ url: 'http://localhost/api/v1/tags' } as never);
     const body = await res.json();
     const byId = new Map(body.tags.map((t: { id: string }) => [t.id, t]));
 

@@ -9,9 +9,8 @@
  * POST /api/v1/chats/[id]?action=send-mail
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { badRequest, notFound, created } from '@/lib/api/responses';
+import { badRequest, notFound, created, type ApiResponse } from '@/lib/api/responses';
 import { refuseSeatlessOperatorPost } from '@/lib/api/operator-seat';
 import { composeAndDeliverLetter } from '@/lib/post-office/deliver';
 import { disguiseRecipient, postalIdentityFor, type MailRecipient } from '@/lib/post-office/address';
@@ -21,11 +20,11 @@ import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
 
 export async function handleSendMail(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   chat: ChatMetadata,
   { repos }: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const validated = sendMailActionSchema.parse(body);
 

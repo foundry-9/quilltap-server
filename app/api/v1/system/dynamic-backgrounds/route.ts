@@ -12,7 +12,6 @@
  * The image is user bytes and goes out through `serveStoredBytes`.
  */
 
-import { NextRequest } from 'next/server';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { withCollectionActionDispatch, getQueryParamsWithoutAction } from '@/lib/api/middleware/actions';
 import { notFound, successResponse } from '@/lib/api/responses';
@@ -29,7 +28,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 
 const log = logger.child({ module: 'api.v1.system.dynamic-backgrounds' });
 
-async function handleStatus(request: NextRequest, ctx: RequestContext) {
+async function handleStatus(request: Request, ctx: RequestContext) {
   const query = ScopeQuery.parse(getQueryParamsWithoutAction(request));
   log.debug('Collage status requested', { scope: query.scope, id: query.id, orientation: query.orientation });
   try {
@@ -44,7 +43,7 @@ async function handleStatus(request: NextRequest, ctx: RequestContext) {
   }
 }
 
-async function handleImage(request: NextRequest, ctx: RequestContext) {
+async function handleImage(request: Request, ctx: RequestContext) {
   const query = ImageQuery.parse(getQueryParamsWithoutAction(request));
   log.debug('Collage image requested', { scope: query.scope, id: query.id, orientation: query.orientation });
   let buffer: Buffer | null;

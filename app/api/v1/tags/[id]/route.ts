@@ -6,7 +6,6 @@
  * DELETE /api/v1/tags/[id] - Delete tag
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { notFound, successResponse, badRequest } from '@/lib/api/responses';

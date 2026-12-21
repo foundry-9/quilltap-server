@@ -17,7 +17,6 @@ jest.mock('@/lib/api/middleware', () => ({
 jest.mock('@/lib/services/chat-enrichment.service', () => ({ enrichParticipantSummary: jest.fn() }))
 jest.mock('@/lib/files/stored-file-records', () => ({ findStoredFilesBySubject: jest.fn() }))
 
-import { NextRequest } from 'next/server'
 import { GET } from '@/app/api/v1/help-chats/route'
 import { findStoredFilesBySubject } from '@/lib/files/stored-file-records'
 
@@ -38,9 +37,9 @@ function ctx(character: Record<string, unknown>) {
 }
 
 async function eligibility(character: Record<string, unknown>) {
-  const handler = GET as unknown as (req: NextRequest, context: unknown) => Promise<Response>
+  const handler = GET as unknown as (req: Request, context: unknown) => Promise<Response>
   const repoCtx = ctx(character)
-  const res = await handler(new NextRequest('http://localhost/api/v1/help-chats?action=eligibility'), repoCtx)
+  const res = await handler(new Request('http://localhost/api/v1/help-chats?action=eligibility'), repoCtx)
   expect(res.status).toBe(200)
   return { body: await res.json(), repoCtx }
 }

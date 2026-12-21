@@ -8,7 +8,7 @@
  * The registry entry, `lib/api/contract/resources/groups.ts`, declares them.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import type { ApiResponse } from '@/lib/api/responses';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import {
   handleGetDefault,
@@ -24,10 +24,10 @@ import { handleGetHistory, handleHistoryFiling, handleHistorySweepNow, handlePut
  * GET handler for individual group
  */
 export async function handleGet(
-  req: NextRequest,
+  req: Request,
   ctx: RequestContext,
   groupId: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   return dispatchAction(
     req,
     API['/api/v1/groups/[id]'].GET,

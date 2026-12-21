@@ -9,9 +9,8 @@
  * the latest point. Delegates the heavy lifting to `applyChatMerge`.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { notFound, badRequest, serverError } from '@/lib/api/responses';
+import { notFound, badRequest, serverError, type ApiResponse } from '@/lib/api/responses';
 import { mergeConversationSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
@@ -19,11 +18,11 @@ import { applyChatMerge } from '@/lib/chat/apply-chat-merge';
 import { getErrorMessage } from '@/lib/error-utils';
 
 export async function handleMergeConversation(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   chat: ChatMetadata,
   { user, repos }: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const { sourceChatId, characterIds, outfitSelections, disguiseSelections } = mergeConversationSchema.parse(body);
 
@@ -66,7 +65,7 @@ export async function handleMergeConversation(
       skippedAlreadyPresentCount: mergeResult.skippedAlreadyPresentCharacterIds.length,
     });
 
-    return NextResponse.json({ success: true, merge: mergeResult, chat: refreshed ?? chat });
+    return Response.json({ success: true, merge: mergeResult, chat: refreshed ?? chat });
   } catch (error) {
     logger.error('[Chats v1] Conversation merge failed', {
       chatId,

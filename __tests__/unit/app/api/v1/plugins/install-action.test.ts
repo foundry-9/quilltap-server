@@ -32,7 +32,6 @@ jest.mock('@/lib/startup/plugin-initialization', () => ({ initializePlugins: jes
 jest.mock('@/lib/plugins/installer', () => ({ installPlugin: jest.fn(), uninstallPlugin: jest.fn() }));
 jest.mock('@/lib/plugins/version-checker', () => ({ checkForUpdatesWithMetadata: jest.fn() }));
 
-import { NextRequest } from 'next/server';
 import { POST } from '@/app/api/v1/plugins/route';
 import { installPlugin } from '@/lib/plugins/installer';
 
@@ -40,7 +39,7 @@ const install = installPlugin as jest.MockedFunction<typeof installPlugin>;
 const PKG = 'qtap-plugin-gearbox';
 
 const request = (body: Record<string, unknown>) =>
-  new NextRequest('http://localhost/api/v1/plugins?action=install', {
+  new Request('http://localhost/api/v1/plugins?action=install', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),

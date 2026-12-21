@@ -107,7 +107,7 @@ function item(overrides: Record<string, unknown> = {}) {
 }
 
 function req(url: string): any {
-  return { url, nextUrl: new URL(url), method: 'GET' }
+  return { url, method: 'GET' }
 }
 
 function params<P extends Record<string, string>>(p: P) {
@@ -163,7 +163,7 @@ describe('collection GETs attach wear', () => {
     expect(res.status).toBe(200)
     expect(mockCtx.repos.wardrobeWear.findSummaries).toHaveBeenCalledTimes(1)
     expect(mockCtx.repos.wardrobeWear.findSummaries).toHaveBeenCalledWith(['item-1', 'item-2'])
-    expect(res.body.wardrobeItems).toEqual([
+    expect((await res.json()).wardrobeItems).toEqual([
       expect.objectContaining({ id: 'item-1', origin: expect.objectContaining({ scope: 'character' }), wear: WORN }),
       expect.objectContaining({ id: 'item-2', wear: NEVER_WORN }),
     ])
@@ -173,7 +173,7 @@ describe('collection GETs attach wear', () => {
     const res: any = await GET_GENERAL_LIST(req('http://x.test/api/v1/wardrobe'))
 
     expect(res.status).toBe(200)
-    expect(res.body.wardrobeItems).toEqual([
+    expect((await res.json()).wardrobeItems).toEqual([
       expect.objectContaining({ id: 'item-1', origin: expect.objectContaining({ scope: 'general' }), wear: WORN }),
     ])
   })
@@ -197,7 +197,7 @@ describe('item GET ?action=wear-history', () => {
     )
 
     expect(res.status).toBe(200)
-    expect(res.body).toEqual(EXPECTED)
+    expect(await res.json()).toEqual(EXPECTED)
     expect(mockCtx.repos.characters.findByIdRaw).toHaveBeenCalledWith(GONE)
     expect(mockCtx.repos.chats.findById).toHaveBeenCalledWith(CHAT_ID)
   })
@@ -211,7 +211,7 @@ describe('item GET ?action=wear-history', () => {
     )
 
     expect(res.status).toBe(200)
-    expect(res.body).toEqual({ ...EXPECTED, lastWornChat: null })
+    expect(await res.json()).toEqual({ ...EXPECTED, lastWornChat: null })
   })
 
   it('404s before reading the ledger when the item is not in the tier', async () => {
@@ -231,7 +231,7 @@ describe('item GET ?action=wear-history', () => {
     )
 
     expect(res.status).toBe(200)
-    expect(res.body.wardrobeItem).toEqual(expect.objectContaining({ id: 'item-1' }))
+    expect((await res.json()).wardrobeItem).toEqual(expect.objectContaining({ id: 'item-1' }))
     expect(mockCtx.repos.wardrobeWear.findHistory).not.toHaveBeenCalled()
   })
 })

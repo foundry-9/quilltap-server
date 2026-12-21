@@ -14,9 +14,8 @@
  * POST /api/v1/chats/[id]?action=impersonation-voice-preview
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { badRequest, notFound, successResponse } from '@/lib/api/responses';
+import { badRequest, notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { isParticipantPresent } from '@/lib/schemas/chat.types';
 import { generateInSceneVoicedLine } from '@/lib/services/announcer/in-scene-voiced';
 import { resolveSelectedSubprompts } from '@/lib/subprompts/subprompts';
@@ -30,11 +29,11 @@ import { resolveDefaultSystemPromptId } from '@/lib/characters/default-system-pr
 import { getInstanceSettings } from '@/lib/instance-settings';
 
 export async function handleImpersonationVoicePreview(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   chat: ChatMetadata,
   { user, repos }: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const validated = impersonationVoicePreviewSchema.parse(body);
 

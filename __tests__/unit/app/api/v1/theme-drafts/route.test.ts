@@ -32,7 +32,6 @@ jest.mock('@/lib/themes/drafts', () => ({
   clearDraftStylesFile: jest.fn(),
 }));
 
-import { NextRequest } from 'next/server';
 import { POST as postCollection } from '@/app/api/v1/theme-drafts/route';
 import { POST as postItem, PUT as putItem } from '@/app/api/v1/theme-drafts/[id]/route';
 import * as drafts from '@/lib/themes/drafts';
@@ -47,16 +46,16 @@ const clearDraftStylesFile = drafts.clearDraftStylesFile as jest.Mock;
 beforeEach(() => jest.clearAllMocks());
 
 /** A multipart request whose body is built by Request, with the length we choose to claim. */
-async function multipart(url: string, form: FormData, length?: number | null): Promise<NextRequest> {
+async function multipart(url: string, form: FormData, length?: number | null): Promise<Request> {
   const encoded = new Request('http://localhost/', { method: 'POST', body: form });
   const body = Buffer.from(await encoded.arrayBuffer());
   const headers = new Headers({ 'content-type': encoded.headers.get('content-type')! });
   if (length !== null) headers.set('content-length', String(length ?? body.length));
-  return new NextRequest(url, { method: 'POST', body, headers });
+  return new Request(url, { method: 'POST', body, headers });
 }
 
 const json = (url: string, method: string, body: unknown) =>
-  new NextRequest(url, { method, body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
+  new Request(url, { method, body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
 
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
 

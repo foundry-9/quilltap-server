@@ -15,7 +15,6 @@
  * Handler bodies: `lib/atlas/routes/atlas-route-factory.ts`.
  */
 
-import type { NextRequest } from 'next/server';
 import { createAtlasCollectionHandlers } from '@/lib/atlas/routes/atlas-route-factory';
 import { handleAtlasTransfer } from '@/lib/atlas/routes/transfer';
 import { handleAtlasLoreDefaults, handleAtlasLoreDraft } from '@/lib/atlas/routes/lore-draft';
@@ -41,5 +40,5 @@ const handlers = createAtlasCollectionHandlers({
 
 const noParams = { params: Promise.resolve({} as Record<string, never>) };
 
-export const GET = (req: NextRequest) => handlers.GET(req, noParams);
-export const POST = (req: NextRequest) => handlers.POST(req, noParams);
+export const GET = (req: Request) => handlers.GET(req, noParams);
+export const POST = (req: Request) => handlers.POST(req, noParams);

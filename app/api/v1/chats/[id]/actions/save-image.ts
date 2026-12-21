@@ -19,9 +19,8 @@
  * @module api/v1/chats/[id]/actions/save-image
  */
 
-import type { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { badRequest, notFound, serverError } from '@/lib/api/responses';
+import { badRequest, notFound, serverError, type ApiResponse } from '@/lib/api/responses';
 import {
   saveImageToAlbum,
   SaveImageToAlbumError,
@@ -48,10 +47,10 @@ function findGalleryEntry(entries: readonly ChatGalleryEntry[], id: string): Cha
  * Save any image the chat's gallery holds into a chosen photo album.
  */
 export async function handleSaveGalleryImage(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   ctx: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { user, repos } = ctx;
   try {
     const body = await req.json().catch(() => ({}));

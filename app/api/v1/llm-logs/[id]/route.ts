@@ -5,7 +5,6 @@
  * DELETE /api/v1/llm-logs/[id] - Delete a log entry
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import { successResponse, serverError, notFound, forbidden } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';

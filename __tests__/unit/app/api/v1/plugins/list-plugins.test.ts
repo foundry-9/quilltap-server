@@ -35,7 +35,6 @@ jest.mock('@/lib/startup/plugin-initialization', () => ({ initializePlugins: jes
 jest.mock('@/lib/plugins/installer', () => ({ installPlugin: jest.fn(), uninstallPlugin: jest.fn() }));
 jest.mock('@/lib/plugins/version-checker', () => ({ checkForUpdatesWithMetadata: jest.fn() }));
 
-import { NextRequest } from 'next/server';
 import { GET } from '@/app/api/v1/plugins/route';
 import { getPluginCapabilityErrors, getPluginLoadFailures } from '@/lib/plugins/loader';
 import { pluginRegistry } from '@/lib/plugins/registry';
@@ -65,7 +64,7 @@ beforeEach(() => {
 
 describe('GET /api/v1/plugins', () => {
   it('gives each plugin its contract stamp, registry errors and load errors', async () => {
-    const res = await GET(new NextRequest('http://localhost/api/v1/plugins'));
+    const res = await GET(new Request('http://localhost/api/v1/plugins'));
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.plugins).toEqual([

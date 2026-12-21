@@ -6,12 +6,11 @@
 
 jest.mock('@/lib/api/middleware', () => {
   const actions = jest.requireActual('@/lib/api/middleware/actions')
-  const { NextResponse } = jest.requireActual('next/server')
   const wrap = (fn: (...a: any[]) => Promise<any>) => async (...a: any[]) => {
     try {
       return await fn(...a)
     } catch (error: any) {
-      if (error?.name === 'ZodError') return NextResponse.json({ error: 'Validation error' }, { status: 400 })
+      if (error?.name === 'ZodError') return Response.json({ error: 'Validation error' }, { status: 400 })
       throw error
     }
   }
@@ -44,7 +43,6 @@ jest.mock('@/lib/themes/drafts', () => {
   return { readDraft: jest.fn(), ThemeDraftNotFoundError }
 })
 
-import { NextRequest } from 'next/server'
 import { GET, PATCH, POST, DELETE } from '@/app/api/v1/calliope/[id]/route'
 import { deleteConsoleAttachmentsForChat } from '@/lib/console-engine/attachments'
 import { readStoredProposal, recordProposalDecision, viewProposal } from '@/lib/calliope/proposals'
@@ -65,7 +63,7 @@ let repos: any
 const messages = [{ id: 'p1', type: 'message', role: 'TOOL' }, { id: 'm1', type: 'message', role: 'USER' }]
 
 function jsonReq(url: string, method: string, body?: unknown) {
-  return new NextRequest(`http://localhost${url}`, {
+  return new Request(`http://localhost${url}`, {
     method,
     headers: { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),

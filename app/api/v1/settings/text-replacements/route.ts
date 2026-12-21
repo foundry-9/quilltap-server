@@ -9,7 +9,6 @@
  * replacements applied by the Lexical TextReplacementPlugin on typed input.
  */
 
-import { NextRequest } from 'next/server';
 import { createContextHandler } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { successResponse, badRequest, serverError, conflict, created } from '@/lib/api/responses';
@@ -47,11 +46,11 @@ export const GET = createContextHandler(async () => {
  * POST /api/v1/settings/text-replacements
  * Action-dispatched. Default is create one rule.
  */
-export const POST = createContextHandler(async (req: NextRequest) =>
+export const POST = createContextHandler(async (req: Request) =>
   dispatchAction(req, API['/api/v1/settings/text-replacements'].POST, { 'bulk-replace': () => handleBulkReplace(req) }, () => handleCreate(req))
 );
 
-async function handleCreate(req: NextRequest) {
+async function handleCreate(req: Request) {
   try {
     const body = await req.json();
     const parsed = TextReplacementRuleInputSchema.safeParse(body);
@@ -83,7 +82,7 @@ async function handleCreate(req: NextRequest) {
   }
 }
 
-async function handleBulkReplace(req: NextRequest) {
+async function handleBulkReplace(req: Request) {
   try {
     const body = await req.json();
     if (!body || !Array.isArray(body.rules)) {

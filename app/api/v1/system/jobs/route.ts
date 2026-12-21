@@ -5,7 +5,7 @@
  * POST /api/v1/system/jobs - Start a background job of a listed type by hand
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { getQueueStats, getActiveCountsByType, getActivitySnapshot, enqueueOperatorJob, ensureProcessorRunning, getProcessorStatus } from '@/lib/background-jobs';
 import { OPERATOR_JOB_PAYLOAD_SCHEMAS, OPERATOR_JOB_TYPES, isOperatorJobType } from '@/lib/schemas/job.types';
@@ -30,9 +30,9 @@ import { z } from 'zod';
  * per-type breakdown costs a full read of every active row, so it is opt-in
  * via `includeByType`.
  */
-export const GET = createContextHandler(async (req: NextRequest, { repos }: RequestContext) => {
+export const GET = createContextHandler(async (req: Request, { repos }: RequestContext) => {
   try {
-    const { searchParams } = req.nextUrl;
+    const { searchParams } = requestUrl(req);
     const includeJobs = searchParams.get('includeJobs') === 'true';
     const includeByType = searchParams.get('includeByType') === 'true' || includeJobs;
     const chatId = searchParams.get('chatId');
@@ -78,7 +78,7 @@ export const GET = createContextHandler(async (req: NextRequest, { repos }: Requ
       response.pendingForChat = pendingJobs;
     }
 
-    return NextResponse.json(response);
+    return Response.json(response);
   } catch (error) {
     const errorMessage = getErrorMessage(error);
     logger.error('[System Jobs v1] Error in GET', { error: errorMessage });
@@ -116,7 +116,7 @@ const CreateJobSchema = z
  * body cannot name one, so a job started here never jumps ahead of a chat
  * turn's work (#612). The strict body makes a `lane` key a 400.
  */
-export const POST = createContextHandler(async (req: NextRequest) => {
+export const POST = createContextHandler(async (req: Request) => {
   // A malformed body is the middleware's 400.
   const { type, payload, maxAttempts } = CreateJobSchema.parse(await req.json());
 

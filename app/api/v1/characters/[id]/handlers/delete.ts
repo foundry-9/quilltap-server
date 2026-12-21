@@ -4,19 +4,19 @@
  * DELETE /api/v1/characters/[id] - Delete a character (supports cascade)
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { exists } from '@/lib/api/middleware';
 import { executeCascadeDelete } from '@/lib/cascade-delete';
 import { logger } from '@/lib/logger';
-import { notFound, serverError } from '@/lib/api/responses';
+import { notFound, serverError, type ApiResponse } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
 import { toError } from '@/lib/error-utils';
 
 export async function handleDelete(
-  req: NextRequest,
+  req: Request,
   ctx: RequestContext,
   id: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { user, repos } = ctx;
 
   try {
@@ -31,7 +31,7 @@ export async function handleDelete(
     }
 
     // Parse cascade options
-    const { searchParams } = req.nextUrl;
+    const { searchParams } = requestUrl(req);
     const cascadeChats = searchParams.get('cascadeChats') === 'true';
     const cascadeImages = searchParams.get('cascadeImages') === 'true';
 
@@ -51,7 +51,7 @@ export async function handleDelete(
       deletedMemories: result.deletedMemories,
     });
 
-    return NextResponse.json({
+    return Response.json({
       success: true,
       deletedChats: result.deletedChats,
       deletedImages: result.deletedImages,

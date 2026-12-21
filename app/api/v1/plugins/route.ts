@@ -10,7 +10,7 @@
  * POST /api/v1/plugins?action=reload - Rescan the plugin folders and reload every plugin
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { pluginRegistry } from '@/lib/plugins/registry';
 import { initializePlugins } from '@/lib/startup/plugin-initialization';
@@ -19,7 +19,7 @@ import { installPlugin, uninstallPlugin } from '@/lib/plugins/installer';
 import { checkForUpdatesWithMetadata } from '@/lib/plugins/version-checker';
 import { installPluginSchema, searchPluginsSchema, uninstallPluginSchema } from '@/lib/api/contract/schemas/plugins';
 import { logger } from '@/lib/logger';
-import { badRequest, errorResponse, serverError, successResponse, created } from '@/lib/api/responses';
+import { badRequest, errorResponse, serverError, successResponse, created, type ApiResponse } from '@/lib/api/responses';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { API } from '@/lib/api/contract';
 import { toError } from '@/lib/error-utils';
@@ -63,7 +63,7 @@ async function searchNpm(searchText: string): Promise<any[]> {
   return data.objects || [];
 }
 
-async function handleSearch(req: NextRequest, context: any) {
+async function handleSearch(req: Request, context: any) {
   const body = await req.json();
   const validatedData = searchPluginsSchema.parse(body);
   // Perform multiple searches to find both scoped and unscoped plugins
@@ -114,7 +114,7 @@ async function handleSearch(req: NextRequest, context: any) {
   });
 }
 
-async function handleInstall(req: NextRequest, context: any) {
+async function handleInstall(req: Request, context: any) {
   const body = await req.json();
   const validatedData = installPluginSchema.parse(body);
 
@@ -190,7 +190,7 @@ async function handleInstall(req: NextRequest, context: any) {
   });
 }
 
-async function handleUninstall(req: NextRequest, context: any) {
+async function handleUninstall(req: Request, context: any) {
   const body = await req.json();
   const validatedData = uninstallPluginSchema.parse(body);
 
@@ -301,7 +301,7 @@ async function handleCheckUpgrades(context: any) {
 // GET Handler
 // ============================================================================
 
-export const GET = createContextHandler(async (req: NextRequest, context) =>
+export const GET = createContextHandler(async (req: Request, context) =>
   dispatchAction(
     req,
     API['/api/v1/plugins'].GET,
@@ -310,7 +310,7 @@ export const GET = createContextHandler(async (req: NextRequest, context) =>
   )
 );
 
-async function handleListPlugins(req: NextRequest, context: RequestContext): Promise<NextResponse> {
+async function handleListPlugins(req: Request, context: RequestContext): Promise<ApiResponse> {
   try {
     // Ensure plugin system is initialized before accessing registry
     // This handles cases where the API is called before startup initialization completes
@@ -319,7 +319,7 @@ async function handleListPlugins(req: NextRequest, context: RequestContext): Pro
       await initializePlugins();
     }
 
-    const filter = req.nextUrl.searchParams.get('filter');
+    const filter = requestUrl(req).searchParams.get('filter');
 
     // Get all plugins from registry
     const state = pluginRegistry.exportState();
@@ -368,7 +368,7 @@ async function handleListPlugins(req: NextRequest, context: RequestContext): Pro
 // POST Handler
 // ============================================================================
 
-export const POST = createContextHandler(async (req: NextRequest, context) =>
+export const POST = createContextHandler(async (req: Request, context) =>
   dispatchAction(req, API['/api/v1/plugins'].POST, {
     search: () => handleSearch(req, context),
     install: () => handleInstall(req, context),

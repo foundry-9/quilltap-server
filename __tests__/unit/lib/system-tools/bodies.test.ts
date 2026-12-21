@@ -65,7 +65,6 @@ function jsonRequest(action: string, body: unknown, method = 'POST') {
   const text = body === undefined ? '' : JSON.stringify(body)
   return {
     url,
-    nextUrl: new URL(url),
     method,
     headers: new Headers({ 'content-type': 'application/json' }),
     json: async () => JSON.parse(text),
@@ -75,7 +74,7 @@ function jsonRequest(action: string, body: unknown, method = 'POST') {
 
 function getRequest(query: string) {
   const url = `${BASE}?${query}`
-  return { url, nextUrl: new URL(url), method: 'GET', headers: new Headers() } as any
+  return { url, method: 'GET', headers: new Headers() } as any
 }
 
 const validExport = { manifest: { format: 'quilltap-export', version: '1.0', exportType: 'characters' }, data: {} }

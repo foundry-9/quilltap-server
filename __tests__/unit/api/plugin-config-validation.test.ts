@@ -23,7 +23,7 @@ const PLUGIN = 'qtap-plugin-weather-vane'
 
 function setConfig(config: Record<string, unknown>) {
   const url = `http://localhost/api/v1/plugins/${PLUGIN}?action=set-config`
-  const request = { url, nextUrl: new URL(url), method: 'POST', headers: new Headers(), json: async () => ({ config }) } as any
+  const request = { url, method: 'POST', headers: new Headers(), json: async () => ({ config }) } as any
   return (POST as any)(request, { params: Promise.resolve({ name: PLUGIN }) }) as Promise<Response>
 }
 

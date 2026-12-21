@@ -4,14 +4,13 @@
  * Handles add-tool-result and update-tool-settings actions
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'node:crypto';
 import { logger } from '@/lib/logger';
 import { successResponse } from '@/lib/api/responses';
 import { toolResultSchema, updateToolSettingsSchema, keepGeneratedImagesSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { z } from 'zod';
-import { badRequest } from '@/lib/api/responses';
+import { badRequest, type ApiResponse } from '@/lib/api/responses';
 import { resolveStoredFile } from '@/lib/files/stored-file-ref';
 import { findStoredFilesByLinkIds } from '@/lib/files/stored-file-records';
 import { getInheritedTags } from '@/lib/files/tag-inheritance';
@@ -57,10 +56,10 @@ async function addToolResultMessage(
  * Add a tool result message to the chat
  */
 export async function handleAddToolResult(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   ctx: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const validated = toolResultSchema.parse(body);
 
@@ -68,7 +67,7 @@ export async function handleAddToolResult(
 
   logger.info('[Chats v1] Tool result added', { chatId, tool: validated.tool });
 
-  return NextResponse.json({
+  return Response.json({
     success: true,
     message: toolResultMessage,
   });
@@ -84,10 +83,10 @@ export async function handleAddToolResult(
  * generator's pictures.
  */
 export async function handleKeepGeneratedImages(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   ctx: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { repos } = ctx;
   const validated = keepGeneratedImagesSchema.parse(await req.json());
 
@@ -146,7 +145,7 @@ export async function handleKeepGeneratedImages(
 
   logger.info('[Chats v1] Generated pictures kept', { chatId, count: linkIds.length });
 
-  return NextResponse.json({
+  return Response.json({
     success: true,
     message,
     images: linkIds,
@@ -157,10 +156,10 @@ export async function handleKeepGeneratedImages(
  * Update tool settings for a chat
  */
 export async function handleUpdateToolSettings(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const validated = updateToolSettingsSchema.parse(body);
 

@@ -8,19 +8,19 @@
  * GET /api/v1/chats/[id]?action=mailbox&characterId=…
  */
 
-import { NextRequest, NextResponse } from 'next/server';
-import { badRequest, notFound, forbidden, successResponse } from '@/lib/api/responses';
+import { requestUrl } from '@/lib/api/request-url';
+import { badRequest, notFound, forbidden, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { listMailbox } from '@/lib/post-office/mailbox';
 import { findOperatorPlayedParticipant } from '../participant-auth';
 import type { RequestContext } from '@/lib/api/middleware';
 
 export async function handleGetMailbox(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   { repos }: RequestContext,
-): Promise<NextResponse> {
-  const characterId = req.nextUrl.searchParams.get('characterId');
+): Promise<ApiResponse> {
+  const characterId = requestUrl(req).searchParams.get('characterId');
   if (!characterId) {
     return badRequest('characterId is required');
   }

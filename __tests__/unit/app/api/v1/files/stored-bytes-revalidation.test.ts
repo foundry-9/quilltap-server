@@ -8,7 +8,6 @@
  * 4.17 Phase 11.)
  */
 
-import { NextRequest } from 'next/server';
 
 jest.mock('@/lib/logger', () => {
   const noop: Record<string, unknown> = {
@@ -80,8 +79,8 @@ function ctxFor(entry: ReturnType<typeof row>): RequestContext {
   return { user: { id: 'user-1' }, repos: {} } as unknown as RequestContext;
 }
 
-function req(url: string, ifNoneMatch?: string): NextRequest {
-  return new NextRequest(url, ifNoneMatch ? { headers: { 'If-None-Match': ifNoneMatch } } : undefined);
+function req(url: string, ifNoneMatch?: string): Request {
+  return new Request(url, ifNoneMatch ? { headers: { 'If-None-Match': ifNoneMatch } } : undefined);
 }
 
 beforeEach(() => {

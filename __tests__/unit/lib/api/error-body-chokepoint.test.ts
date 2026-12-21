@@ -6,7 +6,7 @@
  *   `categoryErrorResponse` (`lib/api/responses.ts`), so every body is an
  *   `ErrorResponse` (`lib/api/contract/errors.ts`): `error` the sentence, or a
  *   category label with the sentence in `message`. A hand-built
- *   `NextResponse.json({ error …` (or `Response.json`, or a
+ *   `Response.json({ error …` (or a
  *   `JSON.stringify({ error …` handed to a response) anywhere in `app/api/`
  *   or `lib/` fails here, whitespace and line breaks included.
  * - The web client reads a body only through `errorSentence` (message, else
@@ -22,8 +22,8 @@ const RESPONSES = 'lib/api/responses.ts'
 
 /** A response built around an object literal whose first key is `error`. */
 const HAND_BUILT_BODY = [
-  /\b(?:Next)?Response\.json\(\s*\{\s*error\b/g,
-  /new\s+(?:Next)?Response\(\s*JSON\.stringify\(\s*\{\s*error\b/g,
+  /\bResponse\.json\(\s*\{\s*error\b/g,
+  /new\s+Response\(\s*JSON\.stringify\(\s*\{\s*error\b/g,
 ]
 
 function lineOf(text: string, index: number): number {
@@ -59,7 +59,7 @@ describe('API error bodies have one door', () => {
   })
 
   it('catches a hand-built body across lines', () => {
-    const planted = 'return NextResponse.json(\n  {\n    error: "Nope",\n  },\n  { status: 400 },\n)'
+    const planted = 'return Response.json(\n  {\n    error: "Nope",\n  },\n  { status: 400 },\n)'
     expect(HAND_BUILT_BODY.some((re) => new RegExp(re.source).test(planted))).toBe(true)
   })
 })

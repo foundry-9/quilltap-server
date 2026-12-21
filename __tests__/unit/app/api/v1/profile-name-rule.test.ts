@@ -76,7 +76,7 @@ const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite
 const mockRepos = createMockRepositoryContainer() as any;
 
 function req(url: string, method: string, body: unknown) {
-  return { url, nextUrl: new URL(url), method, headers: new Headers(), json: async () => body } as any;
+  return { url, method, headers: new Headers(), json: async () => body } as any;
 }
 
 const create = (kind: 'image' | 'embedding', body: Record<string, unknown>) => {

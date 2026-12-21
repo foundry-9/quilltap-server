@@ -10,7 +10,6 @@
  */
 
 import { describe, it, expect, beforeEach } from '@jest/globals';
-import { NextRequest } from 'next/server';
 
 jest.mock('@/lib/logger', () => ({
   logger: {
@@ -84,12 +83,12 @@ function ctx(chat: unknown = { id: CHAT_ID, participants: [] }): RequestContext 
   } as unknown as RequestContext;
 }
 
-function getRequest(): NextRequest {
-  return new NextRequest(`http://localhost:3000/api/v1/chats/${CHAT_ID}?action=gallery`);
+function getRequest(): Request {
+  return new Request(`http://localhost:3000/api/v1/chats/${CHAT_ID}?action=gallery`);
 }
 
-function postRequest(body: unknown): NextRequest {
-  return new NextRequest(`http://localhost:3000/api/v1/chats/${CHAT_ID}?action=save-image`, {
+function postRequest(body: unknown): Request {
+  return new Request(`http://localhost:3000/api/v1/chats/${CHAT_ID}?action=save-image`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),

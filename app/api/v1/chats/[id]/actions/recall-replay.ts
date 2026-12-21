@@ -16,9 +16,8 @@
  * `quilltap dev recall-replay`.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { badRequest, successResponse, errorResponse, validationError } from '@/lib/api/responses';
+import { badRequest, successResponse, errorResponse, validationError, type ApiResponse } from '@/lib/api/responses';
 import { runRecallReplay } from '@/lib/memory/recall/replay';
 import { RecallReplaySignalsSchema, RecallTuningInputSchema } from '@/lib/memory/recall/tuning';
 import type { MemorySearchExtraction } from '@/lib/memory/cheap-llm-tasks';
@@ -29,11 +28,11 @@ import { getInstanceSettings } from '@/lib/instance-settings';
 import { getErrorMessage } from '@/lib/error-utils';
 
 export async function handleRecallReplay(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   chat: ChatMetadata,
   ctx: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { user, repos } = ctx;
 
   let body: Record<string, unknown> = {};

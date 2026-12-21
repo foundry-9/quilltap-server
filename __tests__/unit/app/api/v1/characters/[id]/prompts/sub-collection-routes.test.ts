@@ -40,7 +40,7 @@ const CHAR = 'char-1'
 const PROMPT_ID = '11111111-1111-4111-8111-111111111111'
 const SCENARIO_ID = '22222222-2222-4222-8222-222222222222'
 const params = <E extends Record<string, string> = Record<never, never>>(extra?: E) => ({ params: Promise.resolve({ id: CHAR, ...extra } as { id: string } & E) })
-const req = (body?: unknown, url = 'https://x.test/') => ({ url, nextUrl: new URL(url), json: jest.fn().mockResolvedValue(body) }) as any
+const req = (body?: unknown, url = 'https://x.test/') => ({ url, json: jest.fn().mockResolvedValue(body) }) as any
 
 beforeEach(() => {
   jest.clearAllMocks()

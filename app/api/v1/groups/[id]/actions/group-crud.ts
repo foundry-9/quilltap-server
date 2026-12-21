@@ -10,9 +10,8 @@
  */
 
 import { deleteHistoryOfOwner } from '@/lib/history/manage';
-import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { notFound, successResponse, badRequest } from '@/lib/api/responses';
+import { notFound, successResponse, badRequest, type ApiResponse } from '@/lib/api/responses';
 import { updateGroupSchema, addMemberSchema, removeMemberSchema } from '@/lib/api/contract/schemas/groups';
 import type { RequestContext } from '@/lib/api/middleware';
 
@@ -22,7 +21,7 @@ import type { RequestContext } from '@/lib/api/middleware';
 export async function handleGetDefault(
   groupId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const group = await repos.groups.findById(groupId);
 
   if (!group) {
@@ -47,7 +46,7 @@ export async function handleGetDefault(
 export async function handleGetMembers(
   groupId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const group = await repos.groups.findById(groupId);
   if (!group) {
     return notFound('Group');
@@ -76,10 +75,10 @@ export async function handleGetMembers(
  * Update group
  */
 export async function handlePutDefault(
-  req: NextRequest,
+  req: Request,
   groupId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const existingGroup = await repos.groups.findById(groupId);
 
   if (!existingGroup) {
@@ -102,7 +101,7 @@ export async function handlePutDefault(
 export async function handleDeleteGroup(
   groupId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const existingGroup = await repos.groups.findById(groupId);
 
   if (!existingGroup) {
@@ -130,10 +129,10 @@ export async function handleDeleteGroup(
  * Add a character member to the group
  */
 export async function handleAddMember(
-  req: NextRequest,
+  req: Request,
   groupId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const group = await repos.groups.findById(groupId);
   if (!group) {
     return notFound('Group');
@@ -167,10 +166,10 @@ export async function handleAddMember(
  * Remove a character member from the group
  */
 export async function handleRemoveMember(
-  req: NextRequest,
+  req: Request,
   groupId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const group = await repos.groups.findById(groupId);
   if (!group) {
     return notFound('Group');

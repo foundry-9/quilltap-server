@@ -5,11 +5,10 @@
  * PUT /api/v1/chats/[id]?action=set-state - Set chat state
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { enrichParticipantDetail } from '@/lib/services/chat-enrichment.service';
 import { logger } from '@/lib/logger';
-import { notFound, badRequest, serverError, errorResponse } from '@/lib/api/responses';
+import { notFound, badRequest, serverError, errorResponse, type ApiResponse } from '@/lib/api/responses';
 import { chatUpdateRequestSchema } from '@/lib/api/contract/schemas/chats';
 import { processChatUpdates } from '../helpers';
 import { isInstalledSearchProvider, UNKNOWN_SEARCH_PROVIDER_MESSAGE } from '@/lib/tools/web-search-provider-name';
@@ -21,10 +20,10 @@ import { API } from '@/lib/api/contract';
  * PUT handler for updating a chat
  */
 export async function handlePut(
-  req: NextRequest,
+  req: Request,
   ctx: RequestContext,
   chatId: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   return dispatchAction(
     req,
     API['/api/v1/chats/[id]'].PUT,
@@ -34,10 +33,10 @@ export async function handlePut(
 }
 
 async function handleUpdateChat(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const existingChat = await repos.chats.findById(chatId);
   if (!existingChat) {
     return notFound('Chat');
@@ -67,7 +66,7 @@ async function handleUpdateChat(
 
   logger.info('[Chats v1] Chat updated', { chatId });
 
-  return NextResponse.json({
+  return Response.json({
     chat: { ...result.chat, participants: enrichedParticipants },
   });
 }

@@ -30,9 +30,8 @@ jest.mock('@/lib/api/middleware', () => ({
   },
 }))
 
-jest.mock('next/server', () => ({
-  NextResponse: { json: (body: any, init?: { status?: number }) => ({ status: init?.status ?? 200, body }) },
-}))
+// `Response.json` answers the plain `{ status, body }` shape these assertions read.
+jest.spyOn(Response, 'json').mockImplementation(((body: unknown, init?: { status?: number }) => ({ status: init?.status ?? 200, body })) as never)
 
 jest.mock('@/lib/api/responses', () => ({
   notFound: (what: string) => ({ status: 404, body: { error: `${what} not found` } }),
@@ -78,7 +77,7 @@ const OTHER_PROJECT_ID = '44444444-4444-4444-8444-444444444444'
 const MEMORY_ID = '55555555-5555-4555-8555-555555555555'
 
 function req(body?: unknown): any {
-  return { nextUrl: { searchParams: new URLSearchParams() }, json: async () => body }
+  return { url: `http://localhost/api/test?${new URLSearchParams()}`, json: async () => body }
 }
 
 /** The row admission was asked to admit on call `i`. */

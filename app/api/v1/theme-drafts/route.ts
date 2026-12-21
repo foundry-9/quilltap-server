@@ -7,7 +7,6 @@
  *      413 past the bundle limits (refused on Content-Length before the body is read), 422 when it would not install
  */
 
-import { NextRequest } from 'next/server';
 import { createContextHandler } from '@/lib/api/middleware';
 import { withCollectionActionDispatch } from '@/lib/api/middleware/actions';
 import { badRequest, created, errorResponse, successResponse } from '@/lib/api/responses';
@@ -39,7 +38,7 @@ async function handleList() {
   }
 }
 
-async function handleCreate(request: NextRequest) {
+async function handleCreate(request: Request) {
   const body = CreateDraftSchema.parse(await request.json());
   await ensureThemesLoaded();
   const { createDraft } = await getDrafts();
@@ -57,7 +56,7 @@ async function handleCreate(request: NextRequest) {
 /** The bundle limit, plus room for the multipart wrapping around the one file. */
 const MULTIPART_ALLOWANCE = 64 * 1024;
 
-async function handleImport(request: NextRequest) {
+async function handleImport(request: Request) {
   const { MAX_BUNDLE_SIZE } = await import('@/lib/themes/bundle-archive');
   const contentType = request.headers.get('content-type') ?? '';
   if (!contentType.includes('multipart/form-data')) return badRequest('Expected multipart/form-data with the archive in "file"');

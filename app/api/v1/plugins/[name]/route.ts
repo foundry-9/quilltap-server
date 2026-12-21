@@ -7,7 +7,6 @@
  * POST /api/v1/plugins/[name]?action=set-config - Update plugin configuration
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import { pluginRegistry } from '@/lib/plugins/registry';
 import { persistPluginEnablement } from '@/lib/plugins/enablement';
@@ -26,7 +25,7 @@ import { toError } from '@/lib/error-utils';
 // Action Handlers
 // ============================================================================
 
-async function handleGetConfig(req: NextRequest, context: any, name: string) {
+async function handleGetConfig(req: Request, context: any, name: string) {
   const { user, repos } = context;
 
   try {
@@ -69,7 +68,7 @@ async function handleGetConfig(req: NextRequest, context: any, name: string) {
       saved: userConfig?.config as Record<string, unknown> | undefined,
     });
 
-    return NextResponse.json({
+    return Response.json({
       pluginName: name,
       pluginTitle: plugin.manifest.title,
       configSchema,
@@ -86,7 +85,7 @@ async function handleGetConfig(req: NextRequest, context: any, name: string) {
   }
 }
 
-async function handleSetConfig(req: NextRequest, context: any, name: string) {
+async function handleSetConfig(req: Request, context: any, name: string) {
   const { user, repos } = context;
 
   if (!pluginRegistry.has(name)) {
@@ -199,7 +198,7 @@ async function handleSetConfig(req: NextRequest, context: any, name: string) {
     fieldCount: Object.keys(validatedConfig).length,
   });
 
-  return NextResponse.json({
+  return Response.json({
     success: true,
     pluginName: name,
     config: updatedConfig.config,
@@ -211,7 +210,7 @@ async function handleSetConfig(req: NextRequest, context: any, name: string) {
 // ============================================================================
 
 export const GET = createContextParamsHandler<{ name: string }>(
-  async (req: NextRequest, context, { name }) => {
+  async (req: Request, context, { name }) => {
     const { user } = context;
 
     try {
@@ -256,7 +255,7 @@ export const GET = createContextParamsHandler<{ name: string }>(
 // ============================================================================
 
 export const POST = createContextParamsHandler<{ name: string }>(
-  async (req: NextRequest, context, { name }) =>
+  async (req: Request, context, { name }) =>
     dispatchAction(req, API['/api/v1/plugins/[name]'].POST, { 'set-config': () => handleSetConfig(req, context, name) })
 );
 
@@ -265,7 +264,7 @@ export const POST = createContextParamsHandler<{ name: string }>(
 // ============================================================================
 
 export const PUT = createContextParamsHandler<{ name: string }>(
-  async (req: NextRequest, context, { name }) => {
+  async (req: Request, context, { name }) => {
     const { user } = context;
 
     // A malformed body is the middleware's 400.
@@ -311,7 +310,7 @@ export const PUT = createContextParamsHandler<{ name: string }>(
           enabled,
           reloadErrors: reload.errors.map((e) => e.error),
         });
-        return NextResponse.json(
+        return Response.json(
           {
             success: true,
             pending: true,
@@ -331,7 +330,7 @@ export const PUT = createContextParamsHandler<{ name: string }>(
         reloadErrors: reload.errors.length,
       });
 
-      return NextResponse.json({
+      return Response.json({
         success: true,
         message: `Plugin ${enabled ? 'enabled' : 'disabled'} successfully`,
         name: pluginName,

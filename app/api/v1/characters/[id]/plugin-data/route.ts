@@ -5,7 +5,6 @@
  * POST /api/v1/characters/[id]/plugin-data - Upsert plugin data for a character
  */
 
-import { NextResponse } from 'next/server';
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { upsertPluginDataSchema } from '@/lib/api/contract/schemas/characters';
@@ -23,7 +22,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
       }
 
       const pluginDataMap = await repos.characterPluginData.getPluginDataMap(id);
-      return NextResponse.json({ pluginData: pluginDataMap });
+      return Response.json({ pluginData: pluginDataMap });
     } catch (error) {
       logger.error('[PluginData v1] Error fetching plugin data', { characterId: id }, toError(error));
       return serverError('Failed to fetch plugin data');

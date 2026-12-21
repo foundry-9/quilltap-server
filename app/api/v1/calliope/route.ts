@@ -13,7 +13,7 @@
  * exists); an abandoned one stays in `Calliope/`, an ordinary General document.
  */
 
-import { NextRequest } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { createContextHandler, withCollectionActionDispatch, type RequestContext } from '@/lib/api/middleware';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { badRequest, created, notFound, serverError, successResponse } from '@/lib/api/responses';
@@ -40,9 +40,9 @@ const logger = createServiceLogger('CalliopeRoute');
 // ============================================================================
 
 /** The conversations about one draft, most recent first. */
-async function handleList(req: NextRequest, context: RequestContext) {
+async function handleList(req: Request, context: RequestContext) {
   const { repos } = context;
-  const { draftId } = listSchema.parse({ draftId: req.nextUrl.searchParams.get('draftId') ?? '' });
+  const { draftId } = listSchema.parse({ draftId: requestUrl(req).searchParams.get('draftId') ?? '' });
 
   const chats = (await repos.chats.findCalliopeByThemeDraft(draftId))
     .sort(byChatActivityDesc);
@@ -73,9 +73,9 @@ async function handleList(req: NextRequest, context: RequestContext) {
  * named describer writes a description instead, or no one can. The composer
  * shows this beside the attachment before Send; it calls no provider.
  */
-async function handlePictureRoute(req: NextRequest, context: RequestContext) {
+async function handlePictureRoute(req: Request, context: RequestContext) {
   const { user, repos } = context;
-  const sp = req.nextUrl.searchParams;
+  const sp = requestUrl(req).searchParams;
   const { chatId, tried } = pictureRouteQuerySchema.parse({
     chatId: sp.get('chatId') || undefined,
     tried: sp.get('tried') || undefined,
@@ -94,7 +94,7 @@ async function handlePictureRoute(req: NextRequest, context: RequestContext) {
 }
 
 /** Open a conversation about a draft that exists. */
-async function handleCreate(req: NextRequest, context: RequestContext) {
+async function handleCreate(req: Request, context: RequestContext) {
   const { repos } = context;
 
   const body = await req.json().catch(() => ({}));
@@ -134,7 +134,7 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
 }
 
 /** Store one reference picture (FormData `file`) under `Calliope/` in Quilltap General. */
-async function handleUpload(req: NextRequest, context: RequestContext) {
+async function handleUpload(req: Request, context: RequestContext) {
   const { user, repos } = context;
 
   const formData = await req.formData();
@@ -165,7 +165,7 @@ async function handleUpload(req: NextRequest, context: RequestContext) {
 }
 
 /** Remove an upload dropped before sending, while it is still directly under `Calliope/`. */
-async function handleDiscardUpload(req: NextRequest, context: RequestContext) {
+async function handleDiscardUpload(req: Request, context: RequestContext) {
   const { repos } = context;
   const { fileId } = discardUploadSchema.parse(await req.json());
 

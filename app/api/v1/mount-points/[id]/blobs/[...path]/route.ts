@@ -19,7 +19,6 @@
  * regardless of where the bytes live.
  */
 
-import type { NextRequest } from 'next/server';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import type { RequestContext } from '@/lib/api/middleware/context';
 import { logger } from '@/lib/logger';
@@ -38,7 +37,7 @@ type Params = { id: string; path: string[] };
 const joinPath = joinMountPath;
 
 export const GET = createContextParamsHandler<Params>(
-  async (req: NextRequest, { repos }: RequestContext, { id, path }) => {
+  async (req: Request, { repos }: RequestContext, { id, path }) => {
     try {
       const relativePath = joinPath(path);
       // `?download=1` saves rather than renders; see lib/api/content-disposition.
@@ -48,7 +47,7 @@ export const GET = createContextParamsHandler<Params>(
         const data = await repos.docMountBlobs.readData(meta.id);
         if (!data) return notFound('Blob data');
 
-        // Copy into a fresh Uint8Array — Next.js' NextResponse body expects a
+        // Copy into a fresh Uint8Array — a Response body expects a
         // BlobPart / Uint8Array, and a Buffer's backing pool may otherwise
         // bleed unrelated bytes.
         const body = new Uint8Array(data.length);
@@ -94,7 +93,7 @@ export const GET = createContextParamsHandler<Params>(
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 // (`path` is a catch-all array, so `withActionDispatch`'s string params don't fit.)
 export const DELETE = createContextParamsHandler<Params>(
-  async (req: NextRequest, { repos }: RequestContext, { id, path }) => {
+  async (req: Request, { repos }: RequestContext, { id, path }) => {
     try {
       const relativePath = joinPath(path);
       // Blob or text document, the path leaves through the files route's
@@ -120,7 +119,7 @@ export const DELETE = createContextParamsHandler<Params>(
 
 // No actions on PATCH: an unknown `?action=` is a 400 and changes nothing.
 export const PATCH = createContextParamsHandler<Params>(
-  async (req: NextRequest, { repos }: RequestContext, { id, path }) => {
+  async (req: Request, { repos }: RequestContext, { id, path }) => {
     try {
       const relativePath = joinPath(path);
       // Same rules as `PATCH .../files/<path>`: the field is required, capped,

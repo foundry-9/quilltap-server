@@ -5,7 +5,7 @@
  * GET /api/v1/help-docs?action=chat-count - Get salon chat count for current user
  */
 
-import { NextRequest } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { createServiceLogger } from '@/lib/logging/create-logger';
@@ -19,7 +19,7 @@ const logger = createServiceLogger('HelpDocsRoute');
 /**
  * Handle GET /api/v1/help-docs - List all help documents
  */
-async function handleList(_request: NextRequest, _context: RequestContext) {
+async function handleList(_request: Request, _context: RequestContext) {
   try {
     const helpSearch = getHelpSearch();
     if (!helpSearch.isLoaded()) {
@@ -80,9 +80,9 @@ function buildSnippet(content: string, matchIndex: number, queryLength: number):
  * the page with this word on it" affordance, complementary to the semantic
  * `help_search` tool. No stemming, no ranking beyond title-hits-first.
  */
-async function handleSearch(request: NextRequest, _context: RequestContext) {
+async function handleSearch(request: Request, _context: RequestContext) {
   try {
-    const query = (request.nextUrl.searchParams.get('q') ?? '').trim()
+    const query = (requestUrl(request).searchParams.get('q') ?? '').trim()
 
     if (query.length < 2) {
       return successResponse({ matches: [] })
@@ -127,7 +127,7 @@ async function handleSearch(request: NextRequest, _context: RequestContext) {
 /**
  * Handle GET /api/v1/help-docs?action=chat-count - Get salon chat count
  */
-async function handleChatCount(_request: NextRequest, context: RequestContext) {
+async function handleChatCount(_request: Request, context: RequestContext) {
   try {
     const { user, repos } = context;
 
@@ -148,7 +148,7 @@ async function handleChatCount(_request: NextRequest, context: RequestContext) {
 /**
  * GET /api/v1/help-docs or /api/v1/help-docs?action=chat-count
  */
-export const GET = createContextHandler(async (request: NextRequest, context: RequestContext) =>
+export const GET = createContextHandler(async (request: Request, context: RequestContext) =>
   dispatchAction(
     request,
     API['/api/v1/help-docs'].GET,

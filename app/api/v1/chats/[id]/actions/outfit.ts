@@ -15,10 +15,10 @@
  * The operator is dressing the character, so the project roster doesn't apply.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { serverError, notFound, badRequest } from '@/lib/api/responses';
+import { serverError, notFound, badRequest, type ApiResponse } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
 import { applyDisplacement } from '@/lib/wardrobe/outfit-displacement';
 import { isComposite, WARDROBE_SLOT_TYPES } from '@/lib/schemas/wardrobe.types';
@@ -40,12 +40,12 @@ import { toError } from '@/lib/error-utils';
 export async function handleGetOutfit(
   chatId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
 
     const equippedOutfit = await repos.chats.getEquippedOutfit(chatId);
 
-    return NextResponse.json({ equippedOutfit: equippedOutfit ?? {} });
+    return Response.json({ equippedOutfit: equippedOutfit ?? {} });
   } catch (error) {
     logger.error('[Chats v1] Error fetching equipped outfit', { chatId }, toError(error));
     return serverError('Failed to fetch equipped outfit');
@@ -64,13 +64,13 @@ export async function handleGetOutfit(
 export async function handleGetOutfitSummary(
   chatId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
     const summary = await buildOutfitSummary(repos, chatId);
     if (!summary) {
       return notFound('Chat');
     }
-    return NextResponse.json({ summary });
+    return Response.json({ summary });
   } catch (error) {
     logger.error('[Chats v1] Error fetching equipped outfit summary', { chatId }, toError(error));
     return serverError('Failed to fetch equipped outfit summary');
@@ -84,7 +84,7 @@ async function setAll(
   pool: WearablePool,
   slots: EquippedSlots,
   wornBundleIds: string[],
-): Promise<NextResponse | EquippedSlots> {
+): Promise<ApiResponse | EquippedSlots> {
   const outcome = await commitFitting(repos, { chatId, pool, slots, wornBundleIds, source: 'ui' });
   if (!outcome.ok) return badRequest(outcome.message);
   return outcome.slots;
@@ -98,10 +98,10 @@ async function setAll(
  * `clear_slot` take off; `set_all` commits a whole fitting.
  */
 export async function handleEquipSlot(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   ctx: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { repos } = ctx;
   try {
     const body = await req.json();
@@ -122,7 +122,7 @@ export async function handleEquipSlot(
       const pool = await loadWearablePool(repos, characterId, undefined, { chatId, operator: true });
       if (mode === 'set_all') {
         const outcome = await setAll(ctx, chatId, pool, bodySlots!, wornBundleIds ?? []);
-        if (outcome instanceof NextResponse) return outcome;
+        if (outcome instanceof Response) return outcome;
         updatedSlots = outcome;
       } else {
         const putOn: PutOnMode = mode === 'equip' ? 'wear' : mode;
@@ -154,7 +154,7 @@ export async function handleEquipSlot(
       '[Chats v1] outfit-equip',
     );
 
-    return NextResponse.json({ equippedSlots: updatedSlots });
+    return Response.json({ equippedSlots: updatedSlots });
   } catch (error) {
     if (error instanceof z.ZodError) {
       return badRequest(error.issues.map((e: { message: string }) => e.message).join(', '));
@@ -171,11 +171,11 @@ export async function handleEquipSlot(
  * longer holds renders `{ title: null, missing: true }`.
  */
 export async function handleGetWardrobeHistory(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   { repos }: RequestContext,
-): Promise<NextResponse> {
-  const characterId = req.nextUrl.searchParams.get('characterId');
+): Promise<ApiResponse> {
+  const characterId = requestUrl(req).searchParams.get('characterId');
   if (!characterId) return badRequest('characterId is required');
   try {
     const chat = await repos.chats.findById(chatId);
@@ -183,7 +183,7 @@ export async function handleGetWardrobeHistory(
 
     const rows = await repos.wardrobeHistory.findEntries(chatId, characterId);
     if (rows.length === 0) {
-      return NextResponse.json({ currentIndex: null, entries: [] });
+      return Response.json({ currentIndex: null, entries: [] });
     }
 
     const pool = await loadWearablePool(repos, characterId, undefined, { chatId, operator: true });
@@ -219,7 +219,7 @@ export async function handleGetWardrobeHistory(
     }
 
     logger.debug('[Chats v1] Read wardrobe history', { chatId, characterId, entries: entries.length, context: 'wardrobe' });
-    return NextResponse.json({
+    return Response.json({
       currentIndex: rows.find((row) => row.isCurrent)?.entryIndex ?? null,
       entries,
     });
@@ -235,10 +235,10 @@ export async function handleGetWardrobeHistory(
  * `out_of_range`, `already_current`) answers 400 with its message.
  */
 export async function handleWardrobeRollback(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   ctx: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { repos } = ctx;
   try {
     const { characterId, index } = rollbackBodySchema.parse(await req.json());
@@ -266,7 +266,7 @@ export async function handleWardrobeRollback(
       chatId, characterId, previousIndex: outcome.previousIndex, restoredIndex: outcome.restoredIndex,
       skipped: outcome.skipped.length, context: 'wardrobe',
     });
-    return NextResponse.json({
+    return Response.json({
       equippedSlots: outcome.slots,
       previousIndex: outcome.previousIndex,
       restoredIndex: outcome.restoredIndex,

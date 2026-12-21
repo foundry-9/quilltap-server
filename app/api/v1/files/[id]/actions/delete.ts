@@ -1,8 +1,7 @@
-import { NextRequest, NextResponse } from 'next/server';
 import type { RequestContext } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
+import { badRequest, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import type { FileDeletedResponse } from '@/lib/api/contract/responses/files';
 import { resolveStoredFile } from '@/lib/files/stored-file-ref';
 import { deleteStoredFile } from '@/lib/files/delete-stored-file';
@@ -30,10 +29,10 @@ import { toError } from '@/lib/error-utils';
  * archived character still holds it unless `force=true`.
  */
 export async function handleDeleteFile(
-  request: NextRequest,
+  request: Request,
   ctx: RequestContext,
   fileId: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
     const params = new URL(request.url).searchParams;
     const force = params.get('force') === 'true';
@@ -68,7 +67,7 @@ export async function handleDeleteFile(
 async function deleteArchiveBundleById(
   archiveFileId: string,
   opts: { force: boolean },
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   if (!isArchiveBundleId(archiveFileId)) {
     logger.debug('[Files v1] Delete names no stored file or archive bundle', { fileId: archiveFileId });
     return notFound('File');

@@ -27,7 +27,6 @@ jest.mock('@/app/api/v1/projects/[id]/actions', () => ({
   handleResetState: jest.fn(),
 }));
 
-import { NextRequest, NextResponse } from 'next/server';
 import { handleDelete } from '@/app/api/v1/projects/[id]/handlers/delete';
 import {
   handleDeleteProject,
@@ -43,14 +42,14 @@ const CTX = { user: { id: 'user-1' }, repos: {} } as never;
 const PROJECT_ID = 'project-1';
 
 function request(query = '') {
-  return new NextRequest(`http://localhost/api/v1/projects/${PROJECT_ID}${query}`, { method: 'DELETE' });
+  return new Request(`http://localhost/api/v1/projects/${PROJECT_ID}${query}`, { method: 'DELETE' });
 }
 
 beforeEach(() => {
   jest.clearAllMocks();
-  deleteProject.mockResolvedValue(NextResponse.json({ success: true }));
-  removeCharacter.mockResolvedValue(NextResponse.json({ removed: true }));
-  resetState.mockResolvedValue(NextResponse.json({ reset: true }));
+  deleteProject.mockResolvedValue(Response.json({ success: true }));
+  removeCharacter.mockResolvedValue(Response.json({ removed: true }));
+  resetState.mockResolvedValue(Response.json({ reset: true }));
 });
 
 describe('DELETE /api/v1/projects/[id]', () => {

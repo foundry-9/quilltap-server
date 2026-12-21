@@ -10,10 +10,9 @@
  * is a 409 carrying what to offer next, and nothing is stored or streamed.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { badRequest, errorResponse, successResponse } from '@/lib/api/responses';
+import { badRequest, errorResponse, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { gateConsolePictures } from '@/lib/services/console-engine/picture-gate';
 import { PICTURE_NOT_DESCRIBED, PICTURE_ROUTE_CHANGED } from '@/lib/console-engine/picture-consent';
 import { collectAttachmentIds, describeConsoleAttachments, findConsoleAttachmentLink } from '@/lib/console-engine/attachments';
@@ -30,10 +29,10 @@ const logger = createServiceLogger('CalliopeMessagesRoute');
 // Handler Functions
 // ============================================================================
 
-async function handleSendMessage(req: NextRequest, context: RequestContext, id: string): Promise<NextResponse> {
+async function handleSendMessage(req: Request, context: RequestContext, id: string): Promise<ApiResponse> {
   const { user, repos } = context;
   const result = await verifyCalliopeChat(id, context);
-  if (result instanceof NextResponse) return result;
+  if (result instanceof Response) return result;
   const { chat } = result;
 
   const parsed = sendMessageSchema.parse(await req.json());
@@ -70,7 +69,7 @@ async function handleSendMessage(req: NextRequest, context: RequestContext, id: 
     fileIds,
     describedPictures: gate.described,
   });
-  return new NextResponse(stream, {
+  return new Response(stream, {
     headers: {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
@@ -79,10 +78,10 @@ async function handleSendMessage(req: NextRequest, context: RequestContext, id: 
   });
 }
 
-async function handleGetMessages(_req: NextRequest, context: RequestContext, id: string): Promise<NextResponse> {
+async function handleGetMessages(_req: Request, context: RequestContext, id: string): Promise<ApiResponse> {
   const { repos } = context;
   const result = await verifyCalliopeChat(id, context);
-  if (result instanceof NextResponse) return result;
+  if (result instanceof Response) return result;
   const { chat } = result;
 
   const messages = await repos.chats.getMessages(id);

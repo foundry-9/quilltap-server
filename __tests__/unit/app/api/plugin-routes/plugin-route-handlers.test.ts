@@ -91,7 +91,6 @@ jest.mock('@/lib/repositories/factory', () => ({
   }),
 }));
 
-import { NextRequest } from 'next/server';
 import { GET, POST } from '@/app/api/plugin-routes/[...path]/route';
 import { findPluginRoute, type PluginRouteInfo } from '@/lib/plugins/route-loader';
 import { loadPluginModuleFile } from '@/lib/cli-core/plugins/load-module';
@@ -162,7 +161,7 @@ function route(
 }
 
 async function get(): Promise<{ status: number; body: Record<string, unknown> }> {
-  const res = await GET(new NextRequest('http://localhost/api/plugin-routes/almanac'), {
+  const res = await GET(new Request('http://localhost/api/plugin-routes/almanac'), {
     params: Promise.resolve({ path: ['almanac'] }),
   });
   return { status: res.status, body: await res.json() };
@@ -260,7 +259,7 @@ describe('plugin API route handlers (#581)', () => {
     const other = route('qtap-plugin-almanac', 'npm', '1.0.1', 'first');
     other.route.methods = ['GET', 'POST'];
     jest.mocked(findPluginRoute).mockReturnValue(other);
-    const res = await POST(new NextRequest('http://localhost/api/plugin-routes/almanac', { method: 'POST' }), {
+    const res = await POST(new Request('http://localhost/api/plugin-routes/almanac', { method: 'POST' }), {
       params: Promise.resolve({ path: ['almanac'] }),
     });
     expect(res.status).toBe(503);
@@ -272,8 +271,8 @@ describe('plugin API routes wait for a ready, unlocked instance', () => {
   async function both(): Promise<Array<{ status: number; body: unknown }>> {
     const params = { params: Promise.resolve({ path: ['almanac'] }) };
     const answers = [
-      await GET(new NextRequest('http://localhost/api/plugin-routes/almanac'), params),
-      await POST(new NextRequest('http://localhost/api/plugin-routes/almanac', { method: 'POST' }), params),
+      await GET(new Request('http://localhost/api/plugin-routes/almanac'), params),
+      await POST(new Request('http://localhost/api/plugin-routes/almanac', { method: 'POST' }), params),
     ];
     return Promise.all(answers.map(async (res) => ({ status: res.status, body: await res.json() })));
   }

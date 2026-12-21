@@ -8,7 +8,7 @@
  * DELETE /api/v1/projects/[id]?action=reset-state - Reset project state to empty
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import type { ApiResponse } from '@/lib/api/responses';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import {
   handleDeleteProject,
@@ -25,10 +25,10 @@ import { API } from '@/lib/api/contract';
  * DELETE handler for individual project
  */
 export async function handleDelete(
-  req: NextRequest,
+  req: Request,
   ctx: RequestContext,
   projectId: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   // The fallback deletes the whole project, so an unknown action must be a 400
   // rather than falling through to it — `dispatchAction` guarantees that.
   return dispatchAction(

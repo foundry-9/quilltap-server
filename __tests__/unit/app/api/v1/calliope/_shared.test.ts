@@ -2,7 +2,7 @@
  * verifyCalliopeChat: the one type gate for Calliope routes.
  */
 
-import { NextResponse } from 'next/server';
+import type { ApiResponse } from '@/lib/api/responses';
 import { verifyCalliopeChat } from '@/app/api/v1/calliope/_shared';
 
 function ctx(chat: unknown) {
@@ -22,7 +22,7 @@ describe('verifyCalliopeChat', () => {
     ['no theme draft', { id: 'c1', chatType: 'calliope', themeDraftId: null }],
   ])('404s for %s', async (_name, chat) => {
     const result = await verifyCalliopeChat('c1', ctx(chat));
-    expect(result).toBeInstanceOf(NextResponse);
-    expect((result as NextResponse).status).toBe(404);
+    expect(result).toBeInstanceOf(Response);
+    expect((result as ApiResponse).status).toBe(404);
   });
 });

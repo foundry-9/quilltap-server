@@ -9,9 +9,8 @@
  * Design of record: docs/developer/features/complete/disguises.md ("API").
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { badRequest, errorResponse, notFound, serverError } from '@/lib/api/responses';
+import { badRequest, errorResponse, notFound, serverError, type ApiResponse } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
 import { disguiseActionSchema } from '@/lib/api/contract/schemas/chats';
 import {
@@ -27,10 +26,10 @@ import { getErrorMessage, toError } from '@/lib/error-utils';
 
 /** POST ?action=disguise */
 export async function handleDisguise(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   { user }: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const parsed = disguiseActionSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return badRequest(parsed.error.issues.map((i) => i.message).join('; '));
   const body = parsed.data;
@@ -57,7 +56,7 @@ export async function handleDisguise(
         result = await setDisguiseAudience({ ...base, knownTo: body.knownTo });
         break;
     }
-    return NextResponse.json({ data: result });
+    return Response.json({ data: result });
   } catch (error) {
     if (error instanceof WearRefusal) {
       logger.info('[Chats v1] Disguise refused', { chatId, op: body.op, code: error.code, context: 'disguises' });
@@ -72,7 +71,7 @@ export async function handleDisguise(
 export async function handleGetDisguiseLedger(
   chatId: string,
   { repos }: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
     const chat = await repos.chats.findById(chatId);
     if (!chat) return notFound('Chat');
@@ -94,7 +93,7 @@ export async function handleGetDisguiseLedger(
       }
     }
     logger.debug('[Chats v1] Disguise ledger read', { chatId, rows: rows.length, context: 'disguises' });
-    return NextResponse.json({ data: { rows, portraitUrls } });
+    return Response.json({ data: { rows, portraitUrls } });
   } catch (error) {
     logger.error('[Chats v1] Error loading the disguise ledger', { chatId }, toError(error));
     return serverError('Failed to load the disguise ledger');

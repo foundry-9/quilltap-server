@@ -15,7 +15,6 @@
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { NextRequest } from 'next/server'
 
 import { GET } from '@/app/api/v1/system/status/route'
 import { startupState } from '@/lib/startup/startup-state'
@@ -48,7 +47,7 @@ jest.mock('@/lib/logger', () => {
 const URL_BASE = 'http://localhost/api/v1/system/status'
 
 async function fetchStatus(query = ''): Promise<{ status: number; headers: Headers; body: Record<string, unknown> }> {
-  const res = await GET(new NextRequest(`${URL_BASE}${query}`))
+  const res = await GET(new Request(`${URL_BASE}${query}`))
   return { status: res.status, headers: res.headers, body: (await res.json()) as Record<string, unknown> }
 }
 

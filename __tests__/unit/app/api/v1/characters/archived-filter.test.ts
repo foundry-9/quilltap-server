@@ -9,7 +9,6 @@
  */
 
 import { describe, it, expect, beforeEach } from '@jest/globals';
-import { NextRequest } from 'next/server';
 
 jest.mock('@/lib/logger', () => ({
   logger: { info: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
@@ -56,8 +55,8 @@ function listCtx(): RequestContext {
   } as unknown as RequestContext;
 }
 
-function listRequest(query = ''): NextRequest {
-  return new NextRequest(`http://localhost:3000/api/v1/characters${query}`);
+function listRequest(query = ''): Request {
+  return new Request(`http://localhost:3000/api/v1/characters${query}`);
 }
 
 describe('GET /api/v1/characters archived filter', () => {
@@ -101,8 +100,8 @@ describe('project roster add-guard', () => {
     } as unknown as RequestContext;
   }
 
-  function addRequest(characterId: string): NextRequest {
-    return new NextRequest('http://localhost:3000/api/v1/projects/proj-1?action=add-character', {
+  function addRequest(characterId: string): Request {
+    return new Request('http://localhost:3000/api/v1/projects/proj-1?action=add-character', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ characterId }),

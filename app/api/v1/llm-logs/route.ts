@@ -15,7 +15,7 @@
  *   - offset: Pagination offset
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { createContextHandler } from '@/lib/api/middleware';
 import { successResponse, badRequest, serverError, notFound } from '@/lib/api/responses';
 import type { LLMLogListResponse } from '@/lib/api/contract/responses/llm-logs';
@@ -27,7 +27,7 @@ import { toError } from '@/lib/error-utils';
 
 export const GET = createContextHandler(async (req, { repos }) => {
   try {
-    const { searchParams } = req.nextUrl;
+    const { searchParams } = requestUrl(req);
     const messageId = searchParams.get('messageId');
     const chatId = searchParams.get('chatId');
     const characterId = searchParams.get('characterId');

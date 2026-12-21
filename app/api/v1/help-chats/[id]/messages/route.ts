@@ -5,11 +5,10 @@
  * GET /api/v1/help-chats/[id]/messages - Load messages
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { handleHelpChatMessage } from '@/lib/services/help-chat/orchestrator.service';
-import { notFound, successResponse } from '@/lib/api/responses';
+import { notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { sendMessageSchema } from '@/lib/api/contract/schemas/help-chats';
 
 const logger = createServiceLogger('HelpChatMessagesRoute');
@@ -20,12 +19,12 @@ const logger = createServiceLogger('HelpChatMessagesRoute');
 
 /**
  * Verify chat exists, belongs to user, and is a help chat.
- * Returns the chat or a NextResponse error.
+ * Returns the chat or a Response error.
  */
 async function verifyHelpChat(
   id: string,
   context: RequestContext
-): Promise<{ chat: any } | NextResponse> {
+): Promise<{ chat: any } | ApiResponse> {
   const { user, repos } = context;
   const chat = await repos.chats.findById(id);
 
@@ -48,14 +47,14 @@ async function verifyHelpChat(
  * Send a message to a help chat and receive a streaming response
  */
 async function handleSendMessage(
-  req: NextRequest,
+  req: Request,
   context: RequestContext,
   id: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { user, repos } = context;
 
   const result = await verifyHelpChat(id, context);
-  if (result instanceof NextResponse) return result;
+  if (result instanceof Response) return result;
 
   const body = await req.json();
   const parsed = sendMessageSchema.parse(body);
@@ -64,7 +63,7 @@ async function handleSendMessage(
     content: parsed.content,
   });
 
-  return new NextResponse(stream, {
+  return new Response(stream, {
     headers: {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
@@ -77,14 +76,14 @@ async function handleSendMessage(
  * Load messages for a help chat
  */
 async function handleGetMessages(
-  _req: NextRequest,
+  _req: Request,
   context: RequestContext,
   id: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { repos } = context;
 
   const result = await verifyHelpChat(id, context);
-  if (result instanceof NextResponse) return result;
+  if (result instanceof Response) return result;
 
   const messages = await repos.chats.getMessages(id);
 

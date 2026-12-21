@@ -1285,7 +1285,7 @@ export async function* streamExportRecords(
 
 /**
  * Wrap {@link streamExportRecords} in a Web `ReadableStream<Uint8Array>`
- * suitable for a `NextResponse` body. One newline-terminated JSON record per
+ * suitable for a `Response` body. One newline-terminated JSON record per
  * enqueue — we never build a string larger than a single record.
  */
 export function createNdjsonStream(

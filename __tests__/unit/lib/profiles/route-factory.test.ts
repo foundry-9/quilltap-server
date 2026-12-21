@@ -232,7 +232,6 @@ function makeRunner() {
     const url = `http://localhost${pathAndQuery}`
     const request = {
       url,
-      nextUrl: new URL(url),
       method,
       headers: new Headers(),
       json: async () => {

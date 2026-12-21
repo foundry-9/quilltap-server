@@ -29,7 +29,7 @@ const NAME = 'Suparṇā "the Post"'
 
 function exportReq(format: 'json' | 'png') {
   const url = `http://localhost/api/v1/characters/char-1?action=export&format=${format}`
-  return { url, nextUrl: new URL(url) }
+  return { url }
 }
 
 describe('GET /api/v1/characters/[id]?action=export — non-Latin-1 names (#165)', () => {

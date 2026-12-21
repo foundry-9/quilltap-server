@@ -15,9 +15,8 @@
  * @module api/operator-seat
  */
 
-import type { NextResponse } from 'next/server'
 import { logger } from '@/lib/logger'
-import { errorResponse } from '@/lib/api/responses'
+import { errorResponse, type ApiResponse } from '@/lib/api/responses'
 import { isSeatlessOrdinaryChat } from '@/lib/schemas/chat.types'
 import type { ErrorResponse } from '@/lib/api/contract/errors'
 
@@ -35,7 +34,7 @@ export const AUTONOMOUS_ROOM_CONVERSION_REQUIRED = 'AUTONOMOUS_ROOM_CONVERSION_R
 export function refuseSeatlessOperatorPost(
   chat: Parameters<typeof isSeatlessOrdinaryChat>[0] & { id: string },
   what: string,
-): NextResponse<ErrorResponse> | null {
+): ApiResponse<ErrorResponse> | null {
   if (!isSeatlessOrdinaryChat(chat)) return null
   logger.info('[OperatorSeat] Refused an operator post in a chat where the operator plays nobody', {
     chatId: chat.id,

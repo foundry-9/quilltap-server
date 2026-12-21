@@ -5,9 +5,8 @@
  * impersonate, stop-impersonate, and set-active-speaker actions
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { notFound, badRequest, serverError, errorResponse } from '@/lib/api/responses';
+import { notFound, badRequest, serverError, errorResponse, type ApiResponse } from '@/lib/api/responses';
 import {
   impersonateSchema,
   stopImpersonateSchema,
@@ -41,7 +40,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 function narratedArrival(
   characterName: string,
   arrive: (narrator: GreenRoomNarrator) => Promise<void>,
-): NextResponse {
+): ApiResponse {
   return sseStreamResponse(openNarrationStream(async (narrator) => {
     narrator.phase('arrivals', `${characterName} arrives…`);
     narrator.status(`${characterName} arrives…`);
@@ -65,7 +64,7 @@ async function gateSeatInAutonomousRoom(
   chat: ChatMetadata,
   convertToSalon: boolean | undefined,
   what: string,
-): Promise<{ refusal: NextResponse } | { converted: boolean }> {
+): Promise<{ refusal: ApiResponse } | { converted: boolean }> {
   if (chat.chatType !== 'autonomous') return { converted: false };
   if (!convertToSalon) {
     logger.debug('[Chats v1] Taking a character in an autonomous room needs confirmation', { chatId: chat.id, what });
@@ -96,11 +95,11 @@ async function announceRoomConverted(chatId: string, characterName: string): Pro
  * Start impersonating a participant
  */
 export async function handleImpersonate(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   chat: ChatMetadata,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const { participantId, convertToSalon } = impersonateSchema.parse(body);
 
@@ -132,7 +131,7 @@ export async function handleImpersonate(
   logger.info('[Chats v1] Impersonation started', { chatId, participantId, characterName });
   if (gate.converted) await announceRoomConverted(chatId, characterName);
 
-  return NextResponse.json({
+  return Response.json({
     success: true,
     participantId,
     characterName,
@@ -145,11 +144,11 @@ export async function handleImpersonate(
  * Stop impersonating a participant
  */
 export async function handleStopImpersonate(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   chat: ChatMetadata,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const { participantId, newConnectionProfileId } = stopImpersonateSchema.parse(body);
 
@@ -199,7 +198,7 @@ export async function handleStopImpersonate(
 
   logger.info('[Chats v1] Impersonation stopped', { chatId, participantId, characterName });
 
-  return NextResponse.json({
+  return Response.json({
     success: true,
     participantId,
     characterName,
@@ -213,11 +212,11 @@ export async function handleStopImpersonate(
  * Set the active typing participant
  */
 export async function handleSetActiveSpeaker(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   chat: ChatMetadata,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const { participantId } = setActiveSpeakerSchema.parse(body);
 
@@ -249,7 +248,7 @@ export async function handleSetActiveSpeaker(
 
   logger.info('[Chats v1] Active speaker set', { chatId, participantId, characterName });
 
-  return NextResponse.json({
+  return Response.json({
     success: true,
     activeTypingParticipantId: participantId,
     characterName,
@@ -261,11 +260,11 @@ export async function handleSetActiveSpeaker(
  * Add a new participant to the chat
  */
 export async function handleAddParticipantAction(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   chat: ChatMetadata,
   { user, repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const { convertToSalon, ...validatedData } = addParticipantSchema.parse(body);
 
@@ -336,7 +335,7 @@ export async function handleAddParticipantAction(
         await arrive();
       }
 
-      return NextResponse.json({ participant: enrichedParticipant, chat: updatedChat }, { status: 200 });
+      return Response.json({ participant: enrichedParticipant, chat: updatedChat }, { status: 200 });
     }
   }
 
@@ -405,7 +404,7 @@ export async function handleAddParticipantAction(
     await arrive();
   }
 
-  return NextResponse.json({ participant: enrichedParticipant, chat: result.chat }, { status: 201 });
+  return Response.json({ participant: enrichedParticipant, chat: result.chat }, { status: 201 });
 }
 
 /**
@@ -415,10 +414,10 @@ export async function handleAddParticipantAction(
  * named systemPrompts, etc.) that aren't auto-invalidated by the compiler.
  */
 export async function handleRebuildSystemPromptAction(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   { repos }: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json().catch(() => ({}));
   const participantId = typeof body?.participantId === 'string' ? body.participantId : null;
   if (!participantId) {
@@ -450,17 +449,17 @@ export async function handleRebuildSystemPromptAction(
   logger.info('[Chats v1] System prompt rebuilt manually', { chatId, participantId, characterName });
 
   const refreshedChat = await repos.chats.findById(chatId);
-  return NextResponse.json({ ok: true, chat: refreshedChat ?? chat });
+  return Response.json({ ok: true, chat: refreshedChat ?? chat });
 }
 
 /**
  * Update an existing participant
  */
 export async function handleUpdateParticipantAction(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   // Support both wrapped ({ updateParticipant: { ... } }) and unwrapped ({ participantId, ... }) formats
   const rawData = body.updateParticipant ?? body;
@@ -516,18 +515,18 @@ export async function handleUpdateParticipantAction(
   });
   if (gate.converted) await announceRoomConverted(chatId, characterName);
 
-  return NextResponse.json({ participant: enrichedParticipant, chat: result.chat });
+  return Response.json({ participant: enrichedParticipant, chat: result.chat });
 }
 
 /**
  * Remove a participant from the chat
  */
 export async function handleRemoveParticipantAction(
-  req: NextRequest,
+  req: Request,
   chatId: string,
   chat: ChatMetadata,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const validatedData = removeParticipantSchema.parse(body);
 
@@ -613,5 +612,5 @@ export async function handleRemoveParticipantAction(
     });
   }
 
-  return NextResponse.json({ success: true, chat: finalChat });
+  return Response.json({ success: true, chat: finalChat });
 }

@@ -13,9 +13,8 @@
  * mapping in its own `catch`.
  */
 
-import type { NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { errorResponse, serverError } from '@/lib/api/responses';
+import { errorResponse, serverError, type ApiResponse } from '@/lib/api/responses';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { DatabaseStoreError } from '@/lib/mount-index/database-store';
 import { fileOpStatus } from '@/lib/mount-index/file-op-status';
@@ -31,7 +30,7 @@ export function fileOpFailure(
   err: unknown,
   label: string,
   ctx: Record<string, unknown>
-): NextResponse {
+): ApiResponse {
   if (err instanceof FileOpError || err instanceof DatabaseStoreError) {
     logger.debug(`[Mount Points v1] Refused to ${label}`, { ...ctx, code: err.code });
     return errorResponse(err.message, fileOpStatus(err), { code: err.code });

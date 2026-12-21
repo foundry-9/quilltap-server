@@ -4,7 +4,7 @@
  * PUT /api/v1/groups/[id] - Update group
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import type { ApiResponse } from '@/lib/api/responses';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { handlePutDefault, handleSetState } from '../actions';
 import type { RequestContext } from '@/lib/api/middleware';
@@ -18,10 +18,10 @@ import { handleGetHistory, handleHistoryFiling, handleHistorySweepNow, handlePut
  * PUT /api/v1/groups/[id]?action=set-state - Set group state
  */
 export async function handlePut(
-  req: NextRequest,
+  req: Request,
   ctx: RequestContext,
   groupId: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   return dispatchAction(
     req,
     API['/api/v1/groups/[id]'].PUT,

@@ -14,7 +14,7 @@
  * (`lib/themes/drafts/serve.ts`).
  */
 
-import type { NextRequest, NextResponse } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { themeRegistry } from '@/lib/themes/theme-registry';
 import { initializePlugins, isPluginSystemInitialized } from '@/lib/startup/plugin-initialization';
 import { logger } from '@/lib/logger';
@@ -22,7 +22,7 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import { resolveInside, PathOutsideBaseError } from '@/lib/paths/resolve-inside';
 import { serveStoredBytes } from '@/lib/api/serve-stored-bytes';
-import { errorResponse } from '@/lib/api/responses';
+import { errorResponse, type ApiResponse } from '@/lib/api/responses';
 import { normaliseBundlePath } from '@/lib/themes/engine/css-text';
 import { registryAnswers, serveDraftThemeFile } from '@/lib/themes/drafts/serve';
 import { toError } from '@/lib/error-utils';
@@ -43,7 +43,7 @@ const ASSET_MIME_TYPES: Record<string, string> = {
   '': 'text/plain; charset=utf-8',
 };
 
-function notFound(): NextResponse {
+function notFound(): ApiResponse {
   return errorResponse('Asset not found', 404);
 }
 
@@ -52,7 +52,7 @@ function notFound(): NextResponse {
  * Serves a theme bundle's declared and referenced files
  */
 export async function GET(
-  request: NextRequest,
+  request: Request,
   { params }: { params: Promise<{ path: string[] }> }
 ) {
   try {
@@ -89,7 +89,7 @@ export async function GET(
     }
 
     const installed = themeRegistry.getAll().find(t => t.pluginName === pluginName);
-    const requestedVersion = request.nextUrl.searchParams.get('v');
+    const requestedVersion = requestUrl(request).searchParams.get('v');
     if (!registryAnswers(installed?.version, requestedVersion)) {
       const draft = await serveDraftThemeFile({
         themeId: pluginName.slice('bundle:'.length),

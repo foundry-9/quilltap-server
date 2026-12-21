@@ -12,9 +12,8 @@
  * group's own state (the cascade merge happens on the chat get-state route).
  */
 
-import { NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { serverError, notFound } from '@/lib/api/responses';
+import { serverError, notFound, type ApiResponse } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
 import { createResetStateHandler, createSetStateHandler } from '@/lib/api/state-handlers';
 import { toError } from '@/lib/error-utils';
@@ -32,7 +31,7 @@ const STATE_CFG = {
 export async function handleGetState(
   groupId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
     const group = await repos.groups.findById(groupId);
     if (!group) {
@@ -43,7 +42,7 @@ export async function handleGetState(
     // raw text, so the State dialog never offers `{}` to save over it (#700).
     const unreadable = await readGroupStoreUnreadableState(group);
 
-    return NextResponse.json({
+    return Response.json({
       success: true,
       state: (group.state ?? {}) as Record<string, unknown>,
       unreadable,

@@ -229,3 +229,13 @@ V7 needs only V1. V5 needs V4. V6 needs V5. Spec 2's A1 needs V4.
 ## 9. What landed
 
 *Filled in as phases land: the date, the commit, and each departure from the text above with its reason.*
+
+**V1 — Web-standard handlers.** 2026-12-21, the commit ending `(V1)`. Departures from the text above:
+
+- **Segment exports: 18, not 21.** `app/api` held 18 (`dynamic` 13, `revalidate` 3, `maxDuration` 2, in 14 files). The other three are in `app/page.tsx` and `app/dashboard/layout.tsx`, which the React freeze forbids touching; they go with Next in spec 4.
+- **`ApiResponse` is not used below the api layer.** Four orchestration and domain modules (`lib/progress/operation-progress-sse.ts`, `lib/services/chat-message/regenerate-swipe-stream.ts`, `lib/services/chat-message/request-helpers.ts`, `lib/themes/drafts/serve.ts`) return a plain `Response`: importing `lib/api/responses.ts` would be an upward edge the layering ratchet refuses, and none of them carries a body type.
+- **`lib/api/request-url.ts` is on the `core` layer** (a path rule in `architecture/layers.json`, as `lib/api/contract/errors.ts` has), so `lib/image-gen/aesthetic.ts` may call it. Its `WeakMap` is in `architecture/module-state-allowlist.json` as a `memo-cache`.
+- **`NextResponse.json<T>(…)` has no web-standard form.** Two sites lost their type argument: `api-keys/route.ts` keeps its check with `satisfies ApiKeyListResponse`; `system/status/route.ts` already annotated its body.
+- **Test fakes.** About 75 test files built a request fake with `nextUrl`; they now carry `url`, because `requestUrl` reads `request.url`. A handful of tests that read a mocked response's `.body` read a real `Response` (`await res.json()`, `.text()`, `.arrayBuffer()`) instead, and one `toBeInstanceOf(Array)` became `Array.isArray` (a body parsed by Node's `Response` is built in another realm than the test's).
+- **Docs touched beyond the changelog:** `PLUGIN_MANIFEST.md` (a plugin handler receives a `Request`), `TESTING_GUIDE.md` and `rules/api-and-security.md` (names of the removed mock and the re-aimed grep-test).
+

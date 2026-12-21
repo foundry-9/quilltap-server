@@ -50,8 +50,7 @@ jest.mock('@/lib/api/responses', () => ({
   notFound: (what: string) => ({ __kind: 'notFound', status: 404, what }),
   badRequest: (msg: string) => ({ __kind: 'badRequest', status: 400, msg }),
   serverError: (msg: string) => ({ __kind: 'serverError', status: 500, msg }),
-  // Mirror the real helpers through the global next/server mock: the payload
-  // lands on `.body`, exactly as the raw NextResponse.json calls used to.
+  // Stand-ins for the response helpers: the payload lands on `.body`.
   successResponse: (data: any, status = 200) => ({ body: data, status }),
   created: (data: any) => ({ body: data, status: 201 }),
   validationError: (error: any) => ({ __kind: 'validationError', status: 400, issues: error.issues }),
@@ -125,7 +124,7 @@ function putReq(content: string) {
 }
 
 function deleteReq() {
-  return { nextUrl: { searchParams: new URLSearchParams() } } as never
+  return { url: `http://localhost/api/test?${new URLSearchParams()}` } as never
 }
 
 const params = { params: Promise.resolve({ id: MESSAGE_ID }) }
@@ -217,7 +216,7 @@ describe('POST /api/v1/messages/[id]?action=swipe&stream=1', () => {
     return {
       json: async () => ({}),
       text: async () => '',
-      nextUrl: { searchParams: new URLSearchParams(stream ? 'stream=1' : '') },
+      url: `http://localhost/api/test?${new URLSearchParams(stream ? 'stream=1' : '')}`,
     } as never
   }
 
@@ -324,7 +323,7 @@ describe('malformed input is a 400, not a fallback (#168)', () => {
       mockCtx = { user: { id: OWNER_ID }, repos }
 
       const res: any = await POST(
-        { json: async () => ({ swipeIndex }), text: async () => JSON.stringify({ swipeIndex }), nextUrl: { searchParams: new URLSearchParams() } } as never,
+        { json: async () => ({ swipeIndex }), text: async () => JSON.stringify({ swipeIndex }), url: `http://localhost/api/test?${new URLSearchParams()}` } as never,
         params,
       )
 
@@ -339,7 +338,7 @@ describe('malformed input is a 400, not a fallback (#168)', () => {
     mockCtx = { user: { id: OWNER_ID }, repos }
 
     await expect(POST(
-      { json: async () => { throw new SyntaxError('bad') }, text: async () => 'not-json{', nextUrl: { searchParams: new URLSearchParams() } } as never,
+      { json: async () => { throw new SyntaxError('bad') }, text: async () => 'not-json{', url: `http://localhost/api/test?${new URLSearchParams()}` } as never,
       params,
     )).rejects.toMatchObject({ name: 'RequestBodyParseError' })
     expect(regenerateMessageAsSwipe).not.toHaveBeenCalled()
@@ -350,7 +349,7 @@ describe('malformed input is a 400, not a fallback (#168)', () => {
     mockCtx = { user: { id: OWNER_ID }, repos }
 
     const res: any = await DELETE(
-      { nextUrl: { searchParams: new URLSearchParams('memoryAction=anything') } } as never,
+      { url: `http://localhost/api/test?${new URLSearchParams('memoryAction=anything')}` } as never,
       params,
     )
 

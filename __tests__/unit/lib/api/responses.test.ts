@@ -5,7 +5,6 @@
  */
 
 import { describe, it, expect } from '@jest/globals';
-import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
 // Import all functions from responses.ts

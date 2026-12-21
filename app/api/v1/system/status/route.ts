@@ -16,7 +16,6 @@
  * hostname, port, or job and migration counts.
  */
 
-import { NextResponse } from 'next/server';
 import packageJson from '@/package.json';
 import { startupState } from '@/lib/startup/startup-state';
 import { getInstanceLockOwnership } from '@/lib/database/backends/sqlite/instance-lock';
@@ -24,8 +23,6 @@ import { serverError } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { createContextFreeHandler } from '@/lib/api/middleware';
 import type { SystemStatusResponse } from '@/lib/api/contract/responses/system';
-
-export const dynamic = 'force-dynamic';
 
 export const GET = createContextFreeHandler(async () => {
   try {
@@ -45,7 +42,7 @@ export const GET = createContextFreeHandler(async () => {
       lockHeld: body.lock !== null,
     });
 
-    return NextResponse.json<SystemStatusResponse>(body, { headers: { 'Cache-Control': 'no-store' } });
+    return Response.json(body, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     logger.error(
       'Error getting server status',

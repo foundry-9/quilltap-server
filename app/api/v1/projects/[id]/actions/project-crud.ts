@@ -7,10 +7,9 @@
  */
 
 import { deleteHistoryOfOwner } from '@/lib/history/manage';
-import { NextRequest, NextResponse } from 'next/server';
 import { exists, enrichWithDefaultImage } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
-import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
+import { badRequest, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { isInstalledSearchProvider, UNKNOWN_SEARCH_PROVIDER_MESSAGE } from '@/lib/tools/web-search-provider-name';
 import { updateProjectSchema } from '@/lib/api/contract/schemas/projects';
 import type { RequestContext } from '@/lib/api/middleware';
@@ -77,7 +76,7 @@ async function enrichProject(project: StoredProject, repos: Repos) {
 export async function handleGetDefault(
   projectId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
     const project = await repos.projects.findById(projectId);
 
@@ -96,10 +95,10 @@ export async function handleGetDefault(
  * Update project
  */
 export async function handlePutDefault(
-  req: NextRequest,
+  req: Request,
   projectId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const existingProject = await repos.projects.findById(projectId);
 
   if (!exists(existingProject)) {
@@ -128,7 +127,7 @@ export async function handlePutDefault(
 export async function handleDeleteProject(
   projectId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
     const existingProject = await repos.projects.findById(projectId);
 

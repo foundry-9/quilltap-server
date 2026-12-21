@@ -43,7 +43,6 @@ import {
 import { fanOutSubpromptChange } from '@/lib/subprompts/chat-fanout'
 import { CharacterArchivedError } from '@/lib/database/repositories/characters.repository'
 import { publishRealtime } from '@/lib/realtime/bus'
-import { NextRequest } from 'next/server'
 
 const read = readCharacterSubprompt as jest.Mock
 const update = updateCharacterSubprompt as jest.Mock
@@ -52,7 +51,7 @@ const fanout = fanOutSubpromptChange as jest.Mock
 
 const p = (subpromptId = 'sp1') => ({ params: Promise.resolve({ id: 'c1', subpromptId }) })
 const mk = (method: string, body?: unknown) =>
-  new NextRequest('http://localhost/api/v1/characters/c1/subprompts/sp1', {
+  new Request('http://localhost/api/v1/characters/c1/subprompts/sp1', {
     method,
     body: body === undefined ? undefined : JSON.stringify(body),
   })

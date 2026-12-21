@@ -5,7 +5,7 @@
  * GET /api/v1/terminals?chatId=<id> - List a chat's stored sessions, each with `live`
  */
 
-import { NextRequest } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { z } from 'zod';
 import { createContextHandler } from '@/lib/api/middleware';
 import { successResponse, badRequest, serverError } from '@/lib/api/responses';
@@ -23,7 +23,7 @@ const terminalLogger = logger.child({ module: 'terminals-api' });
  *
  * Spawn a new terminal session and post an announcement to the chat.
  */
-export const POST = createContextHandler(async (request: NextRequest) => {
+export const POST = createContextHandler(async (request: Request) => {
   try {
     const body = await request.json();
     const validated = spawnTerminalSchema.parse(body);
@@ -80,9 +80,9 @@ export const POST = createContextHandler(async (request: NextRequest) => {
  * fails). The one live session without a row is one whose DELETE has removed
  * the row while its shell is still exiting; it is deliberately not listed.
  */
-export const GET = createContextHandler(async (request: NextRequest) => {
+export const GET = createContextHandler(async (request: Request) => {
   try {
-    const chatId = request.nextUrl.searchParams.get('chatId');
+    const chatId = requestUrl(request).searchParams.get('chatId');
 
     if (!chatId) {
       return badRequest('Missing required query parameter: chatId');

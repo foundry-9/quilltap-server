@@ -1,7 +1,7 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import type { RequestContext } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
-import { badRequest, notFound, serverError } from '@/lib/api/responses';
+import { badRequest, notFound, serverError, type ApiResponse } from '@/lib/api/responses';
 import {
   DEFAULT_THUMBNAIL_SIZE,
   MAX_THUMBNAIL_SIZE,
@@ -27,12 +27,12 @@ import { toError } from '@/lib/error-utils';
  * matching `If-None-Match` is answered 304 without generating anything.
  */
 export async function handleGetThumbnail(
-  request: NextRequest,
+  request: Request,
   ctx: RequestContext,
   fileId: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
-    const sizeParam = request.nextUrl.searchParams.get('size');
+    const sizeParam = requestUrl(request).searchParams.get('size');
     let size = DEFAULT_THUMBNAIL_SIZE;
 
     if (sizeParam) {
@@ -77,7 +77,7 @@ export async function handleGetThumbnail(
     const { buffer } = await generateThumbnail({ id: link.id, read: source.read }, size);
 
     logger.debug('[Files v1] Serving thumbnail', { fileId, size, etag });
-    return new NextResponse(new Uint8Array(buffer), {
+    return new Response(new Uint8Array(buffer), {
       headers: {
         'Content-Type': 'image/webp',
         'Content-Length': buffer.length.toString(),

@@ -16,7 +16,7 @@ const mockRepos = createMockRepositoryContainer() as any
 
 function req(url: string, method: string, body?: unknown) {
   return {
-    url, nextUrl: new URL(url), method, headers: new Headers(),
+    url, method, headers: new Headers(),
     json: async () => { if (body === undefined) throw new SyntaxError('no body'); return body },
   } as any
 }

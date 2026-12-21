@@ -29,7 +29,7 @@ const mockRepos = createMockRepositoryContainer() as any
 
 function get(handler: unknown, path: string) {
   const url = `http://localhost${path}`
-  return (handler as (req: unknown) => Promise<Response>)({ url, nextUrl: new URL(url), method: 'GET', headers: new Headers() })
+  return (handler as (req: unknown) => Promise<Response>)({ url, method: 'GET', headers: new Headers() })
 }
 
 /** The fixture's stand-in for a large JSON value. */

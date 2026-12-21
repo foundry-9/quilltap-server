@@ -7,7 +7,6 @@
  * while an archived character points at it unless `force=true`.
  */
 
-import { NextRequest } from 'next/server';
 
 jest.mock('@/lib/logger', () => ({
   logger: {
@@ -57,8 +56,8 @@ const mockDeleteBundle = deleteArchiveBundle as jest.MockedFunction<typeof delet
 
 const ARCHIVE_ID = '00000000-0000-4000-8000-0000000000a1';
 
-function makeRequest(url = 'https://localhost:3000/api/v1/files/file-1'): NextRequest {
-  return { url, nextUrl: new URL(url) } as unknown as NextRequest;
+function makeRequest(url = 'https://localhost:3000/api/v1/files/file-1'): Request {
+  return { url } as unknown as Request;
 }
 
 const DELETED = {

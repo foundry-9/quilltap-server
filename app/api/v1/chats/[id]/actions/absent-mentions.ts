@@ -12,9 +12,8 @@
  * ledger (`lib/chat/absent-mentions.ts`).
  */
 
-import { NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { notFound, successResponse } from '@/lib/api/responses';
+import { notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
 import { findAbsentMentions, presenceOf } from '@/lib/chat/absent-mentions';
 import { resolveUserIdentity } from '@/lib/services/chat-message/user-identity-resolver.service';
@@ -22,7 +21,7 @@ import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 
 /** GET ?action=absent-mentions */
-export async function handleGetAbsentMentions(chatId: string, { user, repos }: RequestContext): Promise<NextResponse> {
+export async function handleGetAbsentMentions(chatId: string, { user, repos }: RequestContext): Promise<ApiResponse> {
   const chat = await repos.chats.findById(chatId);
   if (!chat) return notFound('Chat');
 

@@ -27,11 +27,10 @@
  * @module lib/disguises/routes/disguise-route-factory
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, withActionDispatch } from '@/lib/api/middleware';
 import type { RequestContext } from '@/lib/api/middleware/context';
 import { logger } from '@/lib/logger';
-import { badRequest, created, notFound, successResponse } from '@/lib/api/responses';
+import { badRequest, created, notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { readIncludeArchived } from '@/lib/api/query-params';
 import {
   copyDisguiseFromCharacterSchema,
@@ -115,7 +114,7 @@ export function createDisguiseCollectionHandlers<
   const { labels, resolveLocation, probe, withErrors, folderActions } = preamble;
 
   /** `GET ?action=reach&projectId=&chatId=`: what this character can be given. */
-  async function handleReach(req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleReach(req: Request, ctx: RequestContext, params: P) {
     const url = new URL(req.url);
     const parsed = disguiseReachQuerySchema.safeParse({
       projectId: url.searchParams.get('projectId') || undefined,
@@ -145,7 +144,7 @@ export function createDisguiseCollectionHandlers<
     return successResponse({ characterId, projectId, disguises: pool.disguises, unread: pool.unread });
   }
 
-  async function handleList(req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleList(req: Request, ctx: RequestContext, params: P) {
     const probed = await probe(ctx, params);
     if (!probed.ok) return probed.response;
     const location = probed.location;
@@ -162,7 +161,7 @@ export function createDisguiseCollectionHandlers<
     return successResponse({ mountPointId: location.mountPointId, disguises });
   }
 
-  async function handleCreate(req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleCreate(req: Request, ctx: RequestContext, params: P) {
     // Parse before resolving: an invalid body must never provision a store.
     const body = createDisguiseSchema.parse(await req.json());
     const resolved = await resolveLocation(ctx, params, true);
@@ -179,7 +178,7 @@ export function createDisguiseCollectionHandlers<
     return created({ disguise: withOrigin(location, record) });
   }
 
-  async function handleCopyFromCharacter(req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleCopyFromCharacter(req: Request, ctx: RequestContext, params: P) {
     const body = copyDisguiseFromCharacterSchema.parse(await req.json());
     const source = await ctx.repos.characters.findByIdRaw(body.characterId);
     if (!source) return notFound('Character');
@@ -203,7 +202,7 @@ export function createDisguiseCollectionHandlers<
     return created({ disguise: withOrigin(location, record) });
   }
 
-  async function handleFileDisguises(action: 'move' | 'copy', req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleFileDisguises(action: 'move' | 'copy', req: Request, ctx: RequestContext, params: P) {
     const body = fileDisguisesSchema.parse(await req.json());
     const resolved = await resolveLocation(ctx, params, false);
     if (!resolved.ok) return resolved.response;
@@ -221,7 +220,7 @@ export function createDisguiseCollectionHandlers<
     return successResponse({ disguises: records.map((record) => withOrigin(location, record)) });
   }
 
-  async function handleDuplicate(req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleDuplicate(req: Request, ctx: RequestContext, params: P) {
     const body = duplicateDisguiseSchema.parse(await req.json());
     const resolved = await resolveLocation(ctx, params, false);
     if (!resolved.ok) return resolved.response;
@@ -250,8 +249,8 @@ export function createDisguiseCollectionHandlers<
       config.contract.POST,
       {
         ...folderActions,
-        'move-items': withErrors((req: NextRequest, ctx: RequestContext, params: P) => handleFileDisguises('move', req, ctx, params)),
-        'copy-items': withErrors((req: NextRequest, ctx: RequestContext, params: P) => handleFileDisguises('copy', req, ctx, params)),
+        'move-items': withErrors((req: Request, ctx: RequestContext, params: P) => handleFileDisguises('move', req, ctx, params)),
+        'copy-items': withErrors((req: Request, ctx: RequestContext, params: P) => handleFileDisguises('copy', req, ctx, params)),
         duplicate: withErrors(handleDuplicate),
         'copy-from-character': withErrors(handleCopyFromCharacter),
         ...extraPost,
@@ -274,7 +273,7 @@ export function createDisguiseItemHandlers<P extends Params & { disguiseId: stri
   async function findRecord(
     ctx: RequestContext,
     params: P,
-  ): Promise<{ ok: true; location: DisguiseLocation; record: DisguiseRecord } | { ok: false; response: NextResponse }> {
+  ): Promise<{ ok: true; location: DisguiseLocation; record: DisguiseRecord } | { ok: false; response: ApiResponse }> {
     const resolved = await resolveLocation(ctx, params, false);
     if (!resolved.ok) return resolved;
     const record = await resolved.location.findDisguise(params.disguiseId);
@@ -283,7 +282,7 @@ export function createDisguiseItemHandlers<P extends Params & { disguiseId: stri
   }
 
   // The letters waiting for this disguise (held mail).
-  async function handleHeldMail(_req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleHeldMail(_req: Request, ctx: RequestContext, params: P) {
     const found = await findRecord(ctx, params);
     if (!found.ok) return found.response;
     const letters = await findHeldMail(found.record.id);
@@ -293,7 +292,7 @@ export function createDisguiseItemHandlers<P extends Params & { disguiseId: stri
     });
   }
 
-  async function handleDiscardHeldMail(req: NextRequest, ctx: RequestContext, params: P) {
+  async function handleDiscardHeldMail(req: Request, ctx: RequestContext, params: P) {
     const found = await findRecord(ctx, params);
     if (!found.ok) return found.response;
     const body = discardHeldMailSchema.parse(await req.json());
@@ -303,7 +302,7 @@ export function createDisguiseItemHandlers<P extends Params & { disguiseId: stri
   }
 
   const GET = createContextParamsHandler<P>(
-    withActionDispatch(config.contract.GET, { 'held-mail': withErrors(handleHeldMail) }, withErrors(async (_req: NextRequest, ctx: RequestContext, params: P) => {
+    withActionDispatch(config.contract.GET, { 'held-mail': withErrors(handleHeldMail) }, withErrors(async (_req: Request, ctx: RequestContext, params: P) => {
       const found = await findRecord(ctx, params);
       if (!found.ok) return found.response;
       logger.debug(`${logTag} Read disguise`, { [logIdKey]: found.location.id, disguiseId: found.record.id, context: 'disguises' });
@@ -312,7 +311,7 @@ export function createDisguiseItemHandlers<P extends Params & { disguiseId: stri
   );
 
   const PUT = createContextParamsHandler<P>(
-    withErrors(async (req: NextRequest, ctx: RequestContext, params: P) => {
+    withErrors(async (req: Request, ctx: RequestContext, params: P) => {
       const found = await findRecord(ctx, params);
       if (!found.ok) return found.response;
       const body = updateDisguiseSchema.parse(await req.json());
@@ -330,7 +329,7 @@ export function createDisguiseItemHandlers<P extends Params & { disguiseId: stri
   );
 
   const DELETE = createContextParamsHandler<P>(
-    withErrors(async (_req: NextRequest, ctx: RequestContext, params: P) => {
+    withErrors(async (_req: Request, ctx: RequestContext, params: P) => {
       const found = await findRecord(ctx, params);
       if (!found.ok) return found.response;
       const result = await deleteDisguise(ctx.repos, found.location, found.record);

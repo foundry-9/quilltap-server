@@ -16,8 +16,4 @@
 import { createProfileItemRoutes } from '@/lib/profiles/routes/profile-route-factory';
 import { connectionProfileKind } from '@/lib/profiles/routes/descriptors';
 
-// Disable caching
-export const dynamic = 'force-dynamic';
-export const revalidate = 0;
-
 export const { GET, PUT, DELETE, POST } = createProfileItemRoutes(connectionProfileKind);

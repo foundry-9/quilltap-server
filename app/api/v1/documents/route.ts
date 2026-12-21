@@ -20,12 +20,11 @@
  * POST /api/v1/documents?action=delete-document   - delete the underlying file
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { withCollectionActionDispatch } from '@/lib/api/middleware/actions';
-import { successResponse, serverError, errorResponse } from '@/lib/api/responses';
+import { successResponse, serverError, errorResponse, type ApiResponse } from '@/lib/api/responses';
 import type { DocEditScope } from '@/lib/doc-edit';
 import {
   STANDALONE_ACCESS_CONTEXT,
@@ -111,9 +110,9 @@ const STANDALONE_LOG: DocumentHttpLog = { subject: 'standalone document' };
  * held back from the accordions.
  */
 async function handleAccessibleStores(
-  _req: NextRequest,
+  _req: Request,
   { repos }: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
     const generalLibrary = await resolveGeneralLibrary(repos);
     const stores = await listAllEnabledStores(repos, {
@@ -134,9 +133,9 @@ async function handleAccessibleStores(
  * surface has no project context to resolve them against.
  */
 async function handleRecentDocuments(
-  _req: NextRequest,
+  _req: Request,
   { repos }: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
     const fetchLimit = Math.max(MAX_RECENT_DOCUMENTS * 5, 50);
     const globalRecent = await repos.chatDocuments.findRecentAcrossChats(fetchLimit);
@@ -165,9 +164,9 @@ async function handleRecentDocuments(
  * announcement is posted (there is no chat to notify).
  */
 async function handleOpenDocument(
-  req: NextRequest,
+  req: Request,
   { repos }: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const data = openDocumentSchema.parse(body);
 
@@ -217,9 +216,9 @@ async function handleOpenDocument(
 
 /** Read file content for the standalone editor. */
 async function handleReadDocument(
-  req: NextRequest,
+  req: Request,
   _ctx: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const data = readDocumentSchema.parse(body);
 
@@ -237,9 +236,9 @@ async function handleReadDocument(
  * on-disk `project` scope are unresolvable here and read as absent.
  */
 async function handleResolveDocument(
-  req: NextRequest,
+  req: Request,
   { repos }: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const data = readDocumentSchema.parse(body);
 
@@ -275,9 +274,9 @@ async function handleResolveDocument(
  * renderer answers by showing the plain link.
  */
 async function handleReadDiagramSource(
-  req: NextRequest,
+  req: Request,
   _ctx: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const { href, document } = readDiagramSourceSchema.parse(body);
   const answer = await readDiagramLinkSource(
@@ -295,9 +294,9 @@ async function handleReadDiagramSource(
 
 /** Write file content from the standalone editor (mtime-checked, no Librarian). */
 async function handleWriteDocument(
-  req: NextRequest,
+  req: Request,
   _ctx: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const data = writeDocumentSchema.parse(body);
 
@@ -325,9 +324,9 @@ async function handleWriteDocument(
  * extension when none is typed, and may not contain path separators.
  */
 async function handleRenameDocument(
-  req: NextRequest,
+  req: Request,
   { repos }: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const data = renameDocumentSchema.parse(body);
 
@@ -392,9 +391,9 @@ async function handleRenameDocument(
 
 /** Delete a standalone document's underlying file. */
 async function handleDeleteDocument(
-  req: NextRequest,
+  req: Request,
   _ctx: RequestContext,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
   const data = deleteDocumentSchema.parse(body);
 

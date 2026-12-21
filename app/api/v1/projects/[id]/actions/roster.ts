@@ -6,10 +6,9 @@
  * DELETE /api/v1/projects/[id]?action=remove-character - Remove character from roster
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { exists } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
-import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
+import { badRequest, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { addCharacterSchema, removeCharacterSchema } from '@/lib/api/contract/schemas/projects';
 import type { RequestContext } from '@/lib/api/middleware';
 import { toError } from '@/lib/error-utils';
@@ -20,7 +19,7 @@ import { toError } from '@/lib/error-utils';
 export async function handleListCharacters(
   projectId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
     const project = await repos.projects.findById(projectId);
     if (!exists(project)) {
@@ -55,10 +54,10 @@ export async function handleListCharacters(
  * Add character to project roster
  */
 export async function handleAddCharacter(
-  req: NextRequest,
+  req: Request,
   projectId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const project = await repos.projects.findById(projectId);
   if (!exists(project)) {
     return notFound('Project');
@@ -94,10 +93,10 @@ export async function handleAddCharacter(
  * Remove character from project roster
  */
 export async function handleRemoveCharacter(
-  req: NextRequest,
+  req: Request,
   projectId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const project = await repos.projects.findById(projectId);
   if (!exists(project)) {
     return notFound('Project');

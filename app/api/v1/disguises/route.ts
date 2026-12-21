@@ -10,7 +10,6 @@
  * Handler bodies: `lib/disguises/routes/disguise-route-factory.ts`.
  */
 
-import type { NextRequest } from 'next/server';
 import { createDisguiseCollectionHandlers } from '@/lib/disguises/routes/disguise-route-factory';
 import { handleDisguiseTransfer } from '@/lib/disguises/routes/transfer';
 import { API } from '@/lib/api/contract';
@@ -30,5 +29,5 @@ const handlers = createDisguiseCollectionHandlers({
 
 const noParams = { params: Promise.resolve({} as Record<string, never>) };
 
-export const GET = (req: NextRequest) => handlers.GET(req, noParams);
-export const POST = (req: NextRequest) => handlers.POST(req, noParams);
+export const GET = (req: Request) => handlers.GET(req, noParams);
+export const POST = (req: Request) => handlers.POST(req, noParams);

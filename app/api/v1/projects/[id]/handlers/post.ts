@@ -7,7 +7,7 @@
  * POST /api/v1/projects/[id]?action=update-tool-settings - Update default tool settings
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import type { ApiResponse } from '@/lib/api/responses';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { handleAddCharacter, handleAddChat, handleAddFile, handleUpdateToolSettings } from '../actions';
 import type { RequestContext } from '@/lib/api/middleware';
@@ -19,10 +19,10 @@ import { handleGetHistory, handleHistoryFiling, handleHistorySweepNow, handlePut
  * POST handler for individual project
  */
 export async function handlePost(
-  req: NextRequest,
+  req: Request,
   ctx: RequestContext,
   projectId: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   return dispatchAction(req, API['/api/v1/projects/[id]'].POST, {
     'add-character': () => handleAddCharacter(req, projectId, ctx),
     'add-chat': () => handleAddChat(req, projectId, ctx),

@@ -36,7 +36,7 @@ const mockRepos = createMockRepositoryContainer() as any
 
 function req(action: string | null, body: unknown) {
   const url = `http://localhost/api/v1/models${action ? `?action=${action}` : ''}`
-  return { url, nextUrl: new URL(url), method: 'POST', headers: new Headers(), json: async () => body } as any
+  return { url, method: 'POST', headers: new Headers(), json: async () => body } as any
 }
 
 const SERVER = { provider: 'LLAMA_CPP', baseUrl: 'http://localhost:9931' }

@@ -7,7 +7,6 @@
  * story background queued with `forceUncensored`.
  */
 
-import { NextRequest } from 'next/server'
 
 jest.mock('@/lib/logger', () => {
   const makeLogger = (): any => ({
@@ -72,8 +71,8 @@ const REFUSED_TOOL = {
   ],
 }
 
-function request(body: unknown): NextRequest {
-  return new NextRequest('http://localhost/api/v1/chats/chat-1?action=retry-image-uncensored', {
+function request(body: unknown): Request {
+  return new Request('http://localhost/api/v1/chats/chat-1?action=retry-image-uncensored', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),

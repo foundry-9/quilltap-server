@@ -19,9 +19,8 @@
  * routes are not `/api/v1/` actions.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { checkServerReadiness } from '@/lib/api/middleware';
-import { categoryErrorResponse } from '@/lib/api/responses';
+import { categoryErrorResponse, type ApiResponse } from '@/lib/api/responses';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { logger } from '@/lib/logger';
 import { loadPluginRouteHandler } from '@/lib/plugins/loader';
@@ -39,11 +38,11 @@ interface RouteParams {
 }
 
 interface PluginRouteHandler {
-  GET?: (request: NextRequest, context?: unknown) => Promise<NextResponse>;
-  POST?: (request: NextRequest, context?: unknown) => Promise<NextResponse>;
-  PUT?: (request: NextRequest, context?: unknown) => Promise<NextResponse>;
-  PATCH?: (request: NextRequest, context?: unknown) => Promise<NextResponse>;
-  DELETE?: (request: NextRequest, context?: unknown) => Promise<NextResponse>;
+  GET?: (request: Request, context?: unknown) => Promise<ApiResponse>;
+  POST?: (request: Request, context?: unknown) => Promise<ApiResponse>;
+  PUT?: (request: Request, context?: unknown) => Promise<ApiResponse>;
+  PATCH?: (request: Request, context?: unknown) => Promise<ApiResponse>;
+  DELETE?: (request: Request, context?: unknown) => Promise<ApiResponse>;
 }
 
 type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -104,13 +103,13 @@ function loadHandlerModule(routeMatch: PluginRouteInfo): PluginRouteHandler | nu
  */
 async function invokeHandler(
   handler: NonNullable<PluginRouteHandler[HttpMethod]>,
-  request: NextRequest,
+  request: Request,
   routeMatch: PluginRouteInfo,
   method: HttpMethod,
   apiPath: string,
   pathSegments: string[],
   userId: string
-): Promise<NextResponse> {try {
+): Promise<ApiResponse> {try {
     return await handler(request, {
       params: { path: pathSegments },
       plugin: routeMatch.plugin.manifest.name,
@@ -146,10 +145,10 @@ async function invokeHandler(
  * Routes requests to plugin handlers based on path and method
  */
 async function handleRequest(
-  request: NextRequest,
+  request: Request,
   params: RouteParams,
   method: HttpMethod
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const startTime = Date.now();
 
   try {
@@ -243,35 +242,35 @@ async function handleRequest(
 /**
  * GET handler - delegates to plugin handler
  */
-export async function GET(request: NextRequest, params: RouteParams): Promise<NextResponse> {
+export async function GET(request: Request, params: RouteParams): Promise<ApiResponse> {
   return handleRequest(request, params, 'GET');
 }
 
 /**
  * POST handler - delegates to plugin handler
  */
-export async function POST(request: NextRequest, params: RouteParams): Promise<NextResponse> {
+export async function POST(request: Request, params: RouteParams): Promise<ApiResponse> {
   return handleRequest(request, params, 'POST');
 }
 
 /**
  * PUT handler - delegates to plugin handler
  */
-export async function PUT(request: NextRequest, params: RouteParams): Promise<NextResponse> {
+export async function PUT(request: Request, params: RouteParams): Promise<ApiResponse> {
   return handleRequest(request, params, 'PUT');
 }
 
 /**
  * PATCH handler - delegates to plugin handler
  */
-export async function PATCH(request: NextRequest, params: RouteParams): Promise<NextResponse> {
+export async function PATCH(request: Request, params: RouteParams): Promise<ApiResponse> {
   return handleRequest(request, params, 'PATCH');
 }
 
 /**
  * DELETE handler - delegates to plugin handler
  */
-export async function DELETE(request: NextRequest, params: RouteParams): Promise<NextResponse> {
+export async function DELETE(request: Request, params: RouteParams): Promise<ApiResponse> {
   return handleRequest(request, params, 'DELETE');
 }
 
@@ -282,7 +281,7 @@ export async function DELETE(request: NextRequest, params: RouteParams): Promise
 /**
  * OPTIONS handler - returns allowed methods for the route
  */
-export async function OPTIONS(request: NextRequest, params: RouteParams): Promise<NextResponse> {
+export async function OPTIONS(request: Request, params: RouteParams): Promise<ApiResponse> {
   try {
     const { path: pathSegments } = await params.params;
     const apiPath = `/api/${pathSegments.join('/')}`;
@@ -310,7 +309,7 @@ export async function OPTIONS(request: NextRequest, params: RouteParams): Promis
     }
 
 
-    return new NextResponse(null, {
+    return new Response(null, {
       status: 200,
       headers: {
         Allow: [...methods, 'OPTIONS'].join(', '),

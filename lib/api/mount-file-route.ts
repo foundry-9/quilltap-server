@@ -10,10 +10,9 @@
  * @module lib/api/mount-file-route
  */
 
-import type { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { badRequest } from '@/lib/api/responses';
+import { badRequest, type ApiResponse } from '@/lib/api/responses';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
 
@@ -52,8 +51,8 @@ export const descriptionBodySchema = z.object({
  * caption is never defaulted to an empty string.
  */
 export async function parseDescriptionBody(
-  req: NextRequest
-): Promise<{ ok: true; description: string } | { ok: false; response: NextResponse }> {
+  req: Request
+): Promise<{ ok: true; description: string } | { ok: false; response: ApiResponse }> {
   const body = await req.json().catch(() => null);
   const parsed = descriptionBodySchema.safeParse(body);
   if (!parsed.success) {

@@ -8,7 +8,7 @@
  * links so non-Salon surfaces can reuse the existing fullscreen image viewer.
  */
 
-import type { NextRequest } from 'next/server'
+import { requestUrl } from '@/lib/api/request-url';
 import { promises as fs } from 'fs'
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware'
 import { badRequest, notFound, serverError } from '@/lib/api/responses'
@@ -25,11 +25,11 @@ import { getErrorMessage } from '@/lib/error-utils'
 type Params = { id: string }
 
 export const GET = createContextParamsHandler<Params>(
-  async (req: NextRequest, ctx: RequestContext, { id: chatId }) => {
+  async (req: Request, ctx: RequestContext, { id: chatId }) => {
     const parsed = qtapTargetQuerySchema.safeParse({
-      filePath: req.nextUrl.searchParams.get('filePath') ?? undefined,
-      scope: req.nextUrl.searchParams.get('scope') ?? undefined,
-      mountPoint: req.nextUrl.searchParams.get('mountPoint') ?? undefined,
+      filePath: requestUrl(req).searchParams.get('filePath') ?? undefined,
+      scope: requestUrl(req).searchParams.get('scope') ?? undefined,
+      mountPoint: requestUrl(req).searchParams.get('mountPoint') ?? undefined,
     })
     if (!parsed.success) {
       return badRequest(`Invalid query: ${parsed.error.issues.map((issue) => issue.message).join(', ')}`)

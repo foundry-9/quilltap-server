@@ -27,7 +27,7 @@
  * through to the chat body.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { handleListSceneCloses } from '@/lib/scene-close/routes/scene-close-actions';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { exportSTChatAsJSONL } from '@/lib/sillytavern/chat';
@@ -35,7 +35,7 @@ import { getChatCostBreakdown, getDetailedChatCostBreakdown } from '@/lib/servic
 import { enrichParticipantDetail } from '@/lib/services/chat-enrichment.service';
 import { logger } from '@/lib/logger';
 import { buildContentDisposition } from '@/lib/api/content-disposition';
-import { notFound, serverError, successResponse } from '@/lib/api/responses';
+import { notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { projectChatTranscript } from '@/lib/chat/transcript-projection';
 import {
   handleGetAvatars,
@@ -71,10 +71,10 @@ import { toError } from '@/lib/error-utils';
  * GET handler for individual chat
  */
 export async function handleGet(
-  req: NextRequest,
+  req: Request,
   ctx: RequestContext,
   chatId: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   return dispatchAction(
     req,
     API['/api/v1/chats/[id]'].GET,
@@ -99,7 +99,7 @@ export async function handleGet(
       // `?all=true` is the Open-Document picker's "look everywhere" mode
       // (every enabled store, not just this chat's reach).
       'accessible-stores': () =>
-        handleAccessibleStores(chatId, ctx, { all: req.nextUrl.searchParams.get('all') === 'true' }),
+        handleAccessibleStores(chatId, ctx, { all: requestUrl(req).searchParams.get('all') === 'true' }),
       'get-background': () => handleGetStoryBackground(chatId, ctx),
       'gallery': () => handleGallery(req, ctx, chatId),
       'scenario-source': () => handleGetScenarioSource(chatId, ctx),
@@ -115,10 +115,10 @@ export async function handleGet(
  * Handle export action - the chat as a SillyTavern JSONL download
  */
 async function handleExport(
-  _req: NextRequest,
+  _req: Request,
   ctx: RequestContext,
   chatId: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { user, repos } = ctx;
 
   try {
@@ -193,7 +193,7 @@ async function handleExport(
     const chatCreatedTime = new Date(chat.createdAt).getTime();
     const filename = `${primaryCharacter.name}_chat_${chatCreatedTime}.jsonl`;
 
-    return new NextResponse(jsonlContent, {
+    return new Response(jsonlContent, {
       headers: {
         'Content-Type': 'application/x-ndjson',
         'Content-Disposition': buildContentDisposition(filename, 'attachment'),
@@ -211,10 +211,10 @@ async function handleExport(
  * route only answers with what the enumerator found.
  */
 async function handleGallery(
-  _req: NextRequest,
+  _req: Request,
   ctx: RequestContext,
   chatId: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { repos } = ctx;
 
   try {
@@ -241,10 +241,10 @@ async function handleGallery(
  * per-message form)
  */
 async function handleCost(
-  req: NextRequest,
+  req: Request,
   ctx: RequestContext,
   chatId: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { repos } = ctx;
 
   try {
@@ -253,7 +253,7 @@ async function handleCost(
       return notFound('Chat');
     }
 
-    const searchParams = req.nextUrl.searchParams;
+    const searchParams = requestUrl(req).searchParams;
     const detailed = searchParams.get('detailed') === 'true';
 
     const breakdown = detailed
@@ -271,10 +271,10 @@ async function handleCost(
  * transcript
  */
 async function handleGetChat(
-  _req: NextRequest,
+  _req: Request,
   ctx: RequestContext,
   chatId: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { user, repos } = ctx;
 
   try {
@@ -429,7 +429,7 @@ async function handleGetChat(
       offSceneCharacters,
     };
 
-    return NextResponse.json({ chat });
+    return Response.json({ chat });
   } catch (error) {
     logger.error('[Chats v1] Error fetching chat', { chatId }, toError(error));
     return serverError('Failed to fetch chat');

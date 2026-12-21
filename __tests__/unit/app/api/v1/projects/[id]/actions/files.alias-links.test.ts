@@ -25,7 +25,6 @@ jest.mock('@/lib/mount-index/file-ops', () => ({
 }))
 jest.mock('@/lib/mount-index/database-store', () => ({ DatabaseStoreError: class DatabaseStoreError extends Error {} }))
 
-import { NextRequest } from 'next/server'
 import { handleAddFile, handleListFiles, handleRemoveFile } from '@/app/api/v1/projects/[id]/actions/files'
 import { getProjectDocumentStore } from '@/lib/file-storage/project-store-bridge'
 import { moveFile } from '@/lib/mount-index/file-ops'
@@ -72,7 +71,7 @@ beforeEach(() => {
 })
 
 const jsonReq = (method: string, body: unknown) =>
-  new NextRequest(`http://localhost/api/v1/projects/${PROJECT_ID}`, { method, body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
+  new Request(`http://localhost/api/v1/projects/${PROJECT_ID}`, { method, body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
 
 it('lists a store-less project\'s files filed for it by subject, by link id', async () => {
   const ctx = makeCtx()

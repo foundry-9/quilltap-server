@@ -10,7 +10,7 @@
  * GET /api/v1/characters/[id]?action=vault-health - Keystones present / parsing, from the row (works on a broken vault)
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { exists, enrichWithDefaultImage, resolveEditorTags } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { getCascadeDeletePreview } from '@/lib/cascade-delete';
@@ -29,7 +29,7 @@ import type { CharacterResponse } from '@/lib/api/contract/responses/characters'
 import { logger } from '@/lib/logger';
 import { readPagination } from '@/lib/api/query-params';
 import { buildContentDisposition } from '@/lib/api/content-disposition';
-import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
+import { badRequest, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
 import { readStoreFile, DEPICTION_GUIDELINES_FILENAME } from '@/lib/image-gen/aesthetic';
 import { chatActivityAt, byChatActivityDesc } from '@/lib/chat/chat-activity';
@@ -59,10 +59,10 @@ const HYDRATED_ACTIONS = [
 type HydratedAction = (typeof HYDRATED_ACTIONS)[number];
 
 export async function handleGet(
-  req: NextRequest,
+  req: Request,
   ctx: RequestContext,
   id: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { repos } = ctx;
 
   // Existence first, from the row: the vault-health report must answer for a
@@ -77,7 +77,7 @@ export async function handleGet(
     const character = await repos.characters.findById(id);
     return exists(character) ? hydratedGetHandlers(req, ctx, id, character) : null;
   };
-  const viaHydrated = (action: HydratedAction | null) => async (): Promise<NextResponse> => {
+  const viaHydrated = (action: HydratedAction | null) => async (): Promise<ApiResponse> => {
     const handlers = await hydrated();
     if (!handlers) return notFound('Character');
     return action === null ? handlers.fallback() : handlers.actions[action]();
@@ -87,24 +87,24 @@ export async function handleGet(
     req,
     API['/api/v1/characters/[id]'].GET,
     {
-      ...(Object.fromEntries(HYDRATED_ACTIONS.map((a) => [a, viaHydrated(a)])) as Record<HydratedAction, () => Promise<NextResponse>>),
+      ...(Object.fromEntries(HYDRATED_ACTIONS.map((a) => [a, viaHydrated(a)])) as Record<HydratedAction, () => Promise<ApiResponse>>),
       // Which keystones are present, which parse, and why not — from the row
       // and the file list, never the hydrated character.
-      'vault-health': async () => NextResponse.json({ health: await inspectCharacterVault(row) }),
+      'vault-health': async () => Response.json({ health: await inspectCharacterVault(row) }),
     },
     viaHydrated(null),
   );
 }
 
 function hydratedGetHandlers(
-  req: NextRequest,
+  req: Request,
   ctx: RequestContext,
   id: string,
   character: Character
-): { actions: Record<HydratedAction, () => Promise<NextResponse>>; fallback: () => Promise<NextResponse> } {
+): { actions: Record<HydratedAction, () => Promise<ApiResponse>>; fallback: () => Promise<ApiResponse> } {
   const { repos } = ctx;
 
-  const handleGetDefault = async (): Promise<NextResponse> => {
+  const handleGetDefault = async (): Promise<ApiResponse> => {
     try {
       const defaultImage = await enrichWithDefaultImage(character.defaultImageId, repos);
       const chats = await repos.chats.findByCharacterId(id);
@@ -134,7 +134,7 @@ function hydratedGetHandlers(
           return badRequest('This character is archived; rehydrate them to export, or use their archive bundle.');
         }
 
-        const { searchParams } = req.nextUrl;
+        const { searchParams } = requestUrl(req);
         const format = searchParams.get('format') || 'json';
 
         // Cards carry tag names; Quilltap stores tag ids.
@@ -166,7 +166,7 @@ function hydratedGetHandlers(
 
           const pngBuffer = await createSTCharacterPNG(character, avatarBuffer, { tagNames, atlasEntries });
 
-          return new NextResponse(new Uint8Array(pngBuffer), {
+          return new Response(new Uint8Array(pngBuffer), {
             headers: {
               'Content-Type': 'image/png',
               'Content-Disposition': buildContentDisposition(`${character.name}.png`, 'attachment'),
@@ -175,7 +175,7 @@ function hydratedGetHandlers(
         }
 
         const stCharacter = exportSTCharacter(character, { tagNames, atlasEntries });
-        return new NextResponse(JSON.stringify(stCharacter, null, 2), {
+        return new Response(JSON.stringify(stCharacter, null, 2), {
           headers: {
             'Content-Type': 'application/json',
             'Content-Disposition': buildContentDisposition(`${character.name}.json`, 'attachment'),
@@ -189,7 +189,7 @@ function hydratedGetHandlers(
 
     chats: async () => {
       try {
-        const { searchParams } = req.nextUrl;
+        const { searchParams } = requestUrl(req);
         const search = searchParams.get('search') || '';
         const { limit, offset } = readPagination(req, { defaultLimit: 10, maxLimit: 200 });
 
@@ -325,7 +325,7 @@ function hydratedGetHandlers(
           })
         );
 
-        return NextResponse.json({ chats: enrichedChats, total: filteredChats.length });
+        return Response.json({ chats: enrichedChats, total: filteredChats.length });
       } catch (error) {
         logger.error('[Characters v1] Error fetching character chats', { characterId: id }, toError(error));
         return serverError('Failed to fetch chats');
@@ -340,7 +340,7 @@ function hydratedGetHandlers(
           return serverError('Failed to generate preview');
         }
 
-        return NextResponse.json({
+        return Response.json({
           characterId: preview.characterId,
           characterName: preview.characterName,
           exclusiveChats: preview.exclusiveChats.map(c => ({
@@ -363,7 +363,7 @@ function hydratedGetHandlers(
 
     'default-partner': async () => {
       try {
-        return NextResponse.json({
+        return Response.json({
           partnerId: character.defaultPartnerId || null,
         });
       } catch (error) {
@@ -377,7 +377,7 @@ function hydratedGetHandlers(
         // Shared with the connection-profile route so the two answers TagEditor
         // consumes cannot drift apart again (Bug 74).
         const validTags = await resolveEditorTags(character.tags, repos);
-        return NextResponse.json({ tags: validTags });
+        return Response.json({ tags: validTags });
       } catch (error) {
         logger.error('[Characters v1] Error fetching character tags', { characterId: id }, toError(error));
         return serverError('Failed to fetch character tags');
@@ -502,7 +502,7 @@ function hydratedGetHandlers(
           inventory: stats.inventory,
         });
 
-        return NextResponse.json({ stats, groups, vault });
+        return Response.json({ stats, groups, vault });
       } catch (error) {
         logger.error('[Characters v1] Error computing character stats', { characterId: id }, toError(error));
         return serverError('Failed to compute character stats');

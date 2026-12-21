@@ -14,9 +14,8 @@
  * Replaces the pepper-vault endpoint with .dbkey file-based key management.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { badRequest, errorResponse, serverError, successResponse, unauthorized } from '@/lib/api/responses';
+import { badRequest, errorResponse, serverError, successResponse, unauthorized, type ApiResponse } from '@/lib/api/responses';
 import {
   unlockRetryAfterSeconds,
   recordUnlockFailure,
@@ -28,8 +27,6 @@ import type { UnlockStateResponse } from '@/lib/api/contract/responses/system';
 import { createContextFreeHandler } from '@/lib/api/middleware';
 import { getInstanceSettings } from '@/lib/instance-settings';
 import { getErrorMessage } from '@/lib/error-utils';
-
-export const dynamic = 'force-dynamic';
 
 const unlockLogger = logger.child({ module: 'api-unlock' });
 
@@ -79,7 +76,7 @@ export const GET = createContextFreeHandler(async () => {
  *
  * Dispatches database key actions.
  */
-export const POST = createContextFreeHandler(async (request: NextRequest) => {
+export const POST = createContextFreeHandler(async (request: Request) => {
   return dispatchAction(request, API['/api/v1/system/unlock'].POST, {
     setup: () => runUnlockAction(request, 'setup', (body) => handleSetup(getPassphrase(body))),
     unlock: () => runUnlockAction(request, 'unlock', (body) => handleThrottledUnlock(getPassphrase(body))),
@@ -94,12 +91,12 @@ export const POST = createContextFreeHandler(async (request: NextRequest) => {
  * into a logged 500 — the shared shell every action above runs inside.
  */
 async function runUnlockAction(
-  request: NextRequest,
+  request: Request,
   action: UnlockAction,
-  run: (body: Record<string, unknown>) => Promise<NextResponse>
-): Promise<NextResponse> {
+  run: (body: Record<string, unknown>) => Promise<ApiResponse>
+): Promise<ApiResponse> {
   const body = await parseRequestBody(request);
-  if (body instanceof NextResponse) {
+  if (body instanceof Response) {
     return body;
   }
 
@@ -114,7 +111,7 @@ async function runUnlockAction(
   }
 }
 
-async function parseRequestBody(request: NextRequest): Promise<Record<string, unknown> | NextResponse> {
+async function parseRequestBody(request: Request): Promise<Record<string, unknown> | ApiResponse> {
   try {
     const body = await request.json();
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
@@ -143,7 +140,7 @@ function getPassphrase(body: Record<string, unknown>): string {
  * caching a shut handle and every repository call throwing
  * "The database connection is not open" until the process restarted (bug 64).
  */
-async function handleSetup(passphrase: string): Promise<NextResponse> {
+async function handleSetup(passphrase: string): Promise<ApiResponse> {
   unlockLogger.info('Database key setup requested');
 
   const { setupDbKey } = await import('@/lib/startup/dbkey');
@@ -266,7 +263,7 @@ async function handleSetup(passphrase: string): Promise<NextResponse> {
  * Retry-After while a lockout window is open, count a 401 as a failure, and
  * clear the counter on success.
  */
-async function handleThrottledUnlock(passphrase: string): Promise<NextResponse> {
+async function handleThrottledUnlock(passphrase: string): Promise<ApiResponse> {
   const retryAfter = unlockRetryAfterSeconds();
   if (retryAfter > 0) {
     unlockLogger.warn('Unlock attempt refused: too many failed attempts', { retryAfterSeconds: retryAfter });
@@ -298,7 +295,7 @@ async function handleThrottledUnlock(passphrase: string): Promise<NextResponse> 
  * 2. Legacy migration: no .dbkey file but pepper_vault has passphrase — use
  *    legacy unlockPepper(), then migrate to .dbkey format
  */
-async function handleUnlock(passphrase: string): Promise<NextResponse> {
+async function handleUnlock(passphrase: string): Promise<ApiResponse> {
   unlockLogger.info('Database key unlock requested');
 
   if (!passphrase) {
@@ -460,7 +457,7 @@ async function handleUnlock(passphrase: string): Promise<NextResponse> {
 /**
  * Handle store: encrypt existing env var pepper into .dbkey file
  */
-async function handleStore(passphrase: string): Promise<NextResponse> {
+async function handleStore(passphrase: string): Promise<ApiResponse> {
   unlockLogger.info('Database key store requested');
 
   const { storeEnvPepperInDbKey } = await import('@/lib/startup/dbkey');
@@ -488,7 +485,7 @@ async function handleStore(passphrase: string): Promise<NextResponse> {
  * response's `archives` summary names the bundles left behind so the UI can
  * report them.
  */
-async function handleChangePassphrase(body: Record<string, unknown>): Promise<NextResponse> {
+async function handleChangePassphrase(body: Record<string, unknown>): Promise<ApiResponse> {
   unlockLogger.info('Passphrase change requested');
 
   const { getDbKeyState, changePassphrase, INTERNAL_PASSPHRASE } = await import('@/lib/startup/dbkey');
@@ -556,7 +553,7 @@ async function handleChangePassphrase(body: Record<string, unknown>): Promise<Ne
 /** Settles when the lock now running has finished, whatever it answered. */
 let lockInFlight: Promise<void> | null = null;
 
-async function handleLock(): Promise<NextResponse> {
+async function handleLock(): Promise<ApiResponse> {
   // A second lock waits for the first, then finds nothing left to lock.
   while (lockInFlight) await lockInFlight;
   const run = performLock();
@@ -571,7 +568,7 @@ async function handleLock(): Promise<NextResponse> {
   return run;
 }
 
-async function performLock(): Promise<NextResponse> {
+async function performLock(): Promise<ApiResponse> {
   unlockLogger.info('Auto-lock triggered — locking database');
 
   const { getDbKeyState, lockDbKey, getHasUserPassphrase } = await import('@/lib/startup/dbkey');

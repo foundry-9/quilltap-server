@@ -7,11 +7,10 @@
  * POST /api/v1/images/[id]?action=remove-tag - Remove tag from image
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
-import { successResponse, notFound, badRequest, serverError, forbidden } from '@/lib/api/responses';
+import { successResponse, notFound, badRequest, serverError, forbidden, type ApiResponse } from '@/lib/api/responses';
 import { deleteStoredFile } from '@/lib/files/delete-stored-file';
 import { findStoredFilesByLinkIds, storedFileNameOf, storedMimeTypeOf, type StoredFileRecord } from '@/lib/files/stored-file-records';
 import { fileInUseResponse, storeRefusalResponse } from '@/lib/api/stored-file-delete';
@@ -248,7 +247,7 @@ async function findTaggableImage(id: string, repos: RepositoryContainer): Promis
 // Helper: Add Tag
 // ============================================================================
 
-async function handleAddTag(req: NextRequest, repos: RepositoryContainer, record: StoredFileRecord): Promise<NextResponse> {
+async function handleAddTag(req: Request, repos: RepositoryContainer, record: StoredFileRecord): Promise<ApiResponse> {
   const body = await req.json();
   const { tagType, tagId } = addTagSchema.parse(body);
   const imageId = record.linkId;
@@ -301,7 +300,7 @@ async function handleAddTag(req: NextRequest, repos: RepositoryContainer, record
 // Helper: Remove Tag
 // ============================================================================
 
-async function handleRemoveTag(req: NextRequest, repos: RepositoryContainer, record: StoredFileRecord): Promise<NextResponse> {
+async function handleRemoveTag(req: Request, repos: RepositoryContainer, record: StoredFileRecord): Promise<ApiResponse> {
   const body = await req.json();
   const { tagId } = removeTagSchema.parse(body);
   const imageId = record.linkId;
@@ -325,7 +324,7 @@ async function verifyTaggedEntity(
   tagType: 'CHAT' | 'THEME',
   tagId: string,
   repos: any
-): Promise<NextResponse | null> {
+): Promise<ApiResponse | null> {
   if (tagType === 'CHAT') {
     const chat = await repos.chats.findById(tagId);
     if (!chat) {

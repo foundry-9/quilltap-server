@@ -10,7 +10,6 @@
  * POST /api/v1/api-keys?action=import-preview - Preview import file
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -102,10 +101,10 @@ export const GET = createContextHandler(async (req) => {
       keyPreview: maskApiKey(key.key_value),
     }));
 
-    const response = NextResponse.json<ApiKeyListResponse>({
+    const response = Response.json({
       apiKeys: maskedKeys,
       count: maskedKeys.length,
-    });
+    } satisfies ApiKeyListResponse);
     response.headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
     response.headers.set('Pragma', 'no-cache');
     response.headers.set('Expires', '0');
@@ -121,7 +120,7 @@ export const GET = createContextHandler(async (req) => {
  * `reuseMatching` (the setup wizard, #646), an active stored key of the same
  * provider and value is answered instead, `200` with `reused: true`.
  */
-async function handleCreate(req: NextRequest) {
+async function handleCreate(req: Request) {
   const { provider, label, apiKey, reuseMatching } = ApiKeyCreateSchema.parse(await req.json());
 
   // Check if provider is registered (warn but allow for future plugins)
@@ -162,7 +161,7 @@ async function handleCreate(req: NextRequest) {
  * POST /api/v1/api-keys?action=auto-associate
  * Trigger auto-association of API keys with profiles
  */
-async function handleAutoAssociate(req: NextRequest) {
+async function handleAutoAssociate(req: Request) {
   try {
 
     const result = await autoAssociateAllKeys();
@@ -189,7 +188,7 @@ async function handleAutoAssociate(req: NextRequest) {
  * POST /api/v1/api-keys?action=export
  * Export all API keys encrypted with a user-provided passphrase
  */
-async function handleExport(req: NextRequest) {
+async function handleExport(req: Request) {
   const { passphrase } = ApiKeyExportSchema.parse(await req.json());
   try {
 
@@ -255,7 +254,7 @@ async function handleExport(req: NextRequest) {
  * POST /api/v1/api-keys?action=import
  * Import API keys from export file
  */
-async function handleImport(req: NextRequest) {
+async function handleImport(req: Request) {
   const { file, passphrase, duplicateHandling: handling } = ApiKeyImportSchema.parse(await req.json());
   try {
     const payload = openExportFile(file, passphrase);
@@ -373,7 +372,7 @@ async function handleImport(req: NextRequest) {
  * POST /api/v1/api-keys?action=import-preview
  * Preview keys in an import file
  */
-async function handleImportPreview(req: NextRequest) {
+async function handleImportPreview(req: Request) {
   // A malformed file or passphrase is the middleware's 400; the preview's own
   // `{ valid: false, error }` answers are for a file that is well-formed but
   // will not open.
@@ -399,7 +398,7 @@ async function handleImportPreview(req: NextRequest) {
 
     const payload = openExportFile(importFile, passphrase);
     if (!payload) {
-      return NextResponse.json({ valid: false, error: 'Invalid passphrase or corrupted file' }, { status: 400 });
+      return Response.json({ valid: false, error: 'Invalid passphrase or corrupted file' }, { status: 400 });
     }
 
     // Get existing keys to check for duplicates
@@ -449,7 +448,7 @@ async function handleImportPreview(req: NextRequest) {
     });
   } catch (error) {
     logger.error('[API Keys v1] Error previewing import file', {}, toError(error));
-    return NextResponse.json({ valid: false, error: 'Failed to preview import file' }, { status: 500 });
+    return Response.json({ valid: false, error: 'Failed to preview import file' }, { status: 500 });
   }
 }
 

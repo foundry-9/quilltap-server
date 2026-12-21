@@ -1,11 +1,11 @@
-import { NextRequest, NextResponse } from 'next/server';
+import type { ApiResponse } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
 import { handleDeleteFile } from '../actions';
 
 export async function handleDelete(
-  request: NextRequest,
+  request: Request,
   ctx: RequestContext,
   fileId: string
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   return handleDeleteFile(request, ctx, fileId);
 }

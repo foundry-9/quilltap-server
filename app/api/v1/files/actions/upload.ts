@@ -1,7 +1,6 @@
-import { NextRequest, NextResponse } from 'next/server';
 import type { RequestContext } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
-import { badRequest, serverError, successResponse } from '@/lib/api/responses';
+import { badRequest, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import type { FileUploadedResponse } from '@/lib/api/contract/responses/files';
 import {
   inferMimeType,
@@ -11,9 +10,9 @@ import {
 import { toError } from '@/lib/error-utils';
 
 export async function handleUploadFile(
-  request: NextRequest,
+  request: Request,
   ctx: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   try {
     const contentType = request.headers.get('content-type') || '';
     if (!contentType.includes('multipart/form-data')) {

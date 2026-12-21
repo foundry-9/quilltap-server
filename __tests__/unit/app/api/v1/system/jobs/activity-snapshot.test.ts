@@ -6,7 +6,6 @@
  */
 
 import { describe, it, expect, beforeEach } from '@jest/globals';
-import { NextRequest } from 'next/server';
 
 jest.mock('@/lib/auth/session', () => ({
   getServerSession: jest.fn(async () => ({ user: { id: 'ffffffff-ffff-ffff-ffff-ffffffffffff' } })),
@@ -58,7 +57,7 @@ beforeEach(() => {
 
 describe('GET /api/v1/system/jobs', () => {
   it('returns failedByKind beside activeByKind', async () => {
-    const res: Response = await GET(new NextRequest('http://localhost:3000/api/v1/system/jobs'));
+    const res: Response = await GET(new Request('http://localhost:3000/api/v1/system/jobs'));
     expect(res.status).toBe(200);
     const body = await res.json();
 

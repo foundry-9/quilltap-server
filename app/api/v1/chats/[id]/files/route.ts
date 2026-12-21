@@ -8,11 +8,10 @@
  * POST uses FormData for file uploads.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, dispatchAction, type RequestContext } from '@/lib/api/middleware';
 import { uploadChatFile, type ConflictResolution } from '@/lib/chat-files';
 import { logger } from '@/lib/logger';
-import { notFound, badRequest, serverError, successResponse } from '@/lib/api/responses';
+import { notFound, badRequest, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { postLibrarianAttachAnnouncement } from '@/lib/services/librarian-notifications/writer';
 import { generateImageDescription } from '@/lib/chat/file-attachment-fallback';
 import { isPhotosRelativePath } from '@/lib/photos/photos-paths';
@@ -41,7 +40,7 @@ import { buildMountBlobUrl, buildMountFileItemUrl } from '@/lib/files/mount-file
  */
 
 export const POST = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { user, repos }, { id: chatId }) => {
+  async (req: Request, { user, repos }, { id: chatId }) => {
     // Verify chat belongs to user
     const chat = await repos.chats.findById(chatId);
 
@@ -64,11 +63,11 @@ export const POST = createContextParamsHandler<{ id: string }>(
  * Default POST: upload a new file via FormData and attach it to the chat.
  */
 async function handleUploadFile(
-  req: NextRequest,
+  req: Request,
   repos: RepositoryContainer,
   userId: string,
   chat: ChatMetadata,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const chatId = chat.id;
   try {
       // Get the file from form data
@@ -266,7 +265,7 @@ async function handleAttachMountDocument(
   relativePath: string,
   mountFile: DocMountFileLinkWithContent,
   mimeType: string,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const mountPoint = await repos.docMountPoints.findById(mountPointId);
   const mountPointName = mountPoint?.name ?? null;
   const displayTitle = mountFile.originalFileName || mountFile.fileName;
@@ -313,11 +312,11 @@ async function handleAttachMountDocument(
 }
 
 async function handleAttachMountFile(
-  req: NextRequest,
+  req: Request,
   repos: RepositoryContainer,
   userId: string,
   chatId: string,
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const { mountPointId, relativePath } = AttachMountFileSchema.parse(await req.json());
 
   const mountFile = await repos.docMountFiles.findByMountPointAndPath(mountPointId, relativePath);
@@ -417,7 +416,7 @@ async function handleAttachMountFile(
  * GET /api/v1/chats/[id]/files - List files for a chat (includes uploaded files and generated images)
  */
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { repos }, { id: chatId }) => {
+  async (req: Request, { repos }, { id: chatId }) => {
     try {
       // Verify chat belongs to user
       const chat = await repos.chats.findById(chatId);

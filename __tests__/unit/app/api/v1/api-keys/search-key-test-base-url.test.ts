@@ -115,7 +115,6 @@ function testKey(body?: unknown) {
   const url = 'http://localhost/api/v1/api-keys/key-1?action=test'
   const req = {
     url,
-    nextUrl: new URL(url),
     method: 'POST',
     headers: new Headers(),
     json: async () => {

@@ -13,7 +13,6 @@ import { getServerSession } from '@/lib/auth/session'
 import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory'
 import { importImageFromUrl, uploadImage } from '@/lib/images'
 import { createMockRepositoryContainer, setupAuthMocks } from '@/__tests__/unit/lib/fixtures/mock-repositories'
-import { NextRequest } from 'next/server'
 
 jest.mock('@/lib/images', () => ({
   uploadImage: jest.fn(),
@@ -67,10 +66,9 @@ describe('POST /api/v1/images — tags on the link meta only (refactor 4.17 Phas
           { tagType: 'THEME', tagId: THEME_ID },
         ],
       }),
-      nextUrl: url,
       url: url.toString(),
       headers: new Headers({ 'Content-Type': 'application/json' }),
-    } as unknown as NextRequest
+    } as unknown as Request
 
     const response = await POST(request)
 
@@ -94,10 +92,9 @@ describe('POST /api/v1/images — tags on the link meta only (refactor 4.17 Phas
     const request = {
       method: 'POST',
       formData: jest.fn().mockResolvedValue(formData),
-      nextUrl: url,
       url: url.toString(),
       headers: new Headers({ 'Content-Type': 'multipart/form-data; boundary=x' }),
-    } as unknown as NextRequest
+    } as unknown as Request
 
     const response = await POST(request)
 

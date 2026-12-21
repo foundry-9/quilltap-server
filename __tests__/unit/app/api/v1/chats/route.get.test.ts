@@ -33,7 +33,6 @@ function createMockRequest(query = '') {
   return {
     url,
     method: 'GET',
-    nextUrl: new URL(url),
     headers: new Map(),
   } as any
 }

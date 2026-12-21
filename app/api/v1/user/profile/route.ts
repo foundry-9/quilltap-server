@@ -8,7 +8,6 @@
  * PATCH /api/v1/user/profile?action=set-avatar - Set or clear profile avatar
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler, RequestContext } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { storedFileUrl } from '@/lib/files/stored-file-ref';
@@ -23,7 +22,7 @@ import {
   badRequest,
   notFound,
   serverError,
-  successResponse,
+  successResponse, type ApiResponse,
 } from '@/lib/api/responses';
 import { API } from '@/lib/api/contract';
 
@@ -40,7 +39,7 @@ export const GET = createContextHandler(async (req, context) =>
   )
 );
 
-async function handleGetThemePreference({ user }: RequestContext): Promise<NextResponse> {
+async function handleGetThemePreference({ user }: RequestContext): Promise<ApiResponse> {
   // The instance's settings, with the defaults before anything is saved.
   const chatSettings = await getInstanceSettings();
   logger.debug('[User Profile v1] Read theme preference', { userId: user.id });
@@ -54,7 +53,7 @@ async function handleGetThemePreference({ user }: RequestContext): Promise<NextR
   return successResponse({ data: themePreference });
 }
 
-async function handleGetProfile({ user, repos }: RequestContext): Promise<NextResponse> {
+async function handleGetProfile({ user, repos }: RequestContext): Promise<ApiResponse> {
   // Get full user record from database
   const userRecord = await repos.users.findById(user.id);
 
@@ -89,9 +88,9 @@ export const PUT = createContextHandler(async (req, context) =>
 );
 
 async function handleUpdateThemePreference(
-  req: NextRequest,
+  req: Request,
   { user }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const body = await req.json();
 
   // Validate the incoming data
@@ -152,7 +151,7 @@ async function handleUpdateThemePreference(
   return successResponse({ data: validationResult.data });
 }
 
-async function handleUpdateProfile(req: NextRequest, { user, repos }: RequestContext): Promise<NextResponse> {
+async function handleUpdateProfile(req: Request, { user, repos }: RequestContext): Promise<ApiResponse> {
   const body = await req.json();
   const validatedData = updateProfileSchema.parse(body);
 
@@ -208,7 +207,7 @@ export const PATCH = createContextHandler(async (req, context) =>
   dispatchAction(req, API['/api/v1/user/profile'].PATCH, { 'set-avatar': () => handleSetAvatar(req, context) })
 );
 
-async function handleSetAvatar(req: NextRequest, { user, repos }: RequestContext): Promise<NextResponse> {
+async function handleSetAvatar(req: Request, { user, repos }: RequestContext): Promise<ApiResponse> {
   const body = await req.json();
   const { imageId } = avatarSchema.parse(body);
 

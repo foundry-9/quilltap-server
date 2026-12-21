@@ -13,10 +13,10 @@
  * POST /api/v1/themes?action=install-registry - Install a theme from a registry
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { requestUrl } from '@/lib/api/request-url';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { successResponse, badRequest, serverError, created } from '@/lib/api/responses';
+import { successResponse, badRequest, serverError, created, type ApiResponse } from '@/lib/api/responses';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { API } from '@/lib/api/contract';
 import {
@@ -43,7 +43,7 @@ const getRegistryClient = () => import('@/lib/themes/registry-client');
  * body, or the 400 to return: unparseable JSON, or the first thing wrong
  * with it, in the schema's own words.
  */
-async function readBody<T>(request: NextRequest, schema: z.ZodType<T>): Promise<T | NextResponse> {
+async function readBody<T>(request: Request, schema: z.ZodType<T>): Promise<T | ApiResponse> {
   let raw: unknown;
   try {
     raw = await request.json();
@@ -73,7 +73,7 @@ async function ensureInitialized() {
  * GET /api/v1/themes
  * Returns list of available themes or handles registry actions
  */
-export const GET = createContextFreeHandler(async (request: NextRequest) => {
+export const GET = createContextFreeHandler(async (request: Request) => {
   try {
     await ensureInitialized();
 
@@ -138,8 +138,8 @@ function installFailure(prefix: string, result: { error?: string; refused?: { me
 /**
  * GET ?action=registry — browse themes from all enabled registries
  */
-async function handleGetRegistry(request: NextRequest) {
-  const query = request.nextUrl.searchParams.get('q') || '';
+async function handleGetRegistry(request: Request) {
+  const query = requestUrl(request).searchParams.get('q') || '';
 
   // searchThemes uses cached indexes (with 1-hour TTL), returning all if query is empty
   const { searchThemes } = await getRegistryClient();
@@ -170,7 +170,7 @@ async function handleGetUpdates() {
  * POST /api/v1/themes
  * Dispatches based on ?action= query parameter
  */
-export const POST = createContextFreeHandler(async (request: NextRequest) => {
+export const POST = createContextFreeHandler(async (request: Request) => {
   try {
     // Installs, source changes and refreshes write the instance's themes
     // directory, so they wait until it is unlocked and started, like any
@@ -201,7 +201,7 @@ export const POST = createContextFreeHandler(async (request: NextRequest) => {
  * Handle POST ?action=install
  * Accepts multipart form upload of a .qtap-theme file
  */
-async function handleInstall(request: NextRequest) {
+async function handleInstall(request: Request) {
   const contentType = request.headers.get('content-type') || '';
   if (!contentType.includes('multipart/form-data')) {
     return badRequest('Expected multipart/form-data with a .qtap-theme file');
@@ -265,9 +265,9 @@ async function handleInstall(request: NextRequest) {
  * Handle POST ?action=install-from-url
  * Accepts { url: string } in JSON body
  */
-async function handleInstallFromUrl(request: NextRequest) {
+async function handleInstallFromUrl(request: Request) {
   const body = await readBody(request, installFromUrlSchema);
-  if (body instanceof NextResponse) return body;
+  if (body instanceof Response) return body;
 
   const { installThemeBundleFromUrl } = await getBundleLoader();
   const result = await installThemeBundleFromUrl(body.url);
@@ -293,9 +293,9 @@ async function handleInstallFromUrl(request: NextRequest) {
  * Handle POST ?action=add-source
  * Add a new registry source
  */
-async function handleAddSource(request: NextRequest) {
+async function handleAddSource(request: Request) {
   const body = await readBody(request, addSourceSchema);
-  if (body instanceof NextResponse) return body;
+  if (body instanceof Response) return body;
 
   try {
     const { addSource } = await getRegistryClient();
@@ -318,9 +318,9 @@ async function handleAddSource(request: NextRequest) {
  * Handle POST ?action=remove-source
  * Remove a registry source by name
  */
-async function handleRemoveSource(request: NextRequest) {
+async function handleRemoveSource(request: Request) {
   const body = await readBody(request, removeSourceSchema);
-  if (body instanceof NextResponse) return body;
+  if (body instanceof Response) return body;
 
   const { removeSource } = await getRegistryClient();
   const removed = await removeSource(body.name);
@@ -348,9 +348,9 @@ async function handleRefresh() {
  * Handle POST ?action=install-registry
  * Install a theme from a registry
  */
-async function handleInstallFromRegistryAction(request: NextRequest) {
+async function handleInstallFromRegistryAction(request: Request) {
   const body = await readBody(request, installRegistrySchema);
-  if (body instanceof NextResponse) return body;
+  if (body instanceof Response) return body;
 
   const { installFromRegistry } = await getRegistryClient();
   const result = await installFromRegistry(body.themeId, body.registryUrl);

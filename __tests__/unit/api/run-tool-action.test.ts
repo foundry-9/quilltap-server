@@ -12,7 +12,6 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
-import { NextRequest } from 'next/server';
 
 // Mock logger
 jest.mock('@/lib/logger', () => ({
@@ -34,8 +33,8 @@ import { handleRunTool } from '@/app/api/v1/chats/[id]/actions/run-tool';
 import type { RequestContext } from '@/lib/api/middleware';
 
 // Helper to create a mock NextRequest with JSON body
-function createRequest(body: Record<string, unknown>): NextRequest {
-  return new NextRequest('http://localhost:3000/api/v1/chats/chat-123?action=run-tool', {
+function createRequest(body: Record<string, unknown>): Request {
+  return new Request('http://localhost:3000/api/v1/chats/chat-123?action=run-tool', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -351,7 +350,7 @@ describe('handleRunTool', () => {
     });
 
     it('throws when request body is invalid JSON', async () => {
-      const req = new NextRequest('http://localhost:3000/api/v1/chats/chat-123?action=run-tool', {
+      const req = new Request('http://localhost:3000/api/v1/chats/chat-123?action=run-tool', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: 'not json',

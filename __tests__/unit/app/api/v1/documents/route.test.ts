@@ -31,7 +31,7 @@ jest.mock('@/lib/api/middleware/actions', () => ({
   withCollectionActionDispatch:
     (_spec: unknown, handlers: Record<string, (req: any, ctx: any) => Promise<any>>) =>
     async (req: any, ctx: any) => {
-      const action = req.nextUrl.searchParams.get('action') ?? '';
+      const action = requestUrl(req).searchParams.get('action') ?? '';
       const handler = handlers[action];
       if (!handler) throw new Error(`unregistered action: ${action}`);
       return handler(req, ctx);
@@ -93,6 +93,7 @@ import {
 } from '@/lib/documents/operator-doc-actions';
 import { renameDocument, deleteDocument } from '@/lib/documents/core';
 import { MAX_RECENT_DOCUMENTS, STANDALONE_CHAT_ID } from '@/lib/chat-documents/constants';
+import { requestUrl } from '@/lib/api/request-url';
 
 /** The test mocks `@/lib/api/middleware`, so the exported handler takes the request context after the request. */
 const GET = routeGET as unknown as (req: never, ctx: never) => Promise<Response>;
@@ -124,7 +125,7 @@ function makeCtx() {
 function req(action: string, body?: unknown) {
   const url = new URL('http://localhost/api/v1/documents');
   url.searchParams.set('action', action);
-  return { nextUrl: url, json: async () => body } as never;
+  return { url: url.href, json: async () => body } as never;
 }
 
 function recentRow(overrides: Record<string, unknown> = {}) {

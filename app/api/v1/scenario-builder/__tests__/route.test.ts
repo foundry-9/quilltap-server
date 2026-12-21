@@ -108,12 +108,12 @@ function ctx(repos: ReturnType<typeof makeRepos> = makeRepos(), userId = USER_ID
   return { user: { id: userId }, repos } as never
 }
 
-/** A minimal NextRequest-alike: `nextUrl` drives `?action=` dispatch. */
+/** A minimal Request-alike: `url` drives `?action=` dispatch. */
 function req(body: unknown, opts: { action?: string; signal?: AbortSignal } = {}) {
   const url = new URL('http://localhost/api/v1/scenario-builder')
   if (opts.action) url.searchParams.set('action', opts.action)
   return {
-    nextUrl: url,
+    url: url.href,
     json: async () => body,
     signal: opts.signal ?? new AbortController().signal,
   } as never

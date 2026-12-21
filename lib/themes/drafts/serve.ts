@@ -13,7 +13,6 @@
  */
 
 import path from 'node:path';
-import { NextResponse } from 'next/server';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { serveStoredBytes } from '@/lib/api/serve-stored-bytes';
 import { normaliseBundlePath } from '../engine/css-text';
@@ -38,7 +37,7 @@ export async function serveDraftThemeFile(input: {
   kind: 'asset' | 'font';
   version: string | null;
   mimeTypes: Readonly<Record<string, string>>;
-}): Promise<NextResponse | null> {
+}): Promise<Response | null> {
   const { themeId, kind, version } = input;
   if (version === null || !isValidDraftId(themeId)) return null;
   let served;

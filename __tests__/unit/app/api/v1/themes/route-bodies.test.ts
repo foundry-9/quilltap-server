@@ -45,7 +45,6 @@ jest.mock('@/lib/themes/registry-client', () => ({
 
 import os from 'os'
 import path from 'path'
-import { NextRequest } from 'next/server'
 import { POST } from '@/app/api/v1/themes/route'
 import { installThemeBundle, installThemeBundleFromUrl } from '@/lib/themes/bundle-loader'
 import { addSource, installFromRegistry, removeSource } from '@/lib/themes/registry-client'
@@ -58,7 +57,7 @@ const installFromRegistryMock = installFromRegistry as jest.Mock
 
 function post(action: string, body: unknown, raw = false): Promise<Response> {
   return POST(
-    new NextRequest(`http://localhost/api/v1/themes?action=${action}`, {
+    new Request(`http://localhost/api/v1/themes?action=${action}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: raw ? (body as string) : JSON.stringify(body),
@@ -149,7 +148,7 @@ describe('POST /api/v1/themes?action=install — the upload filename', () => {
     const form = new FormData()
     form.append('theme', new File([new Uint8Array([1, 2, 3])], filename))
     const res = await POST(
-      new NextRequest('http://localhost/api/v1/themes?action=install', { method: 'POST', body: form })
+      new Request('http://localhost/api/v1/themes?action=install', { method: 'POST', body: form })
     )
     expect(res.status).toBe(201)
     return installMock.mock.calls[0][0] as string

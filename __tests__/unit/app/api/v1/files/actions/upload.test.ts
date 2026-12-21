@@ -1,5 +1,4 @@
 import { describe, expect, it, jest, beforeEach } from '@jest/globals';
-import { NextRequest } from 'next/server';
 
 jest.mock('@/lib/logger', () => ({
   logger: {
@@ -27,7 +26,7 @@ describe('files upload action', () => {
       headers: {
         get: () => 'application/json',
       },
-    } as unknown as NextRequest;
+    } as unknown as Request;
 
     const response = await handleUploadFile(request, ctx);
     const body = await response.json();
@@ -46,7 +45,7 @@ describe('files upload action', () => {
         get: () => 'multipart/form-data; boundary=test',
       },
       formData: async () => formData,
-    } as unknown as NextRequest;
+    } as unknown as Request;
 
     const response = await handleUploadFile(request, ctx);
     const body = await response.json();
@@ -77,7 +76,7 @@ describe('files upload action', () => {
         get: () => 'multipart/form-data; boundary=test',
       },
       formData: async () => formData,
-    } as unknown as NextRequest;
+    } as unknown as Request;
 
     // This will fail because we haven't mocked the full file storage pipeline,
     // but the important thing is it does NOT return 403

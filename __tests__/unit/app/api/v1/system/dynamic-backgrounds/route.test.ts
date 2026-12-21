@@ -32,7 +32,6 @@ jest.mock('@/lib/instance-settings', () => ({
   getInstanceSettings: jest.fn(),
 }))
 
-import { NextRequest } from 'next/server'
 import { GET as routeGET } from '@/app/api/v1/system/dynamic-backgrounds/route'
 import { CollageScopeNotFoundError, loadCollagePool } from '@/lib/dynamic-backgrounds/pools'
 import { composeCollage } from '@/lib/dynamic-backgrounds/compose'
@@ -40,7 +39,7 @@ import { clearCollageCache } from '@/lib/dynamic-backgrounds'
 import { getInstanceSettings } from '@/lib/instance-settings'
 
 /** The test mocks `@/lib/api/middleware`, so the exported handler takes the request context after the request. */
-const GET = routeGET as unknown as (req: NextRequest, ctx: never) => Promise<Response>
+const GET = routeGET as unknown as (req: Request, ctx: never) => Promise<Response>
 
 const loadPool = loadCollagePool as jest.MockedFunction<typeof loadCollagePool>
 const compose = composeCollage as jest.MockedFunction<typeof composeCollage>
@@ -68,7 +67,7 @@ function ctx(dynamicBackgrounds: Record<string, unknown> | undefined) {
 const ON = { enabled: true, allowUncensored: false, refreshMinutes: 3 }
 
 function get(query: string, c = ctx(ON)) {
-  return GET(new NextRequest(`http://localhost/api/v1/system/dynamic-backgrounds?${query}`), c)
+  return GET(new Request(`http://localhost/api/v1/system/dynamic-backgrounds?${query}`), c)
 }
 
 beforeEach(() => {

@@ -28,12 +28,11 @@ jest.mock('@/lib/backup/restore-service', () => ({
   previewRestore: jest.fn(),
 }));
 
-import { NextRequest } from 'next/server';
 import { POST as routePOST } from '@/app/api/v1/system/restore/route';
 import { restore, previewRestore } from '@/lib/backup/restore-service';
 
 /** The test mocks `@/lib/api/middleware`, so the exported handler takes the request context after the request. */
-const POST = routePOST as unknown as (req: NextRequest, ctx: never) => Promise<Response>;
+const POST = routePOST as unknown as (req: Request, ctx: never) => Promise<Response>;
 
 const CTX = { user: { id: 'user-1' }, repos: {} } as never;
 
@@ -43,7 +42,7 @@ beforeEach(() => {
 
 describe('POST /api/v1/system/restore', () => {
   it('refuses an unknown action with 400 and never touches the restore service', async () => {
-    const req = new NextRequest('http://localhost/api/v1/system/restore?action=wipe-everything', {
+    const req = new Request('http://localhost/api/v1/system/restore?action=wipe-everything', {
       method: 'POST',
       body: JSON.stringify({}),
       headers: { 'content-type': 'application/json' },

@@ -5,7 +5,6 @@
  * POST /api/v1/system/data-dir?action=open - Opens the data directory in the system file browser
  */
 
-import { NextRequest } from 'next/server';
 import { execFile } from 'child_process';
 import { childProcessEnv } from '@/lib/process/child-env';
 import { promisify } from 'util';
@@ -86,7 +85,7 @@ export const GET = createContextHandler(async () => {
  * Opens the data directory in the system file browser
  */
 async function handleOpen(
-  _request: NextRequest,
+  _request: Request,
   _context: RequestContext,
   _params: Record<string, never>,
 ): Promise<ReturnType<typeof successResponse>> {

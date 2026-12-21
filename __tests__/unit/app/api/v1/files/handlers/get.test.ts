@@ -7,7 +7,6 @@
  * own store), folderPath (the folder in its store; `/archives` for a bundle).
  */
 
-import { NextRequest } from 'next/server';
 
 import { handleGet } from '@/app/api/v1/files/handlers/get';
 import { listExportableLibraryFiles, loadLibraryFileContext } from '@/lib/export/library-files';
@@ -56,7 +55,7 @@ const ARCHIVE_SIDECAR = {
   updatedAt: '2024-01-06T00:00:00.000Z',
 };
 
-const request = (query: string) => ({ nextUrl: new URL(`https://localhost:3000/api/v1/files${query}`) }) as unknown as NextRequest;
+const request = (query: string) => ({ url: `https://localhost:3000/api/v1/files${query}` }) as unknown as Request;
 
 describe('files collection GET handler', () => {
   let ctx: any;

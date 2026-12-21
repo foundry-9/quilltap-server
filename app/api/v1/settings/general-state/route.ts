@@ -13,7 +13,6 @@
  * than built on the shared entity state handlers.
  */
 
-import { NextRequest } from 'next/server';
 import { createContextHandler } from '@/lib/api/middleware';
 import { successResponse, serverError, validationError } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
@@ -33,7 +32,7 @@ export const GET = createContextHandler(async () => {
   }
 });
 
-export const PUT = createContextHandler(async (req: NextRequest) => {
+export const PUT = createContextHandler(async (req: Request) => {
   try {
     const body = await req.json();
     const parsed = stateBodySchema.safeParse(body);

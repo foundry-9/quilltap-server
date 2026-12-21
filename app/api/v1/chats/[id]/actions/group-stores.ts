@@ -8,8 +8,7 @@
  * LibraryFilePickerModal to show a "Group Files" section above the
  * Projects section.
  */
-import { NextResponse } from 'next/server';
-import { notFound, successResponse } from '@/lib/api/responses';
+import { notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { castGroupMounts } from '@/lib/mount-index/reach';
 import { logger } from '@/lib/logger';
 import type { RequestContext } from '@/lib/api/middleware';
@@ -17,7 +16,7 @@ import type { RequestContext } from '@/lib/api/middleware';
 export async function handleGetGroupStores(
   chatId: string,
   { repos }: RequestContext
-): Promise<NextResponse> {
+): Promise<ApiResponse> {
   const chat = await repos.chats.findById(chatId);
   if (!chat) {
     return notFound('Chat');
