@@ -2,7 +2,7 @@
 
 ## Recent Changes
 
-### 4.21-dev
+### 5.0-dev
 
 #### Features
 
@@ -17,6 +17,7 @@
 
 #### Changes
 
+- The version is 5.0.0-dev.0. `main` now carries the move to Quilltap 5.0 (a Vite-built Node server and an Angular front end; specs in `docs/developer/features/v5-0.md`). The 4.21-dev entries stay in this section and ship as part of 5.0.0. Fixes to the released line go to `bugfix` as 4.20.x. (R0.1)
 - A connection profile has a **Capability** (#776): `light`, `workhorse` or `flagship`, or not stated (`connection_profiles.capability`). Model Class measures a model's size, and fallback's stand-in pick had read it as a quality rank, so a small model with a large window could stand in for a maker's strongest. The pick now goes through `standInRefusal` (`lib/llm/model-capability.ts`): a profile marked cheap never stands in for one that is not; capability is compared when both profiles state one; otherwise the class is compared as before. Candidates are ranked by `compareProfileStrength`, which Auto-Configure's choice of analysis profile uses too.
 - Auto-Configure suggests a capability, from the analysis model's judgment of where the model sits in its maker's range. The prompt carries the model's price beside its maker's other models from OpenRouter's public catalog (`describePricing`; new `findOpenRouterPublicSiblings` in `lib/llm/pricing-fetcher.ts`): the count of siblings that cost more and less, and the six dearest and six cheapest, without `:batch`-style variants or free listings. Capability is written only when the model names one, and is listed with the other sources, which tell "the analysis model could not tell" from "no model answered".
 - A profile records where its class came from (`connection_profiles.modelClassSource`: `derived` or `chosen`, settled by `settleModelClassSource`). Auto-Configure writes `derived`; a class picked in the form is `chosen`. The form shows which.

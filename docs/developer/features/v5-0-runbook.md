@@ -1,6 +1,6 @@
 # Quilltap 5.0: the runbook
 
-**Status:** Proposed 2026-12-21, written against `HEAD` = 1d9cf53c1 (4.21.0-dev.15). No row has landed.
+**Status:** Proposed 2026-12-21, written against `HEAD` = 1d9cf53c1 (4.21.0-dev.15). Started 2026-12-21; the ledger in [§4](#4-the-queue) says what has landed.
 
 This is the order in which the [5.0 set](v5-0.md) is carried out. The four specs hold 54 phases and lanes; here they are one queue with three opening rows, each row with what it needs and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, starting a lane, checking work, when it stops and asks) is in the [`/port-5-0`](../../../.claude/commands/port-5-0.md) command.
 
@@ -56,7 +56,7 @@ Stage 3 needs only V4. It may start as soon as stage 1 is done and run beside st
 
 | Row | What | Needs | Flags | Done |
 |---|---|---|---|---|
-| R0.1 | **The version.** `scripts/update_version.sh --set 5.0.0-dev.0`; the changelog's section heading becomes `5.0-dev` with the 4.21-dev entries kept under it. The first commit of the port. | — | `H` | |
+| R0.1 | **The version.** `scripts/update_version.sh --set 5.0.0-dev.0`; the changelog's section heading becomes `5.0-dev` with the 4.21-dev entries kept under it. The first commit of the port. | — | `H` | 2026-12-21, the commit ending `(R0.1)` |
 | R0.2 | **The freeze.** D16 becomes a rule in CLAUDE.md ("Rules for every task") and `docs/developer/rules/frontend.md`. [§9](#9-the-react-drift-list) opens. A check in `npm run lint` (`scripts/check-react-freeze.mjs`) fails when the working tree or the last commit touches `components/`, `hooks/`, `lib/hooks/` or non-API `app/` without a new line in §9. (The roadmap and #710's spec were updated when this set was written.) | R0.1 | `B` | |
 | R0.3 | **The donor.** `scripts/fetch-donor.sh` clones `foundry-9/quilltap-v5` at `c456013d8` into `.donor/`, which is added to `.gitignore`. Proof: it runs in a cloud session. If the session cannot reach the repository, stop: the owner decides between allowing it and committing the donor's `apps/web/src` under a folder that lint and the builds ignore. | R0.1 | `H` | |
 
@@ -201,3 +201,4 @@ Opened by R0.2. One line for every change to `components/`, `hooks/`, `lib/hooks
 *Checkpoint answers, changed decisions, rows struck and why, and anything waiting on the owner, by date.*
 
 - 2026-12-21: the set was written. Seventeen decisions from the owner are in [the index](v5-0.md#decisions).
+- 2026-12-21: stage 0 checkpoint. As written. Standing instruction from the owner for stage 0: commit each row once its checks pass.
