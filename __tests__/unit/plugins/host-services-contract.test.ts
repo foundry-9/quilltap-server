@@ -149,7 +149,7 @@ describe('host services: round trip', () => {
 const ROOT = path.resolve(__dirname, '../../..')
 const DEFINITION = path.join('packages', 'plugin-sdk', 'src', 'contract', 'host-services.ts')
 const HOST_DOOR = path.join('lib', 'plugins', 'host-services.ts')
-const HOST_DIRS = ['app', 'components', 'hooks', 'lib']
+const HOST_DIRS = ['app', 'server', 'components', 'hooks', 'lib']
 
 // Tests are scanned too: a key written in a test would still be a second holder.
 const absolute = (roots: string[]) =>

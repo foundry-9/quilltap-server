@@ -17,7 +17,7 @@ import ts from 'typescript'
 import { readSourceFiles } from '../../helpers/source-tree'
 
 const SCAN = {
-  roots: ['lib', 'app', 'components', 'hooks', 'instrumentation.ts', 'first-startup'],
+  roots: ['lib', 'app', 'server', 'components', 'hooks', 'instrumentation.ts', 'first-startup'],
 }
 const RULES = 'docs/developer/rules/platform.md, "Process-wide state"'
 

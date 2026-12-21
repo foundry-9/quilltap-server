@@ -7,16 +7,16 @@
  *    with `requireSameOrigin` for `/api/` paths, for every request, pages
  *    included. A refusal is a 403 `{ error: 'Forbidden', message: <reason> }`,
  *    logged; an `/api/` `OPTIONS` answers 204, since no CORS is offered.
- *    `proxy.ts` gives the same answers while Next serves the API.
+ *    These are the answers `proxy.ts` gave before the 5.0 port's V3.
  * 2. **The router** (`server/http/router.ts`) for `/api/` paths; the `pages`
  *    handler the caller supplies for everything else. Until the 5.0 port's
- *    cutover that is Next's page renderer (`server/http/pages.ts`, from V3).
+ *    cutover that is Next's page renderer (`server/http/pages.ts`).
  *    A throw from either is a 500 with the one error body.
  * 3. **Security headers** (`server/http/security-headers.ts`), only where the
  *    response has not set the header itself.
  * 4. **Compression** (`server/http/compression.ts`).
  *
- * Nothing calls this outside tests until V3 wires the listener to it.
+ * `server/main.ts` sends every request here through the Node bridge.
  */
 
 import { checkRequestOrigin } from '@/lib/api/request-origin';
@@ -26,6 +26,8 @@ import { toError } from '@/lib/error-utils';
 import { logger } from '@/lib/logger';
 
 import { compressResponse } from './http/compression';
+import { createNodeRequestListener } from './http/node-bridge';
+import type { NodePagesHandler } from './http/pages';
 import { ROUTE_TABLE } from './http/route-table.generated';
 import { createRouter, type Router } from './http/router';
 import { withSecurityHeaders } from './http/security-headers';
@@ -81,4 +83,27 @@ export async function handleRequest(request: Request, options: HandleRequestOpti
 
   const answered = gate(request, pathname, isApi) ?? (await route(request, isApi, options));
   return compressResponse(request, withSecurityHeaders(answered));
+}
+
+/**
+ * The `http.Server` request listener `server/main.ts` serves with: the Node
+ * bridge over `handleRequest`, whose pages handler is `pages()`'s, given the
+ * Node request and response. `pages()` is read per request because Next's
+ * handler exists only once `next()` has been called; a page request before
+ * then is a 500.
+ */
+export function createAppRequestListener(
+  pages: () => NodePagesHandler | null,
+  router?: Router,
+): ReturnType<typeof createNodeRequestListener> {
+  return createNodeRequestListener((request, node) =>
+    handleRequest(request, {
+      router,
+      pages: (pageRequest) => {
+        const handler = pages();
+        if (!handler) throw new Error('A page request arrived before Next was prepared');
+        return handler(pageRequest, node);
+      },
+    }),
+  );
 }

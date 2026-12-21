@@ -15,6 +15,7 @@ describe('the OpenRouter SDK is not in the tree', () => {
   const files = readSourceFiles({
     roots: [
       'app',
+      'server',
       'components',
       'hooks',
       'lib',
@@ -31,8 +32,6 @@ describe('the OpenRouter SDK is not in the tree', () => {
       'jest.setup.ts',
       'next.config.js',
       'package.json',
-      'proxy.ts',
-      'server.ts',
     ],
     extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs', '.json'],
     includeTests: true,

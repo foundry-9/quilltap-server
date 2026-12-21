@@ -2,7 +2,7 @@
  * System Tools — The Almanack (the system report): generate, progress, list,
  * get and delete.
  *
- * Served by `app/api/v1/system/tools/route.ts`:
+ * Served by `server/routes/v1/system/tools/route.ts`:
  *   POST ?action=capabilities-report-generate  - generate and save a new Almanack
  *   GET  ?action=capabilities-report-progress  - live phase progress (SSE)
  *   GET  ?action=capabilities-report-list      - list saved Almanacks

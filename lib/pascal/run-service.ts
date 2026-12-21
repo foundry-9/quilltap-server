@@ -3,7 +3,7 @@
  *
  * A custom tool is reached three ways — a model's `run_custom`
  * (`lib/tools/handlers/run-custom-handler.ts`), the operator's popup
- * (`app/api/v1/chats/[id]/custom-tools/route.ts`), and a trigger phrase
+ * (`server/routes/v1/chats/[id]/custom-tools/route.ts`), and a trigger phrase
  * overheard in the chat (`lib/pascal/trigger-runner.ts`). Each entrance resolves
  * the roster its own way (their perspective rules differ) and reports a failure
  * its own way (a model result, an HTTP response, a Prospero bubble). Everything

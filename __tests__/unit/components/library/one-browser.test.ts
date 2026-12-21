@@ -44,7 +44,7 @@ const PHOTOS_LISTING_FETCH = /\/api\/v1\/photos\?(?!action=)/
 const ROLLS_LISTING_FETCH = /\/avatar-rolls(?=[`'"?])/
 const PHOTOS_LISTING_KEY = /queryKeys\.photos\.list\(/
 /** Where a path is declared or served, not fetched. */
-const SERVER_SIDE = ['app/api/', 'lib/api/contract/']
+const SERVER_SIDE = ['server/routes/', 'lib/api/contract/']
 const RETIRED_NAMES = /\b(DocumentStoreBrowser|UploadsStoreBrowser|ProjectStoreBrowser|useDocumentStoreSource|AvatarSelector|ImageGallery|AvatarRollsSection|useGalleryData|useCharacterPhotosQuery|useAvatarRolls)\b|components\/document-browser\/|components\/images\/(image-gallery|avatar-selector)/
 
 const files = readSourceFiles({ roots: ROOTS }).map((f) => ({ rel: f.rel, code: stripComments(f.text) }))

@@ -175,7 +175,7 @@ describe('preview kinds', () => {
 })
 
 describe('no second list', () => {
-  const files = readSourceFiles({ roots: ['lib', 'app', 'components', 'hooks', 'migrations'] })
+  const files = readSourceFiles({ roots: ['lib', 'app', 'server', 'components', 'hooks', 'migrations'] })
 
   function quoting(pattern: RegExp): string[] {
     return files.filter(({ text }) => pattern.test(stripComments(text))).map(({ rel }) => rel).sort()

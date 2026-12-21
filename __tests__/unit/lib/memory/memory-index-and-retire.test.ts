@@ -439,7 +439,7 @@ describe('MemoriesRepository.delete', () => {
 // ---------------------------------------------------------------------------
 
 const ROOT = process.cwd()
-const SOURCE_DIRS = ['lib', 'app', 'components', 'hooks', 'migrations', 'packages/quilltap/src', 'scripts']
+const SOURCE_DIRS = ['lib', 'app', 'server', 'components', 'hooks', 'migrations', 'packages/quilltap/src', 'scripts']
 
 const sourceFiles = () =>
   readSourceFiles({ roots: SOURCE_DIRS, extensions: ['.ts', '.tsx', '.mjs', '.js'] })

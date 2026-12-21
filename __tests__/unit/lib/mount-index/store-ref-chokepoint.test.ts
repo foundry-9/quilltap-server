@@ -22,7 +22,7 @@ import path from 'path'
 import { listSourceFiles } from '../../../helpers/source-tree'
 
 const ROOT = process.cwd()
-const SCANNED_ROOTS = ['lib', 'app', 'components']
+const SCANNED_ROOTS = ['lib', 'app', 'server', 'components']
 const EXEMPT_DIRS = ['migrations/scripts']
 
 /**

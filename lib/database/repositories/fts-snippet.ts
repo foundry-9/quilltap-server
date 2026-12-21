@@ -4,7 +4,7 @@
  * The chat message index is contentless (`chat_messages_fts`, see
  * `lib/database/backends/sqlite/chat-message-fts.ts`), so it has no
  * `snippet()`: the text around a hit is cut here, in JavaScript, by the
- * Salon's global search (`app/api/v1/ui/search/route.ts`) and by the CLI's
+ * Salon's global search (`server/routes/v1/ui/search/route.ts`) and by the CLI's
  * `quilltap chats grep` alike. Pure, so the CLI's core bundle carries it.
  *
  * @module lib/database/repositories/fts-snippet

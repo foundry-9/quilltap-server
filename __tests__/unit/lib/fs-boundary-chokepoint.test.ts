@@ -22,7 +22,7 @@
 import { readSourceFiles } from '../../helpers/source-tree'
 
 const SCAN = {
-  roots: ['lib', 'app', 'packages'],
+  roots: ['lib', 'app', 'server', 'packages'],
   exclude: ['packages/quilltap/', /\.d\.ts$/, /(^|\/)(dist|build)\//],
 }
 
@@ -74,7 +74,7 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/startup/db-encryption-converter.ts',
   'lib/startup/db-encryption-state.ts',
   'lib/startup/dbkey-file.ts',
-  'app/api/v1/system/unlock/route.ts',
+  'server/routes/v1/system/unlock/route.ts',
 
   // ── Backup and restore (archives, staging) ───────────────────────────────
   'lib/backup/backup-service.ts',
@@ -83,8 +83,8 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/backup/restore/json-stream.ts',
   'lib/backup/restore/restore.ts',
   'lib/backup/temporary-storage.ts',
-  'app/api/v1/system/backup/[id]/route.ts',
-  'app/api/v1/system/restore/route.ts',
+  'server/routes/v1/system/backup/[id]/route.ts',
+  'server/routes/v1/system/restore/route.ts',
 
   // ── Background-job host (child process, staging dirs) ────────────────────
   'lib/background-jobs/host/job-dispatcher.ts',
@@ -98,8 +98,8 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/help/help-doc-sync.ts',
   'lib/embedding/reapply-profile.ts',
   'lib/validation/qtap-schema-validator.ts',
-  'app/api/v1/chats/[id]/qtap-target/route.ts',
-  'app/api/v1/system/directories/handler.ts',
+  'server/routes/v1/chats/[id]/qtap-target/route.ts',
+  'server/routes/v1/system/directories/handler.ts',
 
   // ── Plugins (install, load, registry) ────────────────────────────────────
   'lib/plugins/installer.ts',
@@ -124,10 +124,10 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/themes/drafts/service.ts',
   'lib/themes/registry-client.ts',
   'lib/themes/theme-bundle.ts',
-  'app/api/themes/assets/[...path]/route.ts',
-  'app/api/themes/fonts/[...path]/route.ts',
-  'app/api/v1/themes/[themeId]/route.ts',
-  'app/api/v1/themes/route.ts',
+  'server/routes/themes/assets/[...path]/route.ts',
+  'server/routes/themes/fonts/[...path]/route.ts',
+  'server/routes/v1/themes/[themeId]/route.ts',
+  'server/routes/v1/themes/route.ts',
 
   // ── Terminals (Ariel) ────────────────────────────────────────────────────
   'lib/database/repositories/terminal-sessions.repository.ts',

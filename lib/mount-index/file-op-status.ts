@@ -4,7 +4,7 @@
  * Shared by every route that surfaces `FileOpError` / `DatabaseStoreError`
  * (the mount-point action dispatch and the canonical per-file item route) so
  * the status mapping stays in one place. Previously this lived inline in
- * `app/api/v1/mount-points/[id]/route.ts`.
+ * `server/routes/v1/mount-points/[id]/route.ts`.
  */
 
 import { FileOpError } from './file-op-error';

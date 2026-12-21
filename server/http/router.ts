@@ -40,7 +40,7 @@ const log = logger.child({ module: 'server-http-router' });
 
 /** One route file, as the generated table lists it. */
 export interface RouteRow {
-  /** The route's directory under `app/` as a URL pattern: `/api/v1/characters/[id]`. */
+  /** The route as a URL pattern, `/api` and its directory under `server/routes`: `/api/v1/characters/[id]`. */
   readonly pattern: string;
   /** The route file, from the repository root. */
   readonly file: string;

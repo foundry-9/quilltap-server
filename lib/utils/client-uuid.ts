@@ -7,7 +7,7 @@
  * `crypto.getRandomValues` exists in every context, so the fallback builds a
  * version 4 id from it.
  *
- * Client code (`app/` outside `app/api/`, `components/`, `hooks/`) calls this,
+ * Client code (`app/`, `components/`, `hooks/`) calls this,
  * never `crypto.randomUUID()` directly; a grep-test enforces it.
  */
 export function clientUuid(): string {

@@ -13,7 +13,7 @@
 import { readSourceFiles } from '../../../helpers/source-tree'
 
 const files = readSourceFiles({
-  roots: ['lib', 'app', 'components', 'hooks'],
+  roots: ['lib', 'app', 'server', 'components', 'hooks'],
   extensions: ['.ts', '.tsx'],
   includeTests: false,
   exclude: [/(^|\/)__tests__\//],

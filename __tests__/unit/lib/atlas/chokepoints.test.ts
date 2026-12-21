@@ -70,7 +70,7 @@ it('lib/chat reads the Atlas only through the lore module (prompt-section) and f
 })
 
 it('image code reads the Atlas only through lib/atlas/image-reference.ts', () => {
-  const imageDirs = ['lib/image-gen/*.ts', 'lib/tools/handlers/image-generation-handler.ts', 'lib/background-jobs/handlers/*.ts', 'lib/memory/cheap-llm-tasks/*.ts', 'app/api/v1/images/*.ts', 'app/api/v1/image-profiles/*.ts']
+  const imageDirs = ['lib/image-gen/*.ts', 'lib/tools/handlers/image-generation-handler.ts', 'lib/background-jobs/handlers/*.ts', 'lib/memory/cheap-llm-tasks/*.ts', 'server/routes/v1/images/*.ts', 'server/routes/v1/image-profiles/*.ts']
   for (const file of grep("from '@/lib/atlas/", imageDirs)) {
     const imports = readFileSync(path.join(ROOT, file), 'utf8').match(/from '@\/lib\/atlas\/[^']+'/g) ?? []
     for (const spec of imports) expect(spec).toBe("from '@/lib/atlas/image-reference'")

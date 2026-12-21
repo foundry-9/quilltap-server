@@ -413,8 +413,8 @@ export function createContextParamsHandler<P extends Record<string, string | str
  * (the unlock and setup routes, start-up status, the theme list). It only
  * refuses an undeclared `?action=` (the 400 every other route gives) and then
  * runs the handler as it is: no start-up wait, no session, no error mapping.
- * The handler's parameters after the request are kept, so Next.js sees the
- * same route context; a handler that took no request is given one.
+ * The handler's parameters after the request are kept, so the router's route
+ * context reaches it; a handler that took no request is given one.
  */
 export function createContextFreeHandler<F extends (request: Request, ...rest: never[]) => Promise<Response>>(
   handler: F

@@ -10,7 +10,7 @@
 
 import { readSourceFiles } from '../../../helpers/source-tree'
 
-const SCAN_DIRS = ['app', 'lib']
+const SCAN_DIRS = ['app', 'server', 'lib']
 const BUILDER = 'lib/api/content-disposition.ts'
 
 describe('Content-Disposition chokepoint', () => {

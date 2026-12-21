@@ -66,9 +66,9 @@ jest.mock('@/lib/embedding/embedding-service', () => ({}))
 jest.mock('@/lib/background-jobs/processor', () => ({}))
 jest.mock('@/lib/concierge/resolver', () => ({}))
 
-import { POST } from '@/app/api/v1/memories/route'
+import { POST } from '@/server/routes/v1/memories/route'
 import { toAdmissionRow } from '@/lib/memory/candidate'
-import { GET as GET_ITEM } from '@/app/api/v1/memories/[id]/route'
+import { GET as GET_ITEM } from '@/server/routes/v1/memories/[id]/route'
 
 const CHAR_ID = '11111111-1111-4111-8111-111111111111'
 const CHAT_ID = '22222222-2222-4222-8222-222222222222'

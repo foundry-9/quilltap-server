@@ -296,7 +296,7 @@ describe('memory calendar timezone', () => {
 
 describe('one door for the instance settings', () => {
   it('nothing under lib/ or app/ enumerates the chat_settings table', () => {
-    const files = readSourceFiles({ roots: ['lib', 'app'] });
+    const files = readSourceFiles({ roots: ['lib', 'app', 'server'] });
     expect(files.length).toBeGreaterThan(500);
     // A row is not a user, and the table is frozen: read getInstanceSettings().
     const offending = files

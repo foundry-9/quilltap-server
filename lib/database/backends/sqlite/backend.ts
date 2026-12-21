@@ -731,7 +731,7 @@ export class SQLiteBackend implements DatabaseBackend {
    * start-up's provisional one), point the instance-lock heartbeat's lock-loss
    * exit at the lifecycle's tear-down-and-exit, and
    * install the process's stop and fatal handlers (once per process;
-   * `server.ts` normally has already). Parent only.
+   * `server/main.ts` normally has already). Parent only.
    */
   private registerProcessTeardown(): void {
     registerDatabaseTeardown((reason) => this.closeAll(reason));

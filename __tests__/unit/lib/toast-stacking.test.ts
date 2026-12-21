@@ -36,7 +36,7 @@ describe('toast stacking order', () => {
     expect(container).not.toBeNull()
     const toastZ = Number(container!.style.zIndex)
 
-    const dialogLayers = collectZIndices(['components', 'app']).filter((z) => z < STARTUP_GATE_Z)
+    const dialogLayers = collectZIndices(['components', 'app', 'server']).filter((z) => z < STARTUP_GATE_Z)
 
     expect(dialogLayers.length).toBeGreaterThan(0)
     expect(toastZ).toBeGreaterThan(Math.max(...dialogLayers))

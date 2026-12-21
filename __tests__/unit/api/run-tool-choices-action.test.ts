@@ -13,8 +13,8 @@ jest.mock('@/lib/logger', () => {
 jest.mock('@/lib/chat/tool-executor', () => ({ executeToolCallWithContext: jest.fn() }))
 jest.mock('@/lib/tools/operator-form/resolve', () => ({ resolveToolFormChoices: jest.fn() }))
 
-import { handleRunToolChoices } from '@/app/api/v1/chats/[id]/actions/run-tool-choices'
-import { resolveRunCharacter } from '@/app/api/v1/chats/[id]/actions/run-tool'
+import { handleRunToolChoices } from '@/server/routes/v1/chats/[id]/actions/run-tool-choices'
+import { resolveRunCharacter } from '@/server/routes/v1/chats/[id]/actions/run-tool'
 import { resolveToolFormChoices } from '@/lib/tools/operator-form/resolve'
 import type { RequestContext } from '@/lib/api/middleware'
 

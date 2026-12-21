@@ -65,7 +65,7 @@ jest.mock('@/lib/background-jobs/queue-service', () => ({}));
 jest.mock('@/lib/instance-settings', () => ({}));
 jest.mock('@/lib/concierge/resolver', () => ({}));
 
-import { GET } from '@/app/api/v1/memories/route';
+import { GET } from '@/server/routes/v1/memories/route';
 import { MemoriesRepository } from '@/lib/database/repositories/memories.repository';
 
 // The jest moduleNameMapper mocks bare `better-sqlite3`; require the real

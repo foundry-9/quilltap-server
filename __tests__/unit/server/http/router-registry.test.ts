@@ -57,7 +57,7 @@ describe('the router over the generated route table', () => {
         wrong.push(`${verb} ${url}: no row`)
         continue
       }
-      const expected = `app${path}/route.ts`
+      const expected = `server/routes${path.replace(/^\/api/, '')}/route.ts`
       if (found.row.file !== expected) {
         wrong.push(`${verb} ${url}: reached ${found.row.file}, expected ${expected}`)
         continue
@@ -69,8 +69,8 @@ describe('the router over the generated route table', () => {
   })
 
   it('matches the route families outside the registry', () => {
-    expect(router.match('/api/plugin-routes/some-plugin/hook')?.row.file).toBe('app/api/plugin-routes/[...path]/route.ts')
-    expect(router.match('/api/themes/fonts/a/b.woff2')?.row.file).toBe('app/api/themes/fonts/[...path]/route.ts')
-    expect(router.match('/api/themes/assets/a/b.svg')?.row.file).toBe('app/api/themes/assets/[...path]/route.ts')
+    expect(router.match('/api/plugin-routes/some-plugin/hook')?.row.file).toBe('server/routes/plugin-routes/[...path]/route.ts')
+    expect(router.match('/api/themes/fonts/a/b.woff2')?.row.file).toBe('server/routes/themes/fonts/[...path]/route.ts')
+    expect(router.match('/api/themes/assets/a/b.svg')?.row.file).toBe('server/routes/themes/assets/[...path]/route.ts')
   })
 })

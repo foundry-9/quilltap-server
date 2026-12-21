@@ -12,7 +12,7 @@
 import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
 import { LADDER_RUNG_FIELDS } from '@/lib/settings/chat-ladder'
 
-const ROOTS = ['lib', 'app', 'components', 'hooks']
+const ROOTS = ['lib', 'app', 'server', 'components', 'hooks']
 
 /** The ladder itself. */
 const LADDER = /^lib\/settings\/chat-ladder[^/]*\.ts$/
@@ -27,9 +27,9 @@ const ALLOWED_PREFIXES: Record<string, string> = {
   'components/settings/': 'the Settings cards that edit the instance rungs',
   'app/prospero/': 'the project page that edits the project rungs',
   'app/aurora/': 'the character page that edits the character rungs',
-  'app/api/v1/projects/': 'the project API that writes them',
-  'app/api/v1/characters/': 'the character API that writes and serves them',
-  'app/api/v1/settings/': 'the settings API that writes the instance rungs',
+  'server/routes/v1/projects/': 'the project API that writes them',
+  'server/routes/v1/characters/': 'the character API that writes and serves them',
+  'server/routes/v1/settings/': 'the settings API that writes the instance rungs',
   'lib/tools/almanack/': 'the Almanack reports the instance settings themselves, not a chat\'s value',
 }
 
@@ -39,7 +39,7 @@ const ALLOWED_FILES: Record<string, string> = {
   'lib/startup/rekey-project-roleplay-template-pointers.ts': 'a start-up rewrite of stored template ids',
   'lib/tools/handlers/help-settings-handler.ts': 'the help chat reports and edits the instance settings themselves',
   'lib/services/chat-message/orchestrator.service.ts': 'hands the instance timestamp format to buildMessageContext, which resolves it on the ladder',
-  'app/api/v1/chats/[id]/actions/export-markdown.ts': 'the Markdown export (see lib/export/)',
+  'server/routes/v1/chats/[id]/actions/export-markdown.ts': 'the Markdown export (see lib/export/)',
 }
 
 function escape(text: string): string {

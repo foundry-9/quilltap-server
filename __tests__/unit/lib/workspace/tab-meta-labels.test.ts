@@ -130,7 +130,7 @@ describe('which tabs their views name', () => {
 
   const pushed = new Set<string>()
   beforeAll(() => {
-    for (const file of readSourceFiles({ roots: ['lib', 'app', 'components', 'hooks'] })) {
+    for (const file of readSourceFiles({ roots: ['lib', 'app', 'server', 'components', 'hooks'] })) {
       for (const m of stripComments(file.text).matchAll(PUSH)) pushed.add(m[1])
     }
   })

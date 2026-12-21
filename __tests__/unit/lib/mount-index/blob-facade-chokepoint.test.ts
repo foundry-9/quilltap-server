@@ -16,7 +16,7 @@ import path from 'path'
 import { readSourceFiles, stripComments as code } from '../../../helpers/source-tree'
 
 const ROOT = process.cwd()
-const SOURCE_DIRS = ['lib', 'app', 'migrations', 'packages/quilltap/lib', 'scripts']
+const SOURCE_DIRS = ['lib', 'app', 'server', 'migrations', 'packages/quilltap/lib', 'scripts']
 
 /** The one caller the facade is kept for. */
 const FACADE_CALLERS = ['lib/import/quilltap-import/import-document-stores.ts']

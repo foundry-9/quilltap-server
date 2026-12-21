@@ -15,7 +15,7 @@
  * Every name and id here is invented.
  */
 
-import { POST } from '@/app/api/v1/image-profiles/[id]/route'
+import { POST } from '@/server/routes/v1/image-profiles/[id]/route'
 import { executeImageGenerationTool } from '@/lib/tools/handlers/image-generation-handler'
 import { getServerSession } from '@/lib/auth/session'
 import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory'

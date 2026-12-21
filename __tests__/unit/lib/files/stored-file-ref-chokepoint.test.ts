@@ -19,7 +19,7 @@
 
 import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
 
-const ROOTS = ['lib', 'app', 'components', 'hooks']
+const ROOTS = ['lib', 'app', 'server', 'components', 'hooks']
 const EXCLUDE = ['migrations/scripts', /(^|\/)dist\//]
 
 /** The door itself is the one place both probes meet. */

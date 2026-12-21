@@ -35,7 +35,7 @@ jest.mock('@/lib/embedding/embedding-job-scheduler', () => ({
   handleEntityDeletion: jest.fn(),
 }))
 
-import { PUT } from '@/app/api/v1/memories/[id]/route'
+import { PUT } from '@/server/routes/v1/memories/[id]/route'
 import { scheduleRefit } from '@/lib/embedding/embedding-job-scheduler'
 
 const CHAR_ID = '11111111-1111-4111-8111-111111111111'

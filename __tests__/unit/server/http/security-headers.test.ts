@@ -1,29 +1,36 @@
 /**
  * The default security headers (server/http/security-headers.ts) are the ones
- * `next.config.js` `headers()` sends today, byte for byte, and a response's own
- * header wins over the default (docs/developer/features/v5-0-server.md §5.5).
- * The comparison with next.config.js lets V3 delete `headers()` safely.
+ * `next.config.js` `headers()` sent until the 5.0 port's V3 deleted it, byte
+ * for byte, and a response's own header wins over the default
+ * (docs/developer/features/v5-0-server.md §5.5). V2's test compared them with
+ * next.config.js; with `headers()` gone the values are pinned here, copied
+ * from that file as it stood at 810341c00.
  */
-
-import path from 'node:path'
 
 import { STORED_BYTES_CSP, storedBytesHeaders } from '@/lib/api/serve-stored-bytes'
 import { SECURITY_HEADERS, withSecurityHeaders } from '@/server/http/security-headers'
 
-interface NextHeaderRule {
-  source: string
-  headers: { key: string; value: string }[]
-}
-
-const REPO_ROOT = path.join(__dirname, '..', '..', '..', '..')
-const nextConfig = require(path.join(REPO_ROOT, 'next.config.js')) as { headers: () => Promise<NextHeaderRule[]> }
+/** next.config.js `headers()` at 810341c00: the seven static headers, then the page policy. */
+const PINNED: [string, string][] = [
+  ['X-DNS-Prefetch-Control', 'on'],
+  ['Strict-Transport-Security', 'max-age=31536000; includeSubDomains'],
+  ['X-Frame-Options', 'SAMEORIGIN'],
+  ['X-Content-Type-Options', 'nosniff'],
+  ['X-XSS-Protection', '1; mode=block'],
+  ['Referrer-Policy', 'strict-origin-when-cross-origin'],
+  ['Permissions-Policy', 'geolocation=(), microphone=(), camera=()'],
+  [
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
+      "img-src 'self' data: https:; font-src 'self' data:; " +
+      "connect-src 'self' https://api.openai.com https://api.anthropic.com https://openrouter.ai; " +
+      "frame-src 'self'; frame-ancestors 'self'",
+  ],
+]
 
 describe('SECURITY_HEADERS', () => {
-  it('equals what next.config.js headers() sends, in order', async () => {
-    const rules = await nextConfig.headers()
-    const fromNext = rules.flatMap((rule) => rule.headers.map((h) => [h.key, h.value]))
-    expect(SECURITY_HEADERS.map(([name, value]) => [name, value])).toEqual(fromNext)
-    expect(fromNext).toHaveLength(8)
+  it('equals what next.config.js headers() sent, in order', () => {
+    expect(SECURITY_HEADERS.map(([name, value]) => [name, value])).toEqual(PINNED)
   })
 })
 

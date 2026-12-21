@@ -18,8 +18,8 @@ jest.mock('@/lib/logger', () => ({
   logger: mockLogger,
 }))
 
-const { handleRegenerateAvatar } = require('@/app/api/v1/chats/[id]/actions/regenerate-avatar') as {
-  handleRegenerateAvatar: typeof import('@/app/api/v1/chats/[id]/actions/regenerate-avatar').handleRegenerateAvatar
+const { handleRegenerateAvatar } = require('@/server/routes/v1/chats/[id]/actions/regenerate-avatar') as {
+  handleRegenerateAvatar: typeof import('@/server/routes/v1/chats/[id]/actions/regenerate-avatar').handleRegenerateAvatar
 }
 
 function createMockRequest(body: unknown) {

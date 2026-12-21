@@ -313,7 +313,7 @@ configureFindAll(mockRepos.charactersRepository, [createMockCharacter()])
 ### Testing API Routes
 
 ```typescript
-import { GET } from '@/app/api/v1/characters/route'
+import { GET } from '@/server/routes/v1/characters/route'
 import { createMockCharacter } from '../fixtures/test-factories'
 import { createMockUserRepositories } from '../fixtures/mock-repositories'
 
@@ -747,7 +747,7 @@ describe('formatTime', () => {
 Focus on authentication, authorization, request/response formats:
 
 ```typescript
-import { POST } from '@/app/api/v1/characters/route'
+import { POST } from '@/server/routes/v1/characters/route'
 
 jest.mock('@/lib/auth/session')
 jest.mock('@/lib/repositories/factory')

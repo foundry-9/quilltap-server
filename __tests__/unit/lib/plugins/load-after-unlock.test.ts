@@ -84,7 +84,7 @@ jest.mock('@/lib/repositories/factory', () => ({
   }),
 }));
 
-import { GET as getThemeAsset } from '@/app/api/themes/assets/[...path]/route';
+import { GET as getThemeAsset } from '@/server/routes/themes/assets/[...path]/route';
 import { initializePlugins, isPluginSystemInitialized, resetPluginSystem } from '@/lib/startup/plugin-initialization';
 import { scanPlugins, type LoadedPlugin } from '@/lib/plugins/manifest-loader';
 import { initializeThemeRegistry } from '@/lib/themes/theme-registry';

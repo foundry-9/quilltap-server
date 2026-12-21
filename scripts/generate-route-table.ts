@@ -8,9 +8,9 @@
  * Vite, tsx, Jest and the type-checker, where `import.meta.glob` would not
  * (docs/developer/features/v5-0-server.md §5.2).
  *
- * The routes are every `route.ts` under `app/api`, until the 5.0 port's V3 moves
- * them to `server/routes/`. A route's pattern is its directory under `app/`
- * (`app/api/v1/characters/[id]/route.ts` → `/api/v1/characters/[id]`).
+ * The routes are every `route.ts` under `server/routes`. A route's pattern is
+ * `/api` and its directory under `server/routes`
+ * (`server/routes/v1/characters/[id]/route.ts` → `/api/v1/characters/[id]`).
  * Segments are compiled by `compileRoutePattern` (`lib/api/contract/route-pattern.ts`),
  * the function the router's matcher reads them with. A route group `(name)`,
  * a parallel slot `@name` or a private `_name` folder has no place in an API
@@ -29,7 +29,7 @@ import { join, posix, relative } from 'node:path';
 import { compileRoutePattern } from '../lib/api/contract/route-pattern';
 
 const ROOT = process.cwd();
-const ROUTES_DIR = 'app/api';
+const ROUTES_DIR = 'server/routes';
 const OUT_FILE = 'server/http/route-table.generated.ts';
 
 /** Every `route.ts` under `dir`, repository-relative with forward slashes, tests left out. */
@@ -47,10 +47,10 @@ function routeFiles(dir: string): string[] {
   return out;
 }
 
-/** `app/api/v1/x/[id]/route.ts` → `/api/v1/x/[id]`. */
+/** `server/routes/v1/x/[id]/route.ts` → `/api/v1/x/[id]`. */
 function patternOf(file: string): string {
   const dir = posix.dirname(file);
-  const pattern = '/' + posix.relative('app', dir);
+  const pattern = posix.join('/api', posix.relative(ROUTES_DIR, dir));
   for (const part of pattern.split('/')) {
     if (/^\(.*\)$/.test(part) || part.startsWith('@') || part.startsWith('_')) {
       throw new Error(`${file}: the folder "${part}" is not a URL segment; the route table does not support it`);

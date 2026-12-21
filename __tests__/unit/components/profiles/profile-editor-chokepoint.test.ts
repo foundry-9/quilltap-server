@@ -54,7 +54,7 @@ const FOLDER_ONLY_MODULES = [
   'EmbeddingProfileFields',
 ]
 
-const productionFiles = () => readSourceFiles({ roots: ['app', 'components', 'hooks', 'lib'], extensions: ['.ts', '.tsx'] })
+const productionFiles = () => readSourceFiles({ roots: ['app', 'server', 'components', 'hooks', 'lib'], extensions: ['.ts', '.tsx'] })
 
 describe('profile editor chokepoint', () => {
   it('the editors the shell replaced are gone', () => {

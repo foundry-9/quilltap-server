@@ -49,7 +49,6 @@ const SDK_DOOR_PATTERNS = [
 ]
 const SDK_DOOR_FILES = [
   ...['lib', 'app', 'components', 'server'].map((root) => `${root}/**/*.${LINTED}`),
-  'proxy.ts',
   'instrumentation.ts',
 ]
 
@@ -135,7 +134,7 @@ function generatedLayerBlocks() {
         rules: { 'no-restricted-imports': ['error', { patterns: [{ regex: layerRegex(forbidden, allowedInside), message }, ...SDK_DOOR_PATTERNS] }] },
       })
     }
-    // Roots outside lib/ (app/api/ for the api layer) may import app/ at or below their own layer.
+    // Roots outside lib/ (server/routes/ for the api layer) may import app/ at or below their own layer.
     const rootGlobs = layerMap.roots.filter((p) => p.layer === layer)
     if (rootGlobs.length > 0) {
       const ownApp = layerMap.roots.filter((p) => !higher(p.layer) && p.glob.startsWith('app/')).flatMap((p) => globImports(p.glob))

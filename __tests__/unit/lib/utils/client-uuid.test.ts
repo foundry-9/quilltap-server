@@ -56,7 +56,6 @@ it('client code never calls crypto.randomUUID() directly', () => {
   const hits = grep('crypto\\.randomUUID\\(', [
     'app/*.ts',
     'app/*.tsx',
-    ':(exclude)app/api/*',
     'components/*.ts',
     'components/*.tsx',
     'hooks/*.ts',

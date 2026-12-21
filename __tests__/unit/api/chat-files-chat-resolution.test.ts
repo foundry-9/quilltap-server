@@ -39,7 +39,7 @@ jest.mock('@/lib/files/delete-stored-file', () => ({
   deleteStoredFile: (...args: unknown[]) => mockDeleteStoredFile(...args),
 }))
 
-import { DELETE, POST } from '@/app/api/v1/chat-files/[id]/route'
+import { DELETE, POST } from '@/server/routes/v1/chat-files/[id]/route'
 
 const LINK_ID = '11111111-1111-4111-8111-111111111111'
 const MESSAGE_ID = '22222222-2222-4222-8222-222222222222'

@@ -33,7 +33,7 @@ jest.mock('@/lib/files/stored-file-ref', () => ({
   storedFileUrl: (linkId: string) => `/api/v1/files/${linkId}`,
 }))
 
-const { handleGet } = require('@/app/api/v1/characters/[id]/handlers/get')
+const { handleGet } = require('@/server/routes/v1/characters/[id]/handlers/get')
 
 const CHARACTER = { id: 'char-1', name: 'Ottoline Fenwick', archivedAt: null, defaultImageId: null }
 const CHAT_COUNT = 50

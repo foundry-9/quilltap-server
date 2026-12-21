@@ -21,7 +21,7 @@ import path from 'path'
 import { readSourceFiles } from '../../../helpers/source-tree'
 
 const ROOT = process.cwd()
-const SCAN_DIRS = ['lib', 'app']
+const SCAN_DIRS = ['lib', 'app', 'server']
 const REACH_DIR = 'lib/mount-index/'
 
 /** How far after a membership read a store lookup still counts as the same loop. */
@@ -35,16 +35,16 @@ const PROJECT_LINK_SANCTIONED = new Set([
   // "Does this project have any stores?" — capability probes for the doc tools.
   'lib/services/chat-message/turn-tools.service.ts',
   'lib/services/carina/carina.service.ts',
-  'app/api/v1/tools/route.ts',
+  'server/routes/v1/tools/route.ts',
   // Display listings of a project's stores.
   'lib/services/prospero-notifications/writer.ts',
   'lib/tools/handlers/project-info-handler.ts',
   'lib/pascal/workbench.ts',
   // The default save target for a project's pictures.
-  'app/api/v1/chats/[id]/actions/photo-albums.ts',
+  'server/routes/v1/chats/[id]/actions/photo-albums.ts',
   // The project-files bridge and the link management route.
   'lib/file-storage/project-store-bridge.ts',
-  'app/api/v1/projects/[id]/mount-points/route.ts',
+  'server/routes/v1/projects/[id]/mount-points/route.ts',
 ])
 
 /**
@@ -65,8 +65,8 @@ const OFFICIAL_POINTER_SANCTIONED = new Set([
   'lib/startup/ensure-project-scenarios.ts',
   'lib/startup/ensure-group-scenarios.ts',
   // The create routes, which provision the store and report on it.
-  'app/api/v1/projects/route.ts',
-  'app/api/v1/groups/route.ts',
+  'server/routes/v1/projects/route.ts',
+  'server/routes/v1/groups/route.ts',
   // Reports and listings: which store is the official one, by id, for display.
   'lib/tools/almanack/phase5-personae.ts',
   'lib/research/records.ts',
@@ -78,10 +78,10 @@ const OFFICIAL_POINTER_SANCTIONED = new Set([
   // Not yet through the door; they pre-date it. The chat's document and album
   // pickers offer the project's official store, and a project's aesthetic
   // documents are read and written in it by id.
-  'app/api/v1/chats/[id]/actions/photo-albums.ts',
-  'app/api/v1/chats/[id]/actions/documents.ts',
+  'server/routes/v1/chats/[id]/actions/photo-albums.ts',
+  'server/routes/v1/chats/[id]/actions/documents.ts',
   'lib/image-gen/aesthetic.ts',
-  'app/api/v1/projects/[id]/actions/aesthetic.ts',
+  'server/routes/v1/projects/[id]/actions/aesthetic.ts',
 ])
 
 /** A property read of the pointer, on a line that is not a comment. */

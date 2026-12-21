@@ -21,7 +21,7 @@ import {
   servedDisposition,
   storedBytesHeaders,
 } from '@/lib/api/serve-stored-bytes'
-import { GET as blobsGet } from '@/app/api/v1/mount-points/[id]/blobs/[...path]/route'
+import { GET as blobsGet } from '@/server/routes/v1/mount-points/[id]/blobs/[...path]/route'
 import { getServerSession } from '@/lib/auth/session'
 import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory'
 import {

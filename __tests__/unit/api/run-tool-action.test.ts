@@ -29,7 +29,7 @@ jest.mock('@/lib/chat/tool-executor', () => ({
   executeToolCallWithContext: (...args: unknown[]) => mockExecuteToolCallWithContext(...args),
 }));
 
-import { handleRunTool } from '@/app/api/v1/chats/[id]/actions/run-tool';
+import { handleRunTool } from '@/server/routes/v1/chats/[id]/actions/run-tool';
 import type { RequestContext } from '@/lib/api/middleware';
 
 // Helper to create a mock NextRequest with JSON body

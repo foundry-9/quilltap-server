@@ -123,8 +123,8 @@ copyDir(`${NEXT_STANDALONE}/.`, STAGING_DIR);
 // uploading the artifact; the build-standalone job that consumes it never runs
 // `npm ci`, so re-running esbuild here would fail to resolve project deps
 // (zod, yauzl, @quilltap/*). Local `next build` flows still hit the overlay
-// because Next doesn't produce server-impl.js itself.
-const overlaySentinel = join(STAGING_DIR, 'server-impl.js');
+// because Next doesn't produce server/main.js itself.
+const overlaySentinel = join(STAGING_DIR, 'server', 'main.js');
 if (existsSync(overlaySentinel)) {
   console.log('==> Step 5/8: Overlay outputs already present in staged tree (skipping)');
 } else {

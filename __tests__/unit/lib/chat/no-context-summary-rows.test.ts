@@ -15,7 +15,7 @@
 
 import { readSourceFiles } from '../../../helpers/source-tree'
 
-const ROOTS = ['lib', 'app', 'components']
+const ROOTS = ['lib', 'app', 'server', 'components']
 const PREDICATE_FILE = 'lib/schemas/chat.types.ts'
 const LITERAL = /['"]context-summary['"]/g
 

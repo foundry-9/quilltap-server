@@ -43,7 +43,7 @@ lib/database/backends/sqlite/
 ├── child-client.ts           # The job child's readonly connection
 └── sqlcipher-key.ts          # applySqlcipherKey() — the one place the pepper becomes a key pragma
 
-app/api/v1/system/unlock/
+server/routes/v1/system/unlock/
 └── route.ts                  # Unlock/setup/change-passphrase API endpoints
 
 components/settings/

@@ -1153,7 +1153,7 @@ Currently unlimited (depends on provider rate limits):
 
 ## Related Resources
 
-- **API Endpoints**: See `app/api/v1/images/` and `app/api/v1/image-profiles/`
+- **API Endpoints**: See `server/routes/v1/images/` and `server/routes/v1/image-profiles/`
 - **Image Generation Tool**: Check `lib/tools/image-generation-tool.ts` and `lib/tools/handlers/image-generation-handler.ts`
 - **Tool Integration**: Review how tools are executed in chat contexts
 - **Provider Factory**: See `lib/llm/plugin-factory.ts` for provider instantiation

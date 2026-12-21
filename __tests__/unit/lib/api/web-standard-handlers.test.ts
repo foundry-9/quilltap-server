@@ -3,14 +3,12 @@
  *
  * A route handler takes a `Request` and answers a `Response`. The request's
  * URL is read through `requestUrl` (`lib/api/request-url.ts`), never through
- * Next's `request.nextUrl`, and nothing imports `next/server` but `proxy.ts`,
- * which leaves in the flip phase (V3).
+ * Next's `request.nextUrl`, and nothing imports `next/server`: `proxy.ts`, the
+ * last file that spoke Next's middleware API, went in the flip phase (V3), and
+ * the origin gate is `handleRequest`'s (`server/app.ts`).
  */
 
 import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
-
-/** `proxy.ts` is the one file that still speaks Next's middleware API until V3 deletes it. */
-const ALLOWED = ['proxy.ts']
 
 /** This file names the patterns it forbids. */
 const SELF = '__tests__/unit/lib/api/web-standard-handlers.test.ts'
@@ -25,7 +23,7 @@ function lineOf(text: string, index: number): number {
 function offenders(files: ReturnType<typeof readSourceFiles>, re: RegExp): string[] {
   const found: string[] = []
   for (const { rel, text } of files) {
-    if (ALLOWED.includes(rel) || rel === SELF) continue
+    if (rel === SELF) continue
     const code = stripComments(text)
     const pattern = new RegExp(re.source, re.flags)
     let m: RegExpExecArray | null
@@ -40,19 +38,20 @@ describe('handlers are web-standard', () => {
   it('scans the routes, the library, the tests and the root files', () => {
     const rels = files.map((f) => f.rel)
     expect(rels).toEqual(expect.arrayContaining([
-      'proxy.ts',
       'jest.setup.ts',
+      'server/main.ts',
+      'server/app.ts',
       'lib/api/responses.ts',
       'lib/api/request-url.ts',
-      'app/api/v1/mount-points/route.ts',
+      'server/routes/v1/mount-points/route.ts',
     ]))
   })
 
-  it('nothing imports next/server outside proxy.ts', () => {
+  it('nothing imports next/server', () => {
     expect(offenders(files, NEXT_SERVER)).toEqual([])
   })
 
-  it('nothing reads request.nextUrl outside proxy.ts', () => {
+  it('nothing reads request.nextUrl', () => {
     expect(offenders(files, NEXT_URL)).toEqual([])
   })
 

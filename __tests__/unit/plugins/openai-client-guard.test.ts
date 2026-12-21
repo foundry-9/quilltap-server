@@ -63,7 +63,7 @@ function openAIConstructions(rel: string, text: string): string[] {
 
 describe('one OpenAI client', () => {
   const files = readSourceFiles({
-    roots: ['packages/plugin-sdk/src', 'plugins/dist', 'lib', 'app', 'components'],
+    roots: ['packages/plugin-sdk/src', 'plugins/dist', 'lib', 'app', 'server', 'components'],
     extensions: ['.ts', '.tsx'],
   })
   const constructions = files.map((f) => ({ rel: f.rel, found: openAIConstructions(f.rel, f.text) }))

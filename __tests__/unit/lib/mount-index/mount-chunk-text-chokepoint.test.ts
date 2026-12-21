@@ -28,7 +28,7 @@ const ROOT = process.cwd()
 
 const CHUNKS_REPOSITORY = path.join('lib', 'database', 'repositories', 'doc-mount-chunks.repository.ts')
 
-const SCANNED_ROOTS = ['lib', 'app', 'scripts', 'migrations', 'plugins']
+const SCANNED_ROOTS = ['lib', 'app', 'server', 'scripts', 'migrations', 'plugins']
 const EXEMPT_DIRS = ['migrations/scripts']
 
 /** A repository call that rewrites an existing chunk row. */

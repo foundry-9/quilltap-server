@@ -86,7 +86,7 @@ jest.mock('@/lib/embedding/embedding-service', () => ({}))
 jest.mock('@/lib/background-jobs/processor', () => ({}))
 jest.mock('@/lib/concierge/resolver', () => ({}))
 
-import { GET, POST } from '@/app/api/v1/memories/route'
+import { GET, POST } from '@/server/routes/v1/memories/route'
 
 const CHAR_ID = '11111111-1111-4111-8111-111111111111'
 

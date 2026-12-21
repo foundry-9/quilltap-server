@@ -45,7 +45,7 @@ import {
   createInventoryItemHandlers,
 } from '@/lib/inventory/routes/inventory-route-factory'
 import { handleInventoryTransfer } from '@/lib/inventory/routes/transfer'
-import { handleGetInventory, handleInventoryEquip, handleInventoryResetDefaults } from '@/app/api/v1/chats/[id]/actions/inventory'
+import { handleGetInventory, handleInventoryEquip, handleInventoryResetDefaults } from '@/server/routes/v1/chats/[id]/actions/inventory'
 import { inventoryCollectionRoute, inventoryItemRoute } from '@/lib/api/contract/families/inventory'
 
 type Handler = (req: Request, ctx: unknown, params: unknown) => Promise<Response>

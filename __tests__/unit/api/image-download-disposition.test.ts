@@ -38,8 +38,8 @@ import {
   wantsAttachment,
   dispositionFor,
 } from '@/lib/api/content-disposition';
-import { handleDownloadFile } from '@/app/api/v1/files/[id]/actions/download';
-import { GET as blobsGet } from '@/app/api/v1/mount-points/[id]/blobs/[...path]/route';
+import { handleDownloadFile } from '@/server/routes/v1/files/[id]/actions/download';
+import { GET as blobsGet } from '@/server/routes/v1/mount-points/[id]/blobs/[...path]/route';
 import { getServerSession } from '@/lib/auth/session';
 import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory';
 import {

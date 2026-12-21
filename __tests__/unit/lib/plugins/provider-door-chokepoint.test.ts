@@ -24,11 +24,11 @@
 
 import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
 
-const ROOTS = ['app', 'components', 'hooks', 'lib']
+const ROOTS = ['app', 'server', 'components', 'hooks', 'lib']
 const DOOR_FOLDER = 'lib/plugins/'
 
 const ALLOWED: Record<string, { count: number; reason: string }> = {
-  'app/api/v1/api-keys/[id]/route.ts': {
+  'server/routes/v1/api-keys/[id]/route.ts': {
     count: 2,
     reason:
       'tests one stored key against the provider that key row itself names, search providers included, which the door\'s three capabilities do not cover',

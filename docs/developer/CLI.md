@@ -590,9 +590,9 @@ trip per kind in a temp folder whose `node_modules` holds the in-tree SDK built 
 (`helpers/plugin-sdk-install.js`, no network); `plugin-kit-templates.test.ts`,
 `plugin-kit-check.test.ts` and `load-module-sdk-from-node-modules.test.ts` in
 `__tests__/unit/lib/cli-core/`; the reload action in
-`__tests__/unit/app/api/v1/plugins/reload-action.test.ts`. The server verbs:
+`__tests__/unit/server/routes/v1/plugins/reload-action.test.ts`. The server verbs:
 `plugin-server-commands.test.js` against a stand-in server (`helpers/server-stub.js`); the list's
-fields in `__tests__/unit/app/api/v1/plugins/list-plugins.test.ts` and
+fields in `__tests__/unit/server/routes/v1/plugins/list-plugins.test.ts` and
 `__tests__/unit/lib/plugins/loader-load-failures.test.ts`.
 
 ## Migrations: a generated list for the installed CLI

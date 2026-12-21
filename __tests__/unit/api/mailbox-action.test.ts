@@ -25,7 +25,7 @@ jest.mock('@/lib/mount-index/character-vault', () => ({
   ensureCharacterVault: (...args: unknown[]) => mockEnsureCharacterVault(...args),
 }));
 
-import { handleGetMailbox } from '@/app/api/v1/chats/[id]/actions/mailbox';
+import { handleGetMailbox } from '@/server/routes/v1/chats/[id]/actions/mailbox';
 import type { RequestContext } from '@/lib/api/middleware';
 
 const PLAYER = 'char-player';

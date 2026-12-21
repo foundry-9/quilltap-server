@@ -1,7 +1,7 @@
 /**
  * The bind address (`lib/net/bind-address.ts`): `QUILLTAP_HOST` is the
  * setting, `HOSTNAME` counts only when it holds an IP address or `localhost`,
- * and the default is loopback. `server.ts` takes its address from here and
+ * and the default is loopback. `server/main.ts` takes its address from here and
  * nowhere else.
  */
 
@@ -82,8 +82,8 @@ describe('isLoopbackAddress', () => {
   );
 });
 
-describe('server.ts', () => {
-  const [server] = readSourceFiles({ roots: ['server.ts'] });
+describe('server/main.ts', () => {
+  const [server] = readSourceFiles({ roots: ['server/main.ts'] });
   const code = stripComments(server.text);
 
   it('takes its bind address from resolveBindAddress', () => {

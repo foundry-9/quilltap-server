@@ -1,7 +1,7 @@
 /**
  * System Tools — Quilltap (`.qtap`) import: preview and execute.
  *
- * Served by `app/api/v1/system/tools/route.ts`:
+ * Served by `server/routes/v1/system/tools/route.ts`:
  *   POST ?action=import-preview  - preview an upload (multipart `file`, or JSON `{ exportData }`)
  *   POST ?action=import-execute  - run the import (multipart `file` + `options`, or JSON `{ exportData, options }`)
  */

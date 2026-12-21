@@ -16,7 +16,7 @@ jest.mock('@/lib/embedding/embedding-service', () => ({
 }))
 
 import { listProviderModels, probeProvider } from '@/lib/plugins/provider-door'
-import { POST as modelsPOST } from '../../../../app/api/v1/models/route'
+import { POST as modelsPOST } from '../../../../server/routes/v1/models/route'
 import { providerRegistry } from '@/lib/plugins/provider-registry'
 import { createLLMProvider } from '@/lib/llm'
 import { createImageProvider } from '@/lib/llm/plugin-factory'

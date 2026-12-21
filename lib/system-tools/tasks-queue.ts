@@ -1,7 +1,7 @@
 /**
  * System Tools — the background-job queue view and its controls.
  *
- * Served by `app/api/v1/system/tools/route.ts`:
+ * Served by `server/routes/v1/system/tools/route.ts`:
  *   GET  ?action=tasks-queue      - queue status, active jobs, processor status
  *   POST ?action=tasks-queue-start / tasks-queue-stop - start / stop the processor
  *   GET  ?action=job-concurrency  - the global concurrency cap

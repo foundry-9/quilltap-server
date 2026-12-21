@@ -8,7 +8,7 @@
  * The plugin and its fields are invented.
  */
 
-import { POST } from '@/app/api/v1/plugins/[name]/route'
+import { POST } from '@/server/routes/v1/plugins/[name]/route'
 import { pluginRegistry } from '@/lib/plugins/registry'
 import { getServerSession } from '@/lib/auth/session'
 import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory'

@@ -63,7 +63,7 @@ describe('no userId field in the schemas', () => {
 
 describe('no owner-taking repository method', () => {
   const files = readSourceFiles({
-    roots: ['lib', 'app', 'components', 'hooks'],
+    roots: ['lib', 'app', 'server', 'components', 'hooks'],
     extensions: ['.ts', '.tsx'],
   })
 

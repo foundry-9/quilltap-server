@@ -8,7 +8,7 @@
  * makes the comparison a client makes: the lock file's `pid` and `startedAt`
  * against the body's `lock`.
  *
- * Guards: app/api/v1/system/status/route.ts,
+ * Guards: server/routes/v1/system/status/route.ts,
  *         getInstanceLockOwnership in lib/database/backends/sqlite/instance-lock.ts
  */
 
@@ -16,7 +16,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 
-import { GET } from '@/app/api/v1/system/status/route'
+import { GET } from '@/server/routes/v1/system/status/route'
 import { startupState } from '@/lib/startup/startup-state'
 import {
   acquireInstanceLock,

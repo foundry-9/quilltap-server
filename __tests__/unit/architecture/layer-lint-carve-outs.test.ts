@@ -5,7 +5,7 @@
  * `architecture/layers.json` puts `lib/api/contract/**` in the data layer and
  * `lib/api/contract/errors.ts` in core, inside `lib/api` (api layer); it puts
  * `lib/profiles/names.ts` in core, inside `lib/profiles` (domain); and an
- * `app/api/` route may import other `app/api/` modules though `app/**` is ui.
+ * `server/routes/` route (api) may import other `server/routes/` modules but not `app/**` (ui).
  * `no-restricted-imports`' `group` patterns could not re-include a path whose
  * parent directory was forbidden, so these carve-outs were reported as layer
  * violations. This lints a snippet as a file in each place and checks that the
@@ -37,8 +37,8 @@ const PROBES: Probe[] = [
     forbidden: ['@/lib/api/contract/schemas', '@/lib/profiles', '@/lib/profiles/other', '@/lib/database/x'],
   },
   {
-    filePath: 'app/api/v1/layer-carve-out-probe/route.ts',
-    allowed: ['@/app/api/v1/other/route', '@/lib/api/responses'],
+    filePath: 'server/routes/v1/layer-carve-out-probe/route.ts',
+    allowed: ['@/server/routes/v1/other/route', '@/lib/api/responses'],
     forbidden: ['@/app/salon/page', '@/components/x'],
   },
   {

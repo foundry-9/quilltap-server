@@ -17,7 +17,7 @@ import path from 'node:path'
 import { readSourceFiles } from '../../../../../helpers/source-tree'
 
 const ROOT = path.resolve(__dirname, '../../../../../..')
-const SCAN_DIRS = ['app', 'lib', 'migrations', 'scripts', 'packages/quilltap/lib', 'packages/quilltap/bin']
+const SCAN_DIRS = ['app', 'server', 'lib', 'migrations', 'scripts', 'packages/quilltap/lib', 'packages/quilltap/bin']
 const ALLOWED = new Set([
   'lib/database/backends/sqlite/journal-mode.ts',
   'lib/startup/db-encryption-converter.ts',

@@ -55,7 +55,7 @@ const NOT_ABOUT_THE_APPLICATION: Record<string, string> = {
 }
 
 const testFiles = readSourceFiles({
-  roots: ['__tests__', 'lib', 'app', 'components', 'hooks', 'packages', 'plugins', 'scripts', 'migrations'],
+  roots: ['__tests__', 'lib', 'app', 'server', 'components', 'hooks', 'packages', 'plugins', 'scripts', 'migrations'],
   extensions: ['.ts', '.tsx', '.js', '.jsx'],
   includeTests: true,
 })

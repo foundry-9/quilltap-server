@@ -2,7 +2,7 @@
  * System Tools — Quilltap (`.qtap`) export: the stream, the entity picker and
  * the preview.
  *
- * Served by `app/api/v1/system/tools/route.ts`:
+ * Served by `server/routes/v1/system/tools/route.ts`:
  *   POST ?action=export           - stream an NDJSON `.qtap` export
  *   GET  ?action=export-entities  - entities offered for export, by type
  *   GET  ?action=export-preview   - preview an export's contents

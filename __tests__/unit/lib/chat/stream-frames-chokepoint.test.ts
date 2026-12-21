@@ -29,7 +29,7 @@ const SCAN_DIRS = [
 /** Single files on those surfaces' path: the shared one-shot run response. */
 const SCAN_FILES = ['lib/api/agent-run-stream.ts']
 /** Where the retired untagged-bag dialect must not come back. */
-const LEGACY_SCAN_DIRS = ['lib', 'app', 'components']
+const LEGACY_SCAN_DIRS = ['lib', 'app', 'server', 'components']
 const LEGACY_FORBIDDEN = [/\blegacyFrameEncoder\b/, /\btoLegacyBag\b/]
 
 const FORBIDDEN = [/data: \$\{/, /\btagSseChunk\b/, /\btaggingController\b/]

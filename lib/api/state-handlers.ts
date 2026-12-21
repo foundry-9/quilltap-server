@@ -2,8 +2,8 @@
  * Shared factory for entity state-mutation route handlers
  * (`?action=set-state` / `?action=reset-state`).
  *
- * Both `app/api/v1/chats/[id]/actions/state.ts` and
- * `app/api/v1/projects/[id]/actions/state.ts` follow the same template:
+ * Both `server/routes/v1/chats/[id]/actions/state.ts` and
+ * `server/routes/v1/projects/[id]/actions/state.ts` follow the same template:
  * look up the entity, confirm it exists, replace or clear the JSON `state`
  * column, and log. `handleGetState` stays bespoke per entity — chats merge in
  * their parent project's state.

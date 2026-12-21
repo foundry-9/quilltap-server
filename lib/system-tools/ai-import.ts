@@ -1,7 +1,7 @@
 /**
  * System Tools — AI character import from source material, streamed as SSE.
  *
- * Served by `app/api/v1/system/tools/route.ts`:
+ * Served by `server/routes/v1/system/tools/route.ts`:
  *   POST ?action=ai-import-stream
  */
 

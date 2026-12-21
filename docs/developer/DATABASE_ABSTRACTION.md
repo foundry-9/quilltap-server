@@ -354,8 +354,8 @@ The `FULL` synchronous mode ensures writes are flushed to disk before being ackn
 
 ### Process Safety
 
-How the process stops is `lib/process-lifecycle.ts`, installed by `server.ts` before Next starts (and by `connect()` as a fallback):
-- `SIGTERM` / `SIGINT` — drain first: in-flight HTTP requests (`server.ts`) and the job child's in-flight jobs plus the parent's apply of their writes (`processor-host.ts`), together, for at most 5 seconds; then the teardown above; then exit (1 if the drain window ran out). A second signal tears down and exits at once.
+How the process stops is `lib/process-lifecycle.ts`, installed by `server/main.ts` before Next starts (and by `connect()` as a fallback):
+- `SIGTERM` / `SIGINT` — drain first: in-flight HTTP requests (`server/main.ts`) and the job child's in-flight jobs plus the parent's apply of their writes (`processor-host.ts`), together, for at most 5 seconds; then the teardown above; then exit (1 if the drain window ran out). A second signal tears down and exits at once.
 - `uncaughtException` / `unhandledRejection` — recoverable kinds (a client hanging up, a transient network error, a JSON parse of truncated provider content) are logged and the server keeps running; anything else runs the teardown at once (no drain) and exits 1.
 - Instance-lock loss — the heartbeat runs the same teardown and exits 1.
 

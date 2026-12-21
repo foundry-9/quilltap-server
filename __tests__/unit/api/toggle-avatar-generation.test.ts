@@ -18,8 +18,8 @@ jest.mock('@/lib/logger', () => ({
   logger: mockLogger,
 }))
 
-const { handleToggleAvatarGeneration } = require('@/app/api/v1/chats/[id]/actions/toggle-avatar-generation') as {
-  handleToggleAvatarGeneration: typeof import('@/app/api/v1/chats/[id]/actions/toggle-avatar-generation').handleToggleAvatarGeneration
+const { handleToggleAvatarGeneration } = require('@/server/routes/v1/chats/[id]/actions/toggle-avatar-generation') as {
+  handleToggleAvatarGeneration: typeof import('@/server/routes/v1/chats/[id]/actions/toggle-avatar-generation').handleToggleAvatarGeneration
 }
 
 function createContext(options: {

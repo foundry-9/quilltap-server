@@ -13,7 +13,7 @@ import path from 'path'
 import { readSourceFiles } from '../../../helpers/source-tree'
 
 const ROOT = process.cwd()
-const SCAN_DIRS = ['lib', 'app']
+const SCAN_DIRS = ['lib', 'app', 'server']
 const SANCTIONED = new Set([
   // The definition.
   'lib/database/repositories/chats.repository.ts',

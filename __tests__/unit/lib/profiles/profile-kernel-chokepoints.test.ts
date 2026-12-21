@@ -6,7 +6,7 @@
  *    defined in `lib/profiles/names.ts` and imported from there alone; the
  *    old home, `lib/llm/connection-profile-names.ts`, is gone and nothing
  *    re-exports the two.
- *  - **One "make default".** The profile routes (`app/api/v1/*-profiles/`)
+ *  - **One "make default".** The profile routes (`server/routes/v1/*-profiles/`)
  *    neither call `unsetAllDefaults` nor write an `isDefault` literal of their
  *    own: a new default is made with the repository's `makeDefault`.
  *
@@ -37,7 +37,7 @@ const NAMES_MODULE = 'lib/profiles/names.ts'
 const NAME_HELPERS = ['normalizeProfileName', 'makeUniqueProfileName'] as const
 
 const productionFiles = () =>
-  readSourceFiles({ roots: ['lib', 'app', 'components', 'hooks', 'migrations', 'scripts'], extensions: ['.ts', '.tsx', '.mjs', '.js'] })
+  readSourceFiles({ roots: ['lib', 'app', 'server', 'components', 'hooks', 'migrations', 'scripts'], extensions: ['.ts', '.tsx', '.mjs', '.js'] })
 
 describe('profile kernel chokepoints: the name rule', () => {
   it('the old module is gone', () => {
@@ -78,7 +78,7 @@ describe('profile kernel chokepoints: the name rule', () => {
 describe('profile kernel chokepoints: one "make default"', () => {
   it('the profile routes make a default only through makeDefault', () => {
     const routes = readSourceFiles({
-      roots: ['app/api/v1/connection-profiles', 'app/api/v1/image-profiles', 'app/api/v1/embedding-profiles'],
+      roots: ['server/routes/v1/connection-profiles', 'server/routes/v1/image-profiles', 'server/routes/v1/embedding-profiles'],
     })
     expect(routes.length).toBeGreaterThanOrEqual(6)
     const offenders: string[] = []
@@ -93,12 +93,12 @@ describe('profile kernel chokepoints: one "make default"', () => {
 
 describe('profile kernel chokepoints: one route factory', () => {
   const ROUTE_FILES = [
-    ['app/api/v1/connection-profiles/route.ts', 'createProfileCollectionRoutes', 'connectionProfileKind'],
-    ['app/api/v1/connection-profiles/[id]/route.ts', 'createProfileItemRoutes', 'connectionProfileKind'],
-    ['app/api/v1/image-profiles/route.ts', 'createProfileCollectionRoutes', 'imageProfileKind'],
-    ['app/api/v1/image-profiles/[id]/route.ts', 'createProfileItemRoutes', 'imageProfileKind'],
-    ['app/api/v1/embedding-profiles/route.ts', 'createProfileCollectionRoutes', 'embeddingProfileKind'],
-    ['app/api/v1/embedding-profiles/[id]/route.ts', 'createProfileItemRoutes', 'embeddingProfileKind'],
+    ['server/routes/v1/connection-profiles/route.ts', 'createProfileCollectionRoutes', 'connectionProfileKind'],
+    ['server/routes/v1/connection-profiles/[id]/route.ts', 'createProfileItemRoutes', 'connectionProfileKind'],
+    ['server/routes/v1/image-profiles/route.ts', 'createProfileCollectionRoutes', 'imageProfileKind'],
+    ['server/routes/v1/image-profiles/[id]/route.ts', 'createProfileItemRoutes', 'imageProfileKind'],
+    ['server/routes/v1/embedding-profiles/route.ts', 'createProfileCollectionRoutes', 'embeddingProfileKind'],
+    ['server/routes/v1/embedding-profiles/[id]/route.ts', 'createProfileItemRoutes', 'embeddingProfileKind'],
   ] as const
 
   it('each profile route file is one factory call over its kind', () => {
@@ -117,7 +117,7 @@ describe('profile kernel chokepoints: one route factory', () => {
 
   it('every profile route directory holds only its route file', () => {
     const routes = readSourceFiles({
-      roots: ['app/api/v1/connection-profiles', 'app/api/v1/image-profiles', 'app/api/v1/embedding-profiles'],
+      roots: ['server/routes/v1/connection-profiles', 'server/routes/v1/image-profiles', 'server/routes/v1/embedding-profiles'],
     })
     expect(routes.map(({ rel }) => rel).sort()).toEqual(ROUTE_FILES.map(([rel]) => rel).sort())
   })

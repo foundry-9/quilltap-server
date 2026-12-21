@@ -22,7 +22,7 @@
 
 import { compareWithBaseline, readSourceFiles, stripComments } from '../../helpers/source-tree'
 
-const ROOTS = ['app', 'components', 'hooks', 'lib']
+const ROOTS = ['app', 'server', 'components', 'hooks', 'lib']
 
 /** Files that forward a `ConfirmFn` value to `showConfirmation` rather than a literal. */
 const FORWARDERS = new Set([

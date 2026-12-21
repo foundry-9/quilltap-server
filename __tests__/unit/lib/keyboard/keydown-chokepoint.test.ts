@@ -14,7 +14,7 @@
 
 import { readSourceFiles, stripComments, type SourceFile } from '../../../helpers/source-tree'
 
-const ROOTS = ['lib', 'app', 'components', 'hooks']
+const ROOTS = ['lib', 'app', 'server', 'components', 'hooks']
 
 const KEYDOWN_LISTENER = /\baddEventListener\(\s*['"]keydown['"]/
 const IS_MAC_CALL = /\bisMacPlatform\(/

@@ -47,14 +47,6 @@ export interface Baseline {
 /** The roots the map covers; everything else is unchecked in both directions. */
 export const MAPPED_ROOTS = ['lib', 'app', 'components', 'hooks', 'server'] as const
 
-/**
- * Files outside app/ that may import app/api/. The generated route table loads
- * every route module, and the routes stay under app/api until the 5.0 port's
- * V3 moves them to server/routes (docs/developer/features/v5-0-server.md §6);
- * this entry goes with that move.
- */
-const APP_LEAF_EXEMPT: ReadonlySet<string> = new Set(['server/http/route-table.generated.ts'])
-
 export const LAYERS_PATH = path.join(REPO_ROOT, 'architecture', 'layers.json')
 export const BASELINE_PATH = path.join(REPO_ROOT, 'architecture', 'baseline.json')
 
@@ -164,7 +156,7 @@ export function measure(map: LayerMap, graph: ImportGraph): Measurement {
     if (fromLayer !== null && toLayer !== null && resolver.rank(toLayer) > resolver.rank(fromLayer)) {
       layer.push({ from: e.from, to: e.to, fromLayer, toLayer })
     }
-    if (e.to.startsWith('app/') && !e.from.startsWith('app/') && !(APP_LEAF_EXEMPT.has(e.from) && e.to.startsWith('app/api/'))) {
+    if (e.to.startsWith('app/') && !e.from.startsWith('app/')) {
       appLeaf.push({ from: e.from, to: e.to })
     }
   }

@@ -167,7 +167,7 @@ describe('the retirement holds everywhere', () => {
     const files = readSourceFiles({
       roots: [
         'lib', 'app', 'migrations', 'scripts', 'packages/quilltap/lib', 'packages/quilltap/bin',
-        'instrumentation.ts', 'server.ts',
+        'instrumentation.ts', 'server',
       ],
       extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'],
     });

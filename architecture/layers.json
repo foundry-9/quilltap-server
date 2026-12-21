@@ -150,7 +150,7 @@
     ]
   },
   "roots": [
-    { "glob": "app/api/**", "layer": "api" },
+    { "glob": "server/routes/**", "layer": "api" },
     { "glob": "server/http/**", "layer": "api" },
     { "glob": "server/app.ts", "layer": "api" },
     { "glob": "app/**", "layer": "ui" },

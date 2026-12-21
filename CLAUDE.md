@@ -22,7 +22,7 @@ The project is **"Quilltap"** (quill + tap), **never** "Quilttap" (quilt + tap).
 
 ### The React freeze (5.0 port)
 
-Until cutover, the React UI (`components/`, `hooks/`, `lib/hooks/`, and `app/` outside `app/api/`) takes fixes only, never a new UI feature; a server feature ships its UI in Angular only. Every change there adds a row to the [React drift list](docs/developer/features/v5-0-runbook.md#9-the-react-drift-list) in the same commit, and `npm run lint` fails without it. [Details](docs/developer/rules/frontend.md#the-react-freeze-50-port).
+Until cutover, the React UI (`components/`, `hooks/`, `lib/hooks/`, and `app/`; the check still exempts the now-empty `app/api/` so the commit that moved the routes out passes) takes fixes only, never a new UI feature; a server feature ships its UI in Angular only. Every change there adds a row to the [React drift list](docs/developer/features/v5-0-runbook.md#9-the-react-drift-list) in the same commit, and `npm run lint` fails without it. [Details](docs/developer/rules/frontend.md#the-react-freeze-50-port).
 
 ### The human's instances stay out of the repo
 
@@ -87,11 +87,11 @@ The code is built on chokepoints: for most decisions there is one function allow
 ### Conventions
 
 - **Logging:** every new or touched backend path fires debug logs, with appropriate levels elsewhere, via the built-in logging system.
-- **API:** new routes only under `/api/v1/`, with `?action=` dispatch through the middleware — never read `?action=` by hand.
+- **API:** new routes only under `/api/v1/` (a `route.ts` under `server/routes/v1/`; then `npm run generate:route-table`), with `?action=` dispatch through the middleware — never read `?action=` by hand.
 - **Data/schema changes:** check exports, the export schema, backups and `migrations/`, and keep [DDL.md](docs/developer/DDL.md) current.
 - **Job handlers run in a forked child; the parent is the only DB writer.** In a handler, writes are buffered — never assume read-your-writes.
 - **UI:** style with `qt-*` classes rather than new Tailwind classes; a modal is `BaseModal`; keep `<img>` (don't swap in Next.js `<Image>`); server state goes through TanStack Query and the `queryKeys` factory.
-- **Next.js 16:** App Router only; no `middleware.ts` (it is `proxy.ts`); `cookies()`, `headers()`, `params` and `searchParams` are async.
+- **Next.js 16 renders the pages only:** App Router only; every request goes through `server/main.ts` → `handleRequest` (`server/app.ts`), which holds the origin gate, routes `/api/**` to `server/routes/` and sets the security headers, so there is no `middleware.ts` or `proxy.ts`; `cookies()`, `headers()`, `params` and `searchParams` are async.
 - **Principles:** encapsulation, single source of truth (prefer inheritance over duplication), SRP, DRY, KISS, YAGNI.
 
 ### Working environment

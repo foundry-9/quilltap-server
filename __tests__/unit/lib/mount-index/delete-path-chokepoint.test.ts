@@ -38,7 +38,7 @@ const ALLOWED = new Set([
   path.join('lib', 'mount-index', 'orphan-store-reaper.ts'),
 ])
 
-const SCANNED_ROOTS = ['lib', 'app', 'scripts', 'migrations', 'plugins']
+const SCANNED_ROOTS = ['lib', 'app', 'server', 'scripts', 'migrations', 'plugins']
 const EXEMPT_DIRS = ['migrations/scripts']
 
 const RAW_DELETE = /DELETE\s+FROM\s+["'`]?doc_mount_/i

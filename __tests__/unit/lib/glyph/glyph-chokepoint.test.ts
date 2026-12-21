@@ -10,7 +10,7 @@
 
 import { readSourceFiles } from '../../../helpers/source-tree'
 
-const SCAN_DIRS = ['app', 'components', 'hooks', 'lib']
+const SCAN_DIRS = ['app', 'server', 'components', 'hooks', 'lib']
 const DOOR = 'lib/glyph/svg.ts'
 
 /** Builders of an SVG data URI that are not glyphs. */

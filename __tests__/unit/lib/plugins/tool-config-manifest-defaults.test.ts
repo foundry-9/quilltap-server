@@ -11,7 +11,7 @@ import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory
 import { getServerSession } from '@/lib/auth/session';
 import { toolRegistry } from '@/lib/plugins/tool-registry';
 import { getPlugin, pluginRegistry } from '@/lib/plugins/registry';
-import { GET as pluginGet } from '@/app/api/v1/plugins/[name]/route';
+import { GET as pluginGet } from '@/server/routes/v1/plugins/[name]/route';
 import { createMockRepositoryContainer, setupAuthMocks } from '../fixtures/mock-repositories';
 
 jest.mock('@/lib/plugins/registry', () => ({

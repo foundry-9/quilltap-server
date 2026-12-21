@@ -93,7 +93,7 @@ export interface VerbSpec {
 /** One route: the verbs its `route.ts` exports. */
 export type RouteSpec = { readonly [V in Verb]?: VerbSpec };
 
-/** A route map: path (the route file's directory under `app/`, brackets as written) → route. */
+/** A route map: path (`/api` and the route file's directory under `server/routes/`, brackets as written) → route. */
 export type RouteMap = { readonly [path: string]: RouteSpec };
 
 export interface ResourceSpec<R extends RouteMap = RouteMap> {

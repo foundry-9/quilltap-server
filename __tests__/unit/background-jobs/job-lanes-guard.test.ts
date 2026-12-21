@@ -18,7 +18,7 @@ const NUMERIC_PRIORITY = /\bpriority\s*:\s*(-?\d|options\??\.priority)/
 /** A job row inserted directly rather than through an enqueue helper. */
 const DIRECT_INSERT = /backgroundJobs\.(create|createBatch)\(/
 
-const files = readSourceFiles({ roots: ['lib', 'app'] }).filter(({ rel }) => !DOORS.has(rel))
+const files = readSourceFiles({ roots: ['lib', 'app', 'server'] }).filter(({ rel }) => !DOORS.has(rel))
 
 describe('job priorities are written only through the lane table', () => {
   it('finds source files to check', () => {

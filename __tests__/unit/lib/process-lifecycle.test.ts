@@ -1,7 +1,7 @@
 /**
  * How the server process stops (#411). Before, the database client closed the
  * databases and deleted the lock file the moment SIGTERM arrived, while
- * `server.ts` let requests run on and the job host gave its child five seconds
+ * `server.ts` (now `server/main.ts`) let requests run on and the job host gave its child five seconds
  * more; the fatal handlers closed only the main database. This suite pins the
  * one order every way out now takes:
  *

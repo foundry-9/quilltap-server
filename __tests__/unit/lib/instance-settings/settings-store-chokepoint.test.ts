@@ -13,7 +13,7 @@
 
 import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
 
-const ROOTS = ['lib', 'app', 'components', 'hooks', 'instrumentation.ts']
+const ROOTS = ['lib', 'app', 'server', 'components', 'hooks', 'instrumentation.ts']
 const MODULE = 'lib/instance-settings/'
 
 /** A call to the row's repository: `repos.chatSettings.findByUserId(…)` and the like. */

@@ -20,8 +20,8 @@
  *  - **Same origin, known host.** Browsers do not apply CORS to WebSocket
  *    upgrades, so a page on any other origin can open a socket against a
  *    localhost server and read whatever it streams. The request goes through
- *    `checkRequestOrigin` (`lib/api/request-origin.ts`), the gate `proxy.ts`
- *    applies to HTTP: an unknown `Host` (DNS rebinding) or a cross-site
+ *    `checkRequestOrigin` (`lib/api/request-origin.ts`), the gate `handleRequest`
+ *    (`server/app.ts`) applies to HTTP: an unknown `Host` (DNS rebinding) or a cross-site
  *    `Origin` is refused. A *missing* origin is allowed: that is a non-browser
  *    client (`wscat`, the integration tests, the Electron shell's own probes),
  *    which is not the threat this check exists for.

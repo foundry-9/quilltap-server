@@ -44,7 +44,7 @@ import type { InstanceSettingIdKind } from '@/lib/instance-settings/keys';
  *   - `lib/import/quilltap-import/`: importer module, wired into `execute.ts`
  *   - `components/tools/import-export/types.ts`: `ENTITY_TYPE_LABELS`
  *   - `components/tools/import-export/steps/ExportTypeStep.tsx`: `EXPORTABLE_TYPES`
- *   - `app/api/v1/system/tools/route.ts`: `handleExportEntities`
+ *   - `server/routes/v1/system/tools/route.ts`: `handleExportEntities`
  *   - `public/schemas/qtap-export.schema.json` + `qtap-export-ndjson.schema.json`
  *
  * Format compatibility: the NDJSON envelope stays `version: 1`. An older build

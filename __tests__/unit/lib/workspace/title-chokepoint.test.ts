@@ -14,7 +14,7 @@
 
 import { readSourceFiles, stripComments, type SourceFile } from '../../../helpers/source-tree'
 
-const ROOTS = ['lib', 'app', 'components', 'hooks']
+const ROOTS = ['lib', 'app', 'server', 'components', 'hooks']
 
 const TITLE_WRITER = 'components/workspace/WorkspaceDocumentTitle.tsx'
 

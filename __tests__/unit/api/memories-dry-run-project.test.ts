@@ -11,7 +11,7 @@
  * `extractionPass`; both fold passes report a `fold` event).
  */
 
-import { handleExtractMemoriesDryRun } from '@/app/api/v1/chats/[id]/actions/memories';
+import { handleExtractMemoriesDryRun } from '@/server/routes/v1/chats/[id]/actions/memories';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getInstanceSettings } from '@/lib/instance-settings';
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution';

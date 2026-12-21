@@ -48,9 +48,9 @@ const nextConfig = {
       './node_modules/@napi-rs/**/*',
       './node_modules/pdfjs-dist/**/*',
       './node_modules/@xterm/**/*',
-      // PostCSS scopes version 2 theme CSS at load (lib/themes/engine/scope.ts);
-      // server.ts and the WebSocket entries keep it external, so it and its
-      // dependencies must ship in the standalone tree.
+      // PostCSS scopes version 2 theme CSS at load (lib/themes/engine/scope.ts),
+      // which the pages reach too; it and its dependencies ship in the
+      // standalone tree.
       './node_modules/postcss/**/*',
       './node_modules/nanoid/**/*',
       './node_modules/picocolors/**/*',
@@ -95,13 +95,6 @@ const nextConfig = {
     serverActions: {
       bodySizeLimit: '100mb',
     },
-    // Proxy/middleware body size limit - allow large import/export and backup files
-    // Default is 10MB which truncates .qtap import files with memories.
-    // Bumped to 10GB so the streaming NDJSON .qtap imports (which can run
-    // multi-GB once full memory sets are included) aren't rejected at the
-    // proxy layer. The import path itself streams line-by-line; only one
-    // record's worth of bytes is held in a V8 string at a time.
-    proxyClientMaxBodySize: '10gb',
   },
 
   // Image optimization configuration
@@ -134,71 +127,6 @@ const nextConfig = {
         source: '/',
         destination: '/workspace?open=home',
         permanent: false,
-      },
-    ];
-  },
-
-  // Security headers
-  async headers() {
-    return [
-      {
-        source: '/:path*',
-        headers: [
-          {
-            key: 'X-DNS-Prefetch-Control',
-            value: 'on',
-          },
-          {
-            key: 'Strict-Transport-Security',
-            value: 'max-age=31536000; includeSubDomains',
-          },
-          {
-            key: 'X-Frame-Options',
-            value: 'SAMEORIGIN',
-          },
-          {
-            key: 'X-Content-Type-Options',
-            value: 'nosniff',
-          },
-          {
-            key: 'X-XSS-Protection',
-            value: '1; mode=block',
-          },
-          {
-            key: 'Referrer-Policy',
-            value: 'strict-origin-when-cross-origin',
-          },
-          {
-            key: 'Permissions-Policy',
-            value: 'geolocation=(), microphone=(), camera=()',
-          },
-        ],
-      },
-      {
-        // The page CSP goes everywhere except the routes that serve stored
-        // bytes (lib/api/serve-stored-bytes.ts), which send a stricter
-        // sandbox policy of their own. Next lets a config header win over a
-        // route's header of the same name, so those paths must be left out
-        // here or their policy never reaches the browser.
-        source:
-          '/:path((?!api/v1/files/|api/v1/mount-points/|api/themes/|api/v1/chats/[^/]+/qtap-target|api/v1/system/dynamic-backgrounds).*)',
-        headers: [
-          {
-            // Set here rather than in proxy.ts so it reaches every response,
-            // request bodies and static assets (SVG included) alike.
-            key: 'Content-Security-Policy',
-            value: [
-              "default-src 'self'",
-              "script-src 'self' 'unsafe-eval' 'unsafe-inline'", // Next.js requires unsafe-eval
-              "style-src 'self' 'unsafe-inline'", // Tailwind requires unsafe-inline
-              "img-src 'self' data: https:",
-              "font-src 'self' data:",
-              "connect-src 'self' https://api.openai.com https://api.anthropic.com https://openrouter.ai",
-              "frame-src 'self'",
-              "frame-ancestors 'self'",
-            ].join('; '),
-          },
-        ],
       },
     ];
   },

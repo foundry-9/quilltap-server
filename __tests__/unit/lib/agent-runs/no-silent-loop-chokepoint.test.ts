@@ -24,7 +24,7 @@
 
 import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
 
-const SCAN_DIRS = ['lib', 'app']
+const SCAN_DIRS = ['lib', 'app', 'server']
 
 /** How a loop shows its work. */
 type Showing = 'stream' | 'agent-run' | 'pass-through'

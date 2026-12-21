@@ -6,7 +6,7 @@
  * steps in the same order:
  *
  *   1. **Drain.** Every registered drain runs, all at once: the HTTP server
- *      stops accepting and lets in-flight requests finish (`server.ts`); the
+ *      stops accepting and lets in-flight requests finish (`server/main.ts`); the
  *      job child finishes its in-flight jobs and the parent applies their
  *      writes (`processor-host.ts`); the filesystem watchers stop, so no
  *      debounce timer reaches for a closed database
@@ -24,11 +24,11 @@
  * A second stop signal cuts the drain short. A fatal error skips the drain
  * altogether (the process's state is no longer to be trusted), and so do the
  * instance-lock heartbeat when it finds the lock taken, a start-up failure
- * and `server.ts` failing to start: all of them go through
+ * and `server/main.ts` failing to start: all of them go through
  * {@link tearDownAndExit}, which runs the teardown at once and exits 1.
  *
  * Before this module the database client closed the databases and deleted the
- * lock file the moment the signal arrived, while `server.ts` let requests run
+ * lock file the moment the signal arrived, while `server/main.ts` let requests run
  * on for five seconds and the job host gave its child five more: a request in
  * that window reopened the main database with no lock held, and a job that
  * finished during the child's drain had nowhere to write (#411).
@@ -36,8 +36,8 @@
  * The forked job child never installs these handlers: the parent tells it when
  * to stop, over IPC.
  *
- * Light on purpose — it imports only the logger — because `server.ts` imports
- * it, and the standalone build bundles `server.ts` into a file of its own. That
+ * Light on purpose — it imports only the logger — because `server/main.ts` imports
+ * it, and the standalone build bundles `server/main.ts` into a file of its own. That
  * copy and the one inside Next's server bundles are two module instances in one
  * process, so every piece of state lives on `globalThis`.
  *
@@ -52,7 +52,7 @@ const log = logger.child({ module: 'process-lifecycle' });
 
 /**
  * How long the drain phase may take before the teardown runs regardless.
- * The five seconds `server.ts` has always allowed in-flight requests.
+ * The five seconds `server/main.ts` has always allowed in-flight requests.
  */
 export const SHUTDOWN_DRAIN_TIMEOUT_MS = 5_000;
 
@@ -251,7 +251,7 @@ export async function shutDownGracefully(reason: string): Promise<void> {
 /**
  * The way out with no drain: tear down at once and exit 1. A fatal error, a
  * second stop signal, a shutdown that failed, the instance lock lost, a
- * start-up that must not serve (`instrumentation.ts`), and `server.ts` failing
+ * start-up that must not serve (`instrumentation.ts`), and `server/main.ts` failing
  * to start. Nothing else calls `process.exit` on the server's way out.
  */
 export function tearDownAndExit(reason: string): void {
@@ -354,7 +354,7 @@ export function isRecoverableUnhandledRejection(reason: unknown): boolean {
 
 /**
  * Install the stop-signal and fatal-error handlers, once per process. Called by
- * `server.ts` before Next starts, and by the SQLite backend when it connects
+ * `server/main.ts` before Next starts, and by the SQLite backend when it connects
  * (so a process started some other way still closes its databases). Does
  * nothing in the forked job child.
  */

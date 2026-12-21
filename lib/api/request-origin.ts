@@ -4,7 +4,8 @@
  * Quilltap is single-user and has no login, so the only thing standing between
  * the API and a hostile web page in the operator's own browser is the question
  * "did this request come from Quilltap's own pages?" This module is the one
- * place that question is answered. Both the HTTP proxy (`proxy.ts`) and the
+ * place that question is answered. Both the HTTP gate (`handleRequest` in
+ * `server/app.ts`) and the
  * WebSocket upgrade check (`lib/realtime/upgrade-auth.ts`) call it; nothing
  * else should re-derive the rule.
  *
@@ -21,7 +22,7 @@
  *     A request carrying neither is a non-browser client (the CLI, the
  *     Electron shell's probes, `curl`), which is not the threat here.
  *
- * Pure and dependency-free so it runs in the proxy and in plain Node alike.
+ * Pure and dependency-free so the HTTP gate, the upgrade check and tests share it.
  *
  * @module lib/api/request-origin
  */
@@ -45,7 +46,7 @@ export interface RequestOriginOptions {
    */
   allowedHosts?: readonly string[];
   /**
-   * Whether the browser-origin half applies. The proxy passes `true` for API
+   * Whether the browser-origin half applies. The HTTP gate passes `true` for API
    * requests and `false` for page navigations (which may arrive from a link
    * on another site and must still render).
    */

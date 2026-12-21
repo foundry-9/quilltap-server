@@ -50,8 +50,8 @@ jest.mock('@/lib/photos/save-attribution', () => ({
   resolveSaveAttribution: (...args: unknown[]) => mockResolveSaveAttribution(...args),
 }));
 
-import { handleGet } from '@/app/api/v1/chats/[id]/handlers/get';
-import { handleSaveGalleryImage } from '@/app/api/v1/chats/[id]/actions/save-image';
+import { handleGet } from '@/server/routes/v1/chats/[id]/handlers/get';
+import { handleSaveGalleryImage } from '@/server/routes/v1/chats/[id]/actions/save-image';
 import { SaveImageToAlbumError } from '@/lib/photos/save-image-to-album';
 import type { RequestContext } from '@/lib/api/middleware';
 

@@ -12,7 +12,7 @@
 import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
 
 const SCAN = {
-  roots: ['lib', 'app', 'components', 'hooks'],
+  roots: ['lib', 'app', 'server', 'components', 'hooks'],
   extensions: ['.ts', '.tsx', '.css'],
 }
 

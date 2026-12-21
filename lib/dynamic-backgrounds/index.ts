@@ -5,7 +5,7 @@
  * A collage's pool, eligibility, plan and bytes come only from this module.
  * The uncensored decision is re-made here on every request from the stored
  * settings; it is never a client parameter. The route
- * (`app/api/v1/system/dynamic-backgrounds/route.ts`) is a thin caller of
+ * (`server/routes/v1/system/dynamic-backgrounds/route.ts`) is a thin caller of
  * `describeCollage` and `drawCollage`.
  *
  * @module dynamic-backgrounds

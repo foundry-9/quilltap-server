@@ -14,7 +14,7 @@
 
 import { readSourceFiles, stripComments as code } from '../../../helpers/source-tree'
 
-const SCAN_DIRS = ['lib', 'app', 'components', 'hooks']
+const SCAN_DIRS = ['lib', 'app', 'server', 'components', 'hooks']
 const VAULT_DIR = 'lib/characters/vault/'
 
 /**

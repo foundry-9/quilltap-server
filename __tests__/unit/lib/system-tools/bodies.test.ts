@@ -44,7 +44,7 @@ jest.mock('@/lib/file-storage/manager', () => ({
   fileStorageManager: { downloadFile: jest.fn(), deleteFile: jest.fn() },
 }))
 
-import { GET, POST } from '../../../../app/api/v1/system/tools/route'
+import { GET, POST } from '../../../../server/routes/v1/system/tools/route'
 import { getServerSession } from '@/lib/auth/session'
 import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory'
 import { createMockRepositoryContainer, setupAuthMocks } from '../fixtures/mock-repositories'

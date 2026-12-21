@@ -93,7 +93,7 @@ interface Found {
 }
 
 function scan(): Found[] {
-  const files = readSourceFiles({ roots: ROOTS, extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'], exclude: ['app/api/'] })
+  const files = readSourceFiles({ roots: ROOTS, extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'], exclude: ['server/routes/'] })
   const found: Found[] = []
   for (const { rel, text } of files) {
     // Bundled plugin output repeats its sources; read the sources only.

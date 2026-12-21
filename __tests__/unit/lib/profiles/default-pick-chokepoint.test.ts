@@ -18,7 +18,7 @@ const ALLOWED: Record<string, { count: number; reason: string }> = {
   'components/chat/SaveImageDialog.tsx': { count: 1, reason: 'photo albums, not profiles' },
   'app/aurora/[id]/CharacterPage.tsx': { count: 1, reason: "a character's system prompts, not profiles" },
   'app/aurora/[id]/components/ExternalPromptDialog.tsx': { count: 1, reason: "a character's system prompts, not profiles" },
-  'app/api/v1/characters/handlers/post.ts': { count: 1, reason: "a new character's system prompts, not profiles" },
+  'server/routes/v1/characters/handlers/post.ts': { count: 1, reason: "a new character's system prompts, not profiles" },
   'components/setup-wizard/QuickSetup.tsx': {
     count: 1,
     reason: 'asks whether the built-in embedder is the default (a different question), not which profile to start on',
@@ -46,7 +46,7 @@ function findArguments(source: string): string[] {
 
 function defaultFinds(): Map<string, number> {
   const counts = new Map<string, number>()
-  for (const { rel, text } of readSourceFiles({ roots: ['components', 'app'] })) {
+  for (const { rel, text } of readSourceFiles({ roots: ['components', 'app', 'server'] })) {
     const n = findArguments(stripComments(text)).filter((arg) => /\.isDefault\b/.test(arg)).length
     if (n > 0) counts.set(rel, n)
   }

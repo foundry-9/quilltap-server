@@ -1,7 +1,7 @@
 /**
  * System Tools — delete all user data, and its preview.
  *
- * Served by `app/api/v1/system/tools/route.ts`:
+ * Served by `server/routes/v1/system/tools/route.ts`:
  *   GET  ?action=delete-data-preview
  *   POST ?action=delete-data
  */

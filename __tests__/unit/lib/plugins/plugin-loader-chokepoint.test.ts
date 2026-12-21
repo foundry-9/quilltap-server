@@ -16,7 +16,7 @@
 
 import { readSourceFiles, stripComments } from '../../../helpers/source-tree';
 
-const SCAN = { roots: ['lib', 'app', 'components', 'hooks', 'instrumentation.ts', 'server.ts', 'proxy.ts'] };
+const SCAN = { roots: ['lib', 'app', 'server', 'components', 'hooks', 'instrumentation.ts'] };
 
 const LOAD_MODULE = 'lib/cli-core/plugins/load-module.ts';
 const LOADER = 'lib/plugins/loader.ts';
@@ -48,7 +48,7 @@ describe('plugin loader chokepoint', () => {
         'lib/cli-core/plugins/check.ts', // `quilltap plugins validate`, outside any server
       ]),
     ).toEqual([]);
-    const [route] = readSourceFiles({ roots: ['app/api/plugin-routes/[...path]/route.ts'] });
+    const [route] = readSourceFiles({ roots: ['server/routes/plugin-routes/[...path]/route.ts'] });
     expect(stripComments(route.text)).not.toMatch(/\bimport\s*\(/);
     expect(stripComments(route.text)).toMatch(/\bloadPluginRouteHandler\s*\(/);
   });

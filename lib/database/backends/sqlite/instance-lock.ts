@@ -497,7 +497,7 @@ export function stopLockHeartbeat(): void {
 // ============================================================================
 
 /**
- * The HTTP port this process listens on, mirroring `server.ts`
+ * The HTTP port this process listens on, mirroring `server/main.ts`
  * (`Number(process.env.PORT ?? 3000)`). Undefined when `PORT` is set to
  * something that is not a valid port, rather than recording a wrong one.
  */

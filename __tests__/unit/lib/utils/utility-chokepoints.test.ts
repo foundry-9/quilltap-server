@@ -24,7 +24,7 @@ import { compareWithBaseline, readSourceFiles, stripComments } from '../../../he
 const RULES = 'docs/developer/rules/platform.md, "Shared helpers (`lib/utils/`)"'
 
 const SCAN = {
-  roots: ['lib', 'app', 'components', 'hooks', 'instrumentation.ts', 'first-startup'],
+  roots: ['lib', 'app', 'server', 'components', 'hooks', 'instrumentation.ts', 'first-startup'],
   exclude: ['lib/char-insert/', 'lib/slash-commands/', 'lib/smart-typography/', 'lib/punctuation-lint/'],
 }
 
@@ -218,7 +218,7 @@ const BLOCKS: Block[] = [
       'lib/themes/schemas.ts': 'canonical (§5.1)',
       'lib/tools/canonicalize.ts': 'canonical (§5.1)',
       // path — file and folder names sort as on disk.
-      'app/api/v1/system/directories/handler.ts': 'path (§5.1)',
+      'server/routes/v1/system/directories/handler.ts': 'path (§5.1)',
       'lib/folder-browser/view.ts': 'path (§5.1)',
       'components/library/LibraryBrowser.tsx':
         'path: a store\'s file names, as the folder browser sorts them (§5.1; seen once the pattern widened, §9 Phase 11)',
@@ -298,7 +298,7 @@ const BLOCKS: Block[] = [
     // own TTL until the file is next changed for another reason (settled 7);
     // the four llm single-flight modules' entry maps among them (§9, Phase 4).
     baseline: {
-      'app/api/v1/system/restore/route.ts': 1,
+      'server/routes/v1/system/restore/route.ts': 1,
       'lib/embedding/search-degradation-log.ts': 1,
       'lib/llm/cheap-model-resolver.ts': 1,
       'lib/llm/local-reachability.ts': 2,
@@ -414,7 +414,7 @@ const BLOCKS: Block[] = [
     homes: ['lib/utils/safe-json.ts', 'lib/llm/llm-json.ts'],
     // The private try-parse blocks, moved when their file is touched (settled 7; §9, Phase 8).
     baseline: {
-      'app/api/v1/chats/[id]/actions/retry-image-uncensored.ts': 1,
+      'server/routes/v1/chats/[id]/actions/retry-image-uncensored.ts': 1,
       'components/agent-stream/parse-agent-stream.ts': 1,
       'components/brahma-console/brahma-sql-tool-call.ts': 1,
       'components/chat/ToolMessage.tsx': 1,
@@ -476,7 +476,7 @@ const BLOCKS: Block[] = [
     homes: ['lib/utils/fold-name.ts'],
     // Search matching is not identity and keeps its own folds (§5.7).
     allowed: {
-      'app/api/v1/chats/route.ts': 'search: the chat-title filter (§5.7)',
+      'server/routes/v1/chats/route.ts': 'search: the chat-title filter (§5.7)',
       'lib/mentions/mention-typeahead.ts': 'search: mention typeahead (§5.7)',
       'lib/pascal/custom-tool.types.ts': 'search (§5.7)',
       'lib/pascal/trigger-phrases.ts': 'search: trigger phrases (§5.7)',

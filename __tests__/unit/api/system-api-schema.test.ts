@@ -4,12 +4,12 @@
  * declares appears once, and every declared body and query schema converts to
  * JSON Schema.
  *
- * Guards: app/api/v1/system/api-schema/route.ts,
+ * Guards: server/routes/v1/system/api-schema/route.ts,
  *         buildApiSchema in lib/api/contract/index.ts
  */
 
 
-import { GET } from '@/app/api/v1/system/api-schema/route'
+import { GET } from '@/server/routes/v1/system/api-schema/route'
 import { API, RESOURCES, buildApiSchema, canonicalJson, type ApiSchema, type ApiSchemaOperation } from '@/lib/api/contract'
 import { VERBS, type OperationSpec, type RouteSpec } from '@/lib/api/contract/define'
 import packageJson from '@/package.json'

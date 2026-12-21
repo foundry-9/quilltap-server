@@ -121,11 +121,12 @@ jobs:
       - name: Assert the standalone tree is platform-portable
         run: node scripts/assert-standalone-portable.mjs .next/standalone
 
-      # Compile our custom server.ts and out-of-band entry points into the
-      # standalone tree, then drop the bootstrap shim over Next's auto-generated
-      # server.js. Without this, published Docker images run Next's default
-      # standalone server (no WebSocket upgrade handler → no terminal in Docker)
-      # and the forked background-job child loads raw .ts and crashes on @/.
+      # Compile our server entry (server/main.ts, which answers the API) and the
+      # out-of-band entry points into the standalone tree, then drop the
+      # bootstrap shim over Next's auto-generated server.js. Without this,
+      # published Docker images run Next's default standalone server (no API,
+      # no WebSocket upgrade handler) and the forked background-job child loads
+      # raw .ts and crashes on @/.
       # Single source of truth for esbuild flags + child externals lives in
       # scripts/build-standalone-overlay.mjs (also invoked by the local
       # Dockerfile and scripts/build-standalone-tarball.mjs).

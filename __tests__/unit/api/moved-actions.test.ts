@@ -10,8 +10,8 @@ jest.mock('@/lib/startup/plugin-initialization', () => ({
   getPluginSystemState: jest.fn(() => ({ initialized: true })),
 }))
 
-import * as plugins from '../../../app/api/v1/system/plugins/route'
-import * as directories from '../../../app/api/v1/system/directories/route'
+import * as plugins from '../../../server/routes/v1/system/plugins/route'
+import * as directories from '../../../server/routes/v1/system/directories/route'
 import { getServerSession } from '../../../lib/auth/session'
 import { getRepositories, getRepositoriesSafe } from '../../../lib/repositories/factory'
 import { createMockRepositoryContainer, setupAuthMocks } from '../lib/fixtures/mock-repositories'

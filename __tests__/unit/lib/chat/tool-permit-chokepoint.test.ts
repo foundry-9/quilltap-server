@@ -19,7 +19,7 @@ import path from 'path'
 import { readSourceFiles, stripComments as code } from '../../../helpers/source-tree'
 
 const ROOT = process.cwd()
-const SCAN_DIRS = ['lib', 'app']
+const SCAN_DIRS = ['lib', 'app', 'server']
 const EXECUTOR = 'lib/chat/tool-executor.ts'
 
 /** The only callers of `executeToolCallWithContext`. */
@@ -27,7 +27,7 @@ const EXECUTOR_CALLERS = new Set([
   // Every model-driven loop dispatches through `processToolCalls`.
   'lib/services/chat-message/tool-execution.service.ts',
   // The operator's Run Tool (`OPERATOR_TOOL_OFFER`).
-  'app/api/v1/chats/[id]/actions/run-tool.ts',
+  'server/routes/v1/chats/[id]/actions/run-tool.ts',
 ])
 
 /**
@@ -85,7 +85,7 @@ describe('tool permit chokepoint', () => {
       'lib/services/brahma-console/one-shot.service.ts',
       'lib/services/scenario-builder/scenario-builder.service.ts',
       'lib/services/chat-message/turn-tools.service.ts',
-      'app/api/v1/chats/[id]/actions/run-tool.ts',
+      'server/routes/v1/chats/[id]/actions/run-tool.ts',
     ]) {
       expect(found).toContain(known)
     }

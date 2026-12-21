@@ -22,7 +22,7 @@ let server: http.Server
 let port: number
 
 beforeAll(async () => {
-  server = http.createServer(createNodeRequestListener((request) => handler(request)))
+  server = http.createServer(createNodeRequestListener((request, node) => handler(request, node)))
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   port = (server.address() as net.AddressInfo).port
 })

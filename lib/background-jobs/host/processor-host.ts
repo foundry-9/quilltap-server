@@ -170,7 +170,7 @@ function getChildEntryPath(): string {
   // Next.js webpack-bundles server modules, so `__dirname` here resolves
   // to a synthetic path like `/ROOT/...` instead of the real source
   // location. Resolve against `process.cwd()` instead — both `npm run dev`
-  // (tsx server.ts) and `next start` run from the project root, so
+  // (tsx server/main.ts) and `next start` run from the project root, so
   // `lib/background-jobs/child/child-entry.{js,ts}` is always there.
   //
   // Prefer the precompiled `.js` when present: the standalone tarball

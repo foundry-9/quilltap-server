@@ -1,7 +1,7 @@
 /**
  * How a request path matches a route pattern: the one implementation.
  *
- * A pattern is a route's directory under `app/` (`/api/v1/characters/[id]`).
+ * A pattern is a route's URL path with its brackets (`/api/v1/characters/[id]`).
  * Its segments are static (`characters`), dynamic (`[id]`), a catch-all
  * (`[...path]`) or an optional catch-all (`[[...path]]`). When several
  * patterns match one path, the most specific wins, segment by segment, in

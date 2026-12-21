@@ -24,8 +24,8 @@ jest.mock('@/lib/logger', () => {
 import { childProcessEnv, CHILD_ENV_WITHHELD_KEYS } from '@/lib/process/child-env'
 import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
 
-const SCAN_ROOTS = ['lib', 'app']
-const ROOT_FILES = ['proxy.ts', 'instrumentation.ts', 'instrumentation-node.ts']
+const SCAN_ROOTS = ['lib', 'app', 'server']
+const ROOT_FILES = ['instrumentation.ts', 'instrumentation-node.ts']
 
 /** Full environment on purpose: the job child opens the databases. */
 const EXEMPT = new Set(['lib/background-jobs/host/processor-host.ts'])

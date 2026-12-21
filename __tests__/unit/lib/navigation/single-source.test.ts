@@ -14,7 +14,7 @@ const root = process.cwd()
 const RAIL_DIR = 'components/layout/left-sidebar/'
 
 function trackedSources(): string[] {
-  return listSourceFiles({ roots: ['app', 'components'], includeTests: true })
+  return listSourceFiles({ roots: ['app', 'server', 'components'], includeTests: true })
 }
 
 // Home's `/` is too common a string to hunt for as a bare literal; its markup form is checked instead.

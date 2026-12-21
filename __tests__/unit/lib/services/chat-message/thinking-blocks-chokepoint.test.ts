@@ -27,7 +27,7 @@
 
 import { readSourceFiles, stripComments } from '../../../../helpers/source-tree'
 
-const SCAN_DIRS = ['lib', 'app', 'components']
+const SCAN_DIRS = ['lib', 'app', 'server', 'components']
 
 const DOOR = 'lib/services/chat-message/tool-call-threading.ts'
 const TRANSPORT = 'lib/services/chat-message/streaming.service.ts'

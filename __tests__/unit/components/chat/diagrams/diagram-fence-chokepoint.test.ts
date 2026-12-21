@@ -11,7 +11,7 @@ const DOOR = 'components/chat/diagrams/DiagramFence.tsx'
 
 describe('diagram fence chokepoint', () => {
   it('DiagramBlock is imported only by DiagramFence', () => {
-    const importers = readSourceFiles({ roots: ['app', 'components', 'lib', 'hooks'] })
+    const importers = readSourceFiles({ roots: ['app', 'server', 'components', 'lib', 'hooks'] })
       .filter(({ text }) => /from\s+['"][^'"]*\/DiagramBlock['"]|import\(\s*['"][^'"]*\/DiagramBlock['"]/.test(stripComments(text)))
       .map(({ rel }) => rel)
     expect(importers).toEqual([DOOR])

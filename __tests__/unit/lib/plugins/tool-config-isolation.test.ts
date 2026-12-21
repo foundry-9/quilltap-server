@@ -14,7 +14,7 @@ import { toolRegistry } from '@/lib/plugins/tool-registry';
 import { executeToolCallWithContext } from '@/lib/chat/tool-executor';
 import { OPERATOR_TOOL_OFFER } from '@/lib/tools/effects';
 import { loadSavedToolConfigs } from '@/lib/plugins/tool-configs';
-import { GET as listTools } from '@/app/api/v1/tools/route';
+import { GET as listTools } from '@/server/routes/v1/tools/route';
 import { createMockRepositoryContainer, setupAuthMocks } from '../fixtures/mock-repositories';
 
 // `getRepositories` is mocked for every suite in jest.setup.ts; each case sets it.

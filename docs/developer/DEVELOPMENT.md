@@ -6,8 +6,7 @@ This document covers the development setup and project structure for Quilltap.
 
 ```text
 quilltap/
-├── app/                      # Next.js App Router entry point
-│   ├── api/                  # Versioned REST API (mostly under api/v1/)
+├── app/                      # Next.js App Router pages (the API is in server/routes/)
 │   ├── about/                # About page
 │   ├── aurora/               # Character UI (was /characters)
 │   ├── calliope/             # The Atelier theme editor
@@ -148,8 +147,12 @@ quilltap/
 ├── logs/                     # Application log files (created when LOG_OUTPUT includes file; git-ignored)
 ├── Dockerfile                # Production Docker build
 ├── Dockerfile.ci             # CI Docker build
-├── server.ts                 # Custom Node server (`npm run dev`): serves Next.js and hosts the WebSocket upgrades
-├── proxy.ts                  # Local HTTPS proxy helper for dev (Next.js 16+: middleware lives here, not middleware.ts)
+├── server/                   # The server (`npm run dev` runs server/main.ts)
+│   ├── main.ts               # Listener, lifecycle, WebSocket upgrades; hands pages to Next.js
+│   ├── load-env.ts           # First import of main.ts: loads .env* before any lib/ module
+│   ├── app.ts                # handleRequest: origin gate → router or pages → security headers → compression
+│   ├── http/                 # Router, generated route table, Node bridge, pages handler, headers, compression
+│   └── routes/               # The API: one route.ts per URL under /api (mostly v1/)
 ├── instrumentation.ts        # Next.js instrumentation hook
 ├── jest.config.ts            # Jest unit test configuration
 ├── jest.integration.config.ts # Jest integration test configuration
@@ -185,6 +188,8 @@ npm run dev
 ```
 
 The application will be available at [http://localhost:3000](http://localhost:3000)
+
+`npm run dev` runs `server/main.ts` through `tsx`. Next.js serves the pages and reloads them as you edit, but the API routes under `server/routes/` and the `lib/` code they load run in the server process itself, so a change there takes effect when you restart `npm run dev` (until the 5.0 port's V5 brings in-place reload through Vite).
 
 The server binds `127.0.0.1` unless `QUILLTAP_HOST` / `--host` says otherwise (the Docker image sets `QUILLTAP_HOST=0.0.0.0`, and `HOSTNAME` beside it). `HOSTNAME` alone counts only when it holds an IP address or `localhost`, so a shell that exports the machine's name does not move the bind (`lib/net/bind-address.ts`). Every API request and WebSocket upgrade passes one origin gate (`checkRequestOrigin`, `lib/api/request-origin.ts`): an unknown `Host` is refused, so testing from another device or a custom host name means adding it to `QUILLTAP_ALLOWED_HOSTS` (or `BASE_URL`). There are no CORS headers. See [help/network-access.md](../../help/network-access.md).
 

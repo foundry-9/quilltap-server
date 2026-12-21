@@ -63,9 +63,9 @@ const GUARDED: Record<string, string[]> = {
 
 /** Routes that write without passing through one of the functions above. */
 const GUARDED_ROUTES = [
-  'app/api/v1/mount-points/[id]/folders/route.ts',
-  'app/api/v1/mount-points/[id]/blobs/[...path]/route.ts',
-  'app/api/v1/mount-points/[id]/files/[...path]/route.ts',
+  'server/routes/v1/mount-points/[id]/folders/route.ts',
+  'server/routes/v1/mount-points/[id]/blobs/[...path]/route.ts',
+  'server/routes/v1/mount-points/[id]/files/[...path]/route.ts',
 ]
 
 /**
@@ -119,7 +119,7 @@ describe('the writers\' guard', () => {
   })
 
   it('only the sanctioned writers may write to a disabled store', () => {
-    const files = readSourceFiles({ roots: ['lib', 'app', 'migrations'] })
+    const files = readSourceFiles({ roots: ['lib', 'app', 'server', 'migrations'] })
     expect(files.length).toBeGreaterThan(100)
 
     const claimants = files
@@ -131,7 +131,7 @@ describe('the writers\' guard', () => {
   })
 
   it('no route passes the bypass at all', () => {
-    const offenders = readSourceFiles({ roots: ['app'] })
+    const offenders = readSourceFiles({ roots: ['app', 'server'] })
       .filter(({ text }) => /\ballowDisabled(Store)?\b/.test(code(text)))
       .map(({ rel }) => rel)
     expect(offenders).toEqual([])

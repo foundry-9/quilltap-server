@@ -25,7 +25,7 @@ jest.mock('@/lib/post-office/address', () => ({
   disguiseRecipient: (...args: unknown[]) => mockDisguiseRecipient(...args),
 }));
 
-import { handleSendMail } from '@/app/api/v1/chats/[id]/actions/send-mail';
+import { handleSendMail } from '@/server/routes/v1/chats/[id]/actions/send-mail';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
 

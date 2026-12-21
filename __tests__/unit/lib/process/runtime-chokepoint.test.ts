@@ -26,10 +26,10 @@ import {
 import { listSourceFiles, readSourceFiles, stripComments } from '../../../helpers/source-tree'
 
 const RUNTIME_MODULE = 'lib/process/runtime.ts'
-const SCAN_ROOTS = ['lib', 'app', 'components', 'hooks']
+const SCAN_ROOTS = ['lib', 'app', 'server', 'components', 'hooks']
 const EXTENSIONS = ['.ts', '.tsx', '.js', '.mjs', '.cjs']
 
-/** The source files at the repository root (`instrumentation.ts`, `server.ts`, `proxy.ts`, …), less Jest's own. */
+/** The source files at the repository root (`instrumentation.ts`, `next.config.js`, …), less Jest's own. */
 function rootEntryFiles(): string[] {
   return listSourceFiles({ roots: ['.'], extensions: EXTENSIONS }).filter(
     (rel) => !rel.includes('/') && !rel.startsWith('jest.'),
@@ -61,7 +61,7 @@ describe('runtime-role chokepoint', () => {
         'lib/background-jobs/host/processor-host.ts',
         'lib/logger.ts',
         'instrumentation.ts',
-        'server.ts',
+        'server/main.ts',
       ]),
     )
   })

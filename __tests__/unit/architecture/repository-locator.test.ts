@@ -32,8 +32,7 @@ const ROOTS = [
   'components',
   'hooks',
   'instrumentation.ts',
-  'server.ts',
-  'proxy.ts',
+  'server',
   'migrations',
   'scripts',
 ] as const
@@ -79,17 +78,18 @@ const COVERED_WITHOUT_FACTORY: Record<string, string> = {
     'Required by the locator only in the job child, which gets the proxy and needs no builder.',
 }
 
-/** Fixed entry points; app entries, `'use server'` files, scripts and migrations are found below. */
+/** Fixed entry points; app entries, route files, `'use server'` files, scripts and migrations are found below. */
 const FIXED_ENTRIES = [
   'instrumentation.ts',
-  'server.ts',
-  'proxy.ts',
+  'server/main.ts',
   'lib/background-jobs/child/child-entry.ts',
   'lib/terminal/ws.ts',
   'lib/realtime/ws.ts',
 ]
 
 const APP_ENTRY = /^app\/(?:.*\/)?(?:page|layout|route|template|default|loading|error|not-found|global-error)\.tsx?$/
+/** A route file: the router loads each on first use (server/http/router.ts), so each is a unit of its own. */
+const ROUTE_ENTRY = /^server\/routes\/(?:.*\/)?route\.ts$/
 const USE_SERVER = /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*['"]use server['"]/
 
 let graph: ImportGraph
@@ -125,7 +125,7 @@ beforeAll(() => {
     ...new Set([
       ...FIXED_ENTRIES.filter((f) => graph.files.includes(f)),
       ...graph.files.filter(
-        (f) => APP_ENTRY.test(f) || f.startsWith('scripts/') || f.startsWith('migrations/'),
+        (f) => APP_ENTRY.test(f) || ROUTE_ENTRY.test(f) || f.startsWith('scripts/') || f.startsWith('migrations/'),
       ),
       ...useServer,
     ]),
@@ -194,7 +194,7 @@ function uncovered(covered: ReadonlySet<string>): string[] {
 describe('the repository locator', () => {
   it('finds the entry points', () => {
     expect(entries).toEqual(expect.arrayContaining([...FIXED_ENTRIES, 'app/layout.tsx']))
-    expect(entries.some((f) => f.startsWith('app/api/') && f.endsWith('/route.ts'))).toBe(true)
+    expect(entries.some((f) => f.startsWith('server/routes/') && f.endsWith('/route.ts'))).toBe(true)
     expect(entries.length).toBeGreaterThan(300)
   })
 

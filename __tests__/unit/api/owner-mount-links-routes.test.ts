@@ -6,8 +6,8 @@
  */
 
 import { describe, it, expect, beforeEach, jest } from '@jest/globals'
-import * as projectRoute from '../../../app/api/v1/projects/[id]/mount-points/route'
-import * as groupRoute from '../../../app/api/v1/groups/[id]/mount-points/route'
+import * as projectRoute from '../../../server/routes/v1/projects/[id]/mount-points/route'
+import * as groupRoute from '../../../server/routes/v1/groups/[id]/mount-points/route'
 import { getServerSession } from '../../../lib/auth/session'
 import { getRepositories, getRepositoriesSafe } from '../../../lib/repositories/factory'
 import { createMockRepositoryContainer, setupAuthMocks } from '../lib/fixtures/mock-repositories'

@@ -110,7 +110,7 @@ describe('the shortcut registry', () => {
 
     beforeAll(() => {
       calls = new Map()
-      const files = readSourceFiles({ roots: ['app', 'components', 'hooks', 'lib'], exclude: ['lib/keyboard'] })
+      const files = readSourceFiles({ roots: ['app', 'server', 'components', 'hooks', 'lib'], exclude: ['lib/keyboard'] })
       for (const file of files) {
         const text = stripComments(file.text)
         for (const re of [USE, MATCH]) {

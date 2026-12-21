@@ -133,7 +133,7 @@ describe('loadSavedToolConfigs', () => {
 });
 
 describe('one door for saved tool configuration', () => {
-  const SCAN = { roots: ['lib', 'app', 'components', 'hooks'] };
+  const SCAN = { roots: ['lib', 'app', 'server', 'components', 'hooks'] };
 
   /** Lines matching `pattern` in files other than `allowed`, as `file:line`. */
   function offenders(pattern: RegExp, allowed: readonly string[]): string[] {
@@ -155,7 +155,7 @@ describe('one door for saved tool configuration', () => {
         'lib/cli-core/plugins/templates/names.ts',
         'lib/cli-core/plugins/templates/sources.ts',
         // The npm search box looks for packages named after the query.
-        'app/api/v1/plugins/route.ts',
+        'server/routes/v1/plugins/route.ts',
       ])
     ).toEqual([]);
   });

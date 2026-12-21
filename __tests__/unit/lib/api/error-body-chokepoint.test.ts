@@ -7,7 +7,7 @@
  *   `ErrorResponse` (`lib/api/contract/errors.ts`): `error` the sentence, or a
  *   category label with the sentence in `message`. A hand-built
  *   `Response.json({ error …` (or a
- *   `JSON.stringify({ error …` handed to a response) anywhere in `app/api/`
+ *   `JSON.stringify({ error …` handed to a response) anywhere in `server/routes/`
  *   or `lib/` fails here, whitespace and line breaks included.
  * - The web client reads a body only through `errorSentence` (message, else
  *   error): `apiErrorMessage` in `lib/query/fetcher.ts` and `fetchJson` in
@@ -31,7 +31,7 @@ function lineOf(text: string, index: number): number {
 }
 
 describe('API error bodies have one door', () => {
-  const files = readSourceFiles({ roots: ['app/api', 'lib'] })
+  const files = readSourceFiles({ roots: ['server/routes', 'lib'] })
 
   it('scans the routes and the route factories', () => {
     const rels = files.map((f) => f.rel)
@@ -39,8 +39,8 @@ describe('API error bodies have one door', () => {
       RESPONSES,
       'lib/api/middleware/context.ts',
       'lib/profiles/routes/descriptors.ts',
-      'app/api/plugin-routes/[...path]/route.ts',
-      'app/api/v1/mount-points/route.ts',
+      'server/routes/plugin-routes/[...path]/route.ts',
+      'server/routes/v1/mount-points/route.ts',
     ]))
   })
 

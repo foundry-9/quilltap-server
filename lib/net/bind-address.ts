@@ -8,7 +8,7 @@
  * the machine's own name. Any other `HOSTNAME` value is ignored and reported
  * back so the caller can say so. Otherwise the bind is `127.0.0.1`.
  *
- * Pure: it reads nothing from the process. `server.ts` is the only caller.
+ * Pure: it reads nothing from the process. `server/main.ts` is the only caller.
  */
 
 import { isIP } from 'node:net';

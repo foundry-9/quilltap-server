@@ -3,15 +3,13 @@
  * handler, security headers, compression, in that order
  * (docs/developer/features/v5-0-server.md §5.5).
  *
- * The gate's 403 and its 204 for an `/api` `OPTIONS` are compared with what
- * `proxy.ts` answers today for the same request, so the two cannot drift
- * while both exist.
+ * The gate's 403 and its 204 for an `/api` `OPTIONS` are pinned to what
+ * `proxy.ts` answered for the same request before V3 deleted it.
  */
 
 import { gunzipSync } from 'node:zlib'
 
 import { compileRoutePattern } from '@/lib/api/contract/route-pattern'
-import { proxy } from '@/proxy'
 import { handleRequest, type PagesHandler } from '@/server/app'
 import { createRouter, type RouteRow } from '@/server/http/router'
 import { SECURITY_HEADERS } from '@/server/http/security-headers'
@@ -44,20 +42,11 @@ function request(path: string, init: { method?: string; headers?: Record<string,
 }
 
 /**
- * What `proxy.ts` answers for the same request. It reads the method, the
- * headers and the parsed URL's path, so a request with those three stands in
- * for Next's own (this suite may not import `next/server`).
+ * The answer `proxy.ts` gave for a refused request until the 5.0 port's V3
+ * deleted it: a 403 with this JSON body. Pinned so `handleRequest` keeps it.
  */
-async function viaProxy(path: string, init: { method?: string; headers?: Record<string, string> } = {}) {
-  const url = `http://localhost:3000${path}`
-  const nextLike = {
-    method: init.method ?? 'GET',
-    headers: new Headers({ host: 'localhost:3000', ...init.headers }),
-    url,
-    nextUrl: new URL(url),
-  }
-  const res = proxy(nextLike as unknown as Parameters<typeof proxy>[0])
-  return { status: res.status, type: res.headers.get('content-type'), body: await res.text() }
+function proxyRefusal(reason: string) {
+  return { status: 403, type: 'application/json', body: JSON.stringify({ error: 'Forbidden', message: reason }) }
 }
 
 beforeEach(() => {
@@ -73,31 +62,28 @@ afterEach(() => {
 describe('the origin gate', () => {
   const crossSite = { origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' }
 
-  it('refuses a cross-site API request with the 403 proxy.ts sends', async () => {
+  it('refuses a cross-site API request with the 403 proxy.ts sent', async () => {
     const res = await handleRequest(request('/api/v1/things', { headers: crossSite }), { pages, router })
-    const expected = await viaProxy('/api/v1/things', { headers: crossSite })
-    expect(expected.status).toBe(403)
+    const expected = proxyRefusal('cross-site request (Sec-Fetch-Site: cross-site)')
     expect({ status: res.status, type: res.headers.get('content-type'), body: await res.text() }).toEqual(expected)
     expect(routeGet).not.toHaveBeenCalled()
   })
 
-  it('refuses an unknown Host on a page as proxy.ts does', async () => {
+  it('refuses an unknown Host on a page as proxy.ts did', async () => {
     const headers = { host: 'rebound.example.com' }
     const res = await handleRequest(request('/salon', { headers }), { pages, router })
-    const expected = await viaProxy('/salon', { headers })
-    expect(expected.status).toBe(403)
+    const expected = proxyRefusal('host not allowed (rebound.example.com); add it to QUILLTAP_ALLOWED_HOSTS')
     expect({ status: res.status, type: res.headers.get('content-type'), body: await res.text() }).toEqual(expected)
     expect(pages).not.toHaveBeenCalled()
   })
 
-  it('answers an /api OPTIONS with the 204 proxy.ts sends', async () => {
+  it('answers an /api OPTIONS with the 204 proxy.ts sent', async () => {
     const res = await handleRequest(request('/api/v1/things', { method: 'OPTIONS' }), { pages, router })
-    const expected = await viaProxy('/api/v1/things', { method: 'OPTIONS' })
-    expect(expected).toEqual({ status: 204, type: null, body: '' })
+    const expected = { status: 204, type: null, body: '' }
     expect({ status: res.status, type: res.headers.get('content-type'), body: await res.text() }).toEqual(expected)
   })
 
-  it('lets a page navigation from another site through, as proxy.ts does', async () => {
+  it('lets a page navigation from another site through, as proxy.ts did', async () => {
     const res = await handleRequest(request('/salon', { headers: crossSite }), { pages, router })
     expect(res.status).toBe(200)
     expect(pages).toHaveBeenCalledTimes(1)

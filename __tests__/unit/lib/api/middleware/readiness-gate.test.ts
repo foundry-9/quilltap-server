@@ -69,7 +69,7 @@ describe('checkServerReadiness', () => {
 
   it('is the one gate: the context builder and the plugin-routes route call it, and neither copies it', () => {
     const [context] = readSourceFiles({ roots: ['lib/api/middleware/context.ts'] });
-    const [pluginRoutes] = readSourceFiles({ roots: ['app/api/plugin-routes/[...path]/route.ts'] });
+    const [pluginRoutes] = readSourceFiles({ roots: ['server/routes/plugin-routes/[...path]/route.ts'] });
     const contextText = stripComments(context.text);
     const builder = contextText.slice(contextText.indexOf('async function buildRequestContext'));
 

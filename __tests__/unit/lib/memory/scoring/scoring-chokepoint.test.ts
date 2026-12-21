@@ -8,7 +8,7 @@
 
 import { readSourceFiles } from '../../../../helpers/source-tree'
 
-const SCAN_DIRS = ['lib', 'app', 'components', 'hooks', 'migrations', 'packages/quilltap/lib', 'packages/quilltap/bin']
+const SCAN_DIRS = ['lib', 'app', 'server', 'components', 'hooks', 'migrations', 'packages/quilltap/lib', 'packages/quilltap/bin']
 const EXTENSIONS = ['.ts', '.tsx', '.js', '.mjs']
 const ALLOWED_DIR = 'lib/memory/scoring/'
 

@@ -1192,7 +1192,7 @@ describe('inventoryAggregate and any-of', () => {
  * holds the line for the rest.
  */
 describe('no raw reads of a gate or a when', () => {
-  const ROOTS = ['lib', 'app', 'components']
+  const ROOTS = ['lib', 'app', 'server', 'components']
   const EXEMPT = new Set([
     'lib/pascal/custom-tool.types.ts',
     'lib/pascal/tool-draft.ts',

@@ -10,7 +10,7 @@
 
 import { readSourceFiles, stripComments, type SourceFile } from '../../../helpers/source-tree'
 
-const ROOTS = ['lib', 'app', 'components', 'hooks']
+const ROOTS = ['lib', 'app', 'server', 'components', 'hooks']
 
 const ADDRESS_WRITER = 'components/workspace/WorkspaceAddress.tsx'
 

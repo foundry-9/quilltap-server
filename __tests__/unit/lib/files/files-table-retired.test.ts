@@ -27,7 +27,7 @@ const ALLOWED: Record<string, string> = {
 
 describe('the files table is retired (refactor 4.17 Phase 11)', () => {
   const files = readSourceFiles({
-    roots: ['lib', 'app', 'components', 'hooks', 'packages/quilltap/lib'],
+    roots: ['lib', 'app', 'server', 'components', 'hooks', 'packages/quilltap/lib'],
     extensions: ['.ts', '.tsx', '.js', '.mjs'],
     exclude: [/(^|\/)dist\//, /__tests__\//, /\.test\.[tj]sx?$/],
   }).map((f) => ({ rel: f.rel, code: stripComments(f.text) }))

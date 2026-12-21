@@ -40,7 +40,7 @@ describe('store-file URLs', () => {
   it('no file but the door builds a mount-points files/blobs URL or uses encodeURI', () => {
     const HAND_BUILT = /mount-points\/\$\{[^}]+\}\/(blobs|files)\//
     const offenders: string[] = []
-    for (const { rel, text } of readSourceFiles({ roots: ['app', 'components', 'hooks', 'lib'] })) {
+    for (const { rel, text } of readSourceFiles({ roots: ['app', 'server', 'components', 'hooks', 'lib'] })) {
       if (rel === DOOR) continue
       text.split('\n').forEach((line, i) => {
         if (HAND_BUILT.test(line) || /\bencodeURI\(/.test(line)) offenders.push(`${rel}:${i + 1}`)

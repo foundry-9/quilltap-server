@@ -26,7 +26,7 @@ export const OPERATOR_SEAT_REQUIRED = 'OPERATOR_SEAT_REQUIRED'
 /**
  * The stable code (409) for taking a character in an autonomous room without
  * `convertToSalon: true`: the room would become an ordinary chat for good, so
- * the client asks first (`app/api/v1/chats/[id]/actions/participants.ts`).
+ * the client asks first (`server/routes/v1/chats/[id]/actions/participants.ts`).
  */
 export const AUTONOMOUS_ROOM_CONVERSION_REQUIRED = 'AUTONOMOUS_ROOM_CONVERSION_REQUIRED'
 

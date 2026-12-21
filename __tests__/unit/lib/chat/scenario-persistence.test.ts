@@ -8,7 +8,7 @@
  * character's scenarios array and stores it in the chat's scenarioText field.
  *
  * These tests exercise the scenario resolution logic extracted from
- * app/api/v1/chats/route.ts handleCreate, verifying:
+ * server/routes/v1/chats/route.ts handleCreate, verifying:
  * 1. scenarioId is resolved to scenario content from character's scenarios array
  * 2. Free-text scenario notes are appended beneath the resolved scenarioId body
  * 3. Missing/invalid scenarioId falls back gracefully (no crash)

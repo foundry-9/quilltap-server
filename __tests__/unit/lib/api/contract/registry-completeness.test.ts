@@ -2,8 +2,8 @@
  * The API registry and the route files agree, and the wrappers that check it
  * are on every verb.
  *
- * - Every `app/api/v1/**​/route.ts`, and `app/api/health/route.ts`, has a
- *   registry route whose path is its directory under `app/`, with exactly the
+ * - Every `server/routes/v1/**​/route.ts`, and `server/routes/health/route.ts`, has a
+ *   registry route whose path is `/api` and its directory under `server/routes`, with exactly the
  *   verbs it exports (inline, destructured from a route factory, or `export
  *   async function`); every registry route has its file.
  * - Every v1 verb export is built by a request wrapper that runs
@@ -49,8 +49,8 @@ const FACTORIES: Record<string, string> = {
 /** `/api/health` is in the registry for the reference and answers unwrapped, during start-up. */
 const UNWRAPPED = new Set(['/api/health'])
 
-/** Directories under `app/api` that are outside the registry (documented by hand). */
-const OUTSIDE = ['app/api/plugin-routes/', 'app/api/themes/']
+/** Directories under `server/routes` that are outside the registry (documented by hand). */
+const OUTSIDE = ['server/routes/plugin-routes/', 'server/routes/themes/']
 
 function parse(rel: string): ts.SourceFile {
   const abs = path.join(REPO_ROOT, rel)
@@ -76,7 +76,7 @@ interface RouteFile {
 }
 
 function readRouteFile(rel: string): RouteFile {
-  const routePath = '/' + path.dirname(rel).replace(/^app\//, '')
+  const routePath = '/api/' + path.dirname(rel).replace(/^server\/routes\//, '')
   const sf = parse(rel)
   const verbs = new Map<string, string | null>()
   const topCalls = new Map<string, string | null>() // `const x = factory(...)` → factory name
@@ -122,7 +122,7 @@ function readRouteFile(rel: string): RouteFile {
   return { rel, routePath, verbs }
 }
 
-const routeFiles = listSourceFiles({ roots: ['app/api'], extensions: ['.ts'] })
+const routeFiles = listSourceFiles({ roots: ['server/routes'], extensions: ['.ts'] })
   .filter((rel) => rel.endsWith('/route.ts'))
   .filter((rel) => !OUTSIDE.some((prefix) => rel.startsWith(prefix)))
   .map(readRouteFile)

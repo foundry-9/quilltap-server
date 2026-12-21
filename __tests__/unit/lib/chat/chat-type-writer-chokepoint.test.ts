@@ -28,7 +28,7 @@ function argumentText(source: string, open: number): string {
 describe('chatType has one writer on an existing chat', () => {
   it('appears in no update call outside the chats repository', () => {
     const offenders: string[] = []
-    for (const { rel, text } of readSourceFiles({ roots: ['app', 'lib', 'components'] })) {
+    for (const { rel, text } of readSourceFiles({ roots: ['app', 'server', 'lib', 'components'] })) {
       if (ALLOWED.has(rel)) continue
       const source = stripComments(text)
       const calls = /\.(update|updateChat)\(/g
