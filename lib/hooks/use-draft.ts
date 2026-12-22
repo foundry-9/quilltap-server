@@ -22,22 +22,11 @@
  */
 
 import { useCallback, useState } from 'react'
+import { draftAdoptsServerValue, jsonEqual } from '@/lib/query/draft'
 
-/** Structural equality for JSON-shaped values (what a form drafts). */
-export function jsonEqual(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true
-  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
-  if (Array.isArray(a) !== Array.isArray(b)) return false
-  if (Array.isArray(a)) {
-    const bArr = b as unknown[]
-    return a.length === bArr.length && a.every((v, i) => jsonEqual(v, bArr[i]))
-  }
-  const aRec = a as Record<string, unknown>
-  const bRec = b as Record<string, unknown>
-  const aKeys = Object.keys(aRec).filter((k) => aRec[k] !== undefined)
-  const bKeys = Object.keys(bRec).filter((k) => bRec[k] !== undefined)
-  return aKeys.length === bKeys.length && aKeys.every((k) => jsonEqual(aRec[k], bRec[k]))
-}
+// The equality and the adoption rule live in `lib/query/draft.ts`, which the
+// Angular app's draft shares (5.0 port, spec 2 §5.4).
+export { jsonEqual }
 
 export interface DraftControls {
   /** The draft differs from the server value it was last adopted from. */
@@ -59,7 +48,7 @@ export function useDraft<T>(
 
   const dirty = !isEqual(state.draft, state.base)
 
-  if (!isEqual(serverValue, state.base) && (!dirty || isEqual(state.draft, serverValue))) {
+  if (draftAdoptsServerValue(state, serverValue, isEqual)) {
     // Adopt: nothing the user typed is lost.
     setState({ base: serverValue, draft: serverValue })
   }

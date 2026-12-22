@@ -417,14 +417,14 @@ const BLOCKS: Block[] = [
     // The private try-parse blocks, moved when their file is touched (settled 7; §9, Phase 8).
     baseline: {
       'server/routes/v1/chats/[id]/actions/retry-image-uncensored.ts': 1,
-      'components/agent-stream/parse-agent-stream.ts': 1,
       'components/brahma-console/brahma-sql-tool-call.ts': 1,
       'components/chat/ToolMessage.tsx': 1,
       'components/custom-tools/ProvingBench.tsx': 1,
       'lib/brahma-console/context-remap.ts': 1,
       'lib/calliope/proposals.ts': 2,
       'lib/chat/character-keyed-fields.ts': 1,
-      'lib/chat/stream-frames.ts': 1,
+      'lib/chat/frame-stream.ts': 1,
+      'lib/chat/stream-frame-schema.ts': 1,
       'lib/chat/turn-manager/cycle-order.ts': 1,
       'lib/chat/turn-manager/selection.ts': 1,
       'lib/database/repositories/chat-disguise-timeline.repository.ts': 1,

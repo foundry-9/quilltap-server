@@ -6,9 +6,14 @@
  * guidance). The defaults preserve the behaviour the app had under
  * `<SWRConfig>`: window-focus revalidation stays off, and a modest `staleTime`
  * keeps reads from refetching on every mount.
+ *
+ * Both UIs build their client here, so `QueryClient` comes from
+ * `@tanstack/query-core` (the class `@tanstack/react-query` and
+ * `@tanstack/angular-query` both re-export) and neither framework's bindings
+ * reach the other's bundle.
  */
 
-import { QueryClient } from '@tanstack/react-query'
+import { QueryClient } from '@tanstack/query-core'
 
 export function makeQueryClient(): QueryClient {
   return new QueryClient({

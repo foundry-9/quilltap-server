@@ -14,11 +14,10 @@
 
 import { queryKeys } from '@/lib/query/keys'
 import { useEnvelopeListQuery, type EntityListOptions, type EntityRow } from './use-profiles'
+import type { TagsResponse } from '@/lib/query/entity-lists'
 
-/** The list response's envelope, for callers that edit the cached entry. */
-export interface TagsResponse<T> {
-  tags?: T[]
-}
+// Shared with the Angular app's read functions (5.0 port, spec 2 §5.4).
+export type { TagsResponse }
 
 const unwrapTags = <T,>(data: TagsResponse<T>) => data.tags
 

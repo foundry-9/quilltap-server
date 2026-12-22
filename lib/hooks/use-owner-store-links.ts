@@ -22,28 +22,17 @@ import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useDocumentStoresQuery } from './use-document-stores'
 import { getErrorMessage } from '@/lib/error-utils'
+import {
+  ownerStoresKey,
+  ownerStoresUrl,
+  type OwnerStoresResponse,
+  type StoreOwner,
+  type StoreOwnerKind,
+} from '@/lib/query/entity-lists'
 
-export type StoreOwnerKind = 'project' | 'group'
+// Shared with the Angular app's read functions (5.0 port, spec 2 §5.4).
+export type { OwnerStoresResponse, StoreOwner, StoreOwnerKind }
 
-export interface StoreOwner {
-  kind: StoreOwnerKind
-  id: string
-}
-
-/** `GET /api/v1/{projects|groups}/{id}/mount-points`. */
-export interface OwnerStoresResponse<S> {
-  mountPoints: S[]
-  officialMountPointId: string | null
-}
-
-function ownerStoresKey(owner: StoreOwner) {
-  return owner.kind === 'project' ? queryKeys.projects.stores(owner.id) : queryKeys.groups.stores(owner.id)
-}
-
-function ownerStoresUrl(owner: StoreOwner): string {
-  const base = owner.kind === 'project' ? '/api/v1/projects' : '/api/v1/groups'
-  return `${base}/${owner.id}/mount-points`
-}
 
 /** The owner's linked stores, envelope and all. Gated off while `owner.id` is empty. */
 export function useOwnerStoresQuery<S = { id: string; name: string }>(owner: StoreOwner) {

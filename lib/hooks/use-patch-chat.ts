@@ -22,14 +22,16 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiErrorMessage } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
-import { putChatUpdate, type ChatPatch, type ChatUpdateRequest } from '@/lib/chat/patch-chat'
+import {
+  chatUpdateTouches,
+  putChatUpdate,
+  type ChatPatch,
+  type ChatUpdateRequest,
+  type PatchChatMessages,
+} from '@/lib/chat/patch-chat'
 
-export interface PatchChatMessages {
-  /** Toast on success; omit for a silent save. */
-  success?: string
-  /** Toast fallback when the server gives no sentence of its own. */
-  failure: string
-}
+// Shared with the Angular app's `injectPatchChat` (5.0 port, spec 2 §5.4).
+export type { PatchChatMessages }
 
 export interface UsePatchChatResult {
   /** Write `{ chat: updates }`. Resolves `true` on success. */
@@ -38,12 +40,6 @@ export interface UsePatchChatResult {
   update: (request: ChatUpdateRequest, messages: PatchChatMessages) => Promise<boolean>
   /** Whether a write touching `field` (top-level or under `chat`) is in flight. */
   isSaving: (field: string) => boolean
-}
-
-function touches(request: ChatUpdateRequest | undefined, field: string): boolean {
-  if (!request) return false
-  if (field in request) return true
-  return !!request.chat && field in request.chat
 }
 
 export function usePatchChat(chatId: string, options?: { onSaved?: () => void }): UsePatchChatResult {
@@ -87,7 +83,7 @@ export function usePatchChat(chatId: string, options?: { onSaved?: () => void })
   )
 
   const isSaving = useCallback(
-    (field: string) => isPending && touches(variables, field),
+    (field: string) => isPending && chatUpdateTouches(variables, field),
     [isPending, variables],
   )
 

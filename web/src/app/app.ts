@@ -5,10 +5,23 @@ import type { SystemStatusResponse } from '@/lib/api/contract/responses/system';
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 
+import { injectCharactersList } from './data/characters-list';
+import { injectInstanceReady } from './data/instance-ready';
+
+/** The fields of a character row the shell reads. */
+interface ShellCharacter {
+  id: string;
+  name: string;
+}
+
+const byName = (rows: ShellCharacter[]) => [...rows].sort((a, b) => a.name.localeCompare(b.name));
+
 /**
- * The shell of the Angular app (5.0 port, phase A1): it asks the server which
- * Quilltap this is and shows the version. The start-up gate (A5) and the
- * workspace (A6) replace its template.
+ * The shell of the Angular app (5.0 port). Phase A1: it asks the server which
+ * Quilltap this is and shows the version. Phase A3: once the instance is
+ * ready it lists the characters through the data layer, and the list follows
+ * the realtime socket. The start-up gate (A5) and the workspace (A6) replace
+ * its template.
  */
 @Component({
   selector: 'qt-root',
@@ -23,6 +36,25 @@ import { queryKeys } from '@/lib/query/keys';
       } @else {
         <p class="qt-text-secondary">Version {{ status.data()?.version }}</p>
       }
+
+      <section aria-labelledby="qt-shell-characters">
+        <h2 class="qt-heading-2" id="qt-shell-characters">The Company</h2>
+        @if (!ready()) {
+          <p class="qt-text-muted" role="status">The house is not yet open; the roll will be called when it is.</p>
+        } @else if (characters.isPending()) {
+          <p class="qt-text-muted" role="status">Calling the roll…</p>
+        } @else if (characters.isError()) {
+          <p class="qt-alert-error" role="alert">{{ charactersFailure() }}</p>
+        } @else {
+          <ul class="qt-text-secondary">
+            @for (character of characters.data(); track character.id) {
+              <li>{{ character.name }}</li>
+            } @empty {
+              <li class="qt-text-muted">Nobody has been engaged as yet.</li>
+            }
+          </ul>
+        }
+      </section>
     </main>
   `,
 })
@@ -34,5 +66,17 @@ export class App {
 
   protected readonly failure = computed(() =>
     apiErrorMessage(this.status.error(), 'The server would not say which version it is.'),
+  );
+
+  /** A query at the app root waits for the instance (#649). */
+  protected readonly ready = injectInstanceReady();
+
+  protected readonly characters = injectCharactersList<ShellCharacter, ShellCharacter[]>(undefined, () => ({
+    enabled: this.ready(),
+    select: byName,
+  }));
+
+  protected readonly charactersFailure = computed(() =>
+    apiErrorMessage(this.characters.error(), 'The roll of characters could not be fetched.'),
   );
 }

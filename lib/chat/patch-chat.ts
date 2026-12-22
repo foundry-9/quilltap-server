@@ -50,3 +50,18 @@ export async function putChatUpdate<T = unknown>(chatId: string, request: ChatUp
 export async function patchChat<T = unknown>(chatId: string, updates: ChatPatch): Promise<T> {
   return putChatUpdate<T>(chatId, { chat: updates })
 }
+
+/** The words a chat write is reported in. */
+export interface PatchChatMessages {
+  /** Toast on success; omit for a silent save. */
+  success?: string
+  /** Toast fallback when the server gives no sentence of its own. */
+  failure: string
+}
+
+/** Whether an update request writes `field`, at the top level or under `chat`. */
+export function chatUpdateTouches(request: ChatUpdateRequest | undefined, field: string): boolean {
+  if (!request) return false
+  if (field in request) return true
+  return !!request.chat && field in request.chat
+}
