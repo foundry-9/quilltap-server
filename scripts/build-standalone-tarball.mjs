@@ -2,37 +2,38 @@
 /**
  * Build Quilltap Standalone Tarball
  *
- * Builds the Next.js standalone output and packages it as a tarball
- * for distribution via GitHub Releases. The `quilltap` npm package
- * downloads this tarball on first run.
+ * Builds the plugins, the pages (Next.js) and the server (Vite), assembles
+ * them into dist/standalone/ (scripts/stage-standalone.mjs, which says what
+ * the tree holds and where each part comes from), checks the tree
+ * (scripts/assert-standalone-portable.mjs) and packs it as
+ * quilltap-standalone-<version>.tar.gz in the repository's root. GitHub
+ * Releases carries it; the `quilltap` npm package and the desktop shell
+ * download it on first run.
  *
- * The output is platform-agnostic (pure JavaScript). Platform-specific
- * native modules (better-sqlite3, sharp's binaries) are stripped — they're
- * re-supplied by the `quilltap` npm package's install on the user's machine,
- * or injected by the Electron shell.
+ * The output is platform-agnostic. It leaves out better-sqlite3 and sharp's
+ * and @napi-rs/canvas's per-platform binaries: the `quilltap` npm package
+ * links the ones npm installed on the user's machine into the extracted
+ * tree's node_modules/, and the desktop shell puts its own there.
+ *
+ * To prove a tarball starts: node scripts/check-standalone-start.mjs
  *
  * Plain .mjs on purpose: the release workflow runs this in a job that never
- * `npm ci`s (it only consumes pre-built artifacts), so anything needing tsx
- * would have to be fetched from the registry mid-release at an unpinned
- * version. Same reasoning as scripts/stage-server-bundle.mjs.
+ * `npm ci`s (it only consumes the tree build-app staged), so anything needing
+ * tsx would have to be fetched from the registry mid-release at an unpinned
+ * version. Same reasoning as the scripts it runs.
  *
  * Usage:
  *   node scripts/build-standalone-tarball.mjs
  *   node scripts/build-standalone-tarball.mjs --skip-build
+ *     packs dist/standalone/ as it stands (the release workflow's artifact),
+ *     or, when there is none, stages it from the builds already in the tree
  */
 
-import { execSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, readdirSync, statSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { execFileSync, execSync } from 'node:child_process';
+import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 
-const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
-const PROJECT_ROOT = join(SCRIPT_DIR, '..');
-const STAGING_DIR = join(PROJECT_ROOT, '.standalone-staging');
-const NEXT_STANDALONE = join(PROJECT_ROOT, '.next', 'standalone');
-const NEXT_STATIC = join(PROJECT_ROOT, '.next', 'static');
-const PUBLIC_DIR = join(PROJECT_ROOT, 'public');
-const PLUGINS_DIST = join(PROJECT_ROOT, 'plugins', 'dist');
+import { PROJECT_ROOT, STANDALONE_DIR } from './lib/standalone-tree.mjs';
 
 const skipBuild = process.argv.includes('--skip-build');
 
@@ -46,21 +47,8 @@ function run(cmd, description) {
   }
 }
 
-function copyDir(src, dest) {
-  execSync(`cp -R "${src}" "${dest}"`, { stdio: 'ignore' });
-}
-
-function dirSize(dir) {
-  try {
-    return execSync(`du -sh "${dir}" | cut -f1`, { encoding: 'utf-8' }).trim();
-  } catch {
-    return '?';
-  }
-}
-
 // Read root version
-const rootPackage = JSON.parse(readFileSync(join(PROJECT_ROOT, 'package.json'), 'utf-8'));
-const version = rootPackage.version;
+const version = JSON.parse(readFileSync(join(PROJECT_ROOT, 'package.json'), 'utf-8')).version;
 const tarballName = `quilltap-standalone-${version}.tar.gz`;
 const tarballPath = join(PROJECT_ROOT, tarballName);
 
@@ -69,207 +57,44 @@ console.log(`    Version: ${version}`);
 console.log(`    Output:  ${tarballName}`);
 console.log('');
 
-// Step 1: Clean staging directory
-console.log('==> Step 1/8: Cleaning staging directory');
-if (existsSync(STAGING_DIR)) {
-  rmSync(STAGING_DIR, { recursive: true, force: true });
-}
-mkdirSync(STAGING_DIR, { recursive: true });
-
-if (!skipBuild) {
-  // Step 2: Build plugins
-  console.log('==> Step 2/8: Building plugins');
-  run('npm run build:plugins', 'Building plugins');
-
-  // Step 3: Build Next.js standalone (the pages; the server is step 5)
-  //
-  // --webpack is load-bearing, not a leftover. Turbopack copies externalized
-  // natives into `.next/node_modules/<pkg>-<contenthash>/` and points requires
-  // at those copies; the strip in step 7 works by name against
-  // `<staging>/node_modules/<pkg>` and cannot see them, so a Turbopack-built
-  // tarball smuggles the BUILD host's native binaries to every target host.
-  // On macOS that surfaces as "slice is not valid mach-o file" at first DB
-  // access (bug 90). Local macOS builds hid it for months by coincidence —
-  // the smuggled binary happened to be the right platform.
-  //
-  // The loadWebpackHook error that made 7cba1eb4 reach for Turbopack is
-  // handled by scripts/standalone-server-bootstrap.js instead.
-  console.log('==> Step 3/8: Building Next.js (standalone output)');
-  run('npx next build --webpack', 'Building Next.js');
+if (skipBuild) {
+  console.log('==> Step 1/4: Skipping the build (--skip-build)');
 } else {
-  console.log('==> Step 2/8: Skipping plugin build (--skip-build)');
-  console.log('==> Step 3/8: Skipping Next.js build (--skip-build)');
+  // The one build command: the plugins, the pages and the server, as a person
+  // runs it. The pages build is webpack's (`build:next` in package.json, and
+  // why: docs/developer/rules/platform.md, "The server's build").
+  console.log('==> Step 1/4: Building the plugins, the pages and the server');
+  run('npm run build', 'npm run build');
 }
 
-// Verify standalone output exists
-if (!existsSync(NEXT_STANDALONE)) {
-  console.error('Error: .next/standalone/ not found. Run without --skip-build first.');
-  process.exit(1);
-}
-
-// Step 4: Copy standalone output
-console.log('==> Step 4/8: Copying .next/standalone/ to staging');
-copyDir(`${NEXT_STANDALONE}/.`, STAGING_DIR);
-
-// Step 5: Lay the server into the staged tree: `dist/server/` (the server and
-// the job child, built by `vite build --app`) and the bootstrap as
-// `server.js`, over Next's generated one. scripts/stage-server-bundle.mjs is
-// the one place that does it; the local Dockerfile and the CI release
-// workflow's build-app step run it too.
-//
-// Skip when the staged tree already carries the bundle. The CI release
-// workflow's build-app step builds and stages it into .next/standalone/
-// before uploading the artifact; the build-standalone job that consumes it
-// never runs `npm ci`, so it could not build the bundle here.
-const bundleSentinel = join(STAGING_DIR, 'dist', 'server', 'main.mjs');
-if (existsSync(bundleSentinel)) {
-  console.log('==> Step 5/8: Server bundle already present in staged tree (skipping)');
+const treeGiven = skipBuild && existsSync(STANDALONE_DIR);
+if (treeGiven) {
+  console.log('==> Step 2/4: Using the tree already staged in dist/standalone/');
 } else {
-  console.log('==> Step 5/8: Building the server bundle and laying it into the staged tree');
-  if (!skipBuild) run('npx vite build --app', 'Building the server (vite build --app)');
-  run(
-    `node "${join(PROJECT_ROOT, 'scripts', 'stage-server-bundle.mjs')}" "${STAGING_DIR}"`,
-    'Running stage-server-bundle.mjs against staging',
-  );
+  console.log('==> Step 2/4: Staging the tree');
+  run('node scripts/stage-standalone.mjs', 'Assembling dist/standalone/');
 }
 
-// Step 6: Copy static assets and public files
-console.log('==> Step 6/8: Copying static assets and public files');
-const staticDest = join(STAGING_DIR, '.next', 'static');
-mkdirSync(staticDest, { recursive: true });
-copyDir(`${NEXT_STATIC}/.`, staticDest);
+console.log('==> Step 3/4: Checking the tree');
+run('node scripts/assert-standalone-portable.mjs', 'Asserting the tree is complete and portable');
 
-if (existsSync(PUBLIC_DIR)) {
-  const publicDest = join(STAGING_DIR, 'public');
-  mkdirSync(publicDest, { recursive: true });
-  copyDir(`${PUBLIC_DIR}/.`, publicDest);
-}
+console.log('==> Step 4/4: Creating the tarball');
+rmSync(tarballPath, { force: true });
+// The tree's contents, not the folder itself. macOS's tar would add a `._`
+// companion file for each extended attribute; COPYFILE_DISABLE stops it.
+execFileSync('tar', ['-czf', tarballPath, '-C', STANDALONE_DIR, '.'], {
+  stdio: 'inherit',
+  env: { ...process.env, COPYFILE_DISABLE: '1' },
+});
 
-// Step 7: Copy bundled plugins and strip native modules
-console.log('==> Step 7/8: Copying plugins and stripping native modules');
-if (existsSync(PLUGINS_DIST)) {
-  const pluginsDest = join(STAGING_DIR, 'plugins', 'dist');
-  mkdirSync(pluginsDest, { recursive: true });
-  copyDir(`${PLUGINS_DIST}/.`, pluginsDest);
-}
-
-const standaloneNodeModules = join(STAGING_DIR, 'node_modules');
-if (existsSync(standaloneNodeModules)) {
-  // Remove native-only modules — they'll be resolved from the npm package's node_modules.
-  // NOTE: sharp's JS wrapper and its pure-JS dependency @img/colour are kept in the
-  // tarball. Only the platform-specific native binaries (@img/sharp-*, @img/sharp-libvips-*)
-  // and the platform-specific native module better-sqlite3 are stripped.
-  // They're re-supplied on the user's machine by the quilltap npm package's install (which
-  // carries the platform's prebuilt binaries) or by the Electron shell's injection.
-  //
-  // node-pty is intentionally NOT stripped: it ships cross-platform prebuilds
-  // (darwin-arm64, darwin-x64, win32-arm64, win32-x64) inside the package, so
-  // it can ride along in the tarball and Just Work on every Electron-shell
-  // target platform. The Electron shell launches standalone/server.js
-  // directly without going through bin/quilltap.js, so it can't rely on the
-  // CLI's linkNativeModules step to wire node-pty in. For the npx-quilltap
-  // path, linkNativeModules will replace the tarball-shipped copy with a
-  // symlink to the npm-installed one (which is rebuilt against the user's
-  // Node ABI on Linux where no prebuild exists).
-  const nativeModulesToStrip = ['better-sqlite3'];
-  for (const mod of nativeModulesToStrip) {
-    const modPath = join(standaloneNodeModules, mod);
-    if (existsSync(modPath)) {
-      rmSync(modPath, { recursive: true, force: true });
-      console.log(`    Stripped: ${mod}`);
-    }
-  }
-
-  // Remove @img/sharp-* platform-specific native packages but keep @img/colour (pure JS).
-  // Since sharp 0.35 every native binary lives here — the package itself no longer
-  // carries build/ or prebuilds/ directories, and it dropped its install script, so
-  // the user's `npm install` restores these purely through optionalDependencies.
-  const imgDir = join(standaloneNodeModules, '@img');
-  if (existsSync(imgDir)) {
-    for (const entry of readdirSync(imgDir)) {
-      if (entry.startsWith('sharp-')) {
-        const entryPath = join(imgDir, entry);
-        rmSync(entryPath, { recursive: true, force: true });
-        console.log(`    Stripped: @img/${entry}`);
-      }
-    }
-  }
-
-  // Remove @napi-rs/canvas-* platform-specific native packages but keep the JS
-  // wrapper (@napi-rs/canvas) and pure-JS siblings like @napi-rs/wasm-runtime.
-  const napiDir = join(standaloneNodeModules, '@napi-rs');
-  if (existsSync(napiDir)) {
-    for (const entry of readdirSync(napiDir)) {
-      if (entry.startsWith('canvas-')) {
-        const entryPath = join(napiDir, entry);
-        rmSync(entryPath, { recursive: true, force: true });
-        console.log(`    Stripped: @napi-rs/${entry}`);
-      }
-    }
-  }
-
-  // Clean up unnecessary files to reduce size
-  const cleanDir = (dir) => {
-    if (!existsSync(dir)) return;
-    const entries = readdirSync(dir, { withFileTypes: true });
-    for (const entry of entries) {
-      const fullPath = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        if (entry.name === '.cache') {
-          rmSync(fullPath, { recursive: true, force: true });
-          continue;
-        }
-        cleanDir(fullPath);
-      } else if (entry.isFile()) {
-        if (entry.name.endsWith('.map') || entry.name.endsWith('.d.ts') || entry.name.endsWith('.d.mts')) {
-          rmSync(fullPath, { force: true });
-        }
-      }
-    }
-  };
-
-  cleanDir(standaloneNodeModules);
-}
-
-// The tarball is downloaded by macOS, Windows and Linux alike, so a native
-// compiled for THIS machine must not be inside it. Everything under
-// node_modules/ has already been stripped above; this catches anything the
-// bundler tucked away somewhere the strip does not look (bug 90).
-console.log('==> Verifying the staged tree is platform-portable');
-run(
-  `node "${join(PROJECT_ROOT, 'scripts', 'assert-standalone-portable.mjs')}" "${STAGING_DIR}"`,
-  'Asserting no build-host natives escaped the strip',
-);
-
-// Step 8: Create tarball
-console.log('==> Step 8/8: Creating tarball');
-// Remove old tarball if it exists
-if (existsSync(tarballPath)) {
-  rmSync(tarballPath, { force: true });
-}
-
-// Create tarball from staging directory contents (not the directory itself)
-run(`tar -czf "${tarballPath}" -C "${STAGING_DIR}" .`, 'Creating tarball');
-
-// Clean up staging
-rmSync(STAGING_DIR, { recursive: true, force: true });
-
-// Summary
-const tarballSize = (() => {
-  try {
-    const stat = statSync(tarballPath);
-    const mb = stat.size / (1024 * 1024);
-    return `${mb.toFixed(1)} MB`;
-  } catch {
-    return '?';
-  }
-})();
+// The staged tree is the tarball's source, not a result; one that was handed
+// to this script is left as it was.
+if (!treeGiven) rmSync(STANDALONE_DIR, { recursive: true, force: true });
 
 console.log('');
 console.log('==> Done!');
-console.log(`    Tarball: ${tarballName}`);
-console.log(`    Size:    ${tarballSize}`);
+console.log(`    Tarball: ${tarballPath}`);
+console.log(`    Size:    ${(statSync(tarballPath).size / (1024 * 1024)).toFixed(1)} MB`);
 console.log(`    Version: ${version}`);
 console.log('');
-console.log('This tarball is uploaded to GitHub Releases and downloaded');
-console.log('by the quilltap npm package on first run.');
+console.log('Prove that it starts: node scripts/check-standalone-start.mjs');

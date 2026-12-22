@@ -1,12 +1,3 @@
-// The server bundle's external packages and their run-time closure
-// (server/externals.json, read by vite.config.ts too). Each must ship in the
-// standalone tree, since nothing in the bundle carries them.
-const serverExternals = require('./server/externals.json');
-const SERVER_EXTERNAL_INCLUDES = serverExternals.closure.flatMap((name) => {
-  const entry = serverExternals.external.find((external) => external.name === name);
-  return (entry?.files ?? ['**/*']).map((glob) => `./node_modules/${name}/${glob}`);
-});
-
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // Standalone output for Docker deployments
@@ -41,37 +32,6 @@ const nextConfig = {
     'fontkit',          // Reads uploaded theme fonts (lib/themes/font-info.ts)
     'wawoff2',          // WOFF2 encoder (WebAssembly) for theme fonts at install (lib/themes/convert-fonts.ts)
   ],
-
-  // Include dependencies in standalone output for Docker deployments
-  // NOTE: A plugin bundles its own third-party code; what the host lends a
-  // plugin at load (zod, and openai for the lent SDK) must be listed here.
-  // The server bundle's externals and their whole closure come first, from
-  // server/externals.json (server-externals.test.ts holds the closure); the
-  // hand-written entries after them are what the pages and the plugins need.
-  outputFileTracingIncludes: {
-    '/*': [
-      ...SERVER_EXTERNAL_INCLUDES,
-      './node_modules/yaml/**/*',
-      './node_modules/ws/**/*',
-      './node_modules/@img/**/*',
-      './node_modules/@napi-rs/**/*',
-      './node_modules/@xterm/**/*',
-      // PostCSS scopes version 2 theme CSS at load (lib/themes/engine/scope.ts),
-      // which the pages reach too; it and its dependencies ship in the
-      // standalone tree.
-      './node_modules/postcss/**/*',
-      './node_modules/nanoid/**/*',
-      './node_modules/picocolors/**/*',
-      './node_modules/source-map-js/**/*',
-      // Theme fonts (Calliope Live, Spec F): fontkit, wawoff2 and fontkit's
-      // dependencies ship through server/externals.json's closure above.
-      // `openai` (required by the lent plugin SDK's `/openai-compatible`
-      // entry, never by host code) comes from server/externals.json above,
-      // with only its CommonJS files and package.json files.
-      './first-startup/**/*',
-      './themes/bundled/**/*',
-    ],
-  },
 
   // Exclude project root files that get unintentionally traced via dynamic
   // filesystem operations in paths.ts (os.homedir, process.cwd, etc.)

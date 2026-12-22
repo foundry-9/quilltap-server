@@ -1,19 +1,21 @@
 /**
  * `server/externals.json`: what the server's production build keeps external,
- * and what must ship beside it (docs/developer/features/v5-0-server.md §5.8).
+ * and what must ship beside it (docs/developer/features/v5-0-server.md §5.8,
+ * §5.9).
  *
  * Everything pure JavaScript is bundled into `dist/server/`; an external is
- * loaded from the standalone tree's `node_modules` at run time, so it and
- * every package it needs must be there, or the tarball and the Docker image
- * fail where development keeps working. The closure is read from the
- * installed packages and compared with the one the file records, so an update
- * that changes it (fontkit 3 added fflate and dropped five packages) fails
- * here. Replaces the two `next-config-*-externals` tests (bug 178, theme
- * fonts), whose assertions on `next.config.js` still apply and are kept.
+ * loaded from the shipped tree's `node_modules` at run time, so it and every
+ * package it needs must be there, or the tarball and the Docker image fail
+ * where development keeps working. The closure is computed as the staging does
+ * (`installedClosure` in scripts/lib/standalone-tree.mjs), from the installed
+ * packages, and compared with the one the file records, so an update that
+ * changes it (fontkit 3 added fflate and dropped five packages) fails here.
  */
 
+import { spawnSync } from 'child_process'
 import fs from 'fs'
 import path from 'path'
+import { pathToFileURL } from 'url'
 
 const REPO_ROOT = path.join(__dirname, '..', '..', '..')
 
@@ -22,6 +24,8 @@ interface ExternalEntry {
   ship: 'closure' | 'next-standalone'
   reason: string
   files?: string[]
+  supplied?: 'launcher'
+  locates?: string[]
 }
 
 const externals = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'server', 'externals.json'), 'utf8')) as {
@@ -37,12 +41,16 @@ function manifestOf(name: string): { dependencies?: Record<string, string>; opti
   return JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'node_modules', name, 'package.json'), 'utf8'))
 }
 
-/** `name` and everything it depends on at run time, transitively. */
-function dependencyClosure(name: string, seen = new Set<string>()): Set<string> {
-  if (seen.has(name)) return seen
-  seen.add(name)
-  for (const dependency of Object.keys(manifestOf(name).dependencies ?? {})) dependencyClosure(dependency, seen)
-  return seen
+/** What the staging would ship from this checkout's node_modules: package names. */
+function installedClosureNames(): string[] {
+  const treeModule = pathToFileURL(path.join(REPO_ROOT, 'scripts', 'lib', 'standalone-tree.mjs')).href
+  const program = `
+    import { closureExternals, installedClosure, readExternals } from ${JSON.stringify(treeModule)}
+    process.stdout.write(JSON.stringify(installedClosure(${JSON.stringify(REPO_ROOT)}, closureExternals(readExternals()))))
+  `
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', program], { cwd: REPO_ROOT, encoding: 'utf8' })
+  if (result.status !== 0) throw new Error(`child failed: ${result.stderr}`)
+  return [...new Set((JSON.parse(result.stdout) as Array<{ name: string }>).map((entry) => entry.name))].sort()
 }
 
 describe('server/externals.json', () => {
@@ -73,9 +81,7 @@ describe('server/externals.json', () => {
   })
 
   it('records the whole run-time closure of what it ships', () => {
-    const computed = new Set<string>()
-    for (const entry of externals.external.filter((e) => e.ship === 'closure')) dependencyClosure(entry.name, computed)
-    expect([...externals.closure].sort()).toEqual([...computed].sort())
+    expect([...externals.closure].sort()).toEqual(installedClosureNames())
     expect(externals.closure).toEqual([...externals.closure].sort())
     expect(externals.closure).toEqual(expect.arrayContaining(['fontkit', 'fflate', 'restructure', 'pdfjs-dist']))
   })
@@ -88,27 +94,31 @@ describe('server/externals.json', () => {
     expect(missing).toEqual([])
   })
 
-  it('ships the closure in the standalone tree (next.config.js outputFileTracingIncludes)', () => {
-    const includes: string[] = nextConfig.outputFileTracingIncludes['/*']
-    const missing = externals.closure.filter((name) => {
-      const entry = externals.external.find((e) => e.name === name)
-      return !(entry?.files ?? ['**/*']).every((glob) => includes.includes(`./node_modules/${name}/${glob}`))
-    })
-    expect(missing).toEqual([])
-    // openai ships its CommonJS files and package.json files only.
-    expect(includes).toEqual(expect.arrayContaining(['./node_modules/openai/**/*.js', './node_modules/openai/**/package.json']))
-    expect(includes).not.toContain('./node_modules/openai/**/*')
+  it('leaves only the SQLite driver to whoever runs the tree', () => {
+    expect(externals.external.filter((e) => e.supplied !== undefined).map((e) => [e.name, e.supplied])).toEqual([
+      ['better-sqlite3', 'launcher'],
+    ])
+  })
+
+  it('names files that exist where a package opens its own', () => {
+    const located = externals.external.flatMap((e) => e.locates ?? [])
+    expect(located.length).toBeGreaterThan(0)
+    expect(located.filter((file) => !fs.existsSync(path.join(REPO_ROOT, 'node_modules', file)))).toEqual([])
+  })
+
+  it('ships only the CommonJS and package.json files of openai', () => {
+    expect(externals.external.find((e) => e.name === 'openai')?.files).toEqual(['**/*.js', '**/package.json'])
   })
 })
 
-describe('next.config.js — the pages still load these natively (bug 178, theme fonts)', () => {
-  it('keeps pdfjs-dist, the canvas backend, fontkit and wawoff2 out of the page bundles', () => {
+describe('next.config.js', () => {
+  it('keeps pdfjs-dist, the canvas backend, fontkit and wawoff2 out of the page bundles (bug 178, theme fonts)', () => {
     expect(nextConfig.serverExternalPackages).toEqual(
       expect.arrayContaining(['pdfjs-dist', '@napi-rs/canvas', 'fontkit', 'wawoff2']),
     )
   })
 
-  it('traces the canvas backend platform packages into the standalone output', () => {
-    expect(nextConfig.outputFileTracingIncludes['/*']).toContain('./node_modules/@napi-rs/**/*')
+  it("adds nothing of the server's to what Next traces for the pages", () => {
+    expect(nextConfig.outputFileTracingIncludes).toBeUndefined()
   })
 })

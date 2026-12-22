@@ -85,70 +85,62 @@ jobs:
       - name: Check plugin bundles
         run: npx tsx scripts/build-plugins.ts --check
 
-      - name: Build plugins
-        run: npm run build:plugins
-
-      # --webpack is REQUIRED here, and reverting it will break every macOS and
-      # Windows install. See bug 90.
+      # The plugins, the pages (Next.js) and the server with the job child (Vite,
+      # dist/server/), by the one build command.
+      #
+      # The pages build is `next build --webpack` (`build:next` in package.json),
+      # and reverting it will break every macOS and Windows install. See bug 90.
       #
       # Turbopack's standalone output copies externalized native packages into
       # `.next/node_modules/<pkg>-<contenthash>/` and rewrites requires to point
-      # there. build-standalone-tarball.mjs strips natives by name from
-      # `<staging>/node_modules/<pkg>` and knows nothing about those hashed
+      # there. scripts/stage-standalone.mjs leaves natives out by name from
+      # `node_modules/<pkg>` and knows nothing about those hashed
       # copies, so a Linux SQLite3 Multiple Ciphers driver binary / pty.node rides along
       # inside a tarball that is supposed to be platform-agnostic — and wins
       # resolution over the correct binary the launcher symlinks in.
       #
       # 4.9.0-dev.52 shipped exactly that and died on startup with
       # "slice is not valid mach-o file". webpack's NFT output puts everything
-      # at `node_modules/<pkg>`, which the strip does catch.
+      # at `node_modules/<pkg>`, which the staging does catch.
       #
       # The loadWebpackHook failure that motivated the Turbopack move in
       # 7cba1eb4 is handled by setting __NEXT_PRIVATE_STANDALONE_CONFIG so the
       # hook is never reached (8183d6ec, four days later; since the 5.0 port's
       # V5 the server does it, server/http/next-standalone.ts). That is why webpack has shipped fine since.
-      # Keep this in step with ci.yml :: build and with
-      # scripts/build-standalone-tarball.mjs.
-      - name: Build Next.js standalone
-        run: SKIP_ENV_VALIDATION=true npx next build --webpack
+      - name: Build the plugins, the pages and the server
+        run: SKIP_ENV_VALIDATION=true npm run build
+
+      # Assemble the one tree every target ships, dist/standalone/: our
+      # server.js and dist/server/, Next's output for the pages, the packages
+      # of server/externals.json from a production install, the bundled
+      # plugins, themes and help. The local Dockerfile and
+      # scripts/build-standalone-tarball.mjs run the same script.
+      - name: Assemble the standalone tree
+        run: node scripts/stage-standalone.mjs
 
       # Gate the artifact before ANY consumer touches it. build-app runs once,
       # on one x86-64 Linux runner, and this output goes to every target:
       # Dockerfile.ci copies it into both the amd64 and arm64 images, and the
       # tarball ships it to macOS, Windows and Linux. A build-host native that
-      # sneaks into .next/ rides to all of them and shadows the correct binary.
-      # That is bug 90, and it went green through the entire release.
-      - name: Assert the standalone tree is platform-portable
-        run: node scripts/assert-standalone-portable.mjs .next/standalone
+      # sneaks into it rides to all of them and shadows the correct binary.
+      # That is bug 90, and it went green through the entire release. A missing
+      # part fails here too.
+      - name: Assert the standalone tree is complete and platform-portable
+        run: node scripts/assert-standalone-portable.mjs
 
-      # Build our server (server/main.ts, which answers the API) and the
-      # background-job child with Vite (dist/server/), then lay them and the
-      # bootstrap over Next's auto-generated server.js. Without this, published
-      # Docker images run Next's default standalone server (no API, no
-      # WebSocket upgrade handler) and have no job child to fork.
-      # scripts/stage-server-bundle.mjs is the one place that lays the bundle
-      # into a tree (also run by the local Dockerfile and
-      # scripts/build-standalone-tarball.mjs).
-      - name: Build the server and the job child
-        run: SKIP_ENV_VALIDATION=true npx vite build --app
-
-      - name: Lay the server bundle into the standalone tree
-        run: node scripts/stage-server-bundle.mjs .next/standalone
-
+      # One path, so the artifact's root is the tree itself.
       - name: Upload build artifacts
         uses: actions/upload-artifact@v7
         with:
           name: app-build
           include-hidden-files: true
-          path: |
-            .next/standalone/
-            .next/static/
-            plugins/dist/
+          if-no-files-found: error
+          path: dist/standalone/
           retention-days: 5
 
   # ────────────────────────────────────────────────────────────────────────────
-  # Standalone tarball — downloads pre-built JS, strips native modules,
-  # creates the tarball that the quilltap npm package downloads on first run.
+  # Standalone tarball — downloads the tree build-app assembled and packs it as
+  # the tarball that the quilltap npm package downloads on first run.
   # Also used by the external Electron shell for bootstrapping.
   # ────────────────────────────────────────────────────────────────────────────
   build-standalone:
@@ -171,10 +163,17 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: app-build
-          path: .
+          path: dist/standalone
 
-      - name: Build standalone tarball (skip next build)
+      - name: Pack the standalone tarball (skip the builds)
         run: node scripts/build-standalone-tarball.mjs --skip-build
+
+      # The very file that ships is started and used before anything is
+      # published: the two Docker jobs, create-release, and through it the npm
+      # publishes all need this job. By the tag's name, because that is the
+      # file the CLI and the desktop shell download.
+      - name: Start the tarball
+        run: node scripts/check-standalone-start.mjs "quilltap-standalone-${GITHUB_REF_NAME}.tar.gz"
 
       - name: Upload standalone artifact
         uses: actions/upload-artifact@v7
@@ -190,10 +189,14 @@ jobs:
   # Dockerfile.ci installs production modules for Debian/glibc — on a NATIVE
   # runner per arch, never QEMU. node-pty compiles there; the SQLite3 Multiple Ciphers driver
   # and sharp ship prebuilt, and the driver is pruned to the runner's arch.
+  #
+  # It pushes `:<tag>-amd64` and `:<tag>-arm64` as it builds, so it waits for
+  # build-standalone: the tarball holds the same tree, and one that does not
+  # start puts nothing on Docker Hub.
   # ────────────────────────────────────────────────────────────────────────────
   build-docker:
     name: Docker (${{ matrix.arch }})
-    needs: build-app
+    needs: [build-app, build-standalone]
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -219,7 +222,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: app-build
-          path: prebuild
+          path: prebuild/standalone
 
       - name: Log in to Docker Hub
         uses: docker/login-action@v4
@@ -251,7 +254,9 @@ jobs:
   push-docker-manifest:
     name: Push Docker multi-arch manifest
     runs-on: ubuntu-latest
-    needs: build-docker
+    # This is what moves `:<tag>`, and `:latest` or `:dev`. build-docker already
+    # waits for build-standalone; named here too, so that it holds on its own.
+    needs: [build-docker, build-standalone]
 
     steps:
       - name: Log in to Docker Hub

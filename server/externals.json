@@ -1,9 +1,10 @@
 {
-  "$comment": "What the server's production build (vite.config.mts) keeps external, and why: everything else is bundled. Read by vite.config.mts, next.config.js (outputFileTracingIncludes, so the standalone tree ships each package below with its whole closure) and __tests__/unit/config/server-externals.test.ts. An entry's `files` narrows what of it ships (default: every file). `closure` is every package the externals with `\"ship\": \"closure\"` need at run time (their `dependencies`, transitively); the test fails when an update changes it. docs/developer/features/v5-0-server.md §5.8.",
+  "$comment": "What the server's production build (vite.config.mts) keeps external, and why: everything else is bundled. The one list: vite.config.mts reads it, and so does scripts/lib/standalone-tree.mjs, through which the shipped tree (scripts/stage-standalone.mjs), the Docker images' production install (scripts/copy-externals.mjs) and scripts/assert-standalone-portable.mjs do. A package with `\"ship\": \"closure\"` ships from a production install with every package it needs at run time (its `dependencies`, transitively, as Node resolves them); `closure` records their names, and the staging and __tests__/unit/config/server-externals.test.ts fail when an update changes them. An entry's `files` narrows what of it ships (default: every file). `\"supplied\": \"launcher\"`: the shipped tree leaves the package out, and the CLI, the desktop shell or the Docker image puts its own build at node_modules/<name>. Installed platform packages (`optionalDependencies`, as @img/sharp-* and @napi-rs/canvas-*) never ship in the tree either, for the same reason. `locates`: files, by their path under node_modules/, that the package or one it needs opens for itself at run time; the portability check fails when one is missing. docs/developer/features/v5-0-server.md §5.8, §5.9.",
   "external": [
     {
       "name": "better-sqlite3",
       "ship": "closure",
+      "supplied": "launcher",
       "reason": "Native addon (the SQLCipher driver). The tarball strips it and the CLI or the Electron shell supplies the platform's build."
     },
     {
@@ -14,7 +15,15 @@
     {
       "name": "node-pty",
       "ship": "closure",
-      "reason": "Native addon for terminals; ships its prebuilds and needs its spawn-helper beside them (server.js repairs it)."
+      "reason": "Native addon for terminals; ships its prebuilds and needs its spawn-helper beside them (server.js repairs it).",
+      "locates": [
+        "node-pty/prebuilds/darwin-arm64/pty.node",
+        "node-pty/prebuilds/darwin-arm64/spawn-helper",
+        "node-pty/prebuilds/darwin-x64/pty.node",
+        "node-pty/prebuilds/darwin-x64/spawn-helper",
+        "node-pty/prebuilds/win32-arm64/conpty.node",
+        "node-pty/prebuilds/win32-x64/conpty.node"
+      ]
     },
     {
       "name": "@napi-rs/canvas",
@@ -24,17 +33,28 @@
     {
       "name": "pdfjs-dist",
       "ship": "closure",
-      "reason": "Finds @napi-rs/canvas through createRequire(import.meta.url) and its worker beside its own files, so it must load from node_modules."
+      "reason": "Finds @napi-rs/canvas through createRequire(import.meta.url) and its worker beside its own files, so it must load from node_modules.",
+      "locates": [
+        "pdfjs-dist/legacy/build/pdf.mjs",
+        "pdfjs-dist/legacy/build/pdf.worker.mjs"
+      ]
     },
     {
       "name": "fontkit",
       "ship": "closure",
-      "reason": "Its dependency unicode-properties reads data.trie through new URL('./data.trie', import.meta.url), which only works from its own folder."
+      "reason": "Its dependency unicode-properties reads data.trie through new URL('./data.trie', import.meta.url), which only works from its own folder.",
+      "locates": [
+        "unicode-properties/data.trie"
+      ]
     },
     {
       "name": "wawoff2",
       "ship": "closure",
-      "reason": "Loads its WebAssembly from its own folder."
+      "reason": "Loads its WebAssembly from its own folder.",
+      "locates": [
+        "wawoff2/build/compress_binding.js",
+        "wawoff2/build/decompress_binding.js"
+      ]
     },
     {
       "name": "@xterm/headless",
@@ -79,7 +99,6 @@
     "restructure",
     "semver",
     "sharp",
-    "sprintf-js",
     "unicode-properties",
     "unicode-trie",
     "wawoff2",

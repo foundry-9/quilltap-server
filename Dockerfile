@@ -30,6 +30,15 @@ COPY package.json package-lock.json ./
 COPY scripts/fix-node-pty-permissions.js scripts/sync-pdf-worker.js ./scripts/
 RUN npm ci --omit=dev && npm rebuild
 
+# What of that install the image needs: the packages server/externals.json
+# lists, with everything they need and this platform's binaries, and the
+# bundled CLI's dependencies. Everything else the server uses is in its bundle.
+COPY server/externals.json ./server/
+COPY scripts/copy-externals.mjs ./scripts/
+COPY scripts/lib/standalone-tree.mjs ./scripts/lib/
+COPY packages/quilltap/package.json ./packages/quilltap/
+RUN node scripts/copy-externals.mjs /app /ship
+
 # Development stage
 FROM build-base AS development
 WORKDIR /app
@@ -75,21 +84,19 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-# Build plugins first (transpile TypeScript to JavaScript)
-# SKIP_ENV_VALIDATION=true skips runtime env var validation during build
-RUN SKIP_ENV_VALIDATION=true npm run build:plugins
-
-# Build Next.js using webpack (Turbopack default in Next 16+ exceeds Docker memory limits)
+# Build the plugins, the pages (Next.js with webpack; Turbopack exceeds Docker
+# memory limits too) and the server with the job child (Vite -> dist/server/).
 # SKIP_ENV_VALIDATION=true skips runtime env var validation during build
 # NODE_OPTIONS caps V8 heap to prevent OOM-kills in memory-constrained containers
-RUN SKIP_ENV_VALIDATION=true NODE_OPTIONS="--max-old-space-size=3072" npx next build --webpack
+RUN SKIP_ENV_VALIDATION=true NODE_OPTIONS="--max-old-space-size=3072" npm run build
 
-# Build the server and the job child (vite build --app -> dist/server/), then
-# lay them and the bootstrap server.js into the Next.js standalone tree.
-# scripts/stage-server-bundle.mjs is the one place that does it; the release
-# workflow and scripts/build-standalone-tarball.mjs run it too.
-RUN SKIP_ENV_VALIDATION=true npx vite build --app
-RUN node scripts/stage-server-bundle.mjs .next/standalone
+# Assemble the tree that ships, dist/standalone/, and check it. The release
+# tarball and the published images hold the same tree: scripts/stage-standalone.mjs
+# is the one place that says what is in it. The externals come from the
+# production install above.
+RUN --mount=type=bind,from=deps-prod,source=/app,target=/production \
+    node scripts/stage-standalone.mjs --install /production \
+    && node scripts/assert-standalone-portable.mjs
 
 # Production stage — Wolfi, not Debian. Clean image WITHOUT build tools.
 #
@@ -135,19 +142,12 @@ RUN addgroup -S -g 1001 nodejs \
 RUN mkdir -p /app/quilltap/data /app/quilltap/files /app/quilltap/logs /app/quilltap/plugins/npm && \
     chown -R nextjs:nodejs /app/quilltap
 
-# Copy built assets
-COPY --from=builder /app/public ./public
-COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
-COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+# Copy the tree that ships: server.js, the server's bundle, the pages, the
+# bundled plugins, themes and help. It holds no native package but node-pty.
+COPY --from=builder --chown=nextjs:nodejs /app/dist/standalone ./
 
-# Copy plugins (required for LLM providers, auth, themes, etc.)
-COPY --from=builder --chown=nextjs:nodejs /app/plugins/dist ./plugins/dist
-
-# Copy package files for native module dependencies
-COPY package.json package-lock.json ./
-
-# Copy production node_modules from the build stage (node-pty already compiled)
-COPY --from=deps-prod /app/node_modules ./node_modules
+# Lay this platform's own packages over it (node-pty already compiled)
+COPY --from=deps-prod /ship/node_modules ./node_modules
 
 # Keep only this image's SQLite3 Multiple Ciphers driver prebuild. better-sqlite3-multiple-ciphers
 # ships eight per-platform binaries plus its compile-time sources; the loader

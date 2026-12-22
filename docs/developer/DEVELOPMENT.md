@@ -230,7 +230,7 @@ nested-path drops, skipped non-existent paths, and the Windows refusal).
 
 ### Running with the Desktop App (Electron)
 
-The Quilltap desktop app (Electron shell) lives in a separate repository. This repo produces a standalone tarball that the Electron shell consumes. See `npm run build:standalone` for details.
+The Quilltap desktop app (Electron shell) lives in a separate repository. This repo produces the standalone tarball that the shell, and the `quilltap` npm package, download and run; see [Building the release tarball](#building-the-release-tarball).
 
 ### Testing
 
@@ -264,7 +264,7 @@ npm run typecheck:tests
 # After fixing test type errors, lower the baseline and commit it
 npm run typecheck:tests -- --update
 
-# Full build including plugins: the pages (next build), then the server
+# Full build including plugins: the pages (next build --webpack), then the server
 # (npm run build:server, which is vite build --app, into dist/server/)
 npm run build
 
@@ -272,7 +272,22 @@ npm run build
 npm start
 ```
 
-`npm run build:server` writes `dist/server/main.mjs` (the server) and `dist/server/child-entry.mjs` (the background-job child): ES modules with source maps, everything pure JavaScript bundled, and only the packages in `server/externals.json` left to load from `node_modules`, each with its reason. `npm start` runs the build and needs `npm run build` first. The standalone tarball and the Docker image lay `dist/server/` beside Next's standalone output with `scripts/stage-server-bundle.mjs`, and their `server.js` (`scripts/standalone-server-bootstrap.js`) imports `dist/server/main.mjs`.
+`npm run build:server` writes `dist/server/main.mjs` (the server) and `dist/server/child-entry.mjs` (the background-job child): ES modules with source maps, everything pure JavaScript bundled, and only the packages in `server/externals.json` left to load from `node_modules`, each with its reason. `npm start` runs the build and needs `npm run build` first. 
+### Building the release tarball
+
+```bash
+# npm run build, then the tree, its portability check and the tarball
+npm run build:standalone          # -> quilltap-standalone-<version>.tar.gz in the repository root (git-ignored)
+
+# Start it the way the npm launcher does, and use it
+node scripts/check-standalone-start.mjs
+```
+
+`npm run build` and `npm run build:standalone` run `next build`, which replaces `.next/`: stop `npm run dev` in this checkout first, and delete `.next/` before starting it again.
+
+One tree ships everywhere. `scripts/stage-standalone.mjs` assembles it in `dist/standalone/`: Next's standalone output for the pages, `dist/server/`, a `server.js` that imports `dist/server/main.mjs` (`scripts/standalone-server-bootstrap.js`), the packages of `server/externals.json` from a production install made in a temporary folder, and what the server reads from its working directory (the plugins, `help/`, the bundled themes, `first-startup/`, `public/`, the changelog and release notes). The tarball is that tree; both Dockerfiles copy it and add the image's own native packages. It holds no `better-sqlite3` and no `sharp` or canvas binaries: the launcher and the desktop shell supply their own. Rules: [The shipped tree](rules/platform.md#the-shipped-tree).
+
+The start check runs on macOS and Linux and needs npm, the network and the `zip` command. It works in a temporary folder with a home of its own, on a free port of 127.0.0.1, never touches your instances, and removes what it made; `--keep` leaves the folder, logs included. CI runs it on every push and pull request (the **Start check** job). The release workflow runs it on the very tarball it is about to ship, and nothing is published (Docker Hub, the GitHub release, npm) until it has passed.
 
 ### Linting
 
