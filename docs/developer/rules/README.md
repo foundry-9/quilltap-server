@@ -185,7 +185,7 @@ Read before adding a dependency or native module, changing the build, the standa
 - Start-up phases: `SERVER_STARTUP_PHASES` (`lib/startup/phases/`), `runStartupPhases`, `runServerStartup`
 - Shared helpers (`lib/utils/`): `createKeyedLock`, `createSingleFlight`, `createCache`, `writeFileAtomic` (`lib/files/`), `getErrorMessage` and `toError` (`lib/error-utils.ts`), `sleepSync`
 - The CLI's generated bundles
-- Next.js 16 and the server: `server/main.ts`, `handleRequest` (`server/app.ts`), `server/http/pages.ts`
+- The server: `server/main.ts`, `handleRequest` (`server/app.ts`), `server/http/pages.ts`
 - Plugin on/off state
 - Plugin loading
 

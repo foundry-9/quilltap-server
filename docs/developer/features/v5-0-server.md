@@ -408,3 +408,9 @@ Two follow-ups, outside this row: (i) one lazy door for `sharp` for its seven st
 - **`@swc/core` is `false` in `allowScripts`.** Its binary comes from its optional per-platform packages; the install script is not needed.
 
 *Left for a later row:* three tests still name `next/jest` in comments (`load-env.test.ts`, `locator.test.ts`, `plugin-logger-bridge.test.ts`), and `load-env.test.ts` still deletes `__NEXT_PROCESSED_ENV`, which nothing sets under Jest now.
+
+**V8 — Rules and leftovers.** 2026-12-22, the commit ending `(V8)`. Documentation and comments only; no code, test name or assertion changed. Earlier rows had reworded most of what §6 names as they landed, so this row was a sweep for what was left.
+
+- **What was stale:** `rules/platform.md`'s "Next.js 16 and the server" heading is now "The server", and its stack line, two grep-test root lists, one route path and the plugin on/off window (which still named `register()`) are corrected. Smaller corrections in `rules/README.md`, `rules/frontend.md`, `rules/data-and-jobs.md`, `BACKGROUND_JOBS_CHILD.md`, `PLUGIN_INITIALIZATION.md`, `DATABASE_ABSTRACTION.md`, `DEVELOPMENT.md`, spec 4's deletion list (`types/webpack.d.ts` went in V5), the two mobile specs (`proxy.ts`), the README, the release checklist (it listed routes under `app/api`) and source comments that credited Next.js with module reloads, route compilation or the server process. The three test comments V7 left are done.
+- **Departures.** `api-and-security.md`, `DEVELOPMENT.md`'s workflow text, `TESTING_GUIDE.md` and CLAUDE.md's two lines were already true. No reason or note in `module-state-allowlist.json` names Next (V5 reworded the file), so it is unchanged.
+- **Left as history:** `docs/changes/`, the release-checklist ledgers, `DEAD_CODE_REPORT.md`, `DOCKER_TEST_PLAN.md`'s results, ADR-0001 and `instance-bridge.md`'s dated survey. The two frozen React files that name `app/api/` in a comment (V3) stay as they are.

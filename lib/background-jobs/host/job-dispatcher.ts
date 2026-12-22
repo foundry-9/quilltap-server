@@ -1078,9 +1078,8 @@ function dispatchInvalidations(
   if (vectorStoreKeys.size === 0) return;
 
   // Always notify the child immediately (cheap IPC). The local-side
-  // invalidation goes through dynamic `import()` so it survives the
-  // various module-loading shapes Next.js webpack uses (`require()`
-  // returned a non-namespace object in some configurations).
+  // invalidation goes through dynamic `import()`, not `require()`, which
+  // returned a non-namespace object in some bundler configurations.
   for (const key of vectorStoreKeys) notifyChild('vectorStore', key);
 
   void invalidateLocalCachesAsync(vectorStoreKeys);

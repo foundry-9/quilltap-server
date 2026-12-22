@@ -200,7 +200,7 @@ No phase touches the schema, an API route under `/api/v1/`, what a model is sent
 - **Help pages**: `help/navigation.md`, `tabbed-workspace.md`, `chat-participants.md`, `chat-settings-composer.md`, `network-access.md`, the generated `keyboard-shortcuts.md`, and a new `help/phones-and-tablets.md` (S6). Each phase lists its own.
 - **Developer docs and rules**: `docs/developer/rules/frontend.md` ("The narrow layout" grows into width classes, the pointer, the phone shell and dialog presentations), `themes.md` (the three layout stylesheets), `workflow.md` (a row for each new gate), `ADR-0001` (an amendment if S5 is built), the generated `THEME_HOOKS.md` and `THEME_TOKENS.md`.
 - **Not touched**: the schema and migrations; export, import, backup and restore; `/api/v1/` routes; prompts and tools; bundled plugins; `packages/`.
-- **New served files**: the web app manifest and the touch icons (S6). They pass through `proxy.ts` like any page and must be served while the instance is locked or not yet set up.
+- **New served files**: the web app manifest and the touch icons (S6). They pass through `handleRequest` (`server/app.ts`) like any page and must be served while the instance is locked or not yet set up.
 
 ## Tests and verification
 

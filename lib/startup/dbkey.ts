@@ -71,7 +71,7 @@ export type DbKeyState =
 const log = migrationLogger.child({ context: 'dbkey' });
 
 // ============================================================================
-// Module State (stored on global to survive Next.js HMR reloads)
+// Module State (stored on global to survive module reloads)
 // ============================================================================
 
 declare global {

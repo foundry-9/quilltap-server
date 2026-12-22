@@ -75,8 +75,8 @@ Stage 3 needs only V4. It may start as soon as stage 1 is done and run beside st
 |---|---|---|---|---|
 | V5 | Vite: the spike, the dev runner, the production build | V4 | `!` | 2026-12-21, f7527179d |
 | V6 | The package: tarball, Docker, CI, the start check | V5 | `H` `!` | 2026-12-22, 1c5f23bae |
-| V7 | Jest off `next/jest` | V1 | `n` | 2026-12-22, the commit ending `(V7)` |
-| V8 | Rules and leftovers | V6, V7 | `n` | |
+| V7 | Jest off `next/jest` | V1 | `n` | 2026-12-22, c9831a942 |
+| V8 | Rules and leftovers | V6, V7 | `n` | 2026-12-22, the commit ending `(V8)` |
 
 ### Stage 3 — The Angular foundation
 
@@ -220,3 +220,6 @@ Opened by R0.2. One line for every change to `components/`, `hooks/`, `lib/hooks
 - 2026-12-22: V6 landed on the owner's word (1c5f23bae). R0.3 closed: `scripts/donor-src-c456013d8.tar.gz` is committed and `scripts/fetch-donor.sh` now checks it against its SHA-256 and extracts it into `.donor/apps/web/src/`, with no network. Only `apps/web/src` of the donor is available to a lane. Proved in a scratch folder: a fresh extraction matches the pinned checkout file for file, `--check` answers both ways, and a corrupted archive is refused.
 - 2026-12-22: the owner pushed `main` through R0.3 (4efcdff12). A1's session was asked to merge `main` again (pull request 784 conflicts with V6) and to run `scripts/fetch-donor.sh` as the archive's cloud proof.
 - 2026-12-22: V7 landed under the stage 2 instruction. Same counts before and after (36,249 unit, 609 integration); the coverage run completes. No version bump: nothing shipped changed. `npm run build` was not run locally with the new root `.swcrc`; CI's Build and Start check jobs cover it on the next push.
+- 2026-12-22: R0.3's cloud proof passed: in A1's cloud session `scripts/fetch-donor.sh` extracted the archive's 1,646 files into `.donor/apps/web/src/`. The session first had to remove the `.donor/` its failed network fetch had left, which the script will not overwrite.
+- 2026-12-22: V8 landed under the stage 2 instruction; stage 2 is finished. The coordinator undid the subagent's one comment edit under `packages/` and fixed one leftover phrase in the README. Found and not changed: `rules/api-and-security.md` and `rules/platform.md` disagree on whether NanoGPT's and Z.AI's image downloads still pass the address-check guard; `BACKGROUND_JOBS_CHILD.md` gives the handler count as 24 in one place and 18 in two.
+- 2026-12-22: A1's session merged `main` (through R0.3) into its branch (9414ad49d). The coordinator read its changes to the shared server files and found nothing to change. V7 and V8 conflict with it again (the Jest configs, `package.json`, the rules files), so it merges once more after the owner's push; the V4test proof follows that merge.

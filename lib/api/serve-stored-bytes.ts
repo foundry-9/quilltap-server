@@ -21,9 +21,9 @@
  * `@font-face`, `<video>` and `fetch()` ignore it, so an `attachment` file
  * still works everywhere the app embeds or fetches it.
  *
- * Note: a `Content-Security-Policy` set by `next.config.js` `headers()` for
- * the same path is applied first and Next.js does not replace it with the
- * route's value. The disposition and type rules above do not depend on CSP.
+ * Note: the server's default headers (`server/http/security-headers.ts`) are
+ * added only where a response has not set its own, so this door's policy is
+ * the one sent. The disposition and type rules above do not depend on CSP.
  *
  * @module api/serve-stored-bytes
  */

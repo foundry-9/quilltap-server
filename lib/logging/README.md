@@ -14,7 +14,7 @@ The logging system supports multiple output destinations (transports) and can be
 
 ```
 ┌─────────────────────────────────────┐
-│         Next.js Server              │
+│         Quilltap Server             │
 │                                     │
 │  ┌──────────────────────────────┐  │
 │  │    Logger (lib/logger.ts)    │  │

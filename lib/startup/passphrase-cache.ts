@@ -17,7 +17,7 @@
  * marginal risk is passphrase reuse across services, which is why locking
  * clears it and nothing ever writes it to disk or logs.
  *
- * Stored on `global` (the `dbkey.ts` pattern) to survive Next.js HMR reloads.
+ * Stored on `global` (the `dbkey.ts` pattern) to survive module reloads.
  * Dependency-free by design — this sits on the pepper startup path, which
  * must stay clear of `lib/env` / `lib/logger` / `lib/encryption` cycles.
  */

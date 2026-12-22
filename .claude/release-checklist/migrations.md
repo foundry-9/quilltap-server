@@ -152,7 +152,7 @@ The suites prove the schema on empty tables. Whether a migration is right about 
 - **Never the live instances, and never their only backup.** Work on a clone of the copy (`cp -c` on APFS), made before anything starts: a live instance prunes its backups while you work. The three databases must come from the same start; a main database beside an older mount index shows up as missing vaults, not as a migration bug.
 - **No outbound network.** An old database carries live API keys, queued jobs and scheduled work, and a start will try to run them. Start the server inside a sandbox that denies outbound connections except to localhost (`sandbox-exec` with a profile denying `network-outbound`), and expect embedding and provider failures in the log as noise.
 - Confirm the clone really is on the last release before the first start (`npx quilltap migrations pending --data-dir <clone>` lists the cycle's migrations, and `npx quilltap db backups` or `instance_settings.highest_app_version` names the release).
-- Run it as the [startup](startup.md) step runs its instance: its own port, its own launch entry, `preview_start`, never Bash, never port 3000. One `next dev` per checkout: not while another preview of this checkout is running.
+- Run it as the [startup](startup.md) step runs its instance: its own port, its own launch entry, `preview_start`, never Bash, never port 3000. One dev server per checkout (they share `.next/`): not while another preview of this checkout is running.
 - **Start it three times.** A migration that waits on a start-up task runs on the start after the task. After each start read the migration lines of the server log: every failure, deferral and warning is a finding.
 - After the third start:
   ```bash

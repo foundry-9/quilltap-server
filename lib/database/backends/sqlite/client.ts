@@ -29,7 +29,7 @@ export { applyMainForeignKeySetting } from './main-foreign-keys';
 // ============================================================================
 
 // HMR- and dual-bundle-safe singleton state. Module-local `let`s lose their
-// values when Turbopack/HMR reloads this file — and worse, when the same
+// values when the dev server re-runs this file — and worse, when the same
 // source compiles into more than one server bundle (e.g. the server's own
 // copy vs. Next's page bundles vs. the background-job dispatcher), each bundle
 // gets its own module-locals. The dispatcher's `getRawDatabase()` call site

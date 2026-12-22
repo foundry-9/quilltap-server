@@ -1,6 +1,6 @@
 # Background Jobs Child Process
 
-The background-job processor runs in a forked child process (`child_process.fork`), not on the main Next.js Node thread. This document describes the parent/child split, the IPC protocol, the per-job write batching, and the handler audit that shaped the proxy.
+The background-job processor runs in a forked child process (`child_process.fork`), not on the server's main thread. This document describes the parent/child split, the IPC protocol, the per-job write batching, and the handler audit that shaped the proxy.
 
 ## Why a child process
 
@@ -11,7 +11,7 @@ Moving the processor into a child process means the HTTP event loop is free rega
 ## Architecture
 
 ```
-┌─ main (HTTP + Next.js) ──────────────────────┐         ┌─ child (jobs) ───────────────────┐
+┌─ main (HTTP + pages) ────────────────────────┐         ┌─ child (jobs) ───────────────────┐
 │ - Encrypted RW connections (sole writer)     │         │ - Encrypted READONLY connections │
 │ - instance lock holder                       │         │ - vectorStoreManager (warm)      │
 │ - vectorStoreManager (warm, for chat reads)  │  ◄IPC►  │ - mount-chunk cache (warm)       │
@@ -308,7 +308,7 @@ The child itself loaded its own copy of the code when it was forked, which the s
 
 Both parent and child build their own per-character memory-index caches (`memoryIndex`, `lib/memory/index-store/`, loading `id, embedding, tier` from `memories`) and mount-chunk caches lazily. In the child, `memoryIndex` writes buffer like any repository write and update the child's own cache in place, so a job sees its own vectors. After the parent applies a batch whose writes change a character's vectors, tiers or rows (`VECTOR_STORE_WRITE_SHAPES`, `lib/background-jobs/host/vector-store-invalidation.ts`), it calls `memoryIndex.reload(X)` locally and posts `{ type: 'invalidate', target: 'vectorStore', key: characterId }` to the child, whose handler drops its copy. Stale reads on the child are bounded to the IPC round-trip (~ms).
 
-The mount-chunk cache (`lib/mount-index/mount-chunk-cache.ts`) has one door, `invalidateMountPoint(mountPointId)` (and `invalidateAll()` for every store). The repository methods that change a store's chunks call it themselves, in whichever process they run; it drops the entry locally and then tells the one registered listener. In the parent that listener is `forwardMountInvalidationToChild`, which `startDispatcher` (`lib/background-jobs/host/job-dispatcher.ts`) registers with `setMountChunkInvalidationListener`; it posts `{ type: 'invalidate', target: 'mountPoint', key }` to the child, where `key` is a mount point id or `'*'` (`ALL_MOUNT_POINTS`) for every store. The child's `handleInvalidate` (`lib/background-jobs/child/child-entry.ts`) calls `invalidateMountPoint` or `invalidateAll` there; no listener is registered in the child, so the drop stops. `dispatchInvalidations` does not handle the mount-chunk cache. While a write partition's `BEGIN IMMEDIATE … COMMIT` is open, forwards are held (`holdMountInvalidations`) and sent once the transaction has committed or rolled back: told earlier, the child would reload through its own connection and cache the rows it was asked to forget. The cache state is a `processSingleton`, so an invalidation made through one bundle's copy of the module reaches the cache every bundle reads.
+The mount-chunk cache (`lib/mount-index/mount-chunk-cache.ts`) has one door, `invalidateMountPoint(mountPointId)` (and `invalidateAll()` for every store). The repository methods that change a store's chunks call it themselves, in whichever process they run; it drops the entry locally and then tells the one registered listener. In the parent that listener is `forwardMountInvalidationToChild`, which `startDispatcher` (`lib/background-jobs/host/job-dispatcher.ts`) registers with `setMountChunkInvalidationListener`; it posts `{ type: 'invalidate', target: 'mountPoint', key }` to the child, where `key` is a mount point id or `'*'` (`ALL_MOUNT_POINTS`) for every store. The child's `handleInvalidate` (`lib/background-jobs/child/child-entry.ts`) calls `invalidateMountPoint` or `invalidateAll` there; no listener is registered in the child, so the drop stops. `dispatchInvalidations` does not handle the mount-chunk cache. While a write partition's `BEGIN IMMEDIATE … COMMIT` is open, forwards are held (`holdMountInvalidations`) and sent once the transaction has committed or rolled back: told earlier, the child would reload through its own connection and cache the rows it was asked to forget. The cache state is a `processSingleton`, so an invalidation made through one bundle's copy of the module reaches the cache every copy reads.
 
 ### Realtime hints ride the same moment
 

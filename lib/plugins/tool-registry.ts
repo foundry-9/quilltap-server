@@ -45,7 +45,7 @@ export interface ToolRegistryState extends BaseRegistryState {
 // ============================================================================
 
 // Extend globalThis type for our tool registry state
-// This ensures state persists across Next.js hot module reloads in development
+// This ensures state persists across dev-server module reloads
 declare global {
   var __quilltapToolRegistryState: ToolRegistryState | undefined;
 }

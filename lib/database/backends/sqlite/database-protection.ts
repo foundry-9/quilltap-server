@@ -32,8 +32,8 @@ import { getErrorMessage } from '@/lib/error-utils';
 // HMR-Safe Global State
 // ============================================================================
 
-// Each database's interval lives on globalThis so it survives Next.js hot
-// module replacement. The names are assigned directly by tests; never rename.
+// Each database's interval lives on globalThis so it survives a dev-server
+// module reload. The names are assigned directly by tests; never rename.
 declare global {
   var __quilltapCheckpointInterval: ReturnType<typeof setInterval> | undefined;
   var __quilltapMountIndexCheckpointInterval: ReturnType<typeof setInterval> | undefined;

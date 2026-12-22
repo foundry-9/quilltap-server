@@ -289,7 +289,7 @@ Provides database lifecycle protection functions for the main database. All func
 | `runShutdownCheckpoint(db)` | Shutdown | `wal_checkpoint(TRUNCATE)` | Merges WAL fully into main DB |
 | `runBackupCheckpoint(db)` | Before logical backup | `wal_checkpoint(PASSIVE)` | Ensures backup reads consistent data |
 
-The periodic checkpoint interval is stored on `globalThis.__quilltapCheckpointInterval` to survive Next.js hot module replacement. The interval calls `.unref()` so it doesn't prevent process exit.
+The periodic checkpoint interval is stored on `globalThis.__quilltapCheckpointInterval` to survive the development server re-evaluating the module. The interval calls `.unref()` so it doesn't prevent process exit.
 
 The checkpoints apply only in WAL mode (`SQLITE_WAL_MODE=true`). In the default single-file `truncate` journal there is no write-ahead log: no periodic interval is started, and the shutdown and pre-backup checkpoints are skipped with a debug line ("… WAL checkpoint skipped: not in WAL mode") instead of reporting a checkpoint that did nothing.
 

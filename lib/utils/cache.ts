@@ -18,8 +18,8 @@
  *   as a snapshot that is safe to delete from while walking.
  * - Undefined is "absent"; store null, not undefined, to remember a miss.
  * - The map is a process singleton under `cache.<name>`. A module-level `Map`
- *   is one per copy of the module, and Next.js evaluates a module once per
- *   server bundle (bug 235). `name` must be unique per cache; the options are
+ *   is one per copy of the module, and a process may evaluate a module
+ *   more than once (bug 235). `name` must be unique per cache; the options are
  *   the creating call's own.
  *
  * Pure and client-safe.

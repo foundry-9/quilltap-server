@@ -37,7 +37,7 @@ export interface PluginRegistryState extends BaseRegistryState {
 // ============================================================================
 
 // Extend globalThis type for our plugin registry state
-// This ensures state persists across Next.js hot module reloads in development
+// This ensures state persists across dev-server module reloads
 declare global {
   var __quilltapPluginRegistryState: PluginRegistryState | undefined;
 }

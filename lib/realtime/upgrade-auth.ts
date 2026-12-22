@@ -1,7 +1,7 @@
 /**
  * Shared WebSocket upgrade authentication
  *
- * A raw `upgrade` request never reaches Next's route pipeline, so none of the
+ * A raw `upgrade` request never reaches `handleRequest`, so none of the
  * usual middleware has looked at it by the time a handler gets a socket. Both
  * WebSocket handlers — the terminal PTY stream and the realtime invalidation
  * stream — gate on this one helper rather than each inventing its own check.

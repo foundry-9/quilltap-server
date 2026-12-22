@@ -13,7 +13,7 @@
  * responding-character-only and is resolved elsewhere (the tier resolver) — this
  * route must never feed into that path.
  *
- * Static sibling of `/api/v1/groups/[id]` — Next.js routes the static
+ * Static sibling of `/api/v1/groups/[id]` — the router matches the static
  * `scenarios` segment ahead of the dynamic `[id]`.
  */
 

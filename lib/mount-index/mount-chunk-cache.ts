@@ -17,8 +17,8 @@
  * keeps a cache of its own and no write it can see invalidates it). Nobody
  * else notifies the child about a store's chunks.
  *
- * The state is a process singleton: Next.js evaluates a module once per
- * bundle, and an invalidation made through the dispatcher's copy of this
+ * The state is a process singleton: a process may evaluate a module more
+ * than once, and an invalidation made through the dispatcher's copy of this
  * module has to reach the cache the routes read (bug 235).
  */
 

@@ -8,7 +8,7 @@ No subscriptions. No data harvested. No forgetting between sessions. No landlord
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Latest Stable](https://img.shields.io/github/v/release/foundry-9/quilltap-server?logo=github&label=stable&sort=semver&filter=!*dev*)](https://github.com/foundry-9/quilltap-server/releases/latest)
-[![This Version](https://img.shields.io/badge/version-5.0.0--dev.7-yellow.svg?logo=github)](package.json)
+[![This Version](https://img.shields.io/badge/version-5.0.0--dev.10-yellow.svg?logo=github)](package.json)
 [![Docker Hub](https://img.shields.io/docker/v/foundry9/quilltap?logo=docker&label=docker&sort=semver)](https://hub.docker.com/r/foundry9/quilltap)
 [![npm](https://img.shields.io/npm/v/quilltap?logo=npm)](https://www.npmjs.com/package/quilltap)
 [![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/fnTPEZDE4)
@@ -239,7 +239,7 @@ Themes are `.qtap-theme` bundles — JSON design tokens, CSS, fonts, and images;
 
 Quilltap was built to be extended. Plugins are npm packages built against [`@quilltap/plugin-sdk`](packages/plugin-sdk/README.md) (plugin contract 1), and they can provide **LLM providers**, **image providers**, **embedding providers**, **moderation providers**, **tools** the AI can use mid-conversation, **search providers**, **system prompt templates** and **API routes**. The `quilltap plugins create`, `validate` and `link` commands scaffold, check and load one while you work on it. (Themes are bundles, not plugins.)
 
-Quilltap is a single Next.js 16 application (App Router) serving both the UI and the API: React 19, TypeScript, Tailwind CSS 4 with a semantic `qt-*` class system for full theme overrideability, TanStack Query, Lexical, and the SVAR file manager on the front; Next.js API routes, encrypted SQLite (`better-sqlite3-multiple-ciphers`), and Zod on the back; GitHub Actions building multi-arch Docker images and the npm package from a single tag push.
+Quilltap is a single application: its own Node server (built with Vite) answers the API, and Next.js 16 (App Router) renders the UI. It uses React 19, TypeScript, Tailwind CSS 4 with a semantic `qt-*` class system for full theme overrideability, TanStack Query, Lexical, and the SVAR file manager on the front; web-standard API route handlers, encrypted SQLite (`better-sqlite3-multiple-ciphers`), and Zod on the back; GitHub Actions building multi-arch Docker images and the npm package from a single tag push.
 
 - [Development Guide](docs/developer/DEVELOPMENT.md) — local setup, testing, building
 - [API Reference](docs/developer/API.md)
