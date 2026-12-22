@@ -66,6 +66,11 @@ const READERS: Record<string, Reader> = {
     notShipped: 'folders of plugins an old instance kept beside the app, moved when they are there',
   },
   'migrations/state.ts': { uses: 1, reads: ['package.json'] },
+  'server/http/static.ts': {
+    uses: 1,
+    notShipped:
+      'web and dist/web: the Angular build, read only when QUILLTAP_UI=angular; the tree holds it from the cutover (v5-0-cutover.md §5.4, C4), and until then that start stops with a message',
+  },
   'server/load-env.ts': { uses: 1, notShipped: "the operator's own .env files, if any; the tree must hold none" },
   'server/main.ts': { uses: 1, reads: ['.next/required-server-files.json'] },
 }
