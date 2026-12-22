@@ -294,7 +294,7 @@ describe('charTypeaheadPlugin, the emoji profile', () => {
       h.seed('hello :smi');
       const first = h.menu()!.querySelector('[role="option"]')!;
       expect(first.querySelector('.qt-typeahead-option-glyph')!.textContent).toBe(SMI_ROWS[0].char);
-      expect(first.getAttribute('aria-label')).toBe(SMI_ROWS[0].name);
+      expect(first.querySelector('.qt-typeahead-option-label')!.textContent).toBe(SMI_ROWS[0].name);
       expect(first.querySelector('.qt-typeahead-option-detail')!.textContent).toBe(`:${SMI_ROWS[0].aliases[0]}:`);
     });
 
