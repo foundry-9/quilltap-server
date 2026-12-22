@@ -76,13 +76,13 @@ Stage 3 needs only V4. It may start as soon as stage 1 is done and run beside st
 | V5 | Vite: the spike, the dev runner, the production build | V4 | `!` | 2026-12-21, f7527179d |
 | V6 | The package: tarball, Docker, CI, the start check | V5 | `H` `!` | 2026-12-22, 1c5f23bae |
 | V7 | Jest off `next/jest` | V1 | `n` | 2026-12-22, c9831a942 |
-| V8 | Rules and leftovers | V6, V7 | `n` | 2026-12-22, the commit ending `(V8)` |
+| V8 | Rules and leftovers | V6, V7 | `n` | 2026-12-22, 13333ebe3 |
 
 ### Stage 3 — The Angular foundation
 
 | Row | What | Needs | Flags | Done |
 |---|---|---|---|---|
-| A1 | The project, serving, `QUILLTAP_UI` | V4, R0.3 | `n` | |
+| A1 | The project, serving, `QUILLTAP_UI` | V4, R0.3 | `n` | 2026-12-22, pull request 784 (a36c43548) |
 | A2 | Gates, `lanes.json`, the census | A1 | `n` | |
 | A3 | Data | A1 | `n` | |
 | A4 | Primitives, dialogs and feedback | A2, A3 | `n` | |
@@ -223,3 +223,8 @@ Opened by R0.2. One line for every change to `components/`, `hooks/`, `lib/hooks
 - 2026-12-22: R0.3's cloud proof passed: in A1's cloud session `scripts/fetch-donor.sh` extracted the archive's 1,646 files into `.donor/apps/web/src/`. The session first had to remove the `.donor/` its failed network fetch had left, which the script will not overwrite.
 - 2026-12-22: V8 landed under the stage 2 instruction; stage 2 is finished. The coordinator undid the subagent's one comment edit under `packages/` and fixed one leftover phrase in the README. Found and not changed: `rules/api-and-security.md` and `rules/platform.md` disagree on whether NanoGPT's and Z.AI's image downloads still pass the address-check guard; `BACKGROUND_JOBS_CHILD.md` gives the handler count as 24 in one place and 18 in two.
 - 2026-12-22: A1's session merged `main` (through R0.3) into its branch (9414ad49d). The coordinator read its changes to the shared server files and found nothing to change. V7 and V8 conflict with it again (the Jest configs, `package.json`, the rules files), so it merges once more after the owner's push; the V4test proof follows that merge.
+- 2026-12-22: the coordinator's check of pull request 784 at 9414ad49d, in a scratch worktree (since removed): CI green, the Start check included; the shared server files read; `npm run test:web` (5 tests) and `npm run build:web` pass; a production start on V4test with `QUILLTAP_UI=angular` serves the shell with the tightened policy, deep links fall back to the page, traversal attempts get 400 or 404, the API and the origin gate answer as before; unset, the React app loads and a chat turn streams. Found: the Angular CLI refuses Node below 24.15.0, and the repository still says Node 24.0.0 or later (`engines`, `DEVELOPMENT.md`); sent back to the lane. Not run: the development pair (`ng serve` behind `npm run dev`), deferred to the checkout after the merge.
+- 2026-12-22: the owner pushed `main` through V8 (13333ebe3); A1's session was asked to merge it and to raise the Node minimum to 24.15.0.
+- 2026-12-22: stage 3 checkpoint. As written: `inject…` read functions in `web/src/app/data/`, pure logic moves to `lib/` first, the not-ported pane, ProseMirror with Prism for code, the recorder pins the editor only, end-to-end specs must pass on React. The rows run in cloud sessions, one pull request each; A2 and A3 start side by side once pull request 784 is merged, and A6 and A7 may run side by side.
+- 2026-12-22: pull request 784 at 8697bef07: `main` (V7, V8) merged in and the Node floor raised to 24.15.0 (root `engines`, README, DEVELOPMENT.md; `packages/quilltap` keeps its own floor). The coordinator read both new commits: the Jest configs are `main`'s plus the two `web/` ignore lines, and nothing else outside A1's files changed. CI green. Put to the owner to merge.
+- 2026-12-22: the owner merged pull request 784 (a36c43548); A1 is done. In the owner's checkout, on V4test: `npm run dev:web` beside `QUILLTAP_UI=angular npm run dev` (launch entries `quilltap-ng-serve` and `quilltap-v4test-angular`, the first on Node 24.19.0 from nvm because the default Node is below Angular's floor) serves the shell with its policy, deep links fall back, and a saved edit to `web/src/app/app.ts` shows without a manual reload. A2 and A3 started in cloud sessions.
