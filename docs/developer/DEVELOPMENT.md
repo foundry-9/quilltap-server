@@ -169,7 +169,7 @@ quilltap/
 
 ### Prerequisites
 
-- **Node.js 24+** (LTS)
+- **Node.js 24.15 or later** (LTS). The floor is the Angular CLI's (`@angular/cli` 22 wants `^22.22.3 || ^24.15.0 || >=26.0.0`): on an older 24, `npm run build:web`, `npm run dev:web` and `npm run test:web` stop with exit code 3 before they do anything. `engines.node` in the root `package.json` says the same.
 - **SQLite with ChaCha20-Poly1305 encryption** (automatic with better-sqlite3-multiple-ciphers, from SQLite3 Multiple Ciphers) — note that the standard `sqlite3` CLI cannot open Quilltap's encrypted database files; use `npx quilltap db` for direct database access
 - **File storage**: Local filesystem
 

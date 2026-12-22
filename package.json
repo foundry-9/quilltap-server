@@ -9,7 +9,7 @@
   },
   "description": "Self-hosted AI workspace for writers, worldbuilders, and roleplayers",
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=24.15.0"
   },
   "license": "MIT",
   "repository": {

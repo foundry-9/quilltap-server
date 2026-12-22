@@ -134,7 +134,7 @@ npm run dev        # Development mode with hot reload
 npm run build && npm run start   # Production build
 ```
 
-Requires **Node.js 24+** and **git** (on Linux, glibc 2.35 or newer for the encrypted-SQLite driver). See the [Development Guide](docs/developer/DEVELOPMENT.md) for building Docker images from source.
+Requires **Node.js 24.15+** and **git** (on Linux, glibc 2.35 or newer for the encrypted-SQLite driver). See the [Development Guide](docs/developer/DEVELOPMENT.md) for building Docker images from source.
 
 ### Your First Ten Minutes
 
