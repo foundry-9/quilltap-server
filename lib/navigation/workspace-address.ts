@@ -291,3 +291,27 @@ export function findStandaloneDocumentTab(
   }
   return null
 }
+
+// ---------------------------------------------------------------------------
+// What the address's one reader and writer asks of the window (moved from
+// `components/workspace/WorkspaceAddress.tsx` so the Angular workspace's
+// address binding shares it: 5.0 port, A6)
+// ---------------------------------------------------------------------------
+
+/** How long a Back/Forward mark waits for the router to commit its URL. */
+export const TRAVERSAL_MARK_MAX_AGE_MS = 2000
+
+/** The current address, as the writer compares it. */
+export function currentWorkspaceAddress(): string {
+  return window.location.pathname + window.location.search
+}
+
+/**
+ * Whether this document was itself loaded by Back or Forward at the address
+ * it shows now (not a later in-app navigation back to the workspace).
+ */
+export function documentLoadedByTraversal(): boolean {
+  if (typeof performance === 'undefined' || typeof performance.getEntriesByType !== 'function') return false
+  const entry = performance.getEntriesByType('navigation')[0] as (PerformanceEntry & { type?: string }) | undefined
+  return entry?.type === 'back_forward' && entry.name === window.location.href
+}
