@@ -24,60 +24,23 @@
 
 import { useCallback } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import type { ProviderCapability } from '@/lib/schemas/provider-kind'
-import type { ModelListSource, ProbeParameters, ProviderModelList } from '@/lib/plugins/provider-door'
+import type { ModelListSource } from '@/lib/plugins/provider-door'
+// The two requests and their types live in `lib/ui/provider-models.ts`, which
+// the Angular app shares (5.0 port, spec 2 §5.4).
+import {
+  requestProviderModels,
+  requestProviderProbe,
+  type ProviderModelsTarget,
+  type ProviderModelsResponse,
+  type ProviderProbeInput,
+  type ProviderProbeResponse,
+} from '@/lib/ui/provider-models'
 
 export type { ProviderCapability, ModelListSource }
-
-/** Which provider to list, with which stored key and address. */
-export interface ProviderModelsTarget {
-  provider: string
-  apiKeyId?: string | null
-  baseUrl?: string | null
-  /** Image and embedding: where the list comes from (default `auto`). */
-  source?: ModelListSource
-}
-
-/**
- * A list as `POST /api/v1/models` answers it. A chat list carries only
- * `provider`, `models`, `modelsWithInfo` and `count`.
- */
-export type ProviderModelsResponse = Omit<ProviderModelList, 'source'> & {
-  source?: ProviderModelList['source']
-}
-
-/** What a probe sends. */
-export interface ProviderProbeInput {
-  provider: string
-  apiKeyId?: string | null
-  /** A key that has not been stored; used instead of `apiKeyId`, never stored. */
-  apiKey?: string
-  baseUrl?: string | null
-  modelName?: string | null
-  parameters?: ProbeParameters
-  dimensions?: number | null
-}
-
-/**
- * A probe's answer when the provider was asked: `ok` says whether it passed.
- * A refused request (a key that does not exist or was saved for another
- * provider, a missing key or address) is an error carrying the reason.
- */
-export interface ProviderProbeResponse {
-  ok: boolean
-  capability: ProviderCapability
-  provider: string
-  message?: string
-  error?: string
-  modelName?: string
-  responsePreview?: string
-  modelCount?: number
-  dimensions?: number
-}
-
-const JSON_HEADERS = { 'Content-Type': 'application/json' }
+export { requestProviderModels, requestProviderProbe }
+export type { ProviderModelsTarget, ProviderModelsResponse, ProviderProbeInput, ProviderProbeResponse }
 
 function listKey(capability: ProviderCapability, target: ProviderModelsTarget) {
   return queryKeys.providerModels.list(
@@ -87,49 +50,6 @@ function listKey(capability: ProviderCapability, target: ProviderModelsTarget) {
     target.baseUrl || null,
     target.source ?? 'auto',
   )
-}
-
-/** Ask for a provider's model list. Throws `ApiFetchError` on a refusal. */
-export function requestProviderModels(
-  capability: ProviderCapability,
-  target: ProviderModelsTarget,
-  signal?: AbortSignal,
-): Promise<ProviderModelsResponse> {
-  return apiFetch<ProviderModelsResponse>('/api/v1/models', {
-    method: 'POST',
-    headers: JSON_HEADERS,
-    body: JSON.stringify({
-      capability,
-      provider: target.provider,
-      apiKeyId: target.apiKeyId || undefined,
-      baseUrl: target.baseUrl || undefined,
-      ...(target.source ? { source: target.source } : {}),
-    }),
-    signal,
-  })
-}
-
-/** Probe a provider. Throws `ApiFetchError` on a refusal. */
-export function requestProviderProbe(
-  capability: ProviderCapability,
-  input: ProviderProbeInput,
-  signal?: AbortSignal,
-): Promise<ProviderProbeResponse> {
-  return apiFetch<ProviderProbeResponse>('/api/v1/models?action=probe', {
-    method: 'POST',
-    headers: JSON_HEADERS,
-    body: JSON.stringify({
-      capability,
-      provider: input.provider,
-      apiKeyId: input.apiKeyId || undefined,
-      apiKey: input.apiKey || undefined,
-      baseUrl: input.baseUrl || undefined,
-      ...(input.modelName ? { modelName: input.modelName } : {}),
-      ...(input.parameters ? { parameters: input.parameters } : {}),
-      ...(input.dimensions ? { dimensions: input.dimensions } : {}),
-    }),
-    signal,
-  })
 }
 
 /**

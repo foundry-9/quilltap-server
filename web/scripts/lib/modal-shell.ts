@@ -30,7 +30,16 @@ import { allElements, classesOf, readAngularFile, type MarkupElement } from './t
 export const SHELL_SELECTORS = ['qt-modal', 'qt-wizard-modal'] as const
 
 /** Files allowed to draw a full-screen overlay without the shell, each with its reason. */
-export const OVERLAY_ALLOWLIST = new Map<string, string>([])
+export const OVERLAY_ALLOWLIST = new Map<string, string>([
+  [
+    'web/src/app/startup/instance-lock-gate.ts',
+    'a blocked state of the whole window, not a dialog: another Quilltap holds the database, there is nothing to dismiss and nothing behind it to return to (React allowlists its twin for the same reason)',
+  ],
+  [
+    'web/src/app/startup/version-guard-gate.ts',
+    'a blocked state of the whole window, not a dialog: this Quilltap is older than the database, there is nothing to dismiss and nothing behind it to return to (React allowlists its twin for the same reason)',
+  ],
+])
 
 /** Files allowed to name `document.body`, each with the reason it belongs to the whole window. */
 export const BODY_ALLOWLIST = new Map<string, string>([

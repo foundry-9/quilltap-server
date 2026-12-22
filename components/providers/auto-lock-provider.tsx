@@ -3,49 +3,24 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
 import { useUnlockStateQuery } from '@/lib/hooks/use-instance-ready';
 import { showWarningToast } from '@/lib/toast';
+import {
+  AUTOLOCK_ACTIVITY_CHANNEL,
+  AUTOLOCK_ACTIVITY_STORAGE_KEY,
+  AUTOLOCK_RETURN_KEY,
+  AUTOLOCK_WARNING,
+  WARNING_TOAST_MS,
+  readSharedActivity,
+  writeSharedActivity,
+} from '@/lib/ui/startup/auto-lock';
 
 interface LockConfig {
   hasUserPassphrase: boolean;
   autoLockMinutes: number | null;
 }
 
-/** How long the idle warning stays up. */
-const WARNING_TOAST_MS = 30000;
-
-/**
- * Where tabs share their latest activity. The lock is instance-wide, so the
- * idle clock must be too: a background tab left alone must not lock the
- * instance while the user works in another tab.
- */
-export const AUTOLOCK_ACTIVITY_STORAGE_KEY = 'quilltap-autolock-last-activity';
-export const AUTOLOCK_ACTIVITY_CHANNEL = 'quilltap-autolock';
-
-/** The latest activity another tab recorded in storage, or 0. */
-function readSharedActivity(): number {
-  try {
-    const raw = window.localStorage.getItem(AUTOLOCK_ACTIVITY_STORAGE_KEY);
-    const value = raw ? Number(raw) : 0;
-    return Number.isFinite(value) ? value : 0;
-  } catch {
-    return 0;
-  }
-}
-
-/** Record this tab's activity where the other tabs read it. */
-function writeSharedActivity(at: number, channel: BroadcastChannel | null): void {
-  try {
-    if (readSharedActivity() < at) {
-      window.localStorage.setItem(AUTOLOCK_ACTIVITY_STORAGE_KEY, String(at));
-    }
-  } catch {
-    // Storage unavailable (private mode, quota); the channel still carries it.
-  }
-  try {
-    channel?.postMessage({ type: 'activity', at });
-  } catch {
-    // A closed channel; storage still carries it.
-  }
-}
+// The shared activity clock, its keys and the timings live in
+// `lib/ui/startup/auto-lock.ts`, which the Angular app shares (5.0 port).
+export { AUTOLOCK_ACTIVITY_STORAGE_KEY, AUTOLOCK_ACTIVITY_CHANNEL };
 
 /**
  * AutoLockProvider
@@ -108,7 +83,7 @@ export function AutoLockProvider() {
 
     // Save current location for return after unlock
     const returnPath = window.location.pathname + window.location.search;
-    sessionStorage.setItem('quilltap-autolock-return', returnPath);
+    sessionStorage.setItem(AUTOLOCK_RETURN_KEY, returnPath);
 
     try {
       await fetch('/api/v1/system/unlock?action=lock', {
@@ -130,10 +105,7 @@ export function AutoLockProvider() {
   const showIdleWarning = useCallback(() => {
     if (warningShownRef.current) return;
     warningShownRef.current = true;
-    showWarningToast(
-      'Auto-Lock Warning: Quilltap will lock in approximately one minute due to inactivity. Move the mouse or press a key to remain.',
-      WARNING_TOAST_MS,
-    );
+    showWarningToast(AUTOLOCK_WARNING, WARNING_TOAST_MS);
   }, []);
 
   useEffect(() => {

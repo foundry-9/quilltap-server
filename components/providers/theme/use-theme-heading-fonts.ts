@@ -13,36 +13,11 @@
 
 import { useEffect, useMemo } from 'react'
 import type { ThemeSummary } from './types'
+// The rules and the style element's id live in `lib/ui/theme/heading-fonts.ts`,
+// which the Angular app shares (5.0 port).
+import { HEADING_FONTS_STYLE_ID as STYLE_ID, headingFontFacesCss } from '@/lib/ui/theme/heading-fonts'
 
-const STYLE_ID = 'theme-preview-fonts'
-
-function fontFormat(url: string): string {
-  const pathname = url.split('?')[0].toLowerCase()
-  if (pathname.endsWith('.woff2')) return 'woff2'
-  if (pathname.endsWith('.ttf')) return 'truetype'
-  if (pathname.endsWith('.otf')) return 'opentype'
-  return 'woff'
-}
-
-/** Escape a value for a single-quoted CSS string. */
-function cssQuoted(value: string): string {
-  return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/[\n\r]/g, ' ')}'`
-}
-
-/** The @font-face rules for the given themes' bundle heading fonts. */
-export function headingFontFacesCss(themes: readonly (ThemeSummary | null | undefined)[]): string {
-  const seen = new Set<string>()
-  const rules: string[] = []
-  for (const theme of themes) {
-    const font = theme?.headingFont
-    if (!font?.url || seen.has(font.family)) continue
-    seen.add(font.family)
-    rules.push(
-      `@font-face { font-family: ${cssQuoted(font.family)}; src: url(${cssQuoted(font.url)}) format('${fontFormat(font.url)}'); font-display: swap; }`
-    )
-  }
-  return rules.join('\n')
-}
+export { headingFontFacesCss }
 
 /** Inject the heading fonts of `themes` while the caller is mounted. */
 export function useThemeHeadingFonts(themes: readonly (ThemeSummary | null | undefined)[]): void {

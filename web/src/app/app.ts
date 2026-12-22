@@ -7,6 +7,7 @@ import { queryKeys } from '@/lib/query/keys';
 
 import { injectCharactersList } from './data/characters-list';
 import { injectInstanceReady } from './data/instance-ready';
+import { StartupGate } from './startup/startup-gate';
 import { PrimitivesGallery } from './ui/gallery/primitives-gallery';
 import { ToastRegion } from './ui/toast-region';
 
@@ -25,19 +26,24 @@ const byName = (rows: ShellCharacter[]) => [...rows].sort((a, b) => a.name.local
  * the realtime socket. Phase A4: it mounts the one toast region, and with
  * `?gallery` in the address it shows the primitives gallery in place of the
  * roll (a development page; the workspace replaces this switch and cutover
- * deletes the gallery). The start-up gate (A5) and the workspace (A6) replace
- * its template.
+ * deletes the gallery). Phase A5: everything but the gallery and the toast
+ * region sits behind the start-up gate (`qt-startup-gate`), which shows set-up,
+ * unlock or the start-up screen in its place until the instance is open; the
+ * template it is handed is not created before then. The workspace (A6)
+ * replaces what is inside the gate.
  */
 @Component({
   selector: 'qt-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PrimitivesGallery, ToastRegion],
+  imports: [PrimitivesGallery, StartupGate, ToastRegion],
   template: `
     @if (gallery) {
       @defer {
         <qt-primitives-gallery />
       }
     } @else {
+    <qt-startup-gate>
+    <ng-template>
     <main class="qt-page-container">
       <h1 class="qt-heading-1">Quilltap</h1>
       @if (status.isPending()) {
@@ -67,6 +73,8 @@ const byName = (rows: ShellCharacter[]) => [...rows].sort((a, b) => a.name.local
         }
       </section>
     </main>
+    </ng-template>
+    </qt-startup-gate>
     }
     <qt-toast-region />
   `,
