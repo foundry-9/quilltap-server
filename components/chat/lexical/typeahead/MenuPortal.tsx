@@ -137,7 +137,6 @@ export function MenuPortal({
             id={typeaheadOptionId(listboxId, index)}
             role="option"
             aria-selected={index === selectedIndex}
-            aria-label={row.label}
             className={
               index === selectedIndex
                 ? 'qt-typeahead-option qt-typeahead-option-active'

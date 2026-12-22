@@ -44,20 +44,10 @@ const NOT_IN_JSDOM: Record<string, { enabled: false }> = {
 const KNOWN: readonly { pass: string; rule: string; target: RegExp; reason: string }[] = [
   {
     pass: 'typeahead menu open',
-    rule: 'label-content-name-mismatch',
-    target: /^#qt-emoji-field-\d+-emoji-listbox-option-\d+$/,
-    reason:
-      'WCAG 2.5.3: a typeahead option is named by `aria-label` with its label alone, while it also shows its detail (the ' +
-      'shortcode), so the visible text is longer than the name. This is React\'s DOM contract ' +
-      '(`components/chat/lexical/typeahead/MenuPortal.tsx`, `aria-label={row.label}`), which the port keeps; the fix is ' +
-      'to drop the `aria-label` in both UIs together.',
-  },
-  {
-    pass: 'typeahead menu open',
     rule: 'region',
-    target: /^\.qt-emoji-field-anchor$/,
+    target: /^#qt-emoji-field-\d+-emoji-listbox-option-\d+ > \.qt-typeahead-option-(label|detail)$/,
     reason:
-      'Best practice, not WCAG: the menu is drawn in an anchor on the window so that no scrolling ancestor clips it, ' +
+      'Best practice, not WCAG (reported on each option\'s text): the menu is drawn in an anchor on the window so that no scrolling ancestor clips it, ' +
       'which puts it outside the page\'s landmarks. The field owns it through `aria-controls`. React places it the same way.',
   },
 ];

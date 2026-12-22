@@ -233,7 +233,7 @@ describe('qt-settings-card', () => {
     expect(sameClasses(status, 'p-2 rounded text-sm qt-alert-success')).toBe(true);
     expect(status.textContent).toContain('Connection successful');
     const details = status.querySelector('span') as HTMLElement;
-    expect(sameClasses(details, 'ml-2 text-xs opacity-75')).toBe(true);
+    expect(sameClasses(details, 'ml-2 text-xs')).toBe(true);
     expect(details.textContent).toBe('(45ms)');
 
     for (const [variant, hook] of [['error', 'qt-alert-error'], ['warning', 'qt-alert-warning'], ['info', 'qt-alert-info']] as const) {

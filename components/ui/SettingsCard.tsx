@@ -351,7 +351,7 @@ export function SettingsCard({
         <div className={`p-2 rounded text-sm ${getStatusClass(statusMessage.variant)}`}>
           {statusMessage.text}
           {statusMessage.details && (
-            <span className="ml-2 text-xs opacity-75">({statusMessage.details})</span>
+            <span className="ml-2 text-xs">({statusMessage.details})</span>
           )}
         </div>
       )}
