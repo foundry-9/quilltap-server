@@ -95,6 +95,10 @@ function generatedLayerBlocks() {
                 group: ['@/app', '@/app/**'],
                 message: `Only app/ imports app/ (architecture/layers.json; the gate is ${LAYER_GATE}). Move the shared code to components/ or lib/.`,
               },
+              {
+                group: ['@/web', '@/web/**', '@web/**'],
+                message: 'Only web/ (the Angular app) imports web/ (architecture/layers.json; the gate is __tests__/unit/architecture/layering.test.ts). Shared code goes in lib/.',
+              },
               ...SDK_DOOR_PATTERNS,
             ],
           },
@@ -161,6 +165,8 @@ const angularBlocks = [
   {
     name: 'quilltap/web: angular-eslint',
     files: ['web/**/*.ts'],
+    // The gates under web/scripts/ are Node scripts, not part of the app.
+    ignores: ['web/scripts/**'],
     extends: [...angular.configs.tsRecommended],
     processor: angular.processInlineTemplates,
     rules: {

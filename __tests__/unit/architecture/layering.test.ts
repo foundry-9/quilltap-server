@@ -2,13 +2,15 @@
  * The layer ratchet (docs/developer/features/complete/refactor-4-17-layering.md §5.1–5.2;
  * "Layers" in docs/developer/rules/platform.md).
  *
- * `architecture/layers.json` puts every file of `lib/`, `app/`, `components/`
- * and `hooks/` in one of six layers: core → data → domain → orchestration →
+ * `architecture/layers.json` puts every file of `lib/`, `app/`, `components/`,
+ * `hooks/` and `web/` in one of six layers: core → data → domain → orchestration →
  * api → ui. Two rules hold for every import, whether static, `export … from`,
  * type-only, lazy `import()` or `require`:
  *
  *  1. it may not point to a higher layer;
- *  2. nothing outside `app/` imports from `app/`.
+ *  2. nothing outside `app/` imports from `app/`;
+ *  3. nothing outside `web/` (the Angular app; 5.0 port, spec 2 §5.8), a root
+ *     in the ui layer, imports from `web/`. There is no baseline for this one.
  *
  * `architecture/baseline.json` lists the debts measured when the ratchet
  * landed. It may only lose entries: a new debt fails here, and so does an entry
@@ -17,7 +19,7 @@
  * `__tests__/helpers/import-graph.ts`.
  */
 
-import { buildImportGraph, type ImportGraph, parseImports } from '../../helpers/import-graph'
+import { buildImportGraph, type ImportGraph, parseImports, resolveSpecifier } from '../../helpers/import-graph'
 import {
   type Baseline,
   edgeKey,
@@ -150,6 +152,43 @@ describe('app/ is a leaf', () => {
       .filter((e) => !present.has(edgeKey(e)))
       .map((e) => `delete this line from "appLeaf" in architecture/baseline.json: ${JSON.stringify(e)}`)
     expect(stale).toEqual([])
+  })
+})
+
+describe('web/ is a leaf', () => {
+  it('the Angular app is in the graph, in the ui layer', () => {
+    expect(graph.files).toContain('web/src/app/app.ts')
+    expect(layerResolver(map).layerOf('web/src/app/app.ts')).toBe('ui')
+    expect(graph.edges.some((e) => e.from === 'web/src/app/app.ts' && e.to === 'lib/query/keys.ts')).toBe(true)
+  })
+
+  it('has no import of web/ from outside web/', () => {
+    expect(measured.webLeaf.map((e) => `${site(e)} imports ${e.to}; only web/ may import web/`)).toEqual([])
+  })
+
+  it('catches a planted import of web/, by either spelling, and lets web/ import itself and lib/', () => {
+    const files = {
+      'lib/utils/planted-reader.ts': "import { x } from '@/web/src/app/planted/thing'\nexport const y = x\n",
+      'components/planted/Card.tsx': "import { x } from '@web/planted/thing'\nexport const z = x\n",
+      'web/src/app/planted/thing.ts': "import { keys } from '@/lib/utils/planted-keys'\nexport const x = keys\n",
+      'web/src/app/planted/view.ts': "import { x } from './thing'\nimport { x as again } from '@web/planted/thing'\nexport const v = [x, again]\n",
+      'lib/utils/planted-keys.ts': 'export const keys = 1\n',
+    }
+    const known = new Set(Object.keys(files))
+    const planted: ImportGraph = { files: [...known], allFiles: [...known], edges: [] }
+    for (const [from, text] of Object.entries(files)) {
+      for (const found of parseImports(from, text)) {
+        const to = resolveSpecifier(found.spec, from, known)
+        if (to !== null) planted.edges.push({ from, to, kind: found.kind, line: found.line })
+      }
+    }
+    const result = measure(map, planted)
+    expect(result.webLeaf).toEqual([
+      { from: 'components/planted/Card.tsx', to: 'web/src/app/planted/thing.ts' },
+      { from: 'lib/utils/planted-reader.ts', to: 'web/src/app/planted/thing.ts' },
+    ])
+    // lib/ may not import the ui layer either, so the layer rule fails the first of them as well.
+    expect(result.layer.map(edgeKey)).toEqual(['lib/utils/planted-reader.ts -> web/src/app/planted/thing.ts'])
   })
 })
 

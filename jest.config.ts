@@ -66,9 +66,10 @@ const shared: Config = {
     '^jose$': '<rootDir>/__mocks__/jose.ts',
   },
   // Lexical went ESM-only in 0.51, and fontkit and five of its dependencies
-  // in fontkit 3; all must be transformed.
+  // in fontkit 3; all must be transformed. So must @angular/compiler, whose
+  // template parser the Angular gates' self-tests call (__tests__/unit/web-gates/).
   transformIgnorePatterns: [
-    'node_modules/(?!(jose|lexical|@lexical/[^/]+|@preact/signals-core|fontkit|restructure|unicode-trie|unicode-properties|dfa|brotli)/)',
+    'node_modules/(?!(@angular/compiler|jose|lexical|@lexical/[^/]+|@preact/signals-core|fontkit|restructure|unicode-trie|unicode-properties|dfa|brotli)/)',
   ],
   testPathIgnorePatterns: [
     '/node_modules/',

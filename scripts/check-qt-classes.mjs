@@ -30,6 +30,16 @@
  *     A marker that is no longer written, or has since been defined or
  *     catalogued, fails too, so the list cannot rot.
  *
+ * THE ANGULAR APP (5.0 port, spec 2 §5.8). All three rules hold for `web/src/`
+ * as they do for the React markup, against the same shared CSS: a class is a
+ * class whether a template writes `class="qt-x"`, `[class.qt-x]` or an
+ * `[ngClass]` key. A marker counts as written when either UI writes it.
+ * A component's or directive's selector is prefixed `qt-` too (`qt-modal`,
+ * `[qtShortcut]`), and is an element or attribute name, not a class: rule 3
+ * leaves alone every name some Angular selector declares.
+ * `--also <file>` (repeatable) reads one more file as if it were Angular
+ * markup; the gate's self-test plants a violation with it.
+ *
  * SCOPE. Rules 1 and 2 cover the four *utility* families — `qt-bg-`,
  * `qt-text-`, `qt-border-`, `qt-shadow-` — plus any `qt-*` token carrying a
  * variant prefix, whatever its family, across the repo's source. Rule 3 covers
@@ -50,6 +60,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { HOOK_CATALOGUE } from '../lib/themes/hooks/index.ts'
 import { catalogueClassNames } from '../lib/themes/hooks/lint.ts'
+import { allElements, readAngularFile } from '../web/scripts/lib/templates.ts'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -121,6 +132,26 @@ const BARE = /(?<![\w:/-])(qt-[a-z0-9]+(?:--?[a-z0-9]+)*)(-?\$\{|-\*|-(?![a-z0-9
 /** `::highlight(qt-…)` names are defined by CSS too. */
 const HIGHLIGHT = /::highlight\((qt-[a-z0-9-]+)\)/g
 
+/** Roots whose markup rule 3 reads: the React UI and, until cutover, the Angular app beside it. */
+const MARKUP_ROOTS = ['app', 'components', 'web/src']
+
+/** `--also <file>`: extra files read as markup, by absolute or working-directory path. */
+function alsoFiles() {
+  const out = []
+  for (let i = 2; i < process.argv.length; i++) {
+    if (process.argv[i] === '--also' && process.argv[i + 1]) out.push(path.resolve(process.argv[++i]))
+  }
+  return out
+}
+
+/** The files of `list` as `{ label, source }`, then the `--also` files. */
+function withAlso(list) {
+  return [
+    ...list.map((file) => ({ label: file, source: readFileSync(path.join(REPO_ROOT, file), 'utf8') })),
+    ...alsoFiles().map((file) => ({ label: file, source: readFileSync(file, 'utf8') })),
+  ]
+}
+
 function tracked(globs) {
   // A tracked file deleted in the working tree (not yet committed) is gone.
   return execFileSync('git', ['ls-files', ...globs], { cwd: REPO_ROOT, encoding: 'utf8' })
@@ -144,9 +175,8 @@ function definedClasses() {
 /** Every guarded `qt-*` token the app's markup reaches for, with its sites. */
 function usedClasses() {
   const used = new Map()
-  for (const file of tracked(SOURCE_GLOBS)) {
-    if (SKIPPED_PREFIXES.some((p) => file.startsWith(p))) continue
-    const source = readFileSync(path.join(REPO_ROOT, file), 'utf8')
+  const sources = tracked(SOURCE_GLOBS).filter((file) => !SKIPPED_PREFIXES.some((p) => file.startsWith(p)))
+  for (const { label: file, source } of withAlso(sources)) {
     source.split('\n').forEach((line, i) => {
       if (line.includes('qt-class-exception')) return
       // `--qt-foo` is a custom property, not a class.
@@ -164,14 +194,29 @@ function usedClasses() {
 /** Rule 3: every bare `qt-*` class in app markup, with its sites. */
 function bareClasses() {
   const used = new Map()
-  for (const file of tracked(['app', 'components'])) {
-    if (!/\.(tsx?|jsx)$/.test(file)) continue
-    if (/(^|\/)__tests__\//.test(file) || /\.(test|spec|stories)\.[jt]sx?$/.test(file)) continue
-    const source = readFileSync(path.join(REPO_ROOT, file), 'utf8')
+  const markup = withAlso(
+    tracked(MARKUP_ROOTS)
+      .filter((file) => /\.(tsx?|jsx)$/.test(file))
+      .filter((file) => !/(^|\/)__tests__\//.test(file) && !/\.(test|spec|stories)\.[jt]sx?$/.test(file)),
+  )
+  // Angular names that are not classes: a selector (an element or attribute
+  // name), and an element's id, which `for` and `aria-labelledby` then repeat.
+  const selectors = new Set()
+  for (const { label, source } of markup) {
+    if (!source.includes('@Component') && !source.includes('@Directive')) continue
+    for (const unit of readAngularFile(label, source).units) {
+      for (const name of (unit.selector ?? '').match(/qt-[a-z0-9-]+/g) ?? []) selectors.add(name)
+      for (const element of allElements(unit)) {
+        for (const name of (element.attrs.id ?? '').match(/qt-[a-z0-9-]+/g) ?? []) selectors.add(name)
+      }
+    }
+  }
+  for (const { label: file, source } of markup) {
     source.split('\n').forEach((line, i) => {
       if (line.includes('qt-class-exception')) return
       for (const match of line.replaceAll(/--qt-[a-z0-9-]+/g, '').matchAll(BARE)) {
         if (match[2]) continue // a prefix: qt-foo-${…}, qt-foo-*, qt-foo- at a line end
+        if (selectors.has(match[1])) continue
         if (!used.has(match[1])) used.set(match[1], [])
         used.get(match[1]).push(`${file}:${i + 1}`)
       }

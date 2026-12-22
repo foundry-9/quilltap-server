@@ -4,8 +4,8 @@
  * The server answers an undeclared action with a 400 (`checkDeclaredAction`,
  * `lib/api/contract/check.ts`), so a client URL whose action the registry does
  * not know is a request that can only fail. This reads every literal
- * `/api/v1/…?action=<name>` in the web client, `lib/`, the plugins and the
- * CLI, maps its path to a registry route (`matchRoute`, each `${…}` segment
+ * `/api/v1/…?action=<name>` in the web client (React, and the Angular app in
+ * `web/src/`: 5.0 port, spec 2 §5.8), `lib/`, the plugins and the CLI, maps its path to a registry route (`matchRoute`, each `${…}` segment
  * filled with `x`), and checks the name is declared on one of that route's
  * verbs. A URL whose action name is a template, whole or in part (`action=${action}`,
  * `action=tasks-queue-${verb}`), is
@@ -19,7 +19,7 @@ import { readSourceFiles, stripComments } from '../../../../helpers/source-tree'
 import { API, matchRoute, type ApiPath } from '@/lib/api/contract'
 import type { RouteSpec, VerbSpec } from '@/lib/api/contract/define'
 
-const ROOTS = ['app', 'components', 'hooks', 'lib', 'plugins/dist', 'packages/quilltap/lib', 'packages/quilltap/bin']
+const ROOTS = ['app', 'components', 'hooks', 'lib', 'web/src', 'plugins/dist', 'packages/quilltap/lib', 'packages/quilltap/bin']
 
 /** Files that build `?action=${…}`, the route each calls, and every name their callers pass. */
 const TEMPLATE_SITES: Record<string, Array<{ route: ApiPath; actions: string[] }>> = {
@@ -92,18 +92,38 @@ interface Found {
   action: string | null
 }
 
+function scanText(rel: string, text: string): Found[] {
+  const found: Found[] = []
+  const code = stripComments(text)
+  for (const m of code.matchAll(URL_WITH_ACTION)) {
+    found.push({ file: rel, path: m[1].replace(/\$\{[^}]*\}/g, 'x'), action: m[3] && (m[2] === '' || m[2].endsWith('-')) ? null : m[2] })
+  }
+  return found
+}
+
 function scan(): Found[] {
   const files = readSourceFiles({ roots: ROOTS, extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'], exclude: ['server/routes/'] })
   const found: Found[] = []
   for (const { rel, text } of files) {
     // Bundled plugin output repeats its sources; read the sources only.
     if (rel.startsWith('plugins/dist/') && /\/(index|bundle)\.js$|\/_sdk\//.test(rel)) continue
-    const code = stripComments(text)
-    for (const m of code.matchAll(URL_WITH_ACTION)) {
-      found.push({ file: rel, path: m[1].replace(/\$\{[^}]*\}/g, 'x'), action: m[3] && (m[2] === '' || m[2].endsWith('-')) ? null : m[2] })
-    }
+    found.push(...scanText(rel, text))
   }
   return found
+}
+
+function problemsOf(found: Found[]): string[] {
+  const problems: string[] = []
+  for (const f of found) {
+    if (f.action === null) continue
+    const route = matchRoute(f.path)
+    if (!route) {
+      problems.push(`${f.file}: ${f.path}?action=${f.action} matches no registry route`)
+      continue
+    }
+    if (!declaredOnAnyVerb(route).has(f.action)) problems.push(`${f.file}: ${route} declares no action "${f.action}"`)
+  }
+  return problems
 }
 
 describe('client ?action= literals', () => {
@@ -114,17 +134,19 @@ describe('client ?action= literals', () => {
   })
 
   it('every literal action names an action its route declares', () => {
-    const problems: string[] = []
-    for (const f of found) {
-      if (f.action === null) continue
-      const route = matchRoute(f.path)
-      if (!route) {
-        problems.push(`${f.file}: ${f.path}?action=${f.action} matches no registry route`)
-        continue
-      }
-      if (!declaredOnAnyVerb(route).has(f.action)) problems.push(`${f.file}: ${route} declares no action "${f.action}"`)
-    }
-    expect(problems).toEqual([])
+    expect(problemsOf(found)).toEqual([])
+  })
+
+  it('walks the Angular app, and fails on an action planted in one of its files', () => {
+    expect(ROOTS).toContain('web/src')
+    expect(readSourceFiles({ roots: ['web/src'] }).map((f) => f.rel)).toContain('web/src/app/app.ts')
+    const component = (action: string) =>
+      `export class Planted {\n  rename = () => apiFetch(\`/api/v1/chats/\${this.id()}?action=${action}\`, { method: 'POST' })\n}\n`
+    expect(problemsOf(scanText('web/src/app/planted.ts', component('no-such-action-anywhere')))).toEqual([
+      'web/src/app/planted.ts: /api/v1/chats/[id] declares no action "no-such-action-anywhere"',
+    ])
+    const declared = [...declaredOnAnyVerb('/api/v1/chats/[id]')][0]
+    expect(problemsOf(scanText('web/src/app/planted.ts', component(declared)))).toEqual([])
   })
 
   it('every file that builds a template action name is listed, and nothing listed is stale', () => {
