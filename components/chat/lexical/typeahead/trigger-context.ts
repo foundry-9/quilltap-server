@@ -11,8 +11,9 @@
 
 import { $getSelection, $isRangeSelection, $isTextNode, type TextNode } from 'lexical'
 
-import { isTriggerOpenerContext, openerContextAllows } from '@/lib/char-insert/trigger'
 import type { TriggerConfig } from '@/lib/char-insert/types'
+// The rule itself lives in `lib/editor/typeahead-context.ts`, which the Angular editor shares (5.0 port).
+import { openerGluedTo } from '@/lib/editor/typeahead-context'
 import { $isInCodeContext } from '../utils/code-context'
 
 /**
@@ -55,9 +56,5 @@ export function $isGluedToPreviousRun(
   const previous = node.getPreviousSibling()
   if (!previous) return false
 
-  const previousText = previous.getTextContent()
-  const lastChar = previousText[previousText.length - 1]
-  if (!lastChar) return false
-
-  return config ? !openerContextAllows(lastChar, config) : !isTriggerOpenerContext(lastChar)
+  return openerGluedTo(previous.getTextContent(), config)
 }

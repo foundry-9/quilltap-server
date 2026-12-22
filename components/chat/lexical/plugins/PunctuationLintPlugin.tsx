@@ -53,26 +53,31 @@ import {
   type LintCaret,
 } from '@/lib/punctuation-lint/engine'
 
-/** The `::highlight()` name the stylesheet paints. */
-export const PUNCTUATION_HIGHLIGHT_NAME = 'qt-punctuation-warning'
-/** Prose mode: the whole-draft "no dialogue yet" tint. */
-export const NO_DIALOGUE_HIGHLIGHT_NAME = 'qt-punctuation-no-dialogue'
-/** Prose mode: the narration preview. */
-export const NARRATION_HIGHLIGHT_NAME = 'qt-composer-narration'
-/** Prose mode: the out-of-character preview. */
-export const OOC_HIGHLIGHT_NAME = 'qt-composer-ooc'
+import {
+  caretPointAt,
+  clipToSelection,
+  EMPTY_PAINTING,
+  highlightsSupported,
+  NARRATION_HIGHLIGHT_NAME,
+  NO_DIALOGUE_HIGHLIGHT_NAME,
+  OOC_HIGHLIGHT_NAME,
+  publishRanges,
+  PUNCTUATION_HIGHLIGHT_NAME,
+  type PaintedIssue,
+  type Painting,
+} from '@/lib/punctuation-lint/highlight-paint'
 
-/**
- * Paint order where highlights overlap: a specific warning over the
- * no-dialogue tint over the preview.
- */
-const HIGHLIGHT_PRIORITY: Record<string, number> = {
-  [PUNCTUATION_HIGHLIGHT_NAME]: 3,
-  [NO_DIALOGUE_HIGHLIGHT_NAME]: 2,
-  [OOC_HIGHLIGHT_NAME]: 1,
-  [NARRATION_HIGHLIGHT_NAME]: 0,
-}
-const HIGHLIGHT_NAMES = Object.keys(HIGHLIGHT_PRIORITY)
+// The highlight names, the shared registry, the selection clipping and the
+// hover's caret lookup know nothing of Lexical: they live in
+// `lib/punctuation-lint/highlight-paint.ts`, which the Angular editor's
+// plugin paints through as well.
+export {
+  NARRATION_HIGHLIGHT_NAME,
+  NO_DIALOGUE_HIGHLIGHT_NAME,
+  OOC_HIGHLIGHT_NAME,
+  PUNCTUATION_HIGHLIGHT_NAME,
+  subtractRange,
+} from '@/lib/punctuation-lint/highlight-paint'
 
 /** A text node's place in its block's linted string. */
 interface Segment {
@@ -87,58 +92,6 @@ interface LintBlock {
   segments: Segment[]
   /** The element whose inline content this is (resolves an element caret). */
   ownerKey: string
-}
-
-/** A painted warning, kept so a hover can explain itself. */
-interface PaintedIssue {
-  range: Range
-  message: string
-}
-
-/** Everything one paint produces, by highlight name. */
-interface Painting {
-  /** Warnings in hover order: specific marks first, the no-dialogue tint last. */
-  explained: PaintedIssue[]
-  ranges: Record<string, Range[]>
-}
-
-const EMPTY_PAINTING: Painting = { explained: [], ranges: {} }
-
-// ---------------------------------------------------------------------------
-// Highlight registry — one shared Highlight, many composers
-// ---------------------------------------------------------------------------
-
-/**
- * Several composers can be mounted at once (workspace panes), and a highlight
- * name is global to the document, so each plugin contributes its ranges to one
- * shared set per name rather than replacing it.
- */
-const contributions = new Map<string, Map<symbol, Range[]>>()
-
-function highlightsSupported(): boolean {
-  return typeof CSS !== 'undefined' && 'highlights' in CSS && typeof Highlight !== 'undefined'
-}
-
-function publishRanges(owner: symbol, painting: Painting): void {
-  for (const name of HIGHLIGHT_NAMES) {
-    const ranges = painting.ranges[name] ?? []
-    let byOwner = contributions.get(name)
-    if (!byOwner) {
-      byOwner = new Map()
-      contributions.set(name, byOwner)
-    }
-    if (ranges.length > 0) byOwner.set(owner, ranges)
-    else byOwner.delete(owner)
-    if (!highlightsSupported()) continue
-    const all = [...byOwner.values()].flat()
-    if (all.length === 0) {
-      CSS.highlights.delete(name)
-    } else {
-      const highlight = new Highlight(...all)
-      highlight.priority = HIGHLIGHT_PRIORITY[name]
-      CSS.highlights.set(name, highlight)
-    }
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -309,83 +262,6 @@ function paint(editor: LexicalEditor, warnings: boolean, proseMode: boolean): Pa
   }
 
   return { explained: [...specific, ...general], ranges }
-}
-
-// ---------------------------------------------------------------------------
-// Selection — the aside steps aside
-// ---------------------------------------------------------------------------
-
-/** Order two DOM points: negative when `a` is before `b`, 0 when equal. */
-function comparePoints(aNode: Node, aOffset: number, bNode: Node, bOffset: number): number {
-  const at = document.createRange()
-  at.setStart(aNode, aOffset)
-  return -at.comparePoint(bNode, bOffset)
-}
-
-/**
- * `range` with `cut` removed: zero, one or two ranges. Used to keep the
- * out-of-character paint off selected text.
- */
-export function subtractRange(range: Range, cut: Range): Range[] {
-  const cutStartBeforeEnd =
-    comparePoints(cut.startContainer, cut.startOffset, range.endContainer, range.endOffset) < 0
-  const cutEndAfterStart =
-    comparePoints(cut.endContainer, cut.endOffset, range.startContainer, range.startOffset) > 0
-  if (!cutStartBeforeEnd || !cutEndAfterStart) return [range]
-
-  const pieces: Range[] = []
-  if (comparePoints(range.startContainer, range.startOffset, cut.startContainer, cut.startOffset) < 0) {
-    const head = document.createRange()
-    head.setStart(range.startContainer, range.startOffset)
-    head.setEnd(cut.startContainer, cut.startOffset)
-    pieces.push(head)
-  }
-  if (comparePoints(cut.endContainer, cut.endOffset, range.endContainer, range.endOffset) < 0) {
-    const tail = document.createRange()
-    tail.setStart(cut.endContainer, cut.endOffset)
-    tail.setEnd(range.endContainer, range.endOffset)
-    pieces.push(tail)
-  }
-  return pieces
-}
-
-/**
- * The painting as it should show while `selection` is held. `::selection`
- * always sets the text colour over a custom highlight, so a selected aside
- * keeps its dark out-of-character background under the selection's ink — the
- * text vanishes in a light theme. Where the selection covers an aside, the
- * aside's paint is lifted and the text reads as any other selected text.
- */
-function clipToSelection(painting: Painting, selection: Selection | null): Painting {
-  const ooc = painting.ranges[OOC_HIGHLIGHT_NAME]
-  if (!ooc?.length || !selection || selection.rangeCount === 0 || selection.isCollapsed) return painting
-  const cut = selection.getRangeAt(0)
-  const clipped = ooc.flatMap((range) => {
-    try {
-      return subtractRange(range, cut)
-    } catch {
-      // A range from another root (or a node since removed) cannot be compared.
-      return [range]
-    }
-  })
-  return { ...painting, ranges: { ...painting.ranges, [OOC_HIGHLIGHT_NAME]: clipped } }
-}
-
-// ---------------------------------------------------------------------------
-// Hover explanation
-// ---------------------------------------------------------------------------
-
-function caretPointAt(x: number, y: number): { node: Node; offset: number } | null {
-  const doc = document as Document & {
-    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null
-    caretRangeFromPoint?: (x: number, y: number) => Range | null
-  }
-  if (doc.caretPositionFromPoint) {
-    const position = doc.caretPositionFromPoint(x, y)
-    return position ? { node: position.offsetNode, offset: position.offset } : null
-  }
-  const range = doc.caretRangeFromPoint?.(x, y)
-  return range ? { node: range.startContainer, offset: range.startOffset } : null
 }
 
 // ---------------------------------------------------------------------------

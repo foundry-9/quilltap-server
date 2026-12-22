@@ -4,6 +4,8 @@ import { ChangeDetectionStrategy, Component, DestroyRef, Injectable, computed, e
 import type { RouteAttempt } from '@/lib/schemas/chat.types';
 import { segmentedButtonClass } from '@/lib/ui/segmented';
 
+import { EditorGallery } from '../../editor/gallery/editor-gallery';
+
 import { ActivateOnKey } from '../activate-on-key';
 import { Avatar } from '../avatar';
 import { AvatarStack, type AvatarStackEntity } from '../avatar-stack';
@@ -91,6 +93,7 @@ const SECTIONS: readonly SectionJumpOption[] = [
   { id: 'gallery-progress', label: 'Progress' },
   { id: 'gallery-tooltips', label: 'Tooltips and keys' },
   { id: 'gallery-cards', label: 'Cards' },
+  { id: 'gallery-editor', label: 'The editor and Markdown' },
   { id: 'gallery-overlays', label: 'Overlays' },
   { id: 'gallery-asks', label: 'Alerts, confirmations and prompts' },
   { id: 'gallery-toasts', label: 'Toasts' },
@@ -130,6 +133,7 @@ const NAME_AT_OPENING = 'Ottoline Vance';
   providers: [{ provide: HelpTopics, useClass: GalleryHelpTopics }],
   imports: [
     ActivateOnKey,
+    EditorGallery,
     Avatar,
     AvatarStack,
     BrandName,
@@ -385,6 +389,11 @@ const NAME_AT_OPENING = 'Ottoline Vance';
             <span qtSettingsCardHeaderExtra class="qt-badge-secondary">Healthy</span>
             <p class="qt-text-small qt-text-secondary">Content of the card's own.</p>
           </qt-settings-card>
+        </section>
+
+        <section id="gallery-editor" class="space-y-3">
+          <h2 class="qt-heading-2">The editor and Markdown</h2>
+          <qt-editor-gallery />
         </section>
 
         <section id="gallery-overlays" class="space-y-3">

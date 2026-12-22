@@ -187,7 +187,7 @@ describe('the primitives gallery', () => {
     expect(missing).toEqual([]);
     // One page heading, and a section heading for each group.
     expect(document.querySelectorAll('h1')).toHaveLength(1);
-    expect(document.querySelectorAll('main > div > section > h2, main > section > h2').length).toBe(14);
+    expect(document.querySelectorAll('main > div > section > h2, main > section > h2').length).toBe(15);
   });
 
   it('passes axe at rest', async () => {

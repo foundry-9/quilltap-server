@@ -19,51 +19,20 @@ import { useEffect, useRef, useCallback } from 'react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { $getRoot, type LexicalEditor } from 'lexical'
 import {
-  $convertFromMarkdownString,
-  $convertToMarkdownString,
-  BOLD_STAR,
-  BOLD_UNDERSCORE,
-  ITALIC_UNDERSCORE,
-  INLINE_CODE,
-  CODE,
-  HEADING,
-  ORDERED_LIST,
-  UNORDERED_LIST,
-  CHECK_LIST,
-  QUOTE,
-  LINK,
-  STRIKETHROUGH,
-  HIGHLIGHT,
-  type Transformer,
-  type ElementTransformer,
-} from '@lexical/markdown'
-import { TABLE_TRANSFORMER } from '@/components/chat/lexical/transformers/table-transformer'
+  $exportMarkdownWith,
+  $importMarkdownWith,
+  DEFAULT_PRESERVED_MARKDOWN_CHARS,
+  composerTransformers,
+  stripMarkdownEscapes,
+} from '@/lib/editor/lexical/markdown-bridge'
+import type { Transformer } from '@lexical/markdown'
 import { DOC_REFERENCE_TRANSFORMER } from '@/components/chat/lexical/transformers/doc-reference-transformer'
-import {
-  applyListIndentUnit,
-  detectListIndentUnit,
-  getListIndentUnit,
-  normalizeListIndentForLexical,
-  setListIndentUnit,
-} from '@/components/chat/lexical/transformers/list-indentation'
 
-/**
- * Case-insensitive CHECK_LIST transformer.
- *
- * Lexical's built-in CHECK_LIST uses `match[3] === 'x'` (case-sensitive) to
- * determine checked state, so `[X]` renders as unchecked. This wrapper
- * normalizes the capture group to lowercase before delegating to the original.
- */
-const CASE_INSENSITIVE_CHECK_LIST: ElementTransformer = {
-  ...CHECK_LIST,
-  replace(...args) {
-    const match = args[2]
-    if (match[3] && match[3].toLowerCase() === 'x') {
-      match[3] = 'x'
-    }
-    return CHECK_LIST.replace(...args)
-  },
-}
+// The transformer set, the escape stripping and the two conversions live in
+// `lib/editor/lexical/markdown-bridge.ts`, where the Angular editor's Markdown
+// codec reads them too (5.0 port, A7). Here they are bound to this editor's
+// document-reference chip.
+export { stripMarkdownEscapes }
 
 /**
  * Custom transformer set.
@@ -72,29 +41,7 @@ const CASE_INSENSITIVE_CHECK_LIST: ElementTransformer = {
  * being converted to italic nodes. The app convention uses _text_ for italic
  * (see MARKDOWN_FORMATS in lib/chat/annotations.ts).
  */
-export const COMPOSER_TRANSFORMERS: Transformer[] = [
-  // Text format transformers — underscore-based italic only
-  BOLD_STAR,
-  BOLD_UNDERSCORE,
-  ITALIC_UNDERSCORE,
-  STRIKETHROUGH,
-  INLINE_CODE,
-  HIGHLIGHT,
-  // Element transformers — CHECK_LIST must precede UNORDERED_LIST/ORDERED_LIST
-  // because their regexps overlap and first match wins
-  HEADING,
-  QUOTE,
-  CODE,
-  CASE_INSENSITIVE_CHECK_LIST,
-  UNORDERED_LIST,
-  ORDERED_LIST,
-  // Text match transformers. The document reference (`#[path](qtap://…)`)
-  // precedes LINK: both match the same span and the first one listed wins.
-  DOC_REFERENCE_TRANSFORMER,
-  LINK,
-  // Multiline element transformers
-  TABLE_TRANSFORMER,
-]
+export const COMPOSER_TRANSFORMERS: Transformer[] = composerTransformers(DOC_REFERENCE_TRANSFORMER)
 
 interface MarkdownBridgePluginProps {
   /** Current markdown string from parent state */
@@ -127,47 +74,13 @@ interface MarkdownBridgePluginProps {
   preserveTildes?: boolean
 }
 
-const DEFAULT_PRESERVED_MARKDOWN_CHARS = ['*', '_', '`', '~'] as const
-
-/**
- * Strip Lexical's automatic markdown escapes for the selected characters.
- *
- * This runs on export only, so editor behavior is unchanged while typing. The
- * goal is byte-fidelity for plain punctuation in Document Mode writes.
- */
-export function stripMarkdownEscapes(markdown: string, chars: string[]): string {
-  const filtered = Array.from(new Set(chars.filter((char) => char.length === 1 && char !== '\\')))
-  if (filtered.length === 0) return markdown
-
-  const escapedClass = filtered
-    .map((char) => char.replace(/[\\\]\^-]/g, '\\$&'))
-    .join('')
-
-  return markdown.replace(new RegExp(`\\\\([${escapedClass}])`, 'g'), '$1')
-}
-
-function normalizeExportMarkdown(markdown: string, chars: string[]): string {
-  return chars.length > 0 ? stripMarkdownEscapes(markdown, chars) : markdown
-}
-
 /**
  * Load markdown into the editor.
- *
- * List indentation is put onto the four-space grid Lexical's importer counts
- * in (see [[list-indentation]]) — without this, the two-space nesting that most
- * documents use collapses to a flat list — and the document's own indentation
- * unit is remembered so {@link $exportComposerMarkdown} hands it back unchanged.
  *
  * Must be called inside `editor.update()`.
  */
 export function $importComposerMarkdown(editor: LexicalEditor, markdown: string): void {
-  setListIndentUnit(editor, detectListIndentUnit(markdown))
-  $convertFromMarkdownString(
-    normalizeListIndentForLexical(markdown),
-    COMPOSER_TRANSFORMERS,
-    undefined,
-    true,
-  )
+  $importMarkdownWith(editor, markdown, COMPOSER_TRANSFORMERS)
 }
 
 /**
@@ -177,11 +90,7 @@ export function $importComposerMarkdown(editor: LexicalEditor, markdown: string)
  * Must be called inside `editor.update()` or `editorState.read()`.
  */
 export function $exportComposerMarkdown(editor: LexicalEditor, preserveChars: string[]): string {
-  const raw = $convertToMarkdownString(COMPOSER_TRANSFORMERS, undefined, true)
-  return applyListIndentUnit(
-    normalizeExportMarkdown(raw, preserveChars),
-    getListIndentUnit(editor),
-  )
+  return $exportMarkdownWith(editor, preserveChars, COMPOSER_TRANSFORMERS)
 }
 
 export function MarkdownBridgePlugin({

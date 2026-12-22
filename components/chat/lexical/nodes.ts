@@ -7,23 +7,7 @@
  */
 
 import type { Klass, LexicalNode } from 'lexical'
-import { HeadingNode, QuoteNode } from '@lexical/rich-text'
-import { ListNode, ListItemNode } from '@lexical/list'
-import { LinkNode } from '@lexical/link'
-import { CodeNode, CodeHighlightNode } from '@lexical/code'
-import { TableNode, TableCellNode, TableRowNode } from '@lexical/table'
+import { RICH_TEXT_NODES } from '@/lib/editor/lexical/nodes'
 import { DocumentReferenceNode } from './nodes/DocumentReferenceNode'
 
-export const COMPOSER_NODES: ReadonlyArray<Klass<LexicalNode>> = [
-  HeadingNode,
-  QuoteNode,
-  ListNode,
-  ListItemNode,
-  LinkNode,
-  CodeNode,
-  CodeHighlightNode,
-  TableNode,
-  TableCellNode,
-  TableRowNode,
-  DocumentReferenceNode,
-]
+export const COMPOSER_NODES: ReadonlyArray<Klass<LexicalNode>> = [...RICH_TEXT_NODES, DocumentReferenceNode]
