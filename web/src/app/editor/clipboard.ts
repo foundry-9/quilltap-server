@@ -27,9 +27,10 @@ import {
   type Node as PMNode,
   type ParseRule,
 } from 'prosemirror-model'
-import { TextSelection } from 'prosemirror-state'
+import { AllSelection, TextSelection } from 'prosemirror-state'
 import type { EditorProps, EditorView } from 'prosemirror-view'
 
+import { removeSelection } from './commands'
 import { pasteTextTransaction } from './paste'
 import { attrsAllowed, editorSchema, freshLinkId } from './schema'
 
@@ -150,7 +151,13 @@ export function renumberLinks(slice: Slice, into: Mark | null = null): Slice {
 
 type ClipboardProps = Pick<
   EditorProps,
-  'clipboardSerializer' | 'clipboardParser' | 'transformPasted' | 'clipboardTextParser' | 'handlePaste' | 'handleDrop'
+  | 'clipboardSerializer'
+  | 'clipboardParser'
+  | 'transformPasted'
+  | 'clipboardTextParser'
+  | 'handlePaste'
+  | 'handleDrop'
+  | 'handleDOMEvents'
 >
 
 /**
@@ -193,8 +200,39 @@ export function clipboardProps(first?: (event: ClipboardEvent) => boolean): Clip
       if (first?.(event)) return true
       return text === null ? false : insert(view, text)
     },
-    handleDrop: (view, event) => {
+    handleDOMEvents: {
+      // A cut copies as ProseMirror copies and removes the selection as
+      // every other deletion here does (`removeSelection`), so the block the
+      // selection starts in is the one that stays.
+      cut: (view, event) => {
+        const { selection } = view.state
+        const data = event.clipboardData
+        if (selection.empty || !data || !(selection instanceof TextSelection || selection instanceof AllSelection)) {
+          return false
+        }
+        const { dom, text } = view.serializeForClipboard(selection.content())
+        event.preventDefault()
+        data.clearData()
+        data.setData('text/html', dom.innerHTML)
+        data.setData('text/plain', text)
+        view.dispatch(removeSelection(view.state).scrollIntoView().setMeta('uiEvent', 'cut'))
+        return true
+      },
+    },
+    handleDrop: (view, event, slice, moved) => {
       const text = takePlain()
+      // A selection dragged to another place in this editor: taken out as a
+      // cut takes it, then put in where it was dropped.
+      const { selection } = view.state
+      if (text === null && moved && selection instanceof TextSelection && !selection.empty) {
+        const at = view.posAtCoords({ left: event.clientX, top: event.clientY })
+        if (!at) return false
+        const tr = removeSelection(view.state)
+        const pos = tr.mapping.map(at.pos)
+        tr.replaceRange(pos, pos, slice)
+        view.dispatch(tr.scrollIntoView().setMeta('uiEvent', 'drop'))
+        return true
+      }
       if (text === null) return false
       const at = view.posAtCoords({ left: event.clientX, top: event.clientY })
       if (!at) return true

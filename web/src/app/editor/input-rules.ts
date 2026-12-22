@@ -28,7 +28,6 @@
  * text.
  */
 
-import { closeHistory } from 'prosemirror-history'
 import { InputRule, inputRules } from 'prosemirror-inputrules'
 import type { Fragment, Mark, MarkType, Node as PMNode } from 'prosemirror-model'
 import { Plugin, TextSelection, type Command, type Transaction } from 'prosemirror-state'
@@ -37,7 +36,7 @@ import { DOC_REFERENCE_PATTERN_SOURCE, unescapeDocReferenceDisplay } from '@/lib
 import { MarkdownCodec } from '@/lib/editor/markdown-codec'
 
 import { blockText, typeTextTransaction } from './commands'
-import { FOLLOWS, TYPED } from './history-groups'
+import { SHORTCUT, TYPED } from './history-groups'
 import { contentStart, indentItem, readList, retypeNestedItem, writeList, type ModelItem } from './list-model'
 import { editorSchema, freshLinkId } from './schema'
 import { inlineFromCodec } from './tree'
@@ -257,6 +256,8 @@ function textMatchShortcut(tr: Transaction, anchor: Anchor): 'changed' | 'claime
     const from = anchor.start + (reference.index ?? 0)
     tr.replaceWith(from, anchor.caret, chip)
     tr.setSelection(TextSelection.create(tr.doc, from + chip.nodeSize))
+    // What is typed next has the format the reference was typed in.
+    tr.setStoredMarks(anchor.node.marks)
     return 'changed'
   }
 
@@ -387,15 +388,17 @@ function textFormatShortcut(tr: Transaction, anchor: Anchor): boolean {
     if (mark !== M['code'] && (openText.slice(0, open).split('`').length - 1) % 2 !== 0) continue
 
     const typedWith = anchor.node.marks
-    tr.delete(anchor.start + closeStart, anchor.start + closeEnd + 1)
-    tr.delete(openPos + open, openPos + open + tag.length)
     const from = openPos + open
     const to = anchor.start + closeStart - tag.length
+    // The closing marks go last: the history joins what is typed next to this
+    // step only where it touches the step's last change, which is at the caret.
+    tr.delete(from, from + tag.length)
+    tr.delete(to, to + tag.length)
     if (to > from) tr.addMark(from, to, mark.create())
     tr.setSelection(TextSelection.create(tr.doc, to))
-    // What is typed next has the format the closing mark was typed in.
-    const next = tr.doc.resolve(to).marks()
-    tr.setStoredMarks(mark.isInSet(typedWith) ? next : mark.removeFromSet(next))
+    // What is typed next has the format the closing mark was typed in (and
+    // its link, inside one), whatever the text between the marks has.
+    tr.setStoredMarks(typedWith)
     return true
   }
   return false
@@ -426,11 +429,12 @@ function shortcutAfterTyping(tr: Transaction, caret: number): 'block' | 'inline'
  *
  * Every typed character goes in through its one rule (`typeTextTransaction`),
  * marked as typing. Lexical's shortcuts then run over the result in a
- * transaction of their own, appended to it. A block marker or a link is its
- * own step in the history, as it is in Lexical: the first undo takes the
- * shortcut back and leaves what was typed, and the next takes the typing. A
- * pair of format marks is part of the typing that made it, and one undo takes
- * both. Backspace does not undo a shortcut, as it does not in React.
+ * transaction of their own, dispatched after it, which begins a step in the
+ * history, as it does in Lexical: undo takes the shortcut back and leaves
+ * what was typed, marks and all, and the next undo takes the typing. What is
+ * typed after a pair of format marks became a format belongs to the
+ * shortcut's step; what is typed after a block marker or a link begins a new
+ * one. Backspace does not undo a shortcut, as it does not in React.
  */
 export function markdownInputRules(): Plugin {
   const typed = new InputRule(/[\s\S]$/, (state, match, start, end) => {
@@ -438,25 +442,47 @@ export function markdownInputRules(): Plugin {
     // is not typing as Lexical's shortcuts mean it.
     if (start > end) return null
     // At the end of a composition the character is already in the document.
-    const composed = start + match[0].length === end && state.doc.textBetween(start, end) === match[0]
+    // (A one-character selection of that same character looks the same from
+    // here, and is typing: at the end of a composition the selection is a caret.)
+    const composed =
+      state.selection.empty && start + match[0].length === end && state.doc.textBetween(start, end) === match[0]
     const tr = composed ? state.tr : typeTextTransaction(state, match[0], start, end)
-    return tr.setMeta(TYPED, true)
+    // A character that replaces a selection is typing to the shortcuts and a
+    // step of its own to the history.
+    return tr.setMeta(TYPED, state.selection.empty ? true : 'over')
   })
-  const shortcuts = new Plugin({
-    appendTransaction(transactions, _before, state) {
-      if (!state.selection.empty || !transactions.some((tr) => tr.getMeta(TYPED))) return null
-      const tr = state.tr
-      const made = shortcutAfterTyping(tr, state.selection.from)
-      if (made === null) return null
-      // A step of its own in the history, or part of the typing that made it.
-      return (made === 'format' ? tr : closeHistory(tr)).setMeta(FOLLOWS, 'shortcut')
+  // Whether the last transaction was a typed character that left a caret,
+  // and how many have been, so the view below runs the shortcuts once for each.
+  interface Typed {
+    count: number
+    pending: boolean
+  }
+  const plugin: Plugin<Typed> = new Plugin<Typed>({
+    // The rule's handlers, with this plugin's own state in place of the rule plugin's.
+    props: inputRules({ rules: [typed] }).spec.props as unknown as Plugin<Typed>['props'],
+    state: {
+      init: () => ({ count: 0, pending: false }),
+      apply: (tr, value, _old, state) => {
+        if (tr.getMeta(TYPED)) return { count: value.count + 1, pending: state.selection.empty }
+        return value.pending && (tr.docChanged || tr.selectionSet) ? { count: value.count, pending: false } : value
+      },
+    },
+    view: () => {
+      let seen = 0
+      return {
+        update: (view) => {
+          const { count, pending } = plugin.getState(view.state) as Typed
+          if (count === seen) return
+          seen = count
+          if (!pending) return
+          const tr = view.state.tr
+          const made = shortcutAfterTyping(tr, view.state.selection.from)
+          if (made !== null) view.dispatch(tr.setMeta(SHORTCUT, made))
+        },
+      }
     },
   })
-  return new Plugin({
-    // One plugin to mount: the rule's props and state, and the shortcuts' transaction.
-    ...inputRules({ rules: [typed] }).spec,
-    appendTransaction: shortcuts.spec.appendTransaction,
-  })
+  return plugin
 }
 
 /**

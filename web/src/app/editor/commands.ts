@@ -10,7 +10,7 @@
  */
 
 import { toggleMark } from 'prosemirror-commands'
-import { Fragment, type Attrs, type Mark, type Node as PMNode, type NodeType, type ResolvedPos } from 'prosemirror-model'
+import { Fragment, Mark, type Attrs, type Node as PMNode, type NodeType, type ResolvedPos } from 'prosemirror-model'
 import { AllSelection, Selection, TextSelection, type Command, type EditorState, type Transaction } from 'prosemirror-state'
 
 import { delimiterToPrefixSuffix } from '@/lib/chat/delimiter-affixes'
@@ -135,7 +135,11 @@ export function keepingFormat(command: Command): Command {
     return command(
       state,
       (tr) => {
-        if (tr.selection.empty && !tr.selection.$from.parent.type.spec.code) tr.setStoredMarks(format)
+        const { $from, empty } = tr.selection
+        // Stored only when the caret would not have it anyway: a stored
+        // format is never a link, and would take the caret out of one.
+        const natural = $from.marks().filter((mark) => mark.type !== M['link'] && notBreakForm(mark))
+        if (empty && !$from.parent.type.spec.code && !Mark.sameSet(natural, format)) tr.setStoredMarks(format)
         dispatch(tr)
       },
       view,
@@ -219,6 +223,17 @@ function itemDepth(doc: PMNode, pos: number): number {
   return (doc.resolve(pos).depth - 1) / 2
 }
 
+/** Where the content of each text block begins, in document order. */
+function textblockStarts(doc: PMNode): number[] {
+  const out: number[] = []
+  doc.descendants((node, pos) => {
+    if (!node.isTextblock) return true
+    out.push(pos + 1)
+    return false
+  })
+  return out
+}
+
 /**
  * Keeps the caret in the text it was in while blocks are replaced around it.
  * A replaced block reports where its content now begins; the selection's ends
@@ -239,10 +254,27 @@ class SelectionKeeper {
   }
 
   apply(tr: Transaction): void {
+    // An end in a block nobody reported (the block a selection only reaches
+    // the start of, which a block button leaves alone) may still sit in a
+    // list that was rewritten around it, and a position mapped through that
+    // rewrite lands outside any text. The rewrite keeps every text block and
+    // their order, so the end goes back to the same offset of the same block.
+    const before = textblockStarts(this.state.doc)
+    const after = textblockStarts(tr.doc)
     const resolve = (end: 'anchor' | 'head'): number => {
       const moved = this.moved.find((entry) => entry.end === end)
       if (moved) return tr.mapping.slice(moved.step).map(moved.pos)
-      return tr.mapping.map(this.state.selection[end])
+      const at = this.state.selection[end]
+      if (before.length === after.length) {
+        for (let index = before.length - 1; index >= 0; index--) {
+          const size = (this.state.doc.nodeAt(before[index] - 1) as PMNode).content.size
+          if (at >= before[index] && at <= before[index] + size) {
+            const now = (tr.doc.nodeAt(after[index] - 1) as PMNode).content.size
+            return after[index] + Math.min(at - before[index], now)
+          }
+        }
+      }
+      return tr.mapping.map(at)
     }
     const anchor = resolve('anchor')
     const head = resolve('head')
@@ -744,25 +776,19 @@ export function textEnds(state: EditorState): { $from: ResolvedPos; $to: Resolve
 }
 
 /**
- * The transaction that deletes a selection running from one block into
- * another, or null when the selection is not one (or touches a table, which
- * keeps ProseMirror's own handling).
- *
- * Lexical's `removeText`: the block the selection starts in stays what it is
- * and takes what is left of the block it ends in; that block goes, with every
- * block between and any list it leaves empty. ProseMirror's own deletion
- * decides the surviving block's type by fitting, and may keep the wrong one.
+ * Delete from `from` to `to` in `tr`'s document, two places in different text
+ * blocks outside any table (Lexical's `removeText`): the block the range
+ * starts in stays what it is and takes what is left of the block it ends in;
+ * that block goes, with every block between and any list it leaves empty.
+ * ProseMirror's own deletion decides the surviving block's type by fitting,
+ * and may keep the wrong one.
  */
-export function deleteAcrossBlocks(state: EditorState): Transaction | null {
-  const { $from, $to } = textEnds(state)
-  const from = $from.pos
-  const to = $to.pos
-  if (from === to || $from.sameParent($to)) return null
+function joinAcross(tr: Transaction, from: number, to: number): void {
+  const doc = tr.doc
+  const $from = doc.resolve(from)
+  const $to = doc.resolve(to)
   const first = $from.parent
-  const last = $to.parent
-  if (!first.isTextblock || !last.isTextblock || inTable($from) || inTable($to)) return null
-
-  const rest = last.cut($to.parentOffset)
+  const rest = $to.parent.cut($to.parentOffset)
   const tail = first.type === N['code_block'] ? codeTextOf(rest) : inlineOf(rest)
   const shared = $from.sharedDepth(to)
   // The two halves of the node at `depth` that holds both ends, joined.
@@ -777,16 +803,94 @@ export function deleteAcrossBlocks(state: EditorState): Transaction | null {
           )
     return left.copy(Fragment.from([...before, ...middle, ...after]))
   }
-  const doc = state.doc
   const joined = join(withTail(doc.cut(0, from), tail), doc.cut(to), 0)
 
   const firstIndex = $from.index(0)
   const after = doc.childCount - 1 - $to.index(0)
   const start = $from.posAtIndex(firstIndex, 0)
   const end = $to.posAtIndex($to.index(0) + 1, 0)
-  const tr = state.tr.replaceWith(start, end, childrenOf(joined, firstIndex, joined.childCount - after))
+  tr.replaceWith(start, end, childrenOf(joined, firstIndex, joined.childCount - after))
+}
+
+/** Delete from `from` to `to`, two places in text outside any table, in one block or across blocks. */
+function deleteText(tr: Transaction, from: number, to: number): void {
+  if (from >= to) return
+  if (tr.doc.resolve(from).sameParent(tr.doc.resolve(to))) tr.delete(from, to)
+  else joinAcross(tr, from, to)
+}
+
+/** Empty the part of every text block of the table at `pos` that lies between `from` and `to`. */
+function clearCells(tr: Transaction, pos: number, from: number, to: number): void {
+  const table = tr.doc.nodeAt(pos) as PMNode
+  const ranges: Array<[number, number]> = []
+  table.descendants((node, offset) => {
+    if (!node.isTextblock) return true
+    const start = pos + 1 + offset + 1
+    const end = start + node.content.size
+    if (Math.max(from, start) < Math.min(to, end)) ranges.push([Math.max(from, start), Math.min(to, end)])
+    return false
+  })
+  for (const [start, end] of ranges.reverse()) tr.delete(start, end)
+}
+
+/**
+ * Delete a selection that has an end in a table cell and does not lie inside
+ * one block. Nothing is joined and no cell goes: the selected part of each
+ * cell is emptied, the text selected outside the table is deleted as it
+ * would be on its own, and a block that lies wholly between the two ends
+ * (another table among them) is removed. A table therefore keeps every cell
+ * it had, and stays a rectangle.
+ *
+ * This is this editor's rule, not React's (declared in the pins as "a
+ * selection across table cells"): Lexical turns such a selection into a
+ * selection of whole cells and its table plugin decides the rest.
+ */
+function deleteTouchingTable(tr: Transaction, from: number, to: number): void {
+  const doc = tr.doc
+  const $from = doc.resolve(from)
+  const $to = doc.resolve(to)
+  const firstIndex = $from.index(0)
+  const lastIndex = $to.index(0)
+  const firstPos = $from.posAtIndex(firstIndex, 0)
+  const lastPos = $to.posAtIndex(lastIndex, 0)
+  if (firstIndex === lastIndex) {
+    clearCells(tr, firstPos, from, to)
+    return
+  }
+  // From the end of the document backwards, so the places before stay put.
+  if (doc.child(lastIndex).type === N['table']) clearCells(tr, lastPos, from, to)
+  else deleteText(tr, Selection.atStart(doc.child(lastIndex)).from + lastPos + 1, to)
+  tr.delete(firstPos + doc.child(firstIndex).nodeSize, lastPos)
+  if (doc.child(firstIndex).type === N['table']) clearCells(tr, firstPos, from, to)
+  else deleteText(tr, from, Selection.atEnd(doc.child(firstIndex)).to + firstPos + 1)
+}
+
+/**
+ * The transaction that deletes a selection running from one block into
+ * another, or null when the selection lies in one block (which is
+ * ProseMirror's own to delete). The caret is left where the selection began.
+ */
+export function deleteAcrossBlocks(state: EditorState): Transaction | null {
+  const { $from, $to } = textEnds(state)
+  const from = $from.pos
+  const to = $to.pos
+  if (from === to || $from.sameParent($to)) return null
+  if (!$from.parent.isTextblock || !$to.parent.isTextblock) return null
+  const tr = state.tr
+  if (inTable($from) || inTable($to)) deleteTouchingTable(tr, from, to)
+  else joinAcross(tr, from, to)
   tr.setSelection(TextSelection.create(tr.doc, from))
   return tr
+}
+
+/**
+ * The transaction that removes the selection as Lexical's `removeText` does:
+ * across blocks by `deleteAcrossBlocks`, inside one block plainly. What is
+ * typed next has the format of where the caret lands, not of the text that
+ * went (ProseMirror would keep the deleted text's format).
+ */
+export function removeSelection(state: EditorState): Transaction {
+  return (deleteAcrossBlocks(state) ?? state.tr.deleteSelection()).setStoredMarks(null)
 }
 
 /**

@@ -13,23 +13,13 @@
  * stops differing fails, so the table cannot go stale.
  */
 
-import type { Command } from 'prosemirror-state'
 import type { EditorView } from 'prosemirror-view'
 
-import {
-  indentListItem,
-  insertBulletList,
-  insertNumberedList,
-  outdentListItem,
-  setBlockquote,
-  setHeading,
-  toggleCodeBlock,
-  toggleFormat,
-} from '../commands'
 import { undoKey } from '../editor-plugins'
 import { markdownOf, press, type, viewOf } from '../spec-harness'
 
 import RECORD from './lexical-actions.json'
+import { COMMANDS } from './view-driver'
 
 type Action = { type: string } | { key: string } | { command: string } | { paste: string } | { undo: true }
 
@@ -41,22 +31,6 @@ interface Scenario {
 }
 
 const SCENARIOS = RECORD as Scenario[]
-
-const COMMANDS: Record<string, Command> = {
-  bold: toggleFormat('bold'),
-  italic: toggleFormat('italic'),
-  code: toggleFormat('code'),
-  strikethrough: toggleFormat('strikethrough'),
-  bullet: insertBulletList,
-  number: insertNumberedList,
-  quote: setBlockquote,
-  h1: setHeading('h1'),
-  h2: setHeading('h2'),
-  h3: setHeading('h3'),
-  codeBlock: toggleCodeBlock,
-  indent: indentListItem,
-  outdent: outdentListItem,
-}
 
 /**
  * Where this editor saves something else on purpose: the scenario, what it

@@ -23,6 +23,7 @@ import {
   leaveListFromEmptyItem,
   liftNestedItem,
   outdentListItem,
+  removeSelection,
   selectionInListItem,
   separateLinkAt,
   textEnds,
@@ -332,10 +333,7 @@ const deleteSelected: Command = (state, dispatch) => {
     }
     return true
   }
-  // What is typed next has the format of where the caret lands, not of the
-  // text that went (ProseMirror would keep the deleted text's format).
-  const tr = deleteAcrossBlocks(state) ?? state.tr.deleteSelection()
-  if (dispatch) dispatch(tr.setStoredMarks(null).scrollIntoView())
+  if (dispatch) dispatch(removeSelection(state).scrollIntoView())
   return true
 }
 

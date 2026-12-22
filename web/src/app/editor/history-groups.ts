@@ -6,22 +6,31 @@ import { closeHistory } from 'prosemirror-history'
 import { Plugin, PluginKey, type Transaction } from 'prosemirror-state'
 import { ReplaceStep } from 'prosemirror-transform'
 
-/** On a transaction: it is one character typed (or the end of a composition). */
+/** On a transaction: it is one character typed (or the end of a composition); `'over'` when it replaced a selection. */
 export const TYPED = 'qtTyped'
 
 /**
  * On a transaction a plugin appends: it is part of the step it follows (a
  * list joined to its neighbour, a pair of format marks made a format), and
- * one undo takes both. An appended transaction that is a step of its own
- * closes the history itself. The value `'shortcut'` says that what is typed
- * next begins a new step.
+ * one undo takes both.
  */
 export const FOLLOWS = 'qtFollows'
+
+/**
+ * On a transaction: it is a Markdown shortcut made of what was just typed,
+ * `'format'` for a pair of format marks, `'block'` or `'inline'` for any other. It
+ * begins a step. What is typed straight after a format belongs to that step;
+ * what is typed after any other begins a new one.
+ */
+export const SHORTCUT = 'qtShortcut'
 
 type EditKind = 'typed' | 'deleted' | 'other'
 
 function editKind(tr: Transaction): EditKind {
   // A composition (an input method, a phone's keyboard) is typing too.
+  // (A character typed over a selection is not: it is a step of its own.)
+  if (tr.getMeta(TYPED) === 'over') return 'other'
+  if (tr.getMeta(SHORTCUT)) return 'other'
   if (tr.getMeta(TYPED) || tr.getMeta('composition') !== undefined) return 'typed'
   const [step] = tr.steps
   if (tr.steps.length === 1 && step instanceof ReplaceStep && step.slice.size === 0 && step.to - step.from === 1) {
@@ -45,9 +54,11 @@ export function historyGroups(): Plugin {
     state: {
       init: () => null,
       apply: (tr, last) => {
-        if (!tr.docChanged || tr.getMeta('addToHistory') === false) return last
-        // Typing after a shortcut is a new step, whichever step the shortcut is in.
-        if (tr.getMeta(FOLLOWS)) return tr.getMeta(FOLLOWS) === 'shortcut' ? 'other' : last
+        // The caret put somewhere, even where it was, ends a run of typing.
+        if (!tr.docChanged) return tr.selectionSet ? null : last
+        if (tr.getMeta('addToHistory') === false) return last
+        if (tr.getMeta(FOLLOWS)) return last
+        if (tr.getMeta(SHORTCUT) === 'format') return 'typed'
         return editKind(tr)
       },
     },
