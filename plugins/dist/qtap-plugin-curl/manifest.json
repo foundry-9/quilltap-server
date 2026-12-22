@@ -78,5 +78,5 @@
     "directory": "plugins/dist/qtap-plugin-curl"
   },
   "contract": 1,
-  "sdkVersion": "1.2.0"
+  "sdkVersion": "1.2.1"
 }
