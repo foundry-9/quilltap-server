@@ -20,39 +20,31 @@
  * @module lib/hooks/use-instance-ready
  */
 
-import { useQuery, type Query } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import type { UnlockStateResponse } from '@/lib/api/contract/responses/system'
+import {
+  INSTANCE_READY_POLL_MS,
+  UNLOCK_STATE_URL,
+  isInstanceReadyState,
+  pollUntilInstanceReady,
+  type UnlockStateQueryOptions,
+} from '@/lib/query/instance-ready'
 
-/** How often the readiness read asks again while the instance is not ready. */
-export const INSTANCE_READY_POLL_MS = 2000
-
-/** Whether a database key state lets `/api/v1/` routes with a context answer. */
-export function isInstanceReadyState(state: UnlockStateResponse['state'] | null | undefined): boolean {
-  return state === 'resolved' || state === 'needs-vault-storage'
-}
-
-type UnlockQuery = Query<UnlockStateResponse, Error, UnlockStateResponse, typeof queryKeys.system.unlock>
-
-export interface UnlockStateQueryOptions {
-  enabled?: boolean
-  refetchInterval?: number | false | ((query: UnlockQuery) => number | false)
-}
+// The rule and the poll live in `lib/query/instance-ready.ts`, which the
+// Angular app's `injectInstanceReady` shares (5.0 port, spec 2 §5.4).
+export { INSTANCE_READY_POLL_MS, isInstanceReadyState }
+export type { UnlockStateQueryOptions }
 
 /** The one read of `GET /api/v1/system/unlock`. */
 export function useUnlockStateQuery(options?: UnlockStateQueryOptions) {
   return useQuery({
     queryKey: queryKeys.system.unlock,
-    queryFn: ({ signal }) => apiFetch<UnlockStateResponse>('/api/v1/system/unlock', { signal }),
+    queryFn: ({ signal }) => apiFetch<UnlockStateResponse>(UNLOCK_STATE_URL, { signal }),
     enabled: options?.enabled,
     refetchInterval: options?.refetchInterval,
   })
-}
-
-/** Polls until ready, then stops: setup or unlock can finish without a reload. */
-function pollUntilReady(query: UnlockQuery): number | false {
-  return isInstanceReadyState(query.state.data?.state) ? false : INSTANCE_READY_POLL_MS
 }
 
 /**
@@ -60,6 +52,6 @@ function pollUntilReady(query: UnlockQuery): number | false {
  * `enabled` to a query that would otherwise be answered 503 or 423.
  */
 export function useInstanceReady(): boolean {
-  const { data } = useUnlockStateQuery({ refetchInterval: pollUntilReady })
+  const { data } = useUnlockStateQuery({ refetchInterval: pollUntilInstanceReady })
   return isInstanceReadyState(data?.state)
 }

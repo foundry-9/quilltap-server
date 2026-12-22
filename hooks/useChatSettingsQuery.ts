@@ -23,7 +23,7 @@ import { useQuery } from '@tanstack/react-query'
 
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
-import type { ChatSettings } from '@/components/settings/chat-settings/types'
+import { CHAT_SETTINGS_URL, type ChatSettings } from '@/lib/settings/chat-settings-row'
 
 export function useChatSettingsQuery<T = ChatSettings>(
   select?: (settings: ChatSettings) => T,
@@ -31,7 +31,7 @@ export function useChatSettingsQuery<T = ChatSettings>(
 ) {
   return useQuery({
     queryKey: queryKeys.settings.chat,
-    queryFn: ({ signal }) => apiFetch<ChatSettings>('/api/v1/settings/chat', { signal }),
+    queryFn: ({ signal }) => apiFetch<ChatSettings>(CHAT_SETTINGS_URL, { signal }),
     select,
     enabled: options?.enabled,
   })

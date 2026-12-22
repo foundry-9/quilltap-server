@@ -1,5 +1,3 @@
-'use client'
-
 /**
  * The refresh strategy for a write whose server path publishes a realtime
  * topic: after this tab's own write, refresh `keys` only while the realtime
@@ -15,7 +13,7 @@
  * @module lib/query/refresh-unless-realtime
  */
 
-import type { QueryClient, QueryKey } from '@tanstack/react-query'
+import type { QueryClient, QueryKey } from '@tanstack/query-core'
 import { getRealtimeStatus } from '@/lib/realtime/client'
 
 export function refreshUnlessRealtime(queryClient: QueryClient, keys: readonly QueryKey[]): Promise<unknown> {
