@@ -56,7 +56,6 @@ export type { TypeaheadRow } from '@/lib/ui/typeahead';
             [id]="optionId(index)"
             role="option"
             [attr.aria-selected]="index === selectedIndex()"
-            [attr.aria-label]="row.label"
             class="qt-typeahead-option"
             [class.qt-typeahead-option-active]="index === selectedIndex()"
             (mousedown)="press($event, index)"

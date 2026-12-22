@@ -238,7 +238,7 @@ const METADATA_GRID_CLASSES: Record<1 | 2 | 3 | 4, string> = {
         <div [class]="'p-2 rounded text-sm ' + statusClass(status)">
           {{ status.text }}
           @if (status.details) {
-            <span class="ml-2 text-xs opacity-75">({{ status.details }})</span>
+            <span class="ml-2 text-xs">({{ status.details }})</span>
           }
         </div>
       }
