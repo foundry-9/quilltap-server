@@ -148,7 +148,7 @@ describe('DocReferenceTypeaheadPlugin', () => {
   }
 
   function optionLabels() {
-    return screen.queryAllByRole('option').map((option) => option.getAttribute('aria-label') ?? '')
+    return screen.queryAllByRole('option').map((option) => option.querySelector('.qt-typeahead-option-label')?.textContent ?? '')
   }
 
   /** The paragraph's children: a chip as `ref:<uri>`, text as itself. */

@@ -15,7 +15,7 @@ export interface TypeaheadRow<Glyph = string> {
   key: string
   /** Leading glyph: an emoji character, or an icon element. */
   glyph?: Glyph
-  /** Primary label. This is the row's accessible name. */
+  /** Primary label. With the detail, it is the row's accessible name: an option is named by the text it shows (WCAG 2.5.3). */
   label: string
   /** Muted trailing detail, e.g. `:shortcode:`. */
   detail?: string

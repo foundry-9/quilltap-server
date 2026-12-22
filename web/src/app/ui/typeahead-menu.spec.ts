@@ -88,7 +88,8 @@ describe('qt-typeahead-menu', () => {
     expect(menu()!.className).toBe('qt-typeahead-menu');
     expect(menu()!.id).toBe('menu-1');
     expect(options().map((option) => option.id)).toEqual(['menu-1-option-0', 'menu-1-option-1', 'menu-1-option-2']);
-    expect(options().map((option) => option.getAttribute('aria-label'))).toEqual(['lantern', 'ottoline vance', 'key']);
+    // An option is named by the text it shows, never by an `aria-label` that leaves the detail out (WCAG 2.5.3).
+    expect(options().map((option) => option.getAttribute('aria-label'))).toEqual([null, null, null]);
     expect(options().map((option) => option.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false']);
     expect(options()[0]!.className).toBe('qt-typeahead-option qt-typeahead-option-active');
     expect(options()[1]!.className).toBe('qt-typeahead-option');
