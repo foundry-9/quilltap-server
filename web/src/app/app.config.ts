@@ -1,5 +1,7 @@
 import { type ApplicationConfig, provideBrowserGlobalErrorListeners, provideZonelessChangeDetection } from '@angular/core';
+import { provideRouter, withRouterConfig } from '@angular/router';
 
+import { routes } from './app.routes';
 import { DataFeedback } from './data/feedback';
 import { provideQueryClient } from './data/query-client';
 import { provideRealtime } from './data/realtime.service';
@@ -10,6 +12,10 @@ export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
     provideZonelessChangeDetection(),
+    // The routes (spec 2 §5.5). The workspace writes its own address as tabs
+    // change, so the router may be asked for the address it thinks it is
+    // already on: it must run that navigation, not skip it.
+    provideRouter(routes, withRouterConfig({ onSameUrlNavigation: 'reload' })),
     // The one query cache, with the defaults both UIs share (spec 2 §5.4).
     provideQueryClient(),
     // The realtime socket, tied to that cache.

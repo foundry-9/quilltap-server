@@ -68,10 +68,10 @@ describe('browser-safe imports', () => {
   })
 
   it('follows what the app imports from lib/', () => {
-    // The shell reads the status through the shared fetcher: if that edge were
-    // not followed, the gate would be looking at web/ alone.
+    // The workspace reads the session through the shared fetcher: if that edge
+    // were not followed, the gate would be looking at web/ alone.
     const reached = new Set<string>()
-    browserUnsafeChains(['web/src/app/app.ts'], known, (rel) => {
+    browserUnsafeChains(['web/src/app/workspace/session.ts'], known, (rel) => {
       reached.add(rel)
       return read(rel)
     })
