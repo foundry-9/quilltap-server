@@ -19,7 +19,7 @@ A step brief for [/release-checklist](../commands/release-checklist.md). The coo
    ```bash
    ls .github/workflows/
    ```
-   Run the actual build only if a workflow does and you need to reproduce a build-specific failure.
+   Run the actual build only if a workflow does and you need to reproduce a build-specific failure: `npm run build:standalone`, then `node scripts/check-standalone-start.mjs` (CI's **Build** and **Start check** jobs). The release workflow starts the tarball it packs too, and publishes nothing to Docker Hub, GitHub or npm unless that passes.
 3. Check the latest CI runs on the current branch via the `gh` CLI:
    ```bash
    gh run list --branch "$(git branch --show-current)" --limit 10

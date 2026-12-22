@@ -74,27 +74,51 @@ jobs:
 
       - uses: ./.github/actions/setup
 
-      # --webpack to match what release.yml actually ships. Turbopack and
-      # webpack lay out .next/standalone differently, and the tarball's
-      # native-stripping only understands webpack's layout (bug 90) — so the
-      # release path is webpack-only, and CI has to validate that path rather
-      # than a bundler nothing publishes.
-      - name: Build Next.js application
-        run: npm run build:plugins && npx next build --webpack
+      # `npm run build`, the command a person and release.yml run (the plugins,
+      # the pages with webpack, the server and the job child with Vite), then the
+      # tree that ships, its portability check and the release tarball.
+      - name: Build what ships
+        run: npm run build:standalone
         env:
           # Runtime vars aren't needed to prove the app compiles.
           SKIP_ENV_VALIDATION: 'true'
           BASE_URL: 'http://localhost:3000'
 
-      # Nothing downstream consumes the build — this job exists to prove the
-      # application still compiles, so the output is checked and discarded.
-      - name: Verify build output
-        run: |
-          if [ ! -d ".next" ]; then
-            echo "❌ Build reported success but .next was never created"
-            exit 1
-          fi
-          echo "✅ Build directory created ($(du -sh .next/ | cut -f1))"
+      # For the Start check job. One day: nothing else reads it.
+      - name: Upload the tarball
+        uses: actions/upload-artifact@v7
+        with:
+          name: standalone-tarball
+          path: quilltap-standalone-*.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  # The tarball started, not listed: scripts/check-standalone-start.mjs lays it
+  # in the npm launcher's cache, starts it with the launcher in a folder with no
+  # node_modules above it, and uses it (setup, a page, a job, plugins, both
+  # WebSockets, a locked restart, a clean stop). Its own runner, with the root's
+  # dependencies not installed, so nothing the tarball lacks can be found there.
+  start-check:
+    name: Start check
+    runs-on: ubuntu-latest
+    needs: [scope, build]
+    if: needs.scope.outputs.docs_only != 'true'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - uses: ./.github/actions/setup
+        with:
+          install: 'false'
+
+      - name: Download the tarball
+        uses: actions/download-artifact@v8
+        with:
+          name: standalone-tarball
+          path: .
+
+      - name: Start the tarball
+        run: node scripts/check-standalone-start.mjs
 
   # A pull request that changes only docs (files under docs/, or .md files
   # outside help/ and plugins/) skips the suites. scripts/docs-only.sh is the
@@ -494,7 +518,7 @@ jobs:
   report:
     name: CI Summary
     runs-on: ubuntu-latest
-    needs: [lint, build, scope, test, integration, web, coverage, sample-plugin]
+    needs: [lint, build, start-check, scope, test, integration, web, coverage, sample-plugin]
     if: always()
     steps:
       - name: Check all jobs status
@@ -503,6 +527,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           LINT: ${{ needs.lint.result }}
           BUILD: ${{ needs.build.result }}
+          START: ${{ needs.start-check.result }}
           SCOPE: ${{ needs.scope.result }}
           UNIT: ${{ needs.test.result }}
           INTEGRATION: ${{ needs.integration.result }}
@@ -511,8 +536,9 @@ jobs:
           SAMPLE: ${{ needs.sample-plugin.result }}
         run: |
           # A job may be skipped only for the reason it is built to skip for:
-          # the suites on a docs-only pull request, coverage on any pull
-          # request. Anything else that is not "success" fails the run.
+          # the suites and the start check on a docs-only pull request,
+          # coverage on any pull request. Anything else that is not "success"
+          # fails the run.
           suites_may_skip=false
           if [ "$DOCS_ONLY" = "true" ]; then suites_may_skip=true; fi
           coverage_may_skip=false
@@ -540,6 +566,7 @@ jobs:
           # row() sets `failed`, so it must not run in a subshell.
           row "Lint" "$LINT" false >> "$GITHUB_STEP_SUMMARY"
           row "Build" "$BUILD" false >> "$GITHUB_STEP_SUMMARY"
+          row "Start check" "$START" "$suites_may_skip" >> "$GITHUB_STEP_SUMMARY"
           row "Scope" "$SCOPE" false >> "$GITHUB_STEP_SUMMARY"
           row "Unit tests (all shards)" "$UNIT" "$suites_may_skip" >> "$GITHUB_STEP_SUMMARY"
           row "Integration tests" "$INTEGRATION" "$suites_may_skip" >> "$GITHUB_STEP_SUMMARY"

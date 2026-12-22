@@ -1,6 +1,6 @@
 {
   "name": "@foundry-9/quilltap",
-  "version": "5.0.0-dev.6",
+  "version": "5.0.0-dev.7",
   "private": true,
   "author": {
     "name": "Charles Sebold",
@@ -19,7 +19,7 @@
   "scripts": {
     "build": "npm run build:next && npm run build:server",
     "build:docker": "tsx scripts/build-push-docker.ts",
-    "build:next": "npm run build:plugins && next build",
+    "build:next": "npm run build:plugins && next build --webpack",
     "build:standalone": "node scripts/build-standalone-tarball.mjs",
     "build:plugins": "tsx scripts/build-plugins.ts",
     "build:server": "vite build --app",

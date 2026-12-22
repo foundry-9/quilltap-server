@@ -198,7 +198,7 @@ const eslintConfig = defineConfig([
       // artifacts (plugins/dist, pdf.worker.mjs) escape the root-anchored
       // ignores below. Never lint anything under here.
       '.claude/**',
-      // The 5.0 port's donor checkout (scripts/fetch-donor.sh): another repository, read only.
+      // The 5.0 port's donor (scripts/fetch-donor.sh): another repository's source, read only.
       '.donor/**',
       // The Angular CLI's build cache (ng build, ng serve, ng test).
       '.angular/**',

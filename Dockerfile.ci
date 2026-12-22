@@ -1,14 +1,12 @@
 # CI Dockerfile — uses pre-built JS artifacts from the build-app CI job
 #
-# The build context must include a 'prebuild/' directory containing:
-#   prebuild/.next/standalone/    (Next.js standalone server output)
-#   prebuild/.next/static/        (hashed static assets)
-#   prebuild/plugins/dist/        (built plugin bundles)
-#
-# These are produced by the build-app CI job and downloaded as artifacts.
-# This Dockerfile skips the expensive next build / plugin build entirely
-# and only installs production node_modules for Debian/glibc (compiling
-# node-pty; the SQLite3 Multiple Ciphers driver and sharp ship prebuilt binaries).
+# The build context must include prebuild/standalone/: the tree that ships, as
+# scripts/stage-standalone.mjs assembles it (server.js, the server's bundle, the
+# pages, the bundled plugins, themes and help). The build-app CI job produces it
+# and it is downloaded as an artifact; the release tarball holds the same tree.
+# This Dockerfile skips every build and only installs production node_modules
+# for Debian/glibc (compiling node-pty; the SQLite3 Multiple Ciphers driver and
+# sharp ship prebuilt binaries).
 #
 # For local builds, use the standard Dockerfile instead.
 
@@ -30,6 +28,13 @@ RUN apt-get update \
 COPY package.json package-lock.json ./
 COPY scripts/fix-node-pty-permissions.js scripts/sync-pdf-worker.js ./scripts/
 RUN npm ci --omit=dev && npm rebuild
+
+# What of that install the image needs — see Dockerfile.
+COPY server/externals.json ./server/
+COPY scripts/copy-externals.mjs ./scripts/
+COPY scripts/lib/standalone-tree.mjs ./scripts/lib/
+COPY packages/quilltap/package.json ./packages/quilltap/
+RUN node scripts/copy-externals.mjs /app /ship
 
 # --- Production stage (Wolfi, glibc) ---
 # Only this stage ships. It is Wolfi rather than Debian because every finding
@@ -60,21 +65,11 @@ RUN addgroup -S -g 1001 nodejs \
 RUN mkdir -p /app/quilltap/data /app/quilltap/files /app/quilltap/logs /app/quilltap/plugins/npm && \
     chown -R nextjs:nodejs /app/quilltap
 
-# Copy pre-built JS artifacts from CI build-app job
-COPY --chown=nextjs:nodejs prebuild/.next/standalone/ ./
-COPY --chown=nextjs:nodejs prebuild/.next/static/ ./.next/static
+# Copy the tree that ships, from the CI build-app job
+COPY --chown=nextjs:nodejs prebuild/standalone/ ./
 
-# Copy public assets from the repo checkout (not from prebuild)
-COPY public ./public
-
-# Copy plugins from CI build-app job
-COPY --chown=nextjs:nodejs prebuild/plugins/dist/ ./plugins/dist
-
-# Copy package files for native module dependencies
-COPY package.json package-lock.json ./
-
-# Copy production node_modules from the build stage (node-pty already compiled)
-COPY --from=deps-prod /app/node_modules ./node_modules
+# Lay this platform's own packages over it (node-pty already compiled)
+COPY --from=deps-prod /ship/node_modules ./node_modules
 
 # Keep only this image's SQLite3 Multiple Ciphers driver prebuild. better-sqlite3-multiple-ciphers
 # ships eight per-platform binaries plus its compile-time sources; the loader

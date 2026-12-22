@@ -36,7 +36,7 @@ The largest masses: `components/chat` 33.6k, `components/settings` 21.0k, `app/s
 
 1. Run `scripts/port-census.ts <lane> --inventory` for the list of React files, actions, keys, hooks, strings and shortcuts the lane owns.
 2. Read `docs/developer/rules/frontend.md`, `themes.md` and the rules file for the surface's area (CLAUDE.md's table).
-3. Fetch the donor with `scripts/fetch-donor.sh` (it clones the shelved repository at commit `c456013d8` into the ignored `.donor/`). For each donor component that enters, do the five steps of spec 2 §5.10. If the donor cannot be fetched, port from React alone and say so in the pull request.
+3. Fetch the donor with `scripts/fetch-donor.sh` (it extracts the committed archive of the shelved app's `apps/web/src` at commit `c456013d8` into the ignored `.donor/apps/web/src/`; only that folder of the donor is there). For each donor component that enters, do the five steps of spec 2 §5.10. If the script fails, port from React alone and say so in the pull request.
 4. Port from **today's React**. The donor is a draft; React is the specification.
 5. Write the end-to-end flows the lane's row names, make them pass on the `react` project, then on `angular`.
 6. Run the gates and the census. Record every remaining census line in `divergences.md` with one of the three accepted reasons.

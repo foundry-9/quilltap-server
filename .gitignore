@@ -81,8 +81,11 @@ out
 
 # Nuxt.js build / generate output
 .nuxt
-# Build output, the server's included (vite build --app -> dist/server/)
+# Build output, the server's included (vite build --app -> dist/server/) and
+# the tree that ships (scripts/stage-standalone.mjs -> dist/standalone/)
 dist
+# The release tarball (npm run build:standalone)
+/quilltap-standalone-*.tar.gz
 
 # Gatsby files
 .cache/

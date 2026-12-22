@@ -12,7 +12,7 @@
 // (__NEXT_PRIVATE_STANDALONE_CONFIG): the server does that itself before it
 // creates Next (server/http/next-standalone.ts).
 //
-// scripts/stage-server-bundle.mjs copies this file into the tree.
+// scripts/stage-standalone.mjs copies this file into the tree.
 'use strict';
 process.env.NODE_ENV = 'production';
 const fs = require('fs');
