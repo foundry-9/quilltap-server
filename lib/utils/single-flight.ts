@@ -21,8 +21,8 @@
  *   caller already waiting keeps its promise; the next `run` starts afresh,
  *   and a forgotten flight that settles later never removes its successor.
  * - The map is a process singleton under `single-flight.<name>`. A
- *   module-level `Map` is one per copy of the module, and Next.js evaluates a
- *   module once per server bundle (bug 235). `name` must be unique per family
+ *   module-level `Map` is one per copy of the module, and a process may evaluate a
+ *   module more than once (bug 235). `name` must be unique per family
  *   of keys.
  *
  * Pure and client-safe.

@@ -68,7 +68,7 @@ const INTERNAL_PASSPHRASE = '__quilltap_no_passphrase__';
 const log = migrationLogger.child({ context: 'pepper-vault' });
 
 // ============================================================================
-// Module state (stored on global to survive Next.js module reloads)
+// Module state (stored on global to survive module reloads)
 // ============================================================================
 
 // Extend globalThis type

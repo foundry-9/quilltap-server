@@ -37,7 +37,7 @@ const FONT_MIME_TYPES: Record<string, string> = {
  * GET /api/themes/fonts/[...path]
  * Serves a theme bundle's declared font files
  *
- * @param request - Next.js request object
+ * @param request - The request
  * @param params - Route parameters containing the font path segments
  */
 export async function GET(

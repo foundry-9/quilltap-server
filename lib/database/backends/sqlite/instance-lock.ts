@@ -52,7 +52,7 @@
  *   `__tests__/unit/lib/database/instance-lock-verdicts.fixture.json`.
  * - All operations are synchronous because better-sqlite3's Database
  *   constructor is synchronous.
- * - Module state uses globalThis for Next.js HMR safety.
+ * - Module state uses globalThis, so module reloads and copies share it.
  *
  * @module lib/database/backends/sqlite/instance-lock
  */

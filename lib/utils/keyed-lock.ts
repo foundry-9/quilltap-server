@@ -15,8 +15,8 @@
  *   so the map is empty when no work is pending.
  * - `fn` must never re-enter the same key: it would wait on itself.
  * - The map is a process singleton under `keyed-lock.<name>`. A module-level
- *   `Map` is one lock per copy of the module, and Next.js evaluates a module
- *   once per server bundle (bug 235). `name` must be unique per family of
+ *   `Map` is one lock per copy of the module, and a process may evaluate a
+ *   module more than once (bug 235). `name` must be unique per family of
  *   keys.
  *
  * Pure and client-safe.

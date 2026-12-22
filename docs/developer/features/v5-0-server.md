@@ -384,3 +384,33 @@ Two follow-ups, outside this row: (i) one lazy door for `sharp` for its seven st
 - **`release.yml`, approved by the owner on 2026-12-21.** `build-standalone` starts the tarball it packed before uploading it. `build-docker`, which pushes `:<tag>-amd64` and `:<tag>-arm64` as it builds, and `push-docker-manifest`, which moves `:<tag>` and `:latest` or `:dev`, now need that job; `create-release` and the npm publishes already did. So a tarball job or start check that fails stops the Docker push, the GitHub release and npm. Before, it would have stopped only the last two. No job on that path has an `if:`, so none runs after a failed or skipped one: they are skipped, and the run is red. The price is that the images build after the tarball instead of beside it. Not covered: a failure later on, such as one architecture's push, still leaves what was pushed before it. `build-command.test.ts` holds the order. The workflow was read and parsed, not run.
 - **The final check also ran on Linux**, arm64 and x86-64 (emulated), in containers with the macOS-built tarball. Its first run there failed at the theme step because the bare Node image has no `zip`, which Quilltap runs to pack a theme; the check now asks for `zip` before it starts. GitHub's Ubuntu runners are expected to have it.
 - **The Docker change that plugins can notice has its own changelog bullet.**
+
+**V7 — Jest off `next/jest`.** 2026-12-22, the commit ending `(V7)`. No test file changed. Added as dev dependencies: `@swc/jest` 0.2.39 and `@swc/core` 1.16.32; `next` stays a dependency for the pages.
+
+*What `next/jest` did, and what does it now:*
+
+| It did | Now |
+|---|---|
+| Compiled with Next's SWC | `@swc/jest` with `.swcrc`, named in both configs' `transform` |
+| Rewrote `@/…` to relative paths, from `tsconfig.json` | Nothing; `moduleNameMapper`'s `^@/(.*)$`, which was already there |
+| Mapped style sheets, images, `next/font` and `server-only` | Style sheets and images to two stubs in `__mocks__/`; nothing imports `next/font`, `server-only`, an image or a CSS module |
+| Added its own `transformIgnorePatterns`, which the unit config patched | The unit config's one pattern and its list; the integration config has Jest's default |
+| Loaded `.env*` files | Nothing |
+
+*Proved:* before and after, 36,249 unit tests passed and 2 were skipped in 2,573 suites, and 609 integration tests in 59, with every test's file, name and status the same. The sharded coverage run completed: 3,708 files and 76.1% of lines both times. Before the swap, the two compilers' output was compared for 6,822 tracked JavaScript and TypeScript files. After reprinting both the same way and setting aside an unused `require("react")` that Next adds to JSX files and the interop helpers, 13 files differed, all by Next's `next/dynamic` annotation. Function counts in coverage rose by 16 in the 12 of those that coverage measures.
+
+*Departures, and what the code said:*
+
+- **`.swcrc` sets `useDefineForClassFields: false`**, which §5.10 does not mention. `next/jest` compiled that way, and it is TypeScript's own default at this project's ES2017 target; SWC's default is the opposite.
+- **One `.swcrc` for every extension.** `@swc/core` chooses TypeScript or ECMAScript, and JSX or not, from the file's name, so an angle-bracket assertion in a `.ts` file and JSX in a `.js` file both parse. `next build` does not read the file (tried: Next's own transform ignored a `.swcrc` that stopped `@swc/core`).
+- **No `.env` loading.** No test relies on it. Under `NODE_ENV=test` Next never read `.env.local`, and no `.env` or `.env.test` is tracked.
+- **The locator pattern is unchanged.** Its relative forms served Next's rewriting; no source file writes one by hand today, and they are kept so that one would still reach the mock. With the mapping removed, the locator test's "the Jest mapping" case fails, so it is still the gate.
+- **`@swc/core` is `false` in `allowScripts`.** Its binary comes from its optional per-platform packages; the install script is not needed.
+
+*Left for a later row:* three tests still name `next/jest` in comments (`load-env.test.ts`, `locator.test.ts`, `plugin-logger-bridge.test.ts`), and `load-env.test.ts` still deletes `__NEXT_PROCESSED_ENV`, which nothing sets under Jest now.
+
+**V8 — Rules and leftovers.** 2026-12-22, the commit ending `(V8)`. Documentation and comments only; no code, test name or assertion changed. Earlier rows had reworded most of what §6 names as they landed, so this row was a sweep for what was left.
+
+- **What was stale:** `rules/platform.md`'s "Next.js 16 and the server" heading is now "The server", and its stack line, two grep-test root lists, one route path and the plugin on/off window (which still named `register()`) are corrected. Smaller corrections in `rules/README.md`, `rules/frontend.md`, `rules/data-and-jobs.md`, `BACKGROUND_JOBS_CHILD.md`, `PLUGIN_INITIALIZATION.md`, `DATABASE_ABSTRACTION.md`, `DEVELOPMENT.md`, spec 4's deletion list (`types/webpack.d.ts` went in V5), the two mobile specs (`proxy.ts`), the README, the release checklist (it listed routes under `app/api`) and source comments that credited Next.js with module reloads, route compilation or the server process. The three test comments V7 left are done.
+- **Departures.** `api-and-security.md`, `DEVELOPMENT.md`'s workflow text, `TESTING_GUIDE.md` and CLAUDE.md's two lines were already true. No reason or note in `module-state-allowlist.json` names Next (V5 reworded the file), so it is unchanged.
+- **Left as history:** `docs/changes/`, the release-checklist ledgers, `DEAD_CODE_REPORT.md`, `DOCKER_TEST_PLAN.md`'s results, ADR-0001 and `instance-bridge.md`'s dated survey. The two frozen React files that name `app/api/` in a comment (V3) stay as they are.

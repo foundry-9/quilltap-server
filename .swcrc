@@ -1,0 +1,16 @@
+// How Jest compiles TypeScript and JavaScript (@swc/jest). Next's build and
+// Vite's do not read this file. `@swc/jest` adds the Node target, the
+// jest.mock hoisting, the source maps and the module format. The `@/` alias is
+// not rewritten here: the Jest configs' moduleNameMapper resolves it.
+{
+  "jsc": {
+    // The extension decides between TypeScript and ECMAScript, and JSX or not.
+    "parser": { "syntax": "typescript", "tsx": true },
+    "transform": {
+      "react": { "runtime": "automatic" },
+      // As TypeScript has it at this project's ES2017 target: a declared,
+      // unassigned class field does not exist at run time.
+      "useDefineForClassFields": false
+    }
+  }
+}

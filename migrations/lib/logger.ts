@@ -3,7 +3,7 @@
  *
  * Provides logging for migrations. Uses a standalone implementation
  * to avoid importing lib/env which triggers environment validation
- * before Next.js has loaded .env files.
+ * before the .env files have been loaded.
  *
  * This logger writes to the same log files as the main app logger
  * but doesn't depend on env validation at import time.

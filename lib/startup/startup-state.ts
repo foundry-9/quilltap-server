@@ -149,7 +149,7 @@ declare global {
 
 /**
  * Get or create the global startup state
- * Using global ensures state persists across Next.js module reloads
+ * Using global ensures state persists across module reloads
  */
 function getGlobalState(): StartupStateData {
   if (!global.__quilltapStartupState) {

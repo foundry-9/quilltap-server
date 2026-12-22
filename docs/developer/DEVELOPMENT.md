@@ -154,6 +154,8 @@ quilltap/
 │   ├── app.ts                # handleRequest: origin gate → router or pages → security headers → compression
 │   ├── http/                 # Router, generated route table, Node bridge, pages handler, headers, compression
 │   └── routes/               # The API: one route.ts per URL under /api (mostly v1/)
+├── vite.config.mts           # The server's dev and production build (Vite)
+├── .swcrc                    # How Jest compiles TypeScript and JavaScript (@swc/jest)
 ├── jest.config.ts            # Jest unit test configuration
 ├── jest.integration.config.ts # Jest integration test configuration
 ├── tailwind.config.ts        # Tailwind CSS configuration

@@ -7,7 +7,7 @@
  *
  * Design notes:
  *   - **`globalThis`-backed singleton**, the same HMR-survival trick the
- *     activity registry uses: Next's dev server re-evaluates modules freely,
+ *     activity registry uses: the dev server re-evaluates changed modules,
  *     and a fresh module instance holding an empty socket set would silently
  *     strand every connected client.
  *   - **Coalescing is mandatory, not a nicety.** An `EMBEDDING_REINDEX_ALL`

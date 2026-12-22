@@ -5,8 +5,7 @@
  * POST /api/v1/system/restore?action=preview  - Preview an already-uploaded backup
  * POST /api/v1/system/restore                 - Restore from an already-uploaded backup
  *
- * Uses an upload-then-reference pattern to bypass Next.js FormData body size limits,
- * eliminate double uploads, and avoid buffering large files in memory.
+ * Uses an upload-then-reference pattern to eliminate double uploads and avoid buffering large files in memory.
  */
 
 import fs from 'fs';

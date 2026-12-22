@@ -211,8 +211,8 @@ describe('the Jest mapping', () => {
         getRepositoriesSafe: jest.fn(),
       }))
       viaAlias = require('@/lib/repositories/locator').getRepositories
-      // folder-paths imports '@/lib/repositories/locator'; next/jest's SWC
-      // transform turns that into '../repositories/locator' before Jest sees it.
+      // folder-paths imports '@/lib/repositories/locator'; @swc/jest leaves it
+      // as written, and the mapper matches that form too.
       folderHasContents = require('@/lib/mount-index/folder-paths').folderHasContents
     })
 

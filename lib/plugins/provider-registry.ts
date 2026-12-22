@@ -82,7 +82,7 @@ export function deriveProviderCapabilities(plugin: ProviderPlugin): ProviderCapa
 // ============================================================================
 
 // Extend globalThis type for our provider registry state
-// This ensures state persists across Next.js hot module reloads in development
+// This ensures state persists across dev-server module reloads
 declare global {
   var __quilltapProviderRegistryState: ProviderRegistryState | undefined;
 }

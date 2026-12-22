@@ -18,7 +18,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 // ============================================================================
 
 // Extend globalThis type for our database manager state
-// This ensures state persists across Next.js hot module reloads in development
+// This ensures state persists across dev-server module reloads
 declare global {
   var __quilltapDatabaseBackend: DatabaseBackend | undefined;
   var __quilltapDatabaseInitPromise: Promise<DatabaseBackend> | undefined;

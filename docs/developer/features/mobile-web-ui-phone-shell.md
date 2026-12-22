@@ -220,7 +220,7 @@ The risks to settle in the phase: a traversal arrives as the Navigation API's `n
 
 `app/apple-icon.png` (180 px) for iOS, and `appleWebApp: { capable: true, title: 'Quilltap', statusBarStyle: 'default' }` in `app/layout.tsx`'s `metadata`. No service worker is registered.
 
-**Served early.** The manifest and the icons pass through `proxy.ts` like any path (its matcher excludes only `_next/static` and `_next/image`). They must be answered while the instance is locked and before first-run setup, as `/icon.svg` is; check what the proxy does with `/icon.svg` in each state and make these the same. The page's Content-Security-Policy has `default-src 'self'`, which covers a same-origin manifest.
+**Served early.** The manifest and the icons pass through the origin gate in `handleRequest` (`server/app.ts`) like any path. They must be answered while the instance is locked and before first-run setup, as `/icon.svg` is; check what the server does with `/icon.svg` in each state and make these the same. The page's Content-Security-Policy has `default-src 'self'`, which covers a same-origin manifest.
 
 **In the standalone window** (`(display-mode: standalone)`; `useStandaloneDisplay()` in `hooks/`):
 

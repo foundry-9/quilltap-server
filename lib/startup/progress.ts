@@ -10,7 +10,7 @@
  *   - `startupProgress` owns the *event stream* — what's happening within
  *     each phase, with prettified labels and optional sub-progress tiers.
  *
- * Stored on `globalThis` so state survives Next.js module reloads, same as
+ * Stored on `globalThis` so state survives module reloads, same as
  * startup-state.
  */
 

@@ -11,8 +11,8 @@
  * layer asks {@link inventoryWritesAreLinted}.
  *
  * Kept free of imports beyond `async_hooks` so the low-level store can ask
- * without loading the Inventory. Process-wide: Next.js may evaluate this
- * module once per bundle, and every copy must share one scope.
+ * without loading the Inventory. Process-wide: a process may evaluate this
+ * module more than once, and every copy must share one scope.
  *
  * @module lib/inventory/lint-scope
  */

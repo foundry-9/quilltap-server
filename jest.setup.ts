@@ -87,7 +87,7 @@ process.env.ENCRYPTION_MASTER_PEPPER = process.env.ENCRYPTION_MASTER_PEPPER || '
 process.env.S3_ACCESS_KEY = process.env.S3_ACCESS_KEY || 'test-s3-access-key'
 process.env.S3_SECRET_KEY = process.env.S3_SECRET_KEY || 'test-s3-secret-key'
 
-// Set up globals required for Next.js
+// Web globals, filled in where the environment lacks them
 // Note: We check if they're undefined to avoid conflicts with jsdom's implementation
 if (!globalThis.Request) {
   globalThis.Request = class {
@@ -165,7 +165,7 @@ if (typeof TextEncoder === 'undefined') {
   global.TextDecoder = TextDecoder
 }
 
-// Mock cookies for NextRequest
+// A stand-in Cookies global
 if (!(globalThis as any).Cookies) {
   ;(globalThis as any).Cookies = class {
     get(_name: string) { return null }

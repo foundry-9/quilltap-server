@@ -15,7 +15,7 @@
 #
 # How it works (and why):
 #   * State changes go through the HTTP PUT API — the exact code path the
-#     Chat Sidebar uses (applyConciergeFlip). The Next.js server is the sole
+#     Chat Sidebar uses (applyConciergeFlip). The Quilltap server is the sole
 #     DB writer, so we never write to the encrypted DB directly.
 #   * Assertions are READ-ONLY quilltap CLI queries (`db sql --json`; rows are the envelope's .data).
 #   * The pill in the Salon header is a pure derivation of `conciergeMode`

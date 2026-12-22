@@ -27,8 +27,8 @@ import {
 } from '@/lib/api/contract/schemas/themes';
 import { createContextFreeHandler, whenServerReady } from '@/lib/api/middleware';
 import { getErrorMessage, toError } from '@/lib/error-utils';
-// Dynamic imports prevent Turbopack from tracing the extensive filesystem
-// operations in the plugin/theme systems into the NFT list
+// Loaded on first use, so importing this route does not load the plugin and
+// theme systems.
 const getPluginInit = () => import('@/lib/startup/plugin-initialization');
 const getThemeRegistry = () => import('@/lib/themes/theme-registry');
 const getBundleLoader = () => import('@/lib/themes/bundle-loader');
@@ -223,7 +223,7 @@ async function handleInstall(request: Request) {
     return badRequest('No "theme" file field in form data');
   }
 
-  // Dynamic imports to avoid Turbopack tracing fs operations
+  // Loaded only when a bundle is installed
   const fs = await import('node:fs/promises');
   const path = await import('node:path');
   const os = await import('node:os');

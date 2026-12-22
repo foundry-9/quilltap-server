@@ -19,8 +19,7 @@ import {
 } from '@/lib/plugins/host-services';
 
 // The bridge forwards into the core `logger` singleton, reading its methods at
-// call time. Spy on that same instance so the forwards are observable (the
-// `@/lib/logger` module mock does not apply under next/jest's SWC transform).
+// call time. Spy on that same instance so the forwards are observable.
 const mockLogger = {
   debug: jest.spyOn(logger, 'debug').mockImplementation(() => {}),
   info: jest.spyOn(logger, 'info').mockImplementation(() => {}),

@@ -60,7 +60,7 @@ Nothing is deleted until all of these hold on one commit, and the results are wr
 
 One change, in this order within it:
 
-1. **Code.** `app/` (after its styles and `icon.svg` have moved, below), `components/`, `hooks/`, `lib/hooks/`, the React-only `lib/` files of §3, `next.config.js`, `next-env.d.ts`, `types/webpack.d.ts`, `tailwind.config.ts`, the Next parts of `server/http/pages.ts`, and the `react` branch of `QUILLTAP_UI`. The variable itself goes: there is one UI.
+1. **Code.** `app/` (after its styles and `icon.svg` have moved, below), `components/`, `hooks/`, `lib/hooks/`, the React-only `lib/` files of §3, `next.config.js`, `next-env.d.ts`, `tailwind.config.ts`, the Next parts of `server/http/pages.ts`, and the `react` branch of `QUILLTAP_UI`. The variable itself goes: there is one UI.
 2. **Styles.** `app/globals.css` and `app/styles/**` move to `web/src/styles/`, with `git mv`. `generate-icon-css.ts`, `generate-theme-variables.ts`, `check-qt-classes`, `check-css-vars` and `check-theme-*` are re-pointed. `postcss.config.js` stays only if the server's own use of PostCSS needs it; the Angular build has its own.
 3. **Port scaffolding.** `web/port/` (`lanes.json`, every `divergences.md` after its content is copied into §9 here), the not-ported pane, `scripts/port-census.ts`, `scripts/fetch-donor.sh` and its archive `scripts/donor-src-c456013d8.tar.gz`, the `react` Playwright project, the Lexical recorder and its fixture (the Angular editor's own output becomes the fixture), the React freeze check and the drift list.
 4. **Dependencies.** §3's list, each removed only after `npx tsc`, the server build and `ng build` pass without it. `package-lock.json` is regenerated with the repository's pinned npm.

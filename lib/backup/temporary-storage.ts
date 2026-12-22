@@ -2,7 +2,7 @@
  * Temporary Backup Storage
  *
  * Stores file paths to backup ZIP files on disk pending download.
- * This module is isolated to avoid issues with Next.js hot module reloading.
+ * This module is isolated to avoid issues with dev-server module reloading.
  *
  * In production with multiple workers, consider using Redis or another
  * distributed cache for shared state.
@@ -20,7 +20,7 @@ interface TemporaryBackup {
   userId: string;
 }
 
-// Singleton storage - using global to survive HMR in development
+// Singleton storage - using global to survive module reloads in development
 const globalForBackups = globalThis as unknown as {
   temporaryBackups: Map<string, TemporaryBackup> | undefined;
   backupCleanupInterval: ReturnType<typeof setInterval> | undefined;
@@ -32,7 +32,7 @@ const CLEANUP_INTERVAL_MS = 60 * 1000; // 1 minute
 
 /**
  * Get the temporary backups storage Map
- * Uses globalThis to survive Next.js hot module reloading
+ * Uses globalThis to survive dev-server module reloading
  */
 function getStorage(): Map<string, TemporaryBackup> {
   if (!globalForBackups.temporaryBackups) {

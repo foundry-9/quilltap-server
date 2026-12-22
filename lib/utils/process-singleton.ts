@@ -4,8 +4,8 @@
  * One source module may be evaluated several times in a single Node
  * process: the server's own copy (`server/main.ts`: start-up, the job
  * dispatcher and its host-RPC handlers, the API routes) and Next's page
- * bundles each get their own, and the dev server's HMR re-evaluates modules
- * freely. A module-level `const cache = new
+ * bundles each get their own, and the development server re-evaluates a
+ * changed module. A module-level `const cache = new
  * Map()` is therefore one cache *per copy*, and a write or invalidation made
  * through one copy is invisible to the others (bug 235: the dispatcher dropped
  * its copy of a character's vector cache after a reindex while chat recall

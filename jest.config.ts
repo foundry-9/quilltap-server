@@ -1,5 +1,4 @@
 import type { Config } from 'jest'
-import nextJest from 'next/jest.js'
 
 // Pin the timezone for the whole suite. Anything rendered with `toLocaleString`
 // /`toLocaleDateString` (the Almanack's date stamps, for one) formats in the
@@ -10,11 +9,6 @@ import nextJest from 'next/jest.js'
 // before Jest forks its workers — is what actually takes.
 process.env.TZ = 'UTC'
 
-const createJestConfig = nextJest({
-  // Provide the path to your Next.js app to load next.config.js and .env files in your test environment
-  dir: './',
-})
-
 // When jest runs INSIDE a Claude Code agent worktree (a full checkout under
 // .claude/worktrees/), every file's absolute path contains "/.claude/", so the
 // worktree-exclusion patterns below would ignore the entire test tree. The
@@ -22,24 +16,31 @@ const createJestConfig = nextJest({
 // they don't apply when the rootDir itself is a worktree.
 const isAgentWorktree = process.cwd().includes('/.claude/worktrees/')
 
-// Everything both projects share. next/jest resolves it once (the SWC
-// transform, the CSS and image stubs); the two projects below differ only in
-// their environment and in which files they own.
+// Everything both projects share; the two below differ only in their
+// environment and in which files they own.
 const shared: Config = {
   // Runs once before the whole suite: arms the V8 Sparkplug segfault guard
   // (nodejs/node#62393 — see the note in jest.global-setup.js).
   globalSetup: '<rootDir>/jest.global-setup.js',
   // Add more setup options before each test is run
   setupFilesAfterEnv: ['<rootDir>/jest.setup.ts'],
+  // @swc/jest compiles with the repository's .swcrc and adds jest.mock
+  // hoisting. No .env file is loaded: jest.setup.ts sets what tests need.
+  transform: {
+    '^.+\\.(js|jsx|ts|tsx|mjs)$': '@swc/jest',
+  },
   moduleNameMapper: {
+    // Style sheets and images → stubs. First, so that an `@/` path to one
+    // does not reach the catch-all rule below.
+    '^.+\\.(css|sass|scss)$': '<rootDir>/__mocks__/style-stub.js',
+    '^.+\\.(png|jpg|jpeg|gif|webp|avif|ico|bmp|svg)$': '<rootDir>/__mocks__/file-stub.js',
     // The repository locator → a shim that re-exports it from the factory, so
     // a test's factory mock drives the document-store and vault modules too
     // (docs/developer/TESTING_GUIDE.md). Before the catch-all `@/` rule: Jest
-    // takes the first pattern that matches. next/jest's SWC transform rewrites
-    // an `import … from '@/lib/repositories/locator'` to a relative path
-    // (`../repositories/locator`, `../../repositories/locator`) before Jest
-    // resolves it, so those forms are matched too. Not matched, and so the
-    // real module: the factory's own `./locator` and the locator test's
+    // takes the first pattern that matches. The transform leaves an `@/` path
+    // as written; a relative `../repositories/locator` or
+    // `./repositories/locator` is matched too. Not matched, and so the real
+    // module: the factory's own `./locator` and the locator test's
     // `../../../../lib/repositories/locator`.
     '^(?:@/lib/|\\./|(?:\\.\\./)+)repositories/locator$': '<rootDir>/__mocks__/repositories-locator.ts',
     '^@/(.*)$': '<rootDir>/$1',
@@ -65,8 +66,7 @@ const shared: Config = {
     '^jose$': '<rootDir>/__mocks__/jose.ts',
   },
   // Lexical went ESM-only in 0.51, and fontkit and five of its dependencies
-  // in fontkit 3; all must be transformed. See the export below for the
-  // matching change to next/jest's own pattern.
+  // in fontkit 3; all must be transformed.
   transformIgnorePatterns: [
     'node_modules/(?!(jose|lexical|@lexical/[^/]+|@preact/signals-core|fontkit|restructure|unicode-trie|unicode-properties|dfa|brotli)/)',
   ],
@@ -87,6 +87,7 @@ const shared: Config = {
     // The Angular app (5.0 port): its specs run under Vitest through `ng test` (npm run test:web).
     '<rootDir>/web/',
   ],
+  watchPathIgnorePatterns: ['/.next/'],
   modulePathIgnorePatterns: [
     '/.next/',
     '<rootDir>/dist/',
@@ -102,12 +103,6 @@ const shared: Config = {
   ],
 }
 
-// next/jest prepends its own node_modules ignore pattern, which exempts only
-// `transpilePackages` and so swallows the exemptions above. Patterns are OR'd,
-// so the ESM-only packages are added to that pattern's exemption list too.
-const ESM_ONLY_PACKAGES =
-  'lexical|@lexical/[^/]+|@preact/signals-core|fontkit|restructure|unicode-trie|unicode-properties|dfa|brotli'
-
 // The environment a test runs in follows from its file name:
 //
 //   *.test.ts, *.test.js    → node   (libraries, services, routes, the CLI)
@@ -118,63 +113,50 @@ const ESM_ONLY_PACKAGES =
 // docblock. jest.setup.ts loads Testing Library only where there is a DOM.
 // Before this split every file ran in jsdom unless it opted out, and 750 of
 // them did.
-const jestConfig = async (): Promise<Config> => {
-  // createJestConfig is called this way so next/jest can load the async Next.js config.
-  const resolved = await createJestConfig(shared)()
-  const project = {
-    ...resolved,
-    transformIgnorePatterns: (resolved.transformIgnorePatterns ?? []).map((pattern) =>
-      pattern === '/node_modules/'
-        ? `/node_modules/(?!(${ESM_ONLY_PACKAGES})/)`
-        : pattern.replace('/node_modules/(?!.pnpm)(?!(', `/node_modules/(?!.pnpm)(?!(${ESM_ONLY_PACKAGES}|`),
-    ),
-  }
-
-  return {
-    // Jest's default leaves one core idle (cores − 1). The parent does little
-    // but hand out files, so on a 4-core CI runner that idles a quarter of the
-    // machine: using every core cut the suite's wall time by about 15%.
-    maxWorkers: '100%',
-    // Recycle a worker once it crosses this resident-memory threshold. Over the
-    // full suite a worker keeps the same process alive across hundreds of test
-    // files; without recycling, memory accumulates and GC grows aggressive.
-    workerIdleMemoryLimit: '512MB',
-    // Per-test ceiling. Jest's 5 s default is too tight for CI, where the
-    // suite runs under v8 coverage on a shared runner and render-heavy jsdom
-    // suites take several times longer than locally. Matches the integration
-    // config. Testing Library's own findBy / waitFor ceiling is raised in
-    // jest.setup.ts.
-    testTimeout: 30000,
-    coverageProvider: 'v8',
-    collectCoverageFrom: [
-      'app/**/*.{js,jsx,ts,tsx}',
-      'components/**/*.{js,jsx,ts,tsx}',
-      'lib/**/*.{js,jsx,ts,tsx}',
-      'server/**/*.{js,jsx,ts,tsx}',
-      'features/**/*.{js,jsx,ts,tsx}',
-      '!**/*.d.ts',
-      '!**/node_modules/**',
-      '!**/.next/**',
-      '!**/coverage/**',
-      '!**/jest.config.ts',
-    ],
-    coverageReporters: ['text', 'lcov', 'json-summary'],
-    coverageDirectory: 'coverage',
-    projects: [
-      {
-        ...project,
-        displayName: 'node',
-        testEnvironment: 'node',
-        testMatch: ['**/*.test.{js,ts}'],
-      },
-      {
-        ...project,
-        displayName: 'dom',
-        testEnvironment: 'jsdom',
-        testMatch: ['**/*.test.{jsx,tsx}'],
-      },
-    ],
-  }
+const jestConfig: Config = {
+  // Jest's default leaves one core idle (cores − 1). The parent does little
+  // but hand out files, so on a 4-core CI runner that idles a quarter of the
+  // machine: using every core cut the suite's wall time by about 15%.
+  maxWorkers: '100%',
+  // Recycle a worker once it crosses this resident-memory threshold. Over the
+  // full suite a worker keeps the same process alive across hundreds of test
+  // files; without recycling, memory accumulates and GC grows aggressive.
+  workerIdleMemoryLimit: '512MB',
+  // Per-test ceiling. Jest's 5 s default is too tight for CI, where the
+  // suite runs under v8 coverage on a shared runner and render-heavy jsdom
+  // suites take several times longer than locally. Matches the integration
+  // config. Testing Library's own findBy / waitFor ceiling is raised in
+  // jest.setup.ts.
+  testTimeout: 30000,
+  coverageProvider: 'v8',
+  collectCoverageFrom: [
+    'app/**/*.{js,jsx,ts,tsx}',
+    'components/**/*.{js,jsx,ts,tsx}',
+    'lib/**/*.{js,jsx,ts,tsx}',
+    'server/**/*.{js,jsx,ts,tsx}',
+    'features/**/*.{js,jsx,ts,tsx}',
+    '!**/*.d.ts',
+    '!**/node_modules/**',
+    '!**/.next/**',
+    '!**/coverage/**',
+    '!**/jest.config.ts',
+  ],
+  coverageReporters: ['text', 'lcov', 'json-summary'],
+  coverageDirectory: 'coverage',
+  projects: [
+    {
+      ...shared,
+      displayName: 'node',
+      testEnvironment: 'node',
+      testMatch: ['**/*.test.{js,ts}'],
+    },
+    {
+      ...shared,
+      displayName: 'dom',
+      testEnvironment: 'jsdom',
+      testMatch: ['**/*.test.{jsx,tsx}'],
+    },
+  ],
 }
 
 export default jestConfig

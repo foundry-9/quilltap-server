@@ -25,7 +25,7 @@ describe('server/load-env.ts', () => {
     fs.writeFileSync(path.join(dir, '.env.test'), `${PROBE}=from-file\n${KEPT}=from-file\n`)
     process.env[KEPT] = 'from-the-real-environment'
     delete process.env[PROBE]
-    // next/jest has loaded this checkout's files already and marked them; a fresh server process has not.
+    // Next's loader skips files once this mark is set; a fresh server process has no mark.
     delete process.env.__NEXT_PROCESSED_ENV
     jest.spyOn(process, 'cwd').mockReturnValue(dir)
   })
