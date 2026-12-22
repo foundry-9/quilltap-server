@@ -283,9 +283,11 @@ The local preview entry for the Angular app on the V4test scratch instance goes 
 The Quilltap desktop app (Electron shell) lives in a separate repository. This repo produces the standalone tarball that the shell, and the `quilltap` npm package, download and run; see [Building the release tarball](#building-the-release-tarball).
 
 
-**The primitives gallery.** With the Angular app served, open `/gallery` (`http://localhost:3000/gallery`) to see every shared primitive of `web/src/app/ui/` on one page, with buttons that open each dialog, panel and toast. It is a development page: it is a route of its own (`web/src/app/app.routes.ts`), loaded as its own chunk only when asked for, and cutover deletes it. `node web/scripts/axe-gallery.mjs [base-url]` runs axe-core over it in a real browser (it needs Playwright available to Node; the repository does not install it), and the spec beside the gallery runs axe in `npm run test:web`.
+**The primitives gallery.** With the Angular app served, open `/gallery` (`http://localhost:3000/gallery`) to see every shared primitive of `web/src/app/ui/` on one page, with buttons that open each dialog, panel and toast. It is a development page: it is a route of its own (`web/src/app/app.routes.ts`), loaded as its own chunk only when asked for, and cutover deletes it. `npx playwright test --project=a11y-angular gallery` runs axe-core over it in a real browser (`web/e2e/foundation/gallery.a11y.ts`), and the spec beside the gallery runs axe in `npm run test:web`.
 
-**The workspace shell.** With the Angular app served, `/workspace` is the shell (`web/src/app/workspace/`): the rail, the page toolbar, the tabs and the footer. A tab whose surface no lane has ported yet shows a pane that says so. Every other address the app still answers redirects into it (`app.routes.ts`; the list of kept addresses is `web/src/app/workspace/old-routes.generated.ts`, written by `npm run generate:old-routes` from `web/port/lanes.json` and checked by `npm run lint`). `node web/scripts/axe-shell.mjs [base-url]` runs axe-core over the shell in a real browser, at rest and with its menus, the shortcut dialog, a split and the narrow drawer open; it needs an instance that is set up and unlocked.
+**The workspace shell.** With the Angular app served, `/workspace` is the shell (`web/src/app/workspace/`): the rail, the page toolbar, the tabs and the footer. A tab whose surface no lane has ported yet shows a pane that says so. Every other address the app still answers redirects into it (`app.routes.ts`; the list of kept addresses is `web/src/app/workspace/old-routes.generated.ts`, written by `npm run generate:old-routes` from `web/port/lanes.json` and checked by `npm run lint`). `npx playwright test --project=a11y-angular shell` (or `a11y-react`) runs axe-core over the shell in a real browser, at rest and with its menus, the shortcut dialog, a split and the narrow drawer open (`web/e2e/foundation/shell.a11y.ts`), against an instance the harness starts for itself.
+
+**The end-to-end harness.** `web/e2e/` holds browser specs (Playwright) that run against the built server on a fresh data folder, the same files once with `QUILLTAP_UI=react` and once with `QUILLTAP_UI=angular`, and axe audits of the same pages. Build first (`npm run build` and `npm run build:web`), install the browser once (`npx playwright install chromium`), then `npx playwright test --project=angular` (or `react`, `a11y-angular`, `a11y-react`; `npm run test:e2e` runs all four). The guide for writing a spec is [web/e2e/README.md](../../web/e2e/README.md).
 
 ### Testing
 
@@ -307,6 +309,10 @@ npm run test:coverage
 
 # Run the Angular app's unit specs (web/, Vitest through ng test)
 npm run test:web
+
+# Run the end-to-end specs and axe audits against both UIs (web/e2e/, Playwright;
+# needs `npm run build`, `npm run build:web` and `npx playwright install chromium`)
+npm run test:e2e
 ```
 
 ### Type Checking
