@@ -20,6 +20,7 @@ import { inject } from '@angular/core';
 
 import { getErrorMessage } from '@/lib/error-utils';
 import type { DocumentSearchResultItem } from '@/lib/schemas/search.types';
+import { isModifiedClick } from '@/lib/ui/search';
 import {
   standaloneDocKey,
   type DocumentStandaloneTabPayload,
@@ -31,6 +32,8 @@ import { focusedActiveTab } from '@/lib/workspace/workspace-reducer';
 import { ToastService } from '../../ui/toast.service';
 import { NotPortedNotice } from '../doors';
 import { WorkspaceService } from '../workspace.service';
+
+export { isModifiedClick };
 
 /** What an in-chat open is asked for (React's `OpenDocumentInChatParams`). */
 export interface DocumentInChatParams {
@@ -83,11 +86,6 @@ export function activeSalonOf(state: WorkspaceState): ActiveSalon | null {
     }
   }
   return null;
-}
-
-/** True when the click should be left to the browser (new tab, new window). */
-export function isModifiedClick(event: MouseEvent): boolean {
-  return event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
 }
 
 /**

@@ -24,11 +24,8 @@ import { WorkspaceService } from './workspace.service';
 export function injectWorkspaceNavigate(): (href: string) => void {
   const workspace = inject(WorkspaceService);
   const router = inject(Router);
-  const openNewChat = injectOpenNewChat();
   return (href: string) => {
-    if (openHrefInWorkspace(href, (kind, payload, options) => workspace.openTab(kind, payload, options), openNewChat)) {
-      return;
-    }
+    if (openHrefInWorkspace(href, (kind, payload, options) => workspace.openTab(kind, payload, options))) return;
     const path = href.split(/[?#]/)[0] ?? '';
     if (isAppRoutePath(path)) void router.navigateByUrl(href);
     else window.location.assign(href);

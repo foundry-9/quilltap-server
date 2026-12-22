@@ -1,19 +1,14 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 
+import { HOLD_LABELS } from '@/lib/background-jobs/job-hold-labels';
 import { laneDisplayForPriority } from '@/lib/background-jobs/job-lanes';
+import { holdReasonOf } from '@/lib/schemas/job-hold';
 import type { BackgroundJob } from '@/lib/schemas/job.types';
 
 import { Icon } from '../../ui/icon';
 import { Modal, ModalFooter, ModalTitle } from '../../ui/modal';
 import { Spinner } from '../../ui/spinner';
-import { jobHoldReason, type JobHoldReason } from './job-hold';
 import { jobStatusColor } from './job-status';
-
-/** What a held job's status and schedule read as, by why it waits. */
-const HOLD_LABELS: Record<JobHoldReason, string> = {
-  'next-turn': 'Waiting for the next turn',
-  'api-key': 'Waiting for an API key',
-};
 
 /**
  * The Tasks Queue's Job Details dialog: status, lane, attempts, schedule, the
@@ -133,7 +128,7 @@ export class TaskDetails {
 
   protected readonly lane = computed(() => laneDisplayForPriority(this.job().priority));
   protected readonly holdLabel = computed(() => {
-    const reason = jobHoldReason(this.job());
+    const reason = holdReasonOf(this.job());
     return reason ? HOLD_LABELS[reason] : null;
   });
   protected readonly statusColor = computed(() => jobStatusColor(this.job().status));

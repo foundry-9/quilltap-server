@@ -167,49 +167,13 @@ export const BackgroundJobSchema = z.object({
 
 export type BackgroundJob = z.infer<typeof BackgroundJobSchema>;
 
-/**
- * What a held job waits for. `next-turn`: its chat's next turn (an automatic
- * avatar refresh, #598). `api-key`: an API key for the embedding profile it
- * names, whose provider needs one (#648).
- */
-export type JobHoldReason = 'next-turn' | 'api-key';
-
-/**
- * The one reason each job type that can be held waits for. A type not listed
- * here is never written `HELD`.
- */
-const HOLD_REASON_BY_TYPE: Partial<Record<BackgroundJobType, JobHoldReason>> = {
-  CHARACTER_AVATAR_GENERATION: 'next-turn',
-  EMBEDDING_GENERATE: 'api-key',
-};
-
-/**
- * Is this job held (status `HELD`)? The claimer never takes a held job;
- * releasing it moves it to `PENDING`. Client-safe.
- */
-export function isHeld(job: { status: string }): boolean {
-  return job.status === 'HELD';
-}
-
-/**
- * Why a held job waits, from its type; null for a job that is not held.
- * Client-safe.
- */
-export function holdReasonOf(job: { status: string; type: string }): JobHoldReason | null {
-  if (!isHeld(job)) return null;
-  return HOLD_REASON_BY_TYPE[job.type as BackgroundJobType] ?? 'next-turn';
-}
-
-/**
- * Is this job still held for its chat's next turn? Client-safe.
- */
-export function isHeldForNextTurn(job: { status: string; type: string }): boolean {
-  return holdReasonOf(job) === 'next-turn';
-}
-
-/**
- * Is this job held until its embedding profile has an API key? Client-safe.
- */
-export function isHeldForApiKey(job: { status: string; type: string }): boolean {
-  return holdReasonOf(job) === 'api-key';
-}
+// What a held job waits for, and the predicates that read it, are in
+// `./job-hold`: a module that imports only types, so a browser bundle can
+// import it at run time without this module's schemas.
+export {
+  type JobHoldReason,
+  isHeld,
+  holdReasonOf,
+  isHeldForNextTurn,
+  isHeldForApiKey,
+} from './job-hold';

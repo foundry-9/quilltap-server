@@ -1,12 +1,19 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { injectQuery, QueryClient } from '@tanstack/angular-query';
 
+import { ACTIVITY_CHIPS, ACTIVITY_KINDS, type ActivityKind } from '@/lib/background-jobs/activity-kinds';
 import {
-  ACTIVITY_CHIPS,
-  ACTIVITY_KINDS,
-  emptyActivityCounts,
-  type ActivityKind,
-} from '@/lib/background-jobs/activity-kinds';
+  ACTIVE_POLL_INTERVAL,
+  IDLE_POLL_INTERVAL,
+  PULSE_DURATION,
+  QUEUE_CHANGE_EVENT,
+  chipSummary,
+  coerceCounts,
+  hasActivity,
+  notifyQueueChange,
+  type ActivityResponse,
+  type Counts,
+} from '@/lib/background-jobs/queue-status';
 import { apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 import { tasksQueueHref } from '@/lib/settings/hrefs';
@@ -17,64 +24,8 @@ import { Icon } from '../ui/icon';
 import { Tooltip, TooltipContent } from '../ui/tooltip';
 import { WorkspaceService } from './workspace.service';
 
-/** Custom event name for queue change notifications */
-const QUEUE_CHANGE_EVENT = 'quilltap:queue-change';
-
-/**
- * Nudge the toolbar chips to re-read immediately.
- *
- * Optional: the chips are pushed to by the server and fall back to their own
- * heartbeat, and will notice the work regardless. Call this after an action you
- * know enqueues something, purely so the chip lights within this tab's next
- * frame instead of within a round trip.
- */
-export function notifyQueueChange(): void {
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent(QUEUE_CHANGE_EVENT));
-  }
-}
-
-/** Fallback poll cadence while something is in flight. */
-const ACTIVE_POLL_INTERVAL = 1_500;
-/** Fallback poll cadence while everything is idle. */
-const IDLE_POLL_INTERVAL = 8_000;
-/** How long a chip keeps pulsing after between-read work is detected. */
-const PULSE_DURATION = 1_200;
-
-type Counts = Record<ActivityKind, number>;
-
-interface ActivityResponse {
-  activeByKind?: unknown;
-  startedByKind?: unknown;
-  failedByKind?: unknown;
-}
-
-function coerceCounts(raw: unknown): Counts {
-  const out = emptyActivityCounts();
-  if (!raw || typeof raw !== 'object') return out;
-  for (const kind of ACTIVITY_KINDS) {
-    const value = (raw as Record<string, unknown>)[kind];
-    if (typeof value === 'number' && Number.isFinite(value)) {
-      out[kind] = value;
-    }
-  }
-  return out;
-}
-
-function hasActivity(counts: Counts): boolean {
-  return ACTIVITY_KINDS.some((kind) => counts[kind] > 0);
-}
-
-/**
- * What a chip says to a screen reader and in its tooltip: the plain name, then
- * the running and failed counts ("Memory: 2 running, 1 failed"). A chip with
- * nothing to report still says so ("Memory: nothing running").
- */
-export function chipSummary(name: string, running: number, failed: number): string {
-  const parts = [running > 0 ? `${running} running` : 'nothing running'];
-  if (failed > 0) parts.push(`${failed} failed`);
-  return `${name}: ${parts.join(', ')}`;
-}
+// The chips' pure logic is `lib/background-jobs/queue-status`, shared with React.
+export { chipSummary, notifyQueueChange };
 
 /** One chip as the template draws it. */
 interface ChipView {

@@ -10,6 +10,7 @@ import {
   inject,
   input,
   signal,
+  untracked,
   viewChild,
   type Type,
 } from '@angular/core';
@@ -197,23 +198,34 @@ export class NavFlyoutBody {
       if (container && el.parentNode !== container) container.appendChild(el);
       position();
     });
+    // Focus into the flyout on open, once it has moved and been placed (a
+    // hidden element takes no focus, and moving one drops it): the first row
+    // for a menu, the first control of a panel opened from the keyboard, the
+    // flyout itself otherwise (so Escape and arrows work).
+    let focusedOnce = false;
+    let frame: number | null = null;
+    afterRenderEffect(() => {
+      const el = this.flyout()?.nativeElement;
+      const shown = this.sheet() || this.place() !== null;
+      if (!el || !shown || focusedOnce) return;
+      focusedOnce = true;
+      // One frame later, when the placement has been drawn.
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        const firstRow = el.querySelector<HTMLElement>('[role="menuitem"]');
+        const firstControl = el.querySelector<HTMLElement>('button, a[href], input');
+        if (firstRow) firstRow.focus();
+        else if (untracked(this.menu).focusFirst && firstControl) firstControl.focus();
+        else el.focus();
+      });
+    });
+    destroyRef.onDestroy(() => {
+      if (frame !== null) cancelAnimationFrame(frame);
+    });
     window.addEventListener('resize', position);
     destroyRef.onDestroy(() => {
       window.removeEventListener('resize', position);
       this.placed?.remove();
-    });
-
-    // Focus into the flyout on open: the first row for a menu, the first
-    // control of a panel opened from the keyboard, the flyout itself
-    // otherwise (so Escape and arrows work).
-    afterNextRender(() => {
-      const el = this.flyout()?.nativeElement;
-      if (!el) return;
-      const firstRow = el.querySelector<HTMLElement>('[role="menuitem"]');
-      const firstControl = el.querySelector<HTMLElement>('button, a[href], input');
-      if (firstRow) firstRow.focus();
-      else if (this.menu().focusFirst && firstControl) firstControl.focus();
-      else el.focus();
     });
 
     // An outside press closes without stealing focus back to the rail; a

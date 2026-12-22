@@ -17,8 +17,9 @@ import { injectInfiniteQuery } from '@tanstack/angular-query';
 import { CONVERSATION_SEARCH_MIN_QUERY, type ConversationSearchSource } from '@/lib/chat/conversation-search';
 import { apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
-import { ALL_SEARCH_TYPES, SEARCH_PER_TYPE_PAGE, SEARCH_PER_TYPE_PREVIEW } from '@/lib/schemas/search.types';
+import { ALL_SEARCH_TYPES } from '@/lib/schemas/search.types';
 import type { SearchGroup, SearchResponse, SearchResult, SearchType } from '@/lib/schemas/search.types';
+import { searchUrl } from '@/lib/ui/search';
 
 import { Icon } from '../../ui/icon';
 import { Modal, ModalTitle } from '../../ui/modal';
@@ -27,23 +28,14 @@ import { ResultNavigationCombobox, mintListboxId, resultNavigation } from './res
 import { SearchResults } from './search-results';
 import { TYPE_LABELS_PLURAL } from './types';
 
+export { searchUrl };
+
 type CountsByType = Partial<Record<SearchType, number>>;
 
 const ALL_TYPES = ALL_SEARCH_TYPES;
 const CONVERSATION_LIMIT = 50;
 const EMPTY_COUNTS: CountsByType = {};
 const NO_GROUPS: SearchGroup[] = [];
-
-/**
- * The URL for one page of the dialog's search. With several types it asks for
- * each type's best few, one request; with one type it pages that type.
- */
-export function searchUrl(query: string, types: SearchType[], offset: number): string {
-  const base = `/api/v1/ui/search?q=${encodeURIComponent(query)}&types=${types.join(',')}`;
-  return types.length === 1
-    ? `${base}&perType=${SEARCH_PER_TYPE_PAGE}&offset=${offset}`
-    : `${base}&perType=${SEARCH_PER_TYPE_PREVIEW}`;
-}
 
 /**
  * The search palette: the port of `SearchDialog`
@@ -209,7 +201,7 @@ export class SearchDialog {
 
   protected readonly allTypes = ALL_TYPES;
   protected readonly pluralLabels = TYPE_LABELS_PLURAL;
-  protected readonly listboxId = mintListboxId('qt-search-dialog-results');
+  protected readonly listboxId = mintListboxId('search-dialog-results');
 
   private readonly input = viewChild<ElementRef<HTMLInputElement>>('input');
   private readonly list = viewChild<ElementRef<HTMLElement>>('list');

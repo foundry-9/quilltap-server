@@ -3,16 +3,11 @@
 import { Icon } from '@/components/ui/icon'
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
 import type { BackgroundJob } from '@/lib/schemas/job.types'
-import { holdReasonOf, type JobHoldReason } from '@/lib/schemas/job.types'
+import { holdReasonOf } from '@/lib/schemas/job.types'
+import { HOLD_LABELS } from '@/lib/background-jobs/job-hold-labels'
 import { jobStatusColor } from './job-status'
 import { laneDisplayForPriority } from '@/lib/background-jobs/job-lanes'
 import { Spinner } from '@/components/ui/Spinner'
-
-/** What a held job's status and schedule read as, by why it waits. */
-const HOLD_LABELS: Record<JobHoldReason, string> = {
-  'next-turn': 'Waiting for the next turn',
-  'api-key': 'Waiting for an API key',
-}
 
 interface TaskDetailsProps {
   /** The job as `GET /api/v1/system/jobs/[id]` answers it: the stored row. */

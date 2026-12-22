@@ -22,8 +22,8 @@ describe('searchOptionId', () => {
 
 describe('mintListboxId', () => {
   it('gives a new id each time, under the prefix', () => {
-    const first = mintListboxId('qt-search-bar-results');
-    const second = mintListboxId('qt-search-bar-results');
+    const first = mintListboxId('search-bar-results');
+    const second = mintListboxId('search-bar-results');
     expect(first).toMatch(/^qt-search-bar-results-\d+$/);
     expect(second).not.toBe(first);
   });

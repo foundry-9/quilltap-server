@@ -22,6 +22,10 @@
 
 import { Directive, computed, input, signal, type Signal } from '@angular/core';
 
+import { searchOptionId } from '@/lib/ui/search';
+
+export { searchOptionId };
+
 export interface ResultNavigationOptions {
   /** The element holding every option (the listbox). */
   list: () => HTMLElement | null | undefined;
@@ -55,19 +59,11 @@ export interface ResultNavigation {
   onKeyDown(event: KeyboardEvent): boolean;
 }
 
-/**
- * A stable DOM id for an option: the listbox's id plus the parts that name
- * the row, with anything an id should not hold replaced.
- */
-export function searchOptionId(listboxId: string, ...parts: string[]): string {
-  return [listboxId, ...parts].join('-').replace(/[^A-Za-z0-9_:-]/g, '_');
-}
-
 let nextListboxId = 0;
 
-/** One listbox id per call, under `prefix` (React's `useId`). */
-export function mintListboxId(prefix: string): string {
-  return `${prefix}-${++nextListboxId}`;
+/** One listbox id per call, `qt-<name>-<n>` (React's `useId`). */
+export function mintListboxId(name: string): string {
+  return `qt-${name}-${++nextListboxId}`;
 }
 
 export function resultNavigation(options: ResultNavigationOptions): ResultNavigation {

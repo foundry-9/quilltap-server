@@ -1,16 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 
 import type { ConversationMatch } from '@/lib/chat/conversation-search';
+import { formatWhen } from '@/lib/ui/search';
 
 import { HighlightedText } from './highlighted-text';
 import { searchOptionId } from './result-navigation';
 
-/** When a match was said: a short date and time, or nothing for a date that cannot be read. */
-export function formatWhen(createdAt: string): string {
-  const date = new Date(createdAt);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-}
+export { formatWhen };
 
 /**
  * The "This conversation" group of the search bar: matches inside the open

@@ -10,7 +10,8 @@ import { SearchResults } from './search-results'
 import { ConversationMatches } from './conversation-matches'
 import { CONVERSATION_SEARCH_MIN_QUERY, type ConversationSearchSource } from '@/lib/chat/conversation-search'
 import { useResultNavigation } from './use-result-navigation'
-import { ALL_SEARCH_TYPES, SEARCH_PER_TYPE_PAGE, SEARCH_PER_TYPE_PREVIEW } from '@/lib/schemas/search.types'
+import { ALL_SEARCH_TYPES } from '@/lib/schemas/search.types'
+import { searchUrl } from '@/lib/ui/search'
 import { TYPE_LABELS_PLURAL } from './types'
 import type { SearchGroup, SearchResult, SearchResponse, SearchType } from '@/lib/schemas/search.types'
 
@@ -32,17 +33,6 @@ const ALL_TYPES = ALL_SEARCH_TYPES
 const CONVERSATION_LIMIT = 50
 const EMPTY_COUNTS: CountsByType = {}
 const NO_GROUPS: SearchGroup[] = []
-
-/**
- * The URL for one page of the dialog's search. With several types it asks for
- * each type's best few, one request; with one type it pages that type.
- */
-function searchUrl(query: string, types: SearchType[], offset: number): string {
-  const base = `/api/v1/ui/search?q=${encodeURIComponent(query)}&types=${types.join(',')}`
-  return types.length === 1
-    ? `${base}&perType=${SEARCH_PER_TYPE_PAGE}&offset=${offset}`
-    : `${base}&perType=${SEARCH_PER_TYPE_PREVIEW}`
-}
 
 export function SearchDialog({ isOpen, onClose, initialQuery = '', initialTypes, conversation, onConversationReveal }: SearchDialogProps) {
   const inputRef = useRef<HTMLInputElement>(null)

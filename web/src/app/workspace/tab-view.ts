@@ -82,7 +82,7 @@ export const WORKSPACE_VIEW_MAP = new InjectionToken<WorkspaceViewMap>('qt works
         <ng-container [ngComponentOutlet]="component" />
       } @else if (loadError(); as message) {
         <qt-error-alert [message]="message" retryable (retried)="load()" />
-      } @else if (!ported) {
+      } @else if (!ported()) {
         <qt-not-ported-pane [tab]="tab()" />
       }
     }
@@ -116,7 +116,7 @@ export class TabView implements WorkspaceTabRef, DialogPaneScopeSource {
   protected readonly view = signal<Type<unknown> | null>(null);
   protected readonly loadError = signal<string | null>(null);
   /** Whether a lane has given this kind a view. A tab's kind never changes. */
-  protected ported = true;
+  protected readonly ported = computed(() => Boolean(this.views[this.tab().kind]));
   private loading = false;
 
   readonly scope: Signal<DialogPaneScope> = computed(() => ({ pane: this.pane(), shown: this.visible() }));
@@ -137,8 +137,10 @@ export class TabView implements WorkspaceTabRef, DialogPaneScopeSource {
     });
 
     // Coming back to the tab (hidden to visible, never the first showing).
+    // Counted from when the view exists, as React's invalidator mounts with it.
     let previous: boolean | null = null;
     effect(() => {
+      if (!this.everActive()) return;
       const visible = this.visible();
       const was = previous;
       previous = visible;
@@ -155,10 +157,7 @@ export class TabView implements WorkspaceTabRef, DialogPaneScopeSource {
   protected load(): void {
     if (this.view() || this.loading) return;
     const loader = this.views[this.tab().kind];
-    if (!loader) {
-      this.ported = false;
-      return;
-    }
+    if (!loader) return;
     this.loading = true;
     this.loadError.set(null);
     loader().then(

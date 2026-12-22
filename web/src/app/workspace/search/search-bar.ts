@@ -142,7 +142,7 @@ export class SearchBar {
   private readonly container = viewChild<ElementRef<HTMLElement>>('container');
   private readonly input = viewChild<ElementRef<HTMLInputElement>>('input');
   private readonly list = viewChild<ElementRef<HTMLElement>>('list');
-  protected readonly listboxId = mintListboxId('qt-search-bar-results');
+  protected readonly listboxId = mintListboxId('search-bar-results');
 
   // Desktop inline search state
   protected readonly query = signal('');

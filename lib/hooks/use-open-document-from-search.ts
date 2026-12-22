@@ -33,6 +33,7 @@ import { showErrorToast } from '@/lib/toast'
 import { standaloneDocKey, type DocumentStandaloneTabPayload, type WorkspaceState } from '@/lib/workspace/types'
 import type { DocumentSearchResultItem } from '@/lib/schemas/search.types'
 import { getErrorMessage } from '@/lib/error-utils'
+import { isModifiedClick } from '@/lib/ui/search'
 
 /** The workspace-focused Salon, plus the tab it lives in. */
 export interface ActiveSalon {
@@ -70,11 +71,6 @@ export function resolveActiveSalon(
   const chatId = decodeURIComponent(match[1])
   if (!chatId || chatId === 'new') return null
   return { chatId, tabId: null }
-}
-
-/** True when the click should be left to the browser (new tab / new window). */
-function isModifiedClick(event: MouseEvent): boolean {
-  return event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
 }
 
 function useActiveSalon(): ActiveSalon | null {
