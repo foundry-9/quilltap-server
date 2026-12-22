@@ -348,4 +348,97 @@ export const PIN_DOCUMENTS: PinDocument[] = [
       'last line with no newline',
     ),
   },
+
+  // ------------------------------------------- hard line breaks inside a block
+  { name: 'a hard break of two spaces in a quote', md: '> First line  \n> second line' },
+  { name: 'a hard break of a backslash in a quote', md: '> First line\\\n> second line' },
+  { name: 'a hard break of three spaces in a quote', md: '> First line   \n> second line' },
+  { name: 'soft and hard breaks in one quote', md: '> one\n> two  \n> three\\\n> four\n> five' },
+  { name: 'a hard break before a blank quote line', md: '> one  \n>\n> two' },
+  { name: 'a hard break in formatted quote text', md: '> **Bold line**  \n> _italic line_\\\n> plain' },
+  { name: 'a hard break of a backslash in a paragraph', md: 'First line\\\nsecond line' },
+  { name: 'a hard break of two spaces in a list item', md: '- one  \n  two\n- three' },
+  { name: 'a hard break of a backslash in a list item', md: '- one\\\n  two\n- three' },
+  { name: 'a hard break in a numbered item', md: '1. one  \n   two\n2. three' },
+  { name: 'a hard break in a heading line', md: '## Title  \nafter' },
+  { name: 'an escaped backslash at the end of a quote line', md: '> ends with a backslash \\\\\n> next' },
+
+  // ------------------------------------------------ nested lists of mixed types
+  {
+    name: 'numbers under bullets under numbers',
+    md: lines('1. first', '    - under one', '    - still under one', '        1. deep one', '        2. deep two', '2. second'),
+  },
+  {
+    name: 'check items under numbers under bullets',
+    md: lines('- pack', '    1. boots', '    2. rope', '        - [x] coiled', '        - [ ] waxed', '    3. lamp', '- leave'),
+  },
+  { name: 'a bullet list under a check item', md: lines('- [ ] provisions', '    - bread', '    - salt', '- [x] tickets') },
+  { name: 'three bullets nested by marker', md: lines('* outer', '    + middle', '        - inner', '    + middle again', '* outer again') },
+  { name: 'a numbered sub-list that starts at four', md: lines('- chapter', '    4. scene four', '    5. scene five', '- epilogue') },
+  { name: 'mixed lists nested with two spaces', md: lines('- a', '  1. x', '  2. y', '     - deep', '- b') },
+  { name: 'mixed lists nested with tabs', md: lines('- a', '\t1. x', '\t2. y', '\t\t- deep', '- b') },
+  { name: 'task items in a numbered list', md: lines('1. [x] done', '2. [ ] not yet', '3. plain') },
+  { name: 'task items beside plain bullets', md: lines('- [x] done', '- plain', '- [ ] to do') },
+  { name: 'a nested list after two levels at once', md: lines('- a', '        - far in', '- b') },
+  { name: 'sibling sub-lists of different types', md: lines('- a', '    - x', '- b', '    1. y', '- c', '    - [ ] z') },
+  { name: 'a sub-list under a three-digit number', md: lines('- a', '    99. x', '    100. y', '        * z', '- b') },
+  { name: 'a sub-list that changes type half way', md: lines('- a', '    - x', '    1. y', '    - [ ] z', '- b') },
+
+  // ------------------------------------------------------- a very large document
+  { name: 'a very large document', md: largeDocument() },
 ]
+
+/**
+ * A long made-up manuscript: a few hundred sections, each with every kind of
+ * block, so a mistake that only shows at size (a position counted wrong, a
+ * list renumbered) has somewhere to show.
+ */
+function largeDocument(): string {
+  const places = ['Harrow Quay', 'the Salt Stair', 'Mirefield', 'Cold Lantern Row', 'the Ninth Lock', 'Tollin Reach']
+  const people = ['Odalys', 'Brannick', 'Sister Wen', 'the ferryman', 'Corvane', 'old Hesper']
+  const out: string[] = ['# The Long Crossing', '']
+  for (let part = 1; part <= 120; part++) {
+    const place = places[part % places.length]
+    const who = people[part % people.length]
+    const other = people[(part * 5 + 1) % people.length]
+    out.push(
+      `## Part ${part}: ${place}`,
+      '',
+      `${who} reached ${place} on the ${part}th morning, **tired** and _not at all_ sure of the way.  `,
+      `The tide tables said ~~noon~~ dusk; ${other} said nothing, which was \`worse\`.`,
+      '',
+      `> "You are late," said ${other}.`,
+      `> *${who} did not answer.*`,
+      '',
+      `- [${part % 2 === 0 ? 'x' : ' '}] pay the toll at ${place}`,
+      '- [ ] find the lamp',
+      `    ${(part % 90) + 1}. ask ${other}`,
+      `    ${(part % 90) + 2}. ask again`,
+      '        * and once more',
+      '',
+      '```text',
+      `ledger ${part}`,
+      `\tcoin\t${part * 3}`,
+      '  rope  ok',
+      '```',
+      '',
+      ...table([
+        ['Item', 'Count'],
+        ['lamps', String(part)],
+        [`[maps](https://example.test/maps/${part})`, String(part * 2)],
+      ]),
+      '',
+      part % 7 === 0 ? '' : `See #[part-${part}.md](qtap://Notes/part-${part}.md) and [the index](https://example.test/index "Index").`,
+      '',
+    )
+  }
+  out.push('The end, with no newline after it')
+  return out.join('\n')
+}
+
+/** A table the way the editor writes one (padded to its widest cells), so the large document is not rewritten. */
+function table(rows: string[][]): string[] {
+  const widths = rows[0].map((_, column) => Math.max(3, ...rows.map((row) => row[column].length)))
+  const line = (cells: string[]): string => `| ${cells.map((cell, column) => cell.padEnd(widths[column])).join(' | ')} |`
+  return [line(rows[0]), line(widths.map((width) => '-'.repeat(width))), ...rows.slice(1).map(line)]
+}

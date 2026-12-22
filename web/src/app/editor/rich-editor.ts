@@ -25,8 +25,10 @@ import { MarkdownCodec } from '@/lib/editor/markdown-codec'
 import { matchShortcut } from '@/lib/keyboard/shortcuts'
 import { DEFAULT_TOUCH_RETURN, touchReturnAddsNewline, type TouchReturn } from '@/lib/keyboard/touch-return'
 
+import { clipboardProps } from './clipboard'
 import { prependParagraph, selectionInCodeBlock, selectionInListItem } from './commands'
 import { markdownInputRules } from './input-rules'
+import { listMergePlugin } from './list-merge'
 import {
   collapseBlockAtStart,
   enter,
@@ -246,7 +248,7 @@ export class RichEditor {
         state,
         editable: () => !this.disabled(),
         attributes: () => this.editableAttributes(),
-        handlePaste: (_view, event) => this.pasteImage(event),
+        ...clipboardProps((event) => this.pasteImage(event)),
         handleClick: (view, _pos, event) => this.toggleCheckItem(view, event),
         dispatchTransaction: (tr) => {
           const view = this.editorView
@@ -344,14 +346,17 @@ export class RichEditor {
   private buildPlugins(hostPlugins: readonly Plugin[]): Plugin[] {
     return [
       markdownInputRules(),
+      listMergePlugin(),
       ...hostPlugins,
       this.sendKeys(),
       history(),
       keymap({
-        'Mod-z': undo,
+        // The first undo after a Markdown shortcut takes back the shortcut and
+        // leaves what was typed, as Lexical's separate history entry does.
+        'Mod-z': chainCommands(undoInputRule, undo),
         'Mod-y': redo,
         'Shift-Mod-z': redo,
-        Backspace: chainCommands(undoInputRule, collapseBlockAtStart),
+        Backspace: collapseBlockAtStart,
         Enter: enter,
         'Shift-Enter': insertLineBreak,
         Tab: tabInList,

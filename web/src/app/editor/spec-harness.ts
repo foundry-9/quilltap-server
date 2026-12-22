@@ -9,15 +9,16 @@
 
 import { history } from 'prosemirror-history'
 import { keymap } from 'prosemirror-keymap'
-import { baseKeymap, chainCommands } from 'prosemirror-commands'
-import { undoInputRule } from 'prosemirror-inputrules'
+import { baseKeymap } from 'prosemirror-commands'
 import type { Node as PMNode } from 'prosemirror-model'
 import { EditorState, TextSelection, type Command, type Plugin } from 'prosemirror-state'
 import { EditorView } from 'prosemirror-view'
 
 import { MarkdownCodec } from '@/lib/editor/markdown-codec'
 
+import { clipboardProps } from './clipboard'
 import { markdownInputRules } from './input-rules'
+import { listMergePlugin } from './list-merge'
 import { collapseBlockAtStart, enter, formatKeys, insertLineBreak, shiftTabInList, tabInList } from './keymap'
 import { docFromTree, treeFromDoc } from './tree'
 
@@ -40,10 +41,11 @@ if (typeof Range !== 'undefined' && !Range.prototype.getClientRects) {
 export function editorPlugins(extra: readonly Plugin[] = []): Plugin[] {
   return [
     markdownInputRules(),
+    listMergePlugin(),
     ...extra,
     history(),
     keymap({
-      Backspace: chainCommands(undoInputRule, collapseBlockAtStart),
+      Backspace: collapseBlockAtStart,
       Enter: enter,
       'Shift-Enter': insertLineBreak,
       Tab: tabInList,
@@ -67,7 +69,8 @@ export function stateOf(markdown: string, plugins: readonly Plugin[] = editorPlu
       if (index !== -1) found = pos + index
     })
     if (found === -1) break
-    state = state.apply(state.tr.delete(found, found + 1))
+    // Setting the document up is not an edit to undo.
+    state = state.apply(state.tr.delete(found, found + 1).setMeta('addToHistory', false))
     marks.push(found)
   }
   if (marks.length > 0) {
@@ -102,7 +105,7 @@ export function run(markdown: string, command: Command): string | null {
 
 /** A live view on `markdown`, on an element of its own. */
 export function viewOf(markdown: string, plugins: readonly Plugin[] = editorPlugins()): EditorView {
-  return new EditorView(document.createElement('div'), { state: stateOf(markdown, plugins) })
+  return new EditorView(document.createElement('div'), { state: stateOf(markdown, plugins), ...clipboardProps() })
 }
 
 /** Type `text` a character at a time, as the keyboard would. */

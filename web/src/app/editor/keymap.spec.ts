@@ -87,10 +87,26 @@ describe('editor keys', () => {
   })
 
   describe('Backspace at the start of a block', () => {
-    it('makes a heading, a quote and a code block a paragraph', () => {
-      expect(after('# ‸Title', 'Backspace')).toBe('‸Title')
+    it('first in the document, makes a quote and a code block a paragraph and leaves a heading a heading', () => {
       expect(after('> ‸said', 'Backspace')).toBe('‸said')
       expect(after('```\n‸code\n```', 'Backspace')).toBe('‸code')
+      expect(after('# ‸Title', 'Backspace')).toBe('# ‸Title')
+    })
+
+    it('joins the block to the end of the block before it, which keeps its type', () => {
+      expect(after('one\n# ‸Title', 'Backspace')).toBe('one‸Title')
+      expect(after('# one\n> ‸said', 'Backspace')).toBe('# one‸said')
+      expect(after('- one\n    - two\n## ‸Title', 'Backspace')).toBe('- one\n    - two‸Title')
+      expect(after('```\none\n```\n‸two', 'Backspace')).toBe('```\none‸two\n```')
+    })
+
+    it('after a blank line, takes the blank line and leaves the block what it is', () => {
+      expect(after('one\n\n# ‸Title', 'Backspace')).toBe('one\n# ‸Title')
+    })
+
+    it('does nothing after a table', () => {
+      const table = '| a   | b   |\n| --- | --- |\n| c   | d   |'
+      expect(after(`${table}\n‸text`, 'Backspace')).toBe(`${table}\n‸text`)
     })
 
     it('lifts a nested item, and takes an outermost item out of its list', () => {

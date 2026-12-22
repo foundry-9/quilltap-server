@@ -63,7 +63,7 @@ function inlineFromTree(children: readonly CodecNode[], counter: LinkCounter, li
   for (const child of children) {
     switch (child.type) {
       case 'linebreak':
-        out.push(N['line_break'].create(null, null, link ? [link] : []))
+        out.push(N['line_break'].create({ hard: stringOrNull(state(child)['mdHardLineBreak']) }, null, link ? [link] : []))
         break
       case 'link':
       case 'autolink': {
@@ -178,6 +178,15 @@ function blockFromTree(node: CodecNode, counter: LinkCounter): PMNode {
   }
 }
 
+/**
+ * Inline content for inline nodes of the codec's tree. Links in it are
+ * numbered from `firstLinkId`, which must be above every link's in the
+ * document they go into.
+ */
+export function inlineFromCodec(children: readonly CodecNode[], firstLinkId: number): PMNode[] {
+  return inlineFromTree(children, { next: firstLinkId - 1 }, null)
+}
+
 /** The ProseMirror document for a tree the codec imported. */
 export function docFromTree(tree: CodecTree): PMNode {
   const counter: LinkCounter = { next: 0 }
@@ -208,6 +217,10 @@ function tabNode(format: number): CodecNode {
 }
 
 const LINE_BREAK: CodecNode = { type: 'linebreak', version: 1 }
+/** A line break, with the Markdown hard break it was written as, if it was one (two spaces or more, or a backslash). */
+function lineBreakNode(hard: string | null): CodecNode {
+  return hard ? { type: 'linebreak', version: 1, $: { mdHardLineBreak: hard } } : LINE_BREAK
+}
 
 /** One run of text as Lexical holds it: a tab is a node of its own. */
 function textRun(text: string, format: number, out: CodecNode[]): void {
@@ -228,7 +241,7 @@ function inlineLeaf(node: PMNode, out: CodecNode[]): void {
   if (node.isText) {
     textRun(node.text ?? '', formatOfMarks(node.marks), out)
   } else if (node.type === N['line_break']) {
-    out.push(LINE_BREAK)
+    out.push(lineBreakNode(node.attrs['hard'] as string | null))
   } else if (node.type === N['doc_ref']) {
     out.push({
       type: 'doc-ref',

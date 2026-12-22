@@ -57,12 +57,16 @@ const REACT_CHANGES_ON_SAVE: Record<string, string> = {
   'escaped list marker': '`\\-` and `1\\.` lose their backslashes, so the lines become list items on the next load',
   'escaped brackets': '`\\[`, `\\]`, `\\(` and `\\)` lose their backslashes',
   'two backslashes': '`\\\\` is written as one backslash',
+  'an escaped backslash at the end of a quote line':
+    '`\\\\` at the end of a quote line is written as one backslash, which is a hard line break on the next load',
   'display maths': '`\\,` loses its backslash',
   'html entities': 'a numeric entity (`&#169;`) is written as its character',
   'mixed markers in one list': 'a list takes the bullet of its last item',
   'a numbered list all ones': 'a numbered list is renumbered from its first number',
   'a numbered list out of order': 'a numbered list is renumbered from its first number',
   'nested with tabs': 'tab indentation of a sub-list becomes four spaces',
+  'mixed lists nested with tabs': 'tab indentation of a sub-list becomes four spaces',
+  'a sub-list under a three-digit number': 'a list nested under item 100 of a sub-list is indented one more space, to the width of its number',
   'a nested list that starts the document': 'a list indented at the start of the document loses its indentation',
   'check list': '`[X]` is written `[x]`',
   'brackets that are not a check box': '`- []` is read as an unchecked box and written `- [ ]`',
@@ -156,7 +160,7 @@ function isOneLetterMore(shorter: string, longer: string): boolean {
 
 describe('the pin: this editor saves what the Lexical editor saves', () => {
   it('has a record to hold to', () => {
-    expect(PIN.length).toBeGreaterThanOrEqual(200);
+    expect(PIN.length).toBeGreaterThanOrEqual(225);
   });
 
   for (const entry of PIN) {

@@ -77,13 +77,19 @@ function place(item: ModelItem, list: ModelList, index: number): void {
   list.children.splice(index, 0, item)
 }
 
-function freshList(like: ModelList, parent: ModelItem | null): ModelList {
-  return { attrs: { listType: like.attrs['listType'] as string, start: 1, marker: null }, children: [], parent }
+/**
+ * An empty copy of `like`, as Lexical's `$copyNode` makes one: its type and
+ * its first number. The bullet it was written with is not copied (Lexical
+ * resets `mdListMarker` on a copy), so a copy is written with `-`.
+ */
+function copyOf(like: ModelList, parent: ModelItem | null): ModelList {
+  return { attrs: { ...like.attrs, marker: null }, children: [], parent }
 }
 
-function wrapper(parent: ModelList): ModelItem & { nest: ModelList } {
+/** A wrapper item for `parent`, holding an empty copy of `like`. */
+function wrapper(parent: ModelList, like: ModelList): ModelItem & { nest: ModelList } {
   const item: ModelItem = { node: null, nest: null, parent, from: null }
-  const nest = freshList(parent, item)
+  const nest = copyOf(like, item)
   item.nest = nest
   return item as ModelItem & { nest: ModelList }
 }
@@ -98,14 +104,17 @@ export function indentItem(item: ModelItem): void {
 
   if (isNest(next) && isNest(previous)) {
     place(item, previous.nest, previous.nest.children.length)
-    for (const child of [...next.nest.children]) place(child, previous.nest, previous.nest.children.length)
-    detach(next)
+    // The list after joins the list before only when the two are of one type.
+    if (next.nest.attrs['listType'] === previous.nest.attrs['listType']) {
+      for (const child of [...next.nest.children]) place(child, previous.nest, previous.nest.children.length)
+      detach(next)
+    }
   } else if (isNest(next)) {
     place(item, next.nest, 0)
   } else if (isNest(previous)) {
     place(item, previous.nest, previous.nest.children.length)
   } else {
-    const wrap = wrapper(list)
+    const wrap = wrapper(list, list)
     list.children.splice(index, 0, wrap)
     place(item, wrap.nest, 0)
   }
@@ -127,14 +136,33 @@ export function outdentItem(item: ModelItem): void {
     place(item, outer, outer.children.indexOf(holder) + 1)
     if (list.children.length === 0) detach(holder)
   } else {
-    const before = wrapper(outer)
-    const after = wrapper(outer)
+    // The items on either side keep a list like the one they were in.
+    const before = wrapper(outer, list)
+    const after = wrapper(outer, list)
     for (const child of list.children.slice(0, index)) place(child, before.nest, before.nest.children.length)
     for (const child of list.children.slice(1)) place(child, after.nest, after.nest.children.length)
     const at = outer.children.indexOf(holder)
     outer.children.splice(at, 1, before, item, after)
     item.parent = outer
   }
+}
+
+/**
+ * Give a nested item a list of its own type (`$retypeNestedList`): after
+ * nesting, an item typed with another kind of marker sits in a copy of the
+ * list above it, and is moved into a new list of `listType`, in a wrapper
+ * before the one it was in when it was first there, after it otherwise.
+ */
+export function retypeNestedItem(item: ModelItem, listType: string, start: number): void {
+  const nested = item.parent
+  const holder = nested.parent
+  if (!holder || nested.attrs['listType'] === listType) return
+  const outer = holder.parent
+  const first = nested.children.indexOf(item) === 0
+  const wrap = wrapper(outer, nested)
+  wrap.nest.attrs = { listType, start, marker: null }
+  outer.children.splice(outer.children.indexOf(holder) + (first ? 0 : 1), 0, wrap)
+  place(item, wrap.nest, 0)
 }
 
 /**
@@ -156,9 +184,9 @@ export function leaveNestedList(item: ModelItem): ModelItem | null {
   let at = outer.children.indexOf(holder) + 1
   outer.children.splice(at, 0, replacement)
   if (following.length > 0) {
-    const wrap = wrapper(outer)
-    // The list of what followed keeps the type of the list it came from.
-    wrap.nest.attrs = { ...wrap.nest.attrs, listType: list.attrs['listType'] as string }
+    // What followed keeps a list like the one it was in, numbered from one.
+    const wrap = wrapper(outer, list)
+    wrap.nest.attrs = { ...wrap.nest.attrs, start: 1 }
     at += 1
     outer.children.splice(at, 0, wrap)
     for (const child of following) place(child, wrap.nest, wrap.nest.children.length)

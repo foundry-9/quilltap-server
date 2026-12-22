@@ -9,10 +9,13 @@
  */
 
 import { chainCommands, splitBlock } from 'prosemirror-commands'
+import type { Node as PMNode } from 'prosemirror-model'
 import { TextSelection, type Command } from 'prosemirror-state'
 
 import {
+  blockText,
   indentListItem,
+  inlineOfText,
   itemToParagraph,
   leaveListFromEmptyItem,
   liftNestedItem,
@@ -20,9 +23,10 @@ import {
   selectionInListItem,
   toggleFormat,
 } from './commands'
+import { shortcutOnEnter } from './input-rules'
 import { editorSchema } from './schema'
 
-const { nodes: N } = editorSchema
+const { nodes: N, marks: M } = editorSchema
 
 /**
  * Enter on a blank last line of a code block leaves the block: the blank line
@@ -56,34 +60,43 @@ export const escapeCodeBlock: Command = (state, dispatch) => {
 }
 
 /**
- * Enter in a code block (`CodeNode.insertNewAfter`): a new line that starts
- * with the tabs the caret's line starts with; or, at the end of a block that
- * already ends in two empty lines, out of the block into a paragraph, the two
- * lines removed.
+ * Enter at the end of a code block that already ends in two empty lines
+ * leaves the block for a paragraph, the two lines removed
+ * (`$exitCodeNodeOnEnter`).
  */
-const enterInCodeBlock: Command = (state, dispatch) => {
-  const { $from, empty, from, to } = state.selection
+const leaveCodeBlockAtEnd: Command = (state, dispatch) => {
+  const { $from, empty } = state.selection
   if ($from.parent.type !== N['code_block']) return false
   const text = $from.parent.textContent
+  if (!empty || $from.parentOffset !== text.length || !text.endsWith('\n\n')) return false
+  if (dispatch) {
+    const end = $from.end()
+    const tr = state.tr.delete(end - 2, end)
+    const after = tr.mapping.map($from.after())
+    tr.insert(after, N['paragraph'].create())
+    tr.setSelection(TextSelection.create(tr.doc, after + 1))
+    dispatch(tr.scrollIntoView())
+  }
+  return true
+}
 
-  if (empty && $from.parentOffset === text.length && text.endsWith('\n\n')) {
+/**
+ * A new line in a code block (`CodeNode.insertNewAfter`). Typed, it starts
+ * with the spaces and tabs the caret's line starts with, as far as the
+ * caret. Pasted, it starts with nothing: pasted text brings its own.
+ */
+function newCodeLine(copyIndent: boolean): Command {
+  return (state, dispatch) => {
+    const { $from, from, to } = state.selection
+    if ($from.parent.type !== N['code_block']) return false
     if (dispatch) {
-      const end = $from.end()
-      const tr = state.tr.delete(end - 2, end)
-      const after = tr.mapping.map($from.after())
-      tr.insert(after, N['paragraph'].create())
-      tr.setSelection(TextSelection.create(tr.doc, after + 1))
-      dispatch(tr.scrollIntoView())
+      const text = $from.parent.textContent
+      const lineStart = text.lastIndexOf('\n', $from.parentOffset - 1) + 1
+      const indent = copyIndent ? (/^[ \t]*/.exec(text.slice(lineStart, $from.parentOffset))?.[0] ?? '') : ''
+      dispatch(state.tr.insertText(`\n${indent}`, from, to).scrollIntoView())
     }
     return true
   }
-
-  if (dispatch) {
-    const lineStart = text.lastIndexOf('\n', $from.parentOffset - 1) + 1
-    const tabs = /^\t*/.exec(text.slice(lineStart))?.[0] ?? ''
-    dispatch(state.tr.insertText(`\n${tabs}`, from, to).scrollIntoView())
-  }
-  return true
 }
 
 /** Enter in a list item: a new item after it, unchecked in a check list. */
@@ -125,33 +138,80 @@ const enterInHeadingOrQuote: Command = (state, dispatch) => {
   return true
 }
 
-/** Enter, wherever the caret is. */
-export const enter: Command = chainCommands(
-  enterInCodeBlock,
-  leaveListFromEmptyItem,
+/**
+ * A new block at the caret (Lexical's `insertParagraph`): what Enter does
+ * once nothing has claimed it.
+ */
+export const insertParagraph: Command = chainCommands(
+  leaveCodeBlockAtEnd,
+  newCodeLine(true),
   enterInListItem,
   enterInHeadingOrQuote,
   splitBlock,
 )
 
-/** Shift+Enter: a line break; in a code block, a new line. */
+/** The new block a newline in pasted text makes: the same, but for a code block's indentation. */
+export const insertPastedParagraph: Command = chainCommands(
+  leaveCodeBlockAtEnd,
+  newCodeLine(false),
+  enterInListItem,
+  enterInHeadingOrQuote,
+  splitBlock,
+)
+
+/**
+ * Enter, wherever the caret is. A typed block marker that waits for Enter
+ * makes its block first. Then an empty list item ends its list
+ * (`@lexical/list`'s handler of the paragraph command), which pasted text
+ * does not do.
+ */
+export const enter: Command = chainCommands(shortcutOnEnter, leaveListFromEmptyItem, insertParagraph)
+
+/** Shift+Enter: a line break; in a code block, a new line. In a link, the link is split around it. */
 export const insertLineBreak: Command = (state, dispatch) => {
   const { $from, from, to } = state.selection
   if (dispatch) {
     if ($from.parent.type === N['code_block']) {
       dispatch(state.tr.insertText('\n', from, to).scrollIntoView())
     } else {
-      dispatch(state.tr.replaceSelectionWith(N['line_break'].create(), true).scrollIntoView())
+      // The break takes the format of the text around it, but never its
+      // link: Lexical's link ends before a line break and begins again after.
+      const marks = (state.storedMarks ?? $from.marks()).filter((mark) => mark.type !== M['link'])
+      dispatch(state.tr.replaceSelectionWith(N['line_break'].create(null, null, marks), false).scrollIntoView())
     }
   }
   return true
 }
 
+/** The block a Backspace at the start of the next block joins: the last line of `node`, however deep. */
+function lastTextblock(node: PMNode, pos: number): { node: PMNode; pos: number } {
+  let at = pos
+  let current = node
+  while (!current.isTextblock) {
+    const last = current.lastChild as PMNode
+    at += current.nodeSize - 1 - last.nodeSize
+    current = last
+  }
+  return { node: current, pos: at }
+}
+
 /**
- * Backspace with the caret at the start of a block that is not a paragraph
- * (Lexical's `collapseAtStart`): a heading, a quote or a code block becomes a
- * paragraph; an item of a nested list is lifted a level; an item of an
- * outermost list becomes a paragraph.
+ * Backspace with the caret at the start of a block (Lexical's
+ * `deleteCharacter` where there is no text to delete).
+ *
+ * In a list item, the item leaves: an item of a nested list is lifted a
+ * level, an item of an outermost list becomes a paragraph (`@lexical/list`'s
+ * Backspace handler, which runs first).
+ *
+ * In any other block that stands directly in the document:
+ *  - after an empty block, that empty block goes and this one stays what it is;
+ *  - after any other block, this block's content joins the end of that
+ *    block's last line (the last item of a list, the text of a code block),
+ *    and takes its type;
+ *  - after a table, nothing happens;
+ *  - first in the document, the block collapses (`collapseAtStart`): a quote
+ *    or a code block becomes a paragraph, and so does an empty heading. A
+ *    heading with text stays a heading.
  */
 export const collapseBlockAtStart: Command = (state, dispatch, view) => {
   const { $from, empty } = state.selection
@@ -161,20 +221,45 @@ export const collapseBlockAtStart: Command = (state, dispatch, view) => {
     return liftNestedItem(state, dispatch, view) || itemToParagraph(state, dispatch, view)
   }
   if ($from.depth !== 1) return false
-  if (block.type !== N['heading'] && block.type !== N['quote'] && block.type !== N['code_block']) return false
-  if (dispatch) {
-    const pos = $from.before()
-    const content =
-      block.type === N['code_block']
-        ? block.textContent.split('\n').flatMap((line, index) => [
-            ...(index > 0 ? [N['line_break'].create()] : []),
-            ...(line === '' ? [] : [editorSchema.text(line)]),
-          ])
-        : block.content
-    const tr = state.tr.replaceWith(pos, pos + block.nodeSize, N['paragraph'].create(null, content))
-    tr.setSelection(TextSelection.create(tr.doc, pos + 1))
-    dispatch(tr.scrollIntoView())
+  const pos = $from.before()
+  const index = $from.index(0)
+
+  if (index === 0) {
+    if (block.type === N['paragraph']) return false
+    if (block.type === N['heading'] && block.content.size > 0) return true
+    if (dispatch) {
+      const content = block.type === N['code_block'] ? inlineOfText(block.textContent) : block.content
+      const tr = state.tr.replaceWith(pos, pos + block.nodeSize, N['paragraph'].create(null, content))
+      tr.setSelection(TextSelection.create(tr.doc, pos + 1))
+      dispatch(tr.scrollIntoView())
+    }
+    return true
   }
+
+  const previous = state.doc.child(index - 1)
+  if (previous.type === N['table']) return true
+  if (!dispatch) return true
+  const target = lastTextblock(previous, pos - previous.nodeSize)
+  const tr = state.tr
+  if (target.node === previous && target.node.content.size === 0 && block.content.size > 0) {
+    tr.delete(target.pos, target.pos + target.node.nodeSize)
+    tr.setSelection(TextSelection.create(tr.doc, target.pos + 1))
+  } else {
+    const end = target.pos + 1 + target.node.content.size
+    const text = blockText(block)
+    const content =
+      target.node.type === N['code_block']
+        ? text === ''
+          ? []
+          : [editorSchema.text(text)]
+        : block.type === N['code_block']
+          ? inlineOfText(block.textContent)
+          : block.content
+    tr.delete(pos, pos + block.nodeSize)
+    tr.insert(end, content)
+    tr.setSelection(TextSelection.create(tr.doc, end))
+  }
+  dispatch(tr.scrollIntoView())
   return true
 }
 

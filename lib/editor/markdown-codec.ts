@@ -18,7 +18,15 @@
  * @module lib/editor/markdown-codec
  */
 
-import { createEditor, type LexicalEditor, type SerializedEditorState } from 'lexical'
+import {
+  $createParagraphNode,
+  $createTextNode,
+  $getRoot,
+  createEditor,
+  type LexicalEditor,
+  type SerializedEditorState,
+} from 'lexical'
+import { LINK } from '@lexical/markdown'
 
 import { DOC_REFERENCE_DATA_TRANSFORMER } from './lexical/doc-reference'
 import {
@@ -87,6 +95,38 @@ export class MarkdownCodec {
     )
     const tree = this.editor.getEditorState().toJSON() as unknown as CodecTree
     return tree.root.children.length > 0 ? tree : emptyTree()
+  }
+
+  /**
+   * What Lexical's link shortcut makes of `text` when its last character, a
+   * `)`, has just been typed: `text` is one run of text up to the caret. The
+   * shortcut itself is run (`LINK.replace` of `@lexical/markdown`, as
+   * `registerMarkdownShortcuts` calls it), so the rules for a nested bracket,
+   * an escape or a title are Lexical's and not a second copy of them.
+   *
+   * Returns null when the text does not end in a link; otherwise the inline
+   * nodes the run becomes. They hold no link when the shortcut matched and
+   * then declined (an escaped bracket): the text is left as typed, and no
+   * other shortcut is tried for that character.
+   */
+  typedLink(text: string): CodecNode[] | null {
+    const { regExp, replace } = LINK
+    const match = regExp ? text.match(regExp) : null
+    if (!match || !replace) return null
+    this.editor.update(
+      () => {
+        const node = $createTextNode(text)
+        $getRoot().clear().append($createParagraphNode().append(node))
+        const start = match.index || 0
+        const end = start + match[0].length
+        const matched = start === 0 ? node.splitText(end)[0] : node.splitText(start, end)[1]
+        replace(matched, match)
+      },
+      { discrete: true },
+    )
+    const tree = this.editor.getEditorState().toJSON() as unknown as CodecTree
+    const paragraph = tree.root.children[0] as CodecElement | undefined
+    return paragraph && Array.isArray(paragraph.children) ? paragraph.children : []
   }
 
   /** Tree to Markdown, with the four characters every React host preserves. */

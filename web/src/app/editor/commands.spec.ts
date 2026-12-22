@@ -48,8 +48,8 @@ describe('editor commands', () => {
       expect(run('- one\n- tw‸o', setBlockquote)).toBe('- one\n> tw‸o')
     })
 
-    it('leaves an item of a nested list alone', () => {
-      expect(run('- one\n    - tw‸o', setHeading('h1'))).toBeNull()
+    it('lifts an item of a nested list out of its lists first', () => {
+      expect(run('- one\n    - tw‸o\n- three', setHeading('h1'))).toBe('- one\n# tw‸o\n- three')
     })
   })
 

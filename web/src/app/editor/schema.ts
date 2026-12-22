@@ -22,6 +22,8 @@
 
 import { Schema, type DOMOutputSpec, type MarkSpec, type Node as PMNode, type NodeSpec } from 'prosemirror-model'
 
+import { formatDocReference } from '@/lib/chat/parse-doc-references'
+
 /** Lexical's `TableCellHeaderStates`. */
 export const CELL_NO_STATUS = 0
 export const CELL_HEADER_ROW = 1
@@ -67,7 +69,16 @@ const nodes: Record<string, NodeSpec> = {
       /** The rest of the fence's info string (Lexical's `mdCodeMeta`). */
       meta: { default: null },
     },
-    parseDOM: [{ tag: 'pre', preserveWhitespace: 'full' }, { tag: 'code.qt-lexical-code-block', preserveWhitespace: 'full' }],
+    parseDOM: [
+      { tag: 'pre', preserveWhitespace: 'full' },
+      // Ahead of the inline `code` format, which is drawn with the same tag.
+      {
+        tag: 'code.qt-lexical-code-block',
+        preserveWhitespace: 'full',
+        priority: 60,
+        getAttrs: (dom) => ({ language: dom.getAttribute('data-language') }),
+      },
+    ],
     toDOM: (node) => {
       const language = node.attrs['language'] as string | null
       return [
@@ -94,8 +105,15 @@ const nodes: Record<string, NodeSpec> = {
       marker: { default: null },
     },
     parseDOM: [
+      { tag: 'ul.qt-lexical-checklist', attrs: { listType: 'check' }, priority: 60 },
       { tag: 'ul', attrs: { listType: 'bullet' } },
-      { tag: 'ol', attrs: { listType: 'number' } },
+      {
+        tag: 'ol',
+        getAttrs: (dom) => {
+          const start = Number(dom.getAttribute('start') ?? '1')
+          return { listType: 'number', start: Number.isInteger(start) && start >= 0 ? start : 1 }
+        },
+      },
     ],
     toDOM: (node) => listDOM(node),
   },
@@ -107,7 +125,14 @@ const nodes: Record<string, NodeSpec> = {
       checked: { default: null },
     },
     defining: true,
-    parseDOM: [{ tag: 'li' }],
+    parseDOM: [
+      {
+        tag: 'li',
+        getAttrs: (dom) => ({
+          checked: dom.getAttribute('role') === 'checkbox' ? dom.getAttribute('aria-checked') === 'true' : null,
+        }),
+      },
+    ],
     toDOM: (node) => {
       const checked = node.attrs['checked'] as boolean | null
       if (checked === null) return ['li', { class: 'qt-lexical-li' }, 0]
@@ -163,8 +188,16 @@ const nodes: Record<string, NodeSpec> = {
     inline: true,
     selectable: false,
     linebreakReplacement: true,
-    parseDOM: [{ tag: 'br' }],
-    toDOM: () => ['br'],
+    attrs: {
+      /** The Markdown hard break it was written as (Lexical's `mdHardLineBreak`): spaces or a backslash, or null. */
+      hard: { default: null },
+    },
+    leafText: () => '\n',
+    parseDOM: [{ tag: 'br', getAttrs: (dom) => ({ hard: dom.getAttribute('data-md-break') }) }],
+    toDOM: (node) => {
+      const hard = node.attrs['hard'] as string | null
+      return hard ? ['br', { 'data-md-break': hard }] : ['br']
+    },
   },
 
   /**
@@ -178,6 +211,9 @@ const nodes: Record<string, NodeSpec> = {
     atom: true,
     selectable: true,
     draggable: false,
+    // As plain text a chip is its Markdown, as React's node says of itself.
+    leafText: (node) =>
+      formatDocReference({ uri: node.attrs['uri'] as string, displayName: node.attrs['displayName'] as string }),
     attrs: {
       uri: { default: '' },
       displayName: { default: '' },
@@ -286,7 +322,7 @@ const marks: Record<string, MarkSpec> = {
           title: dom.getAttribute('title'),
           rel: null,
           target: null,
-          id: 0,
+          id: freshLinkId(),
         }),
       },
     ],
@@ -299,6 +335,17 @@ const marks: Record<string, MarkSpec> = {
       ]
     },
   },
+}
+
+let lastLinkId = 1_000_000
+
+/**
+ * A number for a link made after the document was loaded (typed, pasted),
+ * above every number the load gives out.
+ */
+export function freshLinkId(): number {
+  lastLinkId += 1
+  return lastLinkId
 }
 
 export const editorSchema = new Schema({ nodes, marks })

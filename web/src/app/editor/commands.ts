@@ -14,7 +14,6 @@ import { Fragment, type Attrs, type Mark, type Node as PMNode, type NodeType } f
 import { TextSelection, type Command, type EditorState, type Transaction } from 'prosemirror-state'
 
 import { delimiterToPrefixSuffix } from '@/lib/chat/delimiter-affixes'
-import { formatDocReference } from '@/lib/chat/parse-doc-references'
 import { insertTagPrefix, toggleLinePrefix, toggleWrap } from '@/lib/chat/text-transforms'
 import type { TemplateDelimiter } from '@/lib/schemas/template.types'
 
@@ -49,19 +48,9 @@ export type ListType = 'bullet' | 'number' | 'check'
 // Content of one kind of block as the content of another
 // ---------------------------------------------------------------------------
 
-/** The text of a block as Lexical reads it: a line break is a newline, a chip its Markdown. */
+/** The text of a block as Lexical reads it: a line break is a newline, a chip its Markdown (the schema's `leafText`). */
 export function blockText(node: PMNode): string {
-  if (node.type === N['code_block']) return node.textContent
-  return node.textBetween(0, node.content.size, '', (leaf) => {
-    if (leaf.type === N['line_break']) return '\n'
-    if (leaf.type === N['doc_ref']) {
-      return formatDocReference({
-        uri: leaf.attrs['uri'] as string,
-        displayName: leaf.attrs['displayName'] as string,
-      })
-    }
-    return ''
-  })
+  return node.textContent
 }
 
 /** Text as inline content: each newline a line break. */
@@ -142,6 +131,20 @@ class SelectionKeeper {
   }
 }
 
+/**
+ * Apply `tr` to `state` and return the state that results, with whatever a
+ * plugin appended to it (the list merge) added to `tr` itself, so a command
+ * that builds one transaction in several stages stays in step with the
+ * document each stage really leaves.
+ */
+export function settle(state: EditorState, tr: Transaction): EditorState {
+  const { state: next, transactions } = state.applyTransaction(tr)
+  for (const appended of transactions.slice(1)) {
+    for (const step of appended.steps) tr.step(step)
+  }
+  return next
+}
+
 /** True when the item at `pos` is in a list that stands directly in the document. */
 function inOutermostList(doc: PMNode, pos: number): boolean {
   return doc.resolve(pos).depth === 1
@@ -151,11 +154,15 @@ function inOutermostList(doc: PMNode, pos: number): boolean {
  * Replace the list item at `pos` (in an outermost list) with `block`, standing
  * where the item stood (`ListItemNode.replace`): before the list for its
  * first item, after it for its last, and between two lists for one in the
- * middle. The list after a split is a new one, as Lexical makes it; after a
- * first item it is the same list unless `restAlwaysFresh`.
+ * middle. What Lexical does with the items after it depends on who asks:
+ *  - `replace` (`ListItemNode.replace`, a block button): after a first item
+ *    they stay the list they were; after a middle one they go into a copy;
+ *  - `collapse` (`ListItemNode.collapseAtStart`, Backspace): always a copy;
+ *  - `enter` (`$handleListInsertParagraph`): a copy numbered from one.
+ * A copy keeps the list's type and first number, and is written with `-`.
  * Returns where the block's content begins.
  */
-function replaceItemWithBlock(tr: Transaction, pos: number, block: PMNode, restAlwaysFresh: boolean): number {
+function replaceItemWithBlock(tr: Transaction, pos: number, block: PMNode, mode: 'replace' | 'collapse' | 'enter'): number {
   const $pos = tr.doc.resolve(pos)
   const list = $pos.parent
   const index = $pos.index()
@@ -171,12 +178,9 @@ function replaceItemWithBlock(tr: Transaction, pos: number, block: PMNode, restA
   const start = listPos + (before.length > 0 ? out[0].nodeSize : 0) + 1
   out.push(block)
   if (after.length > 0) {
-    const fresh = before.length > 0 || restAlwaysFresh
-    out.push(
-      fresh
-        ? N['list'].create({ listType: list.attrs['listType'] as string }, after)
-        : list.copy(Fragment.from(after)),
-    )
+    const same = mode === 'replace' && before.length === 0
+    const start = mode === 'enter' ? 1 : (list.attrs['start'] as number)
+    out.push(same ? list.copy(Fragment.from(after)) : N['list'].create({ ...list.attrs, start, marker: null }, after))
   }
   tr.replaceWith(listPos, listPos + list.nodeSize, out)
   return start
@@ -188,7 +192,36 @@ function replaceItemWithBlock(tr: Transaction, pos: number, block: PMNode, restA
 
 /** Toggle a text format on the selection, or for what is typed next (`FORMAT_TEXT_COMMAND`). */
 export function toggleFormat(format: TextFormat): Command {
-  return toggleMark(M[format])
+  const mark = M[format]
+  const caret = toggleMark(mark)
+  return (state, dispatch, view) => {
+    const { from, to, empty } = state.selection
+    if (empty) return caret(state, dispatch, view)
+    // Lexical's `$formatText`: the format comes off only when every piece of
+    // selected text has it; when some has it and some has not, all of it gets it.
+    let any = false
+    let all = true
+    state.doc.nodesBetween(from, to, (node, _pos, parent) => {
+      if (!node.isText) return true
+      if (!parent || !parent.type.allowsMarkType(mark)) return false
+      any = true
+      if (!mark.isInSet(node.marks)) all = false
+      return false
+    })
+    if (!any) return false
+    if (dispatch) {
+      const tr = state.tr
+      if (all) {
+        tr.removeMark(from, to, mark)
+      } else {
+        tr.addMark(from, to, mark.create())
+        if (format === 'subscript') tr.removeMark(from, to, M['superscript'])
+        if (format === 'superscript') tr.removeMark(from, to, M['subscript'])
+      }
+      dispatch(tr.scrollIntoView())
+    }
+    return true
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -197,10 +230,45 @@ export function toggleFormat(format: TextFormat): Command {
 
 /**
  * Make every block the selection touches a block of `type` (`$setBlocksType`).
- * A list item leaves its list to become one. A block inside a nested list or
- * a table is left as it is: neither can hold anything else here.
+ * A list item leaves its list to become one, a nested item lifted all the way
+ * out first (`ListItemNode.replace` sets its indent to nothing). A block
+ * inside a table is left as it is: a cell can hold nothing else here.
  */
 function setBlocks(type: NodeType, attrs: Attrs | null): Command {
+  const convert = setTopBlocks(type, attrs)
+  return (state, dispatch) => {
+    const nested = selectedTextblocks(state).some(
+      (target) => target.node.type === N['list_item'] && !inOutermostList(state.doc, target.pos),
+    )
+    if (!nested) return convert(state, dispatch)
+    // Lift the nested items out, then convert what the selection touches in
+    // the document that leaves, all in the one transaction.
+    let lifted: Transaction | null = null
+    rearrangeLists(
+      state,
+      (tr) => (lifted = tr),
+      (selected) =>
+        selected.forEach((item) => {
+          while (item.parent.parent) outdentItem(item)
+        }),
+    )
+    if (!lifted) return false
+    const tr: Transaction = lifted
+    const middle = settle(state, tr)
+    let done = false
+    convert(middle, (second) => {
+      const end = settle(middle, second)
+      for (const step of second.steps) tr.step(step)
+      tr.setSelection(TextSelection.create(tr.doc, end.selection.anchor, end.selection.head))
+      done = true
+    })
+    if (!done) return false
+    if (dispatch) dispatch(tr.scrollIntoView())
+    return true
+  }
+}
+
+function setTopBlocks(type: NodeType, attrs: Attrs | null): Command {
   return (state, dispatch) => {
     const targets = selectedTextblocks(state).filter(
       (target) =>
@@ -219,7 +287,7 @@ function setBlocks(type: NodeType, attrs: Attrs | null): Command {
         tr.replaceWith(target.pos, target.pos + target.node.nodeSize, block)
         start = target.pos + 1
       } else {
-        start = replaceItemWithBlock(tr, target.pos, block, false)
+        start = replaceItemWithBlock(tr, target.pos, block, 'replace')
       }
       keeper.blockMoved(tr, target.pos + 1, target.node.content.size, start, block.content.size)
     }
@@ -327,8 +395,9 @@ export function insertList(listType: ListType): Command {
         if (retyped.has(listPos)) continue
         retyped.add(listPos)
         const list = tr.doc.nodeAt(listPos) as PMNode
-        // Markup only, so nothing in the selection moves.
-        tr.setNodeMarkup(listPos, null, { listType })
+        // The list keeps its first number and loses its bullet (`$newListFrom`
+        // copies it). Markup only, so nothing in the selection moves.
+        tr.setNodeMarkup(listPos, null, { ...list.attrs, listType, marker: null })
         list.forEach((child, offset) => {
           if (child.type !== N['list_item']) return
           const checked = listType === 'check' ? child.attrs['checked'] === true : null
@@ -434,6 +503,15 @@ export const liftNestedItem: Command = (state, dispatch) => {
   return rearrangeLists(state, dispatch, (selected) => selected.forEach(outdentItem))
 }
 
+/** An item with nothing in it but white space, which Lexical counts as empty. */
+function isBlankItem(item: PMNode): boolean {
+  let blank = true
+  item.forEach((child) => {
+    if (!child.isText || (child.text ?? '').trim() !== '') blank = false
+  })
+  return blank
+}
+
 /**
  * Enter in an empty list item ends the list there
  * (`$handleListInsertParagraph`): in an outermost list the item becomes a
@@ -442,13 +520,13 @@ export const liftNestedItem: Command = (state, dispatch) => {
  */
 export const leaveListFromEmptyItem: Command = (state, dispatch) => {
   const { $from, empty } = state.selection
-  if (!empty || $from.parent.type !== N['list_item'] || $from.parent.content.size !== 0) return false
+  if (!empty || $from.parent.type !== N['list_item'] || !isBlankItem($from.parent)) return false
   if ($from.depth > 2) {
     return rearrangeLists(state, dispatch, (selected) => (selected[0] ? leaveNestedList(selected[0]) : null))
   }
   if (dispatch) {
     const tr = state.tr
-    const start = replaceItemWithBlock(tr, $from.before(), N['paragraph'].create(), true)
+    const start = replaceItemWithBlock(tr, $from.before(), N['paragraph'].create(), 'enter')
     tr.setSelection(TextSelection.create(tr.doc, start))
     dispatch(tr.scrollIntoView())
   }
@@ -461,7 +539,7 @@ export const itemToParagraph: Command = (state, dispatch) => {
   if (!empty || $from.parent.type !== N['list_item'] || $from.depth !== 2) return false
   if (dispatch) {
     const tr = state.tr
-    const start = replaceItemWithBlock(tr, $from.before(), N['paragraph'].create(null, $from.parent.content), false)
+    const start = replaceItemWithBlock(tr, $from.before(), N['paragraph'].create(null, $from.parent.content), 'collapse')
     tr.setSelection(TextSelection.create(tr.doc, start + $from.parentOffset))
     dispatch(tr.scrollIntoView())
   }
@@ -494,9 +572,7 @@ export function applyDelimiter(delimiter: TemplateDelimiter): Command {
 
     if (delimiter.kind === 'wrap') {
       const { prefix, suffix } = delimiterToPrefixSuffix(delimiter)
-      const selected = state.doc.textBetween(from, to, '\n\n', (leaf) =>
-        leaf.type === N['line_break'] ? '\n' : blockTextOfLeaf(leaf),
-      )
+      const selected = state.doc.textBetween(from, to, '\n\n')
       const { value, cursor } = toggleWrap({ value: selected, start: 0, end: selected.length }, prefix, suffix)
       if (dispatch) {
         const tr = state.tr
@@ -528,14 +604,6 @@ export function applyDelimiter(delimiter: TemplateDelimiter): Command {
     }
     return true
   }
-}
-
-function blockTextOfLeaf(leaf: PMNode): string {
-  if (leaf.type !== N['doc_ref']) return ''
-  return formatDocReference({
-    uri: leaf.attrs['uri'] as string,
-    displayName: leaf.attrs['displayName'] as string,
-  })
 }
 
 // ---------------------------------------------------------------------------

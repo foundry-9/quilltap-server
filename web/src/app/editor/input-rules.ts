@@ -1,201 +1,446 @@
 /**
  * Markdown typed into the editor becomes what it means: `# ` a heading, `- `
- * a list, `**bold**` bold. The port of Lexical's `MarkdownShortcutPlugin` as
- * React mounts it, over the editor's own transformer set
- * (`composerTransformers`, `lib/editor/lexical/markdown-bridge.ts`).
+ * a list, `**bold**` bold. The port of Lexical's `registerMarkdownShortcuts`
+ * (`@lexical/markdown`, `MarkdownShortcuts.ts`) as React mounts it, over the
+ * editor's own transformer set (`composerTransformers`,
+ * `lib/editor/lexical/markdown-bridge.ts`).
+ *
+ * It is a port rule for rule, not a set of patterns of its own, because what
+ * a shortcut leaves in the document is what is saved: the action pin
+ * (`pin/lexical-actions.spec.ts`) types the same characters into this editor
+ * and into React's and asks for the same Markdown.
+ *
+ * Lexical looks at the run of text the caret is in (one text node: text of
+ * one format, inside one link or none), after the character has gone in:
+ *
+ *  1. a block marker at the start of a block that stands directly in the
+ *     document, on the space that ends it (or on Enter, for text that is
+ *     nothing but the marker and for a code fence);
+ *  2. a document reference or a link, on its closing `)`;
+ *  3. a pair of format marks, on the closing one.
  *
  * There is no rule for a single `*`: React leaves `ITALIC_STAR` out, because
  * `*narration*` is roleplay markup and must stay literal text.
  *
- * A block rule fires on the space that completes it, at the start of a block
- * that stands directly in the document and is not a code block. An inline
- * rule fires on its closing delimiter.
+ * Known difference, declared in the action pin: in a table cell React makes a
+ * heading, quote, list or code block inside the cell, which the saved
+ * Markdown cannot hold; a cell here holds paragraphs, so the marker stays
+ * text.
  */
 
 import { InputRule, inputRules } from 'prosemirror-inputrules'
-import type { MarkType, Node as PMNode } from 'prosemirror-model'
-import { TextSelection, type EditorState, type Plugin, type Transaction } from 'prosemirror-state'
+import type { Fragment, Mark, MarkType, Node as PMNode } from 'prosemirror-model'
+import { TextSelection, type Command, type Plugin, type Transaction } from 'prosemirror-state'
 
-import { editorSchema } from './schema'
+import { DOC_REFERENCE_PATTERN_SOURCE, unescapeDocReferenceDisplay } from '@/lib/chat/parse-doc-references'
+import { MarkdownCodec } from '@/lib/editor/markdown-codec'
+
+import { blockText } from './commands'
+import { contentStart, indentItem, readList, retypeNestedItem, writeList, type ModelItem } from './list-model'
+import { editorSchema, freshLinkId } from './schema'
+import { inlineFromCodec } from './tree'
 
 const { nodes: N, marks: M } = editorSchema
 
-/** The block a block rule may rewrite, or null. */
-function ruleBlock(state: EditorState, start: number): { node: PMNode; pos: number } | null {
-  const $start = state.doc.resolve(start)
-  if ($start.depth !== 1 || $start.parentOffset !== 0) return null
-  const node = $start.parent
-  if (!node.isTextblock || node.type === N['code_block']) return null
-  return { node, pos: $start.before() }
+// ---------------------------------------------------------------------------
+// The run of text the caret is in
+// ---------------------------------------------------------------------------
+
+/** Lexical's anchor text node, in this document. */
+interface Anchor {
+  /** The caret. */
+  caret: number
+  /** The text node the caret is in or at the end of. */
+  node: PMNode
+  /** Its whole text. */
+  text: string
+  /** Where it starts in the document. */
+  start: number
+  /** The caret's offset into it. */
+  offset: number
+  /** Its index among its block's children. */
+  index: number
+  /** Its block, and the block's depth. */
+  block: PMNode
+  depth: number
 }
 
 /**
- * A block rule: the typed marker (`start`..`end`, at the start of the block)
- * is removed and the block is rebuilt by `build` from what is left of it.
+ * The text node a typed character went into, when a shortcut may run there:
+ * not in a code block, and not in text formatted as code
+ * (`canContainTransformableMarkdown`).
  */
-function blockRule(
-  pattern: RegExp,
-  build: (tr: Transaction, block: { node: PMNode; pos: number }, match: RegExpMatchArray) => number | null,
-): InputRule {
-  return new InputRule(pattern, (state, match, start, end) => {
-    const block = ruleBlock(state, start)
-    if (!block) return null
-    const tr = state.tr.delete(start, end)
-    const rest = tr.doc.nodeAt(block.pos)
-    if (!rest) return null
-    const caret = build(tr, { node: rest, pos: block.pos }, match)
-    if (caret === null) return null
-    return tr.setSelection(TextSelection.create(tr.doc, caret))
-  })
+function anchorAt(doc: PMNode, caret: number): Anchor | null {
+  const $caret = doc.resolve(caret)
+  const block = $caret.parent
+  if (!block.isTextblock || block.type === N['code_block']) return null
+  const inside = $caret.textOffset > 0
+  const index = inside ? $caret.index() : $caret.index() - 1
+  if (index < 0) return null
+  const node = block.child(index)
+  if (!node.isText || M['code'].isInSet(node.marks)) return null
+  const offset = inside ? $caret.textOffset : node.nodeSize
+  return { caret, node, text: node.text ?? '', start: caret - offset, offset, index, block, depth: $caret.depth }
 }
 
-function isListOf(node: PMNode | null, listType: string): boolean {
+function linkOf(node: PMNode): Mark | null {
+  return node.marks.find((mark) => mark.type === M['link']) ?? null
+}
+
+// ---------------------------------------------------------------------------
+// Block markers
+// ---------------------------------------------------------------------------
+
+/** What a block rule is handed: the block, and what is left of it after the marker. */
+interface BlockContext {
+  tr: Transaction
+  block: PMNode
+  /** The position before the block. */
+  pos: number
+  /** The block's content after the marker. */
+  rest: Fragment
+}
+
+interface BlockRule {
+  regExp: RegExp
+  /** Rebuild the block; returns where the caret goes, or null when the rule declines. */
+  replace(context: BlockContext, match: RegExpMatchArray): number | null
+}
+
+/** Lexical's `getIndent`: a tab, or four spaces, to a level. */
+function indentOf(whitespace: string): number {
+  const tabs = whitespace.match(/\t/g)
+  const spaces = whitespace.match(/ /g)
+  return (tabs ? tabs.length : 0) + (spaces ? Math.floor(spaces.length / 4) : 0)
+}
+
+function isListOf(node: PMNode | null, listType: string): node is PMNode {
   return !!node && node.type === N['list'] && node.attrs['listType'] === listType
 }
 
 /**
- * The block becomes a list item (Lexical's `listReplace`): the first item of
- * a list of its type right after it, else the last of one right before it,
- * else a new list.
+ * Lexical's `listReplace` for a typed marker. The block becomes an item: the
+ * first of a list of its type right after it, else the last of the list
+ * right before it (of its type, or of any type when the marker was
+ * indented), else a new list. An indented marker then nests the item that
+ * many levels. A typed bullet becomes the bullet of the list the item ends
+ * in. Not in a heading or a quote.
  */
-function intoList(
-  tr: Transaction,
-  block: { node: PMNode; pos: number },
-  listType: 'bullet' | 'number' | 'check',
-  attrs: { start?: number; marker?: string | null; checked?: boolean },
-): number {
-  const { node, pos } = block
-  const index = tr.doc.resolve(pos).index()
-  const previous = index > 0 ? tr.doc.child(index - 1) : null
-  const next = index < tr.doc.childCount - 1 ? tr.doc.child(index + 1) : null
-  const item = N['list_item'].create({ checked: listType === 'check' ? attrs.checked === true : null }, node.content)
-  const end = pos + node.nodeSize
+function listRule(regExp: RegExp, listType: 'bullet' | 'number' | 'check'): BlockRule {
+  return {
+    regExp,
+    replace({ tr, block, pos, rest }, match) {
+      if (block.type === N['heading'] || block.type === N['quote']) return null
+      const index = tr.doc.resolve(pos).index()
+      const previous = index > 0 ? tr.doc.child(index - 1) : null
+      const next = index < tr.doc.childCount - 1 ? tr.doc.child(index + 1) : null
+      const item = N['list_item'].create({ checked: listType === 'check' ? /^x$/i.test(match[3] || '') : null }, rest)
+      const firstChar = match[0].trim()[0]
+      const marker = listType !== 'number' && /^[-*+]$/.test(firstChar) ? firstChar : null
+      const indent = indentOf(match[1])
+      const typedStart = listType === 'number' ? Number(match[2]) : 1
+      const end = pos + block.nodeSize
 
-  if (isListOf(next, listType)) {
-    tr.delete(pos, end)
-    tr.insert(pos + 1, item)
-    return pos + 2
+      let listPos: number
+      let last: boolean
+      if (isListOf(next, listType)) {
+        tr.delete(pos, end)
+        tr.insert(pos + 1, item)
+        // The item is now the first, so a typed number is where the list starts.
+        if (listType === 'number' && indent === 0) tr.setNodeMarkup(pos, null, { ...next.attrs, start: typedStart })
+        listPos = pos
+        last = false
+      } else if (previous && previous.type === N['list'] && (previous.attrs['listType'] === listType || indent > 0)) {
+        tr.delete(pos, end)
+        tr.insert(pos - 1, item)
+        listPos = pos - previous.nodeSize
+        last = true
+      } else {
+        tr.replaceWith(pos, end, N['list'].create({ listType, start: typedStart, marker: null }, item))
+        listPos = pos
+        last = true
+      }
+
+      const list = tr.doc.nodeAt(listPos) as PMNode
+      const model = readList(list, listPos)
+      const placed: ModelItem = model.children[last ? model.children.length - 1 : 0]
+      for (let level = 0; level < indent; level++) indentItem(placed)
+      if (indent > 0) retypeNestedItem(placed, listType, typedStart)
+      if (marker) placed.parent.attrs = { ...placed.parent.attrs, marker: marker === '-' ? null : marker }
+      tr.replaceWith(listPos, listPos + list.nodeSize, writeList(model))
+      return contentStart(model, listPos, placed)
+    },
   }
-  if (isListOf(previous, listType)) {
-    tr.delete(pos, end)
-    tr.insert(pos - 1, item)
-    return pos
-  }
-  tr.replaceWith(
-    pos,
-    end,
-    N['list'].create({ listType, start: attrs.start ?? 1, marker: attrs.marker ?? null }, item),
-  )
-  return pos + 2
 }
 
-/** A marker other than `-` is remembered, so the list is saved with the bullet it was typed with. */
-function markerOf(char: string | undefined): string | null {
-  return char === '*' || char === '+' ? char : null
+/** A block of another type with the same content (`createBlockNode`). Not in a quote, but for a quote. */
+function blockRule(regExp: RegExp, build: (match: RegExpMatchArray, rest: Fragment) => PMNode | null): BlockRule {
+  return {
+    regExp,
+    replace({ tr, block, pos, rest }, match) {
+      const made = build(match, rest)
+      if (!made) return null
+      if (block.type === N['quote'] && made.type !== N['quote']) return null
+      tr.replaceWith(pos, pos + block.nodeSize, made)
+      return pos + 1
+    },
+  }
 }
 
-const blockRules: InputRule[] = [
-  // `# ` to `###### `: a heading.
-  blockRule(/^(#{1,6})\s$/, (tr, { node, pos }, match) => {
-    tr.replaceWith(pos, pos + node.nodeSize, N['heading'].create({ tag: `h${match[1].length}` }, node.content))
-    return pos + 1
-  }),
-  // `> `: a quote, or another line of the quote right before it.
-  blockRule(/^>\s$/, (tr, { node, pos }) => {
-    const index = tr.doc.resolve(pos).index()
-    const previous = index > 0 ? tr.doc.child(index - 1) : null
-    if (previous && previous.type === N['quote']) {
-      tr.delete(pos, pos + node.nodeSize)
-      tr.insert(pos - 1, [N['line_break'].create(), ...contentNodes(node)])
-      return pos
-    }
-    tr.replaceWith(pos, pos + node.nodeSize, N['quote'].create(null, node.content))
-    return pos + 1
-  }),
-  // `[ ] ` or `[x] `: a check list. (After `- ` the block is already a bullet
-  // item, where block rules do not run: React's editor is the same.)
-  blockRule(/^\s*(?:[-*+]\s)?\s?(\[(\s|x)?\])\s$/i, (tr, block, match) =>
-    intoList(tr, block, 'check', {
-      checked: (match[2] ?? '').toLowerCase() === 'x',
-      marker: markerOf(match[0].trim()[0]),
-    }),
-  ),
-  // `- `, `* ` or `+ `: a bullet list.
-  blockRule(/^\s*([-*+])\s$/, (tr, block, match) => intoList(tr, block, 'bullet', { marker: markerOf(match[1]) })),
-  // `1. `: a numbered list that starts at the number typed.
-  blockRule(/^\s*(\d{1,})\.\s$/, (tr, block, match) => intoList(tr, block, 'number', { start: Number(match[1]) })),
-  // ``` and a language, then a space: a code block.
-  blockRule(/^[ \t]*(`{3,})([\w-]+)?\s$/, (tr, { node, pos }, match) => {
-    const text = node.textBetween(0, node.content.size, '', (leaf) => (leaf.type === N['line_break'] ? '\n' : ''))
-    tr.replaceWith(
-      pos,
-      pos + node.nodeSize,
-      N['code_block'].create(
-        { language: match[2] ?? null, fence: match[1].length > 3 ? match[1] : null },
-        text === '' ? null : editorSchema.text(text),
-      ),
+// The transformers of `composerTransformers`, in its order, with Lexical's patterns.
+const HEADING = blockRule(/^(#{1,6})\s/, (match, rest) => N['heading'].create({ tag: `h${match[1].length}` }, rest))
+// `>` alone is not a quote while typing: it waits for its space.
+const QUOTE = blockRule(/^>(\s|$)/, (match, rest) => (match[0] === '>' ? null : N['quote'].create(null, rest)))
+const CHECK_LIST = listRule(/^(\s*)(?:[-*+]\s)?\s?(\[(\s|x)?\])\s/i, 'check')
+const UNORDERED_LIST = listRule(/^(\s*)[-*+]\s/, 'bullet')
+const ORDERED_LIST = listRule(/^(\s*)(\d{1,})\.\s/, 'number')
+const CODE = blockRule(/^([ \t]*`{3,})([\w-]+)?[ \t]?/, (match, rest) => {
+  const text = blockText(N['paragraph'].create(null, rest))
+  return N['code_block'].create({ language: match[2] ?? null }, text === '' ? null : editorSchema.text(text))
+})
+
+const ELEMENT_RULES: readonly BlockRule[] = [HEADING, QUOTE, CHECK_LIST, UNORDERED_LIST, ORDERED_LIST]
+
+/**
+ * `runElementTransformers` and `runMultilineElementTransformers`: the caret's
+ * run is the first thing in a block that stands directly in the document, and
+ * the text up to the caret is exactly a marker.
+ */
+function blockShortcut(tr: Transaction, anchor: Anchor, onEnter: boolean): boolean {
+  if (anchor.depth !== 1 || anchor.index !== 0) return false
+  const { text, offset } = anchor
+  if (!onEnter && text[offset - 1] !== ' ') return false
+  // Typing tries the one-line blocks first; Enter tries the code fence first.
+  const rules = onEnter ? [CODE, ...ELEMENT_RULES] : [...ELEMENT_RULES, CODE]
+  for (const rule of rules) {
+    const match = text.match(rule.regExp)
+    if (!match) continue
+    const expected = onEnter || match[0].endsWith(' ') ? offset : offset - 1
+    if (match[0].length !== expected) continue
+    const pos = anchor.start - 1
+    const rest = anchor.block.content.cut(offset)
+    const caret = rule.replace({ tr, block: anchor.block, pos, rest }, match)
+    if (caret === null) continue
+    tr.setSelection(TextSelection.create(tr.doc, caret))
+    return true
+  }
+  return false
+}
+
+// ---------------------------------------------------------------------------
+// Document references and links
+// ---------------------------------------------------------------------------
+
+const DOC_REFERENCE_AT_END = new RegExp(`${DOC_REFERENCE_PATTERN_SOURCE}$`)
+
+let codec: MarkdownCodec | null = null
+
+/**
+ * `runTextMatchTransformers`, on a typed `)`. Returns whether the character
+ * was claimed: a rule that matches claims it even when it then leaves the
+ * text as typed, and the format rules are not tried.
+ */
+function textMatchShortcut(tr: Transaction, anchor: Anchor): 'changed' | 'claimed' | 'none' {
+  const upToCaret = anchor.text.slice(0, anchor.offset)
+  if (upToCaret[upToCaret.length - 1] !== ')') return 'none'
+  const link = linkOf(anchor.node)
+
+  const reference = upToCaret.match(DOC_REFERENCE_AT_END)
+  if (reference) {
+    const chip = N['doc_ref'].create(
+      { uri: reference[2], displayName: unescapeDocReferenceDisplay(reference[1]), mountPointId: '', path: '' },
+      null,
+      link ? [link] : [],
     )
-    return pos + 1
-  }),
-]
+    const from = anchor.start + (reference.index ?? 0)
+    tr.replaceWith(from, anchor.caret, chip)
+    tr.setSelection(TextSelection.create(tr.doc, from + chip.nodeSize))
+    return 'changed'
+  }
 
-function contentNodes(node: PMNode): PMNode[] {
-  const out: PMNode[] = []
-  node.forEach((child) => out.push(child))
-  return out
+  codec ??= new MarkdownCodec()
+  const made = codec.typedLink(upToCaret)
+  if (made === null) return 'none'
+  // Inside a link already, or declined by Lexical: the text stays as typed.
+  if (link || !made.some((node) => node.type === 'link')) return 'claimed'
+  const format = anchor.node.marks
+  const nodes = inlineFromCodec(made, freshLinkId()).map((node) =>
+    node.mark(node.marks.reduce((set, mark) => mark.addToSet(set), format)),
+  )
+  tr.replaceWith(anchor.start, anchor.caret, nodes)
+  // The caret follows the link (Lexical selects the start of what comes next).
+  const size = nodes.reduce((sum, node) => sum + node.nodeSize, 0)
+  tr.setSelection(TextSelection.create(tr.doc, anchor.start + size))
+  tr.setStoredMarks(format)
+  return 'changed'
+}
+
+// ---------------------------------------------------------------------------
+// Format marks
+// ---------------------------------------------------------------------------
+
+interface FormatRule {
+  tag: string
+  mark: MarkType
+  /** False when the marks must not sit inside a word (`_` and `__`). */
+  intraword?: false
+}
+
+/** The text formats of `composerTransformers`, by the character that closes them. */
+const FORMAT_RULES: Readonly<Record<string, readonly FormatRule[]>> = {
+  '*': [{ tag: '**', mark: M['bold'] }],
+  _: [
+    { tag: '__', mark: M['bold'], intraword: false },
+    { tag: '_', mark: M['italic'], intraword: false },
+  ],
+  '~': [{ tag: '~~', mark: M['strikethrough'] }],
+  '`': [{ tag: '`', mark: M['code'] }],
+  '=': [{ tag: '==', mark: M['highlight'] }],
+}
+
+const WHITESPACE = /[\p{Zs}\t\n\v\f\r]/u
+const PUNCTUATION = /[\0\p{P}\p{S}]/u
+
+/** Lexical's `isPunctuationOrSpace`. */
+function isPunctuationOrSpace(character: string): boolean {
+  return WHITESPACE.test(character) || PUNCTUATION.test(character)
+}
+
+function characterAt(text: string, index: number): string | undefined {
+  const code = text.codePointAt(index)
+  return code === undefined ? undefined : String.fromCodePoint(code)
+}
+
+function characterBefore(text: string, index: number): string | undefined {
+  const pair = characterAt(text, index - 2)
+  return pair !== undefined && pair.length === 2 ? pair : text[index - 1]
+}
+
+/** `getOpenTagStartIndex`: the last `tag` before `maxIndex` that no space follows, or -1. */
+function openTagStart(text: string, maxIndex: number, tag: string): number {
+  for (let index = maxIndex; index >= tag.length; index--) {
+    const start = index - tag.length
+    if (text.startsWith(tag, start) && text[start + tag.length] !== ' ') return start
+  }
+  return -1
 }
 
 /**
- * An inline rule: `<delimiter>text<delimiter>` gets `mark` over the text and
- * loses the delimiters, when the closing delimiter is typed. Group 1 is the
- * text. Not in a block that takes no marks (a code block), so delimiters are
- * never stripped there.
+ * `$runTextFormatTransformers`, on a typed closing mark. The opening mark is
+ * looked for back through the caret's run and then through the text runs
+ * before it in the same line (and the same link), skipping code. The marks
+ * are deleted and everything between them takes the format; what is typed
+ * next does not.
  */
-function markRule(pattern: RegExp, mark: MarkType): InputRule {
-  return new InputRule(pattern, (state, match, start, end) => {
-    const content = match[1]
-    if (content == null) return null
-    if (!state.doc.resolve(start).parent.type.allowsMarkType(mark)) return null
+function textFormatShortcut(tr: Transaction, anchor: Anchor): boolean {
+  const { text, offset, block, index } = anchor
+  const closeEnd = offset - 1
+  const closeChar = text[closeEnd]
+  const rules = FORMAT_RULES[closeChar]
+  if (!rules) return false
+  const anchorLink = linkOf(anchor.node)
 
-    const leading = match[0].search(/\S/)
-    const contentStart = start + match[0].indexOf(content)
-    const contentEnd = contentStart + content.length
-    const tr = state.tr
-    if (contentEnd < end) tr.delete(contentEnd, end)
-    if (contentStart > start + leading) tr.delete(start + leading, contentStart)
-    const from = start + leading
-    tr.addMark(from, from + content.length, mark.create())
-    tr.removeStoredMark(mark)
-    return tr
-  })
+  for (const rule of rules) {
+    const { tag, mark } = rule
+    const closeStart = closeEnd - tag.length + 1
+    if (tag.length > 1 && !text.startsWith(tag, closeStart)) continue
+    if (text[closeStart - 1] === ' ') continue
+    const after = characterAt(text, closeEnd + 1)
+    if (rule.intraword === false && after && !isPunctuationOrSpace(after)) continue
+
+    let openText = text
+    let openPos = anchor.start
+    let open = openTagStart(text, closeStart, tag)
+    let siblingPos = anchor.start
+    for (let at = index - 1; open < 0 && at >= 0; at--) {
+      const sibling = block.child(at)
+      siblingPos -= sibling.nodeSize
+      const siblingLink = linkOf(sibling)
+      if (anchorLink) {
+        // Inside a link, the line is the link's own content.
+        if (!siblingLink || !siblingLink.eq(anchorLink)) break
+      } else if (siblingLink) {
+        // A link before the caret is one node to step over.
+        continue
+      }
+      if (sibling.type === N['line_break']) break
+      if (!sibling.isText || M['code'].isInSet(sibling.marks)) continue
+      openText = sibling.text ?? ''
+      openPos = siblingPos
+      open = openTagStart(openText, openText.length, tag)
+    }
+    if (open < 0) continue
+    const sameNode = openPos === anchor.start
+    if (sameNode && open + tag.length === closeStart) continue
+    if (open > 0 && openText[open - 1] === closeChar) continue
+    const before = characterBefore(openText, open)
+    if (rule.intraword === false && before && !isPunctuationOrSpace(before)) continue
+    // Not from inside a code span that has been opened and not closed.
+    if (mark !== M['code'] && (openText.slice(0, open).split('`').length - 1) % 2 !== 0) continue
+
+    const typedWith = anchor.node.marks
+    tr.delete(anchor.start + closeStart, anchor.start + closeEnd + 1)
+    tr.delete(openPos + open, openPos + open + tag.length)
+    const from = openPos + open
+    const to = anchor.start + closeStart - tag.length
+    if (to > from) tr.addMark(from, to, mark.create())
+    tr.setSelection(TextSelection.create(tr.doc, to))
+    // What is typed next has the format the closing mark was typed in.
+    const next = tr.doc.resolve(to).marks()
+    tr.setStoredMarks(mark.isInSet(typedWith) ? next : mark.removeFromSet(next))
+    return true
+  }
+  return false
 }
 
-let linkId = 1_000_000
+// ---------------------------------------------------------------------------
+// The plugin and the Enter command
+// ---------------------------------------------------------------------------
 
-const inlineRules: InputRule[] = [
-  // `_italic_`, never inside a word.
-  markRule(/(?:^|[^\w_])_((?:[^_\s][^_]*[^_\s])|[^_\s])_$/, M['italic']),
-  // `**bold**`.
-  markRule(/\*\*((?:[^*\s][^*]*[^*\s])|[^*\s])\*\*$/, M['bold']),
-  // `__bold__`, never inside a word. Saved as `**bold**`, as React saves it.
-  markRule(/(?:^|[^\w_])__((?:[^_\s][^_]*[^_\s])|[^_\s])__$/, M['bold']),
-  // `` `code` ``.
-  markRule(/`((?:[^`\s][^`]*[^`\s])|[^`\s])`$/, M['code']),
-  // `~~strikethrough~~`.
-  markRule(/~~((?:[^~\s][^~]*[^~\s])|[^~\s])~~$/, M['strikethrough']),
-  // `==highlight==`.
-  markRule(/==((?:[^=\s][^=]*[^=\s])|[^=\s])==$/, M['highlight']),
-  // `[text](address)` or `[text](address "title")`: a link, on the closing bracket.
-  new InputRule(/(?<!!)\[([^[\]]+)\]\(([^()\s]+)(?:\s"((?:[^"]*\\")*[^"]*)"\s?)?\)$/, (state, match, start, end) => {
-    const [, text, url, title] = match
-    if (!state.doc.resolve(start).parent.type.allowsMarkType(M['link'])) return null
-    const mark = M['link'].create({ url, title: title ?? null, id: ++linkId })
-    const marks = state.doc.resolve(start).marks()
-    return state.tr.replaceWith(start, end, editorSchema.text(text, mark.addToSet(marks)))
-  }),
-]
+/** Run the shortcuts for a character just typed, the caret after it. */
+function shortcutAfterTyping(tr: Transaction, caret: number): boolean {
+  const anchor = anchorAt(tr.doc, caret)
+  if (!anchor) return false
+  if (blockShortcut(tr, anchor, false)) return true
+  const matched = textMatchShortcut(tr, anchor)
+  if (matched !== 'none') return matched === 'changed'
+  return textFormatShortcut(tr, anchor)
+}
 
-/** The Markdown shortcuts, as one plugin. */
+/**
+ * The Markdown shortcuts, as one plugin: one rule, which puts the typed
+ * character in and then runs Lexical's shortcuts over the result. The first
+ * undo after one takes the shortcut back and leaves what was typed
+ * (`undoInputRule`, bound ahead of undo in `rich-editor.ts`); Backspace does
+ * not, as it does not in React.
+ */
 export function markdownInputRules(): Plugin {
-  return inputRules({ rules: [...blockRules, ...inlineRules] })
+  const typed = new InputRule(/[\s\S]$/, (state, match, start, end) => {
+    // More than one character at once (an astral character, a composed word)
+    // is not typing as Lexical's shortcuts mean it.
+    if (start > end) return null
+    const tr = state.tr
+    // At the end of a composition the character is already in the document.
+    const composed = start + match[0].length === end && state.doc.textBetween(start, end) === match[0]
+    if (!composed) tr.insertText(match[0], start, end)
+    return shortcutAfterTyping(tr, start + match[0].length) ? tr : null
+  })
+  return inputRules({ rules: [typed] })
+}
+
+/**
+ * Enter at the end of text that is nothing but a block marker makes the
+ * block (`registerMarkdownShortcuts`'s Enter handler): a code fence with its
+ * language, which has no space to end it, and a marker that came in by a
+ * paste. It runs ahead of every other meaning of Enter.
+ */
+export const shortcutOnEnter: Command = (state, dispatch) => {
+  const { $from, empty } = state.selection
+  if (!empty) return false
+  const anchor = anchorAt(state.doc, $from.pos)
+  if (!anchor || anchor.offset !== anchor.text.length) return false
+  const tr = state.tr
+  if (!blockShortcut(tr, anchor, true)) return false
+  if (dispatch) dispatch(tr.scrollIntoView())
+  return true
 }
