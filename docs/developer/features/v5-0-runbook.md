@@ -84,7 +84,7 @@ Stage 3 needs only V4. It may start as soon as stage 1 is done and run beside st
 |---|---|---|---|---|
 | A1 | The project, serving, `QUILLTAP_UI` | V4, R0.3 | `n` | 2026-12-22, pull request 784 (a36c43548) |
 | A2 | Gates, `lanes.json`, the census | A1 | `n` | |
-| A3 | Data | A1 | `n` | |
+| A3 | Data | A1 | `n` | 2026-12-22, pull request 785 (e299f05ac) |
 | A4 | Primitives, dialogs and feedback | A2, A3 | `n` | |
 | A5 | Start-up, unlock and first run | A4 | `n` | |
 | A6 | The workspace shell | A4 | `n` | |
@@ -235,3 +235,7 @@ Opened by R0.2. One line for every change to `components/`, `hooks/`, `lib/hooks
 - 2026-12-22: stage 3 checkpoint. As written: `inject…` read functions in `web/src/app/data/`, pure logic moves to `lib/` first, the not-ported pane, ProseMirror with Prism for code, the recorder pins the editor only, end-to-end specs must pass on React. The rows run in cloud sessions, one pull request each; A2 and A3 start side by side once pull request 784 is merged, and A6 and A7 may run side by side.
 - 2026-12-22: pull request 784 at 8697bef07: `main` (V7, V8) merged in and the Node floor raised to 24.15.0 (root `engines`, README, DEVELOPMENT.md; `packages/quilltap` keeps its own floor). The coordinator read both new commits: the Jest configs are `main`'s plus the two `web/` ignore lines, and nothing else outside A1's files changed. CI green. Put to the owner to merge.
 - 2026-12-22: the owner merged pull request 784 (a36c43548); A1 is done. In the owner's checkout, on V4test: `npm run dev:web` beside `QUILLTAP_UI=angular npm run dev` (launch entries `quilltap-ng-serve` and `quilltap-v4test-angular`, the first on Node 24.19.0 from nvm because the default Node is below Angular's floor) serves the shell with its policy, deep links fall back, and a saved edit to `web/src/app/app.ts` shows without a manual reload. A2 and A3 started in cloud sessions.
+- 2026-12-22: the owner asked the coordinator to push `main` itself when cloud sessions need it. Two bug fixes landed on `main` (ecbc20f4a, 2e0dbf588; the second adds the drift list's first row); A2's and A3's sessions were asked to merge them.
+- 2026-12-22: the coordinator's check of pull request 785 (A3) at 3fc578e1f: CI green; the thirteen frozen React files read (each move is the same code in a new home, re-exported); the `stream-frames.ts` split read; in a scratch worktree on V4test, `npm run test:web` (111 tests) and both builds pass, the Angular shell lists the characters over one socket, and with `QUILLTAP_UI` unset the React app loads and a chat turn streams. The row's proof as worded does not hold, and not because of A3: no character create, delete or rename refreshes a character list through realtime in either UI; the list caught up after a reconnect. Filed as issue 786. For the owner: `DataFeedback` has no default provider until A4 gives it one. Put to the owner to merge.
+- 2026-12-22: the owner accepted `DataFeedback` with no default provider until A4 supplies one.
+- 2026-12-22: the owner merged pull request 785; A3 is done. A2's session was asked to merge `main` again.
