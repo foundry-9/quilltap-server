@@ -1,4 +1,4 @@
-import { undoInputRule } from 'prosemirror-inputrules'
+import { undoKey } from './editor-plugins'
 import { press, shown, type, viewOf } from './spec-harness'
 
 function typed(markdown: string, text: string): string {
@@ -93,10 +93,13 @@ describe('Markdown typed into the editor', () => {
     const view = viewOf('‸')
     type(view, '# ')
     expect(view.state.doc.firstChild?.type.name).toBe('heading')
-    // What `rich-editor.ts` binds ahead of undo on Mod-z.
-    expect(undoInputRule(view.state, view.dispatch)).toBe(true)
+    // The shortcut is a step of its own in the history (`editor-plugins.ts` binds this on Mod-z).
+    expect(undoKey(view.state, view.dispatch)).toBe(true)
     expect(view.state.doc.textContent).toBe('# ')
     expect(view.state.doc.firstChild?.type.name).toBe('paragraph')
+    // The next takes the typing.
+    expect(undoKey(view.state, view.dispatch)).toBe(true)
+    expect(view.state.doc.textContent).toBe('')
     view.destroy()
   })
 

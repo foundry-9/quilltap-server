@@ -13,6 +13,7 @@
 import type { Node as PMNode } from 'prosemirror-model'
 import { Plugin, type Transaction } from 'prosemirror-state'
 
+import { FOLLOWS } from './history-groups'
 import { editorSchema } from './schema'
 
 const { nodes: N } = editorSchema
@@ -56,7 +57,7 @@ export function listMergePlugin(): Plugin {
     appendTransaction(transactions, _oldState, newState) {
       if (!transactions.some((transaction) => transaction.docChanged)) return null
       const tr = newState.tr
-      return mergeAdjacentLists(tr) ? tr : null
+      return mergeAdjacentLists(tr) ? tr.setMeta(FOLLOWS, true) : null
     },
   })
 }

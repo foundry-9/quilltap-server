@@ -28,14 +28,16 @@
  * text.
  */
 
+import { closeHistory } from 'prosemirror-history'
 import { InputRule, inputRules } from 'prosemirror-inputrules'
 import type { Fragment, Mark, MarkType, Node as PMNode } from 'prosemirror-model'
-import { TextSelection, type Command, type Plugin, type Transaction } from 'prosemirror-state'
+import { Plugin, TextSelection, type Command, type Transaction } from 'prosemirror-state'
 
 import { DOC_REFERENCE_PATTERN_SOURCE, unescapeDocReferenceDisplay } from '@/lib/chat/parse-doc-references'
 import { MarkdownCodec } from '@/lib/editor/markdown-codec'
 
-import { blockText } from './commands'
+import { blockText, typeTextTransaction } from './commands'
+import { FOLLOWS, TYPED } from './history-groups'
 import { contentStart, indentItem, readList, retypeNestedItem, writeList, type ModelItem } from './list-model'
 import { editorSchema, freshLinkId } from './schema'
 import { inlineFromCodec } from './tree'
@@ -261,12 +263,18 @@ function textMatchShortcut(tr: Transaction, anchor: Anchor): 'changed' | 'claime
   codec ??= new MarkdownCodec()
   const made = codec.typedLink(upToCaret)
   if (made === null) return 'none'
-  // Inside a link already, or declined by Lexical: the text stays as typed.
-  if (link || !made.some((node) => node.type === 'link')) return 'claimed'
+  // Inside a link already: the text stays as typed.
+  if (link) return 'claimed'
   const format = anchor.node.marks
   const nodes = inlineFromCodec(made, freshLinkId()).map((node) =>
     node.mark(node.marks.reduce((set, mark) => mark.addToSet(set), format)),
   )
+  // Declined by Lexical (an escaped bracket): the text stays as typed too. A
+  // link with no text is not that: Lexical makes it and it is gone at once,
+  // and the characters typed for it with it.
+  if (nodes.map((node) => node.textContent).join('') === upToCaret && !made.some((node) => node.type === 'link')) {
+    return 'claimed'
+  }
   tr.replaceWith(anchor.start, anchor.caret, nodes)
   // The caret follows the link (Lexical selects the start of what comes next).
   const size = nodes.reduce((sum, node) => sum + node.nodeSize, 0)
@@ -398,34 +406,57 @@ function textFormatShortcut(tr: Transaction, anchor: Anchor): boolean {
 // ---------------------------------------------------------------------------
 
 /** Run the shortcuts for a character just typed, the caret after it. */
-function shortcutAfterTyping(tr: Transaction, caret: number): boolean {
+function shortcutAfterTyping(tr: Transaction, caret: number): 'block' | 'inline' | 'format' | null {
   const anchor = anchorAt(tr.doc, caret)
-  if (!anchor) return false
-  if (blockShortcut(tr, anchor, false)) return true
+  if (!anchor) return null
+  if (blockShortcut(tr, anchor, false)) {
+    // What is typed next has the format the marker was typed in.
+    if (!tr.selection.$from.parent.type.spec.code) {
+      tr.setStoredMarks(anchor.node.marks.filter((mark) => mark.type !== M['link']))
+    }
+    return 'block'
+  }
   const matched = textMatchShortcut(tr, anchor)
-  if (matched !== 'none') return matched === 'changed'
-  return textFormatShortcut(tr, anchor)
+  if (matched !== 'none') return matched === 'changed' ? 'inline' : null
+  return textFormatShortcut(tr, anchor) ? 'format' : null
 }
 
 /**
- * The Markdown shortcuts, as one plugin: one rule, which puts the typed
- * character in and then runs Lexical's shortcuts over the result. The first
- * undo after one takes the shortcut back and leaves what was typed
- * (`undoInputRule`, bound ahead of undo in `rich-editor.ts`); Backspace does
- * not, as it does not in React.
+ * The Markdown shortcuts, as one plugin.
+ *
+ * Every typed character goes in through its one rule (`typeTextTransaction`),
+ * marked as typing. Lexical's shortcuts then run over the result in a
+ * transaction of their own, appended to it. A block marker or a link is its
+ * own step in the history, as it is in Lexical: the first undo takes the
+ * shortcut back and leaves what was typed, and the next takes the typing. A
+ * pair of format marks is part of the typing that made it, and one undo takes
+ * both. Backspace does not undo a shortcut, as it does not in React.
  */
 export function markdownInputRules(): Plugin {
   const typed = new InputRule(/[\s\S]$/, (state, match, start, end) => {
     // More than one character at once (an astral character, a composed word)
     // is not typing as Lexical's shortcuts mean it.
     if (start > end) return null
-    const tr = state.tr
     // At the end of a composition the character is already in the document.
     const composed = start + match[0].length === end && state.doc.textBetween(start, end) === match[0]
-    if (!composed) tr.insertText(match[0], start, end)
-    return shortcutAfterTyping(tr, start + match[0].length) ? tr : null
+    const tr = composed ? state.tr : typeTextTransaction(state, match[0], start, end)
+    return tr.setMeta(TYPED, true)
   })
-  return inputRules({ rules: [typed] })
+  const shortcuts = new Plugin({
+    appendTransaction(transactions, _before, state) {
+      if (!state.selection.empty || !transactions.some((tr) => tr.getMeta(TYPED))) return null
+      const tr = state.tr
+      const made = shortcutAfterTyping(tr, state.selection.from)
+      if (made === null) return null
+      // A step of its own in the history, or part of the typing that made it.
+      return (made === 'format' ? tr : closeHistory(tr)).setMeta(FOLLOWS, 'shortcut')
+    },
+  })
+  return new Plugin({
+    // One plugin to mount: the rule's props and state, and the shortcuts' transaction.
+    ...inputRules({ rules: [typed] }).spec,
+    appendTransaction: shortcuts.spec.appendTransaction,
+  })
 }
 
 /**

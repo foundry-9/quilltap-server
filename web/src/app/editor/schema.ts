@@ -23,10 +23,87 @@
 import { Schema, type DOMOutputSpec, type MarkSpec, type Node as PMNode, type NodeSpec } from 'prosemirror-model'
 
 import { formatDocReference } from '@/lib/chat/parse-doc-references'
+import { drawnLinkAddress } from '@/lib/editor/link-address'
 
 /** Lexical's `TableCellHeaderStates`. */
 export const CELL_NO_STATUS = 0
 export const CELL_HEADER_ROW = 1
+
+// ---------------------------------------------------------------------------
+// What each attribute may hold
+// ---------------------------------------------------------------------------
+
+export const HEADING_TAGS: readonly string[] = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6']
+export const LIST_TYPES: readonly string[] = ['bullet', 'number', 'check']
+const LIST_MARKERS: readonly string[] = ['-', '*', '+']
+
+type Check = (value: unknown) => boolean
+
+const isString: Check = (value) => typeof value === 'string'
+const isStringOrNull: Check = (value) => value === null || typeof value === 'string'
+const isCount: Check = (value) => typeof value === 'number' && Number.isInteger(value) && value >= 0
+const oneOf =
+  (allowed: readonly unknown[]): Check =>
+  (value) =>
+    allowed.includes(value)
+/** A Markdown hard line break as written: two spaces or more, or a backslash. */
+const isHardBreak: Check = (value) => typeof value === 'string' && /^(?: {2,}|\\)$/.test(value)
+
+/**
+ * The values each attribute of each node and mark may hold. An attribute read
+ * from outside the editor (a paste) is held to this before it is kept
+ * (`attrsAllowed`), and so is every node the editor makes (`Node.check`).
+ */
+const ALLOWED: Readonly<Record<string, Readonly<Record<string, Check>>>> = {
+  paragraph: { indent: isCount },
+  heading: { tag: oneOf(HEADING_TAGS), indent: isCount },
+  quote: { indent: isCount },
+  code_block: {
+    language: (value) => value === null || (typeof value === 'string' && !/\s/.test(value)),
+    fence: (value) => value === null || (typeof value === 'string' && /^(?:`{3,}|~{3,})$/.test(value)),
+    meta: (value) => value === null || (typeof value === 'string' && !/[\r\n]/.test(value)),
+    indent: isCount,
+  },
+  list: { listType: oneOf(LIST_TYPES), start: isCount, marker: oneOf([null, ...LIST_MARKERS]) },
+  list_item: { checked: oneOf([null, true, false]) },
+  table_cell: { headerState: oneOf([0, 1, 2, 3]) },
+  line_break: { hard: (value) => value === null || isHardBreak(value) },
+  doc_ref: { uri: isString, displayName: isString, mountPointId: isString, path: isString },
+  link: { url: isString, title: isStringOrNull, rel: isStringOrNull, target: isStringOrNull, id: isCount },
+  hard_break: { hard: isHardBreak },
+}
+
+/** `attrs` for the node or mark called `name`, less any value its attribute may not hold. */
+export function attrsAllowed(name: string, attrs: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const checks = ALLOWED[name] ?? {}
+  const out: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(attrs)) {
+    if (checks[key]?.(value)) out[key] = value
+  }
+  return out
+}
+
+/** An attribute's spec: its default, and the check `Node.check` and JSON loading run. */
+function attr(owner: string, name: string, fallback: unknown): { default: unknown; validate: (value: unknown) => void } {
+  const allowed = ALLOWED[owner][name]
+  return {
+    default: fallback,
+    validate: (value) => {
+      if (!allowed(value)) throw new RangeError(`Invalid value for ${owner}.${name}`)
+    },
+  }
+}
+
+/**
+ * A block lifted out of a nested list by a block button remembers how deep it
+ * was (Lexical's element `indent`), so a list button puts it back there and
+ * Backspace at its start takes a level off before it joins anything. It is
+ * drawn as Lexical draws it and is never saved: Markdown has no such thing.
+ */
+function indentStyle(node: PMNode): Record<string, string> {
+  const indent = node.attrs['indent'] as number
+  return indent > 0 ? { style: `padding-inline-start: calc(${indent} * var(--lexical-indent-base-value, 40px))` } : {}
+}
 
 const nodes: Record<string, NodeSpec> = {
   doc: { content: 'block+' },
@@ -34,40 +111,50 @@ const nodes: Record<string, NodeSpec> = {
   paragraph: {
     group: 'block',
     content: 'inline*',
+    attrs: { indent: attr('paragraph', 'indent', 0) },
     parseDOM: [{ tag: 'p' }],
-    toDOM: () => ['p', { class: 'qt-lexical-paragraph' }, 0],
+    toDOM: (node) => ['p', { class: 'qt-lexical-paragraph', ...indentStyle(node) }, 0],
   },
 
   heading: {
     group: 'block',
     content: 'inline*',
-    attrs: { tag: { default: 'h1' } },
+    attrs: { tag: attr('heading', 'tag', 'h1'), indent: attr('heading', 'indent', 0) },
     defining: true,
-    parseDOM: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].map((tag) => ({ tag, attrs: { tag } })),
-    toDOM: (node) => [node.attrs['tag'] as string, { class: `qt-lexical-${node.attrs['tag'] as string}` }, 0],
+    parseDOM: HEADING_TAGS.map((tag) => ({ tag, attrs: { tag } })),
+    toDOM: (node) => {
+      const tag = HEADING_TAGS.includes(node.attrs['tag'] as string) ? (node.attrs['tag'] as string) : 'h1'
+      return [tag, { class: `qt-lexical-${tag}`, ...indentStyle(node) }, 0]
+    },
   },
 
   quote: {
     group: 'block',
     content: 'inline*',
+    attrs: { indent: attr('quote', 'indent', 0) },
     defining: true,
     parseDOM: [{ tag: 'blockquote' }],
-    toDOM: () => ['blockquote', { class: 'qt-lexical-blockquote' }, 0],
+    toDOM: (node) => ['blockquote', { class: 'qt-lexical-blockquote', ...indentStyle(node) }, 0],
   },
 
   code_block: {
     group: 'block',
     content: 'text*',
-    marks: '',
+    // Text typed or loaded into a code block has no format. A block made a
+    // code block by its button keeps the formats its text had, as Lexical's
+    // code node keeps its children, so that making it a heading or a quote
+    // again gives them back; they are never saved from here.
+    marks: '_',
     code: true,
     defining: true,
     attrs: {
       /** The fence's language, or null. */
-      language: { default: null },
+      language: attr('code_block', 'language', null),
       /** The fence as written when it is not three backticks (Lexical's `mdCodeFence`). */
-      fence: { default: null },
+      fence: attr('code_block', 'fence', null),
       /** The rest of the fence's info string (Lexical's `mdCodeMeta`). */
-      meta: { default: null },
+      meta: attr('code_block', 'meta', null),
+      indent: attr('code_block', 'indent', 0),
     },
     parseDOM: [
       { tag: 'pre', preserveWhitespace: 'full' },
@@ -87,6 +174,7 @@ const nodes: Record<string, NodeSpec> = {
           class: 'qt-lexical-code-block',
           spellcheck: 'false',
           ...(language ? { 'data-language': language, 'data-highlight-language': language } : {}),
+          ...indentStyle(node),
         },
         0,
       ]
@@ -98,11 +186,11 @@ const nodes: Record<string, NodeSpec> = {
     content: '(list_item | list_nest)+',
     attrs: {
       /** `bullet`, `number` or `check`. */
-      listType: { default: 'bullet' },
+      listType: attr('list', 'listType', 'bullet'),
       /** The first number of a numbered list. */
-      start: { default: 1 },
+      start: attr('list', 'start', 1),
       /** The bullet as written when it is not `-` (Lexical's `mdListMarker`). */
-      marker: { default: null },
+      marker: attr('list', 'marker', null),
     },
     parseDOM: [
       { tag: 'ul.qt-lexical-checklist', attrs: { listType: 'check' }, priority: 60 },
@@ -122,7 +210,7 @@ const nodes: Record<string, NodeSpec> = {
     content: 'inline*',
     attrs: {
       /** `true` or `false` in a check list; null in any other. */
-      checked: { default: null },
+      checked: attr('list_item', 'checked', null),
     },
     defining: true,
     parseDOM: [
@@ -173,7 +261,7 @@ const nodes: Record<string, NodeSpec> = {
   table_cell: {
     content: 'paragraph+',
     isolating: true,
-    attrs: { headerState: { default: CELL_NO_STATUS } },
+    attrs: { headerState: attr('table_cell', 'headerState', CELL_NO_STATUS) },
     parseDOM: [
       { tag: 'td', attrs: { headerState: CELL_NO_STATUS } },
       { tag: 'th', attrs: { headerState: CELL_HEADER_ROW } },
@@ -190,10 +278,12 @@ const nodes: Record<string, NodeSpec> = {
     linebreakReplacement: true,
     attrs: {
       /** The Markdown hard break it was written as (Lexical's `mdHardLineBreak`): spaces or a backslash, or null. */
-      hard: { default: null },
+      hard: attr('line_break', 'hard', null),
     },
     leafText: () => '\n',
-    parseDOM: [{ tag: 'br', getAttrs: (dom) => ({ hard: dom.getAttribute('data-md-break') }) }],
+    parseDOM: [
+      { tag: 'br', getAttrs: (dom) => attrsAllowed('line_break', { hard: dom.getAttribute('data-md-break') }) },
+    ],
     toDOM: (node) => {
       const hard = node.attrs['hard'] as string | null
       return hard ? ['br', { 'data-md-break': hard }] : ['br']
@@ -215,10 +305,10 @@ const nodes: Record<string, NodeSpec> = {
     leafText: (node) =>
       formatDocReference({ uri: node.attrs['uri'] as string, displayName: node.attrs['displayName'] as string }),
     attrs: {
-      uri: { default: '' },
-      displayName: { default: '' },
-      mountPointId: { default: '' },
-      path: { default: '' },
+      uri: attr('doc_ref', 'uri', ''),
+      displayName: attr('doc_ref', 'displayName', ''),
+      mountPointId: attr('doc_ref', 'mountPointId', ''),
+      path: attr('doc_ref', 'path', ''),
     },
     parseDOM: [
       {
@@ -238,7 +328,7 @@ const nodes: Record<string, NodeSpec> = {
 function listDOM(node: PMNode): DOMOutputSpec {
   const listType = node.attrs['listType'] as string
   if (listType === 'number') {
-    const start = node.attrs['start'] as number
+    const start = isCount(node.attrs['start']) ? (node.attrs['start'] as number) : 1
     return ['ol', { class: 'qt-lexical-ol', ...(start !== 1 ? { start: String(start) } : {}) }, 0]
   }
   return ['ul', { class: listType === 'check' ? 'qt-lexical-ul qt-lexical-checklist' : 'qt-lexical-ul' }, 0]
@@ -307,11 +397,11 @@ const marks: Record<string, MarkSpec> = {
    */
   link: {
     attrs: {
-      url: { default: '' },
-      title: { default: null },
-      rel: { default: null },
-      target: { default: null },
-      id: { default: 0 },
+      url: attr('link', 'url', ''),
+      title: attr('link', 'title', null),
+      rel: attr('link', 'rel', null),
+      target: attr('link', 'target', null),
+      id: attr('link', 'id', 0),
     },
     inclusive: false,
     parseDOM: [
@@ -327,13 +417,38 @@ const marks: Record<string, MarkSpec> = {
       },
     ],
     toDOM: (mark) => {
-      const title = mark.attrs['title'] as string | null
+      const title = mark.attrs['title']
+      const url = mark.attrs['url']
       return [
         'a',
-        { class: 'qt-lexical-link', href: mark.attrs['url'] as string, ...(title ? { title } : {}) },
+        {
+          class: 'qt-lexical-link',
+          // Drawn as Lexical draws it; the Markdown keeps the address as written.
+          href: drawnLinkAddress(typeof url === 'string' ? url : ''),
+          ...(typeof title === 'string' && title ? { title } : {}),
+        },
         0,
       ]
     },
+  },
+  /**
+   * On a newline of a code block only: the Markdown hard break that line
+   * break was before a block button made its block a code block, kept so
+   * that it is one again when the block is made something else.
+   */
+  hard_break: {
+    attrs: { hard: attr('hard_break', 'hard', '  ') },
+    inclusive: false,
+    parseDOM: [
+      {
+        tag: 'span[data-md-code-break]',
+        getAttrs: (dom) => {
+          const allowed = attrsAllowed('hard_break', { hard: dom.getAttribute('data-md-code-break') })
+          return 'hard' in allowed ? allowed : false
+        },
+      },
+    ],
+    toDOM: (mark) => ['span', { 'data-md-code-break': mark.attrs['hard'] as string }, 0],
   },
 }
 

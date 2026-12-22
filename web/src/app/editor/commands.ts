@@ -10,8 +10,8 @@
  */
 
 import { toggleMark } from 'prosemirror-commands'
-import { Fragment, type Attrs, type Mark, type Node as PMNode, type NodeType } from 'prosemirror-model'
-import { TextSelection, type Command, type EditorState, type Transaction } from 'prosemirror-state'
+import { Fragment, type Attrs, type Mark, type Node as PMNode, type NodeType, type ResolvedPos } from 'prosemirror-model'
+import { AllSelection, Selection, TextSelection, type Command, type EditorState, type Transaction } from 'prosemirror-state'
 
 import { delimiterToPrefixSuffix } from '@/lib/chat/delimiter-affixes'
 import { insertTagPrefix, toggleLinePrefix, toggleWrap } from '@/lib/chat/text-transforms'
@@ -27,7 +27,7 @@ import {
   writeList,
   type ModelItem,
 } from './list-model'
-import { editorSchema } from './schema'
+import { editorSchema, freshLinkId } from './schema'
 
 const { nodes: N, marks: M } = editorSchema
 
@@ -63,16 +63,116 @@ export function inlineOfText(text: string, marks: readonly Mark[] = []): PMNode[
   return out
 }
 
-function inlineOf(node: PMNode): Fragment {
-  return node.type === N['code_block'] ? Fragment.from(inlineOfText(node.textContent)) : node.content
+const notBreakForm = (mark: Mark): boolean => mark.type !== M['hard_break']
+
+/**
+ * The content of a block as inline content. A code block's newlines become
+ * line breaks, each the hard break it was if it had been one, and its text
+ * keeps whatever formats a block button left on it (Lexical's code node
+ * keeps its children as they were).
+ */
+export function inlineOf(node: PMNode): Fragment {
+  if (node.type !== N['code_block']) return node.content
+  const out: PMNode[] = []
+  node.forEach((child) => {
+    const marks = child.marks.filter(notBreakForm)
+    const form = M['hard_break'].isInSet(child.marks)
+    ;(child.text ?? '').split('\n').forEach((line, index) => {
+      if (index > 0) out.push(N['line_break'].create({ hard: form ? (form.attrs['hard'] as string) : null }, null, marks))
+      if (line !== '') out.push(editorSchema.text(line, marks))
+    })
+  })
+  return Fragment.from(out)
+}
+
+/** Inline content as the text of a code block: a line break is a newline, a chip its Markdown, formats kept. */
+function codeTextOf(node: PMNode): Fragment {
+  if (node.type === N['code_block']) return node.content
+  const out: PMNode[] = []
+  node.forEach((child) => {
+    if (child.isText) {
+      out.push(child)
+    } else if (child.type === N['line_break']) {
+      const hard = child.attrs['hard'] as string | null
+      out.push(editorSchema.text('\n', hard ? M['hard_break'].create({ hard }).addToSet(child.marks) : child.marks))
+    } else {
+      const text = child.textContent
+      if (text !== '') out.push(editorSchema.text(text, child.marks))
+    }
+  })
+  return Fragment.from(out)
 }
 
 function converted(node: PMNode, type: NodeType, attrs: Attrs | null): PMNode {
-  if (type === N['code_block']) {
-    const text = blockText(node)
-    return type.create(attrs, text === '' ? null : editorSchema.text(text))
+  return type.create(attrs, type === N['code_block'] ? codeTextOf(node) : inlineOf(node))
+}
+
+// ---------------------------------------------------------------------------
+// The format the caret carries
+// ---------------------------------------------------------------------------
+
+/**
+ * The format what is typed at the caret will have (Lexical's selection
+ * format): what a format command stored, or else the format of the text the
+ * caret is in. Never a link, and nothing in a code block.
+ */
+export function formatAtCaret(state: EditorState): readonly Mark[] {
+  const { $from } = state.selection
+  if ($from.parent.type.spec.code) return []
+  return (state.storedMarks ?? $from.marks()).filter((mark) => mark.type !== M['link'] && notBreakForm(mark))
+}
+
+/**
+ * `command`, with the caret's format carried across it. Lexical's selection
+ * keeps its format when Enter, Tab or a block button moves the caret to a new
+ * place, so bold turned on goes on into the next line or the new list item;
+ * ProseMirror forgets a stored format whenever the document changes.
+ */
+export function keepingFormat(command: Command): Command {
+  return (state, dispatch, view) => {
+    if (!dispatch || !state.selection.empty) return command(state, dispatch, view)
+    const format = formatAtCaret(state)
+    return command(
+      state,
+      (tr) => {
+        if (tr.selection.empty && !tr.selection.$from.parent.type.spec.code) tr.setStoredMarks(format)
+        dispatch(tr)
+      },
+      view,
+    )
   }
-  return type.create(attrs, inlineOf(node))
+}
+
+/**
+ * One transaction built from several commands in a row, each run on the
+ * document the one before it left (with what a plugin appended to it).
+ */
+export class Staged {
+  readonly tr: Transaction
+  current: EditorState
+
+  constructor(state: EditorState) {
+    this.tr = state.tr
+    this.current = state
+  }
+
+  /** Add `stage`, a transaction on `current`. */
+  apply(stage: Transaction): void {
+    this.current = settle(this.current, stage)
+    for (const step of stage.steps) this.tr.step(step)
+    this.tr.setSelection(Selection.fromJSON(this.tr.doc, this.current.selection.toJSON()))
+    this.tr.setStoredMarks(this.current.storedMarks)
+  }
+
+  /** Run `command` on `current`; false when it did not apply. */
+  run(command: Command): boolean {
+    let ran = false
+    command(this.current, (stage) => {
+      this.apply(stage)
+      ran = true
+    })
+    return ran
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -94,6 +194,29 @@ function selectedTextblocks(state: EditorState): Target[] {
     return false
   })
   return out
+}
+
+/**
+ * The blocks a block button changes (`$setBlocksType`): the ones the
+ * selection touches, less the block its moving end only reaches the edge of.
+ * A selection drawn down to the start of the next line holds none of that
+ * line, so the line is left alone; an empty block has no edge to stop at and
+ * is changed.
+ */
+function blocksToSet(state: EditorState): Target[] {
+  const targets = selectedTextblocks(state)
+  const { anchor, head, $anchor, $head } = state.selection
+  const block = $head.parent
+  if (anchor === head || $head.sameParent($anchor) || !block.isTextblock || block.content.size === 0) return targets
+  const atEdge = head > anchor ? $head.parentOffset === 0 : $head.parentOffset === block.content.size
+  if (!atEdge) return targets
+  const skipped = $head.before()
+  return targets.filter((target) => target.pos !== skipped)
+}
+
+/** How deep in nested lists the item at `pos` is: 0 in an outermost list. */
+function itemDepth(doc: PMNode, pos: number): number {
+  return (doc.resolve(pos).depth - 1) / 2
 }
 
 /**
@@ -235,42 +358,33 @@ export function toggleFormat(format: TextFormat): Command {
  * inside a table is left as it is: a cell can hold nothing else here.
  */
 function setBlocks(type: NodeType, attrs: Attrs | null): Command {
-  const convert = setTopBlocks(type, attrs)
-  return (state, dispatch) => {
-    const nested = selectedTextblocks(state).some(
-      (target) => target.node.type === N['list_item'] && !inOutermostList(state.doc, target.pos),
-    )
-    if (!nested) return convert(state, dispatch)
+  return keepingFormat((state, dispatch) => {
+    const items = blocksToSet(state).filter((target) => target.node.type === N['list_item'])
+    // What Lexical copies to the new block: how deep the item was.
+    const depths = items.map((target) => itemDepth(state.doc, target.pos))
+    const convert = setTopBlocks(type, attrs, depths)
+    if (depths.every((depth) => depth === 0)) return convert(state, dispatch)
     // Lift the nested items out, then convert what the selection touches in
     // the document that leaves, all in the one transaction.
-    let lifted: Transaction | null = null
+    const staged = new Staged(state)
     rearrangeLists(
       state,
-      (tr) => (lifted = tr),
+      (tr) => staged.apply(tr),
       (selected) =>
         selected.forEach((item) => {
           while (item.parent.parent) outdentItem(item)
         }),
+      new Set(items.map((target) => target.pos + 1)),
     )
-    if (!lifted) return false
-    const tr: Transaction = lifted
-    const middle = settle(state, tr)
-    let done = false
-    convert(middle, (second) => {
-      const end = settle(middle, second)
-      for (const step of second.steps) tr.step(step)
-      tr.setSelection(TextSelection.create(tr.doc, end.selection.anchor, end.selection.head))
-      done = true
-    })
-    if (!done) return false
-    if (dispatch) dispatch(tr.scrollIntoView())
+    if (!staged.run(convert)) return false
+    if (dispatch) dispatch(staged.tr.scrollIntoView())
     return true
-  }
+  })
 }
 
-function setTopBlocks(type: NodeType, attrs: Attrs | null): Command {
+function setTopBlocks(type: NodeType, attrs: Attrs | null, itemDepths: readonly number[]): Command {
   return (state, dispatch) => {
-    const targets = selectedTextblocks(state).filter(
+    const targets = blocksToSet(state).filter(
       (target) =>
         target.parent.type === N['doc'] ||
         (target.node.type === N['list_item'] && inOutermostList(state.doc, target.pos)),
@@ -280,8 +394,13 @@ function setTopBlocks(type: NodeType, attrs: Attrs | null): Command {
 
     const tr = state.tr
     const keeper = new SelectionKeeper(state)
+    let item = targets.filter((target) => target.node.type === N['list_item']).length
     for (const target of [...targets].reverse()) {
-      const block = converted(target.node, type, attrs)
+      const isItem = target.node.type === N['list_item']
+      if (isItem) item -= 1
+      // The block keeps the indent of what it was made from (`$copyBlockFormatIndent`).
+      const indent = isItem ? (itemDepths[item] ?? 0) : (target.node.attrs['indent'] as number)
+      const block = converted(target.node, type, { ...attrs, indent })
       let start: number
       if (target.parent.type === N['doc']) {
         tr.replaceWith(target.pos, target.pos + target.node.nodeSize, block)
@@ -322,7 +441,8 @@ export const toggleCodeBlock: Command = (state, dispatch, view) => {
   const { $from } = state.selection
   if ($from.parent.type === N['code_block']) {
     if (dispatch) {
-      const paragraph = N['paragraph'].create(null, inlineOf($from.parent))
+      // The block's text and nothing else (React builds one text node from it).
+      const paragraph = N['paragraph'].create(null, inlineOfText($from.parent.textContent))
       const pos = $from.before()
       const tr = state.tr.replaceWith(pos, pos + $from.parent.nodeSize, paragraph)
       tr.setSelection(TextSelection.create(tr.doc, pos + 1 + paragraph.content.size))
@@ -379,7 +499,7 @@ function blockIntoList(tr: Transaction, pos: number, node: PMNode, listType: Lis
  * list changes that list's type.
  */
 export function insertList(listType: ListType): Command {
-  return (state, dispatch) => {
+  return keepingFormat((state, dispatch) => {
     const targets = selectedTextblocks(state).filter(
       (target) => target.parent.type === N['doc'] || target.node.type === N['list_item'],
     )
@@ -389,6 +509,7 @@ export function insertList(listType: ListType): Command {
     const tr = state.tr
     const keeper = new SelectionKeeper(state)
     const retyped = new Set<number>()
+    const indented: Array<{ pos: number; step: number; indent: number }> = []
     for (const target of [...targets].reverse()) {
       if (target.node.type === N['list_item']) {
         const listPos = tr.doc.resolve(target.pos).before()
@@ -406,13 +527,38 @@ export function insertList(listType: ListType): Command {
         continue
       }
       const start = blockIntoList(tr, target.pos, target.node, listType, null, 1)
-      const size = target.node.type === N['code_block'] ? inlineOf(target.node).size : target.node.content.size
+      const size = inlineOf(target.node).size
       keeper.blockMoved(tr, target.pos + 1, target.node.content.size, start, size)
+      const indent = target.node.attrs['indent'] as number
+      if (indent > 0) indented.push({ pos: start, step: tr.steps.length, indent })
     }
     keeper.apply(tr)
-    dispatch(tr.scrollIntoView())
+    if (indented.length === 0) {
+      dispatch(tr.scrollIntoView())
+      return true
+    }
+    // A block that remembers a depth goes back to it (`listItem.setIndent`),
+    // once it is an item of its list.
+    const staged = new Staged(state)
+    const steps = tr.steps.length
+    staged.apply(tr)
+    const depths = new Map<number, number>()
+    for (const entry of indented) {
+      const start = staged.tr.mapping.slice(entry.step, steps).map(entry.pos)
+      depths.set(staged.tr.mapping.slice(steps).map(start), entry.indent)
+    }
+    rearrangeLists(
+      staged.current,
+      (stage) => staged.apply(stage),
+      (selected) =>
+        selected.forEach((item) => {
+          for (let level = depths.get(item.from as number) ?? 0; level > 0; level--) indentItem(item)
+        }),
+      new Set(depths.keys()),
+    )
+    dispatch(staged.tr.scrollIntoView())
     return true
-  }
+  })
 }
 
 /** `INSERT_UNORDERED_LIST_COMMAND`. */
@@ -433,18 +579,22 @@ export function selectionInListItem(state: EditorState): boolean {
 
 /**
  * Run `change` over the model of each outermost list the selection touches
- * and write the lists back, keeping the caret in its item.
+ * (or that holds an item whose content begins at one of `only`) and write the
+ * lists back, keeping the caret in its item.
  */
 function rearrangeLists(
   state: EditorState,
   dispatch: ((tr: Transaction) => void) | undefined,
   change: (selected: ModelItem[]) => ModelItem | null | void,
+  only?: ReadonlySet<number>,
 ): boolean {
-  const itemStarts = new Set(
-    selectedTextblocks(state)
-      .filter((target) => target.node.type === N['list_item'])
-      .map((target) => target.pos + 1),
-  )
+  const itemStarts =
+    only ??
+    new Set(
+      selectedTextblocks(state)
+        .filter((target) => target.node.type === N['list_item'])
+        .map((target) => target.pos + 1),
+    )
   if (itemStarts.size === 0) return false
   if (!dispatch) return true
 
@@ -483,18 +633,18 @@ function rearrangeLists(
  * `INDENT_LIST_ITEM_COMMAND`: nest the selected list items one level deeper.
  * Outside a list it does nothing, and says it has (so Tab is not handed on).
  */
-export const indentListItem: Command = (state, dispatch) => {
+export const indentListItem: Command = keepingFormat((state, dispatch) => {
   if (!selectionInListItem(state)) return true
   rearrangeLists(state, dispatch, (selected) => selected.forEach(indentItem))
   return true
-}
+})
 
 /** `OUTDENT_LIST_ITEM_COMMAND`: lift the selected list items one level out. */
-export const outdentListItem: Command = (state, dispatch) => {
+export const outdentListItem: Command = keepingFormat((state, dispatch) => {
   if (!selectionInListItem(state)) return true
   rearrangeLists(state, dispatch, (selected) => selected.forEach(outdentItem))
   return true
-}
+})
 
 /** Lift the caret's nested item; false when it is not in a nested list. */
 export const liftNestedItem: Command = (state, dispatch) => {
@@ -518,7 +668,7 @@ function isBlankItem(item: PMNode): boolean {
  * paragraph after the items before it, and those after it go on in a new
  * list; in a nested list it becomes an item of the list outside.
  */
-export const leaveListFromEmptyItem: Command = (state, dispatch) => {
+export const leaveListFromEmptyItem: Command = keepingFormat((state, dispatch) => {
   const { $from, empty } = state.selection
   if (!empty || $from.parent.type !== N['list_item'] || !isBlankItem($from.parent)) return false
   if ($from.depth > 2) {
@@ -531,7 +681,7 @@ export const leaveListFromEmptyItem: Command = (state, dispatch) => {
     dispatch(tr.scrollIntoView())
   }
   return true
-}
+})
 
 /** The block the caret's item becomes when the item leaves an outermost list. */
 export const itemToParagraph: Command = (state, dispatch) => {
@@ -544,6 +694,167 @@ export const itemToParagraph: Command = (state, dispatch) => {
     dispatch(tr.scrollIntoView())
   }
   return true
+}
+
+// ---------------------------------------------------------------------------
+// A selection that runs from one block into another
+// ---------------------------------------------------------------------------
+
+function inTable($pos: ResolvedPos): boolean {
+  for (let depth = $pos.depth; depth > 0; depth--) {
+    if ($pos.node(depth).type === N['table']) return true
+  }
+  return false
+}
+
+/** `node` without its first line, and without whatever that leaves empty; null when nothing is left. */
+function withoutFirstTextblock(node: PMNode): PMNode | null {
+  if (node.isTextblock) return null
+  const children: PMNode[] = []
+  node.forEach((child, _offset, index) => {
+    const kept = index === 0 ? withoutFirstTextblock(child) : child
+    if (kept) children.push(kept)
+  })
+  return children.length > 0 ? node.copy(Fragment.from(children)) : null
+}
+
+/** `node` with `tail` added to the end of its last line. */
+function withTail(node: PMNode, tail: Fragment): PMNode {
+  if (node.isTextblock) return node.copy(node.content.append(tail))
+  const children: PMNode[] = []
+  node.forEach((child, _offset, index) => children.push(index === node.childCount - 1 ? withTail(child, tail) : child))
+  return node.copy(Fragment.from(children))
+}
+
+function childrenOf(node: PMNode, from: number, to: number = node.childCount): PMNode[] {
+  const out: PMNode[] = []
+  for (let index = from; index < to; index++) out.push(node.child(index))
+  return out
+}
+
+/**
+ * The ends of the selection as places in text. Select All holds the document
+ * from outside its first block to outside its last; Lexical's selection of
+ * everything runs from the first text to the last.
+ */
+export function textEnds(state: EditorState): { $from: ResolvedPos; $to: ResolvedPos } {
+  const { selection, doc } = state
+  if (!(selection instanceof AllSelection)) return { $from: selection.$from, $to: selection.$to }
+  return { $from: Selection.atStart(doc).$from, $to: Selection.atEnd(doc).$to }
+}
+
+/**
+ * The transaction that deletes a selection running from one block into
+ * another, or null when the selection is not one (or touches a table, which
+ * keeps ProseMirror's own handling).
+ *
+ * Lexical's `removeText`: the block the selection starts in stays what it is
+ * and takes what is left of the block it ends in; that block goes, with every
+ * block between and any list it leaves empty. ProseMirror's own deletion
+ * decides the surviving block's type by fitting, and may keep the wrong one.
+ */
+export function deleteAcrossBlocks(state: EditorState): Transaction | null {
+  const { $from, $to } = textEnds(state)
+  const from = $from.pos
+  const to = $to.pos
+  if (from === to || $from.sameParent($to)) return null
+  const first = $from.parent
+  const last = $to.parent
+  if (!first.isTextblock || !last.isTextblock || inTable($from) || inTable($to)) return null
+
+  const rest = last.cut($to.parentOffset)
+  const tail = first.type === N['code_block'] ? codeTextOf(rest) : inlineOf(rest)
+  const shared = $from.sharedDepth(to)
+  // The two halves of the node at `depth` that holds both ends, joined.
+  const join = (left: PMNode, right: PMNode, depth: number): PMNode => {
+    const before = childrenOf(left, 0, left.childCount - 1)
+    const after = childrenOf(right, 1)
+    const middle =
+      depth < shared
+        ? [join(left.lastChild as PMNode, right.firstChild as PMNode, depth + 1)]
+        : [left.lastChild as PMNode, withoutFirstTextblock(right.firstChild as PMNode)].filter(
+            (node): node is PMNode => node !== null,
+          )
+    return left.copy(Fragment.from([...before, ...middle, ...after]))
+  }
+  const doc = state.doc
+  const joined = join(withTail(doc.cut(0, from), tail), doc.cut(to), 0)
+
+  const firstIndex = $from.index(0)
+  const after = doc.childCount - 1 - $to.index(0)
+  const start = $from.posAtIndex(firstIndex, 0)
+  const end = $to.posAtIndex($to.index(0) + 1, 0)
+  const tr = state.tr.replaceWith(start, end, childrenOf(joined, firstIndex, joined.childCount - after))
+  tr.setSelection(TextSelection.create(tr.doc, from))
+  return tr
+}
+
+/**
+ * `command`, run after a selection that runs from one block into another has
+ * been deleted (Lexical removes the selected text first, then does the rest).
+ */
+export function afterDeletingAcrossBlocks(command: Command): Command {
+  return (state, dispatch, view) => {
+    const deletion = deleteAcrossBlocks(state)
+    if (!deletion) return command(state, dispatch, view)
+    if (!dispatch) return true
+    const staged = new Staged(state)
+    staged.apply(deletion)
+    staged.run(command)
+    dispatch(staged.tr.scrollIntoView())
+    return true
+  }
+}
+
+/**
+ * Give the link that begins at `pos` a number of its own, when the text
+ * before `pos` is not part of it: a link cut in two (by Enter, by a pasted
+ * tab) is two links from then on, as in Lexical, and joining the halves
+ * again does not make them one.
+ */
+export function separateLinkAt(tr: Transaction, pos: number): void {
+  const $pos = tr.doc.resolve(pos)
+  const parent = $pos.parent
+  const index = $pos.index()
+  if ($pos.textOffset !== 0 || index >= parent.childCount) return
+  const link = M['link'].isInSet(parent.child(index).marks)
+  if (!link) return
+  let end = pos
+  for (let at = index; at < parent.childCount && link.isInSet(parent.child(at).marks); at++) end += parent.child(at).nodeSize
+  tr.addMark(pos, end, M['link'].create({ ...link.attrs, id: freshLinkId() }))
+}
+
+/**
+ * The transaction that types `text` over `from`..`to`.
+ *
+ * It takes the format the caret carries; over a selection, the format of the
+ * first text selected. In a code block it has no format. A selection that
+ * runs into another block is deleted as Lexical deletes it first.
+ */
+export function typeTextTransaction(state: EditorState, text: string, from: number, to: number): Transaction {
+  const whole = from === state.selection.from && to === state.selection.to
+  if (whole) ({ from, to } = { from: textEnds(state).$from.pos, to: textEnds(state).$to.pos })
+  const $from = state.doc.resolve(from)
+  const $to = state.doc.resolve(to)
+  let marks: readonly Mark[]
+  if ($from.parent.type.spec.code) {
+    marks = []
+  } else if (state.storedMarks) {
+    marks = state.storedMarks
+  } else if (from === to) {
+    marks = $from.marks()
+  } else if ($from.textOffset === 0 && $from.nodeAfter?.isText) {
+    // A link takes the typed text only when the selection ends inside it too.
+    const across = $from.marksAcross($to) ?? []
+    marks = $from.nodeAfter.marks.filter((mark) => mark.type !== M['link'] || mark.isInSet(across))
+  } else {
+    marks = $from.marksAcross($to) ?? []
+  }
+  const tr = (whole ? deleteAcrossBlocks(state) : null) ?? state.tr
+  const end = tr.docChanged ? from : to
+  tr.setStoredMarks(marks.filter(notBreakForm))
+  tr.insertText(text, from, end)
+  return tr
 }
 
 // ---------------------------------------------------------------------------

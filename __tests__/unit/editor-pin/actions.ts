@@ -11,7 +11,7 @@
 
 export const PIN_CARET = '‸'
 
-export type PinKey = 'Enter' | 'Shift-Enter' | 'Backspace' | 'Tab' | 'Shift-Tab'
+export type PinKey = 'Enter' | 'Shift-Enter' | 'Backspace' | 'Delete' | 'Tab' | 'Shift-Tab'
 
 export type PinCommand =
   | 'bold'
@@ -28,7 +28,7 @@ export type PinCommand =
   | 'indent'
   | 'outdent'
 
-export type PinAction = { type: string } | { key: PinKey } | { command: PinCommand } | { paste: string }
+export type PinAction = { type: string } | { key: PinKey } | { command: PinCommand } | { paste: string } | { undo: true }
 
 export interface PinScenario {
   name: string
@@ -40,8 +40,12 @@ const T = (type: string): PinAction => ({ type })
 const K = (key: PinKey): PinAction => ({ key })
 const C = (command: PinCommand): PinAction => ({ command })
 const P = (paste: string): PinAction => ({ paste })
+const U: PinAction = { undo: true }
 
 const s = (name: string, md: string, ...actions: PinAction[]): PinScenario => ({ name, md, actions })
+
+const TABLE_REST = ' | b |\n| --- | --- |\n| c | d |'
+const LINK = '(https://example.test/)'
 
 const NESTED_NUMBERS = '- a\n    1. x\n    2. y‸\n    3. z\n- b'
 
@@ -379,4 +383,224 @@ export const PIN_SCENARIOS: PinScenario[] = [
   s('type a list marker after a paragraph, then Backspace', 'a\n‸', T('- '), K('Backspace'), T('x')),
   s('type a quote marker after a paragraph, then Backspace', 'a\n‸', T('> '), K('Backspace'), T('x')),
   s('type a fence and a space, then Backspace', '‸', T('``` '), K('Backspace'), T('x')),
+
+  // ---- A format carried over Enter, a block button or Tab -------------------
+  s('bold, then three lines', '‸', C('bold'), T('one'), K('Enter'), T('two'), K('Enter'), T('three')),
+  s('italic, then two lines', 'a‸', C('italic'), T('x'), K('Enter'), T('y')),
+  s('inline code, then two lines', 'a‸', C('code'), T('x'), K('Enter'), T('y')),
+  s('bold over Enter in a list', '- a‸', C('bold'), T('x'), K('Enter'), T('y')),
+  s('bold over Enter in a numbered list', '1. a‸', C('bold'), T('x'), K('Enter'), T('y')),
+  s('bold over Enter in a check list', '- [x] a‸', C('bold'), T('x'), K('Enter'), T('y')),
+  s('bold over Enter in a heading', '# a‸', C('bold'), T('x'), K('Enter'), T('y')),
+  s('bold over Enter in a quote', '> a‸', C('bold'), T('x'), K('Enter'), T('y')),
+  s('Enter at the end of bold text, then type', '**one‸**', K('Enter'), T('two')),
+  s('Enter in the middle of bold text, then type', '**on‸e**', K('Enter'), T('x')),
+  s('Enter at the end of a bold list item, then type', '- **one‸**', K('Enter'), T('two')),
+  s('Enter at the end of a bold heading, then type', '# **one‸**', K('Enter'), T('two')),
+  s('Enter at the end of italic text, twice, then type', '_one‸_', K('Enter'), K('Enter'), T('two')),
+  s('Enter at the end of plain text before bold', 'plain‸ **bold**', K('Enter'), T('x')),
+  s('Shift+Enter at the end of bold text, then type', '**one‸**', K('Shift-Enter'), T('two')),
+  s('bold off, then Enter and type', '**one‸**', C('bold'), K('Enter'), T('two')),
+  s('bold, bullet button, type', '‸', C('bold'), C('bullet'), T('y')),
+  s('bold, number button, type', '‸', C('bold'), C('number'), T('y')),
+  s('bold, heading button, type', '‸', C('bold'), C('h1'), T('y')),
+  s('bold, quote button, type', '‸', C('bold'), C('quote'), T('y')),
+  s('bold, code block button, type', '‸', C('bold'), C('codeBlock'), T('y')),
+  s('bold, Tab in a list, type', '- a\n- ‸', C('bold'), K('Tab'), T('y')),
+  s('bold, Shift+Tab in a list, type', '- a\n    - ‸', C('bold'), K('Shift-Tab'), T('y')),
+  s('bold, Enter out of a list, type', '- a\n- ‸', C('bold'), K('Enter'), T('y')),
+  s('bold, a typed heading marker, type', '‸', C('bold'), T('# y')),
+  s('bold, a typed list marker, type', '‸', C('bold'), T('- y')),
+  s('paste two lines into bold text', '**ab‸**', P('x\ny')),
+  s('paste two lines after turning bold on', 'a‸', C('bold'), P('x\ny')),
+  s('paste three lines into an italic list item', '- _a‸_', P('x\ny\nz')),
+  s('Backspace into a bold line, then type', '**a**\n‸b', K('Backspace'), T('x')),
+  s('bold, Backspace at the start of a heading, type', 'a\n# ‸', C('bold'), K('Backspace'), T('y')),
+
+  // ---- A selection that ends at the start of a block -------------------------
+  s('h1 over a selection ending at the start of a later block', '‸ab\n\n‸cd', C('h1')),
+  s('quote over a selection ending at the start of the next block', '‸ab\n‸cd\nef', C('quote')),
+  s('h2 over a selection from mid-block to the start of the next', 'a‸b\n‸cd', C('h2')),
+  s('bullet over a selection ending at the start of the next block', '‸ab\n‸cd\nef', C('bullet')),
+  s('number over a selection ending at the start of the next block', '‸ab\n‸cd\nef', C('number')),
+  s('bold over a selection ending at the start of the next block', '‸ab\n‸cd\nef', C('bold')),
+  s('inline code over a selection ending at the start of the next block', '‸ab\n‸cd\nef', C('codeBlock')),
+  s('h2 over list items, ending at the start of an item', '- ‸a\n- ‸b\n- c', C('h2')),
+  s('number over bullet items, ending at the start of an item', '- ‸a\n- ‸b\n- c', C('number')),
+  s('Tab over items, ending at the start of an item', '- a\n- ‸b\n- ‸c\n- d', K('Tab')),
+  s('Shift+Tab over nested items, ending at the start of an item', '- a\n    - ‸b\n    - ‸c\n    - d', K('Shift-Tab')),
+  s('h1 over a selection ending at the start of a heading', '‸ab\n## ‸cd', C('h1')),
+  s('quote over a selection ending at the start of a list item', '‸ab\n- ‸cd\n- e', C('quote')),
+  s('h1 over a selection ending at the start of an empty block', '‸ab\n‸\ncd', C('h1')),
+  s('Backspace over a selection ending at the start of the next block', '‸ab\n‸cd', K('Backspace')),
+  s('Enter over a selection ending at the start of the next block', '‸ab\n‸cd', K('Enter'), T('x')),
+  s('type over a selection ending at the start of the next block', '‸ab\n‸cd', T('x')),
+
+  // ---- Backspace, Enter and typing over a selection across blocks -------------
+  s('Backspace from a paragraph into a heading past a blank line', '‸ab\n\n## c‸d', K('Backspace')),
+  s('Backspace from a paragraph into a list item', 'a\n‸b\n- c‸d', K('Backspace')),
+  s('Backspace from mid-paragraph into a heading', 'a‸b\n## c‸d', K('Backspace')),
+  s('Backspace from a heading into a paragraph', '# a‸b\nc‸d', K('Backspace')),
+  s('Backspace from a list item into a paragraph', '- a‸b\nc‸d', K('Backspace')),
+  s('Backspace across two list items', '- a‸b\n- c‸d\n- e', K('Backspace')),
+  s('Backspace from an item into its nested item', '- a‸b\n    - c‸d\n- e', K('Backspace')),
+  s('Backspace from a nested item into an outer item', '- a\n    - b‸c\n- d‸e\n- f', K('Backspace')),
+  s('Backspace from an item into an item with a nest after it', '- a‸b\n- c‸d\n    - x\n- e', K('Backspace')),
+  s('Backspace across three numbered items', '1. a‸b\n2. c\n3. d‸e\n4. f', K('Backspace')),
+  s('Backspace from a ticked item into an unticked one', '- [x] a‸b\n- [ ] c‸d', K('Backspace')),
+  s('Backspace from a bullet list into a numbered list', '- a‸b\n\n1. c‸d\n2. e', K('Backspace')),
+  s('Backspace from a quote into a paragraph', '> a‸b\nc‸d', K('Backspace')),
+  s('Backspace from a paragraph into a two-line quote', 'a‸b\n> c‸d\n> e', K('Backspace')),
+  s('Backspace from a paragraph into a code block', 'a‸b\n```\nc‸d\ne\n```', K('Backspace')),
+  s('Backspace from a code block into a paragraph', '```\na‸b\n```\nc‸d', K('Backspace')),
+  s('Backspace from a code block into bold text', '```\na‸b\n```\n**c‸d**', K('Backspace')),
+  s('Backspace across bold and italic paragraphs', '**a‸b**\n_c‸d_', K('Backspace')),
+  s('Backspace across three paragraphs', 'a‸b\nc\nd‸e', K('Backspace')),
+  s('Backspace over a whole two-block document', '‸ab\ncd‸', K('Backspace')),
+  s('Backspace over a heading and a paragraph, whole', '# ‸ab\ncd‸', K('Backspace'), T('x')),
+  s('Backspace over a whole list', '- ‸a\n- b\n- c‸', K('Backspace'), T('x')),
+  s('Backspace from a paragraph to the end of a list', 'a‸b\n- c\n- d‸', K('Backspace')),
+  s('Backspace from a heading into a nested item', '# a‸b\n- c\n    - d‸e\n    - f', K('Backspace')),
+  s('Enter over a selection from a paragraph into a list', '‸ab\n- c‸d\n- e', K('Enter')),
+  s('Enter over a selection across two ticked items', '- [x] a‸b\n- [x] c‸d', K('Enter')),
+  s('Enter over a selection from a paragraph into a heading', 'a‸b\n## c‸d', K('Enter'), T('x')),
+  s('Enter over a selection from a heading into a paragraph', '# a‸b\nc‸d', K('Enter'), T('x')),
+  s('Enter over a selection across two bullet items', '- a‸b\n- c‸d\n- e', K('Enter'), T('x')),
+  s('Enter over a selection inside one paragraph', 'a‸bc‸d', K('Enter'), T('x')),
+  s('Enter over a selection inside one ticked item', '- [x] a‸bc‸d', K('Enter'), T('x')),
+  s('Shift+Enter over a selection across blocks', 'a‸b\n## c‸d', K('Shift-Enter'), T('x')),
+  s('type over a selection from a paragraph into a heading', 'a‸b\n## c‸d', T('x')),
+  s('type over a selection into a heading past a blank line', '‸ab\n\n## c‸d', T('x')),
+  s('type over a selection across two list items', '- a‸b\n- c‸d', T('x')),
+  s('type over a selection from a heading into a list', '# a‸b\n- c‸d\n- e', T('x')),
+  s('type a space over a selection across blocks after a marker', '-‸a\n## c‸d', T(' ')),
+  s('paste over a selection from a paragraph into a list', 'a‸b\n- c‸d', P('x\ny')),
+  s('bold over a selection across blocks, then Backspace and type', '‸ab\n## c‸d', C('bold'), K('Backspace'), T('x')),
+  s('Backspace over a whole bold word, then type', 'a **‸bold‸** b', K('Backspace'), T('x')),
+  s('Backspace over all of a bold paragraph, then type', '**‸bold‸**', K('Backspace'), T('x')),
+  s('type over part of a bold word', 'a **b‸ol‸d** c', T('x')),
+  s('type over a whole bold word', 'a **‸bold‸** b', T('x')),
+  s('type over bold and plain text', '**a‸b** c‸d', T('x')),
+  s('Backspace over part of a link, then type', '[a‸bc‸d]' + LINK, K('Backspace'), T('x')),
+
+  s('Backspace over a whole heading into a paragraph, then type', '# ‸ab\nc‸d', K('Backspace'), T('x')),
+  s('Backspace over a whole heading and paragraph before a third, then type', '# ‸ab\ncd‸\nef', K('Backspace'), T('x')),
+  s('Backspace from mid-heading to the end of a paragraph, then type', '# a‸b\ncd‸', K('Backspace'), T('x')),
+  s('Backspace over all of one heading, then type', '# ‸ab‸', K('Backspace'), T('x')),
+  s('Backspace over all of a heading with a paragraph after, then type', '# ‸ab‸\ncd', K('Backspace'), T('x')),
+  s('Backspace over two whole headings, then type', '## ‸ab\n# cd‸', K('Backspace'), T('x')),
+  s('Backspace over a whole quote and paragraph, then type', '> ‸ab\ncd‸', K('Backspace'), T('x')),
+  s('Backspace over two whole items of three, then type', '- ‸a\n- b‸\n- c', K('Backspace'), T('x')),
+  s('Backspace over all of one item of two, then type', '- ‸a‸\n- b', K('Backspace'), T('x')),
+  s('Backspace over the last two whole items, then type', '- a\n- ‸b\n- c‸', K('Backspace'), T('x')),
+  s('Backspace over a whole numbered list from four, then type', '4. ‸a\n5. b‸', K('Backspace'), T('x')),
+  s('Backspace over a whole code block and paragraph, then type', '```\n‸ab\n```\ncd‸', K('Backspace'), T('x')),
+  s('Backspace over a whole paragraph and heading, then type', 'a\n‸bc\n# de‸\nf', K('Backspace'), T('x')),
+  s('type over a whole heading and paragraph', '# ‸ab\ncd‸', T('x')),
+  s('type over two whole items', '- ‸a\n- b‸\n- c', T('x')),
+  s('Enter over a whole heading and paragraph, then type', '# ‸ab\ncd‸', K('Enter'), T('x')),
+  s('Backspace over a whole ticked item into the next, then type', '- [x] ‸a\n- [ ] b‸c', K('Backspace'), T('x')),
+
+  // ---- Tab in a table ----------------------------------------------------------
+  s('Tab in the first cell, then type', '| a‸' + TABLE_REST, K('Tab'), T('x')),
+  s('Tab twice from the first cell, then type', '| a‸' + TABLE_REST, K('Tab'), K('Tab'), T('x')),
+  s('Shift+Tab in the second cell, then type', '| a | b‸ |\n| --- | --- |\n| c | d |', K('Shift-Tab'), T('x')),
+  s('Shift+Tab in the first cell, then type', '| a‸' + TABLE_REST, K('Shift-Tab'), T('x')),
+  s('Tab in the last cell of a table that ends the document, then type', '| a | b |\n| --- | --- |\n| c | d‸ |', K('Tab'), T('x')),
+  s('Tab in the last cell with a paragraph after, then type', '| a | b |\n| --- | --- |\n| c | d‸ |\ne', K('Tab'), T('x')),
+  s('Tab in the last cell with a list after, then type', '| a | b |\n| --- | --- |\n| c | d‸ |\n- e', K('Tab'), T('x')),
+  s('Shift+Tab in the first cell with a paragraph before, then type', 'e\n| a‸' + TABLE_REST, K('Shift-Tab'), T('x')),
+  s('Tab from the end of a row, then type', '| a | b‸ |\n| --- | --- |\n| c | d |', K('Tab'), T('x')),
+  s('Tab into an empty cell, then type', '| a‸ |  |\n| --- | --- |\n| c | d |', K('Tab'), T('x')),
+  s('Tab in a cell with a selection, then type', '| ‸a‸' + TABLE_REST, K('Tab'), T('x')),
+
+  // ---- Pasted tabs --------------------------------------------------------------
+  s('paste a tab into inline code', '`a‸b`', P('x\ty')),
+  s('paste a tab into a link', '[a‸b]' + LINK, P('x\ty')),
+  s('paste a tab into bold text', '**a‸b**', P('x\ty')),
+  s('paste a lone tab into a paragraph', 'a‸b', P('\t')),
+  s('paste a tab into a code block', '```\na‸\n```', P('x\ty')),
+  s('paste a tab and a line into inline code', '`a‸b`', P('x\ty\nz')),
+  s('paste a tab into a bold link', '**[a‸b]' + LINK + '**', P('\t')),
+  s('paste a tab, then type, in inline code', '`a‸b`', P('\t'), T('z')),
+
+  // ---- Two block buttons in a row -------------------------------------------------
+  s('code block button then h2 over formatted text', 'a **b** _c‸_', C('codeBlock'), C('h2')),
+  s('code block button twice over formatted text', 'a **b** _c‸_', C('codeBlock'), C('codeBlock')),
+  s('code block button then quote over a quote with a hard break', '> a  \n> b‸', C('codeBlock'), C('quote')),
+  s('code block button, type, then h2', 'a **b‸**', C('codeBlock'), T('x'), C('h2')),
+  s('code block button then bullet over formatted text', 'a **b‸**', C('codeBlock'), C('bullet')),
+  s('code block button then Backspace at its start', '‸a **b**', C('codeBlock'), K('Backspace')),
+  s('h2 then bullet on a nested item', '- a\n    - ab‸\n- c', C('h2'), C('bullet')),
+  s('h2 then Backspace at the start of a nested item', '- a\n    - ‸ab\n- c', C('h2'), K('Backspace')),
+  s('h2 then Backspace twice at the start of a nested item', '- a\n    - ‸ab\n- c', C('h2'), K('Backspace'), K('Backspace')),
+  s('h2 then number on a nested item', '- a\n    - ab‸\n- c', C('h2'), C('number')),
+  s('quote then bullet on an item two levels down', '- a\n    - b\n        - c‸\n- d', C('quote'), C('bullet')),
+  s('h2 then h1 on a nested item, then bullet', '- a\n    - ab‸\n- c', C('h2'), C('h1'), C('bullet')),
+  s('h2 on a nested item, Enter, type, bullet', '- a\n    - ab‸\n- c', C('h2'), K('Enter'), T('x'), C('bullet')),
+  s('quote on a nested item, Enter, type, bullet', '- a\n    - ab‸\n- c', C('quote'), K('Enter'), T('x'), C('bullet')),
+  s('h2 on a nested item, then Tab', '- a\n    - ab‸\n- c', C('h2'), K('Tab'), T('x')),
+  s('code block on a nested item, then bullet', '- a\n    - ab‸\n- c', C('codeBlock'), C('bullet')),
+  s('Backspace out of a nested item, then bullet', '- a\n    - ‸ab\n- c', K('Backspace'), K('Backspace'), C('bullet')),
+  s('h1 then quote', 'a‸', C('h1'), C('quote')),
+  s('quote then bullet', 'a‸', C('quote'), C('bullet')),
+  s('bullet then number', 'a‸', C('bullet'), C('number')),
+  s('bullet then h2', 'a‸', C('bullet'), C('h2')),
+  s('h1 then h1', 'a‸', C('h1'), C('h1')),
+  s('quote then quote', 'a‸', C('quote'), C('quote')),
+  s('bullet then bullet', 'a‸', C('bullet'), C('bullet')),
+
+  // ---- Undo ----------------------------------------------------------------------
+  // No scenario here undoes a single Backspace: under jsdom Lexical's history
+  // does not see that deletion as a change of its own and joins it to the
+  // typing before it, which it does not do in a browser.
+  s('type a letter, undo', 'a‸', T('b'), U),
+  s('type a heading marker, undo', '‸', T('# '), U),
+  s('type a heading marker and text, undo', '‸', T('# x'), U),
+  s('type a heading marker, undo twice', '‸', T('# '), U, U),
+  s('type a list marker, undo', 'a\n‸', T('- '), U),
+  s('type bold with stars, undo', 'a ‸', T('**b** '), U),
+  s('Tab in a list, undo', '- a\n- b‸', K('Tab'), U),
+  s('heading button, undo', 'a‸', C('h1'), U),
+  s('bullet button, undo', 'a‸', C('bullet'), U),
+  s('Enter, undo', 'a‸b', K('Enter'), U),
+  s('bold a selection, undo', '‸ab‸ c', C('bold'), U),
+  s('paste three lines, undo', 'a‸', P('x\n\ny'), U),
+  s('type, Enter, type, undo', 'a‸', T('b'), K('Enter'), T('c'), U),
+  s('type, Enter, type, undo twice', 'a‸', T('b'), K('Enter'), T('c'), U, U),
+  s('Backspace over a selection across blocks, undo', 'a‸b\n## c‸d', K('Backspace'), U),
+  s('heading button then Enter, undo', 'a‸', C('h1'), K('Enter'), U),
+  s('type a heading marker and text, undo twice', '‸', T('# x'), U, U),
+  s('type a heading marker and text, undo three times', '‸', T('# x'), U, U, U),
+  s('type bold with stars, undo twice', 'a ‸', T('**b** '), U, U),
+  s('type bold with stars and more, undo', 'a ‸', T('**b** c'), U),
+  s('type a link, undo', '‸', T('[a](u)'), U),
+  s('heading button then type, undo', 'a‸', C('h1'), T('b'), U),
+  s('type then heading button, undo', 'a‸', T('b'), C('h1'), U),
+  s('code block button, type in it, then quote', 'a **b‸** c', C('codeBlock'), T('x'), C('quote')),
+  s('code block button, Enter in it, then h2', 'a **b‸** c', C('codeBlock'), K('Enter'), C('h2')),
+  s('Backspace over part of a bold word, then type', 'a **b‸ol‸d** c', K('Backspace'), T('x')),
+  s('Delete over a whole bold word, then type', 'a **‸bold‸** b', K('Delete'), T('x')),
+  s('Delete over a selection from a heading into a paragraph', '# a‸b\nc‸d', K('Delete')),
+  s('Delete over a selection from a paragraph into a list', 'a‸b\n- c‸d\n- e', K('Delete')),
+  s('Delete over the whole of a heading and a list, then type', '# ‸ab\n- c‸', K('Delete'), T('x')),
+
+  // ---- More shortcuts and edges ------------------------------------------------------
+  s('type an empty link', '‸', T('[]()')),
+  s('type a link with no text, then more', '‸', T('[](u) x')),
+  s('type a quote marker in a table cell', '| ‸a' + TABLE_REST, T('> ')),
+  s('type a number marker in a table cell', '| ‸a' + TABLE_REST, T('1. ')),
+  s('type a star marker in a table cell', '| ‸a' + TABLE_REST, T('* ')),
+  s('type a plus marker in a table cell', '| ‸a' + TABLE_REST, T('+ ')),
+  s('type a check box in a table cell', '| ‸a' + TABLE_REST, T('[ ] ')),
+  s('type a fence and a space in a table cell', '| ‸a' + TABLE_REST, T('``` ')),
+  s('type a fence and Enter in a table cell', '| ```‸' + TABLE_REST, K('Enter')),
+  s('bullet button on a blank line between two lists, then type', '- a\n‸\n- b', C('bullet'), T('x')),
+  s('number button on a blank line between two bullet lists, then type', '- a\n‸\n- b', C('number'), T('x')),
+  s('Enter inside a link, then Backspace', '[a‸b]' + LINK, K('Enter'), K('Backspace')),
+  s('Enter inside a link, then type', '[a‸b]' + LINK, K('Enter'), T('x')),
+  s('Enter at the end of a link, then type', '[ab‸]' + LINK, K('Enter'), T('x')),
+  s('type a document reference inside a bold link', '**[a‸b]' + LINK + '**', T('#[n](qtap://p) ')),
+  s('type a document reference inside bold text', '**a‸b**', T('#[n](qtap://p) ')),
+  s('type a link inside bold text', '**a‸b**', T('[n](https://example.test/x) ')),
 ]

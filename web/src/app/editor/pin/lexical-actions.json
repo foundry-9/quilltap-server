@@ -3192,5 +3192,2548 @@
       }
     ],
     "saved": "x"
+  },
+  {
+    "name": "bold, then three lines",
+    "md": "‸",
+    "actions": [
+      {
+        "command": "bold"
+      },
+      {
+        "type": "one"
+      },
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "two"
+      },
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "three"
+      }
+    ],
+    "saved": "**one**\n**two**\n**three**"
+  },
+  {
+    "name": "italic, then two lines",
+    "md": "a‸",
+    "actions": [
+      {
+        "command": "italic"
+      },
+      {
+        "type": "x"
+      },
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "y"
+      }
+    ],
+    "saved": "&#97;_x_\n_y_"
+  },
+  {
+    "name": "inline code, then two lines",
+    "md": "a‸",
+    "actions": [
+      {
+        "command": "code"
+      },
+      {
+        "type": "x"
+      },
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "y"
+      }
+    ],
+    "saved": "a`x`\n`y`"
+  },
+  {
+    "name": "bold over Enter in a list",
+    "md": "- a‸",
+    "actions": [
+      {
+        "command": "bold"
+      },
+      {
+        "type": "x"
+      },
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "y"
+      }
+    ],
+    "saved": "- a**x**\n- **y**"
+  },
+  {
+    "name": "bold over Enter in a numbered list",
+    "md": "1. a‸",
+    "actions": [
+      {
+        "command": "bold"
+      },
+      {
+        "type": "x"
+      },
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "y"
+      }
+    ],
+    "saved": "1. a**x**\n2. **y**"
+  },
+  {
+    "name": "bold over Enter in a check list",
+    "md": "- [x] a‸",
+    "actions": [
+      {
+        "command": "bold"
+      },
+      {
+        "type": "x"
+      },
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "y"
+      }
+    ],
+    "saved": "- [x] a**x**\n- [ ] **y**"
+  },
+  {
+    "name": "bold over Enter in a heading",
+    "md": "# a‸",
+    "actions": [
+      {
+        "command": "bold"
+      },
+      {
+        "type": "x"
+      },
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "y"
+      }
+    ],
+    "saved": "# a**x**\n**y**"
+  },
+  {
+    "name": "bold over Enter in a quote",
+    "md": "> a‸",
+    "actions": [
+      {
+        "command": "bold"
+      },
+      {
+        "type": "x"
+      },
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "y"
+      }
+    ],
+    "saved": "> a**x**\n**y**"
+  },
+  {
+    "name": "Enter at the end of bold text, then type",
+    "md": "**one‸**",
+    "actions": [
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "two"
+      }
+    ],
+    "saved": "**one**\n**two**"
+  },
+  {
+    "name": "Enter in the middle of bold text, then type",
+    "md": "**on‸e**",
+    "actions": [
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "**on**\n**xe**"
+  },
+  {
+    "name": "Enter at the end of a bold list item, then type",
+    "md": "- **one‸**",
+    "actions": [
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "two"
+      }
+    ],
+    "saved": "- **one**\n- **two**"
+  },
+  {
+    "name": "Enter at the end of a bold heading, then type",
+    "md": "# **one‸**",
+    "actions": [
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "two"
+      }
+    ],
+    "saved": "# **one**\n**two**"
+  },
+  {
+    "name": "Enter at the end of italic text, twice, then type",
+    "md": "_one‸_",
+    "actions": [
+      {
+        "key": "Enter"
+      },
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "two"
+      }
+    ],
+    "saved": "_one_\n\n_two_"
+  },
+  {
+    "name": "Enter at the end of plain text before bold",
+    "md": "plain‸ **bold**",
+    "actions": [
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "plain\nx **bold**"
+  },
+  {
+    "name": "Shift+Enter at the end of bold text, then type",
+    "md": "**one‸**",
+    "actions": [
+      {
+        "key": "Shift-Enter"
+      },
+      {
+        "type": "two"
+      }
+    ],
+    "saved": "**one**\n**two**"
+  },
+  {
+    "name": "bold off, then Enter and type",
+    "md": "**one‸**",
+    "actions": [
+      {
+        "command": "bold"
+      },
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "two"
+      }
+    ],
+    "saved": "**one**\ntwo"
+  },
+  {
+    "name": "bold, bullet button, type",
+    "md": "‸",
+    "actions": [
+      {
+        "command": "bold"
+      },
+      {
+        "command": "bullet"
+      },
+      {
+        "type": "y"
+      }
+    ],
+    "saved": "- **y**"
+  },
+  {
+    "name": "bold, number button, type",
+    "md": "‸",
+    "actions": [
+      {
+        "command": "bold"
+      },
+      {
+        "command": "number"
+      },
+      {
+        "type": "y"
+      }
+    ],
+    "saved": "1. **y**"
+  },
+  {
+    "name": "bold, heading button, type",
+    "md": "‸",
+    "actions": [
+      {
+        "command": "bold"
+      },
+      {
+        "command": "h1"
+      },
+      {
+        "type": "y"
+      }
+    ],
+    "saved": "# **y**"
+  },
+  {
+    "name": "bold, quote button, type",
+    "md": "‸",
+    "actions": [
+      {
+        "command": "bold"
+      },
+      {
+        "command": "quote"
+      },
+      {
+        "type": "y"
+      }
+    ],
+    "saved": "> **y**"
+  },
+  {
+    "name": "bold, code block button, type",
+    "md": "‸",
+    "actions": [
+      {
+        "command": "bold"
+      },
+      {
+        "command": "codeBlock"
+      },
+      {
+        "type": "y"
+      }
+    ],
+    "saved": "```\ny\n```"
+  },
+  {
+    "name": "bold, Tab in a list, type",
+    "md": "- a\n- ‸",
+    "actions": [
+      {
+        "command": "bold"
+      },
+      {
+        "key": "Tab"
+      },
+      {
+        "type": "y"
+      }
+    ],
+    "saved": "- a\n  - **y**"
+  },
+  {
+    "name": "bold, Shift+Tab in a list, type",
+    "md": "- a\n    - ‸",
+    "actions": [
+      {
+        "command": "bold"
+      },
+      {
+        "key": "Shift-Tab"
+      },
+      {
+        "type": "y"
+      }
+    ],
+    "saved": "- a\n- **y**"
+  },
+  {
+    "name": "bold, Enter out of a list, type",
+    "md": "- a\n- ‸",
+    "actions": [
+      {
+        "command": "bold"
+      },
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "y"
+      }
+    ],
+    "saved": "- a\n**y**"
+  },
+  {
+    "name": "bold, a typed heading marker, type",
+    "md": "‸",
+    "actions": [
+      {
+        "command": "bold"
+      },
+      {
+        "type": "# y"
+      }
+    ],
+    "saved": "# **y**"
+  },
+  {
+    "name": "bold, a typed list marker, type",
+    "md": "‸",
+    "actions": [
+      {
+        "command": "bold"
+      },
+      {
+        "type": "- y"
+      }
+    ],
+    "saved": "- **y**"
+  },
+  {
+    "name": "paste two lines into bold text",
+    "md": "**ab‸**",
+    "actions": [
+      {
+        "paste": "x\ny"
+      }
+    ],
+    "saved": "**abx**\n**y**"
+  },
+  {
+    "name": "paste two lines after turning bold on",
+    "md": "a‸",
+    "actions": [
+      {
+        "command": "bold"
+      },
+      {
+        "paste": "x\ny"
+      }
+    ],
+    "saved": "a**x**\n**y**"
+  },
+  {
+    "name": "paste three lines into an italic list item",
+    "md": "- _a‸_",
+    "actions": [
+      {
+        "paste": "x\ny\nz"
+      }
+    ],
+    "saved": "- _ax_\n- _y_\n- _z_"
+  },
+  {
+    "name": "Backspace into a bold line, then type",
+    "md": "**a**\n‸b",
+    "actions": [
+      {
+        "key": "Backspace"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "**ax**b"
+  },
+  {
+    "name": "bold, Backspace at the start of a heading, type",
+    "md": "a\n# ‸",
+    "actions": [
+      {
+        "command": "bold"
+      },
+      {
+        "key": "Backspace"
+      },
+      {
+        "type": "y"
+      }
+    ],
+    "saved": "ay"
+  },
+  {
+    "name": "h1 over a selection ending at the start of a later block",
+    "md": "‸ab\n\n‸cd",
+    "actions": [
+      {
+        "command": "h1"
+      }
+    ],
+    "saved": "# ab\n# \ncd"
+  },
+  {
+    "name": "quote over a selection ending at the start of the next block",
+    "md": "‸ab\n‸cd\nef",
+    "actions": [
+      {
+        "command": "quote"
+      }
+    ],
+    "saved": "> ab\ncd\nef"
+  },
+  {
+    "name": "h2 over a selection from mid-block to the start of the next",
+    "md": "a‸b\n‸cd",
+    "actions": [
+      {
+        "command": "h2"
+      }
+    ],
+    "saved": "## ab\ncd"
+  },
+  {
+    "name": "bullet over a selection ending at the start of the next block",
+    "md": "‸ab\n‸cd\nef",
+    "actions": [
+      {
+        "command": "bullet"
+      }
+    ],
+    "saved": "- ab\n- cd\nef"
+  },
+  {
+    "name": "number over a selection ending at the start of the next block",
+    "md": "‸ab\n‸cd\nef",
+    "actions": [
+      {
+        "command": "number"
+      }
+    ],
+    "saved": "1. ab\n2. cd\nef"
+  },
+  {
+    "name": "bold over a selection ending at the start of the next block",
+    "md": "‸ab\n‸cd\nef",
+    "actions": [
+      {
+        "command": "bold"
+      }
+    ],
+    "saved": "**ab**\ncd\nef"
+  },
+  {
+    "name": "inline code over a selection ending at the start of the next block",
+    "md": "‸ab\n‸cd\nef",
+    "actions": [
+      {
+        "command": "codeBlock"
+      }
+    ],
+    "saved": "`ab`\ncd\nef"
+  },
+  {
+    "name": "h2 over list items, ending at the start of an item",
+    "md": "- ‸a\n- ‸b\n- c",
+    "actions": [
+      {
+        "command": "h2"
+      }
+    ],
+    "saved": "## a\n- b\n- c"
+  },
+  {
+    "name": "number over bullet items, ending at the start of an item",
+    "md": "- ‸a\n- ‸b\n- c",
+    "actions": [
+      {
+        "command": "number"
+      }
+    ],
+    "saved": "1. a\n2. b\n3. c"
+  },
+  {
+    "name": "Tab over items, ending at the start of an item",
+    "md": "- a\n- ‸b\n- ‸c\n- d",
+    "actions": [
+      {
+        "key": "Tab"
+      }
+    ],
+    "saved": "- a\n  - b\n  - c\n- d"
+  },
+  {
+    "name": "Shift+Tab over nested items, ending at the start of an item",
+    "md": "- a\n    - ‸b\n    - ‸c\n    - d",
+    "actions": [
+      {
+        "key": "Shift-Tab"
+      }
+    ],
+    "saved": "- a\n- b\n- c\n    - d"
+  },
+  {
+    "name": "h1 over a selection ending at the start of a heading",
+    "md": "‸ab\n## ‸cd",
+    "actions": [
+      {
+        "command": "h1"
+      }
+    ],
+    "saved": "# ab\n## cd"
+  },
+  {
+    "name": "quote over a selection ending at the start of a list item",
+    "md": "‸ab\n- ‸cd\n- e",
+    "actions": [
+      {
+        "command": "quote"
+      }
+    ],
+    "saved": "> ab\n- cd\n- e"
+  },
+  {
+    "name": "h1 over a selection ending at the start of an empty block",
+    "md": "‸ab\n‸\ncd",
+    "actions": [
+      {
+        "command": "h1"
+      }
+    ],
+    "saved": "# ab\n# \ncd"
+  },
+  {
+    "name": "Backspace over a selection ending at the start of the next block",
+    "md": "‸ab\n‸cd",
+    "actions": [
+      {
+        "key": "Backspace"
+      }
+    ],
+    "saved": "cd"
+  },
+  {
+    "name": "Enter over a selection ending at the start of the next block",
+    "md": "‸ab\n‸cd",
+    "actions": [
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "\nxcd"
+  },
+  {
+    "name": "type over a selection ending at the start of the next block",
+    "md": "‸ab\n‸cd",
+    "actions": [
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "xcd"
+  },
+  {
+    "name": "Backspace from a paragraph into a heading past a blank line",
+    "md": "‸ab\n\n## c‸d",
+    "actions": [
+      {
+        "key": "Backspace"
+      }
+    ],
+    "saved": "d"
+  },
+  {
+    "name": "Backspace from a paragraph into a list item",
+    "md": "a\n‸b\n- c‸d",
+    "actions": [
+      {
+        "key": "Backspace"
+      }
+    ],
+    "saved": "a\nd"
+  },
+  {
+    "name": "Backspace from mid-paragraph into a heading",
+    "md": "a‸b\n## c‸d",
+    "actions": [
+      {
+        "key": "Backspace"
+      }
+    ],
+    "saved": "ad"
+  },
+  {
+    "name": "Backspace from a heading into a paragraph",
+    "md": "# a‸b\nc‸d",
+    "actions": [
+      {
+        "key": "Backspace"
+      }
+    ],
+    "saved": "# ad"
+  },
+  {
+    "name": "Backspace from a list item into a paragraph",
+    "md": "- a‸b\nc‸d",
+    "actions": [
+      {
+        "key": "Backspace"
+      }
+    ],
+    "saved": "- ad"
+  },
+  {
+    "name": "Backspace across two list items",
+    "md": "- a‸b\n- c‸d\n- e",
+    "actions": [
+      {
+        "key": "Backspace"
+      }
+    ],
+    "saved": "- ad\n- e"
+  },
+  {
+    "name": "Backspace from an item into its nested item",
+    "md": "- a‸b\n    - c‸d\n- e",
+    "actions": [
+      {
+        "key": "Backspace"
+      }
+    ],
+    "saved": "- ad\n- e"
+  },
+  {
+    "name": "Backspace from a nested item into an outer item",
+    "md": "- a\n    - b‸c\n- d‸e\n- f",
+    "actions": [
+      {
+        "key": "Backspace"
+      }
+    ],
+    "saved": "- a\n    - be\n- f"
+  },
+  {
+    "name": "Backspace from an item into an item with a nest after it",
+    "md": "- a‸b\n- c‸d\n    - x\n- e",
+    "actions": [
+      {
+        "key": "Backspace"
+      }
+    ],
+    "saved": "- ad\n    - x\n- e"
+  },
+  {
+    "name": "Backspace across three numbered items",
+    "md": "1. a‸b\n2. c\n3. d‸e\n4. f",
+    "actions": [
+      {
+        "key": "Backspace"
+      }
+    ],
+    "saved": "1. ae\n2. f"
+  },
+  {
+    "name": "Backspace from a ticked item into an unticked one",
+    "md": "- [x] a‸b\n- [ ] c‸d",
+    "actions": [
+      {
+        "key": "Backspace"
+      }
+    ],
+    "saved": "- [x] ad"
+  },
+  {
+    "name": "Backspace from a bullet list into a numbered list",
+    "md": "- a‸b\n\n1. c‸d\n2. e",
+    "actions": [
+      {
+        "key": "Backspace"
+      }
+    ],
+    "saved": "- ad\n1. e"
+  },
+  {
+    "name": "Backspace from a quote into a paragraph",
+    "md": "> a‸b\nc‸d",
+    "actions": [
+      {
+        "key": "Backspace"
+      }
+    ],
+    "saved": "> ad"
+  },
+  {
+    "name": "Backspace from a paragraph into a two-line quote",
+    "md": "a‸b\n> c‸d\n> e",
+    "actions": [
+      {
+        "key": "Backspace"
+      }
+    ],
+    "saved": "ad\ne"
+  },
+  {
+    "name": "Backspace from a paragraph into a code block",
+    "md": "a‸b\n```\nc‸d\ne\n```",
+    "actions": [
+      {
+        "key": "Backspace"
+      }
+    ],
+    "saved": "ad\ne"
+  },
+  {
+    "name": "Backspace from a code block into a paragraph",
+    "md": "```\na‸b\n```\nc‸d",
+    "actions": [
+      {
+        "key": "Backspace"
+      }
+    ],
+    "saved": "```\nad\n```"
+  },
+  {
+    "name": "Backspace from a code block into bold text",
+    "md": "```\na‸b\n```\n**c‸d**",
+    "actions": [
+      {
+        "key": "Backspace"
+      }
+    ],
+    "saved": "```\nad\n```"
+  },
+  {
+    "name": "Backspace across bold and italic paragraphs",
+    "md": "**a‸b**\n_c‸d_",
+    "actions": [
+      {
+        "key": "Backspace"
+      }
+    ],
+    "saved": "**a**_d_"
+  },
+  {
+    "name": "Backspace across three paragraphs",
+    "md": "a‸b\nc\nd‸e",
+    "actions": [
+      {
+        "key": "Backspace"
+      }
+    ],
+    "saved": "ae"
+  },
+  {
+    "name": "Backspace over a whole two-block document",
+    "md": "‸ab\ncd‸",
+    "actions": [
+      {
+        "key": "Backspace"
+      }
+    ],
+    "saved": ""
+  },
+  {
+    "name": "Backspace over a heading and a paragraph, whole",
+    "md": "# ‸ab\ncd‸",
+    "actions": [
+      {
+        "key": "Backspace"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "x"
+  },
+  {
+    "name": "Backspace over a whole list",
+    "md": "- ‸a\n- b\n- c‸",
+    "actions": [
+      {
+        "key": "Backspace"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "x"
+  },
+  {
+    "name": "Backspace from a paragraph to the end of a list",
+    "md": "a‸b\n- c\n- d‸",
+    "actions": [
+      {
+        "key": "Backspace"
+      }
+    ],
+    "saved": "a"
+  },
+  {
+    "name": "Backspace from a heading into a nested item",
+    "md": "# a‸b\n- c\n    - d‸e\n    - f",
+    "actions": [
+      {
+        "key": "Backspace"
+      }
+    ],
+    "saved": "# ae\n- f"
+  },
+  {
+    "name": "Enter over a selection from a paragraph into a list",
+    "md": "‸ab\n- c‸d\n- e",
+    "actions": [
+      {
+        "key": "Enter"
+      }
+    ],
+    "saved": "\nd\n- e"
+  },
+  {
+    "name": "Enter over a selection across two ticked items",
+    "md": "- [x] a‸b\n- [x] c‸d",
+    "actions": [
+      {
+        "key": "Enter"
+      }
+    ],
+    "saved": "- [x] a\n- [ ] d"
+  },
+  {
+    "name": "Enter over a selection from a paragraph into a heading",
+    "md": "a‸b\n## c‸d",
+    "actions": [
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "a\nxd"
+  },
+  {
+    "name": "Enter over a selection from a heading into a paragraph",
+    "md": "# a‸b\nc‸d",
+    "actions": [
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "# a\n# xd"
+  },
+  {
+    "name": "Enter over a selection across two bullet items",
+    "md": "- a‸b\n- c‸d\n- e",
+    "actions": [
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "- a\n- xd\n- e"
+  },
+  {
+    "name": "Enter over a selection inside one paragraph",
+    "md": "a‸bc‸d",
+    "actions": [
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "a\nxd"
+  },
+  {
+    "name": "Enter over a selection inside one ticked item",
+    "md": "- [x] a‸bc‸d",
+    "actions": [
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "- [x] a\n- [ ] xd"
+  },
+  {
+    "name": "Shift+Enter over a selection across blocks",
+    "md": "a‸b\n## c‸d",
+    "actions": [
+      {
+        "key": "Shift-Enter"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "a\nxd"
+  },
+  {
+    "name": "type over a selection from a paragraph into a heading",
+    "md": "a‸b\n## c‸d",
+    "actions": [
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "axd"
+  },
+  {
+    "name": "type over a selection into a heading past a blank line",
+    "md": "‸ab\n\n## c‸d",
+    "actions": [
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "xd"
+  },
+  {
+    "name": "type over a selection across two list items",
+    "md": "- a‸b\n- c‸d",
+    "actions": [
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "- axd"
+  },
+  {
+    "name": "type over a selection from a heading into a list",
+    "md": "# a‸b\n- c‸d\n- e",
+    "actions": [
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "# axd\n- e"
+  },
+  {
+    "name": "type a space over a selection across blocks after a marker",
+    "md": "-‸a\n## c‸d",
+    "actions": [
+      {
+        "type": " "
+      }
+    ],
+    "saved": "- d"
+  },
+  {
+    "name": "paste over a selection from a paragraph into a list",
+    "md": "a‸b\n- c‸d",
+    "actions": [
+      {
+        "paste": "x\ny"
+      }
+    ],
+    "saved": "ax\nyd"
+  },
+  {
+    "name": "bold over a selection across blocks, then Backspace and type",
+    "md": "‸ab\n## c‸d",
+    "actions": [
+      {
+        "command": "bold"
+      },
+      {
+        "key": "Backspace"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "xd"
+  },
+  {
+    "name": "Backspace over a whole bold word, then type",
+    "md": "a **‸bold‸** b",
+    "actions": [
+      {
+        "key": "Backspace"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "a x b"
+  },
+  {
+    "name": "Backspace over all of a bold paragraph, then type",
+    "md": "**‸bold‸**",
+    "actions": [
+      {
+        "key": "Backspace"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "x"
+  },
+  {
+    "name": "type over part of a bold word",
+    "md": "a **b‸ol‸d** c",
+    "actions": [
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "a **bxd** c"
+  },
+  {
+    "name": "type over a whole bold word",
+    "md": "a **‸bold‸** b",
+    "actions": [
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "a **x** b"
+  },
+  {
+    "name": "type over bold and plain text",
+    "md": "**a‸b** c‸d",
+    "actions": [
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "**ax**d"
+  },
+  {
+    "name": "Backspace over part of a link, then type",
+    "md": "[a‸bc‸d](https://example.test/)",
+    "actions": [
+      {
+        "key": "Backspace"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "[axd](https://example.test/)"
+  },
+  {
+    "name": "Backspace over a whole heading into a paragraph, then type",
+    "md": "# ‸ab\nc‸d",
+    "actions": [
+      {
+        "key": "Backspace"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "# xd"
+  },
+  {
+    "name": "Backspace over a whole heading and paragraph before a third, then type",
+    "md": "# ‸ab\ncd‸\nef",
+    "actions": [
+      {
+        "key": "Backspace"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "# x\nef"
+  },
+  {
+    "name": "Backspace from mid-heading to the end of a paragraph, then type",
+    "md": "# a‸b\ncd‸",
+    "actions": [
+      {
+        "key": "Backspace"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "# ax"
+  },
+  {
+    "name": "Backspace over all of one heading, then type",
+    "md": "# ‸ab‸",
+    "actions": [
+      {
+        "key": "Backspace"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "x"
+  },
+  {
+    "name": "Backspace over all of a heading with a paragraph after, then type",
+    "md": "# ‸ab‸\ncd",
+    "actions": [
+      {
+        "key": "Backspace"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "# x\ncd"
+  },
+  {
+    "name": "Backspace over two whole headings, then type",
+    "md": "## ‸ab\n# cd‸",
+    "actions": [
+      {
+        "key": "Backspace"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "x"
+  },
+  {
+    "name": "Backspace over a whole quote and paragraph, then type",
+    "md": "> ‸ab\ncd‸",
+    "actions": [
+      {
+        "key": "Backspace"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "x"
+  },
+  {
+    "name": "Backspace over two whole items of three, then type",
+    "md": "- ‸a\n- b‸\n- c",
+    "actions": [
+      {
+        "key": "Backspace"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "- x\n- c"
+  },
+  {
+    "name": "Backspace over all of one item of two, then type",
+    "md": "- ‸a‸\n- b",
+    "actions": [
+      {
+        "key": "Backspace"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "- x\n- b"
+  },
+  {
+    "name": "Backspace over the last two whole items, then type",
+    "md": "- a\n- ‸b\n- c‸",
+    "actions": [
+      {
+        "key": "Backspace"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "- a\n- x"
+  },
+  {
+    "name": "Backspace over a whole numbered list from four, then type",
+    "md": "4. ‸a\n5. b‸",
+    "actions": [
+      {
+        "key": "Backspace"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "x"
+  },
+  {
+    "name": "Backspace over a whole code block and paragraph, then type",
+    "md": "```\n‸ab\n```\ncd‸",
+    "actions": [
+      {
+        "key": "Backspace"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "x"
+  },
+  {
+    "name": "Backspace over a whole paragraph and heading, then type",
+    "md": "a\n‸bc\n# de‸\nf",
+    "actions": [
+      {
+        "key": "Backspace"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "a\nx\nf"
+  },
+  {
+    "name": "type over a whole heading and paragraph",
+    "md": "# ‸ab\ncd‸",
+    "actions": [
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "# x"
+  },
+  {
+    "name": "type over two whole items",
+    "md": "- ‸a\n- b‸\n- c",
+    "actions": [
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "- x\n- c"
+  },
+  {
+    "name": "Enter over a whole heading and paragraph, then type",
+    "md": "# ‸ab\ncd‸",
+    "actions": [
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "# \nx"
+  },
+  {
+    "name": "Backspace over a whole ticked item into the next, then type",
+    "md": "- [x] ‸a\n- [ ] b‸c",
+    "actions": [
+      {
+        "key": "Backspace"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "- [x] xc"
+  },
+  {
+    "name": "Tab in the first cell, then type",
+    "md": "| a‸ | b |\n| --- | --- |\n| c | d |",
+    "actions": [
+      {
+        "key": "Tab"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "| a   | bx  |\n| --- | --- |\n| c   | d   |"
+  },
+  {
+    "name": "Tab twice from the first cell, then type",
+    "md": "| a‸ | b |\n| --- | --- |\n| c | d |",
+    "actions": [
+      {
+        "key": "Tab"
+      },
+      {
+        "key": "Tab"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "| a   | b   |\n| --- | --- |\n| cx  | d   |"
+  },
+  {
+    "name": "Shift+Tab in the second cell, then type",
+    "md": "| a | b‸ |\n| --- | --- |\n| c | d |",
+    "actions": [
+      {
+        "key": "Shift-Tab"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "| ax  | b   |\n| --- | --- |\n| c   | d   |"
+  },
+  {
+    "name": "Shift+Tab in the first cell, then type",
+    "md": "| a‸ | b |\n| --- | --- |\n| c | d |",
+    "actions": [
+      {
+        "key": "Shift-Tab"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "x\n| a   | b   |\n| --- | --- |\n| c   | d   |"
+  },
+  {
+    "name": "Tab in the last cell of a table that ends the document, then type",
+    "md": "| a | b |\n| --- | --- |\n| c | d‸ |",
+    "actions": [
+      {
+        "key": "Tab"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "| a   | b   |\n| --- | --- |\n| c   | d   |\nx"
+  },
+  {
+    "name": "Tab in the last cell with a paragraph after, then type",
+    "md": "| a | b |\n| --- | --- |\n| c | d‸ |\ne",
+    "actions": [
+      {
+        "key": "Tab"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "| a   | b   |\n| --- | --- |\n| c   | d   |\nxe"
+  },
+  {
+    "name": "Tab in the last cell with a list after, then type",
+    "md": "| a | b |\n| --- | --- |\n| c | d‸ |\n- e",
+    "actions": [
+      {
+        "key": "Tab"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "| a   | b   |\n| --- | --- |\n| c   | d   |\n- xe"
+  },
+  {
+    "name": "Shift+Tab in the first cell with a paragraph before, then type",
+    "md": "e\n| a‸ | b |\n| --- | --- |\n| c | d |",
+    "actions": [
+      {
+        "key": "Shift-Tab"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "ex\n| a   | b   |\n| --- | --- |\n| c   | d   |"
+  },
+  {
+    "name": "Tab from the end of a row, then type",
+    "md": "| a | b‸ |\n| --- | --- |\n| c | d |",
+    "actions": [
+      {
+        "key": "Tab"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "| a   | b   |\n| --- | --- |\n| cx  | d   |"
+  },
+  {
+    "name": "Tab into an empty cell, then type",
+    "md": "| a‸ |  |\n| --- | --- |\n| c | d |",
+    "actions": [
+      {
+        "key": "Tab"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "| a   | x   |\n| --- | --- |\n| c   | d   |"
+  },
+  {
+    "name": "Tab in a cell with a selection, then type",
+    "md": "| ‸a‸ | b |\n| --- | --- |\n| c | d |",
+    "actions": [
+      {
+        "key": "Tab"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "| x   | b   |\n| --- | --- |\n| c   | d   |"
+  },
+  {
+    "name": "paste a tab into inline code",
+    "md": "`a‸b`",
+    "actions": [
+      {
+        "paste": "x\ty"
+      }
+    ],
+    "saved": "`ax`\t`yb`"
+  },
+  {
+    "name": "paste a tab into a link",
+    "md": "[a‸b](https://example.test/)",
+    "actions": [
+      {
+        "paste": "x\ty"
+      }
+    ],
+    "saved": "[ax](https://example.test/)\ty[b](https://example.test/)"
+  },
+  {
+    "name": "paste a tab into bold text",
+    "md": "**a‸b**",
+    "actions": [
+      {
+        "paste": "x\ty"
+      }
+    ],
+    "saved": "**ax**\t**yb**"
+  },
+  {
+    "name": "paste a lone tab into a paragraph",
+    "md": "a‸b",
+    "actions": [
+      {
+        "paste": "\t"
+      }
+    ],
+    "saved": "a\tb"
+  },
+  {
+    "name": "paste a tab into a code block",
+    "md": "```\na‸\n```",
+    "actions": [
+      {
+        "paste": "x\ty"
+      }
+    ],
+    "saved": "```\nax\ty\n```"
+  },
+  {
+    "name": "paste a tab and a line into inline code",
+    "md": "`a‸b`",
+    "actions": [
+      {
+        "paste": "x\ty\nz"
+      }
+    ],
+    "saved": "`ax`\t`y`\n`zb`"
+  },
+  {
+    "name": "paste a tab into a bold link",
+    "md": "**[a‸b](https://example.test/)**",
+    "actions": [
+      {
+        "paste": "\t"
+      }
+    ],
+    "saved": "[**a**](https://example.test/)\t[**b**](https://example.test/)"
+  },
+  {
+    "name": "paste a tab, then type, in inline code",
+    "md": "`a‸b`",
+    "actions": [
+      {
+        "paste": "\t"
+      },
+      {
+        "type": "z"
+      }
+    ],
+    "saved": "`a`\t`zb`"
+  },
+  {
+    "name": "code block button then h2 over formatted text",
+    "md": "a **b** _c‸_",
+    "actions": [
+      {
+        "command": "codeBlock"
+      },
+      {
+        "command": "h2"
+      }
+    ],
+    "saved": "## a **b** _c_"
+  },
+  {
+    "name": "code block button twice over formatted text",
+    "md": "a **b** _c‸_",
+    "actions": [
+      {
+        "command": "codeBlock"
+      },
+      {
+        "command": "codeBlock"
+      }
+    ],
+    "saved": "a b c"
+  },
+  {
+    "name": "code block button then quote over a quote with a hard break",
+    "md": "> a  \n> b‸",
+    "actions": [
+      {
+        "command": "codeBlock"
+      },
+      {
+        "command": "quote"
+      }
+    ],
+    "saved": "> a  \n> b"
+  },
+  {
+    "name": "code block button, type, then h2",
+    "md": "a **b‸**",
+    "actions": [
+      {
+        "command": "codeBlock"
+      },
+      {
+        "type": "x"
+      },
+      {
+        "command": "h2"
+      }
+    ],
+    "saved": "## a **bx**"
+  },
+  {
+    "name": "code block button then bullet over formatted text",
+    "md": "a **b‸**",
+    "actions": [
+      {
+        "command": "codeBlock"
+      },
+      {
+        "command": "bullet"
+      }
+    ],
+    "saved": "- a **b**"
+  },
+  {
+    "name": "code block button then Backspace at its start",
+    "md": "‸a **b**",
+    "actions": [
+      {
+        "command": "codeBlock"
+      },
+      {
+        "key": "Backspace"
+      }
+    ],
+    "saved": "a **b**"
+  },
+  {
+    "name": "h2 then bullet on a nested item",
+    "md": "- a\n    - ab‸\n- c",
+    "actions": [
+      {
+        "command": "h2"
+      },
+      {
+        "command": "bullet"
+      }
+    ],
+    "saved": "- a\n    - ab\n- c"
+  },
+  {
+    "name": "h2 then Backspace at the start of a nested item",
+    "md": "- a\n    - ‸ab\n- c",
+    "actions": [
+      {
+        "command": "h2"
+      },
+      {
+        "key": "Backspace"
+      }
+    ],
+    "saved": "- a\n## ab\n- c"
+  },
+  {
+    "name": "h2 then Backspace twice at the start of a nested item",
+    "md": "- a\n    - ‸ab\n- c",
+    "actions": [
+      {
+        "command": "h2"
+      },
+      {
+        "key": "Backspace"
+      },
+      {
+        "key": "Backspace"
+      }
+    ],
+    "saved": "- aab\n- c"
+  },
+  {
+    "name": "h2 then number on a nested item",
+    "md": "- a\n    - ab‸\n- c",
+    "actions": [
+      {
+        "command": "h2"
+      },
+      {
+        "command": "number"
+      }
+    ],
+    "saved": "- a\n    1. ab\n- c"
+  },
+  {
+    "name": "quote then bullet on an item two levels down",
+    "md": "- a\n    - b\n        - c‸\n- d",
+    "actions": [
+      {
+        "command": "quote"
+      },
+      {
+        "command": "bullet"
+      }
+    ],
+    "saved": "- a\n    - b\n        - c\n- d"
+  },
+  {
+    "name": "h2 then h1 on a nested item, then bullet",
+    "md": "- a\n    - ab‸\n- c",
+    "actions": [
+      {
+        "command": "h2"
+      },
+      {
+        "command": "h1"
+      },
+      {
+        "command": "bullet"
+      }
+    ],
+    "saved": "- a\n    - ab\n- c"
+  },
+  {
+    "name": "h2 on a nested item, Enter, type, bullet",
+    "md": "- a\n    - ab‸\n- c",
+    "actions": [
+      {
+        "command": "h2"
+      },
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "x"
+      },
+      {
+        "command": "bullet"
+      }
+    ],
+    "saved": "- a\n## ab\n- x\n- c"
+  },
+  {
+    "name": "quote on a nested item, Enter, type, bullet",
+    "md": "- a\n    - ab‸\n- c",
+    "actions": [
+      {
+        "command": "quote"
+      },
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "x"
+      },
+      {
+        "command": "bullet"
+      }
+    ],
+    "saved": "- a\n> ab\n- x\n- c"
+  },
+  {
+    "name": "h2 on a nested item, then Tab",
+    "md": "- a\n    - ab‸\n- c",
+    "actions": [
+      {
+        "command": "h2"
+      },
+      {
+        "key": "Tab"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "- a\n## abx\n- c"
+  },
+  {
+    "name": "code block on a nested item, then bullet",
+    "md": "- a\n    - ab‸\n- c",
+    "actions": [
+      {
+        "command": "codeBlock"
+      },
+      {
+        "command": "bullet"
+      }
+    ],
+    "saved": "- a\n    - ab\n- c"
+  },
+  {
+    "name": "Backspace out of a nested item, then bullet",
+    "md": "- a\n    - ‸ab\n- c",
+    "actions": [
+      {
+        "key": "Backspace"
+      },
+      {
+        "key": "Backspace"
+      },
+      {
+        "command": "bullet"
+      }
+    ],
+    "saved": "- a\n- ab\n- c"
+  },
+  {
+    "name": "h1 then quote",
+    "md": "a‸",
+    "actions": [
+      {
+        "command": "h1"
+      },
+      {
+        "command": "quote"
+      }
+    ],
+    "saved": "> a"
+  },
+  {
+    "name": "quote then bullet",
+    "md": "a‸",
+    "actions": [
+      {
+        "command": "quote"
+      },
+      {
+        "command": "bullet"
+      }
+    ],
+    "saved": "- a"
+  },
+  {
+    "name": "bullet then number",
+    "md": "a‸",
+    "actions": [
+      {
+        "command": "bullet"
+      },
+      {
+        "command": "number"
+      }
+    ],
+    "saved": "1. a"
+  },
+  {
+    "name": "bullet then h2",
+    "md": "a‸",
+    "actions": [
+      {
+        "command": "bullet"
+      },
+      {
+        "command": "h2"
+      }
+    ],
+    "saved": "## a"
+  },
+  {
+    "name": "h1 then h1",
+    "md": "a‸",
+    "actions": [
+      {
+        "command": "h1"
+      },
+      {
+        "command": "h1"
+      }
+    ],
+    "saved": "# a"
+  },
+  {
+    "name": "quote then quote",
+    "md": "a‸",
+    "actions": [
+      {
+        "command": "quote"
+      },
+      {
+        "command": "quote"
+      }
+    ],
+    "saved": "> a"
+  },
+  {
+    "name": "bullet then bullet",
+    "md": "a‸",
+    "actions": [
+      {
+        "command": "bullet"
+      },
+      {
+        "command": "bullet"
+      }
+    ],
+    "saved": "- a"
+  },
+  {
+    "name": "type a letter, undo",
+    "md": "a‸",
+    "actions": [
+      {
+        "type": "b"
+      },
+      {
+        "undo": true
+      }
+    ],
+    "saved": "a"
+  },
+  {
+    "name": "type a heading marker, undo",
+    "md": "‸",
+    "actions": [
+      {
+        "type": "# "
+      },
+      {
+        "undo": true
+      }
+    ],
+    "saved": "# "
+  },
+  {
+    "name": "type a heading marker and text, undo",
+    "md": "‸",
+    "actions": [
+      {
+        "type": "# x"
+      },
+      {
+        "undo": true
+      }
+    ],
+    "saved": "# "
+  },
+  {
+    "name": "type a heading marker, undo twice",
+    "md": "‸",
+    "actions": [
+      {
+        "type": "# "
+      },
+      {
+        "undo": true
+      },
+      {
+        "undo": true
+      }
+    ],
+    "saved": ""
+  },
+  {
+    "name": "type a list marker, undo",
+    "md": "a\n‸",
+    "actions": [
+      {
+        "type": "- "
+      },
+      {
+        "undo": true
+      }
+    ],
+    "saved": "a\n- "
+  },
+  {
+    "name": "type bold with stars, undo",
+    "md": "a ‸",
+    "actions": [
+      {
+        "type": "**b** "
+      },
+      {
+        "undo": true
+      }
+    ],
+    "saved": "a **b**"
+  },
+  {
+    "name": "Tab in a list, undo",
+    "md": "- a\n- b‸",
+    "actions": [
+      {
+        "key": "Tab"
+      },
+      {
+        "undo": true
+      }
+    ],
+    "saved": "- a\n- b"
+  },
+  {
+    "name": "heading button, undo",
+    "md": "a‸",
+    "actions": [
+      {
+        "command": "h1"
+      },
+      {
+        "undo": true
+      }
+    ],
+    "saved": "a"
+  },
+  {
+    "name": "bullet button, undo",
+    "md": "a‸",
+    "actions": [
+      {
+        "command": "bullet"
+      },
+      {
+        "undo": true
+      }
+    ],
+    "saved": "a"
+  },
+  {
+    "name": "Enter, undo",
+    "md": "a‸b",
+    "actions": [
+      {
+        "key": "Enter"
+      },
+      {
+        "undo": true
+      }
+    ],
+    "saved": "ab"
+  },
+  {
+    "name": "bold a selection, undo",
+    "md": "‸ab‸ c",
+    "actions": [
+      {
+        "command": "bold"
+      },
+      {
+        "undo": true
+      }
+    ],
+    "saved": "ab c"
+  },
+  {
+    "name": "paste three lines, undo",
+    "md": "a‸",
+    "actions": [
+      {
+        "paste": "x\n\ny"
+      },
+      {
+        "undo": true
+      }
+    ],
+    "saved": "a"
+  },
+  {
+    "name": "type, Enter, type, undo",
+    "md": "a‸",
+    "actions": [
+      {
+        "type": "b"
+      },
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "c"
+      },
+      {
+        "undo": true
+      }
+    ],
+    "saved": "ab\n"
+  },
+  {
+    "name": "type, Enter, type, undo twice",
+    "md": "a‸",
+    "actions": [
+      {
+        "type": "b"
+      },
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "c"
+      },
+      {
+        "undo": true
+      },
+      {
+        "undo": true
+      }
+    ],
+    "saved": "ab"
+  },
+  {
+    "name": "Backspace over a selection across blocks, undo",
+    "md": "a‸b\n## c‸d",
+    "actions": [
+      {
+        "key": "Backspace"
+      },
+      {
+        "undo": true
+      }
+    ],
+    "saved": "ab\n## cd"
+  },
+  {
+    "name": "heading button then Enter, undo",
+    "md": "a‸",
+    "actions": [
+      {
+        "command": "h1"
+      },
+      {
+        "key": "Enter"
+      },
+      {
+        "undo": true
+      }
+    ],
+    "saved": "# a"
+  },
+  {
+    "name": "type a heading marker and text, undo twice",
+    "md": "‸",
+    "actions": [
+      {
+        "type": "# x"
+      },
+      {
+        "undo": true
+      },
+      {
+        "undo": true
+      }
+    ],
+    "saved": "# "
+  },
+  {
+    "name": "type a heading marker and text, undo three times",
+    "md": "‸",
+    "actions": [
+      {
+        "type": "# x"
+      },
+      {
+        "undo": true
+      },
+      {
+        "undo": true
+      },
+      {
+        "undo": true
+      }
+    ],
+    "saved": ""
+  },
+  {
+    "name": "type bold with stars, undo twice",
+    "md": "a ‸",
+    "actions": [
+      {
+        "type": "**b** "
+      },
+      {
+        "undo": true
+      },
+      {
+        "undo": true
+      }
+    ],
+    "saved": "a "
+  },
+  {
+    "name": "type bold with stars and more, undo",
+    "md": "a ‸",
+    "actions": [
+      {
+        "type": "**b** c"
+      },
+      {
+        "undo": true
+      }
+    ],
+    "saved": "a **b**"
+  },
+  {
+    "name": "type a link, undo",
+    "md": "‸",
+    "actions": [
+      {
+        "type": "[a](u)"
+      },
+      {
+        "undo": true
+      }
+    ],
+    "saved": "[a](u)"
+  },
+  {
+    "name": "heading button then type, undo",
+    "md": "a‸",
+    "actions": [
+      {
+        "command": "h1"
+      },
+      {
+        "type": "b"
+      },
+      {
+        "undo": true
+      }
+    ],
+    "saved": "# a"
+  },
+  {
+    "name": "type then heading button, undo",
+    "md": "a‸",
+    "actions": [
+      {
+        "type": "b"
+      },
+      {
+        "command": "h1"
+      },
+      {
+        "undo": true
+      }
+    ],
+    "saved": "ab"
+  },
+  {
+    "name": "code block button, type in it, then quote",
+    "md": "a **b‸** c",
+    "actions": [
+      {
+        "command": "codeBlock"
+      },
+      {
+        "type": "x"
+      },
+      {
+        "command": "quote"
+      }
+    ],
+    "saved": "> a **bx** c"
+  },
+  {
+    "name": "code block button, Enter in it, then h2",
+    "md": "a **b‸** c",
+    "actions": [
+      {
+        "command": "codeBlock"
+      },
+      {
+        "key": "Enter"
+      },
+      {
+        "command": "h2"
+      }
+    ],
+    "saved": "## a **b**\n c"
+  },
+  {
+    "name": "Backspace over part of a bold word, then type",
+    "md": "a **b‸ol‸d** c",
+    "actions": [
+      {
+        "key": "Backspace"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "a **bxd** c"
+  },
+  {
+    "name": "Delete over a whole bold word, then type",
+    "md": "a **‸bold‸** b",
+    "actions": [
+      {
+        "key": "Delete"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "a x b"
+  },
+  {
+    "name": "Delete over a selection from a heading into a paragraph",
+    "md": "# a‸b\nc‸d",
+    "actions": [
+      {
+        "key": "Delete"
+      }
+    ],
+    "saved": "# ad"
+  },
+  {
+    "name": "Delete over a selection from a paragraph into a list",
+    "md": "a‸b\n- c‸d\n- e",
+    "actions": [
+      {
+        "key": "Delete"
+      }
+    ],
+    "saved": "ad\n- e"
+  },
+  {
+    "name": "Delete over the whole of a heading and a list, then type",
+    "md": "# ‸ab\n- c‸",
+    "actions": [
+      {
+        "key": "Delete"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "x"
+  },
+  {
+    "name": "type an empty link",
+    "md": "‸",
+    "actions": [
+      {
+        "type": "[]()"
+      }
+    ],
+    "saved": ""
+  },
+  {
+    "name": "type a link with no text, then more",
+    "md": "‸",
+    "actions": [
+      {
+        "type": "[](u) x"
+      }
+    ],
+    "saved": " x"
+  },
+  {
+    "name": "type a quote marker in a table cell",
+    "md": "| ‸a | b |\n| --- | --- |\n| c | d |",
+    "actions": [
+      {
+        "type": "> "
+      }
+    ],
+    "saved": "| a   | b   |\n| --- | --- |\n| c   | d   |"
+  },
+  {
+    "name": "type a number marker in a table cell",
+    "md": "| ‸a | b |\n| --- | --- |\n| c | d |",
+    "actions": [
+      {
+        "type": "1. "
+      }
+    ],
+    "saved": "| a   | b   |\n| --- | --- |\n| c   | d   |"
+  },
+  {
+    "name": "type a star marker in a table cell",
+    "md": "| ‸a | b |\n| --- | --- |\n| c | d |",
+    "actions": [
+      {
+        "type": "* "
+      }
+    ],
+    "saved": "| a   | b   |\n| --- | --- |\n| c   | d   |"
+  },
+  {
+    "name": "type a plus marker in a table cell",
+    "md": "| ‸a | b |\n| --- | --- |\n| c | d |",
+    "actions": [
+      {
+        "type": "+ "
+      }
+    ],
+    "saved": "| a   | b   |\n| --- | --- |\n| c   | d   |"
+  },
+  {
+    "name": "type a check box in a table cell",
+    "md": "| ‸a | b |\n| --- | --- |\n| c | d |",
+    "actions": [
+      {
+        "type": "[ ] "
+      }
+    ],
+    "saved": "| a   | b   |\n| --- | --- |\n| c   | d   |"
+  },
+  {
+    "name": "type a fence and a space in a table cell",
+    "md": "| ‸a | b |\n| --- | --- |\n| c | d |",
+    "actions": [
+      {
+        "type": "``` "
+      }
+    ],
+    "saved": "| a   | b   |\n| --- | --- |\n| c   | d   |"
+  },
+  {
+    "name": "type a fence and Enter in a table cell",
+    "md": "| ```‸ | b |\n| --- | --- |\n| c | d |",
+    "actions": [
+      {
+        "key": "Enter"
+      }
+    ],
+    "saved": "|     | b   |\n| --- | --- |\n| c   | d   |"
+  },
+  {
+    "name": "bullet button on a blank line between two lists, then type",
+    "md": "- a\n‸\n- b",
+    "actions": [
+      {
+        "command": "bullet"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "- a\n- \n- b\n- x"
+  },
+  {
+    "name": "number button on a blank line between two bullet lists, then type",
+    "md": "- a\n‸\n- b",
+    "actions": [
+      {
+        "command": "number"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "- a\n1. x\n- b"
+  },
+  {
+    "name": "Enter inside a link, then Backspace",
+    "md": "[a‸b](https://example.test/)",
+    "actions": [
+      {
+        "key": "Enter"
+      },
+      {
+        "key": "Backspace"
+      }
+    ],
+    "saved": "[a](https://example.test/)[b](https://example.test/)"
+  },
+  {
+    "name": "Enter inside a link, then type",
+    "md": "[a‸b](https://example.test/)",
+    "actions": [
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "[a](https://example.test/)\nx[b](https://example.test/)"
+  },
+  {
+    "name": "Enter at the end of a link, then type",
+    "md": "[ab‸](https://example.test/)",
+    "actions": [
+      {
+        "key": "Enter"
+      },
+      {
+        "type": "x"
+      }
+    ],
+    "saved": "[ab](https://example.test/)\nx"
+  },
+  {
+    "name": "type a document reference inside a bold link",
+    "md": "**[a‸b](https://example.test/)**",
+    "actions": [
+      {
+        "type": "#[n](qtap://p) "
+      }
+    ],
+    "saved": "[**a**#[n](qtap://p) **b**](https://example.test/)"
+  },
+  {
+    "name": "type a document reference inside bold text",
+    "md": "**a‸b**",
+    "actions": [
+      {
+        "type": "#[n](qtap://p) "
+      }
+    ],
+    "saved": "**a**#[n](qtap://p) **b**"
+  },
+  {
+    "name": "type a link inside bold text",
+    "md": "**a‸b**",
+    "actions": [
+      {
+        "type": "[n](https://example.test/x) "
+      }
+    ],
+    "saved": "**a**[**n**](https://example.test/x) **b**"
   }
 ]

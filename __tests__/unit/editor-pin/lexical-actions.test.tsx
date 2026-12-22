@@ -40,6 +40,7 @@ import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
 import { ListPlugin } from '@lexical/react/LexicalListPlugin'
 import { CheckListPlugin } from '@lexical/react/LexicalCheckListPlugin'
 import { TablePlugin } from '@lexical/react/LexicalTablePlugin'
+import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin'
 import { MarkdownShortcutPlugin } from '@lexical/react/LexicalMarkdownShortcutPlugin'
 import {
   $createRangeSelection,
@@ -51,9 +52,11 @@ import {
   $setSelection,
   FORMAT_TEXT_COMMAND,
   KEY_BACKSPACE_COMMAND,
+  KEY_DELETE_COMMAND,
   KEY_ENTER_COMMAND,
   KEY_TAB_COMMAND,
   PASTE_COMMAND,
+  UNDO_COMMAND,
   type LexicalEditor,
   type LexicalNode,
   type RangeSelection,
@@ -162,7 +165,13 @@ function $takeFormatFromText(selection: RangeSelection): void {
 }
 
 function keyEvent(shiftKey: boolean): KeyboardEvent {
-  return { shiftKey, target: null, preventDefault: () => {}, stopPropagation: () => {} } as unknown as KeyboardEvent
+  return {
+    shiftKey,
+    target: null,
+    preventDefault: () => {},
+    stopPropagation: () => {},
+    stopImmediatePropagation: () => {},
+  } as unknown as KeyboardEvent
 }
 
 function plainText(text: string): DataTransfer {
@@ -233,12 +242,20 @@ async function perform(editor: LexicalEditor, action: PinAction): Promise<void> 
     await step(editor, () => {
       if (key === 'Enter' || key === 'Shift-Enter') editor.dispatchCommand(KEY_ENTER_COMMAND, keyEvent(key === 'Shift-Enter'))
       else if (key === 'Backspace') editor.dispatchCommand(KEY_BACKSPACE_COMMAND, keyEvent(false))
+      else if (key === 'Delete') editor.dispatchCommand(KEY_DELETE_COMMAND, keyEvent(false))
       else editor.dispatchCommand(KEY_TAB_COMMAND, keyEvent(key === 'Shift-Tab'))
     })
     return
   }
   if ('command' in action) {
     await step(editor, () => dispatchCommandFor(editor, action.command))
+    return
+  }
+  if ('undo' in action) {
+    await act(async () => {
+      editor.dispatchCommand(UNDO_COMMAND, undefined)
+      await Promise.resolve()
+    })
     return
   }
   // The real paste command, so the paste is tagged as one, as in a browser
@@ -276,6 +293,7 @@ function mount(): { editor: LexicalEditor; unmount: () => void } {
       <ListPlugin />
       <CheckListPlugin />
       <TablePlugin />
+      <HistoryPlugin />
       <MarkdownShortcutPlugin transformers={COMPOSER_TRANSFORMERS} />
       <FormattingCommandPlugin />
       <Capture />

@@ -184,3 +184,158 @@ describe('the clipboard', () => {
     })
   })
 })
+
+describe('pasted node attributes are validated', () => {
+  function pasted(html: string): EditorView {
+    const view = viewOf('‸')
+    view.pasteHTML(html, pasteEvent())
+    return view
+  }
+
+  const labelled = (name: string, attrs: unknown, inner: string, tag = 'div'): string =>
+    `<${tag} data-qt-node="${name}" data-qt-attrs='${JSON.stringify(attrs)}'>${inner}</${tag}>`
+
+  for (const tag of ['script', 'iframe', 'style', 'img', 'H1', 'h7', 'h1 onclick', '']) {
+    it(`a heading whose tag is ${JSON.stringify(tag)} is a first-level heading`, () => {
+      const view = pasted(labelled('heading', { tag }, 'Title'))
+      const heading = view.state.doc.firstChild as PMNode
+      expect(heading.type.name).toBe('heading')
+      expect(heading.attrs['tag']).toBe('h1')
+      expect(view.dom.querySelector('script, iframe, style, img')).toBeNull()
+      expect(view.dom.querySelector('h1')?.textContent).toBe('Title')
+      expect(markdownOf(view.state.doc)).toBe('# Title')
+      view.destroy()
+    })
+  }
+
+  it('a heading tag that is not a string is a first-level heading', () => {
+    for (const tag of [3, null, ['h2'], { tag: 'h2' }, true]) {
+      const view = pasted(labelled('heading', { tag }, 'Title'))
+      expect((view.state.doc.firstChild as PMNode).attrs['tag']).toBe('h1')
+      view.destroy()
+    }
+  })
+
+  it('a heading with an allowed tag keeps it', () => {
+    const view = pasted(labelled('heading', { tag: 'h3' }, 'Title'))
+    expect(markdownOf(view.state.doc)).toBe('### Title')
+    view.destroy()
+  })
+
+  it('a list of an unknown type is a bullet list, and nothing of the value is saved', () => {
+    const item = '<li data-qt-node="list_item" data-qt-attrs=\'{"checked":"yes"}\'>one</li>'
+    const view = pasted(labelled('list', { listType: 'bogus', start: '7', marker: '#' }, item, 'ul'))
+    const list = view.state.doc.firstChild as PMNode
+    expect(list.attrs).toEqual({ listType: 'bullet', start: 1, marker: null })
+    expect((list.firstChild as PMNode).attrs['checked']).toBeNull()
+    expect(markdownOf(view.state.doc)).toBe('- one')
+    view.destroy()
+  })
+
+  it('a list keeps a type, a first number and a bullet it may have', () => {
+    const item = '<li data-qt-node="list_item" data-qt-attrs=\'{"checked":null}\'>one</li>'
+    const numbered = pasted(labelled('list', { listType: 'number', start: 7, marker: null }, item, 'ol'))
+    expect(markdownOf(numbered.state.doc)).toBe('7. one')
+    numbered.destroy()
+    const starred = pasted(labelled('list', { listType: 'bullet', start: 1, marker: '*' }, item, 'ul'))
+    expect(markdownOf(starred.state.doc)).toBe('* one')
+    starred.destroy()
+  })
+
+  it('a first number that is not a whole number is one', () => {
+    const item = '<li data-qt-node="list_item" data-qt-attrs=\'{"checked":null}\'>one</li>'
+    for (const start of [1.5, -3, '2', null, [4]]) {
+      const view = pasted(labelled('list', { listType: 'number', start, marker: null }, item, 'ol'))
+      expect((view.state.doc.firstChild as PMNode).attrs['start']).toBe(1)
+      view.destroy()
+    }
+  })
+
+  it('a code block keeps only a fence, a language and an info string that are ones', () => {
+    const view = pasted(
+      labelled('code_block', { language: 'a b', fence: '<<<', meta: 'x\ny', indent: 'deep' }, 'let a', 'pre'),
+    )
+    expect((view.state.doc.firstChild as PMNode).attrs).toEqual({ language: null, fence: null, meta: null, indent: 0 })
+    expect(markdownOf(view.state.doc)).toBe('```\nlet a\n```')
+    view.destroy()
+  })
+
+  it('a link keeps only strings, and a link number that is a number', () => {
+    const view = pasted(
+      `<p data-qt-node="paragraph" data-qt-attrs="{}"><a data-qt-mark="link" data-qt-attrs='${JSON.stringify({
+        url: ['https://example.test/'],
+        title: { toString: 'x' },
+        rel: 5,
+        target: false,
+        id: 'one',
+      })}'>text</a></p>`,
+    )
+    const link = (view.state.doc.firstChild as PMNode).firstChild?.marks[0]
+    expect(link?.attrs['url']).toBe('')
+    expect(link?.attrs['title']).toBeNull()
+    expect(link?.attrs['rel']).toBeNull()
+    expect(link?.attrs['target']).toBeNull()
+    expect(typeof link?.attrs['id']).toBe('number')
+    view.destroy()
+  })
+
+  it('attributes that are not an object are not read at all', () => {
+    for (const attrs of ['"h2"', '[1,2]', 'null', '{broken']) {
+      const view = pasted(`<div data-qt-node="heading" data-qt-attrs='${attrs}'>Title</div>`)
+      expect(view.dom.querySelector('script, iframe, style')).toBeNull()
+      expect(() => view.state.doc.check()).not.toThrow()
+      view.destroy()
+    }
+  })
+
+  it('every node the editor holds after a paste passes its own check', () => {
+    const view = pasted(
+      labelled('heading', { tag: 'script', indent: -1 }, 'a') +
+        labelled('quote', { indent: 2.5 }, 'b', 'blockquote') +
+        labelled('paragraph', { indent: '1' }, 'c', 'p'),
+    )
+    expect(() => view.state.doc.check()).not.toThrow()
+    expect(markdownOf(view.state.doc)).toBe('# a\n> b\nc')
+    view.destroy()
+  })
+
+  it('the schema refuses a node made with a value its attribute may not hold', () => {
+    const { nodes } = viewOf('‸').state.schema
+    expect(() => nodes['heading'].create({ tag: 'script' }).check()).toThrow()
+    expect(() => nodes['list'].create({ listType: 'bogus' }, nodes['list_item'].create()).check()).toThrow()
+    expect(() => nodes['list'].create({ start: 1.5 }, nodes['list_item'].create()).check()).toThrow()
+    expect(() => nodes['heading'].create({ tag: 'h2' }).check()).not.toThrow()
+  })
+})
+
+describe('link addresses are drawn as Lexical draws them', () => {
+  function anchorOf(markdown: string): { href: string | null; saved: string } {
+    const view = viewOf(markdown)
+    const href = view.dom.querySelector('a')?.getAttribute('href') ?? null
+    const saved = markdownOf(view.state.doc)
+    view.destroy()
+    return { href, saved }
+  }
+
+  it('an ordinary address is drawn as written', () => {
+    expect(anchorOf('[a](https://example.test/x)').href).toBe('https://example.test/x')
+    expect(anchorOf('[a](mailto:someone@example.test)').href).toBe('mailto:someone@example.test')
+  })
+
+  for (const address of ['javascript:x', 'JAVASCRIPT:x', 'data:text/html,x', 'vbscript:x', 'file:///x']) {
+    it(`${address} is drawn as a blank page and saved as written`, () => {
+      const markdown = `[a](${address})`
+      const { href, saved } = anchorOf(markdown)
+      expect(href).toBe('about:blank')
+      expect(saved).toBe(markdown)
+    })
+  }
+
+  it('a pasted link is drawn the same way and keeps its address', () => {
+    const view = viewOf('‸')
+    view.pasteHTML('<p><a href="javascript:x">a</a></p>', pasteEvent())
+    expect(view.dom.querySelector('a')?.getAttribute('href')).toBe('about:blank')
+    expect(markdownOf(view.state.doc)).toBe('[a](javascript:x)')
+    view.destroy()
+  })
+})

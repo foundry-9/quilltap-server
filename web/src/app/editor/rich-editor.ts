@@ -13,10 +13,6 @@ import {
   untracked,
   viewChild,
 } from '@angular/core'
-import { baseKeymap, chainCommands } from 'prosemirror-commands'
-import { history, redo, undo } from 'prosemirror-history'
-import { undoInputRule } from 'prosemirror-inputrules'
-import { keymap } from 'prosemirror-keymap'
 import type { Node as PMNode } from 'prosemirror-model'
 import { EditorState, Plugin, type Command } from 'prosemirror-state'
 import { EditorView } from 'prosemirror-view'
@@ -27,17 +23,8 @@ import { DEFAULT_TOUCH_RETURN, touchReturnAddsNewline, type TouchReturn } from '
 
 import { clipboardProps } from './clipboard'
 import { prependParagraph, selectionInCodeBlock, selectionInListItem } from './commands'
-import { markdownInputRules } from './input-rules'
-import { listMergePlugin } from './list-merge'
-import {
-  collapseBlockAtStart,
-  enter,
-  escapeCodeBlock,
-  formatKeys,
-  insertLineBreak,
-  shiftTabInList,
-  tabInList,
-} from './keymap'
+import { editorPlugins } from './editor-plugins'
+import { escapeCodeBlock } from './keymap'
 import { editorSchema } from './schema'
 import { docFromTree, treeFromDoc } from './tree'
 
@@ -344,27 +331,7 @@ export class RichEditor {
   }
 
   private buildPlugins(hostPlugins: readonly Plugin[]): Plugin[] {
-    return [
-      markdownInputRules(),
-      listMergePlugin(),
-      ...hostPlugins,
-      this.sendKeys(),
-      history(),
-      keymap({
-        // The first undo after a Markdown shortcut takes back the shortcut and
-        // leaves what was typed, as Lexical's separate history entry does.
-        'Mod-z': chainCommands(undoInputRule, undo),
-        'Mod-y': redo,
-        'Shift-Mod-z': redo,
-        Backspace: collapseBlockAtStart,
-        Enter: enter,
-        'Shift-Enter': insertLineBreak,
-        Tab: tabInList,
-        'Shift-Tab': shiftTabInList,
-        ...formatKeys,
-      }),
-      keymap(baseKeymap),
-    ]
+    return editorPlugins([...hostPlugins, this.sendKeys()])
   }
 
   // --- paste and clicks ---------------------------------------------------------

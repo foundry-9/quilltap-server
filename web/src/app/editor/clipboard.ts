@@ -31,7 +31,7 @@ import { TextSelection } from 'prosemirror-state'
 import type { EditorProps, EditorView } from 'prosemirror-view'
 
 import { pasteTextTransaction } from './paste'
-import { editorSchema, freshLinkId } from './schema'
+import { attrsAllowed, editorSchema, freshLinkId } from './schema'
 
 const NODE = 'data-qt-node'
 const MARK = 'data-qt-mark'
@@ -69,8 +69,12 @@ function buildSerializer(): DOMSerializer {
   return new DOMSerializer(nodeSpecs, markSpecs)
 }
 
-/** The attributes an element carries for a type, keeping only the ones the type has. */
-function readAttrs(dom: HTMLElement, known: Readonly<Record<string, unknown>>): Attrs | false {
+/**
+ * The attributes an element carries for the node or mark called `name`:
+ * only the ones the type has, and only values they may hold (`attrsAllowed`).
+ * Anything else takes the type's default.
+ */
+function readAttrs(dom: HTMLElement, name: string, known: Readonly<Record<string, unknown>>): Attrs | false {
   let parsed: unknown
   try {
     parsed = JSON.parse(dom.getAttribute(ATTRS) ?? '{}')
@@ -78,11 +82,11 @@ function readAttrs(dom: HTMLElement, known: Readonly<Record<string, unknown>>): 
     return false
   }
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return false
-  const out: Record<string, unknown> = {}
+  const named: Record<string, unknown> = {}
   for (const key of Object.keys(known)) {
-    if (key in parsed) out[key] = (parsed as Record<string, unknown>)[key]
+    if (Object.prototype.hasOwnProperty.call(parsed, key)) named[key] = (parsed as Record<string, unknown>)[key]
   }
-  return out
+  return attrsAllowed(name, named)
 }
 
 function buildParser(): DOMParser {
@@ -92,12 +96,12 @@ function buildParser(): DOMParser {
     rules.push({
       tag: `[${NODE}="${name}"]`,
       node: name,
-      getAttrs: (dom) => readAttrs(dom, type.spec.attrs ?? {}),
+      getAttrs: (dom) => readAttrs(dom, name, type.spec.attrs ?? {}),
       ...(type.spec.code ? { preserveWhitespace: 'full' as const } : {}),
     })
   }
   for (const [name, type] of Object.entries(editorSchema.marks)) {
-    rules.push({ tag: `[${MARK}="${name}"]`, mark: name, getAttrs: (dom) => readAttrs(dom, type.spec.attrs ?? {}) })
+    rules.push({ tag: `[${MARK}="${name}"]`, mark: name, getAttrs: (dom) => readAttrs(dom, name, type.spec.attrs ?? {}) })
   }
   return new DOMParser(editorSchema, [...rules, ...DOMParser.fromSchema(editorSchema).rules])
 }

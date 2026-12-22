@@ -7,9 +7,6 @@
  * is held to.
  */
 
-import { history } from 'prosemirror-history'
-import { keymap } from 'prosemirror-keymap'
-import { baseKeymap } from 'prosemirror-commands'
 import type { Node as PMNode } from 'prosemirror-model'
 import { EditorState, TextSelection, type Command, type Plugin } from 'prosemirror-state'
 import { EditorView } from 'prosemirror-view'
@@ -17,9 +14,7 @@ import { EditorView } from 'prosemirror-view'
 import { MarkdownCodec } from '@/lib/editor/markdown-codec'
 
 import { clipboardProps } from './clipboard'
-import { markdownInputRules } from './input-rules'
-import { listMergePlugin } from './list-merge'
-import { collapseBlockAtStart, enter, formatKeys, insertLineBreak, shiftTabInList, tabInList } from './keymap'
+import { editorPlugins as sharedPlugins } from './editor-plugins'
 import { docFromTree, treeFromDoc } from './tree'
 
 export const CARET = '‸'
@@ -37,23 +32,9 @@ if (typeof Range !== 'undefined' && !Range.prototype.getClientRects) {
   }
 }
 
-/** The editor's own keys, as `rich-editor.ts` binds them. */
+/** The plugins `rich-editor.ts` runs with (`editor-plugins.ts`), less the host's. */
 export function editorPlugins(extra: readonly Plugin[] = []): Plugin[] {
-  return [
-    markdownInputRules(),
-    listMergePlugin(),
-    ...extra,
-    history(),
-    keymap({
-      Backspace: collapseBlockAtStart,
-      Enter: enter,
-      'Shift-Enter': insertLineBreak,
-      Tab: tabInList,
-      'Shift-Tab': shiftTabInList,
-      ...formatKeys,
-    }),
-    keymap(baseKeymap),
-  ]
+  return sharedPlugins(extra)
 }
 
 /** The state for `markdown`, its `‸` marks taken out and made the selection. */
