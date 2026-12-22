@@ -14,17 +14,7 @@ import { expect, recordedDifference, test } from '../support/harness';
 
 recordedDifference('the primitives gallery (/gallery) is a development page of the Angular app; spec 2 §9, A4');
 
-const KNOWN: readonly KnownFinding[] = [
-  {
-    state: /./,
-    ui: 'angular',
-    rule: 'color-contrast',
-    target: /^\.hljs-attr$/,
-    reason:
-      "A7's editor section: a highlighted JSON key in a code block is #61afef on #eeeff1, 2.05:1 against the 4.5:1 that 1.4.3 asks. " +
-      'The colour is the shared highlight palette (app/styles/qt-components/_content.css). Reported to the coordinator with A8; not fixed here.',
-  },
-];
+const KNOWN: readonly KnownFinding[] = [];
 
 interface Pass {
   state: string;
