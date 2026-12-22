@@ -11,17 +11,7 @@
  */
 
 import { useProvidersQuery } from '@/lib/hooks/use-profiles'
-import { providerRequiresApiKey, type ApiKeyConfigRequirements } from '@/lib/llm/api-key-support'
-
-interface ProviderKeyRow {
-  name: string
-  configRequirements?: ApiKeyConfigRequirements
-}
-
-const keylessProviderNames = (rows: ProviderKeyRow[]): Set<string> =>
-  new Set(rows.filter((p) => !providerRequiresApiKey(p.configRequirements)).map((p) => p.name))
-
-const NO_KEYLESS = new Set<string>()
+import { NO_KEYLESS, keylessProviderNames, type ProviderKeyRow } from '@/lib/ui/keyless-providers'
 
 export interface ProfileOptionProps {
   profile: {

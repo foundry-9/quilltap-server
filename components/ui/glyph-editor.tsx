@@ -32,14 +32,13 @@ import type { ChangeEvent, ReactNode } from 'react'
 import { EmojiField } from '@/components/ui/emoji-field'
 import { Glyph, glyphDrawMode, type GlyphSize } from '@/components/ui/glyph'
 import { glyphSvgBytes } from '@/lib/glyph/svg'
-import { ApiFetchError } from '@/lib/query/fetcher'
-import { errorSentence } from '@/lib/api/contract/errors'
 import { GLYPH_SVG_MAX_BYTES } from '@/lib/schemas/glyph.types'
+// The value, the reading of the server's refusal and the SVG box's helpers
+// live in `lib/glyph/editor.ts`, which the Angular port shares (5.0 port).
+import { KB, glyphSvgRefusal, looksLikeSvg, readAsText, type GlyphEditorValue } from '@/lib/glyph/editor'
 
-export interface GlyphEditorValue {
-  emoji: string
-  svg: string
-}
+export { glyphSvgRefusal }
+export type { GlyphEditorValue }
 
 export interface GlyphEditorProps {
   emoji: string
@@ -60,38 +59,6 @@ export interface GlyphEditorProps {
   previewSize?: Exclude<GlyphSize, 'inherit'>
   emojiPlaceholder?: string
 }
-
-/**
- * The server's refusal of a glyph SVG (a 400 with `INVALID_SVG` in
- * `details.code`), as the sentence to show under the box; null for any other
- * error. Reads both an item family's request error (which carries `code`) and
- * a plain `apiFetch` failure.
- */
-export function glyphSvgRefusal(error: unknown): string | null {
-  if (error instanceof ApiFetchError) {
-    const info = error.info as { details?: { code?: unknown } } | undefined
-    return info?.details?.code === 'INVALID_SVG' ? errorSentence(error.info) ?? 'That SVG would not do.' : null
-  }
-  if (error instanceof Error && (error as Error & { code?: unknown }).code === 'INVALID_SVG') return error.message
-  return null
-}
-
-/** True when the box holds something worth previewing (the server decides the rest). */
-function looksLikeSvg(svg: string): boolean {
-  return /^<svg[\s>/]/i.test(svg.trim())
-}
-
-/** A chosen file's text, read in the browser; nothing is uploaded. */
-function readAsText(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
-    reader.onerror = () => reject(reader.error ?? new Error('read failed'))
-    reader.readAsText(file)
-  })
-}
-
-const KB = (bytes: number) => (bytes / 1024).toFixed(1)
 
 export function GlyphEditor({
   emoji,

@@ -28,73 +28,13 @@
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 
-/** Room the menu wants below its button before it opens upward instead. */
+import { fixedMenuPlacement, type FixedMenuAlign } from '@/lib/ui/fixed-menu'
+
+// The placement arithmetic lives in `lib/ui/fixed-menu.ts`, shared with the
+// Angular app (5.0 port, phase A4).
+export { fixedMenuPlacement, type FixedMenuAlign }
+
 const DEFAULT_ROOM = 340
-const GAP = 4
-
-/** Which edge of its button the menu lines up with. */
-export type FixedMenuAlign = 'end' | 'start'
-
-function capturesFixed(style: CSSStyleDeclaration): boolean {
-  const set = (value: string | undefined) => Boolean(value) && value !== 'none'
-  const willChange = style.willChange || ''
-  const contain = style.contain || ''
-  return (
-    set(style.transform) ||
-    set(style.perspective) ||
-    set(style.filter) ||
-    set(style.backdropFilter) ||
-    set((style as CSSStyleDeclaration & { webkitBackdropFilter?: string }).webkitBackdropFilter) ||
-    /\b(transform|perspective|filter|backdrop-filter)\b/.test(willChange) ||
-    /\b(paint|layout|strict|content)\b/.test(contain)
-  )
-}
-
-/**
- * The nearest ancestor of `el` that captures `position: fixed`, or null when
- * the viewport is the containing block.
- */
-function fixedContainingBlock(el: HTMLElement): HTMLElement | null {
-  for (let node = el.parentElement; node && node !== document.documentElement; node = node.parentElement) {
-    if (capturesFixed(window.getComputedStyle(node))) return node
-  }
-  return null
-}
-
-/**
- * Where a fixed menu sits beside `anchor`: right-aligned to it, or (with
- * `align: 'start'`) left-aligned to it.
- */
-export function fixedMenuPlacement(
-  anchor: HTMLElement,
-  room: number = DEFAULT_ROOM,
-  align: FixedMenuAlign = 'end',
-): CSSProperties {
-  const rect = anchor.getBoundingClientRect()
-  const below = window.innerHeight - rect.bottom - GAP
-  const above = rect.top - GAP
-  const up = below < room && above > below
-  // Offsets are measured against the containing block: the viewport, unless an
-  // ancestor captures `position: fixed`, in which case its box stands in.
-  const block = fixedContainingBlock(anchor)
-  const box = block?.getBoundingClientRect()
-  const blockTop = box?.top ?? 0
-  const blockLeft = box ? box.left + block!.clientLeft : 0
-  const blockRight = box ? box.left + block!.clientLeft + block!.clientWidth : window.innerWidth
-  const blockBottom = box ? box.top + block!.clientTop + block!.clientHeight : window.innerHeight
-  const horizontal: CSSProperties = align === 'start'
-    ? { left: Math.max(GAP, rect.left) - blockLeft }
-    : { right: Math.max(GAP, window.innerWidth - rect.right) - (window.innerWidth - blockRight) }
-  return {
-    position: 'fixed',
-    ...horizontal,
-    ...(up
-      ? { bottom: blockBottom - rect.top + GAP }
-      : { top: rect.bottom + GAP - blockTop - (block?.clientTop ?? 0) }),
-    maxHeight: Math.max(120, up ? above : below),
-    overflowY: 'auto',
-  }
-}
 
 export interface FixedMenu {
   /** Attach to the button the menu opens from. */

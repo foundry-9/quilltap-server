@@ -81,7 +81,8 @@
         "test": {
           "builder": "@angular/build:unit-test",
           "options": {
-            "tsConfig": "web/tsconfig.spec.json"
+            "tsConfig": "web/tsconfig.spec.json",
+            "runnerConfig": "web/vitest.config.ts"
           }
         }
       }

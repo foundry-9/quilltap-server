@@ -282,6 +282,9 @@ The local preview entry for the Angular app on the V4test scratch instance goes 
 
 The Quilltap desktop app (Electron shell) lives in a separate repository. This repo produces the standalone tarball that the shell, and the `quilltap` npm package, download and run; see [Building the release tarball](#building-the-release-tarball).
 
+
+**The primitives gallery.** With the Angular app served, add `?gallery` to the address (`http://localhost:3000/?gallery`) to see every shared primitive of `web/src/app/ui/` on one page, with buttons that open each dialog, panel and toast. It is a development page: the app shell shows it in place of its usual content, it loads as its own chunk only when asked for, and cutover deletes it. `node web/scripts/axe-gallery.mjs [base-url]` runs axe-core over it in a real browser (it needs Playwright available to Node; the repository does not install it), and the spec beside the gallery runs axe in `npm run test:web`.
+
 ### Testing
 
 ```bash

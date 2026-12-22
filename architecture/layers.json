@@ -146,7 +146,8 @@
       "share-utils.ts",
       "spellcheck",
       "text-replacement",
-      "toast.tsx"
+      "toast.tsx",
+      "ui"
     ]
   },
   "roots": [
@@ -159,6 +160,7 @@
     { "glob": "web/**", "layer": "ui" }
   ],
   "lazyByDesign": [
+    {"from": "web/src/app/ui/modal.ts", "to": "web/src/app/ui/dialog.service.ts", "reason": "The modal shell asks the dialog service before discarding dirty work, and the service draws its dialogs with the shell; the service is reached at the moment of asking, so neither file needs the other to load."},
     {"from": "components/settings/cards.tsx", "to": "components/settings/cards/providers-card.tsx", "reason": "Settings cards are code-split; each card body loads when its card opens."},
     {"from": "lib/background-jobs/host/host-rpc-dispatcher.ts", "to": "lib/background-jobs/handlers/autonomous-run-start.ts", "reason": "Load-on-demand switch: the host RPC dispatcher loads each handler's module only when that call arrives."},
     {"from": "lib/background-jobs/host/host-rpc-dispatcher.ts", "to": "lib/file-storage/character-vault-bridge.ts", "reason": "Load-on-demand switch: the host RPC dispatcher loads each handler's module only when that call arrives."},

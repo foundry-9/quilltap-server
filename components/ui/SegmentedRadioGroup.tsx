@@ -34,11 +34,9 @@ interface SegmentedRadioGroupProps<V extends string> {
   optionClassName: (value: V, selected: boolean) => string
 }
 
-/** The usual look: joined buttons, the chosen one primary. */
-export function segmentedButtonClass(size: 'xs' | 'sm'): (value: string, selected: boolean) => string {
-  const spacing = size === 'xs' ? 'px-2 py-1 text-xs' : 'px-3 py-1 text-sm'
-  return (_value, selected) => `${spacing} ${selected ? 'qt-button qt-button-primary' : 'qt-button qt-button-ghost'}`
-}
+// The usual look of the options lives in `lib/ui/segmented.ts`, one copy for
+// the React UI and the Angular app (5.0 port, phase A4).
+export { segmentedButtonClass } from '@/lib/ui/segmented'
 
 const NEXT_KEYS =new Set(['ArrowRight', 'ArrowDown'])
 const PREVIOUS_KEYS = new Set(['ArrowLeft', 'ArrowUp'])

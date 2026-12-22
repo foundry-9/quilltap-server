@@ -39,14 +39,14 @@ import { findTrigger } from '@/lib/char-insert/trigger'
 import { findByAlias, searchChars } from '@/lib/char-insert/search'
 import { EMOJI_PROFILE } from '@/lib/char-insert/profiles/emoji'
 import type { CharEntry, CharIndex } from '@/lib/char-insert/types'
+// Reading the input for the engine and converting a committed shortcode live
+// in `lib/char-insert/field.ts`, which the Angular port shares (5.0 port).
+import { MENU_LIMIT, convertWholeShortcode, textBeforeCaret, type ActiveTrigger } from '@/lib/char-insert/field'
 import { recordRecent } from '@/components/chat/char-insert/recents-storage'
 import { MenuPortal, typeaheadOptionId } from '@/components/chat/lexical/typeahead/MenuPortal'
 import type { TypeaheadRow } from '@/components/chat/lexical/typeahead/types'
 import { useDraft } from '@/lib/hooks/use-draft'
 import { GLYPH_EMOJI_MAX } from '@/lib/schemas/glyph.types'
-
-/** Rows visible at once; the menu scrolls with the keyboard beyond this. */
-const MENU_LIMIT = 10
 
 const PROFILE = EMOJI_PROFILE
 
@@ -62,31 +62,6 @@ export interface EmojiFieldProps {
   className?: string
   'aria-label'?: string
   'aria-describedby'?: string
-}
-
-/** The open trigger the menu is answering. */
-interface ActiveTrigger {
-  start: number
-  end: number
-  query: string
-}
-
-/** The text up to the caret, or null while the caret is a range. */
-function textBeforeCaret(input: HTMLInputElement): string | null {
-  const { selectionStart, selectionEnd, value } = input
-  if (selectionStart === null || selectionStart !== selectionEnd) return null
-  return value.slice(0, selectionStart)
-}
-
-/**
- * The emoji a committed value becomes: exactly an open shortcode with an exact
- * match (`:smile`) is converted; anything else is left as typed.
- */
-function convertWholeShortcode(index: CharIndex | null, value: string): string {
-  if (!index) return value
-  const match = findTrigger(value, PROFILE.trigger)
-  if (!match || match.start !== 0 || match.closed || match.end !== value.length) return value
-  return findByAlias(index, match.query, { caseSensitive: PROFILE.caseSensitiveAliases })?.char ?? value
 }
 
 export function EmojiField({

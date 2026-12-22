@@ -17,6 +17,10 @@ import { createPortal } from 'react-dom'
 import type { RefObject } from 'react'
 
 import type { TypeaheadRow } from './types'
+// The option id lives in `lib/ui/typeahead.ts`, which the Angular menu shares (5.0 port).
+import { typeaheadOptionId } from '@/lib/ui/typeahead'
+
+export { typeaheadOptionId }
 
 interface MenuPortalProps {
   /** Anchor supplied by `LexicalTypeaheadMenuPlugin`'s `menuRenderFn`. */
@@ -40,11 +44,6 @@ interface MenuPortalProps {
    * moves to the menu, so this element must advertise the active option itself.
    */
   activeDescendantTarget?: HTMLElement | null
-}
-
-/** Row `id`s are derived, not stored, so the plugin can point at one by index. */
-export function typeaheadOptionId(listboxId: string, index: number): string {
-  return `${listboxId}-option-${index}`
 }
 
 export function MenuPortal({

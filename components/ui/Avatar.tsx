@@ -17,17 +17,12 @@
 import { useAvatarDisplay } from '@/hooks/useAvatarDisplay'
 import { useImagesHidden } from '@/components/quick-hide/images-hidden-context'
 
-export type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'chat'
-export type AvatarStyle = 'CIRCULAR' | 'RECTANGULAR'
+// The size presets, the source shapes and `getAvatarSrc` live in `lib/ui/avatar.ts`,
+// which the Angular port shares (5.0 port).
+import { SIZE_CONFIGS, getAvatarSrc, type AvatarImageSource, type AvatarSize, type AvatarStyle } from '@/lib/ui/avatar'
 
-export interface AvatarImageSource {
-  defaultImage?: {
-    id?: string
-    filepath: string
-    url?: string | null
-  } | null
-  avatarUrl?: string | null
-}
+export { getAvatarSrc }
+export type { AvatarImageSource, AvatarSize, AvatarStyle }
 
 export interface AvatarProps {
   /** Name of the entity (used for fallback initial and alt text) */
@@ -62,40 +57,6 @@ export interface AvatarProps {
    * when `onClick` already makes the whole avatar a button.
    */
   onImageClick?: (src: string) => void
-}
-
-// Size configurations in pixels
-const SIZE_CONFIGS: Record<AvatarSize, { width: number; height: number; textSize: string }> = {
-  xs: { width: 32, height: 32, textSize: 'text-xs' },
-  sm: { width: 40, height: 40, textSize: 'text-sm' },
-  md: { width: 48, height: 60, textSize: 'text-lg' },
-  lg: { width: 80, height: 100, textSize: 'text-3xl' },
-  xl: { width: 128, height: 160, textSize: 'text-5xl' },
-  chat: { width: 120, height: 150, textSize: 'text-4xl' },
-}
-
-/**
- * Extract the actual image URL from various source formats
- */
-export function getAvatarSrc(src: string | AvatarImageSource | null | undefined): string | null {
-  if (!src) return null
-
-  // Direct URL string
-  if (typeof src === 'string') {
-    return src.startsWith('/') ? src : `/${src}`
-  }
-
-  // Object with defaultImage or avatarUrl
-  if (src.defaultImage) {
-    const filepath = src.defaultImage.url || src.defaultImage.filepath
-    return filepath.startsWith('/') ? filepath : `/${filepath}`
-  }
-
-  if (src.avatarUrl) {
-    return src.avatarUrl
-  }
-
-  return null
 }
 
 export function Avatar({

@@ -13,61 +13,9 @@
 
 import { useProviders } from '@/hooks/useProviders'
 import { findProvider } from './find-provider'
+import { isDrawable, type PluginIconData, type ProviderMark } from '@/lib/ui/provider-mark'
 
-/**
- * Icon data structure that can be provided by plugins
- */
-export interface PluginIconData {
-  /** Raw SVG string (complete <svg> element) */
-  svg?: string
-  /** SVG viewBox attribute */
-  viewBox?: string
-  /** SVG path elements */
-  paths?: Array<{
-    d: string
-    fill?: string
-    stroke?: string
-    strokeWidth?: string
-    opacity?: string
-    fillRule?: 'nonzero' | 'evenodd'
-  }>
-  /** SVG circle elements */
-  circles?: Array<{
-    cx: string | number
-    cy: string | number
-    r: string | number
-    fill?: string
-    stroke?: string
-    strokeWidth?: string
-    opacity?: string
-  }>
-  /** SVG text element */
-  text?: {
-    content: string
-    x?: string
-    y?: string
-    fontSize?: string
-    fontWeight?: string
-    fill?: string
-  }
-}
-
-/** What the badge draws for one provider name, resolved from the catalogue. */
-interface ProviderMark {
-  /** The plugin's display name, or the raw name for a provider no plugin serves */
-  label: string
-  /** The plugin's abbreviation, or one made from the raw name */
-  abbreviation: string
-  /** The plugin's icon, when it has one that can be drawn */
-  icon: PluginIconData | null
-}
-
-/** True when the plugin's icon data holds something `PluginSvg` can draw. */
-function isDrawable(icon: PluginIconData | null | undefined): icon is PluginIconData {
-  if (!icon) return false
-  if (icon.svg) return true
-  return !!icon.viewBox && !!(icon.paths?.length || icon.circles?.length || icon.text)
-}
+export type { PluginIconData }
 
 /**
  * The catalogue's facts for one provider name, a legacy name resolved to its

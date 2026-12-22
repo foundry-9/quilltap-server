@@ -25,9 +25,13 @@
  */
 
 import type { CSSProperties, ReactNode } from 'react'
-import { glyphSvgDataUri, glyphSvgForRead, glyphSvgIsMonochrome } from '@/lib/glyph/svg'
+import { glyphSvgDataUri, glyphSvgForRead } from '@/lib/glyph/svg'
+// Which way a glyph is drawn is decided in `lib/ui/glyph-draw-mode.ts`, which the
+// Angular port shares (5.0 port).
+import { glyphDrawMode, isMaskGlyph, type GlyphDrawMode, type GlyphSize } from '@/lib/ui/glyph-draw-mode'
 
-export type GlyphSize = 'sm' | 'md' | 'inherit'
+export { glyphDrawMode, isMaskGlyph }
+export type { GlyphDrawMode, GlyphSize }
 
 export interface GlyphProps {
   /** The thing's SVG glyph, if it has one. */
@@ -42,29 +46,6 @@ export interface GlyphProps {
   className?: string
   /** For tests and the surfaces that already name their glyph. */
   'data-testid'?: string
-}
-
-/** The monochrome answer per SVG string; the same few glyphs are drawn over and over. */
-const MONOCHROME_CACHE = new Map<string, boolean>()
-const MONOCHROME_CACHE_LIMIT = 500
-
-/** Whether an SVG is drawn as a mask in the text colour (memoised per string). */
-export function isMaskGlyph(svg: string): boolean {
-  const known = MONOCHROME_CACHE.get(svg)
-  if (known !== undefined) return known
-  const answer = glyphSvgIsMonochrome(svg)
-  if (MONOCHROME_CACHE.size >= MONOCHROME_CACHE_LIMIT) MONOCHROME_CACHE.clear()
-  MONOCHROME_CACHE.set(svg, answer)
-  return answer
-}
-
-/** Which way a glyph is drawn, for the editor's note under its preview. */
-export type GlyphDrawMode = 'mask' | 'image' | 'emoji' | 'fallback'
-
-export function glyphDrawMode(svg: string | null | undefined, emoji: string | null | undefined): GlyphDrawMode {
-  const usable = glyphSvgForRead(svg)
-  if (usable) return isMaskGlyph(usable) ? 'mask' : 'image'
-  return emoji ? 'emoji' : 'fallback'
 }
 
 export function Glyph({ svg, emoji, size = 'sm', fallback = null, className, 'data-testid': testId }: Readonly<GlyphProps>) {

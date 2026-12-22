@@ -14,18 +14,17 @@
  */
 
 import { useAvatarDisplay } from '@/hooks/useAvatarDisplay'
-import { getAvatarSrc, type AvatarImageSource, type AvatarStyle } from './Avatar'
+import type { AvatarStyle } from './Avatar'
+// The size presets and the entity shape live in `lib/ui/avatar.ts`, which the
+// Angular port shares (5.0 port).
+import {
+  STACK_SIZE_CONFIGS as SIZE_CONFIGS,
+  getAvatarSrc,
+  type AvatarImageSource,
+  type AvatarStackEntity,
+} from '@/lib/ui/avatar'
 
-export interface AvatarStackEntity {
-  id: string
-  name: string
-  defaultImage?: {
-    id?: string
-    filepath: string
-    url?: string | null
-  } | null
-  avatarUrl?: string | null
-}
+export type { AvatarStackEntity }
 
 export interface AvatarStackProps {
   /** Array of entities to display */
@@ -38,37 +37,6 @@ export interface AvatarStackProps {
   styleOverride?: AvatarStyle
   /** Additional CSS classes */
   className?: string
-}
-
-// Size configurations
-const SIZE_CONFIGS = {
-  sm: {
-    singleWidth: 48,
-    stackWidth: 32,
-    height: 60,
-    circularHeight: 48,
-    overlapOffset: -8,
-    textSize: 'text-sm',
-    stackTextSize: 'text-xs',
-  },
-  md: {
-    singleWidth: 64,
-    stackWidth: 40,
-    height: 80,
-    circularHeight: 64,
-    overlapOffset: -10,
-    textSize: 'text-lg',
-    stackTextSize: 'text-sm',
-  },
-  lg: {
-    singleWidth: 80,
-    stackWidth: 48,
-    height: 100,
-    circularHeight: 80,
-    overlapOffset: -12,
-    textSize: 'text-2xl',
-    stackTextSize: 'text-base',
-  },
 }
 
 export function AvatarStack({

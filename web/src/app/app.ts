@@ -7,6 +7,8 @@ import { queryKeys } from '@/lib/query/keys';
 
 import { injectCharactersList } from './data/characters-list';
 import { injectInstanceReady } from './data/instance-ready';
+import { PrimitivesGallery } from './ui/gallery/primitives-gallery';
+import { ToastRegion } from './ui/toast-region';
 
 /** The fields of a character row the shell reads. */
 interface ShellCharacter {
@@ -20,13 +22,22 @@ const byName = (rows: ShellCharacter[]) => [...rows].sort((a, b) => a.name.local
  * The shell of the Angular app (5.0 port). Phase A1: it asks the server which
  * Quilltap this is and shows the version. Phase A3: once the instance is
  * ready it lists the characters through the data layer, and the list follows
- * the realtime socket. The start-up gate (A5) and the workspace (A6) replace
+ * the realtime socket. Phase A4: it mounts the one toast region, and with
+ * `?gallery` in the address it shows the primitives gallery in place of the
+ * roll (a development page; the workspace replaces this switch and cutover
+ * deletes the gallery). The start-up gate (A5) and the workspace (A6) replace
  * its template.
  */
 @Component({
   selector: 'qt-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [PrimitivesGallery, ToastRegion],
   template: `
+    @if (gallery) {
+      @defer {
+        <qt-primitives-gallery />
+      }
+    } @else {
     <main class="qt-page-container">
       <h1 class="qt-heading-1">Quilltap</h1>
       @if (status.isPending()) {
@@ -56,9 +67,14 @@ const byName = (rows: ShellCharacter[]) => [...rows].sort((a, b) => a.name.local
         }
       </section>
     </main>
+    }
+    <qt-toast-region />
   `,
 })
 export class App {
+  /** `?gallery` in the address asks for the primitives gallery. Read once: the page is loaded with it or without. */
+  protected readonly gallery = typeof location !== 'undefined' && new URLSearchParams(location.search).has('gallery');
+
   protected readonly status = injectQuery(() => ({
     queryKey: queryKeys.system.status,
     queryFn: ({ signal }) => apiFetch<SystemStatusResponse>('/api/v1/system/status', { signal }),
