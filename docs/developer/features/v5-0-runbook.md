@@ -83,7 +83,7 @@ Stage 3 needs only V4. It may start as soon as stage 1 is done and run beside st
 | Row | What | Needs | Flags | Done |
 |---|---|---|---|---|
 | A1 | The project, serving, `QUILLTAP_UI` | V4, R0.3 | `n` | 2026-12-22, pull request 784 (a36c43548) |
-| A2 | Gates, `lanes.json`, the census | A1 | `n` | |
+| A2 | Gates, `lanes.json`, the census | A1 | `n` | 2026-12-22, pull request 787 (fbe89bdb0) |
 | A3 | Data | A1 | `n` | 2026-12-22, pull request 785 (e299f05ac) |
 | A4 | Primitives, dialogs and feedback | A2, A3 | `n` | |
 | A5 | Start-up, unlock and first run | A4 | `n` | |
@@ -240,3 +240,4 @@ Opened by R0.2. One line for every change to `components/`, `hooks/`, `lib/hooks
 - 2026-12-22: the owner accepted `DataFeedback` with no default provider until A4 supplies one.
 - 2026-12-22: the owner merged pull request 785; A3 is done. A2's session was asked to merge `main` again.
 - 2026-12-22: the coordinator's check of pull request 787 (A2) at cb7e60f5c, with `main` through A3 merged in: CI green. In a scratch worktree on the default Node (24.13.1): `npm run lint` passes in 55 s and the 149 gate tests pass. Violations planted by the coordinator were each caught: a Node built-in import, component `styles` and a `document.title` read (the source gates), an empty button (ESLint), an unnamed button and input (`lint:web`), and an undefined `qt-*` class (`check-qt-classes`, once the file is tracked: the markup gates read `git ls-files`, as they do for React). Open for the owner, from the lane's findings: what A5's third step shows while `ProviderWizard` (L25) is not ported; who owns `components/settings/model-selector.tsx` (L22 by the table, A4 by its list); and that a React fix which adds, moves or deletes a file must now also edit `web/port/lanes.json`. Put to the owner to merge.
+- 2026-12-22: the owner merged pull request 787 (fbe89bdb0); A2 is done. A4 started in a cloud session. The coordinator's call on a detail the lane table left double-booked: the model selector is A4's (several lanes need it), and A4 moves `components/settings/model-selector.tsx` to its own entry in `web/port/lanes.json`. A4 also provides `DataFeedback` with its toast service. Still open for the owner before A5: what first run's third step shows while `ProviderWizard` (L25) is not ported.
