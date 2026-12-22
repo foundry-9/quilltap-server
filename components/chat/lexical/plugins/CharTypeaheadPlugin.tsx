@@ -51,7 +51,8 @@ import {
 } from 'lexical'
 
 import { findTrigger } from '@/lib/char-insert/trigger'
-import { searchChars, findByAlias, findByCodePoint } from '@/lib/char-insert/search'
+// What a query lists and what it resolves to live in `lib/char-insert/typeahead.ts`, which the Angular editor shares (5.0 port).
+import { charMenuEntries, charMenuRow, resolveExactChar } from '@/lib/char-insert/typeahead'
 import { isInsideMathSpan } from '@/lib/char-insert/math-span'
 import type { CharEntry, CharIndex, CharProfile } from '@/lib/char-insert/types'
 import {
@@ -68,26 +69,7 @@ import { CHAR_INSERT_TAG } from '../../char-insert/insert-char'
 const MENU_LIMIT = 10
 
 function toOption(profile: CharProfile, entry: CharEntry): TypeaheadOption<CharEntry> {
-  return new TypeaheadOption<CharEntry>(
-    {
-      key: entry.char,
-      glyph: entry.char,
-      label: entry.name,
-      detail: entry.aliases[0] ? profile.ui.formatAlias(entry.aliases[0]) : undefined,
-    },
-    entry,
-  )
-}
-
-/**
- * Resolve a query to the single character the menu-free commit path should
- * insert, or null to leave the literal text alone rather than guess.
- */
-function resolveExact(profile: CharProfile, index: CharIndex, query: string): CharEntry | null {
-  const byAlias = findByAlias(index, query, { caseSensitive: profile.caseSensitiveAliases })
-  if (byAlias) return byAlias
-  if (profile.codePointQueries) return findByCodePoint(index, query)
-  return null
+  return new TypeaheadOption<CharEntry>(charMenuRow(profile, entry), entry)
 }
 
 export interface CharTypeaheadPluginProps {
@@ -158,21 +140,7 @@ export function CharTypeaheadPlugin({
   const options = useMemo(() => {
     if (!index || query === null) return []
 
-    const results = searchChars(index, query, MENU_LIMIT)
-
-    // A code-point query resolves arithmetically, so it can name a character the
-    // curation dropped. Put it first — someone who typed `→` asked for
-    // exactly one thing.
-    if (profile.codePointQueries) {
-      const direct = findByCodePoint(index, query)
-      if (direct) {
-        return [direct, ...results.filter((entry) => entry.char !== direct.char)]
-          .slice(0, MENU_LIMIT)
-          .map((entry) => toOption(profile, entry))
-      }
-    }
-
-    return results.map((entry) => toOption(profile, entry))
+    return charMenuEntries(profile, index, query, MENU_LIMIT).map((entry) => toOption(profile, entry))
   }, [index, query, profile])
 
   const menuRenderFn = useTypeaheadShell<CharEntry>({
@@ -294,7 +262,7 @@ export function CharTypeaheadPlugin({
             return null
           }
 
-          const entry = resolveExact(profile, charIndex, match.query)
+          const entry = resolveExactChar(profile, charIndex, match.query)
           if (!entry) return null
 
           return { nodeKey: current.node.getKey(), match, entry }

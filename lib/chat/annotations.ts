@@ -10,6 +10,7 @@
 import type { TemplateDelimiter, AnnotationButton, RenderingPattern, NarrationDelimiters, DelimiterAddOns, UnmarkedStyle } from '@/lib/schemas/template.types'
 import { DEFAULT_TAG_TOKEN_PATTERN } from '@/lib/schemas/template.types'
 import { escapeRegex } from '@/lib/utils/regex'
+import { delimiterToPrefixSuffix } from './delimiter-affixes'
 
 // Re-export for convenience
 export type { TemplateDelimiter, AnnotationButton }
@@ -57,26 +58,7 @@ export const MARKDOWN_FORMATS: MarkdownFormatConfig[] = [
 // DELIMITER UTILITIES
 // ============================================================================
 
-/**
- * Convert a TemplateDelimiter to prefix/suffix form for text insertion / tooltips.
- * - `wrap` → its open/close (string ⇒ same on both sides; tuple ⇒ [open, close]).
- * - `linePrefix` → { prefix: marker, suffix: '' }.
- * - `tagPrefix` → { prefix: open, suffix: close }.
- */
-export function delimiterToPrefixSuffix(delimiter: TemplateDelimiter): { prefix: string; suffix: string } {
-  switch (delimiter.kind) {
-    case 'linePrefix':
-      return { prefix: delimiter.marker, suffix: '' }
-    case 'tagPrefix':
-      return { prefix: delimiter.open, suffix: delimiter.close }
-    case 'wrap':
-    default:
-      if (typeof delimiter.delimiters === 'string') {
-        return { prefix: delimiter.delimiters, suffix: delimiter.delimiters }
-      }
-      return { prefix: delimiter.delimiters[0], suffix: delimiter.delimiters[1] }
-  }
-}
+export { delimiterToPrefixSuffix }
 
 // ============================================================================
 // ADD-ON CLASS COMPOSITION

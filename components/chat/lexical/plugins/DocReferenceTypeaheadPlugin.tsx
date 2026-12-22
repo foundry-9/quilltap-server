@@ -43,6 +43,8 @@ import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { findDocReferenceTrigger } from '@/lib/doc-references/trigger'
+// The candidate's shape and the same-query rule live in `lib/doc-references/search.ts`, which the Angular editor shares (5.0 port).
+import { isSameQueryInProgress, type DocReferenceCandidate } from '@/lib/doc-references/search'
 import { encodeDocReferenceUri } from '@/lib/chat/parse-doc-references'
 import { GuardedTypeaheadMenuPlugin } from '../typeahead/GuardedTypeaheadMenuPlugin'
 import { TypeaheadOption, useTypeaheadShell, toMenuTextMatch } from '../typeahead/useTypeaheadShell'
@@ -63,16 +65,7 @@ const EMPTY_LABEL = 'No such document upon the shelves'
 const LOADING_LABEL = 'Consulting the catalogue…'
 const ERROR_LABEL = 'The catalogue could not be reached'
 
-/** One document as `?action=search-files` returns it. */
-export interface DocReferenceCandidate {
-  mountPointId: string
-  mountPointName: string
-  fileId: string
-  linkId: string
-  fileName: string
-  relativePath: string
-  uri: string
-}
+export type { DocReferenceCandidate }
 
 interface SearchFilesResponse {
   results?: DocReferenceCandidate[]
@@ -90,14 +83,6 @@ function useDebouncedQuery(value: string | null, delayMs: number): string | null
     return () => clearTimeout(timer)
   }, [value, delayMs])
   return value === null ? null : debounced
-}
-
-/** Whether one search term narrows or widens the other — the same query, still being typed. */
-function isSameQueryInProgress(previous: unknown, current: string): boolean {
-  if (typeof previous !== 'string' || previous.length === 0 || current.length === 0) return false
-  const a = previous.toLowerCase()
-  const b = current.toLowerCase()
-  return a.startsWith(b) || b.startsWith(a)
 }
 
 /**

@@ -16,41 +16,12 @@
 
 import type { TextMatchTransformer } from '@lexical/markdown'
 
-import {
-  DOC_REFERENCE_PATTERN_SOURCE,
-  formatDocReference,
-  unescapeDocReferenceDisplay,
-} from '@/lib/chat/parse-doc-references'
-import {
-  $createDocumentReferenceNode,
-  $isDocumentReferenceNode,
+import { createDocReferenceTransformer } from '@/lib/editor/lexical/doc-reference'
+import { $createDocumentReferenceNode, DocumentReferenceNode } from '../nodes/DocumentReferenceNode'
+
+// The transformer itself lives in `lib/editor/lexical/doc-reference.ts`, where
+// the Angular editor's Markdown codec binds it to its own node (5.0 port, A7).
+export const DOC_REFERENCE_TRANSFORMER: TextMatchTransformer = createDocReferenceTransformer(
   DocumentReferenceNode,
-} from '../nodes/DocumentReferenceNode'
-
-export const DOC_REFERENCE_TRANSFORMER: TextMatchTransformer = {
-  dependencies: [DocumentReferenceNode],
-  type: 'text-match',
-
-  export: (node) => {
-    if (!$isDocumentReferenceNode(node)) return null
-    return formatDocReference({ uri: node.getUri(), displayName: node.getDisplayName() })
-  },
-
-  importRegExp: new RegExp(DOC_REFERENCE_PATTERN_SOURCE),
-  // Typed out by hand (or pasted a character at a time), the closing `)`
-  // turns the text into a chip.
-  regExp: new RegExp(`${DOC_REFERENCE_PATTERN_SOURCE}$`),
-  trigger: ')',
-
-  replace: (textNode, match) => {
-    const reference = $createDocumentReferenceNode({
-      // Markdown carries the address and the name; the store id and path are
-      // only known to a chip made from the menu.
-      mountPointId: '',
-      path: '',
-      uri: match[2],
-      displayName: unescapeDocReferenceDisplay(match[1]),
-    })
-    textNode.replace(reference)
-  },
-}
+  $createDocumentReferenceNode,
+)

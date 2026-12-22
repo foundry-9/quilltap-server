@@ -16,7 +16,7 @@
  * @module lib/keyboard/touch-return
  */
 
-import type { PersistentStateCodec } from '@/hooks/usePersistentState'
+import type { PersistentStateCodec } from '@/lib/ui/persistent-state'
 
 /** What a plain Return does in chat mode on a touch keyboard. */
 export type TouchReturn = 'newline' | 'send'

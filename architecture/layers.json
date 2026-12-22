@@ -139,6 +139,7 @@
       "chat-utils.ts",
       "clipboard-utils.ts",
       "download-utils.ts",
+      "editor",
       "hooks",
       "keyboard",
       "library",

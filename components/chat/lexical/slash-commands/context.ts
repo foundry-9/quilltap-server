@@ -14,30 +14,8 @@ import { requestRngPendingResult, type RngPendingResult, type RngRequestArgs } f
 import { showErrorToast } from '@/lib/toast'
 import { getErrorMessage } from '@/lib/error-utils'
 
-/** A custom tool as the slash menu names it to the dialog or the run route. */
-export interface SlashCustomToolRef {
-  name: string
-  asCharacterId: string | null
-}
-
-export interface SlashCommandContext {
-  chatId: string
-  /**
-   * What the composer wired. `tool`, `pascal` and `roll` are derived from the
-   * dialog openers below and need not appear here.
-   */
-  actions: Partial<Record<ComposerAction, () => void>>
-  /** Open Run Tool — on a tool's form when given an id. */
-  openRunTool: (toolId?: string) => void
-  /** Open Pascal's table — on a tool's form when given one. */
-  openCustomTool: (initial?: SlashCustomToolRef) => void
-  /** Run a built-in tool that declares no parameters, at once. */
-  runBuiltInNow: (toolId: string) => Promise<void>
-  /** Run a custom tool that declares no parameters, at once. */
-  runCustomNow: (tool: SlashCustomToolRef) => Promise<void>
-  /** Whether the chat resolves a Pascal roster (`/pascal` is listed only then). */
-  customToolsAvailable: boolean
-}
+// The contract itself lives in `lib/editor/slash-command-host.ts`, which the Angular editor shares (5.0 port).
+export type { SlashCommandContext, SlashCustomToolRef } from '@/lib/editor/slash-command-host'
 
 const QUICK_ROLLS: Record<'d6' | 'd20' | 'coin' | 'bottle', RngRequestArgs> = {
   d6: { type: 6, rolls: 1 },

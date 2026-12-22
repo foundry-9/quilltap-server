@@ -38,7 +38,6 @@ import {
 } from 'lexical'
 
 import { Icon } from '@/components/ui/icon'
-import type { IconName } from '@/components/ui/icon'
 import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
@@ -53,6 +52,8 @@ import {
 import { TypeaheadOption, useTypeaheadShell, toMenuTextMatch } from '../typeahead/useTypeaheadShell'
 import { $textBeforeCursor, $isGluedToPreviousRun } from '../typeahead/trigger-context'
 import type { SlashCommandContext } from '../slash-commands/context'
+// What a picked command does, its icon and the actions on offer live in `lib/editor/slash-command-host.ts`, which the Angular editor shares (5.0 port).
+import { dispatchSlashCommand, slashActionsOnOffer, slashCommandIcon } from '@/lib/editor/slash-command-host'
 import type { ToolListResponse } from '@/lib/api/contract/responses/tools'
 
 /** Rows for a typed query; a bare `/` lists everything and the menu scrolls. */
@@ -69,54 +70,12 @@ const LISTBOX_ID = 'slash-command-listbox'
 const EMPTY_LABEL = 'No such command'
 const LOADING_LABEL = 'Consulting the tool room…'
 
-/** Actions derived from the dialog openers rather than the composer's handler map. */
-const DIALOG_ACTIONS: ReadonlySet<ComposerAction> = new Set(['tool', 'roll', 'pascal'])
-
-const ACTION_ICONS: Partial<Record<ComposerAction, IconName>> = {
-  attach: 'paperclip',
-  library: 'file-plus',
-  image: 'camera',
-  announce: 'megaphone',
-  mail: 'mail',
-  inform: 'info',
-  deus: 'deus-ex-machina',
-  tool: 'wrench',
-  pascal: 'wand',
-}
-
 function glyphFor(command: SlashCommand): JSX.Element {
-  let name: IconName = 'dice'
-  if (command.payload.kind === 'builtin-tool') name = 'wrench'
-  else if (command.payload.kind === 'custom-tool') name = 'wand'
-  else name = ACTION_ICONS[command.payload.action] ?? 'dice'
-  return <Icon name={name} className="w-4 h-4" />
+  return <Icon name={slashCommandIcon(command)} className="w-4 h-4" />
 }
 
 interface CustomToolsResponse {
   tools?: SlashCustomToolSource[]
-}
-
-/** Run a picked command against the composer's handlers. */
-function dispatchSlashCommand(command: SlashCommand, context: SlashCommandContext): void {
-  const { payload } = command
-  switch (payload.kind) {
-    case 'action':
-      if (payload.action === 'tool') context.openRunTool()
-      else if (payload.action === 'roll') context.openRunTool('rng')
-      else if (payload.action === 'pascal') context.openCustomTool()
-      else context.actions[payload.action]?.()
-      return
-    case 'builtin-tool':
-      if (command.needsDialog) context.openRunTool(payload.toolId)
-      else void context.runBuiltInNow(payload.toolId)
-      return
-    case 'custom-tool': {
-      const tool = { name: payload.name, asCharacterId: payload.asCharacterId }
-      if (command.needsDialog) context.openCustomTool(tool)
-      else void context.runCustomNow(tool)
-      return
-    }
-  }
 }
 
 /**
@@ -189,12 +148,8 @@ function SlashCommandMenu({ context }: Readonly<SlashCommandPluginProps>): JSX.E
   const actionKeys = Object.keys(context.actions).join('|')
   const commands = useMemo(() => {
     const wired = (actionKeys ? actionKeys.split('|') : []) as ComposerAction[]
-    const actions = new Set<ComposerAction>(wired.filter((action) => !DIALOG_ACTIONS.has(action)))
-    actions.add('tool')
-    actions.add('roll')
-    if (customToolsAvailable) actions.add('pascal')
     return buildSlashCommands({
-      actions,
+      actions: slashActionsOnOffer(wired, customToolsAvailable),
       builtInTools: builtInQuery.data?.tools ?? [],
       customTools: customToolsAvailable ? customQuery.data?.tools ?? [] : [],
     })

@@ -22,8 +22,8 @@ export const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'
 
 /** One finding a file of audits knows about and has not fixed. */
 export interface KnownFinding {
-  /** The state it is found in: the label the audit is given. */
-  state: string;
+  /** The state it is found in: the label the audit is given, or a pattern for a finding that shows in several. */
+  state: string | RegExp;
   /** The UI it is found on, or 'both'. */
   ui: Ui | 'both';
   /** axe's rule id (`color-contrast`). */
@@ -40,6 +40,8 @@ interface Violation {
   target: string;
   help: string;
   html: string;
+  /** axe's own account of the failure (the contrast ratio and colours, say). */
+  why: string;
 }
 
 const axeSource = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
@@ -66,7 +68,7 @@ async function violationsOn(page: Page): Promise<Violation[]> {
   await page.evaluate(`if (!globalThis.axe) { ${axeSource} }`);
   const results = await page.evaluate(
     (tags) =>
-      (globalThis as unknown as { axe: { run: (context: Document, options: unknown) => Promise<{ violations: Array<{ id: string; impact: string | null; help: string; nodes: Array<{ target: unknown[]; html: string }> }> }> } }).axe.run(
+      (globalThis as unknown as { axe: { run: (context: Document, options: unknown) => Promise<{ violations: Array<{ id: string; impact: string | null; help: string; nodes: Array<{ target: unknown[]; html: string; failureSummary?: string }> }> }> } }).axe.run(
         document,
         { runOnly: { type: 'tag', values: tags } },
       ),
@@ -79,6 +81,7 @@ async function violationsOn(page: Page): Promise<Violation[]> {
       target: node.target.map(String).join(' '),
       help: violation.help,
       html: node.html.replace(/\s+/g, ' ').slice(0, 300),
+      why: (node.failureSummary ?? '').replace(/\s+/g, ' ').slice(0, 400),
     })),
   );
 }
@@ -90,14 +93,14 @@ async function violationsOn(page: Page): Promise<Violation[]> {
 export async function audit(page: Page, ui: Ui, state: string, known: readonly KnownFinding[] = []): Promise<void> {
   await settled(page);
   const found = await violationsOn(page);
-  const rows = known.filter((row) => row.state === state && (row.ui === 'both' || row.ui === ui));
+  const rows = known.filter((row) => (typeof row.state === 'string' ? row.state === state : row.state.test(state)) && (row.ui === 'both' || row.ui === ui));
   const covers = (row: KnownFinding, violation: Violation) => row.rule === violation.rule && row.target.test(violation.target);
 
   const fresh = found.filter((violation) => !rows.some((row) => covers(row, violation)));
   const stale = rows.filter((row) => !found.some((violation) => covers(row, violation)));
 
   expect(
-    fresh.map((violation) => `${violation.rule} [${violation.impact}] ${violation.target}: ${violation.help} ${violation.html}`),
+    fresh.map((violation) => `${violation.rule} [${violation.impact}] ${violation.target}: ${violation.help} ${violation.html} ${violation.why}`),
     `axe, ${state} (${ui}): violations no row of the known-findings table covers`,
   ).toEqual([]);
   expect(

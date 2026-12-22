@@ -163,7 +163,7 @@ test('the character list passes axe', async ({ page, ui }) => {
 });
 ```
 
-`audit` waits for animations to finish, then fails on any violation the file's `KNOWN` table does not list, **and** on a row of the table it no longer finds (so a fix is red until its row is deleted). A row names the state, the UI (`'react'`, `'angular'` or `'both'`), the axe rule, a pattern for the element, and the reason it is still there. Audit each state that looks different: at rest, each menu and dialog open, an error showing, a narrow window. A new finding is fixed, or reported; it goes in `KNOWN` only with a reason and an owner.
+`audit` waits for animations to finish, then fails (printing axe's own account of each failure, such as the contrast ratio and colours) on any violation the file's `KNOWN` table does not list, **and** on a row of the table it no longer finds (so a fix is red until its row is deleted). A row names the state (its label, or a pattern for a finding that shows in several states), the UI (`'react'`, `'angular'` or `'both'`), the axe rule, a pattern for the element, and the reason it is still there. Audit each state that looks different: at rest, each menu and dialog open, an error showing, a narrow window. A new finding is fixed, or reported; it goes in `KNOWN` only with a reason and an owner.
 
 The audits of `foundation/` cover start-up, the workspace shell and (Angular only) the development gallery.
 

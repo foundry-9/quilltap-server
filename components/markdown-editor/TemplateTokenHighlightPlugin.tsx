@@ -14,70 +14,23 @@
  * mounted editor contributes its own ranges to a shared pool and removes them
  * on unmount. Where the API is absent the plugin does nothing.
  *
+ * The matcher, the scan of a root's text nodes and the pool know nothing of
+ * Lexical: they live in `lib/editor/template-token-highlight.ts`, which the
+ * Angular editor's plugin paints through as well.
+ *
  * @module components/markdown-editor/TemplateTokenHighlightPlugin
  */
 
 import { useEffect, useId } from 'react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 
-type Kind = 'char' | 'user'
-
-const HIGHLIGHT_NAMES: Record<Kind, string> = {
-  char: 'qt-template-char',
-  user: 'qt-template-user',
-}
-
-/** Ranges contributed by each mounted editor, keyed by its instance id. */
-const pool = new Map<string, Record<Kind, Range[]>>()
-
-interface HighlightRegistry {
-  set(name: string, highlight: unknown): void
-  delete(name: string): void
-}
-
-function registry(): { highlights: HighlightRegistry; Highlight: new (...ranges: Range[]) => unknown } | null {
-  if (typeof window === 'undefined') return null
-  const css = (window as unknown as { CSS?: { highlights?: HighlightRegistry } }).CSS
-  const Highlight = (window as unknown as { Highlight?: new (...ranges: Range[]) => unknown }).Highlight
-  if (!css?.highlights || !Highlight) return null
-  return { highlights: css.highlights, Highlight }
-}
-
-function repaint(): void {
-  const reg = registry()
-  if (!reg) return
-  for (const kind of ['char', 'user'] as const) {
-    const ranges = [...pool.values()].flatMap((entry) => entry[kind])
-    if (ranges.length === 0) reg.highlights.delete(HIGHLIGHT_NAMES[kind])
-    else reg.highlights.set(HIGHLIGHT_NAMES[kind], new reg.Highlight(...ranges))
-  }
-}
-
-function escapeRegex(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-/** Build the matcher once per name pair: tokens always, names when given. */
-function buildMatcher(characterName?: string | null, userName?: string | null): {
-  regex: RegExp
-  kindOf: (match: string) => Kind
-} {
-  const parts = ['\\{\\{char\\}\\}', '\\{\\{user\\}\\}']
-  const charName = characterName?.trim()
-  const partnerName = userName?.trim()
-  if (charName) parts.push(escapeRegex(charName))
-  if (partnerName && partnerName.toLowerCase() !== charName?.toLowerCase()) parts.push(escapeRegex(partnerName))
-  const regex = new RegExp(parts.join('|'), 'gi')
-  return {
-    regex,
-    kindOf: (match) => {
-      const lower = match.toLowerCase()
-      if (lower === '{{char}}') return 'char'
-      if (lower === '{{user}}') return 'user'
-      return charName && lower === charName.toLowerCase() ? 'char' : 'user'
-    },
-  }
-}
+import {
+  buildMatcher,
+  findTemplateTokenRanges,
+  pool,
+  registry,
+  repaint,
+} from '@/lib/editor/template-token-highlight'
 
 export interface TemplateTokenHighlightPluginProps {
   /** The character's own name — a candidate for `{{char}}`. */
@@ -92,27 +45,12 @@ export function TemplateTokenHighlightPlugin({ characterName, userName }: Templa
 
   useEffect(() => {
     if (!registry()) return
-    const { regex, kindOf } = buildMatcher(characterName, userName)
+    const matcher = buildMatcher(characterName, userName)
     let frame: number | null = null
 
     const scan = () => {
       frame = null
-      const root = editor.getRootElement()
-      const found: Record<Kind, Range[]> = { char: [], user: [] }
-      if (root) {
-        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-          const text = node.textContent ?? ''
-          regex.lastIndex = 0
-          for (let m = regex.exec(text); m; m = regex.exec(text)) {
-            const range = document.createRange()
-            range.setStart(node, m.index)
-            range.setEnd(node, m.index + m[0].length)
-            found[kindOf(m[0])].push(range)
-          }
-        }
-      }
-      pool.set(instanceId, found)
+      pool.set(instanceId, findTemplateTokenRanges(editor.getRootElement(), matcher))
       repaint()
     }
 

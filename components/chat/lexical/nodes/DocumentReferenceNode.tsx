@@ -24,46 +24,27 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import type { JSX } from 'react'
-import {
-  $applyNodeReplacement,
-  DecoratorNode,
-  type EditorConfig,
-  type LexicalNode,
-  type NodeKey,
-  type SerializedLexicalNode,
-  type SerializedPartial,
-  type Spread,
-} from 'lexical'
+import { $applyNodeReplacement, type LexicalNode, type NodeKey, type SerializedPartial } from 'lexical'
 import { useLexicalNodeSelection } from '@lexical/react/useLexicalNodeSelection'
 
 import { Icon } from '@/components/ui/icon'
 import { useQtapLink, type QtapTargetResolution } from '@/components/qtap/QtapLinkContext'
 import { useWorkspaceTabId } from '@/components/workspace/workspace-tab-context'
 import { parseQtapUri, type QtapUriParts } from '@/lib/doc-edit/qtap-uri'
-import { formatDocReference, normalizeDocReferenceDisplay } from '@/lib/chat/parse-doc-references'
+import {
+  DocumentReferenceDataNode,
+  normalizedDocReferencePayload,
+  type DocumentReferencePayload,
+  type SerializedDocumentReferenceNode,
+} from '@/lib/editor/lexical/doc-reference'
 
-export interface DocumentReferencePayload {
-  /** The store the document was in when the chip was made; '' when read back from Markdown. */
-  mountPointId: string
-  /** The document's path in that store; '' when read back from Markdown. */
-  path: string
-  /** The `qtap://` address — the reference itself. */
-  uri: string
-  /** The path as the operator saw it. */
-  displayName: string
-}
+// The node's data, JSON and Markdown form live in
+// `lib/editor/lexical/doc-reference.ts`, where the Angular editor's Markdown
+// codec holds the same node without a view (5.0 port, A7). This class adds the
+// chip.
+export type { DocumentReferencePayload, SerializedDocumentReferenceNode }
 
-export type SerializedDocumentReferenceNode = Spread<
-  DocumentReferencePayload & { type: 'doc-ref'; version: 1 },
-  SerializedLexicalNode
->
-
-export class DocumentReferenceNode extends DecoratorNode<JSX.Element> {
-  __mountPointId: string
-  __path: string
-  __uri: string
-  __displayName: string
-
+export class DocumentReferenceNode extends DocumentReferenceDataNode<JSX.Element> {
   static getType(): string {
     return 'doc-ref'
   }
@@ -92,63 +73,7 @@ export class DocumentReferenceNode extends DecoratorNode<JSX.Element> {
   }
 
   constructor(payload: DocumentReferencePayload, key?: NodeKey) {
-    super(key)
-    this.__mountPointId = payload.mountPointId
-    this.__path = payload.path
-    this.__uri = payload.uri
-    this.__displayName = payload.displayName
-  }
-
-  exportJSON(): SerializedDocumentReferenceNode {
-    return {
-      ...super.exportJSON(),
-      type: 'doc-ref',
-      version: 1,
-      mountPointId: this.__mountPointId,
-      path: this.__path,
-      uri: this.__uri,
-      displayName: this.__displayName,
-    }
-  }
-
-  getUri(): string {
-    return this.getLatest().__uri
-  }
-
-  getDisplayName(): string {
-    return this.getLatest().__displayName
-  }
-
-  getMountPointId(): string {
-    return this.getLatest().__mountPointId
-  }
-
-  getPath(): string {
-    return this.getLatest().__path
-  }
-
-  /** The Markdown form — what a copy, a draft and a sent message all carry. */
-  getTextContent(): string {
-    const latest = this.getLatest()
-    return formatDocReference({ uri: latest.__uri, displayName: latest.__displayName })
-  }
-
-  createDOM(_config: EditorConfig): HTMLElement {
-    const span = document.createElement('span')
-    span.className = 'qt-doc-ref'
-    return span
-  }
-
-  updateDOM(): false {
-    return false
-  }
-
-  isInline(): true {
-    return true
-  }
-
-  isKeyboardSelectable(): boolean {
-    return true
+    super(payload, key)
   }
 
   decorate(): JSX.Element {
@@ -158,10 +83,7 @@ export class DocumentReferenceNode extends DecoratorNode<JSX.Element> {
 
 export function $createDocumentReferenceNode(payload: DocumentReferencePayload): DocumentReferenceNode {
   return $applyNodeReplacement(
-    new DocumentReferenceNode({
-      ...payload,
-      displayName: normalizeDocReferenceDisplay(payload.displayName, payload.uri),
-    }),
+    new DocumentReferenceNode(normalizedDocReferencePayload(payload)),
   )
 }
 
