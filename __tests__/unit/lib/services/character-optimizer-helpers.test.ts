@@ -19,6 +19,7 @@ import {
   buildSourceContext,
   SUGGESTION_SCHEMA_PREAMBLE,
 } from '@/lib/services/character-optimizer.service'
+import { PHYSICAL_PROMPT_LIMITS } from '@/lib/characters/physical-description-limits'
 import {
   TRUST_SAFEGUARDS_DIRECTION,
   COMPANION_TRUST_DISPOSITION,
@@ -643,3 +644,11 @@ describe('the character kind in the Optimizer', () => {
   })
 })
 
+describe('physical-description limits', () => {
+  it('states every image prompt limit to the model', () => {
+    const prompt = getPhysicalDescriptionSuggestionPrompt({ behavioralPatterns: [], summary: '' }, null)
+    for (const [field, limit] of Object.entries(PHYSICAL_PROMPT_LIMITS)) {
+      expect(prompt).toMatch(new RegExp(`- ${field} — .*maximum ${limit} characters`))
+    }
+  })
+})

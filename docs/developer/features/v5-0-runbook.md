@@ -195,6 +195,7 @@ Opened by R0.2. One line for every change to `components/`, `hooks/`, `lib/hooks
 
 | Date | Commit | Files | What | Lane | Carried |
 |---|---|---|---|---|---|
+| 2026-12-22 | fix: character refinement keeps image prompts within their limits | `components/characters/optimizer/components/SuggestionCard.tsx` | Edit & Accept on an image prompt shows a character count and cannot be accepted over the field's limit (`suggestionTextLimit`) | L12 |  |
 
 ## 10. Log
 
