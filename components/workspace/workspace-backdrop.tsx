@@ -32,11 +32,7 @@ import {
 import { useWorkspace } from '@/components/providers/workspace-provider'
 import { useWorkspaceTabId } from '@/components/workspace/workspace-tab-context'
 import { useNarrowLayout } from '@/hooks/useNarrowLayout'
-
-interface BackdropEntry {
-  url: string
-  isSalon: boolean
-}
+import { arbitrateBackdrop, type BackdropEntry } from '@/lib/workspace/backdrop'
 
 interface BackdropRegistryValue {
   entries: Record<string, BackdropEntry>
@@ -106,30 +102,7 @@ export function WorkspaceBackdrop() {
   const entries = reg?.entries ?? {}
   const narrow = useNarrowLayout()
 
-  // Narrow, a split shows one pane at a time, so the backdrop is unsplit.
-  const split = state.panes.right != null && !narrow
-  const leftActive = state.panes.left.activeTabId
-  const rightActive = state.panes.right?.activeTabId ?? null
-  const leftBg = leftActive ? entries[leftActive] : undefined
-  const rightBg = rightActive ? entries[rightActive] : undefined
-
-  // A conversation (Salon) with a background always wins, full-screen; prefer
-  // the focused pane when both panes are Salons-with-backgrounds.
-  const order = state.focusedPane === 'right' ? [rightBg, leftBg] : [leftBg, rightBg]
-  const salonWin = order.find((b) => b?.isSalon && b.url)
-
-  let fullUrl: string | null = null // unmasked, fills the screen
-  let leftUrl: string | null = null // split: dominates the left, fades at the divider
-  let rightUrl: string | null = null // split: dominates the right, fades at the divider
-
-  if (salonWin) {
-    fullUrl = salonWin.url
-  } else if (!split) {
-    fullUrl = (state.panes.right && state.focusedPane === 'right' ? rightBg : leftBg)?.url ?? null
-  } else {
-    leftUrl = leftBg?.url ?? null
-    rightUrl = rightBg?.url ?? null
-  }
+  const { fullUrl, leftUrl, rightUrl } = arbitrateBackdrop(state, entries, narrow)
 
   if (!fullUrl && !leftUrl && !rightUrl) return null
 

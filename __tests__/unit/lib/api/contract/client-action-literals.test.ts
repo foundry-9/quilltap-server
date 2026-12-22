@@ -56,6 +56,8 @@ const TEMPLATE_SITES: Record<string, Array<{ route: ApiPath; actions: string[] }
   'components/tools/tasks-queue/hooks/useTasksQueue.ts': [{ route: '/api/v1/system/tools', actions: ['tasks-queue-start', 'tasks-queue-stop'] }],
   'hooks/useChatMentions.ts': [{ route: '/api/v1/chats/[id]', actions: ['absent-mentions', 'atlas-mentions'] }],
   'hooks/useAutonomousRoomAction.ts': [{ route: '/api/v1/chats/[id]/autonomous-room', actions: ['start', 'pause', 'stop', 'resume'] }],
+  'web/src/app/workspace/autonomous-room-badges.ts': [{ route: '/api/v1/chats/[id]/autonomous-room', actions: ['start', 'pause', 'stop', 'resume'] }],
+  'web/src/app/workspace/tasks-queue/tasks-queue.ts': [{ route: '/api/v1/system/tools', actions: ['tasks-queue-start', 'tasks-queue-stop'] }],
   'lib/hooks/use-atlas.ts': [{ route: '/api/v1/atlas', actions: ['move-to-tier', 'copy-to-tier'] }],
   'lib/hooks/use-inventory.ts': [
     { route: '/api/v1/inventory', actions: ['move-to-tier', 'copy-to-tier'] },

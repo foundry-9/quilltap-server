@@ -24,6 +24,9 @@
  */
 
 import { useCallback, useState, type KeyboardEvent, type RefObject } from 'react'
+import { searchOptionId } from '@/lib/ui/search'
+
+export { searchOptionId }
 
 export interface ResultNavigationOptions {
   /** The element holding every option (the listbox). */
@@ -58,14 +61,6 @@ export interface ResultNavigation {
   }
   /** Call from the input's key handler; true when the key was handled. */
   onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => boolean
-}
-
-/**
- * A stable DOM id for an option: the listbox's id plus the parts that name
- * the row, with anything an id should not hold replaced.
- */
-export function searchOptionId(listboxId: string, ...parts: string[]): string {
-  return [listboxId, ...parts].join('-').replace(/[^A-Za-z0-9_:-]/g, '_')
 }
 
 export function useResultNavigation({

@@ -93,7 +93,8 @@ export class DialogFocus {
 
   /** The Tab trap. */
   protected onKeydown(event: KeyboardEvent): void {
-    if (event.key !== 'Tab') return;
+    // A surface that stays mounted (the rail's drawer) traps Tab only while open.
+    if (!this.open || event.key !== 'Tab') return;
     const dialog = this.host;
 
     const focusable = dialog.querySelectorAll<HTMLElement>(DIALOG_FOCUSABLE);

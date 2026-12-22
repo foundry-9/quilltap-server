@@ -30,36 +30,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useWorkspace } from '@/components/providers/workspace-provider'
-import { useNewChatModalOptional, type NewChatModalOptions } from '@/components/providers/new-chat-provider'
-import { requestMessageReveal } from '@/lib/chat/message-navigation'
-import { focusedActiveTab, tabIdentity } from '@/lib/workspace/workspace-reducer'
-import type { DocumentStandaloneTabPayload, WorkspaceTab } from '@/lib/workspace/types'
+import { useNewChatModalOptional } from '@/components/providers/new-chat-provider'
+import { focusedActiveTab } from '@/lib/workspace/workspace-reducer'
 import {
+  TRAVERSAL_MARK_MAX_AGE_MS,
   WORKSPACE_PATH,
-  findStandaloneDocumentTab,
+  currentWorkspaceAddress as currentAddress,
+  documentLoadedByTraversal,
   parseWorkspaceIntent,
   workspaceAddressFor,
-  type NewChatIntentPayload,
-  type WorkspaceIntent,
 } from '@/lib/navigation/workspace-address'
-
-/** How long a Back/Forward mark waits for the router to commit its URL. */
-const TRAVERSAL_MARK_MAX_AGE_MS = 2000
-
-/** The current address, as the writer compares it. */
-function currentAddress(): string {
-  return window.location.pathname + window.location.search
-}
-
-/**
- * Whether this document was itself loaded by Back or Forward at the address
- * it shows now (not a later in-app navigation back to the workspace).
- */
-function documentLoadedByTraversal(): boolean {
-  if (typeof performance === 'undefined' || typeof performance.getEntriesByType !== 'function') return false
-  const entry = performance.getEntriesByType('navigation')[0] as (PerformanceEntry & { type?: string }) | undefined
-  return entry?.type === 'back_forward' && entry.name === window.location.href
-}
+import { applyWorkspaceIntent } from '@/lib/ui/workspace-navigation'
 
 export function WorkspaceAddress() {
   const { state, hydrated, openTab } = useWorkspace()
@@ -154,7 +135,7 @@ export function WorkspaceAddress() {
     if (!isTraversal) {
       const intent = parseWorkspaceIntent(new URLSearchParams(window.location.search))
       if (intent) {
-        applyIntent(intent, stateRef.current.tabs, openTab, openNewChat)
+        applyWorkspaceIntent(intent, stateRef.current.tabs, openTab, openNewChat)
       }
     }
     // Canonicalise on the next render, once the intent's tab changes are in.
@@ -187,58 +168,4 @@ export function WorkspaceAddress() {
   }, [hydrated, state, canonTick])
 
   return null
-}
-
-/** Open or focus what an intent names. */
-function applyIntent(
-  intent: WorkspaceIntent,
-  tabs: Record<string, WorkspaceTab>,
-  openTab: ReturnType<typeof useWorkspace>['openTab'],
-  openNewChat: ((options: NewChatModalOptions) => void) | undefined,
-): void {
-  if (intent.kind === 'new-chat') {
-    openNewChat?.(intent.payload as NewChatIntentPayload)
-    return
-  }
-
-  const { kind, payload, extras } = intent
-  const chatId = (payload as { chatId?: string } | undefined)?.chatId
-
-  switch (kind) {
-    case 'terminal': {
-      // A terminal tab is a portal fed by its Salon view: open (and mount)
-      // the conversation first, then the terminal as its child tab.
-      const salonTabId = openTab('salon', { chatId })
-      openTab('terminal', payload, { parentTabId: salonTabId })
-      return
-    }
-    case 'document': {
-      // Focus the document tab if it is open (keeping its cached title);
-      // otherwise open its conversation, which reopens its documents itself.
-      const identity = tabIdentity({ kind, payload })
-      const existing = Object.values(tabs).find((t) => tabIdentity(t) === identity)
-      if (existing) openTab(kind, existing.payload)
-      else openTab('salon', { chatId })
-      return
-    }
-    case 'document-standalone': {
-      const existing = findStandaloneDocumentTab(tabs, payload as DocumentStandaloneTabPayload)
-      openTab(kind, existing ? existing.payload : payload)
-      return
-    }
-    default:
-      openTab(kind, payload)
-  }
-
-  // The character page's `?action=chat` deep link also pops the New Chat
-  // modal with the character preselected.
-  const characterId = (payload as { characterId?: string } | undefined)?.characterId
-  if (kind === 'character' && characterId && extras.action === 'chat') {
-    openNewChat?.({ characterId })
-  }
-  // `/salon/<id>?msg=<messageId>` (a Message search result) arrives through
-  // the old-route redirect: scroll that chat to it.
-  if (kind === 'salon' && chatId && extras.msg) {
-    requestMessageReveal(chatId, extras.msg)
-  }
 }
