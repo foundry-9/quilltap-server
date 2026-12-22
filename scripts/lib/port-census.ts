@@ -242,7 +242,7 @@ function pieces(raw: string): string[] {
 
 /**
  * The words an expression can put on the screen: its string literals, through
- * `a ? b : c`, `a && b`, `a || b`, `a ?? b`, `a + b`, parentheses, arrays and
+ * `a ? b : c`, the right of `a && b`, `a || b`, `a ?? b`, `a + b`, parentheses, arrays and
  * the string properties of an object literal, but not through a call (the
  * arguments of `formatCount(n, 'chat')` are not shown as they stand).
  */
@@ -253,8 +253,11 @@ function shownLiterals(node: ts.Node, out: string[] = []): string[] {
     shownLiterals(node.whenTrue, out)
     shownLiterals(node.whenFalse, out)
   } else if (ts.isBinaryExpression(node)) {
-    shownLiterals(node.left, out)
-    shownLiterals(node.right, out)
+    // `a === 'draft'` shows nothing, and the left of `a && b` is only its condition.
+    const operator = node.operatorToken.kind
+    const either = operator === ts.SyntaxKind.PlusToken || operator === ts.SyntaxKind.BarBarToken || operator === ts.SyntaxKind.QuestionQuestionToken
+    if (either) shownLiterals(node.left, out)
+    if (either || operator === ts.SyntaxKind.AmpersandAmpersandToken) shownLiterals(node.right, out)
   } else if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node) || ts.isSatisfiesExpression(node)) {
     shownLiterals(node.expression, out)
   } else if (ts.isArrayLiteralExpression(node)) {

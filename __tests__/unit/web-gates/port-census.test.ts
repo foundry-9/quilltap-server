@@ -244,6 +244,14 @@ describe('extractor 4: visible strings', () => {
     )
   })
 
+  it('does not read the operand of a comparison, or the condition of an &&', () => {
+    const file: SourceText = {
+      path: 'components/ledger/Mode.tsx',
+      text: "export const Mode = ({ mode, note }: { mode: string; note?: string }) => <p>{mode === 'draft' && 'Unsaved draft'}{note || 'No note yet'}</p>",
+    }
+    expect(items(extractStrings(file))).toEqual(['No note yet', 'Unsaved draft'])
+  })
+
   it('collapses white space and drops what has no letter', () => {
     expect(normaliseString('  Ledger \n   of accounts ')).toBe('Ledger of accounts')
     expect(normaliseString(' : ')).toBeNull()
