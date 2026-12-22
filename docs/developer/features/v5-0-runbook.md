@@ -88,7 +88,7 @@ Stage 3 needs only V4. It may start as soon as stage 1 is done and run beside st
 | A4 | Primitives, dialogs and feedback | A2, A3 | `n` | 2026-12-22, pull request 788 (e6cdda3ec) |
 | A5 | Start-up, unlock and first run | A4 | `n` | 2026-12-22, pull request 789 (77f7600f2) |
 | A6 | The workspace shell | A4 | `n` | 2026-12-22, pull request 790 (8fea1784e) |
-| A7 | The editor and Markdown | A4 | `!` | |
+| A7 | The editor and Markdown | A4 | `!` | 2026-12-22, pull request 791 (b6cf2755d) |
 | A8 | The end-to-end harness | A5, A6 | `n` | |
 
 A5 and A6 are flagged `n` because nothing a user sees changes while `QUILLTAP_UI` defaults to `react`.
@@ -291,3 +291,4 @@ Opened by R0.2. One line for every change to `components/`, `hooks/`, `lib/hooks
 - 2026-12-22: A8 proposed as a cloud session card for the owner to start (a session cannot be started on a turn another session's message began). The shell's five accessibility fixes are made in both UIs in the working tree: `npx tsc`, `npm run typecheck:tests`, `npm run lint`, `npm run test:web` (1,818 tests) and 345 component Jest suites pass; the jsdom axe spec lost its two rows; the browser run was not repeated. Waiting for the owner's word to commit, and for a decision on A7's third round.
 - 2026-12-22: the owner said to commit the shell's accessibility fixes (e2f2181d8, pushed, version 5.0.0-dev.60) and approved a third round for A7. A7's session was sent the second review's findings case by case, the private one included by message only, with a request to widen the action pin and to merge `main`.
 - 2026-12-22: the owner started A8 as a cloud session (branch `claude/v5-a8-e2e`, cut from `main` at or after e2f2181d8).
+- 2026-12-22: the owner merged pull request 791 (b6cf2755d) on A7's third-round report, before the coordinator's third check and second review had run; A7 is recorded as done. The check runs on `main` after the fact (the gate, and a fresh reviewer on the third round's changes); anything it finds is fixed as a follow-up. A8's session reported pull request 792 green (head 30a28b3f8) and was asked to merge `main` with A7 in it; its declared L25 step in the first-run spec is accepted.
