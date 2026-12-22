@@ -60,7 +60,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { HOOK_CATALOGUE } from '../lib/themes/hooks/index.ts'
 import { catalogueClassNames } from '../lib/themes/hooks/lint.ts'
-import { readAngularFile } from '../web/scripts/lib/templates.ts'
+import { allElements, readAngularFile } from '../web/scripts/lib/templates.ts'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -199,12 +199,16 @@ function bareClasses() {
       .filter((file) => /\.(tsx?|jsx)$/.test(file))
       .filter((file) => !/(^|\/)__tests__\//.test(file) && !/\.(test|spec|stories)\.[jt]sx?$/.test(file)),
   )
-  // Angular selectors: element and attribute names, not classes.
+  // Angular names that are not classes: a selector (an element or attribute
+  // name), and an element's id, which `for` and `aria-labelledby` then repeat.
   const selectors = new Set()
   for (const { label, source } of markup) {
     if (!source.includes('@Component') && !source.includes('@Directive')) continue
     for (const unit of readAngularFile(label, source).units) {
       for (const name of (unit.selector ?? '').match(/qt-[a-z0-9-]+/g) ?? []) selectors.add(name)
+      for (const element of allElements(unit)) {
+        for (const name of (element.attrs.id ?? '').match(/qt-[a-z0-9-]+/g) ?? []) selectors.add(name)
+      }
     }
   }
   for (const { label: file, source } of markup) {

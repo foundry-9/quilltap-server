@@ -24,30 +24,23 @@
  */
 
 import { useCallback } from 'react'
-import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 
-import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
+import { apiErrorMessage } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { showErrorToast } from '@/lib/toast'
-import type { ChatSettings } from '@/components/settings/chat-settings/types'
+import {
+  CHAT_SETTINGS_SAVE_FAILURE,
+  putChatSettings,
+  readChatSettings,
+  type ChatSettings,
+  type ChatSettingsPatch,
+} from '@/lib/settings/chat-settings-row'
 
-/** A partial settings write: top-level keys, each sent whole. */
-export type ChatSettingsPatch = Partial<ChatSettings>
-
-/** The plain request, for non-React callers (the setup wizard). Throws `ApiFetchError`. */
-export function putChatSettings(patch: ChatSettingsPatch, signal?: AbortSignal): Promise<ChatSettings> {
-  return apiFetch<ChatSettings>('/api/v1/settings/chat', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(patch),
-    signal,
-  })
-}
-
-/** The cached row as of now — read at call time, so a merge sees earlier optimistic writes. */
-export function readChatSettings(queryClient: QueryClient): ChatSettings | undefined {
-  return queryClient.getQueryData<ChatSettings>(queryKeys.settings.chat)
-}
+// The request, the cache read and the row's type live in `lib/`, where the
+// Angular app's writer shares them (5.0 port, spec 2 §5.4).
+export { putChatSettings, readChatSettings }
+export type { ChatSettingsPatch }
 
 interface SaveOptions {
   /** The toast's fallback when the server gives no sentence of its own. */
@@ -58,8 +51,6 @@ interface Variables {
   patch: ChatSettingsPatch
   failure: string
 }
-
-const DEFAULT_FAILURE = 'The settings could not be saved'
 
 export function useChatSettingsMutation(options?: { onSaved?: (settings: ChatSettings) => void }) {
   const queryClient = useQueryClient()
@@ -97,7 +88,7 @@ export function useChatSettingsMutation(options?: { onSaved?: (settings: ChatSet
   const save = useCallback(
     async (patch: ChatSettingsPatch, saveOptions?: SaveOptions): Promise<boolean> => {
       try {
-        await mutateAsync({ patch, failure: saveOptions?.failure ?? DEFAULT_FAILURE })
+        await mutateAsync({ patch, failure: saveOptions?.failure ?? CHAT_SETTINGS_SAVE_FAILURE })
         return true
       } catch {
         return false

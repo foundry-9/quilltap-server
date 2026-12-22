@@ -20,26 +20,21 @@
 
 import { useCallback } from 'react'
 import { useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
-import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
+import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import type { ApiKeyListResponse, ApiKeyListRow } from '@/lib/api/contract/responses/api-keys'
+import {
+  providersLoadErrorMessage,
+  type ApiKeyRow,
+  type EntityListOptions,
+  type EntityRow,
+  type ImageProfileRow,
+  type ProfileListKind,
+} from '@/lib/query/entity-lists'
 
-/** The fields every list row carries; callers name the rest. */
-export interface EntityRow {
-  id: string
-  name: string
-}
-
-export interface EntityListOptions<P, R> {
-  /** Gate the fetch (a dialog that reads the list only while open). */
-  enabled?: boolean
-  /** Narrow the rows. Runs on the cached list, so it costs no fetch. */
-  select?: (rows: P[]) => R
-  /** Override the client default (reference lists that rarely change). */
-  staleTime?: number
-  /** `'always'` for a view that must not show a list another tab may have changed. */
-  refetchOnMount?: boolean | 'always'
-}
+// Shared with the Angular app's read functions (5.0 port, spec 2 §5.4).
+export { providersLoadErrorMessage }
+export type { ApiKeyRow, EntityListOptions, EntityRow, ImageProfileRow, ProfileListKind }
 
 /**
  * The query's `select`: unwrap the envelope, then the caller's narrowing.
@@ -174,41 +169,6 @@ export function useProvidersQuery<P = { name: string }, R = P[]>(options?: Entit
     options,
   })
 }
-
-/**
- * What an editor says, beside its Retry, when the providers list could not be
- * read; or null while it reads fine. The editors keep no stale list to fall
- * back on.
- */
-export function providersLoadErrorMessage(error: unknown): string | null {
-  if (!error) return null
-  return `The roster of providers could not be fetched (${apiErrorMessage(error, 'the server did not answer')}).`
-}
-
-/** An API key as `GET /api/v1/api-keys` lists it (never the secret). */
-export interface ApiKeyRow {
-  id: string
-  label: string
-  provider: string
-  isActive: boolean
-}
-
-/** An image profile as `GET /api/v1/image-profiles` lists it. */
-export interface ImageProfileRow {
-  id: string
-  name: string
-  provider: string
-  modelName: string
-  isDefault: boolean
-  apiKeyId?: string
-  baseUrl?: string
-  parameters: Record<string, unknown>
-  isDangerousCompatible?: boolean
-  apiKey?: ApiKeyRow | null
-  tags?: unknown[]
-}
-
-export type ProfileListKind = 'connectionProfiles' | 'imageProfiles' | 'embeddingProfiles' | 'apiKeys' | 'roleplayTemplates'
 
 /**
  * Refresh the named lists everywhere they are shown. A write through any

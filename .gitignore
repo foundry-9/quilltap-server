@@ -155,6 +155,8 @@ next-env.d.ts
 public/uploads/*
 backups/*
 data/
+# The Angular app's data layer (spec 2 §5.4) is source, not instance data.
+!web/src/app/data/
 data-backup/
 temp/
 # Plugins - ignore everything except documentation, dist/, and the shared tsconfig

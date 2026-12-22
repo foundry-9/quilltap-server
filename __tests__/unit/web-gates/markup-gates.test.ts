@@ -169,6 +169,14 @@ describe('qt-* classes and CSS variables in Angular markup', () => {
     )
   })
 
+  it('check-qt-classes does not take an element id, or the attributes that repeat it, for a class', () => {
+    const id = ['qt', 'planted', 'heading'].join('-')
+    const template = `<section aria-labelledby="${id}"><h2 id="${id}">Heading</h2></section>`
+    withPlantedFiles({ 'named.ts': component(template) }, (root) => {
+      expect(runGate('scripts/check-qt-classes.mjs', ['--also', path.join(root, 'named.ts')]).status).toBe(0)
+    })
+  })
+
   it('check-qt-classes fails on a variant form nobody wrote out, bound or static', () => {
     // Joined here because the check reads every tracked file, this one included.
     const variant = ['focus-visible', 'qt-no-such-utility'].join(':')
