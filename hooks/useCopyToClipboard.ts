@@ -1,7 +1,9 @@
 'use client'
 
 import { useCallback, useState } from 'react'
-import { getErrorMessage } from '@/lib/error-utils'
+// The copy itself (the Clipboard API, then a hidden textarea) lives in
+// `lib/ui/copy-text.ts`, shared with the Angular app (5.0 port, phase A4).
+import { copyText } from '@/lib/ui/copy-text'
 
 /**
  * "Click → copied!" state machine. Calls `navigator.clipboard.writeText` and
@@ -26,25 +28,7 @@ export function useCopyToClipboard(revertAfterMs: number = 2000): {
       return true
     }
 
-    try {
-      await navigator.clipboard.writeText(text)
-      return succeed()
-    } catch {
-      try {
-        const textarea = document.createElement('textarea')
-        textarea.value = text
-        textarea.style.position = 'fixed'
-        textarea.style.opacity = '0'
-        document.body.appendChild(textarea)
-        textarea.select()
-        const ok = document.execCommand('copy')
-        document.body.removeChild(textarea)
-        return ok ? succeed() : false
-      } catch (err) {
-        console.error('Failed to copy to clipboard', { error: getErrorMessage(err) })
-        return false
-      }
-    }
+    return (await copyText(text)) ? succeed() : false
   }, [revertAfterMs])
 
   return { copied, copy }

@@ -15,10 +15,14 @@
  *    (`<ng-content>`), or a child component that is not one of the
  *    decorative ones below. `title` alone is not a name.
  *  - A dialog (`<dialog>`, `role="dialog"`, `role="alertdialog"`) is named by
- *    `aria-label` or `aria-labelledby`.
+ *    `aria-label` or `aria-labelledby`. The modal shells (`qt-modal`,
+ *    `qt-wizard-modal`) are not checked here: on them `role` is an input, not
+ *    an ARIA attribute, and the shell labels the dialog it draws by its title
+ *    (or by the `<qt-modal-title>` of a headerless one).
  */
 
 import type { GateFile, GateFinding } from './files'
+import { SHELL_SELECTORS } from './modal-shell'
 import { readAngularFile, type AngularUnit, type MarkupElement } from './templates'
 
 /** Child components that draw a picture and say nothing: a button holding only these has no name. */
@@ -101,7 +105,8 @@ function unitFindings(file: string, unit: AngularUnit): GateFinding[] {
       }
     }
 
-    if (tag === 'dialog' || role === 'dialog' || role === 'alertdialog') {
+    const isShell = (SHELL_SELECTORS as readonly string[]).includes(tag)
+    if (!isShell && (tag === 'dialog' || role === 'dialog' || role === 'alertdialog')) {
       if (!hasNamingAttribute(element)) fail(tag === 'dialog' ? '<dialog>' : `<${tag} role="${role}">`, 'give it `aria-labelledby` naming its heading, or `aria-label`')
     }
 

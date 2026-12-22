@@ -13,17 +13,13 @@
 
 import type { ReactNode } from 'react'
 
-/** One rendered row in a typeahead menu. */
-export interface TypeaheadRow {
-  /** Stable identity — also the underlying Lexical `MenuOption` key. */
-  key: string
-  /** Leading glyph: an emoji character, or an icon element. */
-  glyph?: ReactNode
-  /** Primary label. This is the row's accessible name. */
-  label: string
-  /** Muted trailing detail, e.g. `:shortcode:`. */
-  detail?: string
-}
+import type { TypeaheadRow as SharedTypeaheadRow } from '@/lib/ui/typeahead'
+
+/**
+ * One rendered row in a typeahead menu. The shape lives in `lib/ui/typeahead.ts`,
+ * which the Angular menu shares (5.0 port); here the glyph is any node.
+ */
+export type TypeaheadRow = SharedTypeaheadRow<ReactNode>
 
 export interface TypeaheadInsertOptions {
   /**

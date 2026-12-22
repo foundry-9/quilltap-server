@@ -2,102 +2,33 @@ import { createRoot } from 'react-dom/client'
 import { Icon } from '@/components/ui/icon'
 import { FLOATING_LAYER_ATTR } from '@/components/ui/floating-layer'
 
-export type ToastType = 'success' | 'error' | 'info' | 'warning'
+import {
+  createToastStore,
+  typedToastOptions,
+  type ToastOptions,
+  type ToastType,
+  type TypedToastOptions,
+} from '@/lib/ui/toast-store'
 
-/**
- * A button on a toast that points at a recovery ("Retry", "Open settings").
- * It runs `onClick`, then dismisses the toast. Never "Undo": deletes stay
- * permanent (the destructive-confirmation gate holds it).
- */
-export interface ToastAction {
-  label: string
-  onClick: () => void
-}
-
-export interface ToastOptions {
-  type?: ToastType
-  /** Milliseconds, or `'sticky'` to stay until dismissed. Defaults by type. */
-  duration?: number | 'sticky'
-  action?: ToastAction
-  /**
-   * A stable id that ties the toast to the action it reports on
-   * (`toastIdFor('wardrobe-preview', characterId)`). A toast shown with an id
-   * already showing replaces that one, whatever its type or text, so a retry
-   * that fails again leaves one toast; `dismissToast(id)` clears it when the
-   * action next succeeds (#651).
-   */
-  id?: string
-}
-
-/** The options a typed helper takes: a bare number is a duration. */
-export type TypedToastOptions = number | Omit<ToastOptions, 'type'>
-
-/**
- * How long each kind stays when the caller names no duration. An error stays
- * until it is dismissed: a failure read in a hurry is a failure missed.
- */
-export const DEFAULT_TOAST_DURATIONS: Record<ToastType, number | 'sticky'> = {
-  success: 4000,
-  info: 5000,
-  warning: 8000,
-  error: 'sticky',
-}
-
-/** At most this many toasts show at once. */
-export const MAX_VISIBLE_TOASTS = 5
-
-interface Toast {
-  id: string
-  /** The caller named the id (`ToastOptions.id`): the toast belongs to an action. */
-  keyed: boolean
-  message: string
-  type: ToastType
-  duration: number | 'sticky'
-  action?: ToastAction
-  /** Time left on a timed toast; counts down only while the region is not held. */
-  remaining: number
-  startedAt: number
-  timer: ReturnType<typeof setTimeout> | null
-}
+// The list and its rules (durations, the hold, twins, ids, the cap) are
+// `lib/ui/toast-store.ts`, shared with the Angular app (5.0 port, phase A4).
+// This file draws the list into its own React root.
+export {
+  DEFAULT_TOAST_DURATIONS,
+  MAX_VISIBLE_TOASTS,
+  toastIdFor,
+  type ToastAction,
+  type ToastOptions,
+  type ToastType,
+  type TypedToastOptions,
+} from '@/lib/ui/toast-store'
 
 let toastContainer: HTMLDivElement | null = null
 let toastRoot: ReturnType<typeof createRoot> | null = null
-let toasts: Toast[] = []
 let firstRenderPending = false
 
-// The region is "held" while the pointer is over it or focus is inside it;
-// every timer stops until it is let go, then resumes with the time it had left.
-let hovered = false
-let focused = false
-
-function isHeld(): boolean {
-  return hovered || focused
-}
-
-function startTimer(toast: Toast): void {
-  if (toast.duration === 'sticky' || toast.timer || isHeld()) return
-  toast.startedAt = Date.now()
-  toast.timer = setTimeout(() => dismissToast(toast.id), toast.remaining)
-}
-
-function stopTimer(toast: Toast): void {
-  if (!toast.timer) return
-  clearTimeout(toast.timer)
-  toast.timer = null
-  toast.remaining = Math.max(0, toast.remaining - (Date.now() - toast.startedAt))
-}
-
-function setHeld(next: { hovered?: boolean; focused?: boolean }): void {
-  const wasHeld = isHeld()
-  if (next.hovered !== undefined) hovered = next.hovered
-  if (next.focused !== undefined) focused = next.focused
-  const nowHeld = isHeld()
-  if (wasHeld === nowHeld) return
-  for (const toast of toasts) {
-    if (nowHeld) stopTimer(toast)
-    else startTimer(toast)
-  }
-}
+const store = createToastStore(() => renderToasts())
+const setHeld = store.setHeld
 
 /** Creates the live region on first use; returns true when it was just made. */
 function ensureContainer(): boolean {
@@ -162,7 +93,7 @@ function renderToasts() {
 
   toastRoot.render(
     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-      {toasts.map((toast) => {
+      {store.list().map((toast) => {
         const styles = getToastStyles(toast.type)
         const action = toast.action
         // Errors interrupt; everything else waits its turn in the polite region.
@@ -208,45 +139,12 @@ function renderToasts() {
 }
 
 /**
- * The stable id of the toast that reports on one action: its name and the
- * thing it acted on (`toastIdFor('wardrobe-preview', characterId)`). Pass it
- * as `ToastOptions.id` when the action fails, and to `dismissToast` when it
- * next succeeds.
- */
-export function toastIdFor(action: string, ...subject: Array<string | null | undefined>): string {
-  return ['action', action, ...subject.map((part) => part ?? '-')].join(':')
-}
-
-/** Takes a toast off the list and stops its timer; the caller re-renders. */
-function drop(toast: Toast): void {
-  if (toast.timer) clearTimeout(toast.timer)
-  toast.timer = null
-  toasts = toasts.filter((t) => t !== toast)
-}
-
-/**
  * Removes a toast now: the id `showToast` returned, or the stable id a caller
  * gave it (`ToastOptions.id`). Unknown or already-gone ids are ignored, so an
  * action may clear its error on every success without asking first.
  */
 export function dismissToast(id: string): void {
-  const toast = toasts.find((t) => t.id === id)
-  if (!toast) return
-  drop(toast)
-  // A toast removed from under the pointer or with focus inside it fires no
-  // leave event; an empty region holds nothing.
-  if (toasts.length === 0) {
-    hovered = false
-    focused = false
-  }
-  renderToasts()
-}
-
-/** Makes room for one more: the oldest timed toast goes first, else the oldest. */
-function enforceCap(): void {
-  while (toasts.length >= MAX_VISIBLE_TOASTS) {
-    drop(toasts.find((t) => t.duration !== 'sticky') ?? toasts[0])
-  }
+  store.dismiss(id)
 }
 
 /**
@@ -260,51 +158,7 @@ function enforceCap(): void {
  * unkeyed twin of its own text), and takes the newest place.
  */
 export function showToast(message: string, options: ToastOptions = {}): string {
-  const regionIsNew = ensureContainer()
-
-  const type = options.type ?? 'info'
-  const duration = options.duration ?? DEFAULT_TOAST_DURATIONS[type]
-  const remaining = duration === 'sticky' ? 0 : duration
-
-  if (options.id) {
-    // The action's earlier toast (and a plain copy of this one) gives way.
-    const id = options.id
-    for (const old of toasts.filter(
-      (t) => t.id === id || (!t.keyed && t.type === type && t.message === message),
-    )) {
-      drop(old)
-    }
-  }
-
-  const twin = options.id ? undefined : toasts.find((t) => t.type === type && t.message === message)
-  if (twin) {
-    if (twin.timer) clearTimeout(twin.timer)
-    twin.timer = null
-    twin.duration = duration
-    twin.remaining = remaining
-    if (options.action) twin.action = options.action
-    startTimer(twin)
-    renderToasts()
-    return twin.id
-  }
-
-  enforceCap()
-
-  const toast: Toast = {
-    id: options.id ?? `toast-${Date.now()}-${Math.random()}`,
-    keyed: options.id !== undefined,
-    message,
-    type,
-    duration,
-    action: options.action,
-    remaining,
-    startedAt: 0,
-    timer: null,
-  }
-  toasts.push(toast)
-  startTimer(toast)
-
-  if (regionIsNew) {
+  if (ensureContainer()) {
     // A live region only announces changes made after the screen reader has
     // seen it, so the very first toast waits a beat for the empty region to
     // register (WCAG 4.1.3) instead of arriving in the same tick.
@@ -313,17 +167,11 @@ export function showToast(message: string, options: ToastOptions = {}): string {
       firstRenderPending = false
       renderToasts()
     }, 100)
-  } else {
-    renderToasts()
   }
-
-  return toast.id
+  return store.show(message, options)
 }
 
-function typed(type: ToastType, durationOrOptions?: TypedToastOptions): ToastOptions {
-  if (typeof durationOrOptions === 'number') return { type, duration: durationOrOptions }
-  return { ...durationOrOptions, type }
-}
+const typed = typedToastOptions
 
 /** A success toast: 4 s unless the caller says otherwise. */
 export function showSuccessToast(message: string, durationOrOptions?: TypedToastOptions): string {

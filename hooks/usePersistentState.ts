@@ -19,16 +19,11 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
 import { getErrorMessage } from '@/lib/error-utils'
 
-export interface PersistentStateCodec<T> {
-  parse: (raw: string) => T | undefined
-  serialize: (value: T) => string
-}
+import { booleanCodec, type PersistentStateCodec } from '@/lib/ui/persistent-state'
 
-/** `'true'` / `'false'`. */
-export const booleanCodec: PersistentStateCodec<boolean> = {
-  parse: (raw) => raw === 'true',
-  serialize: (value) => (value ? 'true' : 'false'),
-}
+// The codec type and `booleanCodec` live in `lib/ui/persistent-state.ts`, shared
+// with the Angular app (5.0 port, phase A4).
+export { booleanCodec, type PersistentStateCodec }
 
 export function usePersistentState<T>(
   key: string,

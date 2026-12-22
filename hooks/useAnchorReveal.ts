@@ -15,13 +15,11 @@
 
 import { useEffect, useRef } from 'react'
 
-const REVEAL_EVENT = 'qt:reveal-anchor'
+import { REVEAL_EVENT, revealAnchor } from '@/lib/ui/anchor-reveal'
 
-/** Announce that `anchor` is about to be scrolled to. */
-export function revealAnchor(anchor: string): void {
-  if (typeof window === 'undefined') return
-  window.dispatchEvent(new CustomEvent<string>(REVEAL_EVENT, { detail: anchor }))
-}
+// `revealAnchor` and the event's name live in `lib/ui/anchor-reveal.ts`, shared
+// with the Angular app (5.0 port, phase A4).
+export { revealAnchor }
 
 /** Run `onReveal` whenever `revealAnchor(anchor)` is called. No-op without an anchor. */
 export function useAnchorReveal(anchor: string | undefined, onReveal: () => void): void {

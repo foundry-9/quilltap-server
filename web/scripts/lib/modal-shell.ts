@@ -33,7 +33,16 @@ export const SHELL_SELECTORS = ['qt-modal', 'qt-wizard-modal'] as const
 export const OVERLAY_ALLOWLIST = new Map<string, string>([])
 
 /** Files allowed to name `document.body`, each with the reason it belongs to the whole window. */
-export const BODY_ALLOWLIST = new Map<string, string>([])
+export const BODY_ALLOWLIST = new Map<string, string>([
+  [
+    'web/src/app/ui/dialog-layer.ts',
+    'the dialog layer itself: `windowContainer()` is the one place that hands out the window, to the shell, the dialog service and the window-level pieces (tooltip, floating dialog, menus)',
+  ],
+  [
+    'web/src/app/testing/dom.ts',
+    'spec helpers, never shipped: a fixture is mounted in the document so focus and document listeners work, and the body is cleared between specs',
+  ],
+])
 
 function isShellSelector(selector: string | null): boolean {
   return selector !== null && selector.split(',').some((part) => (SHELL_SELECTORS as readonly string[]).includes(part.trim()))

@@ -4,27 +4,9 @@ import { useState, useRef, useEffect, useId } from 'react'
 import { useClickOutside } from '@/hooks/useClickOutside'
 import { Icon } from '@/components/ui/icon'
 
-// Model warning types (matching server-side types)
-export interface ModelWarning {
-  level: 'info' | 'warning' | 'error'
-  message: string
-  documentationUrl?: string
-}
+import type { ModelInfo, ModelWarning } from '@/lib/ui/model-info'
 
-export interface ModelInfo {
-  id: string
-  displayName?: string
-  warnings?: ModelWarning[]
-  deprecated?: boolean
-  experimental?: boolean
-  missingCapabilities?: string[]
-  maxOutputTokens?: number
-  contextWindow?: number
-  /** Whether the model can run a reasoning turn at all. */
-  supportsThinking?: boolean
-  /** Whether it reasons without the profile asking it to (bug 85). */
-  thinksByDefault?: boolean
-}
+export type { ModelInfo, ModelWarning }
 
 interface ModelSelectorProps {
   readonly models: string[]
