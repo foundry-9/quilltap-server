@@ -37,6 +37,8 @@ import {
   kindDriftSignalFor,
 } from '@/lib/services/character-field-semantics';
 import { resolveCharacterKind, type CharacterKind } from '@/lib/characters/kind';
+import { PHYSICAL_PROMPT_LIMITS, fitToCharacterLimit } from '@/lib/characters/physical-description-limits';
+import { suggestionTextLimit } from '@/lib/characters/optimizer-limits';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import { sanitizeGeneratedWardrobeItems, type GeneratedWardrobeItem } from '@/lib/wardrobe/generated-items';
 import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service';
@@ -612,12 +614,12 @@ export function getPhysicalDescriptionSuggestionPrompt(
   return `Focus solely on the character's PHYSICAL DESCRIPTION — their appearance. Decide whether any of its sub-fields should be refined to reflect concrete appearance details established in the memories. This is about how the character LOOKS, not how they behave; ignore behavioural patterns unless they imply a visible, physical trait (a habitual posture, a recurring article of dress, an acquired scar).
 
 The physical description has these sub-fields:
-- fullDescription — prose appearance description (the physical-description document)
-- headAndShouldersPrompt — a tight head-and-shoulders portrait prompt for avatars: face, hair, expression, neckline and visible upper attire ONLY; never breasts, torso, waist, hips, legs, or any anatomy below the shoulders
-- shortPrompt — a brief image-generation prompt (a few words / phrases)
-- mediumPrompt — a moderately detailed image-generation prompt
-- longPrompt — a detailed image-generation prompt
-- completePrompt — the most complete image-generation prompt
+- fullDescription — prose appearance description (the physical-description document); no length limit
+- headAndShouldersPrompt — a tight head-and-shoulders portrait prompt for avatars: face, hair, expression, neckline and visible upper attire ONLY; never breasts, torso, waist, hips, legs, or any anatomy below the shoulders; maximum ${PHYSICAL_PROMPT_LIMITS.headAndShouldersPrompt} characters
+- shortPrompt — a brief image-generation prompt (a few words / phrases); maximum ${PHYSICAL_PROMPT_LIMITS.shortPrompt} characters
+- mediumPrompt — a moderately detailed image-generation prompt; maximum ${PHYSICAL_PROMPT_LIMITS.mediumPrompt} characters
+- longPrompt — a detailed image-generation prompt; maximum ${PHYSICAL_PROMPT_LIMITS.longPrompt} characters
+- completePrompt — the most complete image-generation prompt; maximum ${PHYSICAL_PROMPT_LIMITS.completePrompt} characters
 
 === Current Physical Description ===
 ${current}
@@ -634,7 +636,7 @@ Additional rules specific to physical-description refinement:
 - Set subId to the exact sub-field key being changed: one of fullDescription, headAndShouldersPrompt, shortPrompt, mediumPrompt, longPrompt, completePrompt.
 - Set subName to a human label for that sub-field (e.g. "Full Description", "Head & Shoulders", "Short Prompt", "Medium Prompt", "Long Prompt", "Complete Prompt").
 - currentValue must be the existing text of that sub-field (empty string if it has none).
-- proposedValue must be the complete new text for that sub-field.
+- proposedValue must be the complete new text for that sub-field, within that sub-field's character maximum. The maximum covers the whole text, not just what you add: when the current text is already near it, condense or drop lesser details to make room, and end on a finished phrase.
 - Keep the image prompts (headAndShoulders/short/medium/long/complete) in the comma-or-phrase style image models expect; keep fullDescription in prose.
 - For headAndShouldersPrompt specifically: describe ONLY what a head-and-shoulders crop shows (face, hair, expression, neckline, visible upper attire). Never describe breasts, torso, waist, hips, legs, or any anatomy below the shoulders.${isHumanoid(pd) ? '' : `
 - THIS CHARACTER IS NOT HUMANOID: it has no head, face, neck, shoulders, torso or limbs. Never give any sub-field a body part it lacks, and do not suggest a headAndShouldersPrompt at all — it is unused for a non-humanoid character.`}
@@ -735,6 +737,27 @@ Additional rules specific to this pass:
 ${COMPANION_TRUST_DISPOSITION}
 
 Respond with a JSON array of suggestion objects (may be empty).`;
+}
+
+/**
+ * A suggestion's proposed text, brought under its field's cap. Models overrun
+ * a stated maximum, and the character save refuses the whole update when one
+ * image prompt is too long, so the text is fitted before it is reviewed.
+ */
+function fitProposedValue(suggestion: OptimizerSuggestion, characterId: string): string {
+  const text = coerceSuggestionText(suggestion.proposedValue);
+  const limit = suggestionTextLimit(suggestion);
+  if (limit === null || text.length <= limit) return text;
+  const fitted = fitToCharacterLimit(text, limit);
+  logger.debug('[CharacterOptimizer] Proposed text ran over its field limit; trimmed', {
+    characterId,
+    field: suggestion.field,
+    subId: suggestion.subId,
+    limit,
+    proposedLength: text.length,
+    fittedLength: fitted.length,
+  });
+  return fitted;
 }
 
 type LLMProvider = Awaited<ReturnType<typeof createLLMProvider>>;
@@ -1186,7 +1209,7 @@ export async function runCharacterOptimizer(
           // Coerce every text-bearing field defensively so a malformed
           // sub-call response can't take down the modal.
           currentValue: coerceSuggestionText(s.currentValue),
-          proposedValue: coerceSuggestionText(s.proposedValue),
+          proposedValue: fitProposedValue(s, characterId),
           rationale: coerceSuggestionText(s.rationale),
           memoryExcerpts: Array.isArray(s.memoryExcerpts)
             ? s.memoryExcerpts.map(coerceSuggestionText)

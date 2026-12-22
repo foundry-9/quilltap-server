@@ -33,6 +33,7 @@ import { runAttributedToJob } from '../activity-registry';
 import { activityKindForJobType } from '../activity-kinds';
 import type { BackgroundJob } from '@/lib/schemas/types';
 import { hasParentChannel, isJobChild } from '@/lib/process/runtime';
+import { raiseConnectAttemptTimeout } from '@/lib/net/connect-attempt-timeout';
 import { hasPendingWindowSkips } from '@/lib/llm/window-skips';
 import { provideChildRepositories } from '@/lib/repositories/factory';
 
@@ -57,6 +58,9 @@ if (!hasParentChannel()) {
   log.error('child-entry started without an IPC channel; refusing to run');
   process.exit(1);
 }
+
+// Jobs call providers from here, and the setting is per process.
+raiseConnectAttemptTimeout();
 
 // The child's repository container is the proxy (writes buffered for the
 // parent, reads through the read-only connection). Registered here, not

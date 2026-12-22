@@ -10,6 +10,8 @@
 
 import { useId, useState } from 'react';
 import { Icon } from '@/components/ui/icon';
+import { suggestionTextLimit } from '@/lib/characters/optimizer-limits';
+import { charCountClass } from '@/lib/utils/char-count';
 import type { OptimizerSuggestion, SuggestionDecision } from '../types';
 import { FIELD_LABELS, FIELD_BADGE_CLASS } from '../field-meta';
 import {
@@ -112,6 +114,11 @@ export function SuggestionCard({
   const [editing, setEditing] = useState(false);
   const [draftValue, setDraftValue] = useState(editedValue ?? safeProposedValue);
 
+  // An image prompt over its cap makes the server refuse the whole save, so an
+  // amendment that runs over cannot be accepted.
+  const textLimit = suggestionTextLimit(suggestion);
+  const draftTooLong = textLimit !== null && draftValue.length > textLimit;
+
   const fieldLabel = FIELD_LABELS[suggestion.field] ?? suggestion.field;
   const fieldBadge = FIELD_BADGE_CLASS[suggestion.field] ?? 'qt-badge-secondary';
   const hintKey = FIELD_HINT_KEYS[suggestion.field];
@@ -201,13 +208,20 @@ export function SuggestionCard({
             className="qt-textarea text-sm min-h-[200px] flex-1 resize-y"
             value={draftValue}
             onChange={(e) => setDraftValue(e.target.value)}
+            aria-describedby={textLimit !== null ? `${id}-amend-count` : undefined}
+            aria-invalid={draftTooLong || undefined}
             autoFocus
           />
+          {textLimit !== null && (
+            <span id={`${id}-amend-count`} className={`qt-text-xs text-right ${charCountClass(draftValue.length, textLimit)}`}>
+              {draftValue.length}/{textLimit}
+            </span>
+          )}
           <div className="flex gap-2 justify-end">
             <button type="button" onClick={handleCancelEdit} className="qt-button-ghost qt-button-sm">
               Abandon Edits
             </button>
-            <button type="button" onClick={handleEditAccept} className="qt-button-primary qt-button-sm">
+            <button type="button" onClick={handleEditAccept} disabled={draftTooLong} className="qt-button-primary qt-button-sm">
               Accept Amended Version
             </button>
           </div>

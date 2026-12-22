@@ -53,5 +53,5 @@
     "database": false
   },
   "contract": 1,
-  "sdkVersion": "1.2.0"
+  "sdkVersion": "1.2.1"
 }

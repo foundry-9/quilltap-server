@@ -87,7 +87,7 @@ For each suggestion you can click:
 
 - **Accept** to take the proposed text as written.
 - **Reject** to decline it.
-- **Edit & Accept** to change the text in a box, then click **Accept Amended Version** (or **Abandon Edits** to go back).
+- **Edit & Accept** to change the text in a box, then click **Accept Amended Version** (or **Abandon Edits** to go back). An image prompt shows its character count and limit under the box, and cannot be accepted while it is over the limit.
 
 Use **Previous** and **Next**, or the row of dots at the top, to move between suggestions in any order. You can change a decision at any time before applying. When you reach the last suggestion, **Review Changes** takes you to the final step. **Review & Apply Changes** at the bottom does the same at any point.
 
