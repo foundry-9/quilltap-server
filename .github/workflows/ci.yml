@@ -257,6 +257,35 @@ jobs:
       - name: Run integration tests
         run: npm run test:integration
 
+  # The Angular app (the 5.0 port's web/): its production build, which is also
+  # its type-check (templates included), then its unit specs under Vitest.
+  # Neither is covered by `npx tsc` or Jest, which leave web/ alone. Skipped
+  # with the other suites on a docs-only pull request.
+  web:
+    name: Web (Angular)
+    runs-on: ubuntu-latest
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - uses: ./.github/actions/setup
+
+      - name: Build the Angular app
+        run: npm run build:web
+
+      - name: Verify build output
+        run: |
+          if [ ! -f "dist/web/index.html" ]; then
+            echo "❌ Build reported success but dist/web/index.html was never written"
+            exit 1
+          fi
+          echo "✅ Angular build written ($(du -sh dist/web/ | cut -f1))"
+
+      - name: Run the Angular app's unit tests
+        run: npm run test:web
+
   # One report from the shards' coverage, on pushes only.
   coverage:
     name: Coverage
@@ -489,7 +518,7 @@ jobs:
   report:
     name: CI Summary
     runs-on: ubuntu-latest
-    needs: [lint, build, start-check, scope, test, integration, coverage, sample-plugin]
+    needs: [lint, build, start-check, scope, test, integration, web, coverage, sample-plugin]
     if: always()
     steps:
       - name: Check all jobs status
@@ -502,6 +531,7 @@ jobs:
           SCOPE: ${{ needs.scope.result }}
           UNIT: ${{ needs.test.result }}
           INTEGRATION: ${{ needs.integration.result }}
+          WEB: ${{ needs.web.result }}
           COVERAGE: ${{ needs.coverage.result }}
           SAMPLE: ${{ needs.sample-plugin.result }}
         run: |
@@ -540,6 +570,7 @@ jobs:
           row "Scope" "$SCOPE" false >> "$GITHUB_STEP_SUMMARY"
           row "Unit tests (all shards)" "$UNIT" "$suites_may_skip" >> "$GITHUB_STEP_SUMMARY"
           row "Integration tests" "$INTEGRATION" "$suites_may_skip" >> "$GITHUB_STEP_SUMMARY"
+          row "Web (Angular)" "$WEB" "$suites_may_skip" >> "$GITHUB_STEP_SUMMARY"
           row "Coverage" "$COVERAGE" "$coverage_may_skip" >> "$GITHUB_STEP_SUMMARY"
           row "Sample plugin" "$SAMPLE" false >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"

@@ -27,7 +27,7 @@ import { logger } from '@/lib/logger';
 
 import { compressResponse } from './http/compression';
 import { createNodeRequestListener } from './http/node-bridge';
-import { createPagesHandler, type NextRequestHandler, type NodePagesHandler } from './http/pages';
+import { createPagesHandlerFor, type NodePagesHandler, type PagesSource } from './http/pages';
 import { ROUTE_TABLE } from './http/route-table.generated';
 import { createRouter, type Router } from './http/router';
 import { withSecurityHeaders } from './http/security-headers';
@@ -104,7 +104,7 @@ export function createAppRequestListener(
       router,
       pages: (pageRequest) => {
         const handler = pages();
-        if (!handler) throw new Error('A page request arrived before Next was prepared');
+        if (!handler) throw new Error('A page request arrived before the pages were prepared');
         return handler(pageRequest, node);
       },
     }),
@@ -113,21 +113,22 @@ export function createAppRequestListener(
 
 /**
  * The listener `server/main.ts` serves with: {@link createAppRequestListener}
- * with the pages handler made here, over Next's own request handler, which
- * `nextHandle()` gives once `next()` exists. Made here and not in
- * `server/main.ts` so that each copy of this module, and so each development
- * reload of it, uses the pages handler and security headers it was loaded
- * with.
+ * with the pages handler made here over what `source()` gives once the UI
+ * exists: Next's own request handler for `react`, the Angular dev server's
+ * address or the Angular build's file list for `angular`
+ * (`server/http/pages.ts`). Made here and not in `server/main.ts` so that each
+ * copy of this module, and so each development reload of it, uses the pages
+ * handler and security headers it was loaded with.
  */
-export function createServerRequestListener(nextHandle: () => NextRequestHandler | null): NodeRequestListener {
-  let wrapped: NextRequestHandler | null = null;
+export function createServerRequestListener(source: () => PagesSource | null): NodeRequestListener {
+  let wrapped: PagesSource | null = null;
   let pages: NodePagesHandler | null = null;
   return createAppRequestListener(() => {
-    const handle = nextHandle();
-    if (!handle) return null;
-    if (handle !== wrapped) {
-      wrapped = handle;
-      pages = createPagesHandler(handle);
+    const current = source();
+    if (!current) return null;
+    if (current !== wrapped) {
+      wrapped = current;
+      pages = createPagesHandlerFor(current);
     }
     return pages;
   });

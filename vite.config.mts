@@ -91,6 +91,9 @@ const WATCH_IGNORED_DIRS: readonly string[] = [
   'app',
   'components',
   'hooks',
+  // The Angular app and its build cache: `ng serve` watches them itself.
+  'web',
+  '.angular',
 ];
 
 /** Escapes a path for use inside a glob, as Vite escapes its cache directory. */

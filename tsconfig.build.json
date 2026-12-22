@@ -5,6 +5,7 @@
     ".next",
     "packages",
     "plugins",
+    "web",
     "playwright.config.ts",
     "__tests__",
     "scripts",

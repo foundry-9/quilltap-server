@@ -1,0 +1,41 @@
+/* The Angular app's compiler options (5.0 port, spec 2 §5.1). Strictness comes
+   from the root tsconfig.json; what Angular needs is set here. The root
+   tsconfig excludes web/, so `npx tsc` never reads these files: `ng build`
+   and `ng test` type-check them. */
+{
+  "extends": "../tsconfig.json",
+  "compileOnSave": false,
+  "compilerOptions": {
+    "noEmit": false,
+    "allowJs": false,
+    "incremental": false,
+    "plugins": [],
+    "lib": ["ES2022", "dom", "dom.iterable"],
+    "experimentalDecorators": true,
+    "importHelpers": true,
+    "target": "ES2022",
+    "module": "preserve",
+    "paths": {
+      "@/lib/*": ["../lib/*"],
+      "@web/*": ["./src/app/*"],
+      "@quilltap/plugin-sdk": ["../packages/plugin-sdk/src/index.ts"]
+    }
+  },
+  "angularCompilerOptions": {
+    "enableI18nLegacyMessageIdFormat": false,
+    "strictInjectionParameters": true,
+    "strictInputAccessModifiers": true,
+    "strictTemplates": true
+  },
+  "files": [],
+  "include": [],
+  "exclude": [],
+  "references": [
+    {
+      "path": "./tsconfig.app.json"
+    },
+    {
+      "path": "./tsconfig.spec.json"
+    }
+  ]
+}

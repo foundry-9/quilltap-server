@@ -84,6 +84,8 @@ const shared: Config = {
     // The 5.0 port's donor checkout (scripts/fetch-donor.sh); deleted at cutover (C3).
     '/\\.donor/',
     '/__tests__/integration/',
+    // The Angular app (5.0 port): its specs run under Vitest through `ng test` (npm run test:web).
+    '<rootDir>/web/',
   ],
   watchPathIgnorePatterns: ['/.next/'],
   modulePathIgnorePatterns: [

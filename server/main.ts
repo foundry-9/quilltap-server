@@ -32,7 +32,6 @@
 // First, before anything imports lib/: the .env files (server/load-env.ts).
 import { loadedEnvFiles } from './load-env';
 import { createServer, type IncomingMessage } from 'node:http';
-import next from 'next';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { Duplex } from 'node:stream';
 import { logger } from '../lib/logger';
@@ -46,7 +45,7 @@ import { resolveBindAddress } from '../lib/net/bind-address';
 import { runServerStartup } from '../lib/startup/run-phases';
 import type { NodeRequestListener } from './app';
 import { prepareStandaloneNextConfig } from './http/next-standalone';
-import type { NextRequestHandler } from './http/pages';
+import type { NextRequestHandler, PagesSource } from './http/pages';
 import { claimOncePerProcess } from './once';
 import { startServer } from './start';
 
@@ -114,15 +113,16 @@ async function main(): Promise<void> {
   logBindAddress();
 
   // Every request: the bridge turns it into a `Request` for handleRequest,
-  // whose pages handler hands non-API paths to Next on the Node response.
-  // Next's handler exists only after `next()` below; no request arrives
+  // whose pages handler hands non-API paths to the UI QUILLTAP_UI names (Next,
+  // on the Node response, unless it says `angular`). What the pages are served
+  // from exists only once the UI is prepared below; no request arrives
   // before `listen`, which comes after it and after start-up.
-  let nextHandle: NextRequestHandler | null = null;
+  let pagesSource: PagesSource | null = null;
   const listener: NodeRequestListener = async (req, res) => {
     const appModule = await loadApp();
     let appListener = listeners.get(appModule);
     if (!appListener) {
-      appListener = appModule.createServerRequestListener(() => nextHandle);
+      appListener = appModule.createServerRequestListener(() => pagesSource);
       listeners.set(appModule, appListener);
     }
     await appListener(req, res);
@@ -168,10 +168,25 @@ async function main(): Promise<void> {
     });
   }));
 
-  // In the standalone tree Next needs the configuration its build recorded.
-  if (!dev) prepareStandaloneNextConfig(process.cwd());
-  const app = next({ dev, hostname, port, httpServer: server });
-  nextHandle = app.getRequestHandler() as NextRequestHandler;
+  // QUILLTAP_UI chooses what answers the pages, once, here. `react`: Next,
+  // created now and prepared by start-up's first step. `angular`: the Angular
+  // dev server or build (server/http/pages.ts), made ready at that same step;
+  // Next is never loaded. `server/http/pages.ts` is reached dynamically, as
+  // the request path is, so this file holds no copy of it.
+  const ui = (await import('./http/pages')).resolveUi(process.env.QUILLTAP_UI);
+  let preparePages: () => Promise<void>;
+  if (ui === 'react') {
+    // In the standalone tree Next needs the configuration its build recorded.
+    if (!dev) prepareStandaloneNextConfig(process.cwd());
+    const { default: next } = await import('next');
+    const app = next({ dev, hostname, port, httpServer: server });
+    pagesSource = { ui, nextHandle: app.getRequestHandler() as NextRequestHandler };
+    preparePages = () => app.prepare();
+  } else {
+    preparePages = async () => {
+      pagesSource = await (await import('./http/pages')).prepareAngularPages({ dev });
+    };
+  }
 
   // Dispatch one upgrade to a lazily-loaded handler module.
   //
@@ -250,6 +265,18 @@ async function main(): Promise<void> {
       // Returning without destroying lets that listener take over. Both branches
       // above are anchored regexes for exactly that reason — a loose match would
       // swallow Next's HMR socket.
+      if (ui !== 'angular') return;
+      // With the Angular app there is no Next: the Angular dev server's reload
+      // socket is relayed in development, and anything else is refused.
+      socket.on('error', (err: Error) => {
+        moduleLogger.debug('Page WS upgrade socket error', { url, error: err.message });
+      });
+      import('./http/pages')
+        .then((m) => m.handleAngularUpgrade(pagesSource, req, socket, head))
+        .catch((err) => {
+          moduleLogger.error('Failed to load the page WS upgrade handler', { url }, err as Error);
+          socket.destroy();
+        });
     });
   };
 
@@ -257,7 +284,7 @@ async function main(): Promise<void> {
   // A start-up that must not serve exits from inside its phase or rejects
   // here, and the listener never opens.
   await startServer({
-    prepareNext: () => app.prepare(),
+    prepareNext: preparePages,
     runStartup: runServerStartup,
     attachUpgrades,
     listen: () => {

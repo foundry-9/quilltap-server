@@ -325,6 +325,8 @@ export const queryKeys = {
     unlock: ['system', 'unlock'] as const,
     /** The startup gate and loading screen's poll (`/api/v1/system/startup-status`). */
     startupStatus: ['system', 'startup-status'] as const,
+    /** Which Quilltap this is (`GET /api/v1/system/status`); the Angular shell reads its version. */
+    status: ['system', 'status'] as const,
   },
   tools: {
     all: ['tools'] as const,

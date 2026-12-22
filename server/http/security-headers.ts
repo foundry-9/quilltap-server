@@ -27,6 +27,43 @@ export const PAGE_CONTENT_SECURITY_POLICY = [
   "frame-ancestors 'self'",
 ].join('; ');
 
+/**
+ * The Angular app's page policy (`QUILLTAP_UI=angular`; 5.0 port, spec 2
+ * §5.2). `server/http/static.ts` and `server/http/dev-proxy.ts` set it on
+ * their own answers, and a response's own header wins, so it replaces
+ * `PAGE_CONTENT_SECURITY_POLICY` for the Angular page and its files only; API
+ * answers keep the default until cutover (spec 4 C3) makes this the default.
+ *
+ * It is the React page's policy with `script-src` tightened, and no directive
+ * is looser:
+ *
+ * - no `'unsafe-eval'` and no `'unsafe-inline'` for scripts: the Angular build
+ *   is compiled ahead of time and its `index.html` loads scripts by `src`
+ *   only (`inlineCritical` is off in `angular.json`, so no inline `onload`
+ *   handler is written);
+ * - `'wasm-unsafe-eval'`: Graphviz (`@hpcc-js/wasm-graphviz`) compiles
+ *   WebAssembly, which `script-src` otherwise refuses. It allows WebAssembly
+ *   compilation and nothing else `eval` does;
+ * - `style-src` keeps `'unsafe-inline'`: KaTeX and Mermaid write `style`
+ *   attributes into what they draw, and themes are applied as `<style>`
+ *   elements.
+ *
+ * Measured in Chromium at phase A1 against Mermaid, KaTeX, Graphviz and the
+ * PDF worker (v5-0-angular.md §9): Mermaid, KaTeX and the PDF worker (loaded
+ * from `/pdf.worker.mjs`, reading a text PDF) need nothing `script-src 'self'`
+ * does not give; only Graphviz needs the WebAssembly allowance.
+ */
+export const ANGULAR_PAGE_CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: https:",
+  "font-src 'self' data:",
+  "connect-src 'self' https://api.openai.com https://api.anthropic.com https://openrouter.ai",
+  "frame-src 'self'",
+  "frame-ancestors 'self'",
+].join('; ');
+
 /** Every default header, as `[name, value]`, in the order they are set. */
 export const SECURITY_HEADERS: ReadonlyArray<readonly [string, string]> = [
   ['X-DNS-Prefetch-Control', 'on'],
