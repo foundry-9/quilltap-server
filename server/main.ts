@@ -42,6 +42,7 @@ import {
 } from '../lib/process-lifecycle';
 
 import { resolveBindAddress } from '../lib/net/bind-address';
+import { raiseConnectAttemptTimeout } from '../lib/net/connect-attempt-timeout';
 import { runServerStartup } from '../lib/startup/run-phases';
 import type { NodeRequestListener } from './app';
 import { prepareStandaloneNextConfig } from './http/next-standalone';
@@ -111,6 +112,7 @@ async function main(): Promise<void> {
   installProcessLifecycleHandlers();
   moduleLogger.debug('Env files loaded before lib/', { files: loadedEnvFiles });
   logBindAddress();
+  raiseConnectAttemptTimeout();
 
   // Every request: the bridge turns it into a `Request` for handleRequest,
   // whose pages handler hands non-API paths to the UI QUILLTAP_UI names (Next,
