@@ -116,6 +116,7 @@
       "app/workspace/**",
       "components/footer-wrapper.tsx",
       "components/keyboard/**",
+      "components/dashboard/nav-content-width-toggle.tsx",
       "components/layout/app-layout.tsx",
       "components/layout/autonomous-room-badges.tsx",
       "components/layout/left-sidebar/**",
@@ -148,6 +149,7 @@
       "components/workspace/view-map.tsx",
       "components/workspace/workspace-backdrop.tsx",
       "components/workspace/workspace-tab-context.tsx",
+      "hooks/useAutonomousRoomAction.ts",
       "hooks/useNarrowLayout.ts"
     ],
     "A7": [
@@ -155,7 +157,8 @@
       "components/providers/touch-return-provider.tsx"
     ],
     "L1": [
-      "components/dashboard/**",
+      "components/dashboard/nav-user-menu-quick-hide.tsx",
+      "components/dashboard/nav-user-menu-theme.tsx",
       "components/homepage/**",
       "hooks/useDynamicBackground.ts"
     ],
@@ -251,7 +254,6 @@
       "components/chat/VoiceRewriteReviewPanel.tsx",
       "components/chat/room-conversion.ts",
       "components/chat/sidebar-overlay-dismiss.ts",
-      "hooks/useAutonomousRoomAction.ts",
       "hooks/usePersonaDisplayName.ts"
     ],
     "L5": [

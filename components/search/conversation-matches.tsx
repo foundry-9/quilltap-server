@@ -2,6 +2,7 @@
 
 import { HighlightedText } from './search-results'
 import { searchOptionId } from './use-result-navigation'
+import { formatWhen } from '@/lib/ui/search'
 import type { ConversationMatch } from '@/lib/chat/conversation-search'
 
 interface ConversationMatchesProps {
@@ -14,12 +15,6 @@ interface ConversationMatchesProps {
   listboxId: string
   /** The option the keyboard has made active, or null. */
   activeOptionId?: string | null
-}
-
-function formatWhen(createdAt: string): string {
-  const date = new Date(createdAt)
-  if (Number.isNaN(date.getTime())) return ''
-  return date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 }
 
 /**

@@ -223,6 +223,12 @@ export const ONE_READERS: OneReader[] = [
     patterns: [/\b(?:localStorage|sessionStorage)\b/],
     instead: 'keep a setting with the persistent-state port of usePersistentState; the workspace layout is kept by lib/workspace',
   },
+  {
+    what: 'the address bar (history writes)',
+    allowedName: 'workspace-address.ts',
+    patterns: [/\.\s*(?:replaceState|pushState)\s*\(/],
+    instead: 'the workspace address has one writer (spec 2 §5.5); open a tab or use injectWorkspaceNavigate()',
+  },
 ]
 
 /** `file:line: text` for each match outside the reader's own file, and a line for a second file of that name. */

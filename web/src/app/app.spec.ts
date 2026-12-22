@@ -1,34 +1,23 @@
+import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { QueryClient } from '@tanstack/angular-query';
+import { Router, provideRouter } from '@angular/router';
 
-import type { SystemStatusResponse, UnlockStateResponse } from '@/lib/api/contract/responses/system';
-import { queryKeys } from '@/lib/query/keys';
+import type { UnlockStateResponse } from '@/lib/api/contract/responses/system';
 import { __resetRealtimeClientForTests } from '@/lib/realtime/client';
 
 import { App } from './app';
+import { appConfig } from './app.config';
 import { provideRealtime } from './data/realtime.service';
 import { AutoLockService } from './startup/auto-lock.service';
 import { PageNavigator } from './startup/page-navigator';
 import { StartupNotices } from './startup/startup-notices.service';
+import { clearBody } from './testing/dom';
+import { FakeWebSocket } from './testing/fake-web-socket';
+import { configureQueryTestBed, createTestQueryClient, routedFetch, type RouteAnswer } from './testing/query-harness';
 import { ThemeFallbackNotifier } from './theme/theme-fallback-notifier';
 import { ThemeService } from './theme/theme.service';
-import { FakeWebSocket } from './testing/fake-web-socket';
-import {
-  configureQueryTestBed,
-  createTestQueryClient,
-  jsonResponse,
-  routedFetch,
-  type RouteAnswer,
-} from './testing/query-harness';
-
-const STATUS: SystemStatusResponse = {
-  service: 'quilltap',
-  version: '5.0.0-test.1',
-  uptimeSeconds: 12,
-  ready: true,
-  locked: false,
-  lock: null,
-};
+import { ToastService } from './ui/toast.service';
 
 const READY = { state: 'resolved' } as UnlockStateResponse;
 const LOCKED = { state: 'needs-passphrase' } as UnlockStateResponse;
@@ -42,16 +31,31 @@ const OPEN_GATE: Record<string, RouteAnswer> = {
   'GET /api/v1/characters?controlledBy=user&limit=1': { characters: [{ id: 'u1', name: 'Odalys Fenwick' }] },
 };
 
+/** How many of the routed page were ever created. */
+let pagesCreated = 0;
+
+@Component({
+  selector: 'qt-test-page',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `<p data-testid="page">A page</p>`,
+})
+class Page {
+  constructor() {
+    pagesCreated += 1;
+  }
+}
+
 describe('App', () => {
   let queryClient: QueryClient;
   let navigator: { path: string; pathAndSearch: string; go: ReturnType<typeof vi.fn>; reload: ReturnType<typeof vi.fn> };
 
-  function render(routes: Record<string, RouteAnswer>) {
+  function render(routes: Record<string, RouteAnswer> = {}, path = '/page') {
     const { fetchImpl, requests } = routedFetch({ ...OPEN_GATE, ...routes });
     vi.stubGlobal('fetch', fetchImpl);
-    navigator = { path: '/', pathAndSearch: '/', go: vi.fn(), reload: vi.fn() };
+    navigator = { path, pathAndSearch: path, go: vi.fn(), reload: vi.fn() };
     configureQueryTestBed(queryClient, [
       provideRealtime(),
+      provideRouter([{ path: 'page', component: Page }]),
       { provide: PageNavigator, useValue: navigator },
       // The gate's headless work has specs of its own; here it is stood down.
       { provide: ThemeService, useValue: {} },
@@ -60,13 +64,14 @@ describe('App', () => {
       { provide: StartupNotices, useValue: { start: () => undefined } },
     ]);
     const fixture = TestBed.createComponent(App);
+    document.body.appendChild(fixture.nativeElement as HTMLElement);
     fixture.detectChanges();
+    void TestBed.inject(Router).navigateByUrl('/page');
     return { fixture, element: fixture.nativeElement as HTMLElement, requests };
   }
 
-  const names = (element: HTMLElement) => [...element.querySelectorAll('li')].map((item) => item.textContent?.trim());
-
   beforeEach(() => {
+    pagesCreated = 0;
     __resetRealtimeClientForTests();
     FakeWebSocket.reset();
     vi.stubGlobal('WebSocket', FakeWebSocket);
@@ -74,163 +79,62 @@ describe('App', () => {
   });
 
   afterEach(() => {
+    clearBody();
     TestBed.resetTestingModule();
     __resetRealtimeClientForTests();
     queryClient.clear();
     vi.unstubAllGlobals();
   });
 
-  describe('the version (A1)', () => {
-    it('asks the status route and shows the version it answers', async () => {
-      const { fixture, element, requests } = render({
-        'GET /api/v1/system/status': STATUS,
-      });
-
-      await vi.waitFor(() => {
-        fixture.detectChanges();
-        expect(element.textContent).toContain('Version 5.0.0-test.1');
-      });
-      const status = requests.filter((request) => request.url === '/api/v1/system/status');
-      expect(status).toHaveLength(1);
-      expect(status[0]?.signal).toBeInstanceOf(AbortSignal);
-    });
-
-    it('keeps the answer under the query key from the shared factory', async () => {
-      const { fixture } = render({ 'GET /api/v1/system/status': STATUS });
-
-      await vi.waitFor(() => {
-        fixture.detectChanges();
-        expect(queryClient.getQueryData(queryKeys.system.status)).toEqual(STATUS);
-      });
-    });
-
-    it('shows the sentence the server sent when the request is refused', async () => {
-      const { fixture, element } = render({
-        'GET /api/v1/system/status': jsonResponse({ error: 'Failed to get server status' }, 500),
-      });
-
-      await vi.waitFor(() => {
-        fixture.detectChanges();
-        expect(element.querySelector('[role="alert"]')?.textContent).toContain('Failed to get server status');
-      });
-      expect(element.textContent).not.toContain('Version');
-    });
-
-    it('says what it could not learn when the refusal carries no sentence', async () => {
-      const { fixture, element } = render({
-        'GET /api/v1/system/status': new Response('nope', { status: 502 }),
-      });
-
-      await vi.waitFor(() => {
-        fixture.detectChanges();
-        expect(element.querySelector('[role="alert"]')?.textContent).toContain(
-          'The server would not say which version it is.',
-        );
-      });
-    });
-  });
-
-  describe('the characters (A3)', () => {
-    it('draws no shell and asks for no characters while the instance is locked: the gate sends the page to unlock (A5)', async () => {
-      const { fixture, element, requests } = render({
-        'GET /api/v1/system/status': STATUS,
-        'GET /api/v1/system/unlock': LOCKED,
-      });
-
-      await vi.waitFor(() => {
-        fixture.detectChanges();
-        expect(navigator.go).toHaveBeenCalledWith('/unlock');
-      });
-      fixture.detectChanges();
-
-      expect(element.querySelector('main.qt-page-container')).toBeNull();
-      expect(element.querySelector('qt-startup-progress')).not.toBeNull();
-      expect(requests.some((request) => request.url === '/api/v1/characters')).toBe(false);
-    });
-
-    it('lists the characters by name once the instance is ready', async () => {
-      const { fixture, element, requests } = render({
-        'GET /api/v1/system/status': STATUS,
-        'GET /api/v1/system/unlock': READY,
-        'GET /api/v1/characters': {
-          characters: [
-            { id: 'c2', name: 'Peregrine Vole' },
-            { id: 'c1', name: 'Hester Quillfeather' },
-          ],
-        },
-      });
-
-      await vi.waitFor(() => {
-        fixture.detectChanges();
-        expect(names(element)).toEqual(['Hester Quillfeather', 'Peregrine Vole']);
-      });
-      const reads = requests.filter((request) => request.url === '/api/v1/characters');
-      expect(reads).toHaveLength(1);
-      expect(reads[0]?.signal).toBeInstanceOf(AbortSignal);
-    });
-
-    it('says so when there are none', async () => {
-      const { fixture, element } = render({
-        'GET /api/v1/system/status': STATUS,
-        'GET /api/v1/system/unlock': READY,
-        'GET /api/v1/characters': { characters: [] },
-      });
-
-      await vi.waitFor(() => {
-        fixture.detectChanges();
-        expect(names(element)).toEqual(['Nobody has been engaged as yet.']);
-      });
-    });
-
-    it('shows the server’s sentence when the list is refused', async () => {
-      const { fixture, element } = render({
-        'GET /api/v1/system/status': STATUS,
-        'GET /api/v1/system/unlock': READY,
-        'GET /api/v1/characters': jsonResponse({ error: 'The roster is under lock and key' }, 500),
-      });
-
-      await vi.waitFor(() => {
-        fixture.detectChanges();
-        expect(element.textContent).toContain('The roster is under lock and key');
-      });
-    });
-
-    it('shows a rename made elsewhere when the realtime socket says characters changed', async () => {
-      let characters = [{ id: 'c1', name: 'Hester Quillfeather' }];
-      const { fixture, element, requests } = render({
-        'GET /api/v1/system/status': STATUS,
-        'GET /api/v1/system/unlock': READY,
-        'GET /api/v1/characters': () => ({ characters }),
-      });
-      FakeWebSocket.last.open();
-      await vi.waitFor(() => {
-        fixture.detectChanges();
-        expect(names(element)).toEqual(['Hester Quillfeather']);
-      });
-      const before = requests.filter((request) => request.url === '/api/v1/characters').length;
-
-      // Another window renames her; the server publishes the row's topic and the collection's.
-      characters = [{ id: 'c1', name: 'Hester Inkwell' }];
-      FakeWebSocket.last.receive({ v: 1, topic: 'characters', at: 1 });
-
-      await vi.waitFor(() => {
-        fixture.detectChanges();
-        expect(names(element)).toEqual(['Hester Inkwell']);
-      });
-      expect(requests.filter((request) => request.url === '/api/v1/characters')).toHaveLength(before + 1);
-    });
-  });
-
-  it('emits only qt-* classes in the shell', async () => {
-    const { fixture, element } = render({ 'GET /api/v1/system/status': STATUS });
+  it('draws the page the router chose once the start-up gate opens', async () => {
+    const { fixture, element } = render();
     await vi.waitFor(() => {
       fixture.detectChanges();
-      expect(element.querySelector('main.qt-page-container')).not.toBeNull();
+      expect(element.querySelector('[data-testid="page"]')?.textContent).toBe('A page');
     });
-    const shell = element.querySelector('main.qt-page-container') as HTMLElement;
-    const classes = [shell, ...shell.querySelectorAll('[class]')].flatMap((node) => [...node.classList]);
+    // Inside the gate, not beside it.
+    expect(element.querySelector('qt-startup-gate [data-testid="page"]')).not.toBeNull();
+    expect(element.querySelector('qt-startup-progress')).toBeNull();
+  });
 
-    expect(classes.length).toBeGreaterThan(0);
-    expect(classes.filter((name) => !name.startsWith('qt-'))).toEqual([]);
+  it('creates no page while the instance is locked: the gate is the outermost thing', async () => {
+    const { fixture, element } = render({ 'GET /api/v1/system/unlock': LOCKED });
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(navigator.go).toHaveBeenCalledWith('/unlock');
+    });
+    fixture.detectChanges();
+
+    expect(element.querySelector('router-outlet')).toBeNull();
+    expect(element.querySelector('[data-testid="page"]')).toBeNull();
+    expect(element.querySelector('qt-startup-progress')).not.toBeNull();
+    expect(pagesCreated).toBe(0);
+  });
+
+  it('shows a start-up page in the app\'s place, with no outlet under it', async () => {
+    const { fixture, element } = render({ 'GET /api/v1/system/unlock': LOCKED }, '/unlock');
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(element.querySelector('qt-unlock-page')).not.toBeNull();
+    });
+    expect(element.querySelector('router-outlet')).toBeNull();
+    expect(pagesCreated).toBe(0);
+  });
+
+  it('mounts the one toast region beside the gate, whatever the gate shows', async () => {
+    const { fixture, element } = render({ 'GET /api/v1/system/unlock': LOCKED });
+    fixture.detectChanges();
+    expect(element.querySelectorAll('qt-toast-region')).toHaveLength(1);
+    expect(element.querySelector('qt-startup-gate qt-toast-region')).toBeNull();
+    TestBed.inject(ToastService).info('The kettle is on.');
+    TestBed.tick();
+    expect(element.querySelector('qt-toast-region')?.textContent).toContain('The kettle is on.');
+  });
+
+  it('is configured with a router that knows the workspace and start-up\'s pages', () => {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [...appConfig.providers] });
+    const paths = TestBed.inject(Router).config.map((route) => route.path);
+    expect(paths).toEqual(expect.arrayContaining(['workspace', 'setup', 'unlock']));
   });
 });

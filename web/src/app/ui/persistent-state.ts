@@ -58,3 +58,19 @@ export function persistentState<T>(key: string, initial: T, codec: PersistentSta
 
   return value;
 }
+
+/**
+ * The browser's own store, or null where it is missing or blocked: for the
+ * one piece of state that is not a single key with a codec. The workspace's
+ * saved layout (`workspace/workspace.service.ts`) is keyed by the instance,
+ * moves a layout saved before layouts were scoped, and is written on a
+ * debounce, so it reads and writes through `lib/workspace/workspace-persistence.ts`
+ * with this store in hand. Everything else uses {@link persistentState}.
+ */
+export function browserStorage(): Storage | null {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+}

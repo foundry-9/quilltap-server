@@ -159,7 +159,7 @@ describe('web/ is a leaf', () => {
   it('the Angular app is in the graph, in the ui layer', () => {
     expect(graph.files).toContain('web/src/app/app.ts')
     expect(layerResolver(map).layerOf('web/src/app/app.ts')).toBe('ui')
-    expect(graph.edges.some((e) => e.from === 'web/src/app/app.ts' && e.to === 'lib/query/keys.ts')).toBe(true)
+    expect(graph.edges.some((e) => e.from === 'web/src/app/workspace/footer.ts' && e.to === 'lib/query/keys.ts')).toBe(true)
   })
 
   it('has no import of web/ from outside web/', () => {

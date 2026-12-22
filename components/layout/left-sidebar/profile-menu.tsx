@@ -42,7 +42,7 @@ export function ProfileMenu() {
       className="qt-left-sidebar-profile w-full"
       data-nav={NAV_PROFILE.id}
       title={NAV_PROFILE.label}
-      aria-label="User menu"
+      aria-label={`${NAV_PROFILE.label} menu`}
       aria-expanded={isOpen}
       aria-haspopup="menu"
       aria-controls={isOpen ? navFlyoutId(NAV_PROFILE.id) : undefined}

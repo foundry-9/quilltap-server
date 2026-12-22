@@ -26,17 +26,12 @@
  */
 
 import { useEffect, useRef, useSyncExternalStore } from 'react'
-import type { ChordMatch } from './chords'
-import { getShortcut, matchShortcut, type ShortcutId } from './shortcuts'
-import { isEditableTarget, isFromDialog } from './targets'
+import type { ShortcutId } from './shortcuts'
+import { listenForShortcut, type ShortcutHandler, type ShortcutOptions } from './shortcut-listener'
 import { isMacKeyboard } from './platform'
 
-export interface UseShortcutOptions {
-  /** Whether this shortcut answers now. A function is asked at key time. Default true. */
-  enabled?: boolean | (() => boolean)
-}
-
-export type ShortcutHandler = (event: KeyboardEvent, match: Exclude<ChordMatch, false>) => void | boolean
+export type { ShortcutHandler }
+export type UseShortcutOptions = ShortcutOptions
 
 export function useShortcut(id: ShortcutId, handler: ShortcutHandler, options: UseShortcutOptions = {}): void {
   const latest = useRef({ handler, options })
@@ -44,22 +39,8 @@ export function useShortcut(id: ShortcutId, handler: ShortcutHandler, options: U
     latest.current = { handler, options }
   })
 
-  useEffect(() => {
-    const def = getShortcut(id)
-    const onKeyDown = (event: KeyboardEvent) => {
-      const { handler: run, options: opts } = latest.current
-      const enabled = typeof opts.enabled === 'function' ? opts.enabled() : (opts.enabled ?? true)
-      if (!enabled) return
-      if (!def.inFields && isEditableTarget(event.target)) return
-      if (isFromDialog(event)) return
-      const match = matchShortcut(event, id)
-      if (!match) return
-      if (run(event, match) === false) return
-      event.preventDefault()
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [id])
+  // The listener itself is `listenForShortcut`, shared with the Angular app.
+  useEffect(() => listenForShortcut(id, () => latest.current), [id])
 }
 
 function subscribeNever(): () => void {

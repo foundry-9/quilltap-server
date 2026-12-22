@@ -16,6 +16,7 @@ import { useShortcut, useMacKeyboard } from '@/lib/keyboard/use-shortcut'
 import { shortcutLabel } from '@/lib/keyboard/shortcuts'
 import { SEARCH_PER_TYPE_PREVIEW } from '@/lib/schemas/search.types'
 import type { SearchGroup, SearchResponse, SearchType } from '@/lib/schemas/search.types'
+import { RESULT_LIST_PROPS, resultListHasOptions } from '@/lib/ui/search'
 
 const NO_GROUPS: SearchGroup[] = []
 
@@ -85,6 +86,7 @@ export function SearchBar() {
   })
   // With no term submitted the kept-previous answer is not this search's.
   const groups = hasSearched ? (searchQuery.data?.groups ?? NO_GROUPS) : NO_GROUPS
+  const hasOptions = resultListHasOptions(conversationResults?.matches.length ?? 0, groups.length)
   const isLoading = hasSearched && searchQuery.isFetching
   useEffect(() => {
     if (searchQuery.error) {
@@ -223,7 +225,7 @@ export function SearchBar() {
                 clearQuery()
                 inputRef.current?.focus()
               }}
-              className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 qt-text-secondary hover:qt-text"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 qt-text-secondary hover:qt-text"
               aria-label="Clear search"
             >
               <Icon name="close" className="w-4 h-4" />
@@ -234,7 +236,7 @@ export function SearchBar() {
         {/* Dropdown results */}
         {isOpen && (
           <div className="absolute top-full left-0 mt-2 w-96 qt-bg-popover rounded-lg qt-shadow-lg border qt-border-default overflow-hidden z-50">
-            <div ref={listboxRef} id={listboxId} role="listbox" aria-label="Search results" className="max-h-96 overflow-y-auto">
+            <div ref={listboxRef} id={listboxId} {...(hasOptions ? RESULT_LIST_PROPS : null)} className="max-h-96 overflow-y-auto">
               {conversationResults && (
                 <>
                   <ConversationMatches

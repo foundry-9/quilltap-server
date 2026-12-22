@@ -33,7 +33,7 @@ beforeEach(() => {
 async function renderChips() {
   renderWithQuery(<QueueStatusBadges />)
   const group = screen.getByRole('group', { name: 'Background activity' })
-  await waitFor(() => within(group).getByRole('button', { name: 'Memory: 2 running, 1 failed' }), { timeout: 4000 })
+  await waitFor(() => within(group).getByRole('button', { name: 'Mem 2, Memory: 2 running, 1 failed' }), { timeout: 4000 })
   return group
 }
 
@@ -42,22 +42,22 @@ describe('QueueStatusBadges', () => {
     const group = await renderChips()
     const buttons = within(group).getAllByRole('button')
     expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
-      'Memory: 2 running, 1 failed',
-      'Indexing: nothing running',
-      'Summaries: nothing running',
-      'Content checks: nothing running',
-      'Images: nothing running, 3 failed',
+      'Mem 2, Memory: 2 running, 1 failed',
+      'Emb 0, Indexing: nothing running',
+      'Sum 0, Summaries: nothing running',
+      'Dgr 0, Content checks: nothing running',
+      'Img 0, Images: nothing running, 3 failed',
     ])
-    expect(buttons[0]).toHaveTextContent('Mem2')
-    expect(buttons[1]).toHaveTextContent('Emb0')
+    expect(buttons[0]).toHaveTextContent('Mem 2')
+    expect(buttons[1]).toHaveTextContent('Emb 0')
     expect(buttons.every((b) => b.getAttribute('type') === 'button')).toBe(true)
   })
 
   it('marks a chip with failures and only those chips', async () => {
     const group = await renderChips()
-    const memory = within(group).getByRole('button', { name: /^Memory/ })
-    const indexing = within(group).getByRole('button', { name: /^Indexing/ })
-    const images = within(group).getByRole('button', { name: /^Images/ })
+    const memory = within(group).getByRole('button', { name: /Memory/ })
+    const indexing = within(group).getByRole('button', { name: /Indexing/ })
+    const images = within(group).getByRole('button', { name: /Images/ })
 
     expect(memory).toHaveClass('qt-queue-badge-failed')
     expect(images).toHaveClass('qt-queue-badge-failed', 'qt-queue-badge-idle')
@@ -70,9 +70,9 @@ describe('QueueStatusBadges', () => {
 
   it('opens the Tasks Queue filtered to the chip\'s kind', async () => {
     const group = await renderChips()
-    fireEvent.click(within(group).getByRole('button', { name: /^Images/ }))
+    fireEvent.click(within(group).getByRole('button', { name: /Images/ }))
     expect(mockNavigate).toHaveBeenCalledWith('/settings?section=tasks-queue&kind=image')
-    fireEvent.click(within(group).getByRole('button', { name: /^Content checks/ }))
+    fireEvent.click(within(group).getByRole('button', { name: /Content checks/ }))
     expect(mockNavigate).toHaveBeenLastCalledWith('/settings?section=tasks-queue&kind=danger')
   })
 
@@ -84,7 +84,7 @@ describe('QueueStatusBadges', () => {
       return selector === ':focus-visible' ? true : realMatches.call(this, selector)
     } as typeof Element.prototype.matches)
     try {
-      act(() => within(group).getByRole('button', { name: /^Images/ }).focus())
+      act(() => within(group).getByRole('button', { name: /Images/ }).focus())
       const tip = await screen.findByRole('tooltip', { hidden: true }, { timeout: 4000 })
       expect(tip).toHaveTextContent('Images: nothing running, 3 failed')
     } finally {
@@ -96,7 +96,7 @@ describe('QueueStatusBadges', () => {
     jest.mocked(apiFetch).mockResolvedValue({ activeByKind: { ...zero, memory: 2 }, startedByKind: zero })
     renderWithQuery(<QueueStatusBadges />)
     const group = screen.getByRole('group', { name: 'Background activity' })
-    const memory = await waitFor(() => within(group).getByRole('button', { name: 'Memory: 2 running' }), { timeout: 4000 })
+    const memory = await waitFor(() => within(group).getByRole('button', { name: 'Mem 2, Memory: 2 running' }), { timeout: 4000 })
     expect(memory).not.toHaveClass('qt-queue-badge-failed')
   })
 })

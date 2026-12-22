@@ -1,0 +1,27 @@
+/**
+ * `WORKSPACE_VIEWS`: the view each workspace tab kind draws, loaded by kind.
+ * The counterpart of React's `WORKSPACE_VIEWS` (`app/workspace/views.tsx`).
+ *
+ * `qt-tab-view` loads `WORKSPACE_VIEWS[tab.kind]` the first time a tab of that
+ * kind comes to the front and keeps the component alive after. **A lane adds
+ * its row here**: `kind: () => import('…').then((m) => m.TheView)`. The view
+ * is a standalone component with no inputs; it reads its tab (and so its
+ * payload) from `inject(WorkspaceTabRef).tab()`.
+ *
+ * A kind with no row draws `qt-not-ported-pane`, which names the kind and
+ * says it is not ported (spec 2 §5.5). That pane is deleted at cutover (C3),
+ * when this map becomes a full `Record<TabKind, …>` and a missing kind stops
+ * compiling.
+ */
+
+import type { Type } from '@angular/core';
+
+import type { TabKind } from '@/lib/workspace/types';
+
+/** Loads a tab kind's view: a dynamic import, so each surface is its own chunk. */
+export type WorkspaceViewLoader = () => Promise<Type<unknown>>;
+
+/** One loader per ported tab kind. */
+export type WorkspaceViewMap = Partial<Record<TabKind, WorkspaceViewLoader>>;
+
+export const WORKSPACE_VIEWS: WorkspaceViewMap = {};

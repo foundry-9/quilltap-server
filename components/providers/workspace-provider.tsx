@@ -36,35 +36,27 @@ import {
 import type { PaneId, TabKind, WorkspaceState, WorkspaceTab } from '@/lib/workspace/types'
 import {
   hydrateWorkspaceState,
+  readScopedLayout,
   serializeWorkspaceState,
   workspaceStorageKey,
   type PruneOptions,
 } from '@/lib/workspace/workspace-persistence'
 import { clientUuid } from '@/lib/utils/client-uuid'
 
-/** Stable id for the default home tab (home is a singleton). */
-const HOME_TAB_ID = 'home'
+import {
+  HOME_TAB_ID,
+  PERSIST_DEBOUNCE_MS,
+  tabsClosedWith,
+  type OpenTabOptions,
+  type TabCloseGuard,
+} from '@/lib/workspace/workspace-store'
 
-/** How long to wait after the last change before persisting. */
-const PERSIST_DEBOUNCE_MS = 250
+// Moved to `lib/workspace/` so the Angular workspace shares them (5.0 port, A6).
+export { readScopedLayout }
+export type { OpenTabOptions, TabCloseGuard }
 
 function freshId(): string {
   return clientUuid()
-}
-
-/**
- * A tab's veto over a user-initiated close. Resolves `true` when the tab may
- * close, `false` to keep it open (the guard tells the user why). A guard may
- * do work first — a document tab saves its unsaved text before answering.
- */
-export type TabCloseGuard = () => Promise<boolean>
-
-export interface OpenTabOptions {
-  pane?: PaneId
-  focus?: boolean
-  title?: string
-  icon?: string
-  parentTabId?: string
 }
 
 export interface WorkspaceContextValue {
@@ -130,28 +122,6 @@ export interface WorkspaceProviderProps {
   scopePending?: boolean
   /** Validates persisted chat references on hydrate (dead-tab pruning). */
   isChatValid?: PruneOptions['isChatValid']
-}
-
-/**
- * The saved layout for this instance. A layout saved before layouts were
- * scoped (#663) sits under the unscoped key: the first instance to load after
- * the upgrade takes it over (moved to its own key, the unscoped copy removed),
- * so a second instance on the origin does not inherit it. Tabs it holds for
- * chats this instance lacks are dropped after hydration.
- */
-export function readScopedLayout(storage: Storage, storageKey: string, instanceId: string | null): string | null {
-  const own = storage.getItem(storageKey)
-  if (own || !instanceId) return own
-  const unscopedKey = workspaceStorageKey(null)
-  const legacy = storage.getItem(unscopedKey)
-  if (!legacy) return null
-  try {
-    storage.setItem(storageKey, legacy)
-    storage.removeItem(unscopedKey)
-  } catch {
-    // Storage full or unavailable: use the legacy layout this once.
-  }
-  return legacy
 }
 
 export function WorkspaceProvider({ children, instanceId, scopePending = false, isChatValid }: WorkspaceProviderProps) {
@@ -277,12 +247,7 @@ export function WorkspaceProvider({ children, instanceId, scopePending = false, 
         const tabs = stateRef.current.tabs
         if (!tabs[id]) return false
         // The close cascades to child tabs, so each of them gets a say too.
-        const affected = [
-          id,
-          ...Object.values(tabs)
-            .filter((t) => t.parentTabId === id)
-            .map((t) => t.id),
-        ]
+        const affected = tabsClosedWith(tabs, id)
         for (const tabId of affected) {
           const guard = closeGuardsRef.current.get(tabId)
           if (!guard) continue

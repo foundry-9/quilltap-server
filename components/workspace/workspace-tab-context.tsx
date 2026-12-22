@@ -23,6 +23,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { portalKey } from '@/lib/workspace/workspace-store'
 
 // ---------------------------------------------------------------------------
 // Which tab am I?
@@ -131,14 +132,8 @@ export function WorkspacePortalRegistryProvider({ children }: { children: ReactN
   return <PortalRegistryContext.Provider value={value}>{children}</PortalRegistryContext.Provider>
 }
 
-/**
- * Portal key for a chat-linked child pane (terminal/document). Terminal is one
- * per chat; documents are keyed additionally by the open document's row id so a
- * chat can portal several document panes (one per open document) at once.
- */
-export function portalKey(kind: 'terminal' | 'document', chatId: string, docId?: string): string {
-  return docId ? `${kind}:${chatId}:${docId}` : `${kind}:${chatId}`
-}
+// Moved to `lib/workspace/workspace-store.ts` so the Angular workspace shares it (5.0 port, A6).
+export { portalKey }
 
 /**
  * Registers/looks up a portal host node. A host tab calls

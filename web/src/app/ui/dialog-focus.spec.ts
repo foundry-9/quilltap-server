@@ -154,6 +154,20 @@ describe('qtDialogFocus', () => {
     expect(document.activeElement).toBe(opener());
   });
 
+  it('a surface that stays mounted keeps Tab inside only while it is open', async () => {
+    const { fixture } = mount(Kept);
+    await settle(fixture);
+    const inside = byText('Inside');
+    inside.focus();
+    // Closed: the one stop is first and last, and Tab is still the browser's.
+    expect(pressKey('Tab', inside).defaultPrevented).toBe(false);
+
+    fixture.componentInstance.open.set(true);
+    await settle(fixture);
+    await nextFrame();
+    expect(pressKey('Tab', inside).defaultPrevented).toBe(true);
+  });
+
   it('does not move focus after a close that comes before the frame', async () => {
     const { fixture } = mount(Kept);
     await settle(fixture);

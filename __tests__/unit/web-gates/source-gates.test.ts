@@ -11,7 +11,7 @@
  *  - No component styles. No `styles`, `styleUrl`, `styleUrls` or
  *    `templateUrl` on a component (D13).
  *  - One reader each of `window.quilltap`, the document title and
- *    `localStorage`.
+ *    `localStorage`, and one writer of the address bar.
  *
  * The pure parts are in `__tests__/helpers/web-source-gates.ts`.
  */
@@ -68,10 +68,10 @@ describe('browser-safe imports', () => {
   })
 
   it('follows what the app imports from lib/', () => {
-    // The shell reads the status through the shared fetcher: if that edge were
-    // not followed, the gate would be looking at web/ alone.
+    // The workspace's footer reads the version through the shared fetcher: if that
+    // edge were not followed, the gate would be looking at web/ alone.
     const reached = new Set<string>()
-    browserUnsafeChains(['web/src/app/app.ts'], known, (rel) => {
+    browserUnsafeChains(['web/src/app/workspace/footer.ts'], known, (rel) => {
       reached.add(rel)
       return read(rel)
     })
@@ -192,6 +192,7 @@ describe.each(ONE_READERS)('one reader of $what', (reader) => {
     'shell-bridge.service.ts': ['const bridge = window.quilltap', "if (window['quilltap']) go()", 'const b = (window as unknown as Shell).quilltap', 'globalThis.quilltap?.share(x)'],
     'document-title.service.ts': ["document.title = 'Home'", 'this.title.setTitle(name)', "import { Title } from '@angular/platform-browser'"],
     'persistent-state.ts': ["localStorage.setItem('k', 'v')", "const v = window.localStorage.getItem('k')", "sessionStorage.removeItem('k')"],
+    'workspace-address.ts': ["window.history.replaceState(null, '', '/workspace?open=home')", "history.pushState({}, '', href)"],
   }
 
   it.each(planted[reader.allowedName])('catches a planted read: %s', (line) => {

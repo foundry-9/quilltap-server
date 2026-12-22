@@ -22,16 +22,10 @@ import { useWorkspace } from '@/components/providers/workspace-provider'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import type { WorkspaceTab } from '@/lib/workspace/types'
+import { chatIdOfTab, deadChatTabIds, existingChatsUrl, restoredChatIds } from '@/lib/workspace/dead-chat-tabs'
 
-const CHAT_TAB_KINDS = new Set(['salon', 'terminal', 'document'])
-const MAX_CHECKED = 200
-
-/** The chat a restored tab belongs to, if it is a chat tab. */
-export function chatIdOfTab(tab: WorkspaceTab): string | null {
-  if (!CHAT_TAB_KINDS.has(tab.kind)) return null
-  const chatId = (tab.payload as { chatId?: unknown } | undefined)?.chatId
-  return typeof chatId === 'string' && chatId ? chatId : null
-}
+// Moved to `lib/workspace/` so the Angular workspace shares it (5.0 port, A6).
+export { chatIdOfTab }
 
 export function WorkspaceDeadChatTabs() {
   const { hydrated, state, closeTab } = useWorkspace()
@@ -39,20 +33,11 @@ export function WorkspaceDeadChatTabs() {
   const [restored, setRestored] = useState<WorkspaceTab[] | null>(null)
   if (hydrated && restored === null) setRestored(Object.values(state.tabs))
 
-  const chatIds = useMemo(() => {
-    const ids = new Set<string>()
-    for (const tab of restored ?? []) {
-      const id = chatIdOfTab(tab)
-      if (id) ids.add(id)
-    }
-    // The route answers at most 200 ids at a time; a layout with more chat
-    // tabs than that is checked only in part.
-    return [...ids].slice(0, MAX_CHECKED)
-  }, [restored])
+  const chatIds = useMemo(() => restoredChatIds(restored), [restored])
 
   const { data } = useQuery({
     queryKey: queryKeys.chats.existing(chatIds),
-    queryFn: () => apiFetch<{ ids: string[] }>(`/api/v1/chats?action=existing&ids=${encodeURIComponent(chatIds.join(','))}`),
+    queryFn: () => apiFetch<{ ids: string[] }>(existingChatsUrl(chatIds)),
     enabled: chatIds.length > 0,
     staleTime: Infinity,
     retry: false,
@@ -62,16 +47,7 @@ export function WorkspaceDeadChatTabs() {
   useEffect(() => {
     if (!data || prunedRef.current) return
     prunedRef.current = true
-    const existing = new Set(data.ids)
-    for (const tab of restored ?? []) {
-      const chatId = chatIdOfTab(tab)
-      // A child tab goes with its Salon tab; close only the top of each chain.
-      if (chatId && !existing.has(chatId) && !tab.parentTabId) closeTab(tab.id)
-    }
-    for (const tab of restored ?? []) {
-      const chatId = chatIdOfTab(tab)
-      if (chatId && !existing.has(chatId) && tab.parentTabId) closeTab(tab.id)
-    }
+    for (const tabId of deadChatTabIds(restored, data.ids)) closeTab(tabId)
   }, [data, restored, closeTab])
 
   return null

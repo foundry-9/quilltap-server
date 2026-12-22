@@ -1,32 +1,4 @@
-// Search component display labels and icons. The search types themselves are
-// in lib/schemas/search.types.ts.
+// Search component display labels and icons, which are in `lib/ui/search`
+// (5.0 port, A6). The search types themselves are in lib/schemas/search.types.ts.
 
-import type { SearchType } from '@/lib/schemas/search.types'
-
-// Type icons for display
-export const TYPE_ICONS: Record<SearchType, string> = {
-  chats: '💬',
-  characters: '🎭',
-  tags: '🏷️',
-  memories: '🧠',
-  messages: '📝',
-  documents: '📄',
-}
-
-export const TYPE_LABELS: Record<SearchType, string> = {
-  chats: 'Chat',
-  characters: 'Character',
-  tags: 'Tag',
-  memories: 'Memory',
-  messages: 'Message',
-  documents: 'Document',
-}
-
-export const TYPE_LABELS_PLURAL: Record<SearchType, string> = {
-  chats: 'Chats',
-  characters: 'Characters',
-  tags: 'Tags',
-  memories: 'Memories',
-  messages: 'Messages',
-  documents: 'Documents',
-}
+export { TYPE_ICONS, TYPE_LABELS, TYPE_LABELS_PLURAL } from '@/lib/ui/search'
