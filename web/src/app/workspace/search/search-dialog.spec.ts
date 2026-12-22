@@ -94,7 +94,8 @@ describe('qt-search-dialog', () => {
 
   const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
   const input = () => document.querySelector<HTMLInputElement>('[role="dialog"] input') as HTMLInputElement;
-  const listbox = () => document.querySelector<HTMLElement>('[role="dialog"] [role="listbox"]') as HTMLElement;
+  // The list the box controls, found by its id: it is a listbox only while it holds an option.
+  const listbox = () => document.querySelector<HTMLElement>('[role="dialog"] [id^="qt-search-dialog-results-"]') as HTMLElement;
   const options = () => [...listbox().querySelectorAll<HTMLElement>('[role="option"]')];
   const chip = (label: string) =>
     [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button[aria-pressed]')].find((button) =>
@@ -186,7 +187,9 @@ describe('qt-search-dialog', () => {
     expect(input().getAttribute('role')).toBe('combobox');
     expect(input().getAttribute('aria-expanded')).toBe('false');
     expect(input().getAttribute('aria-controls')).toBe(listbox().id);
-    expect(listbox().getAttribute('aria-label')).toBe('Search results');
+    // Empty, so not a listbox yet: one with no option has no valid children.
+    expect(listbox().getAttribute('role')).toBeNull();
+    expect(listbox().getAttribute('aria-label')).toBeNull();
     expect(listbox().className).toBe('max-h-[60cqh] overflow-y-auto');
 
     const chips = [...shell.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')];

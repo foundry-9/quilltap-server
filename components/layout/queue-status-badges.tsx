@@ -8,8 +8,10 @@
  * whether any of its jobs failed and waits to be retried.
  *
  * Each chip is a button. Its visible text is the short label and the count;
- * its accessible name and its tooltip (which also opens on keyboard focus) use
- * the plain name from `ACTIVITY_CHIPS` ("Memory: 2 running, 1 failed"). A
+ * its tooltip (which also opens on keyboard focus) uses the plain name from
+ * `ACTIVITY_CHIPS` ("Memory: 2 running, 1 failed"), and its accessible name is
+ * the visible text followed by that sentence ("Mem 2, Memory: 2 running, 1
+ * failed"), so the name contains what is shown (WCAG 2.5.3). A
  * chip with failures adds `qt-queue-badge-failed` and an alert icon. A click
  * opens the Tasks Queue filtered to the chip's kind, through
  * `useWorkspaceNavigate`, so a streaming Salon is never torn down.
@@ -209,10 +211,10 @@ export function QueueStatusBadges() {
               ]
                 .filter(Boolean)
                 .join(' ')}
-              aria-label={summary}
+              aria-label={`${chip.label} ${count}, ${summary}`}
               onClick={() => navigate(tasksQueueHref(chip.kind))}
             >
-              <span aria-hidden="true">{chip.label}</span>
+              <span aria-hidden="true">{chip.label}</span>{' '}
               <span aria-hidden="true">{count}</span>
               {failures > 0 && <Icon name="alert-triangle" className="qt-queue-badge-failed-icon" />}
             </button>

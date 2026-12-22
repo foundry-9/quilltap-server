@@ -19,7 +19,7 @@ import { apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 import { ALL_SEARCH_TYPES } from '@/lib/schemas/search.types';
 import type { SearchGroup, SearchResponse, SearchResult, SearchType } from '@/lib/schemas/search.types';
-import { searchUrl } from '@/lib/ui/search';
+import { resultListHasOptions, searchUrl } from '@/lib/ui/search';
 
 import { Icon } from '../../ui/icon';
 import { Modal, ModalTitle } from '../../ui/modal';
@@ -124,8 +124,8 @@ const NO_GROUPS: SearchGroup[] = [];
       <div
         #list
         [id]="listboxId"
-        role="listbox"
-        aria-label="Search results"
+        [attr.role]="hasOptions() ? 'listbox' : null"
+        [attr.aria-label]="hasOptions() ? 'Search results' : null"
         class="max-h-[60cqh] overflow-y-auto"
         (scroll)="onScroll()"
       >
@@ -275,6 +275,11 @@ export class SearchDialog {
     const total = last?.total ?? pages[0].groups?.[0]?.total ?? 0;
     return total > 0 ? [{ type: singleType, total, results, hasMore: last?.hasMore ?? false }] : NO_GROUPS;
   });
+
+  /** Whether the list holds an option: it is a listbox only then (an empty one has no valid children). */
+  protected readonly hasOptions = computed(
+    () => resultListHasOptions(this.conversationResults()?.matches.length ?? 0, this.groups().length),
+  );
   private readonly countsByType = computed<CountsByType>(() => this.pages()?.[0]?.countsByType ?? EMPTY_COUNTS);
   protected readonly hasMore = computed(() => this.search.hasNextPage());
   protected readonly isLoading = computed(() => this.hasSearched() && this.search.isPending());

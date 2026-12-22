@@ -87,16 +87,16 @@ describe('qt-queue-status-badges', () => {
     const chips = [...group.querySelectorAll('button')];
     expect(chips.map((button) => button.dataset['kind'])).toEqual(['memory', 'embedding', 'summary', 'danger', 'image']);
     expect(chips.map((button) => button.textContent?.trim())).toEqual([
-      'Mem2',
-      'Emb0',
-      'Sum0',
-      'Dgr0',
-      'Img1',
+      'Mem 2',
+      'Emb 0',
+      'Sum 0',
+      'Dgr 0',
+      'Img 1',
     ]);
 
     const memory = chip('memory');
     expect(memory.className).toBe('qt-queue-badge-memory qt-queue-badge-failed');
-    expect(memory.getAttribute('aria-label')).toBe('Memory: 2 running, 1 failed');
+    expect(memory.getAttribute('aria-label')).toBe('Mem 2, Memory: 2 running, 1 failed');
     expect(memory.getAttribute('type')).toBe('button');
     const icon = memory.querySelector('qt-icon') as HTMLElement;
     expect(icon.dataset['icon']).toBe('alert-triangle');
@@ -105,7 +105,7 @@ describe('qt-queue-status-badges', () => {
 
     const embedding = chip('embedding');
     expect(embedding.className).toBe('qt-queue-badge-embedding qt-queue-badge-idle');
-    expect(embedding.getAttribute('aria-label')).toBe('Indexing: nothing running');
+    expect(embedding.getAttribute('aria-label')).toBe('Emb 0, Indexing: nothing running');
     expect(embedding.querySelector('qt-icon')).toBeNull();
     expect(chip('image').className).toBe('qt-queue-badge-story');
   });

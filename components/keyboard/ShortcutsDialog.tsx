@@ -66,7 +66,8 @@ export function ShortcutsDialog({ isOpen, onClose }: { isOpen: boolean; onClose:
       dirty={false}
       showCloseButton
     >
-      <div className="space-y-4">
+      {/* Focusable, so the keyboard can scroll the list: nothing inside it takes focus (WCAG 2.1.1). */}
+      <div className="space-y-4" tabIndex={0} role="group" aria-label="Keyboard Shortcuts">
         {SHORTCUT_SCOPES.map(({ scope, heading, where }) => {
           const defs = all.filter((def) => def.scope === scope)
           if (defs.length === 0) return null

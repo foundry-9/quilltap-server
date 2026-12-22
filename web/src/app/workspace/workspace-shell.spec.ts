@@ -32,23 +32,6 @@ const NOT_IN_JSDOM: Record<string, { enabled: false }> = { 'color-contrast': { e
  */
 const KNOWN: readonly { rule: string; target: RegExp; passes?: readonly string[]; except?: readonly string[]; reason: string }[] = [
   {
-    rule: 'label-content-name-mismatch',
-    target: /^\.qt-queue-badge-(memory|embedding|summary|danger|story)$/,
-    reason:
-      'WCAG 2.5.3: an activity chip is named by `aria-label` with a sentence ("Memory: nothing running") while it shows ' +
-      'an abbreviation and a count. React\'s DOM contract (`components/layout/queue-status-badges.tsx`).',
-  },
-  {
-    rule: 'label-content-name-mismatch',
-    target: /^\.qt-left-sidebar-profile$/,
-    // The closed drawer is inert, so nothing in it is examined.
-    except: ['narrow: the drawer closed'],
-    reason:
-      'WCAG 2.5.3: the profile button is named "User menu" and carries the label "Profile", which the sheets show only ' +
-      'in the narrow drawer (jsdom applies no sheet, so it is found in every pass; a browser finds it with the drawer ' +
-      'open). React\'s DOM contract (`components/layout/left-sidebar/profile-menu.tsx`).',
-  },
-  {
     rule: 'region',
     target: /^\.qt-left-sidebar-popout$/,
     passes: ["a group's menu open"],

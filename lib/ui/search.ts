@@ -75,3 +75,15 @@ export function isModifiedClick(
 ): boolean {
   return event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
 }
+
+/**
+ * The result list's role and name, spread on it only while it holds an option:
+ * a listbox with no option has no valid children (ARIA), so an empty or
+ * still-loading list is a plain container.
+ */
+export const RESULT_LIST_PROPS = { role: 'listbox', 'aria-label': 'Search results' } as const
+
+/** Whether a result list holds an option. */
+export function resultListHasOptions(conversationMatches: number, groups: number): boolean {
+  return conversationMatches > 0 || groups > 0
+}

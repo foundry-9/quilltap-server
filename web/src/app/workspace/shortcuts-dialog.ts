@@ -70,7 +70,8 @@ export class ShortcutRows {
       [dirty]="false"
       [showCloseButton]="true"
     >
-      <div class="space-y-4">
+      <!-- Focusable, so the keyboard can scroll the list: nothing inside it takes focus (WCAG 2.1.1). -->
+      <div class="space-y-4" tabindex="0" role="group" aria-label="Keyboard Shortcuts">
         @for (section of sections; track section.scope) {
           <section [attr.aria-labelledby]="'shortcuts-heading-' + section.scope">
             <h3 [id]="'shortcuts-heading-' + section.scope" class="qt-heading-4">{{ section.heading }}</h3>

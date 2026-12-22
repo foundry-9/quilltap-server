@@ -59,7 +59,8 @@ describe('qt-search-bar', () => {
   const chord = shortcutKeys('search.focus');
 
   const input = () => element.querySelector<HTMLInputElement>('input[aria-label="Search"]') as HTMLInputElement;
-  const listbox = () => element.querySelector<HTMLElement>('[role="listbox"]');
+  // The list the box controls, found by its id: it is a listbox only while it holds an option.
+  const listbox = () => element.querySelector<HTMLElement>('[id^="qt-search-bar-results-"]');
   const options = () => [...(listbox()?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
   const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
   const dialogInput = () => document.querySelector<HTMLInputElement>('[role="dialog"] input') as HTMLInputElement;
@@ -332,7 +333,7 @@ describe('qt-search-bar', () => {
     await start({ [INLINE('lamp')]: LAMP });
     await type('lamp');
     const clear = element.querySelector<HTMLButtonElement>('button[aria-label="Clear search"]') as HTMLButtonElement;
-    expect(clear.className).toBe('absolute right-2 top-1/2 -translate-y-1/2 p-0.5 qt-text-secondary hover:qt-text');
+    expect(clear.className).toBe('absolute right-1.5 top-1/2 -translate-y-1/2 p-1 qt-text-secondary hover:qt-text');
     clear.click();
     await advance(300);
     expect(input().value).toBe('');

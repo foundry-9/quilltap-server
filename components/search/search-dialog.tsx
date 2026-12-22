@@ -11,7 +11,7 @@ import { ConversationMatches } from './conversation-matches'
 import { CONVERSATION_SEARCH_MIN_QUERY, type ConversationSearchSource } from '@/lib/chat/conversation-search'
 import { useResultNavigation } from './use-result-navigation'
 import { ALL_SEARCH_TYPES } from '@/lib/schemas/search.types'
-import { searchUrl } from '@/lib/ui/search'
+import { RESULT_LIST_PROPS, resultListHasOptions, searchUrl } from '@/lib/ui/search'
 import { TYPE_LABELS_PLURAL } from './types'
 import type { SearchGroup, SearchResult, SearchResponse, SearchType } from '@/lib/schemas/search.types'
 
@@ -93,6 +93,7 @@ export function SearchDialog({ isOpen, onClose, initialQuery = '', initialTypes,
     const total = last?.total ?? pages[0].groups?.[0]?.total ?? 0
     return total > 0 ? [{ type: singleType, total, results, hasMore: last?.hasMore ?? false }] : NO_GROUPS
   }, [pages, singleType])
+  const hasOptions = resultListHasOptions(conversationResults?.matches.length ?? 0, groups.length)
   const countsByType: CountsByType = pages?.[0]?.countsByType ?? EMPTY_COUNTS
   const hasMore = searchQuery.hasNextPage
   const isLoading = hasSearched && searchQuery.isPending
@@ -332,7 +333,7 @@ export function SearchDialog({ isOpen, onClose, initialQuery = '', initialTypes,
       </div>
 
       {/* Results */}
-      <div ref={scrollContainerRef} id={listboxId} role="listbox" aria-label="Search results" className="max-h-[60cqh] overflow-y-auto">
+      <div ref={scrollContainerRef} id={listboxId} {...(hasOptions ? RESULT_LIST_PROPS : null)} className="max-h-[60cqh] overflow-y-auto">
         {conversationResults && (
           <>
             <ConversationMatches

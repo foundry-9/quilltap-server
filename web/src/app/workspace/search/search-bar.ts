@@ -25,6 +25,7 @@ import { ConversationMatches } from './conversation-matches';
 import { ResultNavigationCombobox, mintListboxId, resultNavigation } from './result-navigation';
 import { SearchDialog } from './search-dialog';
 import { SearchResults } from './search-results';
+import { resultListHasOptions } from '@/lib/ui/search';
 
 const NO_GROUPS: SearchGroup[] = [];
 
@@ -67,7 +68,7 @@ const NO_GROUPS: SearchGroup[] = [];
           <button
             type="button"
             (click)="clearAndFocus()"
-            class="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 qt-text-secondary hover:qt-text"
+            class="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 qt-text-secondary hover:qt-text"
             aria-label="Clear search"
           >
             <qt-icon name="close" class="w-4 h-4" />
@@ -78,7 +79,13 @@ const NO_GROUPS: SearchGroup[] = [];
       <!-- Dropdown results -->
       @if (isOpen()) {
         <div class="absolute top-full left-0 mt-2 w-96 qt-bg-popover rounded-lg qt-shadow-lg border qt-border-default overflow-hidden z-50">
-          <div #list [id]="listboxId" role="listbox" aria-label="Search results" class="max-h-96 overflow-y-auto">
+          <div
+            #list
+            [id]="listboxId"
+            [attr.role]="hasOptions() ? 'listbox' : null"
+            [attr.aria-label]="hasOptions() ? 'Search results' : null"
+            class="max-h-96 overflow-y-auto"
+          >
             @if (conversationResults(); as found) {
               <qt-conversation-matches
                 [matches]="found.matches"
@@ -188,6 +195,11 @@ export class SearchBar {
   // With no term submitted the kept-previous answer is not this search's.
   protected readonly groups = computed(() =>
     this.hasSearched() ? (this.search.data()?.groups ?? NO_GROUPS) : NO_GROUPS,
+  );
+
+  /** Whether the list holds an option: it is a listbox only then (an empty one has no valid children). */
+  protected readonly hasOptions = computed(
+    () => resultListHasOptions(this.conversationResults()?.matches.length ?? 0, this.groups().length),
   );
   protected readonly isLoading = computed(() => this.hasSearched() && this.search.isFetching());
 

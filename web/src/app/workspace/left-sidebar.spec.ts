@@ -99,7 +99,7 @@ describe('LeftSidebar (the rail, its flyout and the drawer)', () => {
     }
     expect(element.querySelector('aside')!.getAttribute('aria-label')).toBe('Main navigation');
     expect(element.querySelector('nav')!.getAttribute('aria-label')).toBe('Quick navigation');
-    expect(button(NAV_PROFILE.id).getAttribute('aria-label')).toBe('User menu');
+    expect(button(NAV_PROFILE.id).getAttribute('aria-label')).toBe('Profile menu');
   });
 
   it('opens a top-level destination as a tab on a plain click, and leaves a modified click to the browser', async () => {

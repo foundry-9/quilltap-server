@@ -46,8 +46,10 @@ interface ChipView {
  * `QueueStatusBadges` (`components/layout/queue-status-badges.tsx`).
  *
  * Each chip is a button. Its visible text is the short label and the count;
- * its accessible name and its tooltip (which also opens on keyboard focus) use
- * the plain name from `ACTIVITY_CHIPS` ("Memory: 2 running, 1 failed"). A
+ * its tooltip (which also opens on keyboard focus) uses the plain name from
+ * `ACTIVITY_CHIPS` ("Memory: 2 running, 1 failed"), and its accessible name is
+ * the visible text followed by that sentence ("Mem 2, Memory: 2 running, 1
+ * failed"), so the name contains what is shown (WCAG 2.5.3). A
  * chip with failures adds `qt-queue-badge-failed` and an alert icon. A click
  * opens the Tasks Queue filtered to the chip's kind as a workspace tab, so a
  * streaming Salon is never torn down.
@@ -88,10 +90,10 @@ interface ChipView {
             [class.qt-queue-badge-idle]="chip.count === 0"
             [class.qt-queue-badge-pulse]="chip.pulsing"
             [class.qt-queue-badge-failed]="chip.failures > 0"
-            [attr.aria-label]="chip.summary"
+            [attr.aria-label]="chip.label + ' ' + chip.count + ', ' + chip.summary"
             (click)="openTasksQueue(chip.kind)"
           >
-            <span aria-hidden="true">{{ chip.label }}</span>
+            <span aria-hidden="true">{{ chip.label }}</span>&ngsp;
             <span aria-hidden="true">{{ chip.count }}</span>
             @if (chip.failures > 0) {
               <qt-icon name="alert-triangle" class="qt-queue-badge-failed-icon" />

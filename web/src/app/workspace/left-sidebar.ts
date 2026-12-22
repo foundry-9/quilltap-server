@@ -132,7 +132,7 @@ export class CollapsedNav {
         class="qt-left-sidebar-profile w-full"
         [attr.data-nav]="profile.id"
         [attr.title]="profile.label"
-        aria-label="User menu"
+        [attr.aria-label]="profile.label + ' menu'"
         [attr.aria-expanded]="isOpen()"
         aria-haspopup="menu"
         [attr.aria-controls]="isOpen() ? flyoutId : null"

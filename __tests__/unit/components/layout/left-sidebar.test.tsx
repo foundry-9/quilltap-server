@@ -93,7 +93,7 @@ describe('LeftSidebar', () => {
     expect(top).toEqual(['home', 'characters', 'conversations', 'objects', 'library', 'studio'])
     const pinned = Array.from(document.querySelectorAll('.qt-left-sidebar-item')).map((el) => el.getAttribute('data-nav'))
     expect(pinned).toEqual(['help', 'quick-hide', 'settings'])
-    expect(screen.getByRole('button', { name: 'User menu' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Profile menu' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/')
     expect(screen.getByRole('button', { name: 'Library' })).toHaveAttribute('aria-haspopup', 'menu')
   })
@@ -235,7 +235,7 @@ describe('LeftSidebar', () => {
 
   it('opens the profile menu', () => {
     renderWithQuery(<LeftSidebar />)
-    fireEvent.click(screen.getByRole('button', { name: 'User menu' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Profile menu' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'About' }))
     expect(ws.openTab).toHaveBeenCalledWith('about', undefined)
   })
