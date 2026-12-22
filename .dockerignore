@@ -34,3 +34,5 @@ stories
 website
 .githooks
 .claude
+# The 5.0 port's donor archive (scripts/fetch-donor.sh): read by lanes, never built.
+scripts/donor-src-*.tar.gz
