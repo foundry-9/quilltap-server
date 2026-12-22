@@ -1,3 +1,4 @@
+/// <reference path="../../../../types/quilltap-bridge.d.ts" />
 import { Injectable, effect, inject } from '@angular/core';
 
 import { getErrorMessage } from '@/lib/error-utils';
