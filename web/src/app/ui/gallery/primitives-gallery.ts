@@ -110,8 +110,8 @@ const NAME_AT_OPENING = 'Ottoline Vance';
  * The primitives gallery: a development-only page that mounts every primitive
  * of `web/src/app/ui/` at least once, in sensible states. It exists to prove
  * that the primitives render and pass axe (its spec runs axe-core over the
- * page at rest and with each overlay open; `web/scripts/axe-gallery.mjs` does
- * the same in a real browser). The app shell shows it for `?gallery` in the
+ * page at rest and with each overlay open; `web/e2e/foundation/gallery.a11y.ts`
+ * does the same in a real browser). The app shell shows it for `?gallery` in the
  * address. The workspace phase replaces that switch, and cutover deletes this
  * page.
  *

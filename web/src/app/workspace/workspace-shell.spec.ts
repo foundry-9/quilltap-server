@@ -21,13 +21,13 @@ import { WorkspaceService } from './workspace.service';
 })
 class ShellHost {}
 
-/** Rules axe cannot run in jsdom (see `primitives-gallery.spec.ts`); `web/scripts/axe-shell.mjs` runs them in a browser. */
+/** Rules axe cannot run in jsdom (see `primitives-gallery.spec.ts`); `web/e2e/foundation/shell.a11y.ts` runs them in a browser. */
 const NOT_IN_JSDOM: Record<string, { enabled: false }> = { 'color-contrast': { enabled: false } };
 
 /**
  * Violations that are real and left in place: each is React's own markup,
  * which the port keeps, and the same finding comes from the React app (the
- * browser run of `web/scripts/axe-shell.mjs` against each UI). A pass fails
+ * browser run of `web/e2e/foundation/shell.a11y.ts` against each UI). A pass fails
  * on any violation that is not here, and on a row here it no longer finds.
  */
 const KNOWN: readonly { rule: string; target: RegExp; passes?: readonly string[]; except?: readonly string[]; reason: string }[] = [

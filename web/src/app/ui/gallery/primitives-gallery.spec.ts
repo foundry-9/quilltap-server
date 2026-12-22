@@ -27,8 +27,8 @@ class GalleryHost {
 
 /**
  * Rules axe cannot run in jsdom, each by name with its reason. Nothing is
- * here to hide a finding: `web/scripts/axe-gallery.mjs` runs every rule in a
- * real browser.
+ * here to hide a finding: `web/e2e/foundation/gallery.a11y.ts` runs every rule
+ * in a real browser.
  */
 const NOT_IN_JSDOM: Record<string, { enabled: false }> = {
   // Contrast is computed from painted colours and laid-out boxes; jsdom does
