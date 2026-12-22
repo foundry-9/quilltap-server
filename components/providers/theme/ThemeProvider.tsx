@@ -47,40 +47,9 @@ import {
   saveThemePreference,
 } from './theme-utils';
 import { getErrorMessage } from '@/lib/error-utils';
-
-/** The notice shown when the preferred theme is not registered. */
-function fallbackNotice(themeId: string, refused: RefusedTheme | undefined): string {
-  if (refused) return `${refused.message} Quilltap has returned to its Default attire for the present.`;
-  return `The theme “${themeId}” could not be found in the wardrobe, so Quilltap has returned to its Default attire for the present.`;
-}
-
-const FALLBACK_NOTICE_KEY = 'quilltap.themeFallbackNoticed';
-
-/**
- * Say once (per browser, per theme id) that the preferred theme could not be
- * worn: returns the notice to show, or null when it has been shown before.
- * Storage may be unavailable; then the notice simply shows each load.
- *
- * The provider only holds the notice; `ThemeFallbackNotice`, mounted inside
- * the workspace, shows it, because its "Open settings" action must open the
- * Settings tab in place, and this provider sits above the workspace.
- */
-function fallbackNoticeOnce(themeId: string, refused: RefusedTheme | undefined): string | null {
-  let seen: string[] = [];
-  try {
-    seen = JSON.parse(window.localStorage.getItem(FALLBACK_NOTICE_KEY) || '[]');
-    if (!Array.isArray(seen)) seen = [];
-  } catch {
-    seen = [];
-  }
-  if (seen.includes(themeId)) return null;
-  try {
-    window.localStorage.setItem(FALLBACK_NOTICE_KEY, JSON.stringify([...seen, themeId]));
-  } catch {
-    // Storage unavailable: the notice shows again next time.
-  }
-  return fallbackNotice(themeId, refused);
-}
+// The fallback notice's words and its say-it-once rule live in
+// `lib/ui/theme/fallback-notice.ts`, which the Angular app shares (5.0 port).
+import { THEME_PREFERENCE_SAVE_FAILED, fallbackNoticeOnce } from '@/lib/ui/theme/fallback-notice';
 
 /**
  * Theme context - exported for useTheme hook
@@ -280,7 +249,7 @@ export function ThemeProvider({
         .catch(() => undefined)
         .then(() => saveThemePreference(preference))
         .catch(() => {
-          showErrorToast('The gentleman at the ledger declined to note your preference; it will not outlast this visit.');
+          showErrorToast(THEME_PREFERENCE_SAVE_FAILED);
         });
       saveChainRef.current = run;
       return run;

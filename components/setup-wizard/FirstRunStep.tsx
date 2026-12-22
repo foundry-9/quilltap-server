@@ -8,15 +8,17 @@
  * the line never shows outside first run.
  */
 
-/** How many steps first run counts: the key, the profile, the AI setup. */
-export const FIRST_RUN_STEP_COUNT = 3
+// The count and the line live in `lib/ui/first-run/first-run-step.ts`, which
+// the Angular app shares (5.0 port).
+import { FIRST_RUN_STEP_COUNT, firstRunStepLine, type FirstRunStepNumber } from '@/lib/ui/first-run/first-run-step'
 
-export type FirstRunStepNumber = 1 | 2 | 3
+export { FIRST_RUN_STEP_COUNT }
+export type { FirstRunStepNumber }
 
 export function FirstRunStep({ step }: { step: FirstRunStepNumber }) {
   return (
     <p className="qt-text-small qt-text-muted">
-      {`Step ${step} of ${FIRST_RUN_STEP_COUNT}`}
+      {firstRunStepLine(step)}
     </p>
   )
 }

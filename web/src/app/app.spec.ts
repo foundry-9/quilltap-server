@@ -7,6 +7,11 @@ import { __resetRealtimeClientForTests } from '@/lib/realtime/client';
 
 import { App } from './app';
 import { provideRealtime } from './data/realtime.service';
+import { AutoLockService } from './startup/auto-lock.service';
+import { PageNavigator } from './startup/page-navigator';
+import { StartupNotices } from './startup/startup-notices.service';
+import { ThemeFallbackNotifier } from './theme/theme-fallback-notifier';
+import { ThemeService } from './theme/theme.service';
 import { FakeWebSocket } from './testing/fake-web-socket';
 import {
   configureQueryTestBed,
@@ -28,13 +33,32 @@ const STATUS: SystemStatusResponse = {
 const READY = { state: 'resolved' } as UnlockStateResponse;
 const LOCKED = { state: 'needs-passphrase' } as UnlockStateResponse;
 
+/** What the start-up gate asks before it opens (A5): an open, settled instance with a user. */
+const OPEN_GATE: Record<string, RouteAnswer> = {
+  'GET /api/health': { status: 'ok' },
+  'GET /api/v1/system/unlock': READY,
+  'GET /api/v1/system/startup-status': { phase: 'complete', backgroundSettled: true, recentEvents: [] },
+  'GET /api/v1/session': { user: { id: 'u1', email: 'writer@example.test' }, expires: '2099-01-01T00:00:00.000Z' },
+  'GET /api/v1/characters?controlledBy=user&limit=1': { characters: [{ id: 'u1', name: 'Odalys Fenwick' }] },
+};
+
 describe('App', () => {
   let queryClient: QueryClient;
+  let navigator: { path: string; pathAndSearch: string; go: ReturnType<typeof vi.fn>; reload: ReturnType<typeof vi.fn> };
 
   function render(routes: Record<string, RouteAnswer>) {
-    const { fetchImpl, requests } = routedFetch(routes);
+    const { fetchImpl, requests } = routedFetch({ ...OPEN_GATE, ...routes });
     vi.stubGlobal('fetch', fetchImpl);
-    configureQueryTestBed(queryClient, [provideRealtime()]);
+    navigator = { path: '/', pathAndSearch: '/', go: vi.fn(), reload: vi.fn() };
+    configureQueryTestBed(queryClient, [
+      provideRealtime(),
+      { provide: PageNavigator, useValue: navigator },
+      // The gate's headless work has specs of its own; here it is stood down.
+      { provide: ThemeService, useValue: {} },
+      { provide: ThemeFallbackNotifier, useValue: {} },
+      { provide: AutoLockService, useValue: {} },
+      { provide: StartupNotices, useValue: { start: () => undefined } },
+    ]);
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     return { fixture, element: fixture.nativeElement as HTMLElement, requests };
@@ -60,10 +84,7 @@ describe('App', () => {
     it('asks the status route and shows the version it answers', async () => {
       const { fixture, element, requests } = render({
         'GET /api/v1/system/status': STATUS,
-        'GET /api/v1/system/unlock': LOCKED,
       });
-
-      expect(element.querySelector('[role="status"]')?.textContent).toContain('Enquiring after the version');
 
       await vi.waitFor(() => {
         fixture.detectChanges();
@@ -75,7 +96,7 @@ describe('App', () => {
     });
 
     it('keeps the answer under the query key from the shared factory', async () => {
-      const { fixture } = render({ 'GET /api/v1/system/status': STATUS, 'GET /api/v1/system/unlock': LOCKED });
+      const { fixture } = render({ 'GET /api/v1/system/status': STATUS });
 
       await vi.waitFor(() => {
         fixture.detectChanges();
@@ -86,7 +107,6 @@ describe('App', () => {
     it('shows the sentence the server sent when the request is refused', async () => {
       const { fixture, element } = render({
         'GET /api/v1/system/status': jsonResponse({ error: 'Failed to get server status' }, 500),
-        'GET /api/v1/system/unlock': LOCKED,
       });
 
       await vi.waitFor(() => {
@@ -99,7 +119,6 @@ describe('App', () => {
     it('says what it could not learn when the refusal carries no sentence', async () => {
       const { fixture, element } = render({
         'GET /api/v1/system/status': new Response('nope', { status: 502 }),
-        'GET /api/v1/system/unlock': LOCKED,
       });
 
       await vi.waitFor(() => {
@@ -112,7 +131,7 @@ describe('App', () => {
   });
 
   describe('the characters (A3)', () => {
-    it('asks for no characters while the instance is not ready', async () => {
+    it('draws no shell and asks for no characters while the instance is locked: the gate sends the page to unlock (A5)', async () => {
       const { fixture, element, requests } = render({
         'GET /api/v1/system/status': STATUS,
         'GET /api/v1/system/unlock': LOCKED,
@@ -120,12 +139,13 @@ describe('App', () => {
 
       await vi.waitFor(() => {
         fixture.detectChanges();
-        expect(queryClient.getQueryData(queryKeys.system.unlock)).toEqual(LOCKED);
+        expect(navigator.go).toHaveBeenCalledWith('/unlock');
       });
       fixture.detectChanges();
 
-      expect(element.textContent).toContain('The house is not yet open');
-      expect(requests.some((request) => request.url.startsWith('/api/v1/characters'))).toBe(false);
+      expect(element.querySelector('main.qt-page-container')).toBeNull();
+      expect(element.querySelector('qt-startup-progress')).not.toBeNull();
+      expect(requests.some((request) => request.url === '/api/v1/characters')).toBe(false);
     });
 
     it('lists the characters by name once the instance is ready', async () => {
@@ -201,9 +221,14 @@ describe('App', () => {
     });
   });
 
-  it('emits only qt-* classes', () => {
-    const { element } = render({ 'GET /api/v1/system/status': STATUS, 'GET /api/v1/system/unlock': LOCKED });
-    const classes = [...element.querySelectorAll('[class]')].flatMap((node) => [...node.classList]);
+  it('emits only qt-* classes in the shell', async () => {
+    const { fixture, element } = render({ 'GET /api/v1/system/status': STATUS });
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(element.querySelector('main.qt-page-container')).not.toBeNull();
+    });
+    const shell = element.querySelector('main.qt-page-container') as HTMLElement;
+    const classes = [shell, ...shell.querySelectorAll('[class]')].flatMap((node) => [...node.classList]);
 
     expect(classes.length).toBeGreaterThan(0);
     expect(classes.filter((name) => !name.startsWith('qt-'))).toEqual([]);

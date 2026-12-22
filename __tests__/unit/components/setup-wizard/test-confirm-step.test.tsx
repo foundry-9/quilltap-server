@@ -25,7 +25,7 @@ import {
   updateConnectionProfile,
 } from '@/components/setup-wizard/wizard-api'
 
-jest.mock('@/components/setup-wizard/wizard-api', () => ({
+jest.mock('@/lib/ui/first-run/wizard-api', () => ({
   testMessage: jest.fn(),
   testEmbedding: jest.fn(),
   createConnectionProfile: jest.fn(),
