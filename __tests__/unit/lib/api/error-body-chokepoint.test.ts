@@ -14,6 +14,13 @@
  *   `lib/fetch-helpers.ts` call it, and no other read of `.error` or
  *   `.message` appears there. Reading an `Error` object's own `message`
  *   (`err instanceof Error ? err.message : …`) is not a body read.
+ * - The Angular app (`web/src/`; 5.0 port, spec 2 §5.8) reads a body the same
+ *   one way. A whole app cannot be held to "no `.error` or `.message`
+ *   anywhere" (`query.error()` is TanStack's, and a chat row has a
+ *   `message`), so there the fence is on the reads that can only be of an
+ *   error body: a property of a parsed response (`(await res.json()).error`,
+ *   a destructured `{ error } = await res.json()`), of `ApiFetchError`'s
+ *   `info`, or of a variable named for a body.
  */
 
 import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
@@ -100,5 +107,45 @@ describe('the web client reads an error body one way', () => {
     expect(bodyReads('planted.ts', "return info['error']")).toHaveLength(1)
     expect(bodyReads('planted.ts', 'const { error } = await res.json()')).toHaveLength(1)
     expect(bodyReads('planted.ts', 'if (err instanceof Error) return err.message')).toEqual([])
+  })
+})
+
+describe('the Angular app reads an error body one way', () => {
+  const WEB = readSourceFiles({ roots: ['web/src'] })
+
+  /** A read of `error` or `message` that can only be of a parsed error body. */
+  const BODY_READ = [
+    /\.json\(\)\s*\)?\s*[?!]?\.\s*(error|message)\b/,
+    /\binfo\s*[?!]?\.\s*(error|message)\b/,
+    /\b(?:body|errorBody|responseBody|json)\s*[?!]?\.\s*(error|message)\b/,
+    /\b(?:body|errorBody|responseBody|json|info)\s*\[\s*['"`](error|message)['"`]\s*\]/,
+    /\{[^}]*\b(error|message)\b[^}]*\}\s*=\s*(?:await\s+)?[\w.]+\.json\(/,
+  ]
+
+  function webBodyReads(rel: string, text: string): string[] {
+    const found: string[] = []
+    stripComments(text).split('\n').forEach((line, i) => {
+      if (BODY_READ.some((re) => re.test(line))) found.push(`${rel}:${i + 1}: ${line.trim()}`)
+    })
+    return found
+  }
+
+  it('scans the app', () => {
+    expect(WEB.map((f) => f.rel)).toContain('web/src/app/app.ts')
+  })
+
+  it('no file under web/src/ reads an error body by hand: a failure is worded by apiErrorMessage', () => {
+    expect(WEB.flatMap(({ rel, text }) => webBodyReads(rel, text))).toEqual([])
+  })
+
+  it('catches a planted read, and lets the ordinary ones through', () => {
+    expect(webBodyReads('web/src/app/planted.ts', 'const why = (await res.json()).error')).toHaveLength(1)
+    expect(webBodyReads('web/src/app/planted.ts', 'const { message } = await response.json()')).toHaveLength(1)
+    expect(webBodyReads('web/src/app/planted.ts', "this.failure.set(err.info?.message ?? 'Failed')")).toHaveLength(1)
+    expect(webBodyReads('web/src/app/planted.ts', "toast(body.error || 'Failed')")).toHaveLength(1)
+    expect(webBodyReads('web/src/app/planted.ts', "const why = info['error']")).toHaveLength(1)
+    expect(webBodyReads('web/src/app/planted.ts', "apiErrorMessage(this.status.error(), 'The server would not say.')")).toEqual([])
+    expect(webBodyReads('web/src/app/planted.ts', 'if (err instanceof Error) return err.message')).toEqual([])
+    expect(webBodyReads('web/src/app/planted.ts', 'const text = row.message.content')).toEqual([])
   })
 })

@@ -26,6 +26,11 @@
  * `accent-[var(--x)]`), which is how `var(--muted)` and `var(--primary)` left
  * swatches blank and checkboxes unthemed (#270).
  *
+ * The Angular app (`web/src/`, 5.0 port, spec 2 §5.8) is held to the same rule
+ * against the same shared CSS: a `var()` in a template's `style` or `[style.x]`
+ * or in an arbitrary value. `--also <file>` (repeatable) reads one more file
+ * as if it were one of those; the gate's self-test plants a violation with it.
+ *
  * Fallbacks are checked even when the property is defined: a fallback that
  * names nothing is a safety net with a hole in it.
  *
@@ -205,11 +210,15 @@ function main() {
   // 'var(--x)' }}`, `accent-[var(--x)]`) are just as invisible when they name
   // nothing (#270). Comments are blanked; a template-built name
   // (`var(--theme-${key})`) cannot be checked and is skipped.
-  const tsxSources = tracked(['app/*.ts', 'app/*.tsx', 'components/*.ts', 'components/*.tsx', 'lib/*.tsx']).filter(
-    (f) => !f.includes('__tests__'),
+  const tsxSources = tracked(['app/*.ts', 'app/*.tsx', 'components/*.ts', 'components/*.tsx', 'lib/*.tsx', 'web/src/*.ts']).filter(
+    (f) => !f.includes('__tests__') && !/\.spec\.ts$/.test(f),
   )
-  for (const file of tsxSources) {
-    const raw = readFileSync(path.join(REPO_ROOT, file), 'utf8')
+  const also = []
+  for (let i = 2; i < process.argv.length; i++) {
+    if (process.argv[i] === '--also' && process.argv[i + 1]) also.push(path.resolve(process.argv[++i]))
+  }
+  for (const file of [...tsxSources, ...also]) {
+    const raw = readFileSync(path.isAbsolute(file) ? file : path.join(REPO_ROOT, file), 'utf8')
     if (!raw.includes('var(')) continue
     const rawLines = raw.split('\n')
     const src = stripTsComments(raw)
@@ -230,6 +239,7 @@ function main() {
     console.error('')
     process.exit(1)
   }
+  console.log(`check-css-vars: every var() in the app's CSS and in the React and Angular markup resolves (${defined.size} properties defined).`)
 }
 
 main()

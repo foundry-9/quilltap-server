@@ -9,7 +9,8 @@
  * file in the folder, `ResponseTypes` lists nothing the folder does not
  * export, and no file outside the folder declares a type (interface or type
  * alias) of that name, so a client cannot keep a second description of the
- * body beside the contract's.
+ * body beside the contract's. The Angular app (`web/`, 5.0 port, spec 2 §5.8)
+ * is walked with the rest.
  */
 
 import { readSourceFiles, stripComments } from '../../../../helpers/source-tree'
@@ -78,7 +79,7 @@ describe('shared response types', () => {
   it('no file outside lib/api/contract/responses/ declares a type with a response name', () => {
     const names = new Set(named.keys())
     const outside = readSourceFiles({
-      roots: ['app', 'server', 'components', 'hooks', 'lib', 'packages', 'plugins', 'scripts', 'types'],
+      roots: ['app', 'server', 'components', 'hooks', 'lib', 'packages', 'plugins', 'scripts', 'types', 'web'],
       exclude: [RESPONSES_DIR],
     })
     const clashes: string[] = []
@@ -88,6 +89,11 @@ describe('shared response types', () => {
       }
     }
     expect(clashes).toEqual([])
+  })
+
+  it('walks the Angular app', () => {
+    const web = readSourceFiles({ roots: ['web'] }).map((f) => f.rel)
+    expect(web).toContain('web/src/app/app.ts')
   })
 
   it('catches a planted second declaration', () => {
