@@ -127,6 +127,8 @@
     "@anthropic-ai/sdk": "^1.23.0",
     "@jest/globals": "^30.3.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
+    "@swc/core": "^1.16.32",
+    "@swc/jest": "^0.2.39",
     "@tailwindcss/postcss": "^4.3.5",
     "@tanstack/eslint-plugin-query": "^5.108.9",
     "@testing-library/jest-dom": "^8.0.0",
@@ -184,6 +186,7 @@
     "fsevents": true,
     "node-pty": true,
     "@parcel/watcher": true,
-    "better-sqlite3-multiple-ciphers": false
+    "better-sqlite3-multiple-ciphers": false,
+    "@swc/core": false
   }
 }

@@ -5,7 +5,7 @@ Read before adding a dependency or native module, changing the build, the standa
 ## Technology stack
 
 - **Framework / language:** React via Next.js, TypeScript, npm.
-- **Testing:** Jest (native coverage).
+- **Testing:** Jest (native coverage), compiling with `@swc/jest` and the root `.swcrc`; `next/jest` is not used ([TESTING_GUIDE.md](../TESTING_GUIDE.md#configuration)).
 - **Data:** SQLite with ChaCha20-Poly1305 encryption at rest (SQLite3 Multiple Ciphers' default cipher — not SQLCipher, despite identifiers like `applySqlcipherKey`) via `better-sqlite3-multiple-ciphers`, **aliased as `better-sqlite3`** in the root `package.json`. Runtime and tests `require('better-sqlite3')`, not the native name (which only resolves where a sub-package declares it directly). Tests needing both should fall back `better-sqlite3-multiple-ciphers` → `better-sqlite3`. Models are TS interfaces with Zod schemas.
 - **File storage:** local filesystem only.
 - **LLM providers:** OpenAI, Anthropic, Grok (xAI), Google, Ollama, llama.cpp, OpenRouter, any OpenAI-compatible endpoint.
