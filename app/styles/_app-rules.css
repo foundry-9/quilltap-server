@@ -1,0 +1,90 @@
+/*
+ * The app's own rules that are not qt-* classes: the toast's entry animation,
+ * the named highlights and the narrow-viewport overflow guard.
+ *
+ * Shared by both UIs until cutover (5.0 port, spec 2 §5.3): app/globals.css
+ * (React) and web/src/styles.css (Angular) import this file after the qt-*
+ * layer.
+ */
+
+/*
+ * Toast entry animation
+ *
+ * lib/toast.tsx applies `animation: slideInUp 0.3s ease-out` inline, but the
+ * keyframes lived nowhere (and the `animate-in …` classes it also named belong
+ * to tailwindcss-animate, which this app doesn't load), so toasts appeared
+ * instantly. Define the keyframes here as a plain app-level rule, not a qt-*
+ * class. Combines the intended fade with
+ * a short slide up from below (slide-in-from-bottom-3 ≈ 0.75rem).
+ */
+@keyframes slideInUp {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-toast {
+    animation: none !important;
+  }
+}
+
+/*
+ * In-conversation search highlight
+ *
+ * The header search bar paints its query across the open Salon transcript
+ * through the CSS Custom Highlight API (app/salon/[id]/hooks/useSearchHighlight.ts),
+ * so no markup is injected into React-owned message DOM. Same tokens as the
+ * search results' <mark class="qt-highlight">; a named highlight, not a qt-*
+ * class.
+ */
+::highlight(quilltap-conversation-search) {
+  background-color: var(--qt-highlight-bg);
+  color: var(--qt-highlight-fg);
+}
+
+/*
+ * Mobile viewport overflow prevention
+ * Uses overflow-x: clip to prevent horizontal scroll without breaking sticky positioning
+ */
+@media (max-width: 768px) {
+  html {
+    overflow-x: clip;
+    width: 100%;
+    max-width: 100vw;
+  }
+
+  body {
+    overflow-x: clip;
+    width: 100%;
+    max-width: 100vw;
+  }
+
+  /* Catch-all for any overflowing elements - use clip to preserve sticky */
+  main {
+    overflow-x: clip;
+    max-width: 100vw;
+  }
+}
+
+
+/*
+ * Template-token highlighting inside the character page's Markdown editors.
+ *
+ * Painted with the CSS Custom Highlight API (`CSS.highlights`) by
+ * components/markdown-editor/TemplateTokenHighlightPlugin.tsx, so the editor's
+ * document is never touched: `{{char}}` / `{{user}}` tokens, and the names that
+ * could become them, are tinted where they sit. Browsers without the API show
+ * plain text.
+ */
+::highlight(qt-template-char) {
+  background-color: color-mix(in srgb, var(--color-primary) 18%, transparent);
+}
+::highlight(qt-template-user) {
+  background-color: color-mix(in srgb, var(--color-success) 18%, transparent);
+}

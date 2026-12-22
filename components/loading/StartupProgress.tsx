@@ -18,38 +18,23 @@
 import { useState } from 'react';
 import { useQuery, type Query } from '@tanstack/react-query';
 
+// The status's shape, the poll's pace, the gate's stop rule and the phase
+// words live in `lib/ui/startup/startup-status.ts`, which the Angular app
+// shares (5.0 port).
+import {
+  POLL_INTERVAL_MS,
+  STARTUP_STATUS_URL,
+  formatTier,
+  gateInterval,
+  startupHeadline,
+  startupIsSettling,
+  type StartupStatus,
+} from '@/lib/ui/startup/startup-status';
+
 import { formatRelativeAge } from '@/lib/format-time';
 import { ApiFetchError, apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 import { useNow } from '@/hooks/useNow';
-
-type ProgressTier = { current: number; total: number; unit: string };
-
-interface StartupEvent {
-  ts: number;
-  phase: string;
-  rawLabel: string;
-  prettyLabel: string;
-  detail?: string;
-  level: 'info' | 'warn' | 'error';
-  progress?: ProgressTier[];
-}
-
-interface StartupStatus {
-  phase: string;
-  isReady: boolean;
-  backgroundSettled: boolean;
-  isLockedMode: boolean;
-  startedAt: number;
-  readyAt: number | null;
-  errorMessage: string | null;
-  currentLabel: string | null;
-  currentRawLabel: string | null;
-  currentSubProgress: ProgressTier[] | null;
-  recentEvents: StartupEvent[];
-}
-
-const POLL_INTERVAL_MS = 1000;
 
 /**
  * The one read of the startup status: the gate and the screen are two
@@ -60,19 +45,12 @@ function useStartupStatusQuery(refetchInterval: number | false | ((query: Query<
   return useQuery({
     queryKey: queryKeys.system.startupStatus,
     queryFn: ({ signal }) =>
-      apiFetch<StartupStatus>('/api/v1/system/startup-status', { signal, cache: 'no-store' }),
+      apiFetch<StartupStatus>(STARTUP_STATUS_URL, { signal, cache: 'no-store' }),
     refetchInterval,
     // Startup goes on whether or not the window is in front.
     refetchIntervalInBackground: true,
     retry: false,
   });
-}
-
-/** Stop once the app is displayable: the backfills have settled, or startup failed. */
-function gateInterval(query: Query<StartupStatus>): number | false {
-  const data = query.state.data;
-  if (data && (data.backgroundSettled === true || data.phase === 'failed')) return false;
-  return POLL_INTERVAL_MS;
 }
 
 export interface StartupGateState {
@@ -107,32 +85,12 @@ export interface StartupGateState {
 export function useStartupPhase(): StartupGateState {
   const { data } = useStartupStatusQuery(gateInterval);
   const settled = data?.backgroundSettled === true;
-  const settling = !!data && !settled && data.phase !== 'failed';
+  const settling = startupIsSettling(data);
   // Sticky: once a poll has seen the gate hold, it stays seen.
   const [everSettling, setEverSettling] = useState(false);
   if (settling && !everSettling) setEverSettling(true);
 
   return { phase: data?.phase ?? null, settled, everSettling: everSettling || settling };
-}
-
-const PHASE_HEADLINE: Record<string, string> = {
-  pending: 'Just getting our bearings',
-  locked: 'Awaiting your passphrase',
-  migrations: 'Bringing the records up to date',
-  seeding: 'Setting out the initial furnishings',
-  'plugin-updates': 'Polishing the plugin brass',
-  plugins: 'Mustering the plugins',
-  'file-storage': 'Reconciling the file ledger',
-  complete: 'At your service',
-  failed: 'Something has gone amiss',
-};
-
-function phaseHeadline(phase: string): string {
-  return PHASE_HEADLINE[phase] ?? 'Working on something';
-}
-
-function formatTier(t: ProgressTier): string {
-  return t.total > 0 ? `${t.current}/${t.total} ${t.unit}` : `${t.current} ${t.unit}`;
 }
 
 export function StartupProgress() {
@@ -153,14 +111,9 @@ export function StartupProgress() {
 
   const phase = status?.phase ?? 'pending';
   const isErrored = phase === 'failed';
-  // The server reaches `complete` before the background backfills settle; show
-  // a distinct headline in that window rather than "At your service".
-  const settling = phase === 'complete' && status?.backgroundSettled === false;
-  const headline = isErrored
-    ? phaseHeadline('failed')
-    : settling
-      ? 'Settling everything into place'
-      : phaseHeadline(phase);
+  // The server reaches `complete` before the background backfills settle;
+  // that window has a headline of its own (`startupHeadline`).
+  const headline = startupHeadline(status);
   const currentLabel = status?.currentLabel ?? null;
   const subProgress = status?.currentSubProgress;
   const events = status?.recentEvents ?? [];

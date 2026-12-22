@@ -12,17 +12,16 @@
 
 import { useMemo } from 'react';
 import { useTheme } from './useTheme';
+import type { SubsystemId } from '@/lib/foundry/subsystem-defaults';
+// The merge lives in `lib/ui/theme/subsystem-info.ts`, which the Angular app
+// shares (5.0 port).
 import {
-  DEFAULT_SUBSYSTEM_DEFINITIONS,
-  CHILD_SUBSYSTEM_IDS,
-  type SubsystemId,
-  type SubsystemDefinition,
-} from '@/lib/foundry/subsystem-defaults';
+  resolveAllSubsystemInfo,
+  resolveSubsystemInfo,
+  type ResolvedSubsystemInfo,
+} from '@/lib/ui/theme/subsystem-info';
 
-/**
- * Resolved subsystem info — defaults with theme overrides merged in.
- */
-export interface ResolvedSubsystemInfo extends SubsystemDefinition {}
+export type { ResolvedSubsystemInfo };
 
 /**
  * Get resolved info for a single subsystem.
@@ -33,20 +32,7 @@ export interface ResolvedSubsystemInfo extends SubsystemDefinition {}
 export function useSubsystemInfo(id: SubsystemId): ResolvedSubsystemInfo {
   const { subsystems } = useTheme();
 
-  return useMemo(() => {
-    const defaults = DEFAULT_SUBSYSTEM_DEFINITIONS[id];
-    const overrides = subsystems?.[id];
-    if (!overrides) return defaults;
-
-    const bgImage = overrides.backgroundImage ?? defaults.backgroundImage;
-    return {
-      ...defaults,
-      name: overrides.name ?? defaults.name,
-      description: overrides.description ?? defaults.description,
-      thumbnail: overrides.thumbnail === 'none' ? '' : (overrides.thumbnail ?? defaults.thumbnail),
-      backgroundImage: bgImage === 'none' ? '' : bgImage,
-    };
-  }, [id, subsystems]);
+  return useMemo(() => resolveSubsystemInfo(id, subsystems), [id, subsystems]);
 }
 
 /**
@@ -57,20 +43,5 @@ export function useSubsystemInfo(id: SubsystemId): ResolvedSubsystemInfo {
 export function useAllSubsystemInfo(): ResolvedSubsystemInfo[] {
   const { subsystems } = useTheme();
 
-  return useMemo(() => {
-    return CHILD_SUBSYSTEM_IDS.map((id) => {
-      const defaults = DEFAULT_SUBSYSTEM_DEFINITIONS[id];
-      const overrides = subsystems?.[id];
-      if (!overrides) return defaults;
-
-      const bgImage = overrides.backgroundImage ?? defaults.backgroundImage;
-      return {
-        ...defaults,
-        name: overrides.name ?? defaults.name,
-        description: overrides.description ?? defaults.description,
-        thumbnail: overrides.thumbnail === 'none' ? '' : (overrides.thumbnail ?? defaults.thumbnail),
-        backgroundImage: bgImage === 'none' ? '' : bgImage,
-      };
-    });
-  }, [subsystems]);
+  return useMemo(() => resolveAllSubsystemInfo(subsystems), [subsystems]);
 }

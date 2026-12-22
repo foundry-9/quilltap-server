@@ -3,24 +3,23 @@
 import { useEffect } from 'react'
 import { showWarningToast } from '@/lib/toast'
 import { createStartupNotifier } from './startup-notices'
-
-interface MigrationWarningsResponse {
-  success: boolean
-  ready: boolean
-  warnings: string[]
-  message?: string
-}
+// The response's shape, the timings and the rule for what to show live in
+// `lib/ui/startup/startup-notices.ts`, which the Angular app shares (5.0 port).
+import {
+  MIGRATION_WARNINGS_DELAY_MS,
+  MIGRATION_WARNINGS_URL,
+  MIGRATION_WARNING_TOAST_MS,
+  migrationWarningsToShow,
+  type MigrationWarningsResponse,
+} from '@/lib/ui/startup/startup-notices'
 
 const notifyMigrationWarnings = createStartupNotifier<MigrationWarningsResponse>({
-  initialDelayMs: 2000,
-  url: '/api/v1/system/migration-warnings',
-  markNotifiedUrl: '/api/v1/system/migration-warnings',
+  initialDelayMs: MIGRATION_WARNINGS_DELAY_MS,
+  url: MIGRATION_WARNINGS_URL,
+  markNotifiedUrl: MIGRATION_WARNINGS_URL,
   label: 'migration warnings',
-  toNotices: (data) => {
-    // Server not ready yet, or no warnings to notify
-    if (!data.success || !data.ready || data.warnings.length === 0) return null
-    return data.warnings.map((warning) => () => showWarningToast(warning, 15000))
-  },
+  toNotices: (data) =>
+    migrationWarningsToShow(data)?.map((warning) => () => showWarningToast(warning, MIGRATION_WARNING_TOAST_MS)) ?? null,
 })
 
 /**

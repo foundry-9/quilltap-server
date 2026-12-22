@@ -3,52 +3,25 @@
 import { useEffect } from 'react'
 import { showInfoToast } from '@/lib/toast'
 import { createStartupNotifier } from './startup-notices'
-
-/** Matches PluginUpdateInfo from lib/plugins/version-checker.ts */
-interface PluginUpdateInfo {
-  packageName: string
-  currentVersion: string
-  latestVersion: string
-  isNonBreaking: boolean
-  needsQuilltapVersion?: string
-}
-
-/** Matches PluginUpdateCheck from lib/plugins/version-checker.ts */
-interface PluginUpdateCheck {
-  checkedAt: string
-  available: PluginUpdateInfo[]
-  needsNewerQuilltap: PluginUpdateInfo[]
-}
-
-interface UpdateCheckResponse {
-  success: boolean
-  ready: boolean
-  /** The startup check is still running */
-  pending: boolean
-  /** Installable updates the client has not been told about */
-  notify: boolean
-  check: PluginUpdateCheck | null
-  message?: string
-  error?: string
-}
-
-/** The startup check runs in the background; look again this often while it does. */
-const RECHECK_DELAY_MS = 15000
-/** Give up looking after this many further reads. */
-const MAX_RECHECKS = 8
+// The response's shape, the timings and the notice's words live in
+// `lib/ui/startup/startup-notices.ts`, which the Angular app shares (5.0 port).
+import {
+  MAX_RECHECKS,
+  PLUGIN_UPGRADES_DELAY_MS,
+  PLUGIN_UPGRADES_NOTIFIED_URL,
+  PLUGIN_UPGRADES_URL,
+  PLUGIN_UPGRADE_TOAST_MS,
+  RECHECK_DELAY_MS,
+  pluginUpdateNotice,
+  type UpdateCheckResponse,
+} from '@/lib/ui/startup/startup-notices'
 
 let recheckCount = 0
 
-/** The one toast: how many updates there are, and where to install them. */
-function pluginUpdateNotice(count: number): string {
-  const parcel = count === 1 ? 'A plugin update has' : `${count} plugin updates have`
-  return `${parcel} arrived by the evening post. Settings › Plugins › Upgrades, at your leisure.`
-}
-
 const notifyPluginUpdates = createStartupNotifier<UpdateCheckResponse>({
-  initialDelayMs: 1000,
-  url: '/api/v1/system/plugins?action=upgrades',
-  markNotifiedUrl: '/api/v1/system/plugins?action=mark-upgrades-notified',
+  initialDelayMs: PLUGIN_UPGRADES_DELAY_MS,
+  url: PLUGIN_UPGRADES_URL,
+  markNotifiedUrl: PLUGIN_UPGRADES_NOTIFIED_URL,
   label: 'plugin updates',
   toNotices: (data) => {
     if (!data.success) {
@@ -70,7 +43,7 @@ const notifyPluginUpdates = createStartupNotifier<UpdateCheckResponse>({
     if (!data.notify || !data.check) return null
 
     const count = data.check.available.length
-    return [() => showInfoToast(pluginUpdateNotice(count), 8000)]
+    return [() => showInfoToast(pluginUpdateNotice(count), PLUGIN_UPGRADE_TOAST_MS)]
   },
 })
 

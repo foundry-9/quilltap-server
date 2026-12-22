@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import type React from 'react';
 import { useSubsystemInfo } from './useSubsystemInfo';
 import type { SubsystemId } from '@/lib/foundry/subsystem-defaults';
+import { subsystemBackgroundStyle } from '@/lib/ui/theme/subsystem-info';
 import { useReportWorkspaceBackdrop } from '@/components/workspace/workspace-backdrop';
 
 /**
@@ -27,7 +28,6 @@ export function useSubsystemBackgroundStyle(
   // arbitrated workspace backdrop (no-op on the legacy routes).
   useReportWorkspaceBackdrop(backgroundImage || null, false);
   return useMemo(() => {
-    if (!backgroundImage) return undefined;
-    return { '--story-background-url': `url(${backgroundImage})` } as React.CSSProperties;
+    return subsystemBackgroundStyle(backgroundImage) as React.CSSProperties | undefined;
   }, [backgroundImage]);
 }
