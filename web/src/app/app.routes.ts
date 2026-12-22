@@ -3,6 +3,7 @@ import { Router, type Route, type Routes, type UrlTree } from '@angular/router';
 
 import { HOME_ADDRESS, oldRouteWorkspaceAddress } from './workspace/old-routes';
 import { OLD_ROUTE_PATHS } from './workspace/old-routes.generated';
+import { startupRoutes } from './workspace/startup-routes';
 
 /** A kept old address, redirected to the workspace tab it names. */
 const toWorkspace: NonNullable<Route['redirectTo']> = ({ url, queryParams }): UrlTree => {
@@ -23,9 +24,10 @@ const toHome: NonNullable<Route['redirectTo']> = (): UrlTree => inject(Router).p
  * - `/workspace`: the shell, every surface a tab inside it (phase A6).
  * - `/gallery`: the primitives gallery, a development page that cutover (C3)
  *   deletes with this line.
- * - Start-up's pages (`/setup`, `/setup/quick`, `/setup/profile`,
- *   `/setup/providers`, `/unlock`) are phase A5's: it adds them here, above
- *   the redirects.
+ * - Start-up's pages (`/setup`, `/setup/profile`, `/setup/quick`,
+ *   `/setup/providers`, `/unlock`; phase A5), which the start-up gate draws
+ *   in the app's place and which are always loaded as pages
+ *   (`workspace/startup-routes.ts`).
  *
  * Every other address the app or the desktop shell still produces (decision
  * D17) redirects into `/workspace?open=…`; `/` and anything unknown, the
@@ -40,6 +42,7 @@ export const routes: Routes = [
     path: 'gallery',
     loadComponent: () => import('./ui/gallery/primitives-gallery').then((m) => m.PrimitivesGallery),
   },
+  ...startupRoutes,
   ...OLD_ROUTE_PATHS.map((path): Route => ({ path, redirectTo: toWorkspace })),
   { path: '**', redirectTo: toHome },
 ];

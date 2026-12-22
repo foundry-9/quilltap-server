@@ -17,9 +17,11 @@ import { useTheme } from './useTheme'
 import { useWorkspaceNavigate } from '@/components/workspace/useWorkspaceNavigate'
 import { settingsCardHref } from '@/lib/settings/hrefs'
 import { showWarningToast } from '@/lib/toast'
+import { THEME_FALLBACK_ACTION_LABEL, THEME_FALLBACK_NOTICE_MS } from '@/lib/ui/theme/fallback-notice'
 
-/** How long the notice stays: longer than a plain warning, it explains itself. */
-export const THEME_FALLBACK_NOTICE_MS = 10000
+// The notice's stay and its action's label live in
+// `lib/ui/theme/fallback-notice.ts`, which the Angular app shares (5.0 port).
+export { THEME_FALLBACK_NOTICE_MS }
 
 export function ThemeFallbackNotice() {
   const { fallbackNotice, clearFallbackNotice } = useTheme()
@@ -29,7 +31,7 @@ export function ThemeFallbackNotice() {
     if (!fallbackNotice) return
     showWarningToast(fallbackNotice, {
       duration: THEME_FALLBACK_NOTICE_MS,
-      action: { label: 'Open settings', onClick: () => navigate(settingsCardHref('appearance')) },
+      action: { label: THEME_FALLBACK_ACTION_LABEL, onClick: () => navigate(settingsCardHref('appearance')) },
     })
     clearFallbackNotice()
   }, [fallbackNotice, clearFallbackNotice, navigate])

@@ -9,9 +9,11 @@ import { OLD_ROUTE_PATHS } from './workspace/old-routes.generated';
 class Page {}
 
 /** The app's routes with each lazily loaded page replaced by an empty one. */
-const withoutPages: Routes = routes.map((route) =>
-  route.loadComponent ? { path: route.path, component: Page } : route,
-);
+const withoutPages: Routes = routes.map((route) => {
+  if (route.loadComponent) return { path: route.path, component: Page };
+  // Start-up's pages are drawn by the gate, never by the outlet: keep the route and its guard.
+  return route.component ? { ...route, component: Page } : route;
+});
 
 describe('the app\'s routes', () => {
   let router: Router;
@@ -30,6 +32,20 @@ describe('the app\'s routes', () => {
     const pages = routes.filter((route) => route.loadComponent).map((route) => route.path);
     expect(pages).toEqual(['workspace', 'gallery']);
     expect(routes.at(-1)?.path).toBe('**');
+  });
+
+  it('puts start-up\'s pages above the redirects, so none is rewritten to Home', async () => {
+    const paths = routes.map((route) => route.path);
+    for (const path of ['setup', 'setup/profile', 'setup/quick', 'setup/providers', 'unlock']) {
+      expect(paths.indexOf(path), path).toBeGreaterThan(-1);
+      expect(paths.indexOf(path), path).toBeLessThan(paths.indexOf('**'));
+    }
+    for (const address of ['/setup', '/setup/profile', '/setup/quick', '/setup/providers', '/unlock']) {
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({ providers: [provideRouter(withoutPages)] });
+      router = TestBed.inject(Router);
+      expect(await landsOn(address), address).toBe(address);
+    }
   });
 
   it('keeps the workspace\'s own address and its query', async () => {

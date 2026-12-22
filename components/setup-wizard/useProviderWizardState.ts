@@ -1,8 +1,21 @@
 'use client'
 
 import { useReducer, useCallback } from 'react'
-import type { ExistingProfileRef } from './profile-plan'
-import type { PluginIconData } from '@/components/providers/ProviderIcon'
+// The provider, config and existing-setup shapes live in
+// `lib/ui/first-run/types.ts`, which the Angular app shares (5.0 port).
+import {
+  EXISTING_KEY_MASK,
+  type ChatConfig,
+  type CheapConfig,
+  type EmbeddingConfig,
+  type ExistingProfiles,
+  type ImageConfig,
+  type ProviderInfo,
+  type TakenProfileNames,
+} from '@/lib/ui/first-run/types'
+
+export { EXISTING_KEY_MASK }
+export type { ChatConfig, CheapConfig, EmbeddingConfig, ImageConfig, ProviderInfo }
 
 // ============================================================================
 // Types
@@ -16,35 +29,6 @@ export type WizardStep =
   | 'image'
   | 'confirm'
 
-export interface ProviderInfo {
-  id: string
-  displayName: string
-  description: string
-  abbreviation: string
-  /** The plugin's icon data, when it supplies one (`GET /api/v1/providers`) */
-  icon?: PluginIconData | null
-  capabilities: {
-    chat: boolean
-    imageGeneration: boolean
-    embeddings: boolean
-    webSearch: boolean
-  }
-  configRequirements: {
-    requiresApiKey: boolean
-    requiresBaseUrl: boolean
-    apiKeyLabel?: string
-    baseUrlLabel?: string
-    baseUrlDefault?: string
-    baseUrlPlaceholder?: string
-  }
-}
-
-/**
- * Shown in the key field for a key that already exists (settings mode). It is
- * never a real key: validating with it untouched tests the stored key.
- */
-export const EXISTING_KEY_MASK = '********'
-
 export interface ApiKeyEntry {
   label: string
   key: string
@@ -57,28 +41,6 @@ export interface ApiKeyEntry {
    */
   storedByWizard?: boolean
   error?: string
-}
-
-export interface ChatConfig {
-  provider: string
-  model: string
-}
-
-export interface CheapConfig {
-  strategy: 'PROVIDER_CHEAPEST' | 'USER_DEFINED'
-  provider?: string
-  model?: string
-}
-
-export interface EmbeddingConfig {
-  provider: string
-  model: string
-  dimensions?: number
-}
-
-export interface ImageConfig {
-  provider: string
-  model: string
 }
 
 export type TestStatus = 'pending' | 'testing' | 'success' | 'error'
@@ -101,18 +63,9 @@ export interface WizardState {
    * Settings mode only: the profiles each part was preloaded from, so Save can
    * keep or update them instead of creating duplicates (#268).
    */
-  existingProfiles: {
-    chat?: ExistingProfileRef
-    cheap?: ExistingProfileRef
-    embedding?: ExistingProfileRef
-    image?: ExistingProfileRef
-  }
+  existingProfiles: ExistingProfiles
   /** Settings mode only: names already taken, per profile kind. */
-  takenProfileNames: {
-    connection: string[]
-    embedding: string[]
-    image: string[]
-  }
+  takenProfileNames: TakenProfileNames
 }
 
 // ============================================================================

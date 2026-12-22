@@ -26,7 +26,6 @@
 import { logger } from '@/lib/logger';
 import type { PluginUpdateCheck } from '@/lib/plugins/version-checker';
 import type { DbKeyState } from './dbkey';
-import type { InstanceLockErrorKind } from '@/lib/database/backends/sqlite/instance-lock';
 
 /**
  * @deprecated Use DbKeyState from './dbkey' instead
@@ -44,30 +43,11 @@ export type StartupPhase =
   | 'complete'
   | 'failed';
 
-/** Version guard block details for UI display */
-export interface VersionGuardBlock {
-  currentVersion: string;
-  highestVersion: string;
-}
-
-/**
- * Why the instance lock stopped start-up — the InstanceLockError's `kind`:
- * `held` names a live holder; `unreadable` and `incomplete` have none.
- */
-export type InstanceLockConflictKind = InstanceLockErrorKind;
-
-/** Instance lock conflict details for UI display */
-export interface InstanceLockConflict {
-  kind: InstanceLockConflictKind;
-  /** The server's own account of why it stopped (the InstanceLockError message). */
-  message: string;
-  /** The holder's details. Placeholders unless `kind` is `held`. */
-  pid: number;
-  hostname: string;
-  environment: string;
-  startedAt: string;
-  lockPath: string;
-}
+// What stopped start-up, as a screen shows it (the version guard's block, the
+// instance lock's conflict), lives in `startup-stops.types.ts`, a module with
+// no server import, so the browser's health check can name the shapes.
+import type { InstanceLockConflict, InstanceLockConflictKind, VersionGuardBlock } from './startup-stops.types';
+export type { InstanceLockConflict, InstanceLockConflictKind, VersionGuardBlock };
 
 /** Why start-up stopped for good: the names `/api/health` reports. */
 export type StartupStopReason = 'lock-conflict' | 'version-blocked' | 'failed';

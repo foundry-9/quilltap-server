@@ -1,0 +1,16 @@
+/*
+ * The app's base rules: the default border colour and the body's ground.
+ *
+ * Shared by both UIs until cutover (5.0 port, spec 2 §5.3): app/globals.css
+ * (React) and web/src/styles.css (Angular) import this file after the token
+ * map and before the qt-* layer.
+ */
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+  body {
+    @apply bg-background text-foreground font-sans;
+  }
+}

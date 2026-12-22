@@ -1,4 +1,3 @@
-import { NgComponentOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, ElementRef, effect, inject, viewChild } from '@angular/core';
 
 import { hrefForTabIntent } from '@/lib/navigation/route-to-intent';
@@ -15,7 +14,6 @@ import { NavRailService } from './nav-rail.service';
 import { PageToolbarBar } from './page-toolbar';
 import { ShellBridgeService } from './shell-bridge.service';
 import { ShortcutsDialogHost } from './shortcuts-dialog';
-import { StartupGate } from './startup-gate';
 import { WorkspaceAddress } from './workspace-address';
 import { WorkspaceHost } from './workspace-host';
 import { interceptWorkspaceLinks } from './workspace-link-interceptor';
@@ -36,52 +34,39 @@ import { WorkspaceService } from './workspace.service';
  * other lanes (help chat, Brahma, the item families) arrive through the
  * doors in `doors.ts`.
  *
- * The start-up gate ({@link StartupGate}, phase A5's) decides whether any of
- * it is drawn.
+ * The start-up gate (`qt-startup-gate`, phase A5's) stands outside the
+ * router's outlet at the app's root, so this component is not created until
+ * the instance is open.
  */
 @Component({
   selector: 'qt-workspace-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgComponentOutlet, LeftSidebar, PageToolbarBar, WorkspaceHost, Footer, ShortcutsDialogHost],
+  imports: [LeftSidebar, PageToolbarBar, WorkspaceHost, Footer, ShortcutsDialogHost],
   providers: [NarrowDrawer, NavRailService, WorkspaceAddress],
   host: { class: 'contents' },
   template: `
-    @if (gate.open()) {
-      <div class="qt-app-layout">
-        <a href="#main-content" class="qt-skip-link" (click)="skipToContent($event)">Skip to content</a>
-        <qt-left-sidebar />
-        <div class="qt-app-main">
-          <main
-            #main
-            id="main-content"
-            tabindex="-1"
-            class="qt-app-content flex flex-col flex-1 min-h-0 overflow-hidden focus:outline-none"
-          >
-            <qt-page-toolbar />
-            <div class="qt-app-scroll flex-1 min-h-0 overflow-y-auto">
-              <qt-workspace-host />
-            </div>
-          </main>
-          <qt-footer />
-        </div>
-      </div>
-      <qt-shortcuts-dialog-host />
-    } @else {
-      <!-- The start-up gate's slot (phase A5): its screen shows until it opens. -->
-      <div class="flex flex-col h-screen qt-bg-default qt-text" data-testid="startup-gate">
-        <main class="qt-app-content flex-1 min-h-0 overflow-auto">
-          @if (gate.screen; as screen) {
-            <ng-container *ngComponentOutlet="screen" />
-          } @else {
-            <p class="qt-text-muted" role="status">The house is not yet open.</p>
-          }
+    <div class="qt-app-layout">
+      <a href="#main-content" class="qt-skip-link" (click)="skipToContent($event)">Skip to content</a>
+      <qt-left-sidebar />
+      <div class="qt-app-main">
+        <main
+          #main
+          id="main-content"
+          tabindex="-1"
+          class="qt-app-content flex flex-col flex-1 min-h-0 overflow-hidden focus:outline-none"
+        >
+          <qt-page-toolbar />
+          <div class="qt-app-scroll flex-1 min-h-0 overflow-y-auto">
+            <qt-workspace-host />
+          </div>
         </main>
+        <qt-footer />
       </div>
-    }
+    </div>
+    <qt-shortcuts-dialog-host />
   `,
 })
 export class WorkspaceShell {
-  protected readonly gate = inject(StartupGate);
   private readonly main = viewChild<ElementRef<HTMLElement>>('main');
 
   constructor() {

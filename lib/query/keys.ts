@@ -328,10 +328,6 @@ export const queryKeys = {
     /** Which Quilltap this is (`GET /api/v1/system/status`); the Angular shell reads its version. */
     status: ['system', 'status'] as const,
   },
-  session: {
-    /** The instance's one session (`GET /api/v1/session`): its user and its workspace scope id. */
-    current: ['session', 'current'] as const,
-  },
   tools: {
     all: ['tools'] as const,
     /**

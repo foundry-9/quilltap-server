@@ -3,19 +3,14 @@
 import { useId, useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { RecoveryKeyScreen } from '@/components/setup-wizard/RecoveryKeyScreen';
+// The passphrase rule lives in `lib/ui/first-run/passphrase.ts`, which the Angular app shares (5.0 port).
+import { passphraseError } from '@/lib/ui/first-run/passphrase';
 import type { DbKeyState as ServerDbKeyState } from '@/lib/startup/dbkey';
 import { errorSentence } from '@/lib/api/contract/errors';
 import type { CharacterListResponse } from '@/lib/api/contract/responses/characters';
 import type { UnlockStateResponse } from '@/lib/api/contract/responses/system';
 
 type DbKeyState = ServerDbKeyState | 'loading';
-
-/** The passphrase rule both forms enforce: optional, but confirmed and 8+ characters when given. */
-function passphraseError(passphrase: string, confirmPassphrase: string): string | null {
-  if (passphrase && passphrase !== confirmPassphrase) return 'Passphrases do not match';
-  if (passphrase && passphrase.length < 8) return 'Passphrase must be at least 8 characters';
-  return null;
-}
 
 interface PassphraseFieldsProps {
   fieldId: string;

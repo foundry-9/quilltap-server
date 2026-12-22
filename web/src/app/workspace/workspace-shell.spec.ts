@@ -9,7 +9,6 @@ import { configureQueryTestBed, createTestQueryClient, routedFetch } from '../te
 import { fakeSession, layoutKey, REACT_SAVED_LAYOUT, type FakeSession } from '../testing/workspace';
 import { ToastRegion } from '../ui/toast-region';
 import { HelpChatDoor } from './doors';
-import { StartupGate } from './startup-gate';
 import { WorkspaceShell } from './workspace-shell';
 import { WorkspaceService } from './workspace.service';
 
@@ -21,13 +20,6 @@ import { WorkspaceService } from './workspace.service';
   template: `<qt-workspace-shell /><qt-toast-region />`,
 })
 class ShellHost {}
-
-@Component({
-  selector: 'qt-test-gate-screen',
-  changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<p data-testid="gate-screen">Lighting the lamps</p>`,
-})
-class GateScreen {}
 
 /** Rules axe cannot run in jsdom (see `primitives-gallery.spec.ts`); `web/scripts/axe-shell.mjs` runs them in a browser. */
 const NOT_IN_JSDOM: Record<string, { enabled: false }> = { 'color-contrast': { enabled: false } };
@@ -223,41 +215,10 @@ describe('WorkspaceShell', () => {
     });
   });
 
-  describe('the start-up gate\'s slot', () => {
-    it('draws nothing of the workspace until the gate opens', async () => {
-      await render({ status: 'loading' });
-      expect(one('.qt-app-layout')).toBeNull();
-      expect(one('[data-testid="startup-gate"] [role="status"]')?.textContent).toBe('The house is not yet open.');
-
-      session.status.set('authenticated');
-      await drawn();
-      expect(one('[data-testid="startup-gate"]')).toBeNull();
-      expect(one('.qt-app-layout')).not.toBeNull();
-    });
-
-    it('draws the screen of a gate that is provided in its place', async () => {
-      const open = signal(false);
-      await render({ providers: [{ provide: StartupGate, useValue: { open, screen: GateScreen } }] });
-      expect(one('[data-testid="gate-screen"]')?.textContent).toBe('Lighting the lamps');
-      expect(one('.qt-app-layout')).toBeNull();
-
-      open.set(true);
-      await drawn();
-      expect(one('[data-testid="gate-screen"]')).toBeNull();
-      expect(one('qt-workspace-host')).not.toBeNull();
-    });
-  });
-
   describe('axe', () => {
     it('passes at rest', async () => {
       await render({ saved: REACT_SAVED_LAYOUT });
       await audit('at rest');
-    }, 60_000);
-
-    it('passes with the gate shut', async () => {
-      await render({ status: 'loading' });
-      const results = await axe.run(document.body, { rules: NOT_IN_JSDOM });
-      expect(results.violations.map((v) => v.id)).toEqual([]);
     }, 60_000);
 
     it('passes with a group\'s menu open, and with a panel open', async () => {

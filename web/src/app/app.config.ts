@@ -6,6 +6,7 @@ import { DataFeedback } from './data/feedback';
 import { provideQueryClient } from './data/query-client';
 import { provideRealtime } from './data/realtime.service';
 import { ToastService } from './ui/toast.service';
+import { provideThemeSettingsOpener } from './workspace/startup-routes';
 
 /** Zoneless, standalone, signals: `zone.js` is not installed. */
 export const appConfig: ApplicationConfig = {
@@ -22,5 +23,7 @@ export const appConfig: ApplicationConfig = {
     provideRealtime(),
     // The data layer's writers report a failed or landed save as a toast (spec 2 §5.6).
     { provide: DataFeedback, useExisting: ToastService },
+    // The theme's "Open settings" action opens the Settings tab in place (start-up's door).
+    provideThemeSettingsOpener(),
   ],
 };

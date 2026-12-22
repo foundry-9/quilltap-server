@@ -34,7 +34,7 @@
  * @module plugins/provider-door
  */
 
-import type { ImageLoraSupport, ModelWarning } from '@quilltap/plugin-sdk'
+import type { ImageLoraSupport } from '@quilltap/plugin-sdk'
 import { isLocalEmbeddingProvider } from '@quilltap/plugin-sdk'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
@@ -64,13 +64,11 @@ import { resolveProviderTarget, type ProviderTargetResult } from './provider-tar
 
 export type { ProviderCapability }
 
-/**
- * Where a list comes from: `provider` asks the provider, `builtin` gives the
- * plugin's own list without asking, `auto` asks when it can and falls back
- * to the plugin's list. Chat always asks; image reads `builtin` and treats the
- * other two as `auto`.
- */
-export type ModelListSource = 'auto' | 'provider' | 'builtin'
+// The shapes the browser reads too (a list, a model in it, where a list comes
+// from, a probe's sampling settings) live in `provider-door.types.ts`, a
+// module with no server import, so client code can name them.
+import type { ModelListSource, ProbeParameters, ProviderModelInfo, ProviderModelList } from './provider-door.types'
+export type { ModelListSource, ProbeParameters, ProviderModelInfo, ProviderModelList }
 
 export interface ListProviderModelsInput {
   capability: ProviderCapability
@@ -78,42 +76,6 @@ export interface ListProviderModelsInput {
   apiKeyId?: string | null
   baseUrl?: string | null
   source?: ModelListSource
-}
-
-/** One model in a list, with what the plugin says about it. */
-export interface ProviderModelInfo {
-  id: string
-  /** Chat: the provider's or plugin's display name. */
-  displayName?: string
-  /** Embedding: the plugin's name for the model. */
-  name?: string
-  dimensions?: number
-  description?: string
-  /** Embedding: listed by the provider as installed. */
-  installed?: boolean
-  warnings?: ModelWarning[]
-  deprecated?: boolean
-  experimental?: boolean
-  missingCapabilities?: string[]
-  maxOutputTokens?: number
-  contextWindow?: number
-  supportsThinking?: boolean
-  thinksByDefault?: boolean
-}
-
-export interface ProviderModelList {
-  provider: string
-  models: string[]
-  modelsWithInfo: ProviderModelInfo[]
-  count: number
-  /** `provider` when the provider answered; `builtin` for the plugin's own list. */
-  source: 'provider' | 'builtin'
-  /** Why asking the provider failed, when the list fell back to the plugin's. */
-  fetchError?: string
-  /** Image: LoRA support per listed model (absent for a model with none). */
-  loraSupport?: Record<string, ImageLoraSupport>
-  /** Image: the plugin's built-in list. */
-  supportedModels?: string[]
 }
 
 /** A request the door will not send, with the HTTP status to answer. */
@@ -133,13 +95,6 @@ export type ProviderDoorRefusalReason =
   | 'provider-unavailable'
 
 export type ListProviderModelsResult = { ok: true; list: ProviderModelList } | ProviderDoorRefusal
-
-/** Sampling settings a chat probe's test message carries. */
-export interface ProbeParameters {
-  temperature?: number
-  max_tokens?: number
-  top_p?: number
-}
 
 export interface ProbeProviderInput {
   capability: ProviderCapability

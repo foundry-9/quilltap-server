@@ -2,10 +2,23 @@ import { TestBed } from '@angular/core/testing';
 import type { QueryClient } from '@tanstack/angular-query';
 
 import type { UnlockStateResponse } from '@/lib/api/contract/responses/system';
+import { ApiFetchError } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 
-import { configureQueryTestBed, createTestQueryClient, inContext, routedFetch } from '../testing/query-harness';
-import { INSTANCE_READY_POLL_MS, injectInstanceReady, injectUnlockState, isInstanceReadyState } from './instance-ready';
+import {
+  configureQueryTestBed,
+  createTestQueryClient,
+  inContext,
+  jsonResponse,
+  routedFetch,
+} from '../testing/query-harness';
+import {
+  INSTANCE_READY_POLL_MS,
+  injectInstanceReady,
+  injectUnlockState,
+  injectUnlockStateReader,
+  isInstanceReadyState,
+} from './instance-ready';
 
 type State = UnlockStateResponse['state'];
 
@@ -92,6 +105,74 @@ describe('instance readiness', () => {
     await vi.waitFor(() => {
       TestBed.tick();
       expect(ready()).toBe(true);
+    });
+  });
+
+  describe('injectUnlockStateReader', () => {
+    it('reads the unlock route afresh on every call, never from the cache', async () => {
+      let state: State = 'needs-setup';
+      const seen: (RequestInit | undefined)[] = [];
+      const { fetchImpl, requests } = routedFetch({ 'GET /api/v1/system/unlock': () => unlockBody(state) });
+      vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+        seen.push(init);
+        return fetchImpl(input, init);
+      });
+      const read = inContext(() => injectUnlockStateReader());
+
+      expect(await read()).toEqual(unlockBody('needs-setup'));
+      state = 'resolved';
+      expect(await read()).toEqual(unlockBody('resolved'));
+
+      expect(requests.map((request) => `${request.method} ${request.url}`)).toEqual([
+        'GET /api/v1/system/unlock',
+        'GET /api/v1/system/unlock',
+      ]);
+      expect(seen.map((init) => init?.cache)).toEqual(['no-store', 'no-store']);
+      expect(requests[0]?.signal).toBeInstanceOf(AbortSignal);
+    });
+
+    it('writes what it learns under the shared key, so the readiness answer hears it', async () => {
+      vi.stubGlobal('fetch', routedFetch({ 'GET /api/v1/system/unlock': unlockBody('resolved') }).fetchImpl);
+      // A watcher that never asks for itself: it only holds the cache entry.
+      const watcher = inContext(() => injectUnlockState({ enabled: false }));
+      const read = inContext(() => injectUnlockStateReader());
+      TestBed.tick();
+      expect(watcher.data()).toBeUndefined();
+
+      await read();
+
+      expect(queryClient.getQueryData(queryKeys.system.unlock)).toEqual(unlockBody('resolved'));
+      await vi.waitFor(() => {
+        TestBed.tick();
+        expect(watcher.data()?.state).toBe('resolved');
+      });
+    });
+
+    it('throws the refusal as an ApiFetchError, with its body, and leaves the retry to the caller', async () => {
+      // A cache that would retry: the reader must not let it.
+      queryClient.setDefaultOptions({ queries: { retry: 3, retryDelay: 0, gcTime: 0 } });
+      const { fetchImpl, requests } = routedFetch({
+        'GET /api/v1/system/unlock': jsonResponse({ error: 'The strongroom is being dusted' }, 503),
+      });
+      vi.stubGlobal('fetch', fetchImpl);
+      const read = inContext(() => injectUnlockStateReader());
+
+      const failure = await read().catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(ApiFetchError);
+      expect((failure as ApiFetchError).status).toBe(503);
+      expect((failure as ApiFetchError).info).toEqual({ error: 'The strongroom is being dusted' });
+      expect(requests).toHaveLength(1);
+
+      await read().catch(() => undefined);
+      expect(requests).toHaveLength(2);
+    });
+
+    it('rejects when the request never arrives', async () => {
+      vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')));
+      const read = inContext(() => injectUnlockStateReader());
+
+      await expect(read()).rejects.toBeInstanceOf(TypeError);
     });
   });
 });

@@ -1,13 +1,16 @@
 /* The Angular app's one stylesheet (5.0 port, spec 2 §5.3).
  *
  * The CSS itself stays where the React app keeps it until cutover (spec 4 C3),
- * so both UIs are styled by one copy: this file only imports it. Tailwind
- * reads the Angular templates under ./app and nothing else; the React app's
+ * so both UIs are styled by one copy: this file only imports it, in the order
+ * app/globals.css does. Tailwind reads the Angular templates under ./app and nothing else; the React app's
  * own entry is app/globals.css.
  */
 @import "tailwindcss" source(none);
 @source "./app";
 
+@import "../../app/styles/_app-fonts.css";
 @import "../../app/styles/_theme-defaults.css";
 @import "../../app/styles/theme-tokens.css";
+@import "../../app/styles/_app-base.css";
 @import "../../app/styles/qt-components/_index.css";
+@import "../../app/styles/_app-rules.css";

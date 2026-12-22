@@ -12,8 +12,8 @@
  * `isInstanceReadyState` (`lib/query/instance-ready.ts`).
  */
 
-import { computed, type Signal } from '@angular/core';
-import { injectQuery } from '@tanstack/angular-query';
+import { computed, inject, type Signal } from '@angular/core';
+import { injectQuery, QueryClient } from '@tanstack/angular-query';
 
 import type { UnlockStateResponse } from '@/lib/api/contract/responses/system';
 import { apiFetch } from '@/lib/query/fetcher';
@@ -53,4 +53,26 @@ const POLL_UNTIL_READY: UnlockStateQueryOptions = { refetchInterval: pollUntilIn
 export function injectInstanceReady(): Signal<boolean> {
   const unlock = injectUnlockState(POLL_UNTIL_READY);
   return computed(() => isInstanceReadyState(unlock.data()?.state));
+}
+
+/**
+ * One fresh read of `GET /api/v1/system/unlock`, for a screen that asks once
+ * and decides where to go (the set-up page, the unlock page, the key gate):
+ * the port of the bare `fetch` each of React's makes. It is never answered
+ * from the cache and never retried by the cache (the caller owns the retry),
+ * and what it learns is written to `queryKeys.system.unlock`, so
+ * `injectInstanceReady` hears it too. A refusal throws `ApiFetchError`.
+ *
+ * Call it in an injection context; the function it returns may be called
+ * anywhere.
+ */
+export function injectUnlockStateReader(): () => Promise<UnlockStateResponse> {
+  const queryClient = inject(QueryClient);
+  return () =>
+    queryClient.fetchQuery({
+      queryKey: queryKeys.system.unlock,
+      queryFn: ({ signal }) => apiFetch<UnlockStateResponse>(UNLOCK_STATE_URL, { signal, cache: 'no-store' }),
+      staleTime: 0,
+      retry: false,
+    });
 }
