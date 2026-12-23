@@ -19,6 +19,7 @@ export const SALON_PIECES: SalonLoaders = {
     'agent-run-log': () => import('../salon-tools/salon-agent-run-log').then((m) => m.SalonAgentRunLog),
     dice: () => import('../salon-tools/dice').then((m) => m.SalonDice),
     'custom-tools-button': () => import('../salon-tools/custom-tools-button').then((m) => m.CustomToolsButton),
+    'formatting-toolbar': () => import('../document/salon-pieces').then((m) => m.SalonFormattingToolbar),
   },
   dialogs: {
     disguise: () => import('./change-of-face').then((m) => m.SalonChangeOfFace),
@@ -26,5 +27,7 @@ export const SALON_PIECES: SalonLoaders = {
     'run-tool': () => import('../salon-tools/run-tool-dialog').then((m) => m.RunToolDialog),
     'custom-tool': () => import('../salon-tools/custom-tool-run-dialog').then((m) => m.CustomToolRunDialog),
     'state-editor': () => import('../salon-tools/salon-state-editor').then((m) => m.SalonStateEditor),
+    'document-picker': () => import('../document/salon-pieces').then((m) => m.SalonDocumentPicker),
+    'file-conflict': () => import('../document/salon-pieces').then((m) => m.SalonFileConflict),
   },
 };

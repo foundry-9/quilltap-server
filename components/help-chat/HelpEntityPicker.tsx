@@ -16,62 +16,9 @@ import { useCharactersList } from '@/lib/hooks/use-characters-list'
 import { useProjectsQuery } from '@/lib/hooks/use-projects'
 import { Icon } from '@/components/ui/icon'
 import type { ChatListResponse } from '@/lib/api/contract/responses/chats'
+import { findParamRoute, hasParamSegments } from '@/lib/help-guide/help-links'
 
-/** Maps URL param patterns to their entity type and API source */
-interface ParamRoute {
-  /** Regex that matches the full URL and captures the param position */
-  pattern: RegExp
-  /** Human-readable entity type for the picker title */
-  entityLabel: string
-  /** Which list the picker offers (characters and projects ride their entity hooks) */
-  source: 'characters' | 'chats' | 'projects'
-  /** How to extract label + id from each item */
-  getLabel: (item: Record<string, unknown>) => string
-  getId: (item: Record<string, unknown>) => string
-  /** Replace param in original URL template with real id */
-  buildUrl: (urlTemplate: string, id: string) => string
-}
-
-const PARAM_ROUTES: ParamRoute[] = [
-  {
-    pattern: /^\/aurora\/:id(\/|\?|$)/,
-    entityLabel: 'Character',
-    source: 'characters',
-    getLabel: (item) => (item.name as string) || 'Unnamed',
-    getId: (item) => item.id as string,
-    buildUrl: (tpl, id) => tpl.replace(':id', id),
-  },
-  {
-    pattern: /^\/salon\/:id(\/|\?|$)/,
-    entityLabel: 'Chat',
-    source: 'chats',
-    getLabel: (item) => (item.title as string) || 'Untitled chat',
-    getId: (item) => item.id as string,
-    buildUrl: (tpl, id) => tpl.replace(':id', id),
-  },
-  {
-    pattern: /^\/prospero\/:id(\/|\?|$)/,
-    entityLabel: 'Project',
-    source: 'projects',
-    getLabel: (item) => (item.name as string) || 'Unnamed project',
-    getId: (item) => item.id as string,
-    buildUrl: (tpl, id) => tpl.replace(':id', id),
-  },
-]
-
-/**
- * Check whether a URL contains parameterised segments that need resolution.
- */
-export function hasParamSegments(url: string): boolean {
-  return PARAM_ROUTES.some(r => r.pattern.test(url))
-}
-
-/**
- * Find the matching route config for a parameterised URL.
- */
-export function findParamRoute(url: string): ParamRoute | null {
-  return PARAM_ROUTES.find(r => r.pattern.test(url)) || null
-}
+export { hasParamSegments }
 
 const CHATS_URL = '/api/v1/chats'
 

@@ -27,6 +27,7 @@ import { QuillAnimation } from '../../ui/quill-animation';
 import { ToastService } from '../../ui/toast.service';
 import { Tooltip, TooltipContent } from '../../ui/tooltip';
 import { shortcutKeys } from '../../workspace/shortcut';
+import { ChatDocuments } from '../document/chat-documents';
 import { TerminalMode } from '../terminal/terminal-mode';
 import { injectDocReferenceSource, injectSlashCommandHost } from './composer-sources';
 import { SalonDialogs } from './salon-dialogs';
@@ -163,8 +164,7 @@ const ACCEPTED_FILES =
         }
 
         @if (session.documentEditingMode()) {
-          <!-- The toolbar is L8's (qt-formatting-toolbar): it reads the editor and the source view from ComposerState. -->
-          <qt-salon-slot piece="formatting-toolbar" [with]="{ disabled: shut() }" />
+          <qt-salon-slot piece="formatting-toolbar" [with]="{ disabled: shut(), editor: editor.editor(), source: sourceArea()?.nativeElement ?? null }" />
         }
 
         <form class="qt-chat-composer-inner" (submit)="submit($event)">
@@ -345,8 +345,8 @@ const ACCEPTED_FILES =
             <qt-icon name="file" class="w-5 h-5" />
           </button>
         </qt-tooltip>
-        <qt-tooltip [content]="'Open document (' + keys('salon.toggle-document') + ')'">
-          <button type="button" class="qt-chat-toolbar-button qt-doc-open-button" aria-label="Open document" (click)="chosen(); dialogs.open('document-picker')">
+        <qt-tooltip [content]="documentOpen() ? 'Open another document' : 'Open document (' + keys('salon.toggle-document') + ')'">
+          <button type="button" class="qt-chat-toolbar-button qt-doc-open-button" [attr.aria-label]="documentOpen() ? 'Open another document' : 'Open document'" (click)="chosen(); dialogs.open('document-picker')">
             <qt-icon name="pencil" class="w-5 h-5" />
           </button>
         </qt-tooltip>
@@ -367,6 +367,8 @@ export class ChatComposer {
   protected readonly streams = this.session.streams;
   protected readonly dialogs = inject(SalonDialogs);
   protected readonly terminal = inject(TerminalMode);
+  private readonly documents = inject(ChatDocuments, { optional: true });
+  protected readonly documentOpen = computed(() => (this.documents?.documentMode() ?? 'normal') !== 'normal');
   private readonly toasts = inject(ToastService);
   private readonly changes = inject(ChangeDetectorRef);
 
@@ -376,6 +378,7 @@ export class ChatComposer {
 
   private readonly files = viewChild.required<ElementRef<HTMLInputElement>>('files');
   private readonly editor = viewChild(RichEditor);
+  protected readonly sourceArea = viewChild<ElementRef<HTMLTextAreaElement>>('source');
 
   /** The next line is posted as established fact. Never kept with the draft: a reload stands it down. */
   protected readonly factArmed = signal(false);

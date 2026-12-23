@@ -1,5 +1,7 @@
 import { InjectionToken } from '@angular/core';
 
+import type { DiagramStyle } from '@/lib/markdown/diagrams';
+
 /**
  * What the Library's dialogs open that another lane owns. Each door has no
  * provider until that lane ports its piece; the lane provides it at the root
@@ -32,9 +34,10 @@ export interface EmbedDocument {
  * links (`.qt-diagram-link--unread`) are drawn by `surfaces/document/diagrams/`; `qtap://` links
  * (`.qt-qtap-doc--inert`, with the address in `data-href`) are
  * `surfaces/qtap-links/`'s. It is called in the document view's injection
- * context, so it may ask which workspace tab the document is drawn in.
+ * context, so it may ask which workspace tab the document is drawn in. A
+ * message says whose hand its diagrams are drawn in; elsewhere they are clean.
  */
-export type DocumentEmbed = (root: HTMLElement, document: EmbedDocument | null) => () => void;
+export type DocumentEmbed = (root: HTMLElement, document: EmbedDocument | null, diagramStyle?: DiagramStyle) => () => void;
 
 /** Every {@link DocumentEmbed} the app has: `{ provide: DOCUMENT_EMBEDS, useValue: …, multi: true }`. */
 export const DOCUMENT_EMBEDS = new InjectionToken<readonly DocumentEmbed[]>('qt document embeds', {
