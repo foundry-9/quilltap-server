@@ -15,6 +15,7 @@ import {
   RoleEnum,
 } from './common.types';
 import { TimestampConfigSchema } from './settings.types';
+import { SystemSenderEnum, type SystemSender } from './system-sender.types';
 import { ControlledByEnum } from './character.types';
 import { ChatTurnModeSchema, StorytellerBidRecordSchema } from './storyteller.types';
 
@@ -205,28 +206,7 @@ export const ReasoningSegmentSchema = z.object({
 });
 export type ReasoningSegment = z.infer<typeof ReasoningSegmentSchema>;
 
-/**
- * The personified features ("the Staff") that may author a message in lieu of a
- * participant. THE authoritative list — adding a member means extending this
- * enum, the matching `chat_messages` column, the `getMessageAvatar` branch, the
- * display-name table in `lib/chat/staff-display-names.ts`, and the value list in
- * `public/schemas/qtap-export.schema.json`. Per-member responsibilities are
- * documented on `MessageEventSchema.systemSender` below.
- */
-export const SystemSenderEnum = z.enum([
-  'lantern',
-  'aurora',
-  'librarian',
-  'concierge',
-  'prospero',
-  'host',
-  'commonplaceBook',
-  'ariel',
-  'carina',
-  'suparna',
-  'pascal',
-]);
-export type SystemSender = z.infer<typeof SystemSenderEnum>;
+export { SystemSenderEnum, type SystemSender };
 
 /**
  * How a connection profile came to be asked for a turn.
