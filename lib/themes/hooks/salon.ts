@@ -7,7 +7,7 @@
  * @module lib/themes/hooks/salon
  */
 
-import { SystemSenderEnum } from '@/lib/schemas/chat.types'
+import { SystemSenderEnum } from '@/lib/schemas/system-sender.types'
 import type { HookDef, HookState } from './types'
 
 /** Who, in kind, wrote a message row — `data-role`. */

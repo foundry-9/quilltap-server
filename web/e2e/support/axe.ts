@@ -8,7 +8,9 @@
  * A file of audits keeps one `KNOWN` table. An audit fails on a violation
  * that no row of the table covers, and on a row for its state and UI that it
  * no longer finds, so a fix fails until its row is deleted. A row never hides
- * a second finding: it names one rule and the element it is reported on.
+ * a second finding: it names one rule and the element it is reported on. A row
+ * marked `sometimes` is the one exception to "no longer finds": it covers a
+ * finding that shows on one platform and not on another.
  */
 
 import { readFileSync } from 'node:fs';
@@ -32,6 +34,12 @@ export interface KnownFinding {
   target: RegExp;
   /** Why it is still there, and who has it to fix. */
   reason: string;
+  /**
+   * Set for a finding that depends on the machine (the fonts a platform
+   * measures text with, say): it is allowed where it shows and not required
+   * where it does not. The reason must say what it depends on.
+   */
+  sometimes?: true;
 }
 
 interface Violation {
@@ -97,7 +105,7 @@ export async function audit(page: Page, ui: Ui, state: string, known: readonly K
   const covers = (row: KnownFinding, violation: Violation) => row.rule === violation.rule && row.target.test(violation.target);
 
   const fresh = found.filter((violation) => !rows.some((row) => covers(row, violation)));
-  const stale = rows.filter((row) => !found.some((violation) => covers(row, violation)));
+  const stale = rows.filter((row) => !row.sometimes && !found.some((violation) => covers(row, violation)));
 
   expect(
     fresh.map((violation) => `${violation.rule} [${violation.impact}] ${violation.target}: ${violation.help} ${violation.html} ${violation.why}`),
