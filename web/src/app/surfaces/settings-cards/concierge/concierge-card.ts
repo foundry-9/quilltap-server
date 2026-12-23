@@ -1,6 +1,6 @@
 import { Directive, computed } from '@angular/core';
 
-import { mergeConciergeSettings } from '@/lib/settings/concierge-settings';
+import { mergeConciergeSettings } from '@/lib/ui/settings/concierge-settings';
 
 import { ChatSettingsCard } from '../shared/chat-settings-card';
 

@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 
-import { DEFAULT_COMPOSER_EMOJI, DEFAULT_COMPOSER_SPELLCHECK, DEFAULT_COMPOSER_UNICODE, DEFAULT_IMPERSONATION_VOICE_MODE, type ImpersonationVoiceMode } from '@/lib/settings/chat-settings-options';
+import { DEFAULT_COMPOSER_EMOJI, DEFAULT_COMPOSER_SPELLCHECK, DEFAULT_COMPOSER_UNICODE, DEFAULT_IMPERSONATION_VOICE_MODE, type ImpersonationVoiceMode } from '@/lib/ui/settings/chat-settings-options';
 
 import { ChatSettingsCard, WITH_CHAT_SETTINGS } from '../shared/chat-settings-card';
 import { CONTROLLED } from '../shared/controlled';

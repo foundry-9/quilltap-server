@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed } from '@angular/core';
 
 import { ContextCompressionSettingsSchema } from '@/lib/schemas/settings.types';
-import { DEFAULT_CONTEXT_COMPRESSION_SETTINGS, type ContextCompressionSettings } from '@/lib/settings/chat-settings-options';
+import { DEFAULT_CONTEXT_COMPRESSION_SETTINGS, type ContextCompressionSettings } from '@/lib/ui/settings/chat-settings-options';
 
 import { CommittedRangeInput, type CommittedRange, committedRange } from '../../../ui/committed-range';
 import { SettingsCard } from '../../../ui/settings-card';

@@ -37,12 +37,12 @@ interface ProfileRow {
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block' },
   template: `
+    <!-- Named by the caller's label over selectId, or by labelledBy. -->
     <select
       #select
       [class]="selectClass()"
       [id]="selectId()"
       [attr.aria-labelledby]="labelledBy() ?? null"
-      [attr.aria-label]="null"
       [disabled]="disabled() || profiles.isLoading()"
       (change)="chosen.emit(select.value || null)"
     >

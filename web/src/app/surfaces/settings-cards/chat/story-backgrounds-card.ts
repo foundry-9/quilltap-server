@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 
-import { DEFAULT_STORY_BACKGROUNDS_SETTINGS } from '@/lib/settings/chat-settings-options';
+import { DEFAULT_STORY_BACKGROUNDS_SETTINGS } from '@/lib/ui/settings/chat-settings-options';
 
 import { SettingsCard } from '../../../ui/settings-card';
 import { BoxedToggle } from '../shared/boxed-toggle';

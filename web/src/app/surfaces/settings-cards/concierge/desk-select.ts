@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 
-import { profileLabel, type ProfileLike } from '@/lib/settings/concierge-settings';
+import { profileLabel, type ProfileLike } from '@/lib/ui/settings/concierge-settings';
 
 import { CONTROLLED } from '../shared/controlled';
 

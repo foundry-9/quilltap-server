@@ -7,17 +7,14 @@ import { CONTROLLED } from '../shared/controlled';
 /**
  * One text-replacement rule in the card's list, each field saved when it is left
  * or on Enter. The port of `RuleRow`
- * (`components/settings/chat-settings/TextReplacementSettings.tsx`). The host is
- * the list item.
+ * (`components/settings/chat-settings/TextReplacementSettings.tsx`). Its fields are
+ * the cells of the list item's grid.
  */
 @Component({
-  selector: 'li[qtTextReplacementRuleRow]',
+  selector: 'qt-replacement-rule-row',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [CONTROLLED],
-  host: {
-    class:
-      'grid grid-cols-1 sm:grid-cols-[1fr,1fr,auto,auto,auto] gap-2 items-center p-3 border-t qt-border-default first:border-t-0',
-  },
+  host: { class: 'contents' },
   template: `
     <input
       type="text"

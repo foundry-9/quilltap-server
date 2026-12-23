@@ -8,7 +8,7 @@ import { useRoleplayTemplatesQuery } from '@/lib/hooks/use-profiles'
 import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
 import { useChatSettingsMutation } from '@/hooks/useChatSettingsMutation'
 import { RoleplayTemplate, TemplateFormData, INITIAL_FORM_DATA } from '../types'
-import { templatePayload, templateToFormData, withFormattingHint } from '@/lib/roleplay-templates/template-form'
+import { templatePayload, templateToFormData, withFormattingHint } from '@/lib/ui/roleplay-templates/template-form'
 
 export interface UseRoleplayTemplatesReturn {
   // Data

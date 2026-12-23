@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 
-import { DEFAULT_CUSTOM_TOOLS } from '@/lib/settings/chat-settings-options';
+import { DEFAULT_CUSTOM_TOOLS } from '@/lib/ui/settings/chat-settings-options';
 
 import { Icon } from '../../../ui/icon';
 import { WorkspaceService } from '../../../workspace/workspace.service';

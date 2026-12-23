@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, linkedSignal, output } from '@angular/core';
 
-import { EMPTY_DELIMITER, INITIAL_FORM_DATA, STYLE_OPTIONS, withDelimiterField, withFormattingHint, type DelimiterFormEntry, type TemplateFormData } from '@/lib/roleplay-templates/template-form';
+import { EMPTY_DELIMITER, INITIAL_FORM_DATA, STYLE_OPTIONS, withDelimiterField, withFormattingHint, type DelimiterFormEntry, type TemplateFormData } from '@/lib/ui/roleplay-templates/template-form';
 import { type DelimiterAddOns } from '@/lib/schemas/template.types';
 import { PROMPT_FIELD_HINTS } from '@/lib/ui/prompt-fields/field-hints';
 

@@ -16,8 +16,8 @@ import {
   DEFAULT_WARDROBE_IMAGE_SETTINGS,
   type ChatSettings,
   type ConciergeSettingsUpdate,
-} from '@/lib/settings/chat-settings-options';
-import { mergeConciergeUpdate } from '@/lib/settings/concierge-settings';
+} from '@/lib/ui/settings/chat-settings-options';
+import { mergeConciergeUpdate } from '@/lib/ui/settings/concierge-settings';
 
 import { injectChatSettingsMutation, readChatSettings, type ChatSettingsPatch } from '../../../data/chat-settings';
 

@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed } from '@angular/core';
 
-import { DEFAULT_LLM_LOGGING_SETTINGS } from '@/lib/settings/chat-settings-options';
+import { DEFAULT_LLM_LOGGING_SETTINGS } from '@/lib/ui/settings/chat-settings-options';
 
 import { draftOf } from '../../../data/draft';
 import { SettingsCard } from '../../../ui/settings-card';

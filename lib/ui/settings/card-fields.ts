@@ -6,13 +6,13 @@
  *
  * Client-safe.
  *
- * @module lib/settings/card-fields
+ * @module lib/ui/settings/card-fields
  */
 
 import { getErrorMessage } from '@/lib/error-utils'
 import { ApiFetchError } from '@/lib/query/fetcher'
 import { DYNAMIC_BACKGROUND_REFRESH_MAX, DYNAMIC_BACKGROUND_REFRESH_MIN } from '@/lib/schemas/settings.types'
-import type { ImageProfile } from '@/lib/settings/chat-settings-options'
+import type { ImageProfile } from '@/lib/ui/settings/chat-settings-options'
 
 /** A typed interval clamped into bounds, or null when it is not a whole number. */
 export function parseRefreshMinutes(text: string): number | null {

@@ -5,7 +5,7 @@
  *
  * Client-safe.
  *
- * @module lib/settings/chat-settings-options
+ * @module lib/ui/settings/chat-settings-options
  */
 
 import type { z } from 'zod'
@@ -477,7 +477,7 @@ export type ConciergeSettings = ConciergeSettingsType
 
 /**
  * A partial Concierge update: top-level fields replace, `display` and
- * `preScreen` deep-merge (see `mergeConciergeUpdate` in `lib/settings/concierge-settings.ts`).
+ * `preScreen` deep-merge (see `mergeConciergeUpdate` in `lib/ui/settings/concierge-settings.ts`).
  */
 export type ConciergeSettingsUpdate =
   Partial<Omit<ConciergeSettings, 'display' | 'preScreen'>> & {

@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signa
 
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
-import { INITIAL_FORM_DATA, templatePayload, templateToFormData, type RoleplayTemplate, type TemplateFormData } from '@/lib/roleplay-templates/template-form';
+import { INITIAL_FORM_DATA, templatePayload, templateToFormData, type RoleplayTemplate, type TemplateFormData } from '@/lib/ui/roleplay-templates/template-form';
 
 import { injectChatSettings, injectChatSettingsMutation } from '../../../data/chat-settings';
 import { injectRoleplayTemplates } from '../../../data/profiles';

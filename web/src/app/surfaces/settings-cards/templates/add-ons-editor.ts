@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 
-import { FONT_OPTIONS } from '@/lib/roleplay-templates/template-form';
+import { FONT_OPTIONS } from '@/lib/ui/roleplay-templates/template-form';
 import { type DelimiterAddOns } from '@/lib/schemas/template.types';
 
 import { CONTROLLED } from '../shared/controlled';

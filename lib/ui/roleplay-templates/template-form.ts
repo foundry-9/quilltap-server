@@ -7,7 +7,7 @@
  *
  * Client-safe.
  *
- * @module lib/roleplay-templates/template-form
+ * @module lib/ui/roleplay-templates/template-form
  */
 
 import { generateFormattingPromptHint } from '@/lib/chat/template-prompt-hint'

@@ -20,7 +20,7 @@ import {
   DYNAMIC_BACKGROUND_REFRESH_MAX,
   DYNAMIC_BACKGROUND_REFRESH_MIN,
 } from '@/lib/schemas/settings.types'
-import { parseRefreshMinutes } from '@/lib/settings/card-fields'
+import { parseRefreshMinutes } from '@/lib/ui/settings/card-fields'
 import type { ChatSettings, DynamicBackgroundsSettings as DynamicBackgroundsSettingsValue } from './types'
 import { DEFAULT_DYNAMIC_BACKGROUNDS_SETTINGS } from './types'
 

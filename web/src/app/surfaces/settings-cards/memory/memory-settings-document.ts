@@ -37,6 +37,7 @@ export function injectMemorySettingsDocument<T extends object>(options: {
   const queryClient = inject(QueryClient);
   const toasts = inject(ToastService);
 
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- url is left out of the key: the caller's key names the document, and url is its one fixed address
   const query = injectQuery(() => ({
     queryKey,
     queryFn: ({ signal: abort }: { signal: AbortSignal }) =>

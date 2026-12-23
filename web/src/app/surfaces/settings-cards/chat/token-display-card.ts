@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 
-import { DEFAULT_TOKEN_DISPLAY_SETTINGS, TOKEN_DISPLAY_OPTIONS, type TokenDisplaySettings } from '@/lib/settings/chat-settings-options';
+import { DEFAULT_TOKEN_DISPLAY_SETTINGS, TOKEN_DISPLAY_OPTIONS, type TokenDisplaySettings } from '@/lib/ui/settings/chat-settings-options';
 
 import { SettingsCard } from '../../../ui/settings-card';
 import { BoxedToggle } from '../shared/boxed-toggle';

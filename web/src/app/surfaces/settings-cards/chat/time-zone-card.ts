@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, linkedSignal } from '@angular/core';
 
-import { browserTimeZone, isKnownTimeZone, supportedTimeZones } from '@/lib/settings/card-fields';
+import { browserTimeZone, isKnownTimeZone, supportedTimeZones } from '@/lib/ui/settings/card-fields';
 
 import { ChatSettingsCard, WITH_CHAT_SETTINGS } from '../shared/chat-settings-card';
 import { CONTROLLED } from '../shared/controlled';

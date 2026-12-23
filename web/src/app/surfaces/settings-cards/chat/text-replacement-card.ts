@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { ApiFetchError, apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 import { type TextReplacementRule } from '@/lib/schemas/text-replacement.types';
-import { DEFAULT_TEXT_REPLACEMENTS_ENABLED } from '@/lib/settings/chat-settings-options';
+import { DEFAULT_TEXT_REPLACEMENTS_ENABLED } from '@/lib/ui/settings/chat-settings-options';
 import { TEXT_REPLACEMENT_TRIGGER_CHARS, isTextReplacementBoundary } from '@/lib/text-replacement/boundary';
 import { findReplacement } from '@/lib/text-replacement/rules';
 
@@ -41,7 +41,7 @@ function sendRule(url: string, method: 'POST' | 'PATCH', body: Partial<TextRepla
  * `TextReplacementSettings`.
  */
 @Component({
-  selector: 'qt-text-replacement-card',
+  selector: 'qt-replacement-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [CONTROLLED, SettingsToggleRow, TextReplacementRuleRow, WITH_CHAT_SETTINGS],
   host: { class: 'block' },
@@ -120,12 +120,15 @@ function sendRule(url: string, method: 'POST' | 'PATCH', body: Partial<TextRepla
               <ul>
                 @for (rule of rules(); track rule.id) {
                   <li
-                    qtTextReplacementRuleRow
-                    [rule]="rule"
-                    [disabled]="busy()"
-                    (patched)="patcher.mutate({ id: rule.id, patch: $event })"
-                    (deleted)="deleter.mutate(rule.id)"
-                  ></li>
+                    class="grid grid-cols-1 sm:grid-cols-[1fr,1fr,auto,auto,auto] gap-2 items-center p-3 border-t qt-border-default first:border-t-0"
+                  >
+                    <qt-replacement-rule-row
+                      [rule]="rule"
+                      [disabled]="busy()"
+                      (patched)="patcher.mutate({ id: rule.id, patch: $event })"
+                      (deleted)="deleter.mutate(rule.id)"
+                    />
+                  </li>
                 }
               </ul>
             } @else if (!list.isLoading()) {

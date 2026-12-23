@@ -1,8 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed } from '@angular/core';
 
 import { pickProfile } from '@/lib/profiles/pick';
-import { wardrobeImageProfileLabel } from '@/lib/settings/card-fields';
-import { DEFAULT_WARDROBE_IMAGE_SETTINGS } from '@/lib/settings/chat-settings-options';
+import { wardrobeImageProfileLabel } from '@/lib/ui/settings/card-fields';
+import { DEFAULT_WARDROBE_IMAGE_SETTINGS } from '@/lib/ui/settings/chat-settings-options';
 
 import { SettingsCard } from '../../../ui/settings-card';
 import { BoxedToggle } from '../shared/boxed-toggle';

@@ -3,7 +3,7 @@ import { QueryClient, injectMutation, injectQuery } from '@tanstack/angular-quer
 
 import { getErrorMessage } from '@/lib/error-utils';
 import { apiFetch } from '@/lib/query/fetcher';
-import { settingErrorMessage } from '@/lib/settings/card-fields';
+import { settingErrorMessage } from '@/lib/ui/settings/card-fields';
 
 import { ToastService } from '../../../ui/toast.service';
 import { CONTROLLED } from './controlled';
@@ -108,6 +108,7 @@ export class InstanceNumberSetting {
 
   protected readonly query = injectQuery(() => {
     const url = this.url();
+    // eslint-disable-next-line @tanstack/query/exhaustive-deps -- url is left out of the key: the caller's key names the setting, and url is its one fixed address
     return {
       queryKey: this.queryKey(),
       queryFn: ({ signal: abort }: { signal: AbortSignal }) => apiFetch<Document>(url, { signal: abort }),

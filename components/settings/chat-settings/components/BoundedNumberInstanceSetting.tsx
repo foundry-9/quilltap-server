@@ -18,7 +18,7 @@
 
 import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { settingErrorMessage } from '@/lib/settings/card-fields'
+import { settingErrorMessage } from '@/lib/ui/settings/card-fields'
 import { apiFetch } from '@/lib/query/fetcher'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { getErrorMessage } from '@/lib/error-utils'

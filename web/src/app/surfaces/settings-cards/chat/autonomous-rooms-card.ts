@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, linkedSignal } from '@angular/core';
 
-import { DEFAULT_AUTONOMOUS_ROOM_SETTINGS } from '@/lib/settings/chat-settings-options';
+import { DEFAULT_AUTONOMOUS_ROOM_SETTINGS } from '@/lib/ui/settings/chat-settings-options';
 
 import { ChatSettingsCard, WITH_CHAT_SETTINGS } from '../shared/chat-settings-card';
 import { CONTROLLED } from '../shared/controlled';

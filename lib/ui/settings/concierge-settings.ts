@@ -6,14 +6,14 @@
  *
  * Client-safe.
  *
- * @module lib/settings/concierge-settings
+ * @module lib/ui/settings/concierge-settings
  */
 
 import {
   DEFAULT_CONCIERGE_SETTINGS,
   type ConciergeSettings,
   type ConciergeSettingsUpdate,
-} from '@/lib/settings/chat-settings-options'
+} from '@/lib/ui/settings/chat-settings-options'
 
 /**
  * The stored Concierge settings with every default filled in: the one place

@@ -1,8 +1,8 @@
 import { ChangeDetectionStrategy, Component, booleanAttribute, computed, input, output } from '@angular/core';
 
 import { type TimestampConfig, type TimestampMode } from '@/lib/schemas/settings.types';
-import { browserTimeZone, supportedTimeZones } from '@/lib/settings/card-fields';
-import { DEFAULT_TIMESTAMP_CONFIG, TIMESTAMP_FORMATS, TIMESTAMP_MODES } from '@/lib/settings/chat-settings-options';
+import { browserTimeZone, supportedTimeZones } from '@/lib/ui/settings/card-fields';
+import { DEFAULT_TIMESTAMP_CONFIG, TIMESTAMP_FORMATS, TIMESTAMP_MODES } from '@/lib/ui/settings/chat-settings-options';
 
 import { CONTROLLED } from '../shared/controlled';
 import { fieldId } from '../shared/field-id';

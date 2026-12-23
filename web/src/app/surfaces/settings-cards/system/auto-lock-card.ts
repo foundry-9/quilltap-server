@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 
 import { queryKeys } from '@/lib/query/keys';
-import { type AutoLockSettings } from '@/lib/settings/chat-settings-options';
+import { type AutoLockSettings } from '@/lib/ui/settings/chat-settings-options';
 
 import { injectChatSettings, injectChatSettingsMutation } from '../../../data/chat-settings';
 import { draftOf } from '../../../data/draft';

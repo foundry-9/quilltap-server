@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed } from '@angular/core';
 
-import { profileLabel, withSelected } from '@/lib/settings/concierge-settings';
+import { profileLabel, withSelected } from '@/lib/ui/settings/concierge-settings';
 import { settingsCardHref } from '@/lib/settings/hrefs';
 
 import { ProfileOption } from '../../../ui/profile-option';

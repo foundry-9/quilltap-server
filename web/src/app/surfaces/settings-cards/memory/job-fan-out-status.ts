@@ -28,6 +28,7 @@ export function injectJobFanOutStatus<T>(options: {
 
   const query = injectQuery(() => {
     const fallback = realtime.refetchInterval(pollMs);
+    // eslint-disable-next-line @tanstack/query/exhaustive-deps -- url is left out of the key: the caller's key names the status, and url is its one fixed address
     return {
       queryKey,
       queryFn: ({ signal }: { signal: AbortSignal }) => apiFetch<T>(url, { signal }),

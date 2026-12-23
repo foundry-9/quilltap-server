@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 
-import { AUTOMATION_OPTIONS, DEFAULT_AUTO_DETECT_RNG, DEFAULT_CUSTOM_TOOLS, DEFAULT_CUSTOM_TOOL_INTERVENTION, DEFAULT_CUSTOM_TOOL_TRIGGERS } from '@/lib/settings/chat-settings-options';
+import { AUTOMATION_OPTIONS, DEFAULT_AUTO_DETECT_RNG, DEFAULT_CUSTOM_TOOLS, DEFAULT_CUSTOM_TOOL_INTERVENTION, DEFAULT_CUSTOM_TOOL_TRIGGERS } from '@/lib/ui/settings/chat-settings-options';
 
 import { SettingsCard } from '../../../ui/settings-card';
 import { BoxedToggle } from '../shared/boxed-toggle';

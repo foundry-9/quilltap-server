@@ -8,7 +8,7 @@ import type {
   ImageProfile,
 } from '@/components/settings/chat-settings/types'
 import { settingsCardHref } from '@/lib/settings/hrefs'
-import { profileLabel, withSelected, type ProfileLike } from '@/lib/settings/concierge-settings'
+import { profileLabel, withSelected, type ProfileLike } from '@/lib/ui/settings/concierge-settings'
 import { ProfileOption } from '@/components/ui/ProfileOption'
 
 export interface UncensoredDeskCardProps {

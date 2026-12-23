@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 
-import { AVATAR_MODES, AVATAR_STYLES } from '@/lib/settings/chat-settings-options';
+import { AVATAR_MODES, AVATAR_STYLES } from '@/lib/ui/settings/chat-settings-options';
 
 import { SettingsCard } from '../../../ui/settings-card';
 import { ChatSettingsCard, WITH_CHAT_SETTINGS } from '../shared/chat-settings-card';

@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, signal } from '@angular/core';
 
-import { DEFAULT_SMART_TYPOGRAPHY_SETTINGS } from '@/lib/settings/chat-settings-options';
+import { DEFAULT_SMART_TYPOGRAPHY_SETTINGS } from '@/lib/ui/settings/chat-settings-options';
 import { smartTypographyStep } from '@/lib/smart-typography/engine';
 
 import { ChatSettingsCard, WITH_CHAT_SETTINGS } from '../shared/chat-settings-card';

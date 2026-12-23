@@ -16,7 +16,7 @@
 import { SettingsCard } from '@/components/ui/SettingsCard'
 import type { ChatSettings, ImageProfile } from './types'
 import { DEFAULT_WARDROBE_IMAGE_SETTINGS } from './types'
-import { wardrobeImageProfileLabel } from '@/lib/settings/card-fields'
+import { wardrobeImageProfileLabel } from '@/lib/ui/settings/card-fields'
 import { pickProfile } from '@/lib/profiles/pick'
 
 export { wardrobeImageProfileLabel }

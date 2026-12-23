@@ -10,4 +10,4 @@ export {
   type DelimiterFormEntry,
   type RoleplayTemplate,
   type TemplateFormData,
-} from '@/lib/roleplay-templates/template-form'
+} from '@/lib/ui/roleplay-templates/template-form'

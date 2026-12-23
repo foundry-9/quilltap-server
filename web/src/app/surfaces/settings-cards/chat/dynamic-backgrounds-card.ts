@@ -1,8 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed } from '@angular/core';
 
 import { DYNAMIC_BACKGROUND_REFRESH_MAX, DYNAMIC_BACKGROUND_REFRESH_MIN } from '@/lib/schemas/settings.types';
-import { parseRefreshMinutes } from '@/lib/settings/card-fields';
-import { DEFAULT_DYNAMIC_BACKGROUNDS_SETTINGS } from '@/lib/settings/chat-settings-options';
+import { parseRefreshMinutes } from '@/lib/ui/settings/card-fields';
+import { DEFAULT_DYNAMIC_BACKGROUNDS_SETTINGS } from '@/lib/ui/settings/chat-settings-options';
 
 import { draftOf } from '../../../data/draft';
 import { SettingsCard } from '../../../ui/settings-card';

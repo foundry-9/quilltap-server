@@ -3,4 +3,4 @@
  * `lib/`, where the Angular app's cards share them (5.0 port, L23).
  */
 
-export * from '@/lib/settings/chat-settings-options'
+export * from '@/lib/ui/settings/chat-settings-options'

@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed } from '@angular/core';
 
-import { DEFAULT_CORE_WHISPER_SETTINGS, type CoreWhisperSettings } from '@/lib/settings/chat-settings-options';
+import { DEFAULT_CORE_WHISPER_SETTINGS, type CoreWhisperSettings } from '@/lib/ui/settings/chat-settings-options';
 
 import { injectChatSettings, injectChatSettingsMutation } from '../../../data/chat-settings';
 import { SettingsCard } from '../../../ui/settings-card';

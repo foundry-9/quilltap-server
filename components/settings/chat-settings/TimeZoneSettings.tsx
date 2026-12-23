@@ -12,7 +12,7 @@
  */
 
 import { useId, useState } from 'react'
-import { browserTimeZone, isKnownTimeZone, supportedTimeZones } from '@/lib/settings/card-fields'
+import { browserTimeZone, isKnownTimeZone, supportedTimeZones } from '@/lib/ui/settings/card-fields'
 import type { ChatSettings } from './types'
 
 export interface TimeZoneSettingsProps {

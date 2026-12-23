@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 
-import { type RoleplayTemplate } from '@/lib/roleplay-templates/template-form';
+import { type RoleplayTemplate } from '@/lib/ui/roleplay-templates/template-form';
 import { type TemplateDelimiter } from '@/lib/schemas/template.types';
 
 import { Modal, ModalTitle } from '../../../ui/modal';

@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 
-import { DEFAULT_ANSWER_CONFIRMATION_SETTINGS } from '@/lib/settings/chat-settings-options';
+import { DEFAULT_ANSWER_CONFIRMATION_SETTINGS } from '@/lib/ui/settings/chat-settings-options';
 
 import { SettingsCard } from '../../../ui/settings-card';
 import { ChatSettingsCard, WITH_CHAT_SETTINGS } from '../shared/chat-settings-card';

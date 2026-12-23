@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 
-import { DEFAULT_COMPOSER_SLASH_COMMANDS } from '@/lib/settings/chat-settings-options';
+import { DEFAULT_COMPOSER_SLASH_COMMANDS } from '@/lib/ui/settings/chat-settings-options';
 
 import { ChatSettingsCard, WITH_CHAT_SETTINGS } from '../shared/chat-settings-card';
 import { SettingsToggleRow } from '../shared/settings-toggle-row';

@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 
-import { STYLE_OPTIONS, type DelimiterFormEntry } from '@/lib/roleplay-templates/template-form';
+import { STYLE_OPTIONS, type DelimiterFormEntry } from '@/lib/ui/roleplay-templates/template-form';
 import { DEFAULT_TAG_TOKEN_PATTERN, type DelimiterAddOns } from '@/lib/schemas/template.types';
 
 import { CONTROLLED } from '../shared/controlled';

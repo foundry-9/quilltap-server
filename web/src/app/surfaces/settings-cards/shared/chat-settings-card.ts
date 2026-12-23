@@ -1,6 +1,6 @@
 import { Directive, computed, inject, type Signal } from '@angular/core';
 
-import type { ConnectionProfile, ImageProfile } from '@/lib/settings/chat-settings-options';
+import type { ConnectionProfile, ImageProfile } from '@/lib/ui/settings/chat-settings-options';
 
 import { ChatSettingsState } from '../../settings/chat-settings-state';
 import { ChatSettingsLoaded, WithChatSettings } from '../../settings/with-chat-settings';

@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 
-import { DEFAULT_COMPOSITION_MODE_DEFAULT } from '@/lib/settings/chat-settings-options';
+import { DEFAULT_COMPOSITION_MODE_DEFAULT } from '@/lib/ui/settings/chat-settings-options';
 
 import { TouchReturnSetting } from '../../../editor/touch-return';
 import { BoxedToggle } from '../shared/boxed-toggle';
