@@ -7,6 +7,7 @@
 import type { Page } from '@playwright/test';
 
 import { expect, test, type Instance } from '../support/harness';
+import { caretAtRest } from '../l3/support';
 import { button, diagram, editor, leaveEditor, makeChat, makeStore, readFile, takeABreath, typeAtEnd, writeFile, type Store } from './documents';
 
 let store: Store;
@@ -33,20 +34,13 @@ async function chatWith(instance: Instance, files: Record<string, string>): Prom
 const composer = (page: Page) => page.getByRole('textbox', { name: /message/i }).first();
 const shown = (page: Page) => editor(page).and(page.locator(':visible'));
 
-/** Open the chat, and wait for its opening turn to be over and for the document. */
+/** Open the chat, and wait for its opening turn to be over, for the document, and for the caret to be the test's to place. */
 async function openChat(page: Page, id: string): Promise<void> {
+  await page.clock.install();
   await page.goto(`/salon/${id}`);
   await expect(page.getByText(/^Hester Quill's turn/)).toBeVisible();
   await expect(shown(page)).toHaveText('As it was.');
-}
-
-/** Put the caret in the document and see it stay: the Salon, opening or its turn over, takes it back to the composer a moment later. */
-async function takeTheEditor(page: Page): Promise<void> {
-  await expect(async () => {
-    await shown(page).click();
-    for (let pause = 0; pause < 4; pause++) await takeABreath(page);
-    await expect(shown(page)).toBeFocused({ timeout: 100 });
-  }).toPass();
+  await caretAtRest(page);
 }
 
 /** Say something to the chat, and wait for the answer: the end of a character's turn. */
@@ -67,7 +61,7 @@ test("a character's edit is shown when its turn ends, and is what a later save s
   await expect(shown(page)).toHaveText('A character wrote this.');
 
   await expect(page.getByText(/^Hester Quill's turn/)).toBeVisible();
-  await takeTheEditor(page);
+  await caretAtRest(page);
   await typeAtEnd(page, ' And I this.');
   await leaveEditor(page);
   await expect.poll(() => readFile(instance, store, 'ledger.md')).toBe('A character wrote this. And I this.');
@@ -78,7 +72,6 @@ test("a character's edit is shown when its turn ends, and is what a later save s
 test('closing the tab saves what is unsaved and closes the document in the chat', async ({ page, instance }) => {
   const { id } = await chatWith(instance, { 'ledger.md': 'As it was.' });
   await openChat(page, id);
-  await takeTheEditor(page);
   await typeAtEnd(page, ' And more.');
   await takeABreath(page);
   await button(page, 'Exit document mode').click();
@@ -92,7 +85,6 @@ test('closing the tab saves what is unsaved and closes the document in the chat'
 test('a version yet to be chosen holds the document and its chat open', async ({ page, instance }) => {
   const { id } = await chatWith(instance, { 'ledger.md': 'As it was.' });
   await openChat(page, id);
-  await takeTheEditor(page);
   await writeFile(instance, store, 'ledger.md', 'A character wrote this.');
   await typeAtEnd(page, ' And I this.');
   await takeABreath(page);
@@ -146,7 +138,6 @@ test("a document a character's line links to opens in the chat", async ({ page, 
   // In a tab of its own, one only, and it is the chat's: a character may read what is written there.
   await expect(shown(page)).toHaveText('As it was.');
   await expect(page.getByRole('tab', { name: /ledger/ })).toHaveCount(1);
-  await takeTheEditor(page);
   await typeAtEnd(page, ' And more.');
   await leaveEditor(page);
   await expect.poll(() => readFile(instance, store, 'ledger.md')).toBe('As it was. And more.');

@@ -6,7 +6,7 @@
 
 import { expect, recordedDifference, test } from '../support/harness';
 import { messageText } from '../support/provider-stand-in';
-import { composer, isTurn, line, makeChat, openChat, quiet, say, speak } from '../l3/support';
+import { caretAtRest, composer, isTurn, line, makeChat, openChat, quiet, say, speak } from '../l3/support';
 import { announce, heldTool, notice, seatsOf, stacks } from './support';
 
 const OPENING = 'The kettle is on.';
@@ -120,7 +120,9 @@ test.describe('in a wide chat', () => {
 test('the operator announces something, as the Staff and as a fact', async ({ page, instance, provider }) => {
   const chatId = await makeChat(instance, 'By Proclamation');
   speak(provider, OPENING);
+  await page.clock.install();
   await openChat(page, chatId, OPENING);
+  await caretAtRest(page);
   await page.getByRole('button', { name: 'Insert announcement', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Insert Announcement' });
   await dialog.getByLabel('Staff member').selectOption({ label: 'The Lantern' });
@@ -144,7 +146,9 @@ test('an absent character says it in their own words', async ({ page, instance, 
   const chatId = await makeChat(instance, 'By Telegram');
   await instance.api('/api/v1/characters', { method: 'POST', body: { name: 'Zebedee Crane' } });
   speak(provider, OPENING, 'I am DETAINED, stop. Carry on, stop.');
+  await page.clock.install();
   await openChat(page, chatId, OPENING);
+  await caretAtRest(page);
   await page.getByRole('button', { name: 'Insert announcement', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Insert Announcement' });
   await dialog.getByRole('tab', { name: 'Off-scene character' }).click();
@@ -160,7 +164,9 @@ test('an absent character says it in their own words', async ({ page, instance, 
 test('a note waits for a seat’s next turn, and is withdrawn', async ({ page, instance, provider }) => {
   const chatId = await makeChat(instance, 'A Quiet Word');
   speak(provider, OPENING, 'A carriage? At this hour?');
+  await page.clock.install();
   await openChat(page, chatId, OPENING);
+  await caretAtRest(page);
   const write = async (words: string) => {
     await page.getByRole('button', { name: 'Inform the cast', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Inform the cast' });
@@ -187,7 +193,9 @@ test('a note waits for a seat’s next turn, and is withdrawn', async ({ page, i
 test('a letter is posted, and read in the chat of the one it is for', async ({ page, instance, provider }) => {
   const chatId = await makeChat(instance, 'The Post Room');
   speak(provider, OPENING);
+  await page.clock.install();
   await openChat(page, chatId, OPENING);
+  await caretAtRest(page);
   await page.getByRole('button', { name: 'Post a letter', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Compose Mail' });
   await expect(dialog.getByLabel('Signed by')).toContainText('Ada Thimble');
@@ -202,7 +210,9 @@ test('a letter is posted, and read in the chat of the one it is for', async ({ p
 test('the toolbar over the words sets them, in each dialog', async ({ page, instance, provider }) => {
   const chatId = await makeChat(instance, 'Fair Copies');
   speak(provider, OPENING);
+  await page.clock.install();
   await openChat(page, chatId, OPENING);
+  await caretAtRest(page);
   for (const [button, name, words] of [
     ['Insert announcement', 'Insert Announcement', 'Announcement body'],
     ['Post a letter', 'Compose Mail', 'The body of your letter'],
@@ -253,7 +263,9 @@ test.describe('a letter half written', () => {
   test('is not lost to an Escape', async ({ page, instance, provider }) => {
     const chatId = await makeChat(instance, 'Interrupted');
     speak(provider, OPENING);
+    await page.clock.install();
     await openChat(page, chatId, OPENING);
+    await caretAtRest(page);
     await page.getByRole('button', { name: 'Post a letter', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Compose Mail' });
     const body = dialog.getByRole('textbox', { name: 'The body of your letter' });
