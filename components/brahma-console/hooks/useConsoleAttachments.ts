@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/query/fetcher'
+import { readPicturePreview } from '@/lib/console-engine/picture-preview'
 import { getErrorMessage } from '@/lib/error-utils'
 
 /** One attachment waiting in the composer. */
@@ -24,7 +25,7 @@ export interface PendingConsoleAttachment {
   filename: string
   mimeType: string
   size: number
-  /** Object URL for an image thumbnail while it uploads. */
+  /** A data URL for a picture's thumbnail, once read; null for any other file, or a picture too large to preview. */
   previewUrl: string | null
   status: 'uploading' | 'ready' | 'error'
   /** The stored attachment's id (mount-file link id) once uploaded. */
@@ -75,10 +76,13 @@ export function useConsoleAttachments(apiBase: string = BRAHMA_CONSOLE_API): Con
   const pendingRef = useRef(pending)
   useEffect(() => { pendingRef.current = pending }, [pending])
 
-  // Object URLs are released when their chip goes or the composer unmounts.
-  useEffect(() => () => {
-    for (const p of pendingRef.current) if (p.previewUrl) URL.revokeObjectURL(p.previewUrl)
+  // What lets each thumbnail's reading go, by chip: when the chip goes or the composer unmounts.
+  const readingsRef = useRef(new Map<string, () => void>())
+  const releasePreviews = useCallback(() => {
+    for (const release of readingsRef.current.values()) release()
+    readingsRef.current.clear()
   }, [])
+  useEffect(() => releasePreviews, [releasePreviews])
 
   const uploadMutation = useMutation({
     mutationFn: ({ file }: { key: string; file: File }) => uploadFile(apiBase, file),
@@ -118,28 +122,34 @@ export function useConsoleAttachments(apiBase: string = BRAHMA_CONSOLE_API): Con
         filename: file.name || 'pasted image',
         mimeType: file.type || 'application/octet-stream',
         size: file.size,
-        previewUrl: file.type.startsWith('image/') ? URL.createObjectURL(file) : null,
+        previewUrl: null,
         status: 'uploading',
         id: null,
         error: null,
       }
     })
     setPending(prev => [...prev, ...chips])
-    for (const item of added) upload(item)
+    for (const item of added) {
+      readingsRef.current.set(item.key, readPicturePreview(item.file, previewUrl => {
+        setPending(prev => prev.map(p => (p.key === item.key ? { ...p, previewUrl } : p)))
+      }))
+      upload(item)
+    }
   }, [upload])
 
   const remove = useCallback((key: string) => {
     const chip = pendingRef.current.find(p => p.key === key)
     if (!chip) return
-    if (chip.previewUrl) URL.revokeObjectURL(chip.previewUrl)
+    readingsRef.current.get(key)?.()
+    readingsRef.current.delete(key)
     if (chip.id) discard(chip.id)
     setPending(prev => prev.filter(p => p.key !== key))
   }, [discard])
 
   const clearAfterSend = useCallback(() => {
-    for (const p of pendingRef.current) if (p.previewUrl) URL.revokeObjectURL(p.previewUrl)
+    releasePreviews()
     setPending([])
-  }, [])
+  }, [releasePreviews])
 
   return {
     pending,

@@ -50,11 +50,12 @@ export function injectStoreCatalogue() {
       [overlayClass]="overlayClass()"
       (closed)="closed.emit()"
       (submitted)="submit($event)"
+      (highlightChanged)="destinationChanged.emit()"
     >
       <ng-container qtDestinationContainer>
         <div class="mb-3">
           <label [attr.for]="storeFieldId" class="qt-label block mb-1">Store</label>
-          <select #choice [id]="storeFieldId" class="qt-select w-full" [disabled]="working() || stores.isLoading()" (change)="chosen.set(choice.value)">
+          <select #choice [id]="storeFieldId" class="qt-select w-full" [disabled]="working() || stores.isLoading()" (change)="choose(choice.value)">
             @if (eligible().length === 0) {
               <option value="">{{ stores.isLoading() ? 'Loading stores…' : 'No store can take this' }}</option>
             }
@@ -88,6 +89,8 @@ export class DocumentDestinationDialog {
 
   readonly closed = output<void>();
   readonly submitted = output<DocumentDestination>();
+  /** Another store or folder was chosen: what the caller said of the last one no longer holds. */
+  readonly destinationChanged = output<void>();
 
   private readonly queryClient = inject(QueryClient);
   protected readonly notes = DESTINATION_NOTES;
@@ -134,6 +137,11 @@ export class DocumentDestinationDialog {
       this.creating.set(false);
     }
   };
+
+  protected choose(storeId: string): void {
+    this.chosen.set(storeId);
+    this.destinationChanged.emit();
+  }
 
   protected submit(folder: string): void {
     const mountPointId = this.destinationId();

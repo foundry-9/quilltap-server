@@ -182,7 +182,8 @@ describe('the Help dialog', () => {
     buttonNamed('New help chat').click();
     (await seen(() => buttonNamed('Untitled'))).click();
     await seen(() => expect(askTab().textContent).toContain('Ask a question to get started'));
-    expect(box().disabled).toBe(false);
+    // The conversation is still being read for a moment after it is on show.
+    await seen(() => expect(box().disabled).toBe(false));
     expect(document.querySelector('.qt-help-nav-button')).toBeNull();
   });
 

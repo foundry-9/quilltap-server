@@ -6,6 +6,8 @@
 import type { Page } from '@playwright/test';
 
 import { expect, test } from '../support/harness';
+import { plainPicture } from '../support/provider-stand-in';
+import { drawn } from '../l26/support';
 import { beginDraft, openAtelier, saved, storedDraft, tokenRow } from './atelier';
 
 const panel = (page: Page) => page.getByRole('region', { name: 'Calliope', exact: true });
@@ -38,6 +40,29 @@ test('Calliope answers about the draft, and her conversation is kept and deleted
     await expect(log).toContainText('Tell her the look you are after');
     await expect(panel(page).getByRole('combobox', { name: 'Conversation' }).getByRole('option')).toHaveCount(1);
   });
+});
+
+test('a picture waiting for Calliope shows, and a long answer is read from its end', async ({ page, provider }) => {
+  await openAtelier(page);
+  await beginDraft(page, 'Slack Water');
+  await page.getByRole('button', { name: 'Calliope', exact: true }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await panel(page).getByRole('button', { name: 'Attach files' }).click();
+  await (await chooser).setFiles({ name: 'dusk.png', mimeType: 'image/png', buffer: plainPicture([43, 58, 103]) });
+  const waiting = panel(page).getByRole('list', { name: 'Attachments to send' });
+  await expect.poll(() => drawn(waiting)).toBe(true);
+  // Stored as WebP, so its name changes when the upload lands.
+  await expect(waiting.getByText('Uploading…')).toHaveCount(0);
+  await waiting.getByRole('button', { name: /^Remove dusk/ }).click();
+  await expect(waiting).toHaveCount(0);
+
+  provider.reply = `${Array.from({ length: 40 }, (_, line) => `Shade ${line + 1}.`).join('\n\n')}\n\nThat is the last shade.`;
+  const box = panel(page).getByRole('textbox', { name: 'Message' });
+  await box.fill('Every shade, please');
+  await panel(page).getByRole('button', { name: 'Send' }).click();
+  await expect(box).toHaveValue('');
+  await expect(box).toBeEditable();
+  await expect(panel(page).getByRole('paragraph').filter({ hasText: 'That is the last shade.' })).toBeInViewport({ ratio: 1 });
 });
 
 test('a contrast that falls short is handed to Calliope', async ({ page }) => {
