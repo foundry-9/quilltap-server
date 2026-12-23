@@ -1,8 +1,9 @@
-import { signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { OWN_TIER } from '@/lib/folder-browser/view';
 
+import { clearBody, mount, settle } from '../../testing/dom';
 import { ToastService } from '../../ui/toast.service';
 import {
   folderBrowserState,
@@ -143,6 +144,63 @@ describe('folderBrowserState', () => {
     const { state } = setup({ tree: [{ path: 'Empty', itemCount: 0 }] });
     state.navigate(OWN_TIER, 'Empty');
     expect(state.folderIsEmpty()).toBe(true);
+  });
+});
+
+/** A browser as every surface builds one: the state is a field over required inputs. */
+@Component({
+  selector: 'qt-test-browser',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `{{ state.currentFolder() || '(root)' }}: {{ state.visible().length }}, {{ state.selectMode() ? 'selecting' : 'browsing' }}`,
+})
+class TestBrowser {
+  readonly containerKey = input.required<string>();
+  readonly items = input.required<readonly Row[]>();
+  readonly state = folderBrowserState<Row>(() => ({
+    containerKey: this.containerKey(),
+    items: this.items(),
+    filtered: this.items(),
+    tree: [],
+    tierOf: () => OWN_TIER,
+    characterView: false,
+    showShared: false,
+    searching: false,
+  }));
+  readonly handlers = itemFolderHandlers({
+    state: this.state,
+    ops: () => null,
+    wording: { noun: 'item', rootPhrase: 'the top', created: String, movedUp: String },
+    confirm: async () => false,
+    describeError: (_error, fallback) => fallback,
+  });
+}
+
+@Component({
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [TestBrowser],
+  template: `<qt-test-browser #browser [containerKey]="containerKey()" [items]="items" />
+    <button type="button" (click)="browser.state.navigate(own, 'Hats'); browser.state.setSelectMode(true)">Go</button>`,
+})
+class BrowserHost {
+  readonly own = OWN_TIER;
+  readonly items = items;
+  readonly containerKey = signal('character:c1');
+}
+
+describe('in a component with required inputs', () => {
+  afterEach(clearBody);
+
+  it('is made before the inputs have values, and follows them after', async () => {
+    const { fixture, element } = mount(BrowserHost, [{ provide: ToastService, useValue: {} }]);
+    await settle(fixture);
+    const shown = () => element.querySelector('qt-test-browser')!.textContent;
+    expect(shown()).toBe('(root): 2, browsing');
+    element.querySelector('button')!.click();
+    await settle(fixture);
+    expect(shown()).toBe('Hats: 1, selecting');
+    fixture.componentInstance.containerKey.set('character:c2');
+    await settle(fixture);
+    expect(shown()).toBe('(root): 2, browsing');
   });
 });
 
