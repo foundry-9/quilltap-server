@@ -25,6 +25,7 @@ import {
 } from './streaming.service'
 import { sseStreamResponse } from './request-helpers'
 import { encodeFrame } from '@/lib/chat/stream-frames'
+import { runStoppable } from '@/lib/process/stoppable-runs'
 import { getErrorMessage, toError } from '@/lib/error-utils'
 
 export function streamSwipeRegeneration(
@@ -35,7 +36,7 @@ export function streamSwipeRegeneration(
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       try {
-        const newSwipe = await regenerateMessageAsSwipe({
+        const newSwipe = await runStoppable('regenerate-swipe', () => regenerateMessageAsSwipe({
           ...options,
           onProgress: (event) => {
             if (event.kind === 'status') {
@@ -46,7 +47,7 @@ export function streamSwipeRegeneration(
               safeEnqueue(controller, encodeReasoningChunk(encoder, event.reasoning))
             }
           },
-        })
+        }), { close: () => safeClose(controller) })
 
         safeEnqueue(controller, encodeFrame(encoder, { kind: 'swipeDone', message: newSwipe }))
       } catch (error) {

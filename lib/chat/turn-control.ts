@@ -38,6 +38,7 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { logger } from '@/lib/logger'
+import { runStoppable } from '@/lib/process/stoppable-runs'
 import { processSingleton } from '@/lib/utils/process-singleton'
 
 interface TurnControlEntry {
@@ -90,11 +91,15 @@ function roomChangeMap(): Map<string, Set<RoomChangeEntry>> {
  * Run one Salon stream's work under a turn-control handle. Everything `fn`
  * awaits inherits the handle; it is unregistered (and its `settled` promise
  * resolved) when `fn` finishes, however it finishes.
+ *
+ * The stream is also a run the lock stops (`lib/process/stoppable-runs.ts`),
+ * by the operator's own hard stop: the turn ends as a stopped turn does.
+ * `close` shuts the stream if it is still open when the lock stops waiting.
  */
 export async function runWithTurnControl<T>(
   chatId: string,
   fn: () => Promise<T>,
-  options: { keepAlive?: () => boolean } = {}
+  options: { keepAlive?: () => boolean; close?: () => void } = {}
 ): Promise<T> {
   let settle: () => void = () => {}
   const settled = new Promise<void>((resolve) => { settle = resolve })
@@ -132,7 +137,17 @@ export async function runWithTurnControl<T>(
       await Promise.all(pendingChanges.map((c) => c.settled))
       logger.debug('[TurnControl] Room change(s) finished; stream proceeding', { chatId })
     }
-    return await state.als.run(entry, fn)
+    return await runStoppable(
+      'salon-stream',
+      () => state.als.run(entry, fn),
+      {
+        onStop: () => {
+          entry.handRaised = false
+          entry.controller.abort()
+        },
+        close: options.close,
+      },
+    )
   } finally {
     entries.delete(entry)
     if (entries.size === 0) state.byChat.delete(chatId)

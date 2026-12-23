@@ -12,30 +12,17 @@ import { useClickOutside } from '@/hooks/useClickOutside'
 import { Icon } from '@/components/ui/icon'
 import { Tooltip } from '@/components/ui/Tooltip'
 import {
+  DICE_TYPES,
+  OTHER_OPTIONS,
   requestRngDirect,
   requestRngPendingResult,
+  type RngOption,
   type RngPendingResult,
   type RngRollType,
 } from './rng-request'
 import { getErrorMessage } from '@/lib/error-utils'
 
 export type { RngPendingResult } from './rng-request'
-
-interface RngOption {
-  label: string
-  type: 'flip_coin' | 'spin_the_bottle'
-}
-
-const OTHER_OPTIONS: RngOption[] = [
-  { label: 'Flip Coin', type: 'flip_coin' },
-  { label: 'Spin the Bottle', type: 'spin_the_bottle' },
-]
-
-/** Dice types with adjustable roll counts */
-const DICE_TYPES = [
-  { sides: 6, label: 'd6' },
-  { sides: 20, label: 'd20' },
-] as const
 
 interface RngDropdownProps {
   /** Chat ID for API call */

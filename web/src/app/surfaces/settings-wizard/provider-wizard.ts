@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, type OnInit, computed, inject, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, type OnInit, computed, inject, input, output, signal } from '@angular/core';
 
 import type { FirstRunStepNumber } from '@/lib/ui/first-run/first-run-step';
 import { STEP_TITLES, preloadedWizardState } from '@/lib/ui/first-run/wizard-state';
@@ -51,7 +51,7 @@ import { WizardLayout, WizardNav } from './wizard-layout';
       }
       @switch (state().currentStep) {
         @case ('providers') {
-          <qt-provider-selection-step />
+          <qt-provider-selection-step [preloading]="preloading()" />
         }
         @case ('api-keys') {
           <qt-api-key-entry-step />
@@ -99,6 +99,11 @@ export class ProviderWizard implements OnInit {
   protected readonly words = computed(() => STEP_TITLES[this.state().currentStep]);
   protected readonly skippable = computed(() => ['embedding', 'image'].includes(this.state().currentStep));
 
+  /**
+   * The existing setup replaces the wizard's choices when it lands, so in
+   * Settings nothing is offered to choose until it has, or has failed.
+   */
+  protected readonly preloading = signal(false);
   private gone = false;
 
   constructor() {
@@ -111,12 +116,15 @@ export class ProviderWizard implements OnInit {
 
   /** Start from the keys, profiles and settings the instance already has. */
   private async preload(): Promise<void> {
+    this.preloading.set(true);
     try {
       const config = await loadExistingConfig();
       if (this.gone) return;
       this.wizard.dispatch({ type: 'LOAD_EXISTING_CONFIG', state: preloadedWizardState(config) });
     } catch (err) {
       console.error('[ProviderWizard] Failed to load existing config', err);
+    } finally {
+      this.preloading.set(false);
     }
   }
 

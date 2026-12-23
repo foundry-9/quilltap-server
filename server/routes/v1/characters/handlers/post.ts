@@ -35,6 +35,7 @@ import { API } from '@/lib/api/contract';
 import { quickCreateSchema, wizardRequestSchema } from '@/lib/api/contract/schemas/characters';
 import { requireLinkIdField } from '@/lib/api/stored-file-field';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { runStoppable } from '@/lib/process/stoppable-runs';
 import { publicErrorMessage, withPublicErrors } from '@/lib/public-error-text';
 
 // ============================================================================
@@ -457,7 +458,9 @@ async function handleAiWizardStream(req: Request, context: RequestContext) {
         }
       };
 
-      await runCharacterWizardStreaming(request, user.id, repos, enqueue);
+      await runStoppable('character-wizard', () => runCharacterWizardStreaming(request, user.id, repos, enqueue), {
+        close: () => controller.close(),
+      });
 
       try {
         controller.close();

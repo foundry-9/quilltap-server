@@ -18,6 +18,16 @@
 
 import { useMemo, useState } from 'react'
 import type { ToolFieldChoice, ToolFieldChoices } from '@/lib/tools/operator-form/types'
+import {
+  COMPACT_SELECT_LIMIT,
+  FILTER_FROM,
+  SELECT_LIMIT,
+  VISIBLE_LIMIT,
+  groupOptions,
+  matches,
+  optionText,
+  sameValue,
+} from '@/lib/ui/salon/choice-list'
 
 export interface ChoiceFieldProps {
   /** Unique within the page; the control's id (a `<label htmlFor>` may point at it). */
@@ -36,24 +46,6 @@ export interface ChoiceFieldProps {
   compact?: boolean
   /** At most this many may be chosen (`multiple`). */
   maxItems?: number
-}
-
-/** A closed list this short is a select. */
-const SELECT_LIMIT = 12
-const COMPACT_SELECT_LIMIT = 60
-/** Rows drawn at once; a longer list is narrowed with the filter. */
-const VISIBLE_LIMIT = 150
-/** A list this short needs no filter box (unless a typed value is allowed). */
-const FILTER_FROM = 8
-
-const sameValue = (a: unknown, b: unknown): boolean => String(a) === String(b)
-
-function optionText(option: ToolFieldChoice): string {
-  return option.detail ? `${option.label} — ${option.detail}` : option.label
-}
-
-function matches(option: ToolFieldChoice, term: string): boolean {
-  return `${option.label} ${option.detail ?? ''} ${option.group ?? ''} ${option.value}`.toLowerCase().includes(term)
 }
 
 export function ChoiceField({
@@ -292,15 +284,4 @@ export function ChoiceField({
       {note && <p className="qt-text-xs qt-text-secondary px-1">{note}</p>}
     </div>
   )
-}
-
-/** The options in list order, gathered under their group headings (ungrouped ones first-come). */
-function groupOptions(options: readonly ToolFieldChoice[]): Array<{ group?: string; entries: Array<{ option: ToolFieldChoice; at: number }> }> {
-  const out: Array<{ group?: string; entries: Array<{ option: ToolFieldChoice; at: number }> }> = []
-  options.forEach((option, at) => {
-    const last = out[out.length - 1]
-    if (last && last.group === option.group) last.entries.push({ option, at })
-    else out.push({ group: option.group, entries: [{ option, at }] })
-  })
-  return out
 }

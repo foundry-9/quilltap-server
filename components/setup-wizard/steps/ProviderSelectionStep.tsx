@@ -10,6 +10,8 @@ import { getErrorMessage } from '@/lib/error-utils'
 interface ProviderSelectionStepProps {
   state: WizardState
   dispatch: React.Dispatch<WizardAction>
+  /** The existing setup is still being read, and would replace what is chosen here. */
+  preloading?: boolean
 }
 
 const CAPABILITY_LABELS: Record<string, string> = {
@@ -19,7 +21,7 @@ const CAPABILITY_LABELS: Record<string, string> = {
   webSearch: 'Web Search',
 }
 
-export function ProviderSelectionStep({ state, dispatch }: ProviderSelectionStepProps) {
+export function ProviderSelectionStep({ state, dispatch, preloading = false }: ProviderSelectionStepProps) {
   const [loading, setLoading] = useState(state.availableProviders.length === 0)
   const [error, setError] = useState<string | null>(null)
 
@@ -63,7 +65,7 @@ export function ProviderSelectionStep({ state, dispatch }: ProviderSelectionStep
     return caps
   }
 
-  if (loading) {
+  if (loading || preloading) {
     return (
       <div className="qt-loading-state py-12">
         <div className="qt-spinner qt-spinner-sm mr-3" />
