@@ -75,6 +75,9 @@ test('everything before a line is dismissed', async ({ page, instance, provider 
   await say(page, 'Two sugars, please.');
   await expect(line(page, 'Two sugars, please.')).toBeVisible();
   await quiet(page);
+  // Opened afresh, so that the line is the server's: React offers the button on one whose id the server does not know yet.
+  await page.reload();
+  await expect(line(page, 'Two sugars, please.')).toBeVisible();
   await action(line(page, 'Two sugars, please.'), 'Dismiss everything before here').click();
   await page.getByRole('button', { name: 'Dismiss earlier messages' }).click();
   await expect(page.getByRole('separator', { name: 'Dismissed' })).toBeVisible();

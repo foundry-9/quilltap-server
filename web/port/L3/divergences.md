@@ -43,7 +43,6 @@ Assembled differently, the same on screen:
 
 Lane L8's, which builds the formatting toolbar as `ui/formatting-toolbar.ts` (`components/chat/FormattingToolbar.tsx` and the two pickers it opens, `components/chat/char-insert/`), and Document Mode:
 
-- `hook: qt-chat-narration` — L8 (`ui/formatting-toolbar.ts`).
 - `hook: qt-formatting-button` — L8 (`ui/formatting-toolbar.ts`).
 - `hook: qt-formatting-button-active` — L8 (`ui/formatting-toolbar.ts`).
 - `string: /CODE` — L8 (`ui/formatting-toolbar.ts`).

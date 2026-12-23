@@ -23,10 +23,10 @@ const KNOWN: readonly KnownFinding[] = [
   },
   {
     state: 'the memory editor',
-    ui: 'react',
+    ui: 'both',
     rule: 'label-content-name-mismatch',
     target: /qt-formatting-/,
-    reason: "React's formatting toolbar has buttons (H1 to H6, the ordered list) whose visible text axe does not find in their names. Angular's names begin with it.",
+    reason: 'The Markdown field\'s toolbar: a button reading "H1" is named "Heading 1 (H1)", in both UIs (`markdownButtonName`, `lib/editor/formatting-toolbar.ts`).',
   },
   {
     state: 'the inspector',
