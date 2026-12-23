@@ -430,6 +430,7 @@ export class SalonSession {
 
   /** Pause or resume, here and on the chat. A failed write is logged, and the next read settles it. */
   async setPauseState(paused: boolean): Promise<void> {
+    this.isPaused.set(paused);
     this.data.chat.update((chat) => (chat ? { ...chat, isPaused: paused } : chat));
     await this.persist({ isPaused: paused }, 'pause state');
   }

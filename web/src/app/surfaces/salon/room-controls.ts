@@ -1,4 +1,4 @@
-import { DestroyRef, Injectable, computed, inject } from '@angular/core';
+import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 
 import { JOB_TYPE_ACTIVITY } from '@/lib/background-jobs/activity-kinds';
 import { notifyQueueChange } from '@/lib/background-jobs/queue-status';
@@ -60,7 +60,7 @@ export class RoomControls {
   private readonly navigate = injectWorkspaceNavigate();
   private readonly talk = new Map<string, ReturnType<typeof setTimeout>>();
   /** The character whose repainted portrait is awaited; given up after two minutes. */
-  private avatarWatch: { characterId: string; before: string | null; until: number } | null = null;
+  private readonly avatarWatch = signal<{ characterId: string; before: string | null; until: number } | null>(null);
 
   /** The profiles a seat may be given, most used for chat first. */
   private readonly profiles = injectConnectionProfiles<ProfileRow>({ select: orderProfilesByChatUse });
@@ -78,7 +78,7 @@ export class RoomControls {
       for (const timer of this.talk.values()) clearTimeout(timer);
     });
     this.realtime.onTopic('chats', () => void this.checkAvatar(), () => this.chatId || null);
-    this.realtime.fallbackPoll(AVATAR_POLL_MS, () => void this.checkAvatar(), () => this.avatarWatch !== null);
+    this.realtime.fallbackPoll(AVATAR_POLL_MS, () => void this.checkAvatar(), () => this.avatarWatch() !== null);
   }
 
   private get chatId(): string {
@@ -203,7 +203,7 @@ export class RoomControls {
       this.toasts.info(`Avatar regeneration queued for ${character.name || 'Unknown'}`, {
         action: this.openTasksQueue('CHARACTER_AVATAR_GENERATION'),
       });
-      this.avatarWatch = { characterId: character.id, before: character.avatarUrl ?? null, until: Date.now() + AVATAR_WATCH_MS };
+      this.avatarWatch.set({ characterId: character.id, before: character.avatarUrl ?? null, until: Date.now() + AVATAR_WATCH_MS });
     } catch (err) {
       this.toasts.error(err instanceof ApiFetchError ? apiErrorMessage(err, 'Failed to regenerate avatar') : 'Failed to regenerate avatar');
     }
@@ -211,17 +211,17 @@ export class RoomControls {
 
   /** A repainted portrait is worn once its job's writes land: then the chat is read again. */
   private async checkAvatar(): Promise<void> {
-    const watch = this.avatarWatch;
+    const watch = this.avatarWatch();
     if (!watch) return;
     if (Date.now() > watch.until) {
-      this.avatarWatch = null;
+      this.avatarWatch.set(null);
       return;
     }
     try {
       const chat = await readSalonChat(this.chatId);
       const now = chat.participants.find((p) => p.character?.id === watch.characterId)?.character?.avatarUrl;
-      if (!now || now === watch.before || this.avatarWatch !== watch) return;
-      this.avatarWatch = null;
+      if (!now || now === watch.before || this.avatarWatch() !== watch) return;
+      this.avatarWatch.set(null);
       await this.session.data.fetchChat();
       this.toasts.info('Avatar updated');
     } catch {

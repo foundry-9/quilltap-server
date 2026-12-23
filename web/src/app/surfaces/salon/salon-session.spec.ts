@@ -1,0 +1,134 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { clearBody } from '../../testing/dom';
+import { jsonResponse } from '../../testing/query-harness';
+import { BareSalon, CHAT_ID, HeldTurn, SalonServer, message, openSalon, seat } from './testing';
+
+const TRANSCRIPT = `GET /api/v1/messages?chatId=${CHAT_ID}&action=transcript`;
+const ids = (session: { messages: () => Array<{ id: string }> }) => session.messages().map((m) => m.id);
+
+afterEach(() => {
+  clearBody();
+  localStorage.clear();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('reading the chat', () => {
+  it('visits it first, then shows what it holds', async () => {
+    const server = new SalonServer([message('m-1', 'USER', 'Good morning.'), message('m-2', 'ASSISTANT', 'Is it?')]);
+    const { session } = await openSalon(BareSalon);
+    expect(ids(session)).toEqual(['m-1', 'm-2']);
+    const asked = server.requests.map((r) => `${r.method} ${r.path}`);
+    expect(asked.indexOf(`POST /api/v1/chats/${CHAT_ID}?action=visit`)).toBeLessThan(asked.indexOf(`GET /api/v1/chats/${CHAT_ID}`));
+  });
+
+  it('says why a chat could not be read', async () => {
+    new SalonServer([], {}, { [`GET /api/v1/chats/${CHAT_ID}`]: () => jsonResponse({ error: 'gone' }, 404) });
+    const { session } = await openSalon(BareSalon);
+    expect(session.chat()).toBeNull();
+    expect(session.data.error()).toBe('Failed to fetch chat');
+  });
+
+  it('takes a line that lands from elsewhere, reading the transcript only', async () => {
+    const server = new SalonServer([message('m-1', 'USER', 'Good morning.')], { transcriptVersion: 4 } as object);
+    const { session, realtime, until } = await openSalon(BareSalon);
+    server.answers[`${TRANSCRIPT}&knownVersion=4`] = { version: 5, messages: [...server.chat.messages, message('m-2', 'ASSISTANT', 'From another window.')] };
+    const reads = server.asked('GET', `/api/v1/chats/${CHAT_ID}`).length;
+    realtime.hint('chats');
+    await until(() => expect(ids(session)).toEqual(['m-1', 'm-2']));
+    expect(server.requests.filter((r) => r.path === `/api/v1/chats/${CHAT_ID}` && r.method === 'GET')).toHaveLength(1);
+    expect(reads).toBeGreaterThan(0);
+  });
+
+  it('never lets an older read put back what a newer one changed', async () => {
+    const server = new SalonServer([message('m-1', 'USER', 'New.')], { transcriptVersion: 9 } as object);
+    const { session, realtime, until } = await openSalon(BareSalon);
+    server.answers[`${TRANSCRIPT}&knownVersion=9`] = { version: 7, messages: [message('m-0', 'USER', 'Old.')] };
+    realtime.hint('chats');
+    await until(() => expect(server.asked('GET', '/api/v1/messages')).toHaveLength(1));
+    expect(ids(session)).toEqual(['m-1']);
+  });
+
+  it('keeps the line being sent through a read that has not got it yet', async () => {
+    const server = new SalonServer([message('m-1', 'ASSISTANT', 'Yes?')]);
+    const { session, realtime, until } = await openSalon(BareSalon);
+    const turn = new HeldTurn();
+    server.answers[`POST /api/v1/messages?chatId=${CHAT_ID}`] = turn.response;
+    void session.streams.send({ text: 'Only this.', attachedFiles: [], pendingToolResults: [], establishedFact: false });
+    realtime.hint('chats');
+    await until(() => expect(server.asked('GET', '/api/v1/messages')).toHaveLength(1));
+    expect(session.messages().map((m) => m.content)).toEqual(['Yes?', 'Only this.']);
+    turn.end();
+  });
+});
+
+describe('opening a chat that was only cast', () => {
+  it('raises the curtain once, narrated in the Green Room', async () => {
+    const turn = new HeldTurn();
+    const server = new SalonServer([], { openingState: 'pending' } as object, { [`POST /api/v1/chats/${CHAT_ID}/messages`]: turn.response });
+    const { session, until } = await openSalon(BareSalon);
+    await until(() => expect(server.asked('POST', `/api/v1/chats/${CHAT_ID}/messages`)).toHaveLength(1));
+    expect(session.pinnedGreenRoom()?.title).toBe('The Green Room');
+    turn.frame({ kind: 'turnStart', participantId: 'seat-percival', characterName: 'Percival Quoin', chainDepth: 0 }, { kind: 'content', text: 'Welcome.' });
+    await until(() => expect(session.streams.streamingContent()).toBe('Welcome.'));
+    server.chat = { ...server.chat, messages: [message('m-1', 'ASSISTANT', 'Welcome.')] };
+    turn.end();
+    await until(() => expect(session.streams.inFlight()).toBe(false));
+  });
+});
+
+describe('who sees what', () => {
+  it('leaves out a whisper between others until all are asked for', async () => {
+    new SalonServer(
+      [
+        message('m-1', 'ASSISTANT', 'To the room.'),
+        message('m-2', 'ASSISTANT', 'To Inez alone.', { targetParticipantIds: ['seat-inez'] }),
+        message('m-3', 'ASSISTANT', 'To you alone.', { targetParticipantIds: ['seat-ada'] }),
+      ],
+      { participants: [seat('seat-ada', 'Ada Thimble', 'user'), seat('seat-percival', 'Percival Quoin'), seat('seat-inez', 'Inez Marrow')] },
+    );
+    const { session } = await openSalon(BareSalon);
+    expect(session.renderMessages().map((m) => m.id)).toEqual(['m-1', 'm-3']);
+    session.showAllWhispers.set(true);
+    expect(session.renderMessages().map((m) => m.id)).toEqual(['m-1', 'm-2', 'm-3']);
+    expect(session.isOverheard(session.messages()[1])).toBe(true);
+    expect(session.isOverheard(session.messages()[2])).toBe(false);
+  });
+
+  it('knows a chat where the operator plays nobody', async () => {
+    new SalonServer([], { participants: [seat('seat-percival', 'Percival Quoin')] });
+    const { session } = await openSalon(BareSalon);
+    expect(session.seatless()).toBe(true);
+  });
+
+  it('speaks as the seat whose turn has come', async () => {
+    new SalonServer([message('m-1', 'USER', 'Hello.', { participantId: 'seat-ada' }), message('m-2', 'ASSISTANT', 'Hello.')]);
+    const { session, until } = await openSalon(BareSalon);
+    await until(() => expect(session.activeTypingParticipantId()).toBe('seat-ada'));
+    expect(session.speakingSeat()?.character?.name).toBe('Ada Thimble');
+  });
+});
+
+describe('sending', () => {
+  it('will not establish a fact with no words in it', async () => {
+    const server = new SalonServer();
+    const { session, toasts } = await openSalon(BareSalon);
+    session.composer.addAttachments([{ id: 'f', filename: 'a.png', filepath: 'a.png', mimeType: 'image/png', url: '/a.png' }]);
+    expect(session.sendComposer(true)).toBe(false);
+    expect(toasts.info).toHaveBeenCalledWith('A fact must be written down — attachments alone cannot be established.');
+    expect(server.asked('POST', '/api/v1/messages')).toEqual([]);
+  });
+
+  it('hands a line to whoever takes it over, with the words still in the composer', async () => {
+    const server = new SalonServer();
+    const { session } = await openSalon(BareSalon);
+    const taken = vi.fn().mockReturnValue(true);
+    session.interceptSend = taken;
+    session.composer.setText('In my own words.');
+    expect(session.sendComposer(false)).toBe(true);
+    expect(taken.mock.calls[0][0].text).toBe('In my own words.');
+    expect(session.composer.text()).toBe('In my own words.');
+    expect(server.asked('POST', '/api/v1/messages')).toEqual([]);
+  });
+});
