@@ -55,7 +55,7 @@ type EffectPin = NonNullable<Pins['effects']>[string];
         }
 
         @if (hold().eligible.params.length > 0) {
-          <qt-held-section heading="Parameters" [changed]="pins().params !== undefined" [dealt]="dealtParams()" (undone)="undo('params')">
+          <qt-held-section title="Parameters" [changed]="pins().params !== undefined" [dealt]="dealtParams()" (undone)="undo('params')">
             <qt-custom-tool-params-form
               layout="stacked"
               [parameters]="parameters()"
@@ -71,7 +71,7 @@ type EffectPin = NonNullable<Pins['effects']>[string];
 
         @if (allows('roll')) {
           <qt-held-section
-            heading="The roll"
+            title="The roll"
             [changed]="pins().roll !== undefined || pins().dice !== undefined"
             [dealt]="dealt().rollForm === 'dice' ? dealt().diceBreakdown : figure(dealt().raw)"
             (undone)="undo('roll', 'dice')"
@@ -100,7 +100,7 @@ type EffectPin = NonNullable<Pins['effects']>[string];
         }
 
         @if (allows('value') && run().rollForm === 'range') {
-          <qt-held-section heading="The value" [changed]="pins().value !== undefined" [dealt]="figure(dealt().value)" (undone)="undo('value')">
+          <qt-held-section title="The value" [changed]="pins().value !== undefined" [dealt]="figure(dealt().value)" (undone)="undo('value')">
             <qt-held-number label="Value after modifiers" [value]="pins().value ?? run().value" (changed)="pin({ value: $event })" />
             <p class="text-xs qt-text-secondary" data-testid="intervention-value-span">After the modifiers, it comes to {{ span(run().valueSpan) }}.</p>
           </qt-held-section>
@@ -108,7 +108,7 @@ type EffectPin = NonNullable<Pins['effects']>[string];
 
         @if (hold().definition.hasLlm && (allows('llmPrompt') || allows('llmAnswer'))) {
           <qt-held-section
-            heading="The consult"
+            title="The consult"
             [changed]="pins().llmPrompt !== undefined || pins().llmAnswer !== undefined"
             [dealt]="consults().length > 1 ? 'asked ' + consults().length + ' times' : undefined"
             (undone)="undo('llmPrompt', 'llmAnswer')"
@@ -153,7 +153,7 @@ type EffectPin = NonNullable<Pins['effects']>[string];
         }
 
         @if (allows('outcome')) {
-          <qt-held-section heading="The outcome" [changed]="pins().outcomeIndex !== undefined" [dealt]="'row ' + (dealt().outcomeIndex + 1)" (undone)="undo('outcomeIndex')">
+          <qt-held-section title="The outcome" [changed]="pins().outcomeIndex !== undefined" [dealt]="'row ' + (dealt().outcomeIndex + 1)" (undone)="undo('outcomeIndex')">
             <ol class="space-y-1">
               @for (outcome of hold().definition.outcomes; track $index) {
                 <li>
@@ -174,7 +174,7 @@ type EffectPin = NonNullable<Pins['effects']>[string];
 
         @if (hold().definition.hasLlm && !(allows('llmPrompt') || allows('llmAnswer'))) {
           <!-- The author hid the consult, but a change may still have altered what it would be asked. -->
-          <qt-held-section heading="The oracle">
+          <qt-held-section title="The oracle">
             <div class="flex flex-wrap items-center gap-2" data-testid="intervention-hidden-consult">
               <button type="button" class="qt-button qt-button-secondary" [disabled]="asking() || settling()" (click)="reask()">{{ asking() ? 'Asking…' : 'Re-ask' }}</button>
               @if (notPosed()) {
@@ -192,7 +192,7 @@ type EffectPin = NonNullable<Pins['effects']>[string];
         }
 
         @if (allows('message')) {
-          <qt-held-section heading="The message" [changed]="pins().message !== undefined" (undone)="undo('message')">
+          <qt-held-section title="The message" [changed]="pins().message !== undefined" (undone)="undo('message')">
             <textarea
               #messageField
               aria-label="Message"
@@ -205,7 +205,7 @@ type EffectPin = NonNullable<Pins['effects']>[string];
         }
 
         @if (allows('state')) {
-          <qt-held-section heading="The verdict" [changed]="pins().state !== undefined" [dealt]="dealt().state" (undone)="undo('state')">
+          <qt-held-section title="The verdict" [changed]="pins().state !== undefined" [dealt]="dealt().state" (undone)="undo('state')">
             <select #stateField aria-label="State" class="qt-select" (change)="pinState(stateField.value)">
               @for (state of states; track state) {
                 <option [value]="state" [selected]="state === (pins().state ?? run().state)">{{ state }}</option>
@@ -215,7 +215,7 @@ type EffectPin = NonNullable<Pins['effects']>[string];
         }
 
         @if (hold().eligible.effects.length > 0) {
-          <qt-held-section heading="Consequences" [changed]="pins().effects !== undefined" (undone)="undo('effects')">
+          <qt-held-section title="Consequences" [changed]="pins().effects !== undefined" (undone)="undo('effects')">
             <ul class="space-y-2">
               @for (effect of effects(); track effect.index) {
                 <li class="qt-intervention-effect">
@@ -285,7 +285,7 @@ type EffectPin = NonNullable<Pins['effects']>[string];
         }
 
         @if (presentable()) {
-          <qt-held-section heading="Presentation" [changed]="presentationChanged()" (undone)="undo('visibility', 'announcer', 'title', 'chipLabel')">
+          <qt-held-section title="Presentation" [changed]="presentationChanged()" (undone)="undo('visibility', 'announcer', 'title', 'chipLabel')">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
               @if (allows('visibility')) {
                 <label class="text-xs">

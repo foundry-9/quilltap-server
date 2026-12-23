@@ -6,11 +6,12 @@ import { formatValue } from '@/lib/pascal/expressions';
 @Component({
   selector: 'qt-held-section',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'block' },
+  // `title` is an input here, not a native tooltip.
+  host: { class: 'block', '[attr.title]': 'null' },
   template: `
     <section class="qt-intervention-section" [class.qt-intervention-section--pinned]="changed()">
       <div class="flex items-baseline justify-between gap-2 mb-1">
-        <h3 class="text-sm font-semibold">{{ heading() }}</h3>
+        <h3 class="text-sm font-semibold">{{ title() }}</h3>
         @if (changed()) {
           <span class="text-xs qt-text-secondary"
             >{{ dealt() === undefined ? '' : 'dealt: ' + dealt() + ' · ' }}<button type="button" class="qt-intervention-reset" (click)="undone.emit()">reset</button></span
@@ -22,7 +23,7 @@ import { formatValue } from '@/lib/pascal/expressions';
   `,
 })
 export class HeldSection {
-  readonly heading = input.required<string>();
+  readonly title = input.required<string>();
   readonly changed = input(false);
   /** The value as first dealt. */
   readonly dealt = input<string>();

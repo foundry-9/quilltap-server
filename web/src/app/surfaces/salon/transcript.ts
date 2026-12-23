@@ -153,12 +153,17 @@ export class Transcript {
     rowElements: () => this.rowElements().map((row) => row.nativeElement),
   });
 
+  /**
+   * By key, not by place: when the rows change (a width that brings the Call
+   * Board, a line put in above), the places are the old ones until they are
+   * worked out again, and a row must not be drawn as another's meanwhile.
+   */
   protected readonly rows = computed(() => {
-    const items = this.session.renderItems();
-    return this.virtualizer
-      .rows()
-      .filter((row) => row.index < items.length)
-      .map((row) => ({ index: row.index, start: row.start, item: items[row.index] }));
+    const items = new Map(this.session.renderItems().map((item) => [item.id, item]));
+    return this.virtualizer.rows().flatMap((row) => {
+      const item = items.get(String(row.key));
+      return item ? [{ index: row.index, start: row.start, item }] : [];
+    });
   });
 
   protected readonly messagesOf = (item: { members: Array<{ message: import('@/lib/ui/salon/types').Message }> }) =>

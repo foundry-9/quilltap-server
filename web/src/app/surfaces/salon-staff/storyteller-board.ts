@@ -63,14 +63,13 @@ const FALLBACK_POLL_MS = 60_000;
           </span>
         </div>
 
-        <qt-card-sorter (reordered)="arrangement.set($event)">
+        <qt-card-sorter #sorter (reordered)="arrangement.set($event)">
           <div class="qt-storyteller-cards">
             @for (bid of cards(); track bid.participantId) {
               <div
-                #card="qtSortableCard"
                 [qtSortableCard]="bid.participantId"
                 [movable]="bid.status === 'bid' && !shut()"
-                [class]="cardClass(bid, isChosen(bid), bid.status === 'bid' && !shut(), card.carried())"
+                [class]="cardClass(bid, isChosen(bid), bid.status === 'bid' && !shut(), sorter.drag()?.id === bid.participantId)"
               >
                 <div class="qt-storyteller-card-head">
                   @if (placeOf(bid); as place) {

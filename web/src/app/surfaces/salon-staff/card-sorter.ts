@@ -291,7 +291,6 @@ export class CardSorter {
 /** One card of a `qt-card-sorter`: all of it is the handle. */
 @Directive({
   selector: '[qtSortableCard]',
-  exportAs: 'qtSortableCard',
   host: {
     '[attr.role]': "movable() ? 'button' : null",
     '[attr.tabindex]': 'movable() ? 0 : null',
@@ -312,7 +311,7 @@ export class SortableCard {
   readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   protected readonly sorter = inject(CardSorter);
 
-  readonly carried = computed(() => this.sorter.drag()?.id === this.id());
+  protected readonly carried = computed(() => this.sorter.drag()?.id === this.id());
 
   /** The carried card goes with the pointer; each other stands where the new order would put it. */
   protected readonly transform = computed(() => {

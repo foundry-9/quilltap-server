@@ -19,7 +19,6 @@ Requested by another file of the port, outside the lane's directory (`web/src/ap
 - `api: /api/v1/messages/[id]?action=edit-impact` — `data/salon-turn.ts` asks it.
 - `api: /api/v1/messages/[id]?action=swipe` — `data/salon-turn.ts` asks it.
 - `api: /api/v1/files/[id]?action=thumbnail` — the picture on an Atlas chip's card, whose address `mention-chip.ts` builds in its template. `web/e2e/l15/chip.spec.ts` sees the picture.
-- `key: read chats.storytellerRound` — written and invalidated by `salon-session.ts` as the round's frames arrive; the board that reads it is L5's.
 
 Drawn by a shared piece already ported:
 
@@ -77,7 +76,6 @@ Lane L7's, in the slots `line-actions`, `scene-dividers`, `inspector-toggle`, `l
 Lane L4's (`participants-toggle`) and L5's (`announcement-bar`, `concierge-badge`, the Call Board):
 
 - `string: Participants` — L4 or L5, in this lane's slot.
-- `hook: qt-call-board-header` — L4 or L5, in this lane's slot.
 - `hook: qt-chat-system-bar` — L4 or L5, in this lane's slot.
 - `hook: qt-chat-system-bar-expanded` — L4 or L5, in this lane's slot.
 - `string: Concierge:` — L4 or L5, in this lane's slot.
@@ -118,15 +116,13 @@ Each has a spec, named here.
 - **A visit to another tab leaves the reader where they were.** Different on purpose. In React the drawn rows shrink to nothing while the chat is hidden, and the transcript comes back elsewhere: in a chat of 240 lines of mixed length, 2,130 pixels above the end with nothing said, 2,885 with a reply that arrived meanwhile, and seven lines off for a reader who was reading back. In Angular a reader who was at the end is at the end, on the reply that came, and one who was reading back has not moved. `web/e2e/l3/long.spec.ts`, "behind another tab".
 - **A picture is drawn in the frame every full-screen picture shares** (`qt-full-screen-image-viewer`), so one whose file is gone shows the "missing" card, and a download that fails says so. A character who is both the first in the chat and the operator's is offered one album button, not two of the same.
 - **A code block is coloured by the renderer's highlighter,** not Prism's theme, as in every other view of the port.
-- **The Storyteller's round is read again when a bid or the round's opening arrives.** React folds each bid into the cached round with a function of the board's lane; L5 may do the same.
 - **The room's settings have one copy, the chat's own** (`room-controls.ts`). React keeps a second for each, which is how the two came apart in bug 123 and #262.
 
 ## Until the other lanes land
 
 `salon-places.ts` names every slot and dialog, its lane and its inputs; a lane adds its component to `salon-pieces.ts`. What a person sees meanwhile:
 
-- **Staff announcements are drawn in full, in the column** (L5: the folded chips, the bar at the head of an open one, and the Call Board beside the lines). None is hidden. The two flows of `web/e2e/l9/` that start from a folded announcement are declared `notPortedYet` on L5.
-- **A tool's result, and what a tool is doing, is a sentence that says it is not ported** (L6). So is a turn carried by the Courier (L5).
+- **A tool's result, and what a tool is doing, is a sentence that says it is not ported** (L6).
 - **The formatting toolbar** (`components/chat/FormattingToolbar.tsx`) is L8's; composition mode has an empty slot (`formatting-toolbar`) over the composer.
 - **The sidebar, the Green Room, the portrait beside the composer, the speaker selector and the raised hand's chip** are empty (L4). Skip says it is not ported. A chat where the operator plays nobody has no composer, and L4's notice will stand in its place.
 - **A paused chat cannot be resumed in Angular (L4).** Stop pauses any chat with more than one character in it, and one played and one voiced counts as two. After that a line is recorded and nobody answers, and the only Resume, in React as here, is in the sidebar, which is L4's. Until L4 fills the `sidebar` slot, the notices about a quiet room say that what resumes it is not ported, and name no control that is not there; with the slot filled they are React's words again (`turn-streams.spec.ts`, "sends nobody to a control that is not there yet"). `RoomControls.togglePause` is ready for the button. In the meantime, the React app opened on the same instance resumes the chat.

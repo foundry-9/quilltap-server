@@ -81,7 +81,7 @@ import { CourierReplies } from './courier-replies';
           rows="8"
           [id]="'courier-paste-' + message().id"
           [value]="reply()"
-          [placeholder]="characterName() + '\\'s response, exactly as your LLM returned it…'"
+          placeholder="{{ characterName() }}'s response, exactly as your LLM returned it…"
           [disabled]="busy() !== null"
           (input)="replies.keep(message().id, field.value)"
         ></textarea>
