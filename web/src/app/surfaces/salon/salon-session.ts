@@ -56,6 +56,7 @@ import { RealtimeService } from '../../data/realtime.service';
 import { ToastService } from '../../ui/toast.service';
 import { injectDisguiseLedger } from '../disguises/wearing-data';
 import { SalonChatData } from './chat-data';
+import { AutoScroll } from './auto-scroll';
 import { injectChatMentions } from './chat-mentions';
 import { ComposerState } from './composer-state';
 import { LiveTools } from './live-tools';
@@ -664,6 +665,7 @@ export const SALON_PROVIDERS = [
   ComposerState,
   SalonDialogs,
   SalonPictures,
+  AutoScroll,
   CallBoard,
   SalonSession,
 ];

@@ -141,7 +141,7 @@ The **Document References** card has one checkbox, **Document references**, on b
 
 The **Auto-Scroll** card has one checkbox, **Chase each reply to its end**.
 
-- **Off** (the default): the page stays where you are while a reply arrives, so a long reply does not carry you away from what you are reading. When you have scrolled up, a **jump to latest** button appears in the lower corner.
+- **Off** (the default): the page stays where you are while a reply arrives, so a long reply does not carry you away from what you are reading. When you have scrolled up, or a reply has grown past the bottom of the page, a **jump to latest** button appears in the lower corner.
 - **On**: when a reply finishes or a new message arrives, the chat scrolls to the newest message, but only if you were already near the bottom.
 
 In both modes, sending a message scrolls you to the bottom, and opening a chat starts you at the bottom.

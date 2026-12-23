@@ -19,8 +19,7 @@ test.describe('in a column with no room for the Call Board', () => {
     await command(page, 'tool');
     const list = dialog(page, 'Run Tool');
     await list.getByRole('textbox', { name: 'Search tools' }).fill('random');
-    // From the keyboard: React's command list may still stand over the dialog, where a pointer would hit it.
-    await list.getByRole('button', { name: /Random Number/ }).press('Enter');
+    await list.getByRole('button', { name: /Random Number/ }).click();
     const form = dialog(page, /^Run Tool: /);
     await expect(form.getByRole('button', { name: 'Run Tool', exact: true })).toBeDisabled();
     await form.getByRole('spinbutton').first().fill('20');
@@ -35,6 +34,31 @@ test.describe('in a column with no room for the Call Board', () => {
     await card.getByRole('button', { name: /Tool Response/ }).click();
     await expect(card).toContainText(/d20/);
   });
+});
+
+test('a command and Enter, typed without a pause, run the command and leave nothing behind', async ({ page, instance, provider }) => {
+  const chatId = await makeChat(instance, 'In Haste');
+  speak(provider, OPENING);
+  await openChat(page, chatId, OPENING);
+  const box = composer(page);
+  await expect(box).toBeEditable();
+  await box.click();
+  await page.keyboard.type('/tool');
+  await page.keyboard.press('Enter');
+  const list = dialog(page, 'Run Tool');
+  await expect(list).toBeVisible();
+  await expect(box).toHaveText('');
+  await expect(page.locator('.qt-typeahead-menu')).toHaveCount(0);
+
+  // In the middle of a line, only the command goes.
+  await list.getByRole('button', { name: 'Close' }).first().click();
+  await expect(list).toBeHidden();
+  await box.click();
+  await page.keyboard.type('Then /tool');
+  await page.keyboard.press('Enter');
+  await expect(list).toBeVisible();
+  await expect(box).toHaveText('Then');
+  await expect(page.locator('.qt-typeahead-menu')).toHaveCount(0);
 });
 
 test.describe('on the Call Board', () => {
@@ -186,14 +210,9 @@ test('a preset is set aside and dealt back', async ({ page, instance, provider }
   await bonus.fill('7');
   await expect(bonus).toHaveValue('7');
   await form.getByRole('textbox', { name: 'Name to save this preset under' }).fill('bold');
-  // From the keyboard, as above: React's command list may stand over the dialog. A key does not wait for the stores to be read.
-  const save = form.getByRole('button', { name: 'Save preset' });
-  await expect(save).toBeEnabled();
-  await save.press('Enter');
+  await form.getByRole('button', { name: 'Save preset' }).click();
   await expect(page.getByText(/Preset “bold” filed in/)).toBeVisible();
-  const reset = form.getByRole('button', { name: 'Reset to defaults' });
-  await expect(reset).toBeEnabled();
-  await reset.press('Enter');
+  await form.getByRole('button', { name: 'Reset to defaults' }).click();
   await expect(bonus).toHaveValue('0');
   const saved = form.getByRole('combobox', { name: /Load a saved preset/ });
   await expect(saved).toContainText('bold');

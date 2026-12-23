@@ -65,7 +65,7 @@ test('Run Tool passes axe', async ({ page, ui, instance, provider }) => {
   await command(page, 'tool');
   await expect(dialog(page, 'Run Tool').getByRole('button', { name: /Random Number/ })).toBeVisible();
   await audit(page, ui, 'the list of tools', KNOWN);
-  await dialog(page, 'Run Tool').getByRole('button', { name: /Random Number/ }).press('Enter');
+  await dialog(page, 'Run Tool').getByRole('button', { name: /Random Number/ }).click();
   await expect(dialog(page, /^Run Tool: /)).toContainText('Parameters');
   await audit(page, ui, 'a tool’s form', KNOWN);
 });

@@ -55,7 +55,10 @@ import {
   type TextNode,
 } from 'lexical'
 
-import type { TypeaheadTextMatch as MenuTextMatch } from '@/lib/editor/lexical/typeahead-shell'
+import {
+  $splitNodeContainingQuery,
+  type TypeaheadTextMatch as MenuTextMatch,
+} from '@/lib/editor/lexical/typeahead-shell'
 
 import { TypeaheadMenuHost, type TriggerBox, type TypeaheadMenuRow } from './menu-host'
 
@@ -169,38 +172,6 @@ function $isSelectionOnEntityBoundary(offset: number): boolean {
     return $isTextNode(prevSibling) && prevSibling.isTextEntity()
   }
   return false
-}
-
-/** `getFullMatchOffset` of `LexicalMenu`. */
-function getFullMatchOffset(documentText: string, entryText: string, offset: number): number {
-  let triggerOffset = offset
-  for (let i = triggerOffset; i <= entryText.length; i++) {
-    if (documentText.slice(-i) === entryText.substring(0, i)) triggerOffset = i
-  }
-  return triggerOffset
-}
-
-/** `$splitNodeContainingQuery` of `LexicalMenu`: a text node holding only the matched text. */
-function $splitNodeContainingQuery(match: MenuTextMatch): TextNode | null {
-  const selection = $getSelection()
-  if (!$isRangeSelection(selection) || !selection.isCollapsed()) return null
-  const anchor = selection.anchor
-  if (anchor.type !== 'text') return null
-  const anchorNode = anchor.getNode()
-  if (!anchorNode.isSimpleText()) return null
-  const selectionOffset = anchor.offset
-  const textContent = anchorNode.getTextContent().slice(0, selectionOffset)
-  const characterOffset = match.replaceableString.length
-  const queryOffset = getFullMatchOffset(textContent, match.matchingString, characterOffset)
-  const startOffset = selectionOffset - queryOffset
-  if (startOffset < 0) return null
-  let newNode
-  if (startOffset === 0) {
-    ;[newNode] = anchorNode.splitText(selectionOffset)
-  } else {
-    ;[, newNode] = anchorNode.splitText(startOffset, selectionOffset)
-  }
-  return newNode
 }
 
 /** No modifier held at all: Space and the arrows mean themselves only bare. */

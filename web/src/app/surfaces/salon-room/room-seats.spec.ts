@@ -125,6 +125,25 @@ it('a pause is not undone by a read that overlaps it', async () => {
   expect(session.isPaused()).toBe(true);
 });
 
+it('composition mode is not undone by a read that overlaps it', async () => {
+  const { session, server } = await open({ 'PUT /api/v1/chats/chat-1': {} });
+  let release = (): void => {};
+  let reads = 0;
+  const before = server.chat;
+  server.answers['GET /api/v1/chats/chat-1'] = async () => {
+    reads += 1;
+    if (reads > 1) return { chat: { ...before, documentEditingMode: true } };
+    await new Promise<void>((resolve) => (release = resolve));
+    return { chat: { ...before, documentEditingMode: false } };
+  };
+  const reading = session.data.fetchChat();
+  await session.toggleDocumentEditingMode();
+  release();
+  await reading;
+  expect(reads).toBe(2);
+  expect(session.documentEditingMode()).toBe(true);
+});
+
 it('a write that never answers holds up no read: the transcript comes, and the fields when it is over', async () => {
   let refuse = (): void => {};
   const { session, server, until } = await open({
