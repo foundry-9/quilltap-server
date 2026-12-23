@@ -1,16 +1,22 @@
 'use client'
 
 import { useMemo, useCallback } from 'react'
-import type { ParticipantData } from '@/lib/chat/turn-manager/types'
-import type { ChatParticipantBase, Character } from '@/lib/schemas/types'
 import {
   findUserParticipant,
   isMultiCharacterChat,
   isGroupChat as isGroupChatOf,
-  isAllLLMChat,
 } from '@/lib/chat/turn-manager'
-import type { Chat, Participant, CharacterData, Message } from '@/components/chat/types'
-import { compareTitles } from '@/lib/utils/title-sort'
+import type { Chat, Message } from '@/components/chat/types'
+// The projections moved to `lib/ui/salon/participants.ts`, which the Angular Salon shares (5.0 port).
+import {
+  isAllLLMRoom,
+  toCharactersMap,
+  toControlledCharacters,
+  toLlmCharacters,
+  toLlmParticipants,
+  toParticipantData,
+  toParticipantsAsBase,
+} from '@/lib/ui/salon/participants'
 
 interface UseParticipantsParams {
   chat: Chat | null
@@ -27,30 +33,7 @@ export function useParticipants({
   const chatParticipants = chat?.participants ?? null
 
   // Convert participants to the base type used by turn-manager
-  const participantsAsBase = useMemo((): ChatParticipantBase[] => {
-    if (!chatParticipants) return []
-    return chatParticipants
-      .filter(p => p.type === 'CHARACTER' && (p.characterId || p.character?.id))
-      .map(p => {
-        const characterId = p.characterId || p.character?.id
-        return {
-          id: p.id,
-          type: 'CHARACTER' as const,
-          characterId: characterId!,
-          controlledBy: p.controlledBy ?? 'llm',
-          connectionProfileId: p.connectionProfile?.id ?? null,
-          imageProfileId: p.imageProfile?.id ?? null,
-          displayOrder: p.displayOrder,
-          isActive: p.isActive,
-          status: (p.status as 'active' | 'silent' | 'absent' | 'removed') || (p.isActive ? 'active' : (p.removedAt ? 'removed' : 'absent')),
-          hasHistoryAccess: p.hasHistoryAccess ?? false,
-          joinScenario: p.joinScenario ?? null,
-          talkativeness: p.talkativeness ?? null,
-          createdAt: p.createdAt ?? new Date().toISOString(),
-          updatedAt: p.updatedAt ?? new Date().toISOString(),
-        }
-      })
-  }, [chatParticipants])
+  const participantsAsBase = useMemo(() => toParticipantsAsBase(chatParticipants), [chatParticipants])
 
   const userParticipantId = useMemo(() => {
     if (participantsAsBase.length === 0) return null
@@ -74,126 +57,27 @@ export function useParticipants({
   }, [participantsAsBase])
 
   // Get non-user-controlled characters for header display
-  const llmCharacters = useMemo(() => {
-    if (!chatParticipants) return []
-    return chatParticipants
-      .filter(p => p.type === 'CHARACTER' && p.controlledBy === 'llm' && p.character)
-      .map(p => p.character!)
-      .sort((a, b) => compareTitles(a.name, b.name))
-  }, [chatParticipants])
+  const llmCharacters = useMemo(() => toLlmCharacters(chatParticipants), [chatParticipants])
 
-  const charactersMap = useMemo((): Map<string, Character> => {
-    const map = new Map<string, Character>()
-    if (!chatParticipants) return map
-    chatParticipants.forEach(p => {
-      if (p.type === 'CHARACTER' && p.character) {
-        map.set(p.character.id, {
-          id: p.character.id,
-          name: p.character.name,
-          talkativeness: p.character.talkativeness ?? 0.5,
-          isFavorite: false,
-          createdAt: '',
-          updatedAt: '',
-        } as Character)
-      }
-    })
-    return map
-  }, [chatParticipants])
+  const charactersMap = useMemo(() => toCharactersMap(chatParticipants), [chatParticipants])
 
-  const participantData: ParticipantData[] = useMemo(() => {
-    if (!chatParticipants) return []
-    return chatParticipants.map(p => {
-      // The per-chat override wins; fall back to the character's value, then 0.5.
-      // We surface the resolved value as `character.talkativeness` so existing
-      // consumers (sidebar ordering, slider initial value) Just Work without
-      // having to know about the override field.
-      const resolvedTalkativeness = p.talkativeness ?? p.character?.talkativeness ?? 0.5
-      return {
-        id: p.id,
-        type: p.type,
-        controlledBy: p.controlledBy ?? 'llm',
-        displayOrder: p.displayOrder,
-        isActive: p.isActive,
-        status: (p.status as 'active' | 'silent' | 'absent' | 'removed') || (p.isActive ? 'active' : 'absent'),
-        character: p.character ? {
-          id: p.character.id,
-          name: p.character.name,
-          title: p.character.title,
-          avatarUrl: p.character.avatarUrl,
-          talkativeness: resolvedTalkativeness,
-          defaultImage: p.character.defaultImage,
-          systemPrompts: p.character.systemPrompts,
-          // Bug 66: this projection is rebuilt field by field, so the archive
-          // tombstone has to be carried explicitly or the sidebar's Archived
-          // badge can never light, however well the payload carries it.
-          archivedAt: p.character.archivedAt ?? null,
-          // Same field-by-field trap: without this every diagram in the
-          // chat is drawn in the default hand, whatever its author's style.
-          diagramStyle: p.character.diagramStyle,
-        } : null,
-        // User-controlled characters use the same .character field as LLM characters
-        connectionProfile: p.connectionProfile,
-        selectedSystemPromptId: p.selectedSystemPromptId ?? null,
-        selectedSubpromptIds: p.selectedSubpromptIds ?? [],
-      }
-    })
-  }, [chatParticipants])
+  const participantData = useMemo(() => toParticipantData(chatParticipants), [chatParticipants])
 
   // Characters the user can speak as (for SpeakerSelector)
-  const controlledCharacters = useMemo(() => {
-    const result: Array<{
-      participantId: string
-      characterId: string
-      name: string
-      character: {
-        defaultImage?: { id: string; filepath: string; url?: string } | null
-        avatarUrl?: string | null
-      } | null
-    }> = []
-
-    for (const p of participantData) {
-      const isUserControlled = p.controlledBy === 'user'
-      const isImpersonating = impersonatingParticipantIds.includes(p.id)
-      if ((isUserControlled || isImpersonating) && p.isActive) {
-        const entity = p.character
-        if (entity) {
-          result.push({
-            participantId: p.id,
-            characterId: entity.id,
-            name: entity.name,
-            character: {
-              defaultImage: entity.defaultImage,
-              avatarUrl: entity.avatarUrl,
-            },
-          })
-        }
-      }
-    }
-
-    return result
-  }, [participantData, impersonatingParticipantIds])
+  const controlledCharacters = useMemo(
+    () => toControlledCharacters(participantData, impersonatingParticipantIds),
+    [participantData, impersonatingParticipantIds],
+  )
 
   // LLM participants for AllLLMPauseModal
-  const llmParticipants = useMemo(() => {
-    return participantData
-      .filter(p => p.type === 'CHARACTER' && p.isActive && p.controlledBy !== 'user' && !impersonatingParticipantIds.includes(p.id))
-      .map(p => ({
-        id: p.id,
-        characterId: p.character?.id || '',
-        characterName: p.character?.name || 'Unknown',
-        character: p.character ? {
-          defaultImage: p.character.defaultImage,
-          avatarUrl: p.character.avatarUrl,
-        } : null,
-      }))
-  }, [participantData, impersonatingParticipantIds])
+  const llmParticipants = useMemo(
+    () => toLlmParticipants(participantData, impersonatingParticipantIds),
+    [participantData, impersonatingParticipantIds],
+  )
 
   // Check if this is an all-LLM chat (no user-controlled participants AND no user messages)
   // A chat with USER messages has a human present even without a controlledBy='user' participant
-  const isAllLLM = useMemo(() => {
-    if (!isAllLLMChat(participantsAsBase)) return false
-    return !messages.some(m => m.role === 'USER')
-  }, [participantsAsBase, messages])
+  const isAllLLM = useMemo(() => isAllLLMRoom(participantsAsBase, messages), [participantsAsBase, messages])
 
   const getParticipantById = useCallback((participantId: string | null | undefined) => {
     if (!participantId || !chatParticipants) return null

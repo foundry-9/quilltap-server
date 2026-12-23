@@ -6,8 +6,8 @@
 
 import type { TurnState, TurnSelectionResult } from './types';
 import type { ChatParticipantBase } from '@/lib/schemas/types';
-import { isParticipantPresent } from '@/lib/schemas/types';
-import { isUserDrivenSeat } from '@/lib/schemas/chat.types';
+import { isParticipantPresent } from '@/lib/schemas/participant-seats';
+import { isUserDrivenSeat } from '@/lib/schemas/participant-seats';
 
 /**
  * Gets the queue position for a participant (1-indexed), or 0 if not in queue.

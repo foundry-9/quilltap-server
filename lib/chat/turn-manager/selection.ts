@@ -8,7 +8,7 @@
 import { turnManagerLogger as logger } from './logger';
 import type { TurnState, TurnSelectionResult } from './types';
 import type { ChatEvent, ChatParticipantBase, Character } from '@/lib/schemas/types';
-import { isParticipantPresent } from '@/lib/schemas/types';
+import { isParticipantPresent } from '@/lib/schemas/participant-seats';
 import { isUserDrivenSeat } from './utils';
 import { computeSpokenThisCycleAfterMessage } from './state';
 import { pickWeightedRandom } from './weighted-random';

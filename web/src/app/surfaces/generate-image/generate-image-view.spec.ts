@@ -121,7 +121,7 @@ describe('GenerateImageView', () => {
     expect(element.textContent).not.toContain('changed from the profile');
   });
 
-  it('says so when a picture cannot be downloaded, or shown full screen yet', async () => {
+  it('says so when a picture cannot be downloaded, and shows one full screen', async () => {
     const { element, until } = await show({ [GENERATE]: { data: PICTURES } });
     vi.spyOn(console, 'error').mockImplementation(() => {});
     type(promptBox(element), 'x');
@@ -131,6 +131,9 @@ describe('GenerateImageView', () => {
     element.querySelector<HTMLButtonElement>('[aria-label="Download picture"]')!.click();
     await vi.waitFor(() => expect(toasts.error).toHaveBeenCalledWith('Failed to download image'));
     element.querySelector<HTMLButtonElement>('[aria-label="View picture"]')!.click();
-    expect(toasts.info).toHaveBeenCalledWith('The full-screen picture viewer has not been ported to the Angular app yet.');
+    const viewer = () => document.querySelector('[data-qt-window-layer][role="dialog"]');
+    await until(() => expect(viewer()?.querySelector('img')?.getAttribute('src')).toBeTruthy());
+    viewer()!.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click();
+    await until(() => expect(viewer()).toBeNull());
   });
 });

@@ -19,9 +19,6 @@ const KNOWN: readonly KnownFinding[] = [
   },
 ];
 
-// The components are ported; what opens them is in the Salon.
-notPortedYet('L3', 'the Salon, which opens and holds a terminal');
-
 test('the terminal pane passes axe', async ({ page, ui, instance }) => {
   const title = 'A quiet hour';
   await openTerminal(page, await makeChat(instance, title), title);
@@ -40,17 +37,22 @@ test('the session picker passes axe', async ({ page, ui, instance }) => {
   await audit(page, ui, 'the session picker', KNOWN);
 });
 
-test("the Call Board's terminal dialog passes axe", async ({ page, ui, instance }) => {
-  const title = 'On the board';
-  await openTerminal(page, await makeChat(instance, title), title);
-  await hidePane(page, title);
-  await announcement(page).click();
-  await page.getByRole('button', { name: 'Open the terminal', exact: true }).click();
-  await expect(terminalInput(page)).toBeFocused();
-  await audit(page, ui, 'the terminal dialog', KNOWN);
+test.describe('on the Call Board', () => {
+  notPortedYet('L5', 'the Call Board, and the folded announcements that open there');
+
+  test("the Call Board's terminal dialog passes axe", async ({ page, ui, instance }) => {
+    const title = 'On the board';
+    await openTerminal(page, await makeChat(instance, title), title);
+    await hidePane(page, title);
+    await announcement(page).click();
+    await page.getByRole('button', { name: 'Open the terminal', exact: true }).click();
+    await expect(terminalInput(page)).toBeFocused();
+    await audit(page, ui, 'the terminal dialog', KNOWN);
+  });
 });
 
 test.describe('in a narrow chat', () => {
+  notPortedYet('L5', 'the folded announcement a terminal opens in');
   test.use({ viewport: { width: 800, height: 900 } });
 
   test('a terminal in its announcement passes axe', async ({ page, ui, instance }) => {

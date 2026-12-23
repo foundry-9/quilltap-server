@@ -6,6 +6,8 @@
 
 #### Features
 
+- The Salon in the Angular app (5.0 port, lane L3): a chat loads, streams and takes lines, with stop, regenerate, edit, delete, resend and re-attribute. The participant sidebar, Staff announcements, tool results and chat settings follow in lanes L4 to L7.
+
 - The end-to-end harness refuses and records every request a test server or its job child makes off the machine, and fails the test that caused it (5.0 port). Before, only the browser was blocked.
 - The New Character form, the AI Wizard, the optimizer, Summon From Lore and the SillyTavern chat import in the Angular app (5.0 port, lane L12).
 - The setup wizard in the Angular app, in Settings and as the third step of first run (5.0 port, lane L25).
@@ -117,7 +119,6 @@
 
 - The OpenAI plugin's embedding and moderation calls follow `OPENAI_BASE_URL`, as its chat and image calls already did. They always went to `api.openai.com`. One function, `openAIBaseUrl` in the plugin's `base-url.ts`, now answers for every call the plugin makes, key checks and model lists included. An embedding profile with a base URL of its own still uses that. A base URL handed to the moderation provider is now the API root with its `/v1`, as for embeddings; nothing in Quilltap passes one. If you set the variable, check that your gateway serves `/embeddings` and `/moderations`. The variable is documented in `docs/DEPLOYMENT.md`, and the end-to-end harness's provider stand-in answers both calls.
 - A file card's menu opens beside its button from the first frame, and its lower entries are no longer covered by the card below. Before, the card's hover lift eased away over 150 ms while the menu opened, so the menu was drawn far from its button, and a scroll in that moment closed it before the chosen action ran. Both UIs.
-
 - Syntax colours in rendered code blocks (chat messages, documents) now come from the theme's code token colours, the same set the code editor uses, where they were six fixed colours made for a dark background. On a light theme a highlighted JSON key had a contrast of 2.05:1 against the code background; each token colour is held to 4.5:1 in every theme. A rendered block and the code editor now colour the same kind of token alike.
 - Two accessibility fixes, in both the React and the Angular UI. The detail shown after a connection test on a settings card (for example the response time) is no longer faded: it had a contrast of 3.33:1 against its background, below the 4.5:1 WCAG asks for. An option in a typeahead menu (emoji, document references) is now named by the text it shows, label and detail together; before, a separate `aria-label` named it by the label alone (WCAG 2.5.3).
 - Refine from Memories & Instructions keeps the physical description's image prompts within their length limits. The pass now states each limit to the model, a proposal that still runs over is trimmed at a sentence, clause or word break before review (`suggestionTextLimit`, `fitProposedValue`), and **Edit & Accept** shows a character count and will not accept text over the limit. Before, one long prompt made the save of the character's fields fail with "Too big: expected string".

@@ -18,7 +18,9 @@
  * Any other request answers 404 and is recorded like the rest, so a spec can
  * see what the server asked for.
  *
- * What it says is `reply`: a string, or a function of the request's body. The
+ * What it says is `reply`: a string, or a function of the request's body whose
+ * answer may also be an error (`{ status, message }`), or a text whose stream
+ * stops part way until a promise settles (`{ text, after, until }`). The
  * default repeats the last user message, so a reply can be told from the
  * message that asked for it without a spec setting anything. What it paints is
  * `painting`: by default one plain square for each picture asked for.
@@ -118,7 +120,23 @@ export function wordVector(text: string, length = EMBEDDING_LENGTH): number[] {
 /** What the moderation answer names; none is ever flagged. */
 const MODERATION_CATEGORIES = ['harassment', 'hate', 'self-harm', 'sexual', 'violence'] as const;
 
-export type StandInReply = string | ((body: StandInChatBody) => string);
+/** A refusal of a chat request, in the API's error shape. */
+export interface StandInRefusal {
+  status: number;
+  message: string;
+  code?: string;
+}
+
+/** A reply that stops after `after` words and goes on when `until` settles, so a spec can act in the middle of it. */
+export interface StandInHeldReply {
+  text: string;
+  after: number;
+  until: Promise<void>;
+}
+
+export type StandInAnswer = string | StandInRefusal | StandInHeldReply;
+
+export type StandInReply = string | ((body: StandInChatBody) => StandInAnswer);
 
 /** The text of a message, whichever of the API's two content forms it uses. */
 export function messageText(message: StandInMessage | undefined): string {
@@ -240,8 +258,14 @@ export class ProviderStandIn {
         sendJson(response, 400, { error: { message: 'The stand-in needs a JSON body.', type: 'invalid_request_error' } });
         return;
       }
-      const text = typeof this.reply === 'function' ? this.reply(body) : this.reply;
-      if (body.stream) this.sendStream(response, body, text);
+      const answer = typeof this.reply === 'function' ? this.reply(body) : this.reply;
+      if (typeof answer === 'object' && 'status' in answer) {
+        const { status, message, code } = answer;
+        sendJson(response, status, { error: { message, type: 'invalid_request_error', code: code ?? null } });
+        return;
+      }
+      const text = typeof answer === 'string' ? answer : answer.text;
+      if (body.stream) await this.sendStream(response, body, text, typeof answer === 'string' ? null : answer);
       else this.sendWhole(response, body, text);
       return;
     }
@@ -290,7 +314,7 @@ export class ProviderStandIn {
     });
   }
 
-  private sendStream(response: ServerResponse, body: StandInChatBody, text: string): void {
+  private async sendStream(response: ServerResponse, body: StandInChatBody, text: string, held: StandInHeldReply | null): Promise<void> {
     const chunk = (delta: Record<string, unknown>, finishReason: string | null) => ({
       id: 'chatcmpl-stand-in',
       object: 'chat.completion.chunk',
@@ -302,7 +326,15 @@ export class ProviderStandIn {
 
     response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
     send(chunk({ role: 'assistant', content: '' }, null));
-    for (const piece of piecesOf(text)) send(chunk({ content: piece }, null));
+    const pieces = piecesOf(text);
+    for (const [index, piece] of pieces.entries()) {
+      // The one who asked may hang up during the wait (a stopped turn); then there is nobody to finish it for.
+      if (held && index === held.after) {
+        await Promise.race([held.until, new Promise((gone) => response.once('close', gone))]);
+        if (response.destroyed) return;
+      }
+      send(chunk({ content: piece }, null));
+    }
     send(chunk({}, 'stop'));
     if (body.stream_options?.include_usage) {
       send({ ...chunk({}, null), choices: [], usage: this.usageFor(body, text) });
