@@ -17,6 +17,24 @@ export async function makeStore(instance: Instance, name: string, folder = ''): 
   return { id: json!.mountPoint.id, name };
 }
 
+/** A chat of two: one voiced by the stand-in provider, one played. */
+export async function makeChat(instance: Instance): Promise<string> {
+  const cast = async (name: string) =>
+    (await instance.api<{ character: { id: string } }>('/api/v1/characters', { method: 'POST', body: { name, description: 'Often seen in the library.' } })).json!.character.id;
+  const profiles = await instance.api<{ profiles: { id: string }[] }>('/api/v1/connection-profiles');
+  const { json } = await instance.api<{ chat: { id: string } }>('/api/v1/chats', {
+    method: 'POST',
+    body: {
+      title: 'Among the Shelves',
+      participants: [
+        { type: 'CHARACTER', characterId: await cast('Percival Dunmore'), connectionProfileId: profiles.json!.profiles[0].id, controlledBy: 'llm' },
+        { type: 'CHARACTER', characterId: await cast('Hester Quill'), controlledBy: 'user' },
+      ],
+    },
+  });
+  return json!.chat.id;
+}
+
 /** Write a file as anyone but the page would: a character's `doc_*` tool, another window. */
 export async function writeFile(instance: Instance, store: Store, filePath: string, content: string): Promise<void> {
   await instance.api('/api/v1/documents?action=write-document', POST({ filePath, scope: 'document_store', mountPoint: store.id, content }));

@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 
 import { expect, recordedDifference, test, type Instance } from '../support/harness';
-import { addressOf, button, diagram, editor, leaveEditor, makeStore, openFile, openPicker, pickFile, readFile, source, status, takeABreath, typeAtEnd, watchWrites, writeFile, type Store } from './documents';
+import { addressOf, button, diagram, editor, leaveEditor, makeChat, makeStore, openFile, openPicker, pickFile, readFile, source, status, takeABreath, typeAtEnd, watchWrites, writeFile, type Store } from './documents';
 
 /** Markdown the rich editor would write another way, with policy flags in its frontmatter. */
 const FRONTMATTER = '---\ntitle:   "The Brass Orchard"\ncharacter_read: false\nembed:    false\ntags: [pears, plums]\n---\n';
@@ -145,12 +145,8 @@ test('a path the store refuses is answered as such, on both routes, naming no pl
     await writeOnDisk(join(folder, 'notes.md'), 'A file.');
     await symlink(outside, join(folder, 'way-out'));
     const { id } = await makeStore(instance, `The Cellar ${(shed += 1)}`, folder);
-    const made = await instance.api<{ character: { id: string } }>('/api/v1/characters', { method: 'POST', body: { name: 'Hester Quill' } });
-    const chat = await instance.api<{ chat: { id: string } }>('/api/v1/chats', {
-      method: 'POST',
-      body: { title: 'By the Stairs', participants: [{ type: 'CHARACTER', characterId: made.json!.character.id, controlledBy: 'user' }] },
-    });
-    for (const route of ['/api/v1/documents', `/api/v1/chats/${chat.json!.chat.id}`]) {
+    const chatId = await makeChat(instance);
+    for (const route of ['/api/v1/documents', `/api/v1/chats/${chatId}`]) {
       for (const filePath of ['../escaped.md', 'way-out/new.md', 'notes.md/deep.md']) {
         for (const createOnly of [undefined, true]) {
           const { json } = await instance.api(`${route}?action=write-document`, {

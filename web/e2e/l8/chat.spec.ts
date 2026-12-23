@@ -7,7 +7,7 @@
 import type { Page } from '@playwright/test';
 
 import { expect, notPortedYet, test, type Instance } from '../support/harness';
-import { button, editor, leaveEditor, makeStore, readFile, takeABreath, typeAtEnd, writeFile, type Store } from './documents';
+import { button, editor, leaveEditor, makeChat, makeStore, readFile, takeABreath, typeAtEnd, writeFile, type Store } from './documents';
 
 notPortedYet('L3', 'the Salon, which holds the documents open beside a chat');
 
@@ -19,20 +19,7 @@ test.beforeEach(async ({ instance }) => {
 
 /** A chat of two, with `files` open beside it. */
 async function chatWith(instance: Instance, files: Record<string, string>): Promise<{ id: string; documents: string[] }> {
-  const cast = async (name: string) =>
-    (await instance.api<{ character: { id: string } }>('/api/v1/characters', { method: 'POST', body: { name, description: 'Often seen in the library.' } })).json!.character.id;
-  const profiles = await instance.api<{ profiles: { id: string }[] }>('/api/v1/connection-profiles');
-  const { json } = await instance.api<{ chat: { id: string } }>('/api/v1/chats', {
-    method: 'POST',
-    body: {
-      title: 'Among the Shelves',
-      participants: [
-        { type: 'CHARACTER', characterId: await cast('Percival Dunmore'), connectionProfileId: profiles.json!.profiles[0].id, controlledBy: 'llm' },
-        { type: 'CHARACTER', characterId: await cast('Hester Quill'), controlledBy: 'user' },
-      ],
-    },
-  });
-  const id = json!.chat.id;
+  const id = await makeChat(instance);
   const documents: string[] = [];
   for (const [filePath, content] of Object.entries(files)) {
     await writeFile(instance, store, filePath, content);
