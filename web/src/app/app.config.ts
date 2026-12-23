@@ -5,6 +5,8 @@ import { routes } from './app.routes';
 import { DataFeedback } from './data/feedback';
 import { provideQueryClient } from './data/query-client';
 import { provideRealtime } from './data/realtime.service';
+import { ImageGenerationDialogs } from './surfaces/generate-image/image-generation-dialogs';
+import { ImageGenerationDoor } from './surfaces/library/doors';
 import { ToastService } from './ui/toast.service';
 import { provideThemeSettingsOpener } from './workspace/startup-routes';
 
@@ -25,5 +27,7 @@ export const appConfig: ApplicationConfig = {
     { provide: DataFeedback, useExisting: ToastService },
     // The theme's "Open settings" action opens the Settings tab in place (start-up's door).
     provideThemeSettingsOpener(),
+    // The image upload dialog's "Generate with AI" opens the quick Generate Image dialog.
+    { provide: ImageGenerationDoor, useExisting: ImageGenerationDialogs },
   ],
 };

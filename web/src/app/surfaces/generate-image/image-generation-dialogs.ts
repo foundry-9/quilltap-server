@@ -1,26 +1,20 @@
 import { Injectable } from '@angular/core';
 
-import type { PictureContextType, PictureOrientation } from '@/lib/ui/image-generation/picture-choices';
-
 import { ItemDialog } from '../item-browser/item-dialog';
+import type { ImageGenerationDoor, ImageGenerationRequest } from '../library/doors';
 
-/** What a picture is generated for. */
-export interface ImageGenerationRequest {
-  contextType?: PictureContextType;
-  contextId?: string;
-  orientation?: PictureOrientation;
-}
+export type { ImageGenerationRequest } from '../library/doors';
 
 /**
  * Opens the quick Generate Image dialog on the window and answers what it
  * made: `await inject(ImageGenerationDialogs).open({ contextType: 'CHARACTER', contextId })`.
  * The dialog's code is fetched the first time it is wanted.
  *
- * It fits the Library's `ImageGenerationDoor` (the image upload dialog's
- * "Generate with AI"): `{ provide: ImageGenerationDoor, useExisting: ImageGenerationDialogs }`.
+ * It is the Library's `ImageGenerationDoor` (the image upload dialog's
+ * "Generate with AI"); `app.config.ts` provides it as that.
  */
 @Injectable({ providedIn: 'root' })
-export class ImageGenerationDialogs extends ItemDialog<ImageGenerationRequest> {
+export class ImageGenerationDialogs extends ItemDialog<ImageGenerationRequest> implements ImageGenerationDoor {
   private answer: ((linkIds: string[] | null) => void) | null = null;
 
   protected readonly load = () => import('./image-generation-dialog-host').then((m) => m.ImageGenerationDialogHost);

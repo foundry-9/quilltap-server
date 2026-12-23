@@ -3,6 +3,8 @@ import { TestBed } from '@angular/core/testing';
 
 import { clearBody } from '../../testing/dom';
 import { configureQueryTestBed, createTestQueryClient, jsonResponse, type RouteAnswer } from '../../testing/query-harness';
+import { ImageGenerationDoor } from '../library/doors';
+import { ImageUploadDialog } from '../library/image-upload-dialog';
 import { ImageGenerationDialogs, type ImageGenerationRequest } from './image-generation-dialogs';
 import { PROFILE, QUALITY_SCHEMA, studioFetch } from './testing';
 
@@ -162,5 +164,51 @@ describe('ImageGenerationDialogs', () => {
     button('Generate').click();
     await until(() => expect(dialog()!.querySelector('.qt-alert-error')?.textContent).toBe('No paint today'));
     expect(button('Generate').disabled).toBe(false);
+  });
+
+  it('says so in its own words when the refusal is not JSON', async () => {
+    await open(undefined, { [GENERATE]: () => new Response('<html>Bad Gateway</html>', { status: 502 }) });
+    type('x');
+    await until(() => expect(button('Generate').disabled).toBe(false));
+    button('Generate').click();
+    await until(() => expect(dialog()!.querySelector('.qt-alert-error')?.textContent).toBe('Failed to generate images'));
+  });
+
+  it('opens from the image upload dialog, which stands aside and hands over what was made', async () => {
+    const served = studioFetch({ [GENERATE]: MADE });
+    vi.stubGlobal('fetch', served.fetchImpl);
+    configureQueryTestBed(createTestQueryClient(), [
+      provideZonelessChangeDetection(),
+      // As `app.config.ts` provides it.
+      { provide: ImageGenerationDoor, useExisting: ImageGenerationDialogs },
+    ]);
+    const upload = TestBed.createComponent(ImageUploadDialog);
+    for (const [name, value] of Object.entries({ open: true, contextType: 'CHARACTER', contextId: 'char-1', generateOrientation: 'portrait' })) {
+      upload.componentRef.setInput(name, value);
+    }
+    const handed: string[][] = [];
+    upload.componentInstance.succeeded.subscribe((ids) => handed.push(ids));
+    const title = () => dialog()?.querySelector('h2')?.textContent;
+    const settled = (check: () => void) =>
+      until(() => {
+        upload.detectChanges();
+        check();
+      });
+    await settled(() => expect(title()).toBe('Import Image'));
+
+    // Cancelled: back to the upload dialog.
+    button('Generate with AI').click();
+    await settled(() => expect(title()).toBe('Generate Image'));
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    button('Cancel').click();
+    await settled(() => expect(title()).toBe('Import Image'));
+    expect(handed).toEqual([]);
+
+    button('Generate with AI').click();
+    await settled(() => expect(field('Prompt')).not.toBeNull());
+    const body = await generate(served.asked);
+    expect(body).toMatchObject({ options: { orientation: 'portrait' }, tags: [{ tagType: 'CHARACTER', tagId: 'char-1' }] });
+    button('Done').click();
+    await settled(() => expect(handed).toEqual([['img-1']]));
   });
 });

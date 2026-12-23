@@ -11,7 +11,7 @@ export const PROFILE = 'The Brass Easel';
 export const SITTER = 'Araminta Quayle';
 
 /** A made-up key, an image profile that uses it, and a character to insert by name; once for an instance. */
-async function furnish(instance: Instance): Promise<void> {
+export async function furnish(instance: Instance): Promise<void> {
   const there = await instance.api<{ profiles: unknown[] }>('/api/v1/image-profiles');
   if (there.json?.profiles.length) return;
   const key = await instance.api<{ apiKey?: { id: string }; id?: string }>('/api/v1/api-keys', {
