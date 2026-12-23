@@ -5,7 +5,7 @@
  * worked. The pictures come from the provider stand-in.
  */
 
-import { expect, notPortedYetStep, test } from '../support/harness';
+import { expect, test } from '../support/harness';
 import { PROFILE, SITTER, attempts, generateButton, openStudio, promptBox } from './studio';
 
 test('with no image profile there is nothing to paint with', async ({ page }) => {
@@ -21,7 +21,7 @@ test('with no image profile there is nothing to paint with', async ({ page }) =>
   await expect(page.getByRole('tab', { name: 'Home' })).toHaveAttribute('aria-selected', 'true');
 });
 
-test('a picture is generated from options, and found in the attempt log', async ({ page, instance, provider, ui }) => {
+test('a picture is generated from options, and found in the attempt log', async ({ page, instance, provider }) => {
   await openStudio(page, instance);
 
   // The default profile is chosen, and its saved options shown.
@@ -79,7 +79,7 @@ test('a picture is generated from options, and found in the attempt log', async 
     expect(file.suggestedFilename()).toMatch(/\.webp$/);
   });
 
-  await notPortedYetStep(ui, 'L3', 'the picture, full screen', async () => {
+  await test.step('the picture, full screen', async () => {
     await entry.getByRole('button', { name: 'View picture' }).first().click();
     await expect(page.getByRole('dialog').getByRole('img')).toBeVisible();
     await page.keyboard.press('Escape');
