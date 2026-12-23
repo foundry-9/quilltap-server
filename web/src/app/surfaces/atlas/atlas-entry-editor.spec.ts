@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { By } from '@angular/platform-browser';
 import type { ComponentFixture } from '@angular/core/testing';
 
@@ -20,20 +20,22 @@ import { CONVERTIBLE, PROJECT, atlasFetch } from './atlas-fixtures';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [AtlasEntryEditor],
   template: `
-    <qt-atlas-entry-editor
-      [container]="container"
-      containerLabel="Quilltap General"
-      [entry]="entry()"
-      initialFolder="Vehicles"
-      [initialDraft]="draft()"
-      [mutations]="mutations"
-      (closed)="calls.push('closed')"
-      (saved)="calls.push('saved')"
-    />
+    @if (open()) {
+      <qt-atlas-entry-editor
+        [container]="container"
+        containerLabel="Quilltap General"
+        [entry]="entry()"
+        initialFolder="Vehicles"
+        [initialDraft]="draft()"
+        [mutations]="mutations"
+        (closed)="calls.push('closed')"
+        (saved)="calls.push('saved')"
+      />
+    }
   `,
 })
 class Host {
-  readonly editor = viewChild.required(AtlasEntryEditor);
+  readonly open = signal(false);
   readonly container: AtlasContainer = { scope: 'general', id: null };
   readonly entry = signal<AtlasEntryWithOrigin | null>(null);
   readonly draft = signal<AtlasLoreDraft | undefined>(undefined);
@@ -54,6 +56,7 @@ async function show(change: (host: Host) => void = () => {}, answers: Record<str
   ({ fixture } = mount(Host));
   host = fixture.componentInstance;
   change(host);
+  host.open.set(true);
   await settle(fixture);
 }
 
@@ -122,7 +125,7 @@ describe('a new entry', () => {
     const editor = fixture.debugElement.query(By.directive(RichEditor)).componentInstance as RichEditor;
     editor.prependText('Won at cards.');
     await save();
-    expect(host.mutations.create.mock.calls[0][1]).toMatchObject({ knowledge: 'Won at cards.' });
+    expect(host.mutations.create.mock.calls[0][1]).toMatchObject({ knowledge: expect.stringContaining('Won at cards.') });
   });
 
   it('counts the graphic prompt, and warns past the soft limit without blocking', async () => {

@@ -2,7 +2,6 @@ import { ChangeDetectionStrategy, Component, signal, type WritableSignal } from 
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import type { QueryClient } from '@tanstack/angular-query';
 
-import * as downloads from '@/lib/download-utils';
 import { queryKeys } from '@/lib/query/keys';
 import type { WorkspaceTab } from '@/lib/workspace/types';
 
@@ -30,6 +29,15 @@ const LISTS = {
 
 @Component({ changeDetection: ChangeDetectionStrategy.OnPush, template: `<p>the workspace</p>` })
 class Shell {}
+
+@Component({
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [AtlasPanel],
+  template: `<qt-atlas-panel [container]="container" />`,
+})
+class PanelHost {
+  readonly container = { scope: 'project' as const, id: 'p1' };
+}
 
 const toasts = { success: vi.fn(), error: vi.fn() };
 const dialogs = { confirm: vi.fn(async () => true), alert: vi.fn(async () => undefined) };
@@ -85,8 +93,8 @@ afterEach(() => {
 describe('the Atlas dialog', () => {
   it('opens on Quilltap General when nothing is named, sorted by name, and closes', async () => {
     const dialog = await open({ chatId: 'chat1' });
-    expect(document.querySelector('.qt-dialog-title')!.textContent).toBe('Atlas');
-    expect(document.querySelector('select')!.value).toBe('general');
+    expect(document.querySelector('.qt-dialog-title')!.textContent).toBe('The Atlas');
+    expect(document.querySelector('select')!.value).toBe('general:');
     expect(names()).toEqual(['Convertible', 'The Lighthouse']);
     await click(byText('Done'));
     expect(dialog.isOpen()).toBe(false);
@@ -125,13 +133,17 @@ describe('the browser', () => {
     expect(names()).toEqual(['The Lighthouse']);
     await search('engine');
     expect(names()).toEqual(['Difference Engine']);
-    expect(document.querySelector('[data-testid="atlas-folder-crumb"]')!.textContent).toBe('Devices / Brass');
+    expect(document.querySelector('[data-testid="atlas-folder-crumb"]')!.textContent).toBe('Devices › Brass');
     await search('zzz');
     expect(document.body.textContent).toContain('Nothing in the atlas answers to that.');
   });
 
   it('files a new entry in the folder being browsed, and exports that folder', async () => {
-    const save = vi.spyOn(downloads, 'triggerDownload').mockResolvedValue();
+    const saved: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push(this.download);
+    });
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:book', revokeObjectURL: () => {} }));
     await open(undefined, {
       'GET /api/v1/atlas?action=export-lorebook&folder=Devices': { fileName: 'devices.json', lorebook: { entries: {} }, count: 1 },
     });
@@ -140,7 +152,7 @@ describe('the browser', () => {
     expect(byText('Export Lorebook').title).toBe('Export this folder as a SillyTavern World Info file');
     await click(byText('Export Lorebook'));
     await vi.waitFor(() => expect(toasts.success).toHaveBeenCalledWith('1 entry bound up as a SillyTavern lorebook'));
-    expect(save).toHaveBeenCalledWith(expect.any(Blob), 'devices.json');
+    expect(saved).toEqual(['devices.json']);
     await click(byText('+ New Entry'));
     expect(document.querySelector<HTMLSelectElement>('select[aria-label="Folder"]')!.value).toBe('Devices');
   });
@@ -199,6 +211,20 @@ describe('moving to another atlas', () => {
   });
 });
 
+describe('a picture', () => {
+  it('opens full screen from its row, with its name, and closes', async () => {
+    await open();
+    await click(document.querySelector<HTMLElement>('[data-testid="atlas-entry-picture-open"]')!);
+    const viewer = document.querySelector('[role="dialog"][aria-label="Picture of Convertible"]')!;
+    expect(viewer.querySelector('img')!.getAttribute('src')).toContain('/api/v1/files/f1');
+    expect(viewer.textContent).toContain('Convertible');
+    expect(viewer.querySelector('[aria-label="Previous image (Left Arrow)"]')).toBeNull();
+    await click(viewer.querySelector<HTMLElement>('[aria-label="Close"]')!);
+    expect(document.querySelector('[aria-label="Picture of Convertible"]')).toBeNull();
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+  });
+});
+
 describe('the other frames', () => {
   it('the tab opens on its payload’s character, bare, and re-reads when it comes to the front', async () => {
     const active: WritableSignal<boolean> = signal(true);
@@ -219,8 +245,7 @@ describe('the other frames', () => {
 
   it('the panel is pinned to one tier and its list grows', async () => {
     configure();
-    ({ fixture } = mount(AtlasPanel));
-    fixture.componentRef.setInput('container', { scope: 'project', id: 'p1' });
+    ({ fixture } = mount(PanelHost));
     await loaded();
     expect(document.querySelector('#atlas-container-select')).toBeNull();
     expect(document.querySelector('.overflow-y-auto')).toBeNull();

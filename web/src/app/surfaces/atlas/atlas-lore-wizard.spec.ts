@@ -4,7 +4,7 @@ import type { ComponentFixture } from '@angular/core/testing';
 import type { AtlasContainer } from '@/lib/atlas/container';
 import type { AtlasLoreDraft } from '@/lib/atlas/lore-draft/request-schema';
 
-import { byText, clearBody, mount, pressKey, settle } from '../../testing/dom';
+import { clearBody, mount, pressKey, settle } from '../../testing/dom';
 import { configureQueryTestBed, createTestQueryClient } from '../../testing/query-harness';
 import { atlasFetch } from './atlas-fixtures';
 import { AtlasLoreWizard } from './atlas-lore-wizard';
@@ -133,7 +133,7 @@ describe('AtlasLoreWizard', () => {
     await type(labelled(SUBJECT), 'the Convertible');
     button('Draft the entry').click();
     await sees('Brahma is going through the papers…');
-    byText('Stop', document).click();
+    button('Stop').click();
     await sees('Name the thing, and Brahma will go through your papers');
     expect(labelled(SUBJECT).value).toBe('the Convertible');
     expect(document.querySelector('[role="alert"]')).toBeNull();

@@ -85,7 +85,8 @@ describe('AtlasEntryRow', () => {
 
   it('says what it looks like, and that it is always on', async () => {
     await show();
-    expect(element.textContent).toContain('also lander');
+    // The margin alone parts them, as in React.
+    expect(element.querySelector('[title="Convertible"]')!.textContent!.trim()).toBe('Convertiblealso lander');
     expect(element.textContent).toContain('A cream 1930s roadster');
     fixture.componentInstance.entry.set(LIGHTHOUSE);
     await settle(fixture);

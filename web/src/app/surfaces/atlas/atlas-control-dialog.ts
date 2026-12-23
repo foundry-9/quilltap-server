@@ -10,6 +10,7 @@ import { WorkspaceTabRef, onTabActivated } from '../../workspace/workspace-tab';
 import { ITEM_CONTROL_SLOTS, ItemControlShell, itemControlState } from '../item-browser/item-control-shell';
 import { injectItemDialog } from '../item-browser/item-dialog';
 import { ItemImageViewer } from '../item-browser/item-image-viewer';
+import { ITEM_PICTURE_FRAME } from '../item-browser/item-picture-frame';
 import { AtlasBrowser } from './atlas-browser';
 import { injectAtlasList } from './atlas-data';
 import { atlasEntryActions } from './atlas-entry-actions';
@@ -41,6 +42,7 @@ import { AtlasTransferDialog } from './atlas-transfer-dialog';
     ItemImageViewer,
     ...ITEM_CONTROL_SLOTS,
   ],
+  providers: [ITEM_PICTURE_FRAME],
   host: { class: 'contents' },
   template: `
     <qt-item-control-shell
