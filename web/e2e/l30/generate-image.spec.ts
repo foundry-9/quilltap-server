@@ -167,9 +167,9 @@ test('the parts of the studio stand apart', async ({ page, instance, provider })
     return Math.round(lower.y - (upper.y + upper.height));
   };
   // The spacing React's stack gives: 0.75rem between entries, 1rem between the form's parts.
-  expect(await gap(attempts(page).first(), attempts(page).last())).toBe(12);
+  await expect.poll(() => gap(attempts(page).first(), attempts(page).last())).toBe(12);
   const options = page.locator('.qt-card', { hasText: 'Options for this picture' }).last();
-  expect(await gap(options, page.getByText('Quick Insert'))).toBe(16);
+  await expect.poll(() => gap(options, page.getByText('Quick Insert'))).toBe(16);
   // The search and the prompt share a row at this width.
   expect((await box(promptBox(page))).x).toBeGreaterThan((await box(page.getByRole('button', { name: 'Other Characters...' }))).x + 150);
 });
