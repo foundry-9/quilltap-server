@@ -64,6 +64,8 @@ function open(chat: Partial<ChatCardData> = {}) {
       ],
     },
     'GET /api/v1/settings/chat': {},
+    'GET /api/v1/system/unlock': { state: 'resolved' },
+    'GET /api/v1/tags': { tags: [] },
   });
   vi.stubGlobal('fetch', fetchImpl);
   configureQueryTestBed(createTestQueryClient(), [
@@ -162,6 +164,16 @@ describe('qt-chat-card', () => {
       expect(card.querySelector('p.qt-text-small')?.textContent).toMatch(/^with Wren \(of the Quay\) • /);
     });
     expect(card.querySelector('h3')?.textContent).toBe('Chat with Odile');
+  });
+
+  it('draws the chat’s tags, and no row for a chat with neither tags nor a project', async () => {
+    const { host, card, refresh } = open({ tags: [{ tag: { id: 't1', name: 'fog' } }, { tag: { id: 't2', name: 'harbour' } }] });
+    const badges = () => [...card.querySelectorAll('qt-tag-badge')].map((badge) => badge.textContent?.trim());
+    expect(badges()).toEqual(['fog', 'harbour']);
+    host.chat.set({ ...CHAT, tags: [] });
+    await refresh();
+    expect(badges()).toEqual([]);
+    expect(card.querySelector('qt-tag-display')).toBeNull();
   });
 
   it('copies its link and says so', async () => {

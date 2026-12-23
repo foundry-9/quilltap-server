@@ -2,10 +2,11 @@ import { TestBed } from '@angular/core/testing';
 
 import { clearBody } from '../../testing/dom';
 import { DialogLayerService } from '../../ui/dialog-layer';
+import { NewChatDoor } from '../../workspace/doors';
 import { WorkspaceTabRef } from '../../workspace/workspace-tab';
 import { NewChatDialogs, injectNewChatDialog } from './new-chat-dialogs';
 import { toFormOptions } from './new-chat-request';
-import { ODILE, WREN, newChatBed } from './testing';
+import { MINA, ODILE, WREN, newChatBed } from './testing';
 
 const dialogs = () => document.querySelectorAll<HTMLElement>('[role="dialog"]');
 const heading = () => dialogs()[0]?.querySelector('h2.qt-dialog-title')?.textContent;
@@ -48,6 +49,16 @@ describe('NewChatDialogs', () => {
     service.close();
     expect(dialogs()).toHaveLength(0);
     expect(document.body.children).toHaveLength(0);
+  });
+
+  it('through the shell’s door, names the character it was asked about', async () => {
+    newChatBed({}, { characters: [ODILE, WREN, MINA] }, { providers: [{ provide: NewChatDoor, useExisting: NewChatDialogs }] });
+    TestBed.inject(NewChatDoor).open({ characterId: ODILE.id, characterName: ODILE.name });
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(heading()).toBe(`Start Chat with ${ODILE.name}`);
+    });
+    TestBed.inject(NewChatDialogs).close();
   });
 
   it('does not appear when it is put away before it has arrived', async () => {

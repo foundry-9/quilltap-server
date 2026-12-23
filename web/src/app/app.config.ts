@@ -6,11 +6,10 @@ import { DataFeedback } from './data/feedback';
 import { provideQueryClient } from './data/query-client';
 import { provideRealtime } from './data/realtime.service';
 import { NewChatDialogs } from './surfaces/new-chat/new-chat-dialogs';
-import { SUBSYSTEM_BACKDROP_REPORTER } from './theme/subsystem-info';
 import { ToastService } from './ui/toast.service';
 import { NewChatDoor } from './workspace/doors';
 import { provideThemeSettingsOpener } from './workspace/startup-routes';
-import { reportWorkspaceBackdrop } from './workspace/workspace-backdrop';
+import { provideSubsystemBackdropReporter } from './workspace/workspace-backdrop';
 
 /** Zoneless, standalone, signals: `zone.js` is not installed. */
 export const appConfig: ApplicationConfig = {
@@ -29,12 +28,8 @@ export const appConfig: ApplicationConfig = {
     { provide: DataFeedback, useExisting: ToastService },
     // The theme's "Open settings" action opens the Settings tab in place (start-up's door).
     provideThemeSettingsOpener(),
-    // A view's subsystem picture is painted by the workspace's one backdrop. The
-    // view calls this where it may inject, so it reports for its own tab.
-    {
-      provide: SUBSYSTEM_BACKDROP_REPORTER,
-      useValue: (url: () => string | null) => reportWorkspaceBackdrop(url, () => false),
-    },
+    // A view's subsystem picture is painted by the workspace's one backdrop.
+    provideSubsystemBackdropReporter(),
     // The New Chat dialog, wherever the shell or a link asks for it (lane L2).
     { provide: NewChatDoor, useExisting: NewChatDialogs },
   ],

@@ -1,0 +1,30 @@
+/**
+ * The workspace paints one backdrop, and each surface with a picture of its own
+ * puts that picture there (5.0 port, lane L2: `provideSubsystemBackdropReporter`
+ * in `web/src/app/workspace/workspace-backdrop.ts`).
+ */
+
+import { DEFAULT_SUBSYSTEM_DEFINITIONS } from '../../../lib/foundry/subsystem-defaults';
+
+import { expect, test } from '../support/harness';
+
+const SURFACES = [
+  { open: 'salon-list', picture: DEFAULT_SUBSYSTEM_DEFINITIONS.salon.backgroundImage },
+  { open: 'settings', picture: DEFAULT_SUBSYSTEM_DEFINITIONS.foundry.backgroundImage },
+  { open: 'files', picture: DEFAULT_SUBSYSTEM_DEFINITIONS['commonplace-book'].backgroundImage },
+  { open: 'photos', picture: DEFAULT_SUBSYSTEM_DEFINITIONS.lantern.backgroundImage },
+  { open: 'aurora', picture: DEFAULT_SUBSYSTEM_DEFINITIONS.aurora.backgroundImage },
+];
+
+for (const { open, picture } of SURFACES) {
+  test(`${open} paints its picture behind the workspace`, async ({ page }) => {
+    await page.goto(`/workspace?open=${open}`);
+    const layer = page.locator('.qt-workspace-backdrop-layer');
+    await expect(layer).toHaveCount(1);
+    await expect(layer).toHaveCSS('background-image', new RegExp(`${picture.replaceAll('.', '\\.')}"\\)$`));
+    const box = await layer.boundingBox();
+    expect(box!.width).toBeGreaterThan(300);
+    expect(box!.height).toBeGreaterThan(300);
+    expect((await page.request.get(picture)).ok()).toBe(true);
+  });
+}

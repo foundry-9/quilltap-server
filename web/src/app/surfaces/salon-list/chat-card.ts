@@ -19,6 +19,7 @@ import { DAY_GRANULARITY_MS, now } from '../../ui/now';
 import { ToastService } from '../../ui/toast.service';
 import { Tooltip } from '../../ui/tooltip';
 import { injectWorkspaceNavigate } from '../../workspace/workspace-navigate';
+import { TagDisplay } from '../aurora/tags/tag-display';
 
 /** What the card's action button does: delete the chat, or take it out of the project. */
 export type ChatCardAction = 'delete' | 'remove';
@@ -31,8 +32,8 @@ export type ChatCardAction = 'delete' | 'remove';
  * The host is the card itself, so a list's spacing falls on it. Pressing
  * anywhere but a control opens the chat's tab.
  *
- * Two slots belong to other lanes and are empty until they land: the
- * Concierge's mark beside the title (L5) and the tags (L10).
+ * One slot belongs to another lane and is empty until it lands: the
+ * Concierge's mark beside the title (L5).
  *
  * @example
  * <qt-chat-card [chat]="card" action="delete" (deleted)="remove($event)" />
@@ -40,7 +41,7 @@ export type ChatCardAction = 'delete' | 'remove';
 @Component({
   selector: 'qt-chat-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AvatarStack, Icon, Tooltip],
+  imports: [AvatarStack, Icon, TagDisplay, Tooltip],
   hostDirectives: [ActivateOnKey],
   host: {
     class: 'block qt-entity-card chat-card relative cursor-pointer hover:qt-bg-surface-alt transition-colors',
@@ -158,7 +159,7 @@ export type ChatCardAction = 'delete' | 'remove';
                   <span>{{ project.name }}</span>
                 </a>
               }
-              <!-- Slot: the chat's tags (components/tags/tag-display.tsx, L10), from chat().tags. -->
+              <qt-tag-display [tags]="tags()" />
             </div>
           }
         </div>
@@ -223,6 +224,7 @@ export class ChatCard {
   private readonly today = now(DAY_GRANULARITY_MS);
 
   protected readonly title = computed(() => chatCardTitle(this.chat(), this.characterName()));
+  protected readonly tags = computed(() => this.chat().tags?.map(({ tag }) => tag));
   protected readonly actionLabel = computed(() => (this.action() === 'delete' ? 'Delete chat' : 'Remove from project'));
 
   protected readonly scriptoriumClass = computed(() => {
