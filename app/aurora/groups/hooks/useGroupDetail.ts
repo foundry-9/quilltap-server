@@ -19,16 +19,10 @@ import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useDraft, type SetDraft } from '@/lib/hooks/use-draft'
 import { glyphSvgRefusal } from '@/components/ui/glyph-editor'
+import { groupUpdateBody, toGroupForm, type GroupForm } from '@/lib/groups/group-page'
 import type { Group } from '../../types'
 
-export interface GroupForm {
-  name: string
-  description: string
-  instructions: string
-  color: string
-  icon: string
-  iconSvg: string
-}
+export type { GroupForm }
 
 export interface UseGroupDetailReturn {
   group: Group | null
@@ -43,15 +37,6 @@ export interface UseGroupDetailReturn {
   save: () => Promise<boolean>
 }
 
-const toForm = (g: Group | null): GroupForm => ({
-  name: g?.name || '',
-  description: g?.description || '',
-  instructions: g?.instructions || '',
-  color: g?.color || '',
-  icon: g?.icon || '',
-  iconSvg: g?.iconSvg || '',
-})
-
 export function useGroupDetail(groupId: string): UseGroupDetailReturn {
   const queryClient = useQueryClient()
   const detailKey = queryKeys.groups.detail(groupId)
@@ -63,7 +48,7 @@ export function useGroupDetail(groupId: string): UseGroupDetailReturn {
   })
   const group = query.data ?? null
 
-  const serverForm = useMemo(() => toForm(group), [group])
+  const serverForm = useMemo(() => toGroupForm(group), [group])
   const [formData, setFormData] = useDraft(serverForm)
 
   const mutation = useMutation({
@@ -71,14 +56,7 @@ export function useGroupDetail(groupId: string): UseGroupDetailReturn {
       apiFetch<{ group: Group }>(`/api/v1/groups/${groupId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: form.name,
-          description: form.description || null,
-          instructions: form.instructions || null,
-          color: form.color || null,
-          icon: form.icon || null,
-          iconSvg: form.iconSvg.trim() || null,
-        }),
+        body: JSON.stringify(groupUpdateBody(form)),
       }),
     onSuccess: (data) => {
       queryClient.setQueryData(detailKey, data)
