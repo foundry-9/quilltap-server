@@ -68,9 +68,8 @@ Each line is one the census prints for L32 (`npx tsx scripts/port-census.ts L32`
 - `string: runs as a native desktop application on macOS, Windows, and Linux. For those who would rather their assistant conducted its business behind a locked door, there is Docker &mdash; or you may run it directly from source, should you prefer to take the scenic route. No subscriptions, no data harvested, no landlords.` — reads the same on screen: an entity in `app/about/AboutView.tsx`; the About test above.
 - `string: tool, with the answer dropped straight into the scene &mdash; public or whispered` — reads the same on screen: an entity in `app/about/AboutView.tsx`; the About test above.
 
-Not census lines, and left for other lanes (spec 3 §4.4):
+Not a census line, and left for another lane (spec 3 §4.4):
 
-- **The avatar picker (L18, `qt-avatar-picker`).** Both "Change avatar" buttons set `choosingAvatar` in `web/src/app/surfaces/profile/profile-edit-section.ts`, and the slot after the card draws nothing until the picker is mounted there. `setAvatar(linkId)` (an empty string clears) is ready for its choice and is covered by `profile-view.spec.ts`.
 - **The help button beside a page heading (L31).** `qt-page-title` draws it for Search & Replace and Profile once L31 provides `HelpTopics`. Nothing in this lane changes when it does.
 
 Differences in behaviour, each from a rule of the Angular app:

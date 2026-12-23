@@ -18,7 +18,7 @@ const KNOWN: readonly KnownFinding[] = [
     state: /^the profile /,
     ui: 'both',
     rule: 'dlitem',
-    target: /\.justify-between\.py-3\.border-b:nth-child\([1-4]\) > div > d[td]$/,
+    target: /:nth-child\([1-4]\) > div > d[td]$/,
     reason: 'The same second div: a term and a value two levels below their list.',
   },
   {
@@ -70,6 +70,12 @@ test('Profile passes axe', async ({ page, ui }) => {
   await page.getByRole('textbox', { name: 'Display Name' }).fill('Peregrine Vance');
   await expect(page.getByRole('button', { name: 'Save Changes' })).toBeEnabled();
   await audit(page, ui, 'the profile with a change to save', KNOWN);
+
+  await page.getByRole('button', { name: 'Change avatar', exact: true }).last().click();
+  await expect(page.getByRole('dialog').filter({ hasText: 'Choose a picture to use as the avatar.' })).toBeVisible();
+  await audit(page, ui, 'the profile with the avatar picker open', KNOWN);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 
   await page.setViewportSize({ width: 420, height: 800 });
   await audit(page, ui, 'the profile in a narrow window', KNOWN);

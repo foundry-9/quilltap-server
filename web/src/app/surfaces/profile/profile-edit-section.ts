@@ -6,6 +6,7 @@ import type { UserProfile } from '@/lib/ui/profile';
 import { draftOf } from '../../data/draft';
 import { Icon } from '../../ui/icon';
 import { ToastService } from '../../ui/toast.service';
+import { AvatarPicker } from '../library/avatar-picker';
 
 /** What the two writes answer: `{ profile }`, or the bare profile. */
 type ProfileAnswer = { profile?: UserProfile } & Partial<UserProfile>;
@@ -18,15 +19,13 @@ function profileOf(answer: ProfileAnswer): UserProfile {
  * The operator's name, email and picture. The port of
  * `components/profile/ProfileEditSection.tsx`.
  *
- * The picture is chosen in the avatar picker, which lane L18 owns
- * (`web/port/L32/divergences.md`). It is drawn after the card, open while
- * `choosingAvatar()`; its `picked` goes to `setAvatar` and its `closed` clears
- * `choosingAvatar`.
+ * The picture is chosen in the avatar picker, which shows All photos here: the
+ * operator has no album of their own.
  */
 @Component({
   selector: 'qt-profile-edit-section',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Icon],
+  imports: [AvatarPicker, Icon],
   host: { class: 'block' },
   template: `
     <div class="qt-card">
@@ -97,6 +96,13 @@ function profileOf(answer: ProfileAnswer): UserProfile {
         </div>
       </div>
     </div>
+
+    <qt-avatar-picker
+      [open]="choosingAvatar()"
+      [canClear]="!!profile().image"
+      (picked)="setAvatar($event)"
+      (closed)="choosingAvatar.set(false)"
+    />
   `,
 })
 export class ProfileEditSection {
@@ -144,7 +150,7 @@ export class ProfileEditSection {
   }
 
   /** The avatar picker's choice: a stored picture's link id, or '' to clear the picture. */
-  async setAvatar(imageId: string): Promise<void> {
+  protected async setAvatar(imageId: string): Promise<void> {
     try {
       const answer = await apiFetch<ProfileAnswer>('/api/v1/user/profile?action=set-avatar', {
         method: 'PATCH',

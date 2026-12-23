@@ -7,7 +7,7 @@ import type { DataDirInfo, UserProfile } from '@/lib/ui/profile';
 import { clearBody, mount, settle } from '../../testing/dom';
 import { configureQueryTestBed, createTestQueryClient, jsonResponse, routedFetch, type RouteAnswer } from '../../testing/query-harness';
 import { ToastService } from '../../ui/toast.service';
-import { ProfileEditSection } from './profile-edit-section';
+import { AvatarPicker } from '../library/avatar-picker';
 import { ProfileView } from './profile-view';
 
 const PROFILE: UserProfile = {
@@ -125,23 +125,29 @@ describe('the Profile tab', () => {
     expect(field('profile-email').value).toBe('nowhere');
   });
 
-  it('sets and clears the picture for the avatar picker, and asks for the picture afresh each time', async () => {
+  it('sets and clears the picture chosen in the avatar picker, and asks for the picture afresh each time', async () => {
     let image: string | null = '/api/v1/files/link-1';
-    const { fixture, element, requests, until } = await open({
+    const { fixture, element, requests, until, button } = await open({
       'GET /api/v1/user/profile': () => ({ profile: { ...PROFILE, image } }),
       'PATCH /api/v1/user/profile?action=set-avatar': () => ({ profile: { ...PROFILE, image } }),
     });
     const src = () => element.querySelector('img')?.getAttribute('src');
     expect(src()).toBe('/api/v1/files/link-1?v=0');
-    const section = fixture.debugElement.query(By.directive(ProfileEditSection)).componentInstance as ProfileEditSection;
+    const picker = fixture.debugElement.query(By.directive(AvatarPicker)).componentInstance as AvatarPicker;
+    expect(picker.open()).toBe(false);
+    expect(picker.canClear()).toBe(true);
+    button('Change avatar').click();
+    await until(() => expect(picker.open()).toBe(true));
 
-    await section.setAvatar('link-1');
+    picker.picked.emit('link-1');
     await until(() => expect(src()).toBe('/api/v1/files/link-1?v=1'));
     expect(toasts.success).toHaveBeenCalledWith('Avatar updated successfully');
+    await until(() => expect(picker.open()).toBe(false));
 
     image = null;
-    await section.setAvatar('');
+    picker.picked.emit('');
     await until(() => expect(src()).toBeUndefined());
+    expect(picker.canClear()).toBe(false);
     expect(requests.filter((request) => request.method === 'PATCH').map((request) => request.body)).toEqual([
       { imageId: 'link-1' },
       { imageId: null },
