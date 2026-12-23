@@ -178,7 +178,8 @@ export async function createDocument(
   content: string,
   opts: DocumentWriteOptions = {},
 ): Promise<{ created: true; mtime: number } | { created: false }> {
-  return createThroughStore(resolved, content, 'createDocument', opts);
+  await guardDocumentWrite(resolved, 'write', 'createDocument', opts);
+  return createThroughStore(resolved, content, 'createDocument');
 }
 
 /** Make sure a document exists at the path: {@link createDocument}, blank. */
@@ -186,16 +187,16 @@ export async function ensureDocument(
   resolved: ResolvedPath,
   opts: DocumentWriteOptions = {},
 ): Promise<{ created: true; mtime: number } | { created: false }> {
-  return createThroughStore(resolved, '', 'ensureDocument', opts);
+  await guardDocumentWrite(resolved, 'write', 'ensureDocument', opts);
+  return createThroughStore(resolved, '', 'ensureDocument');
 }
 
+/** The creation itself, after the guard. */
 async function createThroughStore(
   resolved: ResolvedPath,
   content: string,
   door: 'createDocument' | 'ensureDocument',
-  opts: DocumentWriteOptions,
 ): Promise<{ created: true; mtime: number } | { created: false }> {
-  await guardDocumentWrite(resolved, 'write', door, opts);
   const where = { relativePath: resolved.relativePath, mountPointId: resolved.mountPointId };
   if (await pathTaken(resolved)) {
     logger.debug(`${door}: the path is taken; nothing created`, where);
