@@ -128,3 +128,7 @@ The registries in `salon-pieces.ts` name every slot and dialog, its lane and its
 - **A file the server already has** is let go, and a notice says so, until `FileConflictDialog` (L8).
 - **A diagram** in a message is a code block until L8 provides a drawer among `DOCUMENT_EMBEDS`. A `qtap://` link to a document says it is not ported until L8's `ChatDocumentOpener`; one to a picture opens it.
 - **Built, and mounted by L4's sidebar and participant cards.** React opens these nowhere else, so none can be reached in Angular yet. The scenario control is `qt-chat-scenario-control` with `[enabled]` (`chat-scenario-control.ts`). A Change of Face opens with `SalonDialogs.open('disguise', { participantId })`. The Wardrobe and the Inventory of a seat open with `RoomControls.openWardrobe` and `openInventory`. A seat's subprompts (`qt-subprompt-picker`, L11) are saved with `RoomControls.setSubprompts`. The names and faces in force are `SalonSession.disguises`, also provided as `DISGUISE_OVERLAY`.
+
+## Found on both UIs, and kept
+
+- **A `qtap://` link to a picture kept in a database store stays an inert mark.** The server's answer to `resolve-document` counts only text documents as there in such a store. One in a store on disk opens the picture. `web/e2e/l3/connected.spec.ts` uses a store on disk.

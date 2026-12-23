@@ -105,6 +105,18 @@ describe('a message’s words', () => {
     expect(asked).toEqual(['tab-1']);
   });
 
+  it('draw a qtap address, written bare or as a link, as a mark until its target is found', async () => {
+    const { body, until } = await draw({ content: 'See [the *map*](qtap://project/a.md), qtap://project/b.md or [this](qtap://).' });
+    await until(() => expect(body().querySelectorAll('.qt-qtap-doc--inert')).toHaveLength(2));
+    const marks = [...body().querySelectorAll<HTMLElement>('.qt-qtap-doc--inert')];
+    expect(marks.map((mark) => [mark.dataset['href'], mark.textContent])).toEqual([
+      ['qtap://project/a.md', 'the map'],
+      ['qtap://project/b.md', 'qtap://project/b.md'],
+    ]);
+    expect(body().querySelector('a')).toBeNull();
+    expect(body().textContent).toContain('or this.');
+  });
+
   it('leave links and diagrams to their lanes, once the words have all come', async () => {
     const undo = vi.fn();
     const embed = vi.fn(() => undo);

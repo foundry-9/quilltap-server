@@ -29,6 +29,7 @@ import { MarkdownView } from '../../editor/markdown/markdown-view';
 import { IMAGES_HIDDEN } from '../../ui/avatar';
 import { Icon } from '../../ui/icon';
 import { DOCUMENT_EMBEDS } from '../library/doors';
+import { markQtapLink } from '../qtap-links/inert-mark';
 import { MentionChip } from './mention-chip';
 
 /** What stands for a picture in the prose while the Salon's images are hidden. */
@@ -85,8 +86,9 @@ function markedTree(root: Element): { tree: MarkedNode; texts: MarkedNode[] } {
  * `MessageContent`. The Markdown goes to the page through `qt-markdown-view`'s
  * one door; what React draws as components is attached to its nodes here:
  * the copy button of a code block, links that open outside the app, name
- * chips, and the tile that stands for a hidden image. `qtap://` links and
- * diagrams are drawn by whoever provides `DOCUMENT_EMBEDS` (L24; L8's are to come).
+ * chips, the tile that stands for a hidden image, and the inert mark a
+ * `qtap://` link is until its target is found. Those links are brought to life,
+ * and diagrams drawn, by whoever provides `DOCUMENT_EMBEDS` (L24; L8's are to come).
  *
  * HTML the server made is shown as it is where React does the same: no chip,
  * no `qtap://` address, no diagram, and no image while images are hidden.
@@ -158,6 +160,7 @@ export class MessageBody {
       const { root } = drawn;
       this.dressCode(root);
       for (const link of root.querySelectorAll<HTMLAnchorElement>('a[href]')) {
+        if (markQtapLink(link)) continue;
         const href = link.getAttribute('href') ?? '';
         if (href.startsWith('/') && !href.startsWith('//')) {
           link.removeAttribute('target');
