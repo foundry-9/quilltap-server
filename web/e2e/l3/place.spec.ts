@@ -92,6 +92,30 @@ async function lineRead(page: Page): Promise<{ name: string; at: () => Promise<n
   return { name, at: () => placeOf(page, name) };
 }
 
+/**
+ * Puts a finger on the transcript, draws it down this far, holds it still and
+ * lifts it. Each step waits for the page to have had the one before. (The
+ * browser's own ready-made swipe reports that it is over, whether or not the
+ * page was scrolled by it.) Fails here when the page was not given the touches.
+ */
+async function dragDown(page: Page, distance: number): Promise<void> {
+  const view = await transcript(page);
+  const { x, y } = await view.evaluate((one) => {
+    one.addEventListener('touchmove', () => (one.dataset['touched'] = String(Number(one.dataset['touched'] ?? 0) + 1)), { passive: true });
+    const box = one.getBoundingClientRect();
+    return { x: box.x + box.width / 2, y: box.y + 60 };
+  });
+  const finger = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', down?: number) =>
+    finger.send('Input.dispatchTouchEvent', { type, touchPoints: down === undefined ? [] : [{ x, y: y + down }] });
+  await touch('touchStart', 0);
+  for (let down = 20; down <= distance; down += 20) await touch('touchMove', down);
+  await expect.poll(() => view.evaluate((one) => Number(one.dataset['touched'] ?? 0)), { message: 'touches the transcript was given' }).toBeGreaterThan(0);
+  await atRest(page);
+  await touch('touchEnd');
+  await finger.detach();
+}
+
 /** Opens a document beside the chat, which is then half as wide. */
 async function openBeside(page: Page, instance: Instance, storeName: string): Promise<void> {
   const store = await makeStore(instance, storeName);
@@ -276,9 +300,7 @@ test.describe('a reply to a long chat', () => {
     await say(page, 'And the tide?');
     await expect(page.getByText('Noted, at length.')).toHaveCount(2);
     await staysAtTheEnd(page);
-    const box = await (await transcript(page)).evaluate((one) => one.getBoundingClientRect().toJSON() as DOMRect);
-    const finger = await page.context().newCDPSession(page);
-    await finger.send('Input.synthesizeScrollGesture', { x: box.x + box.width / 2, y: box.y + 100, yDistance: 2600, speed: 8000, gestureSourceType: 'touch' });
+    await dragDown(page, 400);
     const now = await lineRead(page);
     const there = await now.at();
     rest.release();
