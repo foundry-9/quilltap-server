@@ -6,6 +6,7 @@ import { DataFeedback } from './data/feedback';
 import { QuickHideState } from './data/quick-hide';
 import { provideQueryClient } from './data/query-client';
 import { provideRealtime } from './data/realtime.service';
+import { FloatingConsole } from './surfaces/brahma/floating-console';
 import { provideNavPanels } from './surfaces/home/nav-panels';
 import { provideDiagrams } from './surfaces/document/diagrams/provide-diagrams';
 import { DocumentPickers } from './surfaces/document/document-pickers';
@@ -22,7 +23,7 @@ import { ChatVisibility } from './surfaces/salon-list/chat-visibility';
 import { HelpTopics } from './ui/help-topic-button';
 import { QuickHide } from './ui/quick-hide';
 import { ToastService } from './ui/toast.service';
-import { DocumentPickerDoor, HelpChatDoor, NewChatDoor, QuickHideDoor } from './workspace/doors';
+import { BrahmaConsoleDoor, DocumentPickerDoor, HelpChatDoor, NewChatDoor, QuickHideDoor } from './workspace/doors';
 import { DocumentInChatDoor } from './workspace/search/open-document-from-search';
 import { provideThemeSettingsOpener } from './workspace/startup-routes';
 import { provideSubsystemBackdropReporter } from './workspace/workspace-backdrop';
@@ -53,6 +54,8 @@ export const appConfig: ApplicationConfig = {
     // Help: the rail's item, and every help button's page (lane L31).
     { provide: HelpChatDoor, useExisting: HelpChat },
     { provide: HelpTopics, useExisting: HelpChat },
+    // The Brahma Console: whether the rail may open it, and its button and floating dialog (lane L26).
+    { provide: BrahmaConsoleDoor, useExisting: FloatingConsole },
     // The image upload dialog's "Generate with AI" opens the quick Generate Image dialog.
     { provide: ImageGenerationDoor, useExisting: ImageGenerationDialogs },
     // Diagram files, and the diagram fences and links of a document, are drawn (lane L8).
