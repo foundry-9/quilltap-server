@@ -12,6 +12,7 @@ import type { Locator } from '@playwright/test';
 
 import { expect, recordedDifference, test } from '../support/harness';
 
+/** Each distance is polled: a page still hydrating or loading a font reports pieces out of place for a moment. */
 /** The pixels from the foot of one piece to the head of the next. */
 async function gap(above: Locator, below: Locator): Promise<number> {
   const [first, second] = [await above.boundingBox(), await below.boundingBox()];
@@ -26,8 +27,8 @@ test.describe('first run', () => {
     const passphrase = randomBytes(18).toString('base64url');
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1, name: 'Welcome to Quilltap' })).toBeVisible();
-    expect(
-      await gap(
+    await expect.poll(() =>
+      gap(
         page.getByText('If set, you will need to enter this passphrase each time Quilltap starts.'),
         page.getByRole('button', { name: 'Set Up without Passphrase' }),
       ),
@@ -45,7 +46,7 @@ test.describe('first run', () => {
     await expect(title).toBeVisible();
     // React's wizard draws its progress between the two; the Angular page has none until lane L25.
     const next = page.getByRole('navigation', { name: 'Wizard progress' }).or(title).first();
-    expect(await gap(page.getByText('Step 3 of 3'), next)).toBe(24);
+    await expect.poll(() => gap(page.getByText('Step 3 of 3'), next)).toBe(24);
   });
 });
 
@@ -53,7 +54,7 @@ test('the specimen gallery title keeps its distance from the words under it', as
   await page.goto('/workspace?open=theme-specimens');
   const title = page.getByRole('heading', { level: 1, name: 'Theme Gallery' });
   await expect(title).toBeVisible();
-  expect(await gap(title, page.getByText('Every hook a theme may dress'))).toBe(4);
+  await expect.poll(() => gap(title, page.getByText('Every hook a theme may dress'))).toBe(4);
 });
 
 test.describe('the glyph editor', () => {
@@ -63,6 +64,6 @@ test.describe('the glyph editor', () => {
     await page.goto('/gallery');
     const field = page.getByRole('combobox', { name: 'Emoji', exact: true });
     await expect(field).toBeVisible();
-    expect(await gap(field, page.getByText('to summon one from the catalogue'))).toBe(4);
+    await expect.poll(() => gap(field, page.getByText('to summon one from the catalogue'))).toBe(4);
   });
 });
