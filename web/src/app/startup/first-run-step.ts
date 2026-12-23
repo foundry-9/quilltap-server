@@ -10,6 +10,8 @@ import { firstRunStepLine, type FirstRunStepNumber } from '@/lib/ui/first-run/fi
 @Component({
   selector: 'qt-first-run-step',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  // A box: the provider step's card spaces its children with space-y-6.
+  host: { class: 'block' },
   template: `<p class="qt-text-small qt-text-muted">{{ line() }}</p>`,
 })
 export class FirstRunStep {

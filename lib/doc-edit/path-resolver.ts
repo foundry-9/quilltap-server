@@ -11,6 +11,7 @@
  * @module doc-edit/path-resolver
  */
 
+import type { DocEditScope } from './doc-edit-scope.types';
 import path from 'path';
 import fs from 'fs/promises';
 import { createServiceLogger } from '@/lib/logging/create-logger';
@@ -116,7 +117,7 @@ export async function resolveMountPointRef(
   return mountPointRef;
 }
 
-export type DocEditScope = 'document_store' | 'project' | 'general';
+export type { DocEditScope };
 
 export interface PathResolutionContext {
   /** Current project ID (from chat context) */

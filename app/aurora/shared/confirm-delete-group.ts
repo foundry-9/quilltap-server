@@ -4,15 +4,15 @@
  */
 
 import { showConfirmation } from '@/lib/alert'
+import { deleteGroupQuestion } from '@/lib/groups/group-page'
 
 export async function confirmAndDeleteGroup(
   groupId: string,
   groups: ReadonlyArray<{ id: string; name: string }>,
   deleteGroup: (id: string) => Promise<boolean>,
 ): Promise<boolean> {
-  const name = groups.find((g) => g.id === groupId)?.name ?? 'this group'
   const confirmed = await showConfirmation({
-    body: `Shall the group "${name}" be dissolved? This cannot be undone.`,
+    body: deleteGroupQuestion(groupId, groups),
     confirmLabel: 'Delete group',
     tone: 'danger',
   })
