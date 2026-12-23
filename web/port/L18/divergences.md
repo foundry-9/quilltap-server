@@ -14,7 +14,7 @@ Each line is one the census prints for L18 (`npx tsx scripts/port-census.ts L18`
 
 Each is a door or an input that does nothing, or draws a plain form, until its lane fills it.
 
-- **Generate with AI** in the image upload dialog: `ImageGenerationDoor` (`surfaces/library/doors.ts`), for L30. The button is not drawn until the door is provided.
+- **Generate with AI** in the image upload dialog: `ImageGenerationDoor` (`surfaces/library/doors.ts`), for L30. Until the door is provided the button says the dialog has not been ported yet.
 - **Diagrams**: `DIAGRAM_FILE_DRAWER` draws a `.mmd` or `.d2` file, and `DOCUMENT_EMBEDS` is given each Markdown document once it is drawn, to draw its diagram fences and diagram links, for L8. Until then a diagram fence is a code block and a diagram link is its label.
 - **`qtap://` links** in a document: `DOCUMENT_EMBEDS`, for L24. Until then a link is an inert mark.
 - **A chat's gallery**, `qt-photo-gallery-modal`: the enlarged picture (`pictureView`, `ChatGalleryImageViewModal`), for L7, and the save dialog (`saveDialog`, `SaveImageDialog`), for L3, are templates the caller hands in.
