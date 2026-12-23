@@ -5,24 +5,9 @@ import { BaseModal } from '@/components/ui/BaseModal'
 import { showSuccessToast, showErrorToast, showInfoToast } from '@/lib/toast'
 import { errorSentence } from '@/lib/api/contract/errors'
 import { getErrorMessage } from '@/lib/error-utils'
+import { countImportedTurns, seatedCharacterNames, type MemoryCreationChat } from '@/lib/ui/import-export/imported-chat'
 
-/** The imported chat the dialog analyses: the fields it reads. */
-export interface MemoryCreationChat {
-  id: string
-  title: string
-  participants: Array<{
-    type: 'CHARACTER'
-    characterId?: string | null
-    connectionProfileId?: string | null
-    character?: { id: string; name: string } | null
-  }>
-  messages: Array<{
-    id: string
-    role: string
-    content: string
-    rawResponse?: { speakerName?: string } | null
-  }>
-}
+export type { MemoryCreationChat }
 
 /**
  * Props for MemoryCreationDialog
@@ -44,22 +29,9 @@ export function MemoryCreationDialog({ chat, onClose }: MemoryCreationDialogProp
   const [creating, setCreating] = useState(false)
 
   // Every character seated in the chat — the analysis covers them all.
-  const characterNames = useMemo(() => {
-    const names = chat.participants
-      .map(p => (p.type === 'CHARACTER' ? p.character?.name?.trim() : undefined))
-      .filter((n): n is string => !!n)
-    return Array.from(new Set(names))
-  }, [chat.participants])
+  const characterNames = useMemo(() => seatedCharacterNames(chat), [chat])
 
-  // Turns, as the server counts them (`listExtractionTurns`): one per USER
-  // message, plus a greeting-only turn when a reply comes before the first.
-  const turnCount = useMemo(() => {
-    const spoken = chat.messages.filter(m => m.role === 'USER' || m.role === 'ASSISTANT')
-    const openers = spoken.filter(m => m.role === 'USER').length
-    const firstOpener = spoken.findIndex(m => m.role === 'USER')
-    const greeting = (firstOpener === -1 ? spoken : spoken.slice(0, firstOpener)).some(m => m.role === 'ASSISTANT')
-    return openers + (greeting ? 1 : 0)
-  }, [chat.messages])
+  const turnCount = useMemo(() => countImportedTurns(chat), [chat])
 
   /**
    * Queue memory analysis jobs
