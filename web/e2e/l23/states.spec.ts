@@ -213,14 +213,15 @@ test('the date and time card on the New Chat form', async ({ page, ui }) => {
   await page.getByRole('link', { name: 'New Chat', exact: true }).click();
   const form = page.getByRole('dialog');
   await form.getByRole('button', { name: 'More options' }).click();
-  const card = form.locator('.qt-bg-card').filter({ has: page.getByRole('heading', { name: 'Date and time' }) }).last();
-  await asRecorded(ui, card, 'date and time: at rest');
-  await card.getByRole('radio', { name: /^Every message/i }).check();
-  await card.getByRole('combobox', { name: 'Timestamp Format' }).selectOption('CUSTOM');
-  await card.getByRole('checkbox', { name: /^Use fictional time/ }).check();
-  await asRecorded(ui, card, 'date and time: a format and an hour of its own');
-  await card.getByRole('radio').last().check();
-  await asRecorded(ui, card, 'date and time: every so many minutes');
+  // The card has no role or hook of its own: it runs from its heading to the line that sums it up.
+  const card = { from: /heading "Date and time"/, to: /Timestamp injection is disabled|Timestamps will be injected/ };
+  await asRecorded(ui, form, 'date and time: at rest', card);
+  await form.getByRole('radio', { name: /^Every message/i }).check();
+  await form.getByRole('combobox', { name: 'Timestamp Format' }).selectOption('CUSTOM');
+  await form.getByRole('checkbox', { name: /^Use fictional time/ }).check();
+  await asRecorded(ui, form, 'date and time: a format and an hour of its own', card);
+  await form.getByRole('radio', { name: /^Every X Minutes/ }).check();
+  await asRecorded(ui, form, 'date and time: every so many minutes', card);
 });
 
 test('empty lists, and a list that fails to load', async ({ page, ui }) => {

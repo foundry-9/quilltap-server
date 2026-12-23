@@ -30,10 +30,22 @@ const STAND_INS: readonly (readonly [RegExp, string])[] = [
   [/\d{1,2}\/\d{1,2}\/\d{4}(, \d{1,2}:\d{2}(:\d{2})?\s[AP]M)?/g, '<date>'],
 ];
 
-async function outline(target: Locator): Promise<string[]> {
+/** A piece of an outline, from the first line that matches to the next one that does, for a piece no role or hook names. */
+export interface Slice {
+  from: RegExp;
+  to: RegExp;
+}
+
+async function outline(target: Locator, slice?: Slice): Promise<string[]> {
   let text = await target.ariaSnapshot();
   for (const [pattern, stand] of STAND_INS) text = text.replace(pattern, stand);
-  return text.split('\n').filter((line) => !LEFT_OUT.some((pattern) => pattern.test(line)));
+  const lines = text.split('\n').filter((line) => !LEFT_OUT.some((pattern) => pattern.test(line)));
+  if (!slice) return lines;
+  const start = lines.findIndex((line) => slice.from.test(line));
+  const end = lines.findIndex((line, index) => index > start && slice.to.test(line));
+  if (start < 0 || end < 0) return [];
+  const depth = lines[start]!.search(/\S/);
+  return lines.slice(start, end + 1).map((line) => line.slice(depth));
 }
 
 function read(): Record<string, string[]> {
@@ -41,13 +53,13 @@ function read(): Record<string, string[]> {
 }
 
 /** Hold `target` to what React showed under `name`; on React, with `L23_RECORD=1`, take the record instead. */
-export async function asRecorded(ui: Ui, target: Locator, name: string): Promise<void> {
+export async function asRecorded(ui: Ui, target: Locator, name: string, slice?: Slice): Promise<void> {
   if (RECORDING && ui === 'react') {
     // Two readings alike, and neither a "Loading…": the card is as it will stay.
-    let last = await outline(target);
+    let last = await outline(target, slice);
     await expect
       .poll(async () => {
-        const now = await outline(target);
+        const now = await outline(target, slice);
         const still = JSON.stringify(now) === JSON.stringify(last);
         last = now;
         return still && !/(Loading|Consulting|Opening)\b.*(…|\.\.\.)/.test(last.join('\n'));
@@ -59,7 +71,7 @@ export async function asRecorded(ui: Ui, target: Locator, name: string): Promise
   } else {
     const wanted = read()[name];
     if (!wanted) throw new Error(`No record of "${name}": take one with L23_RECORD=1 on the react project`);
-    await expect.poll(() => outline(target), { message: name, timeout: 10_000 }).toEqual(wanted);
+    await expect.poll(() => outline(target, slice), { message: name, timeout: 10_000 }).toEqual(wanted);
   }
   // A picture of each, for a person to compare: L23_SHOTS=<folder>.
   const shots = process.env.L23_SHOTS;
