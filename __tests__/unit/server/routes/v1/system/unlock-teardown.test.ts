@@ -34,6 +34,9 @@ import {
   suspendProcessor,
 } from '@/lib/background-jobs';
 import { startupState } from '@/lib/startup/startup-state';
+import { discardTemporaryArchives } from '@/lib/backup/temporary-storage';
+import { ptyManager } from '@/lib/terminal/pty-manager';
+import { allowRunsAfterUnlock, runStoppable } from '@/lib/process/stoppable-runs';
 import { runServerStartup } from '@/lib/startup/run-phases';
 
 jest.mock('@/lib/logger', () => {
@@ -53,6 +56,10 @@ jest.mock('@/lib/background-jobs', () => ({
   resumeProcessor: jest.fn(),
   suspendIntervalSchedulers: jest.fn(async () => undefined),
   resumeIntervalSchedulers: jest.fn(),
+}));
+jest.mock('@/lib/backup/temporary-storage', () => ({ discardTemporaryArchives: jest.fn(async () => undefined) }));
+jest.mock('@/lib/terminal/pty-manager', () => ({
+  ptyManager: { suspend: jest.fn(async () => undefined), resume: jest.fn() },
 }));
 jest.mock('@/lib/database/backends/sqlite/client', () => ({
   closeSQLiteClient: jest.fn(),
@@ -120,6 +127,7 @@ function postRequest(action: string, body: Record<string, unknown> = {}) {
 describe('bug 64 — unlock route teardown wiring', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    allowRunsAfterUnlock();
     process.env.ENCRYPTION_MASTER_PEPPER = 'dGVzdC1wZXBwZXItMzItYnl0ZXMtZm9yLXRlc3Rpbmch';
     jest.mocked(setupDbKey).mockReturnValue({ pepper: 'test-pepper-base64' } as never);
     jest.mocked(getDbKeyState).mockReturnValue('resolved' as never);
@@ -240,6 +248,92 @@ describe('bug 64 — unlock route teardown wiring', () => {
       expect(order(suspendDatabase)).toBeLessThan(order(lockDbKey));
     });
 
+    it('ends the terminals, and waits for them, before anything else is closed', async () => {
+      let terminalsGone!: () => void;
+      jest.mocked(ptyManager.suspend).mockReturnValueOnce(new Promise<void>(resolve => { terminalsGone = resolve; }));
+
+      const locking = POST(postRequest('lock'));
+      await new Promise(resolve => setImmediate(resolve));
+      expect(ptyManager.suspend).toHaveBeenCalledTimes(1);
+      expect(suspendProcessor).not.toHaveBeenCalled();
+      expect(suspendDatabase).not.toHaveBeenCalled();
+
+      terminalsGone();
+      expect((await locking).status).toBe(200);
+      expect(suspendDatabase).toHaveBeenCalled();
+    });
+
+    it('stops the runs in progress, waits for them to save, and begins none until the unlock', async () => {
+      let saved!: () => void;
+      const run = runStoppable('reply', async (signal) => {
+        await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve()));
+        await new Promise<void>(resolve => { saved = resolve; });
+      });
+
+      const locking = POST(postRequest('lock'));
+      await new Promise(resolve => setImmediate(resolve));
+      expect(suspendProcessor).not.toHaveBeenCalled();
+      expect(suspendDatabase).not.toHaveBeenCalled();
+
+      expect(discardTemporaryArchives).not.toHaveBeenCalled();
+      saved();
+      await run;
+      expect((await locking).status).toBe(200);
+      // Once nothing uses them: the backups and uploads waiting on disk.
+      expect(discardTemporaryArchives).toHaveBeenCalledTimes(1);
+      expect(suspendDatabase).toHaveBeenCalled();
+      await expect(runStoppable('late', async () => 'ran')).rejects.toThrow('locked');
+
+      await POST(postRequest('unlock', { passphrase: 'hunter2hunter2' }));
+      await expect(runStoppable('after', async () => 'ran')).resolves.toBe('ran');
+    });
+
+    describe('while something must finish', () => {
+      const openRestore = () => {
+        let finish!: () => void;
+        const run = runStoppable('restore', () => new Promise<void>(resolve => { finish = resolve; }), { mustFinish: 'a backup is being restored' });
+        return { run, finish: () => finish() };
+      };
+
+      it('refuses a lock asked for by hand with a sentence, and leaves everything running', async () => {
+        const { run, finish } = openRestore();
+        const res = await POST(postRequest('lock'));
+        expect(res.status).toBe(409);
+        expect(await res.json()).toEqual({
+          error: 'Quilltap cannot lock yet because a backup is being restored. Try again when it has finished.',
+          code: 'LOCK_MUST_WAIT',
+        });
+        expect(ptyManager.suspend).not.toHaveBeenCalled();
+        expect(suspendDatabase).not.toHaveBeenCalled();
+        expect(lockDbKey).not.toHaveBeenCalled();
+        finish();
+        await run;
+      });
+
+      it('has an auto-lock wait, holding nothing up, and lock the moment it ends', async () => {
+        const { run, finish } = openRestore();
+        const locking = POST(postRequest('lock', { auto: true }));
+        await new Promise(resolve => setImmediate(resolve));
+        expect(ptyManager.suspend).not.toHaveBeenCalled();
+        // The turn is free: a lock by hand is answered at once.
+        expect((await POST(postRequest('lock'))).status).toBe(409);
+
+        finish();
+        await run;
+        expect((await locking).status).toBe(200);
+        expect(lockDbKey).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('still locks when the terminals could not be ended cleanly', async () => {
+      jest.mocked(ptyManager.suspend).mockRejectedValueOnce(new Error('no'));
+
+      const res = await POST(postRequest('lock'));
+
+      expect(res.status).toBe(200);
+      expect(lockDbKey).toHaveBeenCalled();
+    });
+
     it('waits for the job child to be gone before it closes the databases', async () => {
       let childGone!: () => void;
       jest.mocked(suspendProcessor).mockReturnValue(new Promise<void>(resolve => { childGone = resolve; }));
@@ -352,13 +446,51 @@ describe('bug 64 — unlock route teardown wiring', () => {
       expect(order(lockDbKey)).toBeLessThan(order(resumeProcessor));
     });
 
-    it('keeps the job processor held when the databases could not be reopened', async () => {
+    it('has a lock asked for mid-unlock wait its turn, so it ends with its holds in force', async () => {
+      // `unlockDbKey` resolves the key before the databases are back, so a
+      // second tab's lock could begin there and lose its holds to this unlock.
+      let reopened!: () => void;
+      jest.mocked(resumeDatabase).mockReturnValue(new Promise(resolve => { reopened = () => resolve({} as never); }) as never);
+
+      const unlocking = POST(postRequest('unlock', { passphrase: 'hunter2hunter2' }));
+      await new Promise(resolve => setImmediate(resolve));
+      const locking = POST(postRequest('lock', { auto: true }));
+      await new Promise(resolve => setImmediate(resolve));
+      expect(ptyManager.suspend).not.toHaveBeenCalled();
+
+      reopened();
+      expect((await unlocking).status).toBe(200);
+      expect((await locking).status).toBe(200);
+      const order = (fn: unknown) => jest.mocked(fn as jest.Mock).mock.invocationCallOrder[0];
+      expect(order(ptyManager.resume)).toBeLessThan(order(ptyManager.suspend));
+      expect(order(resumeProcessor)).toBeLessThan(order(suspendProcessor));
+      await expect(runStoppable('late', async () => 'ran')).rejects.toThrow('locked');
+    });
+
+    it('holds a lock off while the deferred start-up runs', async () => {
+      jest.mocked(startupState.getPhase).mockReturnValue('locked' as never);
+      jest.mocked(resumeDatabase).mockResolvedValue(null as never);
+      let started!: () => void;
+      jest.mocked(runServerStartup).mockReturnValueOnce(new Promise(resolve => { started = () => resolve({} as never); }));
+      expect((await POST(postRequest('unlock', { passphrase: 'hunter2hunter2' }))).status).toBe(200);
+
+      const refused = await POST(postRequest('lock'));
+      expect(refused.status).toBe(409);
+      expect((await refused.json()).error).toContain('Quilltap is still starting up');
+      while (!started) await new Promise(resolve => setImmediate(resolve));
+      started();
+      await new Promise(resolve => setImmediate(resolve));
+      expect((await POST(postRequest('lock'))).status).toBe(200);
+    });
+
+    it('keeps the job processor and the terminals held when the databases could not be reopened', async () => {
       jest.mocked(resumeDatabase).mockRejectedValue(new Error('nope') as never);
 
       const res = await POST(postRequest('unlock', { passphrase: 'hunter2hunter2' }));
 
       expect(res.status).toBe(500);
       expect(resumeProcessor).not.toHaveBeenCalled();
+      expect(ptyManager.resume).not.toHaveBeenCalled();
     });
 
     describe('start-up (#422)', () => {

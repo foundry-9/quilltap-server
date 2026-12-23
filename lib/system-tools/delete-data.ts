@@ -12,6 +12,7 @@ import { serverError, successResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { deleteAllUserData, previewDeleteAllUserData } from '@/lib/backup/restore-service';
 import { toError } from '@/lib/error-utils';
+import { runStoppable } from '@/lib/process/stoppable-runs';
 
 const DELETE_CONFIRMATION = 'DELETE_ALL_MY_DATA';
 
@@ -44,7 +45,11 @@ export async function handleDeleteData(req: Request, context: RequestContext) {
       keepArchivedCharacterBundles,
     });
 
-    const summary = await deleteAllUserData({ keepArchivedCharacterBundles });
+    const summary = await runStoppable(
+      'delete-data',
+      () => deleteAllUserData({ keepArchivedCharacterBundles }),
+      { mustFinish: 'all data is being deleted' },
+    );
 
     logger.info('[System Tools v1] Complete data deletion finished', { userId: user.id, summary });
 

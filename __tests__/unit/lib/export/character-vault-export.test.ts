@@ -19,6 +19,10 @@ jest.mock('@/lib/repositories/factory', () => ({
 
 jest.mock('@/lib/logger', () => ({
   logger: {
+    debug: jest.fn(),
+    info: jest.fn(),
+    warn: jest.fn(),
+    error: jest.fn(),
     child: jest.fn().mockReturnValue({
       debug: jest.fn(),
       info: jest.fn(),

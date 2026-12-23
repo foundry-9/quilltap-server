@@ -9,32 +9,8 @@ import type { AvailableTool } from '@/lib/api/contract/responses/tools'
 /** One tool as `GET /api/v1/tools` answers it; declared in the API contract. */
 export type { AvailableTool }
 
-/**
- * Hierarchical structure for displaying tool groups
- */
-export interface ToolGroup {
-  id: string
-  displayName: string
-  type: 'built-in' | 'plugin'
-  pluginName?: string
-  subgroups: ToolSubgroup[]
-  tools: AvailableTool[] // Tools without subgroup (direct children)
-}
-
-/**
- * Subgroup within a tool group (e.g., MCP server tools)
- */
-export interface ToolSubgroup {
-  id: string
-  displayName: string
-  pluginName: string
-  tools: AvailableTool[]
-}
-
-/**
- * Checkbox state for tri-state checkboxes
- */
-export type CheckState = 'checked' | 'unchecked' | 'indeterminate'
+// Moved to `lib/ui/tool-settings.ts`, which the Angular dialogs share (5.0 port).
+export type { CheckState, ToolGroup, ToolSubgroup } from '@/lib/ui/tool-settings'
 
 /**
  * Props for the shared ToolSettingsContent component

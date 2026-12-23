@@ -1,7 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal, signal } from '@angular/core';
 
 import { apiErrorMessage } from '@/lib/query/fetcher';
-import { postChatAction } from '@/lib/ui/salon/chat-actions';
 import type { Participant } from '@/lib/ui/salon/types';
 
 import { Icon } from '../../ui/icon';
@@ -146,8 +145,7 @@ export class BulkReplaceDialog {
     if (!source || !target) return;
     this.working.set(true);
     try {
-      const { messagesUpdated, memoriesDeleted } = await postChatAction<{ messagesUpdated: number; memoriesDeleted: number }>(
-        this.session.chatId(),
+      const { messagesUpdated, memoriesDeleted } = await this.session.change<{ messagesUpdated: number; memoriesDeleted: number }>(
         'bulk-reattribute',
         { sourceParticipantId: source === UNASSIGNED ? null : source, targetParticipantId: target.id, roleFilter: this.role() },
       );

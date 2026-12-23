@@ -17,7 +17,7 @@ import { GlyphEditor, type GlyphEditorChange } from '../../../ui/glyph-editor';
 import { Icon } from '../../../ui/icon';
 import { MarkdownField } from '../../../ui/markdown-field';
 import { PromptFieldLabel } from '../../../ui/prompt-field-label';
-import { NotPortedNotice } from '../../../workspace/doors';
+import { StateEditor } from '../../salon-tools/state-editor';
 import { injectGroupDetail } from './group-detail-data';
 import { GroupLinkedStoresCard } from './group-linked-stores-card';
 import { GroupMembersCard } from './group-members-card';
@@ -34,13 +34,12 @@ let nextGroupDetailId = 0;
  * one to the next.
  *
  * One piece of the page is another lane's and is not drawn yet
- * (`web/port/L10/divergences.md`): the History card (L7). The Group State
- * button says its editor (L6) is not ported.
+ * (`web/port/L10/divergences.md`): the History card (L7).
  */
 @Component({
   selector: 'qt-group-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [GlyphEditor, GroupLinkedStoresCard, GroupMembersCard, GroupScenariosCard, Icon, MarkdownField, PromptFieldLabel],
+  imports: [GlyphEditor, GroupLinkedStoresCard, GroupMembersCard, GroupScenariosCard, Icon, MarkdownField, PromptFieldLabel, StateEditor],
   host: { class: 'contents' },
   template: `
     @if (detail.loading()) {
@@ -154,7 +153,7 @@ let nextGroupDetailId = 0;
             <button
               type="button"
               class="qt-button qt-button-secondary inline-flex items-center rounded-lg px-6 py-2 font-semibold qt-shadow-sm"
-              (click)="notPorted.say('The state editor')"
+              (click)="editingState.set(true)"
             >
               Group State
             </button>
@@ -180,6 +179,9 @@ let nextGroupDetailId = 0;
           <qt-group-scenarios-card class="mt-6" [groupId]="groupId()" [(expanded)]="scenariosExpanded" />
         </div>
       </div>
+      @if (editingState()) {
+        <qt-state-editor entityType="group" [entityId]="groupId()" [entityName]="detail.group()?.name" (closed)="editingState.set(false)" />
+      }
     }
   `,
 })
@@ -190,7 +192,7 @@ export class GroupDetail {
 
   protected readonly id = `qt-group-detail-${++nextGroupDetailId}`;
   protected readonly instructionsHint = PROMPT_FIELD_HINTS.groupInstructions;
-  protected readonly notPorted = inject(NotPortedNotice);
+  protected readonly editingState = signal(false);
   protected readonly detail = injectGroupDetail(this.groupId);
   protected readonly members = injectGroupMembers(this.groupId);
   protected readonly stores = injectOwnerStoreLinks<DocumentStore>('group', this.groupId);

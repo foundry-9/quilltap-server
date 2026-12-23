@@ -474,7 +474,7 @@ export class SalonSession {
 
   async overrideDangerFlag(messageId: string): Promise<void> {
     try {
-      await apiFetch(`/api/v1/chats/${this.chatId()}/messages/${messageId}?action=override-danger-flag`, { method: 'POST' });
+      await this.data.changing(apiFetch(`/api/v1/chats/${this.chatId()}/messages/${messageId}?action=override-danger-flag`, { method: 'POST' }));
       await this.data.fetchChat();
     } catch (err) {
       if (!(err instanceof ApiFetchError)) console.error('Failed to override danger flag', err);

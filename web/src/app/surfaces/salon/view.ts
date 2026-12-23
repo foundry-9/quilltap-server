@@ -197,7 +197,7 @@ export class SalonView {
       element: () => this.transcript()?.element() ?? null,
       scrollToMessage: (messageId) => this.transcript()?.scrollToMessage(messageId) ?? false,
     });
-    this.terminal.connect({ chatId: () => chatId, chat: session.chat, fetchChat: () => session.data.fetchChat() });
+    this.terminal.connect({ chatId: () => chatId, chat: session.chat, fetchChat: () => session.data.fetchChat(), changing: (write) => session.data.changing(write) });
 
     tabTitle(() => {
       const chat = session.chat();

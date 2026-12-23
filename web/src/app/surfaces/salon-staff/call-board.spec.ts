@@ -20,7 +20,7 @@ import { CallBoardCell, CallBoardHeader } from './call-board';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [CallBoardCell, CallBoardHeader],
   template: `<qt-call-board-header />@for (item of session.renderItems(); track item.id) { <qt-call-board-cell [item]="item" /> }`,
-  providers: [...SALON_PROVIDERS, AutoScroll, MessageReveal],
+  providers: [...SALON_PROVIDERS, AutoScroll, MessageReveal, { provide: SALON_LOADERS, useValue: SALON_PIECES }],
 })
 class BoardedSalon {
   readonly session = connectSession();
@@ -115,6 +115,14 @@ describe('the Call Board', () => {
     expect(header('n-1').getAttribute('aria-expanded')).toBe('false');
     button(element, 'Collapse this message').click();
     await until(() => expect(header('n-2').getAttribute('aria-expanded')).toBe('false'));
+  });
+
+  it('draws an operator’s run of a tool as its card, not as the JSON it is kept in', async () => {
+    const run = message('t-1', 'TOOL', JSON.stringify({ tool: 'rng', success: true, initiatedBy: 'user', operatorName: 'Ada Thimble', private: true, result: 'Rolled a 4.' }), { participantId: null, systemSender: 'prospero', systemKind: 'tool-run' } as Partial<Message>);
+    const { header, element, until } = await open([run, message('m-1', 'ASSISTANT', 'Tea?')]);
+    header('t-1').click();
+    await until(() => expect(element.querySelector('[role="region"] .qt-chat-tool-call')?.textContent).toContain('Success'));
+    expect(element.querySelector('[role="region"]')!.textContent).not.toContain('initiatedBy');
   });
 
   it('closes a notice that has been deleted', async () => {

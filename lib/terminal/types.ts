@@ -50,6 +50,11 @@ export interface PtySession {
   arielIdleTimer: NodeJS.Timeout | null;
   /** Max-age cap: fires `ARIEL_FLUSH_MAX_AGE_MS` after the buffer started, regardless of activity. */
   arielMaxAgeTimer: NodeJS.Timeout | null;
+  /**
+   * Settles once the shell has exited and what its exit leaves behind (the
+   * last summary, the stored exit state, Ariel's announcement) is written.
+   */
+  closed: Promise<void>;
   /** Removes per-session shell-init artifacts (bash rcfile / zsh ZDOTDIR). Called on exit. */
   cleanupInit?: (() => void) | null;
 }

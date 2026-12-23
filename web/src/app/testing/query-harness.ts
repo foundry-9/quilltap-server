@@ -60,7 +60,9 @@ export function routedFetch(routes: Record<string, RouteAnswer>) {
     requests.push(request);
     const route = routes[`${method} ${url}`];
     if (route === undefined) return jsonResponse({ error: `No route for ${method} ${url}` }, 404);
-    const answer = typeof route === 'function' ? (route as (r: RecordedRequest) => unknown)(request) : route;
+    const given = typeof route === 'function' ? (route as (r: RecordedRequest) => unknown)(request) : route;
+    // A promised answer is held until it settles; any other is given at once.
+    const answer = given instanceof Promise ? ((await given) as unknown) : given;
     return answer instanceof Response ? answer.clone() : jsonResponse(answer);
   };
   return { fetchImpl, requests };

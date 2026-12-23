@@ -319,9 +319,9 @@ const ACCEPTED_FILES =
             }
           </button>
         </qt-tooltip>
-        <div class="qt-composer-gutter-rng"><qt-salon-slot piece="dice" [with]="{ disabled: shut() }" /></div>
+        <div class="qt-composer-gutter-rng"><qt-salon-slot piece="dice" [with]="{ disabled: shut(), chosen }" /></div>
         @if (slash.context.customToolsAvailable) {
-          <qt-salon-slot piece="custom-tools-button" [with]="{ disabled: shut() }" />
+          <qt-salon-slot piece="custom-tools-button" [with]="{ disabled: shut(), chosen }" />
         }
         <qt-tooltip content="Inform the cast">
           <button type="button" class="qt-composer-gutter-button" aria-label="Inform the cast" [disabled]="shut()" (click)="chosen(); dialogs.open('inform')">

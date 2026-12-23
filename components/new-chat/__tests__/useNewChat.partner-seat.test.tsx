@@ -139,6 +139,32 @@ describe('useNewChat — the default partner on a seeded form (#466)', () => {
     ])
   })
 
+  it('offers no roster to pick from until a stale cached one has been re-read', async () => {
+    // Picked and ticked during the re-read, this character read as the
+    // operator's choice of seat, and their own character never joined.
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity, staleTime: 0 } },
+    })
+    queryClient.setQueryData(queryKeys.characters.list(), { characters: [heroWith(null), PERSONA] })
+    queryClient.setQueryData(queryKeys.connectionProfiles.all, { profiles: [{ id: PROFILE_ID, name: 'P' }] })
+    roster = [heroWith(null), PERSONA]
+    rosterDelayMs = 150
+    const { wrapper } = createQueryWrapper(queryClient)
+    const { result } = renderHook(() => useNewChat({}), { wrapper })
+    expect(result.current.characters).toHaveLength(2)
+    expect(result.current.loading).toBe(true)
+
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.castSeeded).toBe(true)
+    act(() => {
+      result.current.setSelectedCharacters([
+        { character: heroWith(null), connectionProfileId: PROFILE_ID, controlledBy: 'llm' },
+      ])
+    })
+    act(() => result.current.setSeatPlayed(HERO_ID, true))
+    expect(seats(result)).toEqual([[HERO_ID, 'user'], [PERSONA_ID, 'user']])
+  })
+
   it('leaves a chair the operator cleared by hand empty through a roster refresh', async () => {
     roster = [heroWith(PERSONA_ID), PERSONA]
     const { result, queryClient } = await renderLoaded({ initialCharacterId: HERO_ID })

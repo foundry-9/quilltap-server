@@ -84,7 +84,7 @@ export class AutoScroll {
         height = container.clientHeight;
         const hidden = height === 0;
         if (hidden === (was === 0)) {
-          if (height < was && untracked(this.atBottom)) container.scrollTop += was - height;
+          if (height < was && !this.pressed && untracked(this.atBottom)) container.scrollTop += was - height;
           return;
         }
         if (hidden) {

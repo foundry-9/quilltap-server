@@ -42,6 +42,9 @@ export class SalonChatData {
   private changes = 0;
   /** A read has come back while a change was being written, and only its transcript was shown. */
   private fieldsOwed = false;
+  /** Reads of the chat, numbered as they set out, and the last whose fields were shown: an older one that comes late brings none. */
+  private reads = 0;
+  private shown = 0;
 
   /** Ties the data to its chat and its realtime topics. Called once, in an injection context. */
   connect(chatId: string): void {
@@ -77,12 +80,17 @@ export class SalonChatData {
     try {
       let chat: Chat;
       let changes: number;
+      let read: number;
       do {
+        read = ++this.reads;
         changes = this.changes;
         chat = await readSalonChat(this.chatId);
       } while (changes !== this.changes && this.writes.size === 0);
       this.fieldsOwed = this.writes.size > 0 && this.chat() !== null;
-      if (!this.fieldsOwed) this.chat.set(chat);
+      if (!this.fieldsOwed && read > this.shown) {
+        this.shown = read;
+        this.chat.set(chat);
+      }
       this.lastReadOk = true;
       this.error.set(null);
       // The transcript may be older than the one on screen, when a hinted read

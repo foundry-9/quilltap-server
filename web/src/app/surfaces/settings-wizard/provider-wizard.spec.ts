@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 
-import { clearBody } from '../../testing/dom';
+import { clearBody, settle } from '../../testing/dom';
 import { button, EMPTY_CONFIG, maybeButton, mountWizard } from './spec-kit';
 import { ProviderWizard } from './provider-wizard';
 
@@ -108,6 +108,30 @@ describe('ProviderWizard', () => {
     await press('Next');
     await says('Embeddings Skipped');
     await says('Widgetworks — widget-large');
+  });
+
+  it.each([
+    ['lands', () => Response.json({ profiles: [] })],
+    ['cannot be read', () => Promise.reject(new Error('No answer'))],
+  ])('in Settings, offers no provider until the existing setup %s, so none is unticked by it', async (_how, answer) => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const { element, fixture, press, says } = mountWizard(SettingsHost, {
+      routes: { ...EMPTY_CONFIG, 'GET /api/v1/embedding-profiles': () => held.then(answer) },
+    });
+    // Long enough for the provider list to land.
+    for (let i = 0; i < 5; i++) await settle(fixture);
+    expect(maybeButton(element, 'Widgetworks')).toBeUndefined();
+    await says('Loading available providers...');
+    expect(button(element, 'Back').disabled).toBe(false);
+
+    release();
+    await says('Widgetworks');
+    await press('Widgetworks');
+    expect(button(element, 'Widgetworks').getAttribute('aria-pressed')).toBe('true');
+    expect(button(element, 'Next').disabled).toBe(false);
+    quiet.mockRestore();
   });
 
   it('in Settings, Back on the first step leaves', async () => {

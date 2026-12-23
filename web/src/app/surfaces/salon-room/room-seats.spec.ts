@@ -143,6 +143,25 @@ it('a write that never answers holds up no read: the transcript comes, and the f
   expect(session.isPaused()).toBe(false);
 });
 
+it('an older read that comes late does not put back what a newer one brought', async () => {
+  const { session, server } = await open();
+  const before = server.chat;
+  let release = (): void => {};
+  let reads = 0;
+  server.answers['GET /api/v1/chats/chat-1'] = async () => {
+    reads += 1;
+    if (reads > 1) return { chat: { ...before, title: 'Supper' } };
+    await new Promise<void>((resolve) => (release = resolve));
+    return { chat: before };
+  };
+  const late = session.data.fetchChat();
+  await vi.waitFor(() => expect(reads).toBe(1));
+  await session.data.fetchChat();
+  release();
+  await late;
+  expect(session.chat()?.title).toBe('Supper');
+});
+
 it('a seat’s own edit is not undone by a read that overlaps it', async () => {
   const removed = { ...PERCIVAL, status: 'silent' };
   const { session, server, host } = await open({ [act('update-participant')]: {} });

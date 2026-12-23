@@ -39,6 +39,8 @@ export interface DocumentModeChat {
 }
 
 export interface ChatDocumentsSource {
+  /** Told of each write of the chat's row, so that a read which overlaps it does not undo it. */
+  changing?: <T>(write: Promise<T>) => Promise<T>;
   chatId: () => string;
   /** The chat as last read, or null until it is. */
   chat: () => DocumentModeChat | null;
@@ -346,7 +348,8 @@ export class ChatDocuments {
 
   private async persistMode(documentMode: DocumentMode): Promise<void> {
     try {
-      await persistChatDocumentState(this.chatId(), { documentMode });
+      const write = persistChatDocumentState(this.chatId(), { documentMode });
+      await (this.source?.changing?.(write) ?? write);
     } catch (error) {
       console.error('[DocumentMode] Failed to persist chat document state', { error: getErrorMessage(error) });
     }

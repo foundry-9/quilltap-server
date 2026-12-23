@@ -359,7 +359,7 @@ export class ChatScenarioControl {
     const chatId = this.session.chatId();
     this.saving.set(true);
     try {
-      const answer = await postChatAction<{ message?: string }>(chatId, 'scenario', payload);
+      const answer = await this.session.change<{ message?: string }>('scenario', payload);
       this.toasts.success(answer?.message || 'Scenario updated');
       // What was saved is what the chat now says; the picker reads it from there.
       this.draft.set(null);

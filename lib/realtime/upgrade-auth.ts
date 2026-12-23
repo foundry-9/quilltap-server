@@ -94,6 +94,11 @@ export async function authenticateUpgrade(req: IncomingMessage): Promise<Upgrade
       log.warn('Rejecting WebSocket upgrade — no session', { url: req.url });
       return { ok: false, reason: 'no session' };
     }
+    // A lock can finish while the session is being looked up.
+    if (startupState.isLockedMode()) {
+      log.debug('Rejecting WebSocket upgrade — instance locked during the check', { url: req.url });
+      return { ok: false, reason: 'instance is locked' };
+    }
     log.debug('WebSocket upgrade authenticated', { url: req.url, userId: session.user.id });
     return { ok: true, userId: session.user.id };
   } catch (err) {

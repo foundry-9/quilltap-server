@@ -5,7 +5,7 @@
  */
 
 import { expect, test } from '../support/harness';
-import { PLAYED, THIRD, VOICED, card, composer, drawer, kept, line, makeChat, makeRoom, openChat, openDrawer, openSection, speak } from './support';
+import { card, composer, drawer, kept, latch, line, makeChat, makeRoom, mode, openChat, openDrawer, openSection, PLAYED, say, speak, THIRD, VOICED } from './support';
 
 const OPENING = 'The kettle is on.';
 
@@ -92,6 +92,34 @@ test('the drawer keeps the chat’s settings, and says where an inherited one co
   await openSection(page, 'Organize');
   const [file] = await Promise.all([page.waitForEvent('download'), drawer(page).getByRole('button', { name: 'Export Markdown' }).click()]);
   expect(file.suggestedFilename()).toMatch(/House.Rules.*\.md$/i);
+});
+
+test('what a person sets holds against a slower read of the chat', async ({ page, instance, provider }) => {
+  const chatId = await makeChat(instance, 'Slow Post');
+  speak(provider, OPENING, 'Quite so.');
+  await openChat(page, chatId, OPENING);
+  await openDrawer(page);
+  await page.waitForLoadState('networkidle');
+  // The server answers at once, and the answer is a long time on the way.
+  const held = latch();
+  let holding = false;
+  await page.route((url) => url.pathname === `/api/v1/chats/${chatId}` && !url.search, async (route) => {
+    if (route.request().method() !== 'GET' || holding) return route.continue();
+    holding = true;
+    const response = await route.fetch();
+    await held.settled;
+    await route.fulfill({ response });
+  });
+  await say(page, 'Any letters?');
+  await expect(line(page, 'Quite so.')).toBeVisible();
+  await expect.poll(() => holding).toBe(true);
+  await page.getByRole('button', { name: 'Switch to composition mode', exact: true }).click();
+  await mode(page, 'Manual').click();
+  await expect.poll(async () => { const chat = await kept(instance, chatId); return [chat.documentEditingMode, chat.isPaused]; }).toEqual([true, true]);
+  held.release();
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByRole('button', { name: /^Bold/ })).toBeVisible();
+  await expect(mode(page, 'Manual')).toBeChecked();
 });
 
 test('the drawer is made wider, and stays so', async ({ page, instance, provider }) => {

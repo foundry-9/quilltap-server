@@ -23,6 +23,8 @@ export interface TerminalModeChat {
 }
 
 export interface TerminalModeSource {
+  /** Told of each write of the chat's row, so that a read which overlaps it does not undo it. */
+  changing?: <T>(write: Promise<T>) => Promise<T>;
   chatId: () => string;
   /** The chat as last read, or null until it is. */
   chat: () => TerminalModeChat | null;
@@ -213,7 +215,8 @@ export class TerminalMode {
   private async persist(updates: Parameters<typeof persistChatTerminalState>[1]): Promise<void> {
     const chatId = this.chatId();
     try {
-      await persistChatTerminalState(chatId, updates);
+      const write = persistChatTerminalState(chatId, updates);
+      await (this.source?.changing?.(write) ?? write);
     } catch (error) {
       console.error('[TerminalMode] Failed to persist chat terminal state', { chatId, error: getErrorMessage(error) });
     }
