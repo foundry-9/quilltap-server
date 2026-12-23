@@ -27,6 +27,8 @@ import { ChoiceField } from '@/components/chat/run-tool/ChoiceField'
 import {
   fieldKindOf,
   humanizeKey,
+  innerPaths,
+  innerRecord,
   isEmptyValue,
   isObjectValid,
   normalizeProperty,
@@ -216,24 +218,6 @@ interface ControlProps {
   pending?: ReadonlySet<string>
   labels?: Readonly<Record<string, string>>
   nested: boolean
-}
-
-/** A `choices`-keyed record's entries for an array's rows or a group's fields, re-keyed by the inner field name. */
-function innerRecord<T>(fields: readonly string[], pathOf: (field: string) => string, record?: Readonly<Record<string, T>>): Record<string, T> | undefined {
-  if (!record) return undefined
-  const out: Record<string, T> = {}
-  for (const field of fields) {
-    const found = record[pathOf(field)]
-    if (found !== undefined) out[field] = found
-  }
-  return Object.keys(out).length > 0 ? out : undefined
-}
-
-/** The `choices` (or pending paths) of an array's rows or a group's fields, re-keyed by the inner field name. */
-function innerPaths(fields: readonly string[], pathOf: (field: string) => string, pending?: ReadonlySet<string>): ReadonlySet<string> | undefined {
-  if (!pending || pending.size === 0) return undefined
-  const inner = fields.filter((field) => pending.has(pathOf(field)))
-  return inner.length > 0 ? new Set(inner) : undefined
 }
 
 function Control({ id, label, path, prop, required, value, onChange, choices, pending, labels, nested }: ControlProps) {

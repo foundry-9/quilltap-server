@@ -14,11 +14,7 @@
 import { useCallback, useMemo } from 'react'
 import { useDraft } from '@/lib/hooks/use-draft'
 import { currentToolNames } from '@/lib/tools/former-names'
-
-/** A list as a stable, comparable value (order and duplicates do not matter). */
-function sortedUnique(values: Iterable<string>): string[] {
-  return Array.from(new Set(values)).sort()
-}
+import { sortedUnique } from '@/lib/ui/tool-settings'
 
 export interface ToolSettingsDraft {
   disabledTools: Set<string>
