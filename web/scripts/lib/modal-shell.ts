@@ -39,6 +39,8 @@ export const OVERLAY_ALLOWLIST = new Map<string, string>([
     'web/src/app/startup/version-guard-gate.ts',
     'a blocked state of the whole window, not a dialog: this Quilltap is older than the database, there is nothing to dismiss and nothing behind it to return to (React allowlists its twin for the same reason)',
   ],
+  ['web/src/app/surfaces/library/full-screen-image-viewer.ts', 'the picture viewer: window-wide by decision, a different shell (React allowlists its twin)'],
+  ['web/src/app/surfaces/library/image-detail-modal.ts', 'the picture detail viewer: window-wide by decision, a different shell (React allowlists its twin)'],
 ])
 
 /** Files allowed to name `document.body`, each with the reason it belongs to the whole window. */
