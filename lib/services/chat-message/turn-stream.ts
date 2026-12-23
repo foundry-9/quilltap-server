@@ -12,6 +12,10 @@
 import { z } from 'zod'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { runWithTurnControl } from '@/lib/chat/turn-control'
+import { isCurrentRunStopped } from '@/lib/process/stoppable-runs'
+import { getRepositories } from '@/lib/repositories/factory'
+import { getErrorMessage } from '@/lib/error-utils'
+import { pauseForStop } from './stop-pause'
 import { encodeErrorEvent, encodeKeepAlive, safeClose, safeEnqueue } from './streaming.service'
 
 const logger = createServiceLogger('TurnStream')
@@ -35,7 +39,8 @@ export function newSubmissionLedger(): SubmissionLedger {
 /**
  * Open a Salon turn stream. `body` writes its frames to the controller; the
  * stream is closed when it returns, and an error frame is emitted (and the
- * stream closed) if it throws.
+ * stream closed) if it throws. A lock ends it as the operator's Stop does; one
+ * that begins while the instance is locking gets the error frame at once.
  */
 export function openTurnStream(
   chatId: string,
@@ -50,16 +55,43 @@ export function openTurnStream(
 
   return new ReadableStream({
     async start(controller) {
-      await runWithTurnControl(chatId, async () => {
-        try {
-          await body(controller, encoder, ledger)
-          safeClose(controller)
-        } catch (error) {
-          handleStreamError(error, controller, encoder, { chatId, ledger })
-        }
-      }, { keepAlive: () => safeEnqueue(controller, encodeKeepAlive(encoder)) })
+      try {
+        await runWithTurnControl(chatId, async () => {
+          try {
+            await body(controller, encoder, ledger)
+            await pauseIfLocked(chatId)
+            safeClose(controller)
+          } catch (error) {
+            await pauseIfLocked(chatId)
+            handleStreamError(error, controller, encoder, { chatId, ledger })
+          }
+        }, {
+          keepAlive: () => safeEnqueue(controller, encodeKeepAlive(encoder)),
+          close: () => safeClose(controller),
+        })
+      } catch (error) {
+        handleStreamError(error, controller, encoder, { chatId, ledger })
+      }
     },
   })
+}
+
+/**
+ * A stream the lock stopped leaves its room paused, as the operator's Stop
+ * does before it aborts one.
+ */
+async function pauseIfLocked(chatId: string): Promise<void> {
+  if (!isCurrentRunStopped()) return
+  try {
+    const repos = getRepositories()
+    const chat = await repos.chats.findById(chatId)
+    if (chat) await pauseForStop(repos, chat)
+  } catch (error) {
+    logger.warn('[TurnStream] Could not pause the room of a stream the lock stopped', {
+      chatId,
+      error: getErrorMessage(error),
+    })
+  }
 }
 
 /**

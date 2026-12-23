@@ -35,6 +35,7 @@ import {
 } from '@/lib/background-jobs';
 import { startupState } from '@/lib/startup/startup-state';
 import { ptyManager } from '@/lib/terminal/pty-manager';
+import { allowRunsAfterUnlock, runStoppable } from '@/lib/process/stoppable-runs';
 import { runServerStartup } from '@/lib/startup/run-phases';
 
 jest.mock('@/lib/logger', () => {
@@ -124,6 +125,7 @@ function postRequest(action: string, body: Record<string, unknown> = {}) {
 describe('bug 64 — unlock route teardown wiring', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    allowRunsAfterUnlock();
     process.env.ENCRYPTION_MASTER_PEPPER = 'dGVzdC1wZXBwZXItMzItYnl0ZXMtZm9yLXRlc3Rpbmch';
     jest.mocked(setupDbKey).mockReturnValue({ pepper: 'test-pepper-base64' } as never);
     jest.mocked(getDbKeyState).mockReturnValue('resolved' as never);
@@ -257,6 +259,28 @@ describe('bug 64 — unlock route teardown wiring', () => {
       terminalsGone();
       expect((await locking).status).toBe(200);
       expect(suspendDatabase).toHaveBeenCalled();
+    });
+
+    it('stops the runs in progress, waits for them to save, and begins none until the unlock', async () => {
+      let saved!: () => void;
+      const run = runStoppable('reply', async (signal) => {
+        await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve()));
+        await new Promise<void>(resolve => { saved = resolve; });
+      });
+
+      const locking = POST(postRequest('lock'));
+      await new Promise(resolve => setImmediate(resolve));
+      expect(suspendProcessor).not.toHaveBeenCalled();
+      expect(suspendDatabase).not.toHaveBeenCalled();
+
+      saved();
+      await run;
+      expect((await locking).status).toBe(200);
+      expect(suspendDatabase).toHaveBeenCalled();
+      await expect(runStoppable('late', async () => 'ran')).rejects.toThrow('locked');
+
+      await POST(postRequest('unlock', { passphrase: 'hunter2hunter2' }));
+      await expect(runStoppable('after', async () => 'ran')).resolves.toBe('ran');
     });
 
     it('still locks when the terminals could not be ended cleanly', async () => {

@@ -41,7 +41,8 @@ import type {
 } from '../types';
 import { errorText, type ProgressReporter, type ReplaceRun, type ReplaceTargetHandler } from './handler';
 import { REPLACE_HANDLERS } from './registry';
-import { beginGlobalReplace, endGlobalReplace } from '../run-lock';
+import { beginGlobalReplace, endGlobalReplace, requestGlobalReplaceStop } from '../run-lock';
+import { openStoppable } from '@/lib/process/stoppable-runs';
 
 const log = logger.child({ module: 'search-replace:global' });
 
@@ -182,6 +183,15 @@ export async function executeGlobalReplace(
     targets: [...request.targets],
   });
 
+  // A lock ends it as the user's own stop does: before its next record.
+  let stoppable: { end: () => void };
+  try {
+    stoppable = openStoppable('search-replace', { onStop: () => { requestGlobalReplaceStop(); } });
+  } catch (error) {
+    endGlobalReplace(lock, { outcome: 'failed', result: null, error: errorText(error) });
+    throw error;
+  }
+
   const startedAt = Date.now();
   const progress = createOperationProgressEmitter(request.progressId);
   const run = runOf(request, userId, () => lock.stopRequested);
@@ -267,5 +277,7 @@ export async function executeGlobalReplace(
     progress.fail(errorText(error));
     endGlobalReplace(lock, { outcome: 'failed', result: null, error: errorText(error) });
     throw error;
+  } finally {
+    stoppable.end();
   }
 }

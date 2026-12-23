@@ -61,6 +61,7 @@ import { lookupHuggingFaceLora } from '@/lib/image-gen/huggingface-lookup';
 import { imageQualitySchema } from '@/lib/image-gen/quality';
 import { executeImageGenerationTool } from '@/lib/tools/handlers/image-generation-handler';
 import { createOperationProgressEmitter, type CoreProgressEvent } from '@/lib/progress/operation-progress';
+import { runStoppable } from '@/lib/process/stoppable-runs';
 import { operationProgressSseResponse } from '@/lib/progress/operation-progress-sse';
 import { IMAGE_GENERATION_STAGE_LABELS, type ImageGenerationStageEvent } from '@/lib/image-gen/generation-record';
 import { userSeatOf } from '@/lib/schemas/chat.types';
@@ -754,7 +755,7 @@ async function handleGenerate(req: Request, { user, repos }: RequestContext, id:
     tracked: Boolean(validated.progressId),
   });
 
-  const result = await executeImageGenerationTool(
+  const result = await runStoppable('image-generation', () => executeImageGenerationTool(
     {
       prompt: validated.prompt,
       count: validated.count,
@@ -781,7 +782,7 @@ async function handleGenerate(req: Request, { user, repos }: RequestContext, id:
         ts: Date.now(),
       }),
     }
-  );
+  ));
 
   if (!result.success) {
     logger.warn(`${IMAGE_LOG} Image generation failed`, {

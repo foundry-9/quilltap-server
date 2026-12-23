@@ -46,6 +46,7 @@ import { createInstanceSettingNameIndex, instanceSettingRefs } from './instance-
 import { isWardrobeItemDocumentPath, wardrobeItemIdForDocument } from '@/lib/wardrobe/vault-parsers';
 import { isDisguiseDocumentPath, parseDisguiseFile } from '@/lib/disguises/vault-readers';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { openStoppable, RunStoppedError } from '@/lib/process/stoppable-runs';
 
 const logger = baseLogger.child({ module: 'export:ndjson-writer' });
 const APP_VERSION = packageJson.version;
@@ -1287,16 +1288,30 @@ export async function* streamExportRecords(
  * Wrap {@link streamExportRecords} in a Web `ReadableStream<Uint8Array>`
  * suitable for a `Response` body. One newline-terminated JSON record per
  * enqueue — we never build a string larger than a single record.
+ *
+ * A lock ends it as an error, never a clean close: a file cut short must not
+ * look like a whole export.
  */
 export function createNdjsonStream(
   options: ExportOptions
 ): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   let iterator: AsyncGenerator<QtapRecord> | null = null;
+  let run: { signal: AbortSignal; end: () => void } | null = null;
 
   return new ReadableStream<Uint8Array>({
-    async start() {
-      iterator = streamExportRecords(options);
+    async start(controller) {
+      const records = streamExportRecords(options);
+      run = openStoppable('ndjson-export', {
+        onStop: () => {
+          logger.info('NDJSON export stream stopped by a lock', { type: options.type });
+          controller.error(new RunStoppedError());
+          // Queued behind a record being read now, so the run ends once the
+          // export is done with the databases.
+          records.return(undefined).catch(() => undefined).finally(() => run?.end());
+        },
+      });
+      iterator = records;
     },
     async pull(controller) {
       if (!iterator) {
@@ -1305,12 +1320,16 @@ export function createNdjsonStream(
       }
       try {
         const { value, done } = await iterator.next();
+        if (run?.signal.aborted) return;
         if (done) {
+          run?.end();
           controller.close();
           return;
         }
         controller.enqueue(encoder.encode(JSON.stringify(value) + '\n'));
       } catch (err) {
+        if (run?.signal.aborted) return;
+        run?.end();
         logger.error(
           'NDJSON export stream failed',
           { type: options.type },
@@ -1331,6 +1350,7 @@ export function createNdjsonStream(
           // best-effort cleanup
         }
       }
+      run?.end();
     },
   });
 }

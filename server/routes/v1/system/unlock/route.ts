@@ -27,6 +27,7 @@ import { API } from '@/lib/api/contract';
 import type { UnlockStateResponse } from '@/lib/api/contract/responses/system';
 import { createContextFreeHandler } from '@/lib/api/middleware';
 import { getInstanceSettings } from '@/lib/instance-settings';
+import { allowRunsAfterUnlock, stopRunsForLock } from '@/lib/process/stoppable-runs';
 import { holdRealtime, releaseRealtime } from '@/lib/realtime/bus';
 import { getErrorMessage } from '@/lib/error-utils';
 
@@ -381,6 +382,7 @@ async function handleUnlock(passphrase: string): Promise<ApiResponse> {
 
   startupState.setPepperState('resolved');
   releaseRealtime();
+  allowRunsAfterUnlock();
 
   // `handleLock` held the job processor stopped; the databases are open
   // again, so let it work the queue. A no-op at a start that began locked,
@@ -607,7 +609,13 @@ async function performLock(): Promise<ApiResponse> {
     return badRequest('Cannot lock without a user passphrase');
   }
 
-  // Terminals end first. A shell holds whatever its user typed and printed,
+  // Requests let in before the lock go first, with the terminals: a reply still
+  // streaming, a tool loop, a wizard, an export. Each is stopped and puts away
+  // what it had while the databases are open, and none begins until
+  // `allowRunsAfterUnlock` in `handleUnlock`.
+  const runsStopped = stopRunsForLock();
+
+  // A shell holds whatever its user typed and printed,
   // and a socket opened before the lock is never asked again whether the
   // instance is locked, so one left running would go on taking commands.
   // `suspend` waits for each exit to be written, which needs the databases
@@ -620,6 +628,8 @@ async function performLock(): Promise<ApiResponse> {
       error: getErrorMessage(stopErr),
     });
   }
+
+  await runsStopped;
 
   // Then the job child, while the databases are still open. It has its
   // own handles on all three and its own copy of the key, so a lock that left

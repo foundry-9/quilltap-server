@@ -18,6 +18,7 @@ import type {
   AIImportStepResults,
 } from '@/lib/services/ai-import.service';
 import { getErrorMessage } from '@/lib/error-utils';
+import { runStoppable } from '@/lib/process/stoppable-runs';
 
 /** Every `AIImportStepName`, as an enum-like object (the mapped type keeps it exhaustive). */
 const AI_IMPORT_STEP_NAMES: { [K in AIImportStepName]: K } = {
@@ -104,7 +105,9 @@ export async function handleAIImportStream(req: Request, context: RequestContext
           }
         };
 
-        await runAIImportStreaming(request, user.id, repos, enqueue);
+        await runStoppable('ai-import', () => runAIImportStreaming(request, user.id, repos, enqueue), {
+          close: () => controller.close(),
+        });
 
         try {
           controller.close();

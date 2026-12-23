@@ -60,6 +60,7 @@ import {
   setDefaultPartnerSchema,
 } from '@/lib/api/contract/schemas/characters';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { runStoppable } from '@/lib/process/stoppable-runs';
 
 const optimizeStreamSchema = z.object({
   connectionProfileId: z.string().uuid(),
@@ -118,7 +119,11 @@ async function handleOptimizeStream(
         }
       };
 
-      await runCharacterOptimizer(characterId, connectionProfileId, user.id, repos, enqueue, optimizerOptions);
+      await runStoppable(
+        'character-optimizer',
+        () => runCharacterOptimizer(characterId, connectionProfileId, user.id, repos, enqueue, optimizerOptions),
+        { close: () => controller.close() },
+      );
 
       try {
         controller.close();
