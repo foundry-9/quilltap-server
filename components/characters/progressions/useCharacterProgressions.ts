@@ -24,10 +24,12 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
+import { UNREADABLE_KEY_MESSAGE, rawProgressionsOf, type RawProgressions } from '@/lib/progressions/editor-form'
 import { parseProgressions } from '@/lib/progressions/engine'
 import { PROGRESSIONS_METADATA_KEY, type Progression } from '@/lib/progressions/schema'
-import { slugify } from '@/lib/utils/slug'
 import { useCharacter } from '@/components/characters/hooks/useCharacter'
+
+export { idFromName, rawProgressionsOf } from '@/lib/progressions/editor-form'
 
 export interface UseCharacterProgressionsResult {
   /** The character's valid progressions, keyed by id. Malformed entries are dropped. */
@@ -42,21 +44,6 @@ export interface UseCharacterProgressionsResult {
   /** Delete one entry by id. Every other entry, readable or not, survives. */
   remove: ReturnType<typeof useSaveProgressions<string>>
 }
-
-/** What a write to the reserved key starts from: the raw object, or null when the key itself is unreadable. */
-type RawProgressions = Record<string, unknown> | null
-
-/** The vault's raw `progressions` object, untouched by parsing. `{}` when absent; null when not an object. */
-export function rawProgressionsOf(metadata: unknown): RawProgressions {
-  if (typeof metadata !== 'object' || metadata === null || Array.isArray(metadata)) return {}
-  const raw = (metadata as Record<string, unknown>)[PROGRESSIONS_METADATA_KEY]
-  if (raw === undefined) return {}
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
-  return raw as Record<string, unknown>
-}
-
-const UNREADABLE_KEY_MESSAGE =
-  'The progressions entry in metadata.json is not an object, so nothing can be added beside it. Mend the file first.'
 
 function useSaveProgressions<TInput>(
   characterId: string,
@@ -114,13 +101,4 @@ export function useCharacterProgressions(characterId: string): UseCharacterProgr
     save,
     remove,
   }
-}
-
-/**
- * Coerce a display name into a progression id, the way the subprompts editor
- * coerces a title into a filename: accents folded, lowercase, non-identifier
- * runs collapsed to a hyphen, and a leading letter guaranteed because the pattern demands one.
- */
-export function idFromName(name: string): string {
-  return slugify(name, { maxLength: 64, fallback: 'progression', leadingLetter: 'p-', trimAfterCut: false })
 }

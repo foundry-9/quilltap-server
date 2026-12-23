@@ -9,41 +9,12 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { apiFetch, ApiFetchError } from '@/lib/query/fetcher'
+import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useRealtimeRefetchInterval } from '@/hooks/useRealtime'
-import { errorSentence } from '@/lib/api/contract/errors'
+import { subpromptUrl, subpromptsUrl, type SubpromptInput, type SubpromptRecord } from '@/lib/ui/character/subprompts'
 
-/** Wire shape of one subprompt, as served by `/api/v1/characters/[id]/subprompts`. */
-export interface SubpromptRecord {
-  id: string
-  path: string
-  title: string
-  content: string
-  updatedAt: string
-}
-
-export interface SubpromptInput {
-  title: string
-  content: string
-}
-
-function listUrl(characterId: string): string {
-  return `/api/v1/characters/${characterId}/subprompts`
-}
-
-function itemUrl(characterId: string, subpromptId: string): string {
-  return `${listUrl(characterId)}/${encodeURIComponent(subpromptId)}`
-}
-
-/** A readable message from a failed subprompt request. */
-export function subpromptErrorMessage(err: unknown, fallback: string): string {
-  if (err instanceof ApiFetchError) {
-    const sentence = errorSentence(err.info)
-    if (sentence) return sentence
-  }
-  return err instanceof Error && err.message ? err.message : fallback
-}
+export { subpromptErrorMessage, type SubpromptInput, type SubpromptRecord } from '@/lib/ui/character/subprompts'
 
 /**
  * List + mutations for `characterId`'s subprompts. Pass `enabled: false` to
@@ -57,7 +28,7 @@ export function useCharacterSubprompts(characterId: string | null | undefined, o
 
   const query = useQuery({
     queryKey: key,
-    queryFn: ({ signal }) => apiFetch<{ subprompts: SubpromptRecord[] }>(listUrl(characterId!), { signal }),
+    queryFn: ({ signal }) => apiFetch<{ subprompts: SubpromptRecord[] }>(subpromptsUrl(characterId!), { signal }),
     enabled,
     refetchInterval,
   })
@@ -66,7 +37,7 @@ export function useCharacterSubprompts(characterId: string | null | undefined, o
 
   const create = useMutation({
     mutationFn: (input: SubpromptInput) =>
-      apiFetch<{ subprompt: SubpromptRecord }>(listUrl(characterId!), {
+      apiFetch<{ subprompt: SubpromptRecord }>(subpromptsUrl(characterId!), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(input),
@@ -76,7 +47,7 @@ export function useCharacterSubprompts(characterId: string | null | undefined, o
 
   const update = useMutation({
     mutationFn: ({ id, ...patch }: Partial<SubpromptInput> & { id: string }) =>
-      apiFetch<{ subprompt: SubpromptRecord }>(itemUrl(characterId!, id), {
+      apiFetch<{ subprompt: SubpromptRecord }>(subpromptUrl(characterId!, id), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch),
@@ -86,7 +57,7 @@ export function useCharacterSubprompts(characterId: string | null | undefined, o
 
   const remove = useMutation({
     mutationFn: (id: string) =>
-      apiFetch<{ success: boolean }>(itemUrl(characterId!, id), { method: 'DELETE' }),
+      apiFetch<{ success: boolean }>(subpromptUrl(characterId!, id), { method: 'DELETE' }),
     onSuccess: invalidate,
   })
 
