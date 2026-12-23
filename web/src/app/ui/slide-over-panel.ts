@@ -66,7 +66,8 @@ export class SlideOverActions {}
       <!-- Closed, the panel stays mounted (parked off-screen so it can slide)
            but must be neither focusable nor announced: without inert its
            controls sat in the Tab order beyond the viewport edge, and the
-           focus trap held keyboard users there (WCAG 2.1.2, 2.4.3). -->
+           focus trap held keyboard users there (WCAG 2.1.2, 2.4.3). Nor is it
+           modal: a floating dialog leaves an Escape to whatever is. -->
       <div
         #panel
         class="qt-slide-over-panel"
@@ -74,7 +75,7 @@ export class SlideOverActions {}
         [attr.data-open]="shown()"
         [style.width]="narrow() ? '100%' : width()"
         role="dialog"
-        aria-modal="true"
+        [attr.aria-modal]="shown() ? 'true' : null"
         [attr.aria-label]="ariaLabel() || title()"
         tabindex="-1"
         [attr.inert]="shown() ? null : ''"

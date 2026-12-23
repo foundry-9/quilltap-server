@@ -7,8 +7,7 @@ import { IMAGES_HIDDEN } from '../../ui/avatar';
 import { DialogService } from '../../ui/dialog.service';
 import { ToastService } from '../../ui/toast.service';
 import { MessageRow } from '../salon/message-row';
-import { SALON_PIECES } from '../salon/salon-pieces';
-import { SALON_LOADERS } from '../salon/salon-places';
+import { SALON_PIECE_PROVIDERS } from '../salon/salon-pieces';
 import { SALON_PROVIDERS } from '../salon/salon-session';
 import { CHAT_ID, SalonServer, button, connectSession, message, openSalon } from '../salon/testing';
 import { SalonToolMessage } from './salon-tool-message';
@@ -172,7 +171,7 @@ describe('a painted picture', () => {
   template: `@for (line of session.renderMessages(); track line.id) {
     @if (line.role === 'TOOL') { <qt-salon-tool-message [message]="line" /> } @else { <qt-message-row [message]="line" /> }
   }`,
-  providers: [...SALON_PROVIDERS, { provide: SALON_LOADERS, useValue: SALON_PIECES }],
+  providers: [...SALON_PROVIDERS, ...SALON_PIECE_PROVIDERS],
 })
 class TooledSalon {
   readonly session = connectSession();

@@ -11,6 +11,30 @@ export function mintDialogId(): string {
   return `qt-dialog-${++nextDialogId}`;
 }
 
+/** What held focus, and the selection in it when it is an editor (a field keeps its own). */
+interface Opener {
+  element: HTMLElement;
+  selected: Pick<Selection, 'anchorNode' | 'anchorOffset' | 'focusNode' | 'focusOffset'> | null;
+}
+
+function readOpener(): Opener | null {
+  const element = document.activeElement as HTMLElement | null;
+  if (!element) return null;
+  const selection = element.closest('[contenteditable="true"]') ? document.getSelection() : null;
+  if (!selection?.anchorNode || !element.contains(selection.anchorNode)) return { element, selected: null };
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
+  return { element, selected: { anchorNode, anchorOffset, focusNode, focusOffset } };
+}
+
+/** A browser puts the caret of an editor that is given focus at its start, so the selection is set again. */
+function giveBack({ element, selected }: Opener): void {
+  if (!element.isConnected) return;
+  element.focus();
+  if (!selected?.anchorNode || !selected.focusNode) return;
+  if (!element.contains(selected.anchorNode) || !element.contains(selected.focusNode)) return;
+  document.getSelection()?.setBaseAndExtent(selected.anchorNode, selected.anchorOffset, selected.focusNode, selected.focusOffset);
+}
+
 /**
  * Keyboard focus for a modal surface (WCAG 2.4.3 / 2.1.2): the port of
  * `useDialogFocus` (`hooks/useDialogFocus.ts`).
@@ -19,7 +43,8 @@ export function mintDialogId(): string {
  *   inside already took it): to a `[data-autofocus]` control when there is one
  *   (Cancel in a confirmation), else to the host itself.
  * - Keeps Tab / Shift+Tab cycling inside the host.
- * - On close or destroy, hands focus back to whatever held it before.
+ * - On close or destroy, hands focus back to whatever held it before, and in
+ *   an editor its caret or selection too.
  *
  * The host needs `tabindex="-1"` so it can take focus itself. `qtDialogFocus`
  * is React's `isOpen`: a host drawn only while open leaves it at its default
@@ -40,11 +65,11 @@ export class DialogFocus {
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private open = false;
-  private opener: HTMLElement | null = null;
+  private opener: Opener | null = null;
   private frame: number | null = null;
 
   constructor() {
-    let bornActive: HTMLElement | null = document.activeElement as HTMLElement | null;
+    let bornActive = readOpener();
 
     effect(() => {
       const isOpen = this.qtDialogFocus();
@@ -55,7 +80,7 @@ export class DialogFocus {
         bornActive = null;
         if (isOpen === this.open) return;
         if (isOpen) {
-          this.opener = born ?? (document.activeElement as HTMLElement | null);
+          this.opener = born ?? readOpener();
           this.onOpen();
         } else {
           this.onClose();
@@ -88,7 +113,7 @@ export class DialogFocus {
     }
     const opener = this.opener;
     this.opener = null;
-    if (opener && opener.isConnected) opener.focus();
+    if (opener) giveBack(opener);
   }
 
   /** The Tab trap. */

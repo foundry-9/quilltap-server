@@ -23,6 +23,7 @@ import { showConfirmation } from '@/lib/alert'
 import { showErrorToast, showInfoToast, showSuccessToast } from '@/lib/toast'
 import { standaloneDocKey, type DocumentStandaloneTabPayload } from '@/lib/workspace/types'
 import type { HistoryFilingView } from '@/lib/history/view-types'
+import { dateInputValue, formatWhen } from '@/lib/ui/history/owner-history'
 import { StandingFactsDiff } from './StandingFactsDiff'
 
 interface HistoryCardProps {
@@ -32,18 +33,6 @@ interface HistoryCardProps {
   expanded: boolean
   onToggle: () => void
   className?: string
-}
-
-function formatWhen(iso: string | null | undefined): string {
-  if (!iso) return 'never'
-  const ms = Date.parse(iso)
-  return Number.isFinite(ms) ? new Date(ms).toLocaleString() : iso
-}
-
-function dateInputValue(iso: string | null | undefined): string {
-  if (!iso) return ''
-  const ms = Date.parse(iso)
-  return Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : ''
 }
 
 export function HistoryCard({ ownerKind, ownerId, ownerName, expanded, onToggle, className }: HistoryCardProps) {

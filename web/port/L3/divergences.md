@@ -127,6 +127,7 @@ Each has a spec, named here.
 - **A picture is drawn in the frame every full-screen picture shares** (`qt-full-screen-image-viewer`), so one whose file is gone shows the "missing" card, and a download that fails says so. A character who is both the first in the chat and the operator's is offered one album button, not two of the same.
 - **A code block is coloured by the renderer's highlighter,** not Prism's theme, as in every other view of the port.
 - **The room's settings have one copy, the chat's own** (`room-controls.ts`). React keeps a second for each, which is how the two came apart in bug 123 and #262.
+- **A name shortened to its initials in the header is read out with them.** Nothing looks different. Both show "PQ" for want of room; React names the link "Percival Quoin", which does not hold what is shown (axe, `label-content-name-mismatch`), and Angular "PQ, Percival Quoin". `web/e2e/l5/staff.a11y.ts`, "the board", and `web/e2e/l6/tools.a11y.ts` audit it.
 
 ## Until the other lanes land
 

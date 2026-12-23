@@ -45,14 +45,6 @@ Each line is one the census prints for L11 (`npx tsx scripts/port-census.ts L11`
 - `string: tool, cannot perceive announcements from the Staff (the Lantern, Aurora, the Librarian, and so on), and finds every other character&rsquo;s vault closed to the document tools, along with the core of their own: its root-level files and its managed folders (prompts, wardrobe, inventory and the like). The rest of their own vault &mdash; Scenarios, Knowledge, Tools and any folder of their own making &mdash; stays open. This overrides any chat- or project-level toggle for those three things; turning it on lets those settings have their say.` — the string is assembled differently but reads the same on screen: React writes a mark in it as an HTML entity, the Angular template as itself. `wording.spec.ts`, "Abilities, and the partner note in Chat Defaults".
 - `string: when.metadata.&lt;key&gt;` — the string is assembled differently but reads the same on screen: React writes a mark in it as an HTML entity, the Angular template as itself. `wording.spec.ts`, "Details".
 
-## Waiting for another lane
-
-Spec 3 §4.4: this lane owns the slot, the lane named owns what goes in it, and whichever merges second wires the two.
-
-Missing pieces the census does not count, since their words are in the other lane's files. Each slot is a comment in the file named, and a button or a sentence there says what is not ported:
-
-- L7: the memories and Search & Replace (`sections/history-section.ts`), the model log viewer (`llm-logs-section.ts`), the Hidden placeholder (`character-page.ts`).
-
 ## Behaviour that differs
 
 - Typed back to the stored value: in React, a text field whose draft is typed back to exactly what is stored shows the draft before it. Type `x` at the end of a title, press Backspace, and the `x` is still there, while the save status says all is saved: `useHeldValue` (`app/aurora/[id]/components/autosave-bindings.ts`) takes the dropped draft for one just saved. Angular shows what was typed. It is a React bug, for the owner to rule on; `web/e2e/l11/page.spec.ts`, "typing back to what is stored", holds what Angular does.

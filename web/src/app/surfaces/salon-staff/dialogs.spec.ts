@@ -8,8 +8,8 @@ import { jsonResponse } from '../../testing/query-harness';
 import { ledgerRow } from '../disguises/disguise-fixtures';
 import { DISGUISE_OVERLAY } from '../disguises/disguise-overlay';
 import { SalonDialogs, SalonDialogsOutlet } from '../salon/salon-dialogs';
-import { SALON_PIECES } from '../salon/salon-pieces';
-import { SALON_LOADERS, type SalonDialogId } from '../salon/salon-places';
+import { SALON_PIECE_PROVIDERS } from '../salon/salon-pieces';
+import type { SalonDialogId } from '../salon/salon-places';
 import { SALON_PROVIDERS, SalonSession } from '../salon/salon-session';
 import { CHAT_ID, HeldTurn, SalonServer, button, connectSession, openSalon, seat } from '../salon/testing';
 import { PendingInformChips } from './pending-inform-chips';
@@ -21,7 +21,7 @@ import { PendingInformChips } from './pending-inform-chips';
   template: `<qt-pending-inform-chips /><qt-salon-dialogs />`,
   providers: [
     ...SALON_PROVIDERS,
-    { provide: SALON_LOADERS, useValue: SALON_PIECES },
+    ...SALON_PIECE_PROVIDERS,
     { provide: DISGUISE_OVERLAY, useFactory: () => inject(SalonSession).disguises },
   ],
 })

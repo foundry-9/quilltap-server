@@ -4,51 +4,8 @@ import { useState, useMemo, useRef, useEffect, useCallback } from 'react'
 import { SlideOverPanel } from '@/components/ui/SlideOverPanel'
 import { Icon } from '@/components/ui/icon'
 import LLMInspectorEntry from './LLMInspectorEntry'
-import type { LLMLog, LLMLogType } from '@/lib/schemas/types'
-import { LLMLogTypeEnum } from '@/lib/schemas/llm-log.types'
-
-type FilterCategory = 'all' | 'chat' | 'storyteller' | 'memory' | 'system' | 'image' | 'safety' | 'other'
-
-const NAMED_FILTER_GROUPS = {
-  chat: ['CHAT_MESSAGE', 'TOOL_CONTINUATION'],
-  // Bids, plus every call a round ran (matched on storytellerRoundId below)
-  storyteller: ['STORYTELLER_BID'],
-  memory: ['MEMORY_EXTRACTION'],
-  system: ['TITLE_GENERATION', 'SUMMARIZATION', 'CONTEXT_COMPRESSION', 'SCENE_STATE_TRACKING', 'HISTORY'],
-  image: [
-    'IMAGE_PROMPT_CRAFTING',
-    'IMAGE_DESCRIPTION',
-    'APPEARANCE_RESOLUTION',
-    'IMAGE_GENERATION',
-    'WARDROBE_IMAGE_ANALYSIS',
-    'WARDROBE_ITEM_IMAGE',
-    'INVENTORY_ITEM_IMAGE',
-    'ATLAS_ENTRY_IMAGE',
-    'DISGUISE_IMAGE',
-  ],
-  safety: ['DANGER_CLASSIFICATION'],
-} satisfies Record<Exclude<FilterCategory, 'all' | 'other'>, LLMLogType[]>
-
-// "Other" is everything no named group claims — derived, so a new log type is
-// never reachable only through "All".
-const CLAIMED_TYPES = new Set<LLMLogType>(Object.values(NAMED_FILTER_GROUPS).flat())
-
-const FILTER_GROUPS: Record<FilterCategory, LLMLogType[] | null> = {
-  all: null,
-  ...NAMED_FILTER_GROUPS,
-  other: LLMLogTypeEnum.options.filter(type => !CLAIMED_TYPES.has(type)),
-}
-
-const FILTER_LABELS: Record<FilterCategory, string> = {
-  all: 'All',
-  chat: 'Chat Messages',
-  storyteller: 'Storyteller Rounds',
-  memory: 'Memory',
-  system: 'System Ops',
-  image: 'Image',
-  safety: 'Safety',
-  other: 'Other',
-}
+import type { LLMLog } from '@/lib/schemas/types'
+import { filterLogs, LOG_FILTER_LABELS, type LogFilter } from '@/lib/ui/salon/llm-inspector'
 
 interface LLMInspectorPanelProps {
   isOpen: boolean
@@ -69,22 +26,14 @@ export default function LLMInspectorPanel({
   onRefresh,
   loggingEnabled,
 }: Readonly<LLMInspectorPanelProps>) {
-  const [filter, setFilter] = useState<FilterCategory>('all')
+  const [filter, setFilter] = useState<LogFilter>('all')
   const scrollContainerRef = useRef<HTMLDivElement>(null)
 
   // Chronological order (oldest first) - logs come sorted DESC, so reverse
   const chronologicalLogs = useMemo(() => [...logs].reverse(), [logs])
 
   // Filter logs client-side
-  const filteredLogs = useMemo(() => {
-    const types = FILTER_GROUPS[filter]
-    if (!types) return chronologicalLogs
-    if (filter === 'storyteller') {
-      // A round as one group: its bids and its speaking turns, in round order
-      return chronologicalLogs.filter(log => types.includes(log.type) || !!log.storytellerRoundId)
-    }
-    return chronologicalLogs.filter(log => types.includes(log.type))
-  }, [chronologicalLogs, filter])
+  const filteredLogs = useMemo(() => filterLogs(chronologicalLogs, filter), [chronologicalLogs, filter])
 
   // Scroll to entry when opened from a per-message button
   // Uses data-log-message-id attribute on DOM elements instead of refs
@@ -119,11 +68,11 @@ export default function LLMInspectorPanel({
       {/* Filter select */}
       <select
         value={filter}
-        onChange={(e) => setFilter(e.target.value as FilterCategory)}
+        onChange={(e) => setFilter(e.target.value as LogFilter)}
         className="qt-input text-xs py-1 px-2 h-auto"
         aria-label="Filter log entries"
       >
-        {Object.entries(FILTER_LABELS).map(([key, label]) => (
+        {Object.entries(LOG_FILTER_LABELS).map(([key, label]) => (
           <option key={key} value={key}>{label}</option>
         ))}
       </select>

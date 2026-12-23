@@ -42,6 +42,7 @@ import { WardrobeDialog } from '../wardrobe/wardrobe-dialog';
 import { AvatarPicker, fileForAvatarPicker } from '../library/avatar-picker';
 import { ImageUploadDialog } from '../library/image-upload-dialog';
 import { injectNewChatDialog } from '../new-chat/new-chat-dialogs';
+import { HiddenPlaceholder } from '../salon-keeping/hidden-placeholder';
 import { injectApplyWizard } from './apply-wizard';
 import { ArchiveCharacterDialog } from './archive-character-dialog';
 import { CharacterHeader, type HeaderAction } from './character-header';
@@ -528,18 +529,12 @@ export class LoadedCharacterPage {
 @Component({
   selector: 'qt-character-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Icon, LoadedCharacterPage, VaultRepairCard],
+  imports: [HiddenPlaceholder, LoadedCharacterPage, VaultRepairCard],
   host: { class: 'contents' },
   template: `
     @if (character(); as one) {
       @if (hidden()) {
-        <!-- Slot: HiddenPlaceholder (components/quick-hide, L7), which this stands in for. -->
-        <div class="flex min-h-screen items-center justify-center qt-bg-muted">
-          <div class="flex items-center gap-3 qt-text-secondary">
-            <qt-icon name="eye-off" class="h-12 w-12" />
-            <p class="qt-heading-4 qt-text">Hidden</p>
-          </div>
-        </div>
+        <div class="flex min-h-screen items-center justify-center qt-bg-muted"><qt-hidden-placeholder /></div>
       } @else {
         @for (id of [characterId()]; track id) {
           <qt-loaded-character-page

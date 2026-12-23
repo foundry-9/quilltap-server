@@ -19,6 +19,8 @@ import {
   $getRoot,
   $getSelection,
   $isRangeSelection,
+  COMMAND_PRIORITY_BEFORE_EDITOR,
+  KEY_ESCAPE_COMMAND,
   type LexicalCommand,
   type LexicalEditor,
 } from 'lexical'
@@ -28,6 +30,7 @@ import { $selectionIsInListItem, registerFormattingCommands } from '@/lib/editor
 import { registerImagePaste } from '@/lib/editor/lexical/plugins/image-paste'
 import { registerComposerKeyboard } from '@/lib/editor/lexical/plugins/keyboard'
 import { getEditorMarkdown } from '@/lib/editor/lexical/plugins/markdown-bridge'
+import { dialogOf } from '@/lib/ui/dialog-routing'
 import { DEFAULT_TOUCH_RETURN, type TouchReturn } from '@/lib/keyboard/touch-return'
 
 import { registerDocReferenceChips } from './doc-ref/doc-ref-chip'
@@ -49,6 +52,18 @@ export interface EditorSubmit {
  * Enter on a blank last line of a code block leaves the block first.
  */
 export type EditorEnterMode = 'document' | 'chat' | 'composition'
+
+/**
+ * Lexical gives up focus at an Escape. In a dialog the Escape is the dialog's:
+ * it may ask whether the words are to go, and "Keep editing" returns to an
+ * editor that still has its caret. Outside one, Escape still leaves the editor.
+ */
+const keepFocusInDialog: EditorPlugin = (editor) =>
+  editor.registerCommand(
+    KEY_ESCAPE_COMMAND,
+    () => dialogOf(editor.getRootElement()) !== null,
+    COMMAND_PRIORITY_BEFORE_EDITOR,
+  )
 
 /**
  * `qt-rich-editor`: the Quilltap rich-text editor, Lexical over Markdown. It
@@ -123,6 +138,7 @@ export type EditorEnterMode = 'document' | 'chat' | 'composition'
       [attr.spellcheck]="spellcheck()"
       [style.line-height]="lineHeight()"
       [style.min-height]="minHeight()"
+      (keydown.escape)="commitBeforeEscape($event)"
     ></div>
     @if (placeholderShown()) {
       <div [class]="placeholderClass()" aria-hidden="true">{{ placeholder() }}</div>
@@ -283,6 +299,16 @@ export class RichEditor {
   }
 
   /**
+   * What a paste or an input method has just put in is pending until the end
+   * of the task. The dialog an Escape is for asks at once whether there is
+   * anything to lose, so the host is told first: this hears the key before
+   * Lexical does, and long before the document.
+   */
+  protected commitBeforeEscape(event: Event): void {
+    if (!(event as KeyboardEvent).isComposing) this.commit()
+  }
+
+  /**
    * Dispatch a Lexical command on the editor (a toolbar button's
    * `FORMAT_TEXT_COMMAND`, or one of `lib/editor/lexical/plugins/formatting-commands.ts`)
    * and return focus to it. Returns whether a handler took it.
@@ -355,7 +381,7 @@ export class RichEditor {
           }),
       ])
     }
-    mount.register([registerFormattingCommands, registerDocReferenceChips])
+    mount.register([registerFormattingCommands, registerDocReferenceChips, keepFocusInDialog])
 
     this.hostPlugins = untracked(this.plugins)
     this.removeHostPlugins = mount.register(this.hostPlugins)

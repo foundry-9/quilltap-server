@@ -362,6 +362,22 @@ describe('qt-modal', () => {
       return mounted;
     }
 
+    it('asks when the words are newer than the last redraw, and leaves a press outside alone', async () => {
+      const { fixture } = mount(Host);
+      await settle(fixture);
+      byText('Inside').focus();
+      // Not settled: the template still binds the old value.
+      fixture.componentInstance.dirty.set(true);
+      pressMouse(document.querySelector('.qt-dialog-overlay')!);
+      expect(fixture.componentInstance.closes()).toBe(0);
+      fixture.componentInstance.dirty.set(false);
+      await settle(fixture);
+      fixture.componentInstance.dirty.set(true);
+      pressKey('Escape');
+      expect(fixture.componentInstance.closes()).toBe(0);
+      await vi.waitFor(() => expect(question()).not.toBeNull());
+    });
+
     it('ignores a backdrop press while dirty', async () => {
       const { fixture } = mount(Host);
       fixture.componentInstance.dirty.set(true);

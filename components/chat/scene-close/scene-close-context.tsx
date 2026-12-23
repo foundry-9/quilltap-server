@@ -10,7 +10,9 @@
  */
 
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
-import type { SceneCloseView } from '@/lib/hooks/use-scene-closes'
+import { isClosableAfter, type SceneCloseView } from '@/lib/ui/salon/scene-closes'
+
+export { closeDividersByMessage } from '@/lib/ui/salon/scene-closes'
 
 export interface SceneCloseContextValue {
   closes: SceneCloseView[]
@@ -34,16 +36,9 @@ export function SceneCloseProvider({
   children,
 }: Omit<SceneCloseContextValue, 'isClosable'> & { children: ReactNode }) {
   const value = useMemo<SceneCloseContextValue>(() => {
-    const latest = closes[closes.length - 1]
-    const latestAt = latest ? Date.parse(latest.throughAt) : NaN
     return {
       closes,
-      isClosable: (message) => {
-        if (!latest) return true
-        if (message.id === latest.throughMessageId) return false
-        const at = message.createdAt ? Date.parse(message.createdAt) : NaN
-        return Number.isFinite(at) && Number.isFinite(latestAt) ? at > latestAt : false
-      },
+      isClosable: (message) => isClosableAfter(closes, message),
       onCloseThrough,
       onDismissBefore,
       onRemoveClose,
@@ -56,30 +51,4 @@ export function SceneCloseProvider({
 /** The context, or null outside a Salon that offers closing. */
 export function useSceneCloseContext(): SceneCloseContextValue | null {
   return useContext(SceneCloseContext)
-}
-
-/**
- * Where each close's divider goes: after the message it closed through, or
- * (when that message is not in the shown list) after the last shown message at
- * or before its time. Keyed by the message id the divider follows.
- */
-export function closeDividersByMessage(
-  closes: readonly SceneCloseView[],
-  messages: ReadonlyArray<{ id: string; createdAt?: string | null }>,
-): Map<string, SceneCloseView[]> {
-  const out = new Map<string, SceneCloseView[]>()
-  const ids = new Set(messages.map(m => m.id))
-  for (const close of closes) {
-    let anchor: string | null = ids.has(close.throughMessageId) ? close.throughMessageId : null
-    if (!anchor) {
-      const at = Date.parse(close.throughAt)
-      for (const m of messages) {
-        const ms = m.createdAt ? Date.parse(m.createdAt) : NaN
-        if (Number.isFinite(ms) && ms <= at) anchor = m.id
-      }
-    }
-    if (!anchor) continue
-    out.set(anchor, [...(out.get(anchor) ?? []), close])
-  }
-  return out
 }

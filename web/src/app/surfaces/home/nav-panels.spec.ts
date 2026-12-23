@@ -113,11 +113,6 @@ describe("the rail's panels", () => {
         row.classList.contains('qt-navbar-dropdown-item-active'),
       ]);
 
-    it('says it is not ported while lane L7 has not brought its state', () => {
-      const { element } = mountHome(NavQuickHidePanel);
-      expect(words(element)).toBe('The Quick-hide panel has not been ported to the Angular app yet.');
-    });
-
     it('switches the tags and the content filters', () => {
       const state = new FakeQuickHide();
       state.quickHideTags.set([{ id: 't-1', name: 'Secrets' }]);

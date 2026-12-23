@@ -2,10 +2,12 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { QueryClient } from '@tanstack/angular-query';
 
 import { queryKeys } from '@/lib/query/keys';
+import type { SearchReplaceResult } from '@/lib/search-replace/types';
 
 import { Icon } from '../../../ui/icon';
 import { Modal } from '../../../ui/modal';
-import { NotPortedNotice, notPortedSentence } from '../../../workspace/doors';
+import { MemoryList } from '../../salon-keeping/memory-list';
+import { SearchReplaceModal } from '../../salon-keeping/search-replace-modal';
 import { ConversationsTab } from '../conversations-tab';
 import { CharacterLlmLogsSection } from '../llm-logs-section';
 import { CharacterPageContext } from '../page-context';
@@ -21,7 +23,7 @@ import { SECTION_CARD } from '../section-card';
 @Component({
   selector: 'qt-character-history-section',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CharacterLlmLogsSection, ConversationsTab, Icon, Modal, RenameReplace, SECTION_CARD],
+  imports: [CharacterLlmLogsSection, ConversationsTab, Icon, MemoryList, Modal, RenameReplace, SECTION_CARD, SearchReplaceModal],
   host: { class: 'block space-y-6' },
   template: `
     @let name = page.name();
@@ -33,8 +35,7 @@ import { SECTION_CARD } from '../section-card';
 
     <qt-section-card title="Memories" anchor="memories" collapsible [summary]="memories()">
       <ng-template qtCardBody>
-        <!-- Slot: MemoryList (components/memory/memory-list.tsx, L7), with characterId and refreshKey. -->
-        <p class="qt-text-small qt-text-secondary">{{ memoriesNotPorted }}</p>
+        <qt-memory-list [characterId]="page.characterId()" [refreshKey]="refreshKey()" />
       </ng-template>
     </qt-section-card>
 
@@ -44,9 +45,7 @@ import { SECTION_CARD } from '../section-card';
       description="The two tools that rewrite what has already been said. Each shows you every change before it makes one."
     >
       <div class="grid gap-3 sm:grid-cols-2">
-        <!-- Slot: SearchReplaceModal (components/tools/search-replace, L7), scoped to the character; when it changed
-             anything, afterBulkEdit(). -->
-        <button type="button" [class]="toolClass" [disabled]="page.readOnly()" (click)="notPorted.say('The Search & Replace dialog')">
+        <button type="button" [class]="toolClass" [disabled]="page.readOnly()" (click)="replacing.set(true)">
           <qt-icon name="search" class="mt-0.5 h-5 w-5 flex-shrink-0" />
           <span>
             <span class="block qt-text-label">Search &amp; Replace</span>
@@ -67,6 +66,13 @@ import { SECTION_CARD } from '../section-card';
       <qt-character-llm-logs-section [characterId]="page.characterId()" />
     </div>
 
+    @if (replacing()) {
+      <qt-search-replace-modal
+        [scope]="{ type: 'character', characterId: page.characterId() }"
+        (finished)="onReplaced($event)"
+        (closed)="replacing.set(false)"
+      />
+    }
     @if (renaming()) {
       <!-- Not guarded against a stray click: React's dialog is not either. -->
       <qt-modal [title]="'Rename / Replace — ' + name" maxWidth="3xl" [showCloseButton]="true" [dirty]="false" (closed)="renaming.set(false)">
@@ -78,13 +84,12 @@ import { SECTION_CARD } from '../section-card';
 export class HistorySection {
   protected readonly page = inject(CharacterPageContext);
   private readonly queryClient = inject(QueryClient);
-  protected readonly notPorted = inject(NotPortedNotice);
-  protected readonly memoriesNotPorted = notPortedSentence('The memory list');
 
   protected readonly toolClass =
     'flex items-start gap-3 border qt-border-default rounded-lg p-4 text-left transition hover:qt-bg-muted disabled:opacity-50';
   protected readonly refreshKey = signal(0);
   protected readonly renaming = signal(false);
+  protected readonly replacing = signal(false);
 
   protected readonly conversations = computed(() => {
     const count = this.page.stats()?.conversations;
@@ -94,6 +99,11 @@ export class HistorySection {
     const count = this.page.stats()?.memories;
     return count === undefined ? undefined : `${count} ${count === 1 ? 'memory' : 'memories'}`;
   });
+
+  /** A replace that failed may have failed part way, so its lists are read again too. */
+  protected onReplaced(result: SearchReplaceResult | null): void {
+    if (!result || result.messagesUpdated > 0 || result.memoriesUpdated > 0) this.afterBulkEdit();
+  }
 
   protected onRenamed(): void {
     void this.page.reload();

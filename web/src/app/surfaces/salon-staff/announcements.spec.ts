@@ -6,8 +6,7 @@ import type { Message } from '@/lib/ui/salon/types';
 import { clearBody } from '../../testing/dom';
 import { jsonResponse } from '../../testing/query-harness';
 import { MessageRow } from '../salon/message-row';
-import { SALON_PIECES } from '../salon/salon-pieces';
-import { SALON_LOADERS } from '../salon/salon-places';
+import { SALON_PIECE_PROVIDERS } from '../salon/salon-pieces';
 import { SALON_PROVIDERS } from '../salon/salon-session';
 import { CHAT_ID, SalonServer, button, connectSession, message, openSalon } from '../salon/testing';
 import { AnnouncementGroup } from './announcement-group';
@@ -25,7 +24,7 @@ import { ConciergeBadge } from './concierge-badge';
       @if (item.line) { <qt-message-row [message]="item.line" /> }
     }
   `,
-  providers: [...SALON_PROVIDERS, { provide: SALON_LOADERS, useValue: SALON_PIECES }],
+  providers: [...SALON_PROVIDERS, ...SALON_PIECE_PROVIDERS],
 })
 class ColumnSalon {
   readonly session = connectSession();

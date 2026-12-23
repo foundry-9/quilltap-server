@@ -340,6 +340,20 @@ describe('the pieces other lanes fill', () => {
     await until(() => expect(sent(requests, 'PUT', url)).toEqual([{ providerName: 'wire' }]));
   });
 
+  it('are named by the card from the moment they are on the page', async () => {
+    const named: string[] = [];
+    // Heard before the next tick, so this is the select as it was put there.
+    const watch = new MutationObserver(() => {
+      const select = document.querySelector('select');
+      if (select && named.length === 0) named.push([...select.labels].map((label) => label.textContent?.trim()).join());
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    const { until } = await mounted(WebSearchCard, quiet);
+    await until(() => expect(document.querySelector('select')).not.toBeNull());
+    watch.disconnect();
+    expect(named).toEqual(['Web search provider']);
+  });
+
   it('the state editor opens on the general tier, and is forgotten when it closes', async () => {
     const state = await mounted(GeneralStateCard, { 'GET /api/v1/settings/general-state': { state: { season: 'autumn' } } });
     state.element.querySelector('button')!.click();
@@ -349,12 +363,14 @@ describe('the pieces other lanes fill', () => {
     await state.until(() => expect(document.querySelector('qt-settings-card-part')).toBeNull());
   });
 
-  it('the log viewer is asked for and forgotten', async () => {
+  it('a log opens in its viewer until it is closed', async () => {
     const logs = await mounted(LlmLogsCard, {
-      'GET /api/v1/llm-logs?limit=20': { logs: [{ id: 'one', type: 'CHAT_MESSAGE', provider: 'P', modelName: 'm', createdAt: '2026-10-13T10:00:00.000Z', usage: { totalTokens: 1234 }, durationMs: 2345 }] },
+      'GET /api/v1/llm-logs?limit=20': { logs: [{ id: 'one', type: 'CHAT_MESSAGE', provider: 'P', modelName: 'm', createdAt: '2026-10-13T10:00:00.000Z', usage: { promptTokens: 1000, completionTokens: 234, totalTokens: 1234 }, durationMs: 2345, request: { messageCount: 1, toolCount: 0, messages: [{ role: 'user', content: 'Good evening.', contentLength: 13 }] }, response: { content: 'And to you.', contentLength: 11 } }] },
     });
     await logs.until(() => expect(logs.element.textContent).toMatch(/1,234 tokens\s*2\.3s/));
     logs.element.querySelector<HTMLElement>('[role="button"]')!.click();
+    await logs.until(() => expect(document.querySelector('[data-qt-modal]')?.textContent).toContain('Good evening.'));
+    document.querySelector<HTMLElement>('[aria-label="Close"]')!.click();
     await logs.until(() => expect(document.querySelector('qt-settings-card-part')).toBeNull());
   });
 });

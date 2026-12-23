@@ -22,53 +22,14 @@ import { BaseModal } from '@/components/ui/BaseModal'
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { showErrorToast, showInfoToast, showSuccessToast } from '@/lib/toast'
-import type { SceneScope } from '@/lib/schemas/history.types'
+import {
+  sceneRecordItems,
+  type DraftSlice,
+  type EditableItem,
+  type ScopeOnOffer,
+  type StandingProposal,
+} from '@/lib/ui/salon/scene-closes'
 import { StandingFactsDiff } from '@/components/history/StandingFactsDiff'
-
-interface ScopeOnOffer {
-  key: string
-  label: string
-  scope: SceneScope
-  hasHistory: boolean
-  refusal: string | null
-}
-
-interface DraftItem {
-  lead: string
-  text: string
-  timePhrase: string | null
-  firstMessageId: string | null
-  lastMessageId: string | null
-  witnessCharacterIds: string[]
-  suggestedScopes: string[]
-  worldChange: string | null
-  worldChangeOn: boolean
-  fromEstablishedFact: boolean
-}
-
-interface DraftSlice {
-  title: string
-  items: DraftItem[]
-  nextAfterMessageId: string | null
-  slicesRemaining: number
-  stretchWitnessIds: string[]
-  characters: Array<{ id: string; name: string }>
-  scopes: ScopeOnOffer[]
-  sweptLeads: string[]
-}
-
-interface EditableItem extends DraftItem {
-  key: string
-  scopeKeys: string[]
-}
-
-interface StandingProposal {
-  scope: SceneScope
-  label: string
-  current: string
-  proposed: string
-  baseMtime: number | null
-}
 
 interface SceneCloseDialogProps {
   isOpen: boolean
@@ -234,18 +195,7 @@ export function SceneCloseDialog({ isOpen, onClose, chatId, throughMessageId }: 
 
   const scopeByKey = useMemo(() => new Map(scopes.map(s => [s.key, s])), [scopes])
 
-  const recordItems = () => items
-    .filter(it => it.lead.trim() && it.text.trim())
-    .map(it => ({
-      lead: it.lead.trim(),
-      text: it.text.trim(),
-      timePhrase: it.timePhrase,
-      firstMessageId: it.firstMessageId,
-      lastMessageId: it.lastMessageId,
-      witnessCharacterIds: it.witnessCharacterIds,
-      scopes: it.scopeKeys.map(k => scopeByKey.get(k)?.scope).filter((s): s is SceneScope => !!s),
-      worldChange: it.worldChangeOn && it.worldChange?.trim() ? it.worldChange.trim() : null,
-    }))
+  const recordItems = () => sceneRecordItems(items, scopeByKey)
 
   const needsStanding = items.some(it => it.worldChangeOn && it.worldChange?.trim() && it.scopeKeys.length > 0)
 

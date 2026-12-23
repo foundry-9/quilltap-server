@@ -7,21 +7,6 @@
 import { expect, notPortedYet, test } from '../support/harness';
 import { makeProject, openCard, openProject } from './arrange';
 
-const CARDS: [lane: string, title: string][] = [
-  ['L7', 'History'],
-];
-for (const [lane, title] of CARDS) {
-  test.describe(`the card ${title}`, () => {
-    notPortedYet(lane, `${title} on a project’s page`);
-
-    test('is there, and opens', async ({ page, instance }) => {
-      const name = `The Annals, ${title}`;
-      await openProject(page, await makeProject(instance, name), name);
-      await openCard(page, title);
-    });
-  });
-}
-
 const DIALOGS: [card: string, button: string, dialog: RegExp][] = [
   ['Project Settings', 'View/Edit', /State/],
   ['Model Behavior', 'Configure', /Tool/],

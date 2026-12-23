@@ -8,6 +8,7 @@ import { injectSubsystemInfo } from '../../theme/subsystem-info';
 import { reportWorkspaceBackdrop } from '../../workspace/workspace-backdrop';
 import { GroupLinkedStoresCard } from '../aurora/groups/group-linked-stores-card';
 import { injectDynamicBackground } from '../home/dynamic-background';
+import { HistoryCard } from '../salon-keeping/history-card';
 import { ProjectAtlasCard } from './cards/atlas-card';
 import { ProjectCharactersCard } from './cards/characters-card';
 import { ProjectChatsSection } from './cards/chats-section';
@@ -40,6 +41,7 @@ import { injectProjectDetail } from './project-detail-data';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     GroupLinkedStoresCard,
+    HistoryCard,
     ProjectAtlasCard,
     ProjectCharactersCard,
     ProjectChatsSection,
@@ -107,7 +109,13 @@ import { injectProjectDetail } from './project-detail-data';
             [expanded]="open.disguises"
             (toggled)="cards.toggle('disguises')"
           />
-          <!-- Slot (L7): the History card, open.history. -->
+          <qt-history-card
+            ownerKind="project"
+            [ownerId]="project.id"
+            [ownerName]="project.name"
+            [expanded]="open.history"
+            (toggled)="cards.toggle('history')"
+          />
           <qt-project-characters-card
             [project]="project"
             [add]="detail.addCharacter"

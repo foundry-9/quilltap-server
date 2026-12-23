@@ -6,8 +6,7 @@ import type { Chat, Message } from '@/lib/ui/salon/types';
 
 import { WorkspaceService } from '../../workspace/workspace.service';
 import { SalonDialogs, SalonDialogsOutlet } from '../salon/salon-dialogs';
-import { SALON_PIECES } from '../salon/salon-pieces';
-import { SALON_LOADERS } from '../salon/salon-places';
+import { SALON_PIECE_PROVIDERS } from '../salon/salon-pieces';
 import { SALON_PROVIDERS } from '../salon/salon-session';
 import { SalonServer, button, connectSession, openSalon } from '../salon/testing';
 
@@ -17,7 +16,7 @@ import { SalonServer, button, connectSession, openSalon } from '../salon/testing
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [SalonDialogsOutlet],
   template: `<qt-salon-dialogs />`,
-  providers: [...SALON_PROVIDERS, { provide: SALON_LOADERS, useValue: SALON_PIECES }],
+  providers: [...SALON_PROVIDERS, ...SALON_PIECE_PROVIDERS],
 })
 export class DialogsOnlySalon {
   readonly session = connectSession();

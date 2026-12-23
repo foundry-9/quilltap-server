@@ -204,6 +204,36 @@ describe('RichEditor', () => {
     })
   })
 
+  describe('Escape', () => {
+    it('leaves the editor, but not one in a dialog, whose Escape it is', async () => {
+      const { editor, editable } = await start('A line')
+      const escape = () => {
+        editor.focus()
+        commit(editor)
+        expect(document.activeElement).toBe(editable)
+        editable.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+        commit(editor)
+        return document.activeElement === editable
+      }
+      expect(escape()).toBe(false)
+      editable.parentElement!.setAttribute('role', 'dialog')
+      expect(escape()).toBe(true)
+    })
+  })
+
+  it('tells its host of words still pending before anything else hears an Escape', async () => {
+    const { host, editor, editable } = await start('')
+    host.changes.length = 0
+    editor.editor()!.update(() => {
+      $getRoot().selectEnd().insertText('Pasted')
+    })
+    expect(host.changes).toEqual([])
+    let heard: boolean[] = []
+    document.addEventListener('keydown', () => (heard = [...host.changes]), { once: true })
+    editable.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    expect(heard).toContain(true)
+  })
+
   describe('Enter in the composer', () => {
     it('sends in chat mode, and Shift+Enter does not', async () => {
       const { host, editor, editable } = await start('hello')

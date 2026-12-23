@@ -2,7 +2,7 @@
  * What other lanes draw inside the Salon (5.0 port, spec 3 §4.4: L3 owns each
  * slot, the lane named in `salon-places.ts` owns the piece). **A lane adds its
  * row to `pieces` or `dialogs`**; nothing else here changes. Only the view
- * imports this file.
+ * imports this file, and the beds of specs that mount its pieces.
  *
  * A piece is a standalone component. It reads the chat, the streams, the
  * composer and the room from `inject(SalonSession)`, and takes the inputs its
@@ -10,10 +10,19 @@
  * opened with from `inject(SalonDialogRef)` and closes itself there.
  */
 
-import type { SalonLoaders } from './salon-places';
+import type { Provider } from '@angular/core';
 
-export const SALON_PIECES: SalonLoaders = {
+import { SALON_KEEPING } from '../salon-keeping/salon-keeping';
+import { SALON_LOADERS, type SalonLoaders } from './salon-places';
+
+/** Not exported: a bed that takes the pieces takes what they share too (`SALON_PIECE_PROVIDERS`). */
+const SALON_PIECES: SalonLoaders = {
   pieces: {
+    'cost-summary': () => import('../salon-keeping/chat-cost-summary').then((m) => m.ChatCostSummary),
+    'inspector-toggle': () => import('../salon-keeping/inspector-toggle').then((m) => m.InspectorToggle),
+    'llm-inspector': () => import('../salon-keeping/llm-inspector').then((m) => m.LlmInspector),
+    'line-actions': () => import('../salon-keeping/line-actions').then((m) => m.LineActions),
+    'scene-dividers': () => import('../salon-keeping/scene-dividers').then((m) => m.SceneDividers),
     'tool-message': () => import('../salon-tools/salon-tool-message').then((m) => m.SalonToolMessage),
     'pending-tool-calls': () => import('../salon-tools/pending-tool-calls').then((m) => m.PendingToolCalls),
     'agent-run-log': () => import('../salon-tools/salon-agent-run-log').then((m) => m.SalonAgentRunLog),
@@ -30,6 +39,12 @@ export const SALON_PIECES: SalonLoaders = {
     'formatting-toolbar': () => import('../document/salon-pieces').then((m) => m.SalonFormattingToolbar),
   },
   dialogs: {
+    'chat-project': () => import('../salon-keeping/chat-project-dialog').then((m) => m.ChatProjectDialog),
+    rename: () => import('../salon-keeping/rename-dialog').then((m) => m.ChatRenameDialog),
+    gallery: () => import('../salon-keeping/gallery-dialog').then((m) => m.ChatGalleryDialog),
+    merge: () => import('../salon-keeping/merge-dialog').then((m) => m.MergeDialog),
+    'search-replace': () => import('../salon-keeping/chat-search-replace').then((m) => m.ChatSearchReplace),
+    'scene-close': () => import('../salon-keeping/scene-close-dialog').then((m) => m.SceneCloseDialog),
     disguise: () => import('./change-of-face').then((m) => m.SalonChangeOfFace),
     'tool-settings': () => import('../salon-tools/chat-tool-settings').then((m) => m.ChatToolSettings),
     'run-tool': () => import('../salon-tools/run-tool-dialog').then((m) => m.RunToolDialog),
@@ -43,3 +58,9 @@ export const SALON_PIECES: SalonLoaders = {
     'file-conflict': () => import('../document/salon-pieces').then((m) => m.SalonFileConflict),
   },
 };
+
+/**
+ * The pieces, with the services they share. Provided together, by the view
+ * and by a spec's bed: a slot that can draw a piece must have what it injects.
+ */
+export const SALON_PIECE_PROVIDERS: Provider[] = [...SALON_KEEPING, { provide: SALON_LOADERS, useValue: SALON_PIECES }];

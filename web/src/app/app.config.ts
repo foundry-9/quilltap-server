@@ -3,6 +3,7 @@ import { provideRouter, withRouterConfig } from '@angular/router';
 
 import { routes } from './app.routes';
 import { DataFeedback } from './data/feedback';
+import { QuickHideState } from './data/quick-hide';
 import { provideQueryClient } from './data/query-client';
 import { provideRealtime } from './data/realtime.service';
 import { FloatingConsole } from './surfaces/brahma/floating-console';
@@ -18,9 +19,11 @@ import { ChatDocumentOpener } from './surfaces/qtap-links/doors';
 import { provideQtapDocumentLinks } from './surfaces/qtap-links/dress-qtap-links';
 import { ChatImageViewer } from './surfaces/qtap-links/doors';
 import { LinkedPictures } from './surfaces/salon/linked-pictures';
+import { ChatVisibility } from './surfaces/salon-list/chat-visibility';
 import { HelpTopics } from './ui/help-topic-button';
+import { QuickHide } from './ui/quick-hide';
 import { ToastService } from './ui/toast.service';
-import { BrahmaConsoleDoor, DocumentPickerDoor, HelpChatDoor, NewChatDoor } from './workspace/doors';
+import { BrahmaConsoleDoor, DocumentPickerDoor, HelpChatDoor, NewChatDoor, QuickHideDoor } from './workspace/doors';
 import { DocumentInChatDoor } from './workspace/search/open-document-from-search';
 import { provideThemeSettingsOpener } from './workspace/startup-routes';
 import { provideSubsystemBackdropReporter } from './workspace/workspace-backdrop';
@@ -66,5 +69,9 @@ export const appConfig: ApplicationConfig = {
     provideQtapDocumentLinks(),
     // A picture such a link names in a chat, over the whole window (lane L3).
     { provide: ChatImageViewer, useExisting: LinkedPictures },
+    // One quick-hide, for every list and picture that honours it, the chat list and the rail's eye (lane L7).
+    { provide: QuickHideState, useExisting: QuickHide },
+    { provide: ChatVisibility, useExisting: QuickHide },
+    { provide: QuickHideDoor, useExisting: QuickHide },
   ],
 };
