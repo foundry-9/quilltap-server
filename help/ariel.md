@@ -71,6 +71,7 @@ Ariel posts a summary of terminal activity into the chat so characters (and you,
 - **Kill** a session with the **Kill session** button on the embedded panel, or the red X in the Terminal Mode pane. Quilltap closes the terminal the way closing a terminal window does (it sends a hang-up signal). If the shell ignores it, Quilltap force-ends the shell about three seconds later. Ariel posts a closing message in the chat.
 - **Leaving the chat** does not close a terminal. It keeps running in the background until you come back or kill it.
 - **Quitting or restarting Quilltap** disconnects every terminal, and a terminal from before the restart cannot be reopened. The **Open Terminal Mode** dialog lists only terminals that are running now, so it does not offer one.
+- **Locking Quilltap** ends every terminal, including one with a command still running, and a terminal cannot be reopened after you unlock. This applies to the idle lock too. See the **Auto-Lock (idle timer)** section of [Database Protection](database-protection.md).
 - **Deleting the chat** ends every terminal that chat owned.
 
 ## What is saved

@@ -45,6 +45,7 @@ import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service';
 import { memoryIndex } from '@/lib/memory/index-store';
 import { isEmbeddingAvailable } from '@/lib/embedding/embedding-service';
 import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
+import { throwIfRunStopped } from '@/lib/process/stoppable-runs';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { Character, CharacterScenario, CharacterSystemPrompt, ConnectionProfile, Memory } from '@/lib/schemas/types';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
@@ -1275,6 +1276,10 @@ export async function runCharacterOptimizer(
         pass.instruction,
       ),
     );
+
+    // Passes a lock cut short come back empty; never file or offer that as
+    // the whole of what the memories suggest.
+    throwIfRunStopped();
 
     const suggestions = passResults.flat();
 

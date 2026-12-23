@@ -25,24 +25,35 @@
  * Pass a factory instead of a string when the caller needs to tell "the
  * deadline fired" apart from "the work failed" — a typed error survives the
  * `catch` that a message alone only survives by string matching.
+ *
+ * When `abandoned` fires the caller has stopped waiting, so the timer goes too;
+ * the returned promise then settles only if `promise` does.
  */
 export function withTimeout<T>(
   promise: Promise<T>,
   ms: number,
-  timeoutMessage: string | (() => Error)
+  timeoutMessage: string | (() => Error),
+  abandoned?: AbortSignal
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(
       () => reject(typeof timeoutMessage === 'string' ? new Error(timeoutMessage) : timeoutMessage()),
       ms
     )
+    const clear = () => clearTimeout(timer)
+    const done = () => {
+      clear()
+      abandoned?.removeEventListener('abort', clear)
+    }
+    if (abandoned?.aborted) clear()
+    else abandoned?.addEventListener('abort', clear, { once: true })
     promise.then(
       (value) => {
-        clearTimeout(timer)
+        done()
         resolve(value)
       },
       (error) => {
-        clearTimeout(timer)
+        done()
         reject(error)
       }
     )

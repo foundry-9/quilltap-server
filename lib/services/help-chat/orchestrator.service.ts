@@ -63,6 +63,7 @@ import { resolveAllHelpContentForUrl } from '@/lib/help-chat/context-resolver'
 import { profileParams } from '@/lib/llm/cheap-llm'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { getErrorMessage } from '@/lib/error-utils'
+import { isCurrentRunStopped, runDetached, RunStoppedError, runStoppable } from '@/lib/process/stoppable-runs'
 import { NO_HELP_PROFILE_MESSAGE, resolveHelpParticipantProfile } from './help-profile'
 
 const logger = createServiceLogger('HelpChatOrchestrator')
@@ -82,7 +83,7 @@ export async function handleHelpChatMessage(
 
   return new ReadableStream({
     async start(controller) {
-      try {
+      const turn = async (): Promise<void> => {
         // Get chat metadata
         const chat = await repos.chats.findById(chatId)
         if (!chat) throw new Error('Chat not found')
@@ -119,7 +120,7 @@ export async function handleHelpChatMessage(
 
 
         // Process each participant sequentially
-        for (let i = 0; i < activeParticipants.length; i++) {
+        for (let i = 0; i < activeParticipants.length && !isCurrentRunStopped(); i++) {
           const participant = activeParticipants[i]
 
           if (isMultiCharacter && i > 0) {
@@ -163,16 +164,23 @@ export async function handleHelpChatMessage(
 
         if (isMultiCharacter) {
           safeEnqueue(controller, encodeChainCompleteEvent(encoder, {
-            reason: 'cycle_complete',
+            reason: isCurrentRunStopped() ? 'stopped' : 'cycle_complete',
             nextSpeakerId: null,
             chainDepth: activeParticipants.length - 1,
           }))
         }
 
         // Trigger async background tasks
-        triggerAsyncTasks(repos, chatId, userId, chat, activeParticipants[0])
+        if (!isCurrentRunStopped()) {
+          runDetached('help-chat-after-turn', () => triggerAsyncTasks(repos, chatId, userId, chat, activeParticipants[0]))
+        }
 
         safeClose(controller)
+      }
+
+      try {
+        // A run the lock can stop: what streamed is kept as the reply.
+        await runStoppable('help-chat', turn, { close: () => safeClose(controller) })
       } catch (error) {
         logger.error('Help chat message error', {
           chatId,
@@ -370,7 +378,12 @@ async function processHelpResponse(
   // (see buildToolResultMessages) and would not be found under role 'tool'.
   let lastToolResultContent: string | null = null
 
+  // Set when the lock cuts the reply short: what streamed is the reply, as with
+  // a stopped Salon turn, and no tool it had begun to ask for runs.
+  let stopped = false
+
   while (agentTurnCount <= maxAgentTurns) {
+    if (isCurrentRunStopped()) break
     agentTurnCount++
 
 
@@ -394,31 +407,46 @@ async function processHelpResponse(
     let turnReasoning = ''
     let turnThoughtSignature: string | undefined
 
-    for await (const chunk of streamMessage({
-      messages: conversationMessages,
-      connectionProfile,
-      apiKey,
-      // The profile's own parameters (prompt-cache breakpoints, thinking,
-      // max tokens) — an empty object here left every Anthropic call in this
-      // loop uncached.
-      modelParams: profileParams(connectionProfile) ?? {},
-      tools: effectiveTools,
-      useNativeWebSearch: false,
-      userId,
-      chatId,
-      characterId: character.id,
-    })) {
-      if (chunk.content) {
-        currentResponse += chunk.content
-        safeEnqueue(controller, encodeContentChunk(encoder, chunk.content))
+    try {
+      for await (const chunk of streamMessage({
+        messages: conversationMessages,
+        connectionProfile,
+        apiKey,
+        // The profile's own parameters (prompt-cache breakpoints, thinking,
+        // max tokens) — an empty object here left every Anthropic call in this
+        // loop uncached.
+        modelParams: profileParams(connectionProfile) ?? {},
+        tools: effectiveTools,
+        useNativeWebSearch: false,
+        userId,
+        chatId,
+        characterId: character.id,
+      })) {
+        if (chunk.content) {
+          currentResponse += chunk.content
+          safeEnqueue(controller, encodeContentChunk(encoder, chunk.content))
+        }
+        if (chunk.usage) streamUsage = chunk.usage
+        if (chunk.rawResponse) rawResponse = chunk.rawResponse
+        if (chunk.thinkingBlocks) turnThinkingBlocks = chunk.thinkingBlocks
+        if (chunk.reasoningContent && chunk.reasoningContent !== turnReasoning) {
+          turnReasoning = chunk.reasoningContent
+        }
+        if (chunk.thoughtSignature) turnThoughtSignature = chunk.thoughtSignature
       }
-      if (chunk.usage) streamUsage = chunk.usage
-      if (chunk.rawResponse) rawResponse = chunk.rawResponse
-      if (chunk.thinkingBlocks) turnThinkingBlocks = chunk.thinkingBlocks
-      if (chunk.reasoningContent && chunk.reasoningContent !== turnReasoning) {
-        turnReasoning = chunk.reasoningContent
-      }
-      if (chunk.thoughtSignature) turnThoughtSignature = chunk.thoughtSignature
+    } catch (error) {
+      if (!(error instanceof RunStoppedError)) throw error
+      stopped = true
+    }
+
+    if (stopped) {
+      fullResponse = useTextBlockTools ? stripTextBlockMarkersFromResponse(currentResponse) : currentResponse
+      logger.info('Help chat reply stopped by a lock; keeping what streamed', {
+        chatId,
+        participantId: participant.id,
+        chars: fullResponse.length,
+      })
+      break
     }
 
     totalUsage.promptTokens += streamUsage?.promptTokens || 0
@@ -605,6 +633,9 @@ async function processHelpResponse(
     fullResponse = currentResponse
     break
   }
+
+  // Nothing had streamed: say why, rather than end without a word.
+  if (isCurrentRunStopped() && !fullResponse.trim()) throw new RunStoppedError()
 
   // Clean up response — strip character name prefix if present
   fullResponse = stripCharacterNamePrefix(fullResponse, character.name)

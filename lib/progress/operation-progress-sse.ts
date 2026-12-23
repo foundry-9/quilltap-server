@@ -4,8 +4,9 @@
  * The HTTP face of the {@link module:lib/progress/operation-progress} bus: one
  * `text/event-stream` response that replays a channel's backlog, relays every
  * later event, pings the client while the operation is still running, and
- * tears the subscription down on a terminal `done`/`error`, on client abort, or
- * on stream cancel. The Green Room (`/api/v1/chats/creation-progress`) and The
+ * tears the subscription down on a terminal `done`/`error`, on client abort, on
+ * stream cancel, or when the instance locks (which it tells the client as an
+ * `error`). The Green Room (`/api/v1/chats/creation-progress`) and The
  * Almanack's report card (`?action=capabilities-report-progress`) are the same
  * relay over different event vocabularies, so the mechanics live here once.
  *
@@ -15,6 +16,7 @@
 import { sseStreamResponse } from '@/lib/services/chat-message/request-helpers';
 import { safeEnqueue, safeClose } from '@/lib/services/chat-message/streaming.service';
 import { subscribeOperationProgress, type BaseProgressEvent } from './operation-progress';
+import { openStoppable, RunStoppedError } from '@/lib/process/stoppable-runs';
 
 /** ~15s idle ping, mirroring the message stream's keep-alive cadence. */
 export const PROGRESS_KEEP_ALIVE_MS = 15_000;
@@ -38,6 +40,7 @@ export function operationProgressSseResponse<E extends BaseProgressEvent>(
   const encoder = new TextEncoder();
   let unsubscribe: (() => void) | null = null;
   let keepAlive: ReturnType<typeof setInterval> | null = null;
+  let relay: { end: () => void } | null = null;
 
   const cleanup = () => {
     if (unsubscribe) {
@@ -48,6 +51,7 @@ export function operationProgressSseResponse<E extends BaseProgressEvent>(
       clearInterval(keepAlive);
       keepAlive = null;
     }
+    relay?.end();
   };
 
   const stream = new ReadableStream<Uint8Array>({
@@ -59,6 +63,15 @@ export function operationProgressSseResponse<E extends BaseProgressEvent>(
           safeClose(controller);
         }
       };
+
+      relay = openStoppable('progress-relay', {
+        onStop: () => {
+          const event = { kind: 'error', message: new RunStoppedError().message, ts: Date.now() };
+          safeEnqueue(controller, encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+          cleanup();
+          safeClose(controller);
+        },
+      });
 
       const { replay, unsubscribe: unsub } = subscribeOperationProgress<E>(id, send);
       unsubscribe = unsub;

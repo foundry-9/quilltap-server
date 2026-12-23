@@ -12,8 +12,8 @@
 
 import { logger } from '@/lib/logger';
 import { successResponse, type ApiResponse } from '@/lib/api/responses';
-import { isMultiCharacterChat } from '@/lib/chat/turn-manager';
 import { setHandRaised, stopActiveTurns } from '@/lib/chat/turn-control';
+import { pauseForStop } from '@/lib/services/chat-message/stop-pause';
 import { raiseHandSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
@@ -29,10 +29,7 @@ export async function handleStopTurn(
   chat: ChatMetadata,
   { repos }: RequestContext,
 ): Promise<ApiResponse> {
-  const pause = chat.chatType !== 'autonomous' && isMultiCharacterChat(chat.participants);
-  if (pause && !chat.isPaused) {
-    await repos.chats.update(chatId, { isPaused: true });
-  }
+  const pause = await pauseForStop(repos, chat);
 
   const result = await stopActiveTurns(chatId);
   logger.info('[Interrupt] Stop handled', {

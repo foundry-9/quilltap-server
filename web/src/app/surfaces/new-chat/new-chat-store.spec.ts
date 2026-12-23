@@ -251,6 +251,26 @@ describe('the default seat (#466, #671)', () => {
     expect(seats(store)).toEqual([[ODILE.id, 'llm'], [WREN.id, 'user']]);
   });
 
+  it('offers no roster to pick from until a cached one has been re-read', async () => {
+    // Picked and ticked during the re-read, this character read as the
+    // operator's choice of seat, and their own character never joined.
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, staleTime: 0 } } });
+    queryClient.setQueryData(queryKeys.characters.list(), { characters: [ODILE, TOBIAS, WREN] });
+    queryClient.setQueryData(queryKeys.connectionProfiles.all, { profiles: [{ id: PROFILE_ID, name: 'Lamplight' }] });
+    newChatBed({}, { rosterDelayMs: 60 }, { queryClient, providers: [NewChatStore] });
+    const store = TestBed.inject(NewChatStore);
+    TestBed.tick();
+    expect(store.characters()).toHaveLength(3);
+    expect(store.loading()).toBe(true);
+
+    await until(() => expect(store.loading()).toBe(false));
+    expect(store.castSeeded()).toBe(true);
+    store.toggleCharacter(TOBIAS);
+    TestBed.tick();
+    store.setSeatPlayed(TOBIAS.id, true);
+    expect(seats(store)).toEqual([[TOBIAS.id, 'user'], [WREN.id, 'user']]);
+  });
+
   it('seats the partner a roster refresh brings', async () => {
     const bed = await open({ initialCharacterId: ODILE.id }, { characters: [withPartner(null), WREN, MINA] });
     expect(seats(bed.store)).toEqual([[ODILE.id, 'llm']]);

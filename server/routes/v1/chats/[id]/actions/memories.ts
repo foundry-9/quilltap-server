@@ -34,6 +34,7 @@ import { listExtractionTurns, loadChatMessageEvents } from '@/lib/services/chat-
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types';
 import { toError } from '@/lib/error-utils';
+import { runStoppable, throwIfRunStopped } from '@/lib/process/stoppable-runs';
 import { publicErrorMessage } from '@/lib/public-error-text';
 
 /** The connection profile a chat's extraction runs against (`resolveChatExtractionProfileId`). */
@@ -254,41 +255,50 @@ export async function handleExtractMemoriesDryRun(
 
       try {
         let turnCount = 0;
-        const { candidates } = await runExtractionDryRun(extraction, {
-          concurrency,
-          hooks: {
-            isCancelled: () => closed,
-            onStart: (count) => {
-              turnCount = count;
-              send({ type: 'start', chatId, turnCount: count, concurrency });
+        const { candidates } = await runStoppable('memory-dry-run', async (stopSignal) => {
+          const result = await runExtractionDryRun(extraction, {
+            concurrency,
+            hooks: {
+              isCancelled: () => closed || stopSignal.aborted,
+              onStart: (count) => {
+                turnCount = count;
+                send({ type: 'start', chatId, turnCount: count, concurrency });
+              },
+              onTurn: (index, total, result) => {
+                const turnCandidates = result.admitted.map(toExtractedCandidate);
+                for (const candidate of turnCandidates) send({ type: 'candidate', turnIndex: index, ...candidate });
+                send({
+                  type: 'turn',
+                  index,
+                  total,
+                  sourceMessageId: result.sourceMessageId,
+                  candidatesAdded: turnCandidates.length,
+                  debugLogs: result.debugLogs,
+                });
+              },
+              onTurnError: (index, total, sourceMessageId, error) => {
+                send({ type: 'turn-error', index, total, sourceMessageId, error });
+              },
+              onFold: (pass, result) => {
+                const foldCandidates = result.admitted.map(toExtractedCandidate);
+                for (const candidate of foldCandidates) send({ type: 'candidate', turnIndex: null, foldPass: pass, ...candidate });
+                send({
+                  type: 'fold',
+                  pass,
+                  slices: result.slices,
+                  skippedReason: result.skippedReason ?? null,
+                  candidatesAdded: foldCandidates.length,
+                  debugLogs: result.debugLogs,
+                });
+              },
             },
-            onTurn: (index, total, result) => {
-              const turnCandidates = result.admitted.map(toExtractedCandidate);
-              for (const candidate of turnCandidates) send({ type: 'candidate', turnIndex: index, ...candidate });
-              send({
-                type: 'turn',
-                index,
-                total,
-                sourceMessageId: result.sourceMessageId,
-                candidatesAdded: turnCandidates.length,
-                debugLogs: result.debugLogs,
-              });
-            },
-            onTurnError: (index, total, sourceMessageId, error) => {
-              send({ type: 'turn-error', index, total, sourceMessageId, error });
-            },
-            onFold: (pass, result) => {
-              const foldCandidates = result.admitted.map(toExtractedCandidate);
-              for (const candidate of foldCandidates) send({ type: 'candidate', turnIndex: null, foldPass: pass, ...candidate });
-              send({
-                type: 'fold',
-                pass,
-                slices: result.slices,
-                skippedReason: result.skippedReason ?? null,
-                candidatesAdded: foldCandidates.length,
-                debugLogs: result.debugLogs,
-              });
-            },
+          });
+          throwIfRunStopped();
+          return result;
+        }, {
+          close: () => {
+            closed = true;
+            controller.close();
           },
         });
         logger.debug('[Chats v1] Dry-run stream finished', { chatId, turnCount, candidates });

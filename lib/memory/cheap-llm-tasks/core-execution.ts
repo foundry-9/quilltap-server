@@ -26,6 +26,7 @@ import { trackActivity } from '@/lib/background-jobs/activity-registry'
 import type { ActivityKind } from '@/lib/background-jobs/activity-kinds'
 import { classifyRefusal, type RefusalVerdict } from '@/lib/services/dangerous-content/refusal'
 import { recordModerationRefusal } from '@/lib/services/dangerous-content/refusal-ledger'
+import { untilRunStopped } from '@/lib/process/stoppable-runs'
 
 /**
  * Internal type for provider response
@@ -609,11 +610,11 @@ async function sendToProvider(
   const stream = budget.stream
   const call = (params: LLMParams): Promise<ProviderAnswer> =>
     stream
-      ? collectStream(
+      ? untilRunStopped(() => collectStream(
           provider.streamMessage(params, apiKey),
           { ...stream, ceilingMs: CHEAP_LLM_STREAM_CEILING_MS },
           { taskType, chatId, characterId, provider: selection.provider, model: selection.modelName }
-        )
+        ))
       : provider.sendMessage(params, apiKey)
 
   const send = async (temperature: number | undefined): Promise<ProviderResponse> => {

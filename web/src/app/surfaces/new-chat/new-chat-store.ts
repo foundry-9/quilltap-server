@@ -125,7 +125,13 @@ export class NewChatStore {
   readonly roleplayTemplates = computed(() => (this.templatesQuery.data() ?? []).map(toTemplateOption));
   readonly project = computed(() => this.availableProjects().find((p) => p.id === this.selectedProjectId()) ?? null);
   /** True until the roster and the connection profiles have loaded. */
-  readonly loading = computed(() => this.charactersQuery.isPending() || this.profilesQuery.isPending());
+  private readonly referencePending = computed(() => this.charactersQuery.isPending() || this.profilesQuery.isPending());
+  /**
+   * True until the cast has been seeded as well. A roster being re-read can be
+   * drawn from the cache, but a cast picked from it before the seed would miss
+   * the default seat.
+   */
+  readonly loading = computed(() => this.referencePending() || !this.seeded());
 
   // --- Scenario tiers --------------------------------------------------------
 
@@ -269,7 +275,7 @@ export class NewChatStore {
     // this character" just changed on the character page) is waited out, or the
     // seed would latch the old answer.
     effect(() => {
-      if (this.seeded() || this.loading() || this.charactersQuery.isFetching()) return;
+      if (this.seeded() || this.referencePending() || this.charactersQuery.isFetching()) return;
       untracked(() => this.seedCast());
     });
 
