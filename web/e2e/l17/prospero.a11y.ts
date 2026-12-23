@@ -49,7 +49,7 @@ test("a project's page", async ({ page, instance, ui }) => {
   await openProject(page, id, 'The Night Post');
   await expect(page.getByRole('heading', { name: 'Tea at the lighthouse' })).toBeVisible();
   await expect(cardHead(page, 'Characters')).toContainText('1 character in roster');
-  for (const title of ['Files', 'The Scriptorium', /^Scenarios/, /^Inventory/, /^The Atlas/, 'Characters', 'Model Behavior', 'Project Settings', 'Image Generation']) {
+  for (const title of ['Files', 'The Scriptorium', /^Scenarios/, /^Wardrobe/, /^Inventory/, /^The Atlas/, 'Characters', 'Model Behavior', 'Project Settings', 'Image Generation']) {
     await openCard(page, title);
   }
   await pageCard(page, 'Characters').getByRole('button', { name: 'Add character' }).click();

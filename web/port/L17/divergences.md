@@ -47,7 +47,6 @@ The Scriptorium card is `qt-group-linked-stores-card` (`web/src/app/surfaces/aur
 
 Spec 3 §4.4: this lane owns the slot, the lane named owns what goes in it, and whichever merges second wires the two. These are open, not one of the three accepted reasons; each stays here until then. Each slot is a comment in the template named, and `web/e2e/l17/project-slots.spec.ts` has a `notPortedYet` flow for each, to be deleted with the wiring.
 
-- `string: Wardrobe (` — open on L13: the Wardrobe card is not drawn (`WardrobeBrowser`, `WardrobeInstructionsSection`, `WardrobeItemOverlays`). The slot follows the Scenarios card.
 - `string: Disguises (` — open on L16: the Disguises card is not drawn (`DisguisesPanel`). The slot follows the Atlas card.
 
 Missing pieces the census does not count, since their words are in the other lane's files:

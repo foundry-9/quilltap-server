@@ -1,3 +1,4 @@
+import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 
 import { queryKeys } from '@/lib/query/keys';
@@ -11,7 +12,8 @@ import { InventoryDialog } from '../inventory/inventory-dialog';
 import { NewChatDialogs } from '../new-chat/new-chat-dialogs';
 import { CharacterHeader, type HeaderAction } from './character-header';
 import { CharacterPage } from './character-page';
-import { DETAIL, card, choose, editor, openPage, puts, refusal, saveState, server, writes } from './spec-harness';
+import { WardrobeDialog } from '../wardrobe/wardrobe-dialog';
+import { DETAIL, ID, card, choose, editor, openPage, puts, refusal, saveState, server, writes } from './spec-harness';
 
 const nameField = () => document.querySelector<HTMLInputElement>('input[placeholder="What everyone calls them"]')!;
 const blur = (input: HTMLElement) => input.dispatchEvent(new FocusEvent('blur'));
@@ -174,6 +176,12 @@ describe('qt-character-page', () => {
       await bed.until(() => expect(carina().checked).toBe(false));
     });
 
+    it('lets them choose their opening outfit', async () => {
+      const bed = await show(server());
+      bed.element.querySelector<HTMLInputElement>('qt-can-choose-outfit-toggle input')!.click();
+      await bed.until(() => expect(puts(bed)).toEqual([{ canChooseOutfit: true }]));
+    });
+
     it('a permission is always, never or as the house has it', async () => {
       const bed = await show(server({ canManageInventory: null } as never));
       const manages = field<HTMLSelectElement>('Manages inventory');
@@ -263,6 +271,14 @@ describe('qt-character-page', () => {
       const open = vi.spyOn(bed.fixture.debugElement.injector.get(InventoryDialog), 'open').mockReturnValue(undefined as never);
       ask(bed, 'inventory');
       expect(open).toHaveBeenCalledWith({ characterId: 'c1' });
+    });
+
+    it('opens the Wardrobe on them, to dress them and to make a portrait', async () => {
+      const bed = await openPage(server().routes);
+      const open = vi.spyOn(TestBed.inject(WardrobeDialog), 'open').mockImplementation(() => undefined);
+      ask(bed, 'wardrobe');
+      ask(bed, 'generate-portrait');
+      expect(open.mock.calls).toEqual([[{ characterId: ID }], [{ characterId: ID }]]);
     });
 
     it('converts to an NPC and back', async () => {

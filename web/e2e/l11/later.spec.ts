@@ -24,16 +24,6 @@ test.describe('the AI Wizard', () => {
   });
 });
 
-test.describe('the wardrobe', () => {
-  notPortedYet('L13', "the Wardrobe dialog, from the character page's header");
-  test('opens from its figure in the header', async ({ page, instance }) => {
-    const made = await makeCharacter(instance, 'Gideon Sorrel');
-    await openPage(page, made, 'Gideon Sorrel');
-    await page.getByRole('button', { name: /wardrobe items?$/ }).click();
-    await expect(page.getByRole('dialog').filter({ hasText: 'Gideon Sorrel' })).toBeVisible();
-  });
-});
-
 test.describe('the memories', () => {
   notPortedYet('L7', "the Commonplace Book's list, in the character page's History");
   test('are listed in History', async ({ page, instance }) => {

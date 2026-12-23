@@ -18,6 +18,7 @@ import { ProjectModelBehaviorCard } from './cards/model-behavior-card';
 import { ProjectHeader } from './cards/project-header';
 import { ProjectScenariosCard } from './cards/scenarios-card';
 import { ProjectSettingsCard } from './cards/settings-card';
+import { ProjectWardrobeCard } from './cards/wardrobe-card';
 import { injectProjectBackground } from './project-background';
 import { injectProjectCards } from './project-cards';
 import { injectProjectChats } from './project-chats-data';
@@ -48,6 +49,7 @@ import { injectProjectDetail } from './project-detail-data';
     ProjectModelBehaviorCard,
     ProjectScenariosCard,
     ProjectSettingsCard,
+    ProjectWardrobeCard,
   ],
   host: { class: 'contents' },
   template: `
@@ -86,7 +88,12 @@ import { injectProjectDetail } from './project-detail-data';
             [expanded]="open.scenarios"
             (toggled)="cards.toggle('scenarios')"
           />
-          <!-- Slot (L13): the Wardrobe card, open.wardrobe. -->
+          <qt-project-wardrobe-card
+            [projectId]="project.id"
+            [projectName]="project.name"
+            [expanded]="open.wardrobe"
+            (toggled)="cards.toggle('wardrobe')"
+          />
           <qt-project-inventory-card
             [projectId]="project.id"
             [expanded]="open.inventory"

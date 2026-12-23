@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 
+import type { WardrobeContainer } from '@/lib/wardrobe/wardrobe-container';
+
 import { NotPortedNotice } from '../../../workspace/doors';
 import { injectAtlasList } from '../../atlas/atlas-data';
 import { AtlasDialog } from '../../atlas/atlas-dialog';
@@ -7,10 +9,13 @@ import { injectInventoryList } from '../../inventory/inventory-data';
 import { InventoryDialog } from '../../inventory/inventory-dialog';
 import { EmbeddedPhotoGallery } from '../../library/embedded-photo-gallery';
 import { AestheticEditorField, type AestheticAutosave } from '../../settings-cards/system/aesthetic-editor-field';
+import { injectCharacterWardrobe } from '../../wardrobe/wardrobe-data';
+import { WardrobeDialog } from '../../wardrobe/wardrobe-dialog';
+import { WardrobeInstructionsSection } from '../../wardrobe/wardrobe-instructions-section';
 import { PhysicalDescriptionCard } from '../cards/physical-description-card';
 import { CharacterPageContext } from '../page-context';
 import { SECTION_CARD } from '../section-card';
-import { injectDisguiseCount, injectWardrobeReach } from '../shelf-counts';
+import { injectDisguiseCount } from '../shelf-counts';
 
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -23,7 +28,7 @@ const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one 
 @Component({
   selector: 'qt-character-appearance-section',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AestheticEditorField, EmbeddedPhotoGallery, PhysicalDescriptionCard, SECTION_CARD],
+  imports: [AestheticEditorField, EmbeddedPhotoGallery, PhysicalDescriptionCard, SECTION_CARD, WardrobeInstructionsSection],
   host: { class: 'block space-y-6' },
   template: `
     @let name = page.name();
@@ -45,12 +50,12 @@ const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one 
 
     <qt-section-card title="Wardrobe" anchor="wardrobe" [description]="wardrobeWords()">
       <ng-template qtCardActions>
-        <button type="button" class="qt-button-primary" [disabled]="page.readOnly()" (click)="notPorted.say('The Wardrobe')">Open wardrobe</button>
+        <button type="button" class="qt-button-primary" [disabled]="page.readOnly()" (click)="wardrobe.open({ characterId: page.characterId() })">Open wardrobe</button>
       </ng-template>
       <p class="qt-text-small qt-text-secondary">
         The wardrobe opens in a dialog that travels with you — edit, layer and save outfits from here or from inside a chat. Whether {{ name }} may dress themselves or choose their own opening outfit is set under <em>Abilities</em>.
       </p>
-      <!-- Slot: WardrobeInstructionsSection (components/wardrobe, L13), for { scope: 'character', id }. -->
+      <qt-wardrobe-instructions-section [container]="wardrobeContainer()" />
     </qt-section-card>
 
     <qt-section-card title="Inventory" anchor="inventory" [description]="inventoryWords()">
@@ -87,6 +92,7 @@ const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one 
 })
 export class AppearanceSection {
   protected readonly page = inject(CharacterPageContext);
+  protected readonly wardrobe = inject(WardrobeDialog);
   protected readonly inventory = inject(InventoryDialog);
   protected readonly atlas = inject(AtlasDialog);
   protected readonly notPorted = inject(NotPortedNotice);
@@ -100,7 +106,9 @@ export class AppearanceSection {
       : 'This character has no document vault yet, so depiction guidelines cannot be stored. Save any of their particulars once to provision the vault, then return here.',
   );
 
-  private readonly reach = injectWardrobeReach(this.page.characterId);
+  protected readonly wardrobeContainer = computed<WardrobeContainer>(() => ({ scope: 'character', id: this.page.characterId() }));
+  /** What they can wear outside any project, merged by the server: each garment counts once, under the tier that wins it. */
+  private readonly garments = injectCharacterWardrobe(this.page.characterId);
   private readonly carriedList = injectInventoryList(() => ({ scope: 'character', id: this.page.characterId() }), {
     includeArchived: false,
     shared: true,
@@ -109,8 +117,11 @@ export class AppearanceSection {
   private readonly disguises = injectDisguiseCount(this.page.characterId);
 
   protected readonly wardrobeWords = computed(() => {
-    const reach = this.reach();
-    if (!reach) return 'What they own and what they may borrow.';
+    if (!this.garments.fetched()) return 'What they own and what they may borrow.';
+    const reach = { character: 0, group: 0, general: 0 };
+    for (const { origin } of this.garments.items()) {
+      if (origin.scope in reach) reach[origin.scope as keyof typeof reach]++;
+    }
     const counts = [
       counted(reach.character, 'item of their own', 'items of their own'),
       ...(reach.group > 0 ? [`${reach.group} from their groups`] : []),

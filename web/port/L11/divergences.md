@@ -56,8 +56,7 @@ Spec 3 §4.4: this lane owns the slot, the lane named owns what goes in it, and 
 Missing pieces the census does not count, since their words are in the other lane's files. Each slot is a comment in the file named, and a button or a sentence there says what is not ported:
 
 - L12: the kind picker (`CharacterKindPicker`, in `sections/details-section.ts`); the AI Wizard and the optimizer (`character-page.ts`, `act`).
-- L13: the Wardrobe dialog and its portrait maker (`character-page.ts` and `sections/appearance-section.ts`), the wardrobe instructions (`sections/appearance-section.ts`), "Let this character choose their opening outfit" (`sections/abilities-section.ts`).
-- L16: the Disguises library, in `sections/appearance-section.ts`. The count beside it, and the wardrobe's (L13), are read by `shelf-counts.ts` until those lanes' own reads take its place.
+- L16: the Disguises library, in `sections/appearance-section.ts`. The count beside it is read by `shelf-counts.ts` until that lane's own read takes its place.
 - L7: the memories and Search & Replace (`sections/history-section.ts`), the model log viewer (`llm-logs-section.ts`), the Hidden placeholder (`character-page.ts`).
 - L8: the prose editors' toolbar, source toggle and typeaheads, and the tint on `{{char}}` and `{{user}}` (`fields/prose-editor.ts`).
 

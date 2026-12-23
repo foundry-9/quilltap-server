@@ -147,7 +147,7 @@ test('the cards are shut on a second visit, and open one by one', async ({ page,
   const id = await makeProject(instance, 'The Umbrella Stand');
   await openProject(page, id, 'The Umbrella Stand');
   await page.reload();
-  for (const title of ['Files', 'The Scriptorium', 'Scenarios', 'Inventory', 'The Atlas', 'Characters', 'Model Behavior', 'Project Settings', 'Image Generation']) {
+  for (const title of ['Files', 'The Scriptorium', 'Scenarios', 'Wardrobe', 'Inventory', 'The Atlas', 'Characters', 'Model Behavior', 'Project Settings', 'Image Generation']) {
     await expect(cardHead(page, title)).toHaveAttribute('aria-expanded', 'false');
   }
   await openCard(page, 'Files');
@@ -157,6 +157,9 @@ test('the cards are shut on a second visit, and open one by one', async ({ page,
   await expect(files.getByRole('searchbox')).toBeVisible();
   await files.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(files).toBeHidden();
+  const wardrobe = await openCard(page, /^Wardrobe/);
+  await expect(wardrobe.getByRole('button', { name: /^Dressing Instructions/ })).toBeVisible();
+  await expect(wardrobe.getByRole('searchbox').first()).toBeVisible();
   const inventory = await openCard(page, /^Inventory/);
   await expect(inventory.getByRole('searchbox').first()).toBeVisible();
   const atlas = await openCard(page, /^The Atlas/);

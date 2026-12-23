@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import type { Character } from '@/lib/ui/character/types';
 
 import { injectChatSettings } from '../../../data/chat-settings';
+import { CanChooseOutfitToggle } from '../../wardrobe/can-choose-outfit-toggle';
 import { CanDrawDiagramsToggle } from '../diagrams-toggle';
 import { CharacterPageContext } from '../page-context';
 import { SECTION_CARD } from '../section-card';
@@ -16,7 +17,7 @@ import { ToggleRow, TriStateSelect } from '../switches';
 @Component({
   selector: 'qt-character-abilities-section',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CanDrawDiagramsToggle, SECTION_CARD, ToggleRow, TriStateSelect],
+  imports: [CanChooseOutfitToggle, CanDrawDiagramsToggle, SECTION_CARD, ToggleRow, TriStateSelect],
   host: { class: 'block space-y-6' },
   template: `
     @let one = page.character();
@@ -96,9 +97,11 @@ import { ToggleRow, TriStateSelect } from '../switches';
         [disabled]="page.readOnly()"
         (changed)="save({ canCreateOutfits: $event }, 'The outfit-creation setting could not be saved.')"
       >Whether they may make new wardrobe items mid-conversation. Requires tool use.</qt-tri-state-select>
-      <!-- Slot: "Let this character choose their opening outfit"
-           (components/wardrobe/CanChooseOutfitToggle.tsx, L13), over canChooseOutfit, saved with
-           'The opening-outfit setting could not be saved.' -->
+      <qt-can-choose-outfit-toggle
+        [checked]="one.canChooseOutfit ?? false"
+        [disabled]="page.readOnly()"
+        (changed)="save({ canChooseOutfit: $event }, 'The opening-outfit setting could not be saved.')"
+      />
       <qt-tri-state-select
         label="Manages inventory"
         [value]="one.canManageInventory"

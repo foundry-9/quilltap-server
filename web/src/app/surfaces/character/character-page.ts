@@ -36,6 +36,7 @@ import { onTabActivated, tabTitle } from '../../workspace/workspace-tab';
 import { CharacterDeleteDialog } from '../aurora/character-delete-dialog';
 import { injectDynamicBackground } from '../home/dynamic-background';
 import { InventoryDialog } from '../inventory/inventory-dialog';
+import { WardrobeDialog } from '../wardrobe/wardrobe-dialog';
 import { AvatarPicker, fileForAvatarPicker } from '../library/avatar-picker';
 import { ImageUploadDialog } from '../library/image-upload-dialog';
 import { injectNewChatDialog } from '../new-chat/new-chat-dialogs';
@@ -208,6 +209,7 @@ export class LoadedCharacterPage {
   private readonly injector = inject(Injector);
   private readonly inventory = inject(InventoryDialog);
   private readonly notPorted = inject(NotPortedNotice);
+  private readonly wardrobe = inject(WardrobeDialog);
   private readonly openNewChat = injectNewChatDialog();
 
   private readonly dynamicUrl = injectDynamicBackground('character', () => this.characterId());
@@ -290,7 +292,7 @@ export class LoadedCharacterPage {
       // A portrait is made in the wardrobe, over what is worn.
       case 'generate-portrait':
       case 'wardrobe':
-        return this.notPorted.say('The Wardrobe');
+        return this.wardrobe.open({ characterId });
       case 'inventory':
         return this.inventory.open({ characterId });
       case 'wizard':

@@ -33,6 +33,7 @@ export const WORKSPACE_VIEWS: WorkspaceViewMap = {
   inventory: () => import('../surfaces/inventory/inventory-control-dialog').then((m) => m.InventoryView),
   'theme-editor': () => import('../surfaces/theme-editor/theme-editor-view').then((m) => m.ThemeEditorView),
   'theme-specimens': () => import('../surfaces/theme-specimens/specimen-gallery-view').then((m) => m.SpecimenGalleryView),
+  wardrobe: () => import('../surfaces/wardrobe/wardrobe-control-dialog').then((m) => m.WardrobeView),
   'search-replace': () => import('../surfaces/search-replace/search-replace-view').then((m) => m.SearchReplaceView),
   profile: () => import('../surfaces/profile/profile-view').then((m) => m.ProfileView),
   about: () => import('../surfaces/about/about-view').then((m) => m.AboutView),

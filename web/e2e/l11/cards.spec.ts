@@ -152,6 +152,22 @@ test('Start Chat opens New Chat with the character seated', async ({ page, insta
   await expect(newChat.getByRole('button', { name: 'Start Chat' })).toBeEnabled();
 });
 
+test('the wardrobe opens from its figure in the header, and how they dress is set on the page', async ({ page, instance }) => {
+  const made = await makeCharacter(instance, 'Gideon Sorrel');
+  await openPage(page, made, 'Gideon Sorrel');
+  await page.getByRole('button', { name: /wardrobe items?$/ }).click();
+  const wardrobe = page.getByRole('dialog').filter({ hasText: 'Outfit Builder' });
+  await expect(wardrobe).toContainText('Gideon Sorrel');
+  await page.keyboard.press('Escape');
+  await expect(wardrobe).toBeHidden();
+
+  await section(page, 'Appearance');
+  await expect(card(page, 'Wardrobe').getByRole('button', { name: /^Dressing Instructions/ })).toBeVisible();
+  await section(page, 'Abilities');
+  await page.getByRole('checkbox', { name: /^Let this character choose their opening outfit/ }).check();
+  await expect.poll(async () => (await read(instance, made.id)).canChooseOutfit).toBe(true);
+});
+
 test('the Atlas opens on what only they know', async ({ page, instance }) => {
   const made = await makeCharacter(instance, 'Barnabas Yarrow');
   await openPage(page, made, 'Barnabas Yarrow');

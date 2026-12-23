@@ -292,6 +292,19 @@ describe('qt-project-detail', () => {
     expect(bed.client.getQueryData(queryKeys.scenarios.project('p1', false))).toBeDefined();
   });
 
+  it('counts the project’s own garments, and reads the archived ones when asked', async () => {
+    const coat = { id: 'w1', title: 'Harbour Coat', types: ['top'], componentItemIds: [], isDefault: false, archivedAt: null };
+    const bed = await show({
+      ...projectServer().routes,
+      'GET /api/v1/projects/p1/wardrobe': { wardrobeItems: [coat] },
+      'GET /api/v1/projects/p1/wardrobe?includeArchived=true': { wardrobeItems: [coat, { ...coat, id: 'w2', title: 'Old Coat', archivedAt: '2026-01-02T00:00:00.000Z' }] },
+    });
+    await bed.until(() => expect(text(header(bed, 'Wardrobe'))).toBe('Wardrobe (1) Shared garments every character in this project can wear'));
+    expect(text(card(bed, 'Wardrobe'))).toContain('Harbour Coat');
+    [...card(bed, 'Wardrobe').querySelectorAll('label')].find((one) => /archived/i.test(text(one)))!.querySelector('input')!.click();
+    await bed.until(() => expect(text(header(bed, 'Wardrobe'))).toContain('Wardrobe (2)'));
+  });
+
   it('links a store', async () => {
     const store: DocumentStore = { id: 's1', name: 'Tide tables', mountType: 'database', fileCount: 1, totalSizeBytes: 2048, enabled: true };
     let linked: DocumentStore[] = [];

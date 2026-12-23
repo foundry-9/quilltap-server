@@ -53,22 +53,16 @@ import {
 } from '@/lib/wardrobe/item-images-client'
 import { pickProfileId } from '@/lib/profiles/pick'
 import { getErrorMessage } from '@/lib/error-utils'
+import {
+  WARDROBE_IMAGE_ACCEPT,
+  WARDROBE_IMAGE_MAX_BYTES,
+  WARDROBE_IMAGE_TYPES,
+  pictureCaption,
+  profileLabel,
+  type ImageProfileOption,
+} from '@/lib/ui/wardrobe/item-image'
 
-/** Types accepted by Upload — the same set as Import from image. */
-export const WARDROBE_IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif'
-const ACCEPTED_TYPES = new Set(WARDROBE_IMAGE_ACCEPT.split(','))
-/** Upload ceiling, checked here before the bytes travel (the route checks again). */
-export const WARDROBE_IMAGE_MAX_BYTES = 10 * 1024 * 1024
-
-/** The fields of `/api/v1/image-profiles` the picker renders. */
-interface ImageProfileOption {
-  id: string
-  name: string
-  provider: string
-  modelName: string
-  isDefault?: boolean
-  isDangerousCompatible?: boolean
-}
+export { WARDROBE_IMAGE_ACCEPT, WARDROBE_IMAGE_MAX_BYTES }
 
 interface WardrobeItemImageSectionProps {
   /** The item being edited; null in create mode (the section is inert). */
@@ -82,12 +76,6 @@ interface WardrobeItemImageSectionProps {
 /** The designated wardrobe profile, read off the chat-settings row. */
 function selectDesignatedProfileId(settings: Pick<ChatSettings, 'wardrobeImageSettings'>): string | null {
   return settings.wardrobeImageSettings?.imageProfileId ?? null
-}
-
-function profileLabel(p: ImageProfileOption): string {
-  return `${p.name}${p.isDefault ? ' (default)' : ''} — ${p.provider}/${p.modelName}${
-    p.isDangerousCompatible ? ' · uncensored' : ''
-  }`
 }
 
 export function WardrobeItemImageSection({
@@ -251,7 +239,7 @@ function ActiveImageSection({
     // Reset so choosing the same file again still fires a change.
     e.target.value = ''
     if (!file) return
-    if (!ACCEPTED_TYPES.has(file.type)) {
+    if (!WARDROBE_IMAGE_TYPES.has(file.type)) {
       showErrorToast('Only JPEG, PNG, WebP or GIF pictures may be hung')
       return
     }
@@ -273,22 +261,7 @@ function ActiveImageSection({
   }
 
   // Caption: who drew the current picture, and whether it took the long way round.
-  const caption = (() => {
-    if (!currentImage) return null
-    const parts: string[] = []
-    if (lastGeneration && lastGeneration.current === currentImage.fileId) {
-      parts.push(`Drawn by ${lastGeneration.profile.name}`)
-      if (lastGeneration.rerouted) parts.push('rerouted to the uncensored desk')
-    } else if (currentImage.source === 'GENERATED') {
-      parts.push(currentImage.model ? `Drawn by ${currentImage.model}` : 'Drawn to order')
-    } else if (currentImage.source === 'IMPORTED') {
-      parts.push('From the imported photograph')
-    } else {
-      parts.push('Hung by hand')
-    }
-    if (isCatalogue) parts.push('catalogue shot')
-    return parts.join(' · ')
-  })()
+  const caption = pictureCaption(currentImage, lastGeneration, isCatalogue)
 
   const buttons = (
     <div className="flex flex-wrap items-center gap-2">
