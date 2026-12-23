@@ -3,15 +3,12 @@
 import { useCallback, useRef, useState } from 'react'
 import { useRealtimeTopic } from '@/hooks/useRealtime'
 import { isProvisionalMessage, reconcileTranscript } from './transcript-reconcile'
-import type { Chat, Message } from '@/components/chat/types'
+import type { Chat, Message, SwipeState } from '@/components/chat/types'
 import type { ChatMemoryCountResponse } from '@/lib/api/contract/responses/memories'
 import { getErrorMessage } from '@/lib/error-utils'
 
-export interface SwipeState {
-  current: number
-  total: number
-  messages: Message[]
-}
+// Moved to `lib/ui/salon/types.ts`, which the Angular Salon shares (5.0 port).
+export type { SwipeState } from '@/components/chat/types'
 
 /** Shape of `GET /api/v1/messages?chatId=…&action=transcript`. */
 interface TranscriptResponse {
