@@ -103,6 +103,7 @@ Things to know:
 - A warning appears about one minute before the lock. Move the mouse or press a key to stay unlocked.
 - The idle timer covers every Quilltap tab in the same browser. Working in one tab keeps the others from locking, so a tab left open in the background does not lock Quilltap while you use another.
 - If a model is streaming a reply when the lock falls, that reply is interrupted.
+- Locking ends every open terminal (see [Ariel: Terminals in a Chat](ariel.md)), along with the command running in it. Unlocking does not bring them back, so open a new one. The idle timer does not count a running command as activity: before you leave a long command running in a terminal, raise the minutes or untick the option.
 - A locked Quilltap is still running, so it keeps its hold on the data directory (see "One instance at a time" below). A second copy of Quilltap pointed at the same folder is refused while the first one is locked.
 - Unlocking does not restart Quilltap. It reopens the databases and carries on; plugins, startup checks and scheduled work are not run a second time.
 - Background tasks stop while Quilltap is locked. A task that is running when the lock falls gets a few seconds to finish. If it does not, it goes back in the queue and is tried again after you unlock. Because of this, locking can take a few seconds.

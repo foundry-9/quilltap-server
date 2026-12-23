@@ -34,6 +34,7 @@ import {
   suspendProcessor,
 } from '@/lib/background-jobs';
 import { startupState } from '@/lib/startup/startup-state';
+import { ptyManager } from '@/lib/terminal/pty-manager';
 import { runServerStartup } from '@/lib/startup/run-phases';
 
 jest.mock('@/lib/logger', () => {
@@ -53,6 +54,9 @@ jest.mock('@/lib/background-jobs', () => ({
   resumeProcessor: jest.fn(),
   suspendIntervalSchedulers: jest.fn(async () => undefined),
   resumeIntervalSchedulers: jest.fn(),
+}));
+jest.mock('@/lib/terminal/pty-manager', () => ({
+  ptyManager: { suspend: jest.fn(async () => undefined), resume: jest.fn() },
 }));
 jest.mock('@/lib/database/backends/sqlite/client', () => ({
   closeSQLiteClient: jest.fn(),
@@ -240,6 +244,30 @@ describe('bug 64 — unlock route teardown wiring', () => {
       expect(order(suspendDatabase)).toBeLessThan(order(lockDbKey));
     });
 
+    it('ends the terminals, and waits for them, before anything else is closed', async () => {
+      let terminalsGone!: () => void;
+      jest.mocked(ptyManager.suspend).mockReturnValueOnce(new Promise<void>(resolve => { terminalsGone = resolve; }));
+
+      const locking = POST(postRequest('lock'));
+      await new Promise(resolve => setImmediate(resolve));
+      expect(ptyManager.suspend).toHaveBeenCalledTimes(1);
+      expect(suspendProcessor).not.toHaveBeenCalled();
+      expect(suspendDatabase).not.toHaveBeenCalled();
+
+      terminalsGone();
+      expect((await locking).status).toBe(200);
+      expect(suspendDatabase).toHaveBeenCalled();
+    });
+
+    it('still locks when the terminals could not be ended cleanly', async () => {
+      jest.mocked(ptyManager.suspend).mockRejectedValueOnce(new Error('no'));
+
+      const res = await POST(postRequest('lock'));
+
+      expect(res.status).toBe(200);
+      expect(lockDbKey).toHaveBeenCalled();
+    });
+
     it('waits for the job child to be gone before it closes the databases', async () => {
       let childGone!: () => void;
       jest.mocked(suspendProcessor).mockReturnValue(new Promise<void>(resolve => { childGone = resolve; }));
@@ -352,13 +380,14 @@ describe('bug 64 — unlock route teardown wiring', () => {
       expect(order(lockDbKey)).toBeLessThan(order(resumeProcessor));
     });
 
-    it('keeps the job processor held when the databases could not be reopened', async () => {
+    it('keeps the job processor and the terminals held when the databases could not be reopened', async () => {
       jest.mocked(resumeDatabase).mockRejectedValue(new Error('nope') as never);
 
       const res = await POST(postRequest('unlock', { passphrase: 'hunter2hunter2' }));
 
       expect(res.status).toBe(500);
       expect(resumeProcessor).not.toHaveBeenCalled();
+      expect(ptyManager.resume).not.toHaveBeenCalled();
     });
 
     describe('start-up (#422)', () => {

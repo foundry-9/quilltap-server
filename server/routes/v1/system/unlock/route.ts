@@ -27,6 +27,7 @@ import { API } from '@/lib/api/contract';
 import type { UnlockStateResponse } from '@/lib/api/contract/responses/system';
 import { createContextFreeHandler } from '@/lib/api/middleware';
 import { getInstanceSettings } from '@/lib/instance-settings';
+import { holdRealtime, releaseRealtime } from '@/lib/realtime/bus';
 import { getErrorMessage } from '@/lib/error-utils';
 
 const unlockLogger = logger.child({ module: 'api-unlock' });
@@ -379,6 +380,7 @@ async function handleUnlock(passphrase: string): Promise<ApiResponse> {
   }
 
   startupState.setPepperState('resolved');
+  releaseRealtime();
 
   // `handleLock` held the job processor stopped; the databases are open
   // again, so let it work the queue. A no-op at a start that began locked,
@@ -388,6 +390,16 @@ async function handleUnlock(passphrase: string): Promise<ApiResponse> {
     resumeProcessor();
   } catch (wakeErr) {
     unlockLogger.warn('Could not resume the background job processor after unlock', {
+      error: getErrorMessage(wakeErr),
+    });
+  }
+
+  // Terminals may be opened again; the ones the lock ended stay ended.
+  try {
+    const { ptyManager } = await import('@/lib/terminal/pty-manager');
+    ptyManager.resume();
+  } catch (wakeErr) {
+    unlockLogger.warn('Could not let terminals open again after unlock', {
       error: getErrorMessage(wakeErr),
     });
   }
@@ -595,7 +607,21 @@ async function performLock(): Promise<ApiResponse> {
     return badRequest('Cannot lock without a user passphrase');
   }
 
-  // The job child goes first, while the databases are still open. It has its
+  // Terminals end first. A shell holds whatever its user typed and printed,
+  // and a socket opened before the lock is never asked again whether the
+  // instance is locked, so one left running would go on taking commands.
+  // `suspend` waits for each exit to be written, which needs the databases
+  // open, and lets nothing new open until `resume` in `handleUnlock`.
+  try {
+    const { ptyManager } = await import('@/lib/terminal/pty-manager');
+    await ptyManager.suspend();
+  } catch (stopErr) {
+    unlockLogger.warn('Error ending the terminals during lock', {
+      error: getErrorMessage(stopErr),
+    });
+  }
+
+  // Then the job child, while the databases are still open. It has its
   // own handles on all three and its own copy of the key, so a lock that left
   // it running would lock only this process. `suspendProcessor` lets its jobs
   // finish (or hands them back to the queue), waits for this process to apply
@@ -641,6 +667,10 @@ async function performLock(): Promise<ApiResponse> {
       error: getErrorMessage(closeErr),
     });
   }
+
+  // A tab's realtime socket outlives the lock; it hears nothing until
+  // `releaseRealtime` in `handleUnlock`.
+  holdRealtime();
 
   // Clear the pepper and set state to locked
   lockDbKey();
