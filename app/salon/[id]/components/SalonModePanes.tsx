@@ -36,8 +36,7 @@ import {
 } from '@/components/workspace/workspace-tab-context'
 import { DialogPaneScopeForTab } from '@/components/workspace/pane-dialog-layer'
 import { entityTabTitle } from '@/lib/workspace/tab-meta'
-import { paneOfTab, tabIdentity } from '@/lib/workspace/workspace-reducer'
-import type { PaneId, TabKind, WorkspaceState, WorkspaceTab } from '@/lib/workspace/types'
+import { documentPaneFor, findTabByIdentity } from '@/lib/workspace/child-tabs'
 
 /** One open document's editor pane, ready to portal into its tab. */
 export interface DocumentPaneDescriptor {
@@ -68,20 +67,8 @@ export interface SalonModePanesProps {
   onCloseTerminal: () => void
 }
 
-/** The id of an open tab with the same identity as `kind` + `payload`, or null. */
-function findTabByIdentity(tabs: Record<string, WorkspaceTab>, kind: TabKind, payload: unknown): string | null {
-  const identity = tabIdentity({ kind, payload })
-  return Object.values(tabs).find((t) => tabIdentity(t) === identity)?.id ?? null
-}
-
-/**
- * The pane a chat's new document tab opens in: the one opposite the chat's.
- * An unsplit workspace has the chat on the left, so the document opens on the
- * right, which splits it. A chat tab not found in either pane counts as left.
- */
-export function documentPaneFor(state: WorkspaceState, chatTabId: string): PaneId {
-  return paneOfTab(state, chatTabId) === 'right' ? 'left' : 'right'
-}
+// Moved to `lib/` (5.0 port, L8); re-exported for this module's callers.
+export { documentPaneFor }
 
 export function SalonModePanes(props: SalonModePanesProps) {
   const {

@@ -38,5 +38,8 @@ export const WORKSPACE_VIEWS: WorkspaceViewMap = {
   settings: () => import('../surfaces/settings/settings-view').then((m) => m.SettingsView),
   files: () => import('../surfaces/files/files-view').then((m) => m.FilesView),
   photos: () => import('../surfaces/photos/photos-view').then((m) => m.PhotosView),
+  document: () => import('../surfaces/document/document-view').then((m) => m.DocumentView),
+  'document-standalone': () =>
+    import('../surfaces/document-standalone/standalone-document-view').then((m) => m.StandaloneDocumentView),
   aurora: () => import('../surfaces/aurora/aurora-view').then((m) => m.AuroraView),
 };

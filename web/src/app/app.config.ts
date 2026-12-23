@@ -7,11 +7,14 @@ import { provideQueryClient } from './data/query-client';
 import { provideRealtime } from './data/realtime.service';
 import { provideNavPanels } from './surfaces/home/nav-panels';
 import { provideDiagrams } from './surfaces/document/diagrams/provide-diagrams';
+import { DocumentPickers } from './surfaces/document/document-pickers';
+import { DocumentInChat } from './surfaces/document/open-document-in-chat';
 import { NewChatDialogs } from './surfaces/new-chat/new-chat-dialogs';
 import { ImageGenerationDialogs } from './surfaces/generate-image/image-generation-dialogs';
 import { ImageGenerationDoor } from './surfaces/library/doors';
 import { ToastService } from './ui/toast.service';
-import { NewChatDoor } from './workspace/doors';
+import { DocumentPickerDoor, NewChatDoor } from './workspace/doors';
+import { DocumentInChatDoor } from './workspace/search/open-document-from-search';
 import { provideThemeSettingsOpener } from './workspace/startup-routes';
 import { provideSubsystemBackdropReporter } from './workspace/workspace-backdrop';
 
@@ -42,5 +45,8 @@ export const appConfig: ApplicationConfig = {
     { provide: ImageGenerationDoor, useExisting: ImageGenerationDialogs },
     // Diagram files, and the diagram fences and links of a document, are drawn (lane L8).
     provideDiagrams(),
+    // The rail's Open Document, and a document result opened in the chat on screen.
+    { provide: DocumentPickerDoor, useExisting: DocumentPickers },
+    { provide: DocumentInChatDoor, useExisting: DocumentInChat },
   ],
 };

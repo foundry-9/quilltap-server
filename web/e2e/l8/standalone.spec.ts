@@ -1,0 +1,318 @@
+/**
+ * Document Mode without a chat (5.0 port, lane L8). What matters is the file:
+ * each test reads it back through the API.
+ */
+
+import { expect, recordedDifference, test } from '../support/harness';
+import { addressOf, button, editor, leaveEditor, makeStore, openFile, openPicker, pickFile, readFile, source, statusBar, takeABreath, typeAtEnd, watchWrites, writeFile, type Store } from './documents';
+
+/** Markdown the rich editor would write another way, with policy flags in its frontmatter. */
+const FRONTMATTER = '---\ntitle:   "The Brass Orchard"\ncharacter_read: false\nembed:    false\ntags: [pears, plums]\n---\n';
+const AWKWARD = `${FRONTMATTER}
+# The Brass Orchard
+
+* pears
+* plums
+   * damsons, tart
+
+|Tree|Fruit|
+|:-|-:|
+|Pear|12|
+
+***
+
+<details><summary>Hidden</summary>under the leaf</details>
+
+\`\`\`mermaid
+graph TD; A-->B
+\`\`\`
+
+\`\`\`js
+let  a = 1
+\`\`\`
+
+A word with_under_scores and a * star.
+`;
+
+let store: Store;
+test.beforeEach(async ({ instance }) => {
+  store = await makeStore(instance, `The Potting Shed ${(shed += 1)}`);
+});
+let shed = 0;
+
+test('a document is found from the rail, edited, saved on leaving it, and there after a reload', async ({ page, instance }) => {
+  await writeFile(instance, store, 'letters/quay.md', 'It rained on the quay.');
+  await page.goto('/workspace');
+  await pickFile(page, store, 'letters', 'quay.md');
+
+  await expect(editor(page)).toHaveText('It rained on the quay.');
+  await expect(page.getByRole('tab', { name: /quay/ })).toBeVisible();
+  await expect(statusBar(page)).toContainText('5 words');
+  await expect(statusBar(page)).toContainText('Saved');
+
+  await typeAtEnd(page, ' All night.');
+  await expect(statusBar(page)).toContainText('Unsaved');
+  await leaveEditor(page);
+  await expect(statusBar(page)).not.toContainText('Unsaved');
+  await expect.poll(() => readFile(instance, store, 'letters/quay.md')).toBe('It rained on the quay. All night.');
+
+  await page.reload();
+  await expect(editor(page)).toHaveText('It rained on the quay. All night.');
+});
+
+test('a document only looked at is never written', async ({ page, instance }) => {
+  await writeFile(instance, store, 'orchard.md', AWKWARD);
+  const writes = watchWrites(page);
+  await openFile(page, store, 'orchard.md', 'damsons, tart');
+  await expect(page.getByText('Document Info')).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'false' }).first()).toBeVisible();
+  await editor(page).getByText('damsons, tart').click();
+  await leaveEditor(page);
+  await button(page, 'Read').click();
+  await expect(page.getByRole('region', { name: 'Document reading view' })).toContainText('damsons, tart');
+  await button(page, 'Exit document mode').click();
+  await expect(page.getByRole('tab', { name: /orchard/ })).toHaveCount(0);
+  expect(writes).toEqual([]);
+  expect(await readFile(instance, store, 'orchard.md')).toBe(AWKWARD);
+});
+
+test('an edit of the source changes only what was typed', async ({ page, instance }) => {
+  await writeFile(instance, store, 'source.md', AWKWARD);
+  await openFile(page, store, 'source.md', 'damsons, tart');
+  await button(page, 'Edit markdown source').click();
+  const text = await source(page).inputValue();
+  expect(text.startsWith(FRONTMATTER)).toBe(true);
+  await source(page).fill(AWKWARD.replace('tart', 'sweet'));
+  await expect(statusBar(page)).toContainText('Unsaved');
+  await button(page, 'Switch to rich text editor').click();
+  await expect(editor(page)).toContainText('damsons, sweet');
+  await expect.poll(() => readFile(instance, store, 'source.md')).toBe(AWKWARD.replace('tart', 'sweet'));
+});
+
+test('an edit in the rich editor changes only the line it was made on', async ({ page, instance }) => {
+  await writeFile(instance, store, 'rich.md', AWKWARD);
+  await openFile(page, store, 'rich.md', 'damsons, tart');
+  await editor(page).getByText('A word with').click();
+  await takeABreath(page);
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Truly.');
+  await leaveEditor(page);
+  await expect.poll(() => readFile(instance, store, 'rich.md')).toBe(AWKWARD.replace('* star.', '* star. Truly.'));
+});
+
+test('two documents open at once each keep their own words', async ({ page, instance }) => {
+  await writeFile(instance, store, 'one.md', 'First.');
+  await writeFile(instance, store, 'two.md', 'Second.');
+  await openFile(page, store, 'one.md', 'First.');
+  await pickFile(page, store, '', 'two.md');
+  const writes = watchWrites(page);
+  const shown = page.getByRole('textbox', { name: 'Document editor' }).and(page.locator(':visible'));
+
+  await page.getByRole('tab', { name: /one/ }).click();
+  await expect(shown).toHaveText('First.');
+  await shown.click();
+  await takeABreath(page);
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Mine.');
+  await takeABreath(page);
+  await page.getByRole('tab', { name: /two/ }).click();
+  await expect(shown).toHaveText('Second.');
+  await shown.click();
+  await takeABreath(page);
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Yours.');
+  await takeABreath(page);
+  await page.getByRole('tab', { name: /one/ }).click();
+
+  await expect.poll(() => readFile(instance, store, 'one.md')).toBe('First. Mine.');
+  await expect.poll(() => readFile(instance, store, 'two.md')).toBe('Second. Yours.');
+  expect(writes.map(({ filePath, content }) => [filePath, content])).toEqual([
+    ['one.md', 'First. Mine.'],
+    ['two.md', 'Second. Yours.'],
+  ]);
+});
+
+test('text written elsewhere meanwhile is not overwritten unseen, nor is what was typed lost', async ({ page, instance }) => {
+  await writeFile(instance, store, 'shared.md', 'As it was.');
+  await openFile(page, store, 'shared.md', 'As it was.');
+  await writeFile(instance, store, 'shared.md', 'A character wrote this.');
+
+  await typeAtEnd(page, ' And I this.');
+  const refused = page.waitForResponse((response) => response.url().includes('action=write-document') && response.status() === 409);
+  await leaveEditor(page);
+  await refused;
+  await expect(editor(page)).toHaveText('As it was. And I this.');
+  await expect(statusBar(page)).toContainText('Unsaved');
+  expect(await readFile(instance, store, 'shared.md')).toBe('A character wrote this.');
+
+  // The pane says Unsaved and no more; leaving it again files what it shows.
+  await editor(page).click();
+  await leaveEditor(page);
+  await expect.poll(() => readFile(instance, store, 'shared.md')).toBe('As it was. And I this.');
+});
+
+test('a document left open saves itself half a minute after the last key, once', async ({ page, instance }) => {
+  await writeFile(instance, store, 'slow.md', 'Slowly.');
+  await page.clock.install();
+  await openFile(page, store, 'slow.md', 'Slowly.');
+  const writes = watchWrites(page);
+  await typeAtEnd(page, ' Surely.');
+  await expect(statusBar(page)).toContainText('Unsaved');
+  await takeABreath(page);
+  await page.clock.fastForward(20_000);
+  await page.keyboard.type(' So.');
+  await takeABreath(page);
+  await page.clock.fastForward(20_000);
+  expect(writes).toEqual([]);
+  await page.clock.fastForward(11_000);
+  await expect.poll(() => readFile(instance, store, 'slow.md')).toBe('Slowly. Surely. So.');
+  expect(writes.map(({ content }) => content)).toEqual(['Slowly. Surely. So.']);
+});
+
+test('a refused save keeps the words, says why, and holds the tab open', async ({ page, instance }) => {
+  await writeFile(instance, store, 'stubborn.md', 'Before.');
+  await openFile(page, store, 'stubborn.md', 'Before.');
+  await page.route(/action=write-document/, (route) => route.fulfill({ status: 503, json: { error: 'The shelves are being dusted' } }));
+  await typeAtEnd(page, ' After.');
+  await button(page, 'Exit document mode').click();
+  await expect(page.getByText('The shelves are being dusted').first()).toBeVisible();
+  await expect(page.getByText('The Librarian could not file your latest changes').first()).toBeVisible();
+  await expect(editor(page)).toHaveText('Before. After.');
+
+  await page.unroute(/action=write-document/);
+  await button(page, 'Exit document mode').click();
+  await expect(page.getByRole('tab', { name: /stubborn/ })).toHaveCount(0);
+  expect(await readFile(instance, store, 'stubborn.md')).toBe('Before. After.');
+});
+
+test('a document is renamed with its unsaved words, and deleted after a yes', async ({ page, instance }) => {
+  await writeFile(instance, store, 'draft.md', 'A start.');
+  await openFile(page, store, 'draft.md', 'A start.');
+  await typeAtEnd(page, ' And on.');
+  await page.locator('.qt-doc-title').click();
+  await page.getByRole('textbox', { name: 'Document title' }).fill('chapter');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('tab', { name: /chapter/ })).toBeVisible();
+  expect(await readFile(instance, store, 'chapter.md')).toBe('A start. And on.');
+
+  await typeAtEnd(page, ' Later.');
+  await leaveEditor(page);
+  await expect.poll(() => readFile(instance, store, 'chapter.md')).toBe('A start. And on. Later.');
+
+  await button(page, 'Delete document').click();
+  const question = page.getByRole('alertdialog').or(page.getByRole('dialog')).filter({ hasText: 'This removes the underlying file and cannot be undone.' });
+  await question.getByRole('button', { name: 'Delete document' }).click();
+  await expect(page.getByRole('tab', { name: /chapter/ })).toHaveCount(0);
+  const gone = await instance.api('/api/v1/documents?action=read-document', {
+    method: 'POST',
+    body: { filePath: 'chapter.md', scope: 'document_store', mountPoint: store.id },
+    expect: 404,
+  });
+  expect(gone.status).toBe(404);
+});
+
+test('a JSON file keeps its bytes round an edit', async ({ page, instance }) => {
+  const json = '{\r\n\t"trees": 3,\r\n\t"wound":   true\r\n}\r\n';
+  await writeFile(instance, store, 'orchard.json', json);
+  await page.goto(addressOf(store, 'orchard.json'));
+  const code = page.getByRole('textbox', { name: 'Document content' });
+  await expect(code).toContainText('trees');
+  await expect(statusBar(page)).toContainText('JSON');
+  await code.getByText('3', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.type('4');
+  await leaveEditor(page);
+  await expect.poll(() => readFile(instance, store, 'orchard.json')).toBe(json.replace('3', '34'));
+});
+
+test('a plain file keeps its bytes round an edit, and an emptied one is empty', async ({ page, instance }) => {
+  await writeFile(instance, store, 'list.txt', '* not a list\n\n\n  two  spaces\n');
+  await page.goto(addressOf(store, 'list.txt'));
+  const text = page.getByRole('textbox', { name: 'Document content' });
+  await expect(text).toHaveValue('* not a list\n\n\n  two  spaces\n');
+  await text.press('ControlOrMeta+End');
+  await text.press('ControlOrMeta+ArrowDown');
+  await page.keyboard.type('end');
+  await leaveEditor(page);
+  await expect.poll(() => readFile(instance, store, 'list.txt')).toBe('* not a list\n\n\n  two  spaces\nend');
+  await text.fill('');
+  await leaveEditor(page);
+  await expect.poll(() => readFile(instance, store, 'list.txt')).toBe('');
+});
+
+test('a diagram file draws, and draws again when its source changes', async ({ page, instance }) => {
+  await writeFile(instance, store, 'flow.mmd', 'graph TD\n  Seed --> Pear\n');
+  await page.goto(addressOf(store, 'flow.mmd'));
+  const drawing = page.getByRole('region', { name: 'Diagram drawing' });
+  await expect(drawing.locator('.qt-diagram-canvas')).toContainText('Pear');
+  await page.getByRole('textbox', { name: 'Diagram source' }).fill('graph TD\n  Seed --> Quince\n');
+  await expect(drawing.locator('.qt-diagram-canvas')).toContainText('Quince');
+  await leaveEditor(page);
+  await expect.poll(() => readFile(instance, store, 'flow.mmd')).toBe('graph TD\n  Seed --> Quince\n');
+
+  await drawing.getByRole('button', { name: 'Enlarge' }).click();
+  const lightbox = page.getByRole('dialog', { name: 'Diagram, enlarged' });
+  await expect(lightbox).toContainText('Quince');
+  await lightbox.getByRole('button', { name: '100%' }).click();
+  await expect(lightbox.getByLabel('Zoom 100%')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(lightbox).toHaveCount(0);
+  await expect(drawing.locator('.qt-diagram-canvas')).toBeFocused();
+});
+
+test('the reading view draws a fence and a diagram beside the document', async ({ page, instance }) => {
+  await writeFile(instance, store, 'diagrams/leaf.svg', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><circle cx="9" cy="9" r="4"/><text x="2" y="18">leaf</text></svg>');
+  await writeFile(instance, store, 'notes/plan.md', 'The plan.\n\n```dot\ndigraph { Root -> Branch }\n```\n\n![A leaf](../diagrams/leaf.svg)\n');
+  await openFile(page, store, 'notes/plan.md', 'The plan.');
+  await button(page, 'Read').click();
+  const reading = page.getByRole('region', { name: 'Document reading view' });
+  await expect(reading.locator('.qt-diagram-canvas').first()).toContainText('Branch');
+  await expect(reading.getByRole('figure', { name: 'A leaf' })).toContainText('leaf');
+});
+
+test('a new blank document is made once, and is the same one after a reload', async ({ page, instance }) => {
+  await page.goto('/workspace');
+  await openPicker(page);
+  await page.getByRole('dialog', { name: 'Open Document' }).getByRole('button', { name: /^New blank document/ }).click();
+  await expect(editor(page)).toHaveText('');
+  await expect(statusBar(page)).toContainText('0 words');
+  await typeAtEnd(page, 'A beginning.');
+  await leaveEditor(page);
+  await expect(statusBar(page)).not.toContainText('Unsaved');
+  await expect(statusBar(page)).toContainText('Saved');
+  await page.reload();
+  await expect(editor(page)).toHaveText('A beginning.');
+  const { json } = await instance.api<{ content: string }>('/api/v1/documents?action=read-document', {
+    method: 'POST',
+    body: { filePath: 'Untitled Document.md', scope: 'general' },
+  });
+  expect(json!.content).toBe('A beginning.');
+  await instance.api('/api/v1/documents?action=read-document', { method: 'POST', body: { filePath: 'Untitled Document 1.md', scope: 'general' }, expect: 404 });
+});
+
+test.describe('an edit that is the first thing done to a document', () => {
+  // React takes it for the document read back, and says Saved without saving it.
+  recordedDifference('web/port/L8/divergences.md, "The first edit is always an edit"');
+
+  test('a block button pressed before the text is clicked is saved', async ({ page, instance }) => {
+    await writeFile(instance, store, 'heading.md', 'A line.');
+    await openFile(page, store, 'heading.md', 'A line.');
+    await button(page, 'Heading 1 (H1)').click();
+    await expect(page.getByRole('heading', { name: 'A line.' })).toBeVisible();
+    await button(page, 'Exit document mode').click();
+    await expect(page.getByRole('tab', { name: /heading/ })).toHaveCount(0);
+    expect(await readFile(instance, store, 'heading.md')).toBe('# A line.');
+  });
+
+  test('text under a frontmatter fence that ends the file goes on a line of its own', async ({ page, instance }) => {
+    const fence = '---\ncharacter_read: false\n---';
+    await writeFile(instance, store, 'flags.md', fence);
+    await page.goto(addressOf(store, 'flags.md'));
+    await expect(page.getByText('Document Info')).toBeVisible();
+    await editor(page).click();
+    await page.keyboard.type('Private.');
+    await leaveEditor(page);
+    await expect.poll(() => readFile(instance, store, 'flags.md')).toBe(`${fence}\nPrivate.`);
+  });
+});
