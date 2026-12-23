@@ -3,12 +3,9 @@ import {
   Component,
   booleanAttribute,
   computed,
-  effect,
   inject,
   input,
   output,
-  untracked,
-  viewChild,
 } from '@angular/core';
 
 import { resolveDefaultSystemPromptId } from '@/lib/characters/default-system-prompt';
@@ -22,8 +19,8 @@ import { settingsGroupHref } from '@/lib/settings/hrefs';
 import { foldedFieldsInUse, offeredCharacterScenarios, scenarioPresetBody } from '@/lib/ui/new-chat/form-fields';
 
 import { injectUserCharacterNames } from '../../data/user-character-names';
-import { RichEditor } from '../../editor/rich-editor';
 import { Icon } from '../../ui/icon';
+import { MarkdownField } from '../../ui/markdown-field';
 import { booleanCodec, persistentState } from '../../ui/persistent-state';
 import { NotPortedNotice } from '../../workspace/doors';
 import { AutonomousRoomCard } from './autonomous-room-card';
@@ -43,13 +40,12 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
  * piece, each with what it reads and what it calls: subprompts (L11), the image
  * profile picker (L22), the off-duty hint (L5), the scenario select, its
  * browser and the Scenario Builder (L20), the outfit selector (L13), "Arrives
- * as" (L16), the date and time card (L23). The scenario text is the rich
- * editor alone; the Markdown field's toolbar and source view are L8's.
+ * as" (L16), the date and time card (L23).
  */
 @Component({
   selector: 'qt-new-chat-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AutonomousRoomCard, Icon, RichEditor],
+  imports: [AutonomousRoomCard, Icon, MarkdownField],
   host: { class: 'block new-chat-form space-y-6' },
   template: `
     <!-- Always shown: the connection profile and, with the picker folded, who
@@ -298,21 +294,13 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
             @if (hasPreset()) {
               <p class="mb-1 mt-2 text-xs qt-text-muted">Your notes here are added beneath the scenario above.</p>
             }
-            <div
-              class="rounded-lg border qt-border-default qt-bg-card qt-shadow-sm overflow-clip focus-within:outline-none focus-within:ring-2 focus-within:ring-ring"
-              role="group"
-              [attr.aria-label]="notesLabel()"
-            >
-              <!-- Slot: the Markdown field's toolbar and source view (components/markdown-editor, L8). -->
-              <qt-rich-editor
-                [value]="openingNotes"
-                [disabled]="store.creating()"
-                [ariaLabel]="notesLabel()"
-                lineHeight="1.6"
-                minHeight="6rem"
-                (changed)="notesTyped()"
-              />
-            </div>
+            <qt-markdown-field
+              minHeight="6rem"
+              [ariaLabel]="notesLabel()"
+              [value]="state().scenario"
+              [disabled]="store.creating()"
+              (changed)="store.setScenarioNotes($event)"
+            />
             <!-- Slot: ScenarioBuilderDialog (components/scenario-builder, L20), opened by askTheHost();
                  it takes the cast and the project, and answers with store.useBuiltScene(scene) and
                  store.builtSceneSaved(target). -->
@@ -375,7 +363,6 @@ export class NewChatForm {
   protected readonly state = this.store.state;
   private readonly notPorted = inject(NotPortedNotice);
   private readonly characterName = injectUserCharacterNames();
-  private readonly editor = viewChild.required(RichEditor);
 
   protected readonly connectionsHref = settingsGroupHref('connections');
   protected readonly hostAvatar = STAFF_AVATARS.host ?? '/images/avatars/host-avatar.webp';
@@ -441,8 +428,6 @@ export class NewChatForm {
   protected readonly notesLabel = computed(() =>
     this.hasPreset() ? 'Additional scenario notes' : 'Starting scenario',
   );
-  /** The editor owns its text from here on; see `scenarioRevision`. */
-  protected readonly openingNotes = untracked(this.state).scenario;
 
   // --- More options ----------------------------------------------------------
   // Everything but the cast, the connection profile, the seat and the project
@@ -464,27 +449,12 @@ export class NewChatForm {
     }),
   );
 
-  constructor() {
-    // The scenario text was replaced from outside the editor: show the new text.
-    let shown = untracked(this.store.scenarioRevision);
-    effect(() => {
-      const revision = this.store.scenarioRevision();
-      if (revision === shown) return;
-      shown = revision;
-      untracked(() => this.editor().setMarkdown(this.state().scenario));
-    });
-  }
-
   protected toggleMoreOptions(): void {
     this.moreOptionsChosen.update((open) => !open);
   }
 
   protected setConciergeState(value: string): void {
     this.store.setConciergeState(value as ConciergeState);
-  }
-
-  protected notesTyped(): void {
-    this.store.setScenarioNotes(this.editor().getMarkdown());
   }
 
   protected askTheHost(): void {

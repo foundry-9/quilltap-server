@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, output, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
 
 import { atlasImagesUrl, type AtlasContainer } from '@/lib/atlas/container';
 import { atlasDraftOf, atlasEntryBody, overlapsOnPage, type AtlasEntryDraft } from '@/lib/atlas/entry-draft';
@@ -9,13 +9,13 @@ import { queryKeys } from '@/lib/query/keys';
 import type { AtlasEntryWithOrigin } from '@/lib/schemas/atlas.types';
 
 import { GlyphEditor, glyphSvgRefusal, type GlyphEditorChange } from '../../ui/glyph-editor';
+import { MarkdownField } from '../../ui/markdown-field';
 import { Modal, ModalFooter } from '../../ui/modal';
 import { ToastService } from '../../ui/toast.service';
 import { ItemFolderField } from '../item-browser/item-folder-field';
 import { ItemPicturesSection, type ItemPicturesSpec } from '../item-browser/item-pictures-section';
 import { AtlasAliasInput } from './alias-input';
 import { injectAtlasFolders, injectAtlasOverlaps, type AtlasMutations } from './atlas-data';
-import { AtlasMarkdownField } from './atlas-markdown-field';
 import { GraphicPromptCount } from './graphic-prompt-count';
 import { OverlapNotices } from './overlap-notices';
 
@@ -56,7 +56,7 @@ let nextEditorId = 0;
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     AtlasAliasInput,
-    AtlasMarkdownField,
+    MarkdownField,
     GlyphEditor,
     GraphicPromptCount,
     ItemFolderField,
@@ -130,7 +130,7 @@ let nextEditorId = 0;
           <p class="qt-text-xs qt-text-secondary">
             What is known of it. Told to every character who can reach this entry while it is being spoken of.
           </p>
-          <qt-atlas-markdown-field
+          <qt-markdown-field
             ariaLabel="Knowledge"
             minHeight="8rem"
             [value]="draft().knowledge"
@@ -215,7 +215,6 @@ export class AtlasEntryEditor {
   readonly saved = output<void>();
 
   private readonly toasts = inject(ToastService);
-  private readonly knowledge = viewChild.required(AtlasMarkdownField);
 
   protected readonly id = `qt-atlas-entry-${++nextEditorId}`;
   protected readonly pictures = ATLAS_PICTURES;
@@ -254,7 +253,6 @@ export class AtlasEntryEditor {
   }
 
   protected async save(): Promise<void> {
-    this.knowledge().flush();
     const entry = this.entry();
     const draft = this.draft();
     const name = draft.name.trim();
