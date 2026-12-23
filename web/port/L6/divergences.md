@@ -8,6 +8,7 @@ Each line is one the census prints for L6 (`npx tsx scripts/port-census.ts L6`),
 
 Asked or drawn by another file of the port, outside the lane's directory:
 
+- `api: /api/v1/chats/[id]?action=update-tool-settings` — asked through `SalonSession.change`, so that a read of the chat which overlaps it does not undo it (L4). `web/e2e/l6/settings.spec.ts`, "a tool is switched off in a chat", saves one.
 - `api: /api/v1/system/agent-runs` — `web/src/app/data/agent-runs.ts` asks it. `agent-run-log.spec.ts` sees the request.
 - `key: read agentRuns.scope` — `web/src/app/data/agent-runs.ts` reads it. `agent-run-log.spec.ts` sees the answer drawn.
 - `string: Came to nothing` — `web/src/app/ui/agent-run-progress.ts` (L15), which the run log draws its calls with.
