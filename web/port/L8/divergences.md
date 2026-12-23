@@ -51,7 +51,12 @@ React's side is left as it is; each of these is a loss of text or a wrong mark i
 - **The frontmatter table's dash is a dash.** React's shows the characters `\u2014`.
 - **The file-conflict dialog says "Skipping..."** while it skips; React's keeps "Skip Upload".
 
-## Parts drawn by other lanes
 
-- **The Salon (L3)** lists `ChatDocuments` in its view's `providers`, calls `connect` once, and mounts `<qt-chat-document-panes>`; it calls `handleLLMEditEnd()` when a turn ends, `reloadFromServer()` for the `doc_open_document`, `doc_write_file`, `doc_move_*` and `doc_delete_*` results and `handleDocFocus()` for `doc_focus`, as `SalonView.tsx` does. It opens `qt-document-picker-modal` with its chat, `qt-file-conflict-dialog` from its composer, and draws a message's code with `qt-code-block-with-copy` and its diagrams with `drawDiagramFences` and `drawDiagramLinks` (`diagrams/diagram-fence.ts`). `web/e2e/l8/chat.spec.ts` proves the flows on React and is declared `notPortedYet`.
-- **The composer (L4)** puts `qt-formatting-toolbar` over its own editor, with the chat's roleplay template and narration delimiters.
+## In the Salon
+
+`surfaces/document/salon-documents.ts` (`qt-salon-documents`) is mounted once by the Salon's view, which provides `ChatDocuments`: it ties the documents to the chat, follows a character's `doc_*` results and the end of each turn, answers the document keys, and draws the panes. `surfaces/document/salon-pieces.ts` fills L3's slot `formatting-toolbar` and its dialogs `document-picker` and `file-conflict`. A message's diagrams are drawn by `DOCUMENT_EMBEDS` in its author's hand. `web/e2e/l8/chat.spec.ts` proves the flows on both UIs.
+
+The same on both UIs, and kept:
+
+- **A document opened by a `qtap://` link gets its tab in the pane that has the focus,** over the chat; one opened from the picker goes opposite the chat. The composer's button goes on saying "Open document" until the chat is next read.
+- **A reader at the end of a long chat is left some way above it when a document opens beside it,** because the narrower lines are taller. The Salon's scroller (L3) follows a change of height only.

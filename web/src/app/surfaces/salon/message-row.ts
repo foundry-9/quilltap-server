@@ -5,7 +5,7 @@ import { assignMentionsToRuns } from '@/lib/chat/mention-markers';
 import { isLanternBackgroundRefusal } from '@/lib/ui/salon/concierge-retry';
 import { buildInterleavedLayout, resolveReasoningSegments } from '@/lib/ui/salon/intersperse-reasoning';
 import type { MentionChipData } from '@/lib/ui/salon/mention-chips';
-import { extractTerminalSessionId, getImageAttachments, messageRowRole } from '@/lib/ui/salon/message-row';
+import { extractTerminalSessionId, getImageAttachments, messageRowRole, resolveMessageDiagramStyle } from '@/lib/ui/salon/message-row';
 import type { Message } from '@/lib/ui/salon/types';
 import { resolveWhisperTargetLabel } from '@/lib/ui/salon/whisper-visibility';
 
@@ -96,7 +96,7 @@ const NO_MENTIONS: readonly MentionChipData[] = [];
                 <div class="qt-chat-regenerating">
                   @if (roll.stage === 'preparing') {
                     <div class="qt-chat-regenerating-original" aria-hidden="true">
-                      <qt-message-body [content]="message().content" [patterns]="patterns()" [dialogueDetection]="detection()" />
+                      <qt-message-body [content]="message().content" [patterns]="patterns()" [dialogueDetection]="detection()" [diagramStyle]="diagramStyle()" />
                     </div>
                     <div class="qt-chat-regenerating-plate" role="status" aria-live="polite">
                       <qt-quill-animation size="sm" [label]="null" />
@@ -112,7 +112,7 @@ const NO_MENTIONS: readonly MentionChipData[] = [];
                         [dialogueDetection]="detection()"
                       />
                     }
-                    <qt-message-body [content]="roll.content" [patterns]="patterns()" [dialogueDetection]="detection()" [streaming]="true" />
+                    <qt-message-body [content]="roll.content" [patterns]="patterns()" [dialogueDetection]="detection()" [diagramStyle]="diagramStyle()" [streaming]="true" />
                     <qt-quill-animation size="sm" class="inline-block ml-2 qt-text-secondary" />
                   }
                 </div>
@@ -129,6 +129,7 @@ const NO_MENTIONS: readonly MentionChipData[] = [];
                               [content]="part.text"
                               [patterns]="patterns()"
                               [dialogueDetection]="detection()"
+                              [diagramStyle]="diagramStyle()"
                               [mentions]="partMentions()[$index] ?? noMentions"
                             />
                           }
@@ -162,6 +163,7 @@ const NO_MENTIONS: readonly MentionChipData[] = [];
                         [renderedHtml]="message().renderedHtml"
                         [patterns]="patterns()"
                         [dialogueDetection]="detection()"
+                        [diagramStyle]="diagramStyle()"
                         [mentions]="mentions()"
                       />
                     }
@@ -246,6 +248,7 @@ export class MessageRow {
   });
   protected readonly patterns = computed(() => this.session.template()?.renderingPatterns);
   protected readonly detection = computed(() => this.session.template()?.dialogueDetection);
+  protected readonly diagramStyle = computed(() => resolveMessageDiagramStyle(this.message(), this.session.participantData()));
 
   protected readonly rowClass = computed(() =>
     [
