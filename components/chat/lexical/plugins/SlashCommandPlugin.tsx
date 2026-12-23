@@ -28,11 +28,9 @@ import type { JSX } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { GuardedTypeaheadMenuPlugin } from '../typeahead/GuardedTypeaheadMenuPlugin'
-import type { MenuRenderFn, MenuTextMatch } from '@lexical/react/LexicalTypeaheadMenuPlugin'
+import type { MenuTextMatch } from '@lexical/react/LexicalTypeaheadMenuPlugin'
 import {
   COMMAND_PRIORITY_CRITICAL,
-  KEY_ENTER_COMMAND,
-  KEY_TAB_COMMAND,
   type LexicalEditor,
   type TextNode,
 } from 'lexical'
@@ -76,27 +74,6 @@ function glyphFor(command: SlashCommand): JSX.Element {
 
 interface CustomToolsResponse {
   tools?: SlashCustomToolSource[]
-}
-
-/**
- * Holds Enter and Tab while the lists are still loading and nothing matches, so
- * `/self_inv` + Enter typed before the tools arrive does not send the draft.
- * Escape closes the menu and releases both keys.
- */
-function HoldCommitKeys({ editor }: { editor: LexicalEditor }): null {
-  useEffect(() => {
-    const hold = (event: KeyboardEvent | null) => {
-      event?.preventDefault()
-      return true
-    }
-    const releaseEnter = editor.registerCommand(KEY_ENTER_COMMAND, hold, COMMAND_PRIORITY_CRITICAL)
-    const releaseTab = editor.registerCommand(KEY_TAB_COMMAND, hold, COMMAND_PRIORITY_CRITICAL)
-    return () => {
-      releaseEnter()
-      releaseTab()
-    }
-  }, [editor])
-  return null
 }
 
 export interface SlashCommandPluginProps {
@@ -209,21 +186,11 @@ function SlashCommandMenu({ context }: Readonly<SlashCommandPluginProps>): JSX.E
   const loading =
     (builtInQuery.isPending && !builtInQuery.data) ||
     (customToolsAvailable && customQuery.isPending && !customQuery.data)
-  const shellRenderFn = useTypeaheadShell<SlashCommand>({
+  const menuRenderFn = useTypeaheadShell<SlashCommand>({
     listboxId: LISTBOX_ID,
     emptyLabel: loading ? LOADING_LABEL : EMPTY_LABEL,
     activeDescendantTarget: rootElement,
   })
-
-  const menuRenderFn = useCallback<MenuRenderFn<TypeaheadOption<SlashCommand>>>(
-    (anchorElementRef, itemProps, matchingString) => (
-      <>
-        {loading && itemProps.options.length === 0 && <HoldCommitKeys editor={editor} />}
-        {shellRenderFn(anchorElementRef, itemProps, matchingString)}
-      </>
-    ),
-    [editor, shellRenderFn, loading],
-  )
 
   return (
     <GuardedTypeaheadMenuPlugin<TypeaheadOption<SlashCommand>>
@@ -232,6 +199,7 @@ function SlashCommandMenu({ context }: Readonly<SlashCommandPluginProps>): JSX.E
       onSelectOption={onSelectOption}
       triggerFn={triggerFn}
       menuRenderFn={menuRenderFn}
+      holdCommitKeys={loading}
       commandPriority={COMMAND_PRIORITY_CRITICAL}
     />
   )

@@ -54,8 +54,6 @@ The same on screen, where one source spells a character as an entity and the cen
 - **Copying works over plain HTTP.** A tool card copies through the shared `copyText`, which has a fallback where the browser offers no clipboard.
 - **The project's page follows its tool settings.** The project is read again after they are saved, so the count on the Model Behavior card is right at once.
 
-- **The composer's command list goes away when a command opens a dialog.** In React it comes back over the dialog and stays there until something is pressed.
-
 - **The Call Board draws an operator's run of a tool as its card.** React hands every notice to `MessageRow`, which prints the JSON the run is kept in; its chat column draws the card. `call-board.spec.ts`, "draws an operator’s run of a tool as its card, not as the JSON it is kept in"; `web/e2e/l6/tools.spec.ts`, "on the Call Board".
 
 ## React's faults, ported as they are
@@ -64,7 +62,6 @@ The same on screen, where one source spells a character as an entity and the cen
 - A plugin's tool that carries no plugin name is given a group whose switch does nothing to it.
 - "Reset State" is offered in a chat that holds no state of its own and only inherits.
 - When the server refuses the list of tools, Run Tool shows an empty list and says nothing.
-- A pointer at rest where the composer's command list opens lights the command under it, so Enter runs that one and not the one typed. The list is the editor's (`ui/typeahead-menu.ts`), and React's does the same.
 - The dice menu is a `role="menu"` holding steppers and number fields, which that role does not allow (axe: `aria-required-children`). `web/e2e/l6/tools.a11y.ts` lists it.
 
 ## Waiting for another lane

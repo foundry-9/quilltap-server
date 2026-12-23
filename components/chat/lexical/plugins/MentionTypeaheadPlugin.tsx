@@ -36,8 +36,6 @@ import {
   HISTORIC_TAG,
   HISTORY_MERGE_TAG,
   KEY_DOWN_COMMAND,
-  KEY_ENTER_COMMAND,
-  KEY_TAB_COMMAND,
   type LexicalEditor,
   type TextNode,
 } from 'lexical'
@@ -77,13 +75,6 @@ const ERROR_LABEL = 'The register could not be reached'
 interface MenuKeyBindingsProps {
   editor: LexicalEditor
   onSpace: () => boolean
-  /**
-   * The list is still loading and has nothing to offer: Enter and Tab are held
-   * rather than falling through, so `@ari` + Enter typed before the register
-   * arrives does not send `@ari` as the message. Escape closes the menu and
-   * restores both keys.
-   */
-  holdCommitKeys: boolean
 }
 
 /**
@@ -91,21 +82,7 @@ interface MenuKeyBindingsProps {
  * inside the menu's render output ties the handlers' lifetime to the menu's,
  * and hands them the menu's own highlighted index rather than a guess at it.
  */
-function MenuKeyBindings({ editor, onSpace, holdCommitKeys }: MenuKeyBindingsProps): null {
-  useEffect(() => {
-    if (!holdCommitKeys) return
-    const hold = (event: KeyboardEvent | null) => {
-      event?.preventDefault()
-      return true
-    }
-    const releaseEnter = editor.registerCommand(KEY_ENTER_COMMAND, hold, COMMAND_PRIORITY_CRITICAL)
-    const releaseTab = editor.registerCommand(KEY_TAB_COMMAND, hold, COMMAND_PRIORITY_CRITICAL)
-    return () => {
-      releaseEnter()
-      releaseTab()
-    }
-  }, [editor, holdCommitKeys])
-
+function MenuKeyBindings({ editor, onSpace }: MenuKeyBindingsProps): null {
   useEffect(
     () =>
       editor.registerCommand(
@@ -311,16 +288,12 @@ export function MentionTypeaheadPlugin({
 
       return (
         <>
-          <MenuKeyBindings
-            editor={editor}
-            onSpace={onSpace}
-            holdCommitKeys={loading && itemProps.options.length === 0}
-          />
+          <MenuKeyBindings editor={editor} onSpace={onSpace} />
           {shellRenderFn(anchorElementRef, itemProps, matchingString)}
         </>
       )
     },
-    [editor, shellRenderFn, loading],
+    [editor, shellRenderFn],
   )
 
   return (
@@ -330,6 +303,7 @@ export function MentionTypeaheadPlugin({
       onSelectOption={onSelectOption}
       triggerFn={triggerFn}
       menuRenderFn={menuRenderFn}
+      holdCommitKeys={loading}
       commandPriority={COMMAND_PRIORITY_CRITICAL}
     />
   )
