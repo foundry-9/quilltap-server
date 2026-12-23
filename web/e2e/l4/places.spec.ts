@@ -5,7 +5,7 @@
  */
 
 import { expect, recordedDifference, test } from '../support/harness';
-import { card, composer, drawer, kept, latch, line, makeChat, makeRoom, mode, openChat, openDrawer, openSection, PLAYED, say, speak, THIRD, VOICED } from './support';
+import { atRest, card, composer, drawer, kept, latch, line, makeChat, makeRoom, mode, openChat, openDrawer, openSection, PLAYED, say, speak, THIRD, VOICED } from './support';
 
 const OPENING = 'The kettle is on.';
 
@@ -94,46 +94,49 @@ test('the drawer keeps the chat’s settings, and says where an inherited one co
   expect(file.suggestedFilename()).toMatch(/House.Rules.*\.md$/i);
 });
 
-test('what a person sets holds against a slower read of the chat', async ({ page, instance, provider }) => {
+test.describe('a slow read', () => {
   recordedDifference('React shows whichever read lands last (web/port/L4/divergences.md, "A read already under way")');
-  const chatId = await makeChat(instance, 'Slow Post');
-  speak(provider, OPENING, 'Quite so.');
-  await openChat(page, chatId, OPENING);
-  await openDrawer(page);
-  await page.waitForLoadState('networkidle');
-  // The server answers the next read at once, and the answer is a long time on the way. Those after it wait their turn.
-  const held = latch();
-  const later = latch();
-  let reads = 0;
-  let arrived = false;
-  await page.route((url) => url.pathname === `/api/v1/chats/${chatId}` && !url.search, async (route) => {
-    if (route.request().method() !== 'GET') return route.continue();
-    reads += 1;
-    if (reads > 1) {
-      await later.settled;
-      return route.continue();
-    }
-    const response = await route.fetch();
-    arrived = true;
-    await held.settled;
-    await route.fulfill({ response });
+
+  test('what a person sets holds against a slower read of the chat', async ({ page, instance, provider }) => {
+    const chatId = await makeChat(instance, 'Slow Post');
+    speak(provider, OPENING, 'Quite so.');
+    await openChat(page, chatId, OPENING);
+    await openDrawer(page);
+    await atRest(page);
+    // The server answers the next read at once, and the answer is a long time on the way. Those after it wait their turn.
+    const held = latch();
+    const later = latch();
+    let reads = 0;
+    let arrived = false;
+    await page.route((url) => url.pathname === `/api/v1/chats/${chatId}` && !url.search, async (route) => {
+      if (route.request().method() !== 'GET') return route.continue();
+      reads += 1;
+      if (reads > 1) {
+        await later.settled;
+        return route.continue();
+      }
+      const response = await route.fetch();
+      arrived = true;
+      await held.settled;
+      await route.fulfill({ response });
+    });
+    await say(page, 'Any letters?');
+    await expect(line(page, 'Quite so.')).toBeVisible();
+    await expect.poll(() => arrived).toBe(true);
+    await page.getByRole('button', { name: 'Switch to composition mode', exact: true }).click();
+    await mode(page, 'Manual').click();
+    await expect.poll(async () => { const chat = await kept(instance, chatId); return [chat.documentEditingMode, chat.isPaused]; }).toEqual([true, true]);
+    const answered = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/v1/chats/${chatId}` && response.request().method() === 'GET');
+    held.release();
+    await (await answered).finished();
+    await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+    await expect(page.getByRole('button', { name: /^Bold/ })).toBeVisible();
+    await expect(mode(page, 'Manual')).toBeChecked();
+    later.release();
+    await expect.poll(() => reads).toBeGreaterThan(1);
+    await expect(page.getByRole('button', { name: /^Bold/ })).toBeVisible();
+    await expect(mode(page, 'Manual')).toBeChecked();
   });
-  await say(page, 'Any letters?');
-  await expect(line(page, 'Quite so.')).toBeVisible();
-  await expect.poll(() => arrived).toBe(true);
-  await page.getByRole('button', { name: 'Switch to composition mode', exact: true }).click();
-  await mode(page, 'Manual').click();
-  await expect.poll(async () => { const chat = await kept(instance, chatId); return [chat.documentEditingMode, chat.isPaused]; }).toEqual([true, true]);
-  const answered = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/v1/chats/${chatId}` && response.request().method() === 'GET');
-  held.release();
-  await (await answered).finished();
-  await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
-  await expect(page.getByRole('button', { name: /^Bold/ })).toBeVisible();
-  await expect(mode(page, 'Manual')).toBeChecked();
-  later.release();
-  await expect.poll(() => reads).toBeGreaterThan(1);
-  await expect(page.getByRole('button', { name: /^Bold/ })).toBeVisible();
-  await expect(mode(page, 'Manual')).toBeChecked();
 });
 
 test('the drawer is made wider, and stays so', async ({ page, instance, provider }) => {

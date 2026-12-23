@@ -5,7 +5,7 @@
  */
 
 import { expect, test } from '../support/harness';
-import { VOICED, card, composer, line, makeChat, openChat, openDrawer, say, speak } from './support';
+import { atRest, card, composer, line, makeChat, openChat, openDrawer, say, speak, VOICED } from './support';
 
 const OPENING = 'The kettle is on.';
 
@@ -16,7 +16,7 @@ test('a line is reviewed before it is sent, and goes as written', async ({ page,
   await openChat(page, chatId, OPENING);
   await openDrawer(page);
   // In React a read of the chat still under way gives the floor back (web/port/L4/divergences.md, "The floor").
-  await page.waitForLoadState('networkidle');
+  await atRest(page);
   await card(page, VOICED).getByRole('button', { name: `Speak as ${VOICED}`, exact: true }).click();
   await expect(page.getByRole('img', { name: `Speaking as ${VOICED}` })).toBeVisible();
 
@@ -44,7 +44,7 @@ test('a line is said again by the character’s own model, seen, and sent', asyn
   speak(provider, OPENING, 'Hear, hear.');
   await openChat(page, chatId, OPENING);
   await openDrawer(page);
-  await page.waitForLoadState('networkidle');
+  await atRest(page);
   await card(page, VOICED).getByRole('button', { name: `Speak as ${VOICED}`, exact: true }).click();
   await expect(page.getByRole('img', { name: `Speaking as ${VOICED}` })).toBeVisible();
   await say(page, 'I never touched the silver.');

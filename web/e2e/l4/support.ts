@@ -81,3 +81,20 @@ export async function makeRoom(instance: Instance, title: string): Promise<strin
   });
   return json!.chat.id;
 }
+
+/**
+ * Nothing about the chat has been asked for a while: the reads that follow a
+ * turn have come back. React gives the floor away at any of them
+ * (web/port/L4/divergences.md, "The floor").
+ */
+export async function atRest(page: Page): Promise<void> {
+  let last = Date.now();
+  const asked = (request: { url(): string }) => {
+    if (/\/api\/v1\/(chats|messages)/.test(request.url())) last = Date.now();
+  };
+  page.on('request', asked);
+  page.on('requestfinished', asked);
+  await expect.poll(() => Date.now() - last, { message: 'milliseconds since the chat was last read' }).toBeGreaterThan(1500);
+  page.off('request', asked);
+  page.off('requestfinished', asked);
+}

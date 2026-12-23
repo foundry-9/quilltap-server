@@ -476,7 +476,7 @@ export class TurnStreams {
 
     let serverStopped = false;
     try {
-      serverStopped = await requestStopTurn(this.host.chatId);
+      serverStopped = await this.data.changing(requestStopTurn(this.host.chatId));
     } catch (err) {
       console.error('[Salon] Stop request failed; abandoning the stream locally', getErrorMessage(err));
     }

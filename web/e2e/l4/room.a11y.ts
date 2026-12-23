@@ -6,7 +6,7 @@
 
 import { audit, type KnownFinding } from '../support/axe';
 import { expect, test } from '../support/harness';
-import { PLAYED, THIRD, VOICED, card, drawer, latch, line, makeCharacter, makeChat, makeRoom, openChat, openDrawer, openSection, quiet, say, speak } from './support';
+import { PLAYED, THIRD, VOICED, atRest, card, drawer, latch, line, makeCharacter, makeChat, makeRoom, openChat, openDrawer, openSection, quiet, say, speak } from './support';
 
 const KNOWN: readonly KnownFinding[] = [
   {
@@ -74,7 +74,7 @@ test('a raised hand and a seat taken over pass axe', async ({ page, ui, instance
   await audit(page, ui, 'a raised hand', KNOWN);
   held.release();
   await quiet(page);
-  await page.waitForLoadState('networkidle');
+  await atRest(page);
 
   await card(page, VOICED).getByRole('button', { name: `Speak as ${VOICED}`, exact: true }).click();
   const speaker = page.getByRole('button', { expanded: false }).filter({ hasText: `Speaking as ${VOICED}` });
@@ -104,6 +104,7 @@ test('an arrival passes axe', async ({ page, ui, instance, provider }) => {
   const greenRoom = page.getByRole('region', { name: `${NEWCOMER} arrives` });
   await expect(greenRoom).toContainText('— the curtain is up.');
   await greenRoom.getByRole('button', { name: /the curtain is up/ }).click();
+  await expect(card(page, NEWCOMER)).toBeVisible();
   await audit(page, ui, 'the Green Room', KNOWN);
 });
 

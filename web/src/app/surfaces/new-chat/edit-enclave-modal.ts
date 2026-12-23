@@ -115,6 +115,9 @@ export class EditEnclaveModal {
   /** The room's title now, shown and editable. */
   readonly currentTitle = input.required<string>();
 
+  /** Told of the write as it goes: a chat that holds its own copy of the room keeps older reads off it. */
+  readonly through = input<<T>(write: Promise<T>) => Promise<T>>((write) => write);
+
   readonly closed = output<void>();
   /** Saved; carries the new title, trimmed. */
   readonly saved = output<string>();
@@ -151,11 +154,13 @@ export class EditEnclaveModal {
 
   private readonly saveMutation = injectMutation(() => ({
     mutationFn: (body: ReturnType<typeof enclaveSettingsRequest>) =>
-      apiFetch(`/api/v1/chats/${this.chatId()}/autonomous-room?action=update-settings`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      }),
+      this.through()(
+        apiFetch(`/api/v1/chats/${this.chatId()}/autonomous-room?action=update-settings`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+      ),
     onSettled: () => {
       void this.queryClient.invalidateQueries({ queryKey: queryKeys.chats.autonomousRoom(this.chatId()) });
       void this.queryClient.invalidateQueries({ queryKey: queryKeys.system.autonomousRooms });

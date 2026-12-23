@@ -7,7 +7,7 @@
 import type { Page } from '@playwright/test';
 
 import { expect, test } from '../support/harness';
-import { PLAYED, THIRD, VOICED, card, composer, drawer, kept, latch, line, makeChat, mode, openChat, openDrawer, quiet, say, seatOf, speak } from './support';
+import { atRest, card, composer, drawer, kept, latch, line, makeChat, mode, openChat, openDrawer, PLAYED, quiet, say, seatOf, speak, THIRD, VOICED } from './support';
 
 /** The banner's Skip. The operator's own card in the drawer, which comes after it, has another. */
 const skipOverComposer = (page: Page) => page.getByRole('button', { name: 'Skip', exact: true }).first();
@@ -51,7 +51,7 @@ test('Next Round has a character speak, where the operator plays nobody', async 
   await card(page, PLAYED).getByRole('combobox', { name: `Connection profile for ${PLAYED}` }).selectOption({ index: 2 });
   await expect(page.getByRole('note').filter({ hasText: 'You have not taken a seat at this table' })).toBeVisible();
   await expect(line(page, 'One.')).toHaveCount(0);
-  await page.waitForLoadState('networkidle');
+  await atRest(page);
   await drawer(page).getByRole('button', { name: 'Next Round' }).click();
   await expect(line(page, 'One.')).toBeVisible();
 });
@@ -128,7 +128,7 @@ test('a character is spoken as, and given back', async ({ page, instance, provid
   await expect(page.getByRole('img', { name: `Speaking as ${PLAYED}` })).toBeVisible();
   await openDrawer(page);
   // In React a read of the chat still under way gives the floor back (web/port/L4/divergences.md, "The floor").
-  await page.waitForLoadState('networkidle');
+  await atRest(page);
   await card(page, VOICED).getByRole('button', { name: `Speak as ${VOICED}`, exact: true }).click();
   await expect(page.getByText(`Now speaking as ${VOICED}`)).toBeVisible();
   await expect(card(page, VOICED)).toContainText('Speaking as');
@@ -165,13 +165,13 @@ test('a seat taken over passes its turn, and the composer stays with whoever has
   await openChat(page, chatId, OPENING);
   await openDrawer(page);
   // In React a read of the chat still under way gives the floor back (web/port/L4/divergences.md, "The floor").
-  await page.waitForLoadState('networkidle');
+  await atRest(page);
   await card(page, VOICED).getByRole('button', { name: `Speak as ${VOICED}`, exact: true }).click();
   await expect(page.getByRole('img', { name: `Speaking as ${VOICED}` })).toBeVisible();
   await expect(page.getByText(`${VOICED}'s turn — type as them, or skip to let someone else respond.`)).toBeVisible();
   await skipOverComposer(page).click();
   await expect(page.getByRole('img', { name: `Speaking as ${PLAYED}` })).toBeVisible();
-  await page.waitForLoadState('networkidle');
+  await atRest(page);
   await say(page, 'Then I shall.');
   await expect(line(page, 'Then I shall.')).toContainText(PLAYED);
 });
