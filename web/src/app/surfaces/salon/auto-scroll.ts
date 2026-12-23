@@ -232,15 +232,20 @@ export class AutoScroll {
 
   /** A reply has completed: to the end when the setting follows replies and the reader is near. */
   onStreamComplete(): void {
-    // What was just pressed stays under the pointer; a reader who is still at the end then is taken there after.
+    // What was just pressed stays under the pointer; a reader who is still at the end then is taken there after,
+    // and what they pressed may have yet to open: it is not forgotten.
     if (this.unfolding && Date.now() < this.unfolding.until) return;
-    if (untracked(() => this.settled() && this.atBottom() && this.source.followReplies())) this.toBottom();
+    if (untracked(() => this.settled() && this.atBottom() && this.source.followReplies())) this.goToEnd();
   }
 
   toBottom(): void {
+    this.unfolding = null;
+    this.goToEnd();
+  }
+
+  private goToEnd(): void {
     this.held = true;
     this.standing = false;
-    this.unfolding = null;
     this.cancelStand();
     if (untracked(this.source.responding)) this.standSoon();
     this.keep();
@@ -257,6 +262,8 @@ export class AutoScroll {
   hold(element: Element): void {
     const container = untracked(() => this.source?.container());
     if (!container) return;
+    // A scroll just before the press is told of after it, and would be taken for the reader leaving what they pressed.
+    this.notice(container);
     const now = Date.now();
     this.unfolding = { element, ...this.unfoldingNow(container, topIn(container, element)), width: container.clientWidth, pressedAt: now, until: now + UNFOLD_MS };
     this.after(UNFOLD_MS + 20, () => this.keep());

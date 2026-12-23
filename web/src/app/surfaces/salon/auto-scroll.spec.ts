@@ -624,6 +624,35 @@ describe('the rest', () => {
     vi.advanceTimersByTime(1000);
     expect(rowAt(4)).toBe(at);
   });
+  it('and when the view was scrolled just before the press, which the page tells of after it', () => {
+    open();
+    vi.advanceTimersByTime(1000);
+    top -= 18;
+    // It runs past the top of the view: the row under it is the first that begins there.
+    const at = rowAt(2);
+    press(2);
+    box.dispatchEvent(new Event('scroll'));
+    change(() => (sizes[2] = 1100));
+    vi.advanceTimersByTime(1000);
+    change(() => {});
+    expect(rowAt(2)).toBe(at);
+  });
+  it('and when a reply ended before any of it was drawn', () => {
+    follow.set(true);
+    open();
+    press(3).remove();
+    change(() => (renamed = { 3: 'opened' }));
+    vi.advanceTimersByTime(700);
+    change(() => sizes.push(80));
+    scroll.onStreamComplete();
+    expect(fromEnd()).toBe(0);
+    const at = rowAt(3);
+    change(() => (sizes[3] = 1300));
+    vi.advanceTimersByTime(1000);
+    change(() => {});
+    expect(rowAt(3)).toBe(at);
+    expect(scroll.atBottom()).toBe(false);
+  });
   it('but is at the end when what was pressed opened something beside the chat', () => {
     open();
     press(4);
