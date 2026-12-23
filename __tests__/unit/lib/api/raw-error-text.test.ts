@@ -4,7 +4,9 @@
  * `serverFailure(sentence, error)`, or tells the reason through
  * `publicErrorMessage(error, …)` (`lib/public-error-text.ts`).
  * `errorResponse` takes paths out of every 5xx body whatever it is given; this
- * keeps the routes from leaning on that.
+ * keeps the routes from leaning on that. A tool's failure text is held the same
+ * way (`toolFailureText`, `lib/tool-failure.ts`), behind the executor's
+ * own `publicToolResult`.
  */
 
 import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
@@ -26,8 +28,13 @@ const WRITTEN_FOR_THE_READER = new Set([
 /** The text between a call's parentheses. */
 function argumentsAt(code: string, open: number): string {
   let depth = 0
+  let quote = ''
   for (let i = open; i < code.length; i++) {
-    if (code[i] === '(') depth++
+    if (quote) {
+      if (code[i] === '\\') i++
+      else if (code[i] === quote) quote = ''
+    } else if (code[i] === "'" || code[i] === '"' || code[i] === '`') quote = code[i]
+    else if (code[i] === '(') depth++
     else if (code[i] === ')' && --depth === 0) return code.slice(open + 1, i)
   }
   return code.slice(open + 1)
@@ -59,6 +66,18 @@ function rawReports(rel: string, text: string): string[] {
   return found
 }
 
+/** Each `getErrorMessage(` that is not inside a logger call: that text is the log's alone. */
+function rawOutsideLogs(rel: string, text: string): string[] {
+  const code = stripComments(text)
+  const logs = [...code.matchAll(/\b(?:\w*[lL]ogger_?|log)\.(?:debug|info|warn|error)\(/g)].map((m) => {
+    const open = m.index + m[0].length - 1
+    return [open, open + argumentsAt(code, open).length] as const
+  })
+  return [...code.matchAll(/\bgetErrorMessage\(/g)]
+    .filter((m) => !logs.some(([from, to]) => from < m.index && m.index < to))
+    .map((m) => `${rel}:${code.slice(0, m.index).split('\n').length}`)
+}
+
 describe('raw error text stays out of answers', () => {
   const files = readSourceFiles({ roots: ['server', 'lib'], exclude: ['lib/api/responses.ts', 'lib/cli-core'] })
 
@@ -84,6 +103,16 @@ describe('raw error text stays out of answers', () => {
     expect(rawReports('planted.ts', 'warnings.push(\n  `Failed: ${getErrorMessage(error)}`,\n)')).toHaveLength(1)
     expect(rawReports('planted.ts', 'result.errors.push(`Failed: ${msg}`)')).toHaveLength(1)
     expect(rawReports('planted.ts', 'warnings.push(`Failed: ${publicErrorMessage(error)}`)')).toEqual([])
+  })
+
+  it('no tool handler builds its answer from one: a model reads it and the transcript keeps it', () => {
+    const handlers = readSourceFiles({ roots: ['lib/tools/handlers', 'lib/research', 'lib/chat/tool-executor.ts'] })
+    expect(handlers.length).toBeGreaterThan(40)
+    expect(handlers.flatMap(({ rel, text }) => rawOutsideLogs(rel, text))).toEqual([])
+    expect(rawOutsideLogs('planted.ts', 'return { success: false, error: getErrorMessage(err) }')).toHaveLength(1)
+    expect(rawOutsideLogs('planted.ts', 'const msg = getErrorMessage(err)\nlogger.warn("x", { error: msg })')).toHaveLength(1)
+    expect(rawOutsideLogs('planted.ts', 'logger.warn("x (y", { error: getErrorMessage(err) })')).toEqual([])
+    expect(rawOutsideLogs('planted.ts', "return { error: toolFailureText(err, 'x') }")).toEqual([])
   })
 
   it('catches a planted one, and lets the doors through', () => {

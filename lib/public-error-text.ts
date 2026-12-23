@@ -60,9 +60,27 @@ export function withoutSystemCallPaths(text: string): string {
   return text.replace(SYSTEM_CALL_FAILURE, '$2 ($1)');
 }
 
-/** `text` with no absolute path on disk in it. */
-export function withoutDiskPaths(text: string): string {
-  return withoutSystemCallPaths(text).replace(QUOTED_PATH, PATH_STAND_IN).replace(BARE_PATH, `$1${PATH_STAND_IN}`);
+/** Stands for a kept path while the others are taken out. */
+const KEPT = '\uE000';
+
+/**
+ * `text` with no absolute path on disk in it.
+ *
+ * @param keep - Paths the reader sent, which may be told back: each stays
+ *   where it stands alone, and goes where it is only part of a longer path.
+ */
+export function withoutDiskPaths(text: string, keep: readonly string[] = []): string {
+  let masked = withoutSystemCallPaths(text);
+  const kept = [...new Set(keep)].filter((p) => p !== '' && masked.includes(p)).sort((a, b) => b.length - a.length);
+  kept.forEach((p, i) => {
+    const alone = new RegExp(
+      `(^|[^\\w./\\\\-])${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w/\\\\-]|\\.\\w| [^\\s/\\\\]*[/\\\\])`,
+      'g',
+    );
+    masked = masked.replace(alone, (_all, before: string) => `${before}${KEPT}${i}${KEPT}`);
+  });
+  const told = masked.replace(QUOTED_PATH, PATH_STAND_IN).replace(BARE_PATH, `$1${PATH_STAND_IN}`);
+  return kept.length === 0 ? told : told.replace(new RegExp(`${KEPT}(\\d+)${KEPT}`, 'g'), (_all, i: string) => kept[Number(i)]);
 }
 
 /** The text of a caught value for an answer: `getErrorMessage` without any place on disk. Log the error itself beside it. */

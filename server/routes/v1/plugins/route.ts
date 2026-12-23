@@ -334,7 +334,7 @@ async function handleListPlugins(req: Request, context: RequestContext): Promise
     const plugins = state.plugins.map((plugin) => ({
       ...plugin,
       registryErrors: capabilityErrors.get(plugin.name) ?? [],
-      loadErrors: (loadFailures.get(plugin.name) ?? []).map(withoutDiskPaths),
+      loadErrors: (loadFailures.get(plugin.name) ?? []).map((text) => withoutDiskPaths(text)),
     }));
     logger.debug('[Plugins v1] Listing plugins', {
       plugins: plugins.length,

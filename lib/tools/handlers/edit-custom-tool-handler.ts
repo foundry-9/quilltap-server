@@ -24,6 +24,8 @@
 
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
+import { toolFailureText } from '@/lib/tool-failure';
 import {
   loadToolsFromMount,
   toolDefinitionPathFor,
@@ -87,7 +89,7 @@ function contentToText(content: unknown): { ok: true; text: string } | { ok: fal
     if (typeof text !== 'string') return { ok: false, error: 'content must be a JSON string or a JSON object.' };
     return { ok: true, text };
   } catch (error) {
-    return { ok: false, error: `content could not be serialized as JSON: ${getErrorMessage(error)}` };
+    return { ok: false, error: `content could not be serialized as JSON: ${toolFailureText(error, 'edit_custom_tool')}` };
   }
 }
 
@@ -236,7 +238,7 @@ export async function executeEditCustomTool(
       definitionPath,
       error: getErrorMessage(error),
     });
-    return failure(getErrorMessage(error), definitionPath);
+    return failure(publicErrorMessage(error), definitionPath);
   }
 }
 
