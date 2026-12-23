@@ -22,6 +22,7 @@ import { injectGroupDetail } from './group-detail-data';
 import { GroupLinkedStoresCard } from './group-linked-stores-card';
 import { GroupMembersCard } from './group-members-card';
 import { injectGroupMembers } from './group-members-data';
+import { GroupScenariosCard } from './group-scenarios-card';
 
 let nextGroupDetailId = 0;
 /** How long the editor rests before the draft takes its Markdown: React's bridge waits the same. */
@@ -34,15 +35,14 @@ const EDITOR_REST_MS = 16;
  * tab. The parent makes a new one for each group, so no draft is carried from
  * one to the next.
  *
- * Four pieces of the page are other lanes' and are not drawn yet
+ * Three pieces of the page are other lanes' and are not drawn yet
  * (`web/port/L10/divergences.md`): the instructions field's label (L11) and
- * its toolbar (L8), the Scenarios card's shelf (L20) and the History card
- * (L7). The Group State button says its editor (L6) is not ported.
+ * its toolbar (L8) and the History card (L7). The Group State button says its editor (L6) is not ported.
  */
 @Component({
   selector: 'qt-group-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [GlyphEditor, GroupLinkedStoresCard, GroupMembersCard, Icon, RichEditor],
+  imports: [GlyphEditor, GroupLinkedStoresCard, GroupMembersCard, GroupScenariosCard, Icon, RichEditor],
   host: { class: 'contents' },
   template: `
     @if (detail.loading()) {
@@ -190,6 +190,8 @@ const EDITOR_REST_MS = 16;
             [unlink]="stores.unlinkStore"
             [(expanded)]="storesExpanded"
           />
+          <!-- The margin is its own: the card above has no box to carry the gap. -->
+          <qt-group-scenarios-card class="mt-6" [groupId]="groupId()" [(expanded)]="scenariosExpanded" />
         </div>
       </div>
     }
@@ -207,6 +209,7 @@ export class GroupDetail {
   protected readonly stores = injectOwnerStoreLinks<DocumentStore>('group', this.groupId);
   protected readonly membersExpanded = signal(false);
   protected readonly storesExpanded = signal(false);
+  protected readonly scenariosExpanded = signal(false);
 
   protected readonly failure = computed(() => this.detail.error() ?? (this.detail.group() ? null : 'Group not found'));
 

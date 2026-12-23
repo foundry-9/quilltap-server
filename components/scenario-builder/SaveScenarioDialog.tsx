@@ -23,23 +23,21 @@ import { useCharactersList } from '@/lib/hooks/use-characters-list'
 import { useProjectsQuery } from '@/lib/hooks/use-projects'
 import { useGroupsQuery } from '@/lib/hooks/use-groups'
 import { showSuccessToast } from '@/lib/toast'
-import { compareTitles } from '@/lib/utils/title-sort'
+import {
+  byName,
+  saveSceneRequest,
+  savedSceneTarget,
+  shownSaveTarget,
+  type NamedRow,
+  type SaveScenarioTargetKey,
+  type ScenarioBuilderCastMember,
+} from '@/lib/ui/scenario/save-scene'
 import { errorSentence } from '@/lib/api/contract/errors'
 import { getErrorMessage } from '@/lib/error-utils'
 import type { SavedScenarioTarget } from '@/lib/ui/scenario/saved-target'
 
-export interface ScenarioBuilderCastMember {
-  id: string
-  name: string
-}
 
-export type { SavedScenarioTarget }
-
-/**
- * A save target as the Location select spells it: `general`,
- * `project:<id>`, `group:<id>` or `character:<id>`.
- */
-export type SaveScenarioTargetKey = 'general' | `project:${string}` | `group:${string}` | `character:${string}`
+export type { SaveScenarioTargetKey, SavedScenarioTarget, ScenarioBuilderCastMember }
 
 interface SaveScenarioDialogProps {
   isOpen: boolean
@@ -57,13 +55,6 @@ interface SaveScenarioDialogProps {
   defaultTarget?: SaveScenarioTargetKey
   onSaved: (target: SavedScenarioTarget) => void
 }
-
-interface NamedRow {
-  id: string
-  name: string
-}
-
-const byName = (a: NamedRow, b: NamedRow) => compareTitles(a.name, b.name)
 
 export function SaveScenarioDialog({
   isOpen,
@@ -104,30 +95,22 @@ export function SaveScenarioDialog({
   const { data: characterData } = useCharactersList<NamedRow>(undefined, { enabled: isOpen && everywhere })
 
   const projects: NamedRow[] = useMemo(() => {
-    if (everywhere) return [...(projectData ?? [])].sort(byName)
+    if (everywhere) return byName(projectData ?? [])
     return projectId ? [{ id: projectId, name: projectName || 'this project' }] : []
   }, [everywhere, projectData, projectId, projectName])
   const groups: NamedRow[] = useMemo(
-    () => [...((everywhere ? allGroupRows : castGroupData?.groups) ?? [])].sort(byName),
+    () => byName((everywhere ? allGroupRows : castGroupData?.groups) ?? []),
     [everywhere, allGroupRows, castGroupData],
   )
   const characters: NamedRow[] = useMemo(
-    () => (everywhere ? [...(characterData ?? [])].sort(byName) : cast),
+    () => (everywhere ? byName(characterData ?? []) : cast),
     [everywhere, characterData, cast],
   )
 
-  const offered = useMemo(
-    () =>
-      new Set<string>([
-        'general',
-        ...projects.map((p) => `project:${p.id}`),
-        ...groups.map((g) => `group:${g.id}`),
-        ...characters.map((c) => `character:${c.id}`),
-      ]),
-    [projects, groups, characters],
+  const target = useMemo(
+    () => shownSaveTarget(chosenTarget, defaultTarget, { projects, groups, characters }),
+    [chosenTarget, defaultTarget, projects, groups, characters],
   )
-  const target =
-    chosenTarget ?? (defaultTarget && offered.has(defaultTarget) ? defaultTarget : 'general')
 
   const handleSave = async () => {
     const trimmedName = name.trim()
@@ -138,37 +121,17 @@ export function SaveScenarioDialog({
     setSaving(true)
     setError(null)
 
-    const fileBody = {
-      filename: trimmedName,
-      name: trimmedName,
-      ...(description.trim() && { description: description.trim() }),
-      body,
-    }
-
     try {
-      let url: string
-      let payload: Record<string, unknown>
-      if (target === 'general') {
-        url = '/api/v1/scenarios'
-        payload = fileBody
-      } else if (target.startsWith('project:')) {
-        url = `/api/v1/projects/${target.slice('project:'.length)}/scenarios`
-        payload = fileBody
-      } else if (target.startsWith('group:')) {
-        url = `/api/v1/groups/${target.slice('group:'.length)}/scenarios`
-        payload = fileBody
-      } else if (target.startsWith('character:')) {
-        url = `/api/v1/characters/${target.slice('character:'.length)}/scenarios`
-        payload = { title: trimmedName, content: body }
-      } else {
+      const request = saveSceneRequest(target, { name: trimmedName, description, body })
+      if (!request) {
         setError('Choose where the scenario should live.')
         return
       }
 
-      const res = await fetch(url, {
+      const res = await fetch(request.url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(request.payload),
       })
       const data = (await res.json().catch(() => ({}))) as {
         error?: string
@@ -180,22 +143,7 @@ export function SaveScenarioDialog({
         return
       }
 
-      let saved: SavedScenarioTarget | null = null
-      if (target === 'general' && data.path) {
-        saved = { kind: 'general', path: data.path }
-      } else if (target.startsWith('project:') && data.path) {
-        saved = { kind: 'project', projectId: target.slice('project:'.length), path: data.path }
-      } else if (target.startsWith('group:') && data.path) {
-        saved = { kind: 'group', groupId: target.slice('group:'.length), path: data.path }
-      } else if (target.startsWith('character:') && data.scenario?.id) {
-        saved = {
-          kind: 'character',
-          characterId: target.slice('character:'.length),
-          scenarioId: data.scenario.id,
-          title: trimmedName,
-          content: body,
-        }
-      }
+      const saved = savedSceneTarget(target, data, { name: trimmedName, body })
 
       await queryClient.invalidateQueries({ queryKey: queryKeys.scenarios.all })
       showSuccessToast(`“${trimmedName}” has been filed among the scenarios.`)
