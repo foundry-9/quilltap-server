@@ -12,8 +12,8 @@
  *              through the API) or 'new' (nothing set up).
  *   instance   the Quilltap instance under test: its address, its passphrase,
  *              `api()`, `lock()`, `unlock()`.
- *   provider   the instance's provider stand-in: `reply`, `requests`,
- *              `chatRequests`, `baseUrl`, `models`.
+ *   provider   the instance's provider stand-in: `reply`, `painting`,
+ *              `requests`, `chatRequests`, `imageRequests`, `baseUrl`, `models`.
  *   page       Playwright's page, whose relative addresses go to the instance.
  *
  * An instance is a new data directory and a server of its own. The tests of

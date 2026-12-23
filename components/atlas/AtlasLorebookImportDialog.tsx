@@ -21,21 +21,25 @@ import { showSuccessToast } from '@/lib/toast'
 import type { AtlasContainer } from '@/lib/atlas/container'
 import { useAtlasMutations } from '@/lib/hooks/use-atlas'
 import {
-  LorebookFormatError,
   lorebookFolderName,
   parseLorebook,
   planLorebookImport,
-  type CardLorebookSummary,
   type LorebookImportLosses,
   type LorebookImportResult,
   type LorebookSkip,
   type ParsedLorebook,
 } from '@/lib/sillytavern/lorebook'
+import {
+  SKIP_WORDS,
+  joinUnder,
+  lorebookReadError,
+  lossLines,
+  plural,
+  type AtlasLorebookImportSource,
+} from '@/lib/atlas/lorebook-words'
 import { describeAtlasRefusal } from './hooks/useAtlasEntryActions'
 
-export type AtlasLorebookImportSource =
-  | { kind: 'file' }
-  | { kind: 'card'; characterId: string; summary: CardLorebookSummary }
+export type { AtlasLorebookImportSource }
 
 export interface AtlasLorebookImportDialogProps {
   container: AtlasContainer
@@ -52,34 +56,6 @@ interface ChosenFile {
   fileName: string
   raw: unknown
   book: ParsedLorebook
-}
-
-function plural(count: number, one: string, many = `${one}s`): string {
-  return `${count} ${count === 1 ? one : many}`
-}
-
-/** The plain-spoken account of what SillyTavern behaviour does not come along. */
-function lossLines(losses: LorebookImportLosses): string[] {
-  const lines: string[] = []
-  if (losses.secondaryKeys > 0) {
-    lines.push(`${plural(losses.secondaryKeys, 'entry', 'entries')} had secondary keys. Those conditions are set aside: the entry answers to its own keys alone.`)
-  }
-  if (losses.regexKeys > 0) {
-    lines.push(`${plural(losses.regexKeys, 'regular-expression key')} cannot be an alias and ${losses.regexKeys === 1 ? 'is' : 'are'} left behind.`)
-  }
-  if (losses.droppedKeys > 0) {
-    lines.push(`${plural(losses.droppedKeys, 'key')} past the fifty-alias limit (or longer than 200 characters) ${losses.droppedKeys === 1 ? 'is' : 'are'} left behind.`)
-  }
-  if (losses.renamed > 0) {
-    lines.push(`${plural(losses.renamed, 'entry', 'entries')} shared a name with another in the book and ${losses.renamed === 1 ? 'was' : 'were'} given a number, as "Name (2)".`)
-  }
-  return lines
-}
-
-const SKIP_WORDS: Record<LorebookSkip['reason'], string> = {
-  'no-name': 'had neither a title nor a key to be called by',
-  'no-content': 'had no text',
-  'name-taken': 'is already in this atlas',
 }
 
 function SkipList({ skipped }: { skipped: readonly LorebookSkip[] }) {
@@ -158,13 +134,7 @@ export function AtlasLorebookImportDialog({
       setChosen({ fileName: file.name, raw, book })
       setFolder(joinUnder(baseFolder, lorebookFolderName(book.name ?? file.name)))
     } catch (err) {
-      setReadError(
-        err instanceof LorebookFormatError
-          ? err.message
-          : err instanceof SyntaxError
-            ? 'That file is not JSON. A SillyTavern lorebook is a .json file.'
-            : 'That file could not be read.',
-      )
+      setReadError(lorebookReadError(err))
     }
   }
 
@@ -298,10 +268,4 @@ export function AtlasLorebookImportDialog({
       )}
     </BaseModal>
   )
-}
-
-/** A book's folder under the folder being browsed. */
-function joinUnder(base: string, name: string): string {
-  if (!name) return base
-  return base ? `${base}/${name}` : name
 }

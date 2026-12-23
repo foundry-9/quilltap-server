@@ -1,4 +1,6 @@
-import { InjectionToken } from '@angular/core';
+import { InjectionToken, inject } from '@angular/core';
+
+import { QuickHideState } from '../data/quick-hide';
 
 /**
  * Whether quick-hide hides something that carries these tags: the
@@ -6,12 +8,15 @@ import { InjectionToken } from '@angular/core';
  * (`components/providers/quick-hide-provider.tsx`). A list asks it for every
  * row, inside a `computed`, so the answer follows the menu.
  *
- * Nothing is hidden until the quick-hide lane (L7) provides the real rule at
- * the root.
+ * It is `QuickHideState`'s rule (`data/quick-hide.ts`). Nothing is hidden until
+ * the quick-hide lane (L7) provides that state at the root.
  */
 export type HidesByTags = (tagIds?: ReadonlyArray<string | null | undefined>) => boolean;
 
 export const HIDES_BY_TAGS = new InjectionToken<HidesByTags>('qt quick-hide by tags', {
   providedIn: 'root',
-  factory: () => () => false,
+  factory: () => {
+    const state = inject(QuickHideState, { optional: true });
+    return (tagIds) => state?.shouldHideByIds(tagIds) ?? false;
+  },
 });
