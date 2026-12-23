@@ -5,7 +5,9 @@ import { routes } from './app.routes';
 import { DataFeedback } from './data/feedback';
 import { provideQueryClient } from './data/query-client';
 import { provideRealtime } from './data/realtime.service';
+import { NewChatDialogs } from './surfaces/new-chat/new-chat-dialogs';
 import { ToastService } from './ui/toast.service';
+import { NewChatDoor } from './workspace/doors';
 import { provideThemeSettingsOpener } from './workspace/startup-routes';
 
 /** Zoneless, standalone, signals: `zone.js` is not installed. */
@@ -25,5 +27,7 @@ export const appConfig: ApplicationConfig = {
     { provide: DataFeedback, useExisting: ToastService },
     // The theme's "Open settings" action opens the Settings tab in place (start-up's door).
     provideThemeSettingsOpener(),
+    // The New Chat dialog, wherever the shell or a link asks for it (lane L2).
+    { provide: NewChatDoor, useExisting: NewChatDialogs },
   ],
 };

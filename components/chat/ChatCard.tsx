@@ -27,82 +27,27 @@ import { Icon } from '@/components/ui/icon'
 import { chatActivityAt } from '@/lib/chat/chat-activity'
 import { ConciergeMark } from '@/components/chat/ConciergeMark'
 import { Tooltip } from '@/components/ui/Tooltip'
-import type { ConciergeProvenance, ConciergeState } from '@/lib/concierge/chat-override'
-import type { ConciergeModeReason } from '@/lib/schemas/chat.types'
-import type { ScriptoriumStatus } from '@/lib/scriptorium/status'
+import {
+  SCRIPTORIUM_TOOLTIPS,
+  chatCardTitle,
+  formatParticipantNames,
+  type ChatCardData,
+  type ChatCardParticipant,
+  type ChatCardProject,
+  type ChatCardTag,
+  type ChatCardUserCharacter,
+} from '@/lib/ui/chat-card'
 
 // ============================================================================
 // Types
 // ============================================================================
 
-export interface ChatCardParticipant {
-  id: string
-  name: string
-  avatarUrl?: string | null
-  defaultImageId?: string | null
-  defaultImage?: {
-    id: string
-    filepath: string
-    url?: string | null
-  } | null
-  tags?: string[]
-}
-
-export interface ChatCardTag {
-  tag: {
-    id: string
-    name: string
-  }
-}
-
-export interface ChatCardProject {
-  id: string
-  name: string
-  color?: string | null
-}
-
-export interface ChatCardUserCharacter {
-  id: string
-  name: string
-  title?: string | null
-}
-
-export interface ChatCardData {
-  id: string
-  title: string | null
-  messageCount: number
-  /** Number of memories associated with this chat */
-  memoryCount?: number
-  participants: ChatCardParticipant[]
-  tags?: ChatCardTag[]
-  createdAt: string
-  updatedAt: string
-  lastMessageAt?: string
-  project?: ChatCardProject | null
-  userCharacter?: ChatCardUserCharacter | null
-  /** Last message preview text (optional) */
-  previewText?: string | null
-  /** Story background image URL - displayed instead of avatars when present */
-  storyBackgroundUrl?: string | null
-  /** The derived Concierge state — never a stored column */
-  conciergeState?: ConciergeState
-  /** Who put the chat in its state; `null` for Moderated */
-  conciergeSetBy?: ConciergeProvenance
-  /** Why the chat is in its state; `null` for Moderated */
-  conciergeReason?: ConciergeModeReason | null
-  /** The classifier's categories, shown on the mark's tooltip */
-  dangerCategories?: string[]
-  /** Scriptorium status: none = no chunks yet, rendered = chunks awaiting embeddings, embedded = fully indexed */
-  scriptoriumStatus?: ScriptoriumStatus
-  /** Whether this chat is an autonomous character-to-character room (4.6) */
-  isAutonomous?: boolean
-}
-
-/** The Scriptorium badge's tooltip for each status. */
-const SCRIPTORIUM_TOOLTIPS: Record<ScriptoriumStatus, string> = {
-  embedded: 'Search index: transcribed and indexed, every word findable — click to re-render',
-  rendered: 'Search index: transcribed, the indexing still under way — click to re-render',
-  none: 'Search index: not yet transcribed — click to render and index',
+export type {
+  ChatCardData,
+  ChatCardParticipant,
+  ChatCardProject,
+  ChatCardTag,
+  ChatCardUserCharacter,
 }
 
 export interface ChatCardProps {
@@ -133,20 +78,6 @@ export interface ChatCardProps {
   characterName?: string
 }
 
-
-// ============================================================================
-// Helpers
-// ============================================================================
-
-/**
- * Format participant names for display
- */
-function formatParticipantNames(participants: ChatCardParticipant[]): string {
-  if (participants.length === 0) return 'Unknown'
-  if (participants.length === 1) return participants[0].name
-  if (participants.length === 2) return `${participants[0].name} + ${participants[1].name}`
-  return participants.map(p => p.name).join(' + ')
-}
 
 // ============================================================================
 // Component
@@ -185,7 +116,7 @@ export function ChatCard({
     useRelativeDates,
     nowMs,
   )
-  const displayTitle = chat.title || (characterName ? `Chat with ${characterName}` : 'Untitled Chat')
+  const displayTitle = chatCardTitle(chat, characterName)
 
   const handleCopyLink = async (e: React.MouseEvent) => {
     e.preventDefault()
