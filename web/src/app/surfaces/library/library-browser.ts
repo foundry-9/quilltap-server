@@ -4,7 +4,7 @@ import type { LibraryEntry } from '@/lib/library/source';
 import type { LibraryView } from '@/lib/library/views';
 import { storeNotice } from '@/lib/library/wording';
 
-import { LibraryListing, LibraryListingContext, type FooterActions } from './library-listing';
+import { LibraryListing, type FooterActions } from './library-listing';
 import { injectLibrarySource, type LibrarySourceState } from './library-source';
 
 export type { FooterActions } from './library-listing';
@@ -36,7 +36,6 @@ const SEARCH_DEBOUNCE_MS = 350;
   selector: 'qt-library-browser',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [LibraryListing],
-  providers: [{ provide: LibraryListingContext, useExisting: LibraryBrowser }],
   host: { class: 'contents' },
   template: `
     @if (notice(); as words) {
@@ -44,6 +43,9 @@ const SEARCH_DEBOUNCE_MS = 350;
     } @else {
       @for (key of keys(); track key) {
         <qt-library-listing
+          [view]="view()"
+          [source]="source"
+          [(query)]="query"
           [canOpenStores]="canOpenStores()"
           [scrollList]="scrollList()"
           [picking]="picking()"
@@ -56,7 +58,7 @@ const SEARCH_DEBOUNCE_MS = 350;
     }
   `,
 })
-export class LibraryBrowser implements LibraryListingContext {
+export class LibraryBrowser {
   readonly view = input.required<LibraryView>();
   /** Whether a "where else" location in another store can be opened (`storeOpened`); otherwise it is named only. */
   readonly canOpenStores = input(false, { transform: booleanAttribute });
@@ -74,9 +76,9 @@ export class LibraryBrowser implements LibraryListingContext {
   /** A picture here became the character's avatar. */
   readonly avatarChanged = output<void>();
 
-  readonly query = signal('');
+  protected readonly query = signal('');
   private readonly serverQuery = signal('');
-  readonly source: LibrarySourceState = injectLibrarySource(this.view, { search: this.serverQuery });
+  protected readonly source: LibrarySourceState = injectLibrarySource(this.view, { search: this.serverQuery });
   protected readonly notice = computed(() =>
     storeNotice(this.view(), {
       storeId: this.source.storeId(),

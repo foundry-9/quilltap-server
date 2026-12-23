@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, ElementRef, TemplateRef, computed, inject, input, output, signal, viewChild, type Signal, type WritableSignal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, TemplateRef, computed, inject, input, model, output, signal, viewChild } from '@angular/core';
 
 import { buildMountFileRawUrl } from '@/lib/files/mount-file-url';
 import type { DestinationMode } from '@/lib/folder-browser/destination';
@@ -56,16 +56,6 @@ const PAST: Record<DestinationMode, string> = { move: 'moved', copy: 'copied', l
 /** A browser's extra footer buttons, given the folder being browsed. */
 export type FooterActions = TemplateRef<{ $implicit: string }>;
 
-/**
- * What `qt-library-browser` hands its listing. Injected, not bound: the
- * listing's folder state is made with the component, before inputs are set.
- */
-export abstract class LibraryListingContext {
-  abstract readonly view: Signal<LibraryView>;
-  abstract readonly source: LibrarySourceState;
-  /** What is typed in the search box. */
-  abstract readonly query: WritableSignal<string>;
-}
 
 /**
  * One resolved source, browsed through its view: the port of
@@ -243,10 +233,10 @@ export abstract class LibraryListingContext {
   `,
 })
 export class LibraryListing {
-  private readonly context = inject(LibraryListingContext);
-  protected readonly view = this.context.view;
-  protected readonly source = () => this.context.source;
-  protected readonly query = this.context.query;
+  readonly view = input.required<LibraryView>();
+  readonly source = input.required<LibrarySourceState>();
+  /** What is typed in the search box. */
+  readonly query = model.required<string>();
   readonly canOpenStores = input(false);
   readonly scrollList = input(false);
   readonly picking = input(false);
