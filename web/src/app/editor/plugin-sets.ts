@@ -22,59 +22,97 @@
  * binds it to `<qt-rich-editor [plugins]>`.
  */
 
-import type { EnvironmentInjector } from '@angular/core'
-import type { Plugin } from 'prosemirror-state'
+import type { EnvironmentInjector } from "@angular/core";
+import type { Plugin } from "prosemirror-state";
 
-import { EMOJI_PROFILE } from '@/lib/char-insert/profiles/emoji'
-import { UNICODE_PROFILE } from '@/lib/char-insert/profiles/unicode'
-import type { SmartTypographyOptions } from '@/lib/smart-typography/engine'
-import type { CompiledRules } from '@/lib/text-replacement/rules'
+import { EMOJI_PROFILE } from "@/lib/char-insert/profiles/emoji";
+import { UNICODE_PROFILE } from "@/lib/char-insert/profiles/unicode";
+import type { SmartTypographyOptions } from "@/lib/smart-typography/engine";
+import type { CompiledRules } from "@/lib/text-replacement/rules";
 
-import { charTypeaheadPlugin } from './char-insert/char-typeahead-plugin'
-import { docRefTypeaheadPlugin, type DocReferenceSource } from './doc-ref/doc-ref-typeahead-plugin'
-import type { MentionCharacterSource } from './mentions/mention-source'
-import { mentionTypeaheadPlugin } from './mentions/mention-typeahead-plugin'
-import { punctuationLintPlugin, type PunctuationLintInputs } from './punctuation-lint-plugin'
-import { slashCommandPlugin, type SlashCommandHost } from './slash/slash-command-plugin'
-import { smartTypographyPlugin } from './smart-typography-plugin'
-import { templateTokenPlugin, type TemplateTokenNames } from './template-token-plugin'
-import { textReplacementPlugin } from './text-replacement-plugin'
+import { charTypeaheadPlugin } from "./char-insert/char-typeahead-plugin";
+import {
+  docRefTypeaheadPlugin,
+  type DocReferenceSource,
+} from "./doc-ref/doc-ref-typeahead-plugin";
+import type { MentionCharacterSource } from "./mentions/mention-source";
+import { mentionTypeaheadPlugin } from "./mentions/mention-typeahead-plugin";
+import {
+  punctuationLintPlugin,
+  type PunctuationLintInputs,
+} from "./punctuation-lint-plugin";
+import {
+  slashCommandPlugin,
+  type SlashCommandHost,
+} from "./slash/slash-command-plugin";
+import { smartTypographyPlugin } from "./smart-typography-plugin";
+import {
+  templateTokenPlugin,
+  type TemplateTokenNames,
+} from "./template-token-plugin";
+import { textReplacementPlugin } from "./text-replacement-plugin";
 
 export interface EditorPluginOptions {
   /** Where the typeahead menus are created. */
-  injector: EnvironmentInjector
+  injector: EnvironmentInjector;
   /** The `:` emoji typeahead (the chat setting `composerEmoji`). */
-  emoji?: () => boolean
+  emoji?: () => boolean;
   /** The `\` Unicode typeahead (the chat setting `composerUnicode`). */
-  unicode?: () => boolean
+  unicode?: () => boolean;
   /** The `@` typeahead's characters. The Salon composer only. */
-  mentions?: { source: () => MentionCharacterSource | null; priorityCharacterIds: () => readonly string[] }
+  mentions?: {
+    source: () => MentionCharacterSource | null;
+    priorityCharacterIds: () => readonly string[];
+  };
   /** The `/` command menu. The Salon composer only, while `composerSlashCommands` is on. */
-  slashCommands?: () => SlashCommandHost | null
+  slashCommands?: () => SlashCommandHost | null;
   /** The `#` document reference typeahead. The Salon composer only. */
-  docReferences?: () => DocReferenceSource | null
+  docReferences?: () => DocReferenceSource | null;
   /** Dashes and ellipses as they are typed (`smartTypographySettings`). */
-  smartTypography?: () => SmartTypographyOptions | null
+  smartTypography?: () => SmartTypographyOptions | null;
   /** The user's text replacements, or null while they are off. */
-  textReplacements?: () => CompiledRules | null
+  textReplacements?: () => CompiledRules | null;
   /** Punctuation warnings and the prose-mode preview. The Salon composer only. */
-  punctuationLint?: () => PunctuationLintInputs | null
+  punctuationLint?: () => PunctuationLintInputs | null;
   /** `{{char}}` and `{{user}}` tinted where they sit. The character page's Markdown fields. */
-  templateTokens?: () => TemplateTokenNames | null
+  templateTokens?: () => TemplateTokenNames | null;
 }
 
 /** The plugins for `options`, in React's order. */
 export function hostPlugins(options: EditorPluginOptions): Plugin[] {
-  const { injector } = options
-  const plugins: Plugin[] = []
-  if (options.emoji) plugins.push(charTypeaheadPlugin({ profile: EMOJI_PROFILE, enabled: options.emoji, injector }))
-  if (options.unicode) plugins.push(charTypeaheadPlugin({ profile: UNICODE_PROFILE, enabled: options.unicode, injector }))
-  if (options.mentions) plugins.push(mentionTypeaheadPlugin({ ...options.mentions, injector }))
-  if (options.slashCommands) plugins.push(slashCommandPlugin({ host: options.slashCommands, injector }))
-  if (options.docReferences) plugins.push(docRefTypeaheadPlugin({ source: options.docReferences, injector }))
-  if (options.smartTypography) plugins.push(smartTypographyPlugin(options.smartTypography))
-  if (options.textReplacements) plugins.push(textReplacementPlugin(options.textReplacements))
-  if (options.punctuationLint) plugins.push(punctuationLintPlugin(options.punctuationLint))
-  if (options.templateTokens) plugins.push(templateTokenPlugin(options.templateTokens))
-  return plugins
+  const { injector } = options;
+  const plugins: Plugin[] = [];
+  if (options.emoji)
+    plugins.push(
+      charTypeaheadPlugin({
+        profile: EMOJI_PROFILE,
+        enabled: options.emoji,
+        injector,
+      }),
+    );
+  if (options.unicode)
+    plugins.push(
+      charTypeaheadPlugin({
+        profile: UNICODE_PROFILE,
+        enabled: options.unicode,
+        injector,
+      }),
+    );
+  if (options.mentions)
+    plugins.push(mentionTypeaheadPlugin({ ...options.mentions, injector }));
+  if (options.slashCommands)
+    plugins.push(slashCommandPlugin({ host: options.slashCommands, injector }));
+  if (options.docReferences)
+    plugins.push(
+      docRefTypeaheadPlugin({ source: options.docReferences, injector }),
+    );
+  if (options.smartTypography)
+    plugins.push(smartTypographyPlugin(options.smartTypography));
+  if (options.textReplacements)
+    plugins.push(textReplacementPlugin(options.textReplacements));
+  if (options.punctuationLint)
+    plugins.push(punctuationLintPlugin(options.punctuationLint));
+  if (options.templateTokens)
+    plugins.push(templateTokenPlugin(options.templateTokens));
+  return plugins;
 }
