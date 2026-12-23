@@ -14,7 +14,7 @@ import { Icon } from '../../../ui/icon';
   selector: 'qt-group-linked-stores-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [CollapsibleCard, CollapsibleCardIcon, Icon],
-  host: { class: 'contents' },
+  host: { class: 'block' },
   template: `
     <qt-collapsible-card title="The Scriptorium" [description]="description()" [(open)]="expanded">
       <qt-icon qtCollapsibleCardIcon name="scriptorium" class="w-5 h-5 qt-text-primary" />
