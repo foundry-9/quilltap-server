@@ -530,6 +530,27 @@ describe('the rest', () => {
     expect(rowAt(1)).toBe(0);
   });
 
+  it('keeps a notice in its place when it opens as another row, just as a reply ends', () => {
+    follow.set(true);
+    open();
+    const chip = document.createElement('button');
+    chip.setAttribute('aria-expanded', 'false');
+    box.append(chip);
+    const at = rowAt(3);
+    chip.getBoundingClientRect = () => ({ top: rowAt(3) }) as DOMRect;
+    chip.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    chip.remove();
+    scroll.onStreamComplete();
+    change(() => {
+      renamed = { 3: 'opened' };
+      sizes[3] = 940;
+      sizes.push(80);
+    });
+    vi.advanceTimersByTime(1000);
+    change(() => {});
+    expect(rowAt(3)).toBe(at);
+    expect(scroll.atBottom()).toBe(false);
+  });
   it('keeps what a reader unfolds under the pointer, at the end too', () => {
     const summary = document.createElement('summary');
     box.append(summary);

@@ -3,6 +3,7 @@
 import { truncateText } from '@/lib/utils/truncate-text'
 import { QuillAnimation } from '@/components/chat/QuillAnimation'
 import { Icon } from '@/components/ui/icon'
+import { PENDING_TOOL_NAMES } from '@/lib/ui/salon/tool-message'
 
 interface PendingToolCall {
   id: string
@@ -17,12 +18,6 @@ interface PendingToolCallsProps {
   /** Add a paragraph break beneath the block because the live prose resumes
    *  under it. Omitted when the turn ends on the tool call. */
   beforeProse?: boolean
-}
-
-const DISPLAY_NAMES: Record<string, string> = {
-  'generate_image': 'Image Generation',
-  'search': 'Search',
-  'search_web': 'Web Search',
 }
 
 /**
@@ -41,7 +36,7 @@ export function PendingToolCalls({ pendingToolCalls, beforeProse = false }: Pend
         <summary className="px-4 py-2 rounded-lg qt-bg-muted border qt-border-default cursor-pointer list-none flex items-center gap-2">
           <Icon name="chevron-right" className="w-4 h-4 transition-transform group-open:rotate-90" />
           <span className="text-sm qt-text-primary">
-            {pendingToolCalls.map(tc => DISPLAY_NAMES[tc.name] || tc.name).join(', ')}
+            {pendingToolCalls.map(tc => PENDING_TOOL_NAMES[tc.name] || tc.name).join(', ')}
           </span>
           {pendingToolCalls.some(tc => tc.status === 'pending') && (
             <QuillAnimation size="sm" label={null} className="ml-auto qt-text-secondary" />

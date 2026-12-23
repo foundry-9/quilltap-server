@@ -1,22 +1,20 @@
-import { ChangeDetectionStrategy, Component, inject, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
 
 import { CollapsibleCard, CollapsibleCardBody, CollapsibleCardIcon } from '../../../ui/collapsible-card';
 import { Icon } from '../../../ui/icon';
 import { MarkdownField } from '../../../ui/markdown-field';
-import { NotPortedNotice } from '../../../workspace/doors';
+import { StateEditor } from '../../salon-tools/state-editor';
 
 /**
  * The project's standing instructions, saved with a button, and the way to
  * its state: the port of `SettingsCard`
  * (`app/prospero/[id]/components/SettingsCard.tsx`). It spans the grid, so the
  * editor has room.
- *
- * The state editor is another lane's (L6; `web/port/L17/divergences.md`).
  */
 @Component({
   selector: 'qt-project-settings-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CollapsibleCard, CollapsibleCardBody, CollapsibleCardIcon, Icon, MarkdownField],
+  imports: [CollapsibleCard, CollapsibleCardBody, CollapsibleCardIcon, Icon, MarkdownField, StateEditor],
   host: { class: 'contents' },
   template: `
     <qt-collapsible-card
@@ -48,7 +46,7 @@ import { NotPortedNotice } from '../../../workspace/doors';
             <button
               type="button"
               class="qt-button qt-button-secondary qt-button-sm"
-              (click)="notPorted.say('The state editor')"
+              (click)="editingState.set(true)"
             >
               View/Edit
             </button>
@@ -56,9 +54,14 @@ import { NotPortedNotice } from '../../../workspace/doors';
         </div>
       </ng-template>
     </qt-collapsible-card>
+    @if (editingState()) {
+      <qt-state-editor entityType="project" [entityId]="projectId()" [entityName]="projectName()" (closed)="editingState.set(false)" />
+    }
   `,
 })
 export class ProjectSettingsCard {
+  readonly projectId = input.required<string>();
+  readonly projectName = input.required<string>();
   /** The instructions' draft. */
   readonly instructions = input.required<string>();
   /** The draft differs from what is saved. */
@@ -70,5 +73,5 @@ export class ProjectSettingsCard {
   /** Save the instructions, and nothing else. */
   readonly saved = output<void>();
 
-  protected readonly notPorted = inject(NotPortedNotice);
+  protected readonly editingState = signal(false);
 }

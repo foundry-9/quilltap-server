@@ -12,7 +12,7 @@ import {
   viewChild,
 } from '@angular/core';
 
-import { typeaheadOptionId, type TypeaheadRow } from '@/lib/ui/typeahead';
+import { pointerMoved, typeaheadOptionId, type TypeaheadRow } from '@/lib/ui/typeahead';
 
 export { typeaheadOptionId } from '@/lib/ui/typeahead';
 export type { TypeaheadRow } from '@/lib/ui/typeahead';
@@ -59,7 +59,7 @@ export type { TypeaheadRow } from '@/lib/ui/typeahead';
             class="qt-typeahead-option"
             [class.qt-typeahead-option-active]="index === selectedIndex()"
             (mousedown)="press($event, index)"
-            (mouseenter)="highlighted.emit(index)"
+            (mousemove)="point($event, index)"
           >
             @if (row.glyph !== undefined) {
               <span class="qt-typeahead-option-glyph" aria-hidden="true">{{ row.glyph }}</span>
@@ -99,7 +99,7 @@ export class TypeaheadMenu {
 
   /** A row was pressed; carries its index. */
   readonly selected = output<number>();
-  /** The pointer entered a row; carries its index. */
+  /** The pointer moved over a row that is not the highlighted one; carries its index. */
   readonly highlighted = output<number>();
 
   private readonly menu = viewChild.required<ElementRef<HTMLElement>>('menu');
@@ -178,6 +178,10 @@ export class TypeaheadMenu {
 
   protected optionId(index: number): string {
     return typeaheadOptionId(this.listboxId(), index);
+  }
+
+  protected point(event: MouseEvent, index: number): void {
+    if (pointerMoved(event) && index !== this.selectedIndex()) this.highlighted.emit(index);
   }
 
   protected press(event: MouseEvent, index: number): void {

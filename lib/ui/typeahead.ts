@@ -25,3 +25,12 @@ export interface TypeaheadRow<Glyph = string> {
 export function typeaheadOptionId(listboxId: string, index: number): string {
   return `${listboxId}-option-${index}`
 }
+
+/**
+ * Whether the pointer has moved, and not the list under it. A list is drawn,
+ * scrolled and filtered under a pointer at rest; what comes to lie under it
+ * then was not pointed at, and must not take the selection (#831).
+ */
+export function pointerMoved(event: { movementX: number; movementY: number }): boolean {
+  return event.movementX !== 0 || event.movementY !== 0
+}

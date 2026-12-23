@@ -105,10 +105,10 @@ describe('TypeaheadMenuHost', () => {
 
     const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
     rows()[1].dispatchEvent(press);
-    rows()[0].dispatchEvent(new MouseEvent('mouseenter'));
+    rows()[1].dispatchEvent(new MouseEvent('mousemove', { movementX: 1 }));
 
     expect(selected).toEqual([1]);
-    expect(highlighted).toEqual([0]);
+    expect(highlighted).toEqual([1]);
     expect(press.defaultPrevented).toBe(true);
 
     const elsewhere = new MouseEvent('mousedown', { bubbles: true, cancelable: true });

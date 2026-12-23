@@ -40,6 +40,7 @@
 import { createHash } from 'crypto'
 import type { LLMParams, TextProvider } from '@quilltap/plugin-sdk'
 import { logger } from '@/lib/logger'
+import { throwIfRunStopped, untilRunStopped } from '@/lib/process/stoppable-runs'
 import { processSingleton } from '@/lib/utils/process-singleton'
 import { createSingleFlight } from '@/lib/utils/single-flight'
 import { getPluginsByCapability } from '@/lib/plugins/registry'
@@ -291,18 +292,24 @@ export function withOutputCeiling(
 ): TextProvider {
   // An Ollama request that names no window is given the one its server
   // would load (`lib/llm/ollama-window.ts`, #778), then clamped as any other.
-  const prepare = async (params: LLMParams, apiKey: string): Promise<LLMParams> =>
-    clampToOutputCeiling(
+  const prepare = async (params: LLMParams, apiKey: string): Promise<LLMParams> => {
+    const prepared = await clampToOutputCeiling(
       provider,
       baseUrl,
       provider === 'OLLAMA' ? await fillOllamaNumCtx(baseUrl, params) : params,
       apiKey,
     )
+    // The limits may have been looked up over the network; a request whose run
+    // the lock stopped meanwhile is not sent.
+    throwIfRunStopped()
+    return prepared
+  }
   return new Proxy(target, {
     get(obj, prop, receiver) {
       if (prop === 'sendMessage') {
-        return async (params: LLMParams, apiKey: string) =>
-          obj.sendMessage(await prepare(params, apiKey), apiKey)
+        // The lock stops waiting for a call made inside a run it has stopped.
+        return (params: LLMParams, apiKey: string) =>
+          untilRunStopped(async () => obj.sendMessage(await prepare(params, apiKey), apiKey))
       }
       if (prop === 'streamMessage') {
         return async function* (params: LLMParams, apiKey: string) {

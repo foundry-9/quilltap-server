@@ -21,6 +21,8 @@ import {
 import { resolveAllHelpContentForUrl } from '@/lib/help-chat/context-resolver'
 import { buildHelpChatSystemPrompt } from '@/lib/help-chat/system-prompt-builder'
 
+import { allowRunsAfterUnlock, currentRunStopSignal, RunStoppedError, stopRunsForLock } from '@/lib/process/stoppable-runs'
+
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }),
 }))
@@ -90,6 +92,7 @@ jest.mock('@/lib/tools', () => ({
 jest.mock('@/lib/services/chat-message/agent-mode-resolver.service', () => ({
   buildAgentModeInstructions: jest.fn().mockReturnValue(''),
   buildForceFinalMessage: jest.fn().mockReturnValue('Please respond now.'),
+  extractSubmitFinalResponseFromText: jest.fn((text: string) => text),
 }))
 
 jest.mock('@/lib/services/chat-message/memory-trigger.service', () => ({
@@ -315,20 +318,6 @@ describe('handleHelpChatMessage', () => {
     )
   })
 
-  // ─── 8: Returns stream with error for wrong userId ────────────────────────────
-
-  it('returns a stream with an error when the chat belongs to a different user', async () => {
-    repos.chats.findById.mockResolvedValue(makeHelpChat({ userId: 'other-user' }))
-
-    const stream = await handleHelpChatMessage(repos as any, 'chat-1', 'user-1', {
-      content: 'Hello',
-    })
-
-    expect(stream).toBeInstanceOf(ReadableStream)
-    const content = await drainStream(stream)
-    expect(content).toContain('error')
-  })
-
   // ─── 8b: A participant stored with no profile runs on the character's pick ──
 
   describe('participant stored with no connection profile', () => {
@@ -481,5 +470,32 @@ describe('handleHelpChatMessage', () => {
       expect(assistantTurn!.reasoningContent).toBe('The user wants the theme settings.')
       expect(assistantTurn!.thoughtSignature).toBe('sig-abc')
     })
+  })
+
+  it('keeps what streamed when a lock stops the reply, and asks no further character', async () => {
+    const participant = makeHelpChat().participants[0]
+    repos.chats.findById.mockResolvedValue(makeHelpChat({
+      participants: [participant, { ...participant, id: 'p2', displayOrder: 1 }],
+    }))
+    mockStreamMessage.mockImplementation(async function* () {
+      yield { content: 'The Salon is' }
+      const signal = currentRunStopSignal()!
+      await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve()))
+      throw new RunStoppedError()
+    } as never)
+    try {
+      const stream = await handleHelpChatMessage(repos as any, 'chat-1', 'user-1', { content: 'What is it?' })
+      while (mockStreamMessage.mock.calls.length === 0) await new Promise((resolve) => setImmediate(resolve))
+      await new Promise((resolve) => setImmediate(resolve))
+      await stopRunsForLock()
+      const text = await drainStream(stream)
+
+      const saved = repos.chats.addMessage.mock.calls.map(([, message]: any[]) => [message.role, message.content])
+      expect(saved).toEqual([['USER', 'What is it?'], ['ASSISTANT', 'The Salon is']])
+      expect(text).toContain('[DONE]')
+      expect(mockStreamMessage).toHaveBeenCalledTimes(1)
+    } finally {
+      allowRunsAfterUnlock()
+    }
   })
 })

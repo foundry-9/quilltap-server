@@ -92,6 +92,7 @@ export class AutoScroll {
   /** The first scroll is over. Whatever scrolls elsewhere on arrival waits for this. */
   readonly initialScrollDone = signal(false);
 
+  /** Nothing until the transcript connects: a piece of the Salon may be drawn without it. */
   private source!: AutoScrollSource;
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private held = true;
@@ -109,7 +110,8 @@ export class AutoScroll {
   private keptAt = 0;
   /** A movement of the reader's: where the end was as it began, when it was last seen, and which way it went. */
   private movement = { end: 0, at: 0, up: false };
-  private unfolding: { element: Element; at: number; until: number } | null = null;
+  /** What was pressed, how far down the view it was, and the rows down to it, the nearest first: its own may give way to another. */
+  private unfolding: { element: Element; at: number; above: Array<{ key: string; at: number }>; until: number } | null = null;
   private standTimer: ReturnType<typeof setTimeout> | null = null;
   private ownLine = false;
 
@@ -142,7 +144,7 @@ export class AutoScroll {
       };
       const onClick = (event: Event) => {
         const element = (event.target as Element).closest('summary, [aria-expanded]');
-        if (element && container.contains(element)) this.unfolding = { element, at: topIn(container, element), until: Date.now() + UNFOLD_MS };
+        if (element && container.contains(element)) this.hold(element);
       };
       container.addEventListener('scroll', onScroll, { passive: true });
       container.addEventListener('wheel', onWheel, { passive: true });
@@ -211,6 +213,8 @@ export class AutoScroll {
 
   /** A reply has completed: to the end when the setting follows replies and the reader is near. */
   onStreamComplete(): void {
+    // What was just pressed stays under the pointer; a reader who is still at the end then is taken there after.
+    if (this.unfolding && Date.now() < this.unfolding.until) return;
     if (untracked(() => this.settled() && this.atBottom() && this.source.followReplies())) this.toBottom();
   }
 
@@ -228,6 +232,20 @@ export class AutoScroll {
     this.gesture = Date.now();
     // A timer and the clock may differ by a moment.
     this.after(GESTURE_MS + 20, () => this.keep());
+  }
+
+  /** Something is about to be opened or folded away, and stays where it is while the rows round it change. */
+  hold(element: Element): void {
+    const container = untracked(() => this.source?.container());
+    if (!container) return;
+    const at = topIn(container, element);
+    const { scrollTop } = container;
+    const above = this.rowsAbout(container)
+      .filter((row) => row.start <= scrollTop + at + 1)
+      .map((row) => ({ key: row.key, at: row.start - scrollTop }))
+      .reverse();
+    this.unfolding = { element, at, above, until: Date.now() + UNFOLD_MS };
+    this.after(UNFOLD_MS + 20, () => this.keep());
   }
 
   /**
@@ -257,8 +275,9 @@ export class AutoScroll {
     this.notice(container);
 
     const unfolding = this.unfolding;
-    if (unfolding && Date.now() < unfolding.until && unfolding.element.isConnected) {
-      container.scrollTop += topIn(container, unfolding.element) - unfolding.at;
+    if (unfolding && Date.now() < unfolding.until) {
+      if (unfolding.element.isConnected) container.scrollTop += topIn(container, unfolding.element) - unfolding.at;
+      else container.scrollTop = this.topFor(unfolding.above) ?? container.scrollTop;
       this.held = endOf(container) - container.scrollTop <= NEAR_END;
       this.remember(container);
       this.settlePlace(container);
@@ -362,7 +381,12 @@ export class AutoScroll {
     // One row fills the view, and its lines are of another width: the same words are at the top.
     if (over && passing.gone < 1 && container.clientWidth !== width) return over.start + passing.gone * over.size;
     if (over) return over.start - passing.at;
-    for (const { key, at } of near) {
+    return this.topFor(near);
+  }
+
+  /** Where the view has to be for the first of these that is still a row to be where it was. */
+  private topFor(rows: ReadonlyArray<{ key: string; at: number }>): number | null {
+    for (const { key, at } of rows) {
       const row = this.source.rowOf(key);
       if (row) return row.start - at;
     }

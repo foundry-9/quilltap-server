@@ -17,7 +17,7 @@ import type {
   Visibility,
   When,
 } from '../custom-tool.types';
-import type { RunSpan } from '../custom-tools';
+import type { RunSpan } from '../run-span.types';
 
 /** One declared effect, as this run resolved it. */
 export interface InterventionEffectView {

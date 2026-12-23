@@ -200,6 +200,8 @@ describe('AutoLockProvider across tabs', () => {
     }
 
     expect(lockCalls()).toHaveLength(1)
+    // Said to be the idle timer's, so the server waits for what must finish.
+    expect(JSON.parse(String((lockCalls()[0][1] as RequestInit).body))).toEqual({ auto: true })
   })
 
   it('shares this tab’s activity with the others', async () => {

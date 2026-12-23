@@ -952,6 +952,9 @@ export async function createBackup(
       maxBuffer: 10 * 1024 * 1024, // 10MB for zip stdout (progress output)
     });
 
+    // The folder is its owner's alone (mkdtemp); so is the file, should it be moved.
+    await fs.promises.chmod(zipFilePath, 0o600);
+
     // Clean up the staging folder (keep only the zip)
     await cleanupDir(stagingDir);
 

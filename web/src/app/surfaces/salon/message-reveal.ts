@@ -2,7 +2,7 @@ import { DestroyRef, Injectable, effect, inject, signal, untracked } from '@angu
 
 import { findConversationMatches, type ConversationSearchSource } from '@/lib/chat/conversation-search';
 import { MESSAGE_REVEAL_EVENT, takePendingMessageReveal, type MessageRevealRequest } from '@/lib/chat/message-navigation';
-import { renderItemMessageIds } from '@/lib/ui/salon/announcement-render-items';
+import { renderItemMessageIds, renderItemNotices } from '@/lib/ui/salon/announcement-render-items';
 import { paintSearchHighlight } from '@/lib/ui/salon/search-highlight';
 import { getAnnouncementSenderName } from '@/lib/ui/salon/system-message-labels';
 
@@ -97,6 +97,7 @@ export class MessageReveal {
     // A folded announcement's words are on screen only when it is open.
     const group = this.session.renderItems().find((item) => renderItemMessageIds(item).includes(messageId));
     if (group?.kind === 'announcement-group') this.session.toggleAnnouncement(messageId);
+    else if (group && renderItemNotices(group).some((notice) => notice.message.id === messageId)) this.session.callBoard.reveal(messageId, group.id);
 
     cancelAnimationFrame(this.frame);
     let nudges = 0;

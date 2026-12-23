@@ -88,7 +88,6 @@ const MAX_SPOKEN_CHARS = 300;
     { provide: IMAGES_HIDDEN, useFactory: () => inject(QuickHideState, { optional: true })?.hideSalonImages ?? signal(false) },
     // The room's disguises, for the drawer's cards and Compose Mail (L16's token).
     { provide: DISGUISE_OVERLAY, useFactory: () => inject(SalonSession).disguises },
-    AutoScroll,
     ChatDocuments,
     MessageReveal,
     RoomControls,
@@ -153,6 +152,7 @@ const MAX_SPOKEN_CHARS = 300;
           />
           <qt-salon-own-dialogs (messageWanted)="toMessage($event)" />
           <qt-salon-dialogs />
+          <qt-salon-slot piece="held-rolls" />
         </div>
         <qt-salon-slot piece="llm-inspector" />
         <qt-salon-slot piece="sidebar" />
