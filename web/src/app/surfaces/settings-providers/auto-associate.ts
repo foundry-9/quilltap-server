@@ -34,9 +34,13 @@ export function injectAnnounceAssociations(): (associations: readonly AnnouncedA
 export function injectAutoAssociate(): () => Promise<void> {
   const announce = injectAnnounceAssociations();
   return async () => {
-    const response = await fetchJson<{ associations?: AnnouncedAssociation[] }>('/api/v1/api-keys?action=auto-associate', {
-      method: 'POST',
-    });
-    if (response.ok) announce(response.data?.associations);
+    try {
+      const response = await fetchJson<{ associations?: AnnouncedAssociation[] }>('/api/v1/api-keys?action=auto-associate', {
+        method: 'POST',
+      });
+      if (response.ok) announce(response.data?.associations);
+    } catch {
+      // Nobody asked for the sweep, so nobody is told it failed.
+    }
   };
 }

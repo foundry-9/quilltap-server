@@ -59,8 +59,7 @@ export interface EmbeddingWorkState {
         @if (row.embeddingStats; as stats) {
           @if (stats.total > 0) {
             <div class="qt-text-xs qt-text-secondary">
-              Embedded: {{ stats.embedded }}/{{ stats.total }}
-              @if (stats.pending > 0) {
+              Embedded: {{ stats.embedded }}/{{ stats.total }}@if (stats.pending > 0) {
                 <span class="qt-text-warning ml-2">({{ stats.pending }} pending)</span>
               }
               @if (stats.failed > 0) {

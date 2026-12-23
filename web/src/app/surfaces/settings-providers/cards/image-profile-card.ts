@@ -44,7 +44,7 @@ import { SettingsCard, type SettingsCardAction, type SettingsCardBadge, type Set
           <div class="space-y-1">
             @for (parameter of parameters(); track parameter.key) {
               <div class="qt-text-xs">
-                <span class="font-mono">{{ parameter.key }}:</span> <span class="qt-text">{{ parameter.value }}</span>
+                <span class="font-mono">{{ parameter.key }}:</span>&ngsp;<span class="qt-text">{{ parameter.value }}</span>
               </div>
             }
           </div>

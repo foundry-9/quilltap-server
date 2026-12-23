@@ -53,10 +53,7 @@ const NO_FIELDS: ConfigField[] = [];
             <div class="space-y-1">
               @if (field.type !== 'boolean') {
                 <label [attr.for]="field.key" class="block qt-text-label">
-                  {{ field.label }}
-                  @if (field.required) {
-                    <span class="qt-text-destructive ml-1">*</span>
-                  }
+                  {{ field.label }}@if (field.required) {<span class="qt-text-destructive ml-1">*</span>}
                 </label>
               }
               @switch (field.type) {

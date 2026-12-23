@@ -232,15 +232,15 @@ export class ModelManagerModal {
   });
 
   protected readonly server = injectQuery(() => {
-    const address = this.address();
+    const { provider, baseUrl, apiKeyId } = this.address();
     return {
-      queryKey: this.stateKey(),
-      enabled: !!address.baseUrl,
+      queryKey: queryKeys.providers.modelServer(provider, baseUrl, apiKeyId),
+      enabled: !!baseUrl,
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         apiFetch<ServerStateResponse>('/api/v1/models?action=server-state', {
           method: 'POST',
           headers: JSON_HEADERS,
-          body: JSON.stringify(address),
+          body: JSON.stringify({ provider, baseUrl, apiKeyId }),
           signal,
         }),
       refetchInterval: (query: { state: { data?: ServerStateResponse } }) =>
