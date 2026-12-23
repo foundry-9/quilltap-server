@@ -8,7 +8,7 @@
 
 import type { ParticipantData } from '@/lib/chat/turn-manager/types'
 import type { ChatParticipantBase, Character } from '@/lib/schemas/types'
-import { isAllLLMChat } from '@/lib/chat/turn-manager'
+import { isAllLLMChat } from '@/lib/chat/turn-manager/client'
 import type { Message, Participant } from './types'
 import { compareTitles } from '@/lib/utils/title-sort'
 

@@ -1,0 +1,72 @@
+import { DestroyRef, afterRenderEffect, inject, signal, untracked, type Signal } from '@angular/core';
+import {
+  Virtualizer,
+  elementScroll,
+  observeElementOffset,
+  observeElementRect,
+  type VirtualItem,
+} from '@tanstack/virtual-core';
+
+export interface RowVirtualizer {
+  /** The rows to draw now. */
+  readonly rows: Signal<VirtualItem[]>;
+  readonly totalSize: Signal<number>;
+  scrollToIndex: (index: number, options?: { align?: 'start' | 'center' | 'end' | 'auto' }) => void;
+}
+
+/**
+ * The transcript's virtual rows: TanStack Virtual's core with Angular's
+ * signals around it, as `useVirtualizer` puts React's state around it. Rows
+ * have no fixed height; each is measured as it is drawn and whenever it
+ * changes size (a narrow chat stacks its rows with CSS alone). `rowElements` are
+ * the drawn rows, each carrying `data-index`. Called in an injection context.
+ */
+export function rowVirtualizer(source: {
+  scroller: () => HTMLElement | null;
+  keys: () => readonly string[];
+  rowElements: () => readonly HTMLElement[];
+}): RowVirtualizer {
+  const rows = signal<VirtualItem[]>([]);
+  const totalSize = signal(0);
+  const publish = () => {
+    rows.set(virtualizer.getVirtualItems());
+    totalSize.set(virtualizer.getTotalSize());
+  };
+  const options = () => {
+    const keys = untracked(source.keys);
+    return {
+      count: keys.length,
+      getScrollElement: () => untracked(source.scroller),
+      estimateSize: () => 150,
+      overscan: 5,
+      getItemKey: (index: number) => keys[index] ?? index,
+      observeElementRect,
+      observeElementOffset,
+      scrollToFn: elementScroll,
+      onChange: () => publish(),
+    };
+  };
+  const virtualizer = new Virtualizer<HTMLElement, HTMLElement>(options());
+  const unmount = virtualizer._didMount();
+  inject(DestroyRef).onDestroy(unmount);
+
+  afterRenderEffect(() => {
+    source.scroller();
+    source.keys();
+    untracked(() => {
+      virtualizer.setOptions(options());
+      virtualizer._willUpdate();
+      publish();
+    });
+  });
+  afterRenderEffect(() => {
+    const elements = source.rowElements();
+    untracked(() => elements.forEach((element) => virtualizer.measureElement(element)));
+  });
+
+  return {
+    rows: rows.asReadonly(),
+    totalSize: totalSize.asReadonly(),
+    scrollToIndex: (index, { align = 'auto' } = {}) => virtualizer.scrollToIndex(index, { align, behavior: 'auto' }),
+  };
+}

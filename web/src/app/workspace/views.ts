@@ -26,6 +26,7 @@ export type WorkspaceViewMap = Partial<Record<TabKind, WorkspaceViewLoader>>;
 
 export const WORKSPACE_VIEWS: WorkspaceViewMap = {
   home: () => import('../surfaces/home/home-tab').then((m) => m.HomeTab),
+  salon: () => import('../surfaces/salon/view').then((m) => m.SalonView),
   'salon-list': () => import('../surfaces/salon-list/salon-list-view').then((m) => m.SalonListView),
   'generate-image': () => import('../surfaces/generate-image/generate-image-view').then((m) => m.GenerateImageView),
   terminal: () => import('../surfaces/terminal/terminal-view').then((m) => m.TerminalView),

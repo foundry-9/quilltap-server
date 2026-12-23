@@ -1,0 +1,172 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  computed,
+  inject,
+  viewChild,
+  viewChildren,
+} from '@angular/core';
+
+import { renderItemMessageIds } from '@/lib/ui/salon/announcement-render-items';
+
+import { Icon } from '../../ui/icon';
+import { notPortedSentence } from '../../workspace/doors';
+import { AutoScroll } from './auto-scroll';
+import { MessageRow } from './message-row';
+import { SalonSession } from './salon-session';
+import { SalonSlot, isPiecePorted } from './salon-slot';
+import { StreamingMessage } from './streaming-message';
+import { rowVirtualizer } from './transcript-virtualizer';
+
+/**
+ * The transcript: the port of `VirtualizedMessageList`. Only the rows near the
+ * view are in the page. The reply still arriving is drawn after them, outside
+ * the virtual list, so its growth never re-measures a row.
+ *
+ * The Call Board (L5) lays announcements beside the lines they precede when
+ * the chat is 960 pixels wide or more; until that lane joins it here, a chat
+ * of any width keeps them in the column, as React does in a narrower one.
+ */
+@Component({
+  selector: 'qt-transcript',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Icon, MessageRow, SalonSlot, StreamingMessage],
+  host: { class: 'contents' },
+  template: `
+    <div class="qt-chat-messages-viewport">
+      <div #scroller class="qt-chat-messages">
+        <div class="qt-chat-messages-list">
+          <div class="relative w-full" [style.height.px]="virtualizer.totalSize()">
+            @for (row of rows(); track row.item.id) {
+              <div
+                #rowElement
+                class="absolute top-0 left-0 w-full"
+                [attr.data-index]="row.index"
+                [style.transform]="'translateY(' + row.start + 'px)'"
+              >
+                @switch (row.item.kind) {
+                  @case ('message') {
+                    @if (row.item.message.role === 'TOOL') {
+                      @if (toolsPorted) {
+                        <qt-salon-slot piece="tool-message" [with]="{ message: row.item.message, embedded: false }" />
+                      } @else {
+                        <p class="qt-chat-message-row qt-text-xs qt-text-secondary">{{ notPorted("A tool's result") }}</p>
+                      }
+                    } @else {
+                      <qt-message-row [message]="row.item.message" />
+                    }
+                  }
+                  @case ('announcement-group') {
+                    @if (announcementsPorted) {
+                      <qt-salon-slot piece="announcement-group" [with]="{ messages: messagesOf(row.item) }" />
+                    } @else {
+                      <!-- Folded chips are L5's. Until then each announcement is drawn in full, so none is lost. -->
+                      @for (member of row.item.members; track member.message.id) {
+                        <qt-message-row [message]="member.message" />
+                      }
+                    }
+                  }
+                  @case ('green-room') {
+                    <qt-salon-slot piece="green-room" [with]="{ room: row.item.room }" />
+                  }
+                }
+              </div>
+            }
+          </div>
+
+          @if (streams.responding()) {
+            <qt-streaming-message
+              [character]="session.respondingCharacter()"
+              [content]="streams.streamingContent()"
+              [arriving]="streams.streaming()"
+              [reasoning]="session.showThinking() ? streams.streamingReasoning() : ''"
+              [batches]="session.tools.batches()"
+            />
+          }
+          @for (stream of streams.concurrentStreams(); track stream.participantId) {
+            <qt-streaming-message
+              [character]="session.shownCharacter(stream.participantId)"
+              [content]="stream.content"
+              [arriving]="stream.content.length > 0"
+            />
+          }
+          <div #end></div>
+        </div>
+      </div>
+
+      @if (scroll.settled() && !scroll.atBottom()) {
+        <button
+          type="button"
+          class="qt-chat-scroll-to-bottom"
+          aria-label="Jump to latest message"
+          title="Jump to latest message"
+          (click)="scroll.toBottom()"
+        >
+          <qt-icon name="chevron-down" class="w-5 h-5" aria-hidden="true" />
+        </button>
+      }
+    </div>
+  `,
+})
+export class Transcript {
+  protected readonly session = inject(SalonSession);
+  protected readonly streams = this.session.streams;
+  protected readonly scroll = inject(AutoScroll);
+  protected readonly notPorted = notPortedSentence;
+  protected readonly toolsPorted = isPiecePorted('tool-message');
+  protected readonly announcementsPorted = isPiecePorted('announcement-group');
+
+  private readonly scroller = viewChild.required<ElementRef<HTMLElement>>('scroller');
+  private readonly end = viewChild.required<ElementRef<HTMLElement>>('end');
+  private readonly rowElements = viewChildren<ElementRef<HTMLElement>>('rowElement');
+
+  protected readonly virtualizer = rowVirtualizer({
+    scroller: () => this.scroller().nativeElement,
+    keys: computed(() => this.session.renderItems().map((item) => item.id)),
+    rowElements: () => this.rowElements().map((row) => row.nativeElement),
+  });
+
+  protected readonly rows = computed(() => {
+    const items = this.session.renderItems();
+    return this.virtualizer
+      .rows()
+      .filter((row) => row.index < items.length)
+      .map((row) => ({ index: row.index, start: row.start, item: items[row.index] }));
+  });
+
+  protected readonly messagesOf = (item: { members: Array<{ message: import('@/lib/ui/salon/types').Message }> }) =>
+    item.members.map((member) => member.message);
+
+  constructor() {
+    this.scroll.connect({
+      container: () => this.scroller().nativeElement,
+      end: () => this.end().nativeElement,
+      scrollToLastRow: () => {
+        const count = this.session.renderItems().length;
+        if (count > 0) this.virtualizer.scrollToIndex(count - 1, { align: 'end' });
+      },
+      messageCount: () => this.session.renderMessages().length,
+      loading: this.session.data.loading,
+      responding: this.streams.responding,
+      followReplies: () => this.session.settings()?.autoScrollOnResponseComplete ?? false,
+    });
+  }
+
+  /** The scroller, for a search to highlight in. */
+  element(): HTMLElement {
+    return this.scroller().nativeElement;
+  }
+
+  /** Bring the row that holds a message into the drawn window. False when no row does. */
+  scrollToMessage(messageId: string): boolean {
+    const index = this.session.renderItems().findIndex((item) => renderItemMessageIds(item).includes(messageId));
+    if (index < 0) return false;
+    this.virtualizer.scrollToIndex(index, { align: 'center' });
+    return true;
+  }
+
+  scrollToEnd(): void {
+    this.end().nativeElement.scrollIntoView({ behavior: 'smooth' });
+  }
+}
