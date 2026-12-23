@@ -8,6 +8,7 @@ import type {
   ImageProfile,
 } from '@/components/settings/chat-settings/types'
 import { settingsCardHref } from '@/lib/settings/hrefs'
+import { profileLabel, withSelected, type ProfileLike } from '@/lib/ui/settings/concierge-settings'
 import { ProfileOption } from '@/components/ui/ProfileOption'
 
 export interface UncensoredDeskCardProps {
@@ -17,24 +18,6 @@ export interface UncensoredDeskCardProps {
   imageProfiles: ImageProfile[]
   loadingProfiles: boolean
   onUpdate: (updates: ConciergeSettingsUpdate) => Promise<void>
-}
-
-type ProfileLike = { id: string; name: string; provider: string; modelName?: string; apiKey?: unknown }
-
-/**
- * A stored choice that is no longer on the compatible list (its tick was
- * removed, or it arrived from an older setting that allowed any profile)
- * is still shown, so the select never silently misreports what is saved.
- */
-function withSelected<T extends ProfileLike>(list: T[], all: T[], selectedId: string | null | undefined): T[] {
-  if (!selectedId || list.some((p) => p.id === selectedId)) return list
-  const selected = all.find((p) => p.id === selectedId)
-  return selected ? [...list, selected] : list
-}
-
-function profileLabel(profile: ProfileLike): string {
-  const model = profile.modelName ? ` • ${profile.modelName}` : ''
-  return `${profile.name} (${profile.provider}${model})`
 }
 
 interface DeskSelectProps {

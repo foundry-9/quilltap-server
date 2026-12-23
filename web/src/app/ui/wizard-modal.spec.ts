@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 
 import { byText, clearBody, mount, pressKey, pressMouse, settle } from '../testing/dom';
+import { ModalTitleIcon } from './modal';
 import { WizardFooter, WizardModal, wizardStep, type WizardPrimaryAction } from './wizard-modal';
 
 @Component({
@@ -401,5 +402,25 @@ describe('qt-wizard-modal', () => {
       byText('Discard changes', question()!).click();
       await vi.waitFor(() => expect(fixture.componentInstance.closes()).toBe(1));
     });
+  });
+});
+
+@Component({
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ModalTitleIcon, WizardModal],
+  template: `<qt-wizard-modal title="Delete All Data"><span qtModalTitleIcon class="qt-text-destructive">!</span><p>Body</p></qt-wizard-modal>`,
+})
+class WithIcon {}
+
+describe('an icon before the title', () => {
+  afterEach(() => clearBody());
+
+  it('stands in the heading, which still names the dialog', async () => {
+    const { fixture } = mount(WithIcon);
+    await settle(fixture);
+    const title = document.querySelector('.qt-dialog-title')!;
+    expect(title.querySelector('.qt-text-destructive')?.textContent).toBe('!');
+    expect(title.querySelector('.qt-text')?.textContent).toBe('Delete All Data');
+    expect(document.querySelector('[role="dialog"]')?.getAttribute('aria-labelledby')).toBe(title.id);
   });
 });

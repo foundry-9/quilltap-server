@@ -1,7 +1,8 @@
 'use client'
 
 import type { ConsolidationReport, ConsolidationClusterReport } from '@/lib/memory/consolidation'
-import type { MaintenancePhase, MaintenanceReport, PhaseSkipReason } from '@/lib/memory/maintenance/types'
+import type { MaintenanceReport, PhaseSkipReason } from '@/lib/memory/maintenance/types'
+import { PHASE_LABELS } from '@/lib/memory/maintenance/ledger-text'
 
 /**
  * What a maintenance run did (or, rehearsed, would do), phase by phase. One
@@ -9,13 +10,7 @@ import type { MaintenancePhase, MaintenanceReport, PhaseSkipReason } from '@/lib
  * consolidation phase's clusters render as the old consolidation report did.
  */
 
-export const PHASE_LABELS: Record<MaintenancePhase, string> = {
-  'fold-near-duplicates': 'Fold near-duplicates',
-  consolidate: 'Consolidate',
-  demote: 'Demote over the cap',
-  retire: 'Retire old archive notes',
-  mirror: 'Refresh the Commonplace files',
-}
+export { PHASE_LABELS }
 
 const SKIP_TEXT: Record<PhaseSkipReason, string> = {
   'not-requested': 'not asked for',

@@ -1,0 +1,352 @@
+import { ChangeDetectionStrategy, Component, input, output, type Type } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+
+import { clearBody, pressKey } from '../../../testing/dom';
+import { jsonResponse, type RecordedRequest, type RouteAnswer } from '../../../testing/query-harness';
+import { ToastService } from '../../../ui/toast.service';
+import { ChatSettingsState } from '../../settings/chat-settings-state';
+import { button, hasButton, mountSettings, type } from '../../settings/spec-harness';
+import { SPOKEN, blur, choose, control, mountChatCard, sent } from '../card-spec-harness';
+import { SETTINGS_CARD_PARTS_MAP } from '../settings-card-parts';
+import { AutoLockCard } from './auto-lock-card';
+import { AutonomousRoomSchedulesCard } from './autonomous-room-schedules-card';
+import { BrahmaConsoleCard } from './brahma-console-card';
+import { CalliopeCard } from './calliope-card';
+import { CharacterGenerationCard } from './character-generation-card';
+import { CharacterLogCard } from './character-log-card';
+import { ChatParallelCallsCard } from './chat-parallel-calls-card';
+import { DataRetentionCard } from './data-retention-card';
+import { DeleteAllDataCard } from './delete-all-data-card';
+import { EncryptionPassphraseCard } from './encryption-passphrase-card';
+import { GeneralStateCard } from './general-state-card';
+import { LlmLogsCard } from './llm-logs-card';
+import { RunningHistoryCard } from './running-history-card';
+import { TabooCard } from './taboo-card';
+import { WebSearchCard } from './web-search-card';
+
+/** Stands for lane L22's provider list. */
+@Component({
+  selector: 'qt-spec-provider-list',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `<button type="button" [id]="selectId()" [disabled]="disabled()" (click)="chosen.emit('wire')">{{ value() ?? inheritLabel() }}</button>`,
+})
+class Piece {
+  readonly selectId = input('');
+  readonly value = input<string | null>(null);
+  readonly inheritLabel = input('');
+  readonly disabled = input(false);
+  readonly chosen = output<string | null>();
+}
+
+const mounted = <T>(component: Type<T>, routes: Record<string, RouteAnswer> = {}) => mountSettings(component, { providers: [SPOKEN, ChatSettingsState], routes });
+const said = () => TestBed.inject(ToastService).toasts().map((toast) => toast.message);
+
+afterEach(() => {
+  clearBody();
+  vi.unstubAllGlobals();
+});
+
+describe('a numeric dial on an instance setting', () => {
+  const URL = '/api/v1/settings/data-retention';
+  const days = () => document.querySelector<HTMLInputElement>('input[type="number"]')!;
+
+  it('shows what is stored and saves a changed entry', async () => {
+    const { requests, until } = await mounted(DataRetentionCard, {
+      [`GET ${URL}`]: { staleChatDays: 45 },
+      [`PUT ${URL}`]: ({ body }: RecordedRequest) => body,
+    });
+    await until(() => expect(days().value).toBe('45'));
+    type(days(), '60');
+    pressKey('Enter', days());
+    blur(days());
+    await until(() => expect(said()).toContain('Retention window saved'));
+    expect(sent(requests, 'PUT', URL)).toEqual([{ staleChatDays: 60 }]);
+  });
+
+  it('puts an entry out of bounds back, and tidies an unchanged one, asking nothing', async () => {
+    const { requests, until } = await mounted(DataRetentionCard, { [`GET ${URL}`]: {} });
+    await until(() => expect(days().value).toBe('30'));
+    type(days(), '0');
+    blur(days());
+    await until(() => expect(days().value).toBe('30'));
+    type(days(), '30.7');
+    blur(days());
+    await until(() => expect(days().value).toBe('30'));
+    expect(sent(requests, 'PUT', URL)).toEqual([]);
+  });
+
+  it('says what the server said, in place and aloud, and goes back', async () => {
+    const { element, until } = await mounted(DataRetentionCard, {
+      [`GET ${URL}`]: { staleChatDays: 45 },
+      [`PUT ${URL}`]: () => jsonResponse({ error: 'The calendar is full.' }, 400),
+    });
+    await until(() => expect(days().value).toBe('45'));
+    type(days(), '60');
+    blur(days());
+    await until(() => expect(element.textContent).toContain('The calendar is full.'));
+    expect(said()).toContain('The calendar is full.');
+    await until(() => expect(days().value).toBe('45'));
+  });
+
+  it('warns of a queue above one call when the background model is on this machine, and saves all the same', async () => {
+    const url = '/api/v1/settings/chat-parallel-calls';
+    const { element, requests, until } = await mounted(ChatParallelCallsCard, {
+      [`GET ${url}`]: { maxParallelCalls: 1, backgroundRoute: { isLocal: true, profileName: 'Attic', modelName: 'llama' } },
+      [`PUT ${url}`]: ({ body }: RecordedRequest) => body,
+    });
+    await until(() => expect(days().value).toBe('1'));
+    expect(element.querySelector('[role="status"]')).toBeNull();
+    type(days(), '3');
+    await until(() => expect(element.querySelector('[role="status"]')?.textContent).toContain('“Attic” (llama)'));
+    blur(days());
+    await until(() => expect(sent(requests, 'PUT', url)).toEqual([{ maxParallelCalls: 3 }]));
+  });
+
+  it('says nothing of a queue for a hosted model', async () => {
+    const { element, until } = await mounted(ChatParallelCallsCard, {
+      'GET /api/v1/settings/chat-parallel-calls': { maxParallelCalls: 4, backgroundRoute: { isLocal: false, modelName: 'far' } },
+    });
+    await until(() => expect(days().value).toBe('4'));
+    expect(element.querySelector('[role="status"]')).toBeNull();
+  });
+
+  it('stands on the other cards too', async () => {
+    const generation = await mounted(CharacterGenerationCard, { 'GET /api/v1/settings/character-generation': {} });
+    await generation.until(() => expect(days()).not.toBeNull());
+    clearBody();
+    const log = await mounted(CharacterLogCard, { 'GET /api/v1/settings/character-log': {} });
+    await log.until(() => expect(log.element.textContent).toContain('Keep Log lines for'));
+  });
+});
+
+describe('the Taboo card', () => {
+  const URL = '/api/v1/settings/taboo';
+  const taboo = async (phrases: string[], answer?: (body: { phrases: string[] }) => unknown) => {
+    const bed = await mounted(TabooCard, {
+      [`GET ${URL}`]: { phrases },
+      [`PUT ${URL}`]: ({ body }: RecordedRequest) => (answer ? answer(body as { phrases: string[] }) : body),
+    });
+    await bed.until(() => expect(control('Forbidden phrase')).toBeTruthy());
+    const shown = () => [...bed.element.querySelectorAll('.qt-tag-badge')].map((one) => one.textContent?.trim());
+    return { ...bed, shown, puts: () => sent(bed.requests, 'PUT', URL) };
+  };
+
+  it('keeps the stored order, and says when nothing is forbidden', async () => {
+    expect((await taboo(['b', 'a'])).shown()).toEqual(['b', 'a']);
+    clearBody();
+    expect((await taboo([])).element.textContent).toContain('Nothing forbidden yet');
+  });
+
+  it('adds a trimmed phrase on Enter by sending the whole list, and shows the list the server answers', async () => {
+    const { shown, puts, until } = await taboo(['a'], () => ({ phrases: ['a', 'normalised'] }));
+    type(control('Forbidden phrase'), '  By gaslight, darkly ');
+    pressKey('x', control('Forbidden phrase'));
+    expect(puts()).toEqual([]);
+    pressKey('Enter', control('Forbidden phrase'));
+    await until(() => expect(shown()).toEqual(['a', 'normalised']));
+    expect(puts()).toEqual([{ phrases: ['a', 'By gaslight, darkly'] }]);
+  });
+
+  it('refuses a repeat in any case, and a blank, without asking', async () => {
+    const { puts, until } = await taboo(['Quite so']);
+    type(control('Forbidden phrase'), 'quite SO');
+    await until(() => expect(button('Add').disabled).toBe(false));
+    button('Add').click();
+    type(control('Forbidden phrase'), '   ');
+    pressKey('Enter', control('Forbidden phrase'));
+    expect(puts()).toEqual([]);
+  });
+
+  it('pardons one phrase', async () => {
+    const { puts, until } = await taboo(['a', 'b']);
+    button('Remove "a" from the Taboo list').click();
+    await until(() => expect(puts()).toEqual([{ phrases: ['b'] }]));
+  });
+
+  it('shows a failure to load, not an empty list', async () => {
+    const { element, until } = await mounted(TabooCard, { [`GET ${URL}`]: () => jsonResponse({ error: 'No.' }, 500) });
+    await until(() => expect(element.querySelector('.qt-text-destructive')).not.toBeNull());
+    expect(element.textContent).not.toContain('Nothing forbidden yet');
+  });
+});
+
+describe('the scheduled rooms', () => {
+  const room = (id: string, title: string, runState: string, more: object = {}) => ({ id, title, runState, scheduleCron: '0 9 * * *', runStateMessage: null, runTurnsConsumed: 0, runTokensConsumed: 0, ...more });
+
+  it('call a spent room’s button Start and a paused one’s Resume, and send that (#356)', async () => {
+    const { element, requests, until } = await mounted(AutonomousRoomSchedulesCard, {
+      'GET /api/v1/system/autonomous-rooms': {
+        rooms: [room('spent', 'Spent Room', 'budgetExhausted'), room('napping', 'Napping Room', 'paused'), room('done', 'Gone Room', 'completed', { scheduleCron: null })],
+      },
+    });
+    await until(() => expect(element.textContent).toContain('Spent Room'));
+    expect(element.textContent).not.toContain('Gone Room');
+    const row = (title: string) => [...element.querySelectorAll<HTMLElement>('.border.rounded')].find((one) => one.textContent?.includes(title))!;
+    expect(hasButton('Resume', row('Spent Room'))).toBe(false);
+    button('Start', row('Spent Room')).click();
+    await until(() => expect(requests.some((one) => one.method === 'POST' && one.url.includes('spent') && one.url.includes('start'))).toBe(true));
+    await until(() => expect(button('Resume', row('Napping Room')).disabled).toBe(false));
+    button('Resume', row('Napping Room')).click();
+    await until(() => expect(requests.some((one) => one.method === 'POST' && one.url.includes('napping') && one.url.includes('resume'))).toBe(true));
+  });
+});
+
+it('a room’s Edit opens the enclave editor, which leaves when it is closed', async () => {
+  const { until } = await mounted(AutonomousRoomSchedulesCard, {
+    'GET /api/v1/system/autonomous-rooms': {
+      rooms: [{ id: 'one', title: 'The night watch', runState: 'idle', scheduleCron: null, runStateMessage: null, runTurnsConsumed: 0, runTokensConsumed: 0 }],
+    },
+  });
+  await until(() => expect(hasButton('Edit')).toBe(true));
+  button('Edit').click();
+  await until(() => expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Edit Enclave'));
+  button('Cancel').click();
+  await until(() => expect(document.querySelector('qt-settings-card-part')).toBeNull());
+});
+
+describe('deleting everything', () => {
+  const summary = {
+    characters: 1, chats: 2, projects: 0, tags: 0, files: 0, memories: 0, apiKeys: 0, archiveBundles: 2, archiveBundlesKept: true,
+    profiles: { connection: 0, image: 0, embedding: 0 }, templates: { prompt: 0, roleplay: 0 },
+  };
+
+  it('counts what would go, asks for the word, and sends what was chosen', async () => {
+    const { requests, until } = await mounted(DeleteAllDataCard, {
+      'GET /api/v1/system/tools?action=delete-data-preview': { summary },
+      'POST /api/v1/system/tools?action=delete-data': { summary },
+    });
+    button('Delete All Data').click();
+    const dialog = () => document.querySelector<HTMLElement>('[role="alertdialog"]')!;
+    await until(() => expect(dialog().textContent).toMatch(/Total Items\s*3/));
+    expect(dialog().textContent).not.toContain('Prompt Templates');
+    control('Leave the archived-character bundles', dialog()).click();
+    button('Continue', dialog()).click();
+    await until(() => expect(button('Delete everything', dialog()).disabled).toBe(true));
+    type(control('Type DELETE to confirm', dialog()), 'delete');
+    await until(() => expect(button('Delete everything', dialog()).disabled).toBe(false));
+    button('Delete everything', dialog()).click();
+    await until(() => expect(dialog().textContent).toContain('Successfully deleted 3 items'));
+    expect(sent(requests, 'POST', '/api/v1/system/tools?action=delete-data')).toEqual([{ confirm: 'DELETE_ALL_MY_DATA', keepArchivedCharacterBundles: false }]);
+  });
+
+  it('says so when the count cannot be had', async () => {
+    const { until } = await mounted(DeleteAllDataCard, { 'GET /api/v1/system/tools?action=delete-data-preview': () => jsonResponse({}, 500) });
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    button('Delete All Data').click();
+    await until(() => expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('Failed to load data preview'));
+    expect(button('Continue').disabled).toBe(true);
+  });
+});
+
+describe('the passphrase card', () => {
+  const URL = '/api/v1/system/unlock?action=change-passphrase';
+
+  it('wants the two alike, then names each bundle it could not rewrite', async () => {
+    const { element, requests, until } = await mounted(EncryptionPassphraseCard, {
+      'GET /api/v1/files?category=ARCHIVE': { files: [{}, {}] },
+      [`POST ${URL}`]: { success: true, archives: { total: 2, reencrypted: 1, failures: [{ fileId: 'f', filename: 'attic.bundle', reason: 'It is stuck.' }] } },
+    });
+    await until(() => expect(element.textContent).toContain('Your 2 archived-character bundles are sealed'));
+    const field = (name: string) => control(name);
+    type(field('New Passphrase'), 'one-made-up-phrase');
+    type(field('Confirm New Passphrase'), 'another');
+    await until(() => expect(button('Change Passphrase').disabled).toBe(true));
+    type(field('Confirm New Passphrase'), 'one-made-up-phrase');
+    await until(() => expect(button('Change Passphrase').disabled).toBe(false));
+    button('Change Passphrase').click();
+    await until(() => expect(element.textContent).toContain('attic.bundle — It is stuck.'));
+    expect(sent(requests, 'POST', URL)).toHaveLength(1);
+    expect(field('New Passphrase').value).toBe('');
+  });
+
+  it('shows the server’s sentence when it refuses', async () => {
+    const { element, until } = await mounted(EncryptionPassphraseCard, { [`POST ${URL}`]: () => jsonResponse({ error: 'That is not the phrase.' }, 401) });
+    button('Change Passphrase').click();
+    await until(() => expect(element.textContent).toContain('That is not the phrase.'));
+  });
+});
+
+describe('the Auto-Lock card', () => {
+  it('has nothing to lock behind without a passphrase', async () => {
+    const { element, until } = await mountChatCard(AutoLockCard, {}, { routes: { 'GET /api/v1/system/unlock': { state: 'resolved', hasUserPassphrase: false } } });
+    await until(() => expect(element.textContent).toContain('Auto-lock requires a passphrase'));
+  });
+
+  it('saves the minutes on leaving the field, and only a whole number of at least one', async () => {
+    const { saves, until } = await mountChatCard(
+      AutoLockCard,
+      { autoLockSettings: { enabled: true, idleMinutes: 15 } },
+      { routes: { 'GET /api/v1/system/unlock': { state: 'resolved', hasUserPassphrase: true } } },
+    );
+    await until(() => expect(control('Lock after').value).toBe('15'));
+    type(control('Lock after'), '0');
+    blur(control('Lock after'));
+    await until(() => expect(control('Lock after').value).toBe('15'));
+    expect(saves()).toEqual([]);
+    type(control('Lock after'), '40');
+    blur(control('Lock after'));
+    await until(() => expect(saves()).toEqual([{ autoLockSettings: { enabled: true, idleMinutes: 40 } }]));
+  });
+});
+
+describe('the cards that name an engine', () => {
+  const PROFILES = { profiles: [{ id: 'p', name: 'Prim', provider: 'OPENAI', modelName: 'm', isDefault: true }] };
+
+  it('Brahma’s, whose turn budget has no ceiling', async () => {
+    const url = '/api/v1/settings/brahma-console';
+    const { requests, element, until } = await mounted(BrahmaConsoleCard, {
+      'GET /api/v1/connection-profiles': PROFILES,
+      [`GET ${url}`]: {},
+      [`PUT ${url}`]: ({ body }: RecordedRequest) => body,
+    });
+    await until(() => expect(element.querySelectorAll('option').length).toBeGreaterThan(1));
+    choose(element.querySelector('select')!, 'p');
+    await until(() => expect(sent(requests, 'PUT', url)).toHaveLength(1));
+    const turns = element.querySelector<HTMLInputElement>('input[type="number"]')!;
+    expect(turns.hasAttribute('max')).toBe(false);
+  });
+
+  it('Calliope’s and the running histories’', async () => {
+    const calliope = await mounted(CalliopeCard, { 'GET /api/v1/connection-profiles': PROFILES, 'GET /api/v1/settings/calliope': {} });
+    await calliope.until(() => expect(calliope.element.querySelectorAll('option').length).toBeGreaterThan(1));
+    clearBody();
+    const history = await mounted(RunningHistoryCard, { 'GET /api/v1/connection-profiles': PROFILES, 'GET /api/v1/settings/history': {} });
+    await history.until(() => expect(history.element.querySelectorAll('input[type="number"]')).toHaveLength(2));
+  });
+});
+
+describe('the pieces other lanes fill', () => {
+  const quiet = {
+    'GET /api/v1/settings/web-search': { providerName: null, providers: [{ name: 'x', ready: false }] },
+  };
+
+  it('say they are not ported until one is given', async () => {
+    const { element, until } = await mounted(WebSearchCard, quiet);
+    await until(() => expect(element.textContent).toContain('The search provider list has not been ported'));
+    expect(element.textContent).toContain('None of the installed providers has an API key yet.');
+  });
+
+  it('draw what is given, and hear its outputs', async () => {
+    const url = '/api/v1/settings/web-search';
+    const { element, requests, until } = await mountSettings(WebSearchCard, {
+      providers: [SPOKEN, { provide: SETTINGS_CARD_PARTS_MAP, useValue: { webSearchProviderSelect: async () => Piece } }],
+      routes: { ...quiet, [`PUT ${url}`]: ({ body }: RecordedRequest) => body },
+    });
+    await until(() => expect(hasButton('Automatic (the first one with a key)', element)).toBe(true));
+    button('Automatic (the first one with a key)', element).click();
+    await until(() => expect(sent(requests, 'PUT', url)).toEqual([{ providerName: 'wire' }]));
+  });
+
+  it('the state editor and the log viewer are asked for and forgotten', async () => {
+    const state = await mounted(GeneralStateCard);
+    state.element.querySelector('button')!.click();
+    await state.until(() => expect(document.querySelector('qt-settings-card-part')).toBeNull());
+    clearBody();
+    const logs = await mounted(LlmLogsCard, {
+      'GET /api/v1/llm-logs?limit=20': { logs: [{ id: 'one', type: 'CHAT_MESSAGE', provider: 'P', modelName: 'm', createdAt: '2026-10-13T10:00:00.000Z', usage: { totalTokens: 1234 }, durationMs: 2345 }] },
+    });
+    await logs.until(() => expect(logs.element.textContent).toMatch(/1,234 tokens\s*2\.3s/));
+    logs.element.querySelector<HTMLElement>('[role="button"]')!.click();
+    await logs.until(() => expect(document.querySelector('qt-settings-card-part')).toBeNull());
+  });
+});

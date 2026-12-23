@@ -19,23 +19,8 @@ import remarkParse from 'remark-parse'
 import remarkRehype from 'remark-rehype'
 import { unified } from 'unified'
 import { REMARK_MATH_OPTIONS, normalizeMathDelimiters } from '@/lib/markdown/math'
+import { rehypeRawAsText } from '@/lib/markdown/raw-as-text'
 import { rehypeSafeUrls } from '@/lib/markdown/safe-urls'
-
-interface HastNode {
-  type: string
-  children?: HastNode[]
-}
-
-/** react-markdown's rule for raw HTML it is not told to skip: it is text. */
-function rehypeRawAsText() {
-  const walk = (node: HastNode): void => {
-    for (const child of node.children ?? []) {
-      if (child.type === 'raw') child.type = 'text'
-      else walk(child)
-    }
-  }
-  return walk
-}
 
 const processor = unified()
   .use(remarkParse)

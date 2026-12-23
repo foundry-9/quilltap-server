@@ -5,7 +5,6 @@ Each line is one the census prints for L21 (`npx tsx scripts/port-census.ts L21`
 ## Said the same way, written differently
 
 - `string: &apos;s settings` — the string is assembled differently but reads the same: a plain apostrophe where React writes `&apos;`. `web/e2e/l21/settings.spec.ts`, "one member of staff’s settings can be shown alone", reads the whole sentence on both UIs.
-- `hook: data-card` — not a hook React writes in this lane's files: the census reads it out of the module path `delete-data-card` in `components/settings/cards/security-cards.tsx`. The attribute itself is on every settings card in both UIs, from the shared collapsible card (`web/src/app/ui/collapsible-card.ts`), which the page gives each card's id.
 
 ## Waiting for a component another lane owns
 

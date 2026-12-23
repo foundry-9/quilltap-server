@@ -90,6 +90,10 @@ test('a chat as two characters, from the rail, with more options', async ({ page
     await dialog(page).getByRole('combobox', { name: 'The Concierge' }).selectOption({ label: 'Locked' });
     await dialog(page).getByRole('textbox', { name: 'Starting scenario' }).click();
     await page.keyboard.type('A lamp room above a foggy quay.');
+    await dialog(page).getByRole('radio', { name: /^Every message/i }).check();
+    await dialog(page).getByRole('checkbox', { name: /^Use fictional time/ }).check();
+    await dialog(page).getByRole('textbox', { name: 'Fictional Base Timestamp' }).fill('1926-10-13T19:30');
+    await expect(dialog(page).getByText('(fictional time)')).toBeVisible();
     await fold.click();
     await expect(dialog(page).getByText(/^Set inside: .*The Concierge, Starting Scenario/)).toBeVisible();
   });
@@ -101,7 +105,12 @@ test('a chat as two characters, from the rail, with more options', async ({ page
     await expect(ask).toBeHidden();
   });
 
+  // What the clock was told goes with the request; no route hands it back.
+  const asked = page.waitForRequest((request) => request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/chats');
   await dialog(page).getByRole('button', { name: 'Start Chat' }).click();
+  expect((await asked).postDataJSON()).toMatchObject({
+    timestampConfig: { mode: 'EVERY_MESSAGE', useFictionalTime: true, fictionalBaseTimestamp: '1926-10-13T19:30' },
+  });
   await expect(dialog(page)).toBeHidden();
 
   // The two played seats, and the one the AI voices.

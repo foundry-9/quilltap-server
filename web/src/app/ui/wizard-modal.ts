@@ -11,7 +11,7 @@ import {
   viewChild,
 } from '@angular/core';
 
-import { Modal, ModalFooter, type ModalSize } from './modal';
+import { Modal, ModalFooter, ModalTitleIcon, type ModalSize } from './modal';
 import { Spinner } from './spinner';
 
 export { wizardStep } from '@/lib/ui/wizard-step';
@@ -43,12 +43,13 @@ export class WizardFooter {}
  *
  * `primary` names the forward action and `(primaryClicked)` answers it; Back
  * shows when `showBack` is set. A footer of the wizard's own is
- * `<ng-container qtWizardFooter>…</ng-container>`; `noFooter` shows none.
+ * `<ng-container qtWizardFooter>…</ng-container>`; `noFooter` shows none. An icon
+ * before the title is `<span qtModalTitleIcon>…</span>`.
  */
 @Component({
   selector: 'qt-wizard-modal',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Modal, ModalFooter, Spinner],
+  imports: [Modal, ModalFooter, ModalTitleIcon, Spinner],
   host: { class: 'contents', '[attr.role]': 'null', '[attr.title]': 'null' },
   template: `
     <qt-modal
@@ -66,6 +67,9 @@ export class WizardFooter {}
       [hideFooter]="noFooter()"
       (closed)="closed.emit()"
     >
+      @if (titleIcon()) {
+        <ng-container qtModalTitleIcon><ng-content select="[qtModalTitleIcon]" /></ng-container>
+      }
       <ng-content />
       <ng-container qtModalFooter>
           @if (customFooter()) {
@@ -153,6 +157,7 @@ export class WizardModal {
   /** The forward button was pressed; carries the action it was drawn for. */
   readonly primaryClicked = output<WizardPrimaryAction>();
 
+  protected readonly titleIcon = contentChild(ModalTitleIcon);
   protected readonly customFooter = contentChild(WizardFooter);
 
   protected readonly subtitle = computed(() => {
