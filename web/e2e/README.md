@@ -3,8 +3,8 @@
 Browser specs that run against a built Quilltap server, once with the React app and once with the Angular app. They are the 5.0 port's evidence that a ported surface behaves as the React one does (spec 2, [§5.9](../../docs/developer/features/v5-0-angular.md)): a spec counts for Angular only once it passes on React, so every spec runs on both.
 
 - `support/harness.ts` is the one import for a spec: `test`, `expect` and the declarations.
-- `support/instance.ts` starts an instance; `support/provider-stand-in.ts` is the model provider it talks to; `support/axe.ts` is the accessibility audit.
-- `foundation/` holds row A8's specs (first run, unlock, tabs, spacing) and audits. A lane puts its own in `web/e2e/<lane>/` (`web/e2e/L7/…`).
+- `support/instance.ts` starts an instance; `support/egress.ts` (with `egress-guard.mjs`) keeps what it sends on this machine; `support/provider-stand-in.ts` is the model provider it talks to; `support/axe.ts` is the accessibility audit.
+- `foundation/` holds row A8's specs (first run, unlock, tabs, spacing, the block on outside connections) and audits. A lane puts its own in `web/e2e/<lane>/` (`web/e2e/L7/…`).
 - The Playwright configuration is `playwright.config.ts` at the repository root.
 
 ## Running it
@@ -65,7 +65,7 @@ test('the rail opens the Characters tab', async ({ page }) => {
 ```
 
 - **`page`**: Playwright's page. A relative address goes to the instance.
-- **`instance`**: the Quilltap instance under test. `instance.api(path, { method, body, expect })` calls its API from Node (to arrange data, or to check what a screen saved); `instance.lock()` and `instance.unlock()`; `instance.passphrase`; `instance.baseUrl`; `instance.dataDir`.
+- **`instance`**: the Quilltap instance under test. `instance.api(path, { method, body, expect })` calls its API from Node (to arrange data, or to check what a screen saved); `instance.lock()` and `instance.unlock()`; `instance.passphrase`; `instance.baseUrl`; `instance.dataDir`; `instance.outside` ([below](#nothing-leaves-the-machine)).
 - **`provider`**: the provider stand-in (below).
 - **`ui`**: `'react'` or `'angular'`, for the rare step that must know.
 
@@ -95,9 +95,38 @@ Read a list in one call (`locator.allTextContents()`, `locator.evaluateAll(…)`
 
 A spec that passes only sometimes is a bug in the spec or the app; there are no retries to hide it.
 
+## Nothing leaves the machine
+
+No request leaves the machine during a run, here or in CI.
+
+- **The page:** the harness refuses any request to another origin, and notes it in `browser-console.txt`.
+- **The server and its job child:** `support/egress-guard.mjs` is loaded into every Node process of the instance ahead of its own code (`NODE_OPTIONS=--import`). It refuses, and records, every connection, UDP message and name lookup that is not loopback, whichever client made it: `fetch`, `http` and `https` with any agent, `http2`, `ws`, a raw socket, a worker thread. The code under test sees what it would see on a machine with no network (`ENETUNREACH`, `ENOTFOUND`). The harness will not use a server that did not load it.
+- **A program that is not Node** (`curl` in a chat's terminal) is given a proxy that refuses and records. This part is only as good as the program's respect for `HTTP_PROXY` and its relatives: one that ignores them is not stopped, so do not start one in a spec.
+
+**A test whose server tried fails**, with the hosts and the program that asked, whatever else it found:
+
+```
+The server tried to leave the machine, and was refused:
+  - api.openai.com:443 (connect, from main.mjs)
+```
+
+`main.mjs` is the server and `child-entry.mjs` the job child. The server works in the background, so an attempt can come from something an earlier test of the file set up. One made after a file's last test fails the next file's first test, or the run, and the message names the file it belongs to. In a test that is expected to fail (`notPortedYet`), the attempt is reported by the next check instead.
+
+To set up a provider that stays here:
+
+| The spec needs | Use |
+|---|---|
+| Chat | the `ready` instance's own profile, or "OpenAI-Compatible" with `provider.baseUrl` as its base URL |
+| Pictures | an "OpenAI" image profile with a made-up key (`OPENAI_BASE_URL` sends it to the stand-in) |
+| Embeddings | the built-in provider (`BUILTIN`), which sends nothing; for one that is asked over HTTP, "Ollama" with a base URL of the spec's own |
+
+**Not "OpenAI" for embeddings or moderation:** those two do not read `OPENAI_BASE_URL`, and go to OpenAI's own address. The other hosted providers (Anthropic, Google, xAI and the rest) have addresses of their own too. Storing a key or a profile for one is fine; testing it, listing its models, making an embedding profile the default, or turning on the Concierge's pre-screen while an OpenAI key is stored (it asks OpenAI's moderation) is not.
+
+A test of the block itself says which host it expects, by its exact name, before the server tries: `instance.outside.expectAttempt('api.openai.com')`. The attempt is still refused, the test fails if there is none, and the host stays expected until the instance stops. Nothing else may use it. `foundation/outside.spec.ts` is that test.
+
 ## The provider stand-in
 
-No request leaves the machine during a run: the harness refuses any the page makes to another origin (and notes it in `browser-console.txt`), and the server's model provider is a small OpenAI-compatible server inside the harness.
+The server's model provider is a small OpenAI-compatible server inside the harness.
 
 - It lists two models, `stand-in-chat` and `stand-in-chat-small` (`STAND_IN_MODELS`), at `GET <provider.baseUrl>/models`.
 - It answers `POST <provider.baseUrl>/chat/completions`, streamed (server-sent events, a few words at a time) or whole, as the request asks.
