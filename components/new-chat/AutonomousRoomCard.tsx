@@ -1,9 +1,13 @@
 'use client'
 
 import { useMemo } from 'react'
-import { Cron } from 'croner'
 import type { NewChatAutonomousState } from './types'
-import { getErrorMessage } from '@/lib/error-utils'
+import {
+  parseAutonomousNumber,
+  tryCronNextRun,
+  visibilityDefaultLabel,
+  type AutonomousNumberField,
+} from '@/lib/ui/new-chat/autonomous-room'
 
 // ============================================================================
 // AutonomousRoomCard — schedule, budget, visibility, destructive-tool inputs
@@ -26,27 +30,6 @@ export interface AutonomousRoomCardProps {
   disabled: boolean
 }
 
-function tryCronNextRun(expr: string): { ok: true; next: Date | null } | { ok: false; error: string } {
-  const trimmed = expr.trim()
-  if (!trimmed) return { ok: true, next: null }
-  try {
-    const job = new Cron(trimmed)
-    const next = job.nextRun(new Date())
-    return { ok: true, next: next ?? null }
-  } catch (err) {
-    return { ok: false, error: getErrorMessage(err, 'invalid cron') }
-  }
-}
-
-function visibilityDefaultLabel(v?: 'owner_only' | 'household' | 'open'): string {
-  switch (v) {
-    case 'household': return 'household'
-    case 'open': return 'open'
-    case 'owner_only':
-    default: return 'owner only'
-  }
-}
-
 export function AutonomousRoomCard({ value, onChange, settingsHint, disabled }: AutonomousRoomCardProps) {
   const cronResult = useMemo(() => tryCronNextRun(value.scheduleCron), [value.scheduleCron])
   const policyAlwaysRefuse = settingsHint?.destructiveToolPolicy === 'always_refuse'
@@ -54,20 +37,8 @@ export function AutonomousRoomCard({ value, onChange, settingsHint, disabled }: 
     ? `${settingsHint.defaultFreshnessHours} (your default)`
     : '12'
 
-  const setNumber = (field: keyof NewChatAutonomousState, raw: string) => {
-    const trimmed = raw.trim()
-    if (trimmed === '') {
-      onChange({ [field]: null } as Partial<NewChatAutonomousState>)
-      return
-    }
-    const parsed = field === 'budgetEstimatedSpendCapUSD'
-      ? Number.parseFloat(trimmed)
-      : Number.parseInt(trimmed, 10)
-    if (!Number.isFinite(parsed) || parsed <= 0) {
-      onChange({ [field]: null } as Partial<NewChatAutonomousState>)
-      return
-    }
-    onChange({ [field]: parsed } as Partial<NewChatAutonomousState>)
+  const setNumber = (field: AutonomousNumberField, raw: string) => {
+    onChange({ [field]: parseAutonomousNumber(field, raw) })
   }
 
   return (

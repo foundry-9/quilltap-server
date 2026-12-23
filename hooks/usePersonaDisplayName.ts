@@ -1,11 +1,6 @@
 import { useCallback, useMemo } from 'react'
 import { useCharactersList } from '@/lib/hooks/use-characters-list'
-
-interface UserCharacterBasic {
-  id: string
-  name: string
-  title?: string | null
-}
+import { computeDuplicateNames, userCharacterName, type UserCharacterBasic } from '@/lib/ui/user-character-names'
 
 interface UseUserCharacterDisplayNameResult {
   /**
@@ -28,26 +23,6 @@ interface UseUserCharacterDisplayNameResult {
   loading: boolean
 }
 
-/**
- * Derive the set of names shared by more than one user-controlled character.
- * Used as the query `select` so the duplicate-name Set is memoised by TanStack
- * Query (referentially stable across renders), which matters because every
- * ChatCard mounts this hook — an unstable Set identity would thrash their memo.
- */
-function computeDuplicateNames(characters: UserCharacterBasic[]): Set<string> {
-
-  const nameCounts = new Map<string, number>()
-  for (const character of characters) {
-    nameCounts.set(character.name, (nameCounts.get(character.name) || 0) + 1)
-  }
-
-  const duplicates = new Set<string>()
-  for (const [name, count] of nameCounts) {
-    if (count > 1) duplicates.add(name)
-  }
-  return duplicates
-}
-
 // Stable empty-Set fallback for the pre-load / error state.
 const EMPTY_NAMES: Set<string> = new Set()
 
@@ -68,16 +43,7 @@ export function useUserCharacterDisplayName(): UseUserCharacterDisplayNameResult
   )
 
   const formatCharacterName = useCallback(
-    (character: UserCharacterBasic | null | undefined): string => {
-      if (!character) return ''
-
-      // Show title only if this name has duplicates and the character has a title
-      if (character.title && duplicateNames.has(character.name)) {
-        return `${character.name} (${character.title})`
-      }
-
-      return character.name
-    },
+    (character: UserCharacterBasic | null | undefined): string => userCharacterName(character, duplicateNames),
     [duplicateNames]
   )
 

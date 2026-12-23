@@ -6,8 +6,11 @@ import { DataFeedback } from './data/feedback';
 import { provideQueryClient } from './data/query-client';
 import { provideRealtime } from './data/realtime.service';
 import { provideNavPanels } from './surfaces/home/nav-panels';
+import { NewChatDialogs } from './surfaces/new-chat/new-chat-dialogs';
 import { ToastService } from './ui/toast.service';
+import { NewChatDoor } from './workspace/doors';
 import { provideThemeSettingsOpener } from './workspace/startup-routes';
+import { provideSubsystemBackdropReporter } from './workspace/workspace-backdrop';
 
 /** Zoneless, standalone, signals: `zone.js` is not installed. */
 export const appConfig: ApplicationConfig = {
@@ -28,5 +31,9 @@ export const appConfig: ApplicationConfig = {
     provideThemeSettingsOpener(),
     // What the rail's Theme and Quick-hide panels show (the shell's door).
     provideNavPanels(),
+    // A view's subsystem picture is painted by the workspace's one backdrop.
+    provideSubsystemBackdropReporter(),
+    // The New Chat dialog, wherever the shell or a link asks for it (lane L2).
+    { provide: NewChatDoor, useExisting: NewChatDialogs },
   ],
 };

@@ -2,9 +2,8 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
 
 import { filesView } from '@/lib/library/views';
 
-import { SUBSYSTEM_BACKDROP_REPORTER, injectSubsystemBackgroundStyle } from '../../theme/subsystem-info';
+import { injectSubsystemBackgroundStyle } from '../../theme/subsystem-info';
 import { PageTitle } from '../../ui/page-title';
-import { reportWorkspaceBackdrop } from '../../workspace/workspace-backdrop';
 import { LibraryBrowser } from '../library/library-browser';
 import { StrayFilesNotice } from './stray-files-notice';
 
@@ -17,8 +16,6 @@ import { StrayFilesNotice } from './stray-files-notice';
   selector: 'qt-files-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [LibraryBrowser, PageTitle, StrayFilesNotice],
-  // The page's picture joins the workspace's one arbitrated backdrop.
-  providers: [{ provide: SUBSYSTEM_BACKDROP_REPORTER, useValue: (url: () => string | null) => reportWorkspaceBackdrop(url, () => false) }],
   host: { class: 'contents' },
   template: `
     <div class="qt-page-container qt-text" [style]="background()">

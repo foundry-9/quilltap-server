@@ -17,10 +17,10 @@ import { logger } from '@/lib/logger'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
 import { bySlot, type WardrobeItemType } from '@/lib/schemas/wardrobe.types'
 import { loadCastPools } from '@/lib/wardrobe/pool'
+import type { OutfitSummary, OutfitSummaryEntry } from '@/lib/wardrobe/outfit-summary.types'
 import { resolveEquippedOutfitForCharacter } from '@/lib/wardrobe/resolve-equipped'
 
-export type OutfitSummaryEntry = { itemId: string; title: string }
-export type OutfitSummary = Record<string, Record<WardrobeItemType, OutfitSummaryEntry[]>>
+export type { OutfitSummary, OutfitSummaryEntry }
 
 /** The summary for one chat, or null when the chat does not exist. */
 export async function buildOutfitSummary(
