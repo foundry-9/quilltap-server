@@ -1,4 +1,5 @@
 import type { ComponentFixture } from '@angular/core/testing';
+import { expect, vi } from 'vitest';
 
 import type { BrowserScenario, BrowserSource } from '@/lib/ui/scenario/scenario-browser';
 import type { Scenario } from '@/lib/ui/scenario/scenario-file';
