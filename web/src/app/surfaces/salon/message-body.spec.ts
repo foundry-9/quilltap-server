@@ -94,6 +94,32 @@ describe('a message’s words', () => {
     expect(body().textContent?.trim()).toBe('By the boat.');
   });
 
+  it('put no chip in the server’s HTML while the Markdown that replaces it is on its way', async () => {
+    const { body, host, until } = await draw({ content: 'By the boat.', html: '<p class="server">By the boat.</p>' });
+    const placed: boolean[] = [];
+    const watch = new MutationObserver(() => {
+      if (body().querySelector('[role="button"]')) placed.push(body().querySelector('.server') !== null);
+    });
+    watch.observe(body(), { childList: true, subtree: true });
+    host.mentions.set([thing('the boat')]);
+    await until(() => expect(body().querySelector('[role="button"]')).not.toBeNull());
+    await until(() => expect(placed.length).toBeGreaterThan(0));
+    watch.disconnect();
+    expect(placed).not.toContain(true);
+  });
+
+  it('keep a chip in place when the same names are read again', async () => {
+    const { body, host, fixture, until } = await draw({ content: 'By the boat, at last.' });
+    host.mentions.set([thing('the boat')]);
+    await until(() => expect(body().querySelector('[role="button"]')).not.toBeNull());
+    const chip = body().querySelector('[role="button"]');
+    host.mentions.set([thing('the boat')]);
+    await fixture.whenStable();
+    expect(body().querySelector('[role="button"]')).toBe(chip);
+    host.mentions.set([thing('at last')]);
+    await until(() => expect(body().querySelector('[role="button"]')?.textContent).toBe('at last'));
+  });
+
   it('hand an embed the tab they are drawn in, which says whose chat a link belongs to', async () => {
     const asked: Array<string | null> = [];
     await draw({ content: 'See [it](qtap://project/a.md).' }, {

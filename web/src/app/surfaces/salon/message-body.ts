@@ -110,7 +110,7 @@ function markedTree(root: Element): { tree: MarkedNode; texts: MarkedNode[] } {
       [renderingPatterns]="patterns()"
       [dialogueDetection]="dialogueDetection()"
       [displayQuotes]="curlQuotes()"
-      (rendered)="drawn.set({ root: $event })"
+      (rendered)="drawn.set({ root: $event, server: html() !== null })"
     />
   `,
 })
@@ -131,8 +131,10 @@ export class MessageBody {
   private readonly environment = inject(EnvironmentInjector);
   private readonly displayQuotes = injectChatSettings((settings) => settings.smartTypographySettings?.displayQuotes);
 
-  /** The element, each time its words have been drawn afresh. */
-  protected readonly drawn = signal<{ root: HTMLElement } | null>(null);
+  /** The element, each time its words have been drawn afresh, and whether from the server's HTML. */
+  protected readonly drawn = signal<{ root: HTMLElement; server: boolean } | null>(null);
+  /** The same names read again leave the chips, and the card open on one, as they are. */
+  private readonly chips = computed(() => this.mentions(), { equal: (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b) });
 
   protected readonly html = computed(() => {
     const html = this.renderedHtml();
@@ -156,7 +158,9 @@ export class MessageBody {
     effect(() => {
       const drawn = this.drawn();
       untracked(() => this.undress());
-      if (!drawn || this.html()) return;
+      // The server's HTML stays on the page until the Markdown that takes its
+      // place is drawn: a chip put in it would go then, with the card open on it.
+      if (!drawn || drawn.server || this.html()) return;
       const { root } = drawn;
       this.dressCode(root);
       for (const link of root.querySelectorAll<HTMLAnchorElement>('a[href]')) {
@@ -170,7 +174,7 @@ export class MessageBody {
         link.rel = 'noopener noreferrer';
       }
       if (this.imagesHidden()) this.hideImages(root);
-      this.placeChips(root, this.mentions());
+      this.placeChips(root, this.chips());
       if (!this.streaming()) for (const embed of this.embeds) this.undo.push(runInInjectionContext(this.injector, () => embed(root, null)));
     });
     inject(DestroyRef).onDestroy(() => {

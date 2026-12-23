@@ -208,6 +208,19 @@ test.describe('connection profiles', () => {
     });
 
     await test.step('and back, dragged by its handle', async () => {
+      // React's cards glide to their new places after a drop: until they stand
+      // still, a handle is not where it was found a moment ago.
+      await expect
+        .poll(() =>
+          handles.evaluateAll((all) =>
+            all.every((handle) => {
+              for (let at: Element | null = handle; at; at = at.parentElement) if (getComputedStyle(at).transform !== 'none') return false;
+              return true;
+            }),
+          ),
+        )
+        .toBe(true);
+      await handles.first().hover();
       const [from, to] = [await handles.first().boundingBox(), await handles.last().boundingBox()];
       if (!from || !to) throw new Error('the handles are not on screen');
       await page.mouse.move(from.x + 5, from.y + 5);
