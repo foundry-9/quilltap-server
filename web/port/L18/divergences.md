@@ -19,6 +19,5 @@ Each is a door or an input that does nothing, or draws a plain form, until its l
 
 ## Found on both UIs, and kept
 
-- A file's ⋮ menu on the Files tab opens behind the "About Quilltap Uploads" card when the list is short: the card, drawn later with a translucent background, covers the menu's lower entries (Copy to… to Delete), which then cannot be clicked. The keyboard reaches them. The browser specs run menu entries from the keyboard for this reason.
 - The full-screen viewer reads which characters wear a picture when it opens, so "Set Avatar" does not turn into the "Avatar" mark until the picture is opened again.
 - The audits' known findings are the `KNOWN` table of `web/e2e/l18/library.a11y.ts`.
