@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal, untracked, viewChild } from '@angular/core';
 
 import { getErrorMessage } from '@/lib/error-utils';
+import { CONFLICT_HELD_MESSAGE, CONFLICT_UNSETTLED_MESSAGE, conflictCopiedMessage, type ConflictChoice } from '@/lib/ui/document-mode/document-conflict';
 import { UNSAVED_EDITS_MESSAGE, type ActiveDocument } from '@/lib/ui/document-mode/document-mode';
 import { DocumentSaver, documentWriteOutcome, refusalMessage } from '@/lib/ui/document-mode/document-saver';
 import { postDocumentsAction, responseError } from '@/lib/ui/document-mode/standalone-document-api';
@@ -59,11 +60,13 @@ function fileOf({ filePath, scope, mountPoint }: ActiveDocument) {
         [document]="doc()!"
         [isDirty]="isDirty()"
         [isSaving]="isSaving()"
+        [inConflict]="inConflict()"
         [contentVersion]="contentVersion()"
         [baselineContent]="baseline()"
         [scrollPositions]="scrollPositions"
         (edited)="onEdit($event)"
         (blurred)="saver.flush()"
+        (conflictResolved)="resolveConflict($event)"
         (closeAsked)="close()"
         (deleteAsked)="delete()"
         (renameAsked)="rename($event)"
@@ -81,6 +84,7 @@ export class StandaloneDocumentView {
   protected readonly loadError = signal<string | null>(null);
   protected readonly isDirty = signal(false);
   protected readonly isSaving = signal(false);
+  protected readonly inConflict = signal(false);
   protected readonly contentVersion = signal(0);
   /** The text at the open or the last save. */
   protected readonly baseline = signal('');
@@ -95,9 +99,12 @@ export class StandaloneDocumentView {
     this.saver.configure({
       logPrefix: '[StandaloneDocument]',
       current: () => this.doc(),
-      write: async (doc, { content, mtime, keepalive }) => {
+      write: async (doc, { content, mtime, keepalive, copyPath }) => {
         await this.renaming;
-        return documentWriteOutcome(await postDocumentsAction('write-document', { ...fileOf(this.doc() ?? doc), content, mtime }, keepalive));
+        const file = fileOf(this.doc() ?? doc);
+        return documentWriteOutcome(
+          await postDocumentsAction('write-document', { ...file, filePath: copyPath ?? file.filePath, content, mtime }, keepalive),
+        );
       },
       read: async (doc) => {
         const response = await postDocumentsAction('read-document', fileOf(doc));
@@ -115,6 +122,8 @@ export class StandaloneDocumentView {
         if (!hadLocalEdits) this.adopt({ ...doc, content: latest.content || '', mtime: latest.mtime });
         else this.doc.update((current) => current && { ...current, mtime: latest.mtime });
       },
+      setConflict: (inConflict) => this.inConflict.set(inConflict),
+      onCopied: (copyPath) => this.toasts.success(conflictCopiedMessage(copyPath)),
       onRefused: (doc, { body }) =>
         this.toasts.error(refusalMessage(body, `"${doc.filePath}" could not be saved. Your edits are still in the pane.`)),
     });
@@ -122,7 +131,7 @@ export class StandaloneDocumentView {
     const title = computed(() => this.doc()?.displayTitle);
     tabTitle(() => (title() ? entityTabTitle('document-standalone', title()) : null));
     // The strip's cross, Delete and the close chord ask this first (#222).
-    tabCloseGuard(() => this.settle());
+    tabCloseGuard(() => this.settleBeforeClose());
     inject(DestroyRef).onDestroy(() => this.saver.dispose());
 
     void this.open();
@@ -180,11 +189,11 @@ export class StandaloneDocumentView {
    * file: a blank document gets the path the server chose instead of another
    * blank, and a store is kept by its id, which outlives a rename.
    */
-  private refreshTab(filePath: string, displayTitle: string, mountPoint?: string | null): void {
+  private refreshTab(filePath: string, displayTitle: string, mountPoint?: string | null, focus = false): void {
     this.workspace.openTab(
       'document-standalone',
       { ...this.payload(), filePath, displayTitle, ...(mountPoint ? { mountPoint } : {}) } satisfies DocumentStandaloneTabPayload,
-      { focus: false },
+      { focus },
     );
   }
 
@@ -199,14 +208,27 @@ export class StandaloneDocumentView {
     this.pane()?.flushPending();
     this.saver.cancelAutosave();
     if (this.saver.hasUnsavedEdits() && !(await this.saver.save())) {
-      this.toasts.error(UNSAVED_EDITS_MESSAGE);
+      this.toasts.error(this.saver.inConflict ? CONFLICT_HELD_MESSAGE : UNSAVED_EDITS_MESSAGE);
       return false;
     }
     return true;
   }
 
   protected async close(): Promise<void> {
-    if (await this.settle()) this.closeSelf();
+    if (await this.settleBeforeClose()) this.closeSelf();
+  }
+
+  private async settleBeforeClose(): Promise<boolean> {
+    if (await this.settle()) return true;
+    const held = this.doc();
+    // The pane asks which version to keep: bring it to where it can be answered.
+    if (held && this.saver.inConflict) this.refreshTab(held.filePath, held.displayTitle, held.mountPoint, true);
+    return false;
+  }
+
+  protected async resolveConflict(choice: ConflictChoice): Promise<void> {
+    const settled = await this.saver.resolveConflict(choice);
+    if (!settled && choice !== 'mine') this.toasts.error(CONFLICT_UNSETTLED_MESSAGE);
   }
 
   protected async rename(newTitle: string): Promise<void> {

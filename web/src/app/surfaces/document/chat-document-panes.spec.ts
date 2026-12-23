@@ -34,6 +34,8 @@ class FakeWorkspace {
   };
   closeTab = (id: string) => this.set(Object.fromEntries(Object.entries(this.state().tabs).filter(([key]) => key !== id)));
   setTabTitle = vi.fn();
+  guard: (() => Promise<boolean>) | null = null;
+  registerCloseGuard = (_id: string, guard: () => Promise<boolean>) => ((this.guard = guard), () => undefined);
   set(tabs: Record<string, FakeTab>): void {
     this.state.update((state) => ({ ...state, tabs }));
   }
@@ -43,6 +45,7 @@ const entry = (id: string, content = id): OpenDocEntry => ({
   document: { id, filePath: `${id}.txt`, scope: 'general', displayTitle: `${id}.txt`, content },
   isDirty: false,
   isSaving: false,
+  inConflict: false,
   contentVersion: 1,
   attentionTop: null,
   focusRequest: null,
@@ -51,6 +54,7 @@ const entry = (id: string, content = id): OpenDocEntry => ({
 const openDocs = signal<readonly OpenDocEntry[]>([]);
 let close: (id: string) => Promise<void>;
 let workspace: FakeWorkspace;
+let held: string | null = null;
 
 @Component({
   selector: 'qt-salon-host',
@@ -77,7 +81,7 @@ async function salon() {
     { provide: WorkspaceTabRef, useValue: { id: 'salon-tab', tab: signal(salonTab), visible: signal(true) } },
     {
       provide: ChatDocuments,
-      useValue: { openDocs, scrollPositions: new Map(), baselineContent: () => '', registerPane: () => () => undefined, closeDocument: vi.fn((id: string) => close(id)) },
+      useValue: { settleAll: async () => held, openDocs, scrollPositions: new Map(), baselineContent: () => '', registerPane: () => () => undefined, closeDocument: vi.fn((id: string) => close(id)) },
     },
   ]);
   const fixture = TestBed.createComponent(Salon);
@@ -140,6 +144,17 @@ describe('a chat with open documents', () => {
     await fixture.whenStable();
     expect(docs.closeDocument).toHaveBeenCalledExactlyOnceWith('plums');
     expect(workspace.opened).toHaveLength(2);
+  });
+
+  it("holds the chat's tab over a document held open, and brings that one forward", async () => {
+    const { fixture } = await salon();
+    openDocs.set([entry('pears')]);
+    await fixture.whenStable();
+    expect(await workspace.guard!()).toBe(true);
+    held = 'pears';
+    expect(await workspace.guard!()).toBe(false);
+    held = null;
+    expect(workspace.opened.at(-1)).toMatchObject({ kind: 'document', payload: { chatId: 'chat-1', chatDocumentId: 'pears' } });
   });
 
   it('gives a document its tab back when the store refuses its unsaved text', async () => {

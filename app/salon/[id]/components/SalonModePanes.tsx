@@ -34,6 +34,7 @@ import {
   useWorkspacePortalRegistry,
   portalKey,
 } from '@/components/workspace/workspace-tab-context'
+import { useTabCloseGuard } from '@/components/workspace/useTabCloseGuard'
 import { DialogPaneScopeForTab } from '@/components/workspace/pane-dialog-layer'
 import { entityTabTitle } from '@/lib/workspace/tab-meta'
 import { documentPaneFor, findTabByIdentity } from '@/lib/workspace/child-tabs'
@@ -64,6 +65,8 @@ export interface SalonModePanesProps {
   terminalActive: boolean
   /** Close a specific document (called when its child tab is closed). */
   onCloseDocument: (docId: string) => void
+  /** Save every open document before the chat's own tab closes; the first one held open, or null. */
+  onSettleDocuments: () => Promise<string | null>
   onCloseTerminal: () => void
 }
 
@@ -85,6 +88,7 @@ export function SalonModePanes(props: SalonModePanesProps) {
     terminalContent,
     terminalActive,
     onCloseDocument,
+    onSettleDocuments,
     onCloseTerminal,
   } = props
 
@@ -97,6 +101,17 @@ export function SalonModePanes(props: SalonModePanesProps) {
   // docId -> tabId for the document child tabs this view opened.
   const docTabsRef = useRef<Map<string, string>>(new Map())
   const termTabRef = useRef<string | null>(null)
+
+  // Closing the chat's own tab takes its documents down with it. One held open
+  // (a refused save, a version yet to be chosen) holds the chat, and its tab
+  // comes forward.
+  useTabCloseGuard(async () => {
+    const held = await onSettleDocuments()
+    if (held === null) return true
+    const displayTitle = documentPanes.find((p) => p.docId === held)?.displayTitle
+    ws?.openTab('document', { chatId: parentChatId, chatDocumentId: held, displayTitle })
+    return false
+  })
 
   // Reconcile the Document child tabs with the open-document set.
   useEffect(() => {

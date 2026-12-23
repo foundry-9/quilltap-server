@@ -19,6 +19,7 @@ import { $importMarkdownWith } from '@/lib/editor/lexical/markdown-bridge';
 import { readBlockTexts, registerDocumentChangeTracker, type LinePosition } from '@/lib/editor/lexical/plugins/document-change-tracker';
 import { runDocumentFocus, type FocusRequest } from '@/lib/editor/lexical/plugins/document-focus';
 import { blockIndexForLine, frontmatterLineCount } from '@/lib/editor/markdown-source-lines';
+import { CONFLICT_BODY, CONFLICT_CHOICES, CONFLICT_STATUS, CONFLICT_TITLE, type ConflictChoice } from '@/lib/ui/document-mode/document-conflict';
 import type { ActiveDocument } from '@/lib/ui/document-mode/document-mode';
 import { documentEditorKind, documentTypeLabel, focusLineInText, type DocumentEditorKind } from '@/lib/ui/document-mode/editor-kind';
 import { CODE_EDITOR_EMIT_MS, countWords, documentPaneUri, documentShareName, extractFrontmatter } from '@/lib/ui/document-mode/pane';
@@ -146,6 +147,18 @@ function withFrontmatter(rawBlock: string | null, body: string): string {
       </button>
     </div>
 
+    @if (inConflict()) {
+      <div class="qt-alert-warning m-2" role="alert">
+        <p class="font-medium">{{ conflictTitle }}</p>
+        <p class="text-sm">{{ conflictBody }}</p>
+        <div class="flex flex-wrap gap-2 mt-2">
+          @for (option of conflictChoices; track option.choice) {
+            <button type="button" class="qt-button-secondary qt-button-sm" [disabled]="isSaving()" (click)="chooseVersion(option.choice)">{{ option.label }}</button>
+          }
+        </div>
+      </div>
+    }
+
     @switch (surface()) {
       @case ('markdown') {
         <div class="qt-doc-toolbar">
@@ -259,6 +272,8 @@ export class DocumentPane {
   readonly document = input.required<ActiveDocument>();
   readonly isDirty = input.required<boolean>();
   readonly isSaving = input.required<boolean>();
+  /** The file changed elsewhere over unsaved text: the pane asks which version to keep. */
+  readonly inConflict = input(false);
   /** Raised each time a text is loaded from the store. */
   readonly contentVersion = input.required<number>();
   /** The text as last saved: what the changed-block marks are measured against. */
@@ -275,6 +290,7 @@ export class DocumentPane {
   readonly edited = output<DocumentEdit>();
   /** The editor lost the focus, or its text is about to be shown another way: save what is unsaved. */
   readonly blurred = output<void>();
+  readonly conflictResolved = output<ConflictChoice>();
   readonly closeAsked = output<void>();
   readonly deleteAsked = output<void>();
   readonly renameAsked = output<string>();
@@ -288,6 +304,9 @@ export class DocumentPane {
   private readonly toasts = inject(ToastService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
+  protected readonly conflictTitle = CONFLICT_TITLE;
+  protected readonly conflictBody = CONFLICT_BODY;
+  protected readonly conflictChoices = CONFLICT_CHOICES;
   protected readonly codeEmitMs = CODE_EDITOR_EMIT_MS;
   protected readonly spellcheck = injectChatSettings((settings) => settings.composerSpellcheck);
   protected readonly plugins = hostPlugins({
@@ -337,6 +356,7 @@ export class DocumentPane {
   });
   protected readonly status = computed(() => {
     if (this.isSaving()) return { label: 'Saving...', dot: 'qt-doc-status-saving' };
+    if (this.inConflict()) return { label: CONFLICT_STATUS, dot: 'qt-doc-status-saving' };
     if (this.isDirty()) return { label: 'Unsaved', dot: 'qt-doc-status-saving' };
     return { label: 'Saved', dot: 'qt-doc-status-saved' };
   });
@@ -532,6 +552,11 @@ export class DocumentPane {
       tone: 'danger',
     });
     if (confirmed) this.deleteAsked.emit();
+  }
+
+  protected chooseVersion(choice: ConflictChoice): void {
+    this.flushPending();
+    this.conflictResolved.emit(choice);
   }
 
   protected close(): void {

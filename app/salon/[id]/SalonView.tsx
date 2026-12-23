@@ -1541,6 +1541,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
           focusedDocId={documentModeHook.focusedDocId}
           terminalActive={Boolean(terminalModeHook.activeTerminalSessionId && terminalModeHook.terminalMode !== 'normal')}
           onCloseDocument={documentModeHook.closeDocument}
+          onSettleDocuments={documentModeHook.settleDocuments}
           onCloseTerminal={terminalModeHook.hidePane}
           chatContent={
             <>

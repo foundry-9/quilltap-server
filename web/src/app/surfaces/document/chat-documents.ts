@@ -15,6 +15,7 @@ import {
   requestDocumentWrite,
   toActiveDocument,
 } from '@/lib/ui/document-mode/chat-document-api';
+import { CONFLICT_HELD_MESSAGE, CONFLICT_UNSETTLED_MESSAGE, conflictCopiedMessage, type ConflictChoice } from '@/lib/ui/document-mode/document-conflict';
 import {
   UNSAVED_EDITS_MESSAGE,
   friendlyOpenDocumentError,
@@ -158,6 +159,22 @@ export class ChatDocuments {
     return this.savers.get(docId)?.save() ?? Promise.resolve(true);
   }
 
+  /** Settle a document changed elsewhere over unsaved text, as the person chose. */
+  async resolveConflict(docId: string, choice: ConflictChoice): Promise<void> {
+    const settled = await this.savers.get(docId)?.resolveConflict(choice);
+    if (!settled && choice !== 'mine') this.toasts.error(CONFLICT_UNSETTLED_MESSAGE);
+  }
+
+  /** Save every open document before the chat's own tab closes. The first one held open, or null. */
+  async settleAll(): Promise<string | null> {
+    const held: string[] = [];
+    for (const { document } of this.entries()) if (!(await this.settle(document.id))) held.push(document.id);
+    if (held.length === 0) return null;
+    this.focused.set(held[0]!);
+    this.toasts.error(this.heldMessage(held));
+    return held[0]!;
+  }
+
   /** The text last saved: what the gutter's marks and the save's diff are measured from. */
   baselineContent(docId: string): string {
     return this.savers.get(docId)?.savedContent ?? '';
@@ -197,7 +214,7 @@ export class ChatDocuments {
     // Never close over edits the store refused (#175): the pane stays open
     // with its text, and the operator is told why.
     if (!(await this.settle(targetId))) {
-      this.toasts.error(UNSAVED_EDITS_MESSAGE);
+      this.toasts.error(this.heldMessage([targetId]));
       return;
     }
     try {
@@ -224,7 +241,7 @@ export class ChatDocuments {
     const title = newTitle.trim();
     if (!entry || !title || title === entry.document.displayTitle) return;
     if (!(await this.settle(docId))) {
-      this.toasts.error(UNSAVED_EDITS_MESSAGE);
+      this.toasts.error(this.heldMessage([docId]));
       return;
     }
     const rename = renameDocumentForChat(this.chatId(), title, docId).then(
@@ -335,6 +352,11 @@ export class ChatDocuments {
     }
   }
 
+  /** Why a document is held open: its edits were refused, or the person has yet to choose a version. */
+  private heldMessage(docIds: readonly string[]): string {
+    return docIds.some((id) => this.savers.get(id)?.inConflict) ? CONFLICT_HELD_MESSAGE : UNSAVED_EDITS_MESSAGE;
+  }
+
   /** Write what a document holds unsaved. False when the store refused it. */
   private async settle(docId: string): Promise<boolean> {
     this.panes.get(docId)?.();
@@ -363,6 +385,7 @@ export class ChatDocuments {
       document: doc,
       isDirty: false,
       isSaving: existing?.isSaving ?? false,
+      inConflict: false,
       contentVersion: (existing?.contentVersion ?? 0) + 1,
       attentionTop: existing?.attentionTop ?? null,
       focusRequest: existing?.focusRequest ?? null,
@@ -389,13 +412,13 @@ export class ChatDocuments {
     saver.configure({
       logPrefix: '[DocumentMode]',
       current: () => this.entry(docId)?.document ?? null,
-      write: async (doc, { content, saved, mtime, keepalive }) => {
+      write: async (doc, { content, saved, mtime, keepalive, copyPath }) => {
         await this.renames.get(docId);
         const { filePath, scope, mountPoint, displayTitle } = this.entry(docId)?.document ?? doc;
         // The diff is made here so that the server can post one announcement
         // of the save, with what changed, in the same round trip.
-        const diffContent = formatAutosaveNotification(saved, content, displayTitle || filePath) || undefined;
-        const response = await requestDocumentWrite(this.chatId(), { filePath, scope, mountPoint, content, mtime, diffContent }, keepalive);
+        const diffContent = formatAutosaveNotification(saved, content, copyPath ?? (displayTitle || filePath)) || undefined;
+        const response = await requestDocumentWrite(this.chatId(), { filePath: copyPath ?? filePath, scope, mountPoint, content, mtime, diffContent }, keepalive);
         return documentWriteOutcome<DocumentWriteResponse>(response);
       },
       read: (doc) => this.read(doc),
@@ -409,6 +432,11 @@ export class ChatDocuments {
         // text stays and only the store's time moves, so the next save lands.
         if (!hadLocalEdits) this.adopt({ ...doc, content: latest.content || '', mtime: latest.mtime });
         else this.update(docId, (e) => ({ ...e, document: { ...e.document, mtime: latest.mtime } }));
+      },
+      setConflict: (inConflict) => this.update(docId, (e) => ({ ...e, inConflict })),
+      onCopied: (copyPath, data) => {
+        this.toasts.success(conflictCopiedMessage(copyPath));
+        this.announce(data.librarianMessage);
       },
       onRefused: (doc, { body }) => {
         this.toasts.error(refusalMessage(body, `"${doc.displayTitle || doc.filePath}" could not be saved. Your edits are still in the pane.`));
@@ -493,7 +521,7 @@ export class ChatDocuments {
     }
     if (held.length > 0) {
       console.warn('[DocumentMode] Kept server-closed documents open over refused saves', { held });
-      this.toasts.error(UNSAVED_EDITS_MESSAGE);
+      this.toasts.error(this.heldMessage(held));
     }
     return held;
   }

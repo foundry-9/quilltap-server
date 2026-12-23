@@ -89,6 +89,18 @@ test('the other editors', async ({ page, ui, instance }) => {
   await audit(page, ui, 'a plain file', KNOWN);
 });
 
+test('a document changed elsewhere', async ({ page, ui, instance }) => {
+  await writeFile(instance, store, 'list.txt', 'one');
+  await page.goto(addressOf(store, 'list.txt'));
+  const text = page.getByRole('textbox', { name: 'Document content' });
+  await expect(text).toHaveValue('one');
+  await writeFile(instance, store, 'list.txt', 'theirs');
+  await text.fill('mine');
+  await button(page, 'Copy URL').focus();
+  await expect(page.getByText('Another hand has been at this document.')).toBeVisible();
+  await audit(page, ui, 'a document changed elsewhere', KNOWN);
+});
+
 test('a document that cannot be opened, and the picker', async ({ page, ui }) => {
   await page.goto(addressOf(store, 'nowhere.md'));
   await expect(page.getByText('This document could not be opened.')).toBeVisible();

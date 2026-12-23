@@ -5,6 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AUTOSAVE_DEBOUNCE_MS } from '@/lib/ui/document-mode/document-saver';
+import { CONFLICT_HELD_MESSAGE, conflictCopiedMessage } from '@/lib/ui/document-mode/document-conflict';
 import { UNSAVED_EDITS_MESSAGE } from '@/lib/ui/document-mode/document-mode';
 
 import { jsonResponse } from '../../testing/query-harness';
@@ -51,7 +52,7 @@ class Shelf {
   };
 
   private stale(body: { filePath: string; mtime?: number }): boolean {
-    return body.mtime !== undefined && body.mtime < (this.files.get(body.filePath)?.mtime ?? 0);
+    return body.mtime !== undefined && body.mtime !== (this.files.get(body.filePath)?.mtime ?? body.mtime);
   }
 
   private answer(action: string, body: any): unknown {
@@ -90,6 +91,7 @@ class Shelf {
 
 let shelf: Shelf;
 const error = vi.fn();
+const success = vi.fn();
 const chat = signal<DocumentModeChat | null>(null);
 let heard: unknown[];
 
@@ -98,6 +100,7 @@ beforeEach(() => {
   heard = [];
   chat.set(null);
   error.mockClear();
+  success.mockClear();
   vi.stubGlobal('fetch', shelf.fetch);
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -110,7 +113,7 @@ afterEach(() => {
 });
 
 function connected(): ChatDocuments {
-  TestBed.configureTestingModule({ providers: [ChatDocuments, { provide: ToastService, useValue: { error } }] });
+  TestBed.configureTestingModule({ providers: [ChatDocuments, { provide: ToastService, useValue: { error, success } }] });
   const docs = TestBed.inject(ChatDocuments);
   docs.connect({ chatId: () => 'chat-1', chat, onLibrarianMessage: (message) => heard.push(message) });
   TestBed.tick();
@@ -297,13 +300,19 @@ describe('a document written elsewhere', () => {
     await reading;
     expect(entryOf(docs, 'a.md').document.content).toBe('one of mine');
 
-    // The first save finds the store changed: nothing is written, and the text stays.
+    // The save finds the store changed: nothing is written, and nothing more is until a version is chosen.
     expect(await docs.saveDocument(id)).toBe(false);
+    expect(entryOf(docs, 'a.md')).toMatchObject({ isDirty: true, inConflict: true, document: { content: 'one of mine', mtime: 2 } });
+    docs.flushSave(id);
+    await docs.closeDocument(id);
+    expect(error).toHaveBeenLastCalledWith(CONFLICT_HELD_MESSAGE);
+    expect(await docs.settleAll()).toBe(id);
     expect(shelf.files.get('a.md')!.content).toBe('one, amended');
-    expect(entryOf(docs, 'a.md')).toMatchObject({ isDirty: true, document: { content: 'one of mine', mtime: 2 } });
-    // The next one lands, as in React.
-    expect(await docs.saveDocument(id)).toBe(true);
+    expect(shelf.of('write-document')).toHaveLength(1);
+    await docs.resolveConflict(id, 'mine');
     expect(shelf.files.get('a.md')!.content).toBe('one of mine');
+    expect(entryOf(docs, 'a.md')).toMatchObject({ isDirty: false, inConflict: false });
+    expect(await docs.settleAll()).toBeNull();
 
     const late = shelf.hold('read-document');
     const again = docs.handleLLMEditEnd();
@@ -313,6 +322,22 @@ describe('a document written elsewhere', () => {
     late();
     await again;
     expect(entryOf(docs, 'a.md').document.content).toBe('one of mine, twice');
+  });
+
+  it('is taken, or kept beside a copy of mine that the Librarian announces', async () => {
+    const { docs, id } = await opened();
+    for (const choice of ['theirs', 'both'] as const) {
+      type(docs, 'a.md', `mine, ${choice}`);
+      shelf.put('a.md', `amended, ${choice}`);
+      expect(await docs.saveDocument(id)).toBe(false);
+      await docs.resolveConflict(id, choice);
+      expect(entryOf(docs, 'a.md')).toMatchObject({ isDirty: false, inConflict: false, document: { content: `amended, ${choice}` } });
+      expect(shelf.files.get('a.md')!.content).toBe(`amended, ${choice}`);
+    }
+    expect([...shelf.files.keys()]).toEqual(['a.md', 'a (my copy).md']);
+    expect(shelf.files.get('a (my copy).md')!.content).toBe('mine, both');
+    expect(success).toHaveBeenCalledExactlyOnceWith(conflictCopiedMessage('a (my copy).md'));
+    expect(heard.at(-1)).toEqual({ id: 'saved' });
   });
 
   it('is followed when a character moves it, even with text unsaved', async () => {

@@ -5,6 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { CONFLICT_HELD_MESSAGE, CONFLICT_TITLE } from '@/lib/ui/document-mode/document-conflict';
 import { UNSAVED_EDITS_MESSAGE } from '@/lib/ui/document-mode/document-mode';
 
 import { byText, clearBody } from '../../testing/dom';
@@ -122,16 +123,23 @@ describe('saving', () => {
   it.each([500, 409])('holds the tab open with its text when the save is refused with %i', async (status) => {
     routes[action('write-document')] = jsonResponse({ error: 'nope' }, status);
     routes[action('read-document')] = { content: 'theirs', mtime: 5 };
-    const { element, type } = await open();
+    const { fixture, element, type } = await open();
     type('unsaved words');
     expect(await guard!()).toBe(false);
-    expect(error).toHaveBeenLastCalledWith(UNSAVED_EDITS_MESSAGE);
+    expect(error).toHaveBeenLastCalledWith(status === 409 ? CONFLICT_HELD_MESSAGE : UNSAVED_EDITS_MESSAGE);
     expect(element.querySelector('textarea')!.value).toBe('unsaved words');
-    // After a conflict the next save carries the store's new time.
-    if (status === 409) {
-      await guard!();
-      expect(sent('write-document').at(-1)).toMatchObject({ content: 'unsaved words', mtime: 5 });
-    }
+    if (status === 500) return;
+    // The tab comes forward with its question, and nothing more is written until it is answered.
+    expect(openTab).toHaveBeenLastCalledWith('document-standalone', expect.objectContaining({ filePath: 'notes.txt' }), { focus: true });
+    await fixture.whenStable();
+    expect(element.querySelector('[role="alert"]')!.textContent).toContain(CONFLICT_TITLE);
+    expect(element.textContent).toContain('Changed elsewhere');
+    expect(await guard!()).toBe(false);
+    expect(sent('write-document')).toHaveLength(1);
+    routes[action('write-document')] = { mtime: 6 };
+    byText('Keep mine, replace theirs', element).click();
+    await vi.waitFor(async () => expect(await guard!()).toBe(true));
+    expect(sent('write-document').slice(1)).toMatchObject([{ filePath: 'notes.txt', content: 'unsaved words', mtime: 5 }]);
   });
 
   it('closes after a successful save, from its own button and from the strip', async () => {

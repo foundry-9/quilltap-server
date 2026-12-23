@@ -5,7 +5,7 @@ import { documentPaneFor, findTabByIdentity } from '@/lib/workspace/child-tabs';
 import { entityTabTitle } from '@/lib/workspace/tab-meta';
 
 import { DialogPaneForTab } from '../../ui/dialog-layer';
-import { WorkspacePortals, injectWorkspaceTabId, portalKey } from '../../workspace/workspace-tab';
+import { WorkspacePortals, injectWorkspaceTabId, portalKey, tabCloseGuard } from '../../workspace/workspace-tab';
 import { WorkspaceService } from '../../workspace/workspace.service';
 import { ChatDocuments } from './chat-documents';
 import { DocumentPane } from './document-pane';
@@ -30,6 +30,7 @@ import { DocumentViewerPane } from './document-viewer-pane';
         [document]="doc"
         [isDirty]="entry().isDirty"
         [isSaving]="entry().isSaving"
+        [inConflict]="entry().inConflict"
         [contentVersion]="entry().contentVersion"
         [baselineContent]="baseline()"
         [scrollPositions]="docs.scrollPositions"
@@ -38,6 +39,7 @@ import { DocumentViewerPane } from './document-viewer-pane';
         [focusRequest]="entry().focusRequest"
         (edited)="docs.change(doc.id, $event)"
         (blurred)="docs.flushSave(doc.id)"
+        (conflictResolved)="docs.resolveConflict(doc.id, $event)"
         (closeAsked)="docs.closeDocument(doc.id)"
         (deleteAsked)="docs.deleteDocument(doc.id)"
         (renameAsked)="docs.renameDocument(doc.id, $event)"
@@ -140,6 +142,16 @@ export class ChatDocumentPanes {
   });
 
   constructor() {
+    // Closing the chat's own tab takes its documents down with it.
+    // One held open (a refused save, a version yet to be chosen) holds the
+    // chat, and its tab comes forward.
+    tabCloseGuard(async () => {
+      const held = await this.docs.settleAll();
+      if (held === null) return true;
+      const displayTitle = this.docs.openDocs().find(({ document }) => document.id === held)?.document.displayTitle;
+      this.workspace.openTab('document', { chatId: this.chatId(), chatDocumentId: held, displayTitle });
+      return false;
+    });
     effect(() => {
       const { tabs } = this.workspace.state();
       const documents = this.docs.openDocs().map(({ document: { id, displayTitle } }) => ({ id, displayTitle }));

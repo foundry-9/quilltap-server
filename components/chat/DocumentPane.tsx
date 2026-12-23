@@ -40,6 +40,7 @@ import FormattingToolbar from '@/components/chat/FormattingToolbar'
 import DocumentChangeTracker from './DocumentChangeTracker'
 import DocumentFocusPlugin from './DocumentFocusPlugin'
 import { showConfirmation } from '@/lib/alert'
+import { CONFLICT_BODY, CONFLICT_CHOICES, CONFLICT_STATUS, CONFLICT_TITLE, type ConflictChoice } from '@/lib/ui/document-mode/document-conflict'
 import { showSuccessToast } from '@/lib/toast'
 import { useWorkspaceTabId } from '@/components/workspace/workspace-tab-context'
 import { activateOnKey } from '@/components/ui/activate-on-key'
@@ -73,6 +74,9 @@ interface DocumentPaneProps {
   mode: DocumentMode
   isDirty: boolean
   isSaving: boolean
+  /** The file changed elsewhere over unsaved text: the pane asks which version to keep. */
+  inConflict?: boolean
+  onResolveConflict?: (choice: ConflictChoice) => void
   /** Increments on each external content load to force editor remount */
   contentVersion: number
   roleplayTemplateId?: string | null
@@ -302,6 +306,8 @@ export default function DocumentPane({
   mode,
   isDirty,
   isSaving,
+  inConflict = false,
+  onResolveConflict,
   contentVersion,
   roleplayTemplateId,
   attentionTop = null,
@@ -581,9 +587,10 @@ export default function DocumentPane({
   // Save status display
   const saveStatus = useMemo(() => {
     if (isSaving) return { label: 'Saving...', dot: 'qt-doc-status-saving' }
+    if (inConflict) return { label: CONFLICT_STATUS, dot: 'qt-doc-status-saving' }
     if (isDirty) return { label: 'Unsaved', dot: 'qt-doc-status-saving' }
     return { label: 'Saved', dot: 'qt-doc-status-saved' }
-  }, [isSaving, isDirty])
+  }, [isSaving, isDirty, inConflict])
 
   return (
     <div className="flex flex-col h-full">
@@ -692,6 +699,29 @@ export default function DocumentPane({
           <Icon name="copy" className="w-3.5 h-3.5" />
         </button>
       </div>
+
+      {inConflict && (
+        <div className="qt-alert-warning m-2" role="alert">
+          <p className="font-medium">{CONFLICT_TITLE}</p>
+          <p className="text-sm">{CONFLICT_BODY}</p>
+          <div className="flex flex-wrap gap-2 mt-2">
+            {CONFLICT_CHOICES.map(({ choice, label }) => (
+              <button
+                key={choice}
+                type="button"
+                className="qt-button-secondary qt-button-sm"
+                disabled={isSaving}
+                onClick={() => {
+                  flushCodeEditor()
+                  onResolveConflict?.(choice)
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {isMarkdown ? (
         /* Shared editor shell — key forces remount on external content changes */

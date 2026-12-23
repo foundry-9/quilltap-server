@@ -47,6 +47,8 @@ export interface OpenDocEntry {
   document: ActiveDocument
   isDirty: boolean
   isSaving: boolean
+  /** Changed elsewhere over unsaved text: nothing is saved until the person chooses a version. */
+  inConflict: boolean
   contentVersion: number
   attentionTop: number | null
   focusRequest: FocusRequest | null

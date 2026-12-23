@@ -3,7 +3,9 @@
  * each test reads it back through the API.
  */
 
-import { expect, recordedDifference, test } from '../support/harness';
+import type { Page } from '@playwright/test';
+
+import { expect, recordedDifference, test, type Instance } from '../support/harness';
 import { addressOf, button, diagram, editor, leaveEditor, makeStore, openFile, openPicker, pickFile, readFile, source, status, takeABreath, typeAtEnd, watchWrites, writeFile, type Store } from './documents';
 
 /** Markdown the rich editor would write another way, with policy flags in its frontmatter. */
@@ -132,23 +134,71 @@ test('two documents open at once each keep their own words', async ({ page, inst
   ]);
 });
 
-test('text written elsewhere meanwhile is not overwritten unseen, nor is what was typed lost', async ({ page, instance }) => {
-  await writeFile(instance, store, 'shared.md', 'As it was.');
-  await openFile(page, store, 'shared.md', 'As it was.');
-  await writeFile(instance, store, 'shared.md', 'A character wrote this.');
+test.describe('a document changed elsewhere while it holds unsaved words', () => {
+  /** Mine typed, theirs written behind it, and the save that finds out. */
+  async function clash(page: Page, instance: Instance): Promise<void> {
+    await writeFile(instance, store, 'shared.md', 'As it was.');
+    await openFile(page, store, 'shared.md', 'As it was.');
+    await writeFile(instance, store, 'shared.md', 'A character wrote this.');
+    await typeAtEnd(page, ' And I this.');
+    await leaveEditor(page);
+    await expect(page.getByText('Another hand has been at this document.')).toBeVisible();
+    await expect(status(page, 'Changed elsewhere')).toBeVisible();
+    await expect(editor(page)).toHaveText('As it was. And I this.');
+    expect(await readFile(instance, store, 'shared.md')).toBe('A character wrote this.');
+  }
+  const settled = (page: Page) => expect(page.getByText('Another hand has been at this document.')).toHaveCount(0);
 
-  await typeAtEnd(page, ' And I this.');
-  const refused = page.waitForResponse((response) => response.url().includes('action=write-document') && response.status() === 409);
-  await leaveEditor(page);
-  await refused;
-  await expect(editor(page)).toHaveText('As it was. And I this.');
-  await expect(status(page, 'Unsaved')).toBeVisible();
-  expect(await readFile(instance, store, 'shared.md')).toBe('A character wrote this.');
+  test('mine is kept when I say so, and saving goes on', async ({ page, instance }) => {
+    await clash(page, instance);
+    await button(page, 'Keep mine, replace theirs').click();
+    await settled(page);
+    await expect.poll(() => readFile(instance, store, 'shared.md')).toBe('As it was. And I this.');
+    await typeAtEnd(page, ' Again.');
+    await leaveEditor(page);
+    await expect.poll(() => readFile(instance, store, 'shared.md')).toBe('As it was. And I this. Again.');
+  });
 
-  // The pane says Unsaved and no more; leaving it again files what it shows.
-  await editor(page).click();
-  await leaveEditor(page);
-  await expect.poll(() => readFile(instance, store, 'shared.md')).toBe('As it was. And I this.');
+  test('theirs is taken when I say so', async ({ page, instance }) => {
+    await clash(page, instance);
+    await button(page, 'Take theirs, discard mine').click();
+    await settled(page);
+    await expect(editor(page)).toHaveText('A character wrote this.');
+    await expect(status(page, 'Saved')).toBeVisible();
+    expect(await readFile(instance, store, 'shared.md')).toBe('A character wrote this.');
+  });
+
+  test('both are kept, mine under another name', async ({ page, instance }) => {
+    await writeFile(instance, store, 'shared (my copy).md', 'An older copy.');
+    await clash(page, instance);
+    await button(page, 'Keep both').click();
+    await expect(page.getByText('Your version has been filed as "shared (my copy 2).md".')).toBeVisible();
+    await settled(page);
+    await expect(editor(page)).toHaveText('A character wrote this.');
+    expect(await readFile(instance, store, 'shared.md')).toBe('A character wrote this.');
+    expect(await readFile(instance, store, 'shared (my copy).md')).toBe('An older copy.');
+    expect(await readFile(instance, store, 'shared (my copy 2).md')).toBe('As it was. And I this.');
+  });
+
+  test('nothing is written until I choose: not by the clock, by leaving, nor by closing', async ({ page, instance }) => {
+    await page.clock.install();
+    await clash(page, instance);
+    const writes = watchWrites(page);
+    await typeAtEnd(page, ' And more.');
+    await takeABreath(page);
+    await page.clock.fastForward(31_000);
+    await page.clock.fastForward(31_000);
+    await leaveEditor(page);
+    await button(page, 'Exit document mode').click();
+    await expect(page.getByText(/^This document was altered elsewhere, so it stays open/).first()).toBeVisible();
+    await page.getByRole('tab', { name: /shared/ }).focus();
+    await page.keyboard.press('Delete');
+    await expect(editor(page)).toHaveText('As it was. And I this. And more.');
+    expect(writes).toEqual([]);
+    expect(await readFile(instance, store, 'shared.md')).toBe('A character wrote this.');
+    await button(page, 'Keep mine, replace theirs').click();
+    await expect.poll(() => readFile(instance, store, 'shared.md')).toBe('As it was. And I this. And more.');
+  });
 });
 
 test('a document left open saves itself half a minute after the last key, once', async ({ page, instance }) => {

@@ -7,7 +7,8 @@
  * timer and the save in flight, and runs the one save loop both surfaces
  * share: one save per document at a time (a second call joins it); text typed
  * while a write is out is written by the same run before it resolves (#174);
- * a 409 re-reads the stored copy and leaves unsaved edits in the pane; a
+ * a 409 over a text that really changed stops all saving until the person
+ * chooses between the two versions ({@link DocumentSaver.resolveConflict}); a
  * refusal resolves `false` so a close or rename can refuse to go over it
  * (#175). The transport (which route, which body) and what the screen shows
  * are the caller's, through {@link DocumentSaverOptions}.
@@ -25,6 +26,7 @@
 
 import { documentEditorKind } from './editor-kind'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { conflictCopyPath, type ConflictChoice } from './document-conflict'
 
 /** How long a pane waits after the last keystroke before writing. */
 export const AUTOSAVE_DEBOUNCE_MS = 30000
@@ -100,15 +102,24 @@ export interface DocumentSaverOptions<Doc extends { filePath: string; mtime?: nu
    * Write `content`; `saved` is the text last written, for a diff.
    * `keepalive`: the page is being hidden or closed, so send the request with
    * `keepalive` when its body fits ({@link keepaliveFits}).
+   * `copyPath`: write there, in the same store, instead of to the document's own path.
    */
-  write: (doc: Doc, args: { content: string; saved: string; mtime: number | undefined; keepalive: boolean }) => Promise<DocumentWriteOutcome<Saved>>
+  write: (doc: Doc, args: { content: string; saved: string; mtime: number | undefined; keepalive: boolean; copyPath?: string }) => Promise<DocumentWriteOutcome<Saved>>
   /** Re-read the stored copy after a conflict. Throw, or resolve null, when it cannot be read. */
   read: (doc: Doc) => Promise<ReloadedDocument | null>
   setSaving: (saving: boolean) => void
   /** A write landed. `stillDirty`: text typed since is still unwritten. */
   onSaved: (content: string, data: Saved, stillDirty: boolean) => void
-  /** A conflict's re-read came back; `hadLocalEdits` says whether the pane held unwritten text. */
+  /**
+   * The stored copy, re-read after a conflict. `hadLocalEdits` false: nothing
+   * unwritten stands in its way, so adopt it (the caller resets this saver).
+   * True: keep the pane's text and take only the new `mtime`.
+   */
   onConflict: (doc: Doc, latest: ReloadedDocument, hadLocalEdits: boolean) => void
+  /** Saving has stopped until the person chooses a version (true), or has been freed again (false). */
+  setConflict: (inConflict: boolean) => void
+  /** The person kept both versions: theirs is now filed at `copyPath`. */
+  onCopied: (copyPath: string, data: Saved) => void
   /**
    * A write was refused (any non-409 error, `status` 0 when the request itself
    * failed). The edits are still only in the pane; show the user why.
@@ -159,6 +170,9 @@ function installPageListeners(): void {
 export class DocumentSaver<Doc extends { filePath: string; mtime?: number }, Saved extends { mtime?: number }> {
   private content = ''
   private saved = ''
+  /** The file's own bytes as last read or written here; `saved` may be the editor's respelling of them. */
+  private stored = ''
+  private conflicted = false
   private absorbNext = false
   private timer: ReturnType<typeof setTimeout> | null = null
   private inFlight: Promise<boolean> | null = null
@@ -184,8 +198,21 @@ export class DocumentSaver<Doc extends { filePath: string; mtime?: number }, Sav
   reset(content: string, absorbNext: boolean): void {
     this.content = content
     this.saved = content
+    this.stored = content
     this.absorbNext = absorbNext
     dirtySavers.delete(this)
+    this.markConflict(false)
+  }
+
+  /** Whether the file was changed elsewhere and the person has yet to choose a version. Nothing is written meanwhile. */
+  get inConflict(): boolean {
+    return this.conflicted
+  }
+
+  private markConflict(conflicted: boolean): void {
+    if (conflicted === this.conflicted) return
+    this.conflicted = conflicted
+    this.options().setConflict(conflicted)
   }
 
   /** The text last written to the store (the diff and changed-line baseline). */
@@ -216,6 +243,7 @@ export class DocumentSaver<Doc extends { filePath: string; mtime?: number }, Sav
     installPageListeners()
     dirtySavers.add(this)
     this.cancelAutosave()
+    if (this.conflicted) return 'dirty'
     this.timer = setTimeout(() => {
       void this.save()
     }, AUTOSAVE_DEBOUNCE_MS)
@@ -244,16 +272,77 @@ export class DocumentSaver<Doc extends { filePath: string; mtime?: number }, Sav
   /**
    * Write the unsaved text. Resolves `true` when nothing unsaved remains,
    * `false` when a write was refused (a 409 or any error) and the edits are
-   * still only in the pane.
+   * still only in the pane. In a conflict it writes nothing.
    */
   save(): Promise<boolean> {
     if (this.inFlight) return this.inFlight
-    const run = this.runSave()
+    if (this.conflicted) return Promise.resolve(!this.hasUnsavedEdits())
+    return this.track(this.runSave())
+  }
+
+  /**
+   * Settle a conflict as the person chose. `mine` writes the pane's text over
+   * the version they were told of (one newer still is a new conflict);
+   * `theirs` adopts the stored text; `both` files the pane's text as a new
+   * copy beside the document, then adopts the stored text. Resolves `false`
+   * when that did not come off, with the pane's text and the question both
+   * still standing.
+   */
+  resolveConflict(choice: ConflictChoice): Promise<boolean> {
+    if (!this.conflicted || this.inFlight) return Promise.resolve(false)
+    if (choice === 'mine') {
+      this.markConflict(false)
+      return this.save()
+    }
+    return this.track(this.takeStored(choice === 'both'))
+  }
+
+  private track(run: Promise<boolean>): Promise<boolean> {
     this.inFlight = run
     void run.finally(() => {
       if (this.inFlight === run) this.inFlight = null
     })
     return run
+  }
+
+  private async takeStored(keepCopy: boolean): Promise<boolean> {
+    const options = this.options()
+    const doc = options.current()
+    if (!doc) return false
+    options.setSaving(true)
+    try {
+      const content = this.content
+      if (keepCopy && !(await this.writeCopy(options, doc, content))) return false
+      const latest = await options.read(doc)
+      // Typed since the copy was filed: that is in neither version yet.
+      if (!latest || (keepCopy && this.content !== content)) return false
+      // The pane's text is given up here, so the host finds nothing unwritten in the way.
+      this.reset(latest.content ?? '', false)
+      options.onConflict(doc, latest, false)
+      return true
+    } catch (error) {
+      console.error(`${options.logPrefix} Failed to settle a conflict`, error)
+      return false
+    } finally {
+      options.setSaving(false)
+    }
+  }
+
+  /** File `content` beside the document, under a name nothing has. */
+  private async writeCopy(options: DocumentSaverOptions<Doc, Saved>, doc: Doc, content: string): Promise<boolean> {
+    for (let attempt = 1; attempt <= 50; attempt++) {
+      const copyPath = conflictCopyPath(doc.filePath, attempt)
+      // An `mtime` no file has: the store refuses the write, 409, if the name is taken.
+      const outcome = await options.write(doc, { content, saved: this.saved, mtime: 0, keepalive: false, copyPath })
+      if (outcome.kind === 'conflict') continue
+      if (outcome.kind === 'refused') {
+        console.warn(`${options.logPrefix} Failed to file a copy`, { status: outcome.status, body: outcome.body })
+        return false
+      }
+      options.onCopied(copyPath, outcome.data)
+      return true
+    }
+    return false
   }
 
   private async runSave(): Promise<boolean> {
@@ -269,21 +358,28 @@ export class DocumentSaver<Doc extends { filePath: string; mtime?: number }, Sav
         const outcome = await options.write(doc, { content, saved: this.saved, mtime, keepalive: pageHiding })
 
         if (outcome.kind === 'conflict') {
-          // The file was written elsewhere (likely the LLM) while it was open.
-          // Re-read the stored copy: with no pending edits the caller adopts
-          // it; otherwise the unsaved text stays and only the mtime moves, so
-          // the next save can succeed.
-          const hadLocalEdits = this.hasUnsavedEdits()
-          try {
-            const latest = await options.read(doc)
-            if (latest) options.onConflict(doc, latest, hadLocalEdits)
-            console.warn(`${options.logPrefix} Document changed on disk during save; reloaded mtime`, {
-              filePath: doc.filePath,
-              hadLocalEdits,
-            })
-          } catch (reloadError) {
+          const latest = await options.read(doc).catch((reloadError: unknown) => {
             console.warn(`${options.logPrefix} Failed to reload document after save conflict`, reloadError)
+            return null
+          })
+          if (latest?.content === content) {
+            // Already there: this very write, whose answer was lost.
+            this.saved = this.stored = content
+            mtime = latest.mtime
+            options.onSaved(content, { mtime } as Saved, this.hasUnsavedEdits())
+            continue
           }
+          if (latest?.content === this.stored && latest.mtime !== undefined && latest.mtime !== mtime) {
+            // Only its time moved (a rename, a move): there is nobody's text to lose.
+            mtime = latest.mtime
+            continue
+          }
+          const hadLocalEdits = this.hasUnsavedEdits()
+          if (latest) options.onConflict(doc, latest, hadLocalEdits)
+          // Another hand (likely the LLM's) wrote the file while it was open
+          // here. Neither text gives way to the other unasked.
+          if (hadLocalEdits) this.markConflict(true)
+          console.warn(`${options.logPrefix} Document changed on disk during save`, { filePath: doc.filePath, hadLocalEdits })
           return !hadLocalEdits
         }
 
@@ -294,7 +390,7 @@ export class DocumentSaver<Doc extends { filePath: string; mtime?: number }, Sav
         }
 
         // Record what was sent as saved — not whatever the pane holds now.
-        this.saved = content
+        this.saved = this.stored = content
         mtime = outcome.data.mtime
         options.onSaved(content, outcome.data, this.hasUnsavedEdits())
       }
