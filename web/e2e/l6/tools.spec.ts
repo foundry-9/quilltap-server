@@ -1,0 +1,161 @@
+/** The Salon's tools (5.0 port, lane L6): run by the operator, called by a character, and seen at work. */
+
+import { expect, notPortedYetStep, recordedDifference, test } from '../support/harness';
+import type { StandInChatBody } from '../support/provider-stand-in';
+import { action, composer, isTurn, latch, line, makeChat, openChat, quiet, say, speak, sendButton } from '../l3/support';
+import { LOCKPICK, cards, command, dialog, fileInGeneral, hasResult } from './support';
+
+const OPENING = 'The kettle is on.';
+
+test('a tool is run from the dialog, and its result stands in the chat', async ({ page, instance, provider, ui }) => {
+  const chatId = await makeChat(instance, 'A Quiet Wager');
+  speak(provider, OPENING);
+  await openChat(page, chatId, OPENING);
+
+  await command(page, 'tool');
+  const list = dialog(page, 'Run Tool');
+  await list.getByRole('textbox', { name: 'Search tools' }).fill('random');
+  await list.getByRole('button', { name: /Random Number/ }).click();
+  const form = dialog(page, /^Run Tool: /);
+  await expect(form.getByRole('button', { name: 'Run Tool', exact: true })).toBeDisabled();
+  await form.getByRole('spinbutton').first().fill('20');
+  await form.getByRole('checkbox', { name: /Private \(whisper\)/ }).check();
+  await form.getByRole('button', { name: 'Run Tool', exact: true }).click();
+  await expect(form).toBeHidden();
+
+  await notPortedYetStep(ui, 'L5', 'the chip a run of the operator’s is folded into', () =>
+    page.getByRole('button', { name: /^Prospero tool run/ }).click(),
+  );
+  const card = cards(page, 'rng');
+  await expect(card).toContainText('Success');
+  await expect(card).toContainText('whisper');
+  await card.getByRole('button', { name: /Tool Response/ }).click();
+  await expect(card).toContainText(/d20/);
+});
+
+test.describe('a form half filled', () => {
+  recordedDifference('web/port/L6/divergences.md, "What a person has written is not lost where React loses it"');
+
+  test('is closed only when told to', async ({ page, instance, provider }) => {
+    const chatId = await makeChat(instance, 'Second Thoughts');
+    speak(provider, OPENING);
+    await openChat(page, chatId, OPENING);
+    await command(page, 'roll');
+    const sides = dialog(page, /^Run Tool: /).getByRole('spinbutton').first();
+    await sides.fill('12');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(sides).toHaveValue('12');
+  });
+});
+
+test('dice are rolled from the gutter, and go with the next line', async ({ page, instance, provider }) => {
+  const chatId = await makeChat(instance, 'Snake Eyes');
+  speak(provider, OPENING, 'You have the devil’s luck.');
+  await openChat(page, chatId, OPENING);
+
+  await page.getByRole('button', { name: 'Random number generator', exact: true }).click();
+  await page.getByRole('button', { name: 'Increase d6 count' }).click();
+  await page.getByRole('menuitem', { name: 'Roll 2d6' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Roll 2d6' })).toBeHidden();
+  await expect(page.locator('.qt-chat-tool-result-chip')).toContainText('2d6');
+  await sendButton(page).click();
+
+  await expect(line(page, 'devil’s luck')).toBeVisible();
+  await quiet(page);
+  await expect(page.locator('.qt-chat-tool-result-chip')).toHaveCount(0);
+  await expect(cards(page, 'rng')).toHaveCount(1);
+  await expect(cards(page, 'rng')).toContainText('Success');
+});
+
+test('a character’s call is seen while it is made, and stays in the character’s line', async ({ page, instance, provider }) => {
+  const chatId = await makeChat(instance, 'The Oracle of the Die');
+  speak(provider, OPENING);
+  await openChat(page, chatId, OPENING);
+
+  const pause = latch();
+  provider.reply = (body: StandInChatBody) => {
+    if (!isTurn(body)) return '{}';
+    if (!hasResult(body)) return { text: 'Let us consult the die.', toolCalls: [{ name: 'rng', arguments: { type: 6, rolls: 1 } }] };
+    return { text: 'The die has spoken, and so have I.', after: 2, until: pause.settled };
+  };
+  await say(page, 'Shall we go to the coast?');
+  const pending = page.locator('.qt-chat-pending-tools');
+  await expect(pending).toContainText('rng');
+  await expect(pending).toContainText('Complete');
+  pause.release();
+  await quiet(page);
+
+  await expect(pending).toHaveCount(0);
+  const reply = line(page, 'The die has spoken');
+  await expect(reply.locator('.qt-chat-tool-embedded')).toHaveCount(1);
+  await expect(reply).toContainText('Random Number Generator');
+  await reply.getByRole('button', { name: /Tool Request/ }).click();
+  await expect(reply).toContainText('"type": 6');
+  await expect(action(reply, 'Copy message')).toBeVisible();
+});
+
+test('an answerer’s work is shown while the chat waits on it', async ({ page, instance, provider }) => {
+  const { json } = await instance.api<{ character: { id: string } }>('/api/v1/characters', { method: 'POST', body: { name: 'Inez Marrow' } });
+  await instance.api(`/api/v1/characters/${json!.character.id}`, { method: 'PUT', body: { canBeCarina: true } });
+  const chatId = await makeChat(instance, 'A Question for the Archive');
+  speak(provider, OPENING);
+  await openChat(page, chatId, OPENING);
+
+  const pause = latch();
+  const isQuestion = (body: StandInChatBody) => isTurn(body) && JSON.stringify(body.messages).includes('Inez Marrow') && !JSON.stringify(body.messages).includes(OPENING);
+  provider.reply = (body: StandInChatBody) => {
+    if (!isQuestion(body)) return isTurn(body) ? 'Quite so.' : '{}';
+    if (!hasResult(body)) return { toolCalls: [{ name: 'rng', arguments: { type: 'flip_coin' } }] };
+    return { text: 'Third shelf, behind the almanacks.', after: 1, until: pause.settled };
+  };
+  await expect(composer(page)).toBeEditable();
+  await composer(page).click();
+  await page.keyboard.insertText('@Inez Marrow: Where is the lamp kept?');
+  await sendButton(page).click();
+
+  const log = page.getByRole('region', { name: 'Enquiries under way' });
+  await expect(log).toContainText('Inez Marrow is looking into the matter…');
+  await expect(log.getByRole('listitem')).toHaveCount(1);
+  pause.release();
+  await expect(page.getByText('Third shelf, behind the almanacks.')).toBeVisible();
+  await expect(log).toBeHidden();
+  await quiet(page);
+});
+
+test('a custom tool is set and run from the wand, and its settings are kept', async ({ page, instance, provider }) => {
+  await fileInGeneral(instance, 'Tools/unlock.tool.json', LOCKPICK);
+  const chatId = await makeChat(instance, 'The Strongroom');
+  speak(provider, OPENING);
+  await openChat(page, chatId, OPENING);
+
+  const wand = page.getByRole('button', { name: 'Custom tools', exact: true });
+  await wand.click();
+  await dialog(page, "Pascal's Table").getByRole('button', { name: /^Force the Lock Attempt|^Force the Lock.*Attempt/ }).first().click();
+  const form = dialog(page, 'Run Force the Lock');
+  await form.getByRole('spinbutton', { name: /bonus/ }).fill('5');
+  await form.getByRole('button', { name: 'Run Force the Lock' }).click();
+  await expect(form).toBeHidden();
+  await expect(page.getByText('The lock clicks open.')).toBeVisible();
+
+  await wand.click();
+  await expect(dialog(page, 'Run Force the Lock').getByRole('spinbutton', { name: /bonus/ })).toHaveValue('5');
+});
+
+test('a preset is set aside and dealt back', async ({ page, instance, provider }) => {
+  await fileInGeneral(instance, 'Tools/unlock.tool.json', LOCKPICK);
+  const chatId = await makeChat(instance, 'Old Habits');
+  speak(provider, OPENING);
+  await openChat(page, chatId, OPENING);
+  await command(page, 'unlock');
+  const form = dialog(page, 'Run Force the Lock');
+  const bonus = form.getByRole('spinbutton', { name: /bonus/ });
+  await bonus.fill('7');
+  await form.getByRole('textbox', { name: 'Name to save this preset under' }).fill('bold');
+  await form.getByRole('button', { name: 'Save preset' }).click();
+  await expect(page.getByText(/Preset “bold” filed in/)).toBeVisible();
+  await form.getByRole('button', { name: 'Reset to defaults' }).click();
+  await expect(bonus).toHaveValue('0');
+  await form.getByRole('combobox', { name: /Load a saved preset/ }).selectOption('bold');
+  await expect(bonus).toHaveValue('7');
+});

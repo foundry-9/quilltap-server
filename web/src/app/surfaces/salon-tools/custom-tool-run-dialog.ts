@@ -10,7 +10,7 @@ import type { CustomToolsTabPayload } from '@/lib/workspace/types';
 
 import { CustomToolParamsForm } from '../../ui/custom-tool-params-form';
 import { Icon } from '../../ui/icon';
-import { Modal } from '../../ui/modal';
+import { Modal, ModalFooter } from '../../ui/modal';
 import { ToastService } from '../../ui/toast.service';
 import { WorkspaceService } from '../../workspace/workspace.service';
 import { SalonDialogRef } from '../salon/salon-dialogs';
@@ -36,7 +36,7 @@ const WOULD_NOT_RUN = 'The tool could not be run.';
 @Component({
   selector: 'qt-custom-tool-run-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AgentRunLog, CustomToolParamsForm, CustomToolPicker, Icon, Modal, ToolPresets, ToolReferencePanel],
+  imports: [AgentRunLog, CustomToolParamsForm, CustomToolPicker, Icon, Modal, ModalFooter, ToolPresets, ToolReferencePanel],
   host: { class: 'contents' },
   template: `
     <qt-modal [title]="title()" maxWidth="2xl" [showCloseButton]="true" [dirty]="false" (closed)="dialog.close()">

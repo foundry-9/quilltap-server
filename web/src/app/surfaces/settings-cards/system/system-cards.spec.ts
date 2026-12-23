@@ -340,11 +340,16 @@ describe('the pieces other lanes fill', () => {
     await until(() => expect(sent(requests, 'PUT', url)).toEqual([{ providerName: 'wire' }]));
   });
 
-  it('the state editor and the log viewer are asked for and forgotten', async () => {
-    const state = await mounted(GeneralStateCard);
+  it('the state editor opens on the general tier, and is forgotten when it closes', async () => {
+    const state = await mounted(GeneralStateCard, { 'GET /api/v1/settings/general-state': { state: { season: 'autumn' } } });
     state.element.querySelector('button')!.click();
+    await state.until(() => expect(document.querySelector('[role="dialog"]')?.textContent).toContain('General State'));
+    await state.until(() => expect(document.querySelector('textarea')?.value).toContain('"season": "autumn"'));
+    button('Close', document.querySelector<HTMLElement>('[role="dialog"]')!).click();
     await state.until(() => expect(document.querySelector('qt-settings-card-part')).toBeNull());
-    clearBody();
+  });
+
+  it('the log viewer is asked for and forgotten', async () => {
     const logs = await mounted(LlmLogsCard, {
       'GET /api/v1/llm-logs?limit=20': { logs: [{ id: 'one', type: 'CHAT_MESSAGE', provider: 'P', modelName: 'm', createdAt: '2026-10-13T10:00:00.000Z', usage: { totalTokens: 1234 }, durationMs: 2345 }] },
     });

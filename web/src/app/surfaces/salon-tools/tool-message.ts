@@ -146,7 +146,7 @@ export interface ToolMessageAuthor extends AvatarImageSource {
                   @if (!requestOpen()) {
                     <span class="qt-text-xs qt-text-secondary truncate flex-1">{{ requestPreview() }}</span>
                   }
-                  <button type="button" class="p-1 qt-text-secondary hover:qt-text transition-colors" title="Copy request" (click)="copy(request(), 'Request copied to clipboard')">
+                  <button type="button" class="p-1 qt-text-secondary hover:qt-text transition-colors" title="Copy request" aria-label="Copy request" (click)="copy(request(), 'Request copied to clipboard')">
                     <qt-icon name="copy" class="w-4 h-4" />
                   </button>
                 </div>
@@ -173,7 +173,7 @@ export interface ToolMessageAuthor extends AvatarImageSource {
                     }
                   }
                   @if (tool().result) {
-                    <button type="button" class="p-1 qt-text-secondary hover:qt-text transition-colors" title="Copy response" (click)="copy(response(), 'Response copied to clipboard')">
+                    <button type="button" class="p-1 qt-text-secondary hover:qt-text transition-colors" title="Copy response" aria-label="Copy response" (click)="copy(response(), 'Response copied to clipboard')">
                       <qt-icon name="copy" class="w-4 h-4" />
                     </button>
                   }
@@ -194,7 +194,7 @@ export interface ToolMessageAuthor extends AvatarImageSource {
                                 <button
                                   type="button"
                                   class="absolute -top-1 -right-1 p-1 qt-bg-default border qt-border-default rounded qt-shadow-sm opacity-0 group-hover/thumb:opacity-100 transition-opacity z-10"
-                                  title="Copy image"
+                                  title="Copy image" aria-label="Copy image"
                                   (click)="copyPicture(picture.filepath)"
                                 >
                                   <qt-icon name="copy" class="w-3 h-3" />

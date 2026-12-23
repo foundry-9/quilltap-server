@@ -13,7 +13,7 @@ import { buildArguments, isObjectValid, schemaDefaults } from '@/lib/ui/salon/ru
 
 import { Autofocus } from '../../ui/autofocus';
 import { Icon } from '../../ui/icon';
-import { Modal } from '../../ui/modal';
+import { Modal, ModalFooter } from '../../ui/modal';
 import { Spinner } from '../../ui/spinner';
 import { ToastService } from '../../ui/toast.service';
 import { SalonDialogRef } from '../salon/salon-dialogs';
@@ -43,7 +43,7 @@ let nextRunToolId = 0;
 @Component({
   selector: 'qt-run-tool-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AgentRunLog, Autofocus, Icon, Modal, SchemaForm, Spinner],
+  imports: [AgentRunLog, Autofocus, Icon, Modal, ModalFooter, SchemaForm, Spinner],
   host: { class: 'contents' },
   template: `
     <qt-modal [title]="tool() ? 'Run Tool: ' + tool()!.name : 'Run Tool'" maxWidth="xl" [showCloseButton]="true" [dirty]="dirty()" (closed)="dialog.close()">

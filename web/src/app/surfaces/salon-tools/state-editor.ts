@@ -8,7 +8,7 @@ import { endpointConfig, type StateEntityType, type StateResponse } from '@/lib/
 
 import { draftOf } from '../../data/draft';
 import { DialogService } from '../../ui/dialog.service';
-import { Modal } from '../../ui/modal';
+import { Modal, ModalFooter } from '../../ui/modal';
 import { Spinner } from '../../ui/spinner';
 import { ToastService } from '../../ui/toast.service';
 
@@ -48,7 +48,7 @@ export function applyStateEdit(own: State, shown: State, edited: State): Record<
 @Component({
   selector: 'qt-state-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Modal, Spinner],
+  imports: [Modal, ModalFooter, Spinner],
   host: { class: 'contents' },
   template: `
     <qt-modal [title]="title()" maxWidth="2xl" [dirty]="editing() && draft.dirty()" (closed)="closed.emit()">
