@@ -55,6 +55,15 @@
     z-index: 1;
   }
 
+  /**
+   * Each of those is a stacking context, so a menu opened in one is painted
+   * under the ones after it, which take its clicks (a file's menu over the
+   * card at the foot of the Files tab). The one with an open menu rises.
+   */
+  .qt-page-container > :has([aria-haspopup][aria-expanded="true"]) {
+    z-index: 2;
+  }
+
   /* ==========================================================================
      ABOUT PAGE — staged intro for the text layer over the background image
      The content stays hidden until the theme has finished applying (the
