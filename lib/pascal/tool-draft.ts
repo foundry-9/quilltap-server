@@ -2316,7 +2316,10 @@ export function validateDraft(draft: ToolDraft): DraftIssue[] {
 
     const numeric = param.type === 'number' || param.type === 'integer';
     if (numeric) {
-      const defaultNumber = parseNumberText(String(param.defaultValue));
+      // A drawn default is typed by its fallback, as the loader types it.
+      const { defaultValue } = param;
+      const drawn = isStateRef(defaultValue) || isInventoryRef(defaultValue);
+      const defaultNumber = parseNumberText(String(drawn ? defaultValue.fallback : defaultValue));
       if (!Number.isFinite(defaultNumber)) {
         issues.push(err({ section: 'parameter', id: param.id, field: 'default' }, 'default must be a number'));
       } else if (param.type === 'integer' && !Number.isInteger(defaultNumber)) {

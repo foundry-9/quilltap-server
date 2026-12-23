@@ -66,11 +66,15 @@ export function newDraftParameter(): DraftParameter {
   }
 }
 
-/** What changing a parameter's type changes: the default is re-seated in the new type's widget. */
+/**
+ * What changing a parameter's type changes: the default is re-seated in the
+ * new type's widget. One drawn from state or an object leaves its fallback.
+ */
 export function parameterOfType(param: DraftParameter, type: DraftParameter['type']): Partial<DraftParameter> {
+  const held = param.defaultValue
   return {
     type,
-    defaultValue: type === 'boolean' ? false : String(param.defaultValue ?? ''),
+    defaultValue: type === 'boolean' ? false : String((typeof held === 'object' ? held.fallback : held) ?? ''),
     ...(type === 'string' || type === 'boolean' ? { min: '', max: '' } : {}),
   }
 }

@@ -88,7 +88,7 @@ function linesOf(effect: Effect, roll: BenchRoll): EffectLine[] {
             <p>
               {{ line.text }}
               @if (line.piece; as piece) {<qt-item-thumbnail [fileId]="piece.imageFileId" [size]="28" imageClass="inline-block align-middle mr-1" />{{ piece.title }}{{ piece.after }}}
-              @if (line.fate) { <em>{{ line.fate }}</em>}
+              @if (line.fate) {&ngsp;<em>{{ line.fate }}</em>}
             </p>
           }
           <p class="italic">The bench computes effects; it never applies them.</p>
