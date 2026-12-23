@@ -20,7 +20,10 @@ import type { NewChatIntentPayload } from '@/lib/navigation/workspace-address';
 import { ToastService } from '../ui/toast.service';
 
 /** What the New Chat dialog may be opened with (React's `NewChatModalOptions`, the fields the shell passes). */
-export type NewChatOptions = Partial<NewChatIntentPayload>;
+export type NewChatOptions = Partial<NewChatIntentPayload> & {
+  /** The name of the character `characterId` seeds, for the title and the opening question. */
+  characterName?: string;
+};
 
 /** The New Chat dialog (`components/providers/new-chat-provider.tsx`). Lane L2 provides it. */
 export abstract class NewChatDoor {

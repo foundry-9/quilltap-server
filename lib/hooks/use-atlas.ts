@@ -23,6 +23,7 @@ import { queryKeys } from '@/lib/query/keys'
 import { apiFetch } from '@/lib/query/fetcher'
 import { refreshUnlessRealtime } from '@/lib/query/refresh-unless-realtime'
 import { atlasRequest } from '@/lib/atlas/request'
+import type { AtlasEntryBody } from '@/lib/atlas/entry-draft'
 import { itemFolderRefreshKeys, useItemFolderMutations, useItemFolders } from '@/lib/hooks/use-item-folders'
 import type { AtlasFolder } from '@/lib/atlas/folders'
 import type { WardrobeItemImageSummary } from '@/lib/wardrobe/item-images-client'
@@ -38,6 +39,7 @@ import {
 } from '@/lib/atlas/container'
 
 export { AtlasRequestError, atlasRequest } from '@/lib/atlas/request'
+export type { AtlasEntryBody } from '@/lib/atlas/entry-draft'
 
 /** One picture of an entry, as the images route lists it. */
 export type AtlasImageSummary = WardrobeItemImageSummary
@@ -133,11 +135,6 @@ export function fetchAtlasLorebookExport(container: AtlasContainer, folder: stri
     atlasActionUrl(container, 'export-lorebook', { folder: folder || null }),
   )
 }
-
-/** The body the editor sends for a create or an edit. */
-export type AtlasEntryBody = Partial<
-  Pick<AtlasEntryWithOrigin, 'name' | 'aliases' | 'alwaysOn' | 'graphicPrompt' | 'knowledge' | 'emoji' | 'svg' | 'metadata' | 'folder' | 'imageFileId'>
-> & { archived?: boolean }
 
 /**
  * Every entry and folder write, each against a container named per call.

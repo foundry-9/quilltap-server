@@ -2,15 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { PtySessionMeta, WsServerMessage } from '@/lib/schemas/terminal.types';
-
-type TerminalState = 'connecting' | 'live' | 'exited' | 'error';
-
-const MAX_REPLAY_BYTES = 512 * 1024;
-
-interface ExitInfo {
-  code: number | null;
-  signal?: string;
-}
+import { appendReplay, terminalStreamUrl, type ExitInfo, type TerminalState } from '@/lib/ui/terminal/session';
 
 interface UseTerminalSession {
   state: TerminalState;
@@ -46,9 +38,7 @@ export function useTerminalSession(sessionId: string): UseTerminalSession {
   const replayBufferRef = useRef<string>('');
 
   const dispatchOutput = useCallback((chunk: string) => {
-    const next = replayBufferRef.current + chunk;
-    replayBufferRef.current =
-      next.length > MAX_REPLAY_BYTES ? next.slice(-MAX_REPLAY_BYTES) : next;
+    replayBufferRef.current = appendReplay(replayBufferRef.current, chunk);
     subscribersRef.current.forEach((cb) => cb(chunk));
   }, []);
 
@@ -89,10 +79,7 @@ export function useTerminalSession(sessionId: string): UseTerminalSession {
     }
 
     setState('connecting');
-    const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
-    const url = `${protocol}://${window.location.host}/api/v1/terminals/${sessionId}/stream`;
-
-    const ws = new WebSocket(url);
+    const ws = new WebSocket(terminalStreamUrl(sessionId));
 
     ws.onopen = () => {
       setState('live');

@@ -12,7 +12,7 @@ import type { AuroraTabPayload } from '@/lib/workspace/types';
 
 import { injectCharactersList, type CharactersListFilters } from '../../data/characters-list';
 import { injectConnectionProfiles } from '../../data/profiles';
-import { SUBSYSTEM_BACKDROP_REPORTER, injectSubsystemBackgroundStyle } from '../../theme/subsystem-info';
+import { injectSubsystemBackgroundStyle } from '../../theme/subsystem-info';
 import { DialogService } from '../../ui/dialog.service';
 import { EmptyStatePanel } from '../../ui/empty-state';
 import { Icon } from '../../ui/icon';
@@ -20,7 +20,6 @@ import { PageTitle } from '../../ui/page-title';
 import { HIDES_BY_TAGS } from '../../ui/quick-hide-rule';
 import { ToastService } from '../../ui/toast.service';
 import { NotPortedNotice } from '../../workspace/doors';
-import { reportWorkspaceBackdrop } from '../../workspace/workspace-backdrop';
 import { WorkspaceTabRef, inTabDrilldown } from '../../workspace/workspace-tab';
 import { CharacterPage } from '../character/character-page';
 import { CharacterCard, type CardProfile, type CharacterSwitch } from './character-card';
@@ -68,10 +67,6 @@ const WITH_ARCHIVED: CharactersListFilters = { archived: 'include' };
     PageTitle,
     ResetBuiltinsDialog,
     SummonFromLoreDialog,
-  ],
-  providers: [
-    // Aurora's picture joins the workspace's one arbitrated backdrop.
-    { provide: SUBSYSTEM_BACKDROP_REPORTER, useValue: (url: () => string | null) => reportWorkspaceBackdrop(url, () => false) },
   ],
   host: { class: 'contents' },
   template: `

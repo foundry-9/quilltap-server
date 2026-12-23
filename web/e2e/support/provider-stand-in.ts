@@ -1,25 +1,30 @@
 /**
  * The provider stand-in: a local HTTP server that speaks enough of the OpenAI
  * chat API for Quilltap's "OpenAI-Compatible" provider to list its models and
- * take a chat turn from it, streaming or not. The end-to-end harness starts
- * one per instance, so no spec reaches a real provider or the network.
+ * take a chat turn from it, streaming or not, and enough of its Images API for
+ * the "OpenAI" provider to paint a picture (the harness points that provider at
+ * it with `OPENAI_BASE_URL`). The end-to-end harness starts one per instance,
+ * so no spec reaches a real provider or the network.
  *
  *   GET  <baseUrl>/models             the models in `models`
  *   POST <baseUrl>/chat/completions   one reply: a JSON body, or server-sent
  *                                     events when the request says `stream: true`
+ *   POST <baseUrl>/images/generations  `n` pictures as base64, or a refusal
  *
  * Any other request answers 404 and is recorded like the rest, so a spec can
  * see what the server asked for.
  *
  * What it says is `reply`: a string, or a function of the request's body. The
  * default repeats the last user message, so a reply can be told from the
- * message that asked for it without a spec setting anything.
+ * message that asked for it without a spec setting anything. What it paints is
+ * `painting`: by default one plain square for each picture asked for.
  *
  * Node built-ins only.
  */
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { crc32, deflateSync } from 'node:zlib';
 
 /** The models the stand-in lists. The first is the one the harness gives the ready instance's profile. */
 export const STAND_IN_MODELS = ['stand-in-chat', 'stand-in-chat-small'] as const;
@@ -47,6 +52,52 @@ export interface StandInRequest {
   authorization: string | null;
   /** The parsed JSON body, or null when there was none or it was not JSON. */
   body: StandInChatBody | null;
+}
+
+/** The body of an image request, as far as the stand-in reads it. */
+export interface StandInImageBody {
+  model?: string;
+  prompt?: string;
+  n?: number;
+  size?: string;
+  quality?: string;
+  [key: string]: unknown;
+}
+
+/** What an image request is answered with: pictures (PNG bytes), or an error of the API's shape. */
+export type StandInPainting = Buffer[] | { status: number; message: string; code?: string };
+
+/** Decides an image request's answer; one that waits keeps the attempt running. */
+export type StandInPainter = (body: StandInImageBody) => StandInPainting | Promise<StandInPainting>;
+
+/** A square PNG of one colour. */
+export function plainPicture([red, green, blue]: readonly [number, number, number], side = 64): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const typed = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const check = Buffer.alloc(4);
+    check.writeUInt32BE(crc32(typed));
+    return Buffer.concat([length, typed, check]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(side, 0);
+  header.writeUInt32BE(side, 4);
+  header.set([8, 2, 0, 0, 0], 8); // eight bits a channel, RGB
+  const row = Buffer.concat([Buffer.from([0]), ...Array.from({ length: side }, () => Buffer.from([red, green, blue]))]);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(Buffer.concat(Array.from({ length: side }, () => row)))),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+const PICTURE_COLOURS = [[38, 70, 83], [42, 157, 143], [233, 196, 106], [231, 111, 81]] as const;
+
+/** The default painting: `n` plain squares, no two beside each other alike. */
+export function plainPictures(body: StandInImageBody): Buffer[] {
+  return Array.from({ length: body.n ?? 1 }, (_, index) => plainPicture(PICTURE_COLOURS[index % PICTURE_COLOURS.length]));
 }
 
 export type StandInReply = string | ((body: StandInChatBody) => string);
@@ -88,6 +139,9 @@ export class ProviderStandIn {
   /** What the next chat requests are answered with. */
   reply: StandInReply = echoReply;
 
+  /** What the next image requests are answered with. */
+  painting: StandInPainter = plainPictures;
+
   /** Every request received since the start or the last `reset()`, oldest first. */
   readonly requests: StandInRequest[] = [];
 
@@ -123,10 +177,20 @@ export class ProviderStandIn {
     );
   }
 
-  /** Forget the requests and go back to the default reply. */
+  /** The image requests among `requests`. */
+  get imageRequests(): StandInImageBody[] {
+    return this.requests.flatMap((request) =>
+      request.method === 'POST' && request.path === '/v1/images/generations' && request.body
+        ? [request.body as StandInImageBody]
+        : [],
+    );
+  }
+
+  /** Forget the requests and go back to the default reply and painting. */
   reset(): void {
     this.requests.length = 0;
     this.reply = echoReply;
+    this.painting = plainPictures;
   }
 
   async stop(): Promise<void> {
@@ -161,6 +225,16 @@ export class ProviderStandIn {
       const text = typeof this.reply === 'function' ? this.reply(body) : this.reply;
       if (body.stream) this.sendStream(response, body, text);
       else this.sendWhole(response, body, text);
+      return;
+    }
+    if (method === 'POST' && path === '/v1/images/generations') {
+      const painted = await this.painting((body ?? {}) as StandInImageBody);
+      if (Array.isArray(painted)) {
+        sendJson(response, 200, { created: 0, data: painted.map((bytes) => ({ b64_json: bytes.toString('base64') })) });
+      } else {
+        const { status, message, code } = painted;
+        sendJson(response, status, { error: { message, type: 'invalid_request_error', code: code ?? null } });
+      }
       return;
     }
     sendJson(response, 404, { error: { message: `The stand-in has no ${method} ${path}.`, type: 'invalid_request_error' } });
