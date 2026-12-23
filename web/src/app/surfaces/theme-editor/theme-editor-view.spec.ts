@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import earlGrey from '../../../../../themes/bundled/earl-grey/tokens.json';
@@ -9,6 +10,7 @@ import { queryKeys } from '@/lib/query/keys';
 import type { ThemeTokensDocument } from '@/lib/themes/engine/client';
 
 import { clearBody, pressKey, settle } from '../../testing/dom';
+import { CodeEditor } from '../../editor/code/code-editor';
 import { WorkspaceTabRef } from '../../workspace/workspace-tab';
 import { InspectService } from '../theme-specimens/inspect/inspect.service';
 import { ThemeEditorView } from './theme-editor-view';
@@ -420,6 +422,41 @@ describe('the stylesheet in the preview', () => {
     await read({ compiled: { fontFaces: '', icons: '', custom: '/*mended*/' } });
     expect(view.theme.css()).toContain('/*mended*/');
     expect(view.theme.css()).not.toContain('/*good*/');
+  });
+});
+
+describe('pending CSS', () => {
+  /** The Custom CSS section open, with a rule just typed that no pause has handed up yet. */
+  async function typing() {
+    current = draftDetail({ styles: { path: 'styles.css', text: '', revision: 's1' } });
+    const view = await atelier('my-theme');
+    named('button', 'Custom CSS', named('nav', 'Sections')).click();
+    await view.settled();
+    const editor = view.fixture.debugElement.query(By.directive(CodeEditor)).componentInstance as CodeEditor;
+    editor.insertAtCursor('.qt-card{}');
+    return view;
+  }
+
+  it('is saved on the way back to the list', async () => {
+    const view = await typing();
+    view.button('All drafts').click();
+    await view.settled();
+    expect(puts().map((request) => request.body)).toEqual([{ stylesRevision: 's1', css: '.qt-card{}' }]);
+    expect(hasNamed('ul', 'Theme drafts')).toBe(true);
+  });
+
+  it('is saved, kept alive, when the tab goes', async () => {
+    const view = await typing();
+    view.fixture.destroy();
+    await vi.waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0]).toMatchObject({ keepalive: true, body: { css: '.qt-card{}' } });
+  });
+
+  it('is saved when its section is closed', async () => {
+    const view = await typing();
+    view.button('Close all').click();
+    await saved();
+    expect(puts()[0].body).toMatchObject({ css: '.qt-card{}' });
   });
 });
 
