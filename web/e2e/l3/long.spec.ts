@@ -86,8 +86,13 @@ test('an early line of a long chat is found by a search', async ({ page, instanc
 test.describe('behind another tab', () => {
   recordedDifference('React comes back many lines from where the reader was (web/port/L3/divergences.md, "A visit to another tab")');
 
-  const scroller = (page: Page) => page.locator('.qt-chat-messages');
-  const place = (page: Page) => scroller(page).evaluate((box) => ({ top: box.scrollTop, fromEnd: box.scrollHeight - box.scrollTop - box.clientHeight }));
+  /** Where the transcript is scrolled to. */
+  const place = (page: Page) =>
+    page.locator('.qt-chat-message-row').first().evaluate((row) => {
+      let box = row.parentElement!;
+      while (!/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement!;
+      return { top: box.scrollTop, fromEnd: box.scrollHeight - box.scrollTop - box.clientHeight };
+    });
 
   test('a reader at the end comes back to the end, on the reply that came meanwhile', async ({ page, instance, provider }) => {
     const chatId = await importLongChat(instance, 'The Night Watch');
