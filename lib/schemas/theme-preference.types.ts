@@ -1,8 +1,12 @@
 /**
- * The user's theme preference, as `chat_settings` stores it. Client-safe:
- * `lib/schemas/common.types.ts` re-exports it, and the browser loads that.
+ * The operator's theme preference: which theme is worn, and in which colour
+ * mode. Stored in chat_settings.
  *
- * @module lib/themes/preference.types
+ * Imports nothing but zod: `common.types.ts` re-exports it, so every schema
+ * that reads `common.types.ts` (the settings row among them) reaches the
+ * browser with it. `lib/themes/types.ts` re-exports it too.
+ *
+ * @module schemas/theme-preference.types
  */
 
 import { z } from 'zod';

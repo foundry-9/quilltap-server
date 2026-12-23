@@ -12,7 +12,12 @@
 import { z } from 'zod';
 import { ThemeManifestSchema, type ThemeManifest } from './engine/document';
 import { logger } from '@/lib/logger';
-import { ThemePreferenceSchema, type ThemePreference } from './preference.types';
+import {
+  ColorModeSchema,
+  ThemePreferenceSchema,
+  type ColorMode,
+  type ThemePreference,
+} from '@/lib/schemas/theme-preference.types';
 
 export { isBundleRelativePath } from './bundle-paths';
 
@@ -180,14 +185,9 @@ export interface ThemeUpdate {
 // USER THEME PREFERENCE
 // ============================================================================
 
-// In a file of its own, so a schema the browser loads can carry it without
-// this file's logger.
-export {
-  ColorModeSchema,
-  ThemePreferenceSchema,
-  type ColorMode,
-  type ThemePreference,
-} from './preference.types';
+// Defined in the data layer, in a module with no server import, so the settings
+// schemas (and through them the browser) can read it without this file's logger.
+export { ColorModeSchema, ThemePreferenceSchema, type ColorMode, type ThemePreference };
 
 // ============================================================================
 // VALIDATION HELPERS
