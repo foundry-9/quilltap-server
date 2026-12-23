@@ -13,7 +13,8 @@
 import { useState } from 'react'
 import { apiErrorMessage } from '@/lib/query/fetcher'
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
-import type { CustomToolDestinations, DestinationStore } from '@/lib/pascal/workbench'
+import type { DestinationStore } from '@/lib/pascal/workbench'
+import { allDestinationStores } from '@/lib/ui/custom-tools/library'
 import { useCustomToolDestinations } from './use-custom-tool-destinations'
 
 export interface PickedDestination {
@@ -52,17 +53,17 @@ export function DestinationPicker({
   // still be loading when the dialog opens.
   const preselected =
     !chosen && initialMountPointId && data
-      ? allStores(data).find((s) => s.mountPointId === initialMountPointId)
+      ? allDestinationStores(data).find((s) => s.mountPointId === initialMountPointId)
       : undefined
   const selected: PickedDestination | null =
     chosen ?? (preselected ? { mountPointId: preselected.mountPointId, mountName: preselected.mountName } : null)
 
   const nameElsewhere =
     data && toolName
-      ? allStores(data).some((s) => s.mountPointId !== selected?.mountPointId && s.existingToolNames.includes(toolName))
+      ? allDestinationStores(data).some((s) => s.mountPointId !== selected?.mountPointId && s.existingToolNames.includes(toolName))
       : false
 
-  const selectedStore = selected && data ? allStores(data).find((s) => s.mountPointId === selected.mountPointId) : null
+  const selectedStore = selected && data ? allDestinationStores(data).find((s) => s.mountPointId === selected.mountPointId) : null
   const duplicateHere = Boolean(toolName && selectedStore?.existingToolNames.includes(toolName))
 
   const storeRow = (store: DestinationStore, label?: string) => {
@@ -220,20 +221,6 @@ function DestinationGroup({
       <div className="mt-1 space-y-0.5">{children}</div>
     </div>
   )
-}
-
-function allStores(data: CustomToolDestinations): DestinationStore[] {
-  return [
-    ...(data.general ? [data.general] : []),
-    ...data.projects.flatMap((p) => p.stores),
-    ...data.groups.flatMap((g) => g.stores),
-    ...data.characters.map((c) => ({
-      mountPointId: c.mountPointId,
-      mountName: c.mountName,
-      existingToolNames: c.existingToolNames,
-    })),
-    ...data.other,
-  ]
 }
 
 export default DestinationPicker

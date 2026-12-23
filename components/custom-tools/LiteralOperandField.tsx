@@ -15,6 +15,7 @@
  */
 
 import type { LiteralOperand } from '@/lib/pascal/tool-draft'
+import { literalOfKind } from '@/lib/ui/custom-tools/conditions'
 
 interface LiteralOperandFieldProps {
   operand: LiteralOperand
@@ -28,13 +29,6 @@ interface LiteralOperandFieldProps {
   textClassName?: string
   /** A closed vocabulary for a text operand (the Inventory states), rendered as a select. */
   stateOptions?: readonly string[]
-}
-
-/** The operand a picker choice produces from the one being replaced. */
-function literalOfKind(kind: LiteralOperand['kind'], current: LiteralOperand): LiteralOperand {
-  if (kind === 'number') return { kind: 'number', text: current.kind === 'string' ? current.text : '' }
-  if (kind === 'string') return { kind: 'string', text: current.kind === 'number' ? current.text : '' }
-  return { kind: 'boolean', value: true }
 }
 
 export function LiteralOperandField({

@@ -13,6 +13,7 @@
 import { Icon } from '@/components/ui/icon'
 import type { InterventionFieldKey } from '@/lib/pascal/custom-tool.types'
 import type { ToolDraft } from '@/lib/pascal/tool-draft'
+import { isToolFieldShown, withToolFieldShown } from '@/lib/ui/custom-tools/builder'
 
 interface InterventionToggleProps {
   /** True when this field is shown in the hold dialog. */
@@ -48,18 +49,7 @@ interface ToolFieldInterventionToggleProps {
   disabled?: boolean
 }
 
-/** Whether a tool-level field is shown (absent key = shown). */
-export function isToolFieldShown(draft: ToolDraft, key: InterventionFieldKey): boolean {
-  return draft.intervention.fields[key] !== false
-}
-
-/** A new draft with a tool-level field shown or hidden; showing deletes the key. */
-export function withToolFieldShown(draft: ToolDraft, key: InterventionFieldKey, shown: boolean): ToolDraft {
-  const fields = { ...draft.intervention.fields }
-  if (shown) delete fields[key]
-  else fields[key] = false
-  return { ...draft, intervention: { ...draft.intervention, fields } }
-}
+export { isToolFieldShown, withToolFieldShown }
 
 export function ToolFieldInterventionToggle({
   draft,
