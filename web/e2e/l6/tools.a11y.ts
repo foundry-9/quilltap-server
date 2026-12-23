@@ -5,7 +5,7 @@ import { expect, test } from '../support/harness';
 import type { StandInChatBody } from '../support/provider-stand-in';
 import { isTurn, latch, line, makeChat, openChat, quiet, say, speak } from '../l3/support';
 import { makeProject, openCard, openProject } from '../l17/arrange';
-import { LOCKPICK, cards, command, dialog, fileInGeneral, hasResult } from './support';
+import { LOCKPICK, command, dialog, diceCards, fileInGeneral, hasResult } from './support';
 
 const KNOWN: readonly KnownFinding[] = [
   {
@@ -50,7 +50,7 @@ test('a tool’s calls pass axe, at work and done', async ({ page, ui, instance,
   const reply = line(page, 'The die has spoken');
   await reply.getByRole('button', { name: /Tool Request/ }).click();
   await reply.getByRole('button', { name: /Tool Response/ }).click();
-  await expect(cards(page, 'rng')).toContainText('"type": 6');
+  await expect(diceCards(page)).toContainText('"type": 6');
   await audit(page, ui, 'a call’s request and response', KNOWN);
   await page.getByRole('button', { name: 'Random number generator', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Custom Roll' }).click();

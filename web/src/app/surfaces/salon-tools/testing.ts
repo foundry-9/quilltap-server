@@ -41,14 +41,14 @@ export const dialog = (): HTMLElement => {
 };
 
 /** What is written under `root`, the words of each element apart from the next one's. */
-export function words(root: ParentNode = document.body): string {
+export function words(root: ParentNode): string {
   const said: string[] = [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) said.push(walker.currentNode.textContent ?? '');
   return said.join(' ').replace(/\s+/g, ' ').trim();
 }
 
-export const press = (name: string, root: ParentNode = document.body): void => button(root, name).click();
+export const press = (name: string, root: ParentNode = document): void => button(root, name).click();
 
 /** Types over what a field holds. */
 export function fill(field: Element | null, value: string): void {
@@ -71,7 +71,7 @@ export function control<T extends Element = HTMLInputElement>(path: string, tag 
 }
 
 /** The box or button whose own label says `text`. */
-export function labelled(text: string, root: ParentNode = document.body): HTMLInputElement {
+export function labelled(text: string, root: ParentNode = document): HTMLInputElement {
   const label = [...root.querySelectorAll('label')].find((one) => words(one).startsWith(text) && one.querySelector('input'));
   if (!label) throw new Error(`Nothing labelled “${text}”`);
   return label.querySelector('input')!;

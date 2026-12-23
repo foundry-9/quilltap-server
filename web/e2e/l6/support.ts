@@ -17,8 +17,8 @@ export async function command(page: Page, name: string): Promise<void> {
 
 export const dialog = (page: Page, name: string | RegExp): Locator => page.getByRole('dialog', { name });
 
-/** The cards of a tool's runs in the transcript. */
-export const cards = (page: Page, tool: string): Locator => page.locator(`.qt-chat-tool-call[data-tool="${tool}"]`);
+/** The cards of the dice in the transcript. */
+export const diceCards = (page: Page): Locator => page.locator('.qt-chat-tool-call[data-tool="rng"]');
 
 /** Whether a request is asked with the result of a tool in hand. */
 export const hasResult = (body: StandInChatBody): boolean => body.messages?.at(-1)?.role === 'tool';

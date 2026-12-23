@@ -3,7 +3,7 @@
 import { expect, notPortedYetStep, recordedDifference, test } from '../support/harness';
 import type { StandInChatBody } from '../support/provider-stand-in';
 import { action, composer, isTurn, latch, line, makeChat, openChat, quiet, say, speak, sendButton } from '../l3/support';
-import { LOCKPICK, cards, command, dialog, fileInGeneral, hasResult } from './support';
+import { LOCKPICK, command, dialog, diceCards, fileInGeneral, hasResult } from './support';
 
 const OPENING = 'The kettle is on.';
 
@@ -30,7 +30,7 @@ test.describe('in a column with no room for the Call Board', () => {
     await notPortedYetStep(ui, 'L5', 'the chip a run of the operator’s is folded into', () =>
       page.getByRole('button', { name: /^Prospero tool run/ }).click(),
     );
-    const card = cards(page, 'rng');
+    const card = diceCards(page);
     await expect(card).toContainText('Success');
     await expect(card).toContainText('whisper');
     await card.getByRole('button', { name: /Tool Response/ }).click();
@@ -63,14 +63,15 @@ test('dice are rolled from the gutter, and go with the next line', async ({ page
   await page.getByRole('button', { name: 'Increase d6 count' }).click();
   await page.getByRole('menuitem', { name: 'Roll 2d6' }).click();
   await expect(page.getByRole('menuitem', { name: 'Roll 2d6' })).toBeHidden();
-  await expect(page.locator('.qt-chat-tool-result-chip')).toContainText('2d6');
+  const waiting = page.getByRole('button', { name: /^Remove tool result .*2d6/ });
+  await expect(waiting).toHaveCount(1);
   await sendButton(page).click();
 
   await expect(line(page, 'devil’s luck')).toBeVisible();
   await quiet(page);
-  await expect(page.locator('.qt-chat-tool-result-chip')).toHaveCount(0);
-  await expect(cards(page, 'rng')).toHaveCount(1);
-  await expect(cards(page, 'rng')).toContainText('Success');
+  await expect(waiting).toHaveCount(0);
+  await expect(diceCards(page)).toHaveCount(1);
+  await expect(diceCards(page)).toContainText('Success');
 });
 
 test('a character’s call is seen while it is made, and stays in the character’s line', async ({ page, instance, provider }) => {
