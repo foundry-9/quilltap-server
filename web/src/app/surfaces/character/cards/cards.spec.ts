@@ -170,4 +170,21 @@ describe('qt-template-tools', () => {
     await bed.until(() => expect(titles()).toEqual(['Replace 3 occurrences of {{char}} with "Ada"']));
     await bed.until(() => expect(editor(bed.fixture.debugElement, 'Identity').getMarkdown()).toBe('{{char}} of the ferry.'));
   });
+
+  it('asks whose name takes {{user}}’s place', async () => {
+    const state = server({ description: 'Ada rows with {{user}}.', personality: '{{user}} is a friend.' }, {
+      'GET /api/v1/characters?controlledBy=user': { characters: [{ id: 'c1', name: 'Ada' }, { id: 'c7', name: 'Ottoline', title: 'The rower' }] },
+    });
+    const { bed, titles } = await names(state);
+    const reverse = 'Replace 2 occurrences of {{user}} with the name of a character you play';
+    await bed.until(() => expect(titles()).toContain(reverse));
+    document.querySelector<HTMLElement>(`button[title="${reverse}"]`)!.click();
+    await settle(bed.fixture);
+    expect(text(dialog())).toContain("Choose which character you play should lend their name to every {{user}} token in this character's prompts.");
+    // Not the character itself.
+    expect([...dialog()!.querySelectorAll('option')].map(text)).toEqual(['Ottoline - The rower']);
+    button('Replace {{user}}', dialog()!).click();
+    await bed.until(() => expect(state.character().personality).toBe('Ottoline is a friend.'));
+    expect(state.character().description).toBe('Ada rows with Ottoline.');
+  });
 });

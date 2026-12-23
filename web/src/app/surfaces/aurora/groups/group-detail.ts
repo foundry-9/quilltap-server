@@ -12,11 +12,13 @@ import {
 } from '@angular/core';
 
 import type { DocumentStore, Group, GroupForm } from '@/lib/groups/group-page';
+import { PROMPT_FIELD_HINTS } from '@/lib/ui/prompt-fields/field-hints';
 
 import { injectOwnerStoreLinks } from '../../../data/owner-store-links';
 import { RichEditor } from '../../../editor/rich-editor';
 import { GlyphEditor, type GlyphEditorChange } from '../../../ui/glyph-editor';
 import { Icon } from '../../../ui/icon';
+import { PromptFieldLabel } from '../../../ui/prompt-field-label';
 import { NotPortedNotice } from '../../../workspace/doors';
 import { injectGroupDetail } from './group-detail-data';
 import { GroupLinkedStoresCard } from './group-linked-stores-card';
@@ -34,15 +36,14 @@ const EDITOR_REST_MS = 16;
  * tab. The parent makes a new one for each group, so no draft is carried from
  * one to the next.
  *
- * Four pieces of the page are other lanes' and are not drawn yet
- * (`web/port/L10/divergences.md`): the instructions field's label (L11) and
- * its toolbar (L8), the Scenarios card's shelf (L20) and the History card
+ * Three pieces of the page are other lanes' and are not drawn yet
+ * (`web/port/L10/divergences.md`): the instructions field's toolbar (L8), the Scenarios card's shelf (L20) and the History card
  * (L7). The Group State button says its editor (L6) is not ported.
  */
 @Component({
   selector: 'qt-group-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [GlyphEditor, GroupLinkedStoresCard, GroupMembersCard, Icon, RichEditor],
+  imports: [GlyphEditor, GroupLinkedStoresCard, GroupMembersCard, Icon, PromptFieldLabel, RichEditor],
   host: { class: 'contents' },
   template: `
     @if (detail.loading()) {
@@ -101,6 +102,7 @@ const EDITOR_REST_MS = 16;
 
           <!-- The group's standing prompt. -->
           <div>
+            <qt-prompt-field-label [hint]="instructionsHint" optional />
             <div
               class="rounded-lg border qt-border-default qt-bg-card qt-shadow-sm overflow-clip focus-within:outline-none focus-within:ring-2 focus-within:ring-ring"
               role="group"
@@ -201,6 +203,7 @@ export class GroupDetail {
   readonly closed = output<void>();
 
   protected readonly id = `qt-group-detail-${++nextGroupDetailId}`;
+  protected readonly instructionsHint = PROMPT_FIELD_HINTS.groupInstructions;
   protected readonly notPorted = inject(NotPortedNotice);
   protected readonly detail = injectGroupDetail(this.groupId);
   protected readonly members = injectGroupMembers(this.groupId);

@@ -30,7 +30,9 @@ describe('qt-vault-repair-card', () => {
       'identity.md — absent',
       'description.md — in order',
     ]);
-    expect(text(bed.element)).toContain('properties.json is present but will not parse.');
+    expect(text(bed.element)).toContain(
+      'properties.json is present but will not parse. Repair leaves such files strictly alone — they hold this character’s only copy of what they say. Mend it by hand in the Scriptorium, then return here.',
+    );
     // Only what is absent is offered.
     expect(buttons('Restore metadata.json')).toHaveLength(1);
   });
