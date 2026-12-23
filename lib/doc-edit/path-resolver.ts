@@ -951,8 +951,7 @@ async function assertStoreFolderReachable(target: ResolvedPath): Promise<void> {
       relativePath: target.relativePath,
       reason: error.reason,
     });
-    // Without the folder's place on disk (the log has it): a character's model reads this.
-    throw new PathResolutionError("The store's folder cannot be reached from the server; nothing was written.", 'STORE_UNAVAILABLE');
+    throw new PathResolutionError(error.message, 'STORE_UNAVAILABLE');
   }
 }
 

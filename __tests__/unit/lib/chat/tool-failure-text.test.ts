@@ -73,6 +73,18 @@ describe('publicToolResult', () => {
     })
   })
 
+  it('cleans what is nested in it too, and leaves what is no string', () => {
+    const at = new Date(0)
+    const outcome = publicToolResult(
+      { toolName: 't', success: false, error: 'x', result: { errors: [{ path: 'a.md', error: `gone: ${ROOT}/a.md` }], details: { at, deep: [[`${ROOT}/b.md`]] } } },
+      {},
+    )
+    expect(outcome.result).toEqual({
+      errors: [{ path: 'a.md', error: 'gone: a path on the server' }],
+      details: { at, deep: [['a path on the server']] },
+    })
+  })
+
   it('tells a caller back the path it sent, and not a longer one that ends or starts with it', () => {
     const args = { target: { path: '/home/letter.md' } }
     expect(failed('File not found: /home/letter.md. Try another.', args).error).toBe('File not found: /home/letter.md. Try another.')

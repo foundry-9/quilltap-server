@@ -656,9 +656,9 @@ export async function scanMountPoint(
       basePath: mountPoint.basePath,
       reason: availability.reason,
     });
-    await repos.docMountPoints.updateScanStatus(mountPoint.id, 'error', availability.message);
-    result.errors.push(availability.message);
-    result.unavailable = availability.message;
+    await repos.docMountPoints.updateScanStatus(mountPoint.id, 'error', availability.storeMessage);
+    result.errors.push(availability.storeMessage);
+    result.unavailable = availability.storeMessage;
     return result;
   }
 
@@ -683,7 +683,7 @@ export async function scanMountPoint(
     );
     if (unreadableDirs.includes('')) {
       // The root was there a moment ago and could not be listed now.
-      throw new Error(`The path '${mountPoint.basePath}' could not be read`);
+      throw new Error("The store's folder could not be read");
     }
     result.filesScanned = filesOnDisk.length;
 

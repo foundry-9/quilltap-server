@@ -11,7 +11,7 @@
 
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
-import { publicErrorMessage, withoutDiskPaths } from '@/lib/public-error-text';
+import { mapStrings, publicErrorMessage, withoutDiskPaths } from '@/lib/public-error-text';
 
 /**
  * Refusals whose sentences are written for the caller and speak of paths in a
@@ -39,13 +39,10 @@ export function toolFailureText(error: unknown, what: string, fallback?: string)
   return publicErrorMessage(error, fallback);
 }
 
-/** The keys of a failed result that hold text a reader is shown. */
-const TEXT_KEYS = ['formattedText', 'kitText', 'error', 'message', 'reason'] as const;
-
 /** Every string in a call's arguments that starts as an absolute path does. */
 function pathsIn(value: unknown, found: string[] = []): string[] {
   if (typeof value === 'string') {
-    if (/^(?:[\\/]|[A-Za-z]:\\)/.test(value.trim())) found.push(value.trim());
+    if (value.length <= 4096 && /^(?:[\\/~]|\.\.[\\/]|[A-Za-z]:[\\/])/.test(value.trim())) found.push(value.trim());
   } else if (value && typeof value === 'object') {
     for (const inner of Object.values(value)) pathsIn(inner, found);
   }
@@ -74,16 +71,7 @@ export function publicToolResult<
   const out: R = { ...outcome };
   if (typeof out.error === 'string') out.error = told(out.error);
   if (typeof out.message === 'string') out.message = told(out.message);
-  if (typeof out.result === 'string') {
-    out.result = told(out.result);
-  } else if (out.result && typeof out.result === 'object' && !Array.isArray(out.result)) {
-    const result: Record<string, unknown> = { ...out.result };
-    for (const key of TEXT_KEYS) {
-      const text = result[key];
-      if (typeof text === 'string') result[key] = told(text);
-    }
-    out.result = result;
-  }
+  out.result = mapStrings(out.result, told);
   if (cleaned.length > 0) {
     logger.warn('A tool failure named a place on disk; it is told without it', {
       context: 'tool-failure',

@@ -26,7 +26,7 @@
 import { logger } from '@/lib/logger';
 import { DocMountBlobMetadata, DocMountBlobMetadataSchema } from '@/lib/schemas/mount-index.types';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
-import { pathEquals } from './doc-mount-link-projection';
+import { pathEquals, toldError } from './doc-mount-link-projection';
 import { LIKE_ESCAPE_CHAR, escapeLikeLiteral } from './like-escape';
 import { getRepositories } from '@/lib/repositories/locator';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -115,6 +115,11 @@ export interface CreateBlobInput {
    * archive rehydrate — where the bytes must return exactly as archived.
    */
   normalizeImages?: boolean;
+}
+
+/** A row as it is read: the failure stored on it told without a path on disk (`toldError`). */
+function withToldError(row: DocMountBlobWithLink): DocMountBlobWithLink {
+  return row.extractionError ? { ...row, extractionError: toldError(row.extractionError) } : row;
 }
 
 function rowToMetadata(row: Record<string, unknown>): DocMountBlobMetadata {
@@ -309,7 +314,7 @@ export class DocMountBlobsRepository {
         `SELECT ${BLOB_WITH_LINK_COLUMNS} ${BLOB_WITH_LINK_FROM}
          WHERE l.mountPointId = ? AND ${pathEquals('l.relativePath')}`
       ).get(mountPointId, relativePath) as DocMountBlobWithLink | undefined;
-      return row ?? null;
+      return row ? withToldError(row) : null;
     } catch (error) {
       logger.warn('Failed to find blob by path', {
         mountPointId,
@@ -329,7 +334,7 @@ export class DocMountBlobsRepository {
       const row = this.db().prepare(
         `SELECT ${BLOB_WITH_LINK_COLUMNS} ${BLOB_WITH_LINK_FROM} WHERE l.id = ?`
       ).get(linkId) as DocMountBlobWithLink | undefined;
-      return row ?? null;
+      return row ? withToldError(row) : null;
     } catch (error) {
       logger.warn('Failed to find blob by link id', {
         linkId,
@@ -367,7 +372,7 @@ export class DocMountBlobsRepository {
           `${baseSelect} ORDER BY l.relativePath ASC`
         ).all(mountPointId) as DocMountBlobWithLink[];
       }
-      return rows;
+      return rows.map(withToldError);
     } catch (error) {
       logger.warn('Failed to list blobs by mount point', {
         mountPointId,

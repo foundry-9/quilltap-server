@@ -28,6 +28,7 @@ import { RequestBodyParseError } from '@/lib/api/request-body';
 import { API } from '@/lib/api/contract';
 import { AttachMountFileSchema } from '@/lib/api/contract/schemas/chats';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { buildMountBlobUrl, buildMountFileItemUrl } from '@/lib/files/mount-file-url';
 
 /**
@@ -134,7 +135,7 @@ async function handleUploadFile(
         error.message.includes('Invalid file type') ||
         error.message.includes('File size exceeds')
       ) {
-        return badRequest(error.message);
+        return badRequest(publicErrorMessage(error));
       }
     }
 

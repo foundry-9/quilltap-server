@@ -186,8 +186,8 @@ describe('createFolder on a filesystem store', () => {
 
   it('answers a store whose folder is missing as a refusal', async () => {
     jest.mocked(createFilesystemFolder).mockRejectedValueOnce(
-      new BasePathUnavailableError('/Volumes/Notes', { available: false, reason: 'missing', containerized: false, message: "The path '/Volumes/Notes' does not exist." }),
+      new BasePathUnavailableError('/Volumes/Notes', { available: false, reason: 'missing', containerized: false, message: "The path '/Volumes/Notes' does not exist.", storeMessage: "The store's folder does not exist." }),
     )
-    await expect(createFolder({ mountPointId: 'fs', relativePath: 'Lore' })).rejects.toMatchObject({ code: 'CONFLICT' })
+    await expect(createFolder({ mountPointId: 'fs', relativePath: 'Lore' })).rejects.toMatchObject({ code: 'CONFLICT', message: "The store's folder does not exist." })
   })
 })

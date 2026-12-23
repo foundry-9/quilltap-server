@@ -100,7 +100,7 @@ export async function handleAnalyzeImage(req: Request, { repos, user }: RequestC
       logger.warn('[Wardrobe Image Analysis API] Analysis failed with user-facing error', {
         error: message,
       })
-      return badRequest(message)
+      return badRequest(publicErrorMessage(error))
     }
 
     logger.error('[Wardrobe Image Analysis API] Analysis failed', {},

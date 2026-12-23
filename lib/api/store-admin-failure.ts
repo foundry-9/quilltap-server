@@ -8,7 +8,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { errorResponse, serverError, type ApiResponse } from '@/lib/api/responses';
+import { errorResponse, type ApiResponse } from '@/lib/api/responses';
 import { StoreAdminError, type StoreAdminErrorCode } from '@/lib/mount-index/store-admin';
 import { toError } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
@@ -27,16 +27,18 @@ const STATUS: Record<StoreAdminErrorCode, number> = {
  * @param err   whatever the store operation threw
  * @param label the attempted operation as a verb phrase ("convert mount point")
  * @param ctx   log context for the unexpected-fault case
+ * @param typed the folder this request named, which the answer may say back
  */
 export function storeAdminFailure(
   err: unknown,
   label: string,
-  ctx: Record<string, unknown>
+  ctx: Record<string, unknown>,
+  typed: readonly string[] = []
 ): ApiResponse {
   if (err instanceof StoreAdminError) {
     logger.debug(`[Mount Points v1] Refused to ${label}`, { ...ctx, code: err.code });
-    return errorResponse(err.message, STATUS[err.code], { code: err.code });
+    return errorResponse(err.message, STATUS[err.code], { code: err.code, typed });
   }
   logger.error(`[Mount Points v1] Error trying to ${label}`, ctx, toError(err));
-  return serverError(`Failed to ${label}: ${publicErrorMessage(err)}`);
+  return errorResponse(`Failed to ${label}: ${publicErrorMessage(err, undefined, typed)}`, 500, { typed });
 }

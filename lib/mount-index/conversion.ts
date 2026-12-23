@@ -161,7 +161,7 @@ export async function convertMountPointToDatabase(
       basePath: mountPoint.basePath,
       reason: availability.reason,
     });
-    throw new Error(availability.message);
+    throw new Error(availability.storeMessage);
   }
 
   const repos = getRepositories();

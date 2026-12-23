@@ -396,7 +396,7 @@ export async function writeDocumentResponse(
 
     if (error instanceof DocumentReadOnlyError) {
       logger.warn(`Refused an editor write to a read-only ${log.subject}`, { ...log.fields, filePath: params.filePath });
-      return { ok: false, response: badRequest(message) };
+      return { ok: false, response: badRequest(error.message) };
     }
 
     if (error instanceof DocumentConflictError && params.createOnly) {

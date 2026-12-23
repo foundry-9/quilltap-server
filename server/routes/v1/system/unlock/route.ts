@@ -16,6 +16,7 @@
 
 import { processSingleton } from '@/lib/utils/process-singleton';
 import { logger } from '@/lib/logger';
+import { startupFailureText } from '@/lib/startup/failure-text';
 import { badRequest, errorResponse, serverError, successResponse, unauthorized, type ApiResponse } from '@/lib/api/responses';
 import {
   unlockRetryAfterSeconds,
@@ -445,11 +446,12 @@ async function handleUnlock(passphrase: string): Promise<ApiResponse> {
           error: getErrorMessage(err),
         });
         startupState.setPhase('failed');
-        startupState.setError(getErrorMessage(err));
+        const told = startupFailureText(err, 'after the unlock');
+        startupState.setError(told);
         startupProgress.publish({
           rawLabel: 'subsystem:errored',
           level: 'error',
-          detail: getErrorMessage(err),
+          detail: told,
         });
       }
     });
