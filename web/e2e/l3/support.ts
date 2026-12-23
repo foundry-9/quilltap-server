@@ -75,22 +75,6 @@ export async function saved(row: Locator): Promise<void> {
   await expect(row).not.toHaveAttribute('data-message-id', /^temp-/);
 }
 
-/**
- * The caret is in the composer after a turn, and stays where it is put next.
- * React takes it there up to three times, on timers of 100 and 150 ms that
- * start once the chat has been read again, from whatever is being typed in
- * (web/port/L3/divergences.md, "The end of a reply"), and nothing on the page
- * says which was the last. So the page's own clock is run past them all. The
- * test calls `page.clock.install()` before it opens the chat.
- */
-export async function caretAtRest(page: Page): Promise<void> {
-  await quiet(page);
-  // Open again: the turn is over, and the timers are set.
-  await expect(composer(page)).toBeEditable();
-  await page.clock.runFor(200);
-  await expect(composer(page)).toBeFocused();
-}
-
 /** Opens the chat and waits for its first turn to say `opening` and end. */
 export async function openChat(page: Page, chatId: string, opening: string): Promise<void> {
   await page.goto(`/workspace?open=salon&chatId=${chatId}`);

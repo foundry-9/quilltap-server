@@ -31,6 +31,7 @@ import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary'
 
 import { composerTheme } from './theme'
 import { COMPOSER_NODES } from './nodes'
+import { offerCaret } from '@/lib/ui/composer-caret'
 import type { ComposerEditorHandle } from './types'
 import { useMarkdownBridge, COMPOSER_TRANSFORMERS } from './plugins/MarkdownBridgePlugin'
 import { ComposerSyncPlugin } from './plugins/ComposerSyncPlugin'
@@ -129,7 +130,9 @@ const ComposerPlugins = forwardRef<
   useImperativeHandle(
     ref,
     () => ({
-      focus: (options?: FocusOptions) => controlRef.current?.focus(options),
+      offerCaret: (options?: FocusOptions) => {
+        offerCaret(editor.getRootElement(), '.qt-chat-composer', options)
+      },
       scrollIntoView: (options?: ScrollIntoViewOptions) =>
         controlRef.current?.scrollIntoView(options),
       getMarkdown,

@@ -4,7 +4,7 @@
  * again for the same page, without losing a question typed in Ask.
  * #708: deleting a past conversation asks first, from a control always drawn.
  */
-import { screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { act, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { renderWithQuery } from '../../../helpers/renderWithQuery'
 import { HelpChatDialog } from '@/components/help-chat/HelpChatDialog'
 
@@ -14,6 +14,8 @@ let currentChatId: string | null = null
 let mockHelpTopicRequest: { slug: string; nonce: number } | null = null
 // The provider's kept Ask draft (#616), which outlives the dialog.
 let mockAskDraft = ''
+let mockStreaming = true
+let mockReplyDone: () => void = () => {}
 
 jest.mock('@/components/providers/help-chat-provider', () => ({
   useHelpChat: () => ({
@@ -37,8 +39,8 @@ jest.mock('@/components/ui/FloatingDialog', () => ({
   ),
 }))
 jest.mock('@/components/help-chat/hooks/useHelpChatStreaming', () => ({
-  useHelpChatStreaming: () => ({
-    isStreaming: true,
+  useHelpChatStreaming: ({ onMessageComplete }: { onMessageComplete: () => void }) => ((mockReplyDone = onMessageComplete), {
+    isStreaming: mockStreaming,
     streamingContent: 'half an answer',
     streamingParticipantId: null,
     streamingNavigationLinks: [],
@@ -62,6 +64,7 @@ describe('HelpChatDialog', () => {
     currentChatId = null
     mockHelpTopicRequest = null
     mockAskDraft = ''
+    mockStreaming = true
     sessionStorage.setItem('quilltap:help-tab', 'ask')
     global.fetch = jest.fn().mockImplementation((url: string, init?: RequestInit) => {
       if (init?.method === 'POST') {
@@ -88,6 +91,44 @@ describe('HelpChatDialog', () => {
     const btn = await screen.findByRole('button', { name: /new help chat/i })
     fireEvent.click(btn)
     expect(stopStreaming).toHaveBeenCalled()
+  })
+
+  describe('the caret when a reply ends (#807)', () => {
+    /** Ends the reply; the messages are read again, slowly. Answers what lets that read come back. */
+    async function endReply(): Promise<{ rest: () => Promise<void> }> {
+      currentChatId = 'chat-1'
+      const { rerender } = renderWithQuery(<><HelpChatDialog /><input aria-label="Elsewhere" /></>)
+      const reads: Array<() => void> = []
+      global.fetch = jest.fn(() => new Promise((resolve) => {
+        reads.push(() => resolve({ ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => ({ messages: [], chat: {} }) }))
+      })) as unknown as typeof fetch
+      act(() => mockReplyDone())
+      mockStreaming = false
+      rerender(<><HelpChatDialog /><input aria-label="Elsewhere" /></>)
+      return {
+        rest: async () => {
+          // Longer than the wait before the caret moves.
+          await act(async () => { await new Promise((resolve) => setTimeout(resolve, 150)) })
+          expect(screen.getByRole('textbox', { name: 'Message' })).toBeDisabled()
+          for (let read = 0; read < 2; read++) await act(async () => { reads.splice(0).forEach((answer) => answer()) })
+        },
+      }
+    }
+
+    it('goes to the box once the box can take it, however long the messages took', async () => {
+      const { rest } = await endReply()
+      await rest()
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
+    })
+
+    it('stays with somebody typing elsewhere', async () => {
+      const { rest } = await endReply()
+      screen.getByRole('textbox', { name: 'Elsewhere' }).focus()
+      await rest()
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 150)) })
+      expect(screen.getByRole('textbox', { name: 'Message' })).toBeEnabled()
+      expect(screen.getByRole('textbox', { name: 'Elsewhere' })).toHaveFocus()
+    })
   })
 
   it('moves to the Guide on a page request and keeps the question typed in Ask', async () => {

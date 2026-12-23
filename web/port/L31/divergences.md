@@ -36,7 +36,7 @@ Each has a spec in `help-dialog.spec.ts`, named here.
 4. **A conversation that cannot be read says so.** React shows "Ask a question to get started", as if it were empty. "says a conversation could not be read, rather than nothing".
 5. **An error and the pages offered stay with their conversation.** React shows the last one's error, page buttons and related pages over the next one opened. "ends a reply when its conversation is left (#303), with the pages it pointed to".
 6. **A new conversation is in Recent Help Chats at once.** React does not read the list again within 30 seconds of the last reading, so it may be missing. "lists a new conversation at once".
-7. **The end of a reply does not take the caret** from someone typing elsewhere: Help floats over a page that stays in use. React moves it to Help's composer 100 ms after a reply ends. "leaves the caret with somebody typing elsewhere when a reply ends".
+7. **The end of a reply does not take the caret** from someone typing elsewhere: Help floats over a page that stays in use. React took it, and could also leave Help's own box without it after a slow read; both are fixed there (`lib/ui/composer-caret.ts`, #807). "leaves the caret with somebody typing elsewhere when a reply ends".
 
 ## Other differences
 

@@ -3,7 +3,7 @@
 import { audit, type KnownFinding } from '../support/axe';
 import { expect, test } from '../support/harness';
 import { messageText } from '../support/provider-stand-in';
-import { caretAtRest, composer, isTurn, makeChat, openChat, quiet, say, speak } from '../l3/support';
+import { composer, isTurn, makeChat, openChat, quiet, say, speak } from '../l3/support';
 import { announce, heldTool, notice } from './support';
 
 const KNOWN: readonly KnownFinding[] = [
@@ -115,9 +115,7 @@ test('a proposal in an absent character’s words passes axe', async ({ page, ui
   const chatId = await makeChat(instance, 'By Telegram');
   await instance.api('/api/v1/characters', { method: 'POST', body: { name: 'Zebedee Crane' } });
   speak(provider, OPENING, 'I am DETAINED, stop.');
-  await page.clock.install();
   await openChat(page, chatId, OPENING);
-  await caretAtRest(page);
   await page.getByRole('button', { name: 'Insert announcement', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Insert Announcement' });
   await dialog.getByRole('tab', { name: 'Off-scene character' }).click();
