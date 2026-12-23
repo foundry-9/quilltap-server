@@ -11,7 +11,7 @@
  *              when the test begins: 'ready' (the default: first run done
  *              through the API) or 'new' (nothing set up).
  *   instance   the Quilltap instance under test: its address, its passphrase,
- *              `api()`, `lock()`, `unlock()`.
+ *              `api()`, `lock()`, `unlock()`, `outside`.
  *   provider   the instance's provider stand-in: `reply`, `painting`,
  *              `requests`, `chatRequests`, `imageRequests`, `baseUrl`, `models`.
  *   page       Playwright's page, whose relative addresses go to the instance.
@@ -21,6 +21,9 @@
  * is started for each test, since the first test to use one ends its being
  * new. No two files ever share one.
  *
+ * A test fails when its server tried to reach anything outside this machine
+ * (`egress.ts`), whatever else it found.
+ *
  * Three declarations, each a line a search finds:
  *
  *   notPortedYet(lane, what)                  the Angular app does not have this surface yet
@@ -28,9 +31,11 @@
  *   recordedDifference(reason)                the React app cannot pass this, by a recorded difference
  */
 
+import { relative } from 'node:path';
+
 import { test as base, expect, type BrowserContext, type TestInfo } from '@playwright/test';
 
-import { Instance, type InstanceState, type Ui } from './instance';
+import { Instance, REPO_ROOT, type InstanceState, type Ui } from './instance';
 import type { ProviderStandIn } from './provider-stand-in';
 
 export { expect };
@@ -51,7 +56,7 @@ export interface HarnessWorkerOptions {
 interface HarnessFixtures {
   instance: Instance;
   provider: ProviderStandIn;
-  /** Runs for every test: no request leaves the machine, and a failure keeps what the browser and the server said. */
+  /** Runs for every test: no request leaves the machine, an attempt by the server fails the test, and a failure keeps what the browser and the server said. */
   watch: void;
 }
 
@@ -78,7 +83,11 @@ class InstanceKeeper {
   async stop(): Promise<void> {
     const running = this.current;
     this.current = null;
-    await running?.instance.stop();
+    if (!running) return;
+    await running.instance.stop();
+    // What it tried after its last test's check. That test is over, so this fails the next one, or the run; the message says whose it is.
+    const problem = running.instance.outside.problem();
+    if (problem) throw new Error(`After the last test of ${relative(REPO_ROOT, running.file)}: ${problem}`);
   }
 }
 
@@ -103,8 +112,8 @@ async function watchContext(context: BrowserContext, instance: Instance, notes: 
   context.on('weberror', (webError) => notes.push(`uncaught: ${webError.error().stack ?? webError.error().message}`));
 }
 
-async function attachOnFailure(testInfo: TestInfo, instance: Instance, notes: string[]): Promise<void> {
-  if (testInfo.status === testInfo.expectedStatus) return;
+async function attachOnFailure(testInfo: TestInfo, instance: Instance, notes: string[], problem: string | null): Promise<void> {
+  if (testInfo.status === testInfo.expectedStatus && !problem) return;
   await testInfo.attach('browser-console.txt', { body: notes.join('\n') || '(nothing)', contentType: 'text/plain' });
   await testInfo.attach('server-output.txt', { body: instance.serverOutput() || '(nothing)', contentType: 'text/plain' });
 }
@@ -146,7 +155,10 @@ export const test = base.extend<HarnessOptions & HarnessFixtures, HarnessWorkerO
       const notes: string[] = [];
       await watchContext(context, instance, notes);
       await provide();
-      await attachOnFailure(testInfo, instance, notes);
+      // A test that is expected to fail would hide this one; the next check, or the instance's stop, has it.
+      const problem = testInfo.expectedStatus === 'passed' ? instance.outside.problem() : null;
+      await attachOnFailure(testInfo, instance, notes, problem);
+      if (problem) throw new Error(problem);
     },
     { auto: true },
   ],
