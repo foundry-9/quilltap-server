@@ -9,7 +9,7 @@ import { expect, test } from '../support/harness';
 import { ODILE, TOBIAS, cards, dialog, inRoster, makeCompany, openChatList } from './cast';
 
 /**
- * All three are the chat card's own markup, the same on both UIs: React's card
+ * All of these are the chat card's own markup, the same on both UIs: React's card
  * is frozen (decision D16), so they are recorded and reported, not fixed.
  */
 const KNOWN: readonly KnownFinding[] = [
@@ -24,13 +24,6 @@ const KNOWN: readonly KnownFinding[] = [
     state: /^a list of chats/,
     ui: 'both',
     rule: 'target-size',
-    target: /\.px-2$/,
-    reason: 'The transcription badge is an icon button 16 pixels tall.',
-  },
-  {
-    state: /^a list of chats/,
-    ui: 'both',
-    rule: 'target-size',
     target: /\.hover\\:qt-bg-primary\\\/20$/,
     sometimes: true,
     reason:
@@ -40,10 +33,9 @@ const KNOWN: readonly KnownFinding[] = [
     state: /^a list of chats/,
     ui: 'both',
     rule: 'target-size',
-    target: /\.qt-bg-destructive\\\/10$/,
-    sometimes: true,
+    target: /\.(px-2|qt-bg-destructive\\\/10|qt-bg-warning\\\/10|qt-bg-success\\\/10)$/,
     reason:
-      'The search-index badge is 16 pixels tall, and is on the card only until the new chat has been indexed, so whether the audit meets it depends on timing.',
+      'The search-index badge is an icon button 16 pixels tall. It is always on the card, but its colour class follows the indexing of the new chat (none, transcribed, indexed), and axe names it by that class or by its padding.',
   },
 ];
 
