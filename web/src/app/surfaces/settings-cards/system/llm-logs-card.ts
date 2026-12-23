@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, signal } from '@angular/core';
 
-import { type LLMLogListResponse } from '@/lib/api/contract/responses/llm-logs';
+import type { LLMLogListResponse } from '@/lib/api/contract/responses/llm-logs';
 import { getErrorMessage } from '@/lib/error-utils';
 import { formatDateTime } from '@/lib/format-time';
 import { logTypeLabel } from '@/lib/llm/log-type-label';

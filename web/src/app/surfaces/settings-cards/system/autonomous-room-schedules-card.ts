@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 
-import { type AutonomousRoomListResponse, type AutonomousRoomRow } from '@/lib/api/contract/responses/system';
+import type { AutonomousRoomListResponse, AutonomousRoomRow } from '@/lib/api/contract/responses/system';
 import { ROOM_VERB_LABEL, badgeClass, formatTimestamp, primaryRoomVerb, summarizeBudget } from '@/lib/chat/autonomous-room-readout';
 import { apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
