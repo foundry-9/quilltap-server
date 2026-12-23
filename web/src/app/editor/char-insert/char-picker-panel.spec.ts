@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import type { ComponentFixture } from '@angular/core/testing';
-import type { EditorView } from 'prosemirror-view';
+import type { LexicalEditor } from 'lexical';
 
 import { EMOJI_PROFILE } from '@/lib/char-insert/profiles/emoji';
 import { UNICODE_PROFILE } from '@/lib/char-insert/profiles/unicode';
@@ -30,7 +30,7 @@ const VS16 = '\uFE0F';
     @if (open()) {
       <qt-char-picker-panel
         [profile]="profile()"
-        [view]="view()"
+        [editor]="editor()"
         [toggle]="toggle"
         (picked)="picks.push($event)"
         (closed)="close()"
@@ -40,7 +40,7 @@ const VS16 = '\uFE0F';
 })
 class Host {
   readonly profile = signal<CharProfile>(EMOJI_PROFILE);
-  readonly view = signal<EditorView | null>(null);
+  readonly editor = signal<LexicalEditor | null>(null);
   readonly open = signal(true);
   readonly picks: string[] = [];
   closes = 0;
@@ -255,7 +255,7 @@ describe('qt-char-picker-panel', () => {
     const host = await open(EMOJI_PROFILE);
     const editor = mountTypeaheadEditor(() => [], 'configured');
     editor.seed('hello ');
-    host.view.set(editor.view);
+    host.editor.set(editor.editor);
     await type('tada');
 
     cells()[0].click();

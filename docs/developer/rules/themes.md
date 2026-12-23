@@ -14,7 +14,7 @@ Read before changing anything under `lib/themes/`, `themes/bundled/`, `app/style
 
 **A `var(--name)` that names nothing is just as invisible**: the whole declaration goes invalid and the browser inherits. `npm run lint` runs `scripts/check-css-vars.mjs` as a fourth gate over `app/**/*.css` — every property must be declared in app or bundled-theme CSS, set from TS (`'--name'`), or be a hook `var(--hook, <fallback>)` whose fallback resolves. The real tokens are `--color-*` (complete colours — never `hsl(var(--color-*))`) and the `--qt-*` variables in `_variables.css`; shadcn names (`--primary`, `--border`) and `--qt-primary` / `--qt-border` / `--qt-text-primary` do not exist.
 
-**All three checks read the Angular app too** (5.0 port, A2): `check-qt-classes` and `check-css-vars` walk `web/src` beside `app/` and `components/`, and `check-theme-hooks` reads Angular inline templates and `host` objects through `web/scripts/lib/templates.ts`. `--also <file>` (the first two) and `--web-root <dir>` (the third) add files to a run; the self-tests in `__tests__/unit/web-gates/markup-gates.test.ts` use them to plant a violation.
+**All three checks read the Angular app too** (5.0 port, A2): `check-qt-classes` and `check-css-vars` walk `web/src` beside `app/` and `components/` (`check-qt-classes` also reads `lib/editor/lexical/theme.ts`, the Lexical theme both UIs mount, as markup), and `check-theme-hooks` reads Angular inline templates and `host` objects through `web/scripts/lib/templates.ts`. `--also <file>` (the first two) and `--web-root <dir>` (the third) add files to a run; the self-tests in `__tests__/unit/web-gates/markup-gates.test.ts` use them to plant a violation.
 
 ## The narrow layout's CSS
 

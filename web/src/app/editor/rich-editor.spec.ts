@@ -1,14 +1,32 @@
-import { ChangeDetectionStrategy, Component, signal, viewChild } from '@angular/core'
-import type { ComponentFixture } from '@angular/core/testing'
-import { Plugin } from 'prosemirror-state'
-import { TextSelection } from 'prosemirror-state'
+import { ChangeDetectionStrategy, Component, Injectable, signal, viewChild } from '@angular/core'
+import { TestBed, type ComponentFixture } from '@angular/core/testing'
+import { $isCodeNode } from '@lexical/code'
+import {
+  $getRoot,
+  $getSelection,
+  $isRangeSelection,
+  COMMAND_PRIORITY_CRITICAL,
+  KEY_ENTER_COMMAND,
+  UNDO_COMMAND,
+} from 'lexical'
 
+import { DEFAULT_LIST_INDENT_UNIT, getListIndentUnit } from '@/lib/editor/lexical/list-indentation'
+import { INSERT_HEADING_COMMAND } from '@/lib/editor/lexical/plugins/formatting-commands'
 import type { TouchReturn } from '@/lib/keyboard/touch-return'
 
 import { clearBody, mount, settle } from '../testing/dom'
-import { setHeading } from './commands'
+import type { EditorPlugin } from './lexical-mount'
+import { perform, standInForTheBrowser } from './pin/lexical-driver'
 import { RichEditor, type EditorEnterMode, type EditorSubmit } from './rich-editor'
-import './spec-harness'
+
+/** The mode the next host starts in: what is mounted is settled when the editor is made. */
+let firstMode: EditorEnterMode = 'chat'
+
+/** The editor of the test that is running, for `key`. */
+@Injectable({ providedIn: 'root' })
+class Current {
+  editor: RichEditor | null = null
+}
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -36,39 +54,57 @@ class Host {
   readonly placeholder = signal('Say something')
   readonly disabled = signal(false)
   readonly spellcheck = signal(true)
-  readonly enterMode = signal<EditorEnterMode>('chat')
+  readonly enterMode = signal<EditorEnterMode>(firstMode)
   readonly touchReturn = signal<TouchReturn>('newline')
-  readonly plugins = signal<readonly Plugin[]>([])
+  readonly plugins = signal<readonly EditorPlugin[]>([])
   readonly changes: boolean[] = []
   readonly sends: EditorSubmit[] = []
   readonly images: File[] = []
 }
 
-async function start(value = ''): Promise<{ fixture: ComponentFixture<Host>; host: Host; editor: RichEditor; editable: HTMLElement }> {
+async function start(
+  value = '',
+  enterMode: EditorEnterMode = 'chat',
+): Promise<{ fixture: ComponentFixture<Host>; host: Host; editor: RichEditor; editable: HTMLElement }> {
+  firstMode = enterMode
   const { fixture, element } = mount(Host)
   fixture.componentInstance.value.set(value)
   await settle(fixture)
   const host = fixture.componentInstance
+  TestBed.inject(Current).editor = host.editor()
   return { fixture, host, editor: host.editor(), editable: element.querySelector('[contenteditable]') as HTMLElement }
+}
+
+/** Commit what the editor has pending: Lexical batches its updates to the end of the task. */
+function commit(editor: RichEditor): void {
+  editor.editor()!.update(() => {}, { discrete: true })
 }
 
 function key(editable: HTMLElement, name: string, init: KeyboardEventInit = {}): KeyboardEvent {
   const event = new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...init })
   editable.dispatchEvent(event)
+  commit(TestBed.inject(Current).editor!)
   return event
 }
 
+/** Type at the caret; with no caret yet, at the end of the document. */
 function typeText(editor: RichEditor, text: string): void {
-  const view = editor.view()!
-  view.dispatch(view.state.tr.insertText(text))
+  editor.editor()!.update(
+    () => {
+      const selection = $getSelection()
+      const range = $isRangeSelection(selection) ? selection : $getRoot().selectEnd()
+      range.insertText(text)
+    },
+    { discrete: true },
+  )
 }
 
 function caretToEnd(editor: RichEditor): void {
-  const view = editor.view()!
-  view.dispatch(view.state.tr.setSelection(TextSelection.atEnd(view.state.doc)))
+  editor.editor()!.update(() => void $getRoot().selectEnd(), { discrete: true })
 }
 
 describe('RichEditor', () => {
+  beforeAll(standInForTheBrowser)
   afterEach(() => clearBody())
 
   describe('Markdown in and out', () => {
@@ -101,6 +137,7 @@ describe('RichEditor', () => {
     it('setMarkdown replaces the document', async () => {
       const { editor } = await start('one')
       editor.setMarkdown('- a\n- b')
+      commit(editor)
       expect(editor.getMarkdown()).toBe('- a\n- b')
     })
 
@@ -109,6 +146,7 @@ describe('RichEditor', () => {
       typeText(editor, 'x')
       typeText(editor, ' ')
       editor.setMarkdown('')
+      commit(editor)
       typeText(editor, '   ')
       expect(host.changes).toEqual([true, true, false])
     })
@@ -116,12 +154,15 @@ describe('RichEditor', () => {
     it('prependText puts a paragraph and an empty one on top', async () => {
       const { editor } = await start('draft')
       editor.prependText('Notice')
+      commit(editor)
       expect(editor.getMarkdown()).toBe('Notice\n\ndraft')
     })
 
-    it('runs a command and says whether it applied', async () => {
+    it('dispatches a command and says whether a handler took it', async () => {
       const { editor } = await start('Title')
-      expect(editor.runCommand(setHeading('h2'))).toBe(true)
+      caretToEnd(editor)
+      expect(editor.dispatchCommand(INSERT_HEADING_COMMAND, 'h2')).toBe(true)
+      commit(editor)
       expect(editor.getMarkdown()).toBe('## Title')
     })
   })
@@ -221,27 +262,26 @@ describe('RichEditor', () => {
     })
 
     it('sends nothing in a document', async () => {
-      const { fixture, host, editable } = await start('hello')
-      host.enterMode.set('document')
-      await settle(fixture)
+      const { host, editable } = await start('hello', 'document')
       key(editable, 'Enter')
       key(editable, 'Enter', { ctrlKey: true })
       expect(host.sends).toEqual([])
     })
   })
 
-  it('gives a host plugin each key before the editor sends', async () => {
+  it('registers a host plugin, which takes a key ahead of the send at a higher priority', async () => {
     const { fixture, host, editable } = await start('hello')
     const seen: string[] = []
     host.plugins.set([
-      new Plugin({
-        props: {
-          handleKeyDown: (_view, event) => {
-            seen.push(event.key)
+      (editor) =>
+        editor.registerCommand(
+          KEY_ENTER_COMMAND,
+          (event) => {
+            seen.push(event?.key ?? '')
             return true
           },
-        },
-      }),
+          COMMAND_PRIORITY_CRITICAL,
+        ),
     ])
     await settle(fixture)
     key(editable, 'Enter')
@@ -249,12 +289,16 @@ describe('RichEditor', () => {
     expect(host.sends).toEqual([])
   })
 
-  it('keeps the document when the host\'s plugins change', async () => {
+  it('keeps the document when the host\'s plugins change, and unregisters the old ones', async () => {
     const { fixture, host, editor } = await start('one')
     caretToEnd(editor)
     typeText(editor, ' more')
-    host.plugins.set([new Plugin({})])
+    let removed = 0
+    host.plugins.set([() => () => void (removed += 1)])
     await settle(fixture)
+    host.plugins.set([])
+    await settle(fixture)
+    expect(removed).toBe(1)
     expect(editor.getMarkdown()).toBe('one more')
   })
 
@@ -272,13 +316,175 @@ describe('RichEditor', () => {
   })
 
   it('reports whether the caret is in a code block or a list', async () => {
-    const { editor } = await start('```\ncode\n```\n- item')
-    const view = editor.view()!
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 2)))
+    const { editor } = await start('```\ncode\n```\n- item', 'document')
+    editor.editor()!.update(
+      () => {
+        const code = $getRoot().getChildren().find($isCodeNode)
+        code?.selectEnd()
+      },
+      { discrete: true },
+    )
     expect(editor.inCodeBlock()).toBe(true)
     expect(editor.inListItem()).toBe(false)
     caretToEnd(editor)
     expect(editor.inCodeBlock()).toBe(false)
     expect(editor.inListItem()).toBe(true)
+  })
+
+  describe('what is mounted, by host', () => {
+    it('a document has the table plugin and the composer has not: Tab moves to the next cell', async () => {
+      const table = '| a | b |\n| --- | --- |\n| c | d |'
+      const tabbed = async (mode: EditorEnterMode): Promise<string> => {
+        const { editor } = await start(table, mode)
+        const lexical = editor.editor()!
+        lexical.update(() => void $getRoot().selectStart(), { discrete: true })
+        // The key and the typing as the pins make them (`pin/lexical-driver.ts`).
+        await perform(lexical, { key: 'Tab' })
+        await perform(lexical, { type: 'x' })
+        const saved = editor.getMarkdown()
+        clearBody()
+        return saved
+      }
+      expect(await tabbed('document')).toBe('| a   | bx  |\n| --- | --- |\n| c   | d   |')
+      expect(await tabbed('chat')).not.toBe('| a   | bx  |\n| --- | --- |\n| c   | d   |')
+    })
+
+    it('a new value starts a document\'s undo history afresh', async () => {
+      const { fixture, host, editor } = await start('one', 'document')
+      caretToEnd(editor)
+      typeText(editor, ' more')
+      host.value.set('two')
+      await settle(fixture)
+      editor.dispatchCommand(UNDO_COMMAND, undefined)
+      commit(editor)
+      expect(editor.getMarkdown()).toBe('two')
+    })
+
+    it('the composer keeps its history across a new value, as React\'s does', async () => {
+      const { fixture, host, editor } = await start('one')
+      host.value.set('two')
+      await settle(fixture)
+      editor.dispatchCommand(UNDO_COMMAND, undefined)
+      commit(editor)
+      expect(editor.getMarkdown()).toBe('one')
+    })
+
+    it('undo takes back a run of typing', async () => {
+      const { editor } = await start('one', 'document')
+      caretToEnd(editor)
+      typeText(editor, ' more')
+      editor.dispatchCommand(UNDO_COMMAND, undefined)
+      commit(editor)
+      expect(editor.getMarkdown()).toBe('one')
+    })
+  })
+
+  describe('an empty document', () => {
+    const paragraphs = (editor: RichEditor): number => editor.editor()!.read('latest', () => $getRoot().getChildrenSize())
+
+    it('opens on one empty paragraph, as React\'s document editors do', async () => {
+      const { editor } = await start('', 'document')
+      expect(paragraphs(editor)).toBe(1)
+      expect(editor.getMarkdown()).toBe('')
+    })
+
+    it('Enter then a letter saves a blank line and the letter', async () => {
+      const { editor, editable } = await start('', 'document')
+      caretToEnd(editor)
+      await perform(editor.editor()!, { key: 'Enter' }, async (work) => void (await work()))
+      typeText(editor, 'x')
+      expect(editor.getMarkdown()).toBe('\nx')
+      expect(editable.isConnected).toBe(true)
+    })
+
+    it('a block button works on the empty document', async () => {
+      const { editor } = await start('', 'document')
+      caretToEnd(editor)
+      editor.dispatchCommand(INSERT_HEADING_COMMAND, 'h2')
+      commit(editor)
+      typeText(editor, 'x')
+      expect(editor.getMarkdown()).toBe('## x')
+    })
+
+    it('a value that becomes empty leaves one empty paragraph', async () => {
+      const { fixture, host, editor } = await start('- one\n- two', 'document')
+      host.value.set('')
+      await settle(fixture)
+      expect(paragraphs(editor)).toBe(1)
+      expect(editor.getMarkdown()).toBe('')
+
+      editor.setMarkdown('text')
+      editor.setMarkdown('')
+      expect(paragraphs(editor)).toBe(1)
+    })
+
+    it('the composer starts on, and clears to, an empty root, as React\'s does', async () => {
+      const { fixture, host, editor } = await start('', 'chat')
+      // `ComposerSyncPlugin`'s first sync clears the root too.
+      expect(paragraphs(editor)).toBe(0)
+      host.value.set('sent')
+      await settle(fixture)
+      host.value.set('')
+      await settle(fixture)
+      expect(paragraphs(editor)).toBe(0)
+    })
+  })
+
+  describe('a new document in the same editor', () => {
+    it('takes no selection, so it does not pull the focus in', async () => {
+      const { fixture, host, editor, editable } = await start('one', 'document')
+      caretToEnd(editor)
+      typeText(editor, ' more')
+      const elsewhere = document.createElement('input')
+      document.body.appendChild(elsewhere)
+      elsewhere.focus()
+
+      host.value.set('another document')
+      await settle(fixture)
+      commit(editor)
+
+      expect(editor.editor()!.read('latest', $getSelection)).toBeNull()
+      expect(document.activeElement).toBe(elsewhere)
+      expect(editable.contains(document.activeElement)).toBe(false)
+      expect(editor.getMarkdown()).toBe('another document')
+    })
+
+    it('forgets the list indentation the last document was written in', async () => {
+      const { fixture, host, editor } = await start('- a\n    - b', 'document')
+      expect(editor.getMarkdown()).toBe('- a\n    - b')
+      host.value.set('')
+      await settle(fixture)
+      caretToEnd(editor)
+      typeText(editor, 'x')
+      host.value.set('plain')
+      await settle(fixture)
+      expect(getListIndentUnit(editor.editor()!)).toBe(DEFAULT_LIST_INDENT_UNIT)
+    })
+
+    it('does not report the load as an edit', async () => {
+      const { fixture, host } = await start('one', 'document')
+      host.value.set('')
+      await settle(fixture)
+      host.value.set('two')
+      await settle(fixture)
+      expect(host.changes).toEqual([])
+    })
+  })
+
+  describe('once it is destroyed', () => {
+    it('still gives the Markdown it held, not the value it was first given', async () => {
+      const { fixture, editor } = await start('first draft', 'document')
+      caretToEnd(editor)
+      typeText(editor, ' and more')
+      fixture.destroy()
+      expect(editor.getMarkdown()).toBe('first draft and more')
+    })
+
+    it('the same for the composer', async () => {
+      const { fixture, editor } = await start('')
+      typeText(editor, 'unsent')
+      fixture.destroy()
+      expect(editor.getMarkdown()).toBe('unsent')
+    })
   })
 })

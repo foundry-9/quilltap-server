@@ -9,52 +9,5 @@
  * @module components/chat/lexical/typeahead/trigger-context
  */
 
-import { $getSelection, $isRangeSelection, $isTextNode, type TextNode } from 'lexical'
-
-import type { TriggerConfig } from '@/lib/char-insert/types'
-// The rule itself lives in `lib/editor/typeahead-context.ts`, which the Angular editor shares (5.0 port).
-import { openerGluedTo } from '@/lib/editor/typeahead-context'
-import { $isInCodeContext } from '../utils/code-context'
-
-/**
- * The text of the anchor node up to the cursor — the same slice Lexical's own
- * trigger machinery works from, so our offsets and its node-splitting agree.
- *
- * Returns null in every position a typing aid must stay out of. Must run inside
- * a read/update context.
- */
-export function $textBeforeCursor(): { node: TextNode; text: string } | null {
-  const selection = $getSelection()
-  if (!$isRangeSelection(selection) || !selection.isCollapsed()) return null
-  if ($isInCodeContext(selection)) return null
-
-  const anchor = selection.anchor
-  if (anchor.type !== 'text') return null
-
-  const node = anchor.getNode()
-  if (!$isTextNode(node) || !node.isSimpleText()) return null
-
-  return { node, text: node.getTextContent().slice(0, anchor.offset) }
-}
-
-/**
- * A trigger at offset 0 of the anchor node is only really at a word opening if
- * nothing is glued to it in the preceding inline run — `**bold**:smi` must not
- * open a menu. The rule itself comes from Tier B rather than being re-derived.
- *
- * Pass the profile's `TriggerConfig` when it has one, so a profile that loosens
- * the rule (`openerContext`, Unicode's `0\deg`) is held to the same rule across
- * a run boundary as within one. Without it the word-start rule applies.
- */
-export function $isGluedToPreviousRun(
-  node: TextNode,
-  start: number,
-  config?: TriggerConfig,
-): boolean {
-  if (start !== 0) return false
-
-  const previous = node.getPreviousSibling()
-  if (!previous) return false
-
-  return openerGluedTo(previous.getTextContent(), config)
-}
+// Moved to `lib/editor/lexical/trigger-context.ts`, which the Angular editor shares (5.0 port, A7).
+export { $isGluedToPreviousRun, $textBeforeCursor } from '@/lib/editor/lexical/trigger-context'

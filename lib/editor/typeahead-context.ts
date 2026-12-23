@@ -1,8 +1,7 @@
 /**
  * The typeaheads' "is the opener glued to what came before?" rule, apart from
  * any editor. Shared by React's `$isGluedToPreviousRun`
- * (`components/chat/lexical/typeahead/trigger-context.ts`) and the Angular
- * editor's caret context (`web/src/app/editor/typeahead/caret-context.ts`).
+ * (`lib/editor/lexical/trigger-context.ts`), which both apps' typeaheads call.
  *
  * @module lib/editor/typeahead-context
  */

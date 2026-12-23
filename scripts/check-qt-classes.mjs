@@ -132,8 +132,12 @@ const BARE = /(?<![\w:/-])(qt-[a-z0-9]+(?:--?[a-z0-9]+)*)(-?\$\{|-\*|-(?![a-z0-9
 /** `::highlight(qt-…)` names are defined by CSS too. */
 const HIGHLIGHT = /::highlight\((qt-[a-z0-9-]+)\)/g
 
-/** Roots whose markup rule 3 reads: the React UI and, until cutover, the Angular app beside it. */
-const MARKUP_ROOTS = ['app', 'components', 'web/src']
+/**
+ * Roots whose markup rule 3 reads: the React UI and, until cutover, the Angular
+ * app beside it, and the Lexical theme both mount (the class each node type
+ * gets), which moved out of `components/` for the port.
+ */
+const MARKUP_ROOTS = ['app', 'components', 'web/src', 'lib/editor/lexical/theme.ts']
 
 /** `--also <file>`: extra files read as markup, by absolute or working-directory path. */
 function alsoFiles() {
