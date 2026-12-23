@@ -139,6 +139,19 @@ In each phase's entry. The gate after C3 is `npm run lint`, `npx tsc`, `npm run 
 
 *The audit's results, the combined divergence list, and each phase as it lands.*
 
+**C1, the audit (2026-12-23, on `main` at a71dce784, 5.0.0-dev.529).** Run by the coordinator under the owner's hand-off; items 7 to 9 are the owner's and are still to do.
+
+1. **The census is clean.** `scripts/port-census.ts --all --check`: every owner clean, all 32 lanes merged. The combined divergence list is the 32 files `web/port/L*/divergences.md`; it has not been read by the owner. Its content is copied here at C3, before those files go.
+2. **Every file is accounted for.** `__tests__/unit/web-gates/` passes (the `lanes.json` completeness test among them); every `notPorted` entry has its reason. No spec is marked `notPortedYet`.
+3. **Every tab kind has a view.** All 26 kinds are in `web/src/app/workspace/views.ts`. On V4test each of the 20 that open without a payload was opened by address and drew its own view under its own title; a chat (`salon`) was opened and a turn streamed. None drew the not-ported pane.
+4. **Playwright.** The `react`, `angular` and both axe projects passed on pull request 848's last run (the last lane, head db8ebb04d). The run on `main` after the merge had not finished when this was written.
+5. **The theme contract.** `check-theme-hooks.ts --require-web-hooks` is on in `npm run lint`. It counts a class the Angular app takes from a shared helper under `lib/ui/` (the Call Board's pip, the Storyteller's card) as written. The specimen coverage tests pass (`__tests__/unit/components/theme-specimens/`, and `specimen-coverage.spec.ts` on the Angular specimens). Each bundled theme (Art Deco, Earl Grey, The Great Estate, Madman's Box, Rains) was put on in the Angular app on V4test and a chat with its sidebar looked at. **Not done:** the surface-by-surface comparison with React on the same instance; the axe projects and the lanes' own checks stand in for it.
+6. **The drift list is empty**: every row is marked carried, or as a same-code move with nothing to carry.
+7. **A real instance.** Not run: the owner's.
+8. **A saved layout.** Not run on a real instance. On V4test a layout of some twenty tabs saved by the Angular app opened again with the same tabs.
+9. **The shell.** Not run: the owner's.
+
+
 ## 10. Follow-ups after 5.0
 
 Each is filed as an enhancement issue when C6 is done, not before.

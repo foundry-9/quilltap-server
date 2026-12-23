@@ -6,6 +6,7 @@
 
 #### Features
 
+- The theme-hook check in `npm run lint` now fails when a catalogued hook is missing from the Angular app (5.0 cutover, the audit). A class the Angular app takes from a shared helper under `lib/ui/` counts as written.
 - The Salon in the Angular app (5.0 port, lane L3): a chat loads, streams and takes lines, with stop, regenerate, edit, delete, resend and re-attribute. The participant sidebar, Staff announcements, tool results and chat settings follow in lanes L4 to L7.
 - The Salon's participants and the room in the Angular app (5.0 port, lane L4): the chat sidebar and its folded strip, participant cards, turn order and the queue, Speak as, raised hands, pause and resume, Add Character, Create New NPC, In Their Own Words and the Green Room. This is the last lane; every surface of the React app now has its Angular counterpart.
 - Document Mode in the Angular app (5.0 port, lane L8): the document pane and tab, the picker, diagrams, and one formatting toolbar and Markdown field shared by every surface that edits Markdown.

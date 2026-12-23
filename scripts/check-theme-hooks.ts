@@ -13,9 +13,9 @@
  *     catalogue removed, or a literal variant value it does not list, written
  *     in an inline template or a `host` object (`web/scripts/lib/theme-hooks.ts`).
  *
- * It also reports, without failing, the catalogued hooks the Angular app does
- * not write yet. `--require-web-hooks` makes those fail: the parity audit (C1)
- * turns it on. `--web-root <dir>` reads that folder in place of `web/src/`.
+ * It also reports the catalogued hooks the Angular app does
+ * not write. `--require-web-hooks` makes those fail: the parity audit (C1)
+ * turned it on in `npm run lint`. `--web-root <dir>` reads that folder in place of `web/src/`.
  *
  * Installed themes are only warned about, when they load. Pass `--verbose`
  * to list every bundled-theme finding.
@@ -53,10 +53,13 @@ const failures = [...lintCatalogue(HOOK_CATALOGUE), ...lintMarkup(HOOK_CATALOGUE
 // ---- The Angular app -------------------------------------------------------
 const webFiles = webSourceFiles(root)
 failures.push(...lintAngularMarkup(HOOK_CATALOGUE, webFiles))
-const missingFromWeb = hooksMissingFromWeb(HOOK_CATALOGUE, webFiles)
+// A class the Angular app takes from a shared helper (`lib/ui/**/*.ts`, which both
+// UIs import: the Call Board's pip, the Storyteller's card) is written there, not in `web/src/`.
+const sharedWithWeb = markupFiles().filter((file) => file.path.startsWith('lib/ui/') && file.path.endsWith('.ts'))
+const missingFromWeb = hooksMissingFromWeb(HOOK_CATALOGUE, [...webFiles, ...sharedWithWeb])
 if (requireWebHooks) {
   for (const name of missingFromWeb) {
-    failures.push({ rule: 'markup', className: name, message: `catalogued hook \`${name}\` is not in the Angular markup (web/src/)` })
+    failures.push({ rule: 'markup', className: name, message: `catalogued hook \`${name}\` is not in the Angular markup (web/src/, or a helper under lib/ui/)` })
   }
 }
 
