@@ -18,14 +18,14 @@
 import { useCallback, useMemo, useState } from 'react'
 import type { AtlasEntryWithOrigin } from '@/lib/schemas/atlas.types'
 import { encodeAtlasContainer, type AtlasContainer } from '@/lib/atlas/container'
+import { ATLAS_PICKER_WORDING, filterAtlasEntries } from '@/lib/atlas/browse'
 import { folderCrumb } from '@/lib/atlas/folders'
 import { OWN_TIER } from '@/lib/folder-browser/view'
-import { compareTitles } from '@/lib/utils/title-sort'
 import { fetchAtlasLorebookExport, useAtlasFolders, useCardLorebook } from '@/lib/hooks/use-atlas'
 import { triggerDownload } from '@/lib/download-utils'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { apiErrorMessage } from '@/lib/query/fetcher'
-import { ItemFolderPickerDialog, type ItemFolderPickerWording } from '@/components/item-browser/ItemFolderPickerDialog'
+import { ItemFolderPickerDialog } from '@/components/item-browser/ItemFolderPickerDialog'
 import { FolderBrowserShell } from '@/components/item-browser/FolderBrowserShell'
 import { useFolderBrowserState, useItemFolderHandlers } from '@/components/item-browser/useFolderBrowserState'
 import type { AtlasListData } from './hooks/useAtlasListData'
@@ -43,21 +43,6 @@ export interface AtlasBrowserProps {
   scrollList?: boolean
 }
 
-const ATLAS_PICKER_WORDING: ItemFolderPickerWording = {
-  rootLabel: 'Atlas (top level)',
-  noun: 'entry',
-  rootPhrase: 'the front of the atlas',
-  rests: ['rests', 'rest'],
-  moveNote: 'Folders are for your browsing; who is told of an entry stays exactly as it was.',
-  copyNote: 'Each copy is a new entry of its own, under a fresh name.',
-  describeError: describeAtlasRefusal,
-}
-
-/** Every term an entry answers to, and how it looks, for the search box. */
-function haystackOf(entry: AtlasEntryWithOrigin): string {
-  return [entry.name, ...(entry.aliases ?? []), entry.graphicPrompt ?? ''].join(' ').toLowerCase()
-}
-
 export function AtlasBrowser({
   container,
   data,
@@ -73,12 +58,7 @@ export function AtlasBrowser({
   const { folders: tree } = useAtlasFolders(container)
   const tierOf = useCallback(() => OWN_TIER, [])
 
-  const filtered = useMemo(() => {
-    const term = search.trim().toLowerCase()
-    return entries
-      .filter((entry) => !term || haystackOf(entry).includes(term))
-      .sort((a, b) => compareTitles(a.name, b.name))
-  }, [entries, search])
+  const filtered = useMemo(() => filterAtlasEntries(entries, search), [entries, search])
 
   const state = useFolderBrowserState({
     containerKey: container ? encodeAtlasContainer(container) : '',

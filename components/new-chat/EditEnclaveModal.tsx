@@ -11,9 +11,12 @@ import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { AutonomousRoomCard } from './AutonomousRoomCard'
 import { toAutonomousSettingsHint } from './autonomous-settings-hint'
 import type { NewChatAutonomousState } from './types'
-
-const MS_PER_HOUR = 60 * 60 * 1000
-const MS_PER_MINUTE = 60 * 1000
+import {
+  EMPTY_ENCLAVE_SETTINGS,
+  enclaveSettingsRequest,
+  statusToFormState,
+  type RoomStatus,
+} from '@/lib/ui/new-chat/enclave-settings'
 
 interface EditEnclaveModalProps {
   isOpen: boolean
@@ -23,53 +26,6 @@ interface EditEnclaveModalProps {
   currentTitle: string
   /** Fired after a successful save with the (trimmed) new title. */
   onSaved?: (newTitle: string) => void
-}
-
-/** The room settings as they arrive from the autonomous-room status endpoint (milliseconds). */
-interface RoomStatus {
-  scheduleCron: string | null
-  scheduleFreshnessWindowMs: number | null
-  budgetMaxTurns: number | null
-  budgetMaxTokens: number | null
-  budgetMaxWallClockMs: number | null
-  budgetEstimatedSpendCapUSD: number | null
-  budgetExcludeCacheHits: number | null
-  runVisibility: 'owner_only' | 'household' | 'open' | null
-  runDestructiveToolsAllowed: number | null
-}
-
-const EMPTY_STATE: NewChatAutonomousState = {
-  enabled: true,
-  scheduleCron: '',
-  scheduleFreshnessHours: null,
-  budgetMaxTurns: null,
-  budgetMaxTokens: null,
-  budgetMaxWallClockMinutes: null,
-  budgetEstimatedSpendCapUSD: null,
-  runVisibility: null,
-  runDestructiveToolsAllowed: false,
-  budgetExcludeCacheHits: true,
-}
-
-/** Convert the status payload (ms) into the human-units form state the card edits. */
-function statusToFormState(s: RoomStatus): NewChatAutonomousState {
-  return {
-    enabled: true,
-    scheduleCron: s.scheduleCron ?? '',
-    scheduleFreshnessHours:
-      s.scheduleFreshnessWindowMs == null
-        ? null
-        : Math.round(s.scheduleFreshnessWindowMs / MS_PER_HOUR),
-    budgetMaxTurns: s.budgetMaxTurns ?? null,
-    budgetMaxTokens: s.budgetMaxTokens ?? null,
-    budgetMaxWallClockMinutes:
-      s.budgetMaxWallClockMs == null ? null : Math.round(s.budgetMaxWallClockMs / MS_PER_MINUTE),
-    budgetEstimatedSpendCapUSD: s.budgetEstimatedSpendCapUSD ?? null,
-    runVisibility: s.runVisibility ?? null,
-    runDestructiveToolsAllowed: s.runDestructiveToolsAllowed === 1,
-    // Default to excluding cache hits when the column is null/absent.
-    budgetExcludeCacheHits: (s.budgetExcludeCacheHits ?? 1) === 1,
-  }
 }
 
 /**
@@ -107,7 +63,7 @@ export function EditEnclaveModal({
   // The editable form is a draft of the server's settings (#302): a refetch of
   // a running room (its counters move every turn) must not overwrite edits in
   // progress. The title is re-seeded on each open, and so is the form.
-  const serverForm = statusQuery.data ? statusToFormState(statusQuery.data) : EMPTY_STATE
+  const serverForm = statusQuery.data ? statusToFormState(statusQuery.data) : EMPTY_ENCLAVE_SETTINGS
   const [auto, setAuto, autoDraft] = useDraft<NewChatAutonomousState>(serverForm)
   const [seenOpen, setSeenOpen] = useState(false)
   if (isOpen !== seenOpen) {
@@ -143,26 +99,7 @@ export function EditEnclaveModal({
       return
     }
 
-    // Convert the card's human units back to the milliseconds the API/DB speak.
-    // null clears a previously-set value; a number sets it.
-    const body = {
-      title: trimmedTitle,
-      scheduleCron: auto.scheduleCron.trim(),
-      scheduleFreshnessWindowMs:
-        auto.scheduleFreshnessHours != null && auto.scheduleFreshnessHours > 0
-          ? auto.scheduleFreshnessHours * MS_PER_HOUR
-          : null,
-      budgetMaxTurns: auto.budgetMaxTurns ?? null,
-      budgetMaxTokens: auto.budgetMaxTokens ?? null,
-      budgetMaxWallClockMs:
-        auto.budgetMaxWallClockMinutes != null && auto.budgetMaxWallClockMinutes > 0
-          ? auto.budgetMaxWallClockMinutes * MS_PER_MINUTE
-          : null,
-      budgetEstimatedSpendCapUSD: auto.budgetEstimatedSpendCapUSD ?? null,
-      runVisibility: auto.runVisibility,
-      runDestructiveToolsAllowed: auto.runDestructiveToolsAllowed,
-      budgetExcludeCacheHits: auto.budgetExcludeCacheHits,
-    }
+    const body = enclaveSettingsRequest(trimmedTitle, auto)
 
     try {
       await saveMutation.mutateAsync(body)

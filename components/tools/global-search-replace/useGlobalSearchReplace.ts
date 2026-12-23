@@ -19,13 +19,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ApiFetchError, apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
-import { queryKeys } from '@/lib/query/keys'
 import { showConfirmation } from '@/lib/alert'
-import {
-  REPLACE_TARGET_IDS,
-  countOfTarget,
-  type ReplaceTargetId,
-} from '@/lib/search-replace/targets'
+import { REPLACE_TARGET_IDS, type ReplaceTargetId } from '@/lib/search-replace/targets'
 import type {
   GlobalReplacePreview,
   GlobalReplaceProgressEvent,
@@ -36,81 +31,31 @@ import type {
 import type { GlobalReplaceStatus } from '@/lib/search-replace/run-lock'
 import { readReplaceProgress } from './progress-stream'
 import { clientUuid } from '@/lib/utils/client-uuid'
+// The page's framework-free half, shared with the Angular app (5.0 port, lane L32).
+import {
+  ALL_CHECKED,
+  ALREADY_RUNNING_NOTICE,
+  IDLE_PROGRESS,
+  PARTIAL_RUN_WARNING,
+  REATTACH_POLL_MS,
+  REWRITTEN_NAMESPACES,
+  summarizeChecked,
+  type RunProgress,
+} from '@/lib/ui/search-replace/global-replace'
 
-/** How often a re-attached page asks whether the run it is watching has ended. */
-export const REATTACH_POLL_MS = 2000
+export {
+  REATTACH_POLL_MS,
+  describeFound,
+  summarizeChecked,
+  type ReplaceSummary,
+  type RunProgress,
+} from '@/lib/ui/search-replace/global-replace'
 
 const STATUS_URL = '/api/v1/search-replace?action=global-status'
-
-/** The run finished while the page could not hear it: how the ledger reads. */
-const PARTIAL_RUN_WARNING = 'Some records may already have been rewritten; search again to see what remains.'
-
-/**
- * A replace refused with 409 because another was already running: nothing of
- * ours was written, so no partial-run warning. The page follows that run.
- */
-const ALREADY_RUNNING_NOTICE =
-  'Another replacement was already under way, so yours was not started and nothing of it was written. ' +
-  'The page now follows the one that is running; search again once it has finished.'
-
-export interface RunProgress {
-  targetId: ReplaceTargetId | null
-  label: string | null
-  /** 1-based position of the running class, and how many will run. */
-  index: number
-  total: number
-  done: number
-  of: number
-}
-
-const IDLE_PROGRESS: RunProgress = { targetId: null, label: null, index: 0, total: 0, done: 0, of: 0 }
-
-const ALL_CHECKED: ReadonlySet<ReplaceTargetId> = new Set(REPLACE_TARGET_IDS)
-
-/** Every cache that can be showing text a replace may have rewritten. */
-const REWRITTEN_NAMESPACES = [
-  queryKeys.chats.all,
-  queryKeys.characters.all,
-  queryKeys.memories.all,
-  queryKeys.projects.all,
-  queryKeys.groups.all,
-  queryKeys.mountPoints.all,
-  queryKeys.documents.all,
-  queryKeys.files.all,
-  queryKeys.scenarios.all,
-  queryKeys.wardrobe.all,
-  queryKeys.inventory.all,
-  queryKeys.atlas.all,
-  queryKeys.disguises.all,
-  queryKeys.mailbox.all,
-  queryKeys.home.all,
-  queryKeys.uiSearch.all,
-] as const
 
 interface PreviewVars {
   request: GlobalReplaceRequest
   signal: AbortSignal
-}
-
-/** What a replace will do, over the checked classes only. */
-export interface ReplaceSummary {
-  occurrences: number
-  records: number
-  classes: number
-}
-
-export function summarizeChecked(
-  preview: GlobalReplacePreview | null,
-  checked: ReadonlySet<ReplaceTargetId>,
-): ReplaceSummary {
-  const summary: ReplaceSummary = { occurrences: 0, records: 0, classes: 0 }
-  for (const target of preview?.targets ?? []) {
-    if (!checked.has(target.id) || target.records <= 0) continue
-    summary.occurrences += target.occurrences
-    summary.records += target.records
-    summary.classes += 1
-  }
-  return summary
 }
 
 export function useGlobalSearchReplace() {
@@ -483,10 +428,3 @@ export function useGlobalSearchReplace() {
 }
 
 export type GlobalSearchReplaceState = ReturnType<typeof useGlobalSearchReplace>
-
-/** "12 messages · 31 occurrences", or "Nothing found". */
-export function describeFound(id: ReplaceTargetId, found: TargetPreview): string {
-  if (found.records === 0) return 'Nothing found'
-  const occurrences = `${found.occurrences.toLocaleString('en-US')} ${found.occurrences === 1 ? 'occurrence' : 'occurrences'}`
-  return `${countOfTarget(id, found.records)} · ${occurrences}`
-}

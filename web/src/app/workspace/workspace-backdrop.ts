@@ -7,11 +7,13 @@ import {
   inject,
   signal,
   untracked,
+  type Provider,
   type Signal,
 } from '@angular/core';
 
 import { arbitrateBackdrop, type BackdropEntry } from '@/lib/workspace/backdrop';
 
+import { SUBSYSTEM_BACKDROP_REPORTER } from '../theme/subsystem-info';
 import { injectNarrowLayout } from '../ui/narrow-layout';
 import { WorkspaceTabRef } from './workspace-tab';
 import { WorkspaceService } from './workspace.service';
@@ -62,6 +64,18 @@ export function reportWorkspaceBackdrop(url: () => string | null | undefined, is
     });
     onCleanup(() => registry.clear(tabId));
   });
+}
+
+/**
+ * Every view's subsystem picture joins the workspace's one backdrop. Provided
+ * once, in `app.config.ts`; a view does not provide it again. A view calls the
+ * reporter where it may inject, so it reports for its own tab.
+ */
+export function provideSubsystemBackdropReporter(): Provider {
+  return {
+    provide: SUBSYSTEM_BACKDROP_REPORTER,
+    useValue: (url: Signal<string | null>) => reportWorkspaceBackdrop(url, () => false),
+  };
 }
 
 /**

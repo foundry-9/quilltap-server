@@ -8,28 +8,8 @@ import { queryKeys } from '@/lib/query/keys'
 import { Icon } from '@/components/ui/icon'
 import { errorSentence } from '@/lib/api/contract/errors'
 import { getErrorMessage } from '@/lib/error-utils'
-
-/**
- * Data directory info from the API
- */
-interface DataDirInfo {
-  path: string
-  source: 'environment' | 'platform-default'
-  sourceDescription: string
-  platform: 'docker' | 'linux' | 'darwin' | 'win32'
-  isDocker: boolean
-  canOpen: boolean
-}
-
-/**
- * Platform display names
- */
-const platformNames: Record<string, string> = {
-  docker: 'Docker',
-  linux: 'Linux',
-  darwin: 'macOS',
-  win32: 'Windows',
-}
+// Shared with the Angular app (5.0 port, lane L32).
+import { platformNames, type DataDirInfo } from '@/lib/ui/profile'
 
 /**
  * DataDirectorySection Component
