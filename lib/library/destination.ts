@@ -5,13 +5,11 @@
  * @module lib/library/destination
  */
 
+import type { DestinationMode } from '@/lib/folder-browser/destination'
 import { deriveMountCapabilities } from '@/lib/mount-index/capabilities'
 import { canLinkBetween, capabilitiesOf, type BrowserStore } from '@/lib/folder-browser/document-actions'
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types'
 import { compareTitles } from '@/lib/utils/title-sort'
-
-/** Move, copy, hard link, or save something new. */
-export type DestinationMode = 'move' | 'copy' | 'link' | 'save'
 
 export interface StoreSummary extends BrowserStore {
   name: string
