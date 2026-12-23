@@ -160,7 +160,7 @@ test("a character's diagram is drawn in its own hand", async ({ page, instance, 
   const drawn = diagram(page).first();
   await expect(drawn).toContainText('Branch');
   // The author's hand, sketched unless the character says otherwise; and no code block's frame is left around it.
-  await expect(page.locator('[data-diagram-style="handDrawn"]').first()).toBeVisible();
+  await expect(page.locator('.qt-diagram').first()).toHaveAttribute('data-diagram-style', 'handDrawn');
   await expect(button(page, 'Copy')).toHaveCount(0);
 });
 
@@ -170,8 +170,10 @@ test('a file the project already has is asked about, and both can be kept', asyn
   await instance.api(`/api/v1/chats/${id}`, { method: 'PUT', body: { chat: { projectId: json!.project.id } } });
   await page.goto(`/salon/${id}`);
   await expect(page.getByText(/^Hester Quill's turn/)).toBeVisible();
-  const attach = (text: string) =>
-    page.locator('.qt-chat-composer input[type="file"]').setInputFiles({ name: 'catalogue.txt', mimeType: 'text/plain', buffer: Buffer.from(text) });
+  const attach = async (text: string) => {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), button(page, 'Attach file').click()]);
+    await chooser.setFiles({ name: 'catalogue.txt', mimeType: 'text/plain', buffer: Buffer.from(text) });
+  };
   await attach('Pears.');
   await expect(button(page, 'Remove attachment catalogue.txt')).toBeVisible();
   await attach('Pears and plums.');
@@ -196,7 +198,7 @@ test('the composer’s toolbar writes in the source view, and what is written th
   await page.keyboard.type('Pears');
   await takeABreath(page);
   await button(page, 'Edit markdown source').click();
-  const text = page.locator('.qt-chat-composer textarea');
+  const text = page.getByRole('textbox', { name: 'Message (Markdown source)' });
   await expect(text).toHaveValue('Pears');
   await text.click();
   await page.keyboard.press('ControlOrMeta+a');
