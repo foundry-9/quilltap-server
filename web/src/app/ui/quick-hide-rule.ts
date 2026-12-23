@@ -8,8 +8,8 @@ import { QuickHideState } from '../data/quick-hide';
  * (`components/providers/quick-hide-provider.tsx`). A list asks it for every
  * row, inside a `computed`, so the answer follows the menu.
  *
- * It is `QuickHideState`'s rule (`data/quick-hide.ts`). Nothing is hidden until
- * the quick-hide lane (L7) provides that state at the root.
+ * It is `QuickHideState`'s rule (`data/quick-hide.ts`); where nobody provides
+ * that state (a spec), nothing is hidden.
  */
 export type HidesByTags = (tagIds?: ReadonlyArray<string | null | undefined>) => boolean;
 

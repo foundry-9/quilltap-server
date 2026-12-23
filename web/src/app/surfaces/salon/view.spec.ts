@@ -79,7 +79,7 @@ describe('the Salon', () => {
     expect(session.isAutonomousRoom()).toBe(true);
     const dialogs = fixture.debugElement.injector.get(SalonDialogs);
     void dialogs.open('disguise', { participantId: 'seat-percival' });
-    const dialog = () => document.querySelector('[data-testid="disguise-dialog"], [role="dialog"]');
+    const dialog = () => document.querySelector('[data-qt-modal]');
     await until(() => expect(dialog()?.textContent).toContain('A Change of Face'));
     expect(dialog()?.textContent).toContain('The autonomous room is running.');
     dialogs.close('disguise');

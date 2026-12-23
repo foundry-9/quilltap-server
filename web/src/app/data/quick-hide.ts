@@ -3,10 +3,9 @@
  * reading and switching half of React's `useQuickHide`
  * (`components/providers/quick-hide-provider.tsx`).
  *
- * This is a door, not the state itself: the provider is lane L7's, which
- * implements the class and provides it at the root. Until then nothing is
- * provided, a caller injects it with `{ optional: true }`, and nothing is
- * hidden.
+ * This is a door, not the state itself, which is `QuickHide`
+ * (`ui/quick-hide.ts`), provided by `app.config.ts`. A caller injects it with
+ * `{ optional: true }`; where nobody provides it (a spec), nothing is hidden.
  *
  * @example
  * private readonly quickHide = inject(QuickHideState, { optional: true });

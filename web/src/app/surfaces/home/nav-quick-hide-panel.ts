@@ -3,7 +3,6 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { QuickHideState } from '../../data/quick-hide';
 import { Icon } from '../../ui/icon';
 import { TagBadge } from '../../ui/tag-badge';
-import { notPortedSentence } from '../../workspace/doors';
 
 function itemClass(active: boolean): string {
   return `qt-navbar-dropdown-item ${active ? 'qt-navbar-dropdown-item-active' : ''}`;
@@ -14,8 +13,7 @@ function itemClass(active: boolean): string {
  * then the content filters. The port of `NavUserMenuQuickHideContent`
  * (`components/dashboard/nav-user-menu-quick-hide.tsx`).
  *
- * What is hidden is `QuickHideState`, which lane L7 provides; until it does,
- * the panel says it is not ported, as the shell did.
+ * What is hidden is `QuickHideState`.
  */
 @Component({
   selector: 'qt-nav-quick-hide-panel',
@@ -23,9 +21,7 @@ function itemClass(active: boolean): string {
   imports: [Icon, TagBadge],
   host: { class: 'contents' },
   template: `
-    @if (!state) {
-      <p class="qt-text-small qt-text-secondary">{{ notPorted }}</p>
-    } @else if (state.loading()) {
+    @if (state.loading()) {
       <div class="p-3 qt-text-small">Loading tags...</div>
     } @else {
       <div class="space-y-1">
@@ -74,7 +70,6 @@ function itemClass(active: boolean): string {
   `,
 })
 export class NavQuickHidePanel {
-  protected readonly state = inject(QuickHideState, { optional: true });
-  protected readonly notPorted = notPortedSentence('The Quick-hide panel');
+  protected readonly state = inject(QuickHideState);
   protected readonly itemClass = itemClass;
 }

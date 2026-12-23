@@ -11,13 +11,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
-import type { ChatSceneClose, HistoryFiling } from '@/lib/schemas/history.types'
+import type { ChatSceneClose } from '@/lib/schemas/history.types'
+import type { SceneCloseView } from '@/lib/ui/salon/scene-closes'
 
-/** A close as the divider shows it. */
-export interface SceneCloseView extends ChatSceneClose {
-  filings: Array<{ historyId: string; path: string | null; kind: HistoryFiling['kind']; itemCount: number }>
-  removable: boolean
-}
+export type { SceneCloseView } from '@/lib/ui/salon/scene-closes'
 
 export function useSceneCloses(chatId: string | null | undefined) {
   const queryClient = useQueryClient()

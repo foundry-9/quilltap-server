@@ -11,10 +11,10 @@ import { PLAYED, THIRD, VOICED, card, drawer, latch, line, makeCharacter, makeCh
 const KNOWN: readonly KnownFinding[] = [
   {
     state: /^(the cast|the drawer's (Chat|Visibility|Organize|Edit Content)|a raised hand|a choice of speaker|a line under review|a chat without a seat|an autonomous room|the Green Room)$/,
-    ui: 'both',
+    ui: 'react',
     rule: 'label-content-name-mismatch',
     target: /gap-1\\\.5.*aria-label="(Ada Thimble|Percival Quoin|Mabel Thrush|Beatrix Lamb)"/,
-    reason: "A character's link in the page toolbar shows an initial, which its accessible name does not hold, where the name has no room. The toolbar is the frame's; Angular keeps React's markup until both change.",
+    reason: "A character's link in the page toolbar shows an initial, which its accessible name does not hold, where the name has no room. Angular says the initial as well (web/port/L3/divergences.md).",
   },
   {
     state: 'a choice of speaker',

@@ -113,7 +113,10 @@ test('a raised hand is shown, and lowered', async ({ page, instance, provider })
   await page.getByRole('button', { name: 'Lower your hand', exact: true }).first().click();
   await expect(page.getByText('Hand raised — the next speaker will be asked to yield')).toBeHidden();
 
+  // The server has the hand before the line ends: one that comes after it is told that nobody is speaking.
+  const raised = page.waitForResponse((response) => new URL(response.url()).searchParams.get('action') === 'raise-hand' && response.request().postDataJSON().raised === true);
   await page.getByRole('button', { name: 'Raise your hand to interrupt' }).click();
+  await raised;
   held.release();
   await quiet(page);
   await expect(page.getByText('The room fell quiet before anyone was asked — the floor is yours')).toBeVisible();

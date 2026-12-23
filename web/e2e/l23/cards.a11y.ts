@@ -69,6 +69,8 @@ for (const [state, cards] of GROUPS) {
     for (const [id, title] of cards) {
       const card = await openCard(page, id, title);
       await expect(card.getByText(/(Loading|Consulting)\b.*(…|\.\.\.)/)).toHaveCount(0);
+      // Angular fetches the list of providers apart from its card.
+      if (id === 'web-search') await expect(card.getByRole('combobox', { name: 'Web search provider' })).toBeEnabled();
       await audit(page, ui, title, KNOWN);
     }
   });

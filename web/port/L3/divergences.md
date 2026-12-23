@@ -127,16 +127,11 @@ Each has a spec, named here.
 - **A picture is drawn in the frame every full-screen picture shares** (`qt-full-screen-image-viewer`), so one whose file is gone shows the "missing" card, and a download that fails says so. A character who is both the first in the chat and the operator's is offered one album button, not two of the same.
 - **A code block is coloured by the renderer's highlighter,** not Prism's theme, as in every other view of the port.
 - **The room's settings have one copy, the chat's own** (`room-controls.ts`). React keeps a second for each, which is how the two came apart in bug 123 and #262.
+- **A name shortened to its initials in the header is read out with them.** Nothing looks different. Both show "PQ" for want of room; React names the link "Percival Quoin", which does not hold what is shown (axe, `label-content-name-mismatch`), and Angular "PQ, Percival Quoin". `web/e2e/l5/staff.a11y.ts`, "the board", and `web/e2e/l6/tools.a11y.ts` audit it.
 
-## Until the other lanes land
+## What other lanes draw here
 
-`salon-places.ts` names every slot and dialog, its lane and its inputs; a lane adds its component to `salon-pieces.ts`. What a person sees meanwhile:
-
-- **Staff announcements are drawn in full, in the column** (L5: the folded chips, the bar at the head of an open one, and the Call Board beside the lines). None is hidden. The two flows of `web/e2e/l9/` that start from a folded announcement are declared `notPortedYet` on L5.
-- **A tool's result, and what a tool is doing, is a sentence that says it is not ported** (L6). So is a turn carried by the Courier (L5).
-- **The sidebar, the Green Room, the portrait beside the composer, the speaker selector and the raised hand's chip** are empty (L4). Skip says it is not ported. A chat where the operator plays nobody has no composer, and L4's notice will stand in its place.
-- **A paused chat cannot be resumed in Angular (L4).** Stop pauses any chat with more than one character in it, and one played and one voiced counts as two. After that a line is recorded and nobody answers, and the only Resume, in React as here, is in the sidebar, which is L4's. Until L4 fills the `sidebar` slot, the notices about a quiet room say that what resumes it is not ported, and name no control that is not there; with the slot filled they are React's words again (`turn-streams.spec.ts`, "sends nobody to a control that is not there yet"). `RoomControls.togglePause` is ready for the button. In the meantime, the React app opened on the same instance resumes the chat.
-- **Built, and mounted by L4's sidebar and participant cards.** React opens these nowhere else, so none can be reached in Angular yet. The scenario control is `qt-chat-scenario-control` with `[enabled]` (`chat-scenario-control.ts`). A Change of Face opens with `SalonDialogs.open('disguise', { participantId })`. The Wardrobe and the Inventory of a seat open with `RoomControls.openWardrobe` and `openInventory`. A seat's subprompts (`qt-subprompt-picker`, L11) are saved with `RoomControls.setSubprompts`. The names and faces in force are `SalonSession.disguises`, also provided as `DISGUISE_OVERLAY`.
+`salon-places.ts` names every slot and dialog, its lane and its inputs; a lane adds its component to `salon-pieces.ts`. All are filled. L4's sidebar and participant cards mount the scenario control (`chat-scenario-control.ts`), and open A Change of Face, a seat's Wardrobe and Inventory, and its subprompts through `SalonDialogs` and `RoomControls`.
 
 ## Found on both UIs, and kept
 

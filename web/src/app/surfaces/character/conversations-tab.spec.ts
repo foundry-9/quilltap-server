@@ -1,5 +1,9 @@
+import { TestBed } from '@angular/core/testing';
+
+import { QuickHideState } from '../../data/quick-hide';
 import { clearBody, settle } from '../../testing/dom';
 import type { RouteAnswer } from '../../testing/query-harness';
+import { QuickHide } from '../../ui/quick-hide';
 import { button, buttons, dialog, mountAurora, text, type } from '../aurora/spec-harness';
 import { ConversationsTab } from './conversations-tab';
 import { DETAIL, refusal, writes } from './spec-harness';
@@ -74,6 +78,19 @@ describe('qt-character-conversations-tab', () => {
     button('Delete chat', dialog()!).click();
     await bed.until(() => expect(titles()).toHaveLength(10));
     expect(writes(bed).map(({ asked }) => asked)).toEqual(['DELETE /api/v1/chats/t10']);
+  });
+
+  it('leaves out a chat quick-hide hides, by its state as well as its tags', async () => {
+    const routes = { [pageUrl(0)]: { chats: [{ ...chat(1), conciergeState: 'unmoderated' }, chat(2)], total: 2 } };
+    const bed = await mountAurora(ConversationsTab, {
+      routes,
+      inputs: { characterId: 'c1', characterName: 'Ada' },
+      providers: [{ provide: QuickHideState, useExisting: QuickHide }],
+    });
+    await bed.until(() => expect(titles()).toEqual(['Tea 1', 'Tea 2']));
+    TestBed.inject(QuickHide).toggleHideDangerousChats();
+    await bed.until(() => expect(titles()).toEqual(['Tea 2']));
+    localStorage.clear();
   });
 
   it('asks for one chat, or all, to be transcribed again', async () => {

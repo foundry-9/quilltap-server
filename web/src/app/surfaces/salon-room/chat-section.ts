@@ -8,7 +8,6 @@ import {
   describeConciergeState,
 } from '@/lib/services/dangerous-content/concierge-state-presentation';
 import { inheritOptionLabel, inheritedNote, onOffText } from '@/lib/ui/salon/inherited-setting-label';
-import { isProvisionalMessage } from '@/lib/ui/salon/transcript-reconcile';
 
 import { injectPatchChat } from '../../data/patch-chat';
 import { injectApiKeys, injectImageProfiles, injectRoleplayTemplates } from '../../data/profiles';
@@ -19,6 +18,7 @@ import { ChatScenarioControl } from '../salon/chat-scenario-control';
 import { RoomControls } from '../salon/room-controls';
 import { SalonDialogs } from '../salon/salon-dialogs';
 import { SalonSession } from '../salon/salon-session';
+import { SceneCloses } from '../salon-keeping/scene-closes';
 import { ConciergeOffDutyHint } from '../salon-staff/concierge-mark';
 
 interface TemplateRow {
@@ -157,8 +157,8 @@ const CONCIERGE_SAID: Record<ConciergeState, string> = {
       <qt-icon name="wrench" class="w-4 h-4" />
       <span>Run Tool…</span>
     </button>
-    @if (scenesClose()) {
-      <button type="button" class="qt-tool-palette-button" title="Close the scene through the latest message" (click)="closeScene()">
+    @if (sceneCloses.offered()) {
+      <button type="button" class="qt-tool-palette-button" title="Close the scene through the latest message" (click)="sceneCloses.closeThroughLast()">
         <qt-icon name="book" class="w-4 h-4" />
         <span>Close Scene…</span>
       </button>
@@ -175,6 +175,7 @@ export class ChatSection {
   protected readonly session = inject(SalonSession);
   protected readonly controls = inject(RoomControls);
   protected readonly dialogs = inject(SalonDialogs);
+  protected readonly sceneCloses = inject(SceneCloses);
   private readonly toasts = inject(ToastService);
   protected readonly chat = this.session.chat;
   protected readonly chatRow = injectPatchChat(() => this.session.chatId(), {
@@ -287,18 +288,5 @@ export class ChatSection {
     } finally {
       this.portraitsSaving.set(false);
     }
-  }
-
-  // --- closing a scene -------------------------------------------------------------------------
-
-  protected readonly scenesClose = computed(() => {
-    const type = this.chat()?.chatType ?? 'salon';
-    return type === 'salon' || type === 'autonomous';
-  });
-
-  protected closeScene(): void {
-    const last = this.session.messages().filter((message) => message.role !== 'TOOL' && !isProvisionalMessage(message)).at(-1);
-    if (last) void this.dialogs.open('scene-close', { throughMessageId: last.id });
-    else this.toasts.error('There is nothing in this chat to close yet.');
   }
 }

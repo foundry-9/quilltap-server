@@ -106,6 +106,9 @@ async function watchContext(context: BrowserContext, instance: Instance, notes: 
       return route.abort('blockedbyclient');
     },
   );
+  // A spec that waits for a file chooser and then asks for one can lose the race: Playwright takes the chooser over only
+  // once it is listening, and until then a headless browser cancels it at once. So it listens from the start.
+  context.on('page', (page) => page.on('filechooser', () => {}));
   context.on('console', (message) => {
     if (message.type() === 'error' || message.type() === 'warning') notes.push(`console ${message.type()}: ${message.text()}`);
   });

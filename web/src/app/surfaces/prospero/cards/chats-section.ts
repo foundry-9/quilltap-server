@@ -22,7 +22,7 @@ import type { ProjectChats } from '../project-chats-data';
  * (`app/prospero/[id]/components/ChatsSection.tsx`).
  *
  * The cards stand in two columns on a wide screen while the wide layout is on.
- * Nothing is hidden until lane L7 provides `QuickHideState`.
+ * Quick-hide leaves out what `QuickHideState` hides.
  */
 @Component({
   selector: 'qt-project-chats-section',

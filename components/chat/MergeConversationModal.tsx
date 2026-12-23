@@ -33,6 +33,7 @@ import { disguisesAsBefore, useDisguiseLedger } from '@/lib/hooks/use-disguise-l
 import type { DisguiseSelectionMode } from '@/lib/schemas/disguise.types'
 import type { OutfitSelection, PreviousOutfitSummary } from '@/components/wardrobe'
 import { chatActivityAt } from '@/lib/chat/chat-activity'
+import { mergeCandidates, presentCharacters } from '@/lib/ui/salon/merge-conversation'
 import type { ChatListResponse, ChatListRow } from '@/lib/api/contract/responses/chats'
 
 interface OutfitSummaryResponse {
@@ -48,19 +49,6 @@ interface MergeConversationModalProps {
   existingCharacterIds: string[]
   /** Refresh the current chat after a successful merge. */
   onMerged: () => void | Promise<void>
-}
-
-function presentCharacters(chat: ChatListRow): { id: string; name: string }[] {
-  const seen = new Set<string>()
-  const out: { id: string; name: string }[] = []
-  for (const p of chat.participants) {
-    if (p.type !== 'CHARACTER' || !p.character) continue
-    if (p.status === 'removed') continue
-    if (seen.has(p.character.id)) continue
-    seen.add(p.character.id)
-    out.push({ id: p.character.id, name: p.character.name })
-  }
-  return out
 }
 
 export function MergeConversationModal({
@@ -105,18 +93,10 @@ export function MergeConversationModal({
 
   // Recent conversations the operator can merge in: not this chat, not an
   // autonomous room, and (already) sorted newest-first by the list endpoint.
-  const candidateChats = useMemo(() => {
-    const rows = chatsData?.chats ?? []
-    const filtered = rows.filter(
-      (c) => c.id !== targetChatId && c.chatType !== 'autonomous',
-    )
-    if (!search.trim()) return filtered
-    const needle = search.trim().toLowerCase()
-    return filtered.filter((c) => {
-      if (c.title.toLowerCase().includes(needle)) return true
-      return presentCharacters(c).some((ch) => ch.name.toLowerCase().includes(needle))
-    })
-  }, [chatsData, targetChatId, search])
+  const candidateChats = useMemo(
+    () => mergeCandidates(chatsData?.chats ?? [], targetChatId, search),
+    [chatsData, targetChatId, search],
+  )
 
   // Incoming characters = source's present characters not already in this chat.
   const incomingCharacters = useMemo(() => {

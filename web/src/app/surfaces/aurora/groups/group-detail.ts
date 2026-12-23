@@ -17,6 +17,7 @@ import { GlyphEditor, type GlyphEditorChange } from '../../../ui/glyph-editor';
 import { Icon } from '../../../ui/icon';
 import { MarkdownField } from '../../../ui/markdown-field';
 import { PromptFieldLabel } from '../../../ui/prompt-field-label';
+import { HistoryCard } from '../../salon-keeping/history-card';
 import { StateEditor } from '../../salon-tools/state-editor';
 import { injectGroupDetail } from './group-detail-data';
 import { GroupLinkedStoresCard } from './group-linked-stores-card';
@@ -32,14 +33,11 @@ let nextGroupDetailId = 0;
  * (`app/aurora/groups/[id]/GroupDetailView.tsx`), drawn in place in the Aurora
  * tab. The parent makes a new one for each group, so no draft is carried from
  * one to the next.
- *
- * One piece of the page is another lane's and is not drawn yet
- * (`web/port/L10/divergences.md`): the History card (L7).
  */
 @Component({
   selector: 'qt-group-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [GlyphEditor, GroupLinkedStoresCard, GroupMembersCard, GroupScenariosCard, Icon, MarkdownField, PromptFieldLabel, StateEditor],
+  imports: [GlyphEditor, GroupLinkedStoresCard, GroupMembersCard, GroupScenariosCard, HistoryCard, Icon, MarkdownField, PromptFieldLabel, StateEditor],
   host: { class: 'contents' },
   template: `
     @if (detail.loading()) {
@@ -177,6 +175,15 @@ let nextGroupDetailId = 0;
           />
           <!-- The margin is its own: the card above has no box to carry the gap. -->
           <qt-group-scenarios-card class="mt-6" [groupId]="groupId()" [(expanded)]="scenariosExpanded" />
+          <div>
+            <qt-history-card
+              ownerKind="group"
+              [ownerId]="groupId()"
+              [ownerName]="detail.group()?.name ?? ''"
+              [expanded]="historyExpanded()"
+              (toggled)="historyExpanded.set(!historyExpanded())"
+            />
+          </div>
         </div>
       </div>
       @if (editingState()) {
@@ -199,6 +206,7 @@ export class GroupDetail {
   protected readonly membersExpanded = signal(false);
   protected readonly storesExpanded = signal(false);
   protected readonly scenariosExpanded = signal(false);
+  protected readonly historyExpanded = signal(false);
 
   protected readonly failure = computed(() => this.detail.error() ?? (this.detail.group() ? null : 'Group not found'));
 

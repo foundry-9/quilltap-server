@@ -121,6 +121,29 @@ describe('qtDialogFocus', () => {
     expect(document.activeElement).toBe(box());
   });
 
+  it('hands an editor back its caret as well as its focus', async () => {
+    const { fixture } = mount(Dialog);
+    fixture.componentInstance.mounted.set(false);
+    await settle(fixture);
+    const editor = document.createElement('div');
+    editor.setAttribute('contenteditable', 'true');
+    editor.tabIndex = 0;
+    editor.textContent = 'Dear sir,';
+    document.body.append(editor);
+    editor.focus();
+    document.getSelection()!.setBaseAndExtent(editor.firstChild!, 5, editor.firstChild!, 9);
+    fixture.componentInstance.mounted.set(true);
+    await settle(fixture);
+    await nextFrame();
+    // A press on one of the dialog's buttons takes the selection with it.
+    document.getSelection()!.removeAllRanges();
+    fixture.componentInstance.mounted.set(false);
+    await settle(fixture);
+    expect(document.activeElement).toBe(editor);
+    expect(document.getSelection()!.toString()).toBe('sir,');
+    editor.remove();
+  });
+
   it('hands focus back to the opener when the dialog is destroyed', async () => {
     const { fixture } = mount(Dialog);
     fixture.componentInstance.mounted.set(false);

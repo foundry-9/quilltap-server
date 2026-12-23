@@ -12,6 +12,8 @@
 - Help in the Angular app (5.0 port, lane L31): the help dialog with its Guide and Ask tabs, the topic reader and help chats. Every help button on a page title, settings card or refused theme now opens its topic.
 - The Salon's announcements and the Staff in the Angular app (5.0 port, lane L5): the Call Board, announcement chips, the Courier, the Concierge's mark and retries, Inform, whispers, Insert Announcement, Compose Mail, the Storyteller board and held rolls.
 - The Salon's tools and agent runs in the Angular app (5.0 port, lane L6): tool calls and results in a chat, Run Tool, custom tools, dice, tool settings, the state editor and the agent-run log.
+- The Salon's settings, history and housekeeping in the Angular app (5.0 port, lane L7): the chat gallery, scene closing, search and replace within a chat, memory upkeep with its rehearsal, the copy-chat-ID button and quick-hide.
+- Fixed in the Angular app: a settings card that loads part of itself late put a field on the page a moment before its label could name it.
 - Pascal's Workbench in the Angular app (5.0 port, lane L27): the tool library, the builder form, condition chips, the proving bench, and saving, renaming and conflicts.
 - The Brahma Console in the Angular app (5.0 port, lane L26): the Console tab and its floating dialog, past conversations, SQL cards, attachments, and the Writing Assistant with saving to a document store.
 

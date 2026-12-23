@@ -8,7 +8,8 @@ import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { writeErrorText } from '@/components/tools/hooks/api-error-text'
 import { MEMORY_CAP_BOUNDS } from '@/lib/memory/settings-defaults'
-import { MAINTENANCE_PHASES, type MaintenancePhase, type MaintenanceReport } from '@/lib/memory/maintenance/types'
+import type { MaintenancePhase, MaintenanceReport } from '@/lib/memory/maintenance/types'
+import { PHASE_HINTS, PICKABLE_PHASES } from '@/lib/ui/memory/maintenance-run'
 import { MaintenanceReportView, MaintenanceReportsTable, PHASE_LABELS } from './maintenance-report'
 
 /**
@@ -21,16 +22,6 @@ import { MaintenanceReportView, MaintenanceReportsTable, PHASE_LABELS } from './
 const MAINTAIN_URL = '/api/v1/memories?action=maintain'
 const CHARACTER_MEMORY_COUNTS_URL = '/api/v1/memories?action=character-memory-counts'
 const ALL = '__all__'
-
-/** The phases a person picks; the mirror follows consolidation on its own. */
-const PICKABLE_PHASES = MAINTENANCE_PHASES.filter((p): p is Exclude<MaintenancePhase, 'mirror'> => p !== 'mirror')
-
-const PHASE_HINTS: Record<Exclude<MaintenancePhase, 'mirror'>, string> = {
-  'fold-near-duplicates': 'Fold notes that say the same thing about the same occasion into the sturdiest of them. No model is consulted.',
-  consolidate: 'Ask a model to fold clusters of related notes into digests; the originals go to the archive. Costs model calls.',
-  demote: 'Send the least protected notes to the archive while a character holds more than the cap.',
-  retire: 'Let go of superseded archive notes older than the retention window (when one is set).',
-}
 
 interface CharacterRow {
   id: string

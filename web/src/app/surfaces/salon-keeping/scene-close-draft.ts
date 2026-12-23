@@ -1,0 +1,289 @@
+import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
+
+import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
+import {
+  sceneRecordItems,
+  type DraftSlice,
+  type EditableItem,
+  type StandingProposal,
+} from '@/lib/ui/salon/scene-closes';
+
+import { DialogService } from '../../ui/dialog.service';
+import { ToastService } from '../../ui/toast.service';
+import { injectRefreshCloses } from './scene-closes';
+
+export type CloseStep = 'items' | 'standing' | 'confirm';
+
+let itemSeq = 0;
+const nextKey = () => `item-${++itemSeq}`;
+
+/** An item with something written in it, but not both its lead and its text. It is not filed. */
+const isHalfWritten = ({ lead, text, worldChangeOn, worldChange }: EditableItem) =>
+  !(lead.trim() && text.trim()) && !!(lead.trim() || text.trim() || (worldChangeOn && worldChange?.trim()));
+
+/**
+ * A stretch of a chat being closed by hand: what the record-keeper drafts of
+ * it, slice by slice, what the operator makes of that, and the close itself.
+ * The state of React's `SceneCloseDialog`; the dialog provides one for each
+ * opening, so a run left behind has nowhere to write.
+ *
+ * Three things React loses are kept (`web/port/L7/divergences.md`): an item
+ * half written is asked about before it is left out, standing facts edited
+ * here survive a step back, and a world change taken back takes its standing
+ * facts with it.
+ */
+@Injectable()
+export class SceneCloseDraft {
+  private readonly toasts = inject(ToastService);
+  private readonly dialogs = inject(DialogService);
+  private readonly refresh = injectRefreshCloses();
+  private readonly abort = new AbortController();
+
+  private chatId = '';
+  private throughMessageId = '';
+  private done: () => void = () => {};
+
+  readonly step = signal<CloseStep>('items');
+  readonly title = signal('');
+  readonly items = signal<readonly EditableItem[]>([]);
+  readonly characters = signal<DraftSlice['characters']>([]);
+  readonly scopes = signal<DraftSlice['scopes']>([]);
+  readonly sweptLeads = signal<readonly string[]>([]);
+  private readonly stretchWitnessIds = signal<readonly string[]>([]);
+
+  readonly drafting = signal(false);
+  readonly slicesRemaining = signal(0);
+  readonly draftError = signal<string | null>(null);
+  private stopAsked = false;
+  /** Where a failed draft left off, so Try again picks up there. */
+  private resumeAfter: string | null = null;
+  /** The line the close runs through: the chosen one, or the last drafted when stopped. */
+  readonly closeThrough = signal('');
+  readonly stoppedShort = computed(() => this.closeThrough() !== this.throughMessageId);
+
+  readonly proposals = signal<readonly StandingProposal[]>([]);
+  /** The items the proposals were drawn from, as they were sent. */
+  private proposedFor = '';
+  readonly proposing = signal(false);
+  readonly busy = signal(false);
+
+  readonly dirty = computed(() => this.items().length > 0 || this.title().length > 0);
+  private readonly scopeByKey = computed(() => new Map(this.scopes().map((scope) => [scope.key, scope])));
+  readonly needsStanding = computed(() =>
+    this.items().some((item) => item.worldChangeOn && item.worldChange?.trim() && item.scopeKeys.length > 0),
+  );
+  /** What will be filed, and where. */
+  readonly summary = computed(() => {
+    const filed = this.items().filter((item) => item.lead.trim() && item.text.trim());
+    const wider = new Map<string, number>();
+    for (const item of filed) for (const key of item.scopeKeys) wider.set(key, (wider.get(key) ?? 0) + 1);
+    return {
+      count: filed.length,
+      wider: [...wider].map(([key, count]) => {
+        const scope = this.scopeByKey().get(key);
+        return { key, count, label: scope?.label ?? key, startsHistory: !scope?.hasHistory };
+      }),
+    };
+  });
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => this.abort.abort());
+  }
+
+  /** Called once by the dialog; `done` closes it. */
+  begin(chatId: string, throughMessageId: string, done: () => void): void {
+    this.chatId = chatId;
+    this.throughMessageId = throughMessageId;
+    this.done = done;
+    void this.draft(null);
+  }
+
+  private post<T>(action: string, body: unknown, signal?: AbortSignal): Promise<T> {
+    return apiFetch<T>(`/api/v1/chats/${this.chatId}?action=${action}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      ...(signal ? { signal } : {}),
+    });
+  }
+
+  private async draft(from: string | null): Promise<void> {
+    this.stopAsked = false;
+    this.drafting.set(true);
+    this.draftError.set(null);
+    this.closeThrough.set(this.throughMessageId);
+    let after = from;
+    try {
+      for (;;) {
+        const slice = await this.post<DraftSlice>(
+          'scene-close-draft',
+          { throughMessageId: this.throughMessageId, afterMessageId: after },
+          this.abort.signal,
+        );
+        if (this.abort.signal.aborted) return;
+        this.take(slice);
+        if (!slice.nextAfterMessageId) break;
+        after = slice.nextAfterMessageId;
+        if (this.stopAsked) {
+          this.closeThrough.set(after);
+          this.toasts.info('Drafting stopped. The close will run through the last part drafted.');
+          break;
+        }
+      }
+    } catch (err) {
+      if (this.abort.signal.aborted) return;
+      this.draftError.set(apiErrorMessage(err, 'The draft could not be made'));
+      this.resumeAfter = after;
+      if (after) this.closeThrough.set(after);
+    } finally {
+      this.drafting.set(false);
+    }
+  }
+
+  private take(slice: DraftSlice): void {
+    this.characters.set(slice.characters);
+    this.scopes.set(slice.scopes);
+    this.stretchWitnessIds.set(slice.stretchWitnessIds);
+    this.sweptLeads.set(slice.sweptLeads);
+    this.title.update((title) => title || slice.title);
+    this.items.update((items) => items.concat(slice.items.map((item) => ({ ...item, key: nextKey(), scopeKeys: [] }))));
+    this.slicesRemaining.set(slice.slicesRemaining);
+  }
+
+  /** Keep what is drafted once the part being read comes back. */
+  stop(): void {
+    this.stopAsked = true;
+  }
+
+  tryAgain(): void {
+    void this.draft(this.resumeAfter);
+  }
+
+  update(key: string, patch: Partial<EditableItem>): void {
+    this.items.update((items) => items.map((item) => (item.key === key ? { ...item, ...patch } : item)));
+  }
+
+  toggle(item: EditableItem, field: 'witnessCharacterIds' | 'scopeKeys', value: string): void {
+    const list = item[field];
+    this.update(item.key, { [field]: list.includes(value) ? list.filter((one) => one !== value) : [...list, value] });
+  }
+
+  setWorldChange(item: EditableItem, on: boolean): void {
+    this.update(item.key, { worldChangeOn: on, worldChange: item.worldChange ?? '' });
+  }
+
+  remove(key: string): void {
+    this.items.update((items) => items.filter((item) => item.key !== key));
+  }
+
+  addItem(): void {
+    const item: EditableItem = {
+      key: nextKey(),
+      lead: '',
+      text: '',
+      timePhrase: null,
+      firstMessageId: null,
+      lastMessageId: null,
+      witnessCharacterIds: [...this.stretchWitnessIds()],
+      suggestedScopes: [],
+      worldChange: null,
+      worldChangeOn: false,
+      fromEstablishedFact: false,
+      scopeKeys: [],
+    };
+    this.items.update((items) => [...items, item]);
+  }
+
+  private records() {
+    return sceneRecordItems(this.items(), this.scopeByKey());
+  }
+
+  /** On from the items: to the standing facts where a world change goes wider, else to the last look. */
+  async next(): Promise<void> {
+    const half = this.items().filter(isHalfWritten).length;
+    if (half > 0) {
+      const goOn = await this.dialogs.confirm({
+        body:
+          half === 1
+            ? 'One item wants for its lead or its text, and will not be filed as it stands. Go on without it?'
+            : `${half} items want for a lead or a text, and will not be filed as they stand. Go on without them?`,
+        confirmLabel: half === 1 ? 'Go on without it' : 'Go on without them',
+        cancelLabel: 'Keep editing',
+      });
+      if (!goOn) return;
+    }
+    if (this.needsStanding()) {
+      await this.toStanding();
+      return;
+    }
+    // A world change taken back leaves no standing facts to amend.
+    this.proposals.set([]);
+    this.proposedFor = '';
+    this.step.set('confirm');
+  }
+
+  private async toStanding(): Promise<void> {
+    this.step.set('standing');
+    const items = this.records();
+    const drawnFrom = JSON.stringify(items);
+    // Come back to with the same items, the proposals stand, and any edit made to them.
+    if (drawnFrom === this.proposedFor) return;
+    this.proposals.set([]);
+    this.proposing.set(true);
+    try {
+      const { proposals } = await this.post<{ proposals: StandingProposal[] }>('scene-close-standing', { items });
+      this.proposals.set(proposals);
+      this.proposedFor = drawnFrom;
+    } catch (err) {
+      this.toasts.error(apiErrorMessage(err, 'The standing facts could not be proposed'));
+    } finally {
+      this.proposing.set(false);
+    }
+  }
+
+  editProposal(index: number, proposed: string): void {
+    this.proposals.update((all) => all.map((one, i) => (i === index ? { ...one, proposed } : one)));
+  }
+
+  async confirm(): Promise<void> {
+    this.busy.set(true);
+    try {
+      const result = await this.post<{ memoryNote: string | null; standingConflicts: string[] }>('scene-close', {
+        throughMessageId: this.closeThrough(),
+        title: this.title().trim(),
+        items: this.records(),
+        standing: this.proposals().map((p) => ({ scope: p.scope, text: p.proposed, baseMtime: p.baseMtime })),
+      });
+      this.refresh();
+      this.toasts.success('The scene is closed and the ledger squared.');
+      if (result.memoryNote) this.toasts.info(result.memoryNote);
+      if (result.standingConflicts.length > 0) {
+        this.toasts.error('Some standing facts changed meanwhile and were not written; review them on the history card.');
+      }
+      this.done();
+    } catch (err) {
+      this.toasts.error(apiErrorMessage(err, 'The scene could not be closed'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  async dismiss(): Promise<void> {
+    this.busy.set(true);
+    try {
+      await this.post('scene-close', {
+        throughMessageId: this.closeThrough(),
+        title: this.title().trim(),
+        dismiss: true,
+        items: [],
+      });
+      this.refresh();
+      this.toasts.success('The stretch is dismissed; nothing from it will be filed.');
+      this.done();
+    } catch (err) {
+      this.toasts.error(apiErrorMessage(err, 'The stretch could not be dismissed'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+}

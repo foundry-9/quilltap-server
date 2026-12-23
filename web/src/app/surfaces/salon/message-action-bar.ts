@@ -16,7 +16,7 @@ import { SalonPictures } from './salon-pictures';
 /**
  * The icons at the foot of a message, with its time and its tokens. Inert
  * while the line is being re-rolled. The scene-close and LLM-log buttons are
- * L7's, and are drawn here when that lane provides what they act on.
+ * L7's (`salon-keeping/line-actions.ts`).
  */
 @Component({
   selector: 'qt-message-action-bar',

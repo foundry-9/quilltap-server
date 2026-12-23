@@ -1,6 +1,6 @@
 /** What the character page draws and opens that other lanes port. A declaration that something is not ported goes when its lane lands. */
 
-import { expect, notPortedYet, test } from '../support/harness';
+import { expect, test } from '../support/harness';
 import { card, makeCharacter, openPage, read, section } from './arrange';
 
 test.describe('the kind of character', () => {
@@ -23,7 +23,6 @@ test.describe('the AI Wizard', () => {
 });
 
 test.describe('the memories', () => {
-  notPortedYet('L7', "the Commonplace Book's list, in the character page's History");
   test('are listed in History', async ({ page, instance }) => {
     const made = await makeCharacter(instance, 'Harriet Sorrel');
     await openPage(page, made, 'Harriet Sorrel');

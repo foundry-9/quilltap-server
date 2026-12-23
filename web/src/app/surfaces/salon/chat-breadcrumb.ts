@@ -114,21 +114,22 @@ import { SalonSlot } from './salon-slot';
         <a
           [href]="href"
           class="inline-flex items-center gap-1.5 qt-text-secondary hover:qt-text transition-colors flex-shrink-0"
-          [attr.aria-label]="density === 'full' ? null : label"
+          [attr.aria-label]="density === 'avatar' ? label : null"
         >
           @if (!face) {
             <qt-icon name="folder" class="w-4 h-4" />
           } @else if (face.avatarUrl) {
             <img [src]="face.avatarUrl" alt="" class="w-5 h-5 rounded-full object-cover flex-shrink-0" />
           } @else {
-            <span class="w-5 h-5 rounded-full qt-bg-muted flex items-center justify-center flex-shrink-0">
+            <span class="w-5 h-5 rounded-full qt-bg-muted flex items-center justify-center flex-shrink-0" aria-hidden="true">
               <span class="text-xs font-medium qt-text-secondary">{{ name.charAt(0).toUpperCase() }}</span>
             </span>
           }
           @if (density === 'full') {
             <span>{{ name }}</span>
           } @else if (density === 'abbrev') {
-            <span aria-hidden="true">{{ abbreviate(name) }}</span>
+            <!-- The link is named "PQ, Percival Quoin": what is shown, then what it stands for (WCAG 2.5.3). -->
+            <span>{{ abbreviate(name) }}<span class="sr-only">, {{ label }}</span></span>
           }
         </a>
         @if (density !== 'full' && !measuring) {

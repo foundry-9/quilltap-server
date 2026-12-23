@@ -79,11 +79,14 @@ export class SettingsCardPart {
   }
 
   private create(component: Type<unknown>): void {
-    this.place().createComponent(component, {
+    const drawn = this.place().createComponent(component, {
       bindings: [
         ...Object.keys(this.inputs()).map((name) => inputBinding(name, () => this.inputs()[name])),
         ...this.outputs().map((name) => outputBinding(name, (value: unknown) => this.said.emit({ name, value }))),
       ],
     });
+    // The inputs are set by the first check, not by the making. Left to the next
+    // tick, a field would stand on the page before it had the id its label names.
+    drawn.changeDetectorRef.detectChanges();
   }
 }

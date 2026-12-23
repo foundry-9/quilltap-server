@@ -33,10 +33,6 @@ Each line is one the census prints for L12 (`npx tsx scripts/port-census.ts L12`
 - `string: Complete (` — the string is assembled differently but reads the same on screen: the same loop, and the same test.
 - `string: No turns found to analyze` — the React line is dead code: `MemoryCreationDialog` says it when Analyze is pressed with no turns, and the button is disabled when there are none (`disabled={creating || turnCount === 0}`, `components/import/memory-creation-dialog.tsx`).
 
-## Waiting for another lane
-
-- L4 mounts `qt-summon-from-lore-modal` (`summon/summon-from-lore-modal.ts`) from the Salon's Add Character dialog. Nothing in Angular opens it until then; its unit specs cover it.
-
 ## Behaviour that differs, on purpose
 
 In each, React loses what a person wrote or made, or writes to a character what nobody asked for. Each is held by the test named; those under `web/e2e/l12/` run on Angular only (`recordedDifference`).

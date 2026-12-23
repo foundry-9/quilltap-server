@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { takePendingMessageReveal } from '@/lib/chat/message-navigation';
@@ -7,10 +8,11 @@ import type { GreenRoomState } from '@/lib/ui/salon/green-room';
 import { clearBody } from '../../testing/dom';
 import { SalonSession } from '../salon/salon-session';
 import { CHAT_ID, HeldTurn, SalonServer, button, message } from '../salon/testing';
+import { ChatUpkeep } from '../salon-keeping/chat-upkeep';
 import { ChatSidebar } from './chat-sidebar';
 import { ConceptsNamed } from './concepts-named';
 import { GreenRoomPanel } from './green-room-panel';
-import { OrganizeSection } from './organize-section';
+import { EditContentSection, OrganizeSection } from './organize-section';
 import { RoomDrawer } from './room-drawer';
 import { openRoom, write } from './testing';
 
@@ -90,6 +92,28 @@ describe('Organize', () => {
     button(element, 'Export').click();
     button(element, 'Export Markdown').click();
     await vi.waitFor(() => expect(hrefs).toEqual([`/api/v1/chats/${CHAT_ID}?action=export`, `/api/v1/chats/${CHAT_ID}?action=export-markdown`]));
+  });
+});
+
+describe('The chat’s upkeep', () => {
+  it('is one press away in Organize and Edit Content', async () => {
+    new SalonServer(lines(), {}, { [`GET /api/v1/memories?chatId=${CHAT_ID}`]: { memoryCount: 3 } });
+    const organize = await openRoom(OrganizeSection);
+    const rebuild = vi.spyOn(organize.get(ChatUpkeep), 'rebuildSummary').mockResolvedValue();
+    button(organize.element, 'Rebuild Summary…').click();
+    expect(rebuild).toHaveBeenCalledOnce();
+    TestBed.resetTestingModule();
+
+    const edit = await openRoom(EditContentSection);
+    const upkeep = edit.get(ChatUpkeep);
+    const again = vi.spyOn(upkeep, 'reextractMemories').mockResolvedValue();
+    const forget = vi.spyOn(upkeep, 'deleteMemories').mockResolvedValue();
+    edit.session.data.chatMemoryCount.set(3);
+    await edit.until(() => expect(button(edit.element, 'Delete Memories (3)').disabled).toBe(false));
+    button(edit.element, 'Delete Memories (3)').click();
+    button(edit.element, 'Re-extract Memories').click();
+    expect(forget).toHaveBeenCalledOnce();
+    expect(again).toHaveBeenCalledOnce();
   });
 });
 

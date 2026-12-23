@@ -43,16 +43,6 @@ The Scriptorium card is `qt-group-linked-stores-card` (`web/src/app/surfaces/aur
 - `string: Drag and drop files here to add them.` — the React line is dead code: `FilesTab.tsx`.
 - `string: No files in this project yet.` — the React line is dead code: `FilesTab.tsx`.
 
-## Waiting for another lane
-
-Spec 3 §4.4: this lane owns the slot, the lane named owns what goes in it, and whichever merges second wires the two. These are open, not one of the three accepted reasons; each stays here until then. Each slot is a comment in the template named, and `web/e2e/l17/project-slots.spec.ts` has a `notPortedYet` flow for each, to be deleted with the wiring.
-
-Missing pieces the census does not count, since their words are in the other lane's files:
-
-- The History card (`HistoryCard`, L7): `project-detail.ts`, after the Disguises card.
-- The tool settings dialog behind Configure (`ProjectToolSettingsModal`, L6) and the state editor behind View/Edit (`StateEditorModal`, L6): `cards/model-behavior-card.ts` and `cards/settings-card.ts`. The buttons say they are not ported.
-- Quick-hide: the roster asks `HIDES_BY_TAGS` and the chats ask `QuickHideState.shouldHideChat` (`web/src/app/data/quick-hide.ts`). Nothing is hidden until L7 provides that state.
-
 ## Where Angular differs from React
 
 - **A first visit opens every card, every time.** That is what React means to do: `useProjectCardState` says "On first visit to a project, all cards are expanded" and `ProjectDetailView` "all open on first visit, all closed on subsequent visits", and `help/projects.md` tells people so. React does it only sometimes: in one run of `web/e2e/l17`, ten of fourteen first visits came up shut. The likely cause, read from the code and not traced: the hook writes "visited" while it reads it, inside a state initialiser React may run twice before the page is drawn, and the second run finds the project visited. Angular reads and writes once. Held by `project-detail.spec.ts`, "opens every card on a first visit and none after, and remembers it as React does"; the browser specs open a card whichever way it stands, since React's may be either.

@@ -5,8 +5,7 @@ import type { InterventionHoldView, InterventionPreview, InterventionRunView } f
 
 import { byText, clearBody } from '../../testing/dom';
 import { jsonResponse } from '../../testing/query-harness';
-import { SALON_PIECES } from '../salon/salon-pieces';
-import { SALON_LOADERS } from '../salon/salon-places';
+import { SALON_PIECE_PROVIDERS } from '../salon/salon-pieces';
 import { SALON_PROVIDERS } from '../salon/salon-session';
 import { CHAT_ID, SalonServer, button, connectSession, openSalon, type SalonRequest } from '../salon/testing';
 import { HeldRolls } from './held-rolls';
@@ -16,7 +15,7 @@ import { HeldRolls } from './held-rolls';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [HeldRolls],
   template: `<qt-held-rolls />`,
-  providers: [...SALON_PROVIDERS, { provide: SALON_LOADERS, useValue: SALON_PIECES }],
+  providers: [...SALON_PROVIDERS, ...SALON_PIECE_PROVIDERS],
 })
 class HoldingSalon {
   readonly session = connectSession();

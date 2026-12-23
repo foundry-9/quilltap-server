@@ -15,6 +15,7 @@ import { RoomControls } from '../salon/room-controls';
 import { SalonDialogRef, SalonDialogs } from '../salon/salon-dialogs';
 import { SALON_PROVIDERS } from '../salon/salon-session';
 import { connectSession, openSalon } from '../salon/testing';
+import { SALON_KEEPING } from '../salon-keeping/salon-keeping';
 import { SALON_ROOM_PROVIDERS, connectSalonRoom } from './providers';
 
 export const PROFILES = [
@@ -33,7 +34,7 @@ const DRAWN = new InjectionToken<Type<unknown> | null>('the piece under test');
       <ng-container *ngComponentOutlet="drawn" />
     }
   `,
-  providers: [...SALON_PROVIDERS, RoomControls, ...SALON_ROOM_PROVIDERS],
+  providers: [...SALON_PROVIDERS, RoomControls, ...SALON_ROOM_PROVIDERS, ...SALON_KEEPING],
 })
 export class RoomedSalon {
   readonly drawn = inject(DRAWN);

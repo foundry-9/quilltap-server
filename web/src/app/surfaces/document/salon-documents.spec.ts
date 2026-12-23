@@ -41,6 +41,9 @@ async function open({ documents = [LEDGER], documentMode = 'split', chat = {}, a
   return { ...view, server, docs };
 }
 
+/** The dialog in front. The LLM Inspector is a dialog too, and stays drawn while it is shut, parked and inert. */
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]:not([inert])');
+
 const landed = (session: SalonSession, name: string, success = true, result: unknown = {}) =>
   session.tools.settled({ kind: 'toolResult', name, success, result } as never);
 
@@ -125,14 +128,14 @@ describe('the documents beside a chat', () => {
     const key = () => pressKey('D', document.body, { code: 'KeyD', ctrlKey: true, shiftKey: true });
     const none = await open({ documentMode: 'normal' });
     key();
-    await none.until(() => expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Open Document'));
+    await none.until(() => expect(dialog()?.textContent).toContain('Open Document'));
     none.fixture.destroy();
     clearBody();
     const one = await open();
     const close = vi.spyOn(one.docs, 'closeDocument').mockResolvedValue();
     key();
     expect(close).toHaveBeenCalledTimes(1);
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(dialog()).toBeNull();
   });
 
   it('go between split and focus by their keys, and Escape leaves focus only', async () => {
@@ -177,7 +180,6 @@ describe('the pieces in the Salon’s slots', () => {
       documentMode: 'normal',
       answers: { [`POST ${CHAT}/files`]: () => ((asked += 1) === 1 ? clash : { file: { id: 'new', filename: 'map (1).png', filepath: '/x', mimeType: 'image/png', url: '/x' } }) },
     });
-    const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
     await session.composer.attachChosen(new File(['x'], 'map.png'));
     await until(() => expect(dialog()?.textContent).toContain('File Already Exists'));
     button(dialog()!, 'Keep Both').click();

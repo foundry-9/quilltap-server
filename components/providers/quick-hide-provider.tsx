@@ -3,13 +3,20 @@
 import { createContext, useCallback, useContext, useEffect, useMemo } from 'react'
 import { useSession } from '@/components/providers/session-provider'
 import { useTagsQuery } from '@/lib/hooks/use-tags'
-import { booleanCodec, usePersistentState, type PersistentStateCodec } from '@/hooks/usePersistentState'
-import { conciergeStateUsesUncensoredRoute, type ConciergeState } from '@/lib/concierge/chat-override'
-
-interface QuickHideTag {
-  id: string
-  name: string
-}
+import { booleanCodec, usePersistentState } from '@/hooks/usePersistentState'
+import type { ConciergeState } from '@/lib/concierge/chat-override'
+import {
+  isChatHidden,
+  isHiddenByTags,
+  pruneHiddenTags,
+  QUICK_HIDE_AUTONOMOUS_KEY,
+  QUICK_HIDE_DANGER_KEY,
+  QUICK_HIDE_SALON_IMAGES_KEY,
+  QUICK_HIDE_TAGS_KEY,
+  tagIdSetCodec,
+  toQuickHideTags,
+  type QuickHideTag,
+} from '@/lib/ui/quick-hide'
 
 interface QuickHideContextValue {
   quickHideTags: QuickHideTag[]
@@ -43,26 +50,7 @@ interface QuickHideContextValue {
   shouldHideChat: (chat: { characterTags?: Array<string | null | undefined>; conciergeState?: ConciergeState }) => boolean
 }
 
-const STORAGE_KEY = 'quilltap.quickHide.activeTags'
-const DANGER_STORAGE_KEY = 'quilltap.quickHide.hideDangerous'
-const AUTONOMOUS_STORAGE_KEY = 'quilltap.quickHide.includeAutonomousRooms'
-const SALON_IMAGES_STORAGE_KEY = 'quilltap.quickHide.hideSalonImages'
-
 const QuickHideContext = createContext<QuickHideContextValue | null>(null)
-
-/** The hidden tag ids, stored as a JSON array of strings. */
-const tagIdSetCodec: PersistentStateCodec<Set<string>> = {
-  parse: (raw) => {
-    const parsed: unknown = JSON.parse(raw)
-    return Array.isArray(parsed) ? new Set(parsed.filter((id): id is string => typeof id === 'string')) : undefined
-  },
-  serialize: (ids) => JSON.stringify(Array.from(ids)),
-}
-
-/** The tags marked for the quick-hide menu, from the shared tag list. */
-function toQuickHideTags(tags: Array<{ id: string; name: string; quickHide?: boolean }>): QuickHideTag[] {
-  return tags.filter((tag) => Boolean(tag.quickHide)).map((tag) => ({ id: tag.id, name: tag.name }))
-}
 
 const NO_TAGS: QuickHideTag[] = []
 
@@ -73,10 +61,10 @@ export function QuickHideProvider({ children }: { children: React.ReactNode }) {
   const loadedTags = authenticated ? tagsQuery.data : undefined
   const quickHideTags = loadedTags ?? NO_TAGS
   const loading = tagsQuery.isLoading
-  const [hiddenTagIds, setHiddenTagIds] = usePersistentState(STORAGE_KEY, new Set<string>(), tagIdSetCodec)
-  const [hideDangerousChats, setHideDangerousChats] = usePersistentState(DANGER_STORAGE_KEY, false, booleanCodec)
-  const [includeAutonomousRooms, setIncludeAutonomousRooms] = usePersistentState(AUTONOMOUS_STORAGE_KEY, false, booleanCodec)
-  const [hideSalonImages, setHideSalonImages] = usePersistentState(SALON_IMAGES_STORAGE_KEY, false, booleanCodec)
+  const [hiddenTagIds, setHiddenTagIds] = usePersistentState(QUICK_HIDE_TAGS_KEY, new Set<string>(), tagIdSetCodec)
+  const [hideDangerousChats, setHideDangerousChats] = usePersistentState(QUICK_HIDE_DANGER_KEY, false, booleanCodec)
+  const [includeAutonomousRooms, setIncludeAutonomousRooms] = usePersistentState(QUICK_HIDE_AUTONOMOUS_KEY, false, booleanCodec)
+  const [hideSalonImages, setHideSalonImages] = usePersistentState(QUICK_HIDE_SALON_IMAGES_KEY, false, booleanCodec)
 
   useEffect(() => {
     if (tagsQuery.error) {
@@ -88,11 +76,7 @@ export function QuickHideProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!loadedTags) return
     // Prunes the stored selection against the tag list once it arrives.
-    setHiddenTagIds(prev => {
-      const allowed = new Set(loadedTags.map(tag => tag.id))
-      const next = new Set([...prev].filter(id => allowed.has(id)))
-      return next.size === prev.size ? prev : next
-    })
+    setHiddenTagIds(prev => pruneHiddenTags(prev, loadedTags))
   }, [loadedTags, setHiddenTagIds])
 
   const toggleTag = useCallback((tagId: string) => {
@@ -129,31 +113,14 @@ export function QuickHideProvider({ children }: { children: React.ReactNode }) {
   }, [setHiddenTagIds, setHideDangerousChats, setHideSalonImages])
 
   const shouldHideByIds = useCallback(
-    (tagIds?: Array<string | null | undefined>) => {
-      if (!tagIds || tagIds.length === 0) {
-        return false
-      }
-      for (const tagId of tagIds) {
-        if (tagId && hiddenTagIds.has(tagId)) {
-          return true
-        }
-      }
-      return false
-    },
+    (tagIds?: Array<string | null | undefined>) => isHiddenByTags(hiddenTagIds, tagIds),
     [hiddenTagIds]
   )
 
   const shouldHideChat = useCallback(
-    (chat: { characterTags?: Array<string | null | undefined>; conciergeState?: ConciergeState }) => {
-      if (shouldHideByIds(chat.characterTags)) {
-        return true
-      }
-      if (hideDangerousChats && chat.conciergeState && conciergeStateUsesUncensoredRoute(chat.conciergeState)) {
-        return true
-      }
-      return false
-    },
-    [shouldHideByIds, hideDangerousChats]
+    (chat: { characterTags?: Array<string | null | undefined>; conciergeState?: ConciergeState }) =>
+      isChatHidden(chat, { tagIds: hiddenTagIds, dangerousChats: hideDangerousChats }),
+    [hiddenTagIds, hideDangerousChats]
   )
 
   const value = useMemo<QuickHideContextValue>(

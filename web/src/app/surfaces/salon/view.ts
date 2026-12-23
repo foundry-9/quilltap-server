@@ -43,8 +43,7 @@ import { SalonOwnDialogs } from './own-dialogs';
 import { PortalPane } from './portal-pane';
 import { RoomControls } from './room-controls';
 import { SalonDialogsOutlet } from './salon-dialogs';
-import { SALON_PIECES } from './salon-pieces';
-import { SALON_LOADERS } from './salon-places';
+import { SALON_PIECE_PROVIDERS } from './salon-pieces';
 import { SALON_PROVIDERS, SalonSession } from './salon-session';
 import { SalonSlot } from './salon-slot';
 import { SkipBanner } from './skip-banner';
@@ -85,7 +84,7 @@ const MAX_SPOKEN_CHARS = 300;
   providers: [
     ...SALON_PROVIDERS,
     ...SALON_ROOM_PROVIDERS,
-    { provide: SALON_LOADERS, useValue: SALON_PIECES },
+    ...SALON_PIECE_PROVIDERS,
     // Quick-hide's "Salon Images" holds for everything drawn in the chat, its dialogs too.
     { provide: IMAGES_HIDDEN, useFactory: () => inject(QuickHideState, { optional: true })?.hideSalonImages ?? signal(false) },
     // The room's disguises, for the drawer's cards and Compose Mail (L16's token).

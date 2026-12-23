@@ -1,4 +1,5 @@
 import {
+  ApplicationRef,
   ChangeDetectionStrategy,
   Component,
   Directive,
@@ -264,6 +265,7 @@ export class Modal extends ModalFrame {
   private readonly overlay = viewChild<ElementRef<HTMLElement>>('overlay');
   private readonly dialog = viewChild<ElementRef<HTMLElement>>('dialog');
   private readonly injector = inject(Injector);
+  private readonly app = inject(ApplicationRef);
   private readonly parentModal = inject(Modal, { skipSelf: true, optional: true });
 
   /**
@@ -338,8 +340,20 @@ export class Modal extends ModalFrame {
     });
   }
 
+  /**
+   * `dirty` and `busy` are bound by the caller's template, which is drawn a
+   * frame after what it reads has changed. A key can come sooner (an Escape on
+   * the heels of a paste), and must not find a dialog that still looks empty.
+   */
+  private catchUp(): void {
+    this.app.tick();
+  }
+
   private closeIfOnTop(event?: Event): void {
+    this.catchUp();
     if (this.busy()) return;
+    // A press outside is the accident `dirty` guards against, however new the words are.
+    if (event?.type === 'mousedown' && this.dirty()) return;
     const dialog = this.dialog()?.nativeElement ?? null;
     if (event && !eventReachesDialog(dialog, event)) return;
     if (anotherDialogOwns(dialog, event?.target ?? null)) return;
@@ -352,6 +366,7 @@ export class Modal extends ModalFrame {
    * (#516).
    */
   requestClose(): void {
+    this.catchUp();
     if (this.busy()) return;
     if (!this.dirty()) {
       this.closed.emit();

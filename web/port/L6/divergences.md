@@ -67,5 +67,4 @@ The same on screen, where one source spells a character as an entity and the cen
 
 ## Waiting for another lane
 
-- **L4:** Tools…, Run Tool and State… in the chat's sidebar open `SalonDialogs.open('tool-settings')`, `open('run-tool')` and `open('state-editor')`. `web/e2e/l6/settings.spec.ts`, "from the chat’s sidebar", is marked for it.
 - **L27:** Pascal's Workbench. The buttons open the `custom-tools` tab, which says it is not ported.

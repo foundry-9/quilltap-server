@@ -62,6 +62,8 @@ import { rowTransform, rowVirtualizer } from './transcript-virtualizer';
                 <div [class]="board.on() ? 'qt-call-board-row-main' : 'contents'">
                 @switch (row.item.kind) {
                   @case ('message') {
+                    <!-- On the Call Board, a close that ended on a notice beside this line stands above it. -->
+                    <qt-salon-slot piece="scene-dividers" [with]="{ message: row.item.message, place: 'before' }" />
                     @if (row.item.message.role === 'TOOL') {
                       @if (toolsPorted) {
                         <qt-salon-slot piece="tool-message" [with]="{ message: row.item.message, embedded: false }" />
@@ -69,10 +71,9 @@ import { rowTransform, rowVirtualizer } from './transcript-virtualizer';
                         <p class="qt-chat-message-row qt-text-xs qt-text-secondary">{{ notPorted("A tool's result") }}</p>
                       }
                     } @else {
-                      <qt-salon-slot piece="scene-dividers" [with]="{ message: row.item.message, place: 'before' }" />
                       <qt-message-row [message]="row.item.message" />
-                      <qt-salon-slot piece="scene-dividers" [with]="{ message: row.item.message, place: 'after' }" />
                     }
+                    <qt-salon-slot piece="scene-dividers" [with]="{ message: row.item.message, place: 'after' }" />
                   }
                   @case ('announcement-group') {
                     @if (announcementsPorted) {
@@ -86,6 +87,15 @@ import { rowTransform, rowVirtualizer } from './transcript-virtualizer';
                           <qt-message-row [message]="member.message" />
                         }
                       }
+                    }
+                    @for (member of row.item.members; track member.message.id) {
+                      <qt-salon-slot piece="scene-dividers" [with]="{ message: member.message, place: 'after' }" />
+                    }
+                  }
+                  @case ('notice-tail') {
+                    <!-- Notices no line follows yet are beside this row, which has no line of its own. -->
+                    @for (notice of row.item.notices; track notice.message.id) {
+                      <qt-salon-slot piece="scene-dividers" [with]="{ message: notice.message, place: 'after' }" />
                     }
                   }
                   @case ('green-room') {

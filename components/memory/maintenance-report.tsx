@@ -1,8 +1,9 @@
 'use client'
 
 import type { ConsolidationReport, ConsolidationClusterReport } from '@/lib/memory/consolidation'
-import type { MaintenanceReport, PhaseSkipReason } from '@/lib/memory/maintenance/types'
+import type { MaintenanceReport } from '@/lib/memory/maintenance/types'
 import { PHASE_LABELS } from '@/lib/memory/maintenance/ledger-text'
+import { bucketLabel, CONSOLIDATION_SKIP_TEXT, REPORT_SKIP_TEXT, SKIP_TEXT } from '@/lib/ui/memory/maintenance-run'
 
 /**
  * What a maintenance run did (or, rehearsed, would do), phase by phase. One
@@ -12,24 +13,6 @@ import { PHASE_LABELS } from '@/lib/memory/maintenance/ledger-text'
 
 export { PHASE_LABELS }
 
-const SKIP_TEXT: Record<PhaseSkipReason, string> = {
-  'not-requested': 'not asked for',
-  'maintenance-disabled': 'automatic maintenance is off',
-  'consolidation-disabled': 'consolidation is off',
-  'phase-disabled': 'switched off above',
-  'no-retention-window': 'no archive retention window is set',
-  'nothing-touched': 'nothing changed that it mirrors',
-}
-
-const REPORT_SKIP_TEXT: Record<NonNullable<MaintenanceReport['skippedReason']>, string> = {
-  'character-not-found': 'The character could not be found.',
-  archived: 'The character rests in the archive; nothing was done.',
-}
-
-const CONSOLIDATION_SKIP_TEXT: Record<NonNullable<ConsolidationReport['skippedReason']>, string> = {
-  'no-llm': 'No model is available to do the consolidating. Name a connection profile, or configure the cheap LLM.',
-}
-
 function Stat({ label, value }: { label: string; value: number | string }) {
   return (
     <div className="qt-card text-center">
@@ -37,17 +20,6 @@ function Stat({ label, value }: { label: string; value: number | string }) {
       <p className="qt-text-xs qt-text-muted">{label}</p>
     </div>
   )
-}
-
-function bucketLabel(cluster: ConsolidationClusterReport): string {
-  switch (cluster.bucket.kind) {
-    case 'self':
-      return 'About themselves'
-    case 'other':
-      return `About ${cluster.bucket.subjectName}`
-    default:
-      return 'About no one in particular'
-  }
 }
 
 function ClusterBlock({ cluster, index }: { cluster: ConsolidationClusterReport; index: number }) {

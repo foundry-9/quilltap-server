@@ -15,7 +15,12 @@ import type {
   SearchReplaceState,
   UseSearchReplaceReturn,
 } from '../types';
-import { WIZARD_STEPS } from '../types';
+import {
+  canGoBackFrom,
+  canProceedFrom,
+  initialStateFor,
+  WIZARD_STEPS,
+} from '@/lib/ui/search-replace/scoped-replace';
 import { errorSentence } from '@/lib/api/contract/errors';
 import { getErrorMessage } from '@/lib/error-utils';
 
@@ -24,26 +29,6 @@ interface UseSearchReplaceOptions {
   isOpen: boolean;
   initialScope?: SearchReplaceScope;
   onComplete?: (result: SearchReplaceResult) => void;
-}
-
-/** The wizard's state on opening: a pre-selected scope skips the scope step. */
-function initialStateFor(initialScope: SearchReplaceScope | undefined): SearchReplaceState {
-  return {
-    currentStep: initialScope ? 'search' : 'scope',
-    scope: initialScope || null,
-    searchText: '',
-    replaceText: '',
-    includeMessages: true,
-    includeMemories: true,
-    confirmed: false,
-    preview: null,
-    loadingPreview: false,
-    previewError: null,
-    executing: false,
-    executionPhase: '',
-    result: null,
-    error: null,
-  };
 }
 
 export function useSearchReplace(options: UseSearchReplaceOptions): UseSearchReplaceReturn {
@@ -63,8 +48,6 @@ export function useSearchReplace(options: UseSearchReplaceOptions): UseSearchRep
     replaceText,
     includeMessages,
     includeMemories,
-    confirmed,
-    preview,
   } = state;
 
   // Debounce timer ref
@@ -226,29 +209,8 @@ export function useSearchReplace(options: UseSearchReplaceOptions): UseSearchRep
   }, [currentStep, setState]);
 
   // Computed values
-  const canProceed = (() => {
-    switch (currentStep) {
-      case 'scope':
-        return scope !== null;
-      case 'search':
-        return searchText.trim().length > 0 && preview !== null &&
-               (preview.messageMatches > 0 || preview.memoryMatches > 0);
-      case 'confirm':
-        return confirmed;
-      case 'processing':
-        return false;
-      case 'results':
-        return true;
-      default:
-        return false;
-    }
-  })();
-
-  const canGoBack = (() => {
-    const currentIndex = WIZARD_STEPS.findIndex(s => s.id === currentStep);
-    // Can't go back from first step, processing, or results
-    return currentIndex > 0 && currentStep !== 'processing' && currentStep !== 'results';
-  })();
+  const canProceed = canProceedFrom(state);
+  const canGoBack = canGoBackFrom(currentStep);
 
   return {
     ...state,
