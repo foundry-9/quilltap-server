@@ -12,6 +12,13 @@ const KNOWN: readonly KnownFinding[] = [
     ui: 'react',
     reason: "React's confirmation wraps its message in role=\"alert-dialog-content\", which is not a role; Angular's does not.",
   },
+  {
+    rule: 'nested-interactive',
+    target: /(\.qt-entity-card|qt-chat-card)$/,
+    state: /^(a project's page|the head being edited)/,
+    ui: 'both',
+    reason: 'The whole chat card is a button (it opens the chat) and holds the link and the remove button; reported by L2.',
+  },
 ];
 
 test('the list and its dialogs', async ({ page, instance, ui }) => {

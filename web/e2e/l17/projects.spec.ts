@@ -118,11 +118,11 @@ test('the cards are shut on a second visit, and open one by one', async ({ page,
 test('a chat is listed, opened, and taken out of the project', async ({ page, instance }) => {
   const id = await makeProject(instance, 'The Lamp Room');
   const wren = await makeCharacter(instance, 'Philippa Wren');
-  await makeProjectChat(instance, id, 'Tea at the lighthouse', wren);
+  const chatId = await makeProjectChat(instance, id, 'Tea at the lighthouse', wren);
   await openProject(page, id, 'The Lamp Room');
   const card = page.locator('.qt-entity-card').filter({ has: page.getByRole('heading', { name: 'Tea at the lighthouse' }) });
   await card.getByRole('heading', { name: 'Tea at the lighthouse' }).click();
-  await expect(page.getByRole('tab', { name: /Tea at the lighthouse/ })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/workspace\\?open=salon&.*${chatId}`));
   await page.getByRole('tab', { name: /^Projects/ }).click();
   await card.getByRole('button', { name: 'Remove from project' }).click();
   await expect(page.getByText('Chat removed from project')).toBeVisible();
