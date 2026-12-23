@@ -184,11 +184,19 @@ test('a preset is set aside and dealt back', async ({ page, instance, provider }
   const form = dialog(page, 'Run Force the Lock');
   const bonus = form.getByRole('spinbutton', { name: /bonus/ });
   await bonus.fill('7');
+  await expect(bonus).toHaveValue('7');
   await form.getByRole('textbox', { name: 'Name to save this preset under' }).fill('bold');
-  await form.getByRole('button', { name: 'Save preset' }).click();
+  // From the keyboard, as above: React's command list may stand over the dialog. A key does not wait for the stores to be read.
+  const save = form.getByRole('button', { name: 'Save preset' });
+  await expect(save).toBeEnabled();
+  await save.press('Enter');
   await expect(page.getByText(/Preset “bold” filed in/)).toBeVisible();
-  await form.getByRole('button', { name: 'Reset to defaults' }).click();
+  const reset = form.getByRole('button', { name: 'Reset to defaults' });
+  await expect(reset).toBeEnabled();
+  await reset.press('Enter');
   await expect(bonus).toHaveValue('0');
-  await form.getByRole('combobox', { name: /Load a saved preset/ }).selectOption('bold');
+  const saved = form.getByRole('combobox', { name: /Load a saved preset/ });
+  await expect(saved).toContainText('bold');
+  await saved.selectOption('bold');
   await expect(bonus).toHaveValue('7');
 });
