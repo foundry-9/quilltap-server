@@ -1,255 +1,26 @@
 'use client'
 
 import { useReducer, useCallback } from 'react'
-// The provider, config and existing-setup shapes live in
-// `lib/ui/first-run/types.ts`, which the Angular app shares (5.0 port).
-import {
-  EXISTING_KEY_MASK,
-  type ChatConfig,
-  type CheapConfig,
-  type EmbeddingConfig,
-  type ExistingProfiles,
-  type ImageConfig,
-  type ProviderInfo,
-  type TakenProfileNames,
-} from '@/lib/ui/first-run/types'
+// The wizard's state, reducer and step order live in
+// `lib/ui/first-run/wizard-state.ts`, which the Angular app shares (5.0 port).
+import { INITIAL_WIZARD_STATE, WIZARD_STEPS, wizardReducer } from '@/lib/ui/first-run/wizard-state'
 
-export { EXISTING_KEY_MASK }
-export type { ChatConfig, CheapConfig, EmbeddingConfig, ImageConfig, ProviderInfo }
-
-// ============================================================================
-// Types
-// ============================================================================
-
-export type WizardStep =
-  | 'providers'
-  | 'api-keys'
-  | 'models'
-  | 'embedding'
-  | 'image'
-  | 'confirm'
-
-export interface ApiKeyEntry {
-  label: string
-  key: string
-  validated: boolean
-  apiKeyId?: string
-  /**
-   * True when this wizard run stored the key. Re-validating with a different
-   * key then replaces that row's value instead of adding another; a key the
-   * operator already had is never overwritten.
-   */
-  storedByWizard?: boolean
-  error?: string
-}
-
-export type TestStatus = 'pending' | 'testing' | 'success' | 'error'
-
-export interface WizardState {
-  currentStep: WizardStep
-  availableProviders: ProviderInfo[]
-  selectedProviders: string[]
-  apiKeys: Record<string, ApiKeyEntry>
-  baseUrls: Record<string, string>
-  availableModels: Record<string, string[]>
-  chatConfig: ChatConfig
-  cheapConfig: CheapConfig
-  embeddingConfig: EmbeddingConfig | null
-  imageConfig: ImageConfig | null
-  testResults: Record<string, TestStatus>
-  saving: boolean
-  error: string | null
-  /**
-   * Settings mode only: the profiles each part was preloaded from, so Save can
-   * keep or update them instead of creating duplicates (#268).
-   */
-  existingProfiles: ExistingProfiles
-  /** Settings mode only: names already taken, per profile kind. */
-  takenProfileNames: TakenProfileNames
-}
-
-// ============================================================================
-// Actions
-// ============================================================================
-
-export type WizardAction =
-  | { type: 'SET_STEP'; step: WizardStep }
-  | { type: 'SET_AVAILABLE_PROVIDERS'; providers: ProviderInfo[] }
-  | { type: 'TOGGLE_PROVIDER'; providerId: string }
-  | { type: 'SET_API_KEY'; providerId: string; entry: ApiKeyEntry }
-  /** The key or base URL was edited after validating: it must be validated again (#332). */
-  | { type: 'INVALIDATE_API_KEY'; providerId: string }
-  | { type: 'SET_BASE_URL'; providerId: string; url: string }
-  | { type: 'SET_AVAILABLE_MODELS'; providerId: string; models: string[] }
-  | { type: 'SET_CHAT_CONFIG'; config: Partial<ChatConfig> }
-  | { type: 'SET_CHEAP_CONFIG'; config: Partial<CheapConfig> }
-  | { type: 'SET_EMBEDDING_CONFIG'; config: EmbeddingConfig | null }
-  | { type: 'SET_IMAGE_CONFIG'; config: ImageConfig | null }
-  | { type: 'SET_TEST_RESULT'; key: string; status: TestStatus }
-  | { type: 'SET_SAVING'; saving: boolean }
-  | { type: 'SET_ERROR'; error: string | null }
-  | { type: 'LOAD_EXISTING_CONFIG'; state: Partial<WizardState> }
-
-// ============================================================================
-// Initial State
-// ============================================================================
-
-export const INITIAL_WIZARD_STATE: WizardState = {
-  currentStep: 'providers',
-  availableProviders: [],
-  selectedProviders: [],
-  apiKeys: {},
-  baseUrls: {},
-  availableModels: {},
-  chatConfig: { provider: '', model: '' },
-  cheapConfig: { strategy: 'PROVIDER_CHEAPEST' },
-  embeddingConfig: null,
-  imageConfig: null,
-  testResults: {},
-  saving: false,
-  error: null,
-  existingProfiles: {},
-  takenProfileNames: { connection: [], embedding: [], image: [] },
-}
-
-// ============================================================================
-// Step ordering
-// ============================================================================
-
-export const WIZARD_STEPS: WizardStep[] = [
-  'providers',
-  'api-keys',
-  'models',
-  'embedding',
-  'image',
-  'confirm',
-]
-
-export const STEP_LABELS: Record<WizardStep, string> = {
-  providers: 'Providers',
-  'api-keys': 'API Keys',
-  models: 'Models',
-  embedding: 'Embeddings',
-  image: 'Images',
-  confirm: 'Confirm',
-}
-
-// ============================================================================
-// Reducer
-// ============================================================================
-
-export function wizardReducer(state: WizardState, action: WizardAction): WizardState {
-  switch (action.type) {
-    case 'SET_STEP':
-      return { ...state, currentStep: action.step, error: null }
-
-    case 'SET_AVAILABLE_PROVIDERS':
-      return { ...state, availableProviders: action.providers }
-
-    case 'TOGGLE_PROVIDER': {
-      const isSelected = state.selectedProviders.includes(action.providerId)
-      const selectedProviders = isSelected
-        ? state.selectedProviders.filter((id) => id !== action.providerId)
-        : [...state.selectedProviders, action.providerId]
-      if (!isSelected) return { ...state, selectedProviders }
-      // Deselecting: nothing may still point at the removed provider, or Save
-      // would create its profiles anyway (#331).
-      const removed = action.providerId
-      return {
-        ...state,
-        selectedProviders,
-        chatConfig:
-          state.chatConfig.provider === removed ? { provider: '', model: '' } : state.chatConfig,
-        cheapConfig:
-          state.cheapConfig.provider === removed
-            ? { strategy: 'PROVIDER_CHEAPEST' }
-            : state.cheapConfig,
-        embeddingConfig:
-          state.embeddingConfig?.provider === removed ? null : state.embeddingConfig,
-        imageConfig: state.imageConfig?.provider === removed ? null : state.imageConfig,
-      }
-    }
-
-    case 'INVALIDATE_API_KEY': {
-      const entry = state.apiKeys[action.providerId]
-      if (!entry?.validated) return state
-      return {
-        ...state,
-        apiKeys: { ...state.apiKeys, [action.providerId]: { ...entry, validated: false } },
-      }
-    }
-
-    case 'SET_API_KEY':
-      return {
-        ...state,
-        apiKeys: { ...state.apiKeys, [action.providerId]: action.entry },
-      }
-
-    case 'SET_BASE_URL': {
-      // An emptied field means "no URL", not an empty-string URL.
-      const { [action.providerId]: _previous, ...rest } = state.baseUrls
-      void _previous
-      return {
-        ...state,
-        baseUrls: action.url ? { ...rest, [action.providerId]: action.url } : rest,
-      }
-    }
-
-    case 'SET_AVAILABLE_MODELS':
-      return {
-        ...state,
-        availableModels: { ...state.availableModels, [action.providerId]: action.models },
-      }
-
-    case 'SET_CHAT_CONFIG':
-      return { ...state, chatConfig: { ...state.chatConfig, ...action.config } }
-
-    case 'SET_CHEAP_CONFIG':
-      return { ...state, cheapConfig: { ...state.cheapConfig, ...action.config } }
-
-    case 'SET_EMBEDDING_CONFIG':
-      return { ...state, embeddingConfig: action.config }
-
-    case 'SET_IMAGE_CONFIG':
-      return { ...state, imageConfig: action.config }
-
-    case 'SET_TEST_RESULT':
-      return {
-        ...state,
-        testResults: { ...state.testResults, [action.key]: action.status },
-      }
-
-    case 'SET_SAVING':
-      return { ...state, saving: action.saving }
-
-    case 'SET_ERROR':
-      return { ...state, error: action.error }
-
-    case 'LOAD_EXISTING_CONFIG':
-      return { ...state, ...action.state }
-
-    default:
-      return state
-  }
-}
-
-// ============================================================================
-// Derived state
-// ============================================================================
-
-/** The selected providers that have a capability, in selection order. */
-export function providersWithCapability(
-  state: Pick<WizardState, 'selectedProviders' | 'availableProviders'>,
-  capability: 'chat' | 'embeddings' | 'imageGeneration',
-): ProviderInfo[] {
-  return state.selectedProviders
-    .map((id) => state.availableProviders.find((p) => p.id === id))
-    .filter((p): p is ProviderInfo => p !== undefined && p.capabilities[capability])
-}
-
-// ============================================================================
-// Hook
-// ============================================================================
+export {
+  INITIAL_WIZARD_STATE,
+  STEP_LABELS,
+  WIZARD_STEPS,
+  providersWithCapability,
+  wizardReducer,
+} from '@/lib/ui/first-run/wizard-state'
+export type {
+  ApiKeyEntry,
+  TestStatus,
+  WizardAction,
+  WizardState,
+  WizardStep,
+} from '@/lib/ui/first-run/wizard-state'
+export { EXISTING_KEY_MASK } from '@/lib/ui/first-run/types'
+export type { ChatConfig, CheapConfig, EmbeddingConfig, ImageConfig, ProviderInfo } from '@/lib/ui/first-run/types'
 
 export function useProviderWizardState() {
   const [state, dispatch] = useReducer(wizardReducer, INITIAL_WIZARD_STATE)
@@ -273,16 +44,6 @@ export function useProviderWizardState() {
   const canGoBack = currentStepIndex > 0
   const isLastStep = currentStepIndex === WIZARD_STEPS.length - 1
 
-  /** Check if at least one selected provider has chat capability */
-  const hasValidChatProvider = providersWithCapability(state, 'chat').length > 0
-
-  /** Check if all selected providers have validated API keys (or don't need them) */
-  const allKeysValidated = state.selectedProviders.every((id) => {
-    const provider = state.availableProviders.find((p) => p.id === id)
-    if (!provider?.configRequirements.requiresApiKey) return true
-    return state.apiKeys[id]?.validated === true
-  })
-
   return {
     state,
     dispatch,
@@ -291,7 +52,5 @@ export function useProviderWizardState() {
     canGoBack,
     isLastStep,
     currentStepIndex,
-    hasValidChatProvider,
-    allKeysValidated,
   }
 }

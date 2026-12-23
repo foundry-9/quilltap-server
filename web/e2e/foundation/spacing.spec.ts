@@ -44,9 +44,9 @@ test.describe('first run', () => {
 
     const title = page.getByRole('heading', { level: 1, name: 'Choose Your Providers' });
     await expect(title).toBeVisible();
-    // React's wizard draws its progress between the two; the Angular page has none until lane L25.
-    const next = page.getByRole('navigation', { name: 'Wizard progress' }).or(title).first();
-    await expect.poll(() => gap(page.getByText('Step 3 of 3'), next)).toBe(24);
+    const progress = page.getByRole('navigation', { name: 'Wizard progress' });
+    await expect.poll(() => gap(page.getByText('Step 3 of 3'), progress)).toBe(24);
+    await expect.poll(() => gap(progress, title)).toBe(24);
   });
 });
 

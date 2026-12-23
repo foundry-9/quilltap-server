@@ -6,6 +6,7 @@
 
 #### Features
 
+- The setup wizard in the Angular app, in Settings and as the third step of first run (5.0 port, lane L25).
 - Ten more surfaces in the Angular app (5.0 port, lanes L11, L13, L16, L17, L19, L20, L22, L23, L24 and L29): the character page, the Wardrobe, Disguises, Projects, the Scriptorium, Scenarios and the Scenario Builder, every Settings card, backup, restore, import and export, and the theme editor. New Chat offers outfits, scenarios, a disguise, an image profile, date and time, and subprompts.
 - In the Angular app the restore and import wizards need a separate press for their last, destructive step, clear the acknowledgement when another backup is chosen, and report an import the server refused or abandoned as failed (#804). The React wizards are unchanged.
 - CI runs the end-to-end specs in three shards for each UI.
