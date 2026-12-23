@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, afterRenderEffect, computed, inject, input, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, input, viewChild } from '@angular/core';
 
 import { writingOutputFilename } from '@/lib/brahma-console/writing-output';
 import { segmentLiveRun } from '@/lib/ui/brahma-console/sql-tool-call';
@@ -7,6 +7,7 @@ import type { ConsoleStream } from '../../data/console-stream';
 import { ConsoleBubble } from '../../ui/console-bubble';
 import { copyToClipboard } from '../../ui/copy-to-clipboard';
 import { Icon } from '../../ui/icon';
+import { keepNewestInView } from '../../ui/keep-newest-in-view';
 import { ThinkingBlock } from '../../ui/thinking-block';
 import { MessageBody } from '../salon/message-body';
 import { ConsoleMessageAttachments } from '../theme-editor/calliope/console-message-attachments';
@@ -197,27 +198,16 @@ export class ConsoleMessageList {
   });
 
   constructor() {
-    // The newest words are kept in view until the reader takes the page in hand.
-    let following = false;
-    const showNewest = (): void => this.end().nativeElement.scrollIntoView({ behavior: 'smooth' });
-    afterRenderEffect(() => {
-      this.messages().length;
-      this.arriving();
-      this.stream()?.reasoning();
-      this.stream()?.toolCalls();
-      if (!this.active()) return;
-      following = true;
-      showNewest();
+    keepNewestInView({
+      list: this.list,
+      end: this.end,
+      watch: () => {
+        this.messages();
+        this.arriving();
+        this.stream()?.reasoning();
+        this.stream()?.toolCalls();
+        return this.active();
+      },
     });
-    // A message's words are drawn after its row is, and push the end down.
-    const drawn = new MutationObserver(() => {
-      if (following) showNewest();
-    });
-    afterNextRender(() => {
-      const list = this.list().nativeElement;
-      drawn.observe(list, { childList: true, subtree: true });
-      for (const hand of ['wheel', 'touchmove', 'pointerdown', 'keydown']) list.addEventListener(hand, () => (following = false), { passive: true });
-    });
-    inject(DestroyRef).onDestroy(() => drawn.disconnect());
   }
 }

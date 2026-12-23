@@ -42,6 +42,10 @@ export async function ask(console: Locator, words: string): Promise<void> {
   await console.getByRole('button', { name: 'Send', exact: true }).click();
 }
 
+/** Whether the browser has drawn the only picture in `place`, which has no name: it stands beside its file's. */
+export const drawn = (place: Locator): Promise<boolean> =>
+  place.getByRole('presentation').evaluate((picture) => picture instanceof HTMLImageElement && picture.naturalWidth > 0);
+
 /** Something said in the conversation on show, by its words. */
 export const said = (console: Locator, words: string): Locator => console.getByRole('paragraph').filter({ hasText: words });
 

@@ -79,6 +79,7 @@ test('the Writing Assistant passes axe', async ({ page, ui, provider, instance }
   await expect(question(console)).toBeFocused();
   await audit(page, ui, 'a finished piece', KNOWN);
   await console.getByRole('button', { name: 'Save to a document store' }).click();
-  await expect(page.getByRole('textbox', { name: 'File name' })).toBeVisible();
+  // The folders are read after the dialog opens; until then it says "Loading folders…".
+  await expect(page.getByRole('option', { name: 'Top of the store' })).toBeVisible();
   await audit(page, ui, 'filing it', KNOWN);
 });

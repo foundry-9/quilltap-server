@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, TemplateRef, afterRenderEffect, computed, input, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, TemplateRef, computed, input, viewChild } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 
 import type { CalliopeMessage, ProposalView } from '@/lib/ui/theme-editor/calliope-client';
@@ -6,6 +6,7 @@ import { TOOL_LINES, attachmentViews, toolLine, toolRowOf } from '@/lib/ui/theme
 
 import type { ConsoleStream } from '../../../data/console-stream';
 import { MarkdownView } from '../../../editor/markdown/markdown-view';
+import { keepNewestInView } from '../../../ui/keep-newest-in-view';
 import { ThinkingBlock } from '../../../ui/thinking-block';
 import { CalliopeAvatar } from './calliope-avatar';
 import { ConsoleMessageAttachments } from './console-message-attachments';
@@ -60,7 +61,7 @@ const MESSAGE_CLASSES = 'qt-chat-message-content qt-prose prose prose-sm qt-pros
   host: { class: 'contents' },
   template: `
     @let live = stream();
-    <div class="flex-1 min-h-0 overflow-y-auto p-3 space-y-3" role="log" aria-label="Conversation with Calliope" [attr.aria-busy]="live.isStreaming()">
+    <div #list class="flex-1 min-h-0 overflow-y-auto p-3 space-y-3" role="log" aria-label="Conversation with Calliope" [attr.aria-busy]="live.isStreaming()">
       @if (messages().length === 0 && !live.isStreaming()) {
         <p class="qt-text-small qt-text-secondary">Tell her the look you are after — a mood, a palette, a period, a picture — and she will set down proposals for you to try, keep or discard.</p>
       }
@@ -125,6 +126,7 @@ export class CalliopeMessages {
   /** Draws a proposal, given as the template's `$implicit`. */
   readonly proposalCard = input.required<TemplateRef<{ $implicit: ProposalView }>>();
 
+  private readonly list = viewChild.required<ElementRef<HTMLElement>>('list');
   private readonly end = viewChild.required<ElementRef<HTMLElement>>('end');
   protected readonly MESSAGE_CLASSES = MESSAGE_CLASSES;
 
@@ -136,14 +138,17 @@ export class CalliopeMessages {
   protected readonly liveTools = computed(() => this.stream().toolCalls().flatMap((call) => TOOL_LINES[call.name] ?? []));
 
   constructor() {
-    // Keep the newest words in view.
-    afterRenderEffect(() => {
-      const live = this.stream();
-      this.messages().length;
-      live.content();
-      live.toolCalls().length;
-      live.isStreaming();
-      this.end().nativeElement.scrollIntoView({ block: 'end' });
+    keepNewestInView({
+      list: this.list,
+      end: this.end,
+      scroll: { block: 'end' },
+      watch: () => {
+        const live = this.stream();
+        this.messages();
+        live.content();
+        live.toolCalls();
+        live.isStreaming();
+      },
     });
   }
 }

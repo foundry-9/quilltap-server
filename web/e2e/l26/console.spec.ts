@@ -7,7 +7,7 @@
 import { expect, test } from '../support/harness';
 import { plainPicture } from '../support/provider-stand-in';
 import { latch } from '../l3/support';
-import { answer, ask, floating, isConsoleTurn, openConsole, query, question, readyEngine, said, tab, textFile } from './support';
+import { answer, ask, drawn, floating, isConsoleTurn, openConsole, query, question, readyEngine, said, tab, textFile } from './support';
 
 test('the Console answers, and the conversation is kept, listed and deleted', async ({ page, provider, instance }) => {
   await readyEngine(instance);
@@ -104,6 +104,8 @@ test('a file and a picture go with a question, and leave with the conversation',
   ]);
   await expect(waiting.getByRole('listitem')).toHaveCount(3);
   await expect(waiting.getByText('Uploading…')).toHaveCount(0);
+  // The picture's own thumbnail, not a broken one (#844).
+  await expect.poll(() => drawn(waiting)).toBe(true);
   await console.getByRole('button', { name: 'Remove mistake.txt' }).click();
   await ask(console, 'What does it say?');
 
