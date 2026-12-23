@@ -20,5 +20,5 @@ export function sanitizeDocxHtml(html: string): string {
 
 /** The same, as nodes to place in the page: nothing is parsed a second time. */
 export function sanitizeDocxNodes(html: string): DocumentFragment {
-  return DOMPurify.sanitize(html, { ...DOCX_POLICY, RETURN_DOM_FRAGMENT: true })
+  return DOMPurify.sanitize(html, { ...DOCX_POLICY, RETURN_DOM_FRAGMENT: true }) ?? document.createDocumentFragment()
 }
