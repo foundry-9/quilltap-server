@@ -9,7 +9,7 @@ import { announce, heldTool, notice } from './support';
 const KNOWN: readonly KnownFinding[] = [
   {
     state: /./,
-    ui: 'react',
+    ui: 'both',
     rule: 'label-content-name-mismatch',
     target: /qt-chat-sidebar-collapsed-avatar|button\[title="(Percival Quoin|Ada Thimble|Inez Marrow) \(#\d\)"\]/,
     reason: "A character in the folded sidebar shows an initial and a turn number, which its accessible name does not begin with. L4 owns the sidebar.",

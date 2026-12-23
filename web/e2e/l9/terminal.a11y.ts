@@ -12,7 +12,7 @@ import { announcement, hidePane, makeChat, openChat, openTerminal, runCommand, t
 const KNOWN: readonly KnownFinding[] = [
   {
     state: /^(the session picker|the terminal dialog|a terminal in its announcement|a folded terminal)$/,
-    ui: 'react',
+    ui: 'both',
     rule: 'label-content-name-mismatch',
     target: /qt-chat-sidebar-collapsed-avatar|button\[title="Percival Quoin \(#2\)"\]/,
     reason: "A character in the folded sidebar shows an initial and a turn number, which its accessible name does not begin with. L4 owns the sidebar.",

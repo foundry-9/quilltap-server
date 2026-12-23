@@ -37,7 +37,7 @@ const KNOWN: readonly KnownFinding[] = [
     rule: 'label-content-name-mismatch',
     target: /qt-chat-sidebar-collapsed-avatar|button\[title="(Percival Dunmore|Hester Quill) \(#2\)"\]/,
     state: 'a chat with a document beside it',
-    ui: 'react',
+    ui: 'both',
     reason: 'A character in the folded sidebar shows an initial and a turn number, which its accessible name does not begin with. L4 owns the sidebar.',
   },
 ];

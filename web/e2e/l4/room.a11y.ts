@@ -24,10 +24,19 @@ const KNOWN: readonly KnownFinding[] = [
     reason: "The speaker selector's listbox has no name. Angular keeps React's markup until both change.",
   },
   {
-    state: /^(a line under review|Create NPC|Add Character)$/,
+    state: /^(a line under review|Create NPC)$/,
     ui: 'both',
     rule: 'label-content-name-mismatch',
     target: /qt-formatting-button/,
+    reason: "The formatting toolbar's own buttons (H1, 1.), in every Markdown field; Angular keeps React's markup until both change.",
+  },
+  {
+    state: 'Add Character',
+    ui: 'both',
+    rule: 'label-content-name-mismatch',
+    target: /qt-formatting-button/,
+    // It stands at the fold of the dialog, and axe leaves alone what is scrolled out of sight.
+    sometimes: true,
     reason: "The formatting toolbar's own buttons (H1, 1.), in every Markdown field; Angular keeps React's markup until both change.",
   },
 ];
@@ -75,6 +84,7 @@ test('a raised hand and a seat taken over pass axe', async ({ page, ui, instance
   await page.getByRole('option', { name: VOICED }).click();
   await say(page, 'I never touched the silver.');
   await expect(page.getByRole('dialog', { name: `In ${VOICED}'s own words` })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: `In ${VOICED}'s own words` }).getByRole('button', { name: /^Heading 1/ })).toBeVisible();
   await audit(page, ui, 'a line under review', KNOWN);
 });
 
@@ -105,6 +115,7 @@ test('a character made on the spot passes axe', async ({ page, ui, instance, pro
   await page.getByRole('button', { name: 'Add Character', exact: true }).click();
   await page.getByRole('dialog', { name: 'Add Character to Chat' }).getByRole('button', { name: /^Create New NPC/ }).click();
   await expect(page.getByRole('dialog', { name: 'Create Ad-hoc NPC' }).getByRole('textbox', { name: /^Name/ })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Create Ad-hoc NPC' }).getByRole('button', { name: /^Heading 1/ }).first()).toBeVisible();
   await audit(page, ui, 'Create NPC', KNOWN);
 });
 
