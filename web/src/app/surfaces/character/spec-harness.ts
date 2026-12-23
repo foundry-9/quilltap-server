@@ -2,6 +2,7 @@
 
 import type { DebugElement } from '@angular/core';
 import { By } from '@angular/platform-browser';
+import { expect } from 'vitest';
 
 import type { Character } from '@/lib/ui/character/types';
 
