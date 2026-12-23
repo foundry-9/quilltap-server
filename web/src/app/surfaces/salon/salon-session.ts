@@ -454,7 +454,7 @@ export class SalonSession {
 
   private async persist(patch: ChatPatch, what: string): Promise<void> {
     try {
-      await patchChat(this.chatId(), patch);
+      await this.data.changing(patchChat(this.chatId(), patch));
     } catch (error) {
       console.error(`[Chat] Failed to persist ${what}`, error instanceof ApiFetchError ? error.status : error);
     }

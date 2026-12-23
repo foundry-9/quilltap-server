@@ -44,13 +44,13 @@ export class RoomTurns {
    * a paused room grants the one turn asked for. It goes straight to the
    * stream; queued as well, the character would answer twice.
    */
-  nudge(participantId: string): void {
+  async nudge(participantId: string): Promise<void> {
     if (this.played(participantId)) {
       this.toasts.error('A character you play cannot be nudged for an AI response. Use Queue instead.');
       return;
     }
-    // While a stream is open the summons is refused, aloud, so nobody is shown first in the queue for it.
-    if (!this.session.streams.inFlight()) this.session.turnState.update((state) => nudgeParticipant(state, participantId));
+    if (!(await this.session.streams.floorFree())) return;
+    this.session.turnState.update((state) => nudgeParticipant(state, participantId));
     void this.session.streams.continueAs(participantId, true);
   }
 
@@ -86,6 +86,7 @@ export class RoomTurns {
       this.toasts.error('No characters available. Add a character to continue.');
       return;
     }
+    if (!(await this.session.streams.floorFree())) return;
     const response = await callTurnAction(this.session.chatId(), 'query');
     if (!response) {
       this.refused('Failed to determine next speaker. Please try again.', () => this.next());
@@ -114,6 +115,8 @@ export class RoomTurns {
       this.toasts.error('Only a character you are speaking as can be skipped.');
       return;
     }
+    // The server records a pass at once, so it is asked only when the turn that follows can be had.
+    if (!(await this.session.streams.floorFree())) return;
     const response = await callTurnAction(this.session.chatId(), 'skipUserTurn', participantId);
     if (!response) {
       this.refused('Failed to skip turn. Please try again.', () => this.skip(participantId));

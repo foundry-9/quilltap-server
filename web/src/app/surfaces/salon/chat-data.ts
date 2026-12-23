@@ -37,7 +37,8 @@ export class SalonChatData {
   /** Whether the last authoritative read came back: only then may an optimistic bubble be swept. */
   private lastReadOk = false;
   private sweepPending = false;
-  /** Counts the changes made here, see {@link outdateReads}. */
+  /** The changes being written, and how many have begun or ended: see {@link changing}. */
+  private readonly writes = new Set<Promise<unknown>>();
   private changes = 0;
 
   /** Ties the data to its chat and its realtime topics. Called once, in an injection context. */
@@ -51,9 +52,19 @@ export class SalonChatData {
     this.messages.update(update);
   }
 
-  /** A change just made here is newer than any read of the chat under way: such a read is made again. */
-  outdateReads(): void {
+  /**
+   * Write a change of the chat. A read of the chat that overlaps it may hold
+   * the chat as it was before, so it waits for the write and is made again.
+   */
+  async changing<T>(write: Promise<T>): Promise<T> {
     this.changes += 1;
+    this.writes.add(write);
+    try {
+      return await write;
+    } finally {
+      this.writes.delete(write);
+      this.changes += 1;
+    }
   }
 
   async fetchChat(): Promise<void> {
@@ -63,6 +74,7 @@ export class SalonChatData {
       do {
         changes = this.changes;
         chat = await readSalonChat(this.chatId);
+        await Promise.allSettled([...this.writes]);
       } while (changes !== this.changes);
       this.chat.set(chat);
       this.lastReadOk = true;

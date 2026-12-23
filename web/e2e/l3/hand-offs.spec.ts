@@ -5,7 +5,7 @@
  */
 
 import { expect, notPortedYet, test } from '../support/harness';
-import { composer, line, makeChat, openChat, quiet, speak } from './support';
+import { composer, line, makeChat, openChat, quiet, sendButton, speak } from './support';
 
 const OPENING = 'The kettle is on.';
 
@@ -30,6 +30,11 @@ test.describe('passing a turn', () => {
     const chatId = await makeChat(instance, 'After You');
     speak(provider, OPENING, 'If nobody else will.');
     await openChat(page, chatId, OPENING);
+    // The opening has closed: until it has, React takes the pass and refuses the
+    // turn that follows. Send, with something to send, is lit when it has.
+    await composer(page).click();
+    await page.keyboard.type('On second thoughts,');
+    await expect(sendButton(page)).toBeEnabled();
     await page.getByRole('button', { name: 'Skip', exact: true }).click();
     await expect(line(page, 'If nobody else will.')).toBeVisible();
     await quiet(page);

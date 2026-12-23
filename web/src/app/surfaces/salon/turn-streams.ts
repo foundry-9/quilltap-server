@@ -197,6 +197,25 @@ export class TurnStreams {
     return new Promise((settle) => this.line.set(settle));
   }
 
+  /** Those who wait to ask for a turn ({@link floorFree}); the composer stays open for them. */
+  private asking: Array<() => void> = [];
+
+  /**
+   * Whether a turn may be asked for now. One asked for as the last turn is
+   * {@link closing} waits for the floor; one asked for while somebody speaks is
+   * told so, and nothing should be recorded for it.
+   */
+  async floorFree(): Promise<boolean> {
+    if (this.closing()) await new Promise<void>((settle) => this.asking.push(settle));
+    if (!this.inFlight()) return true;
+    this.toasts.info(STILL_SPEAKING);
+    return false;
+  }
+
+  private settleAsking(): void {
+    for (const settle of this.asking.splice(0)) settle();
+  }
+
   private settleLine(free: boolean): void {
     const settle = this.line();
     this.line.set(null);
@@ -563,6 +582,7 @@ export class TurnStreams {
               ),
             ),
           onTurnStart: (event) => {
+            this.settleAsking();
             if (this.line()) {
               this.settleLine(false);
               this.toasts.info(STILL_SPEAKING_KEEP_TEXT);
@@ -630,6 +650,7 @@ export class TurnStreams {
     this.floor = null;
     this.kind.set(null);
     this.settleLine(true);
+    this.settleAsking();
   }
 
   /** Let go of the stream on this side alone. */
@@ -644,6 +665,7 @@ export class TurnStreams {
     this.floor = null;
     this.kind.set(null);
     this.settleLine(false);
+    this.settleAsking();
   }
 
   // --- how a turn ends ------------------------------------------------------------------

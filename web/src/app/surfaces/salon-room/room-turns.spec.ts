@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { clearBody } from '../../testing/dom';
 import { jsonResponse } from '../../testing/query-harness';
-import { CHAT_ID, SalonServer, message } from '../salon/testing';
+import { CHAT_ID, HeldTurn, SalonServer, message } from '../salon/testing';
 import { RoomTurns } from './room-turns';
 import { openRoom } from './testing';
 
@@ -32,20 +32,67 @@ afterEach(() => {
 describe('RoomTurns', () => {
   it('summons a character to speak at once, and never one the operator plays, their own or taken over', async () => {
     const { turns, summoned, toasts, session } = await open();
-    turns.nudge('seat-percival');
+    await turns.nudge('seat-percival');
     expect(summoned).toHaveBeenCalledWith('seat-percival', true);
     session.impersonatingParticipantIds.set(['seat-percival']);
-    turns.nudge('seat-percival');
-    turns.nudge('seat-ada');
+    await turns.nudge('seat-percival');
+    await turns.nudge('seat-ada');
     expect(summoned).toHaveBeenCalledTimes(1);
     expect(toasts.error).toHaveBeenCalledTimes(2);
   });
 
-  it('does not show a character first in the queue for a summons the open stream refuses', async () => {
-    const { turns, session } = await open();
-    vi.spyOn(session.streams, 'inFlight').mockReturnValue(true);
-    turns.nudge('seat-percival');
+  /** A room where somebody is speaking, whose stream the spec holds. */
+  async function speaking(answers: Record<string, unknown>) {
+    const turn = new HeldTurn();
+    const next = new HeldTurn();
+    const posts = [turn.response, next.response];
+    const server = new SalonServer([message('m-1', 'ASSISTANT', 'Good evening.')], {}, { 'POST /api/v1/messages?chatId=chat-1': () => posts.shift(), ...answers });
+    const room = await openRoom();
+    void room.session.streams.send({ text: 'Your news?', attachedFiles: [], pendingToolResults: [] } as never);
+    turn.frame({ kind: 'turnStart', participantId: 'seat-percival', chainDepth: 0 }, { kind: 'content', text: 'Quite so.' });
+    await room.until(() => expect(room.session.streams.streamingContent()).toBe('Quite so.'));
+    const spoken = () => server.asked('POST', '/api/v1/messages');
+    /** The reply is whole, and the stream still open. */
+    const close = async () => {
+      let answer = (): void => {};
+      const slow = new Promise<void>((resolve) => (answer = resolve));
+      server.answers['GET /api/v1/chats/chat-1'] = async () => {
+        await slow;
+        return { chat: server.chat };
+      };
+      turn.frame({ kind: 'done', outcome: 'finished', messageId: 'reply-1', participantId: 'seat-percival', usage: null, cacheUsage: null, attachmentResults: null, toolsExecuted: false });
+      await room.until(() => expect(room.session.streams.closing()).toBe(true));
+      return () => {
+        turn.end();
+        answer();
+      };
+    };
+    return { ...room, server, turn, next, spoken, close, turns: room.get(RoomTurns) };
+  }
+
+  it('records no pass, and shows nobody first in the queue, while somebody speaks', async () => {
+    const { turns, session, server, toasts, spoken } = await speaking({});
+    await turns.skip('seat-ada');
+    await turns.nudge('seat-percival');
+    expect(server.asked('POST', '/api/v1/chats/chat-1?action=turn-')).toHaveLength(0);
     expect(session.turnState().queue).toEqual([]);
+    expect(spoken()).toHaveLength(1);
+    expect(toasts.info).toHaveBeenCalledWith('One moment — the room is still speaking.');
+  });
+
+  it('passes a turn as the last one closes, and the next speaker answers', async () => {
+    const { turns, spoken, close, next, until, session, toasts } = await speaking({ [SKIP]: answer({ nextSpeakerId: 'seat-percival' }) });
+    const settle = await close();
+    const passed = turns.skip('seat-ada');
+    // The composer stays open for the operator meanwhile.
+    expect(session.streams.sending()).toBe(false);
+    settle();
+    await passed;
+    await until(() => expect(spoken()).toHaveLength(2));
+    expect(spoken()[1].body).toMatchObject({ continueMode: true, respondingParticipantId: 'seat-percival' });
+    expect(toasts.info).not.toHaveBeenCalledWith('One moment — the room is still speaking.');
+    next.end();
+    await until(() => expect(session.streams.inFlight()).toBe(false));
   });
 
   it('queues at once and takes the server’s word for the turn', async () => {

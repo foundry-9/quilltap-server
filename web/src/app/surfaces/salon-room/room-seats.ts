@@ -48,11 +48,10 @@ export class RoomSeats {
     const convertToSalon = this.session.isAutonomousRoom();
     if (convertToSalon && !(await this.confirmConversion(name))) return;
     try {
-      const answer = await postChatAction<SeatsAnswer>(this.session.chatId(), 'impersonate', {
+      const answer = await this.change('impersonate', {
         participantId,
         ...(convertToSalon ? { convertToSalon } : {}),
       });
-      this.session.data.outdateReads();
       this.session.impersonatingParticipantIds.set(answer.impersonatingParticipantIds ?? []);
       this.session.activeTypingParticipantId.set(answer.activeTypingParticipantId || participantId);
       this.toasts.success(`Now speaking as ${name}`);
@@ -82,8 +81,7 @@ export class RoomSeats {
 
   private async stop(body: { participantId: string; newConnectionProfileId?: string }, done: string): Promise<boolean> {
     try {
-      const answer = await postChatAction<SeatsAnswer>(this.session.chatId(), 'stop-impersonate', body, 'DELETE');
-      this.session.data.outdateReads();
+      const answer = await this.change('stop-impersonate', body, 'DELETE');
       this.session.impersonatingParticipantIds.set(answer.impersonatingParticipantIds ?? []);
       this.session.activeTypingParticipantId.set(answer.activeTypingParticipantId || null);
       this.toasts.success(done);
@@ -94,12 +92,15 @@ export class RoomSeats {
     }
   }
 
+  private change(action: string, body: object, method: 'POST' | 'DELETE' = 'POST'): Promise<SeatsAnswer> {
+    return this.session.data.changing(postChatAction<SeatsAnswer>(this.session.chatId(), action, body, method));
+  }
+
   /** Whose voice the composer takes, of the seats the operator plays. */
   async speakAs(participantId: string): Promise<void> {
     try {
-      const answer = await postChatAction<SeatsAnswer>(this.session.chatId(), 'set-active-speaker', { participantId });
+      const answer = await this.change('set-active-speaker', { participantId });
       this.session.activeTypingParticipantId.set(participantId);
-      this.session.data.outdateReads();
       if (answer.impersonatingParticipantIds) this.session.impersonatingParticipantIds.set(answer.impersonatingParticipantIds);
     } catch (err) {
       this.toasts.error(apiErrorMessage(err, 'Failed to set active speaker'));

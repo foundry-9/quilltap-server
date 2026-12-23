@@ -94,6 +94,25 @@ describe('taking a seat', () => {
   });
 });
 
+it('a pause is not undone by a read that overlaps it', async () => {
+  const { session, server } = await open({ 'PUT /api/v1/chats/chat-1': {} });
+  let release = (): void => {};
+  let reads = 0;
+  const before = server.chat;
+  server.answers['GET /api/v1/chats/chat-1'] = async () => {
+    reads += 1;
+    if (reads > 1) return { chat: { ...before, isPaused: true } };
+    await new Promise<void>((resolve) => (release = resolve));
+    return { chat: { ...before, isPaused: false } };
+  };
+  const reading = session.data.fetchChat();
+  await session.setPauseState(true);
+  release();
+  await reading;
+  expect(reads).toBe(2);
+  expect(session.isPaused()).toBe(true);
+});
+
 describe('giving a seat back', () => {
   it('goes to its model', async () => {
     const { seats, session, server, toasts } = await open({ [TAKE]: TAKEN, [STOP]: { impersonatingParticipantIds: [], activeTypingParticipantId: null } });

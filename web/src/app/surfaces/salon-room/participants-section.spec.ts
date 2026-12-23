@@ -35,7 +35,7 @@ afterEach(() => {
 describe('a seat’s card', () => {
   it('nudges a character, and queues a seat the operator plays, taken over or their own (#672)', async () => {
     const { card, get, session, until } = await open();
-    const nudge = vi.spyOn(get(RoomTurns), 'nudge').mockImplementation(() => {});
+    const nudge = vi.spyOn(get(RoomTurns), 'nudge').mockResolvedValue();
     const queue = vi.spyOn(get(RoomTurns), 'queue').mockResolvedValue();
     button(card('Percival Quoin'), 'Nudge').click();
     expect(nudge).toHaveBeenCalledWith('seat-percival');

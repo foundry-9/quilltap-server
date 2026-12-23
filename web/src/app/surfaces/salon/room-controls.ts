@@ -101,7 +101,7 @@ export class RoomControls {
     const before = this.session.chat()?.[field];
     this.show({ [field]: value } as Partial<Chat>);
     try {
-      await patchChat(this.chatId, { [field]: value } as ChatPatch);
+      await this.session.data.changing(patchChat(this.chatId, { [field]: value } as ChatPatch));
       return true;
     } catch (error) {
       console.error(`[Chat] Failed to persist ${field}`, error instanceof ApiFetchError ? error.status : error);
@@ -136,7 +136,7 @@ export class RoomControls {
     this.show({ isPaused: false, turnMode });
     try {
       // `turnMode` goes beside `chat`, not in it: the server has a setter of its own for it.
-      await putChatUpdate(this.chatId, { chat: { isPaused: false }, turnMode });
+      await this.session.data.changing(putChatUpdate(this.chatId, { chat: { isPaused: false }, turnMode }));
       this.toasts.info(
         turnMode === 'storyteller'
           ? 'Storyteller mode: each of your posts asks the company who wishes to answer'

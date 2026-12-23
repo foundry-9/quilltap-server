@@ -370,7 +370,7 @@ export class ParticipantCard {
   protected askTurn(): void {
     const { id } = this.participant();
     if (this.queuePosition() > 0) void this.turns.dequeue(id);
-    else if (this.mayNudge()) this.turns.nudge(id);
+    else if (this.mayNudge()) void this.turns.nudge(id);
     else void this.turns.queue(id);
   }
 
