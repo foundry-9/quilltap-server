@@ -13,6 +13,7 @@
 - The Salon's announcements and the Staff in the Angular app (5.0 port, lane L5): the Call Board, announcement chips, the Courier, the Concierge's mark and retries, Inform, whispers, Insert Announcement, Compose Mail, the Storyteller board and held rolls.
 - The Salon's tools and agent runs in the Angular app (5.0 port, lane L6): tool calls and results in a chat, Run Tool, custom tools, dice, tool settings, the state editor and the agent-run log.
 - Pascal's Workbench in the Angular app (5.0 port, lane L27): the tool library, the builder form, condition chips, the proving bench, and saving, renaming and conflicts.
+- The Brahma Console in the Angular app (5.0 port, lane L26): the Console tab and its floating dialog, past conversations, SQL cards, attachments, and the Writing Assistant with saving to a document store.
 
 - The end-to-end harness refuses and records every request a test server or its job child makes off the machine, and fails the test that caused it (5.0 port). Before, only the browser was blocked.
 - The New Character form, the AI Wizard, the optimizer, Summon From Lore and the SillyTavern chat import in the Angular app (5.0 port, lane L12).
