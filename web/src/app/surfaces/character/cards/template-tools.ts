@@ -44,7 +44,7 @@ const TOOL_CLASS =
           type="button"
           [class]="charClass"
           [disabled]="disabled()"
-          [title]="'Replace ' + count + ' occurrences of &quot;' + page.name() + '&quot; with ' + charToken"
+          [title]="titles().nameToChar"
           (click)="nameToChar()"
         >
           <qt-icon name="refresh" class="w-4 h-4" />
@@ -58,7 +58,7 @@ const TOOL_CLASS =
             type="button"
             [class]="userClass"
             [disabled]="disabled()"
-            [title]="'Replace ' + count + ' occurrences of &quot;' + partner + '&quot; with ' + userToken"
+            [title]="titles().partnerToUser"
             (click)="partnerToUser(partner)"
           >
             <qt-icon name="refresh" class="w-4 h-4" />
@@ -72,7 +72,7 @@ const TOOL_CLASS =
           type="button"
           [class]="charClass"
           [disabled]="disabled()"
-          [title]="'Replace ' + count + ' occurrences of ' + charToken + ' with &quot;' + page.name() + '&quot;'"
+          [title]="titles().charToName"
           (click)="charToName()"
         >
           <qt-icon name="refresh" class="w-4 h-4" />
@@ -86,7 +86,7 @@ const TOOL_CLASS =
             type="button"
             [class]="userClass"
             [disabled]="disabled()"
-            [title]="'Replace ' + count + ' occurrences of ' + userToken + ' with the name of a character you play'"
+            [title]="titles().userToName"
             (click)="choosingName.set(true)"
           >
             <qt-icon name="refresh" class="w-4 h-4" />
@@ -123,6 +123,12 @@ export class TemplateTools {
     ),
   );
   protected readonly literals = computed(() => countTemplateLiterals(this.fields().map(({ value }) => value)));
+  protected readonly titles = computed(() => ({
+    nameToChar: `Replace ${this.counts().charCount} occurrences of "${this.page.name()}" with {{char}}`,
+    partnerToUser: `Replace ${this.counts().userCount} occurrences of "${this.page.defaultPartnerName()}" with {{user}}`,
+    charToName: `Replace ${this.literals().charCount} occurrences of {{char}} with "${this.page.name()}"`,
+    userToName: `Replace ${this.literals().userCount} occurrences of {{user}} with the name of a character you play`,
+  }));
   /** The other characters the operator plays, whose names may take `{{user}}`'s place. */
   protected readonly partners = computed(() =>
     this.page.userControlledCharacters().filter((one) => one.id !== this.page.characterId()),

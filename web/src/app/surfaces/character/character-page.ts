@@ -186,7 +186,7 @@ type PageDialog = 'avatar' | 'upload' | 'external-prompt' | 'archive' | 'delete'
       <qt-rehydrate-bundle-dialog
         [characterName]="name"
         [bundleFileId]="bundleId"
-        (discarded)="toasts.success('The bundle is off the shelf.')"
+        (discarded)="onBundleDiscarded()"
         (closed)="leftoverBundleId.set(null)"
       />
     }
@@ -201,7 +201,7 @@ export class LoadedCharacterPage {
   readonly back = output<void>();
 
   protected readonly page = inject(CharacterPageContext);
-  protected readonly toasts = inject(ToastService);
+  private readonly toasts = inject(ToastService);
   private readonly queryClient = inject(QueryClient);
   private readonly injector = inject(Injector);
   private readonly inventory = inject(InventoryDialog);
@@ -426,6 +426,10 @@ export class LoadedCharacterPage {
     } finally {
       this.rehydrating.set(false);
     }
+  }
+
+  protected onBundleDiscarded(): void {
+    this.toasts.success('The bundle is off the shelf.');
   }
 
   protected readonly remove = async (options: CharacterDeleteOptions): Promise<void> => {

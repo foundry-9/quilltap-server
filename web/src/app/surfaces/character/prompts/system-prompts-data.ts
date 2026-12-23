@@ -41,12 +41,11 @@ export interface SystemPrompts {
  */
 export function injectSystemPrompts(characterId: () => string, onUpdate: () => void): SystemPrompts {
   const queryClient = inject(QueryClient);
-  const key = () => queryKeys.characters.prompts(characterId());
   const promptsUrl = () => `/api/v1/characters/${characterId()}/prompts`;
   const promptUrl = (promptId: string) => `/api/v1/characters/${characterId()}/prompts/${promptId}`;
   const query = injectQuery(() => {
     const url = promptsUrl();
-    return { queryKey: key(), queryFn: ({ signal: abort }: { signal: AbortSignal }) => apiFetch<PromptsResponse>(url, { signal: abort }) };
+    return { queryKey: queryKeys.characters.prompts(characterId()), queryFn: ({ signal: abort }: { signal: AbortSignal }) => apiFetch<PromptsResponse>(url, { signal: abort }) };
   });
 
   const saving = signal(false);
@@ -105,8 +104,9 @@ export function injectSystemPrompts(characterId: () => string, onUpdate: () => v
     setDefault: async (promptId) => {
       // Move the badge before the round trip, so the star reads as a switch
       // rather than a request; a failure puts it back.
-      const previous = queryClient.getQueryData<PromptsResponse>(key());
-      queryClient.setQueryData<PromptsResponse>(key(), (current) =>
+      const key = queryKeys.characters.prompts(characterId());
+      const previous = queryClient.getQueryData<PromptsResponse>(key);
+      queryClient.setQueryData<PromptsResponse>(queryKeys.characters.prompts(characterId()), (current) =>
         current ? { prompts: current.prompts.map((one) => ({ ...one, isDefault: one.id === promptId })) } : current,
       );
       const written = await write(
@@ -114,7 +114,7 @@ export function injectSystemPrompts(characterId: () => string, onUpdate: () => v
         'Default prompt updated',
       );
       if (written) return;
-      if (previous) queryClient.setQueryData(key(), previous);
+      if (previous) queryClient.setQueryData(key, previous);
       await query.refetch();
     },
   };
