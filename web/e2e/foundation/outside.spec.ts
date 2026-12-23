@@ -1,9 +1,10 @@
 /**
  * The harness's own promise: nothing the server under test sends leaves the
  * machine, and a test whose server tried fails with the host named
- * (`web/e2e/support/egress.ts`). The first two tests go by ordinary product
- * paths, the ones that once reached a real provider; the last two try every
- * way out Node has, so that a new Node which opened another would be found.
+ * (`web/e2e/support/egress.ts`). The first three tests go by ordinary product
+ * paths: what the stand-in answers, and what is refused in the server and in its
+ * job child. The last two try every way out Node has, so that a new Node which
+ * opened another would be found.
  *
  * Only names under `.invalid`, which no name server answers, and addresses kept
  * for documentation are used where the choice is ours.
@@ -18,7 +19,6 @@ import { expect, STAND_IN_PROVIDER, test, type Instance } from '../support/harne
 import { OutsideWatch } from '../support/egress';
 import { makeCharacter, makeChat } from '../l11/arrange';
 
-const OPENAI = 'api.openai.com';
 /** xAI, whose image provider has an address of its own that nothing here can point elsewhere. */
 const XAI = 'api.x.ai';
 
@@ -30,22 +30,53 @@ async function pretendKey(instance: Instance, provider: string): Promise<string>
   return (json?.apiKey?.id ?? json?.id) as string;
 }
 
-test('the stand-in is reached, and an embedding profile tried at OpenAI is not', async ({ instance, provider }) => {
+test('the stand-in is reached for chat, and for OpenAI embeddings and moderation', async ({ instance, provider }) => {
   const connection = await instance.api<{ success: boolean }>('/api/v1/connection-profiles?action=test-message', {
     method: 'POST',
     body: { provider: STAND_IN_PROVIDER, baseUrl: provider.baseUrl, modelName: provider.models[0] },
   });
   expect(connection.json?.success).toBe(true);
   expect(provider.chatRequests).toHaveLength(1);
-  expect(instance.outside.attempts).toEqual([]);
 
-  instance.outside.expectAttempt(OPENAI);
+  const asked = (path: string) => provider.requests.filter((request) => request.method === 'POST' && request.path === path);
+  const apiKeyId = await pretendKey(instance, 'OPENAI');
   const embedding = await instance.api<{ success: boolean }>('/api/v1/embedding-profiles?action=test', {
     method: 'POST',
-    body: { provider: 'OPENAI', apiKeyId: await pretendKey(instance, 'OPENAI'), modelName: 'text-embedding-3-small' },
+    body: { provider: 'OPENAI', apiKeyId, modelName: 'text-embedding-3-small' },
   });
-  expect(embedding.json?.success).toBe(false);
-  expect(instance.outside.attempts).toContainEqual({ host: OPENAI, port: 443, process: 'main.mjs', how: 'connect' });
+  expect(embedding.json?.success).toBe(true);
+  expect(asked('/v1/embeddings')).toHaveLength(1);
+
+  // The Concierge takes its moderation key from a connection profile, and reads a picture's prompt before it is painted.
+  await instance.api('/api/v1/connection-profiles', {
+    method: 'POST',
+    expect: 201,
+    body: { name: 'The Censor', provider: 'OPENAI', apiKeyId, modelName: 'gpt-4o-mini' },
+  });
+  const { json: easel } = await instance.api<{ id: string }>('/api/v1/image-profiles', {
+    method: 'POST',
+    expect: 201,
+    body: { name: 'Near Easel', provider: 'OPENAI', apiKeyId, modelName: 'gpt-image-1', parameters: {} },
+  });
+  const { json: settings } = await instance.api<{ conciergeSettings: { preScreen: object } }>('/api/v1/settings/chat');
+  const concierge = settings!.conciergeSettings;
+  await instance.api('/api/v1/settings/chat', {
+    method: 'PUT',
+    body: { conciergeSettings: { ...concierge, preScreen: { ...concierge.preScreen, enabled: true, scanImagePrompts: true } } },
+  });
+  await instance.api('/api/v1/images?action=generate', { method: 'POST', body: { prompt: 'A brass lamp', profileId: easel!.id } });
+  expect(asked('/v1/moderations').map(({ body }) => body)).toEqual([{ input: 'A brass lamp' }]);
+  expect(provider.imageRequests).toHaveLength(1);
+  await instance.api('/api/v1/settings/chat', { method: 'PUT', body: { conciergeSettings: concierge } });
+
+  expect(instance.outside.attempts).toEqual([]);
+});
+
+test('a key tried at a provider with an address of its own is refused', async ({ instance }) => {
+  instance.outside.expectAttempt(XAI);
+  const tried = await instance.api<{ valid: boolean }>(`/api/v1/api-keys/${await pretendKey(instance, 'GROK')}?action=test`, { method: 'POST', expect: 400, body: {} });
+  expect(tried.json?.valid).toBe(false);
+  expect(instance.outside.attempts).toContainEqual({ host: XAI, port: 443, process: 'main.mjs', how: 'connect' });
 });
 
 test('the job child is held as the server is', async ({ instance }) => {

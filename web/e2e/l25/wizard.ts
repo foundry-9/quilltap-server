@@ -5,12 +5,10 @@ import type { Page } from '@playwright/test';
 import { expect, STAND_IN_PROVIDER_NAME } from '../support/harness';
 
 /**
- * Not a key, and shaped like none. The stand-in answers for the OpenAI
- * provider's key check and its chat, model-list and image calls. **It does not
- * answer for OpenAI's embeddings:** that part of the plugin has the real address
- * written into it and ignores `OPENAI_BASE_URL`, so a spec here must never test
- * or save an OpenAI embedding model. Ollama takes its address from the wizard,
- * so it is the embedding provider these specs use.
+ * Not a key, and shaped like none. The stand-in answers for every call of the
+ * OpenAI provider: its key check, chat, model lists, images and embeddings.
+ * These specs take their embedding models from Ollama, which has its address
+ * from the wizard.
  */
 export const PRETEND_KEY = 'not-a-key-only-a-pretence';
 
