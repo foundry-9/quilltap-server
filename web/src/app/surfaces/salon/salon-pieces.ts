@@ -55,6 +55,14 @@ export interface SalonPieceInputs {
   'custom-tools-button': { disabled: boolean };
   /** L7: the LLM inspector (`LLMInspectorPanel`). */
   'llm-inspector': Record<string, never>;
+  /** L7: the buttons a line has for its request logs, and for closing or dismissing the scene there (`MessageActionBar`, `scene-close/`). */
+  'line-actions': { message: import('@/lib/ui/salon/types').Message };
+  /** L7: the dividers of the scenes closed before or after a line (`SceneCloseDivider`). */
+  'scene-dividers': { message: import('@/lib/ui/salon/types').Message; place: 'before' | 'after' };
+  /** L7: the toolbar's LLM Inspector toggle. */
+  'inspector-toggle': Record<string, never>;
+  /** L4: the toolbar's Participants button, in a narrow chat. */
+  'participants-toggle': Record<string, never>;
   /** L7: the chat's totals in the toolbar (`ChatCostSummary`). */
   'cost-summary': Record<string, never>;
   /** L8: the formatting toolbar over the composer in composition mode (`qt-formatting-toolbar`). */

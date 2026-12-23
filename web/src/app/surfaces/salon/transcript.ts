@@ -54,7 +54,9 @@ import { rowVirtualizer } from './transcript-virtualizer';
                         <p class="qt-chat-message-row qt-text-xs qt-text-secondary">{{ notPorted("A tool's result") }}</p>
                       }
                     } @else {
+                      <qt-salon-slot piece="scene-dividers" [with]="{ message: row.item.message, place: 'before' }" />
                       <qt-message-row [message]="row.item.message" />
+                      <qt-salon-slot piece="scene-dividers" [with]="{ message: row.item.message, place: 'after' }" />
                     }
                   }
                   @case ('announcement-group') {

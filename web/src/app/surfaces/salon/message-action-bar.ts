@@ -9,6 +9,7 @@ import { Icon } from '../../ui/icon';
 import { Tooltip } from '../../ui/tooltip';
 import { ConfirmationBadge } from './confirmation-badge';
 import { SalonSession } from './salon-session';
+import { SalonSlot } from './salon-slot';
 import { SalonPictures } from './salon-pictures';
 
 /**
@@ -19,7 +20,7 @@ import { SalonPictures } from './salon-pictures';
 @Component({
   selector: 'qt-message-action-bar',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ConfirmationBadge, Icon, Tooltip],
+  imports: [ConfirmationBadge, Icon, SalonSlot, Tooltip],
   host: { class: 'contents' },
   template: `
     <div class="qt-chat-message-action-bar" [class.qt-chat-message-action-bar-disabled]="disabled()">
@@ -79,6 +80,7 @@ import { SalonPictures } from './salon-pictures';
             </button>
           </qt-tooltip>
         }
+        <qt-salon-slot piece="line-actions" [with]="{ message: message() }" />
         <qt-confirmation-badge [message]="message()" />
         @if (canResend()) {
           <qt-tooltip content="Resend this message">

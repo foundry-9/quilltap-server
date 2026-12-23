@@ -34,7 +34,9 @@ import { AutoScroll } from './auto-scroll';
 import { ChatBreadcrumb } from './chat-breadcrumb';
 import { ChatComposer } from './composer';
 import { MessageReveal } from './message-reveal';
+import { SalonOwnDialogs } from './own-dialogs';
 import { PortalPane } from './portal-pane';
+import { RoomControls } from './room-controls';
 import { SalonDialogs, SalonDialogsOutlet } from './salon-dialogs';
 import { SALON_PROVIDERS, SalonSession } from './salon-session';
 import { SalonSlot } from './salon-slot';
@@ -63,6 +65,7 @@ const MAX_SPOKEN_CHARS = 300;
     DialogPaneForTab,
     PortalPane,
     SalonDialogsOutlet,
+    SalonOwnDialogs,
     SalonSlot,
     SkipBanner,
     TabToolbarLeft,
@@ -71,13 +74,17 @@ const MAX_SPOKEN_CHARS = 300;
     TerminalSessionPicker,
     Transcript,
   ],
-  providers: [...SALON_PROVIDERS, AutoScroll, MessageReveal, TerminalMode],
+  providers: [...SALON_PROVIDERS, AutoScroll, MessageReveal, RoomControls, TerminalMode],
   host: { class: 'contents' },
   template: `
     @if (session.chat(); as chat) {
       <ng-template qtTabToolbarLeft><qt-chat-breadcrumb /></ng-template>
       <ng-template qtTabToolbarRight>
-        <div class="flex items-center gap-2"><qt-salon-slot piece="cost-summary" /></div>
+        <div class="flex items-center gap-2">
+          <qt-salon-slot piece="cost-summary" />
+          <qt-salon-slot piece="inspector-toggle" />
+          <qt-salon-slot piece="participants-toggle" />
+        </div>
       </ng-template>
       <div class="qt-chat-layout" [style.--story-background-url]="backdropImage()">
         <div class="qt-chat-main">
@@ -124,6 +131,7 @@ const MAX_SPOKEN_CHARS = 300;
             (spawnNew)="terminal.spawnNewSession()"
             (closed)="terminal.closeTerminalPicker()"
           />
+          <qt-salon-own-dialogs (messageWanted)="toMessage($event)" />
           <qt-salon-dialogs />
         </div>
         <qt-salon-slot piece="llm-inspector" />
@@ -239,7 +247,7 @@ export class SalonView {
     return Object.values(this.workspace.tabs()).find((tab) => tabIdentity(tab) === identity)?.id ?? null;
   });
 
-  private toMessage(messageId: string): void {
+  protected toMessage(messageId: string): void {
     this.transcript()
       ?.element()
       .querySelector(`[data-message-id="${CSS.escape(messageId)}"]`)

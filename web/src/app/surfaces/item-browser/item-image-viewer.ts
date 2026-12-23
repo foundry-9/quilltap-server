@@ -28,6 +28,7 @@ import type { WardrobeContainer } from '@/lib/wardrobe/wardrobe-container';
 
 import { ToastService } from '../../ui/toast.service';
 import { NotPortedNotice } from '../../workspace/doors';
+import { SaveImageDialog } from '../salon/save-image-dialog';
 
 /**
  * What the full-screen frame is handed: the props React's
@@ -72,11 +73,14 @@ export interface ItemImageSaveRequest {
 export const FULL_SCREEN_IMAGE_FRAME = new InjectionToken<Type<unknown>>('qt full-screen image frame');
 
 /**
- * The save-to-a-store dialog (`components/chat/SaveImageDialog.tsx`, lane
- * L3): a component with one input, `request`, an {@link ItemImageSaveRequest}.
- * Absent until that lane provides it.
+ * The save-to-a-store dialog (`components/chat/SaveImageDialog.tsx`): a
+ * component with one input, `request`, an {@link ItemImageSaveRequest}. The
+ * Salon's (lane L3).
  */
-export const SAVE_IMAGE_DIALOG = new InjectionToken<Type<unknown>>('qt save image dialog');
+export const SAVE_IMAGE_DIALOG = new InjectionToken<Type<unknown>>('qt save image dialog', {
+  providedIn: 'root',
+  factory: () => SaveImageDialog,
+});
 
 /**
  * A Wardrobe item's, Inventory object's, Atlas entry's or disguise's picture,
@@ -89,8 +93,8 @@ export const SAVE_IMAGE_DIALOG = new InjectionToken<Type<unknown>>('qt save imag
  * which knows nothing about the item's links or its current-picture pointer
  * (bug 194), and refreshes the kind's queries.
  *
- * The frame and the save dialog are other lanes' ({@link FULL_SCREEN_IMAGE_FRAME},
- * {@link SAVE_IMAGE_DIALOG}).
+ * The frame is lane L18's ({@link FULL_SCREEN_IMAGE_FRAME}), the save dialog
+ * lane L3's ({@link SAVE_IMAGE_DIALOG}).
  */
 @Component({
   selector: 'qt-item-image-viewer',
@@ -101,7 +105,7 @@ export const SAVE_IMAGE_DIALOG = new InjectionToken<Type<unknown>>('qt save imag
     @if (frame) {
       <ng-container [ngComponentOutlet]="frame" [ngComponentOutletInputs]="{ view: view() }" />
     }
-    @if (saving() && saveDialog) {
+    @if (saving()) {
       <ng-container [ngComponentOutlet]="saveDialog" [ngComponentOutletInputs]="{ request: saveRequest() }" />
     }
   `,
@@ -124,7 +128,7 @@ export class ItemImageViewer {
   readonly nextChosen = output<void>();
 
   protected readonly frame = inject(FULL_SCREEN_IMAGE_FRAME, { optional: true });
-  protected readonly saveDialog = inject(SAVE_IMAGE_DIALOG, { optional: true });
+  protected readonly saveDialog = inject(SAVE_IMAGE_DIALOG);
   private readonly notPorted = inject(NotPortedNotice);
   private readonly toasts = inject(ToastService);
   private readonly queryClient = inject(QueryClient);
@@ -179,8 +183,7 @@ export class ItemImageViewer {
   }
 
   private save(): void {
-    if (this.saveDialog) this.saving.set(true);
-    else this.notPorted.say('Saving a picture to a document store');
+    this.saving.set(true);
   }
 
   private async removeMissing(): Promise<void> {
