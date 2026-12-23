@@ -6,6 +6,7 @@ import { DisguisePlaceholderAvatar } from './DisguisePlaceholderAvatar'
 import { PendingToolCalls } from './PendingToolCalls'
 import { ThinkingBlock } from '@/components/chat/ThinkingBlock'
 import type { StreamingToolBatch } from '../hooks/useSSEStreaming'
+import { buildStreamingParts } from '@/lib/ui/salon/message-row'
 import type { CharacterData } from '@/components/chat/types'
 import type { RenderingPattern, DialogueDetection } from '@/lib/schemas/template.types'
 
@@ -38,33 +39,6 @@ interface StreamingMessageProps {
   /** Whether the (post-stream) thinking block starts collapsed. The live block
    *  is always shown open while streaming. */
   thinkingCollapsedByDefault?: boolean
-}
-
-type StreamingPart =
-  | { kind: 'text'; text: string }
-  | { kind: 'tools'; batch: StreamingToolBatch }
-
-/**
- * Split the live prose at each batch's offset so tool calls render where the
- * model paused to invoke them. Offsets are clamped to the content streamed so
- * far (it can lag a batch by < 1 frame) and kept monotonic, so a batch whose
- * preceding text hasn't arrived yet renders at the current tail and slides into
- * place as more text streams in.
- */
-function buildStreamingParts(content: string, batches: StreamingToolBatch[]): StreamingPart[] {
-  if (batches.length === 0) return [{ kind: 'text', text: content }]
-
-  const sorted = [...batches].sort((a, b) => a.offset - b.offset)
-  const parts: StreamingPart[] = []
-  let cursor = 0
-  for (const batch of sorted) {
-    const off = Math.max(cursor, Math.min(batch.offset, content.length))
-    parts.push({ kind: 'text', text: content.slice(cursor, off) })
-    parts.push({ kind: 'tools', batch })
-    cursor = off
-  }
-  parts.push({ kind: 'text', text: content.slice(cursor) })
-  return parts
 }
 
 export function StreamingMessage({

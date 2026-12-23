@@ -48,9 +48,7 @@ export async function uploadsStore(instance: Instance): Promise<string> {
 export const uploadHere = (page: Page) => page.getByLabel('Upload files into this folder');
 
 /**
- * One entry of a file's ⋮ menu, run from the keyboard. Not with the pointer:
- * on the Files tab the card under a short list covers the menu's lower
- * entries, on both UIs (`web/port/L18/divergences.md`). The list also redraws
+ * One entry of a file's ⋮ menu, pressed with the pointer. The list redraws
  * once a change has been read back, which shuts an open menu, so an entry
  * that went away is looked for again.
  */
@@ -58,7 +56,7 @@ export async function chooseAction(page: Page, fileName: string, action: string)
   const entry = page.getByRole('menuitem', { name: action, exact: true });
   await expect(async () => {
     if (!(await entry.isVisible())) await page.getByRole('button', { name: `Actions for ${fileName}`, exact: true }).click({ timeout: 2000 });
-    await entry.press('Enter', { timeout: 2000 });
+    await entry.click({ timeout: 2000 });
   }).toPass({ timeout: 10_000 });
 }
 

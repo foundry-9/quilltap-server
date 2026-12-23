@@ -1,7 +1,7 @@
 'use client'
 
 import { useId } from 'react'
-import type { MessageEditImpact } from '@/lib/schemas/message-edit-impact.types'
+import { memorySubject, seenSentence } from '@/lib/ui/salon/message-row'
 import type { EditImpactState } from '../../hooks/useMessageActions'
 
 interface MessageEditorProps {
@@ -14,26 +14,6 @@ interface MessageEditorProps {
   impact: EditImpactState | null
   regenerateMemories: boolean
   onRegenerateMemoriesChange: (value: boolean) => void
-}
-
-/** "a model has read it since" — the sentence, with what we know of how often. */
-function seenSentence(impact: MessageEditImpact): string {
-  const calls = impact.laterLlmCalls
-  const lines = impact.laterCharacterLines
-  const evidence = calls > 0
-    ? `${calls} later model ${calls === 1 ? 'call has' : 'calls have'} read it`
-    : `${lines} character ${lines === 1 ? 'line has' : 'lines have'} been written after it`
-  return `This line has already been put before a model since it landed — ${evidence}. ` +
-    'Your edit changes what every future call sees, but what was said in answer to the old words stays said.'
-}
-
-function memorySubject(impact: MessageEditImpact): string {
-  switch (impact.memorySource) {
-    case 'turn': return 'the turn this line belongs to'
-    case 'carina': return 'this answer'
-    case 'established-fact': return 'this established fact'
-    default: return 'this line'
-  }
 }
 
 /**

@@ -33,26 +33,7 @@ import { isLanternBackgroundRefusal, type ConciergeRetryHandlers } from '../conc
 import type { TurnState } from '@/lib/chat/turn-manager'
 import type { ParticipantData } from '@/lib/chat/turn-manager/types'
 import type { RenderingPattern, DialogueDetection } from '@/lib/schemas/template.types'
-import type { SalonRowRole } from '@/lib/themes/hooks/salon'
-
-const TERMINAL_SESSION_ID_RE = /<!--\s*terminalSessionId:([0-9a-f-]+)\s*-->/i
-
-function extractTerminalSessionId(content: string | null | undefined): string | null {
-  if (!content) return null
-  const m = content.match(TERMINAL_SESSION_ID_RE)
-  return m ? m[1] : null
-}
-
-/**
- * The `data-role` a message row carries: who, in kind, wrote it. Staff
- * announcements are `staff` whatever their stored role; never an id.
- */
-function messageRowRole(message: Pick<Message, 'role' | 'systemSender'>): SalonRowRole {
-  if (message.systemSender) return 'staff'
-  if (message.role === 'USER') return 'user'
-  if (message.role === 'TOOL') return 'tool'
-  return 'assistant'
-}
+import { extractTerminalSessionId, messageRowRole } from '@/lib/ui/salon/message-row'
 
 interface MessageRowProps {
   message: Message

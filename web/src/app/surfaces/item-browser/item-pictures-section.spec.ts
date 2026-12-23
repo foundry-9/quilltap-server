@@ -244,7 +244,7 @@ describe('ItemImageViewer', () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.inventory.all });
   });
 
-  it('without the other lanes’ pieces, says so and leaves nothing open', async () => {
+  it('without the full-screen frame, says so and leaves nothing open; the save dialog is the Salon’s', async () => {
     await show([picture('f1')], { frame: false });
     await view(1);
     await vi.waitFor(() => expect(toasts.info).toHaveBeenCalledWith('The full-screen picture viewer has not been ported to the Angular app yet.'));
@@ -254,6 +254,9 @@ describe('ItemImageViewer', () => {
     await show([picture('f1')], { save: false });
     await view(1);
     frameView!.actions[0].run();
-    expect(toasts.info).toHaveBeenLastCalledWith('Saving a picture to a document store has not been ported to the Angular app yet.');
+    await vi.waitFor(async () => {
+      await settle(fixture);
+      expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Save image to album');
+    });
   });
 });

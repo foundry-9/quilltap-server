@@ -1,12 +1,12 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, Injector, computed, effect, inject, input, output, runInInjectionContext, signal } from '@angular/core';
 
-import { parseQtapUri } from '@/lib/doc-edit/qtap-uri';
 import { getErrorMessage } from '@/lib/error-utils';
 import { findFileByName, formatFrontmatterValue, parseFrontmatter, processWikilinks } from '@/lib/library/markdown-document';
 import type { FileInfo } from '@/lib/library/preview-file';
 import { isDiagramLinkTarget, isRelativeDiagramLinkTarget } from '@/lib/markdown/diagrams';
 
 import { MarkdownView } from '../../editor/markdown/markdown-view';
+import { markQtapLink } from '../qtap-links/inert-mark';
 import { DOCUMENT_EMBEDS, type EmbedDocument } from './doors';
 
 /** A link to a listed file was followed. */
@@ -139,22 +139,7 @@ export class MarkdownDocumentView {
 
   private dressLink(link: HTMLAnchorElement): void {
     const href = link.getAttribute('href') ?? '';
-    if (href.toLowerCase().startsWith('qtap://')) {
-      try {
-        parseQtapUri(href);
-      } catch {
-        link.replaceWith(...link.childNodes);
-        return;
-      }
-      const mark = element('span', 'qt-qtap-doc qt-qtap-doc--inert');
-      mark.dataset['href'] = href;
-      const icon = element('span', 'qt-icon qt-qtap-doc-icon');
-      icon.dataset['icon'] = 'file';
-      icon.setAttribute('aria-hidden', 'true');
-      mark.append(icon, ...link.childNodes);
-      link.replaceWith(mark);
-      return;
-    }
+    if (markQtapLink(link)) return;
     const web = /^(https?:|mailto:)/i.test(href);
     if (web || !href || (href.startsWith('#') && !href.startsWith(WIKILINK))) return;
 

@@ -2,15 +2,10 @@
  * An Atlas entry found from a chat's chip (5.0 port, lane L15): a character
  * names the entry, the name wears a chip, and the chip's card is the entry
  * with its picture.
- *
- * The chips are drawn in the Salon's transcript, which the Salon's lanes
- * port, so on Angular this waits for them.
  */
 
-import { expect, notPortedYet, test } from '../support/harness';
+import { expect, test } from '../support/harness';
 import { PICTURE } from './picture';
-
-notPortedYet('L3', 'the Salon, whose transcript wears the chips');
 
 test('a name in a chat wears a chip, whose card is the entry', async ({ page, instance, provider }) => {
   await instance.api('/api/v1/atlas', {
