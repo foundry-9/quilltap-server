@@ -14,8 +14,12 @@ const GESTURE_LASTS_MS = 1000;
 const REPLY_ROW_MS = 3000;
 /** Scrolls this close together are one movement. */
 const MOVEMENT_MS = 200;
-/** How long what was unfolded is held where it was pressed. */
+/** How long what was pressed is held where it was, for what it opens to be drawn. */
 const UNFOLD_MS = 500;
+/** For this long after a press, words drawn late in the row that was pressed are still what it opened. */
+const DRAWN_LATE_MS = 10_000;
+/** The chat is another width when a pane comes or goes, and not when a scrollbar does. */
+const PANE_WIDTH = 40;
 
 /** A row of the transcript as it is laid out. */
 export interface PlacedRow {
@@ -57,6 +61,22 @@ interface Place {
   near: Array<{ key: string; at: number }>;
   /** The lowest row that begins above the foot of the view, and whether it is the newest line the person sent. */
   lowest?: { key: string; at: number; own: boolean };
+}
+
+/** Something the reader has pressed, and what it may open. */
+interface Unfolding {
+  element: Element;
+  /** How far down the view it was. */
+  at: number;
+  /** The rows down to it, the nearest first, and where they began: its own may give way to another. */
+  above: Array<{ key: string; at: number }>;
+  /** Its own row, or the one that took its place, and how tall that was. */
+  row?: { key: string; size: number };
+  /** How wide the lines were, and how tall the reply still arriving. */
+  width: number;
+  tail: number;
+  pressedAt: number;
+  until: number;
 }
 
 /**
@@ -108,10 +128,9 @@ export class AutoScroll {
   private dragging = false;
   /** When the view was last put right. */
   private keptAt = 0;
-  /** A movement of the reader's: where the end was as it began, when it was last seen, and which way it went. */
-  private movement = { end: 0, at: 0, up: false };
-  /** What was pressed, how far down the view it was, and the rows down to it, the nearest first: its own may give way to another. */
-  private unfolding: { element: Element; at: number; above: Array<{ key: string; at: number }>; until: number } | null = null;
+  /** A movement of the reader's: where the end was as it began, how far the view has been put right since, when it was last seen, and which way it went. */
+  private movement = { end: 0, moved: 0, at: 0, up: false };
+  private unfolding: Unfolding | null = null;
   private standTimer: ReturnType<typeof setTimeout> | null = null;
   private ownLine = false;
 
@@ -143,7 +162,7 @@ export class AutoScroll {
         if (['ArrowUp', 'PageUp', 'Home', 'Tab', ' '].includes(event.key) && !isWriting(event.target)) upward();
       };
       const onClick = (event: Event) => {
-        const element = (event.target as Element).closest('summary, [aria-expanded]');
+        const element = (event.target as Element).closest('button, a, summary, [aria-expanded]');
         if (element && container.contains(element)) this.hold(element);
       };
       container.addEventListener('scroll', onScroll, { passive: true });
@@ -238,13 +257,8 @@ export class AutoScroll {
   hold(element: Element): void {
     const container = untracked(() => this.source?.container());
     if (!container) return;
-    const at = topIn(container, element);
-    const { scrollTop } = container;
-    const above = this.rowsAbout(container)
-      .filter((row) => row.start <= scrollTop + at + 1)
-      .map((row) => ({ key: row.key, at: row.start - scrollTop }))
-      .reverse();
-    this.unfolding = { element, at, above, until: Date.now() + UNFOLD_MS };
+    const now = Date.now();
+    this.unfolding = { element, ...this.unfoldingNow(container, topIn(container, element)), width: container.clientWidth, pressedAt: now, until: now + UNFOLD_MS };
     this.after(UNFOLD_MS + 20, () => this.keep());
   }
 
@@ -275,28 +289,74 @@ export class AutoScroll {
     this.notice(container);
 
     const unfolding = this.unfolding;
-    if (unfolding && Date.now() < unfolding.until) {
+    if (unfolding && this.stillUnfolding(unfolding, container)) {
       if (unfolding.element.isConnected) container.scrollTop += topIn(container, unfolding.element) - unfolding.at;
       else container.scrollTop = this.topFor(unfolding.above) ?? container.scrollTop;
-      this.held = endOf(container) - container.scrollTop <= NEAR_END;
+      // A reply that only grew meanwhile has not taken the reader from the end; what they opened has.
+      this.held = endOf(container) - container.scrollTop - Math.max(0, this.tailHeight() - unfolding.tail) <= NEAR_END;
       this.remember(container);
       this.settlePlace(container);
       return;
     }
-    this.unfolding = null;
 
     const atEnd = this.held && !this.standing;
     // The reader's own turn of the wheel is on its way, and comes first.
     if (atEnd && Date.now() - this.gesture < GESTURE_MS) return;
     const top = atEnd ? endOf(container) : this.topOfPlace(container);
     if (top !== null && Math.abs(top - container.scrollTop) >= 1) {
-      this.movement.end += top - container.scrollTop;
+      this.movement.moved += top - container.scrollTop;
       container.scrollTop = top;
     }
     this.remember(container);
     // Where there was no room to go back to it, the place waits until there is.
     if (atEnd || (top !== null && Math.abs(top - container.scrollTop) < 1)) this.settlePlace(container);
     else this.laid = this.rowsAbout(container);
+    if (this.unfolding) {
+      const { element, row, at } = this.unfolding;
+      const now = row && this.source.rowOf(row.key);
+      const down = element.isConnected ? topIn(container, element) : now ? now.start - container.scrollTop : at;
+      Object.assign(this.unfolding, this.unfoldingNow(container, down, row));
+    }
+  }
+
+  /** Whether what was pressed is opening: at once, or late, when its row has grown with no other cause. */
+  private stillUnfolding(unfolding: Unfolding, container: HTMLElement): boolean {
+    const now = Date.now();
+    if (now - unfolding.pressedAt > DRAWN_LATE_MS || Math.abs(container.clientWidth - unfolding.width) > PANE_WIDTH) {
+      this.unfolding = null;
+      return false;
+    }
+    let row = unfolding.row && this.source.rowOf(unfolding.row.key);
+    if (!row) {
+      // Another row has taken its place: the one after the nearest that is left.
+      const before = unfolding.above.map(({ key }) => this.source.rowOf(key)).find((one) => one !== undefined);
+      row = this.source.rowsBetween(before?.start ?? 0, Infinity).find((one) => !before || one.start > before.start);
+    }
+    const grown = !!row && !!unfolding.row && Math.abs(row.size - unfolding.row.size) >= 1;
+    unfolding.row = row && { key: row.key, size: row.size };
+    if (now < unfolding.until) return true;
+    if (!grown) return false;
+    unfolding.until = now + UNFOLD_MS;
+    this.after(UNFOLD_MS + 20, () => this.keep());
+    return true;
+  }
+
+  /** What was pressed as it is now, `at` down the view. */
+  private unfoldingNow(container: HTMLElement, at: number, row?: Unfolding['row']): Pick<Unfolding, 'at' | 'above' | 'row' | 'tail'> {
+    const { scrollTop } = container;
+    const above = this.rowsAbout(container)
+      .filter((one) => one.start <= scrollTop + at + 1)
+      .reverse();
+    return {
+      at,
+      above: above.map(({ key, start }) => ({ key, at: start - scrollTop })),
+      row: row ?? (above[0] && { key: above[0].key, size: above[0].size }),
+      tail: this.tailHeight(),
+    };
+  }
+
+  private tailHeight(): number {
+    return untracked(this.source.tail)?.getBoundingClientRect().height ?? 0;
   }
 
   private settlePlace(container: HTMLElement): void {
@@ -327,12 +387,19 @@ export class AutoScroll {
     }
     // The wheel runs on, and a finger's throw.
     if (up && meant) this.gesture = Math.max(this.gesture, now - GESTURE_MS);
-    if (now - this.movement.at > MOVEMENT_MS) this.movement.end = this.seen.content - this.seen.height;
+    if (now - this.movement.at > MOVEMENT_MS) {
+      this.movement.end = this.seen.content - this.seen.height;
+      this.movement.moved = 0;
+    }
     this.movement.at = now;
     this.movement.up = up;
     if (up) this.held = end - top <= 1;
-    // The End key goes to where the end was; the rows drawn on the way have moved it since.
-    else if (Math.min(end, this.movement.end) - top <= NEAR_END) this.held = true;
+    // The End key goes to where the end was, whether or not the view has been put right on the way; the rows drawn since have moved it.
+    else if (Math.min(end, this.movement.end, this.movement.end + this.movement.moved) - top <= NEAR_END) {
+      this.held = true;
+      // And with nothing more to be laid out, nobody else would go the rest of the way.
+      if (end - top > NEAR_END && !this.standing) this.after(MOVEMENT_MS, () => this.keep());
+    }
     this.unfolding = null;
     const inView = this.laid.some((row) => row.start >= top && row.start < top + height);
     this.place = this.placeAt(inView ? this.laid : this.rowsAbout(container), container);

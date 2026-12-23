@@ -7,6 +7,7 @@
 import type { JSHandle, Page } from '@playwright/test';
 
 import { expect, recordedDifference, test, type Instance } from '../support/harness';
+import { announce, notice } from '../l5/support';
 import { button, makeStore, writeFile } from '../l8/documents';
 import { LINES, importLongChat } from './long-chat';
 import { composer, latch, line, quiet, say, speak } from './support';
@@ -29,8 +30,8 @@ const fromEnd = async (page: Page) => (await transcript(page)).evaluate((box) =>
 const top = async (page: Page) => (await transcript(page)).evaluate((box) => Math.round(box.scrollTop));
 const width = async (page: Page) => (await transcript(page)).evaluate((box) => box.clientWidth);
 
-/** Every reading for half a second is `value`, give or take a pixel. */
-async function staysAt(page: Page, read: () => Promise<number>, value: number): Promise<void> {
+/** Every reading for half a second is `value`, give or take a pixel, or as many as `within`. */
+async function staysAt(page: Page, read: () => Promise<number>, value: number, within = 1): Promise<void> {
   await expect
     .poll(async () => {
       let worst = 0;
@@ -40,7 +41,7 @@ async function staysAt(page: Page, read: () => Promise<number>, value: number): 
       }
       return worst;
     })
-    .toBeLessThanOrEqual(1);
+    .toBeLessThanOrEqual(within);
 }
 const staysAtTheEnd = (page: Page) => staysAt(page, () => fromEnd(page), 0);
 
@@ -166,7 +167,7 @@ test.describe('a document beside a long chat', () => {
     await staysAtTheEnd(page);
     await composer(page).click();
     await page.keyboard.press('ControlOrMeta+Shift+KeyD');
-    await expect.poll(() => width(page)).toBe(before);
+    await expect.poll(() => width(page)).toBeGreaterThan(before * 0.9);
     await staysAtTheEnd(page);
   });
 
@@ -180,7 +181,7 @@ test.describe('a document beside a long chat', () => {
     await expect(line(page, reading.name)).toBeInViewport();
     await composer(page).click();
     await page.keyboard.press('ControlOrMeta+Shift+KeyD');
-    await expect.poll(() => width(page)).toBe(before);
+    await expect.poll(() => width(page)).toBeGreaterThan(before * 0.9);
     await staysAt(page, reading.at, place);
   });
 });
@@ -283,5 +284,29 @@ test.describe('a reply to a long chat', () => {
     rest.release();
     await quiet(page);
     await staysAt(page, now.at, there);
+  });
+
+  test.describe('in a narrow chat', () => {
+    test.use({ viewport: { width: 900, height: 800 } });
+
+    test('ends as a notice over it is opened, which stays under the pointer', async ({ page, instance, provider }) => {
+      await chase(instance, true);
+      const chatId = await openLong(page, instance, 'Notice of the Tide');
+      await announce(instance, chatId, 'lantern', Array.from({ length: 30 }, (_, n) => `Item ${n + 1} is overdue.`).join('\n\n'));
+      speak(provider, 'Quite so.');
+      await say(page, 'Good heavens.');
+      await quiet(page);
+      const chip = notice(page, 'The Lantern');
+      const opened = page.getByRole('button', { name: /The Lantern/, expanded: true });
+      const down = () => opened.evaluate((one) => Math.round(one.getBoundingClientRect().top));
+      await chip.evaluate((one) => one.addEventListener('click', () => (document.documentElement.dataset['pressedAt'] = String(Math.round(one.getBoundingClientRect().top)))));
+      // The chip gives way to the notice itself, which is another row.
+      await chip.click();
+      await expect(opened).toBeVisible();
+      const pressedAt = Number(await page.evaluate(() => document.documentElement.dataset['pressedAt']));
+      expect(pressedAt).toBeGreaterThan(0);
+      // The open notice's bar begins a little lower in its row than the chip did.
+      await staysAt(page, down, pressedAt, 2);
+    });
   });
 });

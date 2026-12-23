@@ -8,6 +8,8 @@ import { AutoScroll } from './auto-scroll';
 let box: HTMLElement;
 let sizes: number[];
 let tail: number;
+const tailBox = document.createElement('div');
+tailBox.getBoundingClientRect = () => ({ height: tail }) as DOMRect;
 let view: { height: number; width: number };
 let top: number;
 let written: number;
@@ -41,7 +43,7 @@ class Scrolled {
   constructor() {
     this.scroll.connect({
       container: () => box,
-      tail: () => null,
+      tail: () => tailBox,
       rowsBetween: (from, to) => placed().filter((row) => row.start + row.size > from && row.start < to),
       rowOf: (key) => placed().find((row) => row.key === key),
       messageCount: count,
@@ -283,6 +285,21 @@ it('a reader who goes down to the end is at it, though the rows passed on the wa
   expect(scroll.atBottom()).toBe(false);
   personScrolls(goal);
   change(() => (sizes[6] = 1000));
+  expect(fromEnd()).toBe(0);
+});
+
+it('a reader who goes down to the end is at it, though the view was put right on the way and the key goes on to where the end was', () => {
+  sizes = [100, 300, 200, 100, 300, 800, 800];
+  open();
+  personScrolls(100);
+  vi.advanceTimersByTime(1000);
+  const goal = end();
+  personScrolls(700);
+  change(() => (sizes[1] = 640));
+  expect(box.scrollTop).toBe(1040);
+  personScrolls(goal);
+  // Nothing changes any more.
+  vi.advanceTimersByTime(300);
   expect(fromEnd()).toBe(0);
 });
 
@@ -550,6 +567,76 @@ describe('the rest', () => {
     change(() => {});
     expect(rowAt(3)).toBe(at);
     expect(scroll.atBottom()).toBe(false);
+  });
+  it('is still at the end for a reader who pressed something that opens nothing while a reply grew', () => {
+    follow.set(true);
+    responding.set(true);
+    tail = 50;
+    open();
+    const copy = document.createElement('button');
+    box.append(copy);
+    const at = starts()[4]!;
+    copy.getBoundingClientRect = () => ({ top: at - box.scrollTop }) as DOMRect;
+    const was = box.scrollTop;
+    copy.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    change(() => (tail = 400));
+    expect(box.scrollTop).toBe(was);
+    vi.advanceTimersByTime(1000);
+    expect(fromEnd()).toBe(0);
+  });
+  it('keeps a button that opens something under the pointer, whatever it is called', () => {
+    open();
+    const source = document.createElement('button');
+    box.append(source);
+    source.getBoundingClientRect = () => ({ top: rowAt(4) }) as DOMRect;
+    const at = rowAt(4);
+    source.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    change(() => (sizes[4] = 900));
+    vi.advanceTimersByTime(1000);
+    change(() => {});
+    expect(rowAt(4)).toBe(at);
+  });
+  const press = (index: number) => {
+    const button = document.createElement('button');
+    box.append(button);
+    button.getBoundingClientRect = () => ({ top: rowAt(index) }) as DOMRect;
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    return button;
+  };
+  it('keeps what was opened under the pointer when its words are drawn late', () => {
+    open();
+    const at = rowAt(4);
+    press(4);
+    vi.advanceTimersByTime(1500);
+    change(() => (sizes[4] = 350));
+    change(() => (sizes[4] = 1300));
+    vi.advanceTimersByTime(1000);
+    change(() => {});
+    expect(rowAt(4)).toBe(at);
+  });
+  it('and when it gave way to another row first', () => {
+    open();
+    const at = rowAt(4);
+    press(4).remove();
+    change(() => (renamed = { 4: 'opened' }));
+    vi.advanceTimersByTime(1500);
+    change(() => (sizes[4] = 1300));
+    vi.advanceTimersByTime(1000);
+    expect(rowAt(4)).toBe(at);
+  });
+  it('but is at the end when what was pressed opened something beside the chat', () => {
+    open();
+    press(4);
+    change(() => ((view.width = 400), (sizes = sizes.map((size) => size * 2))));
+    vi.advanceTimersByTime(1000);
+    expect(fromEnd()).toBe(0);
+  });
+  it('and when something else grows later', () => {
+    open();
+    press(4);
+    vi.advanceTimersByTime(1500);
+    change(() => (sizes[1] = 900));
+    expect(fromEnd()).toBe(0);
   });
   it('keeps what a reader unfolds under the pointer, at the end too', () => {
     const summary = document.createElement('summary');
