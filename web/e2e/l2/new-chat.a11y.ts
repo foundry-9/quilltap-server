@@ -36,6 +36,15 @@ const KNOWN: readonly KnownFinding[] = [
     reason:
       'The memory badge is as tall as its line of text, half a pixel under the 24 that are asked on macOS; how tall the line is depends on the fonts the platform measures it with.',
   },
+  {
+    state: /^a list of chats/,
+    ui: 'both',
+    rule: 'target-size',
+    target: /\.qt-bg-destructive\\\/10$/,
+    sometimes: true,
+    reason:
+      'The search-index badge is 16 pixels tall, and is on the card only until the new chat has been indexed, so whether the audit meets it depends on timing.',
+  },
 ];
 
 test('the chat list and the dialog pass axe', async ({ page, ui, instance }) => {

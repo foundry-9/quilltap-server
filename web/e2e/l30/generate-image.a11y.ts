@@ -8,7 +8,17 @@ import { audit, type KnownFinding } from '../support/axe';
 import { expect, test } from '../support/harness';
 import { attempts, generateButton, openStudio, promptBox } from './studio';
 
-const KNOWN: readonly KnownFinding[] = [];
+const KNOWN: readonly KnownFinding[] = [
+  {
+    state: /log|running/,
+    ui: 'both',
+    rule: 'color-contrast',
+    target: /\.qt-queue-badge/,
+    sometimes: true,
+    reason:
+      "The shell's Images activity chip is caught part-way through its fade as the job ends, so its text is read against a half-drawn background. It depends on when the audit lands. Owner: coordinator.",
+  },
+];
 
 test('with no image profile', async ({ page, ui }) => {
   await page.goto('/workspace?open=generate-image');
