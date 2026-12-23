@@ -97,6 +97,7 @@ function readAsDataUrl(file: File): Promise<string> {
                 (click)="removePicture()"
                 class="absolute top-2 right-2 qt-button-secondary qt-button-sm !px-2"
                 title="Remove image"
+                aria-label="Remove image"
               ><qt-icon name="close" class="w-4 h-4" /></button>
             }
           </div>

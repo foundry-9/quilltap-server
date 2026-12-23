@@ -7,7 +7,7 @@ import { fetchJson } from '@/lib/fetch-helpers';
 import { pickProfileId } from '@/lib/profiles/pick';
 import { queryKeys } from '@/lib/query/keys';
 import type { EquippedSlots } from '@/lib/schemas/wardrobe.types';
-import { profileLabel, type ImageProfileOption } from '@/lib/ui/wardrobe/item-image';
+import type { ImageProfileOption } from '@/lib/ui/wardrobe/item-image';
 
 import { injectImageProfiles } from '../../data/profiles';
 import { ToastService, toastIdFor } from '../../ui/toast.service';
@@ -39,7 +39,7 @@ const NO_PROFILES: ImageProfileOption[] = [];
         (change)="picked.set($any($event.target).value || null)"
       >
         @for (profile of profiles(); track profile.id) {
-          <option [value]="profile.id" [selected]="profile.id === selected()">{{ labelOf(profile) }}</option>
+          <option [value]="profile.id" [selected]="profile.id === selected()">{{ profile.name }}{{ profile.isDefault ? ' (default)' : '' }} — {{ profile.provider }}/{{ profile.modelName }}</option>
         } @empty {
           <option value="" disabled selected>No image profiles configured</option>
         }
@@ -100,8 +100,6 @@ export class AvatarGenerationPane {
   protected readonly selected = computed(() => this.picked() ?? pickProfileId(this.profiles(), { lastResort: 'first' }));
   protected readonly generating = signal(false);
   protected readonly preview = signal<{ url: string; filename: string } | null>(null);
-  // An uncensored profile is not marked here, as React does not mark it.
-  protected readonly labelOf = (profile: ImageProfileOption) => profileLabel({ ...profile, isDangerousCompatible: false });
 
   protected async generate(): Promise<void> {
     const characterId = this.characterId();

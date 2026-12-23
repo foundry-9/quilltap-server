@@ -377,12 +377,10 @@ export interface WardrobeInstructions {
 export function injectWardrobeInstructions(container: () => WardrobeContainer | null): WardrobeInstructions {
   const queryClient = inject(QueryClient);
   const saving = signal(false);
-  const keyOf = (at: WardrobeContainer | null) =>
-    queryKeys.wardrobe.instructions(at ? encodeWardrobeContainer(at) : '');
   const query = injectQuery(() => {
     const at = container();
     return {
-      queryKey: keyOf(at),
+      queryKey: queryKeys.wardrobe.instructions(at ? encodeWardrobeContainer(at) : ''),
       queryFn: async ({ signal }: { signal: AbortSignal }): Promise<string | null> => {
         // An unreachable store settles to "no instructions" rather than an
         // error, so the editor still opens on it.
@@ -416,7 +414,10 @@ export function injectWardrobeInstructions(container: () => WardrobeContainer | 
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ instructions: value }),
         });
-        queryClient.setQueryData(keyOf(at), data.instructions ?? null);
+        queryClient.setQueryData(
+          queryKeys.wardrobe.instructions(encodeWardrobeContainer(at)),
+          data.instructions ?? null,
+        );
         return true;
       } catch (error) {
         console.warn('[injectWardrobeInstructions] Failed to save dressing instructions', error);

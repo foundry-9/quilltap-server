@@ -3,7 +3,6 @@ import { ChangeDetectionStrategy, Component, computed, input, output } from '@an
 import type { PronounGuidanceComponentMode } from '@/lib/schemas/wardrobe.types';
 import { pronounGuidanceScopeQuestion } from '@/lib/ui/wardrobe/pronoun-guidance-wording';
 
-import { Autofocus } from '../../ui/autofocus';
 import { Modal, ModalFooter } from '../../ui/modal';
 import type { PronounGuidancePrompt } from './wardrobe-item-actions';
 
@@ -19,7 +18,7 @@ import type { PronounGuidancePrompt } from './wardrobe-item-actions';
 @Component({
   selector: 'qt-pronoun-guidance-scope-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Autofocus, Modal, ModalFooter],
+  imports: [Modal, ModalFooter],
   host: { class: 'contents' },
   template: `
     <qt-modal
@@ -41,7 +40,7 @@ import type { PronounGuidancePrompt } from './wardrobe-item-actions';
       <ng-container qtModalFooter>
         <button type="button" (click)="answered.emit(null)" class="qt-button-ghost">Cancel</button>
         <button type="button" (click)="answered.emit('none')" class="qt-button-secondary">Only the outfit</button>
-        <button type="button" (click)="answered.emit('apply')" class="qt-button-primary" qtAutofocus>The outfit and its pieces</button>
+        <button type="button" (click)="answered.emit('apply')" class="qt-button-primary" data-autofocus>The outfit and its pieces</button>
       </ng-container>
     </qt-modal>
   `,

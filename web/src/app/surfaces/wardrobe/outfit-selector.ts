@@ -276,7 +276,7 @@ export class CharacterOutfitSection {
   template: `
     @if (characters().length > 0) {
       <div class="space-y-2">
-        <label class="mb-2 qt-label">Starting Outfit</label>
+        <span class="block mb-2 qt-label">Starting Outfit</span>
         @for (seat of seats(); track seat.character.id) {
           <qt-character-outfit-section
             [character]="seat.character"

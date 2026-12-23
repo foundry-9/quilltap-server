@@ -269,7 +269,6 @@ export class WardrobeItemPictures {
   protected readonly query = injectQuery(() => {
     const itemId = this.item().id;
     const container = this.container();
-    // eslint-disable-next-line @tanstack/query/exhaustive-deps -- the container is in the key, serialized
     return {
       queryKey: queryKeys.wardrobe.images(itemId, wardrobeImagesContainerKey(container)),
       queryFn: ({ signal }: { signal: AbortSignal }) =>
