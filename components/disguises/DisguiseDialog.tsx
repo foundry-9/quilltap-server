@@ -25,30 +25,20 @@ import { useMemo, useState } from 'react'
 import BaseModal from '@/components/ui/BaseModal'
 import { Icon } from '@/components/ui/icon'
 import { Spinner } from '@/components/ui/Spinner'
-import { SegmentedRadioGroup, segmentedButtonClass, type SegmentedOption } from '@/components/ui/SegmentedRadioGroup'
+import { SegmentedRadioGroup, segmentedButtonClass } from '@/components/ui/SegmentedRadioGroup'
 import { useDisguisesDialogOptional } from '@/components/providers/disguises-dialog-provider'
 import { useCharactersList } from '@/lib/hooks/use-characters-list'
 import { useDisguiseLedger } from '@/lib/hooks/use-disguise-ledger'
 import { useDisguiseHeldMail } from '@/lib/hooks/use-disguises'
 import { groupDisguisesByShelf, useReachableDisguises } from '@/lib/hooks/use-reachable-disguises'
-import {
-  useWearDisguise,
-  type DisguiseAnnounce,
-  type DisguiseOp,
-  type DisguiseRequestBody,
-} from '@/lib/hooks/use-wear-disguise'
+import { useWearDisguise } from '@/lib/hooks/use-wear-disguise'
+import { ANNOUNCE_OPTIONS, type DisguiseAnnounce, type DisguiseOp, type DisguiseRequestBody } from '@/lib/ui/disguises/wear'
 import { containerOfDisguiseOrigin, disguiseOriginLabel, GENERAL_DISGUISE_CONTAINER } from '@/lib/disguises/container'
 import { formatDate } from '@/lib/format-time'
 import { DisguisePortrait, DisguisePreview, disguisePortraitUrl } from './disguise-preview'
 import { choiceKey } from './disguise-selector'
 import { checkDisguiseName, type NameCheckCharacter } from './disguise-name-check'
 import { foldName } from '@/lib/utils/fold-name'
-
-const ANNOUNCE_OPTIONS: readonly SegmentedOption<DisguiseAnnounce>[] = [
-  { value: 'swap', label: 'Slip out, stroll in', title: 'To the room, one person leaves and a stranger arrives' },
-  { value: 'reveal', label: 'Before their very eyes', title: 'Everyone present watches it happen and knows who it is' },
-  { value: 'none', label: 'Not a word', title: 'Nothing is said; the name simply changes' },
-]
 
 /** A seat as the dialog names it. */
 export interface DisguiseDialogSeat {

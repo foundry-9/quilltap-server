@@ -24,6 +24,7 @@ import { queryKeys } from '@/lib/query/keys'
 import { apiFetch } from '@/lib/query/fetcher'
 import { refreshUnlessRealtime } from '@/lib/query/refresh-unless-realtime'
 import { disguiseRequest } from '@/lib/disguises/request'
+import { disguiseHeldMailUrl, fetchHeldMail, type HeldLetter } from '@/lib/ui/disguises/held-mail'
 import { itemFolderRefreshKeys, useItemFolderMutations, useItemFolders } from '@/lib/hooks/use-item-folders'
 import type { DisguiseFolder } from '@/lib/disguises/folders'
 import type { ItemImageSummary } from '@/lib/mount-index/item-family-images'
@@ -38,29 +39,11 @@ import {
 } from '@/lib/disguises/container'
 
 export { DisguiseRequestError, disguiseRequest } from '@/lib/disguises/request'
-
-/** One letter waiting for a disguise nobody is wearing. */
-export interface HeldLetter {
-  id: string
-  fromName: string
-  sentAt: string
-  body: string
-}
+export { disguiseHeldMailUrl, fetchHeldMail, type HeldLetter } from '@/lib/ui/disguises/held-mail'
 
 /** The tier key a container's reads are cached under. */
 export function disguiseTierKey(container: DisguiseContainer): string {
   return encodeDisguiseContainer(container)
-}
-
-/** The held-mail URL of one disguise on its shelf. */
-export function disguiseHeldMailUrl(container: DisguiseContainer, disguiseId: string, action: 'held-mail' | 'discard-held-mail'): string {
-  return `${disguiseItemUrl(container, disguiseId)}?action=${action}`
-}
-
-/** Read the letters waiting for one disguise (a plain fetch, for a confirmation's count). */
-export async function fetchHeldMail(container: DisguiseContainer, disguiseId: string, signal?: AbortSignal): Promise<HeldLetter[]> {
-  const data = await apiFetch<{ letters?: HeldLetter[] }>(disguiseHeldMailUrl(container, disguiseId, 'held-mail'), { signal })
-  return data?.letters ?? []
 }
 
 const EMPTY_DISGUISES: DisguiseWithOrigin[] = []

@@ -6,44 +6,9 @@ import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useRealtimeRefetchInterval } from '@/hooks/useRealtime'
 import { primaryRoomVerb, ROOM_VERB_LABEL, useAutonomousRoomAction } from '@/hooks/useAutonomousRoomAction'
+import { badgeClass, formatTimestamp, summarizeBudget } from '@/lib/chat/autonomous-room-readout'
 import { EditEnclaveModal } from '@/components/new-chat/EditEnclaveModal'
-import type { AutonomousRoomListResponse, AutonomousRoomRow } from '@/lib/api/contract/responses/system'
-
-function badgeClass(state: AutonomousRoomRow['runState']): string {
-  switch (state) {
-    case 'running': return 'qt-badge-autonomous-running'
-    case 'idle': return 'qt-badge-autonomous-idle'
-    case 'paused': return 'qt-badge-autonomous-paused'
-    case 'stopped': return 'qt-badge-autonomous-stopped'
-    case 'budgetExhausted': return 'qt-badge-autonomous-budget'
-    case 'error': return 'qt-badge-autonomous-error'
-    default: return 'qt-badge-autonomous-stopped'
-  }
-}
-
-function formatTimestamp(iso: string | null): string {
-  if (!iso) return '—'
-  try { return new Date(iso).toLocaleString() } catch { return iso }
-}
-
-function summarizeBudget(room: AutonomousRoomRow): string {
-  const parts: string[] = []
-  if (room.budgetMaxTurns != null) parts.push(`${room.runTurnsConsumed}/${room.budgetMaxTurns} turns`)
-  else parts.push(`${room.runTurnsConsumed} turns`)
-  if (room.budgetMaxTokens != null) parts.push(`${room.runTokensConsumed.toLocaleString()}/${room.budgetMaxTokens.toLocaleString()} tokens`)
-  else parts.push(`${room.runTokensConsumed.toLocaleString()} tokens`)
-  if (room.budgetMaxWallClockMs != null && room.runStartedAt) {
-    // Exclude accumulated paused time so the readout matches the budget check.
-    const elapsedMs = (room.runEndedAt ? Date.parse(room.runEndedAt) : Date.now()) - Date.parse(room.runStartedAt) - (room.runPausedAccumMs ?? 0)
-    parts.push(`${Math.round(Math.max(0, elapsedMs) / 60000)}/${Math.round(room.budgetMaxWallClockMs / 60000)} min`)
-  }
-  if (room.budgetEstimatedSpendCapUSD != null) {
-    const spent = (room.runSpendUSD ?? 0).toFixed(2)
-    const cap = room.budgetEstimatedSpendCapUSD.toFixed(2)
-    parts.push('$' + spent + '/$' + cap + ' est.')
-  }
-  return parts.join(' · ')
-}
+import type { AutonomousRoomListResponse } from '@/lib/api/contract/responses/system'
 
 /** Fallback poll cadence while the realtime socket is down. */
 const ROOMS_POLL_INTERVAL_MS = 5_000

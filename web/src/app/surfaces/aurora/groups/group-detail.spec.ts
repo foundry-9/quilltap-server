@@ -78,6 +78,7 @@ describe('qt-group-detail', () => {
     const state = server();
     const bed = await show(state.routes);
     expect(nameField().value).toBe('The Regatta Set');
+    expect(text(bed.element)).toContain('Group Instructions (Optional)');
     type(nameField(), 'The Rowing Set');
     type(field<HTMLTextAreaElement>('Description'), '');
     state.rename('Renamed elsewhere');

@@ -71,6 +71,10 @@ export class ModalTitle {
 @Directive({ selector: '[qtModalFooter]' })
 export class ModalFooter {}
 
+/** Marks an icon drawn before the title: `<span qtModalTitleIcon><qt-icon name="trash" /></span>`. */
+@Directive({ selector: '[qtModalTitleIcon]' })
+export class ModalTitleIcon {}
+
 /** Marks extra controls for the header, beside the close button: `<ng-container qtModalHeaderActions>`. */
 @Directive({ selector: '[qtModalHeaderActions]' })
 export class ModalHeaderActions {}
@@ -93,7 +97,8 @@ export class ModalHeaderActions {}
  *
  * The body is the projected content. The footer is
  * `<ng-container qtModalFooter>…</ng-container>`, and extra header controls
- * `<ng-container qtModalHeaderActions>…</ng-container>`. A `headerless` modal
+ * `<ng-container qtModalHeaderActions>…</ng-container>`; an icon before the title
+ * is `<span qtModalTitleIcon>…</span>`. A `headerless` modal
  * draws its own header and puts a `<qt-modal-title>` in it.
  *
  * Projected content is created when the modal is, not when it opens: mount a
@@ -142,7 +147,8 @@ export class ModalHeaderActions {}
           @if (!headerless()) {
             <div class="qt-dialog-header flex items-start justify-between gap-4">
               <div class="min-w-0">
-                <h2 [id]="titleId" class="qt-dialog-title">{{ title() }}</h2>
+                <!-- Kept on one line: a break would put spaces round the title. -->
+                <h2 [id]="titleId" class="qt-dialog-title">@if (titleIcon()) {<span class="flex items-center gap-3"><ng-content select="[qtModalTitleIcon]" /><span class="qt-text">{{ title() }}</span></span>} @else {<ng-container>{{ title() }}</ng-container>}</h2>
                 @if (subtitle()) {
                   <p [id]="subtitleId" class="qt-dialog-description">{{ subtitle() }}</p>
                 }
@@ -250,6 +256,7 @@ export class Modal extends ModalFrame {
   /** A dialog on the window marks itself, so one opened over it opens on the window too. */
   protected readonly onWindow = computed(() => this.placement().container === windowContainer());
 
+  protected readonly titleIcon = contentChild(ModalTitleIcon);
   protected readonly footer = contentChild(ModalFooter);
   protected readonly headerActions = contentChild(ModalHeaderActions);
   protected readonly dialogClasses = computed(() => `${MAX_WIDTH_CLASSES[this.maxWidth()]} ${this.dialogClass()}`);

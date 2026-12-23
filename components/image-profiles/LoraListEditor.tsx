@@ -27,6 +27,7 @@ import type { HuggingFaceLookupResult } from '@/lib/image-gen/huggingface-lookup
 import { extractHuggingFaceRepoId } from '@/lib/image-gen/huggingface-repo-id'
 import { resolveLoraScaleBounds } from '@/lib/image-gen/lora-scale'
 import { apiFetch } from '@/lib/query/fetcher'
+import { sourceHint } from '@/lib/ui/profiles/lora-copy'
 import { LoraQueryResult } from './LoraQueryResult'
 
 interface LoraListEditorProps {
@@ -47,17 +48,6 @@ interface LoraListEditorProps {
 interface RowQuery {
   loading: boolean
   result: HuggingFaceLookupResult | null
-}
-
-function sourceHint(support: ImageLoraSupport): string {
-  const kinds = support.sourceKinds
-  const parts: string[] = []
-  if (kinds.includes('url')) parts.push('a .safetensors URL')
-  if (kinds.includes('hf-repo')) parts.push('a HuggingFace owner/model-name')
-  if (kinds.includes('provider-id')) parts.push("an identifier from the provider's own catalogue")
-  if (parts.length === 0) return 'Whatever identifier this provider accepts.'
-  if (parts.length === 1) return `${parts[0][0].toUpperCase()}${parts[0].slice(1)}.`
-  return `${parts.slice(0, -1).join(', ')} or ${parts[parts.length - 1]}.`
 }
 
 export function LoraListEditor({ support, loras, onChange, hfToken }: LoraListEditorProps) {

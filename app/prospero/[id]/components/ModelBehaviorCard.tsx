@@ -6,7 +6,8 @@
  * Card displaying agent mode and default tool settings for a project.
  */
 
-import { useId, useState, useCallback, useMemo } from 'react'
+import { useId, useState, useCallback } from 'react'
+import { disabledToolSummary } from '@/lib/projects/project-page'
 import type { Project } from '../types'
 import { ProjectToolSettingsModal } from '@/components/tools/tool-settings'
 import { CollapsibleCard } from '@/components/ui/CollapsibleCard'
@@ -49,21 +50,7 @@ export function ModelBehaviorCard({
 
   const { data: roleplayTemplates = EMPTY_TEMPLATES } = useRoleplayTemplatesQuery<RoleplayTemplate>()
 
-  const toolSummary = useMemo(() => {
-    const toolCount = localDisabledTools.length
-    const groupCount = localDisabledToolGroups.length
-    if (toolCount === 0 && groupCount === 0) {
-      return 'All tools enabled'
-    }
-    const parts: string[] = []
-    if (toolCount > 0) {
-      parts.push(`${toolCount} tool${toolCount !== 1 ? 's' : ''} disabled`)
-    }
-    if (groupCount > 0) {
-      parts.push(`${groupCount} group${groupCount !== 1 ? 's' : ''} disabled`)
-    }
-    return parts.join(', ')
-  }, [localDisabledTools, localDisabledToolGroups])
+  const toolSummary = disabledToolSummary(localDisabledTools.length, localDisabledToolGroups.length)
 
   const handleToolSettingsSuccess = useCallback((newDisabledTools: string[], newDisabledToolGroups: string[]) => {
     setLocalDisabledTools(newDisabledTools)

@@ -13,44 +13,11 @@
 import { useEffect, useRef } from 'react'
 import MessageContent from '@/components/chat/MessageContent'
 import { ThinkingBlock } from '@/components/chat/ThinkingBlock'
-import { ConsoleMessageAttachments, type ConsoleAttachmentView } from '@/components/brahma-console/ConsoleMessageAttachments'
+import { ConsoleMessageAttachments } from '@/components/brahma-console/ConsoleMessageAttachments'
 import type { StreamingToolCall } from '@/components/brahma-console/hooks/useBrahmaConsoleStreaming'
 import type { CalliopeMessage, ProposalView } from './api'
 import { CalliopeAvatar } from './CalliopeAvatar'
-
-/** What each of her tools is called in the transcript. */
-const TOOL_LINES: Record<string, string> = {
-  theme_read_draft: 'Read the draft',
-  theme_lookup_tokens: 'Looked up tokens',
-  theme_lookup_hooks: 'Looked up hooks',
-  theme_check_contrast: 'Measured a contrast',
-  theme_propose: 'Set down a proposal',
-}
-
-interface ToolRow {
-  toolName: string
-  success: boolean
-}
-
-function toolRowOf(message: CalliopeMessage): ToolRow | null {
-  if (message.role !== 'TOOL' || !message.content) return null
-  try {
-    const parsed = JSON.parse(message.content) as { toolName?: unknown; success?: unknown }
-    return typeof parsed.toolName === 'string' ? { toolName: parsed.toolName, success: parsed.success === true } : null
-  } catch {
-    return null
-  }
-}
-
-function toolLine(row: ToolRow): string {
-  if (row.toolName === 'theme_propose' && !row.success) return 'A proposal did not pass her checks; she mended it'
-  if (row.toolName === 'submit_final_response') return ''
-  return TOOL_LINES[row.toolName] ?? row.toolName
-}
-
-function attachmentViews(m: CalliopeMessage): ConsoleAttachmentView[] {
-  return (m.attachments ?? []).filter((a): a is ConsoleAttachmentView => typeof a === 'object' && a !== null)
-}
+import { TOOL_LINES, attachmentViews, toolLine, toolRowOf } from '@/lib/ui/theme-editor/calliope-transcript'
 
 function Bubble({ side, children }: { side: 'user' | 'assistant'; children: React.ReactNode }) {
   const isUser = side === 'user'

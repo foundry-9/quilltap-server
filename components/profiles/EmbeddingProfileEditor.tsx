@@ -29,17 +29,19 @@ import {
   keyRequirement,
   outboundBaseUrl,
   providerRow,
-  providersForKind,
   takesBaseUrl,
   withProviderChosen,
   type ProfileProviderRow,
 } from './provider-facts'
+import {
+  BUILTIN_MODEL,
+  BUILTIN_PROVIDER,
+  REEMBEDDING_BEGUN,
+  describeModel,
+  openingEmbeddingDraft,
+} from '@/lib/ui/profiles/embedding-form'
 
 const NO_MODELS: EmbeddingModel[] = []
-
-/** The built-in TF-IDF embedder: no model to choose, no vector size to set. */
-const BUILTIN_PROVIDER = 'BUILTIN'
-const BUILTIN_MODEL = 'tfidf-bm25-v1'
 
 export interface EmbeddingProfileEditorProps {
   profile: EmbeddingProfile | null
@@ -55,49 +57,6 @@ export interface EmbeddingProfileEditorProps {
   onSaved: () => void
 }
 
-function openingDraft(
-  profile: EmbeddingProfile | null,
-  initialProvider: string | undefined,
-  providers: ProfileProviderRow[],
-  apiKeys: ApiKeyRow[],
-): EmbeddingProfileFormData {
-  if (profile) {
-    return {
-      name: profile.name || '',
-      provider: profile.provider,
-      apiKeyId: profile.apiKeyId || '',
-      baseUrl: profile.baseUrl || '',
-      modelName: profile.modelName || '',
-      dimensions: profile.dimensions?.toString() || '',
-      isDefault: profile.isDefault || false,
-    }
-  }
-  const choices = providersForKind(providers, 'embedding')
-  const preset = initialProvider ? choices.find((p) => p.name === initialProvider)?.name : undefined
-  const provider = preset || choices[0]?.name || BUILTIN_PROVIDER
-  const blank: EmbeddingProfileFormData = {
-    name: '',
-    provider,
-    apiKeyId: '',
-    baseUrl: '',
-    modelName: '',
-    dimensions: '',
-    isDefault: false,
-  }
-  return withProviderChosen(blank, provider, { rows: providers, keys: apiKeys, fromCard: !!preset })
-}
-
-/** A line about a model: its name where it differs from its id, its size, its description. */
-function describeModel(model: EmbeddingModel | undefined): string | null {
-  if (!model) return null
-  const parts = [
-    model.name && model.name !== model.id ? model.name : null,
-    model.dimensions ? `${model.dimensions} dimensions` : null,
-    model.description || null,
-  ].filter(Boolean)
-  return parts.length > 0 ? parts.join(' — ') : null
-}
-
 export function EmbeddingProfileEditor({
   profile,
   initialProvider,
@@ -109,7 +68,7 @@ export function EmbeddingProfileEditor({
   onClose,
   onSaved,
 }: EmbeddingProfileEditorProps) {
-  const [opening] = useState(() => openingDraft(profile, initialProvider, providers, apiKeys))
+  const [opening] = useState(() => openingEmbeddingDraft(profile, initialProvider, providers, apiKeys))
   const { formData, setField, setFormData, dirty } = useProfileDraft<EmbeddingProfileFormData>(opening)
   const saveOp = useSaveProfile<{ id: string; reembeddingTriggered?: boolean }>('embedding')
   const editing = !!profile?.id
@@ -213,9 +172,7 @@ export function EmbeddingProfileEditor({
     // one from here (#258).
     if (isNewlyDefault || result.data?.reembeddingTriggered) {
       notifyQueueChange()
-      showInfoToast(
-        'Re-embedding has begun with the new default profile. Help documentation goes first, then memories and conversations; the Emb badge in the header shows its progress.',
-      )
+      showInfoToast(REEMBEDDING_BEGUN)
     }
     onClose()
   }

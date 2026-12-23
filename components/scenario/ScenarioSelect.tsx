@@ -20,7 +20,11 @@
  */
 
 import { useMemo } from 'react'
-import { sortScenarios, type SortableScenario } from '@/lib/scenarios/sort'
+import {
+  groupScenariosByGroup,
+  sortCharacterScenarios,
+  sortStoreScenarios,
+} from '@/lib/ui/scenario/scenario-options'
 import {
   BROWSE_SCENARIO_VALUE,
   CUSTOM_SCENARIO_VALUE,
@@ -36,10 +40,6 @@ import {
   type ProjectScenarioOption,
   type ScenarioSelection,
 } from './types'
-
-/** Store-tier sort fields; character scenarios carry no filename, so the title stands in. */
-const storeSortFields = (s: ProjectScenarioOption): SortableScenario => ({ title: s.name, filename: s.filename, path: s.path })
-const characterSortFields = (s: CharacterScenario): SortableScenario => ({ title: s.title, filename: s.title, path: s.id })
 
 export interface ScenarioSelectProps {
   id?: string
@@ -79,27 +79,15 @@ export function ScenarioSelect({
   // Every optgroup lists its entries in title order (`lib/scenarios/sort.ts`).
   // The server already sends them sorted; sorting here too keeps an entry a
   // surface appended locally (a fresh save) in its proper place.
-  const sortedProjectScenarios = useMemo(() => sortScenarios(projectScenarios, storeSortFields), [projectScenarios])
-  const sortedGeneralScenarios = useMemo(() => sortScenarios(generalScenarios, storeSortFields), [generalScenarios])
+  const sortedProjectScenarios = useMemo(() => sortStoreScenarios(projectScenarios), [projectScenarios])
+  const sortedGeneralScenarios = useMemo(() => sortStoreScenarios(generalScenarios), [generalScenarios])
   const sortedCharacterScenarios = useMemo(
-    () => (characterScenarios ? sortScenarios(characterScenarios, characterSortFields) : null),
+    () => (characterScenarios ? sortCharacterScenarios(characterScenarios) : null),
     [characterScenarios],
   )
 
   // Group scenarios by groupId for rendering as optgroups
-  const groupScenariosByGroup = useMemo(() => {
-    const groups = new Map<string, { groupName: string; scenarios: GroupScenarioOption[] }>()
-    for (const scenario of groupScenarios) {
-      if (!groups.has(scenario.groupId)) {
-        groups.set(scenario.groupId, { groupName: scenario.groupName, scenarios: [] })
-      }
-      groups.get(scenario.groupId)!.scenarios.push(scenario)
-    }
-    for (const group of groups.values()) {
-      group.scenarios = sortScenarios(group.scenarios, storeSortFields)
-    }
-    return groups
-  }, [groupScenarios])
+  const scenarioGroups = useMemo(() => groupScenariosByGroup(groupScenarios), [groupScenarios])
 
   return (
     <select
@@ -143,7 +131,7 @@ export function ScenarioSelect({
           ))}
         </optgroup>
       )}
-      {Array.from(groupScenariosByGroup.entries()).map(([groupId, { groupName, scenarios }]) => (
+      {scenarioGroups.map(({ groupId, groupName, scenarios }) => (
         <optgroup key={`group:${groupId}`} label={`Group Scenarios: ${groupName}`}>
           {scenarios.map((s) => (
             <option key={`group:${groupId}:${s.path}`} value={`${GROUP_SCENARIO_PREFIX}${groupId}:${s.path}`}>

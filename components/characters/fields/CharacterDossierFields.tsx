@@ -13,17 +13,9 @@
 
 import type { ReactNode } from 'react'
 import { PROMPT_FIELD_HINTS } from '@/components/prompt-fields/field-hints'
+import { DOSSIER_MIN_HEIGHTS } from '@/lib/ui/character/prose-fields'
 import { MarkdownField } from './MarkdownField'
 import { DOSSIER_FIELDS, type DossierField, type MarkdownFieldBinding } from './types'
-
-const MIN_HEIGHTS: Record<DossierField, string> = {
-  identity: '6rem',
-  description: '8rem',
-  manifesto: '8rem',
-  personality: '8rem',
-  firstMessage: '6rem',
-  exampleDialogues: '12rem',
-}
 
 export interface CharacterDossierFieldsProps {
   bindings: Record<DossierField, MarkdownFieldBinding>
@@ -51,7 +43,7 @@ export function CharacterDossierFields({
           binding={bindings[field]}
           hint={PROMPT_FIELD_HINTS[field]}
           namespace={`${namespace}.${field}`}
-          minHeight={MIN_HEIGHTS[field]}
+          minHeight={DOSSIER_MIN_HEIGHTS[field]}
           disabled={disabled}
           templateHighlight={templateHighlight}
         />

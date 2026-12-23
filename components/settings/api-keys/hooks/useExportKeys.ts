@@ -7,8 +7,7 @@ import { useDialogState } from '@/hooks/useDialogState'
 import { useWizardState } from '@/hooks/useWizardState'
 import type { ExportState, ExportFile, ExportStep } from '../types'
 import { errorSentence } from '@/lib/api/contract/errors'
-
-const MIN_PASSPHRASE_LENGTH = 8
+import { INITIAL_EXPORT_STATE, exportPassphraseError, exportPassphraseIsValid } from '@/lib/ui/api-keys'
 
 interface UseExportKeysOptions {
   isOpen: boolean
@@ -27,21 +26,13 @@ interface UseExportKeysReturn {
   }
 }
 
-const initialState: ExportState = {
-  step: 'passphrase',
-  passphrase: '',
-  passphraseConfirm: '',
-  exporting: false,
-  error: null,
-}
-
 export function useExportKeys({
   isOpen,
   onSuccess,
 }: UseExportKeysOptions): UseExportKeysReturn {
   const { state, setState, reset } = useDialogState({
     isOpen,
-    initialState,
+    initialState: INITIAL_EXPORT_STATE,
   })
 
   // Wizard step configuration
@@ -60,20 +51,8 @@ export function useExportKeys({
   )
 
   // Validate passphrase
-  const passphraseError = (() => {
-    if (!state.passphrase) return null
-    if (state.passphrase.length < MIN_PASSPHRASE_LENGTH) {
-      return `Passphrase must be at least ${MIN_PASSPHRASE_LENGTH} characters`
-    }
-    if (state.passphraseConfirm && state.passphrase !== state.passphraseConfirm) {
-      return 'Passphrases do not match'
-    }
-    return null
-  })()
-
-  const isValid =
-    state.passphrase.length >= MIN_PASSPHRASE_LENGTH &&
-    state.passphrase === state.passphraseConfirm
+  const passphraseError = exportPassphraseError(state)
+  const isValid = exportPassphraseIsValid(state)
 
   const setPassphrase = useCallback((value: string) => {
     setState((prev) => ({ ...prev, passphrase: value, error: null }))

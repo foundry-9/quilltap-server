@@ -2,25 +2,10 @@
 
 import { createContext, useContext } from 'react'
 import type { QtapUriParts } from '@/lib/doc-edit/qtap-uri'
+import type { QtapLinkOrigin, QtapTargetResolution } from '@/lib/ui/qtap-link'
 
-export type QtapTargetKind = 'document' | 'image' | 'other'
-
-export interface QtapTargetResolution {
-  exists: boolean
-  kind: QtapTargetKind
-  /**
-   * The id of the store the address resolved into (null outside a document
-   * store, or when nothing resolved). A link opens its document by this id, so
-   * what it opens — and the tab it leaves behind — does not depend on the name
-   * the address was written with.
-   */
-  mountPointId?: string | null
-}
-
-/** Where a link is rendered: its workspace tab (null outside the workspace). */
-export interface QtapLinkOrigin {
-  tabId: string | null
-}
+// Shared with the Angular app (5.0 port, lane L24).
+export type { QtapLinkOrigin, QtapTargetKind, QtapTargetResolution } from '@/lib/ui/qtap-link'
 
 export interface QtapLinkOpener {
   resolve: (parts: QtapUriParts, origin?: QtapLinkOrigin) => Promise<QtapTargetResolution>

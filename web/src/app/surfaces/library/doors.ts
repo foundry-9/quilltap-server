@@ -30,7 +30,9 @@ export interface EmbedDocument {
  * Draws what a Markdown document embeds once its nodes are in the page, and
  * answers what undoes it. Diagram fences (`pre > code.language-…`) and diagram
  * links (`.qt-diagram-link--unread`) are lane L8's; `qtap://` links
- * (`.qt-qtap-doc--inert`, with the address in `data-href`) are lane L24's.
+ * (`.qt-qtap-doc--inert`, with the address in `data-href`) are
+ * `surfaces/qtap-links/`'s. It is called in the document view's injection
+ * context, so it may ask which workspace tab the document is drawn in.
  */
 export type DocumentEmbed = (root: HTMLElement, document: EmbedDocument | null) => () => void;
 

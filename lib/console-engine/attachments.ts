@@ -37,6 +37,10 @@ import { getMemoryTimeZone } from '@/lib/memory/time/calendar'
 import { getErrorMessage } from '@/lib/error-utils'
 import type { getRepositories as GetRepositories } from '@/lib/repositories/factory'
 
+import type { ConsoleAttachmentView } from './attachment-view.types'
+
+export type { ConsoleAttachmentView }
+
 const logger = createServiceLogger('ConsoleAttachments')
 
 /**
@@ -66,20 +70,6 @@ export interface ConsoleAttachment {
   /** Path inside Quilltap General, e.g. `Brahma/photo.webp`. */
   path: string
   isImage: boolean
-}
-
-/** One message attachment resolved for rendering. */
-export interface ConsoleAttachmentView {
-  id: string
-  filename: string
-  mimeType: string
-  isImage: boolean
-  /** Path inside its store (null when missing). */
-  path: string | null
-  /** The store the link now lives in (null when missing). */
-  mountPointId: string | null
-  /** True when the link no longer exists. */
-  missing: boolean
 }
 
 // ============================================================================

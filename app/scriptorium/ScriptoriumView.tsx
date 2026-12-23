@@ -17,6 +17,7 @@ import {
 } from './components'
 import type { DocumentStore, CreateDocumentStoreData, UpdateDocumentStoreData } from './types'
 import { showConfirmation } from '@/lib/alert'
+import { deleteStoreQuestion } from '@/lib/library/document-stores'
 import { useSubsystemBackgroundStyle } from '@/components/providers/theme-provider'
 import { useOnTabActivated } from '@/components/workspace/workspace-tab-context'
 import { useInTabDrilldown } from '@/components/workspace/useInTabDrilldown'
@@ -85,15 +86,8 @@ export function ScriptoriumView({ initialStoreId }: ScriptoriumViewProps = {}) {
   }
 
   const handleDelete = async (storeId: string) => {
-    // A database-backed store keeps its documents only here; a filesystem or
-    // Obsidian store mirrors a folder, which the deletion leaves alone.
-    const isDatabaseBacked = stores.find((store) => store.id === storeId)?.mountType === 'database'
     const confirmed = await showConfirmation({
-      body:
-        'Delete this document store? All indexed files, text chunks, and embeddings will be permanently removed. ' +
-        (isDatabaseBacked
-          ? 'This store keeps its documents inside Quilltap and nowhere else, so deleting it destroys the only copy of them.'
-          : 'The original files on disk will not be affected.'),
+      body: deleteStoreQuestion(storeId, stores),
       confirmLabel: 'Delete document store',
       tone: 'danger',
     })

@@ -19,10 +19,13 @@
  * @module themes/assist/proposal
  */
 
-import { describeChangeSet, changeLineText, type ChangeLine, type ChangeSet, type ChangeTarget } from './change-set';
+import { describeChangeSet, changeLineText, type ChangeSet, type ChangeTarget } from './change-set';
 import { compileKeptCustomCss, judgeChangeSet, type ContrastChange, type JudgeInput, type JudgedIssue } from './judge';
 import { applyChangeSet } from './change-set';
 import type { ThemeTokensDocument } from '../engine/client';
+import type { ProposalReview } from './review.types';
+
+export type { ProposalReview };
 
 /** The parts of a draft's detail a proposal is judged against (a structural subset of `DraftDetail`). */
 export interface ProposalDraftSource {
@@ -48,21 +51,6 @@ export function judgeInputFrom(draft: ProposalDraftSource): JudgeInput {
 /** The tokens and stylesheet content hashes, as one string. */
 export function draftRevisionOf(draft: Pick<ProposalDraftSource, 'revision' | 'styles'>): string {
   return `${draft.revision}+${draft.styles ? draft.styles.revision : 'none'}`;
-}
-
-/** What the author is shown of an offered proposal. */
-export interface ProposalReview {
-  /** Each operation in words, before and after. */
-  lines: ChangeLine[];
-  /** Warnings it brings in (a hook finding and such). */
-  warnings: JudgedIssue[];
-  /** Issues it clears. */
-  removed: JudgedIssue[];
-  /** Contrast pairs it breaks, and pairs it mends. */
-  contrastWorse: ContrastChange[];
-  contrastFixed: ContrastChange[];
-  tokensChanged: boolean;
-  cssChanged: boolean;
 }
 
 export type ProposalAssessment =

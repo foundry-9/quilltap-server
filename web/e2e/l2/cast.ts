@@ -49,8 +49,32 @@ export async function castOf(instance: Instance, chatId: string): Promise<string
   return (json?.chat.participants ?? []).map((p) => `${p.character?.name}: ${p.controlledBy}`).sort();
 }
 
-/** The New Chat dialog, whatever its title is now. */
-export const dialog = (page: Page): Locator => page.getByRole('dialog');
+/** File a subprompt in a character's vault, through the API; answers its id. */
+export async function fileSubprompt(instance: Instance, name: string, title: string): Promise<string> {
+  const { json: roster } = await instance.api<{ characters: Array<{ id: string; name: string }> }>('/api/v1/characters');
+  const { id } = roster!.characters.find((one) => one.name === name)!;
+  const { json } = await instance.api<{ subprompt: { id: string } }>(`/api/v1/characters/${id}/subprompts`, {
+    method: 'POST',
+    body: { title, content: 'You answer in one line.' },
+  });
+  return json!.subprompt.id;
+}
+
+/** The subprompts a character carries into a chat. */
+export async function subpromptsOf(instance: Instance, chatId: string, name: string): Promise<string[]> {
+  const { json } = await instance.api<{
+    chat: { participants: Array<{ character?: { name: string } | null; selectedSubpromptIds?: string[] | null }> };
+  }>(`/api/v1/chats/${chatId}`);
+  return json?.chat.participants.find((p) => p.character?.name === name)?.selectedSubpromptIds ?? [];
+}
+
+/**
+ * The New Chat dialog, by any title it takes. Never just "a dialog": React's
+ * Salon, which the new chat opens in, keeps a shut inspector panel that has
+ * the role too.
+ */
+export const dialog = (page: Page): Locator =>
+  page.getByRole('dialog', { name: /^(Start Chat|New Autonomous Room)/ });
 
 /** A character in the dialog's roster. */
 export const inRoster = (page: Page, name: string): Locator =>

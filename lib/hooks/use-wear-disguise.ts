@@ -14,60 +14,12 @@
  */
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { apiErrorMessage, apiFetch, ApiFetchError } from '@/lib/query/fetcher'
+import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
+import { DISGUISE_DONE, wearRefusalMessage, type DisguiseActionResult, type DisguiseRequestBody } from '@/lib/ui/disguises/wear'
 import { showErrorToast, showInfoToast, showSuccessToast, showWarningToast } from '@/lib/toast'
 
-/** How the room hears of a change. */
-export type DisguiseAnnounce = 'swap' | 'reveal' | 'none'
-
-/** The operations a change of face may be. */
-export type DisguiseOp = 'put-on' | 'take-off' | 'change' | 'refresh' | 'set-audience'
-
-/** `?action=disguise`'s request body. */
-export interface DisguiseRequestBody {
-  participantId: string
-  op: DisguiseOp
-  disguise?: { mountPointId: string; path: string }
-  announce?: DisguiseAnnounce
-  knownTo?: 'everyone' | string[]
-  dress?: boolean
-  changeBack?: boolean
-}
-
-/** `?action=disguise`'s response body. */
-export interface DisguiseActionResult {
-  data: {
-    hostMessageId: string | null
-    impostorOf: string[]
-    outfitSkipped: string[]
-    mailReleased: number | boolean
-  }
-}
-
-/** Why no face may change while an autonomous room runs, in the house voice. */
-export const DISGUISE_RUN_IN_PROGRESS_MESSAGE = 'The autonomous room is running. Pause it before anyone changes their face.'
-
-const DONE: Record<DisguiseOp, string> = {
-  'put-on': 'The disguise is on.',
-  change: 'A new face, and nobody the wiser.',
-  'take-off': 'The disguise is off.',
-  refresh: 'The disguise has been refreshed from its file.',
-  'set-audience': 'They are in on it now.',
-}
-
-/** How a refusal reads to the operator. */
-export function wearRefusalMessage(err: unknown): string {
-  if (err instanceof ApiFetchError && err.info && typeof err.info === 'object') {
-    const info = err.info as { code?: string; details?: { name?: unknown } }
-    if (info.code === 'NAME_IN_ROOM') {
-      const name = typeof info.details?.name === 'string' ? info.details.name : 'That name'
-      return `${name} already answers to someone in the room. The Host cannot have two of them about.`
-    }
-    if (info.code === 'RUN_IN_PROGRESS') return DISGUISE_RUN_IN_PROGRESS_MESSAGE
-  }
-  return apiErrorMessage(err, 'The change of face could not be made.')
-}
+export * from '@/lib/ui/disguises/wear'
 
 export interface WearDisguiseCallbacks {
   /** The change was made (after its toasts). */
@@ -88,7 +40,7 @@ export function useWearDisguise(chatId: string, { onDone, onRefused }: WearDisgu
       }),
     onSuccess: (result, body) => {
       const { impostorOf = [], outfitSkipped = [], mailReleased } = result?.data ?? {}
-      showSuccessToast(DONE[body.op])
+      showSuccessToast(DISGUISE_DONE[body.op])
       if (impostorOf.length > 0) {
         showWarningToast(`An impostor walks among us: the room will take them for ${impostorOf.join(', ')}.`)
       }

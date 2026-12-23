@@ -9,20 +9,7 @@ import { BaseModal } from '@/components/ui/BaseModal'
 import { FormActions } from '@/components/ui/FormActions'
 import { ErrorAlert } from '@/components/ui/ErrorAlert'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
-/**
- * Configuration field schema from plugin manifest
- */
-interface ConfigField {
-  key: string
-  label: string
-  type: 'text' | 'number' | 'boolean' | 'select' | 'textarea' | 'password' | 'url' | 'email'
-  default?: unknown
-  required?: boolean
-  description?: string
-  options?: Array<{ label: string; value: unknown }>
-  min?: number
-  max?: number
-}
+import type { ConfigField } from '@/lib/ui/plugins'
 
 /**
  * Props for the PluginConfigModal component

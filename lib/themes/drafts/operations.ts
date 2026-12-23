@@ -43,6 +43,10 @@ import {
 import { deleteDraftFile, readDraftText, writeDraftFile, type DraftFileEntry, type DraftsStore } from './store';
 import { checkUploadContent, checkUploadLimits, DRAFT_LIMITS, DraftUploadRefusedError, storedUploadPath, type DraftUploadKind } from './uploads';
 
+import type { UploadedFontReading } from './types';
+
+export type { UploadedFontReading };
+
 const logger = createServiceLogger('ThemeDraftOperations');
 
 // ============================================================================
@@ -112,11 +116,6 @@ export interface DraftManifestFields {
   supportsDarkMode?: boolean;
   previewImage?: string | null;
 }
-
-/** What an uploaded font says it is, before it is added (writes nothing). */
-export type UploadedFontReading =
-  | { read: true; info: FontInfo }
-  | { read: false; reason: string; guess: FontNameGuess; format: FontInfo['format'] | null };
 
 // ============================================================================
 // The common path

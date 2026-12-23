@@ -17,25 +17,14 @@ import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useCreateProject, useProjectsQuery } from '@/lib/hooks/use-projects'
+import { withProjectCounts, type ProjectSummaryRow } from '@/lib/projects/project-page'
 import type { Project, UseProjectsReturn } from '../types'
-
-type ProjectRow = Project & { _count?: { chats: number; files: number; characters: number } }
-
-/** The API returns `_count`; the cards want `chatCount` / `fileCount` / `characterCount`. */
-function withCounts(rows: ProjectRow[]): Project[] {
-  return rows.map((p) => ({
-    ...p,
-    chatCount: p._count?.chats ?? 0,
-    fileCount: p._count?.files ?? 0,
-    characterCount: p._count?.characters ?? 0,
-  }))
-}
 
 const EMPTY: Project[] = []
 
 export function useProjects(): UseProjectsReturn {
   const queryClient = useQueryClient()
-  const query = useProjectsQuery<ProjectRow, Project[]>({ select: withCounts })
+  const query = useProjectsQuery<ProjectSummaryRow, Project[]>({ select: withProjectCounts })
 
   const fetchProjects = useCallback(async () => {
     // A re-read keeps the current list on screen (no loading flip), which is

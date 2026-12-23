@@ -29,11 +29,10 @@
 
 import { useCallback, useMemo, useState } from 'react'
 import { Icon } from '@/components/ui/icon'
-import { WARDROBE_SLOT_TYPES, WARDROBE_SLOT_META, isComposite } from '@/lib/schemas/wardrobe.types'
+import { WARDROBE_SLOT_META, isComposite } from '@/lib/schemas/wardrobe.types'
 import type { WardrobeItem, WardrobeItemType } from '@/lib/schemas/wardrobe.types'
 import {
   WARDROBE_LIST_SORTS,
-  sortAndFilterWardrobeItems,
   type WardrobeListSort,
 } from '@/lib/wardrobe/wear-display'
 import {
@@ -50,7 +49,7 @@ import { WardrobeItemRow } from './wardrobe-item-row'
 import { WardrobeItemEditor } from './wardrobe-item-editor'
 import { ItemImageViewer } from '@/components/item-browser/ItemImageViewer'
 import { WardrobeTransferDialog } from './WardrobeTransferDialog'
-import { ItemFolderPickerDialog, type ItemFolderPickerWording } from '@/components/item-browser/ItemFolderPickerDialog'
+import { ItemFolderPickerDialog } from '@/components/item-browser/ItemFolderPickerDialog'
 import { FolderBrowserShell } from '@/components/item-browser/FolderBrowserShell'
 import { useFolderBrowserState, useItemFolderHandlers } from '@/components/item-browser/useFolderBrowserState'
 import {
@@ -62,10 +61,16 @@ import { PronounAwareToggle } from './PronounAwareToggle'
 import { PronounGuidanceScopeDialog } from './PronounGuidanceScopeDialog'
 import type { PronounGuidanceFilter } from '@/lib/hooks/use-pronoun-guidance-filter'
 import { getErrorMessage } from '@/lib/error-utils'
+import {
+  SLOT_FILTERS,
+  WARDROBE_PICKER_WORDING,
+  filterWardrobeItems,
+  outfitComponentsLegend,
+  wardrobeFolderDeleteMessage,
+  type SlotFilter,
+  type WardrobeKindFilter,
+} from '@/lib/ui/wardrobe/browse'
 
-type SlotFilter = 'all' | WardrobeItemType
-const SLOT_FILTERS: SlotFilter[] = ['all', ...WARDROBE_SLOT_TYPES]
-type ItemKind = 'items' | 'outfits'
 
 /** Wear controls on each row — only when a character is being dressed. */
 export interface WardrobeRowWearControls {
@@ -100,18 +105,6 @@ export interface WardrobeBrowserProps {
   pronounFilter?: PronounGuidanceFilter
 }
 
-const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`
-
-const WARDROBE_PICKER_WORDING: ItemFolderPickerWording = {
-  rootLabel: 'Wardrobe (top level)',
-  noun: 'item',
-  rootPhrase: 'the top of the wardrobe',
-  rests: ['hangs', 'hang'],
-  moveNote: 'Folders are for your browsing; what anyone can wear stays exactly as it was.',
-  copyNote: 'Each copy is a new item with its own ID and a "(copy)" title, filed in the folder you choose.',
-  describeError: (error, fallback) => getErrorMessage(error, fallback),
-}
-
 export function WardrobeBrowser({
   container,
   data,
@@ -139,7 +132,7 @@ export function WardrobeBrowser({
   const [listSort, setListSort] = useState<WardrobeListSort>('title')
   const [neverWornOnly, setNeverWornOnly] = useState(false)
   const [slotFilter, setSlotFilter] = useState<SlotFilter>('all')
-  const [kindFilter, setKindFilter] = useState<ItemKind>('items')
+  const [kindFilter, setKindFilter] = useState<WardrobeKindFilter>('items')
   const [titleFilter, setTitleFilter] = useState('')
   // The Move-to-folder picker's state lives in the actions hook, so the
   // dialog's `overlayOpen` counts it (bug 229).
@@ -162,33 +155,19 @@ export function WardrobeBrowser({
     [isCharacterScope, pronounFilter, listItems],
   )
 
-  const filteredItems = useMemo(() => {
-    const sorted = sortAndFilterWardrobeItems(offeredItems, { sort: listSort, neverWornOnly })
-    const term = titleFilter.trim().toLowerCase()
-    return sorted.filter((i) => {
-      // No archived filter here on purpose: the fetch already omitted them
-      // unless "Show archived" is ticked. Shared items are the other way
-      // round — the one rule for "is this shared" is `canManage`, the same
-      // predicate that badges the row.
-      if (isCharacterScope && !showShared && !canManage(i)) return false
-      const composite = isComposite(i)
-      if (kindFilter === 'items' && composite) return false
-      if (kindFilter === 'outfits' && !composite) return false
-      if (slotFilter !== 'all' && !i.types.includes(slotFilter)) return false
-      if (term && !i.title.toLowerCase().includes(term)) return false
-      return true
-    })
-  }, [
-    offeredItems,
-    listSort,
-    neverWornOnly,
-    slotFilter,
-    kindFilter,
-    titleFilter,
-    showShared,
-    isCharacterScope,
-    canManage,
-  ])
+  const filteredItems = useMemo(
+    () =>
+      filterWardrobeItems(offeredItems, {
+        sort: listSort,
+        neverWornOnly,
+        slot: slotFilter,
+        kind: kindFilter,
+        title: titleFilter,
+        ownOnly: isCharacterScope && !showShared,
+        canManage,
+      }),
+    [offeredItems, listSort, neverWornOnly, slotFilter, kindFilter, titleFilter, showShared, isCharacterScope, canManage],
+  )
 
   const state = useFolderBrowserState({
     containerKey: container ? encodeWardrobeContainer(container) : '',
@@ -216,16 +195,7 @@ export function WardrobeBrowser({
       rootPhrase: 'the top of the wardrobe',
       created: (name) => `The folder "${name}" is ready for hanging things in`,
       movedUp: (count) => `Folder removed; ${count} moved up a peg`,
-      // The list holds archived pieces only when "Show archived" is ticked,
-      // but the server moves them all; say so rather than understate the move.
-      deleteMessage: ({ name, count, parentLabel }) => {
-        const archivedNote = showArchived ? '' : ' (and any archived pieces filed there)'
-        return count > 0
-          ? `Send its ${plural(count, 'item')}${archivedNote} up to ${parentLabel}? Only the folder itself goes.`
-          : showArchived
-            ? `Remove the empty folder "${name}"?`
-            : `Remove the folder "${name}"? Anything archived in it goes up to ${parentLabel}.`
-      },
+      deleteMessage: (folder) => wardrobeFolderDeleteMessage(folder, showArchived),
     },
     confirm: actions.confirm,
     describeError: (error, fallback) => getErrorMessage(error, fallback),
@@ -235,11 +205,7 @@ export function WardrobeBrowser({
 
   const pickerHome = picker ? actions.addressOf(picker.items[0]) : null
   const pickerOutfits = useMemo(() => (picker ? picker.items.filter(isComposite) : []), [picker])
-  const componentCount = pickerOutfits.reduce((n, o) => n + o.componentItemIds.length, 0)
-  const componentsLegend =
-    pickerOutfits.length === 1
-      ? `This outfit bundles ${plural(componentCount, 'component')}`
-      : `${pickerOutfits.length} of these are outfits, bundling ${plural(componentCount, 'component')} between them`
+  const componentsLegend = outfitComponentsLegend(pickerOutfits)
 
   return (
     <FolderBrowserShell
@@ -271,7 +237,7 @@ export function WardrobeBrowser({
               aria-label="Item kind"
               className="inline-flex gap-1 qt-bg-muted/50 rounded-lg p-1 self-start"
             >
-              {(['items', 'outfits'] as ItemKind[]).map((k) => (
+              {(['items', 'outfits'] as WardrobeKindFilter[]).map((k) => (
                 <button
                   key={k}
                   type="button"

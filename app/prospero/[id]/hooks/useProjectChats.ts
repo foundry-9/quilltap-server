@@ -17,32 +17,26 @@ import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-q
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
+import {
+  PROJECT_CHATS_PAGE_SIZE,
+  nextProjectChatsOffset,
+  type ProjectChatsPage,
+  type ProjectChatsPagination,
+} from '@/lib/projects/project-page'
 import type { ProjectChat } from '../types'
 
-interface Pagination {
-  total: number
-  offset: number
-  limit: number
-  hasMore: boolean
-}
-
-interface ProjectChatsPage {
-  chats?: ProjectChat[]
-  pagination?: Pagination
-}
+export { PROJECT_CHATS_PAGE_SIZE }
 
 interface UseProjectChatsReturn {
   chats: ProjectChat[]
   loading: boolean
   loadingMore: boolean
-  pagination: Pagination
+  pagination: ProjectChatsPagination
   loadMoreChats: () => Promise<void>
   handleRemoveChat: (chatId: string) => Promise<void>
 }
 
-export const PROJECT_CHATS_PAGE_SIZE = 20
-
-const EMPTY_PAGINATION: Pagination = { total: 0, offset: 0, limit: PROJECT_CHATS_PAGE_SIZE, hasMore: false }
+const EMPTY_PAGINATION: ProjectChatsPagination = { total: 0, offset: 0, limit: PROJECT_CHATS_PAGE_SIZE, hasMore: false }
 
 export function useProjectChats(projectId: string): UseProjectChatsReturn {
   const queryClient = useQueryClient()
@@ -56,14 +50,13 @@ export function useProjectChats(projectId: string): UseProjectChatsReturn {
         { signal },
       ),
     initialPageParam: 0,
-    getNextPageParam: (last, _all, lastOffset) =>
-      last.pagination?.hasMore ? lastOffset + (last.chats?.length ?? 0) : undefined,
+    getNextPageParam: (last, _all, lastOffset) => nextProjectChatsOffset(last, lastOffset),
   })
   const { data, isLoading, isFetchingNextPage, hasNextPage, fetchNextPage } = query
 
   const chats = useMemo(() => data?.pages.flatMap((p) => p.chats ?? []) ?? [], [data])
   const lastPage = data?.pages[data.pages.length - 1]
-  const pagination: Pagination = lastPage?.pagination
+  const pagination: ProjectChatsPagination = lastPage?.pagination
     ? { ...lastPage.pagination, hasMore: !!hasNextPage }
     : EMPTY_PAGINATION
 

@@ -5,7 +5,7 @@
  * supporting full user data exports and imports with version management.
  */
 
-import type { BundleCursorFields } from '@/lib/memory/extraction/cursor-bundle';
+import type { BundleCursorFields } from '@/lib/memory/extraction/cursor-bundle.types';
 import type { LegacyChatSettingsRow } from '@/lib/instance-settings/legacy-row';
 import type {
   Character,

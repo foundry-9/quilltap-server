@@ -20,14 +20,15 @@
  */
 
 import { useId, useState, type ReactNode } from 'react'
-import { BaseModal, type ModalSize } from '@/components/ui/BaseModal'
+import { BaseModal } from '@/components/ui/BaseModal'
 import { ErrorAlert } from '@/components/ui/ErrorAlert'
 import { FormActions } from '@/components/ui/FormActions'
 import { ModelSelector, type ModelInfo } from '@/components/settings/model-selector'
-import { useProviderProbe, type ProviderProbeInput, type ProviderProbeResponse } from '@/lib/hooks/use-provider-models'
+import { useProviderProbe, type ProviderProbeInput } from '@/lib/hooks/use-provider-models'
 import { apiErrorMessage } from '@/lib/query/fetcher'
 import { normalizeProfileName } from '@/lib/profiles/names'
 import { PROFILE_KIND_INFO, type ProfileKind } from '@/lib/profiles/kinds'
+import { EDITOR_WIDTH, NAME_PLACEHOLDER, PAIRED_FIELDS, passedText, titleCase } from '@/lib/ui/profiles/editor-frame'
 import {
   defaultBaseUrl,
   keyRequirement,
@@ -39,36 +40,6 @@ import {
   type ProfileProviderRow,
   type SharedProfileDraft,
 } from './provider-facts'
-
-/** How wide each kind's editor is drawn (the connection editor has the most to show). */
-const EDITOR_WIDTH: Record<ProfileKind, ModalSize | undefined> = {
-  connection: '3xl',
-  image: '2xl',
-  embedding: undefined,
-}
-
-/**
- * Whether the name and provider (and the key and address) sit side by side,
- * as the connection editor has always drawn them; the image and embedding
- * editors stack them, at every width.
- */
-const PAIRED_FIELDS: Record<ProfileKind, boolean> = {
-  connection: true,
-  image: false,
-  embedding: false,
-}
-
-/** An example name, per kind. */
-const NAME_PLACEHOLDER: Record<ProfileKind, string> = {
-  connection: 'e.g., My GPT-4 Profile',
-  image: 'e.g., DALL-E 3 HD',
-  embedding: 'My OpenAI Embeddings',
-}
-
-/** "Connection profile" → "Connection Profile", as the dialog's title has it. */
-function titleCase(label: string): string {
-  return label.replace(/\b\w/g, (c) => c.toUpperCase())
-}
 
 /** The model field: a picker over a list when there is one, free text otherwise. */
 export interface ShellModelField {
@@ -444,13 +415,6 @@ function ProfileModelField({ id, value, field }: { id: string; value: string; fi
       {field.status}
     </div>
   )
-}
-
-/** What a passed probe says when the provider sent no sentence of its own. */
-function passedText(result: ProviderProbeResponse): string {
-  if (result.message) return result.message
-  if (result.dimensions) return `The provider answers the bell with ${result.dimensions}-dimension vectors.`
-  return 'The provider answers the bell.'
 }
 
 function ProfileTestRow({ kind, test }: { kind: ProfileKind; test: ShellTest }) {

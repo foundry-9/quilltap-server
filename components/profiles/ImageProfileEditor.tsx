@@ -24,26 +24,16 @@ import {
   keyRequirement,
   outboundBaseUrl,
   providerRow,
-  providersForKind,
   withProviderChosen,
-  type ProfileProviderRow,
 } from './provider-facts'
+import {
+  builtInModels,
+  openingImageDraft,
+  type ImageDraft,
+  type ImageProviderRow,
+} from '@/lib/ui/profiles/image-form'
 
-/** A provider as `GET /api/v1/providers` lists it, as far as the image editor reads one. */
-export interface ImageProviderRow extends ProfileProviderRow {
-  imageModels?: Array<{ id: string }>
-}
-
-interface ImageDraft {
-  name: string
-  provider: string
-  apiKeyId: string
-  baseUrl: string
-  modelName: string
-  parameters: Record<string, unknown>
-  isDefault: boolean
-  isDangerousCompatible: boolean
-}
+export type { ImageProviderRow }
 
 export interface ImageProfileEditorProps {
   profile: ImageProfileRow | null
@@ -59,45 +49,6 @@ export interface ImageProfileEditorProps {
   onSaved: () => void
 }
 
-/** The plugin's built-in models for a provider (its catalogue row's `imageModels`). */
-function builtInModels(providers: ImageProviderRow[], provider: string): string[] {
-  return (providerRow(providers, provider)?.imageModels ?? []).map((model) => model.id)
-}
-
-function openingDraft(
-  profile: ImageProfileRow | null,
-  initialProvider: string | undefined,
-  providers: ImageProviderRow[],
-  apiKeys: ApiKeyRow[],
-): ImageDraft {
-  if (profile) {
-    return {
-      name: profile.name,
-      // A legacy name opens on the provider that now answers to it (GOOGLE_IMAGEN → GOOGLE).
-      provider: providerRow(providers, profile.provider)?.name ?? profile.provider,
-      apiKeyId: profile.apiKeyId || '',
-      baseUrl: profile.baseUrl || '',
-      modelName: profile.modelName || '',
-      parameters: profile.parameters || {},
-      isDefault: profile.isDefault || false,
-      isDangerousCompatible: profile.isDangerousCompatible || false,
-    }
-  }
-  const preset = initialProvider ? providerRow(providersForKind(providers, 'image'), initialProvider) : undefined
-  const provider = initialProvider ? preset?.name ?? initialProvider : 'OPENAI'
-  const blank: ImageDraft = {
-    name: '',
-    provider,
-    apiKeyId: '',
-    baseUrl: '',
-    modelName: initialProvider ? builtInModels(providers, provider)[0] ?? '' : 'dall-e-3',
-    parameters: {},
-    isDefault: false,
-    isDangerousCompatible: false,
-  }
-  return withProviderChosen(blank, provider, { rows: providers, keys: apiKeys, fromCard: !!initialProvider })
-}
-
 export function ImageProfileEditor({
   profile,
   initialProvider,
@@ -109,7 +60,7 @@ export function ImageProfileEditor({
   onClose,
   onSaved,
 }: ImageProfileEditorProps) {
-  const [opening] = useState(() => openingDraft(profile, initialProvider, providers, apiKeys))
+  const [opening] = useState(() => openingImageDraft(profile, initialProvider, providers, apiKeys))
   const { formData, setField, setFormData, dirty } = useProfileDraft<ImageDraft>(opening)
   const saveOp = useSaveProfile('image')
   const queryClient = useQueryClient()

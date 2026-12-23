@@ -13,7 +13,7 @@ import { Icon } from '../../../ui/icon';
   selector: 'qt-group-members-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [CollapsibleCard, CollapsibleCardIcon, Icon],
-  host: { class: 'contents' },
+  host: { class: 'block' },
   template: `
     <qt-collapsible-card title="Members" [description]="description()" [(open)]="expanded">
       <qt-icon qtCollapsibleCardIcon name="users" class="w-5 h-5 qt-text-primary" />
