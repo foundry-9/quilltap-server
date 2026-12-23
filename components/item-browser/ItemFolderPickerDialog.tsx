@@ -18,35 +18,19 @@
  */
 
 import { useState, type ReactNode } from 'react'
-import { folderCrumb, isSameFolder } from '@/lib/mount-index/item-folders'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
-import { pluralWord, pluralize as plural } from '@/lib/folder-browser/view'
+import {
+  filedMessage,
+  filingFailure,
+  filingSubject,
+  sharedFolder,
+  type FileableItem,
+  type ItemFolderPickerWording,
+} from '@/lib/folder-browser/item-filing'
 import { DestinationPickerDialog } from './DestinationPickerDialog'
 import type { ItemContainer } from './ItemControlDialogShell'
 
-/** What the picker needs from a row: enough to name it and find its folder. */
-export interface FileableItem {
-  id: string
-  title?: string | null
-  name?: string | null
-  folder?: string | null
-}
-
-/** The wording that makes the picker a kind's own. */
-export interface ItemFolderPickerWording {
-  /** The root row, e.g. `Wardrobe (top level)`. */
-  rootLabel: string
-  /** The noun for a count, e.g. `item` → `3 items`. */
-  noun: string
-  /** Where the root is, e.g. `the top of the wardrobe`. */
-  rootPhrase: string
-  /** How a filed thing rests, singular and plural: `hangs` / `hang`. */
-  rests: [string, string]
-  moveNote: string
-  copyNote: string
-  /** The toast for a refusal. */
-  describeError: (error: unknown, fallback: string) => string
-}
+export type { FileableItem, ItemFolderPickerWording } from '@/lib/folder-browser/item-filing'
 
 /** One more question the kind asks (the wardrobe's outfit components). */
 export interface ItemFolderPickerChoice<C> {
@@ -93,26 +77,18 @@ export function ItemFolderPickerDialog<T extends FileableItem, C = never>({
   const [working, setWorking] = useState(false)
   const [choiceValue, setChoiceValue] = useState<C | undefined>(choice?.initial)
 
-  const first = items[0]?.folder ?? ''
-  const currentFolder = items.every((i) => isSameFolder(i.folder ?? '', first)) ? first : null
-  const one = items.length === 1
-  const subject = one ? `"${items[0].title || items[0].name || ''}"` : plural(items.length, wording.noun)
+  const currentFolder = sharedFolder(items)
+  const subject = filingSubject(items, wording.noun)
 
   const submit = async (folder: string): Promise<void> => {
-    const copying = mode === 'copy'
     setWorking(true)
     try {
       const filed = await file(folder, choice ? choiceValue : undefined)
-      const where = folder ? `"${folderCrumb(filed[0]?.folder || folder)}"` : wording.rootPhrase
-      const rests = wording.rests[one ? 0 : 1]
-      showSuccessToast(
-        copying ? `${one ? 'A copy' : 'Copies'} of ${subject} now ${rests} in ${where}` : `${subject} now ${rests} in ${where}`,
-      )
+      showSuccessToast(filedMessage(mode, items, folder, filed, wording))
       onFiled?.()
       onClose()
     } catch (error) {
-      const noun = pluralWord(wording.noun)
-      showErrorToast(wording.describeError(error, `The ${noun} would not be ${copying ? 'copied' : 'moved'}`))
+      showErrorToast(wording.describeError(error, filingFailure(mode, wording)))
     } finally {
       setWorking(false)
     }

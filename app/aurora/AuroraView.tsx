@@ -30,7 +30,7 @@ import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
 import { useInTabDrilldown } from '@/components/workspace/useInTabDrilldown'
 import { useDisguisesDialogOptional } from '@/components/providers/disguises-dialog-provider'
 import { workspaceInPlaceProps } from '@/components/workspace/WorkspaceLinkInterceptor'
-import { compareTitles } from '@/lib/utils/title-sort'
+import { compareForShelf } from '@/lib/characters/shelf-order'
 import { PageTitle } from '@/components/layout/PageTitle'
 import { getErrorMessage } from '@/lib/error-utils'
 
@@ -120,28 +120,7 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
   const visibleCharacters = useMemo(
     () => characters
       .filter(character => !shouldHideByIds(character.tags || []))
-      .sort((a, b) => {
-        // 0. Archived characters at the very end of the shelf
-        const aArchived = Boolean(a.archivedAt)
-        const bArchived = Boolean(b.archivedAt)
-        if (aArchived !== bArchived) {
-          return aArchived ? 1 : -1
-        }
-        // 1. NPCs last
-        if (a.npc !== b.npc) {
-          return a.npc ? 1 : -1
-        }
-        // 2. Favorites first
-        if (a.isFavorite !== b.isFavorite) {
-          return a.isFavorite ? -1 : 1
-        }
-        // 3. Then by chat count (descending)
-        if (a._count.chats !== b._count.chats) {
-          return b._count.chats - a._count.chats
-        }
-        // 4. Then alphabetically by name (case-insensitive)
-        return compareTitles(a.name, b.name)
-      }),
+      .sort(compareForShelf),
     [characters, shouldHideByIds]
   )
 

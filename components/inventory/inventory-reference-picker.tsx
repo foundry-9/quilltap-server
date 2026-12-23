@@ -19,6 +19,7 @@ import { BaseModal } from '@/components/ui/BaseModal'
 import { InventoryPicture } from '@/components/inventory/inventory-glyph'
 import { useInventoryVantageItems } from '@/lib/hooks/use-inventory-vantage-items'
 import { inventoryOriginLabel } from '@/lib/inventory/container'
+import { inventoryPickRule } from '@/lib/inventory/display'
 import { inventoryDisplayName } from '@/lib/inventory/resolve'
 import type { InventoryEffectAction } from '@/lib/pascal/custom-tool.types'
 import type { WardrobeVantage } from '@/lib/pascal/tool-draft'
@@ -46,12 +47,7 @@ export function InventoryReferencePicker(props: Readonly<InventoryReferencePicke
   return <PickerBody {...props} />
 }
 
-/** Whether `action` may name this object, and why not when it may not. */
-export function inventoryPickRule(item: ResolvedInventoryItem, action: InventoryEffectAction): string | null {
-  if (action === 'pick_up') return item.isArchetype ? null : 'Pick up names an archetype'
-  if (item.isArchetype) return 'An archetype is picked up, not equipped'
-  return null
-}
+export { inventoryPickRule }
 
 function PickerBody({
   onClose,

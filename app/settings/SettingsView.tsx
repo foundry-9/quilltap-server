@@ -39,12 +39,19 @@ import {
   getSettingsGroup,
   isSettingsPersona,
   resolveSettingsLink,
-  searchSettingsCards,
   searchTerms,
   type SettingsCard,
   type SettingsGroupId,
   type SettingsPersona,
 } from '@/lib/settings/registry'
+import {
+  countCardsByGroup,
+  filterSettingsCards,
+  initialOpenCards,
+  toggled,
+  visibleCardsFor,
+  withFocus,
+} from '@/lib/settings/page-state'
 import { DEFAULT_SUBSYSTEM_DEFINITIONS, type SubsystemId } from '@/lib/foundry/subsystem-defaults'
 import { PageTitle } from '@/components/layout/PageTitle'
 
@@ -77,13 +84,6 @@ interface AddressParams {
 
 function paramsKey(p: AddressParams): string {
   return [p.group, p.tab, p.section, p.persona, p.q, p.provider, p.kind].map((v) => v ?? '').join('|')
-}
-
-/** Cards that pass the active filters, flattened: a hosted card stands alone unless its host also passes. */
-function visibleCardsFor(filtered: SettingsCard[] | null): SettingsCard[] | null {
-  if (!filtered) return null
-  const ids = new Set(filtered.map((c) => c.id))
-  return filtered.filter((c) => !c.hostedBy || !ids.has(c.hostedBy))
 }
 
 function SettingsPage({ address }: { address: AddressParams }) {
@@ -143,19 +143,13 @@ function SettingsPage({ address }: { address: AddressParams }) {
   const terms = useMemo(() => searchTerms(query), [query])
   const searching = terms.length > 0
 
-  const filtered = useMemo<SettingsCard[] | null>(() => {
-    if (!searching && !lens) return null
-    let cards: SettingsCard[] = searching ? searchSettingsCards(query, personaName) : [...SETTINGS_CARDS]
-    if (lens) cards = cards.filter((c) => c.persona === lens)
-    return cards
-  }, [searching, lens, query, personaName])
+  const filtered = useMemo<SettingsCard[] | null>(
+    () => filterSettingsCards(query, lens, personaName),
+    [query, lens, personaName],
+  )
   const visible = useMemo(() => visibleCardsFor(filtered), [filtered])
 
-  const countsByGroup = useMemo(() => {
-    const counts = new Map<SettingsGroupId, number>()
-    for (const c of visible ?? []) counts.set(c.group, (counts.get(c.group) ?? 0) + 1)
-    return counts
-  }, [visible])
+  const countsByGroup = useMemo(() => countCardsByGroup(visible), [visible])
 
   const railGroups = visible ? SETTINGS_GROUPS.filter((g) => countsByGroup.has(g.id)) : SETTINGS_GROUPS
 
@@ -391,27 +385,6 @@ function LensBanner({ persona, onClear }: { persona: SettingsPersona; onClear: (
       </button>
     </div>
   )
-}
-
-function toggled(set: Set<string>, id: string, include: boolean): Set<string> {
-  if (set.has(id) === include) return set
-  const next = new Set(set)
-  if (include) next.add(id)
-  else next.delete(id)
-  return next
-}
-
-function initialOpenCards(focus: string | null): Set<string> {
-  const open = new Set(SETTINGS_CARDS.filter((c) => c.defaultOpen).map((c) => c.id))
-  return withFocus(open, focus)
-}
-
-/** Open the focused card, or its host when it lives inside another card. */
-function withFocus(set: Set<string>, focus: string | null): Set<string> {
-  if (!focus) return set
-  const card = getSettingsCard(focus)
-  if (!card) return set
-  return toggled(set, card.hostedBy ?? card.id, true)
 }
 
 export function SettingsView(props: SettingsViewProps = {}) {
