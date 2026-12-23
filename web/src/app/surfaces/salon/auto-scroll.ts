@@ -5,6 +5,8 @@ const SCROLL_THRESHOLD = 100;
 /** How long after the messages load before the first scroll. */
 const SETTLE_DELAY_MS = 400;
 const SCROLL_CHECK_DEBOUNCE_MS = 100;
+/** How long what a press opens has to be drawn before it is asked again where the reader is. */
+const PRESS_SETTLE_MS = 50;
 
 export interface AutoScrollSource {
   /** The scroller, once it is drawn. */
@@ -30,8 +32,9 @@ export interface AutoScrollSource {
  * was at the end when the chat was hidden is at the end when it is shown, on
  * whatever was said meanwhile, and one who was reading back is where they were.
  * A reader who scrolls back while the view is on its way to the end is let go,
- * and what takes room from the view (the turn's banner, a composer that grows)
- * does not cover the end for a reader who is there.
+ * and so is one who opens something in the transcript as a reply ends: what they
+ * pressed stays under the pointer. What takes room from the view (the turn's
+ * banner, a composer that grows) does not cover the end for a reader who is there.
  */
 @Injectable()
 export class AutoScroll {
@@ -45,6 +48,8 @@ export class AutoScroll {
   private source!: AutoScrollSource;
   /** Scrolls to the end that are under way: each gives itself up when called. */
   private readonly goingToEnd = new Set<() => void>();
+  /** A press in the transcript has just landed, and what it opens is not drawn yet: whether a reply has ended since. */
+  private pressed: { followAsked: boolean } | null = null;
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
 
   /** Called once, in an injection context. */
@@ -99,12 +104,26 @@ export class AutoScroll {
       const onKey = (event: KeyboardEvent) => {
         if (['ArrowUp', 'PageUp', 'Home'].includes(event.key)) giveUp();
       };
+      const onPress = () => {
+        giveUp();
+        const press = { followAsked: false };
+        this.pressed = press;
+        this.after(PRESS_SETTLE_MS, () => {
+          if (this.pressed !== press) return;
+          this.pressed = null;
+          onScroll();
+          settle();
+          if (press.followAsked) this.follow();
+        });
+      };
+      container.addEventListener('click', onPress, { capture: true });
       container.addEventListener('wheel', onWheel, { passive: true });
       container.addEventListener('touchmove', giveUp, { passive: true });
       container.addEventListener('keydown', onKey);
       container.addEventListener('scroll', onScroll, { passive: true });
       onCleanup(() => {
         shown.disconnect();
+        container.removeEventListener('click', onPress, { capture: true });
         container.removeEventListener('wheel', onWheel);
         container.removeEventListener('touchmove', giveUp);
         container.removeEventListener('keydown', onKey);
@@ -160,6 +179,10 @@ export class AutoScroll {
   }
 
   private follow(): void {
+    if (this.pressed) {
+      this.pressed.followAsked = true;
+      return;
+    }
     if (untracked(() => this.settled() && this.atBottom() && this.source.followReplies())) this.toEnd('smooth');
   }
 

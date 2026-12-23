@@ -7,6 +7,8 @@ import { AutoScroll } from './auto-scroll';
 /** A scroller of 1000 pixels of lines, seen through a view of 400. jsdom lays nothing out. */
 const box = document.createElement('div');
 let height = 400;
+let lines = 1000;
+let following = false;
 let resized: () => void = () => {};
 const size = (next: number) => {
   height = next;
@@ -29,7 +31,7 @@ class Scrolled {
       messageCount: () => 3,
       loading: () => false,
       responding: () => false,
-      followReplies: () => false,
+      followReplies: () => following,
     });
   }
 }
@@ -44,10 +46,12 @@ beforeEach(() => {
   vi.useFakeTimers();
   Object.defineProperties(box, {
     clientHeight: { configurable: true, get: () => height },
-    scrollHeight: { configurable: true, get: () => 1000 },
+    scrollHeight: { configurable: true, get: () => lines },
     scrollTo: { configurable: true, value: ({ top }: { top: number }) => scrollTo(top) },
   });
   height = 400;
+  lines = 1000;
+  following = false;
   box.scrollTop = 0;
   vi.stubGlobal(
     'ResizeObserver',
@@ -85,6 +89,26 @@ describe('where the transcript is scrolled to', () => {
     expect(box.scrollTop).toBe(100);
     expect(scroll.atBottom()).toBe(false);
     expect(scroll.initialScrollDone()).toBe(true);
+  });
+
+  it('is where it was for a reader who opens something as a reply ends, and the end for one whose press opens nothing', () => {
+    following = true;
+    const scroll = open();
+    vi.advanceTimersByTime(2000);
+    box.dispatchEvent(new MouseEvent('click'));
+    lines = 1800;
+    scroll.onStreamComplete();
+    vi.advanceTimersByTime(1000);
+    expect(box.scrollTop).toBe(600);
+    expect(scroll.atBottom()).toBe(false);
+
+    scrollTo(1400);
+    vi.advanceTimersByTime(200);
+    box.dispatchEvent(new MouseEvent('click'));
+    lines = 1850;
+    scroll.onStreamComplete();
+    vi.advanceTimersByTime(1000);
+    expect(box.scrollTop).toBe(1450);
   });
 
   it('keeps the end in view when something takes room from it, for a reader who is there', () => {
