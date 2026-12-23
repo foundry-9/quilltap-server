@@ -27,11 +27,12 @@ import { apiFetch } from '@/lib/query/fetcher'
 import { refreshUnlessRealtime } from '@/lib/query/refresh-unless-realtime'
 import { inventoryRequest } from '@/lib/inventory/request'
 import { itemFolderRefreshKeys, useItemFolderMutations, useItemFolders } from '@/lib/hooks/use-item-folders'
+import type { CarriedEntry } from '@/lib/inventory/browse'
+import type { InventoryItemBody } from '@/lib/inventory/item-draft'
 import type { InventoryFolder } from '@/lib/inventory/folders'
 import type { InventoryImageSummary } from '@/lib/inventory/item-images'
 import type {
   InventoryInheritableField,
-  KitState,
   ResolvedInventoryItem,
 } from '@/lib/schemas/inventory.types'
 import {
@@ -123,28 +124,7 @@ export function useInventoryImages(container: InventoryContainer | null, itemId:
   return { current: query.data?.current ?? null, images: query.data?.images ?? [], loading: query.isLoading }
 }
 
-/** The body the editor sends for a create or an edit. */
-export type InventoryItemBody = Partial<
-  Pick<
-    ResolvedInventoryItem,
-    | 'kind'
-    | 'name'
-    | 'title'
-    | 'description'
-    | 'imageDescription'
-    | 'showInAvatar'
-    | 'equippedByDefault'
-    | 'maxEquipped'
-    | 'canCopy'
-    | 'isArchetype'
-    | 'itemIds'
-    | 'emoji'
-    | 'svg'
-    | 'metadata'
-    | 'folder'
-    | 'imageFileId'
-  >
-> & { archived?: boolean }
+export type { InventoryItemBody } from '@/lib/inventory/item-draft'
 
 /** A collection or item URL with the project context a kit's pool reads. */
 function withProjectContext(url: string, projectId?: string | null): string {
@@ -204,11 +184,7 @@ export function useInventoryMutations() {
   }
 }
 
-/** One cast member's carried objects and kit states in a chat. */
-export interface CarriedEntry {
-  equipped: ResolvedInventoryItem[]
-  kits: Record<string, KitState>
-}
+export type { CarriedEntry } from '@/lib/inventory/browse'
 
 /** The one read of a chat's carried sets, shared by every reader of it. */
 function chatInventoryQuery(chatId: string | null) {

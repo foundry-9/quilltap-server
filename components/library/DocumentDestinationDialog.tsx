@@ -16,38 +16,25 @@ import { DestinationPickerDialog, type DestinationMode } from '@/components/item
 import { queryKeys } from '@/lib/query/keys'
 import { useDocumentStoresQuery } from '@/lib/hooks/use-document-stores'
 import { apiFetch } from '@/lib/query/fetcher'
-import { deriveMountCapabilities } from '@/lib/mount-index/capabilities'
-import { canLinkBetween, capabilitiesOf, type BrowserStore } from '@/lib/folder-browser/document-actions'
+import type { BrowserStore } from '@/lib/folder-browser/document-actions'
 import { fetchDocumentListing } from './useLibrarySource'
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types'
-import { compareTitles } from '@/lib/utils/title-sort'
+import {
+  DESTINATION_NOTES,
+  eligibleStores,
+  summarizeStores,
+  type DocumentDestination,
+  type StoreSummary,
+} from '@/lib/library/destination'
 
-interface StoreSummary extends BrowserStore {
-  name: string
-  storeType: 'documents' | 'character'
-}
+export type { DocumentDestination } from '@/lib/library/destination'
 
 /** The stores a destination may be chosen from, with their capabilities derived. */
 export function useStoreCatalogue(enabled: boolean) {
   return useDocumentStoresQuery<DocMountPoint, StoreSummary[]>({
     enabled,
-    select: (rows): StoreSummary[] =>
-      rows
-        .map((mp) => ({
-          id: mp.id,
-          name: mp.name,
-          mountType: mp.mountType,
-          storeType: mp.storeType,
-          enabled: mp.enabled,
-          capabilities: deriveMountCapabilities(mp),
-        }))
-        .sort((a, b) => compareTitles(a.name, b.name)),
+    select: summarizeStores,
   })
-}
-
-export interface DocumentDestination {
-  mountPointId: string
-  folder: string
 }
 
 export interface DocumentDestinationDialogProps {
@@ -74,13 +61,6 @@ export interface DocumentDestinationDialogProps {
   overlayClassName?: string
 }
 
-const NOTES: Record<DestinationMode, string> = {
-  move: 'Choose a store and a folder. A file of the same name already there stops the move.',
-  copy: 'Choose a store and a folder. The copy is independent of the original.',
-  link: 'A hard link is the same file in two places: an edit through either reaches both.',
-  save: 'Choose a store, a folder and a name.',
-}
-
 export function DocumentDestinationDialog({
   isOpen,
   mode,
@@ -102,10 +82,7 @@ export function DocumentDestinationDialog({
   const [creating, setCreating] = useState(false)
 
   const eligible = useMemo(
-    () =>
-      (stores.data ?? []).filter((s) =>
-        mode === 'link' ? (source ? canLinkBetween(source, s) : false) : s.enabled !== false && capabilitiesOf(s).canMoveIn,
-      ),
+    () => eligibleStores(stores.data ?? [], mode, source),
     [stores.data, mode, source],
   )
   const startId = source?.id ?? initialStoreId
@@ -173,7 +150,7 @@ export function DocumentDestinationDialog({
       creating={creating}
       currentFolder={source && destId === source.id ? currentFolder : null}
       working={working}
-      note={note ?? NOTES[mode]}
+      note={note ?? DESTINATION_NOTES[mode]}
       submitBlocked={submitBlocked}
       overlayClassName={overlayClassName}
       onClose={onClose}

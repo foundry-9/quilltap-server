@@ -4,45 +4,11 @@ import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
+import { characterDeleteLabel, type CascadePreview } from '@/lib/characters/delete-character'
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
 import { DestructiveActions } from '@/components/ui/DestructiveActions'
 
-interface ExclusiveChat {
-  id: string
-  title: string
-  messageCount: number
-  lastMessageAt: string | null
-}
-
-interface CascadePreview {
-  characterId: string
-  characterName: string
-  exclusiveChats: ExclusiveChat[]
-  exclusiveCharacterImageCount: number
-  exclusiveChatImageCount: number
-  totalExclusiveImageCount: number
-  memoryCount: number
-}
-
-function counted(n: number, noun: string): string {
-  return `${n} ${noun}${n === 1 ? '' : 's'}`
-}
-
-/**
- * The red button names everything the click takes: "Delete character",
- * "Delete character and 3 chats", "Delete character and 12 images",
- * "Delete character, 3 chats and 12 images". Memories always go with the
- * character; the body says so, the button does not.
- */
-export function characterDeleteLabel(chats: number, images: number): string {
-  const extras = [
-    chats > 0 ? counted(chats, 'chat') : null,
-    images > 0 ? counted(images, 'image') : null,
-  ].filter((part): part is string => part !== null)
-  if (extras.length === 0) return 'Delete character'
-  if (extras.length === 1) return `Delete character and ${extras[0]}`
-  return `Delete character, ${extras[0]} and ${extras[1]}`
-}
+export { characterDeleteLabel }
 
 interface CharacterDeleteDialogProps {
   characterId: string

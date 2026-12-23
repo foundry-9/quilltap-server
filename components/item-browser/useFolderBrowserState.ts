@@ -30,7 +30,8 @@ import {
   type FolderRowView,
   type TierRowView,
 } from '@/lib/folder-browser/view'
-import { folderName, isSameFolder, isUnderFolder, joinFolder, parentFolder } from '@/lib/mount-index/item-folders'
+import { folderDeleteMessage, type ItemFolderOps, type ItemFolderWording } from '@/lib/folder-browser/folder-ops'
+import { isSameFolder, isUnderFolder, joinFolder, parentFolder } from '@/lib/mount-index/item-folders'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import type { ConfirmFn } from '@/lib/alert'
 
@@ -208,25 +209,7 @@ export function useFolderBrowserState<T extends Item>({
 
 // ---- folder handlers -------------------------------------------------------
 
-/** The folder writes a browser's own tier accepts. */
-export interface ItemFolderOps {
-  create: (path: string) => Promise<{ name: string }>
-  rename: (path: string, name: string) => Promise<{ name: string }>
-  remove: (path: string) => Promise<{ movedItems: number }>
-}
-
-/** How a browser words its folder toasts and confirmation. */
-export interface ItemFolderWording {
-  /** The noun its items are counted in, e.g. `item`, `object`. */
-  noun: string
-  /** Where a deleted folder's contents go at the top, e.g. `the top of the wardrobe`. */
-  rootPhrase: string
-  created: (name: string) => string
-  /** The toast after a delete that moved `count` (already pluralised) up. */
-  movedUp: (count: string) => string
-  /** Override the delete confirmation (the wardrobe mentions archived pieces). */
-  deleteMessage?: (args: { name: string; count: number; parentLabel: string }) => string
-}
+export type { ItemFolderOps, ItemFolderWording } from '@/lib/folder-browser/folder-ops'
 
 export interface ItemFolderHandlersOptions<T extends Item> {
   state: FolderBrowserState<T>
@@ -278,12 +261,7 @@ export function useItemFolderHandlers<T extends Item>({
     if (!ops) return
     const parent = parentFolder(path)
     const count = tierItems.filter((i) => isUnderFolder(i.folder ?? '', path)).length
-    const parentLabel = parent ? `"${folderName(parent)}"` : wording.rootPhrase
-    const message = wording.deleteMessage
-      ? wording.deleteMessage({ name: folderName(path), count, parentLabel })
-      : count > 0
-        ? `Send its ${pluralize(count, wording.noun)} up to ${parentLabel}? Only the folder itself goes.`
-        : `Remove the folder "${folderName(path)}"?`
+    const message = folderDeleteMessage(wording, path, parent, count)
     if (!(await confirm({ body: message, confirmLabel: 'Remove folder', tone: 'danger' }))) return
     try {
       const result = await ops.remove(path)

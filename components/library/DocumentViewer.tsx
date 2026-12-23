@@ -23,10 +23,8 @@ import { buildMountFileItemUrl, buildMountFileRawUrl } from '@/lib/files/mount-f
 import { downloadFetchedFile } from '@/lib/download-utils'
 import { useShare } from '@/hooks/useShare'
 import { showErrorToast } from '@/lib/toast'
-import { mimeTypeForName } from '@/lib/folder-browser/preview-kind'
 import { documentPreviewKind } from '@/lib/folder-browser/document-actions'
-import type { FileInfo } from '@/components/files/types'
-import type { DocMountBrowserEntry } from '@/lib/schemas/mount-index.types'
+import { documentShareRequest, fileInfoOf, type ViewableEntry } from '@/lib/library/preview-file'
 import FilePreviewImage from '@/components/files/FilePreview/FilePreviewImage'
 import FilePreviewDocx from '@/components/files/FilePreview/FilePreviewDocx'
 import FilePreviewFallback from '@/components/files/FilePreview/FilePreviewFallback'
@@ -45,27 +43,7 @@ const FilePreviewText = dynamic(() => import('@/components/files/FilePreview/Fil
   loading: () => <div className="animate-pulse qt-text-secondary p-6">Opening the file…</div>,
 })
 
-export type ViewableEntry = Pick<
-  DocMountBrowserEntry,
-  'id' | 'mountPointId' | 'relativePath' | 'fileName' | 'fileType' | 'fileSizeBytes' | 'originalMimeType' | 'description' | 'createdAt' | 'updatedAt'
->
-
-/** The shared preview components' file shape, for a store row. */
-export function fileInfoOf(entry: ViewableEntry): FileInfo {
-  return {
-    id: entry.id,
-    originalFilename: entry.fileName,
-    filename: entry.fileName,
-    mimeType: entry.originalMimeType || mimeTypeForName(entry.fileName),
-    size: entry.fileSizeBytes,
-    category: 'DOCUMENT',
-    description: entry.description || null,
-    createdAt: entry.createdAt,
-    updatedAt: entry.updatedAt,
-    mountPointId: entry.mountPointId,
-    relativePath: entry.relativePath,
-  }
-}
+export { documentShareRequest, fileInfoOf, type ShareableEntry, type ViewableEntry } from '@/lib/library/preview-file'
 
 export function DocumentViewer({ entry }: { entry: ViewableEntry }) {
   const kind = documentPreviewKind(entry)
@@ -136,18 +114,6 @@ export async function downloadDocument(entry: Pick<ViewableEntry, 'mountPointId'
     await downloadFetchedFile(buildMountFileRawUrl(entry.mountPointId, entry.relativePath), entry.fileName)
   } catch (error) {
     showErrorToast(apiErrorMessage(error, 'The file would not download'))
-  }
-}
-
-/** What sharing a store file takes: the bytes Download fetches, under the file's own name. */
-export type ShareableEntry = Pick<ViewableEntry, 'mountPointId' | 'relativePath' | 'fileName' | 'originalMimeType'>
-
-/** The `useShare().shareFile` request for a store file. */
-export function documentShareRequest(entry: ShareableEntry) {
-  return {
-    url: buildMountFileRawUrl(entry.mountPointId, entry.relativePath),
-    filename: entry.fileName,
-    mimeType: entry.originalMimeType || mimeTypeForName(entry.fileName),
   }
 }
 

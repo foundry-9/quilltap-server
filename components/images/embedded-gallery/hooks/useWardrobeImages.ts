@@ -6,60 +6,8 @@ import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { showErrorToast } from '@/lib/toast'
 import { triggerDownload } from '@/lib/download-utils'
-import type { GenerationModeration } from '@/lib/schemas/mount-index.types'
-import type { WardrobeGalleryImage } from '../types'
+import { toWardrobeGalleryImage, type WardrobeGalleryImage, type WardrobeImagesListResponse } from '@/lib/library/pictures'
 import { getErrorMessage } from '@/lib/error-utils'
-
-interface WardrobeGalleryImageEntry {
-  fileId: string
-  fileName: string
-  url: string
-  thumbnailUrl: string
-  mimeType: string | null
-  fileSizeBytes: number
-  width: number | null
-  height: number | null
-  createdAt: string
-  generationPrompt: string | null
-  generationModel: string | null
-  itemId: string
-  itemTitle: string
-  locationLabel: string
-  itemArchived: boolean
-  isCurrentItemImage: boolean
-  generationModeration?: GenerationModeration | null
-}
-
-interface WardrobeImagesListResponse {
-  entries: WardrobeGalleryImageEntry[]
-  total: number
-}
-
-function toWardrobeGalleryImage(entry: WardrobeGalleryImageEntry): WardrobeGalleryImage {
-  return {
-    id: entry.fileId,
-    filename: entry.fileName,
-    filepath: entry.url,
-    // The tile shows the thumbnail; the detail view and download use `fullUrl`.
-    url: entry.thumbnailUrl,
-    fullUrl: entry.url,
-    mimeType: entry.mimeType,
-    size: entry.fileSizeBytes,
-    width: entry.width ?? undefined,
-    height: entry.height ?? undefined,
-    createdAt: entry.createdAt,
-    caption: null,
-    tags: [],
-    itemId: entry.itemId,
-    itemTitle: entry.itemTitle,
-    locationLabel: entry.locationLabel,
-    itemArchived: entry.itemArchived,
-    isCurrentItemImage: entry.isCurrentItemImage,
-    generationPrompt: entry.generationPrompt,
-    generationModel: entry.generationModel,
-    generationModeration: entry.generationModeration ?? null,
-  }
-}
 
 /**
  * Read the generated pictures of every wardrobe item a character can reach —

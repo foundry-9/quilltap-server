@@ -52,7 +52,7 @@
 // Type-only import — fully erased at compile time, so this module has NO
 // runtime dependency on path-resolver (which pulls in Node-only fs/repos). That
 // keeps the codec pure and safe to import into a client component (see §9a).
-import type { DocEditScope } from './path-resolver';
+import type { DocEditScope } from './doc-edit-scope.types';
 
 export const QTAP_URI_SCHEME = 'qtap://';
 

@@ -17,13 +17,10 @@ import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useGroupsQuery } from '@/lib/hooks/use-groups'
+import { withMemberCount, type GroupRow } from '@/lib/groups/group-page'
 import type { Group, UseGroupsReturn } from '../types'
 
-type GroupRow = Group & { _count?: { members: number } }
-
 const EMPTY_GROUPS: Group[] = []
-const withMemberCount = (rows: GroupRow[]): Group[] =>
-  rows.map((g) => ({ ...g, memberCount: g._count?.members ?? 0 }))
 
 export function useGroups(): UseGroupsReturn {
   const queryClient = useQueryClient()

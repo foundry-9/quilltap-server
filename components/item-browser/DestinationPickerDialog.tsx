@@ -25,9 +25,9 @@ import { Icon } from '@/components/ui/icon'
 import { folderName, folderSegments, isSameFolder, joinFolder } from '@/lib/mount-index/item-folders'
 import { showErrorToast } from '@/lib/toast'
 import { getErrorMessage } from '@/lib/error-utils'
+import { DESTINATION_VERBS, type DestinationMode } from '@/lib/folder-browser/destination'
 
-/** `save` writes something new (a Console output) into the chosen folder. */
-export type DestinationMode = 'move' | 'copy' | 'link' | 'save'
+export type { DestinationMode } from '@/lib/folder-browser/destination'
 
 export interface DestinationPickerDialogProps {
   isOpen: boolean
@@ -59,13 +59,6 @@ export interface DestinationPickerDialogProps {
   submitBlocked?: boolean
   /** Extra overlay classes (a raised layer when opened over a floating surface). */
   overlayClassName?: string
-}
-
-const VERBS: Record<DestinationMode, { verb: string; working: string; title: string }> = {
-  move: { verb: 'Move', working: 'Moving…', title: 'Move' },
-  copy: { verb: 'Copy', working: 'Copying…', title: 'Copy' },
-  link: { verb: 'Link', working: 'Linking…', title: 'Hard link' },
-  save: { verb: 'Save', working: 'Saving…', title: 'Save' },
 }
 
 export function DestinationPickerDialog({
@@ -104,7 +97,7 @@ export function DestinationPickerDialog({
     mode === 'move' && currentFolder !== null && isSameFolder(path, currentFolder)
   const target = highlighted
   const canSubmit = target !== null && !isCurrent(target) && !working && !submitBlocked
-  const { verb, working: workingLabel, title } = VERBS[mode]
+  const { verb, working: workingLabel, title } = DESTINATION_VERBS[mode]
 
   const submitNewFolder = async (): Promise<void> => {
     const name = newFolderName.trim()
