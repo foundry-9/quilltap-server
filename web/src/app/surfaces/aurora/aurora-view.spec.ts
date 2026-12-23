@@ -9,6 +9,7 @@ import { jsonResponse, type RouteAnswer } from '../../testing/query-harness';
 import { HIDES_BY_TAGS } from '../../ui/quick-hide-rule';
 import { WorkspaceBackdropRegistry } from '../../workspace/workspace-backdrop';
 import { WorkspaceService } from '../../workspace/workspace.service';
+import { DisguisesDialog } from '../disguises/disguises-dialog';
 import { AuroraView } from './aurora-view';
 import { button, buttons, character, dialog, field, mountAurora, text, type } from './spec-harness';
 
@@ -222,10 +223,15 @@ describe('qt-aurora-view', () => {
     expect(dialog()).not.toBeNull();
   });
 
-  it('says what of the shelf is not ported: the lore wizard and the disguises', async () => {
-    const bed = await show();
+  it('opens the Disguises library, on Quilltap General’s shelf', async () => {
+    await show();
+    const open = vi.spyOn(TestBed.inject(DisguisesDialog), 'open').mockImplementation(() => {});
     button('Disguises').click();
-    expect(bed.toasts()).toEqual(['The Disguises library has not been ported to the Angular app yet.']);
+    expect(open).toHaveBeenCalledWith();
+  });
+
+  it('says that the lore wizard is not ported', async () => {
+    const bed = await show();
     button('Summon From Lore').click();
     await settle(bed.fixture);
     expect(text(dialog())).toContain('The Summon From Lore wizard has not been ported to the Angular app yet.');
