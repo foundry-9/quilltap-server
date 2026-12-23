@@ -1,7 +1,8 @@
-import { ChangeDetectionStrategy, Component, ElementRef, afterRenderEffect, computed, input, output, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, input, output, viewChild } from '@angular/core';
 
 import { ConsoleBubble } from '../../ui/console-bubble';
 import { Icon } from '../../ui/icon';
+import { keepNewestInView } from '../../ui/keep-newest-in-view';
 import { MessageBody } from '../salon/message-body';
 import { isUserMessage } from './help-conversation';
 import type { HelpMessage, HelpSpeaker } from './help-data';
@@ -39,7 +40,7 @@ export class HelpSpeakerAvatar {
   host: { class: 'contents' },
   template: `
     @let live = stream();
-    <div class="flex flex-col gap-3 p-4 overflow-y-auto flex-1">
+    <div #list class="flex flex-col gap-3 p-4 overflow-y-auto flex-1">
       @if (rows().length === 0 && !live.isStreaming()) {
         <div class="text-center qt-text-secondary text-sm py-8">Ask a question to get started</div>
       }
@@ -104,6 +105,7 @@ export class HelpMessageList {
   /** A page the reply points to was chosen. */
   readonly navigated = output<string>();
 
+  private readonly list = viewChild.required<ElementRef<HTMLElement>>('list');
   private readonly end = viewChild.required<ElementRef<HTMLElement>>('end');
 
   /** The lines with words in them: a turn spent on tools alone has none. */
@@ -122,14 +124,16 @@ export class HelpMessageList {
   });
 
   constructor() {
-    // Keep the newest words in view.
-    afterRenderEffect(() => {
-      const live = this.stream();
-      this.messages().length;
-      live.content();
-      live.navigationLinks().length;
-      live.suggestedLinks().length;
-      this.end().nativeElement.scrollIntoView({ behavior: 'smooth' });
+    keepNewestInView({
+      list: this.list,
+      end: this.end,
+      watch: () => {
+        const live = this.stream();
+        this.messages();
+        live.content();
+        live.navigationLinks();
+        live.suggestedLinks();
+      },
     });
   }
 }
