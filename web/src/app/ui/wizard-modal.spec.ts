@@ -234,6 +234,52 @@ describe('qt-wizard-modal', () => {
       expect(fixture.componentInstance.forwards()).toBe(0);
     });
 
+    it('draws a spinner before a working action’s label', async () => {
+      const { fixture } = mount(Host);
+      fixture.componentInstance.primary.set({ label: 'Exporting...', disabled: true, spinner: 'w-6 h-6' });
+      await settle(fixture);
+      const forward = footerButtons().at(-1)!;
+      expect(forward.textContent?.trim()).toBe('Exporting...');
+      expect(forward.querySelector('svg.animate-spin')?.classList.contains('w-6')).toBe(true);
+    });
+
+    it('a guarded action is a button of its own, and focus waits on the dialog', async () => {
+      const { fixture } = mount(Host);
+      fixture.componentInstance.primary.set({ label: 'Next' });
+      await settle(fixture);
+      const next = byText('Next') as HTMLButtonElement;
+      next.focus();
+      fixture.componentInstance.primary.set({ label: 'Start Restore', guarded: true });
+      await settle(fixture);
+      expect(next.isConnected).toBe(false);
+      expect(document.activeElement).toBe(dialog());
+    });
+
+    it('leaves focus where it is when it was not on the button replaced', async () => {
+      const { fixture } = mount(Host);
+      fixture.componentInstance.primary.set({ label: 'Next' });
+      await settle(fixture);
+      byText('Cancel').focus();
+      fixture.componentInstance.primary.set({ label: 'Start Restore', guarded: true });
+      await settle(fixture);
+      expect(document.activeElement).toBe(byText('Cancel'));
+    });
+
+    it('the second half of a double click runs a plain action and not a guarded one', async () => {
+      const { fixture } = mount(Host);
+      const second = () => new MouseEvent('click', { bubbles: true, detail: 2 });
+      fixture.componentInstance.primary.set({ label: 'Next' });
+      await settle(fixture);
+      byText('Next').dispatchEvent(second());
+      expect(fixture.componentInstance.forwards()).toBe(1);
+      fixture.componentInstance.primary.set({ label: 'Start Restore', guarded: true });
+      await settle(fixture);
+      byText('Start Restore').dispatchEvent(second());
+      expect(fixture.componentInstance.forwards()).toBe(1);
+      byText('Start Restore').click();
+      expect(fixture.componentInstance.forwards()).toBe(2);
+    });
+
     it('a null forward action shows none', async () => {
       const { fixture } = mount(Host);
       fixture.componentInstance.primary.set(null);

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, Injector, computed, effect, inject, input, output, runInInjectionContext, signal } from '@angular/core';
 
 import { parseQtapUri } from '@/lib/doc-edit/qtap-uri';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -94,6 +94,7 @@ export class MarkdownDocumentView {
   protected readonly html = signal('');
 
   private readonly embeds = inject(DOCUMENT_EMBEDS);
+  private readonly injector = inject(Injector);
   private undoEmbeds: Array<() => void> = [];
   /** The links drawn as buttons, so a changed file list redraws which are broken. */
   private links: Array<{ button: HTMLButtonElement; name: string }> = [];
@@ -127,7 +128,7 @@ export class MarkdownDocumentView {
     for (const image of [...root.querySelectorAll('img')]) this.dressDiagramLink(image);
     for (const link of [...root.querySelectorAll('a')]) this.dressLink(link);
     this.markBroken();
-    this.undoEmbeds = this.embeds.map((embed) => embed(root, this.keptAt()));
+    this.undoEmbeds = this.embeds.map((embed) => runInInjectionContext(this.injector, () => embed(root, this.keptAt())));
     this.drawn.emit();
   }
 
