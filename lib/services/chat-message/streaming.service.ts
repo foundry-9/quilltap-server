@@ -22,6 +22,7 @@ import { extractFinishReason } from '@/lib/llm/extract-finish-reason'
 import { detectToolCalls } from '@/lib/chat/tool-executor'
 import { withStallWatchdog } from '@/lib/llm/stream-watchdog'
 import { currentTurnStopSignal } from '@/lib/chat/turn-control'
+import { currentRunStopSignal, RunStoppedError } from '@/lib/process/stoppable-runs'
 import { resolveCustomToolRoster, type RosterContext, type DiscoveredCustomTool } from '@/lib/pascal/custom-tools'
 import type { ConnectionProfile, ImageProfile, MessageEvent } from '@/lib/schemas/types'
 import type { LLMLogType } from '@/lib/schemas/llm-log.types'
@@ -796,6 +797,12 @@ export async function* streamMessage(
 
   let exhausted = false
   let failure: string | undefined
+  // The operator's hard stop for the Salon stream this call belongs to — every
+  // chat-message call site (primary, retries, failover, tool-loop
+  // continuations, Carina inside the turn) inherits it from here. The lock
+  // fires the same signal. Outside a Salon stream only the lock can stop it.
+  const turnStop = currentTurnStopSignal()
+  const runStop = currentRunStopSignal()
   try {
     // A provider that answers with headers and then goes silent would otherwise
     // hold this `for await` open forever — the SDK's own timeout stops at the
@@ -822,10 +829,7 @@ export async function* streamMessage(
         provider: connectionProfile.provider,
         modelName: connectionProfile.modelName,
         logContext: { context: 'streaming.service', userId, chatId, characterId, messageId },
-        // The operator's hard stop for the Salon stream this call belongs to —
-        // every chat-message call site (primary, retries, failover, tool-loop
-        // continuations, Carina inside the turn) inherits it from here.
-        abortSignal: currentTurnStopSignal(),
+        abortSignal: turnStop ?? runStop,
       }
     )) {
       chunkCount++
@@ -868,6 +872,9 @@ export async function* streamMessage(
       }
       yield chunk
     }
+    // A Salon turn knows its own stop and keeps what streamed. Any other caller
+    // would take a reply cut short for a whole one, so it is told.
+    if (!turnStop && runStop?.aborted) throw new RunStoppedError()
     exhausted = true
   } catch (error) {
     failure = getErrorMessage(error)

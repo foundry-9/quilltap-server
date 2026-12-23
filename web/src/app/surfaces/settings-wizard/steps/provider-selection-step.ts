@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
 
 import { getErrorMessage } from '@/lib/error-utils';
 import type { ProviderInfo } from '@/lib/ui/first-run/types';
@@ -26,7 +26,7 @@ const CAPABILITY_LABELS: ReadonlyArray<readonly [keyof ProviderInfo['capabilitie
   imports: [Icon, ProviderTile],
   host: { class: 'block' },
   template: `
-    @if (loading()) {
+    @if (loading() || preloading()) {
       <div class="qt-loading-state py-12">
         <div class="qt-spinner qt-spinner-sm mr-3"></div>
         <span class="qt-text-muted">Loading available providers...</span>
@@ -91,6 +91,9 @@ const CAPABILITY_LABELS: ReadonlyArray<readonly [keyof ProviderInfo['capabilitie
 export class ProviderSelectionStep {
   protected readonly wizard = inject(ProviderWizardState);
   protected readonly state = this.wizard.state;
+
+  /** The existing setup is still being read, and would replace what is chosen here. */
+  readonly preloading = input(false);
 
   protected readonly loading = signal(false);
   protected readonly error = signal<string | null>(null);

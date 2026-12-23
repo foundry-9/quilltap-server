@@ -11,6 +11,7 @@ import { logger } from '@/lib/logger';
 import { randomUUID } from 'crypto';
 import { serverError } from '@/lib/api/responses';
 import { toError } from '@/lib/error-utils';
+import { runStoppable } from '@/lib/process/stoppable-runs';
 
 /**
  * POST /api/v1/system/backup - Create a new backup
@@ -29,12 +30,14 @@ export const POST = createContextHandler(async (req, { user }) => {
       compact,
     });
 
-    // Create the backup (returns path to zip on disk)
-    const { zipPath, manifest } = await createBackup(user.id, { compact });
-
-    // Store zip path temporarily for download
+    // Make the backup and keep it for download. Both in the run that must
+    // finish: a lock deletes the backups waiting, so none may turn up after it.
     const backupId = randomUUID();
-    storeTemporaryBackup(backupId, zipPath, user.id);
+    const { zipPath, manifest } = await runStoppable('backup', async () => {
+      const backup = await createBackup(user.id, { compact });
+      storeTemporaryBackup(backupId, backup.zipPath, user.id);
+      return backup;
+    }, { mustFinish: 'a backup is being made' });
 
     logger.info('[System Backup v1] Backup stored for download', {
       userId: user.id,
