@@ -30,7 +30,8 @@ import {
 } from '@/lib/photos/avatar-rolls-service';
 import type { RequestContext } from '@/lib/api/middleware';
 import { API } from '@/lib/api/contract';
-import { getErrorMessage, toError } from '@/lib/error-utils';
+import { toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { fileInUseResponse, storeRefusalResponse } from '@/lib/api/stored-file-delete';
 
 type Params = { id: string; fileId: string };
@@ -46,7 +47,7 @@ function respondToError(
   params: Params,
   fallback: string
 ): ApiResponse {
-  const message = getErrorMessage(error, fallback);
+  const message = publicErrorMessage(error, fallback);
   if (message.startsWith('Character not found')) {
     return notFound('Character');
   }
@@ -66,7 +67,7 @@ function respondToError(
     { userId: ctx.user.id, characterId: params.id, linkId: params.fileId },
     toError(error)
   );
-  return serverError(message);
+  return serverError(publicErrorMessage(error, fallback));
 }
 
 const handleSaveToAlbum: ActionHandler<Params> = async (_req, ctx, params) => {

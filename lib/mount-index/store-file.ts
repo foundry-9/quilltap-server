@@ -30,6 +30,7 @@ import path from 'path';
 import { promises as fs } from 'fs';
 import { createHash } from 'crypto';
 import { createServiceLogger } from '@/lib/logging/create-logger';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories } from '@/lib/repositories/factory';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import type { DocMountFile, DocMountPoint } from '@/lib/schemas/mount-index.types';
@@ -236,11 +237,11 @@ export async function extractBlobText(args: {
         extractedText: null,
         extractedTextSha256: null,
         extractionStatus: 'failed',
-        extractionError: msg,
+        extractionError: publicErrorMessage(err),
       }, linkId);
       await repos.docMountFileLinks.update(linkId, {
         conversionStatus: 'skipped',
-        conversionError: msg,
+        conversionError: publicErrorMessage(err),
         plainTextLength: null,
         chunkCount: 0,
       });

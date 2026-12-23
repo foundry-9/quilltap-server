@@ -1,13 +1,13 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, output, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, output, signal } from '@angular/core';
 
 import { jsonEqual } from '@/lib/query/draft';
 import { subpromptErrorMessage, type SubpromptRecord } from '@/lib/ui/character/subprompts';
 import { PROMPT_FIELD_HINTS } from '@/lib/ui/prompt-fields/field-hints';
 
+import { MarkdownField } from '../../../ui/markdown-field';
 import { Modal, ModalFooter } from '../../../ui/modal';
 import { PromptFieldLabel } from '../../../ui/prompt-field-label';
 import { ToastService } from '../../../ui/toast.service';
-import { ProseEditor } from '../fields/prose-editor';
 import { injectSubpromptMutations } from './subprompts-data';
 
 /** A subprompt that was saved, and how. */
@@ -31,7 +31,7 @@ export interface SubpromptSaved {
 @Component({
   selector: 'qt-subprompt-editor-modal',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Modal, ModalFooter, PromptFieldLabel, ProseEditor],
+  imports: [MarkdownField, Modal, ModalFooter, PromptFieldLabel],
   host: { class: 'contents' },
   template: `
     <!-- A stray click must not throw away what was typed (#516). -->
@@ -59,7 +59,7 @@ export interface SubpromptSaved {
 
         <div>
           <qt-prompt-field-label [hint]="hint" label="Instruction" [required]="true" [helper]="helper" />
-          <qt-prose-editor
+          <qt-markdown-field
             ariaLabel="Subprompt instruction"
             minHeight="10rem"
             [value]="content()"
@@ -92,7 +92,6 @@ export class SubpromptEditorModal implements OnInit {
 
   private readonly toasts = inject(ToastService);
   private readonly mutations = injectSubpromptMutations(this.characterId);
-  private readonly editor = viewChild.required(ProseEditor);
 
   protected readonly hint = PROMPT_FIELD_HINTS.subprompt;
   protected readonly helper = `${PROMPT_FIELD_HINTS.subprompt.helper} Markdown is supported, and {{char}} / {{user}} substitute the character and user names.`;
@@ -115,7 +114,6 @@ export class SubpromptEditorModal implements OnInit {
   }
 
   protected async save(): Promise<void> {
-    this.editor().flush();
     if (!this.canSave()) return;
     const editing = this.editing();
     const input = { title: this.title().trim(), content: this.content() };

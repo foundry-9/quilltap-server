@@ -126,8 +126,8 @@ Slots, each empty until its lane fills it by adding a row to `SETTINGS_CARD_PART
 - `logViewer` on the LLM Logs card — lane L7.
 - `stateEditor` on the General State card — lane L6.
 - Help buttons beside each card’s title — lane L31, as L21 records.
-- The formatting toolbar, the source view and the typeaheads of the Markdown field (the Default Aesthetics card, a roleplay template’s prompt, a prompt’s content) — lanes L3 and L8. The record leaves the toolbar out.
 
 ## Different on purpose
 
 - The date-and-time card’s radio buttons have a name of their own per card. React gives every one the same, so two on a page would answer for each other.
+- **Typing through a save.** A card disables its fields while it saves, and the browser takes the focus from a field that is disabled. React therefore loses what is typed in the next field while the last is being saved. In Angular a field that is saved when it is left (`qtCommit`, `shared/controlled.ts`) stays open while it has the focus, and its own save waits for the one before it. Angular draws a disabled field a frame after the save starts, so it could lose an entry already under way as well. `web/e2e/l23/typing-through-a-save.spec.ts`.

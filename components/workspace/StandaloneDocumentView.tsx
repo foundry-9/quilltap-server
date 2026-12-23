@@ -26,7 +26,6 @@ import {
   absorbsFirstChange,
   DocumentSaver,
   documentWriteOutcome,
-  keepaliveFits,
   refusalMessage,
   type DocumentChangeOrigin,
 } from '@/components/chat/hooks/document-saver'
@@ -36,33 +35,10 @@ import { useCloseSelfTab } from '@/components/workspace/useCloseSelfTab'
 import { useTabCloseGuard } from '@/components/workspace/useTabCloseGuard'
 import { useTabTitle } from '@/components/workspace/useTabTitle'
 import { entityTabTitle } from '@/lib/workspace/tab-meta'
-import { showErrorToast } from '@/lib/toast'
-import { errorSentence } from '@/lib/api/contract/errors'
+import { showErrorToast, showSuccessToast } from '@/lib/toast'
+import { CONFLICT_HELD_MESSAGE, CONFLICT_UNSETTLED_MESSAGE, conflictCopiedMessage, type ConflictChoice } from '@/lib/ui/document-mode/document-conflict'
 import { getErrorMessage } from '@/lib/error-utils'
-
-const JSON_HEADERS = { 'Content-Type': 'application/json' }
-
-async function postDocumentsAction(action: string, body: unknown, keepalive = false): Promise<Response> {
-  const json = JSON.stringify(body)
-  return fetch(`/api/v1/documents?action=${action}`, {
-    method: 'POST',
-    headers: JSON_HEADERS,
-    body: json,
-    keepalive: keepalive && keepaliveFits(json),
-  })
-}
-
-/** The failed response's sentence (`errorSentence`), if it carries one. */
-async function responseError(res: Response, fallback: string): Promise<string> {
-  try {
-    const data = await res.json()
-    const sentence = errorSentence(data)
-    if (sentence) return sentence
-  } catch {
-    // Non-JSON body — use the fallback.
-  }
-  return fallback
-}
+import { postDocumentsAction, responseError } from '@/lib/ui/document-mode/standalone-document-api'
 
 export function StandaloneDocumentView({ payload }: { payload: DocumentStandaloneTabPayload }) {
   const { openTab } = useWorkspace()
@@ -72,6 +48,7 @@ export function StandaloneDocumentView({ payload }: { payload: DocumentStandalon
   const [loadError, setLoadError] = useState<string | null>(null)
   const [isDirty, setIsDirty] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
+  const [inConflict, setInConflict] = useState(false)
   const [contentVersion, setContentVersion] = useState(0)
   // Content at open / last save — the dirty comparison and gutter-diff baseline.
   const [baselineContent, setBaselineContent] = useState('')
@@ -116,8 +93,9 @@ export function StandaloneDocumentView({ payload }: { payload: DocumentStandalon
     saver.configure({
       logPrefix: '[StandaloneDocument]',
       current: () => docRef.current,
-      write: async (current, { content, mtime, keepalive }) => documentWriteOutcome(await postDocumentsAction('write-document', {
-        filePath: current.filePath,
+      write: async (current, { content, mtime, keepalive, copyPath }) => documentWriteOutcome(await postDocumentsAction('write-document', {
+        filePath: copyPath ?? current.filePath,
+        createOnly: copyPath !== undefined || undefined,
         scope: current.scope,
         mountPoint: current.mountPoint ?? undefined,
         content,
@@ -146,6 +124,8 @@ export function StandaloneDocumentView({ payload }: { payload: DocumentStandalon
           setDoc(prev => (prev ? { ...prev, mtime: latest.mtime } : prev))
         }
       },
+      setConflict: setInConflict,
+      onCopied: (copyPath) => showSuccessToast(conflictCopiedMessage(copyPath)),
       onRefused: (current, { body }) => {
         showErrorToast(refusalMessage(body, `"${current.filePath}" could not be saved. Your edits are still in the pane.`))
       },
@@ -162,7 +142,7 @@ export function StandaloneDocumentView({ payload }: { payload: DocumentStandalon
    * the real file instead of minting another untitled one. The title follows
    * `doc` through `useTabTitle`.
    */
-  const refreshTab = useCallback((filePath: string, displayTitle: string, mountPoint?: string | null) => {
+  const refreshTab = useCallback((filePath: string, displayTitle: string, mountPoint?: string | null, focus = false) => {
     openTab(
       'document-standalone',
       {
@@ -174,7 +154,7 @@ export function StandaloneDocumentView({ payload }: { payload: DocumentStandalon
         // persisted tab reopen its document after the store is renamed.
         ...(mountPoint ? { mountPoint } : {}),
       } satisfies DocumentStandaloneTabPayload,
-      { focus: false },
+      { focus },
     )
   }, [openTab, payload])
 
@@ -250,6 +230,11 @@ export function StandaloneDocumentView({ payload }: { payload: DocumentStandalon
 
   const flushSave = useCallback(() => saver.flush(), [saver])
 
+  const handleResolveConflict = useCallback(async (choice: ConflictChoice) => {
+    const settled = await saver.resolveConflict(choice)
+    if (!settled && choice !== 'mine') showErrorToast(CONFLICT_UNSETTLED_MESSAGE)
+  }, [saver])
+
   const handleTitleChange = useCallback(async (newTitle: string) => {
     const current = docRef.current
     if (!current) return
@@ -259,7 +244,7 @@ export function StandaloneDocumentView({ payload }: { payload: DocumentStandalon
     // Never rename over edits the store refused: the text stays in the pane.
     clearAutosaveTimer()
     if (hasUnsavedEdits() && !(await saveDocument())) {
-      showErrorToast(UNSAVED_EDITS_MESSAGE)
+      showErrorToast(saver.inConflict ? CONFLICT_HELD_MESSAGE : UNSAVED_EDITS_MESSAGE)
       return
     }
 
@@ -289,7 +274,7 @@ export function StandaloneDocumentView({ payload }: { payload: DocumentStandalon
     } catch (error) {
       console.error('[StandaloneDocument] Failed to rename document', error)
     }
-  }, [saveDocument, refreshTab, clearAutosaveTimer, hasUnsavedEdits])
+  }, [saver, saveDocument, refreshTab, clearAutosaveTimer, hasUnsavedEdits])
 
   /**
    * Settle the pane before it closes: write any unsaved text, and refuse the
@@ -300,11 +285,18 @@ export function StandaloneDocumentView({ payload }: { payload: DocumentStandalon
     clearAutosaveTimer()
     // Never close over edits the store refused: the tab stays open with them.
     if (hasUnsavedEdits() && !(await saveDocument())) {
-      showErrorToast(UNSAVED_EDITS_MESSAGE)
+      const held = docRef.current
+      if (saver.inConflict && held) {
+        // The pane asks which version to keep: bring it to where it can be answered.
+        refreshTab(held.filePath, held.displayTitle, held.mountPoint, true)
+        showErrorToast(CONFLICT_HELD_MESSAGE)
+      } else {
+        showErrorToast(UNSAVED_EDITS_MESSAGE)
+      }
       return false
     }
     return true
-  }, [clearAutosaveTimer, saveDocument, hasUnsavedEdits])
+  }, [saver, clearAutosaveTimer, saveDocument, hasUnsavedEdits, refreshTab])
 
   // The tab strip's × (and Delete / Ctrl+Alt+W) asks this before closing.
   useTabCloseGuard(settleBeforeClose)
@@ -385,6 +377,8 @@ export function StandaloneDocumentView({ payload }: { payload: DocumentStandalon
       mode="split"
       isDirty={isDirty}
       isSaving={isSaving}
+      inConflict={inConflict}
+      onResolveConflict={handleResolveConflict}
       contentVersion={contentVersion}
       baselineContent={baselineContent}
       getScrollPosition={getScrollPosition}

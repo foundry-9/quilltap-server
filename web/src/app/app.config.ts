@@ -6,16 +6,21 @@ import { DataFeedback } from './data/feedback';
 import { provideQueryClient } from './data/query-client';
 import { provideRealtime } from './data/realtime.service';
 import { provideNavPanels } from './surfaces/home/nav-panels';
+import { provideDiagrams } from './surfaces/document/diagrams/provide-diagrams';
+import { DocumentPickers } from './surfaces/document/document-pickers';
+import { DocumentInChat } from './surfaces/document/open-document-in-chat';
 import { NewChatDialogs } from './surfaces/new-chat/new-chat-dialogs';
 import { HelpChat } from './surfaces/help/help-chat';
 import { ImageGenerationDialogs } from './surfaces/generate-image/image-generation-dialogs';
 import { ImageGenerationDoor } from './surfaces/library/doors';
+import { ChatDocumentOpener } from './surfaces/qtap-links/doors';
 import { provideQtapDocumentLinks } from './surfaces/qtap-links/dress-qtap-links';
 import { ChatImageViewer } from './surfaces/qtap-links/doors';
 import { LinkedPictures } from './surfaces/salon/linked-pictures';
 import { HelpTopics } from './ui/help-topic-button';
 import { ToastService } from './ui/toast.service';
-import { HelpChatDoor, NewChatDoor } from './workspace/doors';
+import { DocumentPickerDoor, HelpChatDoor, NewChatDoor } from './workspace/doors';
+import { DocumentInChatDoor } from './workspace/search/open-document-from-search';
 import { provideThemeSettingsOpener } from './workspace/startup-routes';
 import { provideSubsystemBackdropReporter } from './workspace/workspace-backdrop';
 
@@ -47,6 +52,13 @@ export const appConfig: ApplicationConfig = {
     { provide: HelpTopics, useExisting: HelpChat },
     // The image upload dialog's "Generate with AI" opens the quick Generate Image dialog.
     { provide: ImageGenerationDoor, useExisting: ImageGenerationDialogs },
+    // Diagram files, and the diagram fences and links of a document, are drawn (lane L8).
+    provideDiagrams(),
+    // The rail's Open Document, and a document result opened in the chat on screen.
+    { provide: DocumentPickerDoor, useExisting: DocumentPickers },
+    { provide: DocumentInChatDoor, useExisting: DocumentInChat },
+    // ...and a document link followed in a chat.
+    { provide: ChatDocumentOpener, useExisting: DocumentInChat },
     // A `qtap://` link in a Library document opens what it names (lane L24).
     provideQtapDocumentLinks(),
     // A picture such a link names in a chat, over the whole window (lane L3).

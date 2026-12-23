@@ -35,7 +35,7 @@ export interface NumberSpec {
       [disabled]="disabled()"
       [qtValue]="draft() ?? value()"
       (qtValueChange)="draft.set($event)"
-      (blur)="commit()"
+      (qtCommit)="commit()"
     />
     <p class="qt-text-xs qt-text-muted">{{ spec().help }}</p>
   `,

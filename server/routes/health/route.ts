@@ -11,6 +11,7 @@
  */
 
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 type HealthStatus = 'healthy' | 'degraded' | 'unhealthy';
 
@@ -56,7 +57,7 @@ async function checkJsonStoreHealth(
     const errorMessage = getErrorMessage(error);
     services.json = {
       status: 'unhealthy',
-      message: `JSON store check failed: ${errorMessage}`,
+      message: `JSON store check failed: ${publicErrorMessage(error)}`,
     };
     serviceStatuses.push('unhealthy');
     try {
@@ -91,7 +92,7 @@ async function checkFileStorageHealth(
     const errorMessage = getErrorMessage(error);
     services.fileStorage = {
       status: 'unhealthy',
-      message: `File storage health check error: ${errorMessage}`,
+      message: `File storage health check error: ${publicErrorMessage(error)}`,
     };
     serviceStatuses.push('unhealthy');
     try {
@@ -260,7 +261,7 @@ export async function GET() {
       services: {
         json: {
           status: 'unhealthy',
-          message: `Unexpected health check error: ${errorMessage}`,
+          message: `Unexpected health check error: ${publicErrorMessage(error)}`,
         },
       },
     };

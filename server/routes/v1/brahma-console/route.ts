@@ -29,6 +29,7 @@ import {
 } from '@/lib/brahma-console/attachments';
 import { validateChatFile } from '@/lib/chat-files';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { BRAHMA_CONSOLE_PERSONA } from '@/lib/services/brahma-console/orchestrator.service';
 import { resolveConsolePinnedProfile } from '@/lib/services/console-engine/engine';
 import { validateConsoleContextRefs } from './_shared';
@@ -138,7 +139,7 @@ async function handleUpload(req: Request, context: RequestContext) {
   try {
     validateChatFile(file);
   } catch (error) {
-    return badRequest(getErrorMessage(error));
+    return badRequest(publicErrorMessage(error));
   }
 
   try {

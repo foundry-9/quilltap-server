@@ -15,7 +15,8 @@ import {
   getUserGalleryEntry,
   removeFromUserGallery,
 } from '@/lib/photos/user-gallery-service';
-import { getErrorMessage, toError } from '@/lib/error-utils';
+import { toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { fileInUseResponse, storeRefusalResponse } from '@/lib/api/stored-file-delete';
 
 export const GET = createContextParamsHandler<{ id: string }>(
@@ -49,12 +50,12 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
     } catch (error) {
       const refused = storeRefusalResponse(error, 'delete gallery entry', { linkId: id });
       if (refused) return refused;
-      const message = getErrorMessage(error, 'Failed to delete gallery entry');
+      const message = publicErrorMessage(error, 'Failed to delete gallery entry');
       if (message.includes('not in the user gallery') || message.includes('not a gallery entry')) {
         return badRequest(message);
       }
       logger.error('[Photos v1] Error deleting gallery entry', { userId: user.id }, toError(error));
-      return serverError(message);
+      return serverError(publicErrorMessage(error, 'Failed to delete gallery entry'));
     }
   }
 );

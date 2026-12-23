@@ -37,6 +37,7 @@ import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
 import { readArchiveFile } from './restore/archive-guard';
 import type { BackupLegacyProjectFile } from './types';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 const moduleLogger = logger.child({ module: 'backup:legacy-project-files' });
 
@@ -168,7 +169,7 @@ export async function restoreLegacyProjectFiles(
       });
     } catch (error) {
       result.failed++;
-      warnings.push(`Failed to restore the project file "${file.relativePath}": ${getErrorMessage(error)}`);
+      warnings.push(`Failed to restore the project file "${file.relativePath}": ${publicErrorMessage(error)}`);
       moduleLogger.warn('Failed to restore a legacy project file', {
         projectId: file.projectId,
         relativePath: file.relativePath,

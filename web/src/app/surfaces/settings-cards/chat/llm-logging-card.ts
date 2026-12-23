@@ -52,8 +52,8 @@ import { CONTROLLED } from '../shared/controlled';
                     [disabled]="saving() || !logging().enabled"
                     [qtValue]="days.value()"
                     (qtValueChange)="days.set($event)"
-                    (blur)="commitDays()"
-                    (keydown.enter)="commitDays()"
+                    (qtCommit)="commitDays()"
+                    enterCommits
                   />
                   <span class="qt-text-secondary">days</span>
                 </div>

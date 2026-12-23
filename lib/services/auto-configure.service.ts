@@ -43,6 +43,7 @@ import type { LLMMessage } from '@/lib/llm/base'
 import type { ConnectionProfile } from '@/lib/schemas/types'
 import type { ModelCapability } from '@/lib/schemas/profile.types'
 import { getErrorMessage } from '@/lib/error-utils'
+import { publicErrorMessage } from '@/lib/public-error-text'
 import type { AutoConfigureField, AutoConfigureResult } from '@/lib/services/auto-configure.types'
 
 export type { AutoConfigureField, AutoConfigureResult }
@@ -519,7 +520,7 @@ async function estimateWithLLM(
       return { estimate, failures }
     } catch (err) {
       const message = getErrorMessage(err)
-      failures.push(`${candidate.provider} (${candidate.modelName}): ${message}`)
+      failures.push(`${candidate.provider} (${candidate.modelName}): ${publicErrorMessage(err)}`)
       logger.warn('[Auto-Configure] Candidate failed, trying next', {
         provider: candidate.provider,
         modelName: candidate.modelName,

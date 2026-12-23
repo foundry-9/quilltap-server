@@ -131,7 +131,15 @@ Markdown files open in a rich-text editor, and you can switch to the raw source.
 
 In rich mode, press Tab inside a list to nest an item under the one above, and Shift+Tab to lift it back out. The formatting bar has buttons for the same. Elsewhere in the editor, Tab moves focus as usual. The document keeps whatever indentation it already used.
 
-Your changes are saved automatically, 30 seconds after you stop typing, and right away when you click outside the editor, close the tab or window, or switch to another app on a phone or tablet. If a save is refused (for example, because a character changed the file in the meantime), a notice explains why and your text stays in the pane until a save succeeds.
+Your changes are saved automatically, 30 seconds after you stop typing, and right away when you click outside the editor, close the tab or window, or switch to another app on a phone or tablet. If a save is refused, a notice explains why and your text stays in the pane until a save succeeds.
+
+If the file was changed somewhere else while you had unsaved edits (for example, a character edited it, or it is open in another window), Quilltap does not overwrite either version. A notice appears above the text, the status bar reads **Changed elsewhere**, and nothing more is saved until you choose:
+
+- **Keep mine, replace theirs** saves your version over the other one.
+- **Take theirs, discard mine** shows the other version and drops your edits.
+- **Keep both** saves your version as a new file beside the original, such as `notes (my copy).md`, and then shows the other version.
+
+Until you choose, Quilltap will not close or rename the document, and will not close the chat it belongs to.
 
 ### Reading a Markdown document
 

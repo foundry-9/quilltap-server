@@ -27,6 +27,7 @@ import {
 } from '@/lib/api/contract/schemas/themes';
 import { createContextFreeHandler, whenServerReady } from '@/lib/api/middleware';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 // Loaded on first use, so importing this route does not load the plugin and
 // theme systems.
 const getPluginInit = () => import('@/lib/startup/plugin-initialization');
@@ -132,7 +133,7 @@ async function hotLoadInstalledTheme(themeId: string | undefined): Promise<void>
 /** The 400 for a failed install: an earlier theme's refusal speaks for itself. */
 function installFailure(prefix: string, result: { error?: string; refused?: { message: string } }) {
   if (result.refused) return badRequest(result.refused.message);
-  return badRequest(`${prefix}: ${result.error}`);
+  return badRequest(`${prefix}: ${publicErrorMessage(result.error)}`);
 }
 
 /**
@@ -310,7 +311,7 @@ async function handleAddSource(request: Request) {
       source,
     });
   } catch (error) {
-    return badRequest(getErrorMessage(error, 'Failed to add source'));
+    return badRequest(publicErrorMessage(error, 'Failed to add source'));
   }
 }
 

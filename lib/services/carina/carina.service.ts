@@ -44,6 +44,7 @@
 
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
+import { toolFailureText } from '@/lib/tool-failure';
 import { getErrorMessage } from '@/lib/error-utils';
 import { buildIdentityStack, buildOutwardIdentityCard } from '@/lib/chat/context/system-prompt-builder';
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
@@ -485,7 +486,7 @@ async function answerAsBrahma(opts: RunCarinaQueryOptions): Promise<CarinaResult
       { context: 'carina', chatId, error: getErrorMessage(error) },
       error as Error,
     );
-    return { ok: false, error: { kind: 'llm-failed', detail: getErrorMessage(error), characterName: 'Brahma' } };
+    return { ok: false, error: { kind: 'llm-failed', detail: toolFailureText(error, 'carina'), characterName: 'Brahma' } };
   }
 }
 
@@ -1049,6 +1050,6 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
       { context: 'carina', chatId, characterName, error: getErrorMessage(error) },
       error as Error,
     );
-    return { ok: false, error: { kind: 'llm-failed', detail: getErrorMessage(error), characterName: answerer.name } };
+    return { ok: false, error: { kind: 'llm-failed', detail: toolFailureText(error, 'carina'), characterName: answerer.name } };
   }
 }
