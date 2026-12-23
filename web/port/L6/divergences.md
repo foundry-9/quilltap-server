@@ -62,6 +62,7 @@ The same on screen, where one source spells a character as an entity and the cen
 - A plugin's tool that carries no plugin name is given a group whose switch does nothing to it.
 - "Reset State" is offered in a chat that holds no state of its own and only inherits.
 - When the server refuses the list of tools, Run Tool shows an empty list and says nothing.
+- A pointer at rest where the composer's command list opens lights the command under it, so Enter runs that one and not the one typed. The list is the editor's (`ui/typeahead-menu.ts`), and React's does the same.
 - The dice menu is a `role="menu"` holding steppers and number fields, which that role does not allow (axe: `aria-required-children`). `web/e2e/l6/tools.a11y.ts` lists it.
 
 ## Waiting for another lane

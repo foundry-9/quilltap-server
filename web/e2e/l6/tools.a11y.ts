@@ -17,10 +17,10 @@ const KNOWN: readonly KnownFinding[] = [
   },
   {
     state: /^(the tool settings|the state editor, with a fault in it)$/,
-    ui: 'react',
+    ui: 'both',
     rule: 'label-content-name-mismatch',
     target: /qt-formatting-/,
-    reason: 'The formatting toolbar on the page behind the dialog: its buttons show H1 and are named otherwise. L8 owns the toolbar.',
+    reason: 'The formatting toolbar on the page behind the dialog: a button reading "H1" is named "Heading 1 (H1)", in both UIs. L8 owns the toolbar.',
   },
   {
     state: 'the dice',
@@ -65,7 +65,7 @@ test('Run Tool passes axe', async ({ page, ui, instance, provider }) => {
   await command(page, 'tool');
   await expect(dialog(page, 'Run Tool').getByRole('button', { name: /Random Number/ })).toBeVisible();
   await audit(page, ui, 'the list of tools', KNOWN);
-  await dialog(page, 'Run Tool').getByRole('button', { name: /Random Number/ }).click();
+  await dialog(page, 'Run Tool').getByRole('button', { name: /Random Number/ }).press('Enter');
   await expect(dialog(page, /^Run Tool: /)).toContainText('Parameters');
   await audit(page, ui, 'a tool’s form', KNOWN);
 });
@@ -86,6 +86,8 @@ test('Pascal’s table passes axe', async ({ page, ui, instance, provider }) => 
 
 test('the tool settings and the state editor pass axe', async ({ page, ui, instance }) => {
   await openProject(page, await makeProject(instance, 'The Dry House'), 'The Dry House');
+  // Open for both audits, so that what stands behind the dialogs is the same each time.
+  await expect((await openCard(page, 'Project Settings')).getByRole('button', { name: 'Heading 1 (H1)' })).toBeVisible();
   await (await openCard(page, 'Model Behavior')).getByRole('button', { name: 'Configure' }).click();
   const settings = dialog(page, 'Default Tool Settings');
   await expect(settings).toContainText('tools enabled');

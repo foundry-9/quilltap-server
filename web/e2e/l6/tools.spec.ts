@@ -19,7 +19,8 @@ test.describe('in a column with no room for the Call Board', () => {
     await command(page, 'tool');
     const list = dialog(page, 'Run Tool');
     await list.getByRole('textbox', { name: 'Search tools' }).fill('random');
-    await list.getByRole('button', { name: /Random Number/ }).click();
+    // From the keyboard: React's command list may still stand over the dialog, where a pointer would hit it.
+    await list.getByRole('button', { name: /Random Number/ }).press('Enter');
     const form = dialog(page, /^Run Tool: /);
     await expect(form.getByRole('button', { name: 'Run Tool', exact: true })).toBeDisabled();
     await form.getByRole('spinbutton').first().fill('20');
