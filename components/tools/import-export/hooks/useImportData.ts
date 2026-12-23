@@ -5,7 +5,9 @@ import { getErrorMessage } from '@/lib/error-utils'
 import { useDialogStateWithFileInput } from '@/hooks/useDialogState'
 import type { ImportState, ImportStep, ImportPreviewUI } from '../types'
 import { previewHasMemories } from '../utils'
-import type { QuilltapExport, ConflictStrategy } from '@/lib/export/types'
+import { selectAllInPreview } from '@/lib/ui/import-export/preview'
+import { parseExportFile } from '@/lib/ui/import-export/read-export-file'
+import type { ConflictStrategy } from '@/lib/export/types'
 import { errorSentence } from '@/lib/api/contract/errors'
 
 interface UseImportDataOptions {
@@ -43,15 +45,8 @@ const initialState: ImportState = {
   error: null,
 }
 
-/** Every listed entity's id, per kind — the preview's starting selection. */
-export function selectAllInPreview(preview: ImportPreviewUI): Record<string, string[]> {
-  const selection: Record<string, string[]> = {}
-  for (const [kind, entities] of Object.entries(preview.entities ?? {})) {
-    if (!Array.isArray(entities)) continue
-    selection[kind] = entities.map((entity: { id: string }) => entity.id)
-  }
-  return selection
-}
+// Shared with the Angular app (5.0 port, lane L24).
+export { selectAllInPreview }
 
 export function useImportData({
   isOpen,
@@ -61,58 +56,6 @@ export function useImportData({
     isOpen,
     initialState,
   })
-
-  const parseExportFile = useCallback(async (file: File): Promise<QuilltapExport> => {
-    try {
-      // Peek the first 256 KB — enough to hold any envelope even with large
-      // selectedIds lists, and cheap to read. If we don't see an NDJSON
-      // marker in that prefix, fall through to the legacy monolithic path.
-      const PEEK_BYTES = 256 * 1024
-      const prefix = await file.slice(0, PEEK_BYTES).text()
-
-      if (/"format"\s*:\s*"qtap-ndjson"/.test(prefix)) {
-        // Streaming NDJSON — parse just the envelope line, never the whole
-        // file. The server re-reads the upload as a stream, so we don't need
-        // `data` populated client-side.
-        const firstNewline = prefix.indexOf('\n')
-        if (firstNewline < 0) {
-          throw new Error('Invalid export file format. NDJSON envelope line is missing a newline.')
-        }
-        const envelopeLine = prefix.slice(0, firstNewline)
-        const envelope = JSON.parse(envelopeLine) as {
-          format?: string
-          version?: number
-          manifest?: QuilltapExport['manifest']
-        }
-        if (envelope.format !== 'qtap-ndjson' || !envelope.manifest) {
-          throw new Error('Invalid NDJSON envelope in export file.')
-        }
-        return {
-          manifest: envelope.manifest,
-          data: {} as QuilltapExport['data'],
-        }
-      }
-
-      // Legacy monolithic JSON — only path that has to load the whole file
-      // into a single client-side string. Files that blow the browser's
-      // string ceiling here were already unusable in the pre-NDJSON version.
-      const text = await file.text()
-      const data = JSON.parse(text) as QuilltapExport
-
-      if (!data.manifest || data.manifest.format !== 'quilltap-export') {
-        throw new Error('Invalid export file format. Please select a valid Quilltap export file (.qtap).')
-      }
-
-      return data
-    } catch (error) {
-      const message = getErrorMessage(error)
-      throw new Error(
-        message.includes('Invalid') || message.includes('envelope')
-          ? message
-          : 'Failed to parse file. Please ensure it is a valid Quilltap export file.',
-      )
-    }
-  }, [])
 
   const handleFileSelect = useCallback(
     async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -140,7 +83,7 @@ export function useImportData({
         }))
       }
     },
-    [parseExportFile, setState],
+    [setState],
   )
 
   const handleFileDrop = useCallback(
@@ -174,7 +117,7 @@ export function useImportData({
         }))
       }
     },
-    [parseExportFile, setState],
+    [setState],
   )
 
   const setConflictStrategy = useCallback((strategy: 'skip' | 'overwrite' | 'duplicate') => {

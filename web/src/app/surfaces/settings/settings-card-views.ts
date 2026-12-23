@@ -34,6 +34,8 @@ export const SETTINGS_CARD_VIEWS: SettingsCardViewMap = {
   tags: () => import('./tags/tags-card').then((m) => m.TagsCard),
 
   // Data & Maintenance
+  'backup-restore': () => import('../settings-data/backup-restore-card').then((m) => m.BackupRestoreCard),
+  'import-export': () => import('../settings-data/import-export-card').then((m) => m.ImportExportCard),
   'tasks-queue': () => import('./cards/tasks-queue-card').then((m) => m.SettingsTasksQueueCard),
 };
 

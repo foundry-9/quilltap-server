@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { parseQtapUri, type QtapUriParts } from '@/lib/doc-edit/qtap-uri'
+import { qtapLinkTitle } from '@/lib/ui/qtap-link'
 import { Icon } from '@/components/ui/icon'
 import { useWorkspaceTabId } from '@/components/workspace/workspace-tab-context'
 import { useQtapLink } from './QtapLinkContext'
@@ -55,12 +56,7 @@ export function QtapLink({ href, children }: { href: string; children: ReactNode
     )
   }
 
-  const title =
-    resolution.kind === 'image'
-      ? `Open ${href} in the image viewer`
-      : resolution.kind === 'document'
-        ? `Open ${href} in Document Mode`
-        : `Try to open ${href}`
+  const title = qtapLinkTitle(resolution.kind, href)
 
   return (
     <a

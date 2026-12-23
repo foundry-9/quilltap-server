@@ -1,40 +1,9 @@
-import type { RestoreSummary } from '@/lib/backup/types'
-
-export type RestoreStep = 'source' | 'preview' | 'mode' | 'progress'
-export type RestoreMode = 'replace' | 'import'
+// The wizard's state lives in `lib/ui/restore/types.ts`, shared with the
+// Angular app (5.0 port, lane L24).
+export type { RestoreMode, RestorePreview, RestoreState, RestoreStep } from '@/lib/ui/restore/types'
 
 export interface RestoreDialogProps {
   isOpen: boolean
   onClose: () => void
   onRestoreComplete: () => void
 }
-
-export interface RestorePreview {
-  characters: number
-  personas: number
-  chats: number
-  messages: number
-  tags: number
-  files: number
-  memories: number
-  /** Plugins the backup holds; a restore does not install them. */
-  npmPluginNames?: string[]
-}
-
-export interface RestoreState {
-  step: RestoreStep
-  selectedFile: File | null
-  preview: RestorePreview | null
-  loadingPreview: boolean
-  restoreMode: RestoreMode
-  confirmReplace: boolean
-  /** Replace mode: spare archived-character bundles from the pre-restore wipe. */
-  keepArchiveBundles: boolean
-  restoring: boolean
-  restoreSummary: RestoreSummary | null
-  error: string | null
-  uploadId: string | null
-  uploadProgress: number
-  uploading: boolean
-}
-
