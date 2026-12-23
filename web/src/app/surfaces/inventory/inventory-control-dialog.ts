@@ -14,6 +14,7 @@ import { ToastService } from '../../ui/toast.service';
 import { WorkspaceTabRef, onTabActivated } from '../../workspace/workspace-tab';
 import { injectItemDialog } from '../item-browser/item-dialog';
 import { ITEM_CONTROL_SLOTS, ItemControlShell, itemControlState } from '../item-browser/item-control-shell';
+import { ITEM_PICTURE_FRAME } from '../item-browser/item-picture-frame';
 import { CarryingNowPane } from './carrying-now-pane';
 import { InventoryBrowser, type InventoryBrowserEquip } from './inventory-browser';
 import { injectChatInventory, injectInventoryList } from './inventory-data';
@@ -46,6 +47,7 @@ import { InventoryTransferDialog } from './inventory-transfer-dialog';
     ItemControlShell,
     ...ITEM_CONTROL_SLOTS,
   ],
+  providers: [ITEM_PICTURE_FRAME],
   host: { class: 'contents' },
   template: `
     <qt-item-control-shell
