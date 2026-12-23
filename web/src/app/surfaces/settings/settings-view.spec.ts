@@ -6,7 +6,7 @@ import type { SettingsTabPayload, WorkspaceTab } from '@/lib/workspace/types';
 
 import { clearBody, nextFrame, pressKey } from '../../testing/dom';
 import type { RouteAnswer } from '../../testing/query-harness';
-import { WorkspaceBackdropRegistry } from '../../workspace/workspace-backdrop';
+import { WorkspaceBackdropRegistry, provideSubsystemBackdropReporter } from '../../workspace/workspace-backdrop';
 import { WorkspaceTabRef } from '../../workspace/workspace-tab';
 import { SettingsCardContext } from './settings-card-context';
 import { SETTINGS_CARD_VIEW_MAP } from './settings-card-map';
@@ -43,6 +43,7 @@ describe('SettingsView', () => {
       routes,
       providers: [
         { provide: SETTINGS_CARD_VIEW_MAP, useValue: BODIES },
+        provideSubsystemBackdropReporter(),
         { provide: WorkspaceTabRef, useValue: { id: 't', tab, visible: signal(true) } },
       ],
     });
