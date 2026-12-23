@@ -1,6 +1,5 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 
-import { PageNavigator } from '../../startup/page-navigator';
 import { Icon } from '../../ui/icon';
 import { BackupDialog } from './backup-dialog';
 import { RestoreDialog } from './restore-dialog';
@@ -49,13 +48,11 @@ import { RestoreDialog } from './restore-dialog';
       </div>
 
       <qt-backup-dialog [open]="backingUp()" (closed)="backingUp.set(false)" />
-      <!-- Everything on screen was read before the restore, so the page is loaded again. -->
-      <qt-restore-dialog [open]="restoring()" (closed)="restoring.set(false)" (restored)="page.reload()" />
+      <qt-restore-dialog [open]="restoring()" (closed)="restoring.set(false)" />
     </div>
   `,
 })
 export class BackupRestoreCard {
   protected readonly backingUp = signal(false);
   protected readonly restoring = signal(false);
-  protected readonly page = inject(PageNavigator);
 }

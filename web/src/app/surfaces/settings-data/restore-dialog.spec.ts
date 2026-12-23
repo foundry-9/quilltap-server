@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { clearBody } from '../../testing/dom';
 import { jsonResponse } from '../../testing/query-harness';
+import { PageNavigator } from '../../startup/page-navigator';
 import { ToastService } from '../../ui/toast.service';
 import { RestoreDialog } from './restore-dialog';
 import { FakeUpload, answers, box, button, dialog, drag, later, openDialog, pick, words, type Asked } from './spec-harness';
@@ -21,14 +22,13 @@ const zip = (name = 'monday.zip') => new File(['PK'], name);
 const RESTORE = 'POST /api/v1/system/restore';
 const LOOK = `${RESTORE}?action=preview`;
 
+const reload = vi.fn();
 let toasts: { success: ReturnType<typeof vi.fn>; error: ReturnType<typeof vi.fn> };
 
 function start(routes: Record<string, () => unknown> = {}) {
   const asked = answers({ [LOOK]: () => ({ preview: PREVIEW }), [RESTORE]: () => ({ summary: SUMMARY }), ...routes });
   const bed = openDialog(RestoreDialog);
-  const restored = vi.fn();
-  bed.fixture.componentInstance.restored.subscribe(restored);
-  return { ...bed, asked, restored };
+  return { ...bed, asked };
 }
 const restores = (asked: Asked[]) => asked.filter((one) => one.url === '/api/v1/system/restore').map((one) => JSON.parse(String(one.body)) as unknown);
 
@@ -43,11 +43,12 @@ async function toMode(bed: ReturnType<typeof start>, uploadId = 'upload-1') {
 }
 
 beforeEach(() => {
+  reload.mockReset();
   FakeUpload.made = [];
   vi.stubGlobal('XMLHttpRequest', FakeUpload);
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   toasts = { success: vi.fn(), error: vi.fn() };
-  TestBed.configureTestingModule({ providers: [{ provide: ToastService, useValue: toasts }] });
+  TestBed.configureTestingModule({ providers: [{ provide: ToastService, useValue: toasts }, { provide: PageNavigator, useValue: { reload } }] });
 });
 afterEach(() => {
   clearBody();
@@ -156,9 +157,76 @@ describe('choosing the file', () => {
     await bed.until(() => expect(words()).toContain('Step 1 of 4'));
     expect(words()).not.toContain('Selected:');
   });
+
+  it('says nothing of a backup that could not be read once its dialog is closed', async () => {
+    const look = later<unknown>();
+    const bed = start({ [LOOK]: () => look.promise });
+    pick(zip());
+    await bed.until(() => expect(button('Next').disabled).toBe(false));
+    button('Next').click();
+    FakeUpload.made[0].answer(200, { success: true, uploadId: 'upload-1' });
+    await bed.until(() => expect(button('Cancel').disabled).toBe(false));
+    button('Cancel').click();
+    look.resolve(jsonResponse({ error: 'Not a Quilltap backup' }, 500));
+    await new Promise((done) => setTimeout(done, 20));
+    expect(toasts.error).not.toHaveBeenCalled();
+  });
 });
 
 describe('restoring', () => {
+  it('another backup needs its own confirmation: nothing agreed to for the first carries over', async () => {
+    const bed = start();
+    await toMode(bed);
+    box('Replace Existing Data').click();
+    await bed.until(() => expect(words()).toContain('Warning'));
+    box('I understand this action cannot be undone').click();
+    box('Leave any archived-character bundles on the shelf').click();
+    await bed.until(() => expect(button('Start Restore').disabled).toBe(false));
+    button('Back').click();
+    await bed.until(() => expect(words()).toContain('Step 2 of 4'));
+    button('Back').click();
+    await bed.until(() => expect(words()).toContain('Step 1 of 4'));
+    await toMode(bed, 'upload-2');
+    expect(box('Import as New Data').checked).toBe(true);
+    box('Replace Existing Data').click();
+    await bed.until(() => expect(words()).toContain('Warning'));
+    expect(box('I understand this action cannot be undone').checked).toBe(false);
+    expect(box('Leave any archived-character bundles on the shelf').checked).toBe(true);
+    expect(button('Start Restore').disabled).toBe(true);
+  });
+
+  it('loads the page again when its tab is closed during the restore, once it has succeeded', async () => {
+    const work = later<unknown>();
+    const bed = start({ [RESTORE]: () => work.promise });
+    await toMode(bed);
+    button('Start Restore').click();
+    await bed.until(() => expect(words()).toContain('Restoring your backup...'));
+    bed.fixture.destroy();
+    expect(reload).not.toHaveBeenCalled();
+    work.resolve({ summary: SUMMARY });
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+  });
+
+  it('and when its tab is closed on the summary, but not after a restore that failed', async () => {
+    const bed = start();
+    await toMode(bed);
+    button('Start Restore').click();
+    await bed.until(() => expect(words()).toContain('Backup restored successfully!'));
+    expect(reload).not.toHaveBeenCalled();
+    bed.fixture.destroy();
+    expect(reload).toHaveBeenCalledTimes(1);
+
+    reload.mockReset();
+    const work = later<unknown>();
+    const failing = start({ [RESTORE]: () => work.promise });
+    await toMode(failing);
+    button('Start Restore').click();
+    failing.fixture.destroy();
+    work.resolve(jsonResponse({ error: 'The vault door stuck' }, 500));
+    await vi.waitFor(() => expect(toasts.error).toHaveBeenCalledWith('The vault door stuck'));
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it('brings the backup in beside what is here unless told otherwise', async () => {
     const bed = start();
     await toMode(bed);
@@ -229,7 +297,7 @@ describe('restoring', () => {
 
     // The header's cross, not the footer's Close: both load the page again (#333).
     dialog().querySelector<HTMLButtonElement>('.qt-dialog-close')!.click();
-    expect(bed.restored).toHaveBeenCalledTimes(1);
+    expect(reload).toHaveBeenCalledTimes(1);
     expect(bed.closed).toHaveBeenCalledTimes(1);
   });
 
@@ -239,7 +307,7 @@ describe('restoring', () => {
     button('Start Restore').click();
     await bed.until(() => expect(words()).toContain('Backup restored successfully!'));
     button('Close').click();
-    expect(bed.restored).toHaveBeenCalledTimes(1);
+    expect(reload).toHaveBeenCalledTimes(1);
     expect(bed.closed).toHaveBeenCalledTimes(1);
   });
 
@@ -253,6 +321,6 @@ describe('restoring', () => {
     expect(button('Start Restore').disabled).toBe(false);
     button('Cancel').click();
     expect(bed.closed).toHaveBeenCalledTimes(1);
-    expect(bed.restored).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
   });
 });

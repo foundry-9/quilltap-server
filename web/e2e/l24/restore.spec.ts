@@ -398,3 +398,56 @@ test.describe('a restore is started by a press of its own', () => {
     expect(await holdings(instance)).toEqual(before);
   });
 });
+
+test.describe('a restore is of the backup it was agreed to for, and is seen everywhere', () => {
+  recordedDifference("web/port/L24/divergences.md, 'One agreement, one backup' and 'A restore always loads the page again'");
+
+  test('choosing a second backup takes back what was agreed to for the first', async ({ page, instance }) => {
+    await openCard(page, 'backup-restore');
+    const sent = watchPosts(page);
+    const before = await holdings(instance);
+    const dialog = await toStep(page, 'mode');
+    const replace = dialog.getByRole('radio', { name: /^Replace Existing Data/ });
+    const sure = dialog.getByRole('checkbox', { name: 'I understand this action cannot be undone' });
+    await replace.check();
+    await sure.check();
+    await press(dialog, 'Back');
+    await press(dialog, 'Back');
+    await browse(page, dialog, { name: 'another.zip', buffer: backup });
+    await press(dialog, 'Next');
+    await expect(dialog).toContainText('Step 2 of 4');
+    await press(dialog, 'Next');
+    await expect(dialog.getByRole('radio', { name: /^Import as New Data/ })).toBeChecked();
+    await replace.check();
+    await expect(sure).not.toBeChecked();
+    await expect(dialog.getByRole('button', { name: 'Start Restore' })).toBeDisabled();
+    await press(dialog, 'Cancel');
+    expect(sent.filter((one) => one.to === 'restore')).toEqual([]);
+    expect(await holdings(instance)).toEqual(before);
+  });
+
+  test('closing the Settings tab while it runs still loads the page again when it is done', async ({ page, instance }) => {
+    await changeEverything(instance);
+    await openCard(page, 'backup-restore');
+    const dialog = await toStep(page, 'mode');
+    await dialog.getByRole('radio', { name: /^Replace Existing Data/ }).check();
+    await dialog.getByRole('checkbox', { name: 'I understand this action cannot be undone' }).check();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(
+      (url) => url.pathname === '/api/v1/system/restore' && url.search === '',
+      async (route) => {
+        await held;
+        await route.continue();
+      },
+    );
+    await press(dialog, 'Start Restore');
+    await expect(dialog).toContainText('Restoring your backup...');
+    await page.getByRole('tab', { name: /^Settings/ }).press('Delete');
+    await expect(page.getByRole('tab', { name: /^Settings/ })).toHaveCount(0);
+    const loaded = page.waitForEvent('load');
+    release();
+    await loaded;
+    expect((await holdings(instance)).characters).toEqual(backedUp.characters);
+  });
+});

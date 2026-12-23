@@ -1,8 +1,9 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, output } from '@angular/core';
 
 import { apiErrorMessage } from '@/lib/query/fetcher';
 import { INITIAL_RESTORE_STATE, RESTORE_STEPS, type RestoreMode, type RestoreState } from '@/lib/ui/restore/types';
 
+import { PageNavigator } from '../../startup/page-navigator';
 import { dialogState } from '../../ui/dialog-state';
 import { ToastService } from '../../ui/toast.service';
 import { WizardModal, wizardStep, type WizardPrimaryAction } from '../../ui/wizard-modal';
@@ -20,10 +21,15 @@ import { RestoreProgress } from './restore-progress';
  *
  * - the restore is sent only by a press of the Start Restore button itself
  *   (the wizard's `guarded` action), never by the press that led to it;
- * - replacing needs its box ticked, and choosing the mode again unticks it;
+ * - replacing needs its box ticked, and choosing the mode or a file again
+ *   unticks it: what was agreed to for one backup is not agreed to for another;
  * - what is restored is the upload whose contents were shown. A file chosen
  *   while one is being sent is not taken, and an answer that arrives after the
  *   dialog was closed is dropped, so neither can put another backup there.
+ *
+ * After a restore everything on screen, in every tab, is out of date, so the
+ * page is loaded again: once the summary is closed, whichever way (#333), or
+ * at once if this dialog went first (its tab was closed).
  */
 @Component({
   selector: 'qt-restore-dialog',
@@ -76,12 +82,14 @@ import { RestoreProgress } from './restore-progress';
 export class RestoreDialog {
   readonly open = input.required<boolean>();
   readonly closed = output<void>();
-  /** A finished restore was closed, whichever way: what is on screen is out of date (#333). */
-  readonly restored = output<void>();
 
   private readonly toasts = inject(ToastService);
+  private readonly page = inject(PageNavigator);
+  private readonly destroyRef = inject(DestroyRef);
   /** Counts resets: an answer to a dialog since closed is not this dialog's. */
   private session = 0;
+  /** A restore succeeded and the page has not been loaded again yet. */
+  private outOfDate = false;
 
   protected readonly dialog = dialogState<RestoreState>({
     isOpen: () => this.open(),
@@ -105,6 +113,13 @@ export class RestoreDialog {
     return { label: 'Next', disabled: state.step === 'source' && !state.selectedFile };
   });
 
+  constructor() {
+    this.destroyRef.onDestroy(() => {
+      this.session++;
+      this.reloadIfOutOfDate();
+    });
+  }
+
   // ---- choosing -----------------------------------------------------------
 
   /** Only a .zip backup can be restored; anything else is refused with a message. */
@@ -116,6 +131,9 @@ export class RestoreDialog {
       error: refused ? `"${file.name}" is not a .zip backup file` : null,
       uploadId: null,
       uploadProgress: 0,
+      restoreMode: INITIAL_RESTORE_STATE.restoreMode,
+      confirmReplace: INITIAL_RESTORE_STATE.confirmReplace,
+      keepArchiveBundles: INITIAL_RESTORE_STATE.keepArchiveBundles,
     });
   }
 
@@ -151,8 +169,14 @@ export class RestoreDialog {
 
   protected finish(): void {
     this.dialog.reset();
-    this.restored.emit();
+    this.reloadIfOutOfDate();
     this.closed.emit();
+  }
+
+  private reloadIfOutOfDate(): void {
+    if (!this.outOfDate) return;
+    this.outOfDate = false;
+    this.page.reload();
   }
 
   // ---- asking the server --------------------------------------------------
@@ -174,8 +198,10 @@ export class RestoreDialog {
       const preview = await previewUploadedBackup(uploadId);
       if (mine()) this.dialog.setFields({ preview, step: 'preview', uploadId });
     } catch (error) {
+      // Nobody is waiting on a backup whose dialog was closed.
+      if (!mine()) return;
       const message = apiErrorMessage(error, refusal);
-      if (mine()) this.dialog.setFields({ error: message, uploading: false });
+      this.dialog.setFields({ error: message, uploading: false });
       console.error('Failed to upload/preview backup', { error: message });
       this.toasts.error(message);
     } finally {
@@ -193,8 +219,10 @@ export class RestoreDialog {
     this.dialog.setFields({ restoring: true, error: null, step: 'progress' });
     try {
       const restoreSummary = await restoreUploadedBackup(uploadId, restoreMode, keepArchiveBundles);
+      this.outOfDate = true;
       if (mine()) this.dialog.setField('restoreSummary', restoreSummary);
       this.toasts.success('Backup restored successfully');
+      if (this.destroyRef.destroyed) this.reloadIfOutOfDate();
     } catch (error) {
       const message = apiErrorMessage(error, 'Failed to restore backup');
       if (mine()) this.dialog.setFields({ error: message, step: 'mode' });

@@ -304,7 +304,7 @@ test('a character exported here can be brought into a fresh instance', async ({ 
 
 test.describe('an import is what was shown and confirmed', () => {
   recordedDifference(
-    "web/port/L24/divergences.md, 'Guarded presses' and 'Only what was shown': in React a second Enter on Next runs the import, and a file whose preview failed can be imported whole",
+    "web/port/L24/divergences.md, 'Guarded presses', 'Only what was shown' and 'A failed import is called one': in React a second Enter on Next runs the import, a file whose preview failed can be imported whole, and a refused import reads as complete",
   );
 
   test('a second Enter on Next does not import, and a file that could not be shown goes no further', async ({ page, instance }) => {
@@ -334,5 +334,23 @@ test.describe('an import is what was shown and confirmed', () => {
 
     expect(sent.filter((one) => one.to === 'tools?action=import-execute')).toEqual([]);
     expect(await holdings(instance)).toEqual(before);
+  });
+
+  test('an import that stopped partway is not called complete', async ({ page }) => {
+    await openCard(page, 'import-export');
+    const dialog = await toPreview(page);
+    await press(dialog, 'Next');
+    await page.route('**/api/v1/system/tools?action=import-execute', (route) =>
+      route.fulfill({
+        json: { success: false, imported: { tags: 3, characters: 0 }, skipped: {}, warnings: ['A page was blank', 'Import failed: The ink ran out'] },
+      }),
+    );
+    await press(dialog, 'Import');
+    await expect(dialog.getByRole('heading', { name: 'Import Failed' })).toBeVisible();
+    await expect(dialog).toContainText('Import failed: The ink ran out');
+    await expect(dialog).toContainText(/they remain:\s*tags\s*\+3/);
+    await expect(dialog).toContainText('A page was blank');
+    await expect(dialog.getByRole('heading', { name: 'Import Complete' })).toHaveCount(0);
+    await press(dialog, 'Cancel');
   });
 });

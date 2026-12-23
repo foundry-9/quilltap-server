@@ -129,6 +129,48 @@ describe('ImportDialog', () => {
     await bed.until(() => expect(button('Import').disabled).toBe(false));
   });
 
+  it('never calls an import complete that the server refused before it began', async () => {
+    answers({
+      [PREVIEW]: () => HELD,
+      [EXECUTE]: () => ({ success: false, imported: { characters: 0 }, skipped: {}, warnings: ['Import refused before anything was written: The shelf is taken'] }),
+    });
+    const bed = openDialog(ImportDialog);
+    await toOptions(bed);
+    button('Import').click();
+    await bed.until(() => expect(words()).toContain('Import Failed'));
+    expect(words()).toContain('Import refused before anything was written: The shelf is taken');
+    expect(words()).not.toContain('Import Complete');
+    expect(words()).not.toContain('they remain');
+    expect(dialog().querySelector('.qt-text-success')).toBeNull();
+    button('Back').click();
+    await bed.until(() => expect(button('Import').disabled).toBe(false));
+  });
+
+  it('says why an import stopped partway, what it had brought in, and what it had warned of', async () => {
+    answers({
+      [PREVIEW]: () => HELD,
+      [EXECUTE]: () => ({
+        success: false,
+        imported: { tags: 3, characters: 1, chats: 0 },
+        skipped: { imageProfiles: 2 },
+        warnings: ['A page was blank', 'Import failed: The ink ran out'],
+      }),
+    });
+    const bed = openDialog(ImportDialog);
+    await toOptions(bed);
+    button('Import').click();
+    await bed.until(() => expect(words()).toContain('Import Failed'));
+    expect(words()).toContain('Import failed: The ink ran out');
+    expect(words().match(/The ink ran out/g)).toHaveLength(1);
+    expect(words()).toContain('At least these had been brought in before the mishap, and they remain:');
+    expect(words()).toContain('tags+3');
+    expect(words()).toContain('characters+1');
+    expect(words()).toContain('image Profiles (skipped)2');
+    expect(words()).toContain('• A page was blank');
+    expect(words()).not.toContain('Import Complete');
+    expect(dialog().querySelector('.qt-bg-success\\/10')).toBeNull();
+  });
+
   it('goes no further with a file it could not show, nor with an earlier file’s contents', async () => {
     let held: () => unknown = () => HELD;
     const asked = answers({ [PREVIEW]: () => held() });

@@ -38,7 +38,8 @@ const INITIAL_STATE: ImportState = {
  * itself (the wizard's `guarded` action), and only for the file whose contents
  * were shown: an answer about another file is dropped, and a file whose
  * contents could not be shown goes no further (to the server, an empty choice
- * means everything in the file).
+ * means everything in the file). The server answers an import it refused, or
+ * that stopped partway, as a result too: that is a failure, and says so.
  */
 @Component({
   selector: 'qt-import-dialog',
@@ -87,7 +88,11 @@ const INITIAL_STATE: ImportState = {
           }
         }
         @case ('error') {
-          <qt-data-wizard-outcome title="Import Failed" [failed]="true" [error]="state().error" />
+          @if (state().importResult; as result) {
+            <qt-import-complete-step [result]="result" />
+          } @else {
+            <qt-data-wizard-outcome title="Import Failed" [failed]="true" [error]="state().error" />
+          }
         }
       }
     </qt-wizard-modal>
@@ -206,10 +211,10 @@ export class ImportDialog {
   private async runImport(): Promise<void> {
     const { conflictStrategy, importMemories, importing, preview, selectedEntityIds, selectedFile, step } = this.state();
     if (step !== 'options' || importing || !selectedFile || !preview) return;
-    this.dialog.setFields({ importing: true, error: null });
+    this.dialog.setFields({ importing: true, importResult: null, error: null });
     try {
       const importResult = await importFile(selectedFile, { selectedIds: selectedEntityIds, conflictStrategy, importMemories });
-      this.dialog.setFields({ step: 'complete', importing: false, importResult });
+      this.dialog.setFields({ step: importResult.success === false ? 'error' : 'complete', importing: false, importResult });
     } catch (error) {
       const message = apiErrorMessage(error, 'Failed to import data');
       console.error('Failed to import data', { context: 'import-dialog', error: message });
