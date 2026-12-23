@@ -36,6 +36,16 @@ const KNOWN: readonly KnownFinding[] = [
     target: /\.qt-collapsed-nav-button\[data-nav="characters"\]/,
     reason: 'The rail label specimen names its link only by the label, which is shown on a narrow screen alone; the real link carries an aria-label.',
   },
+  {
+    state: 'the whole gallery',
+    ui: 'both',
+    rule: 'scrollable-region-focusable',
+    target: /\[data-specimen-stage="(light|dark)"\]$/,
+    sometimes: true,
+    reason:
+      "A specimen's stage scrolls when its content is wider than the stage, and nothing in it takes focus. Whether it is wider depends on the fonts the platform measures text with: " +
+      'on the CI runners (Linux) the resume card picture and title specimens overflow their light stage, and on macOS none does. The stage is React\'s markup, the same on both UIs.',
+  },
 ];
 
 const search = (page: Page) => page.getByRole('searchbox', { name: 'Search the specimens' });
