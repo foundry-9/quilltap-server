@@ -14,7 +14,7 @@ import { Icon } from '@/components/ui/icon'
 import { showConfirmation } from '@/lib/alert'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { apiErrorMessage } from '@/lib/query/fetcher'
-import type { SceneCloseView } from '@/lib/hooks/use-scene-closes'
+import { sceneCloseLabel, sceneCloseTime, type SceneCloseView } from '@/lib/ui/salon/scene-closes'
 
 interface SceneCloseDividerProps {
   close: SceneCloseView
@@ -23,17 +23,10 @@ interface SceneCloseDividerProps {
   onRemove: (close: SceneCloseView) => Promise<void>
 }
 
-function when(iso: string): string {
-  const ms = Date.parse(iso)
-  return Number.isFinite(ms) ? new Date(ms).toLocaleString() : iso
-}
-
 export function SceneCloseDivider({ close, characterNames, onRemove }: SceneCloseDividerProps) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
-  const label = close.kind === 'dismissed'
-    ? `Dismissed${close.title ? `: ${close.title}` : ''}`
-    : `Scene closed${close.title ? `: ${close.title}` : ''}`
+  const label = sceneCloseLabel(close)
 
   const remove = async () => {
     const memories = close.kind === 'filed'
@@ -75,7 +68,7 @@ export function SceneCloseDivider({ close, characterNames, onRemove }: SceneClos
         isOpen={open}
         onClose={() => setOpen(false)}
         title={close.title || (close.kind === 'dismissed' ? 'A dismissed stretch' : 'A closed scene')}
-        subtitle={`Closed through a message of ${when(close.throughAt)}`}
+        subtitle={`Closed through a message of ${sceneCloseTime(close.throughAt)}`}
         busy={busy}
         dirty={false}
         footer={

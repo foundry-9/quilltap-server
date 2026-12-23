@@ -14,7 +14,7 @@
     "L4": {"title":"The Salon: participants and the room","angular":["web/src/app/surfaces/salon-room"]},
     "L5": {"title":"The Salon: announcements and the Staff","angular":["web/src/app/surfaces/salon-staff"]},
     "L6": {"title":"The Salon: tools and agent runs","angular":["web/src/app/surfaces/salon-tools"]},
-    "L7": {"title":"The Salon: settings, history and housekeeping","angular":["web/src/app/surfaces/salon-housekeeping"]},
+    "L7": {"title":"The Salon: settings, history and housekeeping","angular":["web/src/app/surfaces/salon-keeping"]},
     "L8": {"title":"Document Mode","angular":["web/src/app/surfaces/document","web/src/app/surfaces/document-standalone"]},
     "L9": {"title":"Terminals","angular":["web/src/app/surfaces/terminal"]},
     "L10": {"title":"Aurora: the list and groups","angular":["web/src/app/surfaces/aurora"]},

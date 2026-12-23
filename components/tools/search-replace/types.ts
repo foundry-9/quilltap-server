@@ -6,30 +6,10 @@
  * service reads are in lib/search-replace/types.ts.
  */
 
-import type {
-  SearchReplaceScope,
-  SearchReplacePreview,
-  SearchReplaceResult,
-} from '@/lib/search-replace/types';
+import type { SearchReplaceScope, SearchReplaceResult } from '@/lib/search-replace/types';
+import type { SearchReplaceState } from '@/lib/ui/search-replace/scoped-replace';
 
-/**
- * Wizard step definition
- */
-export interface WizardStep {
-  id: 'scope' | 'search' | 'confirm' | 'processing' | 'results';
-  title: string;
-}
-
-/**
- * Wizard steps configuration
- */
-export const WIZARD_STEPS: WizardStep[] = [
-  { id: 'scope', title: 'Select Scope' },
-  { id: 'search', title: 'Search & Replace' },
-  { id: 'confirm', title: 'Confirm Changes' },
-  { id: 'processing', title: 'Processing' },
-  { id: 'results', title: 'Results' },
-];
+export { WIZARD_STEPS, type SearchReplaceState, type WizardStep } from '@/lib/ui/search-replace/scoped-replace';
 
 /**
  * Props for the SearchReplaceModal component
@@ -46,33 +26,6 @@ export interface SearchReplaceModalProps {
   currentChatId?: string;
   /** Callback when search/replace completes with results */
   onComplete?: (result: SearchReplaceResult) => void;
-}
-
-/**
- * State for the useSearchReplace hook
- */
-export interface SearchReplaceState {
-  // Wizard state
-  currentStep: WizardStep['id'];
-
-  // Form state
-  scope: SearchReplaceScope | null;
-  searchText: string;
-  replaceText: string;
-  includeMessages: boolean;
-  includeMemories: boolean;
-  confirmed: boolean;
-
-  // Preview
-  preview: SearchReplacePreview | null;
-  loadingPreview: boolean;
-  previewError: string | null;
-
-  // Execution
-  executing: boolean;
-  executionPhase: string;
-  result: SearchReplaceResult | null;
-  error: string | null;
 }
 
 /**

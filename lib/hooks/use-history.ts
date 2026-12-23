@@ -13,26 +13,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import type { HistoryView } from '@/lib/history/view-types'
+import { ownerHistoryUrl, type HistoryFilingOp, type HistoryOwnerKind, type HistoryPatch } from '@/lib/ui/history/owner-history'
 
-export type HistoryOwnerKind = 'project' | 'group'
-
-function ownerUrl(ownerKind: HistoryOwnerKind, ownerId: string, action: string): string {
-  const base = ownerKind === 'project' ? '/api/v1/projects' : '/api/v1/groups'
-  return `${base}/${ownerId}?action=${action}`
-}
+export type { HistoryFilingOp, HistoryOwnerKind, HistoryPatch } from '@/lib/ui/history/owner-history'
 
 function jsonInit(method: string, body: unknown): RequestInit {
   return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
 }
-
-export interface HistoryPatch {
-  start?: boolean
-  sweepEnabled?: boolean
-  sourceProjectIds?: string[]
-  sweepFrom?: string
-}
-
-export type HistoryFilingOp = 'mark-reviewed' | 'delete' | 'clear' | 'accept' | 'discard'
 
 export function useOwnerHistory(ownerKind: HistoryOwnerKind, ownerId: string) {
   const queryClient = useQueryClient()
@@ -40,7 +27,7 @@ export function useOwnerHistory(ownerKind: HistoryOwnerKind, ownerId: string) {
 
   const query = useQuery({
     queryKey: key,
-    queryFn: ({ signal }) => apiFetch<HistoryView>(ownerUrl(ownerKind, ownerId, 'history'), { signal }),
+    queryFn: ({ signal }) => apiFetch<HistoryView>(ownerHistoryUrl(ownerKind, ownerId, 'history'), { signal }),
     enabled: !!ownerId,
   })
 
@@ -48,7 +35,7 @@ export function useOwnerHistory(ownerKind: HistoryOwnerKind, ownerId: string) {
 
   const update = useMutation({
     mutationFn: (patch: HistoryPatch) =>
-      apiFetch<HistoryView>(ownerUrl(ownerKind, ownerId, 'history'), jsonInit('PUT', patch)),
+      apiFetch<HistoryView>(ownerHistoryUrl(ownerKind, ownerId, 'history'), jsonInit('PUT', patch)),
     onSuccess: (data) => {
       queryClient.setQueryData(key, data)
       void invalidate()
@@ -57,13 +44,13 @@ export function useOwnerHistory(ownerKind: HistoryOwnerKind, ownerId: string) {
 
   const sweepNow = useMutation({
     mutationFn: () =>
-      apiFetch<{ queued: boolean; reason?: string }>(ownerUrl(ownerKind, ownerId, 'history-sweep'), jsonInit('POST', {})),
+      apiFetch<{ queued: boolean; reason?: string }>(ownerHistoryUrl(ownerKind, ownerId, 'history-sweep'), jsonInit('POST', {})),
     onSettled: () => void invalidate(),
   })
 
   const filing = useMutation({
     mutationFn: (input: { filingId: string; op: HistoryFilingOp; text?: string }) =>
-      apiFetch<{ ok: boolean; outcome?: string }>(ownerUrl(ownerKind, ownerId, 'history-filing'), jsonInit('POST', input)),
+      apiFetch<{ ok: boolean; outcome?: string }>(ownerHistoryUrl(ownerKind, ownerId, 'history-filing'), jsonInit('POST', input)),
     onSettled: () => void invalidate(),
   })
 

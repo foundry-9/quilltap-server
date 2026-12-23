@@ -9,7 +9,7 @@
  */
 
 import { useMemo } from 'react'
-import { diffLines } from '@/lib/doc-edit/line-diff'
+import { standingFactsDiff, standingFactsWords } from '@/lib/ui/history/standing-diff'
 
 interface StandingFactsDiffProps {
   /** The file as it stands now. */
@@ -23,18 +23,9 @@ interface StandingFactsDiffProps {
   capWords?: number
 }
 
-function bodyOf(text: string): string {
-  if (!text.startsWith('---\n')) return text
-  const end = text.indexOf('\n---', 4)
-  return end === -1 ? text : text.slice(end + 4).replace(/^\n/, '')
-}
-
 export function StandingFactsDiff({ current, proposed, onProposedChange, label, capWords }: StandingFactsDiffProps) {
-  const ops = useMemo(
-    () => diffLines(bodyOf(current).trimEnd().split('\n'), bodyOf(proposed).trimEnd().split('\n')),
-    [current, proposed],
-  )
-  const words = useMemo(() => bodyOf(proposed).split(/\s+/).filter(Boolean).length, [proposed])
+  const ops = useMemo(() => standingFactsDiff(current, proposed), [current, proposed])
+  const words = useMemo(() => standingFactsWords(proposed), [proposed])
   const changed = ops.some(op => op.type !== 'equal')
 
   return (

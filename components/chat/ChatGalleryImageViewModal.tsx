@@ -20,7 +20,8 @@ import { downloadGalleryEntry } from '@/lib/download-utils'
 import { copyImageToClipboard } from '@/lib/clipboard-utils'
 import { Icon } from '@/components/ui/icon'
 import { UncensoredBadge } from '@/components/images/UncensoredBadge'
-import type { ChatGalleryEntry, ChatGallerySource } from '@/lib/photos/chat-gallery'
+import type { ChatGalleryEntry } from '@/lib/photos/chat-gallery'
+import { galleryProvenance } from '@/lib/ui/salon/gallery-provenance'
 import { getErrorMessage } from '@/lib/error-utils'
 
 interface ChatGalleryImageViewModalProps {
@@ -35,25 +36,6 @@ interface ChatGalleryImageViewModalProps {
   onSave: () => void
   /** Scroll the transcript to the message this picture hangs beneath. */
   onJumpToMessage?: (messageId: string) => void
-}
-
-/** How each source describes itself in the line under the picture. */
-const SOURCE_PHRASE: Record<ChatGallerySource, string> = {
-  'story-background': 'Story background',
-  avatar: 'Avatar, repainted during this conversation',
-  portrait: 'Standing portrait',
-  generated: 'Generated in this conversation',
-  attachment: 'Attached beneath a message',
-  kept: 'Brought out of a photo album',
-  inline: 'Woven into the prose',
-}
-
-function formatDay(iso: string): string | null {
-  const ms = new Date(iso).getTime()
-  // Portraits and inline references can carry a placeholder date; a nonsense
-  // day in the provenance line is worse than no day at all.
-  if (!Number.isFinite(ms) || ms <= 0) return null
-  return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 }
 
 export default function ChatGalleryImageViewModal({
@@ -87,16 +69,7 @@ export default function ChatGalleryImageViewModal({
 
   if (!isOpen) return null
 
-  const day = formatDay(entry.createdAt)
-  const provenance = [
-    SOURCE_PHRASE[entry.source],
-    entry.characterName ?? null,
-    day ? `painted ${day}` : null,
-    entry.isCurrent ? 'current' : null,
-  ]
-    .filter(Boolean)
-    .join(' · ')
-
+  const provenance = galleryProvenance(entry)
   const linkCount = entry.linkSummary?.count ?? 0
 
   return (
