@@ -40,7 +40,7 @@ const KNOWN: readonly KnownFinding[] = [
     state: 'the whole gallery',
     ui: 'both',
     rule: 'scrollable-region-focusable',
-    target: /\[data-specimen-stage="(light|dark)"\]$/,
+    target: /\[data-specimen-stage="(light|dark)"\](\[data-inspect-target=""\])?$/,
     sometimes: true,
     reason:
       "A specimen's stage scrolls when its content is wider than the stage, and nothing in it takes focus. Whether it is wider depends on the fonts the platform measures text with: " +
