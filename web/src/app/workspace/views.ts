@@ -38,6 +38,7 @@ export const WORKSPACE_VIEWS: WorkspaceViewMap = {
   profile: () => import('../surfaces/profile/profile-view').then((m) => m.ProfileView),
   about: () => import('../surfaces/about/about-view').then((m) => m.AboutView),
   settings: () => import('../surfaces/settings/settings-view').then((m) => m.SettingsView),
+  'settings-wizard': () => import('../surfaces/settings-wizard/settings-wizard-view').then((m) => m.SettingsWizardView),
   files: () => import('../surfaces/files/files-view').then((m) => m.FilesView),
   photos: () => import('../surfaces/photos/photos-view').then((m) => m.PhotosView),
   document: () => import('../surfaces/document/document-view').then((m) => m.DocumentView),
@@ -47,5 +48,6 @@ export const WORKSPACE_VIEWS: WorkspaceViewMap = {
   aurora: () => import('../surfaces/aurora/aurora-view').then((m) => m.AuroraView),
   scriptorium: () => import('../surfaces/scriptorium/scriptorium-view').then((m) => m.ScriptoriumView),
   scenarios: () => import('../surfaces/scenarios/scenarios-view').then((m) => m.ScenariosView),
+  'character-new': () => import('../surfaces/character-new/new-character-view').then((m) => m.NewCharacterView),
   character: () => import('../surfaces/character/character-tab-view').then((m) => m.CharacterTabView),
 };

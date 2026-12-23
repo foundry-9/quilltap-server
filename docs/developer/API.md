@@ -577,7 +577,7 @@ Only the chat actions for wardrobe-adjacent families and the operator's seat are
 - Open documents are `chat_documents` rows that record the store by id, so they survive a store rename. A returned `document` has `mountPoint` (the store id, to send back) and `mountPointName` (current name, for display), both null outside a store.
 - An unknown chat is `400 Chat not found`. Mutating actions post a Librarian announcement and return it as `librarianMessage` (or null).
 - `open-document` with no `filePath` creates a blank document in `targetFolder`; a missing named file is a 404. It sets the chat's `documentMode` (default `split`); `close-document` without an id closes the earliest-opened, and `documentMode` returns to `normal` when the last one closes. `delete-document` deletes the file itself.
-- `write-document`: a stale `mtime` is a 409; with `createOnly: true` the write makes a new file (`mtime` is not read) and a name anything holds is a 409 with nothing written; a read-only file is a 400; a store being converted is a 423 with the reason in `error` (also for `open-document` creating a file, `rename-document` and `delete-document`). `diffContent` makes the Librarian announce the save.
+- `write-document`: a stale `mtime` is a 409; with `createOnly: true` the write makes a new file (`mtime` is not read) and a name anything holds is a 409 with nothing written; a read-only file, or a path the store refuses (a traversal, a link out of the store, a path under a file), is a 400 with the reason; a store being converted is a 423 with the reason in `error` (also for `open-document` creating a file, `rename-document` and `delete-document`). `diffContent` makes the Librarian announce the save.
 - `rename-document`: `newTitle` is the new basename in the same directory (old extension kept when omitted; separators rejected). Other chats' recent-document rows follow the rename.
 - `resolve-document` never returns bytes; it gates clickable `qtap://` links. Its `mountPointId` lets the link open by id whatever name the address used. Any resolution failure answers `{ exists: false, kind: 'other', mountPointId: null }`. The `self` mount resolves only when the chat has exactly one character participant.
 - Read-only files: Document Mode edits text only. For any other store file, `open-document` and `read-document` return empty `content`, no `mtime`, and a `viewer` (`DocumentViewTarget`, `lib/folder-browser/document-actions.ts`; decided by `viewTargetFor` in `lib/documents/core/view-target.ts`). The client shows the bytes through `GET /api/v1/mount-points/[id]/files/[...path]` with `raw=1` (and `?action=render-html` for `.docx`). Files outside a store have no viewer.
@@ -666,7 +666,7 @@ These actions use the same document core as the chat-scoped document actions (`l
 - `open-document` with no `filePath` creates a collision-safe "Untitled Document.md" in `targetFolder`. The answer's `document.mountPoint` is always the store id, whatever reference was sent, so a tab survives a store rename; `mountPointName` is the current name. A read-only store file comes back with a `viewer` instead of editable content. A named file that is missing is a `404`.
 - `resolve-document` backs `qtap://` links rendered outside any chat (`components/providers/qtap-link-provider.tsx`). It answers `{ exists, kind, mountPointId }`; an unresolvable path (including `self`) is `{ exists: false, kind: 'other', mountPointId: null }`.
 - `read-diagram-source` takes `{ href }`, a Markdown image link's target, and answers `{ engine, source }`: the source text of the diagram file (`.svg`, `.mmd`, `.mermaid`, `.dot`, `.gv`) it names, so the Salon and the Scriptorium can draw `![flow](qtap://Notes/flow.mmd)` as the diagram (#768). A `qtap://` target is resolved and read as the operator; an `http(s)` URL is fetched on the server through `safeFetch` (public addresses only), never by the browser. The source is capped at 1 MB. A relative target (`../diagrams/flow.mmd`, #769) is read when the body also carries `document: { scope, mountPoint, filePath }`, the document that holds the link (`mountPoint` is the store's id, so a renamed store still resolves): the path is joined to that document's folder, contained by `resolveInside` so it cannot leave the document's own store, and read by the same resolver and read as a `qtap://` target. Without `document` a relative target is not a diagram link. A link that is not a diagram file's, too large, not UTF-8 or (relative) climbing out of its store is a `422`, one that names nothing readable a `404`, a failed or refused fetch a `502`; `code` says which (`not-a-diagram-link`, `too-large`, `not-text`, `outside-store`, `not-found`, `fetch-failed`), and the renderer then shows the plain link.
-- `write-document` is mtime-checked: `409` when the file changed since it was read; with `createOnly: true` it makes a new file instead (`mtime` is not read), and `409` means something already holds the name and nothing was written; `400` for a read-only store file. Writes to a document store schedule re-index, embedding and a stats refresh.
+- `write-document` is mtime-checked: `409` when the file changed since it was read; with `createOnly: true` it makes a new file instead (`mtime` is not read), and `409` means something already holds the name and nothing was written; `400` for a read-only store file, or for a path the store refuses (a traversal, a link out of the store, a path under a file), with the reason. A `500` carries no path on disk. Writes to a document store schedule re-index, embedding and a stats refresh.
 - `rename-document` keeps the directory, inherits the old extension and rejects separators; `409` if the destination exists.
 - A write, create, rename or delete refused because the store is disabled or being converted is a `423` with the store's reason in `error` (`lib/documents/operator-doc-http.ts`), because `409` already means a content or name conflict on these routes.
 
@@ -1521,7 +1521,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `2cdb4478c5c0072b2a82aa6d896903b54c2e598974d6ac11d2a1ce69e851b1ed`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `070e4d12f969182bf2fabc37b0a34a4aa71d3fd7b4af13a1f6c88e74635bc062`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -2193,7 +2193,7 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 | POST | `update-tool-settings` | write | Set the chat's disabled tools and tool groups |  | json |
 | POST | `visit` | write | Opening housekeeping: re-queue lost chunk embeddings, close lost terminal sessions, announce the operator's mail |  | json |
 | POST | `wardrobe-rollback` | write | Return a character to a recorded outfit |  | json |
-| POST | `write-document` | write | Save a document's content from the editor; the Librarian announces it when a diff is sent |  | json |
+| POST | `write-document` | write | Save a document's content from the editor; the Librarian announces it when a diff is sent. With createOnly, make a new file, refused when anything holds the name |  | json |
 | PUT | — | write | Update the chat's settings, participants, Concierge state or turn mode |  | json |
 | PUT | `set-state` | write | Replace the chat's own state |  | json |
 | PATCH | `turn` | write | Record the last participant to take a turn |  | json |
@@ -2449,7 +2449,7 @@ Document Mode operations on open documents (here the chat-less editor), not the 
 | POST | `recent-documents` | read | List recently opened documents across all chats |  | json |
 | POST | `rename-document` | write | Rename a document's file and update recent history |  | json |
 | POST | `resolve-document` | read | Report whether a qtap:// target exists and what kind of thing it is |  | json |
-| POST | `write-document` | write | Write a document's content; refused when the file changed since it was read |  | json |
+| POST | `write-document` | write | Write a document's content; refused when the file changed since it was read. With createOnly, make a new file, refused when anything holds the name |  | json |
 
 ### `embedding-profiles`
 

@@ -9,6 +9,10 @@ import type { WizardState, WizardAction, TestStatus } from '../useProviderWizard
 import { testMessage, testEmbedding } from '../wizard-api'
 import { saveStackConfiguration } from '../save-configuration'
 import { getErrorMessage } from '@/lib/error-utils'
+// What Save writes and the note beside Test All are shared with the Angular app (5.0 port).
+import { stackSaveInput, testedSummary } from '@/lib/ui/first-run/wizard-state'
+
+export { testedSummary }
 
 interface StepProps {
   state: WizardState
@@ -39,14 +43,6 @@ function TestStatusIndicator({ status, error }: { status?: TestStatus; error?: s
         <span className="w-3 h-3 rounded-full qt-bg-muted inline-block" aria-hidden="true" />
       )
   }
-}
-
-/** The note beside Test All, naming exactly what was tested. */
-export function testedSummary(cheapTested: boolean, embeddingsTested: boolean): string {
-  const parts = ['Chat', ...(cheapTested ? ['the background model'] : []), ...(embeddingsTested ? ['embeddings'] : [])]
-  if (parts.length === 1) return 'Chat works'
-  const last = parts.pop()
-  return `${parts.join(', ')} and ${last} work`
 }
 
 export function TestConfirmStep({ state, dispatch, onComplete }: StepProps) {
@@ -160,20 +156,7 @@ export function TestConfirmStep({ state, dispatch, onComplete }: StepProps) {
       // Each part is kept, updated or created by `planProfileWrite`: a re-run
       // from Settings over an existing setup must not re-create what is already
       // there under a taken name (#268). On a fresh instance every part creates.
-      await saveStackConfiguration({
-        providerDisplayName: (provider) =>
-          state.availableProviders.find((p) => p.id === provider)?.displayName || provider,
-        apiKeyIds: Object.fromEntries(
-          Object.entries(state.apiKeys).map(([provider, entry]) => [provider, entry.apiKeyId])
-        ),
-        baseUrls: state.baseUrls,
-        chatConfig: state.chatConfig,
-        cheapConfig: state.cheapConfig,
-        embeddingConfig: state.embeddingConfig,
-        imageConfig: state.imageConfig,
-        existingProfiles: state.existingProfiles,
-        takenProfileNames: state.takenProfileNames,
-      })
+      await saveStackConfiguration(stackSaveInput(state))
 
       // Every picker and settings view now has new rows to show.
       void invalidateProfileLists('apiKeys', 'connectionProfiles', 'embeddingProfiles', 'imageProfiles')

@@ -158,10 +158,13 @@ describe('qt-salon-list-view', () => {
     await vi.waitFor(() => expect(messages()).toEqual(['Nothing to transcribe.']));
   });
 
-  it('says the SillyTavern import is not ported', async () => {
-    const { element } = await open();
+  it('opens the SillyTavern import', async () => {
+    const { element, refresh } = await open();
     [...element.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Import SillyTavern Chat')!.click();
-    expect(messages()).toEqual(['The SillyTavern import has not been ported to the Angular app yet.']);
+    await vi.waitFor(async () => {
+      await refresh();
+      expect(document.querySelector('[data-qt-modal] h2')?.textContent).toBe('Import SillyTavern Chat');
+    });
   });
 
   it('brings an imported chat to view and points at it for a moment', async () => {

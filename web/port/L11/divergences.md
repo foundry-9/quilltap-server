@@ -47,15 +47,10 @@ Each line is one the census prints for L11 (`npx tsx scripts/port-census.ts L11`
 
 ## Waiting for another lane
 
-Spec 3 §4.4: this lane owns the slot, the lane named owns what goes in it, and whichever merges second wires the two. These are open, not one of the three accepted reasons; each stays here until then.
-
-- `key: invalidate characters.prompts` — open on L12: the page reads its prompts again after the AI Wizard has written them. The wizard and what the page does with its answer (`applyWizard` in `app/aurora/[id]/CharacterPage.tsx`) come together; the header's Generate menu says the wizard is not ported.
-- `string: Generated system prompt added beside the others` — open on L12: said when the wizard's prompt has been saved.
-- `string: System prompt created` — open on L12: the same.
+Spec 3 §4.4: this lane owns the slot, the lane named owns what goes in it, and whichever merges second wires the two.
 
 Missing pieces the census does not count, since their words are in the other lane's files. Each slot is a comment in the file named, and a button or a sentence there says what is not ported:
 
-- L12: the kind picker (`CharacterKindPicker`, in `sections/details-section.ts`); the AI Wizard and the optimizer (`character-page.ts`, `act`).
 - L7: the memories and Search & Replace (`sections/history-section.ts`), the model log viewer (`llm-logs-section.ts`), the Hidden placeholder (`character-page.ts`).
 
 ## Behaviour that differs

@@ -45,3 +45,39 @@ it('refuses a file dated 1970 and leaves it as it was; a free name is written', 
   await expect(write('s (my copy 2).md', 'Mine.', { createOnly: true })).resolves.toMatchObject({ ok: true })
   expect(await fs.readFile(path.join(dir, 's (my copy 2).md'), 'utf-8')).toBe('Mine.')
 })
+
+describe('a path no file can have', () => {
+  const answered = async (outcome: Awaited<ReturnType<typeof write>>) => {
+    if (outcome.ok) throw new Error('the write was not refused')
+    const body = JSON.stringify(await outcome.response.json())
+    expect(body).not.toContain(dir)
+    return { status: outcome.response.status, body }
+  }
+
+  it.each([{}, { createOnly: true }])('is a 400 with a plain reason, and no place on disk (%o)', async (extra) => {
+    await fs.writeFile(path.join(dir, 'notes.md'), 'A file.')
+    for (const under of ['notes.md/deep.md', 'notes.md/deeper/still.md']) {
+      expect(await answered(await write(under, 'x', extra))).toEqual({
+        status: 400,
+        body: JSON.stringify({ error: `Could not write ${under}: part of that path is a file, not a folder` }),
+      })
+    }
+    expect((await answered(await write(`${'n'.repeat(400)}.md`, 'x', extra))).body).toContain('that path is too long')
+    expect(await fs.readFile(path.join(dir, 'notes.md'), 'utf-8')).toBe('A file.')
+  })
+
+  it('is a 400 for a plain write to a folder', async () => {
+    await fs.mkdir(path.join(dir, 'folder.md'))
+    expect(await answered(await write('folder.md', 'x', {}))).toMatchObject({ status: 400, body: expect.stringContaining('that path is a folder') })
+  })
+
+  it('but a failure that is not the path’s is a 500, still without a place on disk', async () => {
+    jest.mocked(resolveDocEditPath).mockRejectedValueOnce(
+      Object.assign(new Error(`EACCES: permission denied, mkdir '${path.join(dir, 'locked')}'`), { code: 'EACCES' }),
+    )
+    expect(await answered(await write('locked/new.md', 'x', {}))).toEqual({
+      status: 500,
+      body: JSON.stringify({ error: 'Failed to write document (EACCES)' }),
+    })
+  })
+})

@@ -3,7 +3,7 @@
  * each test reads it back through the API.
  */
 
-import { mkdtemp, rm, utimes, writeFile as writeOnDisk } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, symlink, utimes, writeFile as writeOnDisk } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -136,6 +136,38 @@ test('two documents open at once each keep their own words', async ({ page, inst
     ['one.md', 'First. Mine.'],
     ['two.md', 'Second. Yours.'],
   ]);
+});
+
+test('a path the store refuses is answered as such, on both routes, naming no place on disk', async ({ instance }) => {
+  const folder = await mkdtemp(join(tmpdir(), 'quilltap-l8-'));
+  const outside = await mkdtemp(join(tmpdir(), 'quilltap-l8-outside-'));
+  try {
+    await writeOnDisk(join(folder, 'notes.md'), 'A file.');
+    await symlink(outside, join(folder, 'way-out'));
+    const { id } = await makeStore(instance, `The Cellar ${(shed += 1)}`, folder);
+    const made = await instance.api<{ character: { id: string } }>('/api/v1/characters', { method: 'POST', body: { name: 'Hester Quill' } });
+    const chat = await instance.api<{ chat: { id: string } }>('/api/v1/chats', {
+      method: 'POST',
+      body: { title: 'By the Stairs', participants: [{ type: 'CHARACTER', characterId: made.json!.character.id, controlledBy: 'user' }] },
+    });
+    for (const route of ['/api/v1/documents', `/api/v1/chats/${chat.json!.chat.id}`]) {
+      for (const filePath of ['../escaped.md', 'way-out/new.md', 'notes.md/deep.md']) {
+        for (const createOnly of [undefined, true]) {
+          const { json } = await instance.api(`${route}?action=write-document`, {
+            method: 'POST',
+            expect: 400,
+            body: { filePath, scope: 'document_store', mountPoint: id, content: 'x', createOnly },
+          });
+          const said = JSON.stringify(json);
+          expect(said).toContain(`Could not write ${filePath}: `);
+          expect(said).not.toMatch(/quilltap-l8|\/(private|var|tmp)\//);
+        }
+      }
+    }
+    expect(await readdir(outside)).toEqual([]);
+  } finally {
+    for (const place of [folder, outside]) await rm(place, { recursive: true, force: true });
+  }
 });
 
 test.describe('a document changed elsewhere while it holds unsaved words', () => {

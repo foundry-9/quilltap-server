@@ -1,10 +1,9 @@
-/** What the character page opens that other lanes port: each declaration goes when its lane lands. */
+/** What the character page draws and opens that other lanes port. A declaration that something is not ported goes when its lane lands. */
 
 import { expect, notPortedYet, test } from '../support/harness';
 import { card, makeCharacter, openPage, read, section } from './arrange';
 
 test.describe('the kind of character', () => {
-  notPortedYet('L12', "the kind picker in the character page's Facts card");
   test('is chosen in Facts and saves at once', async ({ page, instance }) => {
     const made = await makeCharacter(instance, 'Edwin Sorrel');
     await openPage(page, made, 'Edwin Sorrel');
@@ -14,7 +13,6 @@ test.describe('the kind of character', () => {
 });
 
 test.describe('the AI Wizard', () => {
-  notPortedYet('L12', "the AI Wizard, from the character page's Generate menu");
   test('opens from Generate', async ({ page, instance }) => {
     const made = await makeCharacter(instance, 'Edith Sorrel');
     await openPage(page, made, 'Edith Sorrel');

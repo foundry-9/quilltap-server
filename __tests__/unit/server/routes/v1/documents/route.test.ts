@@ -506,13 +506,27 @@ describe('POST ?action=write-document', () => {
     await expect(held.json()).resolves.toEqual({ error: 'Something is already at that name; nothing was written.' });
   });
 
-  it('500s on any other write failure', async () => {
-    writeDoc.mockRejectedValue(new Error('disk full'));
+  it.each([
+    ['TRAVERSAL_ATTEMPT', 'Path escapes mount point boundary', 'Path escapes mount point boundary'],
+    ['EEXIST', "EEXIST: file already exists, mkdir '/private/var/store/a.md'", 'part of that path is a file, not a folder'],
+  ])('400s a path the store refuses (%s), with no place on disk', async (code, message, reason) => {
+    writeDoc.mockRejectedValue(Object.assign(new Error(message), { code }));
+    const { ctx } = makeCtx();
+    for (const createOnly of [undefined, true]) {
+      const res = await POST(req('write-document', { filePath: 'a.md/b.md', content: 'x', createOnly }), ctx);
+      expect(res.status).toBe(400);
+      await expect(res.json()).resolves.toEqual({ error: `Could not write a.md/b.md: ${reason}` });
+    }
+  });
+
+  it('500s on any other write failure, keeping its message to the log', async () => {
+    writeDoc.mockRejectedValue(new Error("disk full at '/private/var/store'"));
     const { ctx } = makeCtx();
 
     const res = await POST(req('write-document', { filePath: 'Notes/a.md', content: 'x' }), ctx);
 
     expect(res.status).toBe(500);
+    await expect(res.json()).resolves.toEqual({ error: 'Failed to write document' });
   });
 });
 
