@@ -102,7 +102,7 @@ Every lane needs A1 to A8. The Needs column lists lanes only. Every row is flagg
 | L1 | Home | S | — | | 2026-12-22, pull request 802 (4399ffa3f) |
 | L2 | The chat list and New Chat | M | — | | 2026-12-22, pull request 802 (4399ffa3f) |
 | L3 | The Salon: transcript, stream and composer | XL | — | `!` `H` | 2026-12-23, pull request 814 (d093d9766) |
-| L4 | The Salon: participants and the room | L | L3 | | |
+| L4 | The Salon: participants and the room | L | L3 | | 2026-12-23, pull request 848 (3666161eb) |
 | L5 | The Salon: announcements and the Staff | L | L3 | | 2026-12-23, pull request 833 (ac0b1cfbb) |
 | L6 | The Salon: tools and agent runs | M | L3 | | 2026-12-23, pull request 830 (1026b3a5c) |
 | L7 | The Salon: settings, history and housekeeping | L | L3 | | 2026-12-23, pull request 837 (b9ff024c6) |
@@ -456,3 +456,4 @@ Opened by R0.2. One line for every change to `components/`, `hooks/`, `lib/hooks
 - 2026-12-23: pull request 845 (`port/fnd-12`) merged on a green run (9bfa73594): React's command list no longer lags a keystroke behind the composer. Pull request 847 (the scroller) failed once on Angular in its own spec, `web/e2e/l3/place.spec.ts:249`; sent back to its agent for the cause.
 - 2026-12-23: pull request 847 (`port/fnd-10`) merged (19a38255e): one owner of the reader's place in the Angular transcript (`auto-scroll.ts`), which closes issue 835 and honours the auto-scroll setting. Its first CI failure was the spec's own ready-made finger swipe, which Chromium on CI reported done without scrolling; the spec now puts a finger down, drags in steps and lifts. **Decided without the owner:** merged with one red job, `End to end (angular 3/5)`, whose single failure was `web/e2e/l3/hand-offs.spec.ts:13`: composition mode switched on is switched back by an older read of the chat, a fault already on `main` (it also shows in `l8/chat.spec.ts:192`) that L4's write guard is to close; L4 is asked to prove that against both specs.
 - 2026-12-23: pull request 837 merged on a green run (b9ff024c6); L7 is done, 31 of 32 lanes. Only L4 is left; its agent is told to do its final merge.
+- 2026-12-23: pull request 848 merged on a green run (3666161eb); L4 is done, **32 of 32 lanes**. It took five CI rounds; each failure had its cause shown before its fix: a stopped line announcing a pause after Resume (both UIs; the wider toast fault is issue 849), the scroller forgetting a press when a scroll came just before the click, the audit reading a badge mid-blink (the shared audit now looks again), and the Angular sidebar loading after the chat was drawn (it is drawn with it now). Stage 4 is finished; next are the V4test walk and C1.
