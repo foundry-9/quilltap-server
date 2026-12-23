@@ -16,10 +16,11 @@
 
 import { useId, useMemo, useState } from 'react'
 import { GENERAL_CONTAINER, type WardrobeContainer } from '@/lib/wardrobe/wardrobe-container'
-import { useWardrobeTier, type TierItem } from '@/lib/hooks/use-wardrobe-tier'
-import { compareTitles } from '@/lib/utils/title-sort'
-import { foldName as fold } from '@/lib/utils/fold-name'
+import { useWardrobeTier } from '@/lib/hooks/use-wardrobe-tier'
+import { addOutfitRef, liveSorted } from '@/lib/ui/disguises/outfit'
 import { DISGUISE_OUTFIT_MAX, DISGUISE_OUTFIT_REF_MAX } from '@/lib/schemas/disguise.types'
+
+export { addOutfitRef }
 
 export interface DisguiseOutfitFieldProps {
   /** The shelf the disguise hangs on; its wardrobe is offered beside General's. */
@@ -27,17 +28,6 @@ export interface DisguiseOutfitFieldProps {
   value: string[]
   onChange: (refs: string[]) => void
   disabled?: boolean
-}
-
-/** Append `ref` unless it is empty, already present (any case) or past the cap. */
-export function addOutfitRef(refs: readonly string[], ref: string): string[] {
-  const term = ref.trim()
-  if (!term || refs.length >= DISGUISE_OUTFIT_MAX || refs.some((r) => fold(r) === fold(term))) return [...refs]
-  return [...refs, term]
-}
-
-function liveSorted(items: TierItem[] | undefined): TierItem[] {
-  return (items ?? []).filter((item) => !item.archivedAt).sort((a, b) => compareTitles(a.title, b.title))
 }
 
 export function DisguiseOutfitField({ container, value, onChange, disabled = false }: DisguiseOutfitFieldProps) {

@@ -18,10 +18,12 @@ import { useCallback, useMemo, useState } from 'react'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import type { DisguiseWithOrigin } from '@/lib/schemas/disguise.types'
 import { GENERAL_DISGUISE_CONTAINER, containerOfDisguiseOrigin, type DisguiseContainer } from '@/lib/disguises/container'
-import { DisguiseRequestError, fetchHeldMail, useDisguiseMutations } from '@/lib/hooks/use-disguises'
+import { fetchHeldMail, useDisguiseMutations } from '@/lib/hooks/use-disguises'
 import { useItemOverlays } from '@/components/item-browser/useItemOverlays'
-import { describeItemRefusal } from '@/components/item-browser/item-tier'
+import { deleteDisguiseMessage, describeDisguiseRefusal } from '@/lib/ui/disguises/refusal'
 import type { ConfirmFn } from '@/lib/alert'
+
+export { deleteDisguiseMessage, describeDisguiseRefusal }
 
 export type DisguiseEditorState =
   | { kind: 'create'; folder: string }
@@ -32,22 +34,6 @@ export interface DisguiseActionsOptions {
   container: DisguiseContainer | null
   requestConfirmation: ConfirmFn
   requestAlert: (message: string, buttons?: string[]) => Promise<string | undefined>
-}
-
-/** The words for a refusal the server answered with a code. */
-export function describeDisguiseRefusal(error: unknown, fallback: string): string {
-  return describeItemRefusal(error, fallback, {
-    RequestError: DisguiseRequestError,
-    nameTaken: (name) => `A disguise called "${name}" already hangs on this shelf. Choose another name for the newcomer.`,
-  })
-}
-
-/** The delete confirmation, with the letters that would go with it. */
-export function deleteDisguiseMessage(name: string, waiting: number | null): string {
-  const base = `Burn "${name}" for good? Its portraits go with it, and the face can never be worn again.`
-  if (waiting === null) return `${base} Any letters waiting for it would be destroyed unread.`
-  if (waiting === 0) return `${base} No letters are waiting for it.`
-  return `${base} ${waiting === 1 ? 'One letter is' : `${waiting} letters are`} waiting for it, and will be destroyed unread.`
 }
 
 export function useDisguiseActions({ container, requestConfirmation, requestAlert }: DisguiseActionsOptions) {
