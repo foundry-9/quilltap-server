@@ -16,10 +16,17 @@ const KNOWN: readonly KnownFinding[] = [
   },
   {
     state: /^the dialog /,
-    ui: 'react',
+    ui: 'both',
     rule: 'label-content-name-mismatch',
-    target: /qt-formatting-button/,
-    reason: "The formatting toolbar's buttons show H1 and are named Heading 1 (H1). L8 owns the toolbar.",
+    target: /qt-formatting-button-(h[1-6]|ol)/,
+    reason: "The Markdown field's toolbar: a button reading \"H1\" is named \"Heading 1 (H1)\", in both UIs (`markdownButtonName`, `lib/editor/formatting-toolbar.ts`).",
+  },
+  {
+    state: 'the dialog with a proposal',
+    ui: 'both',
+    rule: 'scrollable-region-focusable',
+    target: /mb-3/,
+    reason: 'The list of characters scrolls, and its buttons are disabled while a proposal is weighed. React’s markup, which this ports.',
   },
   {
     state: 'the board',
@@ -102,6 +109,22 @@ test('the dialogs pass axe', async ({ page, ui, instance, provider }) => {
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(dialog).toHaveCount(0);
   }
+});
+
+test('a proposal in an absent character’s words passes axe', async ({ page, ui, instance, provider }) => {
+  const chatId = await makeChat(instance, 'By Telegram');
+  await instance.api('/api/v1/characters', { method: 'POST', body: { name: 'Zebedee Crane' } });
+  speak(provider, OPENING, 'I am DETAINED, stop.');
+  await openChat(page, chatId, OPENING);
+  await page.getByRole('button', { name: 'Insert announcement', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Insert Announcement' });
+  await dialog.getByRole('tab', { name: 'Off-scene character' }).click();
+  await dialog.getByRole('button', { name: 'Zebedee Crane' }).click();
+  await dialog.getByRole('textbox', { name: 'Announcement body' }).click();
+  await page.keyboard.type('He is late.');
+  await dialog.getByRole('button', { name: 'Preview in character', exact: true }).click();
+  await expect(dialog.getByRole('textbox', { name: 'Proposed announcement' })).toHaveText('I am DETAINED, stop.');
+  await audit(page, ui, 'the dialog with a proposal', KNOWN);
 });
 
 test('a held roll passes axe', async ({ page, ui, instance, provider }) => {

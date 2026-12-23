@@ -199,6 +199,54 @@ test('a letter is posted, and read in the chat of the one it is for', async ({ p
   await expect(dialog).toHaveCount(0);
 });
 
+test('the toolbar over the words sets them, in each dialog', async ({ page, instance, provider }) => {
+  const chatId = await makeChat(instance, 'Fair Copies');
+  speak(provider, OPENING);
+  await openChat(page, chatId, OPENING);
+  for (const [button, name, words] of [
+    ['Insert announcement', 'Insert Announcement', 'Announcement body'],
+    ['Post a letter', 'Compose Mail', 'The body of your letter'],
+    ['Inform the cast', 'Inform the cast', 'What they are told'],
+  ] as const) {
+    await page.getByRole('button', { name: button, exact: true }).click();
+    const dialog = page.getByRole('dialog', { name });
+    const body = dialog.getByRole('textbox', { name: words, exact: true });
+    await body.click();
+    await dialog.getByRole('button', { name: 'Bold', exact: true }).click();
+    await page.keyboard.type('Hark');
+    await expect(body.locator('strong')).toHaveText('Hark');
+    // The source is the same words, and what is written there is written in the editor.
+    await dialog.getByRole('button', { name: 'Edit markdown source', exact: true }).click();
+    const source = dialog.getByRole('textbox', { name: `${words} (markdown source)`, exact: true });
+    await expect(source).toHaveValue('**Hark**');
+    await source.fill('# Hark');
+    await dialog.getByRole('button', { name: 'Switch to rich text editor', exact: true }).click();
+    await expect(body.getByRole('heading', { name: 'Hark', level: 1 })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+});
+
+test('an Escape in the emoji menu closes the menu, and the note stays', async ({ page, instance, provider }) => {
+  const chatId = await makeChat(instance, 'Small Pictures');
+  speak(provider, OPENING);
+  await openChat(page, chatId, OPENING);
+  await page.getByRole('button', { name: 'Inform the cast', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Inform the cast' });
+  const body = dialog.getByRole('textbox', { name: 'What they are told', exact: true });
+  await body.click();
+  // The emoji names are fetched at the first colon.
+  await expect(async () => {
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('Bring a :lante');
+    await expect(page.locator('.qt-typeahead-option').first()).toBeVisible({ timeout: 1_000 });
+  }).toPass();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.qt-typeahead-option')).toHaveCount(0);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(body).toHaveText('Bring a :lante');
+});
+
 test.describe('a letter half written', () => {
   recordedDifference('React throws it away at an Escape (web/port/L5/divergences.md, "What a person has written")');
 

@@ -70,12 +70,11 @@ Each has a spec, named here.
 
 - Compose Mail says "There's no one else to address a letter to" when the character list could not be read.
 - A whisper's reply that fails on the server is not reported to the person who whispered: the stream is read to its end and not looked at.
-- `web/e2e/l5/staff.a11y.ts` lists three axe findings in both: a card of the Storyteller's board is a button that holds a checkbox; that checkbox is under 24 pixels; "→ failure" in a held roll is short of contrast.
+- `web/e2e/l5/staff.a11y.ts` lists five axe findings in both that touch this lane: the toolbar's "H1" is named "Heading 1 (H1)"; the list of characters scrolls with nothing in it to focus while a proposal is weighed; a card of the Storyteller's board is a button that holds a checkbox; that checkbox is under 24 pixels; "→ failure" in a held roll is short of contrast.
 
 ## Until the other lanes land
 
 - **The log of an oracle asked again** (`AgentRunLog`, L6) has its place in the held roll: the slot `agent-run-log`. React's is the `inline` variant there and the `strip` above the composer. The slot takes no input, so L6 gives it one if the two are to differ.
-- **The formatting toolbar** (L8) over the editor of each of the three dialogs comes with `qt-markdown-field`.
 - **Whispering is opened by a participant's card (L4):** `SalonDialogs.open('whisper', { participantId })`. The Concierge's off-duty hint for the sidebar is `qt-concierge-off-duty-hint` (`salon-staff/concierge-mark.ts`).
 - **"Try uncensored" on a tool's picture (L6)** calls `SalonSession.retryPicture(toolMessageId)`, where `canTryUncensored()` is true.
 - **Scene dividers on the Call Board (L7).** In React's board mode a close that ended on a notice is drawn above the line the notice precedes, and one that ended on a notice after the last line in that row. The slot `scene-dividers` is given only the line; a row's notices are `renderItemNotices(item)` over `session.renderItems()`. The transcript draws no divider in a `notice-tail` row, or after a group of chips, yet.
