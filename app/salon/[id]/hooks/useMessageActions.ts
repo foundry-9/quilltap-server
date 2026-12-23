@@ -352,9 +352,7 @@ export function useMessageActions(
 
     // Focus the input
     setTimeout(() => {
-      if (inputRef.current) {
-        inputRef.current.focus()
-      }
+      inputRef.current?.offerCaret()
     }, 100)
 
     showSuccessToast('Message restored to input. Press Enter to resend.')

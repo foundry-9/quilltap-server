@@ -190,7 +190,9 @@ export class Instance {
       response = await fetch(`${this.baseUrl}${path}`, {
         method,
         redirect: 'manual',
-        headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+        // Each on its own connection. The server drops an idle one after five
+        // seconds, and a request sent on it at that moment is reset (ECONNRESET).
+        headers: { Connection: 'close', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });

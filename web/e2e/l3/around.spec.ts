@@ -10,7 +10,7 @@ import type { Page } from '@playwright/test';
 
 import { expect, recordedDifference, test } from '../support/harness';
 import { plainPicture } from '../support/provider-stand-in';
-import { PLAYED, VOICED, action, caretAtRest, composer, latch, line, makeChat, openChat, quiet, saved, say, speak, stopButton } from './support';
+import { PLAYED, VOICED, action, composer, latch, line, makeChat, openChat, quiet, saved, say, speak, stopButton } from './support';
 
 /** One of the choices under the caret. */
 const suggestion = (page: Page, text: string) => page.locator('.qt-typeahead-option').filter({ hasText: text }).first();
@@ -142,12 +142,11 @@ test('a pointer at rest where the command list opens picks nothing', async ({ pa
 
 test('the header search finds a line in the chat and lights the words', async ({ page, instance, provider }) => {
   const chatId = await makeChat(instance, 'The Emerald Affair');
-  await page.clock.install();
   speak(provider, OPENING, 'The emerald was paste all along.');
   await openChat(page, chatId, OPENING);
   await say(page, 'And the emerald?');
   await expect(line(page, 'paste all along')).toBeVisible();
-  await caretAtRest(page);
+  await quiet(page);
   await page.getByRole('combobox', { name: /Search/ }).or(page.getByPlaceholder(/Search this chat/)).first().click();
   await page.keyboard.type('paste');
   await page.getByRole('option', { name: /paste all along/ }).or(page.getByRole('button', { name: /paste all along/ })).first().click();
@@ -156,7 +155,6 @@ test('the header search finds a line in the chat and lights the words', async ({
 
 test('a picture sent with a line is looked at, kept, and deleted', async ({ page, instance, provider }) => {
   const chatId = await makeChat(instance, 'The Photograph');
-  await page.clock.install();
   speak(provider, OPENING, 'A handsome square.');
   await openChat(page, chatId, OPENING);
   await attachSquare(page);
@@ -164,7 +162,7 @@ test('a picture sent with a line is looked at, kept, and deleted', async ({ page
   const mine = line(page, 'What do you make of this?');
   await expect(mine.getByRole('img', { name: /^square/ })).toBeVisible();
   await expect(line(page, 'A handsome square.')).toBeVisible();
-  await caretAtRest(page);
+  await quiet(page);
   await saved(mine);
 
   await action(mine, 'Save image to a photo album').click();
