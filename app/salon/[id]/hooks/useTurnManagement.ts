@@ -13,7 +13,8 @@ import {
   isUserDrivenSeat,
 } from '@/lib/chat/turn-manager'
 import type { ChatParticipantBase } from '@/lib/schemas/types'
-import { postChatAction } from './chat-actions'
+// The calls and their answer moved to `lib/ui/salon/turn-actions.ts`, which the Angular Salon shares (5.0 port).
+import { applyServerResponse, callTurnAction } from '@/lib/ui/salon/turn-actions'
 
 /** A turn action the server refused, with a Retry that runs it again. */
 function showRetryToast(message: string, retry: () => unknown): void {
@@ -26,95 +27,6 @@ export interface TurnManagementActions {
   handleDequeue: (participantId: string) => void | Promise<void>
   handleContinue: () => void | Promise<void>
   handleSkipUserTurn: (participantId: string) => void | Promise<void>
-}
-
-/**
- * Server response from the turn action API
- */
-interface TurnActionResponse {
-  success: boolean
-  action: string
-  turn: {
-    nextSpeakerId: string | null
-    nextSpeakerName: string | null
-    nextSpeakerControlledBy: string | null
-    reason: string
-    explanation: string
-    cycleComplete: boolean
-    isUsersTurn: boolean
-  }
-  state: {
-    queue: string[]
-    /**
-     * The cycle's remaining rotation, as the server resolved it for this action.
-     * The route has always sent it; the client used to declare only `queue` and
-     * dropped it (bug 147), so a local recompute right after a turn action fell
-     * back to a fresh weighted roll instead of following the rotation the server
-     * had just drawn. Optional so an older response shape still parses.
-     */
-    cycleOrder?: string[]
-  }
-  participant?: {
-    id: string
-    name: string
-    queuePosition: number
-  }
-}
-
-/**
- * Call the backend turn action API to persist state changes
- */
-/** The `?action=` each turn action is sent as. */
-const TURN_ACTION_NAMES = {
-  nudge: 'turn-nudge',
-  queue: 'turn-queue',
-  dequeue: 'turn-dequeue',
-  query: 'turn-query',
-  skipUserTurn: 'turn-skip-user',
-} as const
-
-async function callTurnAction(
-  chatId: string,
-  action: 'nudge' | 'queue' | 'dequeue' | 'query' | 'skipUserTurn',
-  participantId?: string,
-): Promise<TurnActionResponse | null> {
-  try {
-    const body: Record<string, string> = {}
-    if (participantId) {
-      body.participantId = participantId
-    }
-
-    return await postChatAction<TurnActionResponse>(chatId, TURN_ACTION_NAMES[action], body)
-  } catch (error) {
-    console.error('[TurnManagement] API call failed', { action, participantId, error })
-    return null
-  }
-}
-
-/**
- * Update local turn state from server response
- */
-function applyServerResponse(
-  response: TurnActionResponse,
-  setTurnState: (state: TurnState) => void,
-  setTurnSelectionResult: (result: TurnSelectionResult | null) => void,
-  currentTurnState: TurnState,
-) {
-  // Update queue and rotation from the server's authoritative state. Both
-  // matter: the rotation is what `selectNextSpeaker` follows, so dropping it
-  // left the next local recompute guessing (bug 147).
-  setTurnState({
-    ...currentTurnState,
-    queue: response.state.queue,
-    ...(response.state.cycleOrder ? { cycleOrder: response.state.cycleOrder } : {}),
-  })
-
-  // Update selection result from server
-  setTurnSelectionResult({
-    nextSpeakerId: response.turn.nextSpeakerId,
-    reason: response.turn.reason as TurnSelectionResult['reason'],
-    cycleComplete: response.turn.cycleComplete,
-  })
 }
 
 export function useTurnManagement(
