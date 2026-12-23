@@ -39,7 +39,7 @@ export interface CharacterCount {
           [disabled]="maintenance().saving()"
           [qtValue]="cap() ?? settings().perCharacterCap"
           (qtValueChange)="cap.set($event)"
-          (blur)="commitCap()"
+          (qtCommit)="commitCap()"
         />
         <span class="qt-text-small qt-text-muted">extracted notes per character</span>
       </div>
@@ -86,7 +86,7 @@ export interface CharacterCount {
                       [disabled]="maintenance().saving()"
                       [qtValue]="overrides()[character.id] ?? override ?? ''"
                       (qtValueChange)="typeOverride(character.id, $event)"
-                      (blur)="commitOverride(character.id)"
+                      (qtCommit)="commitOverride(character.id)"
                     />
                   </div>
                 }
