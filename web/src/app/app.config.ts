@@ -7,13 +7,15 @@ import { provideQueryClient } from './data/query-client';
 import { provideRealtime } from './data/realtime.service';
 import { provideNavPanels } from './surfaces/home/nav-panels';
 import { NewChatDialogs } from './surfaces/new-chat/new-chat-dialogs';
+import { HelpChat } from './surfaces/help/help-chat';
 import { ImageGenerationDialogs } from './surfaces/generate-image/image-generation-dialogs';
 import { ImageGenerationDoor } from './surfaces/library/doors';
 import { provideQtapDocumentLinks } from './surfaces/qtap-links/dress-qtap-links';
 import { ChatImageViewer } from './surfaces/qtap-links/doors';
 import { LinkedPictures } from './surfaces/salon/linked-pictures';
+import { HelpTopics } from './ui/help-topic-button';
 import { ToastService } from './ui/toast.service';
-import { NewChatDoor } from './workspace/doors';
+import { HelpChatDoor, NewChatDoor } from './workspace/doors';
 import { provideThemeSettingsOpener } from './workspace/startup-routes';
 import { provideSubsystemBackdropReporter } from './workspace/workspace-backdrop';
 
@@ -40,6 +42,9 @@ export const appConfig: ApplicationConfig = {
     provideSubsystemBackdropReporter(),
     // The New Chat dialog, wherever the shell or a link asks for it (lane L2).
     { provide: NewChatDoor, useExisting: NewChatDialogs },
+    // Help: the rail's item, and every help button's page (lane L31).
+    { provide: HelpChatDoor, useExisting: HelpChat },
+    { provide: HelpTopics, useExisting: HelpChat },
     // The image upload dialog's "Generate with AI" opens the quick Generate Image dialog.
     { provide: ImageGenerationDoor, useExisting: ImageGenerationDialogs },
     // A `qtap://` link in a Library document opens what it names (lane L24).
