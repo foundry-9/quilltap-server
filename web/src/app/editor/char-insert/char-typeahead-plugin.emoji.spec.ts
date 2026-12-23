@@ -458,13 +458,13 @@ describe('charTypeaheadPlugin, the emoji profile', () => {
       expect(h.press(' ').handled).toBe(false)
     })
 
-    it('picks the row that is pressed, and highlights the row the pointer enters', async () => {
+    it('picks the row that is pressed, and highlights the row the pointer moves over', async () => {
       const h = mount()
       await warmIndex(h)
 
       h.seed('hello :smi')
       const rows = h.menu()!.querySelectorAll<HTMLElement>('[role="option"]')
-      rows[2].dispatchEvent(new MouseEvent('mouseenter'))
+      rows[2].dispatchEvent(new MouseEvent('mousemove', { movementX: 1 }))
       expect(h.activeRow()).toBe(SMI_ROWS[2].name)
 
       const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
