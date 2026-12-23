@@ -105,7 +105,7 @@ Every lane needs A1 to A8. The Needs column lists lanes only. Every row is flagg
 | L4 | The Salon: participants and the room | L | L3 | | |
 | L5 | The Salon: announcements and the Staff | L | L3 | | 2026-12-23, pull request 833 (ac0b1cfbb) |
 | L6 | The Salon: tools and agent runs | M | L3 | | 2026-12-23, pull request 830 (1026b3a5c) |
-| L7 | The Salon: settings, history and housekeeping | L | L3 | | |
+| L7 | The Salon: settings, history and housekeeping | L | L3 | | 2026-12-23, pull request 837 (b9ff024c6) |
 | L8 | Document Mode | L | L18 | `!` | 2026-12-23, pull request 813 (45d5c2585) |
 | L9 | Terminals | S | — (flows need L3) | | 2026-12-22, pull request 802 (4399ffa3f) |
 | L10 | Aurora: the list and groups | M | — | | 2026-12-22, pull request 795 (699367273) |
@@ -449,3 +449,4 @@ Opened by R0.2. One line for every change to `components/`, `hooks/`, `lib/hooks
 - 2026-12-23: pull request 839 (`port/fnd-11`) merged (6248a8adf): in React the composer takes the caret only when focus is on the page, already in the composer, or in an element that has left the page, which closes fault 7 of issue 807 in React. **Decided without the owner:** merged with one red job, `End to end (react 4/5)`, whose single failure was `web/e2e/l3/long.spec.ts:42` on React: a wheel turn in the first moments after a long chat opens is undone, which issue 807 already records as left alone in React and which the same spec passed on `main` at d700c6963.
 - 2026-12-23: pull request 845 (`port/fnd-12`) merged on a green run (9bfa73594): React's command list no longer lags a keystroke behind the composer. Pull request 847 (the scroller) failed once on Angular in its own spec, `web/e2e/l3/place.spec.ts:249`; sent back to its agent for the cause.
 - 2026-12-23: pull request 847 (`port/fnd-10`) merged (19a38255e): one owner of the reader's place in the Angular transcript (`auto-scroll.ts`), which closes issue 835 and honours the auto-scroll setting. Its first CI failure was the spec's own ready-made finger swipe, which Chromium on CI reported done without scrolling; the spec now puts a finger down, drags in steps and lifts. **Decided without the owner:** merged with one red job, `End to end (angular 3/5)`, whose single failure was `web/e2e/l3/hand-offs.spec.ts:13`: composition mode switched on is switched back by an older read of the chat, a fault already on `main` (it also shows in `l8/chat.spec.ts:192`) that L4's write guard is to close; L4 is asked to prove that against both specs.
+- 2026-12-23: pull request 837 merged on a green run (b9ff024c6); L7 is done, 31 of 32 lanes. Only L4 is left; its agent is told to do its final merge.
