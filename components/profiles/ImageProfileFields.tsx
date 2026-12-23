@@ -13,6 +13,7 @@ import type { ImageLoraSpec, ImageLoraSupport, ProviderOptionsSchema } from '@qu
 import { useImageOptionsSchema } from '@/lib/hooks/use-image-options-schema'
 import { ErrorAlert } from '@/components/ui/ErrorAlert'
 import { apiErrorMessage } from '@/lib/query/fetcher'
+import { imageLoras, withImageLoras, withImageParameter } from '@/lib/ui/profiles/image-form'
 import { LoraListEditor } from '@/components/image-profiles/LoraListEditor'
 import { ProviderOptionsPanel } from '@/components/settings/connection-profiles/ProviderOptionsPanel'
 
@@ -48,29 +49,12 @@ export function ImageProfileFields({
   const optionsSchema: ProviderOptionsSchema | null = optionsSchemaQuery.data?.optionsSchema ?? null
   const loraSupport: ImageLoraSupport | null = optionsSchemaQuery.data?.loraSupport ?? null
 
-  const handleSetParameter = (key: string, value: unknown) => {
-    const next = { ...parameters }
-    // An empty box means "unset": storing '' would send a blank string to a
-    // provider that reads the key's presence, not its truthiness.
-    if (value === undefined || value === '') {
-      delete next[key]
-    } else {
-      next[key] = value
-    }
-    onParametersChange(next)
-  }
+  const handleSetParameter = (key: string, value: unknown) =>
+    onParametersChange(withImageParameter(parameters, key, value))
 
-  const currentLoras: ImageLoraSpec[] = Array.isArray(parameters?.loras) ? (parameters.loras as ImageLoraSpec[]) : []
+  const currentLoras = imageLoras(parameters)
 
-  const handleLorasChange = (loras: ImageLoraSpec[]) => {
-    const next = { ...parameters }
-    if (loras.length === 0) {
-      delete next.loras
-    } else {
-      next.loras = loras
-    }
-    onParametersChange(next)
-  }
+  const handleLorasChange = (loras: ImageLoraSpec[]) => onParametersChange(withImageLoras(parameters, loras))
 
   return (
     <>

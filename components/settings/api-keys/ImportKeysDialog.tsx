@@ -7,31 +7,13 @@ import ErrorAlert from '@/components/ui/ErrorAlert'
 import { useImportKeys } from './hooks'
 import { ImportKeysPreview } from './ImportKeysPreview'
 import { useAnnounceAssociations } from '@/hooks/useAutoAssociate'
-import type { DuplicateHandling } from './types'
+import { DUPLICATE_OPTIONS, importStepTitle } from '@/lib/ui/api-keys'
 
 interface ImportKeysDialogProps {
   isOpen: boolean
   onClose: () => void
   onSuccess?: () => void
 }
-
-const DUPLICATE_OPTIONS: Array<{ value: DuplicateHandling; label: string; description: string }> = [
-  {
-    value: 'skip',
-    label: 'Skip duplicates',
-    description: 'Do not import keys that already exist',
-  },
-  {
-    value: 'replace',
-    label: 'Replace existing',
-    description: 'Update existing keys with imported values',
-  },
-  {
-    value: 'rename',
-    label: 'Import as new',
-    description: 'Create new keys with modified labels',
-  },
-]
 
 export function ImportKeysDialog({
   isOpen,
@@ -66,32 +48,11 @@ export function ImportKeysDialog({
 
   if (!isOpen) return null
 
-  const getStepTitle = () => {
-    switch (state.step) {
-      case 'file':
-        return 'Import API Keys'
-      case 'passphrase':
-        return 'Enter Passphrase'
-      case 'preview':
-        return 'Review Keys'
-      case 'options':
-        return 'Import Options'
-      case 'importing':
-        return 'Importing...'
-      case 'complete':
-        return 'Import Complete'
-      case 'error':
-        return 'Import Failed'
-      default:
-        return 'Import API Keys'
-    }
-  }
-
   return (
     <BaseModal
       isOpen={isOpen}
       onClose={handleClose}
-      title={getStepTitle()}
+      title={importStepTitle(state.step)}
       busy={state.step === 'importing'}
       maxWidth="lg"
       className="!max-h-[80cqh]"

@@ -10,7 +10,7 @@ import { FormActions } from '@/components/ui/FormActions'
 import ErrorAlert from '@/components/ui/ErrorAlert'
 import { useAnnounceAssociations } from '@/hooks/useAutoAssociate'
 import type { ProfileAssociation } from './types'
-import { providerAcceptsApiKey, type ApiKeyConfigRequirements } from '@/lib/llm/api-key-support'
+import { toKeyProviderOptions, type KeyProviderRow, type ProviderOption } from '@/lib/ui/api-keys'
 
 interface ApiKeyResponse {
   id: string
@@ -41,31 +41,7 @@ interface ApiKeyModalProps {
   initialProvider?: string
 }
 
-interface ProviderOption {
-  value: string
-  label: string
-}
-
-interface KeyProviderRow {
-  name: string
-  displayName: string
-  configRequirements?: ApiKeyConfigRequirements
-}
-
 const EMPTY_OPTIONS: ProviderOption[] = []
-
-/**
- * Offered on "may this provider hold a key?", not "must it?" — the two
- * answers differ for OpenAI-Compatible, whose hosted endpoints need a bearer
- * token its local ones have no use for, and asking the stricter question left
- * no way to create such a key at all (Bug 81).
- */
-function toKeyProviderOptions(rows: KeyProviderRow[]): ProviderOption[] {
-  return rows
-    .filter((p) => providerAcceptsApiKey(p.configRequirements))
-    .map((p) => ({ value: p.name, label: p.displayName }))
-    .sort((a, b) => a.label.localeCompare(b.label))
-}
 
 export function ApiKeyModal({ isOpen, onClose, onSuccess, initialProvider }: ApiKeyModalProps) {
   // Providers that can hold an API key, from the shared providers list.

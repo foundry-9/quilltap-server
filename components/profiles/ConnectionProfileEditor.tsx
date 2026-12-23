@@ -17,16 +17,15 @@ import { providerAcceptsApiKey } from '@/lib/llm/api-key-support'
 import { refusesAssistantPrefill } from '@/lib/llm/multi-character-prefill'
 import { evaluateThinkingTurn } from '@/lib/llm/thinking-turn'
 import { makeUniqueProfileName } from '@/lib/profiles/names'
-import { COURIER_PROVIDER_GROUP } from '@/components/settings/cards/provider-groups'
 import { ModelManagerModal } from '@/components/settings/connection-profiles/ModelManagerModal'
-import { profileToFormData, useProfileForm } from '@/components/settings/connection-profiles/hooks/useProfileForm'
+import { useProfileForm } from '@/components/settings/connection-profiles/hooks/useProfileForm'
+import type { ApiKey, ConnectionProfile, ProviderConfig } from '@/components/settings/connection-profiles/types'
 import {
-  initialFormState,
-  type ApiKey,
-  type ConnectionProfile,
-  type ProfileFormData,
-  type ProviderConfig,
-} from '@/components/settings/connection-profiles/types'
+  openingConnectionDraft,
+  seedNewProfile,
+  withAutoConfiguration,
+  withParameter,
+} from '@/lib/ui/profiles/connection-form'
 import type { ModelInfo } from '@/components/settings/model-selector'
 import type { AutoConfigureResult } from '@/lib/services/auto-configure.service'
 import { ProfileEditorShell } from './ProfileEditorShell'
@@ -54,35 +53,6 @@ export interface ConnectionProfileEditorProps {
   onSaved: () => void
 }
 
-/**
- * A new profile's seeds from its provider: tool use and image attachments
- * start as the plugin declares them (a seed, never a clamp: the boxes stay
- * editable, Bug 71).
- */
-function seedNewProfile(draft: ProfileFormData, provider: string, providers: ProviderConfig[]): ProfileFormData {
-  const config = providerRow(providers, provider)
-  return {
-    ...draft,
-    allowToolUse: config?.capabilities?.toolUse ?? false,
-    supportsImageUpload: attachmentMimeTypes(config?.attachmentSupport).includes('image/jpeg'),
-  }
-}
-
-/** What the editor opens with: the stored profile, or a new one with its card's provider chosen. */
-function openingDraft(
-  profile: ConnectionProfile | null,
-  initialProvider: string | undefined,
-  providers: ProviderConfig[],
-  apiKeys: ApiKey[],
-): ProfileFormData {
-  if (profile) return profileToFormData(profile)
-  // The Courier's card opens a Courier profile, not a provider-backed one.
-  if (initialProvider === COURIER_PROVIDER_GROUP) return { ...initialFormState, transport: 'courier' }
-  const provider = initialProvider ?? initialFormState.provider
-  const seeded = initialProvider ? seedNewProfile(initialFormState, provider, providers) : initialFormState
-  return withProviderChosen(seeded, provider, { rows: providers, keys: apiKeys, fromCard: !!initialProvider })
-}
-
 export function ConnectionProfileEditor({
   profile,
   initialProvider,
@@ -94,7 +64,7 @@ export function ConnectionProfileEditor({
   onClose,
   onSaved,
 }: ConnectionProfileEditorProps) {
-  const [opening] = useState(() => openingDraft(profile, initialProvider, providers, apiKeys))
+  const [opening] = useState(() => openingConnectionDraft(profile, initialProvider, providers, apiKeys))
   const {
     form,
     saveOp,
@@ -192,25 +162,7 @@ export function ConnectionProfileEditor({
   const handleAutoConfigureClick = useCallback(async () => {
     const result = await handleAutoConfigure((data) => {
       const suggestions = data.suggestions
-      setFormData((prev) => ({
-        ...prev,
-        temperature: suggestions.temperature,
-        maxTokens: suggestions.maxTokens,
-        topP: suggestions.topP,
-        maxContext: String(suggestions.maxContext),
-        modelClass: suggestions.modelClass,
-        modelClassSource: 'derived' as const,
-        // Only what the analysis judged: an unknown leaves the operator's choice.
-        ...(suggestions.capability !== null ? { capability: suggestions.capability } : {}),
-        isDangerousCompatible: suggestions.isDangerousCompatible,
-        // Only what a catalog states: an unknown leaves the operator's choice.
-        ...(suggestions.supportsImages !== null ? { supportsImageUpload: suggestions.supportsImages } : {}),
-        // Tool mode only moves toward Simple JSON, and never off a mode picked by hand.
-        ...(suggestions.pseudoToolMode === 'simple-json' &&
-        (prev.pseudoToolMode === 'auto' || prev.pseudoToolMode === 'native')
-          ? { pseudoToolMode: 'simple-json' as const }
-          : {}),
-      }))
+      setFormData((prev) => withAutoConfiguration(prev, suggestions))
       setAutoConfigureResult(suggestions)
       setAutoConfigureMessage('Configuration applied. Here is where each figure came from:')
     })
@@ -265,17 +217,7 @@ export function ConnectionProfileEditor({
   const useCustomModelDirective = formData.parameters?.useCustomModel === true
 
   const setParameter = useCallback(
-    (key: string, value: unknown) => {
-      setFormData((prev) => {
-        const next = { ...prev.parameters }
-        if (value === undefined) {
-          delete next[key]
-        } else {
-          next[key] = value
-        }
-        return { ...prev, parameters: next }
-      })
-    },
+    (key: string, value: unknown) => setFormData((prev) => withParameter(prev, key, value)),
     [setFormData],
   )
 

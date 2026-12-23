@@ -8,7 +8,8 @@ import { describeProfileAttachmentSupport } from '@/lib/llm/attachment-support'
 import { getModelCapability } from '@/lib/llm/model-capability'
 import { getModelClass } from '@/lib/llm/model-classes'
 import { formatTokenCount } from '@/lib/utils/format-tokens'
-import { readProfileUsage, tallyTokens, type UsageTally } from '@/lib/llm/profile-usage'
+import { readProfileUsage, tallyTokens } from '@/lib/llm/profile-usage'
+import { LEDGER_LABELS, usageBreakdown } from '@/lib/ui/profiles/usage-copy'
 import type { ConnectionProfile } from './types'
 
 interface ProfileCardProps {
@@ -29,19 +30,7 @@ interface ProfileCardProps {
   isAutoConfiguring?: boolean
 }
 
-const LEDGER_LABELS = { chat: 'Chat', automatic: 'Automatic' } as const
-
 const NO_MIME_TYPES: string[] = []
-
-function usageBreakdown(tally: UsageTally): string {
-  const parts = [
-    `${tally.promptTokens.toLocaleString()} in`,
-    `${tally.completionTokens.toLocaleString()} out`,
-  ]
-  if (tally.cacheReadTokens > 0) parts.push(`${tally.cacheReadTokens.toLocaleString()} read from cache`)
-  if (tally.cacheWriteTokens > 0) parts.push(`${tally.cacheWriteTokens.toLocaleString()} written to cache`)
-  return parts.join(', ')
-}
 
 /**
  * The profile's two usage ledgers, one line each, a ledger with no calls

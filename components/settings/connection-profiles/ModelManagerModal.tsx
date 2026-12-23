@@ -22,40 +22,18 @@ import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { showConfirmation } from '@/lib/alert'
 import { formatBytes } from '@/lib/utils/format-bytes'
-import type { ManagedModel, ManagedModelStatus, ModelManagementAction, ModelServerState } from '@/lib/llm/model-management'
-
-/** How often the list is re-read while a model is arriving or loading. */
-const BUSY_POLL_MS = 1500
-/** How often it is re-read otherwise, to notice changes made elsewhere. */
-const IDLE_POLL_MS = 15000
-/**
- * How long the brisk re-reading goes on after an action. The server accepts
- * an unload or a delete at once and carries it out a moment later, so the
- * first re-read still shows the old status.
- */
-const SETTLE_MS = 10000
-
-const BUSY_STATUSES: readonly ManagedModelStatus[] = ['downloading', 'loading']
-
-const STATUS_LABELS: Record<ManagedModelStatus, string> = {
-  downloading: 'Arriving',
-  incomplete: 'Paused',
-  unloaded: 'On the shelf',
-  loading: 'Warming up',
-  loaded: 'In memory',
-  sleeping: 'Asleep',
-  unknown: 'Unaccounted for',
-}
-
-const STATUS_BADGES: Record<ManagedModelStatus, string> = {
-  downloading: 'qt-badge-info',
-  incomplete: 'qt-badge-warning',
-  unloaded: 'qt-badge-secondary',
-  loading: 'qt-badge-info',
-  loaded: 'qt-badge-success',
-  sleeping: 'qt-badge-secondary',
-  unknown: 'qt-badge-secondary',
-}
+import type { ManagedModel, ModelManagementAction } from '@/lib/llm/model-management'
+import {
+  BUSY_POLL_MS,
+  BUSY_STATUSES,
+  IDLE_POLL_MS,
+  SETTLE_MS,
+  STATUS_BADGES,
+  STATUS_LABELS,
+  downloadPercent,
+  modelDetails,
+  type ServerStateResponse,
+} from '@/lib/ui/profiles/model-manager'
 
 export interface ModelManagerModalProps {
   isOpen: boolean
@@ -69,21 +47,6 @@ export interface ModelManagerModalProps {
   currentModel?: string
   /** Put a model's name into the profile the modal was opened from. */
   onUseModel?: (modelId: string) => void
-}
-
-type ServerStateResponse = ModelServerState & { provider: string }
-
-function downloadPercent(model: ManagedModel): number | null {
-  if (!model.download || model.download.totalBytes <= 0) return null
-  return Math.min(100, Math.floor((model.download.doneBytes / model.download.totalBytes) * 100))
-}
-
-function modelDetails(model: ManagedModel): string {
-  const parts: string[] = []
-  if (model.contextLength) parts.push(`${model.contextLength.toLocaleString()} tokens of context`)
-  if (model.sizeBytes) parts.push(formatBytes(model.sizeBytes))
-  if (model.supportsImages) parts.push('reads images')
-  return parts.join(' · ')
 }
 
 export function ModelManagerModal({
