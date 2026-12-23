@@ -28,41 +28,21 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useTheme } from '@/components/providers/theme-provider'
-import type { ResolvedTheme } from '@/lib/themes/engine/client'
 import { isInspectIgnored, nearestHookedElement } from './dom'
 import { hookByClass } from './model'
+import {
+  SWALLOWED,
+  boxOf,
+  isHookClass,
+  outsideInspector,
+  type Box,
+  type EditorBridge,
+  type GalleryBridge,
+} from '@/lib/ui/theme-inspect/inspect-mode'
 import { buildInspectReport, type InspectReport } from './report'
 import { InspectPanel } from './InspectPanel'
 
-/** What an open theme editor offers the inspector. */
-export interface EditorBridge {
-  draftName: string
-  /** The draft as resolved now. */
-  resolved: ResolvedTheme
-  goToToken: (name: string) => boolean
-  hasStylesheet: boolean
-  /** Open the Custom CSS section and insert an empty rule for `selector` at the cursor. */
-  writeCss: (selector: string) => void
-  /** Begin a stylesheet (the draft has none); resolves whether it was begun. */
-  beginStylesheet: () => Promise<boolean>
-  /** Open the specimen gallery tab beside the editor. */
-  openGallery: () => void
-  /** Open Calliope's panel with `text` begun in her composer (Spec J Stage 3). */
-  askCalliope: (text: string) => void
-}
-
-/** What an open specimen gallery offers the inspector. */
-export interface GalleryBridge {
-  /** Scroll to and focus the specimen of `className`. */
-  reveal: (className: string) => void
-}
-
-interface Box {
-  top: number
-  left: number
-  width: number
-  height: number
-}
+export type { EditorBridge, GalleryBridge }
 
 interface InspectContextValue {
   active: boolean
@@ -85,20 +65,7 @@ const InspectContext = createContext<InspectContextValue | null>(null)
 
 export const useInspectOptional = () => useContext(InspectContext)
 
-const boxOf = (el: Element): Box => {
-  const r = el.getBoundingClientRect()
-  return { top: r.top, left: r.left, width: r.width, height: r.height }
-}
-
-const isHookClass = (c: string) => hookByClass(c) !== undefined
-
-/** An element of the app proper: not the inspector, not the Atelier's panel, not a gallery stage. */
-const outsideInspector = (el: Element) => !isInspectIgnored(el) && !el.closest('[data-specimen-stage]')
-
 const NO_BOXES: { selected: Box | null; matches: Box[] } = { selected: null, matches: [] }
-
-/** The events a click is made of; while inspecting, none reaches the app outside the inspector. */
-const SWALLOWED = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick'] as const
 
 export function InspectProvider({ children }: { children: ReactNode }) {
   const { resolvedColorMode, themeRevision } = useTheme()

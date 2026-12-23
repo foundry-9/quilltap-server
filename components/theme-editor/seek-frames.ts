@@ -1,16 +1,8 @@
 /**
- * Try `step` once a frame, starting on the next one, until it answers true
- * or `maxFrames` tries have been made. For waiting on something a render is
- * about to draw (a row coming near the viewport, an editor mounting) or on a
- * scroll position settling.
+ * Frame-by-frame waiting. It moved to `lib/ui/seek-frames.ts`, which the React
+ * and Angular apps share.
  *
  * @module components/theme-editor/seek-frames
  */
-export function seekFrames(step: () => boolean, maxFrames: number): void {
-  let frames = 0
-  const seek = () => {
-    if (step()) return
-    if (++frames < maxFrames) requestAnimationFrame(seek)
-  }
-  requestAnimationFrame(seek)
-}
+
+export * from '@/lib/ui/seek-frames'

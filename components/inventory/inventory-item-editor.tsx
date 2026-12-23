@@ -35,7 +35,14 @@ import {
   inventoryImagesUrl,
   type InventoryContainer,
 } from '@/lib/inventory/container'
-import { inventoryRequest, useInventoryFolders, useInventoryImages, useInventoryList, type InventoryItemBody } from '@/lib/hooks/use-inventory'
+import { inventoryRequest, useInventoryFolders, useInventoryImages, useInventoryList } from '@/lib/hooks/use-inventory'
+import {
+  INVENTORY_DRAFT_FIELD,
+  inheritedFieldsOf,
+  inventoryDraftOf,
+  inventoryItemBody,
+  type InventoryDraft,
+} from '@/lib/inventory/item-draft'
 import { ItemFolderField } from '@/components/item-browser/ItemFolderField'
 import type { InventoryItemActions } from './hooks/useInventoryItemActions'
 import { describeInventoryRefusal } from './hooks/useInventoryItemActions'
@@ -60,58 +67,6 @@ interface InventoryItemEditorProps {
   onSaved: () => void
 }
 
-type Draft = {
-  name: string
-  title: string
-  description: string
-  imageDescription: string
-  showInAvatar: boolean
-  equippedByDefault: boolean
-  maxEquipped: number
-  canCopy: boolean
-  isArchetype: boolean
-  emoji: string
-  svg: string
-  folder: string
-  metadataText: string
-  itemIds: string[]
-}
-
-const DRAFT_FIELD: Partial<Record<keyof Draft, InventoryInheritableField>> = {
-  name: 'name',
-  title: 'title',
-  description: 'description',
-  imageDescription: 'imageDescription',
-  showInAvatar: 'showInAvatar',
-  equippedByDefault: 'equippedByDefault',
-  maxEquipped: 'maxEquipped',
-  canCopy: 'canCopy',
-  emoji: 'emoji',
-  svg: 'svg',
-  metadataText: 'metadata',
-}
-
-function draftOf(item: ResolvedInventoryItem | null, mode: 'item' | 'kit' | 'archetype', folder: string): Draft {
-  return {
-    name: item?.name ?? '',
-    title: item?.title ?? '',
-    description: item?.description ?? '',
-    imageDescription: item?.imageDescription ?? '',
-    showInAvatar: item?.showInAvatar ?? false,
-    equippedByDefault: item?.equippedByDefault ?? false,
-    maxEquipped: item?.maxEquipped ?? 1,
-    canCopy: item?.canCopy ?? false,
-    isArchetype: item?.isArchetype ?? mode === 'archetype',
-    emoji: item?.emoji ?? '',
-    svg: item?.svg ?? '',
-    folder: item?.folder ?? folder,
-    metadataText: item && Object.keys(item.metadata ?? {}).length > 0 ? JSON.stringify(item.metadata, null, 2) : '',
-    itemIds: item?.itemIds ?? [],
-  }
-}
-
-const orNull = (value: string): string | null => (value.trim() ? value.trim() : null)
-
 export function InventoryItemEditor({
   container,
   containerLabel,
@@ -126,13 +81,9 @@ export function InventoryItemEditor({
 }: InventoryItemEditorProps) {
   const isKit = item ? item.kind === 'kit' : createMode === 'kit'
   const isInstance = !!item?.parentId
-  const [draft, setDraft] = useState<Draft>(() => draftOf(item, createMode, initialFolder))
-  const [inherit, setInherit] = useState<Set<InventoryInheritableField>>(() => {
-    if (!item?.parentId) return new Set()
-    const overridden = new Set(item.overriddenFields ?? [])
-    return new Set(Object.values(DRAFT_FIELD).filter((f): f is InventoryInheritableField => !!f && !overridden.has(f)))
-  })
-  const [touched, setTouched] = useState<Set<keyof Draft>>(new Set())
+  const [draft, setDraft] = useState<InventoryDraft>(() => inventoryDraftOf(item, createMode, initialFolder))
+  const [inherit, setInherit] = useState<Set<InventoryInheritableField>>(() => inheritedFieldsOf(item))
+  const [touched, setTouched] = useState<Set<keyof InventoryDraft>>(new Set())
   const [saving, setSaving] = useState(false)
   const [svgError, setSvgError] = useState<string | null>(null)
   const parent = useMemo(() => (item?.parentId ? poolItems.find((p) => p.id === item.parentId) ?? null : null), [item, poolItems])
@@ -152,10 +103,10 @@ export function InventoryItemEditor({
     })
   }, [poolItems, generalExtra.items])
 
-  const set = <K extends keyof Draft>(key: K, value: Draft[K]) => {
+  const set = <K extends keyof InventoryDraft>(key: K, value: InventoryDraft[K]) => {
     setDraft((d) => ({ ...d, [key]: value }))
     setTouched((t) => new Set(t).add(key))
-    const field = DRAFT_FIELD[key]
+    const field = INVENTORY_DRAFT_FIELD[key]
     if (field) setInherit((s) => {
       const next = new Set(s)
       next.delete(field)
@@ -167,7 +118,7 @@ export function InventoryItemEditor({
    * save). Inherit off: the archetype's value becomes the instance's own
    * override, to be edited from there.
    */
-  const toggleInherit = (key: keyof Draft, field: InventoryInheritableField, on: boolean) => {
+  const toggleInherit = (key: keyof InventoryDraft, field: InventoryInheritableField, on: boolean) => {
     setInherit((s) => {
       const next = new Set(s)
       if (on) next.add(field)
@@ -175,62 +126,21 @@ export function InventoryItemEditor({
       return next
     })
     if (!on) {
-      if (parent) setDraft((d) => ({ ...d, [key]: draftOf(parent, 'item', '')[key] }))
+      if (parent) setDraft((d) => ({ ...d, [key]: inventoryDraftOf(parent, 'item', '')[key] }))
       setTouched((t) => new Set(t).add(key))
     }
   }
 
   const svgBytes = glyphSvgBytes(draft.svg)
-  const inherited = (key: keyof Draft): boolean => {
-    const field = DRAFT_FIELD[key]
+  const inherited = (key: keyof InventoryDraft): boolean => {
+    const field = INVENTORY_DRAFT_FIELD[key]
     return isInstance && !!field && inherit.has(field)
   }
   /** What the archetype says, shown greyed for an inherited field. */
-  const parentValue = (key: keyof Draft): string => {
+  const parentValue = (key: keyof InventoryDraft): string => {
     if (!parent) return ''
-    const value = (draftOf(parent, 'item', '') as Record<string, unknown>)[key]
+    const value = (inventoryDraftOf(parent, 'item', '') as Record<string, unknown>)[key]
     return typeof value === 'string' ? value : String(value ?? '')
-  }
-
-  const buildBody = (): InventoryItemBody | null => {
-    let metadata: Record<string, unknown> | undefined
-    if (draft.metadataText.trim()) {
-      try {
-        const parsed = JSON.parse(draft.metadataText)
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object')
-        metadata = parsed as Record<string, unknown>
-      } catch {
-        showErrorToast('Metadata must be a JSON object')
-        return null
-      }
-    }
-    const full: InventoryItemBody = {
-      name: draft.name.trim(),
-      title: orNull(draft.title),
-      description: orNull(draft.description),
-      imageDescription: orNull(draft.imageDescription),
-      showInAvatar: draft.showInAvatar,
-      equippedByDefault: draft.equippedByDefault,
-      maxEquipped: Math.max(1, Math.min(999, Math.round(draft.maxEquipped) || 1)),
-      canCopy: draft.canCopy,
-      emoji: orNull(draft.emoji),
-      svg: orNull(draft.svg),
-      metadata: metadata ?? {},
-      folder: draft.folder,
-    }
-    if (!item) {
-      return { ...full, kind: isKit ? 'kit' : 'item', isArchetype: !isKit && draft.isArchetype, itemIds: isKit ? draft.itemIds : [] }
-    }
-    if (!isInstance) {
-      return { ...full, ...(item.kind !== 'kit' && { isArchetype: draft.isArchetype }), ...(isKit && { itemIds: draft.itemIds }) }
-    }
-    // An instance sends only the fields it overrides that were edited here.
-    const body: InventoryItemBody = { folder: draft.folder }
-    for (const [key, field] of Object.entries(DRAFT_FIELD) as Array<[keyof Draft, InventoryInheritableField]>) {
-      if (inherit.has(field) || !touched.has(key)) continue
-      ;(body as Record<string, unknown>)[field] = (full as Record<string, unknown>)[field]
-    }
-    return body
   }
 
   const save = async () => {
@@ -242,8 +152,11 @@ export function InventoryItemEditor({
       showErrorToast(`An SVG glyph may be at most ${GLYPH_SVG_MAX_BYTES / 1024} KB`)
       return
     }
-    const body = buildBody()
-    if (!body) return
+    const body = inventoryItemBody({ draft, item, isKit, inherit, touched })
+    if (!body) {
+      showErrorToast('Metadata must be a JSON object')
+      return
+    }
     setSaving(true)
     try {
       if (!item) {
@@ -266,8 +179,8 @@ export function InventoryItemEditor({
     }
   }
 
-  const inheritToggle = (key: keyof Draft) => {
-    const field = DRAFT_FIELD[key]
+  const inheritToggle = (key: keyof InventoryDraft) => {
+    const field = INVENTORY_DRAFT_FIELD[key]
     if (!isInstance || !field) return null
     return (
       <label className="flex items-center gap-1 qt-text-xs qt-text-secondary">

@@ -214,9 +214,23 @@ describe('CharacterCard', () => {
     expect([...bubble()!.querySelectorAll('.block')].map(words)).toEqual(['openai/an-evening-model', 'OPENAI · invented-9']);
   });
 
+  it('draws group badges as links to the group, described in a Quilltap tooltip', () => {
+    const society = { ...group('g-1', 'The Clockwork Society'), description: 'Tinkerers of the invented kind.' };
+    mountCard({ groups: [society, group('g-2', 'Zeppelin Club')] });
+    tabTo();
+    const badges = [...popover()!.querySelectorAll('.qt-character-card-groups .qt-group-badge')];
+    expect(badges.map((badge) => [words(badge.querySelector('.qt-group-badge-name')), badge.getAttribute('href')])).toEqual([
+      ['The Clockwork Society', '/aurora/groups/g-1'],
+      ['Zeppelin Club', '/aurora/groups/g-2'],
+    ]);
+    hover(badges[0]!);
+    expect(words(bubble())).toContain('Tinkerers of the invented kind.');
+  });
+
   it('folds the groups past the sixth into one badge that leads to the character page', () => {
     mountCard({ id: 'char-7', groups: 'ABCDEFGH'.split('').map((letter) => group(`g-${letter}`, `Society ${letter}`)) });
     tabTo();
+    expect(popover()!.querySelectorAll('.qt-character-card-groups .qt-group-badge')).toHaveLength(7);
     const more = popover()!.querySelector('.qt-character-card-groups .qt-group-badge[data-overflow="true"]')!;
     expect([words(more), more.getAttribute('href'), more.getAttribute('aria-label')]).toEqual([
       '+2',

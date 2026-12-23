@@ -24,6 +24,9 @@ import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
 
 const ROOTS = ['lib', 'app', 'components', 'hooks']
 const LIBRARY = 'components/library/'
+/** Where a listing may be read: the React browser, its requests shared with Angular, and Angular's browser (5.0 port). */
+const LISTING_HOMES = [LIBRARY, 'lib/library/', 'web/src/app/surfaces/library/']
+const inListingHome = (rel: string) => LISTING_HOMES.some((home) => rel.startsWith(home))
 
 /** Item-family browsers on the shared shell: they list items, not a store's files. */
 const ITEM_FAMILY_SHELLS = [
@@ -48,6 +51,10 @@ const SERVER_SIDE = ['server/routes/', 'lib/api/contract/']
 const RETIRED_NAMES = /\b(DocumentStoreBrowser|UploadsStoreBrowser|ProjectStoreBrowser|useDocumentStoreSource|AvatarSelector|ImageGallery|AvatarRollsSection|useGalleryData|useCharacterPhotosQuery|useAvatarRolls)\b|components\/document-browser\/|components\/images\/(image-gallery|avatar-selector)/
 
 const files = readSourceFiles({ roots: ROOTS }).map((f) => ({ rel: f.rel, code: stripComments(f.text) }))
+/** The Angular app's sources, specs aside (a spec names the addresses it stubs). */
+const webFiles = readSourceFiles({ roots: ['web/src'] })
+  .filter((f) => !/\.spec\.ts$/.test(f.rel))
+  .map((f) => ({ rel: f.rel, code: stripComments(f.text) }))
 
 describe('one Library browser', () => {
   it('renders the folder shell over a store only inside components/library/', () => {
@@ -62,23 +69,23 @@ describe('one Library browser', () => {
     expect(files.some((f) => f.rel === `${LIBRARY}LibraryBrowser.tsx` && SHELL_USE.test(f.code))).toBe(true)
   })
 
-  it('fetches a store listing only inside components/library/', () => {
-    const fetchers = files.filter((f) => LISTING_FETCH.test(f.code)).map((f) => f.rel)
+  it('fetches a store listing only inside the Library', () => {
+    const fetchers = [...files, ...webFiles].filter((f) => LISTING_FETCH.test(f.code)).map((f) => f.rel)
     expect(fetchers.length).toBeGreaterThan(0)
-    expect(fetchers.filter((rel) => !rel.startsWith(LIBRARY))).toEqual([])
+    expect(fetchers.filter((rel) => !inListingHome(rel))).toEqual([])
   })
 
   it.each([
     ['My Photos', PHOTOS_LISTING_FETCH],
     ['Avatar Rolls', ROLLS_LISTING_FETCH],
     ['the photos listing key', PHOTOS_LISTING_KEY],
-  ])('reads %s only inside components/library/', (_name, pattern) => {
+  ])('reads %s only inside the Library', (_name, pattern) => {
     // The routes and the registry that declares them name their own paths.
-    const readers = files
+    const readers = [...files, ...webFiles]
       .filter((f) => !SERVER_SIDE.some((root) => f.rel.startsWith(root)) && pattern.test(f.code))
       .map((f) => f.rel)
     expect(readers.length).toBeGreaterThan(0)
-    expect(readers.filter((rel) => !rel.startsWith(LIBRARY))).toEqual([])
+    expect(readers.filter((rel) => !inListingHome(rel))).toEqual([])
   })
 
   it('keeps the retired browser names retired', () => {

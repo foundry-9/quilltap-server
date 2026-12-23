@@ -187,10 +187,10 @@ describe('no second list', () => {
 
   it('lists the text extensions only in the text door and the maps that do something else with them', () => {
     expect(quoting(/['"`]\.(toml|editorconfig)['"`]/)).toEqual([
-      // Syntax-highlighting language for the preview.
-      'components/files/FilePreview/FilePreviewText.tsx',
       // MIME type of an upload, by extension.
       'lib/files/text-detection.ts',
+      // Syntax-highlighting language for the preview (shared by both UIs).
+      'lib/library/text-preview.ts',
       'lib/mount-index/text-file-types.ts',
       // Code-fence language for extracted file content.
       'lib/services/file-content-extractor.ts',

@@ -19,13 +19,17 @@ export interface FixedMenuOptions {
   container: ElementSource;
   /** The button the menu opens from. */
   anchor: ElementSource;
-  /** Room the menu wants below its button before it opens upward instead. */
-  room?: number;
+  /**
+   * Room the menu wants below its button before it opens upward instead. A
+   * function is read each time the menu opens (a component's input).
+   */
+  room?: number | (() => number | undefined);
   /**
    * `'end'` (default) right-aligns the menu to its button; `'start'`
-   * left-aligns it, for a button near the left of the page.
+   * left-aligns it, for a button near the left of the page. A function is
+   * read each time the menu opens.
    */
-  align?: FixedMenuAlign;
+  align?: FixedMenuAlign | (() => FixedMenuAlign | undefined);
 }
 
 export interface FixedMenu {
@@ -83,14 +87,16 @@ const px = (value: number): string => `${value}px`;
  * // </div>
  */
 export function fixedMenu(options: FixedMenuOptions): FixedMenu {
-  const { container, anchor, room = DEFAULT_ROOM, align = 'end' } = options;
+  const { container, anchor } = options;
+  const room = () => (typeof options.room === 'function' ? untracked(options.room) : options.room) ?? DEFAULT_ROOM;
+  const align = () => (typeof options.align === 'function' ? untracked(options.align) : options.align) ?? 'end';
   const menuStyle = signal<FixedMenuStyle | null>(null);
   const open = computed(() => menuStyle() !== null);
 
   const close = () => menuStyle.set(null);
   const setOpen = (next: boolean) => {
     const button = next ? elementOf(anchor) : null;
-    menuStyle.set(button ? fixedMenuPlacement(button, room, align) : null);
+    menuStyle.set(button ? fixedMenuPlacement(button, room(), align()) : null);
   };
 
   // The listeners exist only while the menu is open.

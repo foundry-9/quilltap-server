@@ -3,7 +3,7 @@ import { injectQuery } from '@tanstack/angular-query';
 
 import { apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
-import { DEFAULT_DYNAMIC_BACKGROUNDS_SETTINGS } from '@/lib/schemas/dynamic-backgrounds.types';
+import { DEFAULT_DYNAMIC_BACKGROUNDS_SETTINGS } from '@/lib/schemas/settings.types';
 import {
   RESIZE_DEBOUNCE_MS,
   currentOrientation,

@@ -23,15 +23,15 @@
 
 import { useCallback, useState, useSyncExternalStore } from 'react'
 import { CollapsibleCard } from '@/components/ui/CollapsibleCard'
+import { PROVIDERS_VIEW_STORAGE_KEY, type ProvidersView } from '@/lib/settings/provider-groups'
 import { hostedCardsOf } from '@/lib/settings/registry'
 import { PersonaBadge } from '@/components/settings/PersonaBadge'
 import { SETTINGS_CARD_COMPONENTS } from '@/components/settings/cards'
 import { ProvidersByProvider } from './providers-by-provider'
 import { ProfileEditorHost } from '@/components/profiles/ProfileEditorHost'
 
-export type ProvidersView = 'provider' | 'kind'
-
-export const PROVIDERS_VIEW_STORAGE_KEY = 'quilltap.settings.providersView'
+export { PROVIDERS_VIEW_STORAGE_KEY }
+export type { ProvidersView }
 
 const listeners = new Set<() => void>()
 

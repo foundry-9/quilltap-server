@@ -12,22 +12,15 @@
  */
 
 import { useMemo } from 'react'
-import DOMPurify from 'dompurify'
+import { sanitizeDocxHtml } from '@/lib/library/sanitize-docx'
+
+export { sanitizeDocxHtml } from '@/lib/library/sanitize-docx'
 
 interface FilePreviewDocxProps {
   /** The rendered HTML, unsanitised; null while loading. */
   html: string | null
   isLoading: boolean
   error: string | null
-}
-
-/** Sanitise mammoth's HTML for display: no scripts, no handlers, only safe link targets. */
-export function sanitizeDocxHtml(html: string): string {
-  return DOMPurify.sanitize(html, {
-    USE_PROFILES: { html: true },
-    FORBID_TAGS: ['style', 'form', 'input', 'button', 'iframe', 'object', 'embed'],
-    ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|#|data:image\/)/i,
-  })
 }
 
 export default function FilePreviewDocx({ html, isLoading, error }: Readonly<FilePreviewDocxProps>) {

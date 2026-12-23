@@ -129,6 +129,7 @@ describe("the rail's panels", () => {
         ['Show Autonomous Rooms', 'eye-off', false],
         ['Salon Images', 'eye', false],
       ]);
+      expect(words(element.querySelector('button .qt-tag-badge.qt-tag-badge-sm'))).toBe('Secrets');
       expect(element.querySelector('button')!.getAttribute('aria-pressed')).toBe('false');
 
       for (const row of element.querySelectorAll('button')) row.click();

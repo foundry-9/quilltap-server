@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 
 import { QuickHideState } from '../../data/quick-hide';
 import { Icon } from '../../ui/icon';
+import { TagBadge } from '../../ui/tag-badge';
 import { notPortedSentence } from '../../workspace/doors';
 
 function itemClass(active: boolean): string {
@@ -14,14 +15,12 @@ function itemClass(active: boolean): string {
  * (`components/dashboard/nav-user-menu-quick-hide.tsx`).
  *
  * What is hidden is `QuickHideState`, which lane L7 provides; until it does,
- * the panel says it is not ported, as the shell did. The tag's badge
- * (`components/tags/tag-badge.tsx`, lane L10) is a slot: the tag's name stands
- * there in plain text, so its button has a name.
+ * the panel says it is not ported, as the shell did.
  */
 @Component({
   selector: 'qt-nav-quick-hide-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Icon],
+  imports: [Icon, TagBadge],
   host: { class: 'contents' },
   template: `
     @if (!state) {
@@ -36,8 +35,7 @@ function itemClass(active: boolean): string {
             @for (tag of state.quickHideTags(); track tag.id) {
               @let hidden = state.hiddenTagIds().has(tag.id);
               <button type="button" (click)="state.toggleTag(tag.id)" [attr.aria-pressed]="hidden" [class]="itemClass(hidden)">
-                <!-- L10's slot: the tag's badge, small. -->
-                <span class="text-sm">{{ tag.name }}</span>
+                <qt-tag-badge [tag]="tag" size="sm" />
                 <qt-icon [name]="hidden ? 'eye-off' : 'eye'" class="w-4 h-4 flex-shrink-0" />
               </button>
             }

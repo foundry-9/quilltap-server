@@ -7,7 +7,7 @@
  * @module lib/ui/dynamic-background
  */
 
-import { DEFAULT_DYNAMIC_BACKGROUNDS_SETTINGS, type DynamicBackgroundsSettings } from '@/lib/schemas/dynamic-backgrounds.types'
+import { DEFAULT_DYNAMIC_BACKGROUNDS_SETTINGS, type DynamicBackgroundsSettings } from '@/lib/schemas/settings.types'
 
 export type DynamicBackgroundScope = 'home' | 'project' | 'character'
 export type Orientation = 'landscape' | 'portrait'

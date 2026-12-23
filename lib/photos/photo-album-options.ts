@@ -17,23 +17,9 @@ import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { getArchivedCharacterVaultMountPointIds } from '@/lib/mount-index/character-vault';
 import type { RepositoryContainer } from '@/lib/database/repositories';
 import { compareTitles } from '@/lib/utils/title-sort';
+import type { PhotoAlbumKind, PhotoAlbumOption } from './photo-album-options.types';
 
-export type PhotoAlbumKind = 'character' | 'project' | 'document-store' | 'general';
-
-export interface PhotoAlbumOption {
-  mountPointId: string;
-  /** Display label. Character albums use the character name; others use the mount-point name. */
-  name: string;
-  kind: PhotoAlbumKind;
-  /** Present for `kind: 'character'`. */
-  characterId?: string;
-  /** Present for `kind: 'character'` — the chat participant whose vault this is. */
-  participantId?: string;
-  /** Present for `kind: 'character'` — true when the participant is user-controlled. */
-  isUserCharacter?: boolean;
-  /** Exactly one option in the response is marked default. */
-  isDefault?: boolean;
-}
+export type { PhotoAlbumKind, PhotoAlbumOption } from './photo-album-options.types';
 
 const KIND_ORDER: Record<PhotoAlbumKind, number> = {
   character: 0,

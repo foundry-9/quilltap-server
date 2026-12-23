@@ -33,6 +33,7 @@ import { Icon } from '../../ui/icon';
 import { ProviderModelBadge } from '../../ui/provider-model-badge';
 import { Tooltip, TooltipContent } from '../../ui/tooltip';
 import { injectOpenNewChat } from '../../workspace/workspace-navigate';
+import { GroupMembershipBadge } from '../aurora/group-membership-badge';
 import { ProgressionRow } from './progression-row';
 
 /** The connection-profile fields the card's model line reads. */
@@ -55,15 +56,11 @@ let nextPopoverId = 0;
  * progressions and its placing are `lib/ui/home/character-card.ts`, shared
  * with React. Design of record:
  * `docs/developer/features/complete/portrait-card-groups-progressions.md`.
- *
- * The group badges themselves (`components/characters/GroupMembershipBadge.tsx`,
- * lane L10) are not ported yet; their place is marked in the template, and
- * `shownGroups` holds what they draw.
  */
 @Component({
   selector: 'qt-home-character',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Avatar, Icon, ProgressionRow, ProviderModelBadge, Tooltip, TooltipContent],
+  imports: [Avatar, GroupMembershipBadge, Icon, ProgressionRow, ProviderModelBadge, Tooltip, TooltipContent],
   host: {
     class: 'contents',
     '(mouseenter)': 'onMouseEnter()',
@@ -122,7 +119,9 @@ let nextPopoverId = 0;
           }
           @if (groups().length > 0) {
             <div class="qt-character-card-groups">
-              <!-- L10's slot: one membership badge for each of shownGroups(), linking to /aurora/groups/<id>. -->
+              @for (group of shownGroups(); track group.id) {
+                <qt-group-membership-badge [group]="group" [href]="'/aurora/groups/' + group.id" />
+              }
               @if (moreGroups().length > 0) {
                 <qt-tooltip>
                   <a
@@ -211,7 +210,6 @@ export class CharacterCard {
   });
 
   protected readonly groups = computed(() => this.character().groups ?? []);
-  /** The groups drawn as badges, for L10's slot. */
   protected readonly shownGroups = computed(() => this.groups().slice(0, MAX_GROUP_BADGES));
   protected readonly moreGroups = computed(() => this.groups().slice(MAX_GROUP_BADGES));
   protected readonly moreGroupsLabel = computed(() => {
