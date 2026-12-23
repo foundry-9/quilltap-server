@@ -30,13 +30,8 @@ import {
 } from '@/lib/pascal/custom-tool.types'
 import type { DraftInventoryGesture, WardrobeVantage } from '@/lib/pascal/tool-draft'
 import type { ResolvedInventoryItem } from '@/lib/schemas/inventory.types'
+import { INVENTORY_ACTIONS } from '@/lib/ui/custom-tools/effects'
 import { ReferenceRows } from './ReferenceRows'
-
-const INVENTORY_ACTIONS: ReadonlyArray<{ value: InventoryEffectAction; label: string; title: string }> = [
-  { value: 'equip', label: 'equip', title: 'The rolling character takes up these objects (or kits)' },
-  { value: 'unequip', label: 'unequip', title: 'The rolling character sets these objects down' },
-  { value: 'pick_up', label: 'pick up', title: 'Make an instance of each archetype in the rolling character’s vault' },
-]
 
 const NO_EQUIPPED: ReadonlySet<string> = new Set()
 

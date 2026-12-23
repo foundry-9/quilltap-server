@@ -19,36 +19,39 @@ import { ItemActionMenu, type MenuEntryLike } from '@/components/item-browser/It
 import { showPrompt } from '@/lib/alert'
 import { SegmentedRadioGroup } from '@/components/ui/SegmentedRadioGroup'
 import {
-  COMPARATOR_KEYS,
   CONTAINMENT_KEYS,
   MAX_MESSAGE_LENGTH,
   MAX_OUTCOMES,
   ORDERING_KEYS,
   PLACEHOLDER_PATTERN,
-  valueTypeOf,
   type ComparatorKey,
-  type OutcomeState,
-  type ValueType,
 } from '@/lib/pascal/custom-tool.types'
 import {
-  EQUALITY_COMPARATORS,
-  comparatorsForType,
-  conditionSlotKey,
-  groupsOf,
   issuesAt,
-  legalInventoryStateTest,
-  legalNumberTest,
   nextDraftId,
   reseatOperandForComparator,
-  subjectValueType,
   type ConditionOperand,
-  type ConditionSubject,
   type DraftCondition,
   type DraftIssue,
   type DraftOutcome,
   type LiteralOperand,
   type ToolDraft,
 } from '@/lib/pascal/tool-draft'
+import {
+  OUTCOME_STATE_OPTIONS,
+  blankLiteral,
+  conditionComparators,
+  describeConditionSlot,
+  eligibleOperandParams,
+  firstTestedKey,
+  isConditionKeyEdit,
+  newCondition,
+  sameConditionSlot,
+  subjectSelectValue,
+  subjectTypeUnknowable,
+  typeOfSubject,
+  withConditionSubject,
+} from '@/lib/ui/custom-tools/conditions'
 import { COMPARATOR_LABELS } from './comparator-labels'
 import { LiteralOperandField } from './LiteralOperandField'
 import { INVENTORY_STATE_VALUES } from '@/lib/pascal/inventory-subjects'
@@ -65,39 +68,6 @@ interface OutcomesSectionProps {
   /** Outcome id to flash after a bench roll lands on it. */
   flashOutcomeId?: string | null
   disabled?: boolean
-}
-
-const STATE_OPTIONS: Array<{ state: OutcomeState; label: string; badge: string }> = [
-  { state: 'success', label: 'success', badge: 'qt-badge qt-badge-success' },
-  { state: 'partial', label: 'partial', badge: 'qt-badge qt-badge-warning' },
-  { state: 'failure', label: 'failure', badge: 'qt-badge qt-badge-destructive' },
-  { state: 'info', label: 'info', badge: 'qt-badge qt-badge-info' },
-]
-
-/** Serialize a subject select value; `param:` and `metadata` carry extra state. */
-function subjectSelectValue(subject: ConditionSubject): string {
-  switch (subject.kind) {
-    case 'value':
-      return 'value'
-    case 'roll':
-      return 'roll'
-    case 'param':
-      return `param:${subject.name}`
-    case 'metadata':
-      return 'metadata'
-    case 'progress':
-      return 'progress'
-    case 'llm':
-      return 'llm'
-    case 'llm-ok':
-      return 'llm-ok'
-    case 'inventory':
-      return 'inventory'
-    case 'inventoryCount':
-      return 'inventoryCount'
-    case 'inventoryAggregate':
-      return 'inventoryAggregate'
-  }
 }
 
 export function OutcomesSection({
@@ -348,12 +318,12 @@ function OutcomeRow({
         <SegmentedRadioGroup
           ariaLabel="Outcome state"
           className="flex gap-1"
-          options={STATE_OPTIONS.map((option) => ({ value: option.state, label: option.label }))}
+          options={OUTCOME_STATE_OPTIONS.map((option) => ({ value: option.state, label: option.label }))}
           value={outcome.state}
           onSelect={(state) => onUpdate({ state })}
           disabled={disabled}
           optionClassName={(state, selected) =>
-            `${STATE_OPTIONS.find((o) => o.state === state)!.badge} ${selected ? '' : 'opacity-40'}`
+            `${OUTCOME_STATE_OPTIONS.find((o) => o.state === state)!.badge} ${selected ? '' : 'opacity-40'}`
           }
         />
       </div>
@@ -408,36 +378,12 @@ function ConditionList({ outcome, draft, conditionErrorIds, disabled, onUpdate }
   } = useLineSlotGuard(
     outcome.conditions,
     setConditions,
-    (a, b) => conditionSlotKey(a) === conditionSlotKey(b),
-    describeSlot,
+    sameConditionSlot,
+    describeConditionSlot,
     isConditionKeyEdit
   )
 
-  const addCondition = () => {
-    const base: DraftCondition = {
-      id: nextDraftId('new-cond'),
-      subject: { kind: 'value' },
-      comparator: 'gte',
-      operand: { kind: 'number', text: '' },
-    }
-    // Find a free slot on the last line so the fresh chip never lands on a duplicate.
-    const lines = groupsOf(outcome.conditions)
-    const taken = new Set((lines[lines.length - 1] ?? []).map(conditionSlotKey))
-    const comparators: ComparatorKey[] = ['gte', 'gt', 'lte', 'lt', 'eq', 'neq']
-    for (const subject of [{ kind: 'value' } as const, { kind: 'roll' } as const]) {
-      for (const comparator of comparators) {
-        if (!taken.has(conditionSlotKey({ subject, comparator }))) {
-          setConditions([...outcome.conditions, { ...base, subject, comparator }])
-          return
-        }
-      }
-    }
-    // Every value/roll slot is taken; fall back to a metadata chip.
-    setConditions([
-      ...outcome.conditions,
-      { ...base, subject: { kind: 'metadata', key: '' }, operand: { kind: 'number', text: '' } },
-    ])
-  }
+  const addCondition = () => setConditions([...outcome.conditions, newCondition(outcome.conditions)])
 
   const deleteCondition = (id: string) => {
     clearNotice()
@@ -478,43 +424,6 @@ function ConditionList({ outcome, draft, conditionErrorIds, disabled, onUpdate }
   )
 }
 
-/**
- * An edit that changes only a chip's typed key (metadata, progress or an
- * inventory reference) — let through the line-slot guard while it collides,
- * since a key is typed one character at a time (#266).
- */
-function isConditionKeyEdit(prev: DraftCondition, next: DraftCondition): boolean {
-  if (prev.comparator !== next.comparator || prev.subject.kind !== next.subject.kind) return false
-  if (!('key' in prev.subject) || !('key' in next.subject)) return false
-  return prev.subject.key !== next.subject.key
-}
-
-function describeSlot(condition: Pick<DraftCondition, 'subject' | 'comparator'>): string {
-  const label = COMPARATOR_LABELS[condition.comparator]
-  switch (condition.subject.kind) {
-    case 'value':
-      return `A line can test ${label} on the value only once.`
-    case 'roll':
-      return `A line can test ${label} on the raw roll only once.`
-    case 'param':
-      return `A line can test ${label} on "${condition.subject.name}" only once.`
-    case 'metadata':
-      return `A line can test ${label} on metadata "${condition.subject.key}" only once.`
-    case 'progress':
-      return `A line can test ${label} on progress "${condition.subject.key}" only once.`
-    case 'llm':
-      return `A line can test ${label} on the consult's answer only once.`
-    case 'llm-ok':
-      return 'A line can test whether the consult succeeded only once.'
-    case 'inventory':
-      return `A line can test ${label} on the state of "${condition.subject.key}" only once.`
-    case 'inventoryCount':
-      return `A line can test ${label} on the equipped count of "${condition.subject.key}" only once.`
-    case 'inventoryAggregate':
-      return `A line can test ${label} on the aggregate "${condition.subject.key}" only once.`
-  }
-}
-
 interface ConditionChipProps {
   condition: DraftCondition
   draft: ToolDraft
@@ -525,92 +434,16 @@ interface ConditionChipProps {
 }
 
 function ConditionChip({ condition, draft, hasError, disabled, onChange, onDelete }: Readonly<ConditionChipProps>) {
-  const paramByName = new Map(draft.parameters.map((p) => [p.name, p] as const))
   const subject = condition.subject
-
-  // null where the type is unknowable at authoring time — a metadata key's
-  // stored value, or whatever the consulted model chooses to answer.
-  const typeOfSubject = (s: ConditionSubject): ValueType | null => subjectValueType(s, paramByName)
-
-  const subjectType = typeOfSubject(subject)
-
-  // Metadata and the consult's answer offer every comparator — the stored type
-  // is unknowable at authoring time (§4.4.1). String subjects offer equality
-  // and containment; boolean subjects only = and ≠; numbers cannot contain.
-  // An aggregate offers everything: whether its key reads as a list or a
-  // number is the validator's to flag beside the chip, so typing the key never
-  // yanks the comparator out from under the author.
-  const comparators: readonly ComparatorKey[] =
-    subject.kind === 'inventory'
-      ? EQUALITY_COMPARATORS
-      : subject.kind === 'inventoryAggregate'
-        ? COMPARATOR_KEYS
-        : comparatorsForType(subjectType)
+  const subjectType = typeOfSubject(subject, draft.parameters)
+  const comparators = conditionComparators(subject, subjectType)
 
   const ordering = ORDERING_KEYS.has(condition.comparator)
   const containment = CONTAINMENT_KEYS.has(condition.comparator)
 
-  /** Parameters an operand reference may name, mirroring `validateComparator`. */
-  const eligibleOperandParams = draft.parameters
-    .filter((p) => {
-      if (!p.name) return false
-      // A substring must be text whatever the subject turns out to hold.
-      if (containment) return p.type === 'string'
-      if (
-        subject.kind === 'metadata' ||
-        subject.kind === 'progress' ||
-        subject.kind === 'llm' ||
-        (subject.kind === 'inventoryAggregate' && subjectType === null)
-      ) {
-        // With the subject's type unknown, no reference can be ruled
-        // incompatible — ordering still demands a number, though.
-        return !ordering || p.type === 'number' || p.type === 'integer'
-      }
-      const paramType = valueTypeOf(p.type)
-      if (ordering) return paramType === 'number'
-      return subjectType === null || paramType === subjectType
-    })
-    .map((p) => p.name)
+  const eligibleParams = eligibleOperandParams(condition, draft.parameters)
 
-  const handleSubjectChange = (value: string) => {
-    let nextSubject: ConditionSubject
-    if (value === 'value') nextSubject = { kind: 'value' }
-    else if (value === 'roll') nextSubject = { kind: 'roll' }
-    else if (value === 'metadata') nextSubject = { kind: 'metadata', key: subject.kind === 'metadata' ? subject.key : '' }
-    else if (value === 'progress') nextSubject = { kind: 'progress', key: subject.kind === 'progress' ? subject.key : '' }
-    else if (value === 'llm') nextSubject = { kind: 'llm' }
-    else if (value === 'llm-ok') nextSubject = { kind: 'llm-ok' }
-    else if (value === 'inventoryAggregate') {
-      nextSubject = { kind: 'inventoryAggregate', key: subject.kind === 'inventoryAggregate' ? subject.key : '' }
-    }
-    else if (value === 'inventory' || value === 'inventoryCount') {
-      const key = subject.kind === 'inventory' || subject.kind === 'inventoryCount' ? subject.key : ''
-      nextSubject = { kind: value, key }
-    }
-    else nextSubject = { kind: 'param', name: value.slice('param:'.length) }
-
-    // Re-legalize the comparator and operand for the new subject's type.
-    const nextType = typeOfSubject(nextSubject)
-    let nextComparator = condition.comparator
-    let nextOperand: ConditionOperand = condition.operand
-    if (nextSubject.kind === 'inventory') {
-      // A state is tested with = or ≠ against one of the four states.
-      ;({ comparator: nextComparator, operand: nextOperand } = legalInventoryStateTest(nextComparator, nextOperand))
-    } else if (nextType === 'number') {
-      ;({ comparator: nextComparator, operand: nextOperand } = legalNumberTest(nextComparator, nextOperand, {
-        comparator: 'eq',
-      }))
-    } else {
-      if ((nextType === 'string' || nextType === 'boolean') && ORDERING_KEYS.has(nextComparator)) nextComparator = 'eq'
-      if (nextType === 'boolean' && CONTAINMENT_KEYS.has(nextComparator)) nextComparator = 'eq'
-      if (nextType === 'boolean' && nextOperand.kind !== 'param') nextOperand = { kind: 'boolean', value: true }
-      else if (nextType === 'string' && nextOperand.kind === 'number') {
-        nextOperand = { kind: 'string', text: nextOperand.text }
-      }
-    }
-
-    onChange({ ...condition, subject: nextSubject, comparator: nextComparator, operand: nextOperand })
-  }
+  const handleSubjectChange = (value: string) => onChange(withConditionSubject(condition, value, draft.parameters))
 
   const handleComparatorChange = (comparator: ComparatorKey) =>
     onChange({ ...condition, comparator, operand: reseatOperandForComparator(condition.operand, comparator) })
@@ -718,7 +551,7 @@ function ConditionChip({ condition, draft, hasError, disabled, onChange, onDelet
       <OperandField
         condition={condition}
         subjectType={subjectType}
-        eligibleParams={eligibleOperandParams}
+        eligibleParams={eligibleParams}
         disabled={disabled}
         onChange={onChange}
       />
@@ -767,11 +600,7 @@ function OperandField({ condition, subjectType, eligibleParams, disabled, onChan
   const operand = condition.operand
   const ordering = ORDERING_KEYS.has(condition.comparator)
   const containment = CONTAINMENT_KEYS.has(condition.comparator)
-  const typeUnknowable =
-    condition.subject.kind === 'metadata' ||
-    condition.subject.kind === 'progress' ||
-    condition.subject.kind === 'llm' ||
-    (condition.subject.kind === 'inventoryAggregate' && subjectType === null)
+  const typeUnknowable = subjectTypeUnknowable(condition.subject, subjectType)
 
   const setOperand = (next: ConditionOperand) => onChange({ ...condition, operand: next })
 
@@ -827,13 +656,7 @@ function OperandField({ condition, subjectType, eligibleParams, disabled, onChan
         type="button"
         onClick={() =>
           operand.kind === 'param'
-            ? setOperand(
-                containment || subjectType === 'string'
-                  ? { kind: 'string', text: '' }
-                  : subjectType === 'boolean'
-                    ? { kind: 'boolean', value: true }
-                    : { kind: 'number', text: '' }
-              )
+            ? setOperand(blankLiteral(condition.comparator, subjectType))
             : setOperand({ kind: 'param', name: eligibleParams[0] ?? '' })
         }
         disabled={disabled || (operand.kind !== 'param' && eligibleParams.length === 0)}
@@ -884,28 +707,15 @@ function MessageEditor({ outcome, draft, disabled, onUpdate }: Readonly<MessageE
     })
   }
 
-  /**
-   * Suggest a key the author demonstrably cares about: the first `kind` key
-   * already tested in this tool's `when` objects (§4.4.2).
-   */
-  const testedKey = (kind: 'metadata' | 'progress'): string | undefined => {
-    for (const o of draft.outcomes) {
-      for (const condition of o.conditions) {
-        if (condition.subject.kind === kind && condition.subject.key.trim() !== '') return condition.subject.key
-      }
-    }
-    return undefined
-  }
-
   const insertMetadataKey = async () => {
-    const key = await showPrompt('Metadata key to render (any non-empty string):', testedKey('metadata') ?? '')
+    const key = await showPrompt('Metadata key to render (any non-empty string):', firstTestedKey(draft, 'metadata') ?? '')
     if (key && key.trim() !== '') insertAtCursor(`{{metadata.${key.trim()}}}`)
   }
 
   const insertProgressField = async () => {
     const key = await showPrompt(
       'Progress field to render, as "<progression id>.<field>":',
-      testedKey('progress') ?? 'cannon.percent'
+      firstTestedKey(draft, 'progress') ?? 'cannon.percent'
     )
     if (key && key.trim() !== '') insertAtCursor(`{{progress.${key.trim()}}}`)
   }

@@ -21,21 +21,24 @@
 
 import { Icon } from '@/components/ui/icon'
 import { SegmentedRadioGroup, segmentedButtonClass } from '@/components/ui/SegmentedRadioGroup'
-import { COMPARATOR_KEYS, CONTAINMENT_KEYS, ORDERING_KEYS, type ComparatorKey } from '@/lib/pascal/custom-tool.types'
+import { CONTAINMENT_KEYS, ORDERING_KEYS, type ComparatorKey } from '@/lib/pascal/custom-tool.types'
 import {
-  EQUALITY_COMPARATORS,
-  comparatorsForType,
-  gateConditionSlotKey,
   issuesAt,
-  legalInventoryStateTest,
-  legalNumberTest,
-  nextDraftId,
   reseatOperandForComparator,
   type DraftGateCondition,
   type DraftIssue,
   type GateMode,
   type ToolDraft,
 } from '@/lib/pascal/tool-draft'
+import {
+  GATE_MODE_OPTIONS,
+  describeGateSlot,
+  gateComparatorsFor,
+  isGateKeyEdit,
+  newGateCondition,
+  sameGateSlot,
+  withGateSubject,
+} from '@/lib/ui/custom-tools/conditions'
 import { COMPARATOR_LABELS } from './comparator-labels'
 import { LiteralOperandField } from './LiteralOperandField'
 import { INVENTORY_STATE_VALUES } from '@/lib/pascal/inventory-subjects'
@@ -49,47 +52,6 @@ interface GateSectionProps {
   issues: DraftIssue[]
   onChange: (next: ToolDraft) => void
   disabled?: boolean
-}
-
-const MODE_OPTIONS: Array<{ mode: GateMode; label: string; title: string }> = [
-  { mode: 'none', label: 'Anyone', title: 'Every character in the scene is offered this tool' },
-  {
-    mode: 'available',
-    label: 'Only show if…',
-    title: 'Offer it only to a character whose fact sheet passes every test below',
-  },
-  {
-    mode: 'withheld',
-    label: 'Do not show if…',
-    title: 'Withhold it from a character whose fact sheet passes every test below',
-  },
-]
-
-/**
- * What each subject may be asked: a state is = / ≠, a count is a number.
- * Everything else offers every comparator — a metadata key's stored type is
- * unknowable here, and whether an aggregate's key is a list or a number is
- * the validator's to flag, beside the chip.
- */
-function comparatorsFor(subject: DraftGateCondition['subject']): readonly ComparatorKey[] {
-  if (subject === 'inventory') return EQUALITY_COMPARATORS
-  if (subject === 'inventoryCount') return comparatorsForType('number')
-  return COMPARATOR_KEYS
-}
-
-/** The same chip on a new subject, its comparator and operand made legal there. */
-function withSubject(condition: DraftGateCondition, subject: DraftGateCondition['subject']): DraftGateCondition {
-  if (subject === 'inventory') {
-    return { ...condition, subject, ...legalInventoryStateTest(condition.comparator, condition.operand) }
-  }
-  if (subject === 'inventoryCount') {
-    return {
-      ...condition,
-      subject,
-      ...legalNumberTest(condition.comparator, condition.operand, { comparator: 'gte', text: '1' }),
-    }
-  }
-  return { ...condition, subject }
 }
 
 export function GateSection({ draft, issues, onChange, disabled = false }: Readonly<GateSectionProps>) {
@@ -115,10 +77,9 @@ export function GateSection({ draft, issues, onChange, disabled = false }: Reado
   } = useLineSlotGuard(
     draft.gateConditions,
     setConditions,
-    (a, b) => a.subject === b.subject && gateConditionSlotKey(a) === gateConditionSlotKey(b),
-    (next) => `A line of the gate can test “${next.key}” with ${COMPARATOR_LABELS[next.comparator]} only once.`,
-    // Typing a key passes through other keys on the way (#266).
-    (prev, next) => prev.subject === next.subject && prev.comparator === next.comparator && prev.key !== next.key
+    sameGateSlot,
+    describeGateSlot,
+    isGateKeyEdit
   )
 
   const setMode = (gateMode: GateMode) => {
@@ -131,16 +92,7 @@ export function GateSection({ draft, issues, onChange, disabled = false }: Reado
 
   const addCondition = () => {
     clearNotice()
-    setConditions([
-      ...draft.gateConditions,
-      {
-        id: nextDraftId('new-gate'),
-        subject: 'metadata',
-        key: '',
-        comparator: 'eq',
-        operand: { kind: 'boolean', value: true },
-      },
-    ])
+    setConditions([...draft.gateConditions, newGateCondition()])
   }
 
   const deleteCondition = (id: string) => {
@@ -161,7 +113,7 @@ export function GateSection({ draft, issues, onChange, disabled = false }: Reado
         <SegmentedRadioGroup
           ariaLabel="Availability"
           className="flex rounded overflow-hidden border qt-border-default"
-          options={MODE_OPTIONS.map((option) => ({ value: option.mode, label: option.label, title: option.title }))}
+          options={GATE_MODE_OPTIONS.map((option) => ({ value: option.mode, label: option.label, title: option.title }))}
           value={draft.gateMode}
           onSelect={setMode}
           disabled={disabled}
@@ -245,7 +197,7 @@ function GateChip({ condition, hasError, disabled, onChange, onDelete }: Readonl
     <div className={`flex items-center gap-1 flex-wrap rounded border px-2 py-1 ${hasError ? 'qt-input-error' : ''}`}>
       <select
         value={condition.subject}
-        onChange={(e) => onChange(withSubject(condition, e.target.value as DraftGateCondition['subject']))}
+        onChange={(e) => onChange(withGateSubject(condition, e.target.value as DraftGateCondition['subject']))}
         disabled={disabled}
         className="qt-select qt-select-sm w-28 shrink-0"
         aria-label="Gate subject"
@@ -297,7 +249,7 @@ function GateChip({ condition, hasError, disabled, onChange, onDelete }: Readonl
         className="qt-select qt-select-sm w-32 shrink-0"
         aria-label="Comparator"
       >
-        {comparatorsFor(condition.subject).map((key) => (
+        {gateComparatorsFor(condition.subject).map((key) => (
           <option key={key} value={key}>
             {COMPARATOR_LABELS[key]}
           </option>

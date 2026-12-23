@@ -124,6 +124,22 @@ test('a help character answers, and the conversation is kept, listed and deleted
   });
 });
 
+test('a long answer is read from its end, and so is the one after it', async ({ page, provider, instance }) => {
+  await readyModel(instance);
+  const long = (end: string) => `${Array.from({ length: 40 }, (_, line) => `Step ${line + 1}.`).join('\n\n')}\n\n${end}`;
+  answer(provider, long('That is the last step.'), long('And that is all of it.'));
+  await openHelp(page);
+  await helpTab(page, 'Ask').click();
+  await expect(helper(page, 'Lorian')).toBeVisible();
+  await ask(page, 'How is it done?');
+  // Once the box may be typed in again, the answer is the stored one, drawn afresh.
+  await expect(question(page)).toBeEditable();
+  await expect(said(page, 'That is the last step.')).toBeInViewport({ ratio: 1 });
+  await ask(page, 'And after that?');
+  await expect(question(page)).toBeEditable();
+  await expect(said(page, 'And that is all of it.')).toBeInViewport({ ratio: 1 });
+});
+
 test('a page a character points to is opened, once it is known which', async ({ page, instance }) => {
   await makeHelper(instance, 'Barnaby Quill');
   await pointTo(page, '/aurora/:id?section=prompts', [

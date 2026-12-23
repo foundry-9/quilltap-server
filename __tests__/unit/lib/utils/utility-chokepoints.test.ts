@@ -416,7 +416,6 @@ const BLOCKS: Block[] = [
     // The private try-parse blocks, moved when their file is touched (settled 7; §9, Phase 8).
     baseline: {
       'server/routes/v1/chats/[id]/actions/retry-image-uncensored.ts': 1,
-      'components/brahma-console/brahma-sql-tool-call.ts': 1,
       'components/custom-tools/ProvingBench.tsx': 1,
       'lib/brahma-console/context-remap.ts': 1,
       'lib/calliope/proposals.ts': 2,

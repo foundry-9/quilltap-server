@@ -14,14 +14,7 @@
 
 import type { ReactNode } from 'react'
 
-/** The derived fields a `progress` key may name, as the key boxes' titles list them. */
-export const PROGRESS_KEY_FIELDS =
-  'percent, complete, remainingMs, state, started, elapsedMs, startTime, endTime, name, elapsed, remaining, quantity, public, openEnded (an open-ended one has no percent, remainingMs, endTime or remaining)'
-
-/** A progress key box's title; `ending` says what a progression the character lacks does to the test. */
-export function progressKeyTitle(ending: string): string {
-  return `A progression of the invoking character, keyed "<id>.<field>" — ${PROGRESS_KEY_FIELDS}. A progression they do not carry ${ending}.`
-}
+export { PROGRESS_KEY_FIELDS, progressKeyTitle } from '@/lib/ui/custom-tools/conditions'
 
 interface SubjectKeyFieldProps {
   value: string
