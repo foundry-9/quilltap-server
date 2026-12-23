@@ -17,7 +17,6 @@
 import type { ConciergeProvenance, ConciergeState } from '@/lib/concierge/chat-override'
 import type { ConciergeModeReason } from '@/lib/schemas/chat.types'
 import type { ScriptoriumStatus } from '@/lib/scriptorium/status'
-import type { ConfirmOptions } from '@/lib/ui/confirm'
 import { truncateText } from '@/lib/utils/truncate-text'
 
 // ----------------------------------------------------------------------------
@@ -254,22 +253,12 @@ export function transformCharacterChatToCardData(chat: CharacterChatShape): Chat
 // ----------------------------------------------------------------------------
 
 /** The question before a chat is deleted. */
-export const DELETE_CHAT_CONFIRMATION: ConfirmOptions = {
-  body: 'Consign this chat to oblivion? Every message in it goes, and it cannot be undone.',
-  confirmLabel: 'Delete chat',
-  tone: 'danger',
-}
+export const DELETE_CHAT_CONFIRMATION =
+  'Consign this chat to oblivion? Every message in it goes, and it cannot be undone.'
 
 /** What the confirmation says, word for word, wherever the button is (#242). */
 export const REEXTRACT_MEMORIES_CONFIRMATION =
   'This will delete the memories extracted from this chat and re-extract them from the conversation. Hand-written entries, archived entries and consolidated digests are kept. Are you sure?'
-
-/** The question before a chat's memories are rebuilt. */
-export const REEXTRACT_MEMORIES_ASK: ConfirmOptions = {
-  body: REEXTRACT_MEMORIES_CONFIRMATION,
-  confirmLabel: 'Rebuild memories',
-  tone: 'danger',
-}
 
 /** What is said once the rebuild is queued. */
 export function reextractQueuedMessage(turnCount: number): string {

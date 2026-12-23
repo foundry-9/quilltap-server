@@ -3,7 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { notifyQueueChange } from '@/lib/background-jobs/queue-status';
 import { getErrorMessage } from '@/lib/error-utils';
 import { ApiFetchError, apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
-import { DELETE_CHAT_CONFIRMATION, REEXTRACT_MEMORIES_ASK, reextractQueuedMessage } from '@/lib/ui/chat-card';
+import { DELETE_CHAT_CONFIRMATION, REEXTRACT_MEMORIES_CONFIRMATION, reextractQueuedMessage } from '@/lib/ui/chat-card';
 
 import { DialogService } from './dialog.service';
 import { ToastService } from './toast.service';
@@ -23,7 +23,12 @@ export class ChatActions {
 
   /** Confirm, then delete the chat for good. Resolves whether it is gone. */
   async deleteChat(chatId: string): Promise<boolean> {
-    if (!(await this.dialogs.confirm(DELETE_CHAT_CONFIRMATION))) return false;
+    const confirmed = await this.dialogs.confirm({
+      body: DELETE_CHAT_CONFIRMATION,
+      confirmLabel: 'Delete chat',
+      tone: 'danger',
+    });
+    if (!confirmed) return false;
     try {
       await apiFetch(`/api/v1/chats/${chatId}`, { method: 'DELETE' });
       return true;
@@ -43,7 +48,12 @@ export class ChatActions {
    * the rebuild was queued.
    */
   async reextractMemories(chatId: string): Promise<boolean> {
-    if (!(await this.dialogs.confirm(REEXTRACT_MEMORIES_ASK))) return false;
+    const confirmed = await this.dialogs.confirm({
+      body: REEXTRACT_MEMORIES_CONFIRMATION,
+      confirmLabel: 'Rebuild memories',
+      tone: 'danger',
+    });
+    if (!confirmed) return false;
     try {
       const data = await apiFetch<{ turnCount: number }>(`/api/v1/chats/${chatId}?action=reextract-memories`, {
         method: 'POST',

@@ -10,7 +10,6 @@ import { notifyQueueChange } from '@/components/layout/queue-status-badges'
 import { getErrorMessage } from '@/lib/error-utils'
 import {
   DELETE_CHAT_CONFIRMATION,
-  REEXTRACT_MEMORIES_ASK,
   REEXTRACT_MEMORIES_CONFIRMATION,
   reextractQueuedMessage,
 } from '@/lib/ui/chat-card'
@@ -33,7 +32,11 @@ export { REEXTRACT_MEMORIES_CONFIRMATION }
  * refresh (query invalidation, local state update, etc.).
  */
 export async function confirmAndDeleteChat(chatId: string): Promise<boolean> {
-  const confirmed = await showConfirmation(DELETE_CHAT_CONFIRMATION)
+  const confirmed = await showConfirmation({
+    body: DELETE_CHAT_CONFIRMATION,
+    confirmLabel: 'Delete chat',
+    tone: 'danger',
+  })
   if (!confirmed) return false
   try {
     const res = await fetch(`/api/v1/chats/${chatId}`, { method: 'DELETE' })
@@ -58,7 +61,11 @@ export async function confirmAndDeleteChat(chatId: string): Promise<boolean> {
  * own. Returns whether the rebuild was queued.
  */
 export async function confirmAndReextractChatMemories(chatId: string): Promise<boolean> {
-  const confirmed = await showConfirmation(REEXTRACT_MEMORIES_ASK)
+  const confirmed = await showConfirmation({
+    body: REEXTRACT_MEMORIES_CONFIRMATION,
+    confirmLabel: 'Rebuild memories',
+    tone: 'danger',
+  })
   if (!confirmed) return false
   try {
     const data = await apiFetch<{ turnCount: number }>(

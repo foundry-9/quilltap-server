@@ -155,9 +155,7 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
         More options
       </button>
       @if (!moreOptionsOpen() && foldedInUse().length > 0) {
-        <p data-testid="new-chat-more-options-in-use" class="mt-1 qt-text-xs qt-text-muted">
-          Set inside: {{ foldedInUse().join(', ') }}
-        </p>
+        <p data-testid="new-chat-more-options-in-use" class="mt-1 qt-text-xs qt-text-muted">Set inside: {{ foldedInUse().join(', ') }}</p>
       }
     </div>
 
