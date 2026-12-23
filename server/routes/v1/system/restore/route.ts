@@ -21,6 +21,7 @@ import { badRequest, serverError, type ApiResponse } from '@/lib/api/responses';
 import { RestorePreviewSchema, RestoreSchema } from '@/lib/api/contract/schemas/system';
 import { API } from '@/lib/api/contract';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { runStoppable } from '@/lib/process/stoppable-runs';
 
 // --- Pending upload tracking ---
 
@@ -197,10 +198,10 @@ async function handleRestore(req: Request): Promise<ApiResponse> {
       keepArchivedCharacterBundles,
     });
 
-    const summary = await restore(upload.path, {
+    const summary = await runStoppable('restore', () => restore(upload.path, {
       mode,
       keepArchivedCharacterBundles,
-    });
+    }), { mustFinish: 'a backup is being restored' });
 
     logger.info('[System Restore v1] Restore completed', {
       uploadId,

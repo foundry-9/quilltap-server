@@ -5,8 +5,10 @@
 import {
   allowRunsAfterUnlock,
   currentRunStopSignal,
+  holdRunsForLock,
   isCurrentRunStopped,
   openStoppable,
+  runDetached,
   runStoppable,
   RunStoppedError,
   stopRunsForLock,
@@ -40,13 +42,16 @@ describe('stopRunsForLock', () => {
   it('shuts the stream of a run that does not end in time, and no other', async () => {
     const stuck = jest.fn()
     const prompt = jest.fn()
-    void runStoppable('stuck', never, { close: stuck })
+    let unstick!: () => void
+    const stuckRun = runStoppable('stuck', () => new Promise<void>((resolve) => { unstick = resolve }), { close: stuck })
     void runStoppable('prompt', () => untilRunStopped(never), { close: prompt }).catch(() => undefined)
 
     await stopRunsForLock(20)
 
     expect(stuck).toHaveBeenCalledTimes(1)
     expect(prompt).not.toHaveBeenCalled()
+    unstick()
+    await stuckRun
   })
 
   it('lets nothing begin until the unlock', async () => {
@@ -90,6 +95,64 @@ describe('untilRunStopped', () => {
     expect(currentRunStopSignal()).toBeUndefined()
     await stopRunsForLock()
     await expect(untilRunStopped(async () => 'answer')).resolves.toBe('answer')
+  })
+})
+
+describe('a run that must finish', () => {
+  it('refuses the hold, naming itself, and changes nothing', async () => {
+    let finish!: () => void
+    const backup = runStoppable('backup', () => new Promise<void>((resolve) => { finish = resolve }), { mustFinish: 'a backup is being made' })
+    const hold = holdRunsForLock()
+    expect(hold).toMatchObject({ ok: false, reason: 'a backup is being made' })
+    await expect(runStoppable('other', async () => 'ran')).resolves.toBe('ran')
+
+    finish()
+    await backup
+    if (!hold.ok) await hold.released
+    expect(holdRunsForLock()).toEqual({ ok: true })
+    await expect(runStoppable('late', async () => 'ran', { mustFinish: 'late' })).rejects.toBeInstanceOf(RunStoppedError)
+  })
+
+  it('may give that up', async () => {
+    const run = openStoppable('export', { mustFinish: 'an export is being written' })
+    const hold = holdRunsForLock()
+    run.letGo()
+    if (!hold.ok) await hold.released
+    expect(holdRunsForLock()).toEqual({ ok: true })
+    run.end()
+  })
+})
+
+describe('runDetached', () => {
+  it('is stopped and waited for after the run that started it has ended', async () => {
+    const order: string[] = []
+    await runStoppable('turn', async () => {
+      runDetached('fold', async () => {
+        await untilRunStopped(never).catch(() => order.push('model abandoned'))
+        await new Promise((resolve) => setImmediate(resolve))
+        order.push('written')
+      })
+    })
+    await stopRunsForLock()
+    expect(order).toEqual(['model abandoned', 'written'])
+  })
+
+  it('left behind by a run the lock is ending, may write but asks no model', async () => {
+    const model = jest.fn(async () => 'answer')
+    const written = jest.fn()
+    void runStoppable('turn', async (signal) => {
+      await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve()))
+      runDetached('after', async () => {
+        await untilRunStopped(model).catch(() => undefined)
+        written()
+      })
+    })
+    await stopRunsForLock()
+    expect(model).not.toHaveBeenCalled()
+    expect(written).toHaveBeenCalledTimes(1)
+
+    runDetached('once locked', async () => { written() })
+    expect(written).toHaveBeenCalledTimes(1)
   })
 })
 

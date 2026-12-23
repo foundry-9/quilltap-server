@@ -23,6 +23,7 @@ import {
   CompressibleMessage,
 } from '@/lib/chat/context/compression'
 import { getErrorMessage, toError } from '@/lib/error-utils'
+import { runStoppable } from '@/lib/process/stoppable-runs'
 
 /**
  * Build cache key — per-participant in multi-char chats, per-chat in single-char
@@ -361,7 +362,7 @@ export function triggerAsyncCompression(options: AsyncCompressionOptions): void 
         savings: result.compressionDetails?.totalSavings,
       })
 
-      // Persist to database (fire and forget)
+      // Persist to database; a failure does not fail the compression
       if (result.compressionApplied) {
         const persistedEntry: PersistedCompressionCache = {
           result,
@@ -369,7 +370,7 @@ export function triggerAsyncCompression(options: AsyncCompressionOptions): void 
           createdAt: Date.now(),
           systemPromptHash,
         }
-        persistToDatabase(chatId, participantId, persistedEntry).catch(() => {
+        await persistToDatabase(chatId, participantId, persistedEntry).catch(() => {
           // Already logged in persistToDatabase
         })
       }
@@ -399,7 +400,13 @@ export function triggerAsyncCompression(options: AsyncCompressionOptions): void 
     }
   }
 
-  const compressionPromise = runCompression()
+  // A run of its own, so a lock stops its model call and waits for its write.
+  // One refused by a lock reads as any other pass that did not apply.
+  const compressionPromise = runStoppable('chat-compression', runCompression)
+    .catch((error: unknown): ContextCompressionResult => {
+      compressionCache.delete(key)
+      return { compressionApplied: false, warnings: [`Compression failed: ${getErrorMessage(error)}`] }
+    })
 
   // Store the cache entry with the promise
   compressionCache.set(key, {

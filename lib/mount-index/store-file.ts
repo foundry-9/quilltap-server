@@ -49,6 +49,7 @@ import { guardStoreWrite } from './store-write-guard';
 import { isJobChild } from '@/lib/process/runtime';
 import { processSingleton } from '@/lib/utils/process-singleton';
 import { getErrorMessage } from '@/lib/error-utils';
+import { runDetached } from '@/lib/process/stoppable-runs';
 
 const logger = createServiceLogger('MountIndex:StoreFile');
 
@@ -473,7 +474,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
   emitDocumentWritten({ mountPointId: mp.id, relativePath: finalPath });
 
   if (enqueueEmbedding && hasExtractedText) {
-    reindexSingleFile(mp.id, finalPath, '')
+    runDetached('document-reindex', () => reindexSingleFile(mp.id, finalPath, '')
       .then(() => Promise.all([
         enqueueEmbeddingJobsForMountPoint(mp.id),
         repos.docMountPoints.refreshStats(mp.id),
@@ -484,7 +485,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
           relativePath: finalPath,
           error: getErrorMessage(err),
         });
-      });
+      }));
   } else {
     repos.docMountPoints.refreshStats(mp.id).catch(() => { /* best-effort */ });
   }

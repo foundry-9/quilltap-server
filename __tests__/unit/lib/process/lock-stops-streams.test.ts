@@ -11,7 +11,7 @@ import { openNarrationStream } from '@/lib/chat/opening/narrator-frames'
 import { createNdjsonStream } from '@/lib/export/ndjson-writer'
 import { createLLMProvider } from '@/lib/llm'
 import { withOutputCeiling } from '@/lib/llm/output-ceiling'
-import { allowRunsAfterUnlock, runStoppable, RunStoppedError, stopRunsForLock, untilRunStopped } from '@/lib/process/stoppable-runs'
+import { allowRunsAfterUnlock, holdRunsForLock, runStoppable, RunStoppedError, stopRunsForLock, untilRunStopped } from '@/lib/process/stoppable-runs'
 import { publishOperationProgress } from '@/lib/progress/operation-progress'
 import { operationProgressSseResponse } from '@/lib/progress/operation-progress-sse'
 import { getRepositories } from '@/lib/repositories/factory'
@@ -60,11 +60,18 @@ describe('a Salon stream', () => {
     { id: 'u', type: 'CHARACTER', characterId: 'c3', status: 'active', controlledBy: 'user', displayOrder: 2 },
   ]
 
-  it('is stopped as the operator\'s Stop stops it: the turn keeps what streamed, and the room is paused', async () => {
+  it.each([
+    ['is stopped as the operator\'s Stop stops it: the turn keeps what streamed, and the room is paused', 'done', 1],
+    ['does not pause a chat still opening, whose opening is resumed', 'pending', 0],
+  ])('%s', async (_name, openingState, pauses) => {
     quietProvider()
     const update = jest.fn(async () => undefined)
     jest.mocked(getRepositories).mockReturnValue({
-      chats: { findById: async () => ({ id: 'chat-1', chatType: 'salon', participants: two }), update },
+      chats: {
+        findById: async () => ({ id: 'chat-1', chatType: 'salon', participants: two }),
+        getOpeningState: async () => ({ state: openingState, phase: null, plan: null }),
+        update,
+      },
     } as never)
     const read = readAll(openTurnStream('chat-1', async (controller, encoder) => {
       let kept = ''
@@ -74,7 +81,7 @@ describe('a Salon stream', () => {
     await tick()
     await stopRunsForLock()
 
-    expect(update).toHaveBeenCalledWith('chat-1', { isPaused: true })
+    expect(update.mock.calls).toEqual(pauses ? [['chat-1', { isPaused: true }]] : [])
     expect(await read).toBe('kept:The lamp stopped:true')
   })
 
@@ -157,8 +164,29 @@ it('a progress relay ends as an error, and relays nothing after it', async () =>
   expect(text).not.toContain('too late')
 })
 
-it('an export fails rather than close short, which would look like a whole one', async () => {
-  const stream = createNdjsonStream({ type: 'characters', scope: 'selected', selectedIds: [] } as never)
-  await stopRunsForLock(200)
-  await expect(readAll(stream)).rejects.toThrow('Quilltap was locked')
+describe('an export', () => {
+  const open = () => createNdjsonStream({ type: 'characters', scope: 'selected', selectedIds: [] } as never)
+
+  it('holds a lock off while it is being read, and lets go when it is done', async () => {
+    const stream = open()
+    const hold = holdRunsForLock()
+    expect(hold).toMatchObject({ ok: false, reason: 'an export is being written' })
+    await stream.cancel()
+    if (!hold.ok) await hold.released
+    expect(holdRunsForLock()).toEqual({ ok: true })
+  })
+
+  it('whose reader has stopped reading no longer does, and then fails rather than close short', async () => {
+    jest.useFakeTimers()
+    let stream: ReadableStream<Uint8Array>
+    try {
+      stream = open()
+      await jest.advanceTimersByTimeAsync(60_000)
+      expect(holdRunsForLock()).toEqual({ ok: true })
+    } finally {
+      jest.useRealTimers()
+    }
+    await stopRunsForLock(200)
+    await expect(readAll(stream)).rejects.toThrow('Quilltap was locked')
+  })
 })

@@ -11,6 +11,7 @@ import { logger } from '@/lib/logger';
 import { randomUUID } from 'crypto';
 import { serverError } from '@/lib/api/responses';
 import { toError } from '@/lib/error-utils';
+import { runStoppable } from '@/lib/process/stoppable-runs';
 
 /**
  * POST /api/v1/system/backup - Create a new backup
@@ -30,7 +31,11 @@ export const POST = createContextHandler(async (req, { user }) => {
     });
 
     // Create the backup (returns path to zip on disk)
-    const { zipPath, manifest } = await createBackup(user.id, { compact });
+    const { zipPath, manifest } = await runStoppable(
+      'backup',
+      () => createBackup(user.id, { compact }),
+      { mustFinish: 'a backup is being made' },
+    );
 
     // Store zip path temporarily for download
     const backupId = randomUUID();

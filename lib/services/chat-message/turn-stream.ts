@@ -78,14 +78,20 @@ export function openTurnStream(
 
 /**
  * A stream the lock stopped leaves its room paused, as the operator's Stop
- * does before it aborts one.
+ * does before it aborts one. A chat still opening is not paused: the next open
+ * resumes its opening, greeting included.
  */
 async function pauseIfLocked(chatId: string): Promise<void> {
   if (!isCurrentRunStopped()) return
   try {
     const repos = getRepositories()
     const chat = await repos.chats.findById(chatId)
-    if (chat) await pauseForStop(repos, chat)
+    if (!chat) return
+    if ((await repos.chats.getOpeningState(chatId)).state !== 'done') {
+      logger.debug('[TurnStream] A lock fell on a chat still opening; its room is not paused', { chatId })
+      return
+    }
+    await pauseForStop(repos, chat)
   } catch (error) {
     logger.warn('[TurnStream] Could not pause the room of a stream the lock stopped', {
       chatId,

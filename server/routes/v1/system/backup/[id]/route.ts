@@ -15,6 +15,7 @@ import { logger } from '@/lib/logger';
 import { buildContentDisposition } from '@/lib/api/content-disposition';
 import { notFound, serverError } from '@/lib/api/responses';
 import { toError } from '@/lib/error-utils';
+import { openStoppable, RunStoppedError } from '@/lib/process/stoppable-runs';
 
 /**
  * GET /api/v1/system/backup/[id] - Download a backup
@@ -57,10 +58,11 @@ export const GET = createContextParamsHandler<{ id: string }>(
 
       // Create a Node.js ReadStream and convert to Web ReadableStream
       const nodeStream = fs.createReadStream(zipPath);
-      const webStream = Readable.toWeb(nodeStream) as ReadableStream;
+      let run: { end: () => void } | null = null;
 
       // Schedule cleanup of the temp zip file after the stream is consumed
       nodeStream.on('close', () => {
+        run?.end();
         fs.unlink(zipPath, (err) => {
           if (err) {
             logger.warn('[System Backup v1] Failed to clean up backup zip after download', {
@@ -75,6 +77,21 @@ export const GET = createContextParamsHandler<{ id: string }>(
           });
         });
       });
+
+      // The archive is not encrypted by the database key: a lock breaks the
+      // download off, as an error, so a short file is never taken for whole.
+      try {
+        run = openStoppable('backup-download', {
+          onStop: () => {
+            logger.info('[System Backup v1] Backup download stopped by a lock', { backupId: id });
+            nodeStream.destroy(new RunStoppedError());
+          },
+        });
+      } catch (error) {
+        nodeStream.destroy();
+        throw error;
+      }
+      const webStream = Readable.toWeb(nodeStream) as ReadableStream;
 
       return new Response(webStream, {
         status: 200,

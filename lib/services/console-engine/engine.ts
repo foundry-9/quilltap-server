@@ -58,7 +58,7 @@ import type { ConsolePersona, ConsoleRepos, ConsoleTurnPlanBase } from './person
 import { profileAllowsTools } from './tool-profile'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { getErrorMessage } from '@/lib/error-utils'
-import { currentRunStopSignal, isCurrentRunStopped, RunStoppedError, runStoppable } from '@/lib/process/stoppable-runs'
+import { currentRunStopSignal, isCurrentRunStopped, runDetached, RunStoppedError, runStoppable } from '@/lib/process/stoppable-runs'
 
 const logger = createServiceLogger('ConsoleEngine')
 
@@ -209,7 +209,9 @@ export async function runConsoleTurn<Plan extends ConsoleTurnPlanBase>(
         // Fire async background tasks — context-summary check (for auto-titling
         // of the past-chats list) and cost tracking. NEVER memory extraction:
         // a console forms no persistent memories.
-        if (!isCurrentRunStopped()) triggerAsyncTasks(repos, chatId, userId, connectionProfile)
+        if (!isCurrentRunStopped()) {
+          runDetached('console-after-turn', () => triggerAsyncTasks(repos, chatId, userId, connectionProfile))
+        }
 
         safeClose(controller)
       }

@@ -28,6 +28,7 @@ import { findAutonomousTurnAnchorMessageId, findTurnOpenerMessageId } from './tu
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { ConnectionProfile, MessageEvent, CheapLLMSettings } from '@/lib/schemas/types'
 import { getInstanceSettings } from '@/lib/instance-settings'
+import { runDetached } from '@/lib/process/stoppable-runs'
 
 const logger = createServiceLogger('MemoryTriggerService')
 
@@ -113,15 +114,15 @@ export async function triggerContextSummaryCheck(
 
     const availableProfiles = await repos.connections.findAll()
 
-    checkAndGenerateSummaryIfNeeded(
+    runDetached('summary-check', () => checkAndGenerateSummaryIfNeeded(
       options.chatId,
       options.provider,
       options.modelName,
       options.userId,
       options.connectionProfile,
-      options.chatSettings.cheapLLMSettings,
+      options.chatSettings.cheapLLMSettings!,
       availableProfiles
-    )
+    ))
   } catch (error) {
     logger.error('Failed to trigger context summary check', {}, error as Error)
   }

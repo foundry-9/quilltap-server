@@ -13,6 +13,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { DocumentConflictError } from './errors';
 import { pathTaken } from './read';
 import { guardDocumentWrite, type DocumentWriteOptions } from './store-guard';
+import { runDetached } from '@/lib/process/stoppable-runs';
 
 /**
  * The mtime precondition failure as minted by the three store writers
@@ -84,25 +85,25 @@ export function afterDocumentWrite(resolved: ResolvedPath): void {
     relativePath: resolved.relativePath,
     rechunk: !writerChunks,
   });
-  const rechunk = writerChunks
-    ? Promise.resolve()
-    : reindexSingleFile(mountPointId, resolved.relativePath, resolved.absolutePath)
-      .then(async () => {
+  runDetached('document-reindex', async () => {
+    try {
+      if (!writerChunks) {
+        await reindexSingleFile(mountPointId, resolved.relativePath, resolved.absolutePath);
         const { reindexLinkGroupSiblings } = await import('@/lib/mount-index/link-groups');
         await reindexLinkGroupSiblings(mountPointId, resolved.relativePath);
-      });
-  rechunk
-    .then(() => Promise.all([
-      enqueueEmbeddingJobsForMountPoint(mountPointId),
-      getRepositories().docMountPoints.refreshStats(mountPointId),
-    ]))
-    .catch(err => {
+      }
+      await Promise.all([
+        enqueueEmbeddingJobsForMountPoint(mountPointId),
+        getRepositories().docMountPoints.refreshStats(mountPointId),
+      ]);
+    } catch (err) {
       logger.warn('Background re-index, embedding, or stats refresh failed after a document write', {
         mountPointId,
         path: resolved.relativePath,
         error: getErrorMessage(err),
       });
-    });
+    }
+  });
 }
 
 /**

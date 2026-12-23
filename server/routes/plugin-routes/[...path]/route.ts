@@ -19,7 +19,7 @@
  * routes are not `/api/v1/` actions.
  */
 
-import { checkServerReadiness } from '@/lib/api/middleware';
+import { checkServerReadiness, runGatedRequest } from '@/lib/api/middleware';
 import { categoryErrorResponse, type ApiResponse } from '@/lib/api/responses';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { logger } from '@/lib/logger';
@@ -211,7 +211,9 @@ async function handleRequest(
     }
 
     // Invoke the handler
-    const response = await invokeHandler(handler, request, routeMatch, method, apiPath, pathSegments, routeUserId(routeMatch));
+    // Past the gate, it is a run the lock can stop, as any `/api/v1/` request is.
+    const response = await runGatedRequest(`${method} ${apiPath}`, () =>
+      invokeHandler(handler, request, routeMatch, method, apiPath, pathSegments, routeUserId(routeMatch)));
 
     const duration = Date.now() - startTime;
     logger.info('Plugin route request completed', {

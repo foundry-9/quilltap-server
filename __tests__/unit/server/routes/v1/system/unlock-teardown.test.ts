@@ -283,6 +283,43 @@ describe('bug 64 — unlock route teardown wiring', () => {
       await expect(runStoppable('after', async () => 'ran')).resolves.toBe('ran');
     });
 
+    describe('while something must finish', () => {
+      const openRestore = () => {
+        let finish!: () => void;
+        const run = runStoppable('restore', () => new Promise<void>(resolve => { finish = resolve; }), { mustFinish: 'a backup is being restored' });
+        return { run, finish: () => finish() };
+      };
+
+      it('refuses a lock asked for by hand with a sentence, and leaves everything running', async () => {
+        const { run, finish } = openRestore();
+        const res = await POST(postRequest('lock'));
+        expect(res.status).toBe(409);
+        expect(await res.json()).toEqual({
+          error: 'Quilltap cannot lock yet because a backup is being restored. Try again when it has finished.',
+          code: 'LOCK_MUST_WAIT',
+        });
+        expect(ptyManager.suspend).not.toHaveBeenCalled();
+        expect(suspendDatabase).not.toHaveBeenCalled();
+        expect(lockDbKey).not.toHaveBeenCalled();
+        finish();
+        await run;
+      });
+
+      it('has an auto-lock wait, holding nothing up, and lock the moment it ends', async () => {
+        const { run, finish } = openRestore();
+        const locking = POST(postRequest('lock', { auto: true }));
+        await new Promise(resolve => setImmediate(resolve));
+        expect(ptyManager.suspend).not.toHaveBeenCalled();
+        // The turn is free: a lock by hand is answered at once.
+        expect((await POST(postRequest('lock'))).status).toBe(409);
+
+        finish();
+        await run;
+        expect((await locking).status).toBe(200);
+        expect(lockDbKey).toHaveBeenCalledTimes(1);
+      });
+    });
+
     it('still locks when the terminals could not be ended cleanly', async () => {
       jest.mocked(ptyManager.suspend).mockRejectedValueOnce(new Error('no'));
 
@@ -402,6 +439,43 @@ describe('bug 64 — unlock route teardown wiring', () => {
       const order = (fn: unknown) => jest.mocked(fn as jest.Mock).mock.invocationCallOrder[0];
       expect(order(lockDbKey)).toBeLessThan(order(unlockDbKey));
       expect(order(lockDbKey)).toBeLessThan(order(resumeProcessor));
+    });
+
+    it('has a lock asked for mid-unlock wait its turn, so it ends with its holds in force', async () => {
+      // `unlockDbKey` resolves the key before the databases are back, so a
+      // second tab's lock could begin there and lose its holds to this unlock.
+      let reopened!: () => void;
+      jest.mocked(resumeDatabase).mockReturnValue(new Promise(resolve => { reopened = () => resolve({} as never); }) as never);
+
+      const unlocking = POST(postRequest('unlock', { passphrase: 'hunter2hunter2' }));
+      await new Promise(resolve => setImmediate(resolve));
+      const locking = POST(postRequest('lock', { auto: true }));
+      await new Promise(resolve => setImmediate(resolve));
+      expect(ptyManager.suspend).not.toHaveBeenCalled();
+
+      reopened();
+      expect((await unlocking).status).toBe(200);
+      expect((await locking).status).toBe(200);
+      const order = (fn: unknown) => jest.mocked(fn as jest.Mock).mock.invocationCallOrder[0];
+      expect(order(ptyManager.resume)).toBeLessThan(order(ptyManager.suspend));
+      expect(order(resumeProcessor)).toBeLessThan(order(suspendProcessor));
+      await expect(runStoppable('late', async () => 'ran')).rejects.toThrow('locked');
+    });
+
+    it('holds a lock off while the deferred start-up runs', async () => {
+      jest.mocked(startupState.getPhase).mockReturnValue('locked' as never);
+      jest.mocked(resumeDatabase).mockResolvedValue(null as never);
+      let started!: () => void;
+      jest.mocked(runServerStartup).mockReturnValueOnce(new Promise(resolve => { started = () => resolve({} as never); }));
+      expect((await POST(postRequest('unlock', { passphrase: 'hunter2hunter2' }))).status).toBe(200);
+
+      const refused = await POST(postRequest('lock'));
+      expect(refused.status).toBe(409);
+      expect((await refused.json()).error).toContain('Quilltap is still starting up');
+      while (!started) await new Promise(resolve => setImmediate(resolve));
+      started();
+      await new Promise(resolve => setImmediate(resolve));
+      expect((await POST(postRequest('lock'))).status).toBe(200);
     });
 
     it('keeps the job processor and the terminals held when the databases could not be reopened', async () => {

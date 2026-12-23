@@ -44,6 +44,7 @@ import { API } from '@/lib/api/contract';
 import { resolveExternalTurnSchema } from '@/lib/api/contract/schemas/chats';
 import { getInstanceSettings } from '@/lib/instance-settings';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { runDetached } from '@/lib/process/stoppable-runs';
 
 /**
  * Handle overriding danger flags on a message
@@ -194,26 +195,26 @@ async function handleResolveExternalTurn(
     // enqueues on (chat, opener, anchor), so a multi-character Courier chain
     // still extracts each turn once.
     if (connectionProfile) {
-      void triggerTurnMemoryExtraction(repos, {
+      runDetached('after-courier-reply', () => triggerTurnMemoryExtraction(repos, {
         chatId: id,
         userId: user.id,
         connectionProfile,
         chatSettings: memoryChatSettings,
-      });
-      void triggerChatDangerClassification(repos, {
+      }));
+      runDetached('after-courier-reply', () => triggerChatDangerClassification(repos, {
         chatId: id,
         userId: user.id,
         connectionProfile,
         chatSettings: memoryChatSettings,
-      });
-      void triggerContextSummaryCheck(repos, {
+      }));
+      runDetached('after-courier-reply', () => triggerContextSummaryCheck(repos, {
         chatId: id,
         provider: connectionProfile.provider,
         modelName: connectionProfile.modelName,
         userId: user.id,
         connectionProfile,
         chatSettings: memoryChatSettings,
-      });
+      }));
     }
 
     logger.info('[Courier] External turn resolved', {

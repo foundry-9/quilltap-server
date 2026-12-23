@@ -19,6 +19,7 @@ import {
 import { peekFormat, readNdjsonLines, collectLegacyJson } from '@/lib/import/ndjson-reader';
 import { assembleExportFromStream } from '@/lib/import/quilltap-import-stream';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { runStoppable } from '@/lib/process/stoppable-runs';
 
 // ============================================================================
 // Schemas
@@ -239,12 +240,12 @@ export async function handleImportExecute(req: Request, context: RequestContext)
       importMemories: importMemories || false,
     });
 
-    const result = await executeImport(user.id, exportData, {
+    const result = await runStoppable('import', () => executeImport(user.id, exportData, {
       conflictStrategy: mappedConflictStrategy,
       includeMemories: importMemories || false,
       includeRelatedEntities: false,
       selectedIds: selectedIds ?? undefined,
-    });
+    }), { mustFinish: 'an import is running' });
 
     logger.info('[System Tools v1] Import completed', {
       userId: user.id,

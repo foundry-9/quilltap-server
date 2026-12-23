@@ -26,6 +26,7 @@ const stopped = { value: false }
 jest.mock('@/lib/chat/turn-control', () => ({ isCurrentTurnStopped: () => stopped.value }))
 
 import { OPENING_PHASES, reconcileStaleOpeningsAtStartup, runOpening } from '@/lib/chat/opening/run'
+import { allowRunsAfterUnlock, runStoppable, stopRunsForLock } from '@/lib/process/stoppable-runs'
 import { seatArrivals } from '@/lib/chat/opening/arrival'
 import { startAutonomousRoomManually } from '@/lib/services/chat-message/autonomous-room.service'
 import { publishRealtime } from '@/lib/realtime/bus'
@@ -74,6 +75,33 @@ function recordingNarrator() {
 beforeEach(() => {
   jest.clearAllMocks()
   stopped.value = false
+})
+
+describe('a lock during the opening', () => {
+  afterEach(() => allowRunsAfterUnlock())
+
+  it.each([
+    ['arrivals', 'host-user-character'],
+    ['greeting', 'arrivals'],
+  ])('in the %s phase leaves it to be resumed after %s, not marked opened', async (phase, lastDone) => {
+    const repos = makeRepos()
+    const { narrator, said } = recordingNarrator()
+    // As a real turn does at a lock: both the turn and the run are stopped.
+    const cutShort = async () => {
+      stopped.value = true
+      await stopRunsForLock(0)
+    }
+    const greet = jest.fn(phase === 'greeting' ? cutShort : async () => {})
+    if (phase === 'arrivals') jest.mocked(seatArrivals).mockImplementationOnce(cutShort as never)
+    await runStoppable('salon-stream', () =>
+      runOpening({ repos: repos as never, chatId: CHAT, userId: 'u1', trigger: 'open', narrator, greet }))
+
+    const states = repos.chats.setOpeningState.mock.calls.map((call) => (call as unknown[]).slice(1))
+    expect(states.at(-1)).toEqual(['pending'])
+    expect(states.at(-2)).toEqual(['running', lastDone])
+    expect(states).not.toContainEqual(['done', undefined, null])
+    expect(said).not.toContain('done')
+  })
 })
 
 describe('the walk', () => {

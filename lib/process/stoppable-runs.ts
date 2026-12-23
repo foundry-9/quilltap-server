@@ -2,11 +2,16 @@
  * Runs the lock must stop.
  *
  * The lock refuses new requests, but a request let in before it goes on
- * running: a reply still streaming, a tool loop, a wizard, an export. Each of
- * them registers here for as long as it lives, so the lock has one thing to
- * call: {@link stopRunsForLock} stops them all and waits (briefly) for them to
- * finish while the databases are still open, and lets nothing new begin until
- * {@link allowRunsAfterUnlock}.
+ * running: a reply still streaming, a tool loop, a wizard, a picture being
+ * painted. Every request behind the readiness gate is a run
+ * (`lib/api/middleware/context.ts`), and so is each stream it answers with and
+ * each piece of work it leaves behind ({@link runDetached}). So the lock has
+ * one thing to call: {@link stopRunsForLock} stops them all and waits (briefly)
+ * for them to finish while the databases are still open, and lets nothing new
+ * begin until {@link allowRunsAfterUnlock}.
+ *
+ * A few runs must not be cut short (a restore, an import): they register with
+ * `mustFinish`, and {@link holdRunsForLock} refuses the lock while one is open.
  *
  * A stop reaches a run three ways:
  *
@@ -54,10 +59,22 @@ export interface StoppableRunOptions {
    * waiting, so that nothing more reaches its client.
    */
   close?: () => void
+  /**
+   * The run must not be cut short, so the lock waits for it. What it is, as a
+   * clause for the sentence the user reads: `'a backup is being made'`.
+   */
+  mustFinish?: string
 }
 
-interface StoppableRun extends StoppableRunOptions {
+interface StoppableRun extends Omit<StoppableRunOptions, 'mustFinish'> {
   readonly label: string
+  /** Null for an ordinary run, and once a must-finish run has given that up. */
+  mustFinish: string | null
+  /** Settles when the run ends or stops being one that must finish. */
+  readonly released: Promise<void>
+  readonly markReleased: () => void
+  /** Something inside was cut short: a model call given up, a step not taken. */
+  interrupted: boolean
   readonly controller: AbortController
   readonly ended: Promise<void>
   readonly markEnded: () => void
@@ -65,25 +82,43 @@ interface StoppableRun extends StoppableRunOptions {
 
 interface RunsState {
   open: Set<StoppableRun>
-  /** A lock is under way or in force: nothing may begin. */
-  held: boolean
+  /**
+   * `open`: runs may begin. `stopping`: a lock is ending the runs in progress,
+   * and only what one of them leaves behind may begin ({@link runDetached}).
+   * `held`: nothing may begin.
+   */
+  gate: 'open' | 'stopping' | 'held'
   als: AsyncLocalStorage<StoppableRun>
 }
 
 const state = processSingleton<RunsState>('process.stoppableRuns', () => ({
   open: new Set(),
-  held: false,
+  gate: 'open',
   als: new AsyncLocalStorage<StoppableRun>(),
 }))
 
-function register(label: string, options: StoppableRunOptions): StoppableRun {
-  if (state.held) {
+function register(label: string, options: StoppableRunOptions, leftBehind = false): StoppableRun {
+  if (state.gate === 'held' || (state.gate === 'stopping' && !leftBehind)) {
     logger.debug('[StoppableRuns] Run refused: the instance is locked or locking', { label })
     throw new RunStoppedError()
   }
   let markEnded!: () => void
   const ended = new Promise<void>((resolve) => { markEnded = resolve })
-  const run: StoppableRun = { ...options, label, controller: new AbortController(), ended, markEnded }
+  let markReleased!: () => void
+  const released = new Promise<void>((resolve) => { markReleased = resolve })
+  const run: StoppableRun = {
+    ...options,
+    label,
+    mustFinish: options.mustFinish ?? null,
+    controller: new AbortController(),
+    ended,
+    markEnded,
+    released,
+    markReleased,
+    interrupted: false,
+  }
+  // Begun while the lock is stopping runs: it may write, but asks no model.
+  if (state.gate === 'stopping') run.controller.abort()
   state.open.add(run)
   logger.debug('[StoppableRuns] Run registered', { label, open: state.open.size })
   return run
@@ -92,6 +127,7 @@ function register(label: string, options: StoppableRunOptions): StoppableRun {
 function unregister(run: StoppableRun): void {
   if (!state.open.delete(run)) return
   run.markEnded()
+  run.markReleased()
   logger.debug('[StoppableRuns] Run ended', { label: run.label, stopped: run.controller.signal.aborted, open: state.open.size })
 }
 
@@ -112,17 +148,56 @@ export async function runStoppable<T>(
   }
 }
 
+/** A run opened with {@link openStoppable}. */
+export interface OpenRun {
+  signal: AbortSignal
+  /** The run is over. May be called more than once. */
+  end: () => void
+  /** It need no longer finish: a lock may now cut it short. */
+  letGo: () => void
+}
+
 /**
  * Register a run that has no single function to wrap (a stream pulled by its
- * reader, a relay of somebody else's events). The caller must call `end()`,
- * which may be called more than once. Throws as {@link runStoppable} does.
+ * reader, a relay of somebody else's events). The caller must call `end()`.
+ * Throws as {@link runStoppable} does.
  */
-export function openStoppable(
-  label: string,
-  options: StoppableRunOptions = {},
-): { signal: AbortSignal; end: () => void } {
+export function openStoppable(label: string, options: StoppableRunOptions = {}): OpenRun {
   const run = register(label, options)
-  return { signal: run.controller.signal, end: () => unregister(run) }
+  return {
+    signal: run.controller.signal,
+    end: () => unregister(run),
+    letGo: () => {
+      if (run.mustFinish === null) return
+      logger.debug('[StoppableRuns] Run need no longer finish', { label })
+      run.mustFinish = null
+      run.markReleased()
+    },
+  }
+}
+
+/**
+ * Start work nobody waits for (a summary fold after a reply, a re-index after a
+ * write) as a run of its own. Started bare it would carry the signal of the
+ * run it was started in, which no longer means anything once that run has
+ * ended: the lock would neither stop it nor wait for it. Never throws; a
+ * failure is logged unless `fn` handles it.
+ */
+export function runDetached(label: string, fn: () => Promise<unknown>): void {
+  void (async () => {
+    const run = register(label, {}, true)
+    try {
+      await state.als.run(run, fn)
+    } finally {
+      unregister(run)
+    }
+  })().catch((error: unknown) => {
+    if (error instanceof RunStoppedError) {
+      logger.debug('[StoppableRuns] Detached work not done: the instance is locked or locking', { label })
+      return
+    }
+    logger.warn('[StoppableRuns] Detached work failed', { label, error: getErrorMessage(error) })
+  })
 }
 
 /** The stop signal of the run this code is inside, or undefined outside one. */
@@ -137,7 +212,22 @@ export function isCurrentRunStopped(): boolean {
 
 /** Throw {@link RunStoppedError} if the lock has stopped the run this code is inside. */
 export function throwIfRunStopped(): void {
-  if (isCurrentRunStopped()) throw new RunStoppedError()
+  if (isCurrentRunStopped()) throw interrupted()
+}
+
+/**
+ * Did the lock cut short anything inside the run this code is in? True even
+ * when that code caught the error and carried on with less.
+ */
+export function wasCurrentRunInterrupted(): boolean {
+  return state.als.getStore()?.interrupted === true
+}
+
+/** The error for work given up in this run, noted on the run. */
+function interrupted(): RunStoppedError {
+  const run = state.als.getStore()
+  if (run) run.interrupted = true
+  return new RunStoppedError()
 }
 
 /**
@@ -147,11 +237,16 @@ export function throwIfRunStopped(): void {
 export async function untilRunStopped<T>(call: () => Promise<T>): Promise<T> {
   const signal = currentRunStopSignal()
   if (!signal) return call()
-  if (signal.aborted) throw new RunStoppedError()
+  if (signal.aborted) throw interrupted()
 
+  const run = state.als.getStore()
   let onAbort!: () => void
   const stopped = new Promise<never>((_resolve, reject) => {
-    onAbort = () => reject(new RunStoppedError())
+    onAbort = () => {
+      // The abort is fired from outside the run, so its own store is not this one.
+      if (run) run.interrupted = true
+      reject(new RunStoppedError())
+    }
     signal.addEventListener('abort', onAbort, { once: true })
   })
   const pending = call()
@@ -164,16 +259,34 @@ export async function untilRunStopped<T>(call: () => Promise<T>): Promise<T> {
   }
 }
 
+/** What {@link holdRunsForLock} answers: held, or the run the lock must wait for. */
+export type RunsHold = { ok: true } | { ok: false; reason: string; released: Promise<void> }
+
+/**
+ * Begin a lock: let no new run begin, unless one that must finish is open, in
+ * which case nothing changes and the caller learns which, and when to ask
+ * again. One step, so no such run can slip in between the look and the hold.
+ */
+export function holdRunsForLock(): RunsHold {
+  for (const run of state.open) {
+    if (run.mustFinish === null) continue
+    logger.info('[StoppableRuns] A lock must wait for a run', { label: run.label })
+    return { ok: false, reason: run.mustFinish, released: run.released }
+  }
+  if (state.gate === 'open') state.gate = 'stopping'
+  return { ok: true }
+}
+
 /**
  * Stop every open run for a lock, and refuse new ones until
- * {@link allowRunsAfterUnlock}.
+ * {@link allowRunsAfterUnlock}. The lock calls {@link holdRunsForLock} first.
  *
  * Call it BEFORE the databases are suspended: a stopped run saves what it had.
- * Resolves once they have all ended, or after `timeoutMs`, when the streams of
- * whatever is left are shut.
+ * Resolves once they have all ended, with whatever they left behind, or after
+ * `timeoutMs`, when the streams of whatever is left are shut.
  */
 export async function stopRunsForLock(timeoutMs: number = STOP_SETTLE_TIMEOUT_MS): Promise<void> {
-  state.held = true
+  state.gate = 'stopping'
   const runs = [...state.open]
   logger.info('[StoppableRuns] Stopping the runs in progress for a lock', { runs: runs.map((run) => run.label) })
 
@@ -186,15 +299,23 @@ export async function stopRunsForLock(timeoutMs: number = STOP_SETTLE_TIMEOUT_MS
     }
   }
 
+  let expired = false
   let timer: ReturnType<typeof setTimeout> | undefined
   const timedOut = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, timeoutMs)
+    timer = setTimeout(() => {
+      expired = true
+      resolve()
+    }, timeoutMs)
     timer.unref?.()
   })
-  await Promise.race([Promise.all(runs.map((run) => run.ended)), timedOut])
+  // Again for what the ending runs left behind.
+  while (state.open.size > 0 && !expired) {
+    await Promise.race([Promise.all([...state.open].map((run) => run.ended)), timedOut])
+  }
   clearTimeout(timer)
+  state.gate = 'held'
 
-  const left = runs.filter((run) => state.open.has(run))
+  const left = [...state.open]
   for (const run of left) {
     try {
       run.close?.()
@@ -214,7 +335,7 @@ export async function stopRunsForLock(timeoutMs: number = STOP_SETTLE_TIMEOUT_MS
 
 /** End a {@link stopRunsForLock}: runs may begin again. A no-op when none was in force. */
 export function allowRunsAfterUnlock(): void {
-  if (!state.held) return
-  state.held = false
+  if (state.gate === 'open') return
+  state.gate = 'open'
   logger.debug('[StoppableRuns] Runs may begin again after an unlock')
 }

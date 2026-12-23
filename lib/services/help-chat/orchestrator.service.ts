@@ -63,7 +63,7 @@ import { resolveAllHelpContentForUrl } from '@/lib/help-chat/context-resolver'
 import { profileParams } from '@/lib/llm/cheap-llm'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { getErrorMessage } from '@/lib/error-utils'
-import { isCurrentRunStopped, RunStoppedError, runStoppable } from '@/lib/process/stoppable-runs'
+import { isCurrentRunStopped, runDetached, RunStoppedError, runStoppable } from '@/lib/process/stoppable-runs'
 import { NO_HELP_PROFILE_MESSAGE, resolveHelpParticipantProfile } from './help-profile'
 
 const logger = createServiceLogger('HelpChatOrchestrator')
@@ -171,7 +171,9 @@ export async function handleHelpChatMessage(
         }
 
         // Trigger async background tasks
-        if (!isCurrentRunStopped()) triggerAsyncTasks(repos, chatId, userId, chat, activeParticipants[0])
+        if (!isCurrentRunStopped()) {
+          runDetached('help-chat-after-turn', () => triggerAsyncTasks(repos, chatId, userId, chat, activeParticipants[0]))
+        }
 
         safeClose(controller)
       }

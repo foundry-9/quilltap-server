@@ -14,7 +14,7 @@
  * Replaces the pepper-vault endpoint with .dbkey file-based key management.
  */
 
-import { processSingleton } from '@/lib/utils/process-singleton';
+import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { logger } from '@/lib/logger';
 import { badRequest, errorResponse, serverError, successResponse, unauthorized, type ApiResponse } from '@/lib/api/responses';
 import {
@@ -27,11 +27,20 @@ import { API } from '@/lib/api/contract';
 import type { UnlockStateResponse } from '@/lib/api/contract/responses/system';
 import { createContextFreeHandler } from '@/lib/api/middleware';
 import { getInstanceSettings } from '@/lib/instance-settings';
-import { allowRunsAfterUnlock, stopRunsForLock } from '@/lib/process/stoppable-runs';
+import { allowRunsAfterUnlock, holdRunsForLock, runStoppable, stopRunsForLock } from '@/lib/process/stoppable-runs';
 import { holdRealtime, releaseRealtime } from '@/lib/realtime/bus';
 import { getErrorMessage } from '@/lib/error-utils';
 
 const unlockLogger = logger.child({ module: 'api-unlock' });
+
+/**
+ * Every action that changes the key runs alone, in the order it was asked for,
+ * whichever copy of this route took it. A lock that began while an unlock was
+ * reopening the databases would have its holds let go by that unlock, and one
+ * that an unlock overtook would clear the key behind it.
+ */
+const keyActions = createKeyedLock('system.unlock.key-actions');
+const inTurn = <T>(run: () => Promise<T>): Promise<T> => keyActions('key', run);
 
 type UnlockAction = 'setup' | 'unlock' | 'store' | 'change-passphrase' | 'lock';
 
@@ -81,11 +90,11 @@ export const GET = createContextFreeHandler(async () => {
  */
 export const POST = createContextFreeHandler(async (request: Request) => {
   return dispatchAction(request, API['/api/v1/system/unlock'].POST, {
-    setup: () => runUnlockAction(request, 'setup', (body) => handleSetup(getPassphrase(body))),
+    setup: () => runUnlockAction(request, 'setup', (body) => inTurn(() => handleSetup(getPassphrase(body)))),
     unlock: () => runUnlockAction(request, 'unlock', (body) => handleThrottledUnlock(getPassphrase(body))),
-    store: () => runUnlockAction(request, 'store', (body) => handleStore(getPassphrase(body))),
-    'change-passphrase': () => runUnlockAction(request, 'change-passphrase', handleChangePassphrase),
-    lock: () => runUnlockAction(request, 'lock', () => handleLock()),
+    store: () => runUnlockAction(request, 'store', (body) => inTurn(() => handleStore(getPassphrase(body)))),
+    'change-passphrase': () => runUnlockAction(request, 'change-passphrase', (body) => inTurn(() => handleChangePassphrase(body))),
+    lock: () => runUnlockAction(request, 'lock', (body) => handleLock({ auto: body.auto === true })),
   });
 });
 
@@ -277,7 +286,7 @@ async function handleThrottledUnlock(passphrase: string): Promise<ApiResponse> {
     return response;
   }
 
-  const response = await handleUnlock(passphrase);
+  const response = await inTurn(() => handleUnlock(passphrase));
   if (response.status === 401) {
     recordUnlockFailure();
     unlockLogger.debug('Unlock failure recorded for throttling');
@@ -303,14 +312,6 @@ async function handleUnlock(passphrase: string): Promise<ApiResponse> {
 
   if (!passphrase) {
     return badRequest('Passphrase is required to unlock');
-  }
-
-  // A lock still draining the job child has not cleared the key yet. Unlocking
-  // inside that window would restart the child just before the key goes; wait
-  // for the lock to finish, then unlock what it locked.
-  if (lockState.lockInFlight) {
-    unlockLogger.debug('Unlock waiting for a lock in progress to finish');
-    await lockState.lockInFlight;
   }
 
   const { unlockDbKey, getDbKeyState, storeEnvPepperInDbKey, overrideDbKeyState, lockDbKey } = await import('@/lib/startup/dbkey');
@@ -448,7 +449,10 @@ async function handleUnlock(passphrase: string): Promise<ApiResponse> {
     // (`server/main.ts`); start-up's state (startupState, startupProgress,
     // the plugin registries) is process-wide besides, so the pages' copy in
     // Next's bundles sees the run too.
-    setImmediate(async () => {
+    // A run that must finish: a lock now would close the databases under the
+    // migrations. It is registered here, before this answer lets a lock in.
+    void runStoppable('start-up', async () => {
+      await new Promise<void>((resolve) => setImmediate(resolve));
       try {
         const { runServerStartup } = await import('@/lib/startup/run-phases');
         unlockLogger.debug('Running start-up after the unlock');
@@ -465,7 +469,7 @@ async function handleUnlock(passphrase: string): Promise<ApiResponse> {
           detail: getErrorMessage(err),
         });
       }
-    });
+    }, { mustFinish: 'Quilltap is still starting up' });
   }
 
   unlockLogger.info('Database key unlocked successfully');
@@ -561,40 +565,41 @@ async function handleChangePassphrase(body: Record<string, unknown>): Promise<Ap
 }
 
 /**
- * Handle lock: clear pepper from memory and close DB connections.
- * Used by the auto-lock idle timer to re-lock the application.
+ * A run that must finish (a restore, an import) holds a lock off. Asked for by
+ * hand, the lock is refused with a sentence that says what is running. The idle
+ * timer (`auto`) has nobody to tell: it waits, outside the turn so nothing
+ * queues behind it, and locks the moment the run ends.
+ */
+async function handleLock({ auto }: { auto: boolean }): Promise<ApiResponse> {
+  for (;;) {
+    const outcome = await inTurn(performLock);
+    if (outcome instanceof Response) return outcome;
+    if (!auto) {
+      unlockLogger.info('Lock refused: something must finish first', { reason: outcome.reason });
+      return errorResponse(
+        `Quilltap cannot lock yet because ${outcome.reason}. Try again when it has finished.`,
+        409,
+        { code: 'LOCK_MUST_WAIT' },
+      );
+    }
+    unlockLogger.info('Auto-lock waiting for something that must finish', { reason: outcome.reason });
+    await outcome.released;
+  }
+}
+
+/** What a lock that could not begin is waiting for. */
+type LockHeldOff = { reason: string; released: Promise<void> };
+
+/**
+ * Lock: stop what is running, close the databases and clear the pepper from
+ * memory. Asked for by the auto-lock idle timer, or by an API caller.
  *
  * The instance lock (`data/quilltap.lock`) is NOT given up: the process is
  * still running, and `suspendDatabase()` keeps the lock and its heartbeat so
  * no other Quilltap can claim the data directory while this one is locked.
  */
-/**
- * The lock now running, if any: settles when it has finished, whatever it
- * answered. Process-wide, so an unlock through one copy of this route (a
- * development reload makes another) still waits for a lock run through the
- * other.
- */
-const lockState = processSingleton('system.unlock.lock-in-flight', () => ({
-  lockInFlight: null as Promise<void> | null,
-}));
-
-async function handleLock(): Promise<ApiResponse> {
-  // A second lock waits for the first, then finds nothing left to lock.
-  while (lockState.lockInFlight) await lockState.lockInFlight;
-  const run = performLock();
-  const settled = run.then(
-    () => undefined,
-    () => undefined,
-  );
-  lockState.lockInFlight = settled;
-  void settled.then(() => {
-    if (lockState.lockInFlight === settled) lockState.lockInFlight = null;
-  });
-  return run;
-}
-
-async function performLock(): Promise<ApiResponse> {
-  unlockLogger.info('Auto-lock triggered — locking database');
+async function performLock(): Promise<ApiResponse | LockHeldOff> {
+  unlockLogger.info('Lock requested');
 
   const { getDbKeyState, lockDbKey, getHasUserPassphrase } = await import('@/lib/startup/dbkey');
   const state = getDbKeyState();
@@ -608,6 +613,9 @@ async function performLock(): Promise<ApiResponse> {
     unlockLogger.warn('Cannot lock: no user passphrase set');
     return badRequest('Cannot lock without a user passphrase');
   }
+
+  const hold = holdRunsForLock();
+  if (!hold.ok) return { reason: hold.reason, released: hold.released };
 
   // Requests let in before the lock go first, with the terminals: a reply still
   // streaming, a tool loop, a wizard, an export. Each is stopped and puts away
@@ -689,6 +697,6 @@ async function performLock(): Promise<ApiResponse> {
   startupState.setPepperState('needs-passphrase');
   startupState.setPhase('locked');
 
-  unlockLogger.info('Application locked successfully via auto-lock');
+  unlockLogger.info('Application locked successfully');
   return successResponse({});
 }
