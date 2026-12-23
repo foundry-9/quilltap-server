@@ -32,6 +32,7 @@ import type { DocumentViewTarget } from '@/lib/folder-browser/document-actions';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import {
+  createDocument,
   ensureDocument,
   pathTaken,
   readDocument,
@@ -288,6 +289,9 @@ export async function openDocumentFile(
  * refuse a file Document Mode only views ({@link DocumentReadOnlyError}),
  * then the core's {@link writeDocument} (mtime-checked, refreshed). A stale
  * mtime surfaces as a {@link DocumentConflictError} for the route to map.
+ * With `createOnly` it is the core's {@link createDocument} instead: `mtime`
+ * is not read, and a path anything holds is the same conflict, with nothing
+ * written.
  */
 export async function writeDocumentFile(
   ctx: DocumentAccessContext,
@@ -297,6 +301,7 @@ export async function writeDocumentFile(
     mountPoint?: string;
     content: string;
     mtime?: number;
+    createOnly?: boolean;
   },
 ): Promise<{ mtime: number }> {
   const resolved = await resolveOperatorDocPath(ctx, {
@@ -304,6 +309,12 @@ export async function writeDocumentFile(
     filePath: params.filePath,
     mountPoint: params.mountPoint,
   });
+
+  if (params.createOnly) {
+    const made = await createDocument(resolved, params.content);
+    if (!made.created) throw new DocumentConflictError('Something is already at that name; nothing was written.');
+    return { mtime: made.mtime };
+  }
 
   if (await viewTargetFor(resolved)) {
     throw new DocumentReadOnlyError(`${params.filePath} is shown read-only and cannot be written from the editor`);

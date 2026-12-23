@@ -29,7 +29,7 @@ export interface EmbedDocument {
 /**
  * Draws what a Markdown document embeds once its nodes are in the page, and
  * answers what undoes it. Diagram fences (`pre > code.language-…`) and diagram
- * links (`.qt-diagram-link--unread`) are lane L8's; `qtap://` links
+ * links (`.qt-diagram-link--unread`) are drawn by `surfaces/document/diagrams/`; `qtap://` links
  * (`.qt-qtap-doc--inert`, with the address in `data-href`) are
  * `surfaces/qtap-links/`'s. It is called in the document view's injection
  * context, so it may ask which workspace tab the document is drawn in.
@@ -45,7 +45,7 @@ export const DOCUMENT_EMBEDS = new InjectionToken<readonly DocumentEmbed[]>('qt 
 /** Draws a diagram file's source into an element, and answers what undoes it (`DiagramFile`, lane L8). */
 export type DiagramFileDrawer = (host: HTMLElement, diagram: { path: string; source: string; style: 'clean' }) => () => void;
 
-/** The diagram drawer, or null until lane L8 provides it: a diagram file's preview is then an empty frame. */
+/** The diagram drawer, or null where none is provided (a spec): a diagram file's preview is then an empty frame. */
 export const DIAGRAM_FILE_DRAWER = new InjectionToken<DiagramFileDrawer | null>('qt diagram file drawer', {
   providedIn: 'root',
   factory: () => null,

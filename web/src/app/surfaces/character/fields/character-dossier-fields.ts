@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { DOSSIER_FIELDS, DOSSIER_MIN_HEIGHTS, type DossierField } from '@/lib/ui/character/prose-fields';
 import { PROMPT_FIELD_HINTS } from '@/lib/ui/prompt-fields/field-hints';
 
+import type { TemplateTokenNames } from '../../../editor/plugin-sets';
 import type { MarkdownFieldBinding } from '../field-bindings';
 import { CharacterMarkdownField } from './markdown-field';
 
@@ -21,13 +22,15 @@ import { CharacterMarkdownField } from './markdown-field';
   template: `
     <ng-content />
     @for (field of fields; track field) {
-      <qt-character-markdown-field [binding]="bindings()[field]" [hint]="hints[field]" [minHeight]="heights[field]" [disabled]="disabled()" />
+      <qt-character-markdown-field [binding]="bindings()[field]" [hint]="hints[field]" [minHeight]="heights[field]" [disabled]="disabled()" [templateHighlight]="templateHighlight()" />
     }
   `,
 })
 export class CharacterDossierFields {
   readonly bindings = input.required<Record<DossierField, MarkdownFieldBinding>>();
   readonly disabled = input(false);
+  /** Tint `{{char}}` and `{{user}}`, and these names, which could become them. */
+  readonly templateHighlight = input<TemplateTokenNames | null>(null);
   protected readonly fields = DOSSIER_FIELDS;
   protected readonly hints = PROMPT_FIELD_HINTS;
   protected readonly heights = DOSSIER_MIN_HEIGHTS;

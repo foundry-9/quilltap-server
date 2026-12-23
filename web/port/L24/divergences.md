@@ -24,9 +24,6 @@ A restore and an import write over the person's data. A React fault that loses o
 
 `web/src/app/surfaces/qtap-links/doors.ts`. Until its lane provides it, following such a link says the piece has not been ported.
 
-- `ChatDocumentOpener`, for L8: a `qtap://` link to a document, followed in a chat, opens it beside the chat (`lib/hooks/open-document-in-chat.ts`).
-
-A link followed outside a chat opens a `document-standalone` tab, whose view is L8's.
 
 ## Found on both UIs, and kept
 

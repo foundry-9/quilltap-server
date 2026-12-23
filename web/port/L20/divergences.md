@@ -13,7 +13,6 @@ Each line is one the census prints for L20 (`npx tsx scripts/port-census.ts L20`
 
 Not census lines: places where L20 leaves room for a component another lane ports.
 
-- **The Markdown field's toolbar, its "edit source" toggle and its `:` and `\` typeaheads** (`components/markdown-editor/MarkdownLexicalEditor.tsx`, L8). A scenario's body, the builder's "Further details" and the Host's scene mount L15's `qt-atlas-markdown-field`, which is `qt-rich-editor` alone in the same frame; when L8's field lands, all of them give way to it.
 - **The help button beside the page heading** (L31): `qt-page-title` draws it once `HelpTopics` is provided.
 
 ## Where these components are mounted

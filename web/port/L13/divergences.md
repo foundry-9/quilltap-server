@@ -18,6 +18,5 @@ Each line is one the census prints for L13 (`npx tsx scripts/port-census.ts L13`
 
 Not census lines: places where L13 leaves room for a component another lane ports, and what it leaves for others to open.
 
-- The formatting toolbar and *Edit markdown source* above a Markdown field (L8): they go in `web/src/app/ui/markdown-field.ts`, which the item's description and the dressing instructions use.
 - Opening the Wardrobe from a participant's card in the Salon (L4) is for that lane: it calls `RoomControls.openWardrobe` (`web/src/app/surfaces/salon/room-controls.ts`), which opens the root service `WardrobeDialog` (`web/src/app/surfaces/wardrobe/wardrobe-dialog.ts`). It mounts itself on the window, so the shell needs no line for it. `web/e2e/l13/in-a-chat.spec.ts` is the flow L4 makes pass.
 - Ready to be embedded: `qt-outfit-slots-preview` for the Green Room (L4) and `qt-wardrobe-reference-picker` for Pascal's Workbench (L27).
