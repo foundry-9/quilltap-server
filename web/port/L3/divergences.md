@@ -111,6 +111,8 @@ Each has a spec, named here.
 
 ## Other differences
 
+- **Send is lit with the first letter.** Different on purpose. React lights it 100 ms after the last keystroke, and each keystroke starts the wait afresh, so a click on Send straight after typing falls on a dimmed button and nothing is sent. `web/e2e/l3/send.spec.ts`, "straight after the last letter".
+- **A visit to another tab leaves the reader where they were.** Different on purpose. In React the drawn rows shrink to nothing while the chat is hidden, and the transcript comes back elsewhere: in a chat of 240 lines of mixed length, 2,130 pixels above the end with nothing said, 2,885 with a reply that arrived meanwhile, and seven lines off for a reader who was reading back. In Angular a reader who was at the end is at the end, on the reply that came, and one who was reading back has not moved. `web/e2e/l3/long.spec.ts`, "behind another tab".
 - **A picture is drawn in the frame every full-screen picture shares** (`qt-full-screen-image-viewer`), so one whose file is gone shows the "missing" card, and a download that fails says so. A character who is both the first in the chat and the operator's is offered one album button, not two of the same.
 - **A code block is coloured by the renderer's highlighter,** not Prism's theme, as in every other view of the port.
 - **The Storyteller's round is read again when a bid or the round's opening arrives.** React folds each bid into the cached round with a function of the board's lane; L5 may do the same.

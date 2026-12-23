@@ -57,6 +57,14 @@ afterEach(() => {
 });
 
 describe('the composer', () => {
+  it('lights Send with the first letter, and waits for no timer', async () => {
+    const { element, editor, fixture } = await compose(new SalonServer());
+    expect(button(element, 'Send message').disabled).toBe(true);
+    editor.editor()!.update(() => void $getRoot().selectEnd().insertText('A'), { discrete: true });
+    fixture.detectChanges();
+    expect(button(element, 'Send message').disabled).toBe(false);
+  });
+
   it('lights Send when there is something to send, and empties when it is sent', async () => {
     const { element, write, session, until, sent, finish } = await compose(new SalonServer());
     expect(button(element, 'Send message').disabled).toBe(true);

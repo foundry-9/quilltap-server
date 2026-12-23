@@ -4,7 +4,9 @@
  * line and reading while somebody speaks each have to be got right.
  */
 
-import { expect, test } from '../support/harness';
+import type { Page } from '@playwright/test';
+
+import { expect, recordedDifference, test } from '../support/harness';
 import type { Instance } from '../support/instance';
 import { composer, latch, line, quiet, say, speak } from './support';
 
@@ -19,7 +21,7 @@ async function importLongChat(instance: Instance, title: string): Promise<string
     is_user: index % 2 === 0,
     is_name: true,
     send_date: Date.UTC(2026, 9, 1, 9, index),
-    mes: `Entry ${index + 1} of the log. ${'The tide came in and went out again. '.repeat(1 + (index % 5))}`,
+    mes: `Entry ${index + 1} of the log. ${'The tide came in and went out again. '.repeat(1 + (index % 7) * 6)}`,
   }));
   const { json } = await instance.api<{ id: string }>('/api/v1/chats?action=import', {
     method: 'POST',
@@ -79,4 +81,74 @@ test('an early line of a long chat is found by a search', async ({ page, instanc
   await page.keyboard.type('Entry 37 of');
   await page.getByRole('option', { name: /Entry 37 of/ }).or(page.getByRole('button', { name: /Entry 37 of/ })).first().click();
   await expect(line(page, 'Entry 37 of the log.')).toBeInViewport();
+});
+
+test.describe('behind another tab', () => {
+  recordedDifference('React comes back many lines from where the reader was (web/port/L3/divergences.md, "A visit to another tab")');
+
+  const scroller = (page: Page) => page.locator('.qt-chat-messages');
+  const place = (page: Page) => scroller(page).evaluate((box) => ({ top: box.scrollTop, fromEnd: box.scrollHeight - box.scrollTop - box.clientHeight }));
+
+  test('a reader at the end comes back to the end, on the reply that came meanwhile', async ({ page, instance, provider }) => {
+    const chatId = await importLongChat(instance, 'The Night Watch');
+    await page.goto(`/workspace?open=salon&chatId=${chatId}`);
+    await expect(line(page, `Entry ${LINES} of the log.`)).toBeInViewport();
+    const pause = latch();
+    speak(provider, { text: `Noted, at length. ${'The log is in order. '.repeat(120)}The end.`, after: 40, until: pause.settled });
+    await say(page, 'Is the log in order?');
+    await expect(page.getByText('Noted, at length.')).toBeVisible();
+
+    await page.getByRole('tab', { name: 'Home', exact: true }).click();
+    await expect(composer(page)).toBeHidden();
+    pause.release();
+    await expect
+      .poll(async () => {
+        const { json } = await instance.api<{ chat: { messages: Array<{ content: string }> } }>(`/api/v1/chats/${chatId}`);
+        return json!.chat.messages.some((message) => message.content.endsWith('The end.'));
+      })
+      .toBe(true);
+    // The chat may have been given a new title by now.
+    await page.getByRole('tab').nth(1).click();
+    await quiet(page);
+    await expect(line(page, 'Noted, at length.')).toBeInViewport();
+    await expect.poll(async () => (await place(page)).fromEnd).toBeLessThan(5);
+
+    // And again, with nothing said.
+    await page.getByRole('tab', { name: 'Home', exact: true }).click();
+    await expect(composer(page)).toBeHidden();
+    await page.getByRole('tab').nth(1).click();
+    await expect(line(page, 'Noted, at length.')).toBeInViewport();
+    await expect.poll(async () => (await place(page)).fromEnd).toBeLessThan(5);
+  });
+
+  test('a reader who was reading back is where they were', async ({ page, instance }) => {
+    const chatId = await importLongChat(instance, 'The Dog Watch');
+    await page.goto(`/workspace?open=salon&chatId=${chatId}`);
+    const newest = line(page, `Entry ${LINES} of the log.`);
+    await expect(newest).toBeInViewport();
+    await newest.hover();
+    const back = page.getByRole('button', { name: 'Jump to latest message' });
+    await expect(async () => {
+      await page.mouse.wheel(0, -9000);
+      await expect(back).toBeVisible({ timeout: 1_000 });
+    }).toPass();
+    // The rows it passed have been measured, and it has stopped.
+    let before = -1;
+    await expect
+      .poll(async () => {
+        const last = before;
+        before = (await place(page)).top;
+        return before === last;
+      }, { intervals: [300] })
+      .toBe(true);
+
+    await page.getByRole('tab', { name: 'Home', exact: true }).click();
+    await expect(composer(page)).toBeHidden();
+    await page.getByRole('tab').nth(1).click();
+    await expect(composer(page)).toBeVisible();
+    // Past the moment a scroll to the end would have come.
+    await page.waitForTimeout(500);
+    expect(Math.abs((await place(page)).top - before)).toBeLessThan(5);
+    await expect(back).toBeVisible();
+  });
 });

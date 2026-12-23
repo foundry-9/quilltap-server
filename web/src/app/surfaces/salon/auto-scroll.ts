@@ -25,6 +25,10 @@ export interface AutoScrollSource {
  * message on arrival, once the rows have settled; the end when a person sends;
  * the end after a reply only when the setting says so and the reader is there
  * already. Otherwise the view stays where the reader left it.
+ *
+ * That holds over a visit to another tab, where React's wanders: a reader who
+ * was at the end when the chat was hidden is at the end when it is shown, on
+ * whatever was said meanwhile, and one who was reading back is where they were.
  */
 @Injectable()
 export class AutoScroll {
@@ -36,6 +40,8 @@ export class AutoScroll {
   /** The first scroll is over. Whatever scrolls elsewhere on arrival waits for this. */
   readonly initialScrollDone = signal(false);
   private source!: AutoScrollSource;
+  /** Scrolls to the end that are under way. */
+  private goingToEnd = 0;
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
 
   /** Called once, in an injection context. */
@@ -47,16 +53,41 @@ export class AutoScroll {
       const container = source.container();
       if (!container) return;
       let check: ReturnType<typeof setTimeout> | undefined;
-      const onScroll = () => {
+      let top = container.scrollTop;
+      let nearEnd = true;
+      const settle = () => {
         clearTimeout(check);
-        check = setTimeout(() => {
-          const { scrollTop, scrollHeight, clientHeight } = container;
-          // A hidden tab has no height, and says nothing of where the reader is.
-          if (clientHeight > 0) this.atBottom.set(scrollHeight - scrollTop - clientHeight <= SCROLL_THRESHOLD);
-        }, SCROLL_CHECK_DEBOUNCE_MS);
+        check = undefined;
+        this.atBottom.set(nearEnd);
       };
+      const onScroll = () => {
+        // A hidden tab has no height, and says nothing of where the reader is.
+        if (container.clientHeight === 0) return;
+        top = container.scrollTop;
+        nearEnd = container.scrollHeight - top - container.clientHeight <= SCROLL_THRESHOLD;
+        clearTimeout(check);
+        check = setTimeout(settle, SCROLL_CHECK_DEBOUNCE_MS);
+      };
+      let hidden = container.clientHeight === 0;
+      const shown = new ResizeObserver(() => {
+        const wasHidden = hidden;
+        hidden = container.clientHeight === 0;
+        if (hidden === wasHidden) return;
+        if (hidden) {
+          // On the way to the end counts as there.
+          if (this.goingToEnd > 0) nearEnd = true;
+          if (check !== undefined || this.goingToEnd > 0) settle();
+        } else if (untracked(this.atBottom)) {
+          container.scrollTop = container.scrollHeight;
+          this.toEnd('auto');
+        } else {
+          container.scrollTop = top;
+        }
+      });
+      shown.observe(container);
       container.addEventListener('scroll', onScroll, { passive: true });
       onCleanup(() => {
+        shown.disconnect();
         clearTimeout(check);
         container.removeEventListener('scroll', onScroll);
       });
@@ -124,10 +155,13 @@ export class AutoScroll {
       const top = container.scrollHeight - container.clientHeight;
       if (container.scrollTop < top - slack) container.scrollTo({ top, behavior: how });
     };
-    this.source.scrollToLastRow();
+    this.goingToEnd += 1;
+    // Hidden, there is nowhere to go: the end is found when the tab is shown.
+    if (this.source.container()?.clientHeight) this.source.scrollToLastRow();
     this.after(50, () => scroll(behavior, 0));
     this.after(150, () => this.source.end()?.scrollIntoView({ behavior }));
     this.after(300, () => {
+      this.goingToEnd -= 1;
       scroll('auto', 10);
       done?.();
     });

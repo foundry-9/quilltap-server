@@ -11,8 +11,7 @@ import { browserStorage } from '../../ui/persistent-state';
 import { ToastService } from '../../ui/toast.service';
 import type { Submission } from './turn-streams';
 
-/** Quick, so Send lights as a person types; slower, since it writes the whole text out. */
-const CONTENT_DEBOUNCE_MS = 100;
+/** Slow, since it writes the whole text out. */
 const DRAFT_DEBOUNCE_MS = 800;
 
 /** A file the server already has under this name, or with these bytes. */
@@ -35,7 +34,9 @@ type UploadAnswer =
  * `useDraftPersistence`, `useFileAttachments` and the page's composer state.
  *
  * **The editor owns the live words.** Nothing here changes as a person types
- * but {@link hasContent}, on a debounce, so a keystroke redraws nothing. The
+ * but {@link hasContent}, with the first letter and the last, so a keystroke
+ * redraws nothing. It waits for no timer, as React's does: a click on Send in
+ * the 100 ms after the first letters would fall on a dimmed button. The
  * words are read from the editor when they are sent or saved. In source view
  * the text area owns them ({@link sourceText}).
  *
@@ -72,7 +73,6 @@ export class ComposerState {
   private conflictFile: File | null = null;
 
   private editor: RichEditor | null = null;
-  private contentTimer: ReturnType<typeof setTimeout> | null = null;
   private draftTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
@@ -103,11 +103,7 @@ export class ComposerState {
 
   edited(editor: RichEditor, hasContent: boolean): void {
     this.editor = editor;
-    if (this.contentTimer !== null) clearTimeout(this.contentTimer);
-    this.contentTimer = setTimeout(() => {
-      this.contentTimer = null;
-      this.editorHasContent.set(hasContent);
-    }, CONTENT_DEBOUNCE_MS);
+    this.editorHasContent.set(hasContent);
     this.scheduleDraft();
   }
 
@@ -128,7 +124,6 @@ export class ComposerState {
 
   /** Replace the words from outside: a draft, a line taken back, a send clearing them. */
   setText(text: string): void {
-    this.cancelContentTimer();
     this.seed.set(text);
     this.sourceText.set(text);
     this.editorHasContent.set(!!text.trim());
@@ -159,7 +154,6 @@ export class ComposerState {
   composerGone(): void {
     if (!this.editor) return;
     const text = this.text();
-    this.cancelContentTimer();
     if (this.draftTimer !== null) {
       clearTimeout(this.draftTimer);
       this.draftTimer = null;
@@ -168,11 +162,6 @@ export class ComposerState {
     this.editor = null;
     this.seed.set(text);
     this.editorHasContent.set(!!text.trim());
-  }
-
-  private cancelContentTimer(): void {
-    if (this.contentTimer !== null) clearTimeout(this.contentTimer);
-    this.contentTimer = null;
   }
 
   private scheduleDraft(): void {
