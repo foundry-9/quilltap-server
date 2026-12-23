@@ -11,6 +11,7 @@
 
 import { DestroyRef, computed, inject, signal, type Signal } from '@angular/core';
 
+import { readPicturePreview } from '@/lib/console-engine/picture-preview';
 import { getErrorMessage } from '@/lib/error-utils';
 import { apiFetch } from '@/lib/query/fetcher';
 
@@ -21,7 +22,7 @@ export interface PendingConsoleAttachment {
   filename: string;
   mimeType: string;
   size: number;
-  /** Object URL for an image thumbnail while it waits. */
+  /** A data URL for a picture's thumbnail, once read; null for any other file, or a picture too large to preview. */
   previewUrl: string | null;
   status: 'uploading' | 'ready' | 'error';
   /** The stored attachment's id (mount-file link id) once uploaded. */
@@ -58,8 +59,11 @@ export function injectConsoleAttachments(apiBase: string): ConsoleAttachments {
 
   const patch = (key: string, part: Partial<PendingConsoleAttachment>): void =>
     pending.update((chips) => chips.map((chip) => (chip.key === key ? { ...chip, ...part } : chip)));
+  /** What lets each thumbnail's reading go, by chip. */
+  const readings = new Map<string, () => void>();
   const releasePreviews = (): void => {
-    for (const chip of pending()) if (chip.previewUrl) URL.revokeObjectURL(chip.previewUrl);
+    for (const release of readings.values()) release();
+    readings.clear();
   };
   inject(DestroyRef).onDestroy(releasePreviews);
 
@@ -97,19 +101,23 @@ export function injectConsoleAttachments(apiBase: string): ConsoleAttachments {
           filename: file.name || 'pasted image',
           mimeType: file.type || 'application/octet-stream',
           size: file.size,
-          previewUrl: file.type.startsWith('image/') ? URL.createObjectURL(file) : null,
+          previewUrl: null,
           status: 'uploading',
           id: null,
           error: null,
         }),
       );
       pending.update((before) => [...before, ...chips]);
-      for (const { key, file } of added) void upload(key, file);
+      for (const { key, file } of added) {
+        readings.set(key, readPicturePreview(file, (previewUrl) => patch(key, { previewUrl })));
+        void upload(key, file);
+      }
     },
     remove: (key) => {
       const chip = pending().find((candidate) => candidate.key === key);
       if (!chip) return;
-      if (chip.previewUrl) URL.revokeObjectURL(chip.previewUrl);
+      readings.get(key)?.();
+      readings.delete(key);
       if (chip.id) void discard(chip.id);
       pending.update((chips) => chips.filter((candidate) => candidate.key !== key));
     },

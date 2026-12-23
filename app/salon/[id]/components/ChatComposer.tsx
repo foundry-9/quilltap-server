@@ -368,7 +368,7 @@ export function ChatComposer({
       if (form) {
         form.dispatchEvent(new Event('submit', { bubbles: true }))
         setTimeout(() => {
-          editorRef.current?.focus({ preventScroll: true })
+          editorRef.current?.offerCaret({ preventScroll: true })
         }, 10)
       }
     }

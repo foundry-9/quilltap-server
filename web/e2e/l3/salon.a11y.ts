@@ -51,7 +51,6 @@ test('the dialogs of a chat pass axe', async ({ page, ui, instance, provider }) 
   await action(line(page, OPENING), 'Re-attribute to a different participant').click();
   await expect(page.getByRole('dialog', { name: 'Re-attribute Message' })).toBeVisible();
   await audit(page, ui, 'the re-attribute dialog', KNOWN);
-  // React hands the composer the caret when a reply ends, dialog or no, and Escape then goes past the dialog.
   await page.getByRole('dialog', { name: 'Re-attribute Message' }).getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Attach file from library', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Choose File Source' })).toContainText('Quilltap Uploads');

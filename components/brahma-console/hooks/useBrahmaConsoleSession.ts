@@ -13,19 +13,9 @@
  */
 
 import { useState, useCallback } from 'react'
-import type { ConsoleContextRef } from '@/lib/schemas/chat.types'
+import type { PendingContextItem } from '@/lib/ui/brahma-console/context-chips'
 
-/**
- * A source chosen on the launcher before the conversation exists: the ref the
- * server will store, and the label and detail the dialog already knew (so the
- * chip needs no read of its own).
- */
-export interface PendingContextItem {
-  ref: ConsoleContextRef
-  label: string
-  /** Secondary line, e.g. a conversation's cast. */
-  detail?: string
-}
+export type { PendingContextItem }
 
 export interface BrahmaConsoleSession {
   /** Currently active console chat ID (null = the launcher / past-chats view) */

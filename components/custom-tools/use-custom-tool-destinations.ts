@@ -11,7 +11,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
-import type { CustomToolDestinations } from '@/lib/pascal/workbench'
+import type { CustomToolDestinations } from '@/lib/pascal/workbench.types'
 
 export const CUSTOM_TOOL_DESTINATIONS_URL = '/api/v1/custom-tools?action=destinations'
 

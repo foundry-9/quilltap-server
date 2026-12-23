@@ -1,15 +1,14 @@
 import { TestBed } from '@angular/core/testing';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { MAX_PICTURE_PREVIEW_BYTES } from '@/lib/console-engine/picture-preview';
 
 import { inContext, jsonResponse } from '../testing/query-harness';
 import { injectConsoleAttachments } from './console-attachments';
 
-const revoked = vi.fn();
-beforeEach(() => vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: revoked })));
 afterEach(() => {
   TestBed.resetTestingModule();
   vi.unstubAllGlobals();
-  revoked.mockClear();
 });
 
 describe('a console composer’s attachments', () => {
@@ -28,7 +27,6 @@ describe('a console composer’s attachments', () => {
     expect(files.readyIds()).toEqual(['f2']);
     files.clearAfterSend();
     expect(files.pending()).toEqual([]);
-    expect(revoked).toHaveBeenCalledTimes(2);
     expect(asked).toEqual(['/api/v1/calliope?action=upload', '/api/v1/calliope?action=upload', '/api/v1/calliope?action=discard-upload']);
   });
 
@@ -39,5 +37,28 @@ describe('a console composer’s attachments', () => {
     await vi.waitFor(() => expect(files.pending()[0].status).toBe('error'));
     expect(files.pending()[0].error).toBeTruthy();
     expect(files.readyIds()).toEqual([]);
+  });
+
+  it('shows a picture as a data URL, and neither another file nor a picture over the cap (#844)', async () => {
+    vi.stubGlobal('fetch', () => new Promise(() => {}));
+    const read = vi.spyOn(FileReader.prototype, 'readAsDataURL');
+    const files = inContext(() => injectConsoleAttachments('/x'));
+    const large = new File(['x'], 'large.png', { type: 'image/png' });
+    Object.defineProperty(large, 'size', { value: MAX_PICTURE_PREVIEW_BYTES + 1 });
+    files.addFiles([new File(['a'], 'a.png', { type: 'image/png' }), new File(['b'], 'b.txt', { type: 'text/plain' }), large]);
+    await vi.waitFor(() => expect(files.pending().map((chip) => chip.previewUrl)).toEqual(['data:image/png;base64,YQ==', null, null]));
+    expect(read).toHaveBeenCalledTimes(1);
+    read.mockRestore();
+  });
+
+  it('stops reading a picture that is taken away', () => {
+    vi.stubGlobal('fetch', () => new Promise(() => {}));
+    const abort = vi.spyOn(FileReader.prototype, 'abort');
+    const files = inContext(() => injectConsoleAttachments('/x'));
+    files.addFiles([new File(['a'], 'a.png', { type: 'image/png' })]);
+    files.remove(files.pending()[0].key);
+    expect(abort).toHaveBeenCalledTimes(1);
+    expect(files.pending()).toEqual([]);
+    abort.mockRestore();
   });
 });
