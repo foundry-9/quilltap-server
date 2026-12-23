@@ -15,70 +15,41 @@
  */
 
 import { useState, useId, FormEvent } from 'react';
-import type { ProviderOptionField } from '@quilltap/plugin-sdk';
 import { BaseModal } from '@/components/ui/BaseModal';
 import { ProfileOption } from '@/components/ui/ProfileOption';
-import { findOptionField, useImageOptionsSchema } from '@/lib/hooks/use-image-options-schema';
+import { useImageOptionsSchema } from '@/lib/hooks/use-image-options-schema';
 import { useImageProfilesQuery, type ImageProfileRow } from '@/lib/hooks/use-profiles';
 import { pickProfileId } from '@/lib/profiles/pick';
 import { errorSentence } from '@/lib/api/contract/errors';
 import { getErrorMessage } from '@/lib/error-utils';
-
-interface GenerationOption {
-  n?: number;
-  size?: string;
-  /** '' sends nothing, so the image profile's own setting stands. */
-  quality?: string;
-  style?: string;
-  aspectRatio?: string;
-}
+import {
+  INITIAL_PICTURE_OPTIONS,
+  offeredPictureChoices,
+  pictureRequestBody,
+  previewLinkIds,
+  previewsOf,
+  type PictureChoiceOptions,
+  type PictureContextType,
+  type PictureOrientation,
+  type PreviewImage,
+} from '@/lib/ui/image-generation/picture-choices';
 
 interface ImageGenerationDialogProps {
   isOpen: boolean;
   onClose: () => void;
   /** The generated pictures' link ids, once the user keeps them. */
   onSuccess?: (linkIds: string[]) => void;
-  contextType?: 'CHARACTER' | 'CHAT' | 'THEME';
+  contextType?: PictureContextType;
   contextId?: string;
   /**
    * Draw in this shape instead of offering size and aspect-ratio pickers. The
    * server resolves it onto whatever the provider supports; avatars pass
    * `portrait`.
    */
-  orientation?: 'portrait' | 'landscape' | 'square';
+  orientation?: PictureOrientation;
 }
 
 const NO_PROFILES: ImageProfileRow[] = [];
-
-type PreviewImage = {
-  id: string;
-  data: string;
-  mimeType: string;
-  revisedPrompt?: string;
-};
-
-/** The size list for a provider whose plugin offers no size option for the model. */
-const DEFAULT_SIZES: Array<{ value: string; label: string }> = [
-  { value: '1024x1024', label: '1024x1024' },
-  { value: '512x512', label: '512x512' },
-];
-const PREFERRED_SIZE = '1024x1024';
-
-/** An enum option's choices, or none for a field that is not an enum. */
-function choicesOf(field: ProviderOptionField | undefined): Array<{ value: string; label: string }> {
-  if (!field || field.type !== 'enum') return [];
-  return (field.enumValues ?? []).map((option) => ({ value: option.value, label: option.label }));
-}
-
-/** The choice to show: the one picked if the list still offers it, else the fallback. */
-function pickChoice(picked: string | undefined, choices: Array<{ value: string }>, fallback: string): string {
-  return picked !== undefined && choices.some((choice) => choice.value === picked) ? picked : fallback;
-}
-
-/** An enum's choices with a leading "send nothing" entry, unless the plugin lists one. */
-function withDefaultChoice(choices: Array<{ value: string; label: string }>): Array<{ value: string; label: string }> {
-  return choices.some((choice) => choice.value === '') ? choices : [{ value: '', label: 'Default' }, ...choices];
-}
 
 export function ImageGenerationDialog({
   isOpen,
@@ -97,13 +68,7 @@ export function ImageGenerationDialog({
   const [previewImages, setPreviewImages] = useState<PreviewImage[]>([]);
 
   // Generation options
-  const [options, setOptions] = useState<GenerationOption>({
-    n: 1,
-    size: PREFERRED_SIZE,
-    quality: '',
-    style: '',
-    aspectRatio: '',
-  });
+  const [options, setOptions] = useState<PictureChoiceOptions>(INITIAL_PICTURE_OPTIONS);
 
   // The user's image profiles, read only while the dialog is open.
   const profilesQuery = useImageProfilesQuery<ImageProfileRow>({ enabled: isOpen });
@@ -121,20 +86,11 @@ export function ImageGenerationDialog({
   // left over from another profile that this one does not list is not sent.
   const optionsSchemaQuery = useImageOptionsSchema(selectedProfile?.provider, selectedProfile?.modelName);
   const optionsSchema = optionsSchemaQuery.data?.optionsSchema ?? null;
-  const modelName = selectedProfile?.modelName;
-  const schemaSizes = choicesOf(findOptionField(optionsSchema, 'size', modelName));
-  const sizeChoices = schemaSizes.length > 0 ? schemaSizes : DEFAULT_SIZES;
-  const sizeFallback = sizeChoices.some((choice) => choice.value === PREFERRED_SIZE) ? PREFERRED_SIZE : sizeChoices[0]?.value ?? '';
-  const size = pickChoice(options.size, sizeChoices, sizeFallback);
-  const qualityChoices = withDefaultChoice(choicesOf(findOptionField(optionsSchema, 'quality', modelName)));
-  const quality = pickChoice(options.quality, qualityChoices, '');
-  const styleChoices = withDefaultChoice(choicesOf(findOptionField(optionsSchema, 'style', modelName)));
-  const style = pickChoice(options.style, styleChoices, '');
-  const aspectChoices = withDefaultChoice(choicesOf(findOptionField(optionsSchema, 'aspectRatio', modelName)));
-  const aspectRatio = pickChoice(options.aspectRatio, aspectChoices, '');
-  const offersQuality = qualityChoices.length > 1;
-  const offersStyle = styleChoices.length > 1;
-  const offersAspectRatio = aspectChoices.length > 1 && !orientation;
+  const choices = offeredPictureChoices(optionsSchema, selectedProfile?.modelName, options, orientation);
+  const {
+    sizeChoices, size, qualityChoices, quality, styleChoices, style, aspectChoices, aspectRatio,
+    offersQuality, offersStyle, offersAspectRatio,
+  } = choices;
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -151,35 +107,15 @@ export function ImageGenerationDialog({
         throw new Error('Please select an image profile');
       }
 
-      const requestBody: any = {
-        prompt: prompt.trim(),
+      const requestBody = pictureRequestBody({
+        prompt,
         profileId: selectedProfileId,
-        options: {},
-      };
-
-      // Add tags if context is provided
-      if (contextType && contextId) {
-        requestBody.tags = [{ tagType: contextType, tagId: contextId }];
-      }
-
-      // Add generation options
-      if (options.n && options.n > 1) {
-        requestBody.options.n = options.n;
-      }
-      if (orientation) {
-        requestBody.options.orientation = orientation;
-      } else if (size) {
-        requestBody.options.size = size;
-      }
-      if (offersQuality && quality) {
-        requestBody.options.quality = quality;
-      }
-      if (offersStyle && style) {
-        requestBody.options.style = style;
-      }
-      if (offersAspectRatio && aspectRatio) {
-        requestBody.options.aspectRatio = aspectRatio;
-      }
+        contextType,
+        contextId,
+        orientation,
+        count: options.n,
+        choices,
+      });
 
       const response = await fetch('/api/v1/images?action=generate', {
         method: 'POST',
@@ -196,14 +132,7 @@ export function ImageGenerationDialog({
       }
 
       // Show preview of generated images
-      const previews: PreviewImage[] = data.data.map((img: any, idx: number) => ({
-        id: img.id || `preview-${idx}`,
-        data: img.url || '',
-        mimeType: img.mimeType,
-        revisedPrompt: img.revisedPrompt,
-      }));
-
-      setPreviewImages(previews);
+      setPreviewImages(previewsOf(data.data));
     } catch (err) {
       setError(getErrorMessage(err, 'Failed to generate images'));
     } finally {
@@ -212,8 +141,7 @@ export function ImageGenerationDialog({
   }
 
   function handleConfirm() {
-    // The pictures' link ids (a preview with no id from the server has none).
-    const linkIds = previewImages.map((img) => img.id).filter((id) => !id.startsWith('preview-'));
+    const linkIds = previewLinkIds(previewImages);
     handleClose();
     onSuccess?.(linkIds);
   }
@@ -223,13 +151,7 @@ export function ImageGenerationDialog({
     setPickedProfileId(null);
     setError(null);
     setPreviewImages([]);
-    setOptions({
-      n: 1,
-      size: PREFERRED_SIZE,
-      quality: '',
-      style: '',
-      aspectRatio: '',
-    });
+    setOptions(INITIAL_PICTURE_OPTIONS);
     onClose();
   }
 
