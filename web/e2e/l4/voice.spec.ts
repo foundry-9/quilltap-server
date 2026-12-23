@@ -54,7 +54,11 @@ test('a line is said again by the character’s own model, seen, and sent', asyn
   await expect(review.getByText(`What ${VOICED} will say`)).toBeVisible();
   await expect(review.getByText('One has never so much as polished it.')).toBeVisible();
   await expect(line(page, 'One has never so much as polished it.')).toHaveCount(0);
+  // It may be changed before it goes.
+  await review.getByRole('textbox', { name: `What ${VOICED} will say` }).click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type(' Ever.');
   await review.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(review).toBeHidden();
-  await expect(line(page, 'One has never so much as polished it.').first()).toContainText(VOICED);
+  await expect(line(page, 'One has never so much as polished it. Ever.')).toContainText(VOICED);
 });

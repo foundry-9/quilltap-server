@@ -270,7 +270,7 @@ let nextId = 0;
                 class="qt-button qt-button-sm qt-button-secondary qt-participant-card-icon-button"
                 [title]="'Whisper to ' + name()"
                 [attr.aria-label]="'Whisper to ' + name()"
-                (click)="dialogs.open('whisper', { participantId: participant().id, name: name() })"
+                (click)="dialogs.open('whisper', { participantId: participant().id })"
               >
                 <qt-icon name="chat" class="w-3.5 h-3.5" />
               </button>

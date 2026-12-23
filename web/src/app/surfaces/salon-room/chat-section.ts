@@ -7,7 +7,6 @@ import {
   conciergeToneTextClass,
   describeConciergeState,
 } from '@/lib/services/dangerous-content/concierge-state-presentation';
-import { settingsCardHref } from '@/lib/settings/hrefs';
 import { inheritOptionLabel, inheritedNote, onOffText } from '@/lib/ui/salon/inherited-setting-label';
 import { isProvisionalMessage } from '@/lib/ui/salon/transcript-reconcile';
 
@@ -20,6 +19,7 @@ import { ChatScenarioControl } from '../salon/chat-scenario-control';
 import { RoomControls } from '../salon/room-controls';
 import { SalonDialogs } from '../salon/salon-dialogs';
 import { SalonSession } from '../salon/salon-session';
+import { ConciergeOffDutyHint } from '../salon-staff/concierge-mark';
 
 interface TemplateRow {
   id: string;
@@ -48,7 +48,7 @@ const CONCIERGE_SAID: Record<ConciergeState, string> = {
 @Component({
   selector: 'qt-chat-section',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ChatScenarioControl, Icon],
+  imports: [ChatScenarioControl, ConciergeOffDutyHint, Icon],
   host: { class: 'qt-chat-sidebar-section qt-chat-sidebar-section-chat flex flex-col gap-3' },
   template: `
     <label class="qt-label">
@@ -65,7 +65,7 @@ const CONCIERGE_SAID: Record<ConciergeState, string> = {
         @if (onDuty()) {
           {{ concierge().detail }}
         } @else {
-          The Concierge is off duty — turn him on in <a [href]="onDutyHref" class="qt-link">Settings → The Concierge</a>.
+          <qt-concierge-off-duty-hint />
         }
       </span>
     </label>
@@ -185,7 +185,6 @@ export class ChatSection {
   protected readonly takenChoice = takenChoice;
   protected readonly conciergeStates = CONCIERGE_STATES;
   protected readonly presentation = CONCIERGE_STATE_PRESENTATION;
-  protected readonly onDutyHref = settingsCardHref('on-duty');
 
   protected readonly templates = injectRoleplayTemplates<TemplateRow>();
   protected readonly painters = injectImageProfiles<ImageProfileRow>();

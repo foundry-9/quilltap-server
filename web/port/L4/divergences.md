@@ -39,6 +39,10 @@ An entity in React's source, or broken in another place; the same on screen:
 - `string: The Host tells the newcomer how they came to join &mdash; but only one who arrives without the chat&rsquo;s history. Grant history access above and this note is set aside.` — `add-character-dialog.ts`.
 - `string: The Story&rsquo;s Clock` — `chat-section.ts`. `web/e2e/l4/places.spec.ts` sets it.
 
+Drawn by a shared piece, `ui/voice-rewrite-review-panel.ts` (L5):
+
+- `string: Generating in character…` — in the review of *In Their Own Words*.
+
 Never seen in React either, but for the first:
 
 - `string: Failed (HTTP` — the words for a refusal with no sentence in it; Angular has the shared helper's, "Failed to restate the line in character".
@@ -70,9 +74,8 @@ Never seen in React either, but for the first:
 
 ## Until the other lanes land
 
-- **The restated line is shown, and cannot be changed** (L5). In the review of *In Their Own Words* it is plain text until `qt-voice-rewrite-review-panel` takes its place, at the comment `SEAM` in `voice-dialog.ts`.
 - **Rebuild summary and Delete Memories say they are not ported** (L7). `room-housekeeping.ts` holds their place: L7's `ChatUpkeep` has methods of the same names.
-- **Whisper** (L5) opens with `{ participantId, name }`; the gallery (L6) and search and replace open by name.
+- **The gallery** (L7), **search and replace** (L7), and the tools' dialogs (L6) open by name.
 
 ## Found on both UIs, and kept
 

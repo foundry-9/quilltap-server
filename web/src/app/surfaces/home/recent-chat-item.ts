@@ -6,19 +6,17 @@ import type { RecentChat } from '@/lib/services/home-data.types';
 import { activeCast, castNames } from '@/lib/ui/home/chat-cast';
 
 import { AvatarStack } from '../../ui/avatar-stack';
+import { ConciergeMark } from '../salon-staff/concierge-mark';
 
 /**
  * One conversation in the home page's recent list: its picture, its title in
  * full (two lines if it needs them), and a line saying who, where and when.
  * The port of `RecentChatItem` (`components/homepage/RecentChatItem.tsx`).
- *
- * The Concierge's mark (lane L5) belongs after the message count of a chat
- * that is not Moderated; its place is marked in the template.
  */
 @Component({
   selector: 'qt-home-recent-chat',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AvatarStack],
+  imports: [AvatarStack, ConciergeMark],
   host: { class: 'contents' },
   template: `
     <a [attr.href]="'/salon/' + chat().id" class="qt-homepage-row">
@@ -39,8 +37,7 @@ import { AvatarStack } from '../../ui/avatar-stack';
       </div>
       <div class="flex flex-col items-end shrink-0">
         <span class="qt-meta">{{ time() }}</span>
-        <!-- L5's slot: the Concierge's mark follows the count. -->
-        <span class="qt-meta qt-text-brand">{{ chat()._count.messages }} msgs</span>
+        <span class="qt-meta qt-text-brand">{{ chat()._count.messages }} msgs<qt-concierge-mark [conciergeState]="chat().conciergeState" [conciergeSetBy]="chat().conciergeSetBy" [conciergeReason]="chat().conciergeReason" [dangerCategories]="chat().dangerCategories" /></span>
       </div>
     </a>
   `,

@@ -79,7 +79,7 @@ describe('VoiceRehearsal', () => {
     await until(() => expect(voice.stage()).toBe('review'));
     expect(server.asked('POST', '/api/v1/chats/chat-1?action=impersonation-voice-preview')[0].body).toMatchObject({ participantId: 'seat-percival', seedMarkdown: 'I say.' });
     expect(voice.proposal()).toBe('One does say so.');
-    await until(() => expect(dialog()!.textContent).toContain('What Percival Quoin will sayOne does say so.'));
+    await until(() => expect(dialog()!.querySelector('[aria-label="What Percival Quoin will say"]')?.textContent).toContain('One does say so.'));
     await voice.send(voice.proposal());
     expect(sent).toHaveBeenCalledWith(expect.objectContaining({ text: 'One does say so.' }));
   });

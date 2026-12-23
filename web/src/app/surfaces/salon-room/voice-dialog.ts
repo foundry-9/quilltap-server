@@ -7,6 +7,7 @@ import { IMAGES_HIDDEN } from '../../ui/avatar';
 import { FloatingDialog } from '../../ui/floating-dialog';
 import { MarkdownField } from '../../ui/markdown-field';
 import { ToastService } from '../../ui/toast.service';
+import { VoiceRewriteReviewPanel } from '../../ui/voice-rewrite-review-panel';
 import { VoiceRehearsal } from './voice-rehearsal';
 
 interface ProfileCard {
@@ -28,7 +29,7 @@ interface ProfileCard {
 @Component({
   selector: 'qt-impersonation-voice-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FloatingDialog, MarkdownField],
+  imports: [FloatingDialog, MarkdownField, VoiceRewriteReviewPanel],
   host: { class: 'contents' },
   template: `
     @if (voice.target(); as target) {
@@ -99,13 +100,14 @@ interface ProfileCard {
             } @else {
               <!-- eslint-disable-next-line @angular-eslint/template/interactive-supports-focus -->
               <div #answer (keydown)="sendChord($event, 'proposal')">
-                <!-- SEAM: ui/voice-rewrite-review-panel.ts (L5) takes the place of this block, and lets the words be changed. -->
-                <span class="qt-label mb-2">What {{ target.characterName }} will say</span>
-                @if (generating()) {
-                  <p class="qt-text-small">Generating in character…</p>
-                } @else if (voice.proposal().trim()) {
-                  <div class="qt-border-primary border rounded p-3 whitespace-pre-wrap break-words">{{ voice.proposal() }}</div>
-                }
+                <qt-voice-rewrite-review-panel
+                  [characterName]="target.characterName"
+                  [generating]="generating()"
+                  [value]="voice.proposal()"
+                  [disabled]="voice.waiting()"
+                  [ariaLabel]="'What ' + target.characterName + ' will say'"
+                  (changed)="voice.proposal.set($event)"
+                />
                 @if (!generating() && !voice.proposal().trim()) {
                   <div class="qt-text-xs mt-2">Nothing came back. Send your own words as written, or go back and rewrite them.</div>
                 }

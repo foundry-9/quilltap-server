@@ -176,6 +176,20 @@ test('a seat taken over passes its turn, and the composer stays with whoever has
   await expect(line(page, 'Then I shall.')).toContainText(PLAYED);
 });
 
+test('a word aside is had with one of the company, from their card', async ({ page, instance, provider }) => {
+  const chatId = await makeChat(instance, 'Behind a Fan', [THIRD]);
+  speak(provider, OPENING);
+  await openChat(page, chatId, OPENING);
+  await openDrawer(page);
+  await card(page, THIRD).getByRole('button', { name: `Whisper to ${THIRD}` }).click();
+  const aside = page.getByRole('dialog', { name: /Whisper/ });
+  await expect(aside).toContainText(THIRD);
+  await aside.getByRole('textbox').fill('Mind the third stair.');
+  await aside.getByRole('button', { name: 'Whisper', exact: true }).click();
+  await expect(aside).toBeHidden();
+  await expect(line(page, 'Mind the third stair.')).toBeVisible();
+});
+
 test('a seat’s settings are kept: who plays it, how it stands, how much it talks', async ({ page, instance, provider }) => {
   const chatId = await makeChat(instance, 'Matters of Precedence', [THIRD]);
   speak(provider, OPENING);

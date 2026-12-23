@@ -83,7 +83,7 @@ describe('a seat’s card', () => {
   it('offers a word aside among three, and Remove while another is left to answer', async () => {
     const three = await open();
     three.card('Mabel Thrush').querySelector<HTMLButtonElement>('[aria-label="Whisper to Mabel Thrush"]')!.click();
-    expect(three.opened).toHaveBeenCalledWith('whisper', { participantId: 'seat-mabel', name: 'Mabel Thrush' });
+    expect(three.opened).toHaveBeenCalledWith('whisper', { participantId: 'seat-mabel' });
     expect(three.field('Remove Mabel Thrush from chat')).not.toBeNull();
     expect(three.field('Remove Ada Thimble from chat')).toBeNull();
     clearBody();
