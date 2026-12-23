@@ -94,7 +94,11 @@ export type ProjectListEntry = Project
 export type { RefetchedScenarioTiers }
 
 export interface UseNewChatReturn {
-  /** True until the roster and connection profiles have loaded. */
+  /**
+   * True until the roster and connection profiles have loaded and the cast has
+   * been seeded. A roster being re-read can be drawn from the cache, but a cast
+   * picked from it before the seed would miss the default seat.
+   */
   loading: boolean
   creating: boolean
   // Reference data
@@ -341,7 +345,7 @@ export function useNewChat(options: UseNewChatOptions = {}): UseNewChatReturn {
   // --- Seeding the cast (once, when the roster lands) ----------------------
 
   const castSeededRef = useRef(false)
-  const loading = charactersQuery.isPending || profilesQuery.isPending
+  const referencePending = charactersQuery.isPending || profilesQuery.isPending
   const initialSelectedKey = (initialSelectedCharacterIds || []).join(',')
   const initialUserKey = (initialUserCharacterIds || []).join(',')
   const isContinuationSeed = Boolean(initialSelectedKey || initialUserKey)
@@ -351,7 +355,7 @@ export function useNewChat(options: UseNewChatOptions = {}): UseNewChatReturn {
   // seed would latch the old answer.
   const rosterSettling = charactersQuery.isFetching
   useEffect(() => {
-    if (castSeededRef.current || loading || rosterSettling) return
+    if (castSeededRef.current || referencePending || rosterSettling) return
     castSeededRef.current = true
     const seeded = seededCast({
       characters,
@@ -367,7 +371,7 @@ export function useNewChat(options: UseNewChatOptions = {}): UseNewChatReturn {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- a one-time seed from the asynchronously loaded roster, latched by castSeededRef
     if (seeded.length > 0) setSelectedCharacters(seeded)
     setCastSeeded(true)
-  }, [loading, rosterSettling, characters, profiles, initialSelectedKey, initialUserKey, isContinuationSeed, initialCharacterId, initialAutonomous])
+  }, [referencePending, rosterSettling, characters, profiles, initialSelectedKey, initialUserKey, isContinuationSeed, initialCharacterId, initialAutonomous])
 
   // The default seat rule (`default-seat.ts`) for a cast changed by hand. It
   // fires once per (cast, mode, roster facts) key, so a seat the operator
@@ -493,7 +497,7 @@ export function useNewChat(options: UseNewChatOptions = {}): UseNewChatReturn {
   }
 
   return {
-    loading,
+    loading: referencePending || !castSeeded,
     creating: createMutation.isPending,
     characters,
     profiles,
