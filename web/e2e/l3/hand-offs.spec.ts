@@ -10,8 +10,6 @@ import { composer, line, makeChat, openChat, quiet, sendButton, speak } from './
 const OPENING = 'The kettle is on.';
 
 test.describe('the formatting toolbar', () => {
-  notPortedYet('L8', 'the formatting toolbar over the composer (qt-formatting-toolbar)');
-
   test('composition mode has a toolbar, which makes the words bold', async ({ page, instance, provider }) => {
     const chatId = await makeChat(instance, 'Chapter One');
     speak(provider, OPENING);

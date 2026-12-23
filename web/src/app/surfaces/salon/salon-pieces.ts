@@ -23,6 +23,7 @@ export const SALON_PIECES: SalonLoaders = {
     'raised-hand': () => import('../salon-room/raised-hand-chip').then((m) => m.RaisedHandChip),
     'autonomous-notice': () => import('../salon-room/autonomous-notice').then((m) => m.AutonomousNotice),
     'seatless-notice': () => import('../salon-room/seatless-notice').then((m) => m.SeatlessNotice),
+    'formatting-toolbar': () => import('../document/salon-pieces').then((m) => m.SalonFormattingToolbar),
   },
   dialogs: {
     disguise: () => import('./change-of-face').then((m) => m.SalonChangeOfFace),
@@ -32,5 +33,7 @@ export const SALON_PIECES: SalonLoaders = {
     'all-llm-pause': () => import('../salon-room/all-llm-pause-dialog').then((m) => m.AllLlmPauseDialog),
     'select-llm-profile': () => import('../salon-room/select-llm-profile-dialog').then((m) => m.SelectLlmProfileDialog),
     'impersonation-voice': () => import('../salon-room/voice-dialog').then((m) => m.ImpersonationVoiceDialog),
+    'document-picker': () => import('../document/salon-pieces').then((m) => m.SalonDocumentPicker),
+    'file-conflict': () => import('../document/salon-pieces').then((m) => m.SalonFileConflict),
   },
 };

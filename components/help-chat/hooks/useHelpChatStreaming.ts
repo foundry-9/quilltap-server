@@ -9,16 +9,14 @@
  */
 
 import { useState, useCallback, useRef, useEffect } from 'react'
-import { getSettingsCard, getSettingsGroup, resolveSettingsHref } from '@/lib/settings/registry'
+import { labelFromUrl, type NavigationLink } from '@/lib/help-guide/help-links'
 import { readFrameStream } from '@/components/agent-stream/parse-agent-stream'
 import type { ToolResultFrame } from '@/lib/chat/stream-frames'
 import { errorSentence } from '@/lib/api/contract/errors'
 import { getErrorMessage } from '@/lib/error-utils'
 
-export interface NavigationLink {
-  url: string
-  label: string
-}
+export { labelFromUrl }
+export type { NavigationLink }
 
 interface StreamingState {
   isStreaming: boolean
@@ -39,50 +37,6 @@ function toolResultPayload(frame: ToolResultFrame): unknown {
 interface UseHelpChatStreamingOptions {
   chatId: string | null
   onMessageComplete?: (messageId: string) => void
-}
-
-/**
- * Generate a human-readable label from a Quilltap internal URL.
- * e.g., "/settings?section=uncensored-desk" → "Settings → Moderation → The Uncensored Desk"
- */
-export function labelFromUrl(url: string): string {
-  const [path, query] = url.split('?')
-
-  // Settings addresses (new or legacy) are named by the registry: the group,
-  // then the card when one is addressed.
-  const settingsLink = resolveSettingsHref(url)
-  if (settingsLink) {
-    const group = getSettingsGroup(settingsLink.group)
-    const card = getSettingsCard(settingsLink.card)
-    return ['Settings', group?.title, card?.title].filter(Boolean).join(' → ')
-  }
-
-  const pathNames: Record<string, string> = {
-    '/settings': 'Settings',
-    '/aurora': 'Characters',
-    '/salon': 'Chats',
-    '/prospero': 'Projects',
-    '/profile': 'Profile',
-    '/files': 'Files',
-    '/setup': 'Setup',
-  }
-
-  const basePath = Object.keys(pathNames).find(p => path.startsWith(p))
-  let label = basePath ? pathNames[basePath] : path
-
-  if (query) {
-    const params = new URLSearchParams(query)
-    const tab = params.get('tab')
-    const section = params.get('section')
-    if (tab) {
-      label += ` → ${tab.charAt(0).toUpperCase() + tab.slice(1).replace(/-/g, ' ')}`
-    }
-    if (section) {
-      label += ` → ${section.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')}`
-    }
-  }
-
-  return label
 }
 
 export function useHelpChatStreaming({ chatId, onMessageComplete }: UseHelpChatStreamingOptions) {

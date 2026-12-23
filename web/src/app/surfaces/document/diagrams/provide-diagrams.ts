@@ -36,7 +36,7 @@ function holdsDiagram(root: HTMLElement): boolean {
 /**
  * Fills the Library's two diagram doors: a diagram file's preview, and the
  * diagram fences and links of a Markdown document. Both are drawn in the Clean
- * style, as everywhere outside the Salon.
+ * style, but in a character's message, which names its own.
  */
 export function provideDiagrams(): EnvironmentProviders {
   const host = (): DiagramHost => ({ appRef: inject(ApplicationRef), environment: inject(EnvironmentInjector) });
@@ -53,11 +53,11 @@ export function provideDiagrams(): EnvironmentProviders {
       multi: true,
       useFactory: (): DocumentEmbed => {
         const ng = host();
-        return (root, document) => {
+        return (root, document, style = 'clean') => {
           if (!holdsDiagram(root)) return () => {};
           return whenLoaded((door) => {
-            const undoFences = door.drawDiagramFences(ng, root, { style: 'clean' });
-            const undoLinks = door.drawDiagramLinks(ng, root, document, 'clean');
+            const undoFences = door.drawDiagramFences(ng, root, { style });
+            const undoLinks = door.drawDiagramLinks(ng, root, document, style);
             return () => {
               undoLinks();
               undoFences();
