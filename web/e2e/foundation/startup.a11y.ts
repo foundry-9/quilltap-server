@@ -8,7 +8,7 @@
 import { randomBytes } from 'node:crypto';
 
 import { audit, type KnownFinding } from '../support/axe';
-import { expect, notPortedYetStep, STAND_IN_MODELS, STAND_IN_PROVIDER_NAME, test } from '../support/harness';
+import { expect, STAND_IN_MODELS, STAND_IN_PROVIDER_NAME, test } from '../support/harness';
 
 /** Nothing known: every page here passes on both UIs. */
 const KNOWN: readonly KnownFinding[] = [];
@@ -18,8 +18,7 @@ test.describe('first run', () => {
 
   test('every step of first run passes axe', async ({ page, ui, provider }) => {
     const passphrase = randomBytes(18).toString('base64url');
-    const wizardStep = (name: string) =>
-      notPortedYetStep(ui, 'L25', `the provider wizard's "${name}"`, () => page.getByRole('button', { name, exact: true }).click());
+    const press = (name: string) => page.getByRole('button', { name, exact: true }).click();
 
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1, name: 'Welcome to Quilltap' })).toBeVisible();
@@ -55,14 +54,14 @@ test.describe('first run', () => {
     await audit(page, ui, 'the provider step at rest', KNOWN);
 
     await tile.click();
-    await wizardStep('Next');
+    await press('Next');
     await expect(page.getByLabel('Base URL')).toBeVisible();
     await audit(page, ui, 'the provider step asking for an address', KNOWN);
 
     await page.getByLabel('Base URL').fill(provider.baseUrl);
     await page.getByRole('button', { name: 'Validate', exact: true }).click();
     await expect(page.getByText('Connection validated successfully.')).toBeVisible();
-    await wizardStep('Next');
+    await press('Next');
     const model = page.getByRole('combobox', { name: `${STAND_IN_PROVIDER_NAME} chat model` });
     await model.selectOption(STAND_IN_MODELS[0]);
     await audit(page, ui, 'the provider step with a model chosen', KNOWN);

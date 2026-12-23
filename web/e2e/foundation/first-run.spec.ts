@@ -2,28 +2,20 @@
  * First run (5.0 port, row A8): on an instance with nothing set up, the app
  * asks for an encryption key, shows the recovery key, takes the operator's
  * name, sets up one provider, and opens the workspace.
- *
- * The third step is not the same screen on both UIs. React's is the six-step
- * provider wizard; the Angular app's is one page that covers one provider,
- * its address, a model and the save, by the owner's ruling, until lane L25
- * ports the wizard (spec 2 §9, A5). The fields and their names are the same,
- * so the spec fills them the same way; the wizard's own moves between its
- * steps are `notPortedYetStep`s.
  */
 
 import { randomBytes } from 'node:crypto';
 
-import { expect, notPortedYetStep, STAND_IN_MODELS, STAND_IN_PROVIDER, STAND_IN_PROVIDER_NAME, test } from '../support/harness';
+import { expect, STAND_IN_MODELS, STAND_IN_PROVIDER, STAND_IN_PROVIDER_NAME, test } from '../support/harness';
 
 test.use({ startAs: 'new' });
 
 /** A made-up operator for this spec: the instance has none until the spec gives it one. */
 const OPERATOR = 'Barnaby Quince';
 
-test('first run sets a key, a profile and a provider, and opens the workspace', async ({ page, ui, instance, provider }) => {
+test('first run sets a key, a profile and a provider, and opens the workspace', async ({ page, instance, provider }) => {
   const passphrase = randomBytes(18).toString('base64url');
-  const wizardStep = (name: string) =>
-    notPortedYetStep(ui, 'L25', `the provider wizard's "${name}"`, () => page.getByRole('button', { name, exact: true }).click());
+  const press = (name: string) => page.getByRole('button', { name, exact: true }).click();
 
   await test.step('a new instance opens on the key page', async () => {
     await page.goto('/');
@@ -77,25 +69,25 @@ test('first run sets a key, a profile and a provider, and opens the workspace', 
     const tile = page.getByRole('button', { name: new RegExp(`^${STAND_IN_PROVIDER_NAME}`) });
     await tile.click();
     await expect(tile).toHaveAttribute('aria-pressed', 'true');
-    await wizardStep('Next');
+    await press('Next');
 
     await expect(page.getByRole('heading', { name: 'Present Your Credentials' })).toBeVisible();
     await page.getByLabel('Base URL').fill(provider.baseUrl);
     await page.getByRole('button', { name: 'Validate', exact: true }).click();
     await expect(page.getByText('Connection validated successfully.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Re-validate' })).toBeVisible();
-    await wizardStep('Next');
+    await press('Next');
 
     await expect(page.getByRole('heading', { name: 'Primary Chat Model' })).toBeVisible();
     const model = page.getByRole('combobox', { name: `${STAND_IN_PROVIDER_NAME} chat model` });
     await expect(model.getByRole('option')).toHaveText(['Select or search a model', ...STAND_IN_MODELS]);
     await model.selectOption(STAND_IN_MODELS[0]);
-    await wizardStep('Next');
-    await wizardStep('Skip'); // embeddings
-    await wizardStep('Skip'); // images
+    await press('Next');
+    await press('Skip'); // embeddings
+    await press('Skip'); // images
 
     await page.getByRole('button', { name: 'Save & Complete' }).click();
-    await wizardStep('Continue to Quilltap');
+    await press('Continue to Quilltap');
   });
 
   await test.step('the workspace opens on Home', async () => {
