@@ -96,8 +96,8 @@ export class NamedItemGlyph {}
       </qt-item-thumbnail>
       <div class="flex-1 min-w-0">
         <div class="text-sm qt-text truncate" [attr.title]="item().name">
-          {{ item().name }}
-          @if (aliases().length > 0) {
+          <!-- No space before the aliases: their margin is the whole gap. -->
+          {{ item().name }}@if (aliases().length > 0) {
             <span class="qt-text-xs qt-text-secondary ml-1">also {{ aliases().join(', ') }}</span>
           }
         </div>

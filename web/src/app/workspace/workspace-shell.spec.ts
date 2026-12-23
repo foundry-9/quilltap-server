@@ -139,10 +139,11 @@ describe('WorkspaceShell', () => {
       expect(one('main')!.id).toBe('main-content');
     });
 
-    it('shows the not-ported pane for Home, which lane L1 has yet to port', async () => {
+    it('opens on Home, drawn by its own view', async () => {
       await render();
       expect(tabs()).toEqual(['Home*']);
-      expect(one('qt-tab-view qt-not-ported-pane')).not.toBeNull();
+      await vi.waitFor(() => expect(one('qt-tab-view qt-home-tab')).not.toBeNull());
+      expect(one('qt-tab-view qt-not-ported-pane')).toBeNull();
     });
 
     it('opens a layout saved by React, and names the tab in front in the address and the title', async () => {

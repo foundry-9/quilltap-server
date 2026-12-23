@@ -1,15 +1,9 @@
 /**
  * Profile Component Types
  *
- * Shared types for the profile page and its components (single-user mode)
+ * Shared types for the profile page and its components (single-user mode).
+ * They live in `lib/ui/profile.ts`, shared with the Angular app (5.0 port,
+ * lane L32).
  */
 
-export interface UserProfile {
-  id: string
-  username: string
-  email: string | null
-  name: string | null
-  image: string | null
-  createdAt: string
-  updatedAt: string
-}
+export type { UserProfile } from '@/lib/ui/profile'

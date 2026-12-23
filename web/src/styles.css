@@ -14,3 +14,5 @@
 @import "../../app/styles/_app-base.css";
 @import "../../app/styles/qt-components/_index.css";
 @import "../../app/styles/_app-rules.css";
+/* The terminal's screen (React imports it in components/terminal/Terminal.tsx). */
+@import "@xterm/xterm/css/xterm.css";

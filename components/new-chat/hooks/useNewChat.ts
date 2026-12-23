@@ -20,13 +20,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useWorkspaceNavigate } from '@/components/workspace/useWorkspaceNavigate'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
-import { withArchivedParam } from '@/components/scenarios/archived-query'
+import { withArchivedParam } from '@/lib/ui/scenario/archived-query'
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useCharactersList } from '@/lib/hooks/use-characters-list'
 import { useProjectsQuery } from '@/lib/hooks/use-projects'
 import { useConnectionProfilesQuery, useImageProfilesQuery, useRoleplayTemplatesQuery } from '@/lib/hooks/use-profiles'
-import { orderProfilesByChatUse, resolveDefaultConnectionProfileId } from '@/lib/llm/profile-usage'
+import { orderProfilesByChatUse } from '@/lib/llm/profile-usage'
 import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
 import { useRealtimeTopic } from '@/hooks/useRealtime'
 import type {
@@ -47,55 +47,51 @@ import type { TimestampConfig } from '@/lib/schemas/types'
 import type { OutfitSelectionMode } from '@/lib/schemas/wardrobe.types'
 import type { DisguiseSelectionMode } from '@/lib/schemas/disguise.types'
 import type { ConciergeState } from '@/lib/concierge/chat-override'
-import type { CastingDefaults } from '@/lib/chat/opening/defaults'
+import type { CastingDefaults } from '@/lib/chat/opening/defaults.types'
 import type { PreviousOutfitSummary } from '@/components/wardrobe'
-import {
-  scenarioSelectionToPayload,
-  toScenarioOption,
-  type ScenarioOption,
-  type ScenarioSelection,
-} from '@/components/scenario/types'
+import type { ScenarioOption } from '@/lib/ui/scenario/scenario-selection'
 import { toAutonomousSettingsHint, type AutonomousSettingsHint } from '../autonomous-settings-hint'
-import { resolveDefaultSystemPromptId } from '@/lib/characters/default-system-prompt'
 import { settingsCardHref } from '@/lib/settings/hrefs'
 import { getErrorMessage } from '@/lib/error-utils'
 import { newChatBlocker } from '../new-chat-blocker'
-import { defaultSeatPlan, type DefaultSeatPlan } from '../default-seat'
+import { defaultSeatPlan } from '../default-seat'
+import {
+  applyDefaultSeatPlan,
+  castForRoom,
+  castWithPlayed,
+  castWithSeatPlayed,
+  castingDefaultsFilters,
+  castingDefaultsUrl,
+  conciergeStateByDefault,
+  createChatRequest,
+  defaultSeatKey,
+  flattenGroupScenarios,
+  hasTypedNewChatWork,
+  initialOverridesFrom,
+  newChatFormState,
+  seat,
+  seededCast,
+  toPickerProject,
+  toScenarioOptions,
+  toTemplateOption,
+  withoutCharacterScenario,
+  type CastingDefaultsInput,
+  type GroupScenariosResponse,
+  type NewChatOptions,
+  type RefetchedScenarioTiers,
+} from '@/lib/ui/new-chat/new-chat-form'
 
-export interface UseNewChatOptions {
-  initialCharacterId?: string
-  projectId?: string
-  /**
-   * "Change of venue" continuation mode: the create request carries
-   * `continuationFromChatId` so the server replays the source chat's tail.
-   */
-  continuationFromChatId?: string
-  /** Pre-selected LLM character IDs (continuation mode). */
-  initialSelectedCharacterIds?: string[]
-  /** The characters the operator played in the source chat, ticked (continuation mode). */
-  initialUserCharacterIds?: string[]
-  /** The source chat's choices, carried over as the operator's own (continuation mode). */
-  initialImageProfileId?: string | null
-  initialAvatarGenerationEnabled?: boolean
-  initialTimestampConfig?: TimestampConfig | null
-  initialConciergeState?: ConciergeState | null
-  /** Start in autonomous-room mode. */
-  initialAutonomous?: boolean
-}
+// The dialog's pure half lives in `lib/ui/new-chat/new-chat-form.ts`, shared
+// with the Angular UI.
+export { hasTypedNewChatWork, seat }
+
+/** What the dialog may be opened with (`lib/ui/new-chat/new-chat-form.ts`). */
+export type UseNewChatOptions = NewChatOptions
 
 /** Slim project record used by the in-form project picker. */
 export type ProjectListEntry = Project
 
-/**
- * The tiers as re-read by `refetchScenarioTiers`, so a caller can check what
- * the picker now offers without waiting for a re-render. `null` = not re-read
- * (tier not applicable, or the fetch failed).
- */
-export interface RefetchedScenarioTiers {
-  general: ScenarioOption[] | null
-  project: ScenarioOption[] | null
-  group: GroupScenarioOption[] | null
-}
+export type { RefetchedScenarioTiers }
 
 export interface UseNewChatReturn {
   /** True until the roster and connection profiles have loaded. */
@@ -166,35 +162,6 @@ export interface UseNewChatReturn {
   handleCreateChat: () => Promise<{ chatId: string } | null>
 }
 
-/** The date-and-time fields the operator types (the rest are choices). */
-const TYPED_TIMESTAMP_FIELDS = ['customFormat', 'fictionalBaseTimestamp', 'timezone'] as const
-
-/**
- * Whether the New Chat form holds typed work (#619): starting-scenario notes
- * (the dialog always opens without any), or a typed date-and-time field —
- * custom format, fictional start, time zone — that differs from what the
- * dialog opened with (`openingTimestamp`: the carried-over or default
- * configuration). Picks from lists are choices, not typed work.
- */
-export function hasTypedNewChatWork(state: NewChatFormState, openingTimestamp: TimestampConfig | null): boolean {
-  if (state.scenario.trim().length > 0) return true
-  const now = state.timestampConfig
-  if (!now) return false
-  return TYPED_TIMESTAMP_FIELDS.some((field) => (now[field] || null) !== (openingTimestamp?.[field] || null))
-}
-
-const AUTONOMOUS_DEFAULTS: Omit<NewChatAutonomousState, 'enabled'> = {
-  scheduleCron: '',
-  scheduleFreshnessHours: null,
-  budgetMaxTurns: null,
-  budgetMaxTokens: null,
-  budgetMaxWallClockMinutes: null,
-  budgetEstimatedSpendCapUSD: null,
-  runVisibility: null,
-  runDestructiveToolsAllowed: false,
-  budgetExcludeCacheHits: true,
-}
-
 const EMPTY_CHARACTERS: Character[] = []
 const EMPTY_PROFILES: ConnectionProfile[] = []
 const EMPTY_IMAGE_PROFILES: ImageProfile[] = []
@@ -205,135 +172,14 @@ const EMPTY_GROUP_SCENARIOS: GroupScenarioOption[] = []
 const EMPTY_MODES: Record<string, OutfitSelectionMode> = {}
 const EMPTY_DISGUISE_MODES: Record<string, DisguiseSelectionMode> = {}
 
-type GroupScenariosResponse = {
-  groupScenarios?: Array<{ groupId: string; groupName: string; scenarios?: ScenarioOption[] }>
-}
-
-/** Flatten `/api/v1/groups?action=scenarios`' grouped payload into picker options. */
-function flattenGroupScenarios(data: GroupScenariosResponse): GroupScenarioOption[] {
-  const flat: GroupScenarioOption[] = []
-  for (const group of data.groupScenarios || []) {
-    for (const s of group.scenarios || []) {
-      flat.push({ ...toScenarioOption(s), groupId: group.groupId, groupName: group.groupName })
-    }
-  }
-  return flat
-}
-
-const toScenarioOptions = (data: { scenarios?: ScenarioOption[] }): ScenarioOption[] =>
-  (data.scenarios || []).map((s) => toScenarioOption(s))
-
-/** The scenario default as the dropdown's selection (the kinds line up one to one). */
-function scenarioDefaultAsSelection(defaults: CastingDefaults | null): ScenarioSelection {
-  return defaults?.scenario ?? { kind: 'custom' }
-}
-
-/** The create request's scenario keys, for an overridden scenario (one unit). */
-function scenarioOverrideAsRequest(scenario: { selection: ScenarioSelection; notes: string }): Record<string, unknown> {
-  const notes = scenario.notes
-  if (scenario.selection.kind === 'custom') {
-    // Custom with no notes is an explicit "no scenario": an empty `scenario`
-    // names the unit, so the server does not fall back to the default.
-    return { scenario: notes }
-  }
-  return { ...scenarioSelectionToPayload(scenario.selection), ...(notes ? { scenario: notes } : {}) }
-}
-
-/** The autonomous overrides as create-request fields (hours/minutes → ms). */
-function autonomousOverridesAsRequest(auto: NewChatOverrides['autonomous']): Record<string, unknown> {
-  const body: Record<string, unknown> = {}
-  if (!auto) return body
-  if (auto.scheduleCron !== undefined && auto.scheduleCron.trim().length > 0) {
-    body.scheduleCron = auto.scheduleCron.trim()
-  }
-  if (auto.scheduleFreshnessHours != null && auto.scheduleFreshnessHours > 0) {
-    body.scheduleFreshnessWindowMs = auto.scheduleFreshnessHours * 60 * 60 * 1000
-  }
-  if (auto.budgetMaxTurns != null && auto.budgetMaxTurns > 0) body.budgetMaxTurns = auto.budgetMaxTurns
-  if (auto.budgetMaxTokens != null && auto.budgetMaxTokens > 0) body.budgetMaxTokens = auto.budgetMaxTokens
-  if (auto.budgetMaxWallClockMinutes != null && auto.budgetMaxWallClockMinutes > 0) {
-    body.budgetMaxWallClockMs = auto.budgetMaxWallClockMinutes * 60 * 1000
-  }
-  if (auto.budgetEstimatedSpendCapUSD != null && auto.budgetEstimatedSpendCapUSD > 0) {
-    body.budgetEstimatedSpendCapUSD = auto.budgetEstimatedSpendCapUSD
-  }
-  if (auto.runVisibility) body.runVisibility = auto.runVisibility
-  if (auto.runDestructiveToolsAllowed !== undefined) body.runDestructiveToolsAllowed = auto.runDestructiveToolsAllowed
-  if (auto.budgetExcludeCacheHits !== undefined) body.budgetExcludeCacheHits = auto.budgetExcludeCacheHits
-  return body
-}
-
-/** The operator's carried-over choices (continuation mode), as initial overrides. */
-function initialOverridesFrom(options: UseNewChatOptions): NewChatOverrides {
-  const overrides: NewChatOverrides = {}
-  if (options.initialImageProfileId) overrides.imageProfileId = options.initialImageProfileId
-  if (options.initialAvatarGenerationEnabled !== undefined) {
-    overrides.avatarGenerationEnabled = options.initialAvatarGenerationEnabled
-  }
-  if (options.initialTimestampConfig) overrides.timestampConfig = options.initialTimestampConfig
-  if (options.initialConciergeState) overrides.conciergeState = options.initialConciergeState
-  return overrides
-}
-
-/**
- * A character's seat as it first enters the cast: an LLM seat takes the
- * character's own connection profile (else the most-used one) and their
- * default system prompt; the operator's chair takes neither.
- */
-export function seat(character: Character, controlledBy: 'llm' | 'user', profiles: ConnectionProfile[]): SelectedCharacter {
-  if (controlledBy === 'user') {
-    return { character, connectionProfileId: '', selectedSystemPromptId: null, controlledBy }
-  }
-  return {
-    character,
-    // The shared rule: a deleted character default is skipped (#246)
-    connectionProfileId: resolveDefaultConnectionProfileId(character, profiles) || profiles[0]?.id || '',
-    selectedSystemPromptId: resolveDefaultSystemPromptId(character) ?? null,
-    controlledBy,
-  }
-}
-
-/** The cast with a {@link DefaultSeatPlan} applied: a seat ticked, or a played seat added. */
-function applyDefaultSeatPlan(
-  cast: SelectedCharacter[],
-  plan: DefaultSeatPlan,
-  profiles: ConnectionProfile[],
-): SelectedCharacter[] {
-  if (!plan) return cast
-  if (plan.kind === 'add') return [...cast, seat(plan.character, 'user', profiles)]
-  const ids = new Set(plan.characterIds)
-  return cast.map((sc) => (ids.has(sc.character.id) ? seat(sc.character, 'user', profiles) : sc))
-}
-
 /** The casting-defaults read for a prospective cast. */
-export function useCastingDefaults(input: {
-  selectedCharacters: SelectedCharacter[]
-  projectId: string | null
-  continuationFromChatId: string | null
-  chatType: 'salon' | 'autonomous'
-}) {
-  const characterIds = input.selectedCharacters.map((sc) => sc.character.id).join(',')
-  const userCharacterIds = input.selectedCharacters
-    .filter((sc) => sc.controlledBy === 'user')
-    .map((sc) => sc.character.id)
-    .join(',')
+export function useCastingDefaults(input: CastingDefaultsInput) {
+  const filters = castingDefaultsFilters(input)
   return useQuery({
-    queryKey: queryKeys.casting.defaults({
-      characterIds,
-      userCharacterIds,
-      projectId: input.projectId,
-      continuationFromChatId: input.continuationFromChatId,
-      chatType: input.chatType,
-    }),
-    queryFn: ({ signal }) => {
-      const params = new URLSearchParams({ action: 'casting-defaults', characterIds, chatType: input.chatType })
-      if (userCharacterIds) params.set('userCharacterIds', userCharacterIds)
-      if (input.projectId) params.set('projectId', input.projectId)
-      if (input.continuationFromChatId) params.set('continuationFromChatId', input.continuationFromChatId)
-      return apiFetch<{ defaults: CastingDefaults }>(`/api/v1/chats?${params.toString()}`, { signal })
-    },
+    queryKey: queryKeys.casting.defaults(filters),
+    queryFn: ({ signal }) => apiFetch<{ defaults: CastingDefaults }>(castingDefaultsUrl(filters), { signal }),
     select: (data) => data.defaults,
-    enabled: characterIds.length > 0,
+    enabled: filters.characterIds.length > 0,
     // A cast change keeps the last defaults on screen until the new ones land.
     placeholderData: keepPreviousData,
   })
@@ -380,18 +226,11 @@ export function useNewChat(options: UseNewChatOptions = {}): UseNewChatReturn {
   const profiles = profilesQuery.data ?? EMPTY_PROFILES
   const imageProfiles = imageProfilesQuery.data ?? EMPTY_IMAGE_PROFILES
   const availableProjects = useMemo<ProjectListEntry[]>(
-    () =>
-      (projectsQuery.data ?? EMPTY_PROJECTS).map((p) => ({ id: p.id, name: p.name, color: p.color ?? null })),
+    () => (projectsQuery.data ?? EMPTY_PROJECTS).map(toPickerProject),
     [projectsQuery.data],
   )
   const roleplayTemplates = useMemo<RoleplayTemplateOption[]>(
-    () =>
-      (templatesQuery.data ?? []).map((t) => ({
-        id: t.id,
-        name: t.name,
-        description: t.description ?? null,
-        isBuiltIn: Boolean(t.isBuiltIn),
-      })),
+    () => (templatesQuery.data ?? []).map(toTemplateOption),
     [templatesQuery.data],
   )
   const project = useMemo(
@@ -514,28 +353,16 @@ export function useNewChat(options: UseNewChatOptions = {}): UseNewChatReturn {
   useEffect(() => {
     if (castSeededRef.current || loading || rosterSettling) return
     castSeededRef.current = true
-    let seeded: SelectedCharacter[] = []
-    if (isContinuationSeed) {
-      // Continuation: the source chat's cast, with everyone the operator played
-      // ticked (an autonomous room's continuation plays nobody).
-      const played = new Set(initialAutonomous || !initialUserKey ? [] : initialUserKey.split(','))
-      const ids = [...(initialSelectedKey ? initialSelectedKey.split(',') : []), ...played]
-      for (const cid of ids) {
-        const char = characters.find((c) => c.id === cid)
-        if (char && !seeded.some((sc) => sc.character.id === cid)) {
-          seeded.push(seat(char, played.has(cid) ? 'user' : 'llm', profiles))
-        }
-      }
-    } else if (initialCharacterId) {
-      const char = characters.find((c) => c.id === initialCharacterId)
-      if (char) {
-        seeded.push(seat(char, 'llm', profiles))
-        // The default seat is chosen with the seed, so the dialog knows at once
-        // whether the picker can stay folded.
-        if (!initialAutonomous) seeded = applyDefaultSeatPlan(seeded, defaultSeatPlan(seeded, characters), profiles)
-      } else {
-        console.warn('[useNewChat] Seed character not in the roster', { initialCharacterId })
-      }
+    const seeded = seededCast({
+      characters,
+      profiles,
+      selectedIds: initialSelectedKey ? initialSelectedKey.split(',') : [],
+      playedIds: initialUserKey ? initialUserKey.split(',') : [],
+      characterId: initialCharacterId,
+      autonomous: initialAutonomous,
+    })
+    if (!isContinuationSeed && initialCharacterId && seeded.length === 0) {
+      console.warn('[useNewChat] Seed character not in the roster', { initialCharacterId })
     }
     // eslint-disable-next-line react-hooks/set-state-in-effect -- a one-time seed from the asynchronously loaded roster, latched by castSeededRef
     if (seeded.length > 0) setSelectedCharacters(seeded)
@@ -557,11 +384,7 @@ export function useNewChat(options: UseNewChatOptions = {}): UseNewChatReturn {
       if (!currentIds.includes(gone)) dismissedIdsRef.current.add(gone)
     }
     prevCastIdsRef.current = currentIds
-    const castIds = [...currentIds].sort().join(',')
-    const lone = selectedCharacters.length === 1 ? selectedCharacters[0].character : null
-    const partnerId = lone ? (characters.find((c) => c.id === lone.id) ?? lone).defaultPartnerId ?? '' : ''
-    const personaIds = characters.filter((c) => c.controlledBy === 'user').map((c) => c.id).join(',')
-    const key = `${castIds}|${autonomousEnabled ? 'room' : 'as'}|${partnerId}|${personaIds}`
+    const key = defaultSeatKey(selectedCharacters, characters, autonomousEnabled)
     if (key === prevDefaultSeatKeyRef.current) return
     prevDefaultSeatKeyRef.current = key
     if (autonomousEnabled || isContinuationSeed) return
@@ -587,12 +410,9 @@ export function useNewChat(options: UseNewChatOptions = {}): UseNewChatReturn {
       if (enabled) {
         const played = selectedCharacters.filter((sc) => sc.controlledBy === 'user').map((sc) => sc.character.id)
         if (played.length > 0) rememberedPlayedIdsRef.current = played
-        setSelectedCharacters((prev) =>
-          prev.map((sc) => (sc.controlledBy === 'user' ? seat(sc.character, 'llm', profiles) : sc)))
+        setSelectedCharacters((prev) => castForRoom(prev, profiles))
       } else {
-        const remembered = new Set(rememberedPlayedIdsRef.current)
-        setSelectedCharacters((prev) =>
-          prev.map((sc) => (remembered.has(sc.character.id) ? seat(sc.character, 'user', profiles) : sc)))
+        setSelectedCharacters((prev) => castWithPlayed(prev, rememberedPlayedIdsRef.current, profiles))
       }
       console.debug('[useNewChat] Mode switched', { autonomous: enabled })
       setAutonomousEnabledState(enabled)
@@ -602,12 +422,7 @@ export function useNewChat(options: UseNewChatOptions = {}): UseNewChatReturn {
 
   const setSeatPlayed = useCallback(
     (characterId: string, played: boolean) => {
-      setSelectedCharacters((prev) =>
-        prev.map((sc) =>
-          sc.character.id === characterId && (sc.controlledBy === 'user') !== played
-            ? seat(sc.character, played ? 'user' : 'llm', profiles)
-            : sc,
-        ))
+      setSelectedCharacters((prev) => castWithSeatPlayed(prev, characterId, played, profiles))
     },
     [profiles],
   )
@@ -618,38 +433,18 @@ export function useNewChat(options: UseNewChatOptions = {}): UseNewChatReturn {
 
   const autonomousSettingsHint = useMemo(() => toAutonomousSettingsHint(chatSettings), [chatSettings])
   const conciergeOnDuty = chatSettings?.conciergeSettings?.enabled !== false
-  const conciergeDefaultState: ConciergeState = defaults?.conciergeState ?? 'moderated'
+  const conciergeDefaultState: ConciergeState = conciergeStateByDefault(defaults)
   const defaultRoleplayTemplateId = defaults?.roleplayTemplateId ?? null
 
-  const state = useMemo<NewChatFormState>(() => {
-    const scenario = overrides.scenario
-    return {
-      imageProfileId:
-        overrides.imageProfileId !== undefined ? overrides.imageProfileId ?? '' : defaults?.imageProfileId ?? '',
-      conciergeState: overrides.conciergeState ?? conciergeDefaultState,
-      roleplayTemplateId:
-        overrides.roleplayTemplateId !== undefined ? overrides.roleplayTemplateId : defaultRoleplayTemplateId,
-      scenario: scenario?.notes ?? '',
-      scenarioSelection: scenario?.selection ?? scenarioDefaultAsSelection(defaults),
-      timestampConfig:
-        overrides.timestampConfig !== undefined ? overrides.timestampConfig : defaults?.timestampConfig ?? null,
-      avatarGenerationEnabled: overrides.avatarGenerationEnabled ?? defaults?.avatarGenerationEnabled ?? false,
-      outfitSelections: overrides.outfitSelections ?? [],
-      autonomous: { ...AUTONOMOUS_DEFAULTS, ...overrides.autonomous, enabled: autonomousEnabled },
-    }
-  }, [overrides, defaults, conciergeDefaultState, defaultRoleplayTemplateId, autonomousEnabled])
+  const state = useMemo<NewChatFormState>(
+    () => newChatFormState(overrides, defaults, autonomousEnabled),
+    [overrides, defaults, autonomousEnabled],
+  )
 
   const hasTypedWork = hasTypedNewChatWork(state, options.initialTimestampConfig ?? defaults?.timestampConfig ?? null)
 
   const handleCastChanged = useCallback(() => {
-    // A character's own scenario leaves with the cast that offered it.
-    setOverrides((prev) => {
-      if (prev.scenario?.selection.kind !== 'character') return prev
-      const next = { ...prev }
-      if (prev.scenario.notes) next.scenario = { selection: { kind: 'custom' }, notes: prev.scenario.notes }
-      else delete next.scenario
-      return next
-    })
+    setOverrides(withoutCharacterScenario)
   }, [])
 
   // --- Create ----------------------------------------------------------------
@@ -669,40 +464,13 @@ export function useNewChat(options: UseNewChatOptions = {}): UseNewChatReturn {
       return null
     }
 
-    const body: Record<string, unknown> = {
-      participants: selectedCharacters.map((sc) => ({
-        type: 'CHARACTER' as const,
-        characterId: sc.character.id,
-        connectionProfileId: sc.controlledBy === 'llm' ? sc.connectionProfileId : undefined,
-        selectedSystemPromptId: sc.selectedSystemPromptId || undefined,
-        selectedSubpromptIds:
-          sc.controlledBy === 'llm' && sc.selectedSubpromptIds && sc.selectedSubpromptIds.length > 0
-            ? sc.selectedSubpromptIds
-            : undefined,
-        controlledBy: sc.controlledBy,
-      })),
-    }
-    if (selectedProjectId) body.projectId = selectedProjectId
-    if (continuationFromChatId) body.continuationFromChatId = continuationFromChatId
-    if (autonomousEnabled) body.chatType = 'autonomous'
-
-    // The overrides, and nothing else.
-    if (overrides.scenario) Object.assign(body, scenarioOverrideAsRequest(overrides.scenario))
-    if (overrides.roleplayTemplateId !== undefined) body.roleplayTemplateId = overrides.roleplayTemplateId
-    if (overrides.conciergeState !== undefined) body.conciergeState = overrides.conciergeState
-    if (overrides.timestampConfig) body.timestampConfig = overrides.timestampConfig
-    // null is the operator's "No image generation", which must reach the server
-    // or the default profile would be applied anyway.
-    if (overrides.imageProfileId !== undefined) body.imageProfileId = overrides.imageProfileId
-    if (overrides.avatarGenerationEnabled !== undefined && !autonomousEnabled) {
-      body.avatarGenerationEnabled = overrides.avatarGenerationEnabled
-    }
-    const castIds = new Set(selectedCharacters.map((sc) => sc.character.id))
-    const outfitSelections = (overrides.outfitSelections ?? []).filter((s) => castIds.has(s.characterId))
-    if (outfitSelections.length > 0) body.outfitSelections = outfitSelections
-    const disguiseSelections = (overrides.disguiseSelections ?? []).filter((s) => castIds.has(s.characterId))
-    if (disguiseSelections.length > 0) body.disguiseSelections = disguiseSelections
-    if (autonomousEnabled) Object.assign(body, autonomousOverridesAsRequest(overrides.autonomous))
+    const body = createChatRequest({
+      selectedCharacters,
+      projectId: selectedProjectId,
+      continuationFromChatId,
+      autonomous: autonomousEnabled,
+      overrides,
+    })
 
     try {
       const data = await createMutation.mutateAsync(body)

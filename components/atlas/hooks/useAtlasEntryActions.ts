@@ -15,11 +15,13 @@ import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import type { AtlasEntryWithOrigin } from '@/lib/schemas/atlas.types'
 import type { AtlasLoreDraft } from '@/lib/atlas/lore-draft/request-schema'
 import { GENERAL_ATLAS_CONTAINER, containerOfAtlasOrigin, type AtlasContainer } from '@/lib/atlas/container'
-import { AtlasRequestError, useAtlasMutations } from '@/lib/hooks/use-atlas'
+import { useAtlasMutations } from '@/lib/hooks/use-atlas'
 import { useItemOverlays } from '@/components/item-browser/useItemOverlays'
-import { describeItemRefusal } from '@/components/item-browser/item-tier'
+import { describeAtlasRefusal } from '@/lib/atlas/refusal'
 import type { ConfirmFn } from '@/lib/alert'
 import type { AtlasLorebookImportSource } from '../AtlasLorebookImportDialog'
+
+export { describeAtlasRefusal }
 
 export type AtlasEditorState =
   /** `draft`: a new entry prefilled from the lore wizard. */
@@ -31,15 +33,6 @@ export interface AtlasEntryActionsOptions {
   container: AtlasContainer | null
   requestConfirmation: ConfirmFn
   requestAlert: (message: string, buttons?: string[]) => Promise<string | undefined>
-}
-
-/** The words for a refusal the server answered with a code. */
-export function describeAtlasRefusal(error: unknown, fallback: string): string {
-  return describeItemRefusal(error, fallback, {
-    RequestError: AtlasRequestError,
-    nameTaken: (name) =>
-      `An entry called "${name}" is already filed in this atlas. Choose another name, or give the newcomer the name as an alias instead.`,
-  })
 }
 
 export function useAtlasEntryActions({ container, requestConfirmation, requestAlert }: AtlasEntryActionsOptions) {

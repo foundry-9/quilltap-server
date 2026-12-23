@@ -11,6 +11,7 @@ import { useEffect, useState } from 'react'
 import { Terminal } from '@/components/terminal/Terminal'
 import { useTerminalSession } from '@/hooks/useTerminalSession'
 import { Icon } from '@/components/ui/icon'
+import { terminalPaneTitle } from '@/lib/ui/terminal/embed'
 import type { TerminalMode } from '@/components/chat/hooks/useTerminalMode'
 
 interface TerminalPaneProps {
@@ -40,9 +41,7 @@ export function TerminalPane({
     setConfirmKill(false)
   }, [sessionId])
 
-  const title = session.meta
-    ? `Terminal — ${session.meta.shell}${session.meta.label ? ` (${session.meta.label})` : ''}`
-    : 'Terminal'
+  const title = terminalPaneTitle(session.meta)
 
   const handleKillClick = () => {
     if (!confirmKill) {
