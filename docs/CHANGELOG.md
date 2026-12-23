@@ -13,6 +13,7 @@
 - The Salon's announcements and the Staff in the Angular app (5.0 port, lane L5): the Call Board, announcement chips, the Courier, the Concierge's mark and retries, Inform, whispers, Insert Announcement, Compose Mail, the Storyteller board and held rolls.
 - The Salon's tools and agent runs in the Angular app (5.0 port, lane L6): tool calls and results in a chat, Run Tool, custom tools, dice, tool settings, the state editor and the agent-run log.
 - Pascal's Workbench in the Angular app (5.0 port, lane L27): the tool library, the builder form, condition chips, the proving bench, and saving, renaming and conflicts.
+- The Brahma Console in the Angular app (5.0 port, lane L26): the Console tab and its floating dialog, past conversations, SQL cards, attachments, and the Writing Assistant with saving to a document store.
 
 - The end-to-end harness refuses and records every request a test server or its job child makes off the machine, and fails the test that caused it (5.0 port). Before, only the browser was blocked.
 - The New Character form, the AI Wizard, the optimizer, Summon From Lore and the SillyTavern chat import in the Angular app (5.0 port, lane L12).
@@ -125,6 +126,8 @@
 #### Fixes
 
 - The end of a reply no longer takes the caret away from you (React UI). When a chat opened, a turn ended or a line came back to be sent again, the caret jumped to the message box even while you were typing in a dialog, a document, another field or a line being edited, so the rest of the sentence landed in the message box. It now moves only when nothing else has the focus. Help's Ask tab follows the same rule, and its box gets the caret back after a reply even when the conversation is slow to load.
+- A picture waiting in the Brahma Console's or Calliope's composer shows its thumbnail (#844). It used a `blob:` address, which the content security policy blocks; it is now a data URL. A picture over 10 MB shows the plain file icon.
+- In the Angular app, help chats and Calliope's conversation scroll to the end of a long answer. They stopped short of it.
 - In Pascal's Workbench, a numeric parameter whose default is drawn from `$state` or `$inventory` is no longer called "not a number", which blocked Save and the proving bench. Both UIs.
 - The provider setup wizard in Settings no longer unticks a provider you chose quickly (both UIs). The wizard could be used before it had read the existing setup, which replaced any choice made by then. The first step now shows its loading message until the setup has been read or has failed to load.
 - Locking the instance now stops the work it finds running. Before, a request let in before the lock carried on: a reply kept streaming to the client that asked for it, a backup download ran to its end, and an ordinary request could still send its answer after the lock. Every request behind the readiness gate, every stream it answers with and the background work it leaves behind now register with `lib/process/stoppable-runs.ts`. The lock stops them all and waits up to five seconds for them to save before it closes the databases. A stopped Salon turn ends as the Stop button ends it: what had streamed is kept and a room with a rotation is paused. A chat still being opened is resumed at the next open instead, greeting included. A request the lock cuts off answers `423`.
