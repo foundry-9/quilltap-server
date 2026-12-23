@@ -12,7 +12,7 @@ import type {
   CustomToolLibraryError,
   DestinationStore,
   MountAttachment,
-} from '@/lib/pascal/workbench'
+} from '@/lib/pascal/workbench.types'
 import { compareTitles } from '@/lib/utils/title-sort'
 
 export const TIER_ADVISORY =

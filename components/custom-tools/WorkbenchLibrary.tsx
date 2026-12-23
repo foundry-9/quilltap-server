@@ -24,7 +24,7 @@ import type {
   CustomToolLibraryEntry,
   CustomToolLibraryError,
   CustomToolLibraryResponse,
-} from '@/lib/pascal/workbench'
+} from '@/lib/pascal/workbench.types'
 import {
   TIER_ADVISORY,
   attachmentBadgeClass,

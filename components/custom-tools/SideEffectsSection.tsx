@@ -46,7 +46,7 @@ import {
 } from '@/components/wardrobe/wardrobe-reference-picker'
 import { useWardrobeVantageItems } from '@/lib/hooks/use-wardrobe-vantage-items'
 import type { TierItem } from '@/lib/hooks/use-wardrobe-tier'
-import type { CustomToolDestinations } from '@/lib/pascal/workbench'
+import type { CustomToolDestinations } from '@/lib/pascal/workbench.types'
 import {
   MAX_EFFECTS,
   MAX_EFFECT_TARGET_LENGTH,

@@ -16,7 +16,7 @@
  * Design of record: docs/developer/features/complete/pascal-wardrobe-effect-picker.md §1.3
  */
 
-import type { CustomToolDestinations } from '@/lib/pascal/workbench'
+import type { CustomToolDestinations } from '@/lib/pascal/workbench.types'
 import type { WardrobeVantage } from '@/lib/pascal/tool-draft'
 import {
   BROWSING_WORDS,

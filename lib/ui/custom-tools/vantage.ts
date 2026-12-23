@@ -5,7 +5,7 @@
  * @module lib/ui/custom-tools/vantage
  */
 
-import type { CustomToolDestinations } from '@/lib/pascal/workbench'
+import type { CustomToolDestinations } from '@/lib/pascal/workbench.types'
 import type { WardrobeVantage } from '@/lib/pascal/wardrobe-vantage.types'
 import {
   GENERAL_WARDROBE_NAME,

@@ -21,10 +21,10 @@ import type {
   CustomToolRunResult,
   ResolvedInventoryGesture,
   ResolvedWardrobeGesture,
-} from '@/lib/pascal/custom-tools'
+} from '@/lib/pascal/run-result.types'
 import { gateFromConditions, type ToolDraft } from '@/lib/pascal/tool-draft'
 import type { ToolGateVerdict } from '@/lib/pascal/tool-gate'
-import type { PreviewWardrobeResolution } from '@/lib/pascal/workbench'
+import type { PreviewWardrobeResolution } from '@/lib/pascal/workbench.types'
 
 import type { CustomToolParameterSpec } from './params-form'
 

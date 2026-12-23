@@ -13,7 +13,7 @@
 import { useState } from 'react'
 import { apiErrorMessage } from '@/lib/query/fetcher'
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
-import type { DestinationStore } from '@/lib/pascal/workbench'
+import type { DestinationStore } from '@/lib/pascal/workbench.types'
 import { allDestinationStores } from '@/lib/ui/custom-tools/library'
 import { useCustomToolDestinations } from './use-custom-tool-destinations'
 

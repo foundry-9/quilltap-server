@@ -31,7 +31,7 @@ import { useCustomToolDestinations } from './use-custom-tool-destinations'
 import { AgentRunLog } from '@/components/agent-stream/AgentRunLog'
 import { WORKBENCH_AGENT_RUN_SCOPE } from '@/lib/agent-runs/types'
 import { displayTitle } from '@/lib/pascal/custom-tool.types'
-import type { CustomToolAuditResult, ResolvedWardrobeGesture } from '@/lib/pascal/custom-tools'
+import type { CustomToolAuditResult, ResolvedWardrobeGesture } from '@/lib/pascal/run-result.types'
 import { mockInventoryContext } from '@/lib/pascal/bench-inventory'
 import { INVENTORY_STATE_VALUES } from '@/lib/pascal/inventory-subjects'
 import type { InventoryState } from '@/lib/inventory/refs'
@@ -44,7 +44,7 @@ import {
   type ToolDraft,
   type WardrobeVantage,
 } from '@/lib/pascal/tool-draft'
-import type { PreviewWardrobeResolution } from '@/lib/pascal/workbench'
+import type { PreviewWardrobeResolution } from '@/lib/pascal/workbench.types'
 import {
   FILE_STORE_LABEL,
   RESEARCH_REACH_LABEL,

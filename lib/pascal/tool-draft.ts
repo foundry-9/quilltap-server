@@ -89,7 +89,7 @@ import { parseExpression } from './expressions';
 import { escapeRegex } from '@/lib/utils/regex';
 import { slugify } from '@/lib/utils/slug';
 import { GENERAL_CONTAINER } from '@/lib/wardrobe/wardrobe-container';
-import type { CustomToolDestinations } from './workbench';
+import type { CustomToolDestinations } from './workbench.types';
 import type { WardrobeVantage } from './wardrobe-vantage.types';
 import { getErrorMessage } from '@/lib/error-utils';
 
