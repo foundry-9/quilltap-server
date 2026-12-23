@@ -66,7 +66,9 @@ let nextGlyphEditorId = 0;
           <label class="text-sm qt-text" [attr.for]="emojiId">Emoji</label>
           <ng-content select="[qtGlyphEmojiHeader]" />
         </div>
+        <!-- The field's host has no box, so space-y-1 cannot reach what it draws: the same margin, put on its elements. -->
         <qt-emoji-field
+          class="*:mb-1"
           [inputId]="emojiId"
           [value]="emoji()"
           [placeholder]="emojiPlaceholder()"

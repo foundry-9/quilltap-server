@@ -4,7 +4,7 @@ Browser specs that run against a built Quilltap server, once with the React app 
 
 - `support/harness.ts` is the one import for a spec: `test`, `expect` and the declarations.
 - `support/instance.ts` starts an instance; `support/provider-stand-in.ts` is the model provider it talks to; `support/axe.ts` is the accessibility audit.
-- `foundation/` holds row A8's specs (first run, unlock, tabs) and audits. A lane puts its own in `web/e2e/<lane>/` (`web/e2e/L7/…`).
+- `foundation/` holds row A8's specs (first run, unlock, tabs, spacing) and audits. A lane puts its own in `web/e2e/<lane>/` (`web/e2e/L7/…`).
 - The Playwright configuration is `playwright.config.ts` at the repository root.
 
 ## Running it
