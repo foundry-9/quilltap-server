@@ -165,7 +165,7 @@ The tests still run on Angular and **must fail** there. When the surface arrives
 
 Two relatives, both rare:
 
-- `notPortedYetStep(ui, 'L25', 'what', step)` runs one step on React only, for a flow whose Angular form is shorter until a lane ports the rest (first run's provider wizard). Use it only for a step the flow cannot finish without, so the spec breaks on Angular when the longer form arrives.
+- `notPortedYetStep(ui, 'L7', 'what', step)` runs one step on React only, for a flow whose Angular form is shorter until a lane ports the rest (first run's provider step was one until L25 ported the wizard). Use it only for a step the flow cannot finish without, so the spec breaks on Angular when the longer form arrives.
 - `recordedDifference('where it is recorded')` skips the tests on React, for something Angular does and React, by a written decision, does not. Such a spec is no evidence of parity.
 
 To list them all:

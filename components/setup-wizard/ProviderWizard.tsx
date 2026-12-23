@@ -2,9 +2,11 @@
 
 import { useEffect, useCallback } from 'react'
 import { WizardLayout, WizardNav } from './WizardLayout'
-import { useProviderWizardState, EXISTING_KEY_MASK } from './useProviderWizardState'
+import { useProviderWizardState } from './useProviderWizardState'
 import { loadExistingConfig } from './wizard-api'
-import { existingProfilesFrom } from './save-configuration'
+// The steps' words, the preload and the rule for Next are shared with the
+// Angular app (5.0 port).
+import { STEP_TITLES, canLeaveStep, preloadedWizardState } from '@/lib/ui/first-run/wizard-state'
 import { ProviderSelectionStep } from './steps/ProviderSelectionStep'
 import { ApiKeyEntryStep } from './steps/ApiKeyEntryStep'
 import { ModelSelectionStep } from './steps/ModelSelectionStep'
@@ -12,7 +14,6 @@ import { EmbeddingProviderStep } from './steps/EmbeddingProviderStep'
 import { ImageProviderStep } from './steps/ImageProviderStep'
 import { TestConfirmStep } from './steps/TestConfirmStep'
 import type { FirstRunStepNumber } from './FirstRunStep'
-import { pickProfile } from '@/lib/profiles/pick'
 
 interface ProviderWizardProps {
   mode: 'setup' | 'settings'
@@ -20,39 +21,6 @@ interface ProviderWizardProps {
   onCancel?: () => void
   /** First run's step line ("Step 3 of 3"); only the `/setup/providers` page passes it. */
   firstRunStep?: FirstRunStepNumber
-}
-
-const STEP_TITLES: Record<string, { title: string; subtitle: string }> = {
-  providers: {
-    title: 'Choose Your Providers',
-    subtitle:
-      'Select the AI providers you wish to engage. Each brings its own particular talents to the enterprise.',
-  },
-  'api-keys': {
-    title: 'Present Your Credentials',
-    subtitle:
-      'Every establishment requires proper identification. Enter your API keys and we shall verify them forthwith.',
-  },
-  models: {
-    title: 'Select Your Models',
-    subtitle:
-      'With credentials in order, choose which models shall serve as your primary conversationalists.',
-  },
-  embedding: {
-    title: 'The Memory Engine',
-    subtitle:
-      'Embeddings power the Commonplace Book — your characters\u2019 long-term memory. This step is entirely optional.',
-  },
-  image: {
-    title: 'The Lantern',
-    subtitle:
-      'Image generation brings visual atmosphere to your stories. Also entirely optional, but rather dashing.',
-  },
-  confirm: {
-    title: 'Review & Confirm',
-    subtitle:
-      'A final inspection before we commit these arrangements to the ledger. Test if you like, then save.',
-  },
 }
 
 /**
@@ -67,8 +35,6 @@ export function ProviderWizard({ mode, onComplete, onCancel, firstRunStep }: Pro
     goBack,
     canGoBack,
     isLastStep,
-    hasValidChatProvider,
-    allKeysValidated,
   } = useProviderWizardState()
 
   // In settings mode, load existing config on mount
@@ -82,63 +48,7 @@ export function ProviderWizard({ mode, onComplete, onCancel, firstRunStep }: Pro
 
         if (cancelled) return
 
-        // Pre-populate selected providers from existing API keys
-        const existingProviders = [
-          ...new Set(config.apiKeys.map((k) => k.provider)),
-        ]
-
-        // Pre-populate API keys as validated (they exist already)
-        const apiKeys: Record<string, { label: string; key: string; validated: boolean; apiKeyId?: string }> = {}
-        for (const key of config.apiKeys) {
-          if (!apiKeys[key.provider]) {
-            apiKeys[key.provider] = {
-              label: key.label,
-              key: EXISTING_KEY_MASK,
-              validated: true,
-              apiKeyId: key.id,
-            }
-          }
-        }
-
-        // Pre-populate chat config from default connection profile
-        const defaultProfile = pickProfile(config.connectionProfiles, { lastResort: 'none' })
-        const chatConfig = defaultProfile
-          ? { provider: defaultProfile.provider, model: defaultProfile.modelName }
-          : { provider: '', model: '' }
-
-        // Pre-populate cheap config
-        const cheapProfile = config.connectionProfiles.find((p) => p.isCheap)
-        const cheapConfig = cheapProfile
-          ? { strategy: 'USER_DEFINED' as const, provider: cheapProfile.provider, model: cheapProfile.modelName }
-          : { strategy: config.chatSettings?.cheapLLMSettings?.strategy as 'PROVIDER_CHEAPEST' || 'PROVIDER_CHEAPEST' as const }
-
-        // Pre-populate embedding config
-        const defaultEmb = pickProfile(config.embeddingProfiles, { lastResort: 'first' })
-        const embeddingConfig = defaultEmb
-          ? { provider: defaultEmb.provider, model: defaultEmb.modelName, dimensions: defaultEmb.dimensions || undefined }
-          : null
-
-        // Pre-populate image config
-        const defaultImg = pickProfile(config.imageProfiles, { lastResort: 'first' })
-        const imageConfig = defaultImg
-          ? { provider: defaultImg.provider, model: defaultImg.modelName }
-          : null
-
-        dispatch({
-          type: 'LOAD_EXISTING_CONFIG',
-          state: {
-            selectedProviders: existingProviders,
-            apiKeys,
-            chatConfig,
-            cheapConfig,
-            embeddingConfig,
-            imageConfig,
-            // Which row each part came from, so Save keeps or updates it rather
-            // than creating a second profile under a taken name (#268)
-            ...existingProfilesFrom(config),
-          },
-        })
-
+        dispatch({ type: 'LOAD_EXISTING_CONFIG', state: preloadedWizardState(config) })
       } catch (err) {
         console.error('[ProviderWizard] Failed to load existing config', err)
       }
@@ -149,27 +59,10 @@ export function ProviderWizard({ mode, onComplete, onCancel, firstRunStep }: Pro
   }, [mode, dispatch])
 
   // Step-specific validation for the "Next" button
-  const canProceed = useCallback((): boolean => {
-    switch (state.currentStep) {
-      case 'providers':
-        return state.selectedProviders.length > 0 && hasValidChatProvider
-      case 'api-keys':
-        return allKeysValidated
-      case 'models':
-        return !!state.chatConfig.provider && !!state.chatConfig.model
-      case 'embedding':
-        return true // optional step
-      case 'image':
-        return true // optional step
-      case 'confirm':
-        return true
-      default:
-        return false
-    }
-  }, [state.currentStep, state.selectedProviders, hasValidChatProvider, allKeysValidated, state.chatConfig])
+  const canProceed = canLeaveStep(state)
 
   const handleNext = useCallback(() => {
-    if (!canProceed()) return
+    if (!canProceed) return
     goNext()
   }, [canProceed, goNext])
 
@@ -182,7 +75,7 @@ export function ProviderWizard({ mode, onComplete, onCancel, firstRunStep }: Pro
     goNext()
   }, [state.currentStep, dispatch, goNext])
 
-  const stepInfo = STEP_TITLES[state.currentStep] || { title: '', subtitle: '' }
+  const stepInfo = STEP_TITLES[state.currentStep]
   const isSkippable = state.currentStep === 'embedding' || state.currentStep === 'image'
 
   // Determine the appropriate step component
@@ -217,7 +110,7 @@ export function ProviderWizard({ mode, onComplete, onCancel, firstRunStep }: Pro
           canGoBack={canGoBack || !!onCancel}
           onNext={!isLastStep ? handleNext : undefined}
           canGoNext={!isLastStep}
-          nextDisabled={!canProceed()}
+          nextDisabled={!canProceed}
                     showSkip={isSkippable}
           onSkip={isSkippable ? handleSkip : undefined}
           loading={state.saving}
