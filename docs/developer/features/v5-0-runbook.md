@@ -99,21 +99,21 @@ Every lane needs A1 to A8. The Needs column lists lanes only. Every row is flagg
 
 | Row | Surface | Size | Needs | Extra flags | Done |
 |---|---|---|---|---|---|
-| L1 | Home | S | — | | |
-| L2 | The chat list and New Chat | M | — | | |
+| L1 | Home | S | — | | 2026-12-22, pull request 802 (4399ffa3f) |
+| L2 | The chat list and New Chat | M | — | | 2026-12-22, pull request 802 (4399ffa3f) |
 | L3 | The Salon: transcript, stream and composer | XL | — | `!` `H` | |
 | L4 | The Salon: participants and the room | L | L3 | | |
 | L5 | The Salon: announcements and the Staff | L | L3 | | |
 | L6 | The Salon: tools and agent runs | M | L3 | | |
 | L7 | The Salon: settings, history and housekeeping | L | L3 | | |
 | L8 | Document Mode | L | L18 | `!` | |
-| L9 | Terminals | S | — | | |
+| L9 | Terminals | S | — (flows need L3) | | 2026-12-22, pull request 802 (4399ffa3f) |
 | L10 | Aurora: the list and groups | M | — | | 2026-12-22, pull request 795 (699367273) |
 | L11 | The character page | L | L18 | | |
 | L12 | New character and the generators | M | L18 | | |
 | L13 | The Wardrobe | L | L14 | | |
 | L14 | The item browser and the Inventory | M | — | | 2026-12-22, pull request 794 (c8dc353c5) |
-| L15 | The Atlas | M | L14 | | |
+| L15 | The Atlas | M | L14 | | 2026-12-22, pull request 802 (4399ffa3f) |
 | L16 | Disguises | M | L14 | | |
 | L17 | Prospero | M | L18 | | |
 | L18 | The Library browser, Files and Photos | L | — | | 2026-12-22, pull request 795 (699367273) |
@@ -128,9 +128,9 @@ Every lane needs A1 to A8. The Needs column lists lanes only. Every row is flagg
 | L27 | Pascal's Workbench | L | L6 | | |
 | L28 | Calliope: specimens and the inspector | M | — | | 2026-12-22, pull request 793 (5975b7681) |
 | L29 | Calliope's Atelier | L | L28 | | |
-| L30 | The Generate Image studio | S | — | | |
+| L30 | The Generate Image studio | S | — | | 2026-12-22, pull request 802 (4399ffa3f) |
 | L31 | Help | M | L3 | | |
-| L32 | Search & Replace, Profile and About | S | — | | |
+| L32 | Search & Replace, Profile and About | S | — | | 2026-12-22, pull request 802 (4399ffa3f) |
 
 L8 and L24 are flagged `!` because they write the user's files and restore the user's data.
 
@@ -345,3 +345,7 @@ Opened by R0.2. One line for every change to `components/`, `hooks/`, `lib/hooks
 - 2026-12-22: L14 merged by the coordinator (pull request 794, c8dc353c5) after CI went green on its second run; the first failed the shared-helper gate on code the lane moved into `lib/inventory/item-draft.ts`, fixed with `parseJsonOr`. L21, L18 and L10 are combined on `port/wave-1` for one pull request. A foundation-fix branch `port/fnd-01` is open for the settings-types split, the macOS shortcut in the shell audit and the lost-spacing sweep.
 - 2026-12-22: L21, L18 and L10 merged by the coordinator as one pull request (795, 699367273). Its gate on the combined branch passed after two fixes by the coordinator: the text-door test re-pointed at `lib/library/text-preview.ts`, where L18 moved the preview's language map, and L18's tile-menu `target-size` audit row marked `sometimes` (21.8 pixels on macOS, wide enough on Linux). Files, Photos and Characters were walked on V4test in the Angular UI. L1 (Home) and L32 (Search & Replace, Profile, About) are finished on their branches; L32 gets a second review because Search & Replace rewrites stored text. L13, L30 and L15 started. **Decided without the owner:** until L7 lands, Home in Angular does not honour quick-hide (the piece that says what is hidden is L7's). L1 merges anyway, since Angular is behind `QUILLTAP_UI`; the cutover audit (C1) must not pass with it open.
 - 2026-12-22: the foundation fixes merged by the coordinator (pull request 796, 26b4608cd): the theme-preference schema split that lets `lib/schemas/settings.types.ts` load in the browser (L23 and L15 need it), `ControlOrMeta` in the shell audit, and spacing restored across four component hosts with `web/e2e/foundation/spacing.spec.ts` holding it. The spec polls each distance; its first CI run measured React's set-up page before it had settled. Issue 798 filed for a Search & Replace Stop fault the L32 review found in both UIs.
+- 2026-12-22: L1, L2, L9, L15, L30 and L32 merged by the coordinator as one pull request (802, 4399ffa3f), which superseded 799, 800 and 801 (closed). Its CI took five runs; every failure was a test that read the page before it had settled (a distance measured while a picture loaded, a container class shared with the Home pane) or an audit finding that depends on timing (`sometimes` rows), none a fault in the product. The lane brief now says to poll geometry. L9's Needs corrected: its flows need L3. L11, L13, L17, L19, L23 and L24 are finished on their branches and take one more round on the new `main`. Issues filed: 798 (Search & Replace's Stop), 803 (the character page shows unsaved text as saved).
+- 2026-12-22: **Decided without the owner:** where a lane finds a React fault that loses or misstates the person's data, the Angular port does not copy it; the difference is recorded in the lane's `divergences.md` with a spec, and the React fault is filed as an issue. Applied to L11 (issue 803) and to L24, whose restore and import wizards are stricter than React's in three places (a second Enter on the step button cannot start a restore; a failed import preview cannot send "everything in the file"; late answers are dropped). Reason: the owner asked for an app nearly indistinguishable from today's, not one that repeats its data-loss faults, and spec 2 §5.9's "a bug not worth porting" covers them.
+- 2026-12-22: the owner's disk filled with 24 lane worktrees at about 3 GB each. Thirteen finished worktrees were removed and idle ones stripped of `node_modules` and builds. At the owner's suggestion new worktrees are made with `.claude/plans/new-lane-worktree.sh`, which clones `node_modules` copy-on-write from the main checkout (about 200 MB); lanes use `npm install`, never `npm ci`, and delete `.next/cache` after a build.
+- 2026-12-22: the A7 follow-up (pull request 797, the editor as Lexical mounted without React) had two independent review passes. The first found one blocking defect (an empty document had no paragraph, so the first Enter and the block buttons were lost) and four lesser ones, all in the component around the mount, which the differential test did not exercise; the second confirmed all five fixed and nothing new blocking. It merges once it has `main` with 802 in it. A security finding from L9 (private, under `.claude/plans/`) waits for the owner.
