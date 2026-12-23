@@ -8,6 +8,7 @@
 import type { Page } from '@playwright/test';
 
 import { expect, test, type Instance } from '../support/harness';
+import { ODILE, TOBIAS, dialog, inRoster, makeCompany, openChatList } from '../l2/cast';
 import { openCard } from './record';
 
 type Row = Record<string, never> & { [key: string]: Record<string, unknown> };
@@ -156,6 +157,28 @@ test('a roleplay template from making to deletion', async ({ page, instance }) =
   await card.getByRole('button', { name: 'Delete template' }).click();
   await expect(card.getByRole('heading', { name: 'Radio play' })).toHaveCount(0);
   expect(await mine()).toEqual([]);
+});
+
+test('a room is renamed from the scheduled rooms', async ({ page, instance }) => {
+  await makeCompany(instance);
+  await openChatList(page);
+  await page.getByRole('link', { name: 'New Autonomous Room' }).click();
+  await inRoster(page, ODILE).click();
+  await inRoster(page, TOBIAS).click();
+  await dialog(page).getByRole('textbox', { name: 'Schedule (cron, optional)' }).fill('0 4 * * *');
+  await dialog(page).getByRole('button', { name: 'Create Autonomous Room' }).click();
+  await expect(dialog(page)).toBeHidden();
+
+  const card = await openCard(page, 'autonomous-room-schedules', 'Scheduled Autonomous Rooms');
+  await card.getByRole('button', { name: 'Edit' }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit Enclave' });
+  await expect(editor.getByRole('textbox', { name: 'Schedule (cron, optional)' })).toHaveValue('0 4 * * *');
+  await editor.getByRole('textbox', { name: 'Room Title' }).fill('The night watch');
+  await editor.getByRole('textbox', { name: 'Max turns' }).fill('7');
+  await editor.getByRole('button', { name: 'Save Changes' }).click();
+  await expect(editor).toBeHidden();
+  await expect(card.getByRole('link', { name: 'The night watch' })).toBeVisible();
+  await expect(card.getByText('0/7 turns', { exact: false })).toBeVisible();
 });
 
 test('a prompt is written, changed and deleted', async ({ page, instance }) => {

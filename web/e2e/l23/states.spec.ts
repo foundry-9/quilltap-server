@@ -208,6 +208,21 @@ test('cards whose switch unfolds more', async ({ page, ui, instance }) => {
   }
 });
 
+test('the date and time card on the New Chat form', async ({ page, ui }) => {
+  await page.goto('/workspace?open=salon-list');
+  await page.getByRole('link', { name: 'New Chat', exact: true }).click();
+  const form = page.getByRole('dialog');
+  await form.getByRole('button', { name: 'More options' }).click();
+  const card = form.locator('.qt-bg-card').filter({ has: page.getByRole('heading', { name: 'Date and time' }) }).last();
+  await asRecorded(ui, card, 'date and time: at rest');
+  await card.getByRole('radio', { name: /^Every message/i }).check();
+  await card.getByRole('combobox', { name: 'Timestamp Format' }).selectOption('CUSTOM');
+  await card.getByRole('checkbox', { name: /^Use fictional time/ }).check();
+  await asRecorded(ui, card, 'date and time: a format and an hour of its own');
+  await card.getByRole('radio').last().check();
+  await asRecorded(ui, card, 'date and time: every so many minutes');
+});
+
 test('empty lists, and a list that fails to load', async ({ page, ui }) => {
   await answer(page, '/api/v1/settings/taboo', { phrases: [] });
   await asRecorded(ui, await openCard(page, 'taboo', 'Taboo'), 'taboo: nothing forbidden');

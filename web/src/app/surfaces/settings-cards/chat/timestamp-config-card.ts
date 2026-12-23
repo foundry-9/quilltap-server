@@ -33,8 +33,8 @@ const DEFAULT_INTERVAL_MINUTES = 15;
   },
   template: `
     <div>
-      <p class="block qt-text-label mb-2" [id]="id + '-mode'">Timestamp Injection Mode</p>
-      <div role="radiogroup" [attr.aria-labelledby]="id + '-mode'" [class]="compact() ? 'space-y-2' : 'space-y-2 space-y-3'">
+      <div class="block qt-text-label mb-2">Timestamp Injection Mode</div>
+      <div [class]="compact() ? 'space-y-2' : 'space-y-2 space-y-3'">
         @for (mode of modes; track mode.value) {
           <label
             class="flex items-start gap-3 p-3 border qt-border-default rounded qt-hover-accent cursor-pointer transition-colors"
@@ -170,7 +170,7 @@ const DEFAULT_INTERVAL_MINUTES = 15;
       </div>
 
       <div>
-        <p class="block qt-text-label mb-2">Injection Method</p>
+        <div class="block qt-text-label mb-2">Injection Method</div>
         <label class="flex items-start gap-3 p-3 border qt-border-default rounded qt-hover-accent cursor-pointer transition-colors">
           <input
             type="checkbox"
@@ -187,7 +187,7 @@ const DEFAULT_INTERVAL_MINUTES = 15;
       </div>
 
       <div>
-        <p class="block qt-text-label mb-2">Fictional Time</p>
+        <div class="block qt-text-label mb-2">Fictional Time</div>
         <label class="flex items-start gap-3 p-3 border qt-border-default rounded qt-hover-accent cursor-pointer transition-colors">
           <input
             type="checkbox"

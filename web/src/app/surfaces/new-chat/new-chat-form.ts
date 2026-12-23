@@ -26,6 +26,7 @@ import { RichEditor } from '../../editor/rich-editor';
 import { Icon } from '../../ui/icon';
 import { booleanCodec, persistentState } from '../../ui/persistent-state';
 import { NotPortedNotice } from '../../workspace/doors';
+import { TimestampConfigCard } from '../settings-cards/chat/timestamp-config-card';
 import { AutonomousRoomCard } from './autonomous-room-card';
 import { NewChatStore } from './new-chat-store';
 
@@ -43,13 +44,13 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
  * piece, each with what it reads and what it calls: subprompts (L11), the image
  * profile picker (L22), the off-duty hint (L5), the scenario select, its
  * browser and the Scenario Builder (L20), the outfit selector (L13), "Arrives
- * as" (L16), the date and time card (L23). The scenario text is the rich
+ * as" (L16). The scenario text is the rich
  * editor alone; the Markdown field's toolbar and source view are L8's.
  */
 @Component({
   selector: 'qt-new-chat-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AutonomousRoomCard, Icon, RichEditor],
+  imports: [AutonomousRoomCard, Icon, RichEditor, TimestampConfigCard],
   host: { class: 'block new-chat-form space-y-6' },
   template: `
     <!-- Always shown: the connection profile and, with the picker folded, who
@@ -354,8 +355,12 @@ const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open';
         } @else {
           <div class="rounded-xl border qt-border-default qt-bg-card p-6 space-y-4">
             <h3 class="qt-section-title">Date and time</h3>
-            <!-- Slot: TimestampConfigCard (components/settings/chat-settings, L23), compact; reads
-                 state().timestampConfig, answers with store.setTimestampConfig(config). -->
+            <qt-timestamp-config-card
+              compact
+              [config]="state().timestampConfig"
+              [disabled]="store.creating()"
+              (changed)="store.setTimestampConfig($event)"
+            />
           </div>
         }
       </div>

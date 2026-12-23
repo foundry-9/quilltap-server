@@ -126,7 +126,6 @@ Slots, each empty until its lane fills it by adding a row to `SETTINGS_CARD_PART
 - `maintenanceDialog` on the Maintenance card (“Run maintenance…”) — lane L7.
 - `logViewer` on the LLM Logs card — lane L7.
 - `stateEditor` on the General State card — lane L6.
-- `enclaveEditor` on the Scheduled Autonomous Rooms card (“Edit”) — lane L2.
 - Help buttons beside each card’s title — lane L31, as L21 records.
 - The formatting toolbar, the source view and the typeaheads of the Markdown field (the Default Aesthetics card, a roleplay template’s prompt, a prompt’s content) — lanes L3 and L8. The record leaves the toolbar out.
 

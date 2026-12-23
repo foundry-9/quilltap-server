@@ -291,6 +291,17 @@ describe('the form', () => {
     ]);
   });
 
+  it('sets how the chat keeps the date and time', async () => {
+    localStorage.setItem(MORE_OPTIONS_KEY, 'true');
+    const { refresh, store } = await openDialog();
+    const card = () => dialog().querySelector<HTMLElement>('qt-timestamp-config-card')!;
+    expect(card().querySelector('select')).toBeNull();
+    [...card().querySelectorAll<HTMLInputElement>('input[type="radio"]')].at(-2)!.click();
+    await refresh();
+    expect(store.state().timestampConfig?.mode).toBe('EVERY_MESSAGE');
+    expect(card().textContent).toContain('Timestamps will be injected with every message');
+  });
+
   it('asks before Escape throws typed notes away, and shows a scene put in from outside', async () => {
     localStorage.setItem(MORE_OPTIONS_KEY, 'true');
     const { close, refresh, store } = await openDialog();

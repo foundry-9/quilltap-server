@@ -191,6 +191,19 @@ describe('the scheduled rooms', () => {
   });
 });
 
+it('a room’s Edit opens the enclave editor, which leaves when it is closed', async () => {
+  const { until } = await mounted(AutonomousRoomSchedulesCard, {
+    'GET /api/v1/system/autonomous-rooms': {
+      rooms: [{ id: 'one', title: 'The night watch', runState: 'idle', scheduleCron: null, runStateMessage: null, runTurnsConsumed: 0, runTokensConsumed: 0 }],
+    },
+  });
+  await until(() => expect(hasButton('Edit')).toBe(true));
+  button('Edit').click();
+  await until(() => expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Edit Enclave'));
+  button('Cancel').click();
+  await until(() => expect(document.querySelector('qt-settings-card-part')).toBeNull());
+});
+
 describe('deleting everything', () => {
   const summary = {
     characters: 1, chats: 2, projects: 0, tags: 0, files: 0, memories: 0, apiKeys: 0, archiveBundles: 2, archiveBundlesKept: true,
